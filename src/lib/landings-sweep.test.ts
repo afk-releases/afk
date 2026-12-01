@@ -62,10 +62,9 @@ describe("when the Landings sweep is said", () => {
     const product = await leadProduct();
     const { w, said } = world();
     const now = later();
-    expect(await tickLandingsSweep(product, now, w)).toBe(true);
-    expect(said).toHaveLength(1);
+    const ticked = await tickLandingsSweep(product, now, w);
+    expect({ ticked, said: said.length, stamp: await landingsSweepSaidAt(product.id) }).toEqual({ ticked: true, said: 1, stamp: now.toISOString() });
     expect(said[0].task).toContain("no Landings sweep has run on this product before");
-    expect(await landingsSweepSaidAt(product.id)).toBe(now.toISOString());
   });
 
   it("is said nowhere the tech lead is off", async () => {
@@ -101,9 +100,12 @@ describe("when the Landings sweep is said", () => {
 
     const ref = await lifted(product.id, "stg-cell-fence", "Live check: the fence on staging");
     expect(await tickLandingsSweep(product, later(), w)).toBe(true);
-    expect(said[0].task).toContain("a delivery lifted a live check's wait since the last one");
-    expect(said[0].task).toContain(`- ${ref} "Live check: the fence on staging", lifted by the delivery of`);
-    expect(said[0].task).toContain(" to stg-cell-fence at ");
+    const task = said[0].task;
+    expect([
+      "a delivery lifted a live check's wait since the last one",
+      `- ${ref} "Live check: the fence on staging", lifted by the delivery of`,
+      " to stg-cell-fence at ",
+    ].filter((words) => !task.includes(words))).toEqual([]);
   });
 
   it("is said at each `hub` delivery, listing it", async () => {
@@ -126,11 +128,9 @@ describe("what the Landings sweep's words say", () => {
     const { w, said } = world();
     await tickLandingsSweep(product, later(), w);
     const task = said[0].task;
-    const first = task.indexOf("Read these lifted checks first");
-    expect(first).toBeGreaterThan(-1);
-    expect(task.indexOf(`- ${boot} `)).toBeGreaterThan(first);
-    expect(task.indexOf("Then the other checks lifted since then:")).toBeGreaterThan(task.indexOf(`- ${boot} `));
-    expect(task.indexOf(`- ${plain} `)).toBeGreaterThan(task.indexOf("Then the other checks lifted since then:"));
+    // Each in this order, each present: the heading, the boot check, the others' heading, the plain check.
+    const at = ["Read these lifted checks first", `- ${boot} `, "Then the other checks lifted since then:", `- ${plain} `].map((words) => task.indexOf(words));
+    expect(at.every((i, n) => i > -1 && (n === 0 || i > at[n - 1])), `positions ${at.join(", ")}`).toBe(true);
     expect(task).toContain("Read first, too, any other lifted check you find reading a boot's or a handover's lines in a log.");
   });
 
@@ -146,8 +146,7 @@ describe("what the Landings sweep's words say", () => {
     await tickLandingsSweep(product, now, w);
     const task = said[0].task;
     expect(task).toContain(`Call read_sweep without since: it reads from your recorded mark, ${mark}`);
-    expect(task).toContain(`- ${earlier} `);
-    expect(task).toContain(`- ${ref} `);
+    expect([earlier, ref].filter((r) => !task.includes(`- ${r} `))).toEqual([]);
     expect(task).not.toMatch(/roll-?up/i);
   });
 
@@ -170,12 +169,15 @@ describe("what the Landings sweep's words say", () => {
 
 describe("readsBootLog", () => {
   it("reads a log beside a boot, a handover, a restart or a rollout, and nothing else", () => {
-    expect(readsBootLog("Read the hub's log lines at its first boot")).toBe(true);
-    expect(readsBootLog("the handover's lines in the leader's logs")).toBe(true);
-    expect(readsBootLog("the hand-over, read in the log")).toBe(true);
-    expect(readsBootLog("the rollout's log")).toBe(true);
-    expect(readsBootLog("Read the page's figures")).toBe(false);
-    expect(readsBootLog("the hub boots on staging")).toBe(false);
-    expect(readsBootLog("the catalog after a reboot")).toBe(false);
+    const cases: [string, boolean][] = [
+      ["Read the hub's log lines at its first boot", true],
+      ["the handover's lines in the leader's logs", true],
+      ["the hand-over, read in the log", true],
+      ["the rollout's log", true],
+      ["Read the page's figures", false],
+      ["the hub boots on staging", false],
+      ["the catalog after a reboot", false],
+    ];
+    expect(cases.map(([text]) => [text, readsBootLog(text)])).toEqual(cases);
   });
 });

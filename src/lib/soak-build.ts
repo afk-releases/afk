@@ -130,9 +130,11 @@ function quietMs(env: Record<string, string | undefined> = process.env): number 
 }
 
 const RULES = makeRules([]);
-/** A why cut to its first lines, with anything afk's patterns take for a secret replaced. */
+/** A why cut to its first line, which names what failed, and its last three, where buildctl says why; anything afk's patterns take for a secret replaced. */
 export function cleanBuildWhy(why: string): string {
-  return redactText(why.split("\n").filter((l) => l.trim()).slice(0, 4).join("\n").slice(0, 1000), RULES).text;
+  const lines = why.split("\n").filter((l) => l.trim());
+  const kept = lines.length > 4 ? [lines[0], "…", ...lines.slice(-3)] : lines;
+  return redactText(kept.join("\n").slice(-1000), RULES).text;
 }
 
 const sameCommit = (a: string, b: string) => a.length >= 7 && b.length >= 7 && a.startsWith(b.slice(0, 7)) && b.startsWith(a.slice(0, 7));

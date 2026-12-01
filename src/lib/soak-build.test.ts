@@ -47,6 +47,11 @@ describe("a try judged against the agent's pod (AFK-12618)", () => {
   it("fails on any other failure, its first lines kept", () => {
     expect(judgeTry({ ok: false, lost: false, message: "the cell built no hub\nstep 14 failed" }, POD, agent())).toEqual({ state: "failed", why: "the cell built no hub\nstep 14 failed" });
   });
+
+  it("keeps a long failure's first line and its last three, where buildctl says why", () => {
+    const message = ["buildctl tcp://buildkit:1234: 6:abc", "#4 extracting sha256:abc 6.8s done", "#4 DONE 18.6s", "#5 [2/2] RUN head -c 1 /dev/urandom > /x", "#5 0.1 sh: can't create /x: Permission denied", "#5 ERROR: process did not complete successfully: exit code: 2"].join("\n");
+    expect(judgeTry({ ok: false, lost: false, message }, POD, agent())).toEqual({ state: "failed", why: ["buildctl tcp://buildkit:1234: 6:abc", "…", "#5 [2/2] RUN head -c 1 /dev/urandom > /x", "#5 0.1 sh: can't create /x: Permission denied", "#5 ERROR: process did not complete successfully: exit code: 2"].join("\n") });
+  });
 });
 
 describe("a build's tries (AFK-12618)", () => {

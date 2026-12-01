@@ -1,0 +1,11 @@
+{
+  "ref": "DOVE-14",
+  "id": "09fd0366-4b81-4e0d-8c3f-fa69768e1dd0",
+  "title": "Head the table of contents with “Contents”",
+  "state": "open",
+  "outcome": null,
+  "body": "The table of contents is a bare numbered list at the top of the digest, and a reader\nleafing through a printed one takes it for the first note. Give it a heading.",
+  "creator": "human",
+  "acceptance": "1. The digest's table of contents is headed “Contents”, directly above the numbered list.\n2. The numbered list itself, the sections and the footer are unchanged.\nSetup: none — the digest is built from the two notes in `notes/`.\nJourney: a reader opens the digest and sees “Contents” above the numbered list.",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

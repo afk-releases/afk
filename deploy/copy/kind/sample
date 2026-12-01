@@ -1,0 +1,10 @@
+#!/bin/sh
+#
+# A command in a kind copy's sample container (AFK-6948), at the commit's
+# checkout, as the holder runs it by exec:
+#
+#   kubectl -n kind exec -i kind-0 -c docker -- /kind/sample '<command>'
+#   kubectl -n kind exec -it kind-0 -c docker -- /kind/sample        a shell
+if [ -t 0 ]; then tty=-it; else tty=-i; fi
+[ $# -gt 0 ] || set -- bash
+exec docker exec "$tty" -w /work/afk sample bash -c "$*"

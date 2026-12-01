@@ -1,0 +1,66 @@
+import { NextResponse } from "next/server";
+import { personFrom, STEPS_DRIVER } from "./sign-in";
+import { PROOF_SESSION_NAME, pressedByFrom } from "./proof-session";
+import { unsealedTodoRefusal } from "./gateway/environment-driver";
+
+/**
+ * A person-only route's own refusal (AFK-1951, AFK-1909's plan, Derived):
+ * a press that records a person's words, licenses writes or leads to placing
+ * work is a person's alone, since an agent never poses as a person. A
+ * session's token reaches no such route at all (`whoIs`), but an
+ * environment's driver reaches the board's API as a Member (AFK-1367), so
+ * the route refuses anything the proxy did not name as a person or the
+ * Mac's own loopback — and a call no proxy named, which fails closed.
+ */
+export function notAPersonRefusal(req: Request, what: string): NextResponse | null {
+  if (pressedByAPerson(req)) return null;
+  return NextResponse.json({ error: `${what} is a person's press alone, never a session's, a driver's or a machine's` }, { status: 403 });
+}
+
+/**
+ * Whether the proxy named a person, or the Mac's own loopback, as the one
+ * pressing: what {@link notAPersonRefusal} lets through, for a route any
+ * Member reaches that acts differently for a machine (AFK-12520).
+ */
+export function pressedByAPerson(req: Request): boolean {
+  const who = personFrom(req);
+  return who === "loopback" || !!who?.startsWith("person:");
+}
+
+/**
+ * A proof's steps' refusal (AFK-7224, the Security standard's *Staging,
+ * promotion and rollback*) on a route other drivers may take: Done, Decline
+ * or reopening an ask or a trust todo answers an Inbox item, which stays a
+ * person's act, and only the todo says it is held, never the path.
+ */
+export function stepsRefusal(req: Request, held: { ref: string; hold: string | null } | null | undefined): NextResponse | null {
+  if (!held?.hold) return null;
+  // Proof session, a proof's steps on a fixture board (AFK-9601), answers an ask's Done or Decline, and never a trust todo's.
+  if (pressedByFrom(req)) {
+    if (held.hold === "ask") return null;
+    return NextResponse.json({ error: `${held.ref} is a trust todo: trust is accepted only through its Amendment, never by ${PROOF_SESSION_NAME} closing or reopening it` }, { status: 403 });
+  }
+  if (!personFrom(req)?.startsWith(STEPS_DRIVER)) return null;
+  const what = held.hold === "ask" ? "an ask" : "a trust todo";
+  return NextResponse.json({ error: `${held.ref} is ${what}: closing or reopening it answers an Inbox item, a person's press alone, never a proof's steps` }, { status: 403 });
+}
+
+/**
+ * A proof's steps' refusal of a todo's text (AFK-10787, the Security
+ * standard's *Staging, promotion and rollback*): on staging's fixture board
+ * they file a todo past a proof's own size, or with acceptance criteria at
+ * all (AFK-11905), only as a copy of an afk todo that `copy_for_replay`
+ * vetted, under the hub's seal over exactly its title, body and criteria
+ * (`unsealedTodoRefusal`). Anyone else files as before, and files no
+ * criteria through this route, which take a seal alone.
+ */
+export function stepsTextRefusal(req: Request, text: { title: string; body: string; acceptance?: string; seal?: unknown }): NextResponse | null {
+  if (!personFrom(req)?.startsWith(STEPS_DRIVER) && !pressedByFrom(req)) return criteriaRefusal(text.acceptance);
+  const refused = unsealedTodoRefusal(text);
+  return refused ? NextResponse.json({ error: refused }, { status: 403 }) : null;
+}
+
+/** Anyone's but a proof's steps' refusal of criteria on a todo's filing: they come only sealed, through the steps (AFK-11905). */
+function criteriaRefusal(acceptance: string | undefined): NextResponse | null {
+  return acceptance ? NextResponse.json({ error: "a todo's criteria are filed here only as copy_for_replay sealed them, through a proof's steps" }, { status: 403 }) : null;
+}

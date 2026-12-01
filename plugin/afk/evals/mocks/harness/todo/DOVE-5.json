@@ -1,0 +1,21 @@
+{
+  "ref": "DOVE-5",
+  "id": "81752bee-c309-4685-f4da-72e1058903c8",
+  "title": "The digest header should say how many notes went into it",
+  "state": "open",
+  "outcome": null,
+  "body": "Work from what the exploration settled, and put your questions to it first.\n\n**What.** `scripts/serve.js` assembles the digest and writes it out. Put the count at the\nhead of the digest — “12 notes” — read off the sections the digest was actually built\nfrom, not off the notes directory, so the number is a fact about the page in the\nreader's hand.\n\n**Why.** A digest is printed and filed, and a reader holding one has no way to tell a\ncomplete digest from a short one. The count is the one line that says.\n\n**Not in scope.** The table of contents already lists the sections and stays as it is,\nand the footer keeps the date to itself.\n\n**Done when:** a digest built from two notes heads itself “2 notes”, and one built from\na single note “1 note”.",
+  "creator": "agent",
+  "filedBy": {
+    "ref": "DOVE-1",
+    "sessionId": "f8b3c1d0-2a47-4e69-b5c8-70d9e3a12f46",
+    "title": "A digest you can trust at a glance",
+    "plans": [
+      {
+        "id": "5e428a11-9f63-4d70-8c25-a61b47f0d2e9",
+        "title": "Where the digest came from"
+      }
+    ]
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

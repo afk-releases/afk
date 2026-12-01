@@ -1,0 +1,78 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+/test-results
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+.playwright-mcp/
+
+# Nothing in this tree is ever a certificate or a private key, so anything
+# that looks like one got there by accident and must not be committed.
+*.crt
+*.key
+
+# EnterWorktree cuts a session's worktree in here — inside the repo, so it is
+# visible to `git status` in the main checkout while a session is working.
+# A whole second checkout is never a change to this one. Note the settings
+# file beside it IS committed: worktree.baseRef is doctrine, not preference.
+.claude/worktrees/
+
+# A vibed instance's own database (src/lib/db.ts): repo-local and never the
+# real board, which the deployed instance names explicitly. The glob catches
+# the -wal and -shm files SQLite leaves beside it.
+/afk.dev.db*
+
+# ...and its own home beside it (repo-path.ts's afkHome, AFK-884): a store
+# that is not the real board never hangs its files off the real ~/.afk.
+.afk-dev-home/
+
+# eval reports — `npm run eval` writes them beside the cases
+/plugin/afk/evals/results/
+__pycache__/
+
+# terraform (deploy/terraform): provider caches and any local state
+.terraform/
+*.tfstate
+*.tfstate.*
+
+# The packaged afk-cell chart (deploy/cell/package.sh).
+/deploy/cell/dist/
+
+# The provider probe's run records (scripts/provider-probe.mjs)
+probe-record/

@@ -1,0 +1,110 @@
+# A kind copy's pod (AFK-6948), which kind.sh applies with its size filled in:
+# kind-0, kept by StatefulSet kind, so a pod deleted comes back on the same
+# disk, as a laptop's sample does after its machine restarts (AFK-3833). The
+# disk, claim data-kind-0, holds the daemon's storage, /work and the
+# registry. managed-csi-premium makes it in the cluster's node resource
+# group, so it goes with the cluster at the copy's end, and nothing deletes it
+# by hand. A Premium SSD of 256 GiB, since kind's etcd and OpenBao's raft sync
+# on it while the sample loads its images: on managed-csi's Standard SSD their
+# fdatasync took up to 9 s, and the API's leases lapsed mid-install.
+# Premium's IOPS and throughput grow with its size, so the size is the bound:
+# 256 GiB is P15 (about 1,100 IOPS and 125 MB/s, bursting higher), the size
+# measured at a worst fsync of 400 ms under a 12 GiB write, and room for what
+# the emptyDirs it replaced capped at 90 GiB (Docker) and 20 GiB (registry),
+# beside /work. 128 GiB (P10, 500 IOPS and 100 MB/s) went unmeasured.
+#
+# - docker: Docker in Docker, privileged, its daemon's storage on that disk.
+#   The local sample's kind node is one of its containers, and so is
+#   `sample`, which start.sh runs from the commit's hub image: the tools
+#   up.sh calls, at the commit's checkout in /work, on the pod's own network,
+#   where kind's API answers. Its limits are the holder's size, and hold
+#   everything the sample runs.
+# - zot: a registry for the images the cell built at the commit, which afk
+#   copies in through svc/zot as it copies a full copy's into its hub's Zot,
+#   and the sample's images.sh reads at 127.0.0.1:443 (AFK_LOCAL_IMAGES_FROM).
+#   Its certificate is the pod's own, made by `cert`, which nothing verifies:
+#   afk's copy goes over the cluster's API, and the daemon reads loopback as
+#   an insecure registry.
+#
+# Docker Hub's images, by digest: Docker Hub is on the sandbox's allow-list.
+apiVersion: v1
+kind: Service
+metadata: { name: zot, namespace: kind }
+spec:
+  selector: { app: kind }
+  ports: [{ name: https, port: 443, targetPort: 443 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: kind, namespace: kind }
+spec:
+  serviceName: zot
+  replicas: 1
+  selector: { matchLabels: { app: kind } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: managed-csi-premium
+        resources: { requests: { storage: 256Gi } }
+  template:
+    metadata: { labels: { app: kind } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 150
+      initContainers:
+        - name: cert
+          image: docker.io/library/docker:29-dind@sha256:4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c
+          command:
+            - sh
+            - -c
+            - >-
+              openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2
+              -subj /CN=zot.kind.svc -addext subjectAltName=DNS:zot.kind.svc,IP:127.0.0.1
+              -keyout /certs/tls.key -out /certs/tls.crt 2>/dev/null
+          volumeMounts: [{ name: certs, mountPath: /certs }]
+      containers:
+        - name: docker
+          image: docker.io/library/docker:29-dind@sha256:4bbc7223f81db790097c6dea42fb93e05b8fead4f0431fbe6ccaba6e8473201c
+          securityContext: { privileged: true }
+          # The daemon's own socket alone, and its bridges at the pod's MTU, so
+          # kind's network fits inside the cluster's.
+          command: [sh, -c, 'exec dockerd-entrypoint.sh dockerd --host=unix:///var/run/docker.sock --mtu="$(cat /sys/class/net/eth0/mtu)"']
+          # The pod's own size, which start.sh hands the sample, since its
+          # Docker reports the node's memory and CPUs (AFK-3833).
+          env:
+            - { name: DOCKER_TLS_CERTDIR, value: "" }
+            - { name: AFK_LOCAL_MEMORY_GIB, value: "__MEMORY_GIB__" }
+            - { name: AFK_LOCAL_CPUS, value: "__CPUS__" }
+          readinessProbe:
+            exec: { command: [docker, info] }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: "2", memory: __MEMORY__ }
+            limits: { cpu: "__CPUS__", memory: __MEMORY__ }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/docker, subPath: docker }
+            - { name: data, mountPath: /work, subPath: work }
+            - { name: scripts, mountPath: /kind }
+            - { name: modules, mountPath: /lib/modules, readOnly: true }
+        - name: zot
+          image: docker.io/library/registry:3@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+          env:
+            - { name: REGISTRY_HTTP_ADDR, value: "0.0.0.0:443" }
+            - { name: REGISTRY_HTTP_TLS_CERTIFICATE, value: /certs/tls.crt }
+            - { name: REGISTRY_HTTP_TLS_KEY, value: /certs/tls.key }
+          readinessProbe:
+            tcpSocket: { port: 443 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: certs, mountPath: /certs, readOnly: true }
+            - { name: data, mountPath: /var/lib/registry, subPath: registry }
+      volumes:
+        - { name: certs, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+        - { name: scripts, configMap: { name: kind-scripts, defaultMode: 0755 } }
+        - { name: modules, hostPath: { path: /lib/modules, type: Directory } }

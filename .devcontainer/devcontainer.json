@@ -1,0 +1,15 @@
+// afk's own toolchain (AFK-1070): what a session on afk runs in, in its client's
+// cell. The cell builds the image from this file, and afk's checks run on the same base
+// (.afk/checks.yaml), so a Do runs the typecheck and both suites as a landing does.
+{
+  "name": "afk",
+  // The UTC day the cell's builder names, which keys the Dockerfile's apt-get
+  // upgrade to it (AFK-10753); empty in a person's own build.
+  "build": { "dockerfile": "Dockerfile", "args": { "AFK_APT_DAY": "${localEnv:AFK_APT_DAY}" } },
+  "features": {
+    // gh, as the default toolchain carries it.
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "remoteUser": "node",
+  "postCreateCommand": "pnpm install --frozen-lockfile"
+}

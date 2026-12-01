@@ -1,0 +1,25 @@
+<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's ".afk/journeys.yaml: a journey replayed on a copy (replay: copy)" (e87048da-4fc4-4636-aff5-359e7b3ca114); change it there. -->
+
+# .afk/journeys.yaml: a journey replayed on a copy (replay: copy)
+
+From the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026, a journey's entry in [.afk/journeys.yaml](afk-journeys-yaml-how-a-repo-runs-its-products-journeys.md) can say `replay: copy`, and a staging round replays such a journey on a copy of the candidate, never against the staging place: a journey only a copy can play, such as one that signs a person in to a stand-in platform the copy serves and votes on an Approve a staging board's Proof session may not.
+
+```yaml
+journeys:
+  AFK-12:
+    test: { file: e2e/sign-in.spec.ts, name: a person signs in to the stand-in }
+    fast: e2e
+    slow: corepack pnpm e2e e2e/sign-in.spec.ts
+    surfaces: [{ kind: browser, name: Desk }]
+    replay: copy
+```
+
+- **Parsed**, from the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026, into `JourneyDeclaration.onCopy` by `parseJourneys` (`src/lib/journeys-spec.ts`). `copy` is the one value it takes; any other is refused, saying where (`journeys: AFK-12's replay: is staging`). Absent, or `replay:` with nothing after it, it is false; a quoted empty string is refused like any other value.
+- **Refused at landing without a copy.** From the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026, `journeysProblems` names a marked journey where the file has no top-level `copy:` to serve the candidate on: *AFK-12 says replay: copy, but .afk/journeys.yaml has no copy: to serve the candidate on*.
+- **In a round** (`delivery/staging-rounds.ts`, *Rounds on a staging place* in the main document), from the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026, the round still asks the journey each round, in its order. `journeysOf` (`delivery/soak-reads.ts`) carries the mark on the `RoundJourney`, and `tickStagingStep` writes the attempt's `place` as the copy's, *a copy pinned to <sha>* (`copyPlace`), so the attempt waits on no other attempt at the staging place (`claimRoundReplay` locks by place), and the journey's page reads *Replayed on a copy pinned to …*. `replayOne` (`journey-replay.ts`) reads the mark from the file at the attempt's commit and runs it through `replayInCell` with no staging URL: `podReplayCheck`, the file's `copy:` command serving the product in the pod at the candidate's commit, and the test pointed at it, as a replay outside a round runs. The pod goes out as a check's, not under the `replay` job, since it reaches no staging place.
+- **Judged as any other attempt**, from the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026. A pass passes the round's journey, a second failure at a step refuses the candidate and keeps the step's fix todo, and a lost attempt runs again (`judgeRounds`, `keepStepFix`). Only from a hub's cell, as every round.
+- **Held rounds.** From the `hub` delivery that carried AFK-10901's held-words change at 00:16 UTC on 30 Nov 2026, a round held as couldn't run, where the journey that held it is marked `replay: copy`, tells the ops manager in `copyHeldOpsTask`'s words (`wakes.ts`, by way of `roundHeldOpsTask`): they name the copy pinned to the candidate's commit, with no staging URL, door or gateway and no `NO_ROOM` sentence about the place's capacity, and ask whether the copy's pod found room in the cell that serves the product, and whether the copy answered at the health path `copy:` names.
+- **Room.** From the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026, `replayNeedOf` (`environments/replay-room.ts`) holds the CPU and memory that `copy:` names for a marked journey in a product whose replays run as rounds, in place of the figures on the fast check.
+- **Recorded on a copy.** From the `hub` delivery that carried AFK-10901's recorder change at 21:31 UTC on 27 Nov 2026, a marked journey's recording runs as a round's attempt does (`recordingCheckOf` in `journey-record.ts`): `copy:`'s command serves the product in the pod with `AFK_KIT_OUT` unset, so the kit records only the test's pages and never a browser the copy's sessions start; `base_url:`'s variable points at the copy; the pod takes `copy:`'s `memory` and `cpu`, and a timeout of three times the fast check's plus 35 minutes. Until then the recorder runs the fast check's own server, so a test that runs only against a copy, as AFK-10217's does, skips and records nothing.
+- **No journey change.** From the `hub` delivery that carried AFK-10901's change at 16:58 UTC on 27 Nov 2026, `journeyChanges` leaves the mark out of its entry comparison, as it does `waiting:`, so adding or removing it asks for no new recording.
+- **Older parsers refuse it.** A lander or hub older than AFK-10901's change refuses `replay:` (*a journey has test:, fast:, slow:, surfaces: and waiting:*), so a repo adds the mark only once the hub's release and the one before it carry the parser.

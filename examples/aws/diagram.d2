@@ -1,0 +1,392 @@
+# afk on AWS: what this sample builds, and the steps designed beyond it
+# (AFK-2147). The SVG beside this is what scripts/diagrams.sh renders from it;
+# render it again after a change.
+#
+# The look: white, in Catppuccin Latte, set in Geist. Colour marks only what a
+# box is: mauve for afk, peach for an AWS service, blue for what's outside
+# your AWS accounts, teal for people. Solid is built, and proven where the
+# README says; dashed is designed but not built, numbered by the step that
+# builds it. A step's todo draws its parts solid in the landing that builds
+# them.
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme-id: 0
+  }
+}
+
+classes: {
+  afk: {
+    shape: rectangle
+    width: 280
+    style: {fill: "#f3ebfe"; stroke: "#8839ef"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  cloud: {
+    shape: rectangle
+    width: 260
+    style: {fill: "#fff0e6"; stroke: "#fe640b"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  outside: {
+    shape: rectangle
+    width: 270
+    style: {fill: "#e9f0fe"; stroke: "#1e66f5"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  people: {
+    shape: rectangle
+    width: 250
+    style: {fill: "#e4f4f4"; stroke: "#179299"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  # A part designed but not built: its step's number leads its label.
+  afk-next: {
+    shape: rectangle
+    width: 280
+    style: {fill: "#ffffff"; stroke: "#8839ef"; stroke-width: 2; stroke-dash: 4; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  cloud-next: {
+    shape: rectangle
+    width: 260
+    style: {fill: "#ffffff"; stroke: "#fe640b"; stroke-width: 2; stroke-dash: 4; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  outside-next: {
+    shape: rectangle
+    width: 270
+    style: {fill: "#ffffff"; stroke: "#1e66f5"; stroke-width: 2; stroke-dash: 4; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  step: {
+    shape: rectangle
+    width: 230
+    style: {fill: "#ffffff"; stroke: "#9ca0b0"; stroke-width: 2; stroke-dash: 4; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  step-built: {
+    shape: rectangle
+    width: 230
+    style: {fill: "#e6e9ef"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  l1: {
+    style: {fill: "#eff1f5"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 12; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  l2: {
+    style: {fill: "#e6e9ef"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 10; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  l3: {
+    style: {fill: "#f6f7f9"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  plain: {
+    style: {fill: "#ffffff"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  grid: {
+    label: ""
+    style: {fill: transparent; stroke-width: 0}
+  }
+  hidden: {
+    style: {opacity: 0}
+  }
+  wire: {
+    style: {stroke: "#4c4f69"; stroke-width: 2; font-color: "#4c4f69"; font-size: 12}
+  }
+  wire-next: {
+    style: {stroke: "#4c4f69"; stroke-width: 2; stroke-dash: 4; font-color: "#4c4f69"; font-size: 12}
+  }
+}
+
+direction: down
+
+title: |md
+  # afk on AWS
+
+  A hub and a cell, each on EKS in an AWS account of its own, in networks you provide.
+  Solid is built; dashed is designed, not built yet: the numbered steps beneath.
+| {near: top-left}
+
+vars: {
+  d2-legend: {
+    a: afk {class: afk}
+    b: AWS service {class: cloud}
+    c: Outside your AWS accounts {class: outside}
+    d: People {class: people}
+    e: "Designed, not built yet" {class: step}
+  }
+}
+
+grid-rows: 3
+vertical-gap: 60
+
+outside: "" {
+  class: grid
+  grid-columns: 7
+  horizontal-gap: 40
+  idp: |md
+    **Your identity provider**&nbsp;&nbsp;<br/>Entra ID, Okta or any&nbsp;&nbsp;<br/>OIDC provider: your people&nbsp;&nbsp;<br/>and their groups&nbsp;&nbsp;
+  | {class: outside}
+  github: |md
+    **Your GitHub**&nbsp;&nbsp;<br/>only afk's App writes main&nbsp;&nbsp;
+  | {class: outside}
+  siem: |md
+    **Your SIEM and monitoring**&nbsp;&nbsp;<br/>the audit record and health&nbsp;&nbsp;<br/>metrics, as OpenTelemetry&nbsp;&nbsp;
+  | {class: outside}
+  releases: |md
+    **④ Signed releases**&nbsp;&nbsp;<br/>afk's images and charts,&nbsp;&nbsp;<br/>with SBOMs&nbsp;&nbsp;
+  | {class: outside-next}
+  registries: |md
+    **Public registries**&nbsp;&nbsp;<br/>npm, PyPI, container images:&nbsp;&nbsp;<br/>read only by your caches&nbsp;&nbsp;
+  | {class: outside}
+  claude: |md
+    **Anthropic**&nbsp;&nbsp;<br/>Claude, with an API key&nbsp;&nbsp;
+  | {class: outside}
+  bedrock: |md
+    **Amazon Bedrock**&nbsp;&nbsp;<br/>Claude, in the cell account,&nbsp;&nbsp;<br/>only through your VPC endpoints&nbsp;&nbsp;<br/>⑤ residency enforced&nbsp;&nbsp;
+  | {class: cloud}
+}
+
+middle: "" {
+  class: grid
+  grid-rows: 2
+  grid-columns: 3
+  horizontal-gap: 60
+  who: "" {
+    class: grid
+    grid-columns: 1
+    vertical-gap: 60
+    people: "People" {
+      class: plain
+      grid-columns: 1
+      members: |md
+        **Members**&nbsp;&nbsp;<br/>say what they want,&nbsp;&nbsp;<br/>and answer what is theirs&nbsp;&nbsp;
+      | {class: people}
+      approvers: |md
+        **Approvers**&nbsp;&nbsp;<br/>sign off production,&nbsp;&nbsp;<br/>policy and guardrails&nbsp;&nbsp;
+      | {class: people}
+      viewers: |md
+        **Viewers**&nbsp;&nbsp;<br/>read the board and its record&nbsp;&nbsp;
+      | {class: people}
+    }
+    operator: |md
+      **Operator**&nbsp;&nbsp;<br/>administers the two accounts&nbsp;&nbsp;
+    | {class: people}
+  }
+  hub_account: "Hub account · the board, its record and its secrets" {
+    class: l1
+    vpc: "Your VPC · private subnets" {
+      class: l2
+      eks: "EKS cluster" {
+        class: l3
+        grid-rows: 3
+        grid-columns: 3
+        server: |md
+          **Board server**&nbsp;&nbsp;<br/>leader and standby: the board,&nbsp;&nbsp;<br/>its git, the lander, and&nbsp;&nbsp;<br/>deliveries to both clusters&nbsp;&nbsp;
+        | {class: afk}
+        postgres: |md
+          **Postgres**&nbsp;&nbsp;<br/>the record, backed up to S3&nbsp;&nbsp;
+        | {class: afk}
+        door: |md
+          **Door**&nbsp;&nbsp;<br/>people by OIDC,&nbsp;&nbsp;<br/>cells by client certificate&nbsp;&nbsp;
+        | {class: afk}
+        openbao: |md
+          **OpenBao**&nbsp;&nbsp;<br/>secrets and the release key,&nbsp;&nbsp;<br/>unsealed by KMS&nbsp;&nbsp;
+        | {class: afk}
+        zot: |md
+          **Zot**&nbsp;&nbsp;<br/>afk's release and&nbsp;&nbsp;<br/>platform images&nbsp;&nbsp;
+        | {class: afk}
+        shells: |md
+          **Shells**&nbsp;&nbsp;<br/>a person's own terminal&nbsp;&nbsp;
+        | {class: afk}
+        terraform: |md
+          **Terraform job**&nbsp;&nbsp;<br/>infrastructure changes,&nbsp;&nbsp;<br/>by delivery&nbsp;&nbsp;
+        | {class: afk}
+        base: |md
+          **Cluster base**&nbsp;&nbsp;<br/>cert-manager, Envoy Gateway,&nbsp;&nbsp;<br/>the load balancer controller,&nbsp;&nbsp;<br/>the autoscaler&nbsp;&nbsp;
+        | {class: afk}
+      }
+    }
+    boot: "Made by the bootstrap, a person's own apply" {
+      class: l2
+      row: "" {
+        class: grid
+        grid-rows: 2
+        grid-columns: 3
+        kms: |md
+          **AWS KMS**&nbsp;&nbsp;<br/>OpenBao's seal, disks, state&nbsp;&nbsp;
+        | {class: cloud}
+        s3: |md
+          **Amazon S3**&nbsp;&nbsp;<br/>Terraform state, backups&nbsp;&nbsp;
+        | {class: cloud}
+        route53: |md
+          **Route 53**&nbsp;&nbsp;<br/>your zone, which outlives&nbsp;&nbsp;<br/>the cluster&nbsp;&nbsp;
+        | {class: cloud}
+        iam: |md
+          **IAM roles**&nbsp;&nbsp;<br/>each pinned to one part's&nbsp;&nbsp;<br/>service account&nbsp;&nbsp;
+        | {class: cloud}
+        budget: |md
+          **AWS Budgets**&nbsp;&nbsp;<br/>an alert on what&nbsp;&nbsp;<br/>the account spends&nbsp;&nbsp;
+        | {class: cloud}
+        pullthrough: |md
+          **ECR pull-through**&nbsp;&nbsp;<br/>every public image&nbsp;&nbsp;<br/>the hub's nodes run&nbsp;&nbsp;
+        | {class: cloud}
+      }
+    }
+    delivered: "Made by delivery, from the board" {
+      class: l2
+      row: "" {
+        class: grid
+        grid-rows: 3
+        grid-columns: 3
+        disks: |md
+          **EBS and EFS**&nbsp;&nbsp;<br/>disks, and the servers'&nbsp;&nbsp;<br/>shared home&nbsp;&nbsp;
+        | {class: cloud}
+        lb: |md
+          **Load balancer**&nbsp;&nbsp;<br/>the door's, internal,&nbsp;&nbsp;<br/>with a PrivateLink endpoint&nbsp;&nbsp;<br/>service for your cells&nbsp;&nbsp;
+        | {class: cloud}
+        endpoint: |md
+          **① VPC endpoint**&nbsp;&nbsp;<br/>Bedrock, for Check;&nbsp;&nbsp;<br/>built, its proof AFK-3804's&nbsp;&nbsp;
+        | {class: cloud-next}
+        logs: |md
+          **CloudWatch Logs**&nbsp;&nbsp;<br/>the cluster's control plane&nbsp;&nbsp;
+        | {class: cloud}
+        ops: |md
+          **⑥ Operator roles**&nbsp;&nbsp;<br/>through your SSO, with&nbsp;&nbsp;<br/>EKS access entries&nbsp;&nbsp;
+        | {class: cloud-next}
+        trail: |md
+          **⑥ CloudTrail**&nbsp;&nbsp;<br/>every operator act,&nbsp;&nbsp;<br/>to your SIEM&nbsp;&nbsp;
+        | {class: cloud-next}
+        ecr: |md
+          **④ Amazon ECR**&nbsp;&nbsp;<br/>afk's releases,&nbsp;&nbsp;<br/>signatures checked&nbsp;&nbsp;
+        | {class: cloud-next}
+      }
+    }
+    vpc -> boot {class: hidden}
+    boot -> delivered {class: hidden}
+  }
+  cell_account: "Cell account · where sessions, checks and builds run" {
+    class: l1
+    vpc: "Your VPC · private subnets" {
+      class: l2
+      eks: "EKS cluster" {
+        class: l3
+        grid-rows: 4
+        grid-columns: 3
+        agent: |md
+          **Cell agent**&nbsp;&nbsp;<br/>the cell's only link&nbsp;&nbsp;<br/>to its hub&nbsp;&nbsp;
+        | {class: afk}
+        zot: |md
+          **Zot**&nbsp;&nbsp;<br/>images, and mirrors of&nbsp;&nbsp;<br/>public registries, through&nbsp;&nbsp;<br/>your ECR&nbsp;&nbsp;
+        | {class: afk}
+        egress: |md
+          **Egress gateway**&nbsp;&nbsp;<br/>the only way out: allow-list,&nbsp;&nbsp;<br/>credential swap, request log&nbsp;&nbsp;
+        | {class: afk}
+        sessions: |md
+          **Session pods**&nbsp;&nbsp;<br/>one per session, holding&nbsp;&nbsp;<br/>no readable credential&nbsp;&nbsp;
+        | {class: afk}
+        checks: |md
+          **Check pods**&nbsp;&nbsp;<br/>the lander's checks,&nbsp;&nbsp;<br/>with no secrets&nbsp;&nbsp;
+        | {class: afk}
+        research: |md
+          **Research pods**&nbsp;&nbsp;<br/>the open web,&nbsp;&nbsp;<br/>and none of your data&nbsp;&nbsp;
+        | {class: afk}
+        buildkit: |md
+          **BuildKit**&nbsp;&nbsp;<br/>your products' images, and&nbsp;&nbsp;<br/>afk's release from your pin&nbsp;&nbsp;
+        | {class: afk}
+        envs: |md
+          **Environments**&nbsp;&nbsp;<br/>your products'&nbsp;&nbsp;<br/>integration and demo&nbsp;&nbsp;
+        | {class: afk}
+        base: |md
+          **Cell base**&nbsp;&nbsp;<br/>cert-manager, External&nbsp;&nbsp;<br/>Secrets, agent-sandbox,&nbsp;&nbsp;<br/>the autoscaler&nbsp;&nbsp;
+        | {class: afk}
+        sandbox: |md
+          **⑦ Sandboxed runtime**&nbsp;&nbsp;<br/>a VM of its own for each&nbsp;&nbsp;<br/>session's pod&nbsp;&nbsp;
+        | {class: afk-next}
+      }
+    }
+    boot: "Made by the bootstrap, a person's own apply" {
+      class: l2
+      row: "" {
+        class: grid
+        grid-rows: 2
+        grid-columns: 3
+        kms: |md
+          **AWS KMS**&nbsp;&nbsp;<br/>the cell's disks, and state&nbsp;&nbsp;
+        | {class: cloud}
+        s3: |md
+          **Amazon S3**&nbsp;&nbsp;<br/>Terraform state&nbsp;&nbsp;
+        | {class: cloud}
+        iam: |md
+          **IAM roles**&nbsp;&nbsp;<br/>EKS's own, and Bedrock's&nbsp;&nbsp;<br/>invoke-only user&nbsp;&nbsp;
+        | {class: cloud}
+        budget: |md
+          **AWS Budgets**&nbsp;&nbsp;<br/>an alert on what&nbsp;&nbsp;<br/>the account spends&nbsp;&nbsp;
+        | {class: cloud}
+        codeartifact: |md
+          **CodeArtifact**&nbsp;&nbsp;<br/>npm and PyPI packages,&nbsp;&nbsp;<br/>cached in your account&nbsp;&nbsp;
+        | {class: cloud}
+        pullthrough: |md
+          **ECR pull-through**&nbsp;&nbsp;<br/>public images, for the&nbsp;&nbsp;<br/>nodes and Zot&nbsp;&nbsp;
+        | {class: cloud}
+      }
+    }
+    delivered: "Made by delivery, from the board" {
+      class: l2
+      row: "" {
+        class: grid
+        grid-rows: 2
+        grid-columns: 3
+        disks: |md
+          **Amazon EBS**&nbsp;&nbsp;<br/>sessions' and builds' disks&nbsp;&nbsp;
+        | {class: cloud}
+        logs: |md
+          **CloudWatch Logs**&nbsp;&nbsp;<br/>the cluster's control plane&nbsp;&nbsp;
+        | {class: cloud}
+        endpoints: |md
+          **VPC endpoint**&nbsp;&nbsp;<br/>the hub's door at its names,&nbsp;&nbsp;<br/>through PrivateLink&nbsp;&nbsp;
+        | {class: cloud}
+        bedrock_endpoint: |md
+          **① VPC endpoint**&nbsp;&nbsp;<br/>Bedrock, for the gateway;&nbsp;&nbsp;<br/>built, its proof AFK-3804's&nbsp;&nbsp;
+        | {class: cloud-next}
+      }
+    }
+    vpc -> boot {class: hidden}
+    boot -> delivered {class: hidden}
+  }
+}
+
+target: "The target, step by step" {
+  class: plain
+  row: "" {
+    class: grid
+    grid-columns: 7
+    s1: |md
+      **① Closed network**&nbsp;&nbsp;<br/>PrivateLink to the hub,&nbsp;&nbsp;<br/>an internal load balancer,&nbsp;&nbsp;<br/>closed cluster APIs&nbsp;&nbsp;<br/>AFK-2148 · built&nbsp;&nbsp;<br/>Bedrock's endpoints: AFK-3804&nbsp;&nbsp;
+    | {class: step-built}
+    s2: |md
+      **② No public registry**&nbsp;&nbsp;<br/>packages and images&nbsp;&nbsp;<br/>through caches in&nbsp;&nbsp;<br/>your own account&nbsp;&nbsp;<br/>AFK-2149 · built&nbsp;&nbsp;
+    | {class: step-built}
+    s3: |md
+      **③ No stored model key**&nbsp;&nbsp;<br/>the gateway signs Bedrock&nbsp;&nbsp;<br/>calls through IAM Roles&nbsp;&nbsp;<br/>Anywhere, from your CA&nbsp;&nbsp;<br/>AFK-3804&nbsp;&nbsp;
+    | {class: step}
+    s4: |md
+      **④ Signed releases**&nbsp;&nbsp;<br/>pulled into your ECR,&nbsp;&nbsp;<br/>and checked before&nbsp;&nbsp;<br/>anything runs&nbsp;&nbsp;<br/>AFK-2154&nbsp;&nbsp;
+    | {class: step}
+    s5: |md
+      **⑤ Residency enforced**&nbsp;&nbsp;<br/>Check and every session's&nbsp;&nbsp;<br/>start refuse a model&nbsp;&nbsp;<br/>outside your residency&nbsp;&nbsp;<br/>AFK-2152 · built&nbsp;&nbsp;
+    | {class: step-built}
+    s6: |md
+      **⑥ Operator access**&nbsp;&nbsp;<br/>roles through your SSO,&nbsp;&nbsp;<br/>and every act&nbsp;&nbsp;<br/>in CloudTrail&nbsp;&nbsp;<br/>AFK-2150&nbsp;&nbsp;
+    | {class: step}
+    s7: |md
+      **⑦ Sandboxed pods**&nbsp;&nbsp;<br/>a VM of its own&nbsp;&nbsp;<br/>for each session's pod&nbsp;&nbsp;<br/>AFK-2151&nbsp;&nbsp;
+    | {class: step}
+  }
+}
+
+outside.idp <- middle.who.people: sign in {class: wire}
+outside.idp -> middle.hub_account.vpc.eks.door: OIDC {class: wire}
+outside.github <- middle.hub_account.vpc.eks.server {class: wire}
+outside.siem <- middle.hub_account.vpc.eks.server {class: wire}
+middle.hub_account.vpc.eks.door <- middle.cell_account.vpc.eks.agent: "dials out through PrivateLink, client certificate" {class: wire}
+outside.claude <- middle.cell_account.vpc.eks.egress {class: wire}
+middle.cell_account.vpc.eks.egress -> middle.cell_account.boot.row.codeartifact {class: wire}
+middle.cell_account.vpc.eks.zot -> middle.cell_account.boot.row.pullthrough {class: wire}
+outside.registries <- middle.cell_account.boot.row.codeartifact {class: wire}
+outside.registries <- middle.cell_account.boot.row.pullthrough {class: wire}
+outside.registries <- middle.hub_account.boot.row.pullthrough {class: wire}
+middle.cell_account.vpc.eks.egress -> outside.bedrock: "sessions' calls, through the VPC endpoint: not yet proven on AWS; AFK-3804" {class: wire-next}
+middle.who.operator -> middle.hub_account: administers {class: wire}

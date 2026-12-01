@@ -1,0 +1,1059 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* The app has one theme and it is dark, so the palette lives in `:root` with
+   no light counterpart. `<html class="dark">` exists only so the `dark:`
+   refinements the generated shadcn components carry actually apply. */
+@custom-variant dark (&:is(.dark *));
+
+/* Type scale. The desktop values are the app's originals; below `lg` — the
+   breakpoint every split already stacks at, and the one `isCompactViewport()`
+   draws — they step up to Apple's HIG Dynamic Type sizes (Body 17, Subhead 15,
+   Footnote 13, Caption 12). Utilities reference these vars rather than fixed
+   values, so the media query below is the only place mobile type is decided.
+
+   `--fs-sm` clearing 16px on mobile also stops iOS Safari zooming the page
+   whenever you focus the composer. */
+:root {
+  --fs-3xs: 0.625rem;
+  --fs-2xs: 0.6875rem;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-base: 1rem;
+  --fs-lg: 1.125rem;
+  --fs-xl: 1.25rem;
+  --fs-prose-h1: 1.15rem;
+  --fs-prose-h2: 1.05rem;
+  --fs-prose-h3: 1rem;
+
+  /* Palette. Catppuccin Mocha, extracted from the Catppuccin.catppuccin-vsc
+     VS Code extension (v3.19.0, `themes/mocha.json`) and named in shadcn's
+     vocabulary so the generated components in `components/ui` and hand-written
+     markup draw from one set of names.
+
+     The grey ramp follows the extension's own assignments rather than a
+     free reading of the palette. afk's chrome — the nav rail, the status bar,
+     the tab bar — is VS Code's chrome, which Mocha paints `crust`; panels and
+     menus are its sidebar and dropdowns, which are `mantle`; the card rows you
+     actually read are the editor field, which is `base`:
+
+       --background              crust    #11111b
+       --card/--popover          mantle   #181825
+       --secondary/--muted/      base     #1e1e2e
+         --accent
+       --border/--input          surface0 #313244
+
+     Note the two traps the shadcn naming leaves behind: `bg-muted` and
+     `bg-accent` paint #1e1e2e, which is neither muted text nor the brand.
+     Text is `text-muted-foreground` and the brand is `--primary`. */
+  --background: #11111b;
+  --foreground: #cdd6f4;
+  --card: #181825;
+  --card-foreground: #cdd6f4;
+  --popover: #181825;
+  --popover-foreground: #cdd6f4;
+  /* Mauve is the theme's own accent — 79 of mocha.json's 564 colour slots,
+     more than any other. Its companions come from the theme too:
+     `button.foreground` is crust, and `focusBorder` is mauve. */
+  --primary: #cba6f7;
+  --primary-foreground: #11111b;
+  --primary-soft: #cba6f722;
+  --secondary: #1e1e2e;
+  --secondary-foreground: #cdd6f4;
+  --muted: #1e1e2e;
+  --muted-foreground: #a6adc8;
+  --accent: #1e1e2e;
+  --accent-foreground: #cdd6f4;
+  --border: #313244;
+  --input: #313244;
+  --ring: #cba6f7;
+
+  /* The sidebar's own scale, which `components/ui/sidebar.tsx` draws from.
+     Every one of these is an alias, not a value: the nav is chrome sitting on
+     the app's ground, so it takes the ground's colours. Kept as separate names
+     only because the generated component asks for them by name — nothing here
+     introduces a colour the palette above does not already have. */
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: var(--muted);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+
+  /* Status scale. Four states, each with a foreground to sit on and a `-soft`
+     fill at 15% (hex `26`) for chips and banners. Every value is the colour
+     mocha.json gives that meaning: `editorError` is red, `editorWarning` is
+     peach — not yellow — `gitDecoration.addedResourceForeground` is green and
+     `editorInfo` is blue. */
+  --destructive: #f38ba8;
+  --destructive-foreground: #11111b;
+  --destructive-soft: #f38ba826;
+  --warning: #fab387;
+  --warning-foreground: #11111b;
+  --warning-soft: #fab38726;
+  --success: #a6e3a1;
+  --success-foreground: #11111b;
+  --success-soft: #a6e3a126;
+  --info: #89b4fa;
+  --info-foreground: #11111b;
+  --info-soft: #89b4fa26;
+  /* A `-soft` fill is translucent, so it shows whatever paints beneath it,
+     and on a washed row a badge's words fall below 4.5:1 (the failed
+     replay's red read 3.7:1 on the peach, AFK-3822). A badge on a row that
+     can wear a wash takes one of these instead: the `-soft` fill already
+     composited over `--background`, spelled opaque as the washes are, so it
+     paints exactly what the tint paints on the page's ground. */
+  --destructive-badge: #332330;
+  --warning-badge: #34292b;
+
+  /* A C4 view's outline for what is outside the product (AFK-3548): overlay0,
+     as `c4Colours()` in `Markdown.tsx` draws it, for Mermaid can't read a
+     variable. */
+  --c4-outside: #6c7086;
+
+  /* The three grounds a live session paints a todo card (AFK-79, AFK-266).
+     Liveness is the card's *background* — selection is its border — so the
+     two channels never have to be told apart.
+
+     Spelled opaque, and that is the whole point of them being named at all.
+     `bg-primary-soft` on a card composites over what is *behind* the card,
+     which is the column's crust ground and not the base the card is painted:
+     `#cba6f71a` over `#11111b` lands on `#242031`, within a hair of the
+     `#1e1e2e` it was supposed to differ from, and the bug is invisible until
+     two rows sit side by side. These are the composite already taken: mauve
+     14%, peach 18% and green 18% over `--secondary`.
+
+     Peach carries the higher alpha because a warm hue on this cool ground
+     reads weaker than mauve does at equal strength, and green is warm enough
+     to want the same. The three are the dial if the washes ever fail to
+     separate down a scrolling list.
+
+     Green is a session that has delivered and not been read yet (AFK-266) —
+     news rather than work, and the one wash here that is not asking for your
+     hand. It takes the status scale's own `--success`, which is what green
+     already means everywhere else in this app. */
+  --primary-wash: #36314a;
+  --warning-wash: #46393e;
+  --success-wash: #364143;
+
+  /* People's bubbles in a transcript (AFK-1323). Yours is mauve mixed solid
+     into crust at 25%, with `--foreground` on it (7.8:1): solid rather than
+     `--primary-soft`, because the tail overlaps the bubble's edge and a
+     see-through fill shows a seam there; not 20%, which sits almost on
+     `--primary-wash` and would borrow the working-row colour. Everyone
+     else's is surface0. Each `-quote` is the inset an answer bubble quotes
+     its question in. */
+  --bubble-mine: #403652;
+  --bubble-mine-quote: #2b2539;
+  --bubble-theirs: #313244;
+  --bubble-theirs-quote: #232332;
+
+  /* What a todo is, in five colours (AFK-69, the five since AFK-3404), worn
+     as the stroke of a kind's glyph (AFK-186) — full strength, with no fill
+     of its own. An ask's mark wears proof's teal too.
+
+     Three of them carry the same value as `--destructive`, `--success` and
+     `--info`, and still get their own names: a defect is not an error state, and
+     a future move of the status scale must not drag the kinds along with it.
+
+     Mauve and peach are excluded, and that is the whole colour argument. The
+     master row already speaks two colours — a mauve wash for a working
+     session, a peach one for one that needs you — and a kind must never be
+     mistaken for either. Lavender goes with mauve, because at 11px they are
+     one colour. What is left is red, green, teal, yellow and blue, and the
+     five kinds spread across them with no two adjacent hues. */
+  --kind-feature: #a6e3a1;
+  --kind-defect: #f38ba8;
+  --kind-debt: #f9e2af;
+  --kind-proof: #94e2d5;
+  --kind-research: #89b4fa;
+
+  /* Who a person is, in eight colours (AFK-1036, the multi-user design): the
+     fill of their avatar, and their name above a message. Picked from the
+     person's id (`person-colour.ts`), so it is the same on every screen and
+     every device, and nobody chooses it. Mocha's accents that carry no state:
+     not mauve (working, and the brand), peach (needs you), red, green or blue
+     (the status scale). Colour has so far been spent only on state; this is
+     the one departure, on the user's call (15 Oct 2026). Every fill carries
+     crust ink. */
+  --person-lavender: #b4befe;
+  --person-sky: #89dceb;
+  --person-flamingo: #f2cdcd;
+  --person-pink: #f5c2e7;
+  --person-teal: #94e2d5;
+  --person-sapphire: #74c7ec;
+  --person-rosewater: #f5e0dc;
+  --person-yellow: #f9e2af;
+  --person-foreground: #11111b;
+
+  /* Which epic a piece of work is in, in twelve colours (AFK-617, ADR 0053):
+     the ring an epic's pill takes its fill and its ink from. The colour is
+     assigned once, stored on the epic by name (`epic-colour.ts`), and changed
+     only by a person recolouring it — never derived from the ref.
+
+     Off Catppuccin on purpose, the way Jira's epic lozenges are. The six light
+     fills are Mocha's and carry crust; five hold the kinds' values and still
+     get names of their own, for the reason the kinds do not borrow the status
+     scale: a future move of one must not drag the other. The six deep fills
+     are not Mocha's and carry white. Light and deep alternate in ring order,
+     so epics made one after another differ in lightness as well as hue. Every
+     pair clears 4.5:1 at 11px; olive and orange are the tightest (about 4.7
+     and 4.9), so neither may lighten. Peach and mauve stay out, since a card
+     already speaks them for needs-you and working. The pill is solid, where a
+     kind is a stroke, so the two registers part by weight. */
+  --pill-red: #f38ba8;
+  --pill-red-foreground: #11111b;
+  --pill-petrol: #1d6e7e;
+  --pill-petrol-foreground: #ffffff;
+  --pill-yellow: #f9e2af;
+  --pill-yellow-foreground: #11111b;
+  --pill-indigo: #4a52b0;
+  --pill-indigo-foreground: #ffffff;
+  --pill-green: #a6e3a1;
+  --pill-green-foreground: #11111b;
+  --pill-orange: #b5561e;
+  --pill-orange-foreground: #ffffff;
+  --pill-blue: #89b4fa;
+  --pill-blue-foreground: #11111b;
+  --pill-olive: #6b7a1f;
+  --pill-olive-foreground: #ffffff;
+  --pill-pink: #f5c2e7;
+  --pill-pink-foreground: #11111b;
+  --pill-slate: #52677d;
+  --pill-slate-foreground: #ffffff;
+  --pill-teal: #94e2d5;
+  --pill-teal-foreground: #11111b;
+  --pill-purple: #7a3fa8;
+  --pill-purple-foreground: #ffffff;
+
+  /* The 16 ANSI slots a shell can ask for, so the terminal drawer prints in
+     the same palette the app is painted in (AFK-295). These are Catppuccin's
+     own published `ansiColors` mapping for Mocha, taken whole and unaltered —
+     the point of not choosing them here is that a reader can check them
+     against the theme instead of against somebody's taste.
+
+     Aliased to nothing, for the reason the kinds and the pills are not: six
+     of them carry the same value as `--destructive`, `--success`, `--pill-yellow`,
+     `--info`, `--pill-pink` and `--pill-teal`, and a move of the status scale must
+     never recolour somebody's `ls`. ANSI red is not an error state — it is
+     whatever the program printing it meant by red.
+
+     Black and white are the greys either side of the ramp rather than black
+     and white: surface1 and surface2 below, subtext0 and subtext1 above. A
+     shell printing in ANSI black on crust would otherwise print in the dark.
+
+     The bright eight are genuinely different colours from the normal eight,
+     which is what an agnoster prompt and `ls -G` use them for.
+
+     `TerminalView.tsx` reads these with `getPropertyValue`, the way it
+     already reads the ground, the text and the caret, and leaves a slot at
+     xterm's own default where the token is missing — so this is the only
+     copy, and AGENTS.md's list of places the palette escapes CSS does not
+     grow. They are deliberately absent from `@theme inline` below: no markup
+     wears them, and a `bg-term-red` would be exactly the borrowing the
+     second paragraph forbids. */
+  --term-black: #45475a;
+  --term-red: #f38ba8;
+  --term-green: #a6e3a1;
+  --term-yellow: #f9e2af;
+  --term-blue: #89b4fa;
+  --term-magenta: #f5c2e7;
+  --term-cyan: #94e2d5;
+  --term-white: #a6adc8;
+  --term-bright-black: #585b70;
+  --term-bright-red: #f37799;
+  --term-bright-green: #89d88b;
+  --term-bright-yellow: #ebd391;
+  --term-bright-blue: #74a8fc;
+  --term-bright-magenta: #f2aede;
+  --term-bright-cyan: #6bd7ca;
+  --term-bright-white: #bac2de;
+
+  /* `--radius` feeds the shadcn components; the scale below it is pinned to
+     Tailwind's own defaults so the app's 98 `rounded-lg`s did not all shift
+     when shadcn's 0.625rem arrived. */
+  --radius: 0.5rem;
+}
+
+@media (max-width: 1023.98px) {
+  :root {
+    --fs-3xs: 0.75rem;
+    --fs-2xs: 0.8125rem;
+    --fs-xs: 0.9375rem;
+    --fs-sm: 1.0625rem;
+    --fs-base: 1.0625rem;
+    --fs-lg: 1.25rem;
+    --fs-xl: 1.375rem;
+    --fs-prose-h1: 1.375rem;
+    --fs-prose-h2: 1.1875rem;
+    --fs-prose-h3: 1.0625rem;
+  }
+}
+
+@theme inline {
+  /* `2xs`/`3xs` are ours; Tailwind's scale stops at `xs`. Neither declares a
+     companion `--line-height`, because the arbitrary 11px/10px values they
+     replace never set one either — those rows inherit their parent's leading
+     and must keep doing so. The tiers Tailwind does ship keep its unitless
+     line-height ratios, which track font-size on their own. */
+  --text-3xs: var(--fs-3xs);
+  --text-2xs: var(--fs-2xs);
+  --text-xs: var(--fs-xs);
+  --text-sm: var(--fs-sm);
+  --text-base: var(--fs-base);
+  --text-lg: var(--fs-lg);
+  --text-xl: var(--fs-xl);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-destructive-badge: var(--destructive-badge);
+  --color-warning-badge: var(--warning-badge);
+  --color-primary-wash: var(--primary-wash);
+  --color-warning-wash: var(--warning-wash);
+  --color-success-wash: var(--success-wash);
+
+  --color-person-lavender: var(--person-lavender);
+  --color-person-sky: var(--person-sky);
+  --color-person-flamingo: var(--person-flamingo);
+  --color-person-pink: var(--person-pink);
+  --color-person-teal: var(--person-teal);
+  --color-person-sapphire: var(--person-sapphire);
+  --color-person-rosewater: var(--person-rosewater);
+  --color-person-yellow: var(--person-yellow);
+  --color-person-foreground: var(--person-foreground);
+  --color-kind-feature: var(--kind-feature);
+  --color-kind-defect: var(--kind-defect);
+  --color-kind-debt: var(--kind-debt);
+  --color-kind-proof: var(--kind-proof);
+  --color-kind-research: var(--kind-research);
+
+  --color-pill-red: var(--pill-red);
+  --color-pill-red-foreground: var(--pill-red-foreground);
+  --color-pill-petrol: var(--pill-petrol);
+  --color-pill-petrol-foreground: var(--pill-petrol-foreground);
+  --color-pill-yellow: var(--pill-yellow);
+  --color-pill-yellow-foreground: var(--pill-yellow-foreground);
+  --color-pill-indigo: var(--pill-indigo);
+  --color-pill-indigo-foreground: var(--pill-indigo-foreground);
+  --color-pill-green: var(--pill-green);
+  --color-pill-green-foreground: var(--pill-green-foreground);
+  --color-pill-orange: var(--pill-orange);
+  --color-pill-orange-foreground: var(--pill-orange-foreground);
+  --color-pill-blue: var(--pill-blue);
+  --color-pill-blue-foreground: var(--pill-blue-foreground);
+  --color-pill-olive: var(--pill-olive);
+  --color-pill-olive-foreground: var(--pill-olive-foreground);
+  --color-pill-pink: var(--pill-pink);
+  --color-pill-pink-foreground: var(--pill-pink-foreground);
+  --color-pill-slate: var(--pill-slate);
+  --color-pill-slate-foreground: var(--pill-slate-foreground);
+  --color-pill-teal: var(--pill-teal);
+  --color-pill-teal-foreground: var(--pill-teal-foreground);
+  --color-pill-purple: var(--pill-purple);
+  --color-pill-purple-foreground: var(--pill-purple-foreground);
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+
+  /* Tailwind's stock radii, restated because shadcn's components derive theirs
+     from `--radius` and would otherwise define the scale for everyone. */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+}
+
+html {
+  height: 100%;
+}
+
+/* Dynamic viewport: the app is a fixed-height shell, so it must track the
+   browser chrome that grows and shrinks as you scroll on a phone. `100%`
+   resolves to the large viewport on iOS Safari and hides the bottom of the
+   app (the session composer, the nav bar) behind the toolbar. */
+body {
+  height: 100dvh;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+/* Minimal markdown styling for card bodies and assistant messages */
+.prose-doc {
+  line-height: 1.55;
+  /* Prose written by and for agents is full of tokens with no break
+     opportunity in them — `packages/contracts/schema/sync.schema.json:279`,
+     a flag, a uuid — and a phone column is 350px. Without this the token
+     simply overhangs: on a real transcript that path renders 411px wide and
+     ends 95px past the viewport, taking the whole column with it.
+
+     `anywhere` rather than `break-word` because only `anywhere` also shrinks
+     the element's min-content width. `break-word` lets the text wrap but
+     still reports the unbroken token as the minimum, so a flex or grid
+     parent — which is what the transcript rows and the todo cards are —
+     sizes itself to the token and overflows anyway.
+
+     Neither self-scrolling box is affected. `pre` is `white-space: pre`, on
+     which `overflow-wrap` has nothing to act, so fenced code keeps its lines
+     and its `overflow-x`. Table cells would inherit it, so they opt out
+     explicitly below — a table's columns are structure in the same way a
+     code block's lines are, and it has its own `overflow-x` to scroll in. */
+  overflow-wrap: anywhere;
+}
+.prose-doc h1,
+.prose-doc h2,
+.prose-doc h3 {
+  font-weight: 600;
+  margin: 0.8em 0 0.35em;
+}
+.prose-doc h1 { font-size: var(--fs-prose-h1); }
+.prose-doc h2 { font-size: var(--fs-prose-h2); }
+.prose-doc h3 { font-size: var(--fs-prose-h3); }
+.prose-doc p { margin: 0.45em 0; }
+.prose-doc ul,
+.prose-doc ol {
+  margin: 0.45em 0;
+  padding-left: 1.4em;
+}
+.prose-doc ul { list-style: disc; }
+.prose-doc ol { list-style: decimal; }
+.prose-doc code,
+.prose-inline code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.85em;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.prose-doc pre {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.7em 0.9em;
+  overflow-x: auto;
+  margin: 0.6em 0;
+}
+.prose-doc pre code {
+  background: none;
+  border: none;
+  padding: 0;
+}
+/* A fenced block with Copy beside it (AFK-10864): the frame is the wrapper's,
+   so the block scrolls under its own edge and never under the press. */
+.prose-doc .code-block {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0.6em 0;
+}
+.prose-doc .code-block > pre {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  border: none;
+  border-radius: 7px;
+  background: none;
+}
+.prose-doc a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+/* A ref in prose (AFK-1835), and in afk's own lines and people's messages
+   (`RefText`, AFK-1839): a quiet pill holding the icon for what it names
+   and the ref, so the icon is plainly part of it. An inline block, so the two
+   never wrap apart; 18px tall in a 22px line at 14px body and 22px in 27px at
+   17px, so a paragraph full of refs keeps its spacing. No underline: the pill
+   says it is a link. The icon is `.ref-icon-inline` at 1.1em, below. Its
+   slot is kept, empty, until the page knows what the ref names. Unlinked,
+   inside a row that navigates (AFK-80), it takes the row's colour and no
+   hover of its own: the row is the link. */
+.ref-pill,
+.prose-doc a.ref-pill {
+  display: inline-block;
+  white-space: nowrap;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.86em;
+  line-height: 1.5;
+  padding: 0 0.4em 0 0.32em;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  color: var(--primary);
+  text-decoration: none;
+}
+span.ref-pill {
+  color: inherit;
+}
+a.ref-pill:hover,
+a.ref-pill[data-popup-open] {
+  background: var(--border);
+}
+/* A ref on a line holding no words of its own, such as a table's cell of
+   refs and commas, is a control (AFK-2089): below lg its box is 44pt tall,
+   and its fill, moved to ::before, stays the pill it was. Its line grows by
+   it, since a cell's padding is too little to give back without two rows'
+   targets overlapping. Only a phone's: from lg it is the pill above. */
+@media (max-width: 1023.98px) {
+  .ref-pill-alone,
+  .prose-doc a.ref-pill-alone {
+    position: relative;
+    isolation: isolate;
+    padding-block: calc((44px - 1.5em) / 2);
+    min-height: 44px;
+    background: none;
+  }
+  .ref-pill-alone::before {
+    content: "";
+    position: absolute;
+    inset: calc((44px - 1.5em) / 2) 0;
+    z-index: -1;
+    border-radius: 0.4em;
+    background: color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  a.ref-pill-alone:hover,
+  a.ref-pill-alone[data-popup-open] {
+    background: none;
+  }
+  a.ref-pill-alone:hover::before,
+  a.ref-pill-alone[data-popup-open]::before {
+    background: var(--border);
+  }
+}
+/* A ref's icon in the text's flow (AFK-2534), its centre on the middle of
+   the ref's capitals, Geist's and Geist Mono's both 0.71em tall. Its box is
+   an inline-block with overflow hidden, so its baseline is its bottom edge,
+   and it drops below the text's baseline by half of what it is taller than
+   the capitals. The drop and the size are whole pixels: the text's baseline
+   is rounded when it is painted, and the box with it only while the box is a
+   whole number of pixels from it. With `1.1em` and `-0.2em` as they were, a
+   line at the wrong fraction of a pixel drew the ref 1px lower than its icon
+   in Chromium, and in Safari at a pixel ratio of 1. Rounded so, the size
+   lands within half a pixel of `--ref-icon-size` and the centre within a
+   quarter of a pixel of the capitals' middle. */
+.ref-pill .ref-icon,
+.ref-icon-inline {
+  --ref-icon-drop: round(calc((var(--ref-icon-size, 1.1em) - 0.71em) / 2), 1px);
+  display: inline-block;
+  width: round(calc(0.71em + 2 * var(--ref-icon-drop)), 1px);
+  height: round(calc(0.71em + 2 * var(--ref-icon-drop)), 1px);
+  vertical-align: calc(-1 * var(--ref-icon-drop));
+  overflow: hidden;
+}
+.ref-pill .ref-icon {
+  margin-right: 0.3em;
+}
+.prose-doc blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.8em;
+  color: var(--muted-foreground);
+  margin: 0.6em 0;
+}
+/* A table scrolls in its wrapper (`TableRenderer` in `Markdown.tsx`), which
+   takes keyboard focus while it does (AFK-2225); the table keeps its own
+   display, so it stays a table to a screen reader. */
+.prose-doc .table-scroll {
+  margin: 0.6em 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.prose-doc table {
+  border-collapse: collapse;
+}
+.prose-doc th,
+.prose-doc td {
+  border: 1px solid var(--border);
+  padding: 0.35em 0.7em;
+  text-align: left;
+  /* Opting out of the block's `overflow-wrap: anywhere`: the table's
+     wrapper above scrolls, so a long cell widens its column rather than
+     shattering it. */
+  overflow-wrap: normal;
+}
+.prose-doc th {
+  background: var(--secondary);
+  font-weight: 600;
+}
+.prose-doc tbody tr:nth-child(even) {
+  background: var(--card);
+}
+.prose-doc del {
+  color: var(--muted-foreground);
+}
+
+/* An image in prose — a stored `asset:` reference, and an external
+   `![](https://…)` for free. Without a rule an image renders at its natural
+   size and blows straight through a 302px todo pane.
+
+   `width: auto` is load-bearing: an image narrower than the column renders at
+   its own size (a 640px diagram in a 768px doc column stays 640px) and a wider
+   one shrinks to fit. It never grows to fill. The 384px ceiling only bites on
+   portrait — a 16:10 grab is 305px in a 536px todo pane — which is exactly the
+   phone screenshot this feature exists for.
+
+   Left-aligned with the prose, because afk centres nothing else in a text
+   column, and on `--background` so a transparent PNG has a ground. */
+.prose-doc img {
+  display: block;
+  max-width: 100%;
+  max-height: 24rem;
+  width: auto;
+  height: auto;
+  margin: 0.6em 0; /* matches .prose-doc pre */
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  cursor: zoom-in;
+}
+.prose-doc img:hover {
+  border-color: var(--muted-foreground);
+}
+
+/* The button an `asset:` image sits in, so Tab reaches it and Enter or Space
+   opens it (AFK-5021). It takes over the image's margin and draws nothing of
+   its own, so the image looks as it did when it was the click target; only
+   its focus ring is new. */
+.prose-doc .asset-image {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.6em 0; /* the image's own, above */
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+.prose-doc .asset-image > img {
+  margin: 0;
+}
+
+/* A stored file that is not an image: a chip at prose scale rather than the
+   composer's 24px tray size, whose click hands the file over.
+
+   Here rather than in Tailwind utilities on the element because the chip is an
+   `<a>`, and `.prose-doc a` above — mauve and underlined — outranks any single
+   utility class it could carry. Both glyphs and the size are `flex-shrink: 0`;
+   only the name truncates. */
+.prose-doc .asset-chip {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  gap: 8px;
+  margin: 0.45em 0;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--secondary);
+  color: var(--foreground);
+  text-decoration: none;
+}
+.prose-doc .asset-chip:hover {
+  border-color: var(--muted-foreground);
+}
+/* Below `lg` it is a 44pt target like every other control in the app. */
+@media (max-width: 1023.98px) {
+  .prose-doc .asset-chip {
+    height: 44px;
+    padding: 0 12px;
+    gap: 10px;
+    font-size: 15px;
+  }
+}
+/* Bytes gone. Deliberately not destructive-red: a missing file is a fact, not
+   something you did — and one broken state serves images and files alike, so
+   that there are not two. */
+.prose-doc .asset-chip-missing {
+  border-style: dashed;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+.prose-doc .asset-chip-missing:hover {
+  border-color: var(--border);
+}
+
+/* A `design:` link (AFK-846): the board's still over its title and version,
+   at prose scale. Its own class for the reason the asset chip has one —
+   `.prose-doc a` would otherwise make the whole card mauve and underlined. */
+.prose-doc .design-card {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, 22rem);
+  margin: 0.6em 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--secondary);
+  color: var(--foreground);
+  text-decoration: none;
+  vertical-align: top;
+}
+/* A phone board's card is as wide as a phone reads, not as wide as prose. */
+.prose-doc .design-card-narrow {
+  width: min(100%, 13rem);
+}
+.prose-doc .design-card-narrow .design-still {
+  max-height: 24rem;
+}
+.prose-doc .design-card:hover {
+  border-color: var(--muted-foreground);
+}
+.prose-doc .design-card .design-still {
+  margin: 0;
+  max-height: 16rem;
+}
+/* A `design:` link inside a sentence (AFK-2643) is a prose link, coloured
+   by `.prose-doc a`; one that is gone reads as missing, as the card's chip
+   does: muted, with a dashed underline. Its hover card's still is held to a
+   preview's height and cropped from the top. */
+.prose-doc .design-link-missing {
+  color: var(--muted-foreground);
+  text-decoration: underline dashed;
+}
+.design-preview-still {
+  max-height: 16rem;
+}
+.design-card-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 2px 2px;
+  min-width: 0;
+}
+.design-card-title {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.design-card-meta {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+/* A still is a picture of a page, so it keeps the page's own background and
+   is cropped from the top where it is taller than its box. */
+.design-still {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+  max-height: 16rem;
+}
+.design-still-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  background: var(--background);
+  border-style: dashed;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+/* A pinned design's still where a question card or a slide shows its picture
+   (AFK-848): at its own proportions, a thumbnail on a card and up to half the
+   screen on the stage. */
+.design-still.design-still-card {
+  width: auto;
+  max-width: 100%;
+  max-height: 9rem;
+}
+.design-still.design-still-stage {
+  width: auto;
+  max-width: 100%;
+  max-height: 50vh;
+}
+
+/* Two mermaid markers carry hardcoded presentation attributes in `<defs>` —
+   `fill="white"` on the erDiagram cardinality circles, `stroke="black"` on the
+   sequence stick arrowheads — and no `themeVariable` reaches either, so a
+   black arrowhead would simply be invisible on this ground. The values match
+   `MERMAID_CONFIG` in `Markdown.tsx`: base for the hollow marker, `lineColor`
+   for the stroke. */
+.mermaid-diagram marker circle[fill="white"] {
+  fill: #1e1e2e;
+}
+.mermaid-diagram marker path[stroke="black"] {
+  stroke: #7f849c;
+}
+/* C4 (AFK-2427) draws its lines, their labels and its boundaries in a
+   hardcoded #444444, dark grey on this ground, and its arrowheads black, and
+   no setting reaches them. Only the default is lifted, so a line or label a
+   change marks green or peach (`UpdateRelStyle`) keeps its colour: lines to
+   `lineColor` (overlay1), their labels and boundary names to subtext1, which
+   clears the UX standard's 4.5:1 on base, and boundaries to overlay0. */
+.mermaid-diagram svg[aria-roledescription="c4"] line[stroke="#444444"],
+.mermaid-diagram svg[aria-roledescription="c4"] path[stroke="#444444"] {
+  stroke: #7f849c;
+}
+.mermaid-diagram svg[aria-roledescription="c4"] text[fill="#444444"] {
+  fill: #bac2de;
+}
+.mermaid-diagram svg[aria-roledescription="c4"] rect[stroke="#444444"] {
+  stroke: #6c7086;
+}
+.mermaid-diagram svg[aria-roledescription="c4"] marker path:not([fill]) {
+  fill: #7f849c;
+}
+/* A client's landscape (AFK-2433) makes each relationship's line and label
+   one button: a wide transparent stroke takes the pointer, and hover or
+   keyboard focus draws the line and its label in mauve (--primary). */
+.mermaid-diagram .landscape-rel {
+  cursor: pointer;
+  outline: none;
+}
+.mermaid-diagram .landscape-rel .landscape-hit {
+  pointer-events: stroke;
+}
+.mermaid-diagram .landscape-rel:is(:hover, :focus-visible) :is(line, path):not(.landscape-hit) {
+  stroke: #cba6f7;
+  stroke-width: 2;
+}
+.mermaid-diagram .landscape-rel:is(:hover, :focus-visible) text {
+  fill: #cba6f7;
+}
+.mermaid-diagram .landscape-rel:focus-visible text {
+  text-decoration: underline;
+}
+/* A C4 view's parts are buttons (AFK-3548): the chosen part, and the part
+   keyboard focus is on, wear a mauve ring (--primary) drawn just outside its
+   shape, which `C4Frame` adds to each part hidden. */
+.mermaid-diagram .c4-part {
+  cursor: pointer;
+  outline: none;
+}
+.mermaid-diagram .c4-part .c4-ring {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 3;
+  pointer-events: none;
+}
+.mermaid-diagram .c4-part:is(.c4-chosen, :focus-visible) .c4-ring {
+  visibility: visible;
+}
+
+/* ---- Claude Code chat panel (aligned with the VSCode extension webview) ----
+   The extension draws its transcript as a timeline: a 30px gutter, a 7px
+   status dot per row and a 1px connector line joining consecutive rows. */
+.cc-row {
+  position: relative;
+  padding: 8px 0 8px 30px;
+}
+/* An afk-tool call a shell command made, drawn inside that Bash row (AFK-8206). */
+.cc-row.cc-in-shell {
+  padding-left: 46px;
+}
+.cc-row::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  top: 15px;
+  left: 9px;
+  background: var(--muted-foreground);
+}
+.cc-row::after {
+  content: "";
+  position: absolute;
+  width: 1px;
+  left: 12px;
+  top: 0;
+  bottom: 0;
+  background: var(--border);
+}
+.cc-group .cc-row:first-child::after {
+  top: 18px;
+}
+.cc-group .cc-row:last-child::after {
+  bottom: auto;
+  height: 18px;
+}
+.cc-group .cc-row:only-child::after {
+  display: none;
+}
+/* Offscreen rows skip layout and paint (AFK-730): a transcript of thousands
+   of rows lays out the few you can see. Per row, never per group, since one
+   estimate for a turn of hundreds of tool calls would put the scrollbar
+   nowhere near where it ends up; `auto` keeps each row's last real height
+   once it has been seen. Everything a row pops out (previews, menus) is
+   portalled, so the paint containment this brings clips nothing.
+   Only where the browser anchors scrolling (AFK-1823). A row that comes into
+   view grows from its 36px placeholder, and scrolling up that growth lands
+   above what you are reading: scroll anchoring moves the scroll position to
+   match, and without it the text jumps down the screen. Safari 26.5 has none,
+   and scrollTop written from script is lost while iOS scrolls a touch on its
+   own thread, so Safari lays out every row until it ships anchoring. */
+@supports (overflow-anchor: auto) {
+  .cc-transcript > :not(.cc-group),
+  .cc-group > .cc-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 36px;
+  }
+}
+/* The extension hardcodes these; afk takes them from its own status scale so
+   the transcript's dots stay in the palette the rest of the app is in. */
+.cc-dot-success::before { background: var(--success); }
+.cc-dot-failure::before { background: var(--destructive); }
+.cc-dot-warning::before { background: var(--warning); }
+.cc-dot-progress::before { animation: cc-blink 1s linear infinite; }
+@keyframes cc-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+/* People's messages are bubbles (AFK-1038, on the user's call: a departure
+   from the extension's look, for people's words only). Yours on the right in
+   dark mauve, everyone else's on the left on surface0 (AFK-1323); the last of
+   a run has a tail, drawn as the bubble's own colour with the page's cut out
+   of it. A person's answer to a question quotes it in an inset at the top. */
+.bub {
+  position: relative;
+  border-radius: 18px;
+  padding: 6px 12px;
+  max-width: min(75%, 560px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bub-mine {
+  --bub-quote: var(--bubble-mine-quote);
+  background: var(--bubble-mine);
+  color: var(--foreground);
+}
+.bub-theirs {
+  --bub-quote: var(--bubble-theirs-quote);
+  background: var(--bubble-theirs);
+  color: var(--foreground);
+}
+.bub-quote {
+  display: block;
+  margin: 0 -6px 4px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: var(--bub-quote);
+}
+.bub-tail::before,
+.bub-tail::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  height: 18px;
+}
+.bub-mine.bub-tail::before {
+  right: -7px;
+  width: 18px;
+  background: var(--bubble-mine);
+  border-bottom-left-radius: 14px 12px;
+}
+.bub-mine.bub-tail::after {
+  right: -10px;
+  width: 10px;
+  background: var(--background);
+  border-bottom-left-radius: 10px;
+}
+.bub-theirs.bub-tail::before {
+  left: -7px;
+  width: 18px;
+  background: var(--bubble-theirs);
+  border-bottom-right-radius: 14px 12px;
+}
+.bub-theirs.bub-tail::after {
+  left: -10px;
+  width: 10px;
+  background: var(--background);
+  border-bottom-right-radius: 10px;
+}
+
+/* Tool output clipping: hard 60px cap with a mask fade from 50→60px. */
+.cc-clip {
+  max-height: 60px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 50px, transparent 60px);
+  mask-image: linear-gradient(to bottom, #000 50px, transparent 60px);
+}
+
+/* A design's note (AFK-926): markdown, since an imported canvas's sticky is a
+   heading line, paragraphs and bullets, but in the page's small muted note
+   style, so a one-line note sits exactly where its plain text used to. */
+.design-note .prose-doc > :first-child { margin-top: 0; }
+.design-note .prose-doc > :last-child { margin-bottom: 0; }
+.design-note .prose-doc h1,
+.design-note .prose-doc h2,
+.design-note .prose-doc h3 {
+  font-size: inherit;
+  color: var(--foreground);
+}
+
+/* Tighter assistant-message paragraphs, matching the webview markdown. */
+.cc-md .prose-doc p {
+  margin: 0.1em 0 0.2em;
+}
+
+.cc-chevron {
+  transition: transform 0.15s;
+}
+details[open] > summary .cc-chevron {
+  transform: rotate(90deg);
+}
+
+/* Composer focus ring: accent border + 3px soft glow, like the extension. */
+.cc-composer:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+/* Below `lg` a tool row is its header line, and the detail beneath it — the
+   IN/OUT bodies, an Edit's diff, a TodoWrite's list — is what you tap the row
+   for. Only this media query honours the collapsed state, so desktop renders
+   exactly as it always has: no hydration flicker, no JS media query. */
+@media (max-width: 1023.98px) {
+  [data-cc-detail]:not([data-cc-open]) {
+    display: none;
+  }
+}
+.cc-toggle[aria-expanded="true"] .cc-chevron {
+  transform: rotate(90deg);
+}

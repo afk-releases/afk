@@ -1,0 +1,575 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { ScopeRole } from "./domain/delivery-chains";
+import type { RoleScope } from "./domain/jobs";
+import { API_ROUTES, decide, PAGES, PERSON_ONLY_ROUTES, ruleFor, type Lookups, type Rule, type Thing } from "./route-manifest";
+import type { Sight } from "./sight";
+
+const APP = join(__dirname, "..", "app");
+
+function walk(dir: string, name: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const path = join(dir, entry);
+    if (statSync(path).isDirectory()) return walk(path, name);
+    return entry === name ? [path] : [];
+  });
+}
+
+/** A file's route as the manifest names it: `src/app/api/products/[id]/route.ts` is `/api/products/[id]`. */
+function routeOf(file: string): string {
+  const rel = relative(APP, file).split(sep).slice(0, -1).join("/");
+  return `/${rel}`.replace(/\/$/, "") || "/";
+}
+
+const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+
+function methodsOf(source: string): string[] {
+  return METHODS.filter((m) => new RegExp(`export\\s+(const|async\\s+function|function)\\s+${m}\\b`).test(source));
+}
+
+/**
+ * The routes whose answer is neither "scope" nor "cut" today (AFK-2033), by
+ * the open todo that ends each leak and the fields it sits in. Each leak's
+ * Do gives its route the value its fix makes true and takes it off.
+ */
+const KNOWN_LEAKS: Record<string, { leaks: string; at: string[] }> = {};
+
+/** A source with its comments blanked and its strings kept, so a comment saying `sightFrom(` is no cut. */
+function withoutComments(src: string): string {
+  let out = "";
+  let i = 0;
+  while (i < src.length) {
+    const [c, n] = [src[i], src[i + 1]];
+    if (c === "/" && n === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+    } else if (c === "/" && n === "*") {
+      const end = src.indexOf("*/", i + 2);
+      i = end < 0 ? src.length : end + 2;
+      out += " ";
+    } else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c) j += src[j] === "\\" ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+const STATEMENT = /^(?:export\s+)?(?:async\s+function|function|const|let|type|interface|class)\s+(\w+)/gm;
+
+/**
+ * What a route's GET runs, as written (AFK-2033): its export, and any
+ * module-level `readRoute` it is or wraps, as `/api/status`'s GET wraps the
+ * one above it. Never the whole file, so a helper's cut counts only where the
+ * GET hands it the sight, and a POST's `sightFrom(` isn't the GET's.
+ */
+function getSource(file: string): string {
+  const src = withoutComments(file);
+  const starts = [...src.matchAll(STATEMENT)].map((m) => ({ name: m[1], at: m.index! }));
+  const all = new Map(starts.map((s, k) => [s.name, src.slice(s.at, starts[k + 1]?.at ?? src.length)]));
+  const get = all.get("GET") ?? "";
+  const wrapped = [...all].filter(([name, text]) => name !== "GET" && /=\s*readRoute\b/.test(text) && new RegExp(`\\b${name}\\b`).test(get));
+  return [get, ...wrapped.map(([, text]) => text)].join("\n");
+}
+
+/** Whether a GET reads the reader's sight: readRoute's `sight:` option or `sightFrom(`, never a `sight: Sight` annotation. */
+function readsSight(source: string): boolean {
+  return /\bsightFrom\(/.test(source) || /\bsight:\s*(?!Sight\b)[\w(]/.test(source);
+}
+
+describe("the route manifest names every route (AFK-1039)", () => {
+  const files = [...walk(join(APP, "api"), "route.ts"), ...walk(join(APP, "git"), "route.ts")];
+
+  it("has an entry for every route file and every method it exports, and none for a route that isn't there", () => {
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    for (const file of files) {
+      const route = routeOf(file);
+      seen.add(route);
+      for (const method of methodsOf(readFileSync(file, "utf8"))) {
+        if (!API_ROUTES[route]?.[method as keyof (typeof API_ROUTES)[string]]) missing.push(`${method} ${route}`);
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(Object.keys(API_ROUTES).filter((r) => !seen.has(r))).toEqual([]);
+    expect(files.length).toBeGreaterThan(150);
+  });
+
+  it("names no method a route doesn't export", () => {
+    const extra: string[] = [];
+    for (const file of files) {
+      const route = routeOf(file);
+      const exported = new Set(methodsOf(readFileSync(file, "utf8")));
+      for (const method of Object.keys(API_ROUTES[route] ?? {})) {
+        if (!exported.has(method)) extra.push(`${method} ${route}`);
+      }
+    }
+    expect(extra).toEqual([]);
+  });
+
+  it("holds a route that checks its own body to doing so", () => {
+    const unchecked: string[] = [];
+    for (const file of files) {
+      const route = routeOf(file);
+      const source = readFileSync(file, "utf8");
+      for (const [method, rule] of Object.entries(API_ROUTES[route] ?? {})) {
+        if (rule.where.at === "body" && !/\brefusal\(|\badminOf\(/.test(source)) unchecked.push(`${method} ${route} (body)`);
+      }
+    }
+    expect(unchecked).toEqual([]);
+  });
+
+  it("has every person-facing GET say what its rows are, and a cut where its gate passes everyone (AFK-2033)", () => {
+    const unsaid: string[] = [];
+    for (const [route, methods] of Object.entries(API_ROUTES)) {
+      const get = methods.GET;
+      if (!get || get.where.at === "machine") continue;
+      if (get.rows === undefined) unsaid.push(`${route} says no rows`);
+      else if (get.where.at === "cut" && get.rows !== "cut") unsaid.push(`${route} is gated as a cut but says ${JSON.stringify(get.rows)}`);
+    }
+    expect(unsaid).toEqual([]);
+  });
+
+  it("holds each GET to its rows both ways: it reads the reader's sight exactly when it says \"cut\" (AFK-2033)", () => {
+    const wrong: string[] = [];
+    for (const file of files) {
+      const route = routeOf(file);
+      const get = API_ROUTES[route]?.GET;
+      if (!get || get.where.at === "machine" || typeof get.rows !== "string") continue;
+      const cuts = readsSight(getSource(readFileSync(file, "utf8")));
+      if (get.rows === "cut" && !cuts) wrong.push(`${route} says "cut", and its GET reads no sight`);
+      if (get.rows === "scope" && cuts) wrong.push(`${route} says "scope", and its GET reads the sight: say "cut"`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("reads a GET's cut only where its GET makes it (AFK-2033)", () => {
+    const cuts = (src: string) => readsSight(getSource(src));
+    // A readRoute's `sight:` option, on the export or on the readRoute it wraps.
+    expect(cuts(`export const GET = readRoute(async () => x, { memo: true, sight: rowsFor });`)).toBe(true);
+    expect(cuts(`const read = readRoute(async () => x, { sight: rowsFor });\nexport const GET: typeof read = async (...a) => read(...a);`)).toBe(true);
+    expect(cuts(`export async function GET(req: Request) {\n  return json(cut(rows, sightFrom(req)));\n}`)).toBe(true);
+    // An annotation, a comment, a helper the GET doesn't hand the sight, and a POST's are not the GET's cut.
+    expect(cuts(`export const GET = readRoute(async () => x, { memo: true });\nasync function rowsFor(body: B, sight: Sight) { return body; }`)).toBe(false);
+    expect(cuts(`export async function GET(req: Request) {\n  // sightFrom(req) would cut it\n  return json(rows);\n}`)).toBe(false);
+    expect(cuts(`function reachOf(req: Request) { return sightFrom(req); }\nexport async function GET(req: Request) {\n  return json(await reachOf(req));\n}`)).toBe(false);
+    expect(cuts(`export async function GET() { return json(rows); }\nexport async function POST(req: Request) { return json(cut(sightFrom(req))); }`)).toBe(false);
+  });
+
+  it("marks only the known leaks, each naming the todo that ends it, in a list that only shrinks (AFK-2033)", () => {
+    const marked = Object.entries(API_ROUTES).flatMap(([route, m]) => (m.GET?.rows && typeof m.GET.rows === "object" ? [[route, m.GET.rows]] : []));
+    // A route leaves this list when its todo's fix makes it "scope" or "cut"; a new leak joins it only with its security todo.
+    expect(Object.fromEntries(marked)).toEqual(KNOWN_LEAKS);
+  });
+
+  it("holds a person-only route to refusing anything but a person (AFK-1951)", () => {
+    const routes = new Map(files.map((f) => [routeOf(f), readFileSync(f, "utf8")]));
+    const loose = PERSON_ONLY_ROUTES.filter((r) => {
+      const source = routes.get(r);
+      const m = API_ROUTES[r];
+      return !source || !(m?.POST || m?.PUT || m?.PATCH || m?.DELETE) || !/\bnotAPersonRefusal\(req\b/.test(source);
+    });
+    expect(loose).toEqual([]);
+  });
+
+  it("has an entry for every page", () => {
+    // A route outside /api and /git answers as a page does: a copy's stand-in platform (AFK-10220).
+    const handlers = walk(APP, "route.ts").filter((f) => !f.startsWith(join(APP, "api")) && !f.startsWith(join(APP, "git")));
+    const pages = [...walk(APP, "page.tsx"), ...handlers].map(routeOf);
+    expect(pages.filter((p) => !PAGES[p])).toEqual([]);
+    expect(Object.keys(PAGES).filter((p) => !pages.includes(p))).toEqual([]);
+  });
+
+  it("names only params its route's path has", () => {
+    const wrong: string[] = [];
+    const rules = [
+      ...Object.entries(API_ROUTES).flatMap(([pattern, methods]) => Object.values(methods).map((rule) => ({ pattern, rule: rule! }))),
+      ...Object.entries(PAGES).map(([pattern, rule]) => ({ pattern, rule })),
+    ];
+    for (const { pattern, rule } of rules) {
+      const param = "param" in rule.where ? rule.where.param : null;
+      if (param && !pattern.includes(`[${param}]`)) wrong.push(`${pattern} names [${param}]`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("matches a static segment over a dynamic one, and a catch-all last", () => {
+    expect(ruleFor("POST", "/api/cells/join").rule?.where.at).toBe("machine");
+    expect(ruleFor("DELETE", "/api/cells/c1").rule?.need).toBe("adminAll");
+    expect(ruleFor("GET", "/git/globex/web.git/info/refs").rule?.where.at).toBe("git");
+    expect(ruleFor("GET", "/p/globex/settings/client").rule?.where.at).toBe("settings");
+    expect(ruleFor("GET", "/p/globex/backlog").rule?.need).toBe("byPage");
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * The walk: every route in the manifest, as each role, on a board of two
+ * clients. Tom is a Viewer on Globex Website alone, Jo a Member there, Sam an
+ * Admin there, and Ada an Admin at All clients.
+ * ------------------------------------------------------------------------- */
+
+const GLOBEX = "p-globex"; // Globex's product, the one Tom, Jo and Sam hold
+const GLOBEX_CLIENT = "c-globex";
+const OTHER = "p-till"; // Acme's, which none of them hold
+const OTHER_CLIENT = "c-acme";
+
+const sightOf = (role: ScopeRole | null, all: ScopeRole | null = null): Sight => ({
+  all,
+  clients: {},
+  products: role ? { [GLOBEX]: role } : {},
+});
+const TOM = sightOf("viewer");
+const JO = sightOf("member");
+const SAM = sightOf("admin");
+const ADA = sightOf(null, "admin");
+
+/** Every thing a route can name resolves to GLOBEX's ("in") or Acme's ("out"), by its key. */
+const lookups: Lookups = {
+  async scopeOf(_kind: Thing, key: string): Promise<RoleScope | null> {
+    if (key === "nothing") return null;
+    if (key === GLOBEX_CLIENT) return { kind: "client", id: GLOBEX_CLIENT };
+    if (key === OTHER_CLIENT) return { kind: "client", id: OTHER_CLIENT };
+    return { kind: "product", id: key === "in" || key === GLOBEX ? GLOBEX : OTHER };
+  },
+  async home(sight) {
+    return sight.products[GLOBEX] ? "/p/globex-website" : null;
+  },
+  async clientOf(productId) {
+    return productId === GLOBEX ? GLOBEX_CLIENT : OTHER_CLIENT;
+  },
+};
+
+/** A route pattern filled in: each dynamic segment with `key`, a catch-all with one segment. */
+function fill(pattern: string, key: string): string {
+  return pattern
+    .replace(/\[\[\.\.\.[^\]]+\]\]/g, key)
+    .replace(/\[\.\.\.[^\]]+\]/g, key)
+    .replace(/\[[^\]]+\]/g, key);
+}
+
+/** The query a scoped read names, for a route whose scope is its query. */
+function withQuery(pattern: string, path: string, key: string): URL {
+  const url = new URL(`http://afk.test${path}`);
+  const rule = Object.values(API_ROUTES[pattern] ?? {})[0] ?? PAGES[pattern];
+  const at = rule?.where.at;
+  if (at === "query" || at === "queryOwner") url.searchParams.set("product", key);
+  if (at === "queryScope") url.searchParams.set("scope", `product:${key}`);
+  if (rule?.where.at === "byQuery") url.searchParams.set(rule.where.query, key);
+  return url;
+}
+
+async function verdict(method: string, pattern: string, key: string, sight: Sight) {
+  const path = fill(pattern, pattern.startsWith("/git/") ? `${key}/web.git` : key);
+  return decide(method, withQuery(pattern, path, key), sight, lookups);
+}
+
+describe("every route as each role (AFK-1039)", () => {
+  const routes = Object.entries(API_ROUTES).flatMap(([pattern, methods]) =>
+    Object.entries(methods).map(([method, rule]) => ({ pattern, method, rule: rule! })),
+  );
+
+  it("refuses a Viewer on one product everything outside it, through every route and the git remote", async () => {
+    const reached: string[] = [];
+    for (const { pattern, method, rule } of routes) {
+      // A route that checks its body or cuts its rows does so itself; the next tests drive those.
+      if (rule.where.at === "body" || rule.where.at === "cut" || rule.where.at === "anyone") continue;
+      if ((await verdict(method, pattern, "out", TOM)).ok === true) reached.push(`${method} ${pattern}`);
+    }
+    expect(reached).toEqual([]);
+  });
+
+  it("lets a Viewer read their own product, and change nothing there", async () => {
+    const wrong: string[] = [];
+    for (const { pattern, method, rule } of routes) {
+      if (["body", "cut", "anyone", "machine", "all"].includes(rule.where.at)) continue;
+      const ok = (await verdict(method, pattern, "in", TOM)).ok === true;
+      // A Viewer reads, and nothing else; Spend, Metrics and the managers are a Member's.
+      if (ok !== (rule.need === "read")) wrong.push(`${method} ${pattern}: ${ok ? "let through" : "refused"}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("lets a Member steer their product but change none of its Settings", async () => {
+    const wrong: string[] = [];
+    for (const { pattern, method, rule } of routes) {
+      if (["body", "cut", "anyone", "machine", "all"].includes(rule.where.at)) continue;
+      const ok = (await verdict(method, pattern, "in", JO)).ok === true;
+      if (ok !== (rule.need === "read" || rule.need === "steer")) wrong.push(`${method} ${pattern}: ${ok ? "let through" : "refused"}`);
+    }
+    expect(wrong).toEqual([]);
+    expect((await verdict("PATCH", "/api/products/[id]", "in", JO)).ok).toBe(false);
+    expect((await verdict("PATCH", "/api/products/[id]/spend-ceiling", "in", JO)).ok).toBe(false);
+    expect((await verdict("POST", "/api/products/[id]/repos/push", "in", JO)).ok).toBe(false);
+  });
+
+  it("lets an Admin of the product change it, and nothing at All clients", async () => {
+    const wrong: string[] = [];
+    for (const { pattern, method, rule } of routes) {
+      if (["body", "cut", "anyone", "machine"].includes(rule.where.at)) continue;
+      const ok = (await verdict(method, pattern, "in", SAM)).ok === true;
+      const expected = rule.where.at === "all" ? false : rule.need !== "adminAll";
+      if (ok !== expected) wrong.push(`${method} ${pattern}: ${ok ? "let through" : "refused"}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("lets an Admin at All clients reach every person's route, and no machine's", async () => {
+    const wrong: string[] = [];
+    for (const { pattern, method, rule } of routes) {
+      const ok = (await verdict(method, pattern, "out", ADA)).ok === true;
+      if (ok !== (rule.where.at !== "machine")) wrong.push(`${method} ${pattern}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("refuses a Viewer's message, and a Member's change to Settings", async () => {
+    expect(await verdict("POST", "/api/sessions/[id]/message", "in", TOM)).toMatchObject({ ok: false, reason: expect.stringMatching(/Viewer reads/) });
+    expect((await verdict("POST", "/api/sessions/[id]/message", "in", JO)).ok).toBe(true);
+    expect((await verdict("PATCH", "/api/cells/[id]", "in", SAM)).ok).toBe(false);
+  });
+
+  it("never widens a scoped read naming nothing to All clients", async () => {
+    const url = new URL("http://afk.test/api/overview?product=nothing");
+    expect((await decide("GET", url, TOM, lookups)).ok).toBe(false);
+    expect((await decide("GET", new URL("http://afk.test/api/overview"), TOM, lookups)).ok).toBe(false);
+    expect((await decide("GET", new URL("http://afk.test/api/overview"), ADA, lookups)).ok).toBe(true);
+  });
+
+  it("refuses an API route the manifest doesn't name, and passes a page it doesn't (Next's 404)", async () => {
+    expect((await decide("GET", new URL("http://afk.test/api/nope"), ADA, lookups)).ok).toBe(false);
+    expect((await decide("GET", new URL("http://afk.test/nope/deeper"), TOM, lookups)).ok).toBe(true);
+  });
+});
+
+describe("every page as each role (AFK-1039)", () => {
+  const page = (path: string, sight: Sight) => decide("GET", new URL(`http://afk.test${path}`), sight, lookups);
+
+  it("takes someone with no role at All clients from an All page to their own scope's", async () => {
+    expect(await page("/", TOM)).toEqual({ ok: "redirect", to: "/p/globex-website" });
+    expect(await page("/backlog", TOM)).toEqual({ ok: "redirect", to: "/p/globex-website/backlog" });
+    expect((await page("/backlog", ADA)).ok).toBe(true);
+  });
+
+  it("gives a Viewer the work pages of their product, and none of a Member's", async () => {
+    for (const p of ["/p/in", "/p/in/inbox", "/p/in/backlog", "/p/in/activity", "/p/in/explorations", "/p/in/docs", "/p/in/todos", "/p/in/todos/X-1", "/sessions/in", "/todos/in", "/docs/in", "/designs/in"]) {
+      expect([p, (await page(p, TOM)).ok]).toEqual([p, true]);
+    }
+    for (const p of ["/p/in/spend", "/p/in/metrics", "/p/in/product-manager", "/p/in/settings"]) {
+      expect([p, (await page(p, TOM)).ok]).toEqual([p, false]);
+    }
+    for (const p of ["/p/out", "/p/out/backlog", "/sessions/out", "/todos/out", "/docs/out", "/designs/out", "/c/c-acme", "/c/c-globex"]) {
+      expect([p, (await page(p, TOM)).ok]).toEqual([p, false]);
+    }
+  });
+
+  it("gives a Member their product's Settings, and not its client's or All clients'", async () => {
+    expect((await page("/p/in/settings", JO)).ok).toBe(true);
+    expect((await page("/p/in/settings/client", JO)).ok).toBe(false);
+    expect((await page("/p/in/settings/all", JO)).ok).toBe(false);
+    expect((await page("/p/in/settings/all", ADA)).ok).toBe(true);
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * An id encoded twice (AFK-1155): `/api/todos/%2541FK-1/sessions` reaches the
+ * manifest as `%41FK-1`, which names no todo. A route that decoded it again
+ * would act on `AFK-1`, so the gate refuses a key it can't find to anyone who
+ * can't act at All clients, and no route or page decodes its params again.
+ * ------------------------------------------------------------------------- */
+
+describe("an id encoded twice (AFK-1155)", () => {
+  /** Only the keys the board has resolve; anything else names nothing, as the store's lookups do. */
+  const strict: Lookups = {
+    ...lookups,
+    async scopeOf(kind, key) {
+      return ["in", "out", GLOBEX, OTHER, GLOBEX_CLIENT, OTHER_CLIENT].includes(key) ? lookups.scopeOf(kind, key) : null;
+    },
+  };
+  /** Acme's key, "out", encoded twice: the path carries `%256Fut`, which decodes once to `%6Fut`. */
+  const TWICE = "%256Fut";
+  const ONCE = "%6Fut";
+  const KEYED = new Set(["all", "anyone", "machine", "body", "cut"]);
+
+  function twice(pattern: string): URL {
+    const path = fill(pattern, pattern.startsWith("/git/") ? `${TWICE}/web.git` : TWICE);
+    return withQuery(pattern, path, ONCE);
+  }
+
+  const entries = [
+    ...Object.entries(API_ROUTES).flatMap(([pattern, methods]) =>
+      Object.entries(methods).map(([method, rule]) => ({ pattern, method, rule: rule! })),
+    ),
+    ...Object.entries(PAGES).map(([pattern, rule]) => ({ pattern, method: "GET", rule })),
+  ].filter(({ rule }) => !KEYED.has(rule.where.at));
+
+  it("drives a route or page for every kind of key the manifest looks up", () => {
+    const kinds = new Set(entries.map(({ rule }) => rule.where.at));
+    expect(entries.length).toBeGreaterThan(100);
+    for (const k of ["todo", "epic", "design", "session", "doc", "product", "client", "settings", "git", "query", "byQuery"]) expect(kinds).toContain(k);
+  });
+
+  it("refuses every parametrised route and page to a Viewer, a Member and an Admin of another product", async () => {
+    const reached: string[] = [];
+    for (const sight of [TOM, JO, SAM]) {
+      for (const { pattern, method, rule } of entries) {
+        if ((await decide(method, twice(pattern), sight, strict)).ok !== false) reached.push(`${method} ${pattern}`);
+      }
+    }
+    expect(reached).toEqual([]);
+  });
+
+  it("refuses a Viewer of one client starting a Do on another's todo by its ref encoded twice", async () => {
+    const url = new URL("http://afk.test/api/todos/%2541CME-1/sessions");
+    expect(await decide("POST", url, sightOf("viewer"), strict)).toMatchObject({ ok: false });
+    expect(await decide("POST", url, { all: null, clients: { [GLOBEX_CLIENT]: "admin" }, products: {} }, strict)).toMatchObject({ ok: false });
+  });
+
+  it("lets a key that names nothing through to its route's 404 only for someone who may act at All clients", async () => {
+    const url = new URL("http://afk.test/api/todos/NOPE-1/sessions");
+    expect((await decide("POST", url, ADA, strict)).ok).toBe(true);
+    expect((await decide("GET", new URL("http://afk.test/api/todos/NOPE-1/spend"), sightOf(null, "viewer"), strict)).ok).toBe(true);
+    expect((await decide("POST", url, sightOf(null, "viewer"), strict)).ok).toBe(false);
+  });
+
+  it("has no route or page decode its params a second time", () => {
+    const again = [...walk(APP, "route.ts"), ...walk(APP, "page.tsx"), ...walk(APP, "layout.tsx")]
+      .filter((file) => /decodeURIComponent\(/.test(readFileSync(file, "utf8")))
+      .map((file) => relative(APP, file));
+    expect(again).toEqual([]);
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * The query a route reads (AFK-1156): the gate checks the parameters its
+ * rule names, so a route that reads a scope from any other one acts where the
+ * gate never looked. `/api/alert-sources` checked `product=` and read
+ * `productId=`; `/api/explorations` read `session=` unchecked.
+ * ------------------------------------------------------------------------- */
+
+describe("the query each route reads is the one its rule checks (AFK-1156)", () => {
+  /** A query parameter whose value names something with a scope of its own. */
+  const SCOPED = new Set([
+    "product", "productId", "client", "clientId", "todo", "todoId", "session", "sessionId", "epic", "epicId",
+    "design", "designId", "doc", "docId", "question", "scope", "owner", "id", "ref", "candidate", "asset", "slide",
+  ]);
+  /** A route that reads a scoped parameter its rule doesn't name, checking it itself: which, and how. */
+  const CHECKS_ITSELF: Record<string, { reads: string[]; how: RegExp }> = {
+    // Refused before the memo unless the person reads that session's scope, and cut by sight after it.
+    "/api/explorations": { reads: ["session"], how: /scopeOfSession\(named\)[\s\S]*sight: explorationsFor/ },
+    // A need is cut only from the path's own todo, which the manifest checks.
+    "/api/todos/[id]/needs": { reads: ["ref"], how: /removeTodoNeed\([^,]+, todo\.id, ref\)/ },
+  };
+
+  /** The parameters a route's source reads, by name: `searchParams.get("x")`, `params.get("x")`, a `list("x")` of them, and `readScope`'s. */
+  function readsOf(source: string): string[] {
+    const names = new Set<string>();
+    const receiver = /\b(?:searchParams|search|params|query|q|sp)\.(?:get|getAll|has)\(\s*["']([\w-]+)["']\s*\)/g;
+    for (const m of source.matchAll(receiver)) names.add(m[1]);
+    for (const m of source.matchAll(/\blist\(\s*["']([\w-]+)["']\s*\)/g)) names.add(m[1]);
+    if (/\breadScope\(/.test(source)) ["product", "client"].forEach((n) => names.add(n));
+    return [...names];
+  }
+
+  /** The parameters a rule checks, or every one where it checks no scope from the query at all. */
+  function checked(where: Rule["where"]): Set<string> | "any" {
+    switch (where.at) {
+      case "query":
+        return new Set(["product", "client"]);
+      case "queryScope":
+      case "byQuery":
+        return new Set([where.query]);
+      case "queryOwner":
+        return new Set(["todo", "epic", "session", "product", "client"]);
+      // All clients, a machine's, and a cut that sends each person only their rows, whatever the query.
+      case "all":
+      case "machine":
+      case "cut":
+        return "any";
+      default:
+        return new Set();
+    }
+  }
+
+  /**
+   * A route's source by method: from each method's export to the next one's.
+   * What comes before the first (helpers, a shared reader) is every method's.
+   */
+  function byMethod(source: string): Record<string, string> {
+    const at = METHODS.flatMap((m) => {
+      const found = new RegExp(`export\\s+(const|async\\s+function|function)\\s+${m}\\b`).exec(source);
+      return found ? [{ m, i: found.index }] : [];
+    }).sort((a, b) => a.i - b.i);
+    const shared = source.slice(0, at[0]?.i ?? source.length);
+    return Object.fromEntries(at.map(({ m, i }, k) => [m, shared + source.slice(i, at[k + 1]?.i ?? source.length)]));
+  }
+
+  const files = [...walk(join(APP, "api"), "route.ts"), ...walk(join(APP, "git"), "route.ts")];
+
+  it("finds the parameters routes read", () => {
+    const read = (route: string) => readsOf(readFileSync(join(APP, route.slice(1), "route.ts"), "utf8"));
+    expect(read("/api/alert-sources")).toEqual(["product"]);
+    expect(read("/api/explorations")).toEqual(expect.arrayContaining(["session", "product", "client"]));
+    expect(read("/api/overview")).toEqual(expect.arrayContaining(["product", "client"]));
+  });
+
+  it("reads no scoped parameter its rule doesn't check, save where the route checks it itself", () => {
+    const unchecked: string[] = [];
+    for (const file of files) {
+      const route = routeOf(file);
+      const sources = byMethod(readFileSync(file, "utf8"));
+      const own = CHECKS_ITSELF[route];
+      for (const [method, rule] of Object.entries(API_ROUTES[route] ?? {})) {
+        const ok = checked(rule!.where);
+        if (ok === "any") continue;
+        for (const name of readsOf(sources[method] ?? "").filter((n) => SCOPED.has(n))) {
+          if (ok.has(name) || own?.reads.includes(name)) continue;
+          unchecked.push(`${method} ${route} reads ${name}=`);
+        }
+      }
+    }
+    expect(unchecked).toEqual([]);
+  });
+
+  it("holds a route that checks a parameter itself to the check", () => {
+    for (const [route, { how }] of Object.entries(CHECKS_ITSELF)) {
+      expect([route, how.test(readFileSync(join(APP, route.slice(1), "route.ts"), "utf8"))]).toEqual([route, true]);
+    }
+  });
+
+  it("refuses a one-product Viewer another product's alert sources, Overview, Spend and Metrics", async () => {
+    for (const path of ["/api/alert-sources", "/api/overview", "/api/spend", "/api/metrics"]) {
+      for (const query of ["", "?productId=out", "?product=out", "?product=in,out", "?product=nothing", "?client=c-acme"]) {
+        expect([path + query, (await decide("GET", new URL(`http://afk.test${path}${query}`), TOM, lookups)).ok]).toEqual([path + query, false]);
+      }
+    }
+    expect((await decide("GET", new URL("http://afk.test/api/alert-sources?product=in"), TOM, lookups)).ok).toBe(true);
+  });
+});
+
+// AFK-4951: a landing's own read, gated `read` at its product by the `landing` kind, as a todo's landing is.
+describe("a landing's read", () => {
+  it("is a Viewer's read at the landing's product, refused outside it and for an id no landing has", async () => {
+    expect(API_ROUTES["/api/landings/[id]"].GET).toEqual({ need: "read", where: { at: "landing", param: "id" }, rows: "scope" });
+    expect((await decide("GET", new URL("http://afk.test/api/landings/in"), TOM, lookups)).ok).toBe(true);
+    expect((await decide("GET", new URL("http://afk.test/api/landings/out"), TOM, lookups)).ok).toBe(false);
+    expect((await decide("GET", new URL("http://afk.test/api/landings/nothing"), TOM, lookups)).ok).toBe(false);
+  });
+
+  // AFK-4953: Activity's region reads a landing by its id, so a todo's own landing read is gone.
+  it("has no read of a todo's landing beside it", () => {
+    expect(Object.keys(API_ROUTES)).not.toContain("/api/todos/[id]/landing");
+  });
+
+  // AFK-4952: the landing's own page is gated as its read is.
+  it("opens the landing's page to a Viewer at its product alone", async () => {
+    expect(PAGES["/landings/[id]"]).toEqual({ need: "read", where: { at: "landing", param: "id" } });
+    expect((await decide("GET", new URL("http://afk.test/landings/in"), TOM, lookups)).ok).toBe(true);
+    expect((await decide("GET", new URL("http://afk.test/landings/out"), TOM, lookups)).ok).toBe(false);
+    expect((await decide("GET", new URL("http://afk.test/landings/nothing"), TOM, lookups)).ok).toBe(false);
+  });
+});

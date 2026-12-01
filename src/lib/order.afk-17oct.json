@@ -1,0 +1,7559 @@
+{
+ "note": "afk's board's open work at 17 Oct 2026 21:10 UTC, read through Backlog's API (retired by AFK-3901) and /api/sessions (AFK-1184): refs only, in the one rank order, each with its product, epic, filer and whether it was Ready. The order's migration is proved against it.",
+ "todos": [
+  {
+   "ref": "AFK-1220",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s89"
+   },
+   "createdAt": "2026-10-17T20:09:48.281Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1043",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1041"
+   },
+   "createdAt": "2026-10-17T19:24:53.438Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1042",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1041"
+   },
+   "createdAt": "2026-10-17T19:24:44.209Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1212",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s52"
+   },
+   "createdAt": "2026-10-17T19:15:22.979Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1210",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s92"
+   },
+   "createdAt": "2026-10-17T18:49:37.385Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1209",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1203"
+   },
+   "createdAt": "2026-10-17T18:13:59.792Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1208",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s149"
+   },
+   "createdAt": "2026-10-17T18:10:33.995Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1207",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-801"
+   },
+   "createdAt": "2026-10-17T17:59:00.175Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1202",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s48"
+   },
+   "createdAt": "2026-10-17T17:22:20.431Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1201",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s219"
+   },
+   "createdAt": "2026-10-17T17:17:56.029Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1197",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1193"
+   },
+   "createdAt": "2026-10-17T16:54:26.833Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1196",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s89"
+   },
+   "createdAt": "2026-10-17T16:35:04.780Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1194",
+   "product": "afk",
+   "epic": "AFK-1043",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1031"
+   },
+   "createdAt": "2026-10-17T16:23:18.744Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1192",
+   "product": "afk",
+   "epic": "AFK-1043",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1031"
+   },
+   "createdAt": "2026-10-17T16:22:50.989Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1038",
+   "product": "shop",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:21:19.568Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1191",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:21:11.533Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1175",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s154"
+   },
+   "createdAt": "2026-10-17T16:12:39.229Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1174",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-630"
+   },
+   "createdAt": "2026-10-17T16:12:23.113Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-117",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1035"
+   },
+   "createdAt": "2026-10-17T16:10:14.433Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1037",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1036"
+   },
+   "createdAt": "2026-10-17T16:08:06.954Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1173",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1159"
+   },
+   "createdAt": "2026-10-17T16:06:51.004Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1168",
+   "product": "afk",
+   "epic": "AFK-634",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-630"
+   },
+   "createdAt": "2026-10-17T15:55:59.533Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1167",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s104"
+   },
+   "createdAt": "2026-10-17T15:51:57.804Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1166",
+   "product": "afk",
+   "epic": "AFK-1035",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1022"
+   },
+   "createdAt": "2026-10-17T15:51:04.397Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1158",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T13:07:09.572Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1157",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s119"
+   },
+   "createdAt": "2026-10-17T13:04:31.153Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1152",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T12:58:14.975Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1151",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T12:58:08.741Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1150",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T12:57:55.409Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1149",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T12:57:47.205Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1148",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T12:57:41.109Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-196",
+   "product": "other-3",
+   "epic": "AFK-634",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-630"
+   },
+   "createdAt": "2026-10-17T09:58:10.032Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1139",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1129"
+   },
+   "createdAt": "2026-10-17T09:40:48.808Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1138",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s136"
+   },
+   "createdAt": "2026-10-17T09:32:01.698Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1137",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s165"
+   },
+   "createdAt": "2026-10-17T09:31:47.195Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1027",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1026"
+   },
+   "createdAt": "2026-10-17T08:14:23.138Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1020",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1009"
+   },
+   "createdAt": "2026-10-17T04:38:33.851Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1010",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1008"
+   },
+   "createdAt": "2026-10-17T02:08:26.792Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1004",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1003"
+   },
+   "createdAt": "2026-10-16T22:59:32.298Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-998",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-996"
+   },
+   "createdAt": "2026-10-16T21:29:58.983Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1134",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-16T21:17:02.338Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-997",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-996"
+   },
+   "createdAt": "2026-10-16T20:51:31.014Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-992",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-991"
+   },
+   "createdAt": "2026-10-16T16:47:07.817Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-990",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:17:15.763Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-989",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:01:25.420Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-988",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:01:14.586Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-987",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:01:14.549Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-986",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:01:14.483Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-985",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:01:14.450Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-984",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:39.307Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-983",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:39.300Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-982",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:39.288Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-981",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:39.190Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-980",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:07.239Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-979",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:07.122Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-978",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:07.067Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-977",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T16:00:07.041Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-976",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T15:59:19.496Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-975",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T15:59:19.403Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-974",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T15:59:19.223Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-973",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-972"
+   },
+   "createdAt": "2026-10-16T15:59:19.190Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1128",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s134"
+   },
+   "createdAt": "2026-10-16T13:54:11.533Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-965",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-938"
+   },
+   "createdAt": "2026-10-16T13:42:34.776Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-963",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-962"
+   },
+   "createdAt": "2026-10-16T12:31:12.055Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-961",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s221"
+   },
+   "createdAt": "2026-10-16T12:22:30.668Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1119",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:50.184Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1118",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:37.446Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1117",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:37.430Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1116",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:37.414Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1115",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:11.181Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1114",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:11.168Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1113",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:10:11.150Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1112",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:09:43.896Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1111",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:09:43.884Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1110",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:09:43.863Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1109",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:09:08.077Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1108",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:09:08.066Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1107",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:09:08.048Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1106",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:08:36.905Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1105",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:08:36.894Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1104",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:08:36.880Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1103",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:08:05.965Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1102",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:08:05.953Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1101",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:08:05.932Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1100",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:07:35.058Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1099",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:07:35.046Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1098",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:07:35.032Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1096",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:07:08.242Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1095",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:07:08.185Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1094",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:07:08.165Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1093",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:06:40.640Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1092",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:06:40.614Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1091",
+   "product": "afk",
+   "epic": "AFK-1089",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1083"
+   },
+   "createdAt": "2026-10-16T10:06:40.588Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1087",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-954"
+   },
+   "createdAt": "2026-10-16T09:46:31.111Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1084",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-902"
+   },
+   "createdAt": "2026-10-16T09:26:20.745Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-113",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-942"
+   },
+   "createdAt": "2026-10-16T09:05:47.010Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-944",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-902"
+   },
+   "createdAt": "2026-10-16T08:53:19.122Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-112",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-107"
+   },
+   "createdAt": "2026-10-16T08:50:23.149Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-111",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-902"
+   },
+   "createdAt": "2026-10-16T08:45:12.863Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-941",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-902"
+   },
+   "createdAt": "2026-10-16T08:44:53.573Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-27",
+   "product": "other-4",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "OPS-24"
+   },
+   "createdAt": "2026-10-16T08:34:30.289Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1075",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-947"
+   },
+   "createdAt": "2026-10-15T16:40:43.544Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1067",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s118"
+   },
+   "createdAt": "2026-10-15T15:41:07.587Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1066",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.496Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1065",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.478Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1064",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.467Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1063",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.454Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1062",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.435Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1061",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.418Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1060",
+   "product": "afk",
+   "epic": "AFK-1071",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1033"
+   },
+   "createdAt": "2026-10-15T15:40:01.399Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "LIB-3",
+   "product": "other-5",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:56.748Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "LIB-2",
+   "product": "other-6",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:56.690Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "LIB-1",
+   "product": "other-7",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:56.626Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-91",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s184"
+   },
+   "createdAt": "2026-10-11T12:43:53.793Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-109",
+   "product": "platform",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:56.244Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-26",
+   "product": "other-8",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:30.761Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-100",
+   "product": "other-8",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:30.696Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-193",
+   "product": "other-9",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:30.627Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-910",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-904"
+   },
+   "createdAt": "2026-10-14T01:49:42.616Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-927",
+   "product": "shop",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:30.488Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1009",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:07:30.216Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1010",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:08:07.461Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-25",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-192"
+   },
+   "createdAt": "2026-10-14T08:57:15.588Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-955",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-913"
+   },
+   "createdAt": "2026-10-14T03:38:12.772Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-912",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s96"
+   },
+   "createdAt": "2026-10-14T01:58:10.631Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-888",
+   "product": "shop",
+   "epic": "SHOP-401",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-14T00:15:18.748Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-85",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s160"
+   },
+   "createdAt": "2026-10-08T12:30:49.103Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-882",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-522"
+   },
+   "createdAt": "2026-10-13T21:08:33.434Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-881",
+   "product": "shop",
+   "epic": "PLAT-70",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-69"
+   },
+   "createdAt": "2026-10-13T21:05:35.840Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-875",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s108"
+   },
+   "createdAt": "2026-10-13T20:04:45.911Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-105",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-103"
+   },
+   "createdAt": "2026-10-13T19:52:07.561Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-871",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T19:20:25.210Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-865",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T17:00:00.774Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-864",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s173"
+   },
+   "createdAt": "2026-10-13T16:59:01.175Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-856",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T14:13:50.274Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-104",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T14:13:42.646Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-853",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s84"
+   },
+   "createdAt": "2026-10-13T13:15:45.189Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-852",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s84"
+   },
+   "createdAt": "2026-10-13T13:15:34.650Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-851",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s84"
+   },
+   "createdAt": "2026-10-13T13:15:22.192Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-850",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T12:19:00.816Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-788",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-739"
+   },
+   "createdAt": "2026-10-12T16:58:31.383Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-787",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-739"
+   },
+   "createdAt": "2026-10-12T16:58:26.316Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-189",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-186"
+   },
+   "createdAt": "2026-10-12T16:42:16.095Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-854",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-853"
+   },
+   "createdAt": "2026-10-12T14:36:09.698Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-852",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-851"
+   },
+   "createdAt": "2026-10-12T14:24:07.214Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-777",
+   "product": "shop",
+   "epic": "SHOP-778",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-776"
+   },
+   "createdAt": "2026-10-12T13:17:23.143Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-101",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-776"
+   },
+   "createdAt": "2026-10-12T13:17:13.628Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-185",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-100"
+   },
+   "createdAt": "2026-10-11T23:41:42.447Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-47",
+   "product": "platform",
+   "epic": "PLAT-55",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s206"
+   },
+   "createdAt": "2026-09-14T13:15:04.167Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-769",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-744"
+   },
+   "createdAt": "2026-10-11T15:42:50.048Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-768",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-744"
+   },
+   "createdAt": "2026-10-11T15:42:45.494Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-765",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-755"
+   },
+   "createdAt": "2026-10-11T15:20:22.574Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-748",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-533"
+   },
+   "createdAt": "2026-10-11T13:20:23.945Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-732",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-630"
+   },
+   "createdAt": "2026-10-11T09:58:29.813Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-175",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s172"
+   },
+   "createdAt": "2026-10-11T01:59:58.018Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-174",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s172"
+   },
+   "createdAt": "2026-10-11T01:59:47.267Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-673",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-642"
+   },
+   "createdAt": "2026-10-10T15:10:23.541Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-648",
+   "product": "shop",
+   "epic": "SHOP-85",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:50:24.187Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-809",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-801"
+   },
+   "createdAt": "2026-10-12T10:18:55.313Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1163",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1161"
+   },
+   "createdAt": "2026-10-17T15:30:49.588Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1189",
+   "product": "afk",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:20:59.368Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1185",
+   "product": "afk",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:20:28.885Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1190",
+   "product": "afk",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:21:06.959Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1188",
+   "product": "afk",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:20:50.538Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1187",
+   "product": "afk",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:20:43.857Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1186",
+   "product": "afk",
+   "epic": "AFK-1179",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1123"
+   },
+   "createdAt": "2026-10-17T16:20:37.752Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-794",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s110"
+   },
+   "createdAt": "2026-10-11T22:54:12.396Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-964",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s38"
+   },
+   "createdAt": "2026-10-14T05:22:00.166Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1077",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s192"
+   },
+   "createdAt": "2026-10-15T16:58:35.141Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-815",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-801"
+   },
+   "createdAt": "2026-10-12T10:21:06.392Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-816",
+   "product": "afk",
+   "epic": "AFK-805",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-801"
+   },
+   "createdAt": "2026-10-12T10:21:16.596Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-471",
+   "product": "shop",
+   "epic": "SHOP-465",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-462"
+   },
+   "createdAt": "2026-10-07T13:59:33.429Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-468",
+   "product": "shop",
+   "epic": "SHOP-465",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-462"
+   },
+   "createdAt": "2026-10-07T13:58:50.051Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-76",
+   "product": "platform",
+   "epic": "PLAT-70",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-69"
+   },
+   "createdAt": "2026-10-06T15:15:39.525Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-79",
+   "product": "platform",
+   "epic": "PLAT-70",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-69"
+   },
+   "createdAt": "2026-10-06T15:16:03.619Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-78",
+   "product": "platform",
+   "epic": "PLAT-70",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-69"
+   },
+   "createdAt": "2026-10-06T15:15:57.631Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-77",
+   "product": "platform",
+   "epic": "PLAT-70",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-69"
+   },
+   "createdAt": "2026-10-06T15:15:50.120Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-592",
+   "product": "afk",
+   "epic": "AFK-516",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s13"
+   },
+   "createdAt": "2026-10-08T08:41:35.542Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-590",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s130"
+   },
+   "createdAt": "2026-10-08T08:24:18.430Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-518",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-426"
+   },
+   "createdAt": "2026-10-08T07:22:23.389Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-583",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-581"
+   },
+   "createdAt": "2026-10-07T22:05:55.746Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-14",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "OPS-12"
+   },
+   "createdAt": "2026-10-07T16:22:43.033Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-13",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "OPS-12"
+   },
+   "createdAt": "2026-10-07T16:22:35.113Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-11",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-161"
+   },
+   "createdAt": "2026-10-07T16:00:09.037Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-10",
+   "product": "other-9",
+   "epic": "OPS-1",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-161"
+   },
+   "createdAt": "2026-10-07T15:02:53.602Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-9",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-557"
+   },
+   "createdAt": "2026-10-07T14:47:56.848Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "OPS-8",
+   "product": "other-9",
+   "epic": "OPS-1",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-161"
+   },
+   "createdAt": "2026-10-07T14:13:53.389Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-463",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-443"
+   },
+   "createdAt": "2026-10-07T12:51:14.678Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-461",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-459"
+   },
+   "createdAt": "2026-10-07T10:37:44.910Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-421",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-547"
+   },
+   "createdAt": "2026-10-06T12:39:11.243Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-404",
+   "product": "shop",
+   "epic": "SHOP-401",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-390"
+   },
+   "createdAt": "2026-10-06T10:38:37.048Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-402",
+   "product": "shop",
+   "epic": "SHOP-401",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-390"
+   },
+   "createdAt": "2026-10-06T10:37:01.057Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-386",
+   "product": "shop",
+   "epic": "SHOP-85",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-374"
+   },
+   "createdAt": "2026-10-05T22:13:37.771Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-371",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-370"
+   },
+   "createdAt": "2026-10-04T06:53:32.794Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-368",
+   "product": "shop",
+   "epic": "SHOP-349",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-312"
+   },
+   "createdAt": "2026-10-03T00:44:57.031Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-305",
+   "product": "shop",
+   "epic": "SHOP-349",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s109"
+   },
+   "createdAt": "2026-09-29T16:00:04.396Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-367",
+   "product": "shop",
+   "epic": "SHOP-349",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-312"
+   },
+   "createdAt": "2026-10-03T00:44:51.739Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-514",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-497"
+   },
+   "createdAt": "2026-10-02T16:14:30.914Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-513",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-497"
+   },
+   "createdAt": "2026-10-02T16:14:20.563Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-353",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-351"
+   },
+   "createdAt": "2026-10-01T14:49:22.253Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-347",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-333"
+   },
+   "createdAt": "2026-10-01T13:11:33.670Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-345",
+   "product": "shop",
+   "epic": "SHOP-91",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-333"
+   },
+   "createdAt": "2026-10-01T12:52:06.968Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-279",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s66"
+   },
+   "createdAt": "2026-09-29T08:18:06.994Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-159",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-333"
+   },
+   "createdAt": "2026-10-01T09:53:11.760Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-325",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s125"
+   },
+   "createdAt": "2026-09-30T17:54:55.853Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-314",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-312"
+   },
+   "createdAt": "2026-09-30T10:35:59.720Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-308",
+   "product": "shop",
+   "epic": "SHOP-349",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s109"
+   },
+   "createdAt": "2026-09-29T16:00:24.452Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-307",
+   "product": "shop",
+   "epic": "SHOP-349",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s109"
+   },
+   "createdAt": "2026-09-29T16:00:19.549Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-306",
+   "product": "shop",
+   "epic": "SHOP-349",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s109"
+   },
+   "createdAt": "2026-09-29T16:00:15.397Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1007",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:06:14.721Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1006",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:06:14.648Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1008",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:06:24.278Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1005",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-14T11:05:51.067Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-749",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:58:25.032Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-750",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:58:30.436Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-751",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:58:37.167Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-752",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:58:44.797Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-753",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:58:58.406Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-754",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:59:07.502Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-755",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:59:16.951Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-756",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:59:27.663Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-757",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:59:45.656Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-758",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T05:59:54.726Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-759",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:00:05.176Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-760",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:00:11.912Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-761",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:00:23.320Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-762",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:00:34.654Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-763",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:00:43.656Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-764",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:00:54.924Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-765",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:01:12.426Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-766",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:01:25.027Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-767",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:01:56.574Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-768",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:02:21.548Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-769",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:02:38.010Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-770",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:02:47.176Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-771",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-740"
+   },
+   "createdAt": "2026-10-12T06:03:00.908Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-810",
+   "product": "shop",
+   "epic": "SHOP-644",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-809"
+   },
+   "createdAt": "2026-10-12T20:32:26.708Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-828",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-827"
+   },
+   "createdAt": "2026-10-13T03:52:29.604Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-837",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T06:25:07.285Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-838",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T06:25:07.296Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-654",
+   "product": "shop",
+   "epic": "SHOP-643",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:54:07.552Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-646",
+   "product": "shop",
+   "epic": "SHOP-644",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:49:46.098Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-647",
+   "product": "shop",
+   "epic": "SHOP-644",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:50:03.436Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-653",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:54:01.948Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-843",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T08:25:05.817Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-849",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T12:14:53.945Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-841",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-834"
+   },
+   "createdAt": "2026-10-13T06:25:46.701Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-889",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-839"
+   },
+   "createdAt": "2026-10-14T00:16:37.670Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-890",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-839"
+   },
+   "createdAt": "2026-10-14T00:17:20.334Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-891",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-839"
+   },
+   "createdAt": "2026-10-14T00:22:41.497Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-892",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-839"
+   },
+   "createdAt": "2026-10-14T00:23:10.205Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-897",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-816"
+   },
+   "createdAt": "2026-10-14T00:33:09.636Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-878",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T20:26:37.764Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-879",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T20:41:18.655Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-877",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T20:24:31.702Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-880",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T20:44:33.700Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-887",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-14T00:15:18.497Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-868",
+   "product": "shop",
+   "epic": "SHOP-85",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T18:38:51.190Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-184",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-426"
+   },
+   "createdAt": "2026-09-25T12:03:14.044Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-181",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-426"
+   },
+   "createdAt": "2026-09-25T12:02:42.211Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-186",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-426"
+   },
+   "createdAt": "2026-09-25T12:03:31.053Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-876",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T20:24:22.279Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-857",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T14:37:12.669Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-854",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T13:27:37.232Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-859",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T14:41:09.533Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-863",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T16:56:41.658Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-869",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-833"
+   },
+   "createdAt": "2026-10-13T18:41:30.601Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-899",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-820"
+   },
+   "createdAt": "2026-10-14T00:37:11.852Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-893",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-821"
+   },
+   "createdAt": "2026-10-14T00:27:52.804Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-894",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-804"
+   },
+   "createdAt": "2026-10-14T00:29:10.292Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-896",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-821"
+   },
+   "createdAt": "2026-10-14T00:30:29.857Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-895",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-821"
+   },
+   "createdAt": "2026-10-14T00:30:29.828Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-901",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-883"
+   },
+   "createdAt": "2026-10-14T00:37:18.749Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-900",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-883"
+   },
+   "createdAt": "2026-10-14T00:37:18.603Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-898",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-873"
+   },
+   "createdAt": "2026-10-14T00:36:29.342Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-870",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-861"
+   },
+   "createdAt": "2026-10-13T19:19:07.983Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-915",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-913"
+   },
+   "createdAt": "2026-10-14T02:34:33.232Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-926",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-192"
+   },
+   "createdAt": "2026-10-14T08:57:02.937Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-655",
+   "product": "shop",
+   "epic": "SHOP-643",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:54:15.728Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-302",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T15:38:00.645Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-342",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-333"
+   },
+   "createdAt": "2026-10-01T12:03:27.089Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-346",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-333"
+   },
+   "createdAt": "2026-10-01T13:11:27.533Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-343",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-333"
+   },
+   "createdAt": "2026-10-01T12:12:17.174Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-363",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-359"
+   },
+   "createdAt": "2026-10-02T08:28:18.094Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-918",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-914"
+   },
+   "createdAt": "2026-10-14T02:54:44.031Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-919",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-914"
+   },
+   "createdAt": "2026-10-14T02:54:57.790Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-920",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-914"
+   },
+   "createdAt": "2026-10-14T02:55:19.129Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-923",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-913"
+   },
+   "createdAt": "2026-10-14T04:49:26.739Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-922",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-913"
+   },
+   "createdAt": "2026-10-14T04:24:19.889Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-924",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-913"
+   },
+   "createdAt": "2026-10-14T04:49:26.762Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-939",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-938"
+   },
+   "createdAt": "2026-10-16T08:41:12.005Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-940",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-938"
+   },
+   "createdAt": "2026-10-16T08:41:12.048Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1078",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s192"
+   },
+   "createdAt": "2026-10-15T16:58:35.297Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1045",
+   "product": "afk",
+   "epic": "AFK-1043",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1031"
+   },
+   "createdAt": "2026-10-15T15:07:45.038Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1057",
+   "product": "afk",
+   "epic": "AFK-983",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-976"
+   },
+   "createdAt": "2026-10-15T15:38:59.824Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1058",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s150"
+   },
+   "createdAt": "2026-10-15T15:39:05.532Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1059",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s150"
+   },
+   "createdAt": "2026-10-15T15:39:05.548Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1069",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-533"
+   },
+   "createdAt": "2026-10-15T16:04:33.226Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-455",
+   "product": "afk",
+   "epic": "AFK-372",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-444"
+   },
+   "createdAt": "2026-09-26T06:44:28.372Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-848",
+   "product": "shop",
+   "epic": "AFK-634",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-630"
+   },
+   "createdAt": "2026-10-13T12:06:04.761Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1120",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1097"
+   },
+   "createdAt": "2026-10-16T10:20:34.252Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-656",
+   "product": "shop",
+   "epic": "SHOP-643",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:54:31.174Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-657",
+   "product": "shop",
+   "epic": "SHOP-643",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:54:40.191Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-658",
+   "product": "shop",
+   "epic": "SHOP-643",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-597"
+   },
+   "createdAt": "2026-10-10T14:54:51.743Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-936",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-933"
+   },
+   "createdAt": "2026-10-15T02:18:10.489Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-955",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-938"
+   },
+   "createdAt": "2026-10-16T10:11:53.134Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-956",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-938"
+   },
+   "createdAt": "2026-10-16T10:11:53.145Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1001",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-938"
+   },
+   "createdAt": "2026-10-16T22:17:45.454Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1033",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1009"
+   },
+   "createdAt": "2026-10-17T10:41:53.646Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1155",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T13:01:09.173Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1156",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T13:01:17.311Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1154",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T13:00:33.155Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1153",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1147"
+   },
+   "createdAt": "2026-10-17T13:00:03.563Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1146",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s74"
+   },
+   "createdAt": "2026-10-17T11:38:06.969Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1145",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s74"
+   },
+   "createdAt": "2026-10-17T11:38:04.268Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1144",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s74"
+   },
+   "createdAt": "2026-10-17T11:38:01.465Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1143",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s74"
+   },
+   "createdAt": "2026-10-17T11:37:58.662Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1142",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s74"
+   },
+   "createdAt": "2026-10-17T11:37:55.569Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1141",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s74"
+   },
+   "createdAt": "2026-10-17T11:37:52.726Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-667",
+   "product": "afk",
+   "epic": "AFK-634",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-630"
+   },
+   "createdAt": "2026-10-09T19:59:14.802Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1136",
+   "product": "afk",
+   "epic": "AFK-264",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-260"
+   },
+   "createdAt": "2026-10-16T21:18:19.947Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1135",
+   "product": "afk",
+   "epic": "AFK-988",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-870"
+   },
+   "createdAt": "2026-10-16T21:17:36.972Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1132",
+   "product": "afk",
+   "epic": "AFK-1035",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1022"
+   },
+   "createdAt": "2026-10-16T21:06:33.637Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-1131",
+   "product": "afk",
+   "epic": "AFK-1035",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-1022"
+   },
+   "createdAt": "2026-10-16T21:06:05.091Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1034",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1009"
+   },
+   "createdAt": "2026-10-17T14:06:30.161Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-1045",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-1009"
+   },
+   "createdAt": "2026-10-17T19:33:16.771Z",
+   "ready": true,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-73",
+   "product": "afk",
+   "epic": "AFK-634",
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-26T09:30:55.915Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-301",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T15:30:29.010Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-300",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T15:26:17.989Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-296",
+   "product": "shop",
+   "epic": "SHOP-91",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T15:04:50.988Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-286",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T12:16:56.895Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-284",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T11:47:17.104Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-282",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T10:26:27.275Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-278",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T08:06:34.498Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-277",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-272"
+   },
+   "createdAt": "2026-09-29T08:06:06.574Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-270",
+   "product": "shop",
+   "epic": "SHOP-153",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-28T18:11:22.622Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-235",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-234"
+   },
+   "createdAt": "2026-09-28T08:52:04.436Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-154",
+   "product": "other-9",
+   "epic": "PLAT-59",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-57"
+   },
+   "createdAt": "2026-09-27T14:24:42.253Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-141",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s155"
+   },
+   "createdAt": "2026-09-23T20:32:56.456Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-218",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-426"
+   },
+   "createdAt": "2026-09-27T10:51:17.199Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-456",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-454"
+   },
+   "createdAt": "2026-09-26T07:24:19.936Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-199",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s212"
+   },
+   "createdAt": "2026-09-25T22:04:50.623Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-197",
+   "product": "shop",
+   "epic": "SHOP-401",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-25T21:47:40.213Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-193",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-192"
+   },
+   "createdAt": "2026-09-25T21:12:10.538Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-187",
+   "product": "shop",
+   "epic": "SHOP-154",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s187"
+   },
+   "createdAt": "2026-09-25T13:44:28.120Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-425",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-424"
+   },
+   "createdAt": "2026-09-25T09:15:54.225Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-177",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-130"
+   },
+   "createdAt": "2026-09-25T09:05:59.800Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-422",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s167"
+   },
+   "createdAt": "2026-09-25T08:32:21.921Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-174",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s186"
+   },
+   "createdAt": "2026-09-24T20:51:57.483Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-166",
+   "product": "shop",
+   "epic": "SHOP-153",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-24T14:25:57.982Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-163",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-24T14:24:25.287Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-161",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-24T14:24:06.266Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-160",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-24T14:24:00.547Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-159",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-152"
+   },
+   "createdAt": "2026-09-24T14:23:55.725Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-146",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s155"
+   },
+   "createdAt": "2026-09-23T20:33:44.352Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-145",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s155"
+   },
+   "createdAt": "2026-09-23T20:33:28.814Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-138",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s155"
+   },
+   "createdAt": "2026-09-23T20:32:34.218Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-134",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s90"
+   },
+   "createdAt": "2026-09-23T15:45:50.964Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-370",
+   "product": "afk",
+   "epic": "AFK-355",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-352"
+   },
+   "createdAt": "2026-09-23T11:50:22.853Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-151",
+   "product": "other-9",
+   "epic": "TILL-121",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-139"
+   },
+   "createdAt": "2026-09-23T07:27:28.397Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-150",
+   "product": "other-9",
+   "epic": "TILL-121",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-139"
+   },
+   "createdAt": "2026-09-23T07:26:34.266Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-149",
+   "product": "other-9",
+   "epic": "TILL-121",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-139"
+   },
+   "createdAt": "2026-09-23T07:08:03.524Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-124",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s176"
+   },
+   "createdAt": "2026-09-22T14:15:04.811Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-138",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-334"
+   },
+   "createdAt": "2026-09-22T12:14:07.752Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-137",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-334"
+   },
+   "createdAt": "2026-09-22T12:14:03.256Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-63",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-334"
+   },
+   "createdAt": "2026-09-22T12:13:54.995Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-328",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s25"
+   },
+   "createdAt": "2026-09-19T09:26:07.189Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-306",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s15"
+   },
+   "createdAt": "2026-09-18T17:53:02.604Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-268",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s145"
+   },
+   "createdAt": "2026-09-18T02:15:42.495Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-263",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s124"
+   },
+   "createdAt": "2026-09-17T19:17:59.184Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-261",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s37"
+   },
+   "createdAt": "2026-09-17T19:12:43.259Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-128",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-120"
+   },
+   "createdAt": "2026-09-16T20:23:49.797Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-101",
+   "product": "other-9",
+   "epic": "TILL-121",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s85"
+   },
+   "createdAt": "2026-09-14T19:39:30.641Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-84",
+   "product": "other-9",
+   "epic": "TILL-121",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s121"
+   },
+   "createdAt": "2026-09-12T13:52:58.525Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-111",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s58"
+   },
+   "createdAt": "2026-09-16T16:04:56.749Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-40",
+   "product": "platform",
+   "epic": "PLAT-55",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "PLAT-49"
+   },
+   "createdAt": "2026-09-11T14:58:31.778Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-19",
+   "product": "platform",
+   "epic": "PLAT-55",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:16:43.043Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-4",
+   "product": "platform",
+   "epic": "PLAT-55",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:14:58.011Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-199",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s56"
+   },
+   "createdAt": "2026-09-16T12:23:56.384Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-105",
+   "product": "other-9",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s133"
+   },
+   "createdAt": "2026-09-15T15:44:57.387Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-67",
+   "product": "platform",
+   "epic": "PLAT-70",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s179"
+   },
+   "createdAt": "2026-09-25T16:34:36.598Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-148",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s87"
+   },
+   "createdAt": "2026-09-22T21:18:55.414Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-132",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s101"
+   },
+   "createdAt": "2026-09-18T02:18:31.216Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-99",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s85"
+   },
+   "createdAt": "2026-09-14T19:39:16.371Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-98",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s206"
+   },
+   "createdAt": "2026-09-14T13:14:24.046Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-166",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s168"
+   },
+   "createdAt": "2026-09-14T11:49:19.847Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-92",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s39"
+   },
+   "createdAt": "2026-09-14T10:11:36.863Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-87",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s43"
+   },
+   "createdAt": "2026-09-13T19:20:22.978Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-85",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s94"
+   },
+   "createdAt": "2026-09-13T13:21:54.368Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-60",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s88"
+   },
+   "createdAt": "2026-09-10T12:59:26.665Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-59",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s166"
+   },
+   "createdAt": "2026-09-10T12:47:34.793Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-58",
+   "product": "shop",
+   "epic": "SHOP-89",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s86"
+   },
+   "createdAt": "2026-09-10T10:05:06.369Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-71",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s209"
+   },
+   "createdAt": "2026-09-10T07:37:11.984Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-69",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s209"
+   },
+   "createdAt": "2026-09-10T07:36:32.025Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-68",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s209"
+   },
+   "createdAt": "2026-09-10T07:36:13.294Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-53",
+   "product": "shop",
+   "epic": "SHOP-85",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s86"
+   },
+   "createdAt": "2026-09-09T21:53:44.917Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-64",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s181"
+   },
+   "createdAt": "2026-09-09T21:36:45.832Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-56",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s51"
+   },
+   "createdAt": "2026-09-09T09:56:02.161Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-141",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s190"
+   },
+   "createdAt": "2026-09-09T08:22:36.941Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-58",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s102"
+   },
+   "createdAt": "2026-09-09T07:23:53.572Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-45",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s30"
+   },
+   "createdAt": "2026-09-08T15:33:04.081Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-137",
+   "product": "afk",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-09-08T14:53:37.445Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-39",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s75"
+   },
+   "createdAt": "2026-09-08T13:42:34.608Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-36",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s53"
+   },
+   "createdAt": "2026-09-08T13:38:51.708Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-35",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s177"
+   },
+   "createdAt": "2026-09-08T12:09:42.396Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-34",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s71"
+   },
+   "createdAt": "2026-09-08T11:08:27.172Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-32",
+   "product": "shop",
+   "epic": "SHOP-90",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-75"
+   },
+   "createdAt": "2026-09-08T10:21:11.881Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-30",
+   "product": "shop",
+   "epic": "SHOP-90",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-75"
+   },
+   "createdAt": "2026-09-08T09:42:43.655Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-31",
+   "product": "shop",
+   "epic": "SHOP-90",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "SHOP-75"
+   },
+   "createdAt": "2026-09-08T09:43:03.657Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-132",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s207"
+   },
+   "createdAt": "2026-09-07T15:41:35.529Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-52",
+   "product": "other-10",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-09-07T15:24:45.123Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-26",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s33"
+   },
+   "createdAt": "2026-09-07T13:21:34.082Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-51",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s114"
+   },
+   "createdAt": "2026-09-07T12:34:38.608Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-45",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s156"
+   },
+   "createdAt": "2026-09-07T10:42:12.865Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-47",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s194"
+   },
+   "createdAt": "2026-09-07T10:41:03.417Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-43",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s161"
+   },
+   "createdAt": "2026-09-07T07:22:17.930Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-42",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s147"
+   },
+   "createdAt": "2026-09-06T22:14:46.750Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-125",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s202"
+   },
+   "createdAt": "2026-09-06T21:41:25.051Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-123",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s162"
+   },
+   "createdAt": "2026-09-06T21:18:27.745Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-38",
+   "product": "other-10",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-09-06T20:42:33.687Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-37",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s146"
+   },
+   "createdAt": "2026-09-06T16:38:52.124Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-36",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s31"
+   },
+   "createdAt": "2026-09-06T11:10:21.204Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-25",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s18"
+   },
+   "createdAt": "2026-09-04T08:34:17.648Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-77",
+   "product": "other-10",
+   "epic": "TILL-122",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s45"
+   },
+   "createdAt": "2026-09-12T08:15:25.699Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-62",
+   "product": "other-10",
+   "epic": "TILL-122",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s214"
+   },
+   "createdAt": "2026-09-10T13:21:13.864Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-61",
+   "product": "other-10",
+   "epic": "TILL-122",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s214"
+   },
+   "createdAt": "2026-09-10T13:18:19.314Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-34",
+   "product": "other-10",
+   "epic": "TILL-122",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s217"
+   },
+   "createdAt": "2026-09-05T23:30:02.331Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-33",
+   "product": "other-10",
+   "epic": "TILL-122",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s175"
+   },
+   "createdAt": "2026-09-05T22:53:40.195Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-39",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s2"
+   },
+   "createdAt": "2026-09-05T16:31:49.347Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-38",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s2"
+   },
+   "createdAt": "2026-09-05T16:31:34.567Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-37",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s158"
+   },
+   "createdAt": "2026-09-05T15:55:39.800Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-36",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s158"
+   },
+   "createdAt": "2026-09-05T15:55:08.277Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-22",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s11"
+   },
+   "createdAt": "2026-09-05T09:22:47.641Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-31",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s137"
+   },
+   "createdAt": "2026-09-05T01:42:17.367Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-30",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s137"
+   },
+   "createdAt": "2026-09-05T01:42:06.641Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-31",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s216"
+   },
+   "createdAt": "2026-09-05T00:01:35.413Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-30",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s216"
+   },
+   "createdAt": "2026-09-05T00:01:25.721Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-19",
+   "product": "shop",
+   "epic": "SHOP-91",
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s170"
+   },
+   "createdAt": "2026-09-01T17:53:30.673Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-27",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s128"
+   },
+   "createdAt": "2026-09-04T21:33:16.048Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-26",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s128"
+   },
+   "createdAt": "2026-09-04T21:33:04.083Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-24",
+   "product": "other-10",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-09-04T18:23:19.231Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-29",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s77"
+   },
+   "createdAt": "2026-09-04T18:07:18.180Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-28",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s195"
+   },
+   "createdAt": "2026-09-04T12:53:09.900Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-101",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s174"
+   },
+   "createdAt": "2026-09-03T16:00:41.455Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-76",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s68"
+   },
+   "createdAt": "2026-09-02T15:52:49.098Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-59",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s32"
+   },
+   "createdAt": "2026-09-02T06:51:17.278Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-56",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s120"
+   },
+   "createdAt": "2026-09-01T21:39:19.505Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-55",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s14"
+   },
+   "createdAt": "2026-09-01T21:15:57.405Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-52",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s44"
+   },
+   "createdAt": "2026-09-01T20:27:05.411Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-45",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s35"
+   },
+   "createdAt": "2026-09-01T15:12:03.478Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-2",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": null,
+   "createdAt": "2026-08-29T16:56:34.040Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-4",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": null,
+   "createdAt": "2026-08-29T16:56:34.040Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-44",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s64"
+   },
+   "createdAt": "2026-09-01T13:59:47.755Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-26",
+   "product": "afk",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-08-31T09:41:05.772Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-20",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s185"
+   },
+   "createdAt": "2026-08-30T22:49:38.377Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-16",
+   "product": "afk",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-08-30T20:31:45.007Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-8",
+   "product": "afk",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-08-29T18:48:51.900Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-3",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": null,
+   "createdAt": "2026-08-29T16:56:34.067Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-2",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s50"
+   },
+   "createdAt": "2026-08-29T09:20:56.119Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-118",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s203"
+   },
+   "createdAt": "2026-08-27T23:01:33.155Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-117",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s203"
+   },
+   "createdAt": "2026-08-27T23:01:23.561Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-116",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s78"
+   },
+   "createdAt": "2026-08-27T22:53:13.297Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-115",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s78"
+   },
+   "createdAt": "2026-08-27T22:53:02.187Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-110",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s129"
+   },
+   "createdAt": "2026-08-27T22:10:59.388Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-108",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s153"
+   },
+   "createdAt": "2026-08-27T21:35:15.968Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-94",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-26T20:55:50.399Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-81",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s198"
+   },
+   "createdAt": "2026-09-02T19:02:17.417Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-20",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s171"
+   },
+   "createdAt": "2026-09-01T19:13:17.731Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-17",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s72"
+   },
+   "createdAt": "2026-09-01T15:56:11.492Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-14",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s83"
+   },
+   "createdAt": "2026-09-01T07:05:27.292Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-24",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-107"
+   },
+   "createdAt": "2026-08-31T17:07:53.616Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-23",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-106"
+   },
+   "createdAt": "2026-08-31T17:00:52.608Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-21",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-106"
+   },
+   "createdAt": "2026-08-31T15:17:47.932Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-20",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-106"
+   },
+   "createdAt": "2026-08-31T15:17:35.410Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-19",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-106"
+   },
+   "createdAt": "2026-08-31T15:17:26.165Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-9",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s76"
+   },
+   "createdAt": "2026-08-31T14:22:20.360Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-4",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s72"
+   },
+   "createdAt": "2026-08-31T13:19:10.830Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-17",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s196"
+   },
+   "createdAt": "2026-08-31T08:23:03.611Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-16",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s122"
+   },
+   "createdAt": "2026-08-30T21:20:54.739Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-18",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:16:32.991Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-17",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:16:26.178Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-16",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:16:20.375Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-15",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:16:13.170Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-13",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:15:59.662Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-11",
+   "product": "platform",
+   "epic": "PLAT-54",
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:15:46.054Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-10",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:15:38.048Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-9",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:15:32.314Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-8",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:15:24.969Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-6",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:15:10.359Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "PLAT-2",
+   "product": "platform",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "TILL-104"
+   },
+   "createdAt": "2026-08-30T21:14:41.968Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-17",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s143"
+   },
+   "createdAt": "2026-08-30T20:30:54.079Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-5",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s143"
+   },
+   "createdAt": "2026-08-30T20:27:35.265Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": true,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-4",
+   "product": "other-10",
+   "epic": null,
+   "creator": "human",
+   "filer": null,
+   "createdAt": "2026-08-30T20:21:48.869Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-11",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s107"
+   },
+   "createdAt": "2026-08-30T15:41:46.716Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-9",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s105"
+   },
+   "createdAt": "2026-08-29T18:56:42.787Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-8",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s99"
+   },
+   "createdAt": "2026-08-29T18:54:34.100Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-6",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": null,
+   "createdAt": "2026-08-29T16:56:34.067Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-1",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": null,
+   "createdAt": "2026-08-29T16:56:34.067Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "BAR-3",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": null,
+   "createdAt": "2026-08-29T16:56:34.040Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-60",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-26T06:13:36.566Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-55",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-25T22:55:59.421Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-37",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-25T18:16:22.023Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-18",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-25T16:04:31.576Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-10",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-25T16:01:57.409Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TODO-47",
+   "product": "afk",
+   "epic": null,
+   "creator": null,
+   "filer": null,
+   "createdAt": "2026-08-25T20:58:39.403Z",
+   "ready": false,
+   "iced": true,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "TILL-63",
+   "product": "other-10",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s166"
+   },
+   "createdAt": "2026-09-10T13:56:32.526Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "SHOP-103",
+   "product": "shop",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "other",
+    "session": "s220"
+   },
+   "createdAt": "2026-09-17T15:05:08.830Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  },
+  {
+   "ref": "AFK-304",
+   "product": "afk",
+   "epic": null,
+   "creator": "agent",
+   "filer": {
+    "kind": "exploration",
+    "session": "AFK-287"
+   },
+   "createdAt": "2026-09-18T16:52:22.220Z",
+   "ready": false,
+   "iced": false,
+   "scheduled": false,
+   "awaits": false
+  }
+ ]
+}

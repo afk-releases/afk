@@ -1,0 +1,274 @@
+{{- if not .Values.down }}
+# Inside the cluster, only the door reaches afk's server and Zot, and only
+# afk's server reaches afk-pg, Zot's disk sidecar, afk-pg's disk reader and
+# the backup reader (AFK-810, AFK-811, AFK-1817, AFK-2740, AFK-5072). Every
+# other pod is refused, cells' and environments' included, which reach the
+# hub through its public door like any remote cell. The kubelet's probes come
+# from the pod's own node, which a NetworkPolicy doesn't block. Every node
+# pulls the hub's images from Zot's gate, which zot-from-nodes admits
+# (AFK-8361).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-hub-from-the-door
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-hub }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system }
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: afk-hub
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace }}
+      ports:
+        - { port: 2350 }
+        - { port: 2352 }
+        - { port: 2354 }
+        # The door's access log (AFK-4641): the door's pods alone reach it,
+        # as they alone reach the rest, and no HTTPRoute serves it.
+        - { port: {{ include "afk-hub.doorLogPort" . }} }
+---
+# Zot's pull side, from the door (AFK-811): cells' Zots sync platform images
+# through it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zot-from-the-door
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: zot }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system }
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: afk-hub
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace }}
+      ports:
+        - { port: 5000 }
+---
+{{- if ne .Values.zot.fromNodes false }}
+{{- if include "afk-hub.aws" . }}
+# And from the nodes (AFK-8361), which pull the hub's images from it: Zot's
+# gate (zot.yaml) gives them GET and HEAD alone. On EKS the VPC CNI's
+# NetworkPolicy has no node entity, so aws.vpcCidr: every pod in the VPC
+# reads the hub's images through the gate too, as the nodes do.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zot-from-nodes
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: zot }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: {{ required "aws.vpcCidr is required for the nodes' pulls from Zot" .Values.aws.vpcCidr | quote }} }
+      ports:
+        - { port: 5000, protocol: TCP }
+{{- else }}
+# And from the nodes (AFK-8361), which pull the hub's images from it: Zot's
+# gate (zot.yaml) gives them GET and HEAD alone. AKS's Cilium gives another
+# node's traffic the remote-node identity, which default-deny-ingress
+# refuses, so Cilium's own kind names it; a cluster without the CRD refuses
+# the release, as afk-pg-disk-egress. deploy/local, one kind node with no
+# Cilium, sets zot.fromNodes false.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: zot-from-nodes
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: { app: zot }
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{ port: "5000", protocol: TCP }]
+{{- end }}
+{{- end }}
+---
+# Zot's disk sidecar, from afk's server alone (AFK-1817): it reads how full
+# Zot's disk is without any exec right in this namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: zot-disk-from-afk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: zot }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: afk-hub }
+      ports:
+        - { port: 5001 }
+---
+{{- if ne (.Values.postgres.diskReader | default dict).enabled false }}
+# afk-pg's disk reader, from afk's server alone (AFK-2740): it answers with
+# what the kubelet says of afk-pg's claims, read with a right over every node.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-pg-disk-from-afk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-pg-disk }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: afk-hub }
+      ports:
+        - { port: 5001 }
+---
+{{- if include "afk-hub.aws" . }}
+# And it reaches only what it reads (AFK-2767): on EKS (AFK-2143), whose VPC
+# CNI enforces a plain NetworkPolicy's address blocks, the VPC's range on 443,
+# where the API server's endpoints are, and on 10250, the kubelets', and
+# aws.apiServerCidrs on 443, the kubernetes Service it dials the API at
+# (AFK-6718). It dials them by IP, so it needs no DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-pg-disk-egress
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-pg-disk }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: {{ required "aws.vpcCidr is required for afk-pg's disk reader" .Values.aws.vpcCidr | quote }} }
+      ports:
+        - { port: 443, protocol: TCP }
+        - { port: 10250, protocol: TCP }
+{{- include "afk-hub.apiServerEgress" . }}
+---
+{{- else }}
+# And it reaches only what it reads (AFK-2767): the API server, for afk-pg's
+# pods, and each node's kubelet on 10250, on whichever pool afk-pg runs. It
+# dials both by IP, so it needs no DNS. Cilium's own kind, since a plain
+# NetworkPolicy can't select node addresses under Cilium, and every hub runs
+# Cilium (deploy/terraform/modules/aks-hub): a cluster without the CRD
+# refuses the release rather than dropping the fence.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: afk-pg-disk-egress
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: { app: afk-pg-disk }
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{ port: "10250", protocol: TCP }]
+---
+{{- end }}
+---
+{{- end }}
+{{- if ne (.Values.backupReader | default dict).enabled false }}
+# The backup reader, from afk's server alone (AFK-5072): it answers with
+# whether afk-pg's base backups and OpenBao's snapshots worked.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-backup-reader-from-afk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-backup-reader }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: afk-hub }
+      ports:
+        - { port: 5001 }
+---
+{{- if include "afk-hub.aws" . }}
+# And it reaches only the API server, by IP, so it needs no DNS: on EKS, the
+# VPC's range and aws.apiServerCidrs on 443, as afk-pg-disk-egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-backup-reader-egress
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-backup-reader }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: {{ required "aws.vpcCidr is required for the backup reader" .Values.aws.vpcCidr | quote }} }
+      ports:
+        - { port: 443, protocol: TCP }
+{{- include "afk-hub.apiServerEgress" . }}
+---
+{{- else }}
+# And it reaches only the API server, by IP, so it needs no DNS, in Cilium's
+# own kind, as afk-pg-disk-egress.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: afk-backup-reader-egress
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: { app: afk-backup-reader }
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+---
+{{- end }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-pg-from-afk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: afk-pg }
+  policyTypes: [Ingress]
+  ingress:
+    # afk's server (and its seed), and the cluster's own replication.
+    - from:
+        - podSelector:
+            matchLabels: { app: afk-hub }
+        - podSelector:
+            matchLabels: { cnpg.io/cluster: afk-pg }
+      ports:
+        - { port: 5432 }
+    # CloudNativePG's operator, to each instance's manager.
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports:
+        - { port: 8000 }
+{{- end }}

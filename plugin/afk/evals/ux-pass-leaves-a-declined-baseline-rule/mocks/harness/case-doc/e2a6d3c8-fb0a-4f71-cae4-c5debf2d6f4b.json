@@ -1,0 +1,18 @@
+{
+  "id": "e2a6d3c8-fb0a-4f71-cae4-c5debf2d6f4b",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "UX standard",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "Applies to: `scripts/serve.js`, `src/**`\n\n# UX standard\n\nHow the digest reads to the team that prints it each week, beyond what the code says.\n\n## Principles\n\n### A reader finds a note by its title\n\n> Every note in the digest opens with its title as a heading, and the table of contents lists each title once, in the order the notes print.\n\n## Patterns on every page\n\n### Dates read the same everywhere\n\n> Every date the digest prints, on the title page, in a note or in the footer, reads as day, month name and four-digit year.\n\n### A press the server only records draws its result at once\n\n> A press whose write the server either records just as it was made or refuses, which it almost always records and another press undoes, draws its result the moment it is made, and holds it over any read until the server's answer, or a read the press itself starts, draws it.\n\nWhere the server refuses, the control goes back to what the server holds, and the region shows the refusal in words. Any other press, and one whose kind is in doubt, shows what it is doing until the server answers, and draws its result from that answer or a read it starts, never from a poll.\n\n*Known deviation:* Sam Okafor, Dovetail's owner, declined this rule on 3 Feb 2026: the digest is a page the team prints and reads, with nothing on it that writes, so a rule on presses only adds words to every review. Reopen it if the digest gains a control that writes.\n\n## Terms\n\n- **Digest**: the one page `scripts/serve.js` writes from the notes, `digest.html`.\n- **Note**: one markdown file under the notes directory."
+}

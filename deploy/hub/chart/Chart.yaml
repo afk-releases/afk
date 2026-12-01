@@ -1,0 +1,5 @@
+apiVersion: v2
+name: afk-hub
+description: An AFK's hub (AFK-810) — afk's server, afk-pg, Zot and afk's git remote, behind one front door. OpenBao beside it is its own release (deploy/hub/install.sh).
+type: application
+version: 0.1.0

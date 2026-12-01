@@ -1,0 +1,227 @@
+{{- if not .Values.down }}
+# The cell's BuildKit (AFK-811), rootless, on the cell's own pool or on
+# `buildkit.pool`'s where the cell names one (AFK-4299): at zero
+# until a build scales it up (deploy/cell/build.sh, and from AFK-638
+# and AFK-812 the lander), and scaled back by the agent once it has been idle
+# twenty minutes, so the pool can drain to zero. It pushes to the cell's own
+# Zot, as the builder. Its state is a disk of its own (AFK-1222), so its cache
+# outlives the pod: a build after an idle spell starts warm. The disk is on
+# the sessions' storage class, since BuildKit runs on their pool, and a value
+# of its own defaulted here, since a self-upgrade reuses old values. Its GC
+# keeps an eighth of the disk free (AFK-1335), and caps the cache only where
+# the cell's values name `maxUsedSpace` (AFK-9644). The agent prunes the
+# cache before every build until half the disk is free, the half one build's
+# working set needs (AFK-1406, AFK-6222), and that prune leaves the day's
+# apt-get upgrade records, which a GC cap at half took first, since a later
+# cached build never loads them.
+{{- if ne .Values.part "fence" }}
+{{- $storage := .Values.buildkit.storage | default "32Gi" }}
+{{- $gib := 0 }}
+{{- if hasSuffix "Gi" (toString $storage) }}{{ $gib = trimSuffix "Gi" (toString $storage) | atoi }}{{ end }}
+{{- $gc := .Values.buildkit.gc | default dict }}
+{{- $maxUsed := $gc.maxUsedSpace }}
+{{- $minFree := $gc.minFreeSpace | default (ternary (printf "%dGB" (div $gib 8)) "5GB" (gt $gib 0)) }}
+{{- $storageClass := .Values.buildkit.storageClass | default (dig "storageClass" "managed-csi" (.Values.sessions | default dict)) }}
+{{- /* Where the installation's network inspects TLS with a CA of its own, through a proxy or not (AFK-3816, AFK-3817), every RUN step trusts it, through the fenced BuildKit's runc wrapper. */}}
+{{- $runc := (.Values.upstream | default dict).caConfigMap }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkitd
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+data:
+  buildkitd.toml: |
+    # Kept inside the disk: a floor of free space, and a cap on what the
+    # cache uses only where the cell's values name one, since with a floor
+    # alone BuildKit's GC takes nothing until free space falls below it.
+    # Not `gckeepstorage`, which BuildKit 0.26 read as space it never frees;
+    # and sizes, not percentages, which it ignores here.
+    [worker.oci]
+      gc = true
+      {{- if $maxUsed }}
+      maxUsedSpace = {{ $maxUsed | quote }}
+      {{- end }}
+      minFreeSpace = {{ $minFree | quote }}
+    # The agent's push forwarder (AFK-1070): a toolchain build's one way to
+    # the cell's Zot, in the cluster, plain HTTP.
+    [registry."afk-cell-agent.{{ .Release.Namespace }}.svc:8084"]
+      http = true
+    {{- if and (.Values.hub | default dict).caConfigMap .Values.zot.hostname }}
+    # The cell's Zot, where the hub's own CA signed its certificate (AFK-9763):
+    # its pushes and named contexts, and any pull through a mirror on it.
+    [registry.{{ .Values.zot.hostname | quote }}]
+      ca = ["/etc/afk/hub-ca/ca.crt"]
+    {{- end }}
+  {{- if $runc }}
+  # A RUN step's image trusts only its own bundle: this adds the
+  # installation's CA to it, as the fenced BuildKit's does the gateway's.
+  afk-runc: |
+{{ .Files.Get "scripts/afk-runc.sh" | indent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: buildkit-state
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ $storageClass }}
+  resources:
+    requests:
+      storage: {{ $storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: buildkit
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  # No replicas here: an upgrade would set them back mid-build. The agent
+  # scales BuildKit to zero once it has been idle (a new one at once, having
+  # never been used), and build.sh scales it up.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: buildkit
+  template:
+    metadata:
+      labels:
+        app: buildkit
+        {{- include "afk-cell.labels" . | nindent 8 }}
+      annotations:
+        container.apparmor.security.beta.kubernetes.io/buildkitd: unconfined
+        # The autoscaler never drains its node mid-build to pack it elsewhere
+        # (AFK-4299); it goes once the agent scales it to zero.
+        cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+    spec:
+      automountServiceAccountToken: false
+      {{- include "afk-cell.buildkitScheduling" . | nindent 6 }}
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      {{- with include "afk-cell.upstreamBundle" (list . .Values.images.buildkit) }}
+      # Its pulls go through the installation's proxy (AFK-2633), or trust
+      # the CA its network re-signs TLS with (AFK-3817).
+      initContainers: {{- . | trim | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: buildkitd
+          image: {{ .Values.images.buildkit }}
+          {{- if $runc }}
+          args: [--addr, "unix:///run/user/1000/buildkit/buildkitd.sock", --addr, "tcp://0.0.0.0:1234", --oci-worker-no-process-sandbox, --oci-worker-binary, /etc/buildkit/afk-runc, --config, /etc/buildkit/buildkitd.toml]
+          {{- else }}
+          args: [--addr, "unix:///run/user/1000/buildkit/buildkitd.sock", --addr, "tcp://0.0.0.0:1234", --oci-worker-no-process-sandbox, --config, /etc/buildkit/buildkitd.toml]
+          {{- end }}
+          env:
+            - { name: DOCKER_CONFIG, value: /etc/zot-builder }
+            {{- if $runc }}
+            # The CA and the bundle afk-runc binds into each RUN step.
+            - { name: AFK_CA_DIR, value: /etc/afk/upstream }
+            {{- end }}
+            {{- with include "afk-cell.upstreamEnv" . }}{{ . | trim | nindent 12 }}{{- end }}
+          ports:
+            - { name: buildkit, containerPort: 1234 }
+          readinessProbe:
+            exec: { command: [buildctl, debug, workers] }
+            initialDelaySeconds: 3
+          securityContext:
+            seccompProfile: { type: Unconfined }
+            appArmorProfile: { type: Unconfined }
+            runAsUser: 1000
+            runAsGroup: 1000
+          volumeMounts:
+            - { name: state, mountPath: /home/user/.local/share/buildkit }
+            - { name: config, mountPath: /etc/buildkit, readOnly: true }
+            - { name: push, mountPath: /etc/zot-builder, readOnly: true }
+            {{- if (.Values.hub | default dict).caConfigMap }}
+            # The CA that signed the cell's Zot's certificate (AFK-9763), which buildkitd.toml names.
+            - { name: hub-ca, mountPath: /etc/afk/hub-ca, readOnly: true }
+            {{- end }}
+            {{- with include "afk-cell.upstreamMount" . }}{{ . | trim | nindent 12 }}{{- end }}
+          resources: {{- toYaml .Values.buildkit.resources | nindent 12 }}
+        # Where the agent reads how full the state's disk is before each
+        # build, with `df` and `du` by exec (AFK-6222), as it reads Zot's: it
+        # mounts the state read-only, listens on nothing and only sleeps.
+        - name: disk
+          image: {{ .Values.images.node }}
+          command: [sleep, "2147483647"]
+          volumeMounts:
+            - { name: state, mountPath: /state, readOnly: true }
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 1m, memory: 16Mi }
+            limits: { memory: 16Mi }
+      volumes:
+        - name: state
+          persistentVolumeClaim: { claimName: buildkit-state }
+        - name: config
+          {{- if $runc }}
+          configMap: { name: buildkitd, defaultMode: 365 }   # 0555: afk-runc runs from it
+          {{- else }}
+          configMap: { name: buildkitd }
+          {{- end }}
+        - name: push
+          secret:
+            secretName: zot-builder
+            items: [{ key: config.json, path: config.json }]
+        {{- with (.Values.hub | default dict).caConfigMap }}
+        - name: hub-ca
+          configMap:
+            name: {{ . }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
+        {{- with include "afk-cell.upstreamVolumes" . }}{{ . | trim | nindent 8 }}{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildkit
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: buildkit
+  ports:
+    - { name: buildkit, port: 1234, targetPort: buildkit }
+{{- if .Values.buildkit.emulate }}
+---
+# QEMU for the architectures the pool's nodes don't have, so BuildKit builds
+# platform images for both (AFK-811): installed into each node's kernel once
+# at the node's start, then held by a pause container.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: binfmt
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app: binfmt
+  template:
+    metadata:
+      labels:
+        app: binfmt
+        {{- include "afk-cell.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      # On BuildKit's nodes, since emulation registers in each node's kernel.
+      {{- include "afk-cell.buildkitScheduling" . | nindent 6 }}
+      initContainers:
+        - name: install
+          image: {{ .Values.images.binfmt }}
+          args: [--install, {{ join "," .Values.buildkit.emulate | quote }}]
+          securityContext: { privileged: true }
+      containers:
+        - name: hold
+          image: {{ .Values.images.pause }}
+          resources:
+            requests: { cpu: 1m, memory: 4Mi }
+          securityContext: {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+{{- end }}
+{{- end }}
+{{- end }}

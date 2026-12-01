@@ -1,0 +1,362 @@
+# A hub's tenant bootstrap (AFK-7277): what defines a right, who may hold
+# one, and the guards against afk's own identities, applied only by a person.
+# hub-bootstrap, the rest of the bootstrap, may then be delivered by the
+# deployment identity made here, which holds no more than this grants it:
+#
+# - Contributor on each subscription the bootstrap works in;
+# - Role Based Access Control Administrator there, conditioned on writes and
+#   deletes alike, so it assigns or removes only the roles hub-bootstrap
+#   assigns (var.assigned_roles and this module's custom roles), only as
+#   principalType ServicePrincipal, and only to the identities hub-bootstrap
+#   names (var.assigned_principal_ids), never itself, a person, a group or a
+#   guest;
+# - a role of locks alone, on each subscription;
+# - a role of policy assignments and definitions alone, on the subscriptions
+#   var.policy_subscription_ids names and no other, never one that carries
+#   policyExemptions/write;
+# - Key Vault Crypto Officer on the vaults whose keys hub-bootstrap makes.
+#
+# It holds no roleDefinitions/write and no policyExemptions/write anywhere,
+# and no data-plane role on any storage account. A Deny at the tenant's root
+# management group, where it holds nothing, refuses a federated credential
+# whose issuer isn't one of var.allowed_issuers: Contributor carries
+# federatedIdentityCredentials/write, and that Deny bounds the issuers it can
+# write, though not the subjects, which a delivery's review reads.
+#
+# Adding a role or an identity to the condition, a custom role, a person's
+# grant, a Graph grant or a guard is a change here, a person's apply.
+
+data "azurerm_client_config" "current" {}
+data "azurerm_subscription" "current" {}
+
+locals {
+  subscription_ids = toset(concat([data.azurerm_subscription.current.id], [for s in var.other_subscription_ids : "/subscriptions/${s}"]))
+  policy_scopes    = toset([for s in var.policy_subscription_ids : "/subscriptions/${s}"])
+  hub_group_id     = "${data.azurerm_subscription.current.id}/resourceGroups/${var.hub_resource_group_name}"
+}
+
+# --- The deployment identity, federated to one service account alone.
+
+resource "azurerm_user_assigned_identity" "deployment" {
+  name                = var.deployment_identity_name
+  resource_group_name = var.bootstrap_resource_group_name
+  location            = var.location
+  tags                = var.tags
+}
+
+# It waits for the cluster's issuer, as hub-bootstrap's federations do: on a
+# fresh install this root runs once before the hub root makes the cluster.
+resource "azurerm_federated_identity_credential" "deployment" {
+  count                     = var.cluster_oidc_issuer_url == "" ? 0 : 1
+  name                      = replace(var.deployment_service_account, "/", "-")
+  user_assigned_identity_id = azurerm_user_assigned_identity.deployment.id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = var.cluster_oidc_issuer_url
+  subject                   = "system:serviceaccount:${replace(var.deployment_service_account, "/", ":")}"
+}
+
+# --- The roles it assigns, by id, for its condition.
+
+data "azurerm_role_definition" "assigned" {
+  for_each = toset(var.assigned_roles)
+  name     = each.key
+  scope    = data.azurerm_subscription.current.id
+}
+
+# Roles that grant: never among those it assigns.
+data "azurerm_role_definition" "granting" {
+  for_each = toset(["Owner", "User Access Administrator", "Role Based Access Control Administrator", "Key Vault Crypto Officer"])
+  name     = each.key
+  scope    = data.azurerm_subscription.current.id
+}
+
+locals {
+  # Each role by its GUID alone, the last segment of its id: looked up by
+  # name, a role definition's role_definition_id is its whole resource id,
+  # and the condition's GuidEquals takes GUIDs.
+  assigned_role_ids = sort(distinct([for id in concat(
+    [for r in data.azurerm_role_definition.assigned : r.role_definition_id],
+    [for r in azurerm_role_definition.backup_writer : r.role_definition_id],
+    var.assigned_role_definition_ids,
+  ) : reverse(split("/", id))[0]]))
+  assigned_principals = sort(distinct(var.assigned_principal_ids))
+  # Request, for a write; Resource, the assignment as it stands, for a delete.
+  assign_terms = { for side in ["Request", "Resource"] : side => trimspace(<<-EOT
+    @${side}[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${join(", ", local.assigned_role_ids)}}
+     AND
+     @${side}[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}
+     AND
+     @${side}[Microsoft.Authorization/roleAssignments:PrincipalId] ForAnyOfAnyValues:GuidEquals {${join(", ", local.assigned_principals)}}
+  EOT
+  ) }
+  assign_condition = trimspace(<<-EOT
+    (
+     (
+      !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})
+     )
+     OR
+     (
+      ${local.assign_terms["Request"]}
+     )
+    )
+    AND
+    (
+     (
+      !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})
+     )
+     OR
+     (
+      ${local.assign_terms["Resource"]}
+     )
+    )
+  EOT
+  )
+}
+
+# --- What it holds: these and no others.
+
+resource "azurerm_role_assignment" "deployment_contributor" {
+  for_each             = local.subscription_ids
+  scope                = each.key
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_user_assigned_identity.deployment.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "deployment_assign" {
+  for_each             = local.subscription_ids
+  scope                = each.key
+  role_definition_name = "Role Based Access Control Administrator"
+  principal_id         = azurerm_user_assigned_identity.deployment.principal_id
+  principal_type       = "ServicePrincipal"
+  condition            = local.assign_condition
+  condition_version    = "2.0"
+
+  lifecycle {
+    precondition {
+      condition     = !contains(local.assigned_principals, azurerm_user_assigned_identity.deployment.principal_id)
+      error_message = "The deployment identity can't be among the principals it may assign roles to."
+    }
+    precondition {
+      condition = length(setintersection(toset(local.assigned_role_ids), toset([
+        for r in data.azurerm_role_definition.granting : reverse(split("/", r.role_definition_id))[0]
+      ]))) == 0
+      error_message = "The deployment identity may never assign Owner, User Access Administrator, Role Based Access Control Administrator or Key Vault Crypto Officer."
+    }
+  }
+}
+
+# Locks alone: lifting one is what a delivery may do, on a person's approval.
+resource "azurerm_role_definition" "locks" {
+  name        = "${var.deployment_identity_name}-locks"
+  scope       = data.azurerm_subscription.current.id
+  description = "afk's bootstrap deployment identity: management locks, and nothing else (AFK-7277)."
+
+  permissions {
+    actions = ["Microsoft.Authorization/locks/*"]
+  }
+
+  assignable_scopes = sort(tolist(local.subscription_ids))
+}
+
+# Azure reads a custom role's id back under the subscription it is assigned
+# in, not the one it is defined at, and the provider replaces an assignment
+# whose id reads differently: so each names its own subscription.
+resource "azurerm_role_assignment" "deployment_locks" {
+  for_each           = local.subscription_ids
+  scope              = each.key
+  role_definition_id = "${each.key}/providers/Microsoft.Authorization/roleDefinitions/${azurerm_role_definition.locks.role_definition_id}"
+  principal_id       = azurerm_user_assigned_identity.deployment.principal_id
+  principal_type     = "ServicePrincipal"
+}
+
+# Policy assignments and definitions alone, where its own guards live, never
+# exemptions: an exemption could take a subscription out of the Deny below.
+resource "azurerm_role_definition" "policy" {
+  count       = length(local.policy_scopes) > 0 ? 1 : 0
+  name        = "${var.deployment_identity_name}-sandbox-policy"
+  scope       = sort(tolist(local.policy_scopes))[0]
+  description = "afk's bootstrap deployment identity: policy assignments and definitions where its own guards are, and no exemptions (AFK-7277)."
+
+  permissions {
+    actions = [
+      "Microsoft.Authorization/policyAssignments/read",
+      "Microsoft.Authorization/policyAssignments/write",
+      "Microsoft.Authorization/policyAssignments/delete",
+      "Microsoft.Authorization/policyDefinitions/read",
+      "Microsoft.Authorization/policyDefinitions/write",
+      "Microsoft.Authorization/policyDefinitions/delete",
+    ]
+  }
+
+  assignable_scopes = sort(tolist(local.policy_scopes))
+}
+
+resource "azurerm_role_assignment" "deployment_policy" {
+  for_each           = local.policy_scopes
+  scope              = each.key
+  role_definition_id = "${each.key}/providers/Microsoft.Authorization/roleDefinitions/${azurerm_role_definition.policy[0].role_definition_id}"
+  principal_id       = azurerm_user_assigned_identity.deployment.principal_id
+  principal_type     = "ServicePrincipal"
+}
+
+# The keys hub-bootstrap makes and rotates.
+resource "azurerm_role_assignment" "deployment_keys" {
+  for_each             = toset(var.key_vault_ids)
+  scope                = each.key
+  role_definition_name = "Key Vault Crypto Officer"
+  principal_id         = azurerm_user_assigned_identity.deployment.principal_id
+  principal_type       = "ServicePrincipal"
+}
+
+# --- The Deny on outside issuers, at the tenant's root management group,
+# where the deployment identity holds no right: a policy right at a
+# subscription could delete an assignment made there.
+
+resource "azurerm_policy_definition" "federation_issuers" {
+  name                = "afk-federation-issuers"
+  display_name        = "afk: federated credentials only from afk's own clusters"
+  description         = "Refuses a managed identity's federated credential whose issuer isn't one of afk's own clusters (AFK-7277). Lifting it is the tenant bootstrap's, by a person."
+  policy_type         = "Custom"
+  mode                = "All"
+  management_group_id = var.management_group_id
+  parameters = jsonencode({
+    allowedIssuers = { type = "Array" }
+  })
+  policy_rule = jsonencode({
+    if = {
+      allOf = [
+        { field = "type", equals = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials" },
+        { field = "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials/issuer", notIn = "[parameters('allowedIssuers')]" },
+      ]
+    }
+    then = { effect = "deny" }
+  })
+}
+
+# Assigned once there is an issuer to allow: with none, it would refuse
+# every federated credential in the tenant.
+resource "azurerm_management_group_policy_assignment" "federation_issuers" {
+  count                = length(var.allowed_issuers) > 0 ? 1 : 0
+  name                 = "afk-federation-issuers"
+  display_name         = "afk: federated credentials only from afk's own clusters"
+  management_group_id  = var.management_group_id
+  policy_definition_id = azurerm_policy_definition.federation_issuers.id
+  parameters           = jsonencode({ allowedIssuers = { value = sort(distinct(var.allowed_issuers)) } })
+
+  lifecycle {
+    precondition {
+      condition     = var.cluster_oidc_issuer_url == "" || contains(var.allowed_issuers, var.cluster_oidc_issuer_url)
+      error_message = "The cluster the deployment identity federates to must be one of allowed_issuers."
+    }
+  }
+}
+
+# --- Graph: the hub's Terraform identity manages only the app registrations
+# it owns (the hub's sign-in). No consent grants, no user or group
+# assignments.
+
+data "azuread_application_published_app_ids" "well_known" {}
+
+data "azuread_service_principal" "msgraph" {
+  client_id = data.azuread_application_published_app_ids.well_known.result["MicrosoftGraph"]
+}
+
+data "azurerm_user_assigned_identity" "terraform" {
+  name                = var.terraform_identity_name
+  resource_group_name = var.bootstrap_resource_group_name
+}
+
+resource "azuread_app_role_assignment" "terraform_owned_apps" {
+  app_role_id         = data.azuread_service_principal.msgraph.app_role_ids["Application.ReadWrite.OwnedBy"]
+  principal_object_id = data.azurerm_user_assigned_identity.terraform.principal_id
+  resource_object_id  = data.azuread_service_principal.msgraph.object_id
+}
+
+# --- People: cluster admin through Entra, the vault's keys, the state, each
+# to the fixed principals var.admin_object_ids names.
+
+data "azurerm_key_vault" "hub" {
+  name                = var.key_vault_name
+  resource_group_name = var.bootstrap_resource_group_name
+}
+
+data "azurerm_storage_account" "state" {
+  name                = var.state_account_name
+  resource_group_name = var.bootstrap_resource_group_name
+}
+
+resource "azurerm_role_assignment" "admin_cluster" {
+  for_each             = toset(var.admin_object_ids)
+  scope                = local.hub_group_id
+  role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
+  principal_id         = each.key
+}
+
+resource "azurerm_role_assignment" "admin_vault" {
+  for_each             = toset(var.admin_object_ids)
+  scope                = data.azurerm_key_vault.hub.id
+  role_definition_name = "Key Vault Crypto Officer"
+  principal_id         = each.key
+}
+
+resource "azurerm_role_assignment" "admin_state" {
+  for_each             = toset(var.admin_object_ids)
+  scope                = data.azurerm_storage_account.state.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = each.key
+}
+
+# --- What the backup writers hold (AFK-4438): Storage Blob Data
+# Contributor's blob actions, which the conditions on their assignments
+# (hub-bootstrap) bind, and containers/write, which a Blob Batch's parent
+# request needs. Not containers/delete, which no condition binds, so a writer
+# can't delete the container; nor containers/read or
+# generateUserDelegationKey, which neither barman-cloud nor OpenBao's
+# snapshot job calls. A custom role's narrowest assignable scope is a
+# resource group: the backup account's.
+
+resource "azurerm_role_definition" "backup_writer" {
+  count       = var.backup_storage_account == null ? 0 : 1
+  name        = "afk backup writer (${var.backup_storage_account.name})"
+  scope       = "${data.azurerm_subscription.current.id}/resourceGroups/${var.backup_storage_account.resource_group_name}"
+  description = "afk's backup identities: blobs in their own folder of ${var.backup_storage_account.name}'s ${var.backup_storage_account.container_name}, by condition, and never the container itself."
+
+  permissions {
+    actions = ["Microsoft.Storage/storageAccounts/blobServices/containers/write"]
+    data_actions = [
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/move/action",
+    ]
+  }
+
+  assignable_scopes = ["${data.azurerm_subscription.current.id}/resourceGroups/${var.backup_storage_account.resource_group_name}"]
+}
+
+# --- Azure's built-in policy for AKS local accounts offers only Audit, so
+# this one denies outright, on the hub's group.
+
+resource "azurerm_policy_definition" "aks_no_local_accounts" {
+  name         = "afk-aks-deny-local-accounts"
+  display_name = "afk: AKS clusters must have local accounts disabled"
+  policy_type  = "Custom"
+  mode         = "Indexed"
+  policy_rule = jsonencode({
+    if = {
+      allOf = [
+        { field = "type", equals = "Microsoft.ContainerService/managedClusters" },
+        { field = "Microsoft.ContainerService/managedClusters/disableLocalAccounts", notEquals = true },
+      ]
+    }
+    then = { effect = "deny" }
+  })
+}
+
+resource "azurerm_resource_group_policy_assignment" "aks_no_local_accounts" {
+  name                 = "afk-aks-deny-local-accounts"
+  resource_group_id    = local.hub_group_id
+  policy_definition_id = azurerm_policy_definition.aks_no_local_accounts.id
+}

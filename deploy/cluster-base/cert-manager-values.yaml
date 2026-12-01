@@ -1,0 +1,10 @@
+# cert-manager on a hub's AKS cluster (deploy/cluster-base/install.sh).
+crds:
+  enabled: true
+# Workload identity: the webhook projects a token for the pods of a service
+# account carrying this label, and the ClusterIssuers name the identity.
+podLabels:
+  azure.workload.identity/use: "true"
+serviceAccount:
+  labels:
+    azure.workload.identity/use: "true"

@@ -1,0 +1,15 @@
+{
+  "ref": "DOVE-20",
+  "id": "5e4298bb-90d6-4d52-b1b7-4fbed2608196",
+  "title": "A --pdf-only flag that skips the HTML",
+  "state": "open",
+  "outcome": null,
+  "body": "Split from DOVE-17: the third build, criterion 3.",
+  "creator": "agent",
+  "filedBy": {
+    "todo": "DOVE-17",
+    "sessionId": "c8f305ba-2e47-4d91-b604-af1d3e8c7b26",
+    "title": "Print the digest to PDF as well as HTML"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

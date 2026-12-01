@@ -1,0 +1,38 @@
+# The terraform-job targets' deliverer (AFK-1938): who afk's delivery code
+# acts as when it runs a hub's Terraform roots by their jobs, with no
+# person's login. Each root's apply already runs as its own `terraform`
+# service account in its job namespace (src/lib/delivery/terraform-job.ts);
+# this account only packs a root into a ConfigMap there, starts and reads
+# its Jobs, and gets and deletes the saved plans they leave. The board
+# evaluates, applies and verifies on a token the hub's server mints at each
+# use where hub.env says AFK_DELIVERERS_MINTED=true (AFK-2443), or else
+# through the kubeconfig deploy/hub/deliverer-kubeconfig.sh assembles from
+# its token (a delivery secret of the board's, never a session's). Its Role in each job namespace
+# is install.sh's, one per name in hub.env's AFK_TERRAFORM_JOB_NAMESPACES,
+# and it holds nothing anywhere else. Its namespace is its own, so neither
+# other deliverer can run a Job as it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-deliver-terraform
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-deliver-terraform
+  namespace: afk-deliver-terraform
+---
+# Its token, for the delivery secret's kubeconfig, left out where hub.env
+# says AFK_DELIVERER_TOKENS=false (AFK-2443). Nothing remakes a deleted
+# token Secret on its own: rotate it by replacing this Secret by hand, then
+# deliver hub-bundle and paste the kubeconfig again.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: afk-deliver-terraform-token
+  namespace: afk-deliver-terraform
+  annotations:
+    kubernetes.io/service-account.name: afk-deliver-terraform

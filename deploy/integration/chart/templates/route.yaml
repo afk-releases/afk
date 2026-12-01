@@ -1,0 +1,51 @@
+# The board (AFK-1210): the environment's own host on its cell's Gateway, the
+# only thing of it routed publicly. As the hub's door does, it says the
+# request came by the people route and removes any ID token or person a
+# client sent; afk then signs people in itself (own-sign-in.ts). /ws/ is the
+# side port, for the nudges and the terminal, the prefix stripped.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-integration-board
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: {{ required "gateway.name is required" .Values.gateway.name | quote }}, namespace: {{ required "gateway.namespace is required" .Values.gateway.namespace | quote }} }
+  hostnames: [{{ required "host is required" .Values.host | quote }}]
+  rules:
+    - matches:
+        - { method: GET, path: { type: PathPrefix, value: /ws/ } }
+      timeouts: { request: 0s }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: people }
+            remove: [x-afk-door-person, x-afk-id-token]
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
+      backendRefs:
+        - { name: afk-hub, port: 2352 }
+    # A session's transcript stream, bounded at 5 minutes rather than cut at
+    # Envoy's default 15 s, as the hub's door bounds it (AFK-7763,
+    # deploy/hub/chart/templates/door.yaml).
+    - matches:
+        - { method: GET, path: { type: RegularExpression, value: "/api/sessions/[^/]+/stream" } }
+      timeouts: { request: 5m }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: people }
+            remove: [x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    - filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: people }
+            remove: [x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }

@@ -1,0 +1,10 @@
+# afk's load for the soak (AFK-5515, AFK-5517): afk runs it once after each
+# journey round on the place a candidate soaks on (stg-hub), in a pod of Dev
+# Squad's cell that leaves as a replay, and reads its `afk-soak:` lines.
+# scripts/soak-load.mjs files two Fixture todos whose scripted Dos land a
+# note on Fixture's repo, and prints how many landed and the board's own
+# memory, crashes and long stalls (GET /api/status/soak). Plain Node: the
+# e2e check's image runs it from a bare clone, with no install.
+base_url: SOAK_BASE_URL
+run: NODE_USE_ENV_PROXY=1 node scripts/soak-load.mjs
+check: e2e

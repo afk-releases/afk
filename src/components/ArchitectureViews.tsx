@@ -1,0 +1,402 @@
+"use client";
+
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import Markdown from "./Markdown";
+import { C4Frame, type C4PartInfo, type FrameView } from "./C4Frame";
+import {
+  C4_LABEL,
+  C4_MARK,
+  C4_VIEWS,
+  compareViews,
+  markDiagram,
+  ownAliases,
+  readArchitecture,
+  type C4Diagram,
+  type C4View,
+  type ViewChange,
+} from "@/lib/architecture";
+
+/**
+ * The architect's views drawn (AFK-2427, boards 1, 3 and 5 of AFK-2399's
+ * design): one view at a time on its page, and on a card each view a change
+ * touches, before and after. The marks are computed here, by alias, and
+ * never stored in the document. Each view is drawn full size in a frame that
+ * zooms and moves, and a part chosen in it opens its row (AFK-3548).
+ */
+
+/**
+ * The view switch: Context, Containers, Deployment, each a 44pt target below `lg`, with its count of parts where `counts` gives one (AFK-3549).
+ * Below `sm` the buttons share the row from one basis, none narrower than its word, so a narrow column takes a second line rather than cutting *Deployment* off (AFK-8423).
+ */
+function ViewSwitch({ views, shown, onShow, counts }: { views: C4View[]; shown: C4View; onShow: (v: C4View) => void; counts?: Partial<Record<C4View, number>> }) {
+  if (views.length < 2) return null;
+  return (
+    <div role="group" aria-label="Which view" className="flex w-full flex-wrap overflow-hidden rounded-md border border-border sm:inline-flex sm:w-auto sm:flex-nowrap">
+      {views.map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={v === shown}
+          onClick={() => onShow(v)}
+          className={`min-h-11 grow basis-11 px-2 text-sm sm:grow-0 sm:basis-auto sm:px-3 lg:min-h-8 ${v === shown ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+        >
+          {C4_LABEL[v]}
+          {/* Named "Context 14 parts": the count shows on a desk, and "parts" is read alone. */}
+          {counts?.[v] !== undefined && (
+            <>
+              {" "}
+              <span className="ml-0.5 font-mono text-2xs text-muted-foreground max-sm:sr-only">{counts[v]}</span>
+              <span className="sr-only">{counts[v] === 1 ? " part" : " parts"}</span>
+            </>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What the outlines mean, beside the switch: a key, each outline a stroke of its colour, so it never reads as a checkbox. */
+export function C4Legend({ marks, productName }: { marks: boolean; productName?: string }) {
+  const swatch = (colour: string) => <span aria-hidden className="inline-block h-0.5 w-4 rounded-full" style={{ background: colour }} />;
+  return (
+    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="What the outlines mean">
+      <li className="flex items-center gap-1.5">{swatch("var(--info)")}Another product</li>
+      <li className="flex items-center gap-1.5">{swatch("var(--c4-outside)")}Outside {productName ?? "afk"}</li>
+      {marks && (
+        <>
+          <li className="flex items-center gap-1.5">{swatch(C4_MARK.added)}Added</li>
+          <li className="flex items-center gap-1.5">{swatch(C4_MARK.changed)}Changed</li>
+        </>
+      )}
+    </ul>
+  );
+}
+
+/** "Container: Next.js", "External Software System": an element's C4 type in words, with its technology. */
+export function kindOf(type: string, techn?: string): string {
+  const external = type.endsWith("_Ext");
+  const base = type.replace(/_Ext$/, "").replace(/_[LR]$/, "");
+  const store = /Db$/.test(base) ? " database" : /Queue$/.test(base) ? " queue" : "";
+  const words: Record<string, string> = { Person: "Person", System: "Software System", Container: "Container", Component: "Component", Deployment_Node: "Node", Node: "Node" };
+  const kind = `${external ? "External " : ""}${words[base.replace(/(Db|Queue)$/, "")] ?? base.replaceAll("_", " ")}${store}`;
+  return techn ? `${kind}: ${techn}` : kind;
+}
+
+/** A label read mid-sentence: "Places orders with" as "places orders with", where its first word isn't an acronym. */
+const midSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
+
+/** Each part a view draws, by alias, as a chosen part shows it: its row, where it is, and the lines it draws. */
+export function partsOf(diagram: C4Diagram, evidence: Record<string, string>, described: Record<string, string>): Record<string, C4PartInfo> {
+  const nameOf = (alias: string) => diagram.elements.find((e) => e.alias === alias)?.name ?? alias;
+  const out: Record<string, C4PartInfo> = {};
+  for (const e of diagram.elements) {
+    if (e.type.endsWith("Boundary")) continue;
+    out[e.alias] = {
+      name: e.name,
+      kind: kindOf(e.type, e.techn),
+      where: e.parent ? nameOf(e.parent) : undefined,
+      described: described[e.alias],
+      evidence: evidence[e.alias],
+      lines: diagram.rels
+        .filter((r) => r.from === e.alias)
+        .map((r) => [nameOf(r.to), r.label && midSentence(r.label), r.techn && `over ${r.techn}`].filter(Boolean).join(", ")),
+    };
+  }
+  return out;
+}
+
+/** Where each view sits in its frame, by view, kept across the view switch and shared by a change's Before and After. */
+function useFrameViews() {
+  const [views, setViews] = useState<Partial<Record<C4View, FrameView>>>({});
+  const write = useCallback((view: C4View) => (v: FrameView) => setViews((was) => ({ ...was, [view]: v })), []);
+  return [views, write] as const;
+}
+
+/** A row to open in the parts: the alias, and a count so the same row opens again. */
+type Reveal = { alias: string; n: number };
+
+function useReveal() {
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const open = useCallback((alias: string) => setReveal((r) => ({ alias, n: (r?.n ?? 0) + 1 })), []);
+  return [reveal, open] as const;
+}
+
+/** The elements' table for one view: alias, name and what shows it exists. A chosen part's link unfolds it and highlights its row. */
+function Parts({
+  diagram,
+  evidence,
+  described,
+  limit,
+  reveal,
+}: {
+  diagram: C4Diagram;
+  evidence: Record<string, string>;
+  described: Record<string, string>;
+  limit?: number;
+  reveal?: Reveal | null;
+}) {
+  const [all, setAll] = useState(false);
+  const [lit, setLit] = useState<string | null>(null);
+  const id = useId();
+  const handled = useRef(0);
+  const rows = diagram.elements.filter((e) => !e.type.endsWith("Boundary"));
+  const shown = all || !limit ? rows : rows.slice(0, limit);
+  useEffect(() => {
+    if (!reveal || reveal.n === handled.current) return;
+    if (!shown.some((e) => e.alias === reveal.alias)) {
+      if (rows.some((e) => e.alias === reveal.alias)) setAll(true);
+      return;
+    }
+    handled.current = reveal.n;
+    const row = document.getElementById(`${id}-${reveal.alias}`);
+    row?.scrollIntoView({ block: "center" });
+    row?.focus({ preventScroll: true });
+    setLit(reveal.alias);
+  }, [reveal, shown, rows, id]);
+  useEffect(() => {
+    if (!lit) return;
+    const off = setTimeout(() => setLit(null), 2500);
+    return () => clearTimeout(off);
+  }, [lit, reveal]);
+  if (rows.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="overflow-x-auto">
+        {/* Below `sm` each part is a row of its own, its cells stacked (board 5 of AFK-3531's design); the roles keep it a table. */}
+        <table role="table" className="w-full text-left text-sm max-sm:block">
+          <thead role="rowgroup" className="text-2xs uppercase tracking-wide text-muted-foreground max-sm:sr-only">
+            <tr role="row">
+              <th role="columnheader" className="py-1 pr-3 font-medium">Part</th>
+              <th role="columnheader" className="py-1 pr-3 font-medium">What it is</th>
+              <th role="columnheader" className="py-1 font-medium">What shows it exists</th>
+            </tr>
+          </thead>
+          <tbody role="rowgroup" className="max-sm:block">
+            {shown.map((e) => (
+              <tr key={e.alias} id={`${id}-${e.alias}`} role="row" tabIndex={-1} className={`border-t border-border align-top outline-none transition-colors focus:ring-2 focus:ring-ring/50 focus:ring-inset max-sm:flex max-sm:flex-col max-sm:gap-0.5 max-sm:py-2 ${lit === e.alias ? "bg-primary-soft" : ""}`}>
+                <td role="cell" className="py-1.5 pr-3 font-medium max-sm:p-0">{e.name}</td>
+                <td role="cell" className="py-1.5 pr-3 text-muted-foreground max-sm:p-0">{described[e.alias] ?? e.type.replaceAll("_", " ")}</td>
+                <td role="cell" className="py-1.5 text-xs max-sm:p-0">
+                  {evidence[e.alias] ? <Markdown>{evidence[e.alias]}</Markdown> : <span className="text-muted-foreground">Not given</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {limit && rows.length > limit && (
+        <button type="button" onClick={() => setAll(!all)} className="min-h-11 self-start text-sm text-muted-foreground hover:text-foreground lg:min-h-7">
+          {all ? "Fewer parts" : `All ${rows.length} parts`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A view's count of parts: its elements, less the boundaries that hold them. */
+export const partCount = (diagram: C4Diagram) => diagram.elements.filter((e) => !e.type.endsWith("Boundary")).length;
+
+/**
+ * The accepted views, one at a time, as the architect page draws them
+ * (board 1): the switch, the drawing and its parts with their evidence.
+ * Reviewing a first drawing (`review`, AFK-3549, board 2 of AFK-3531's
+ * design), the switch counts each view's parts, it opens at the first view,
+ * and every part is listed.
+ */
+export function ArchitectureDrawing({
+  content,
+  productName,
+  view,
+  review = false,
+}: {
+  content: string;
+  productName?: string;
+  /** The view it opens at, where it draws one. */
+  view?: C4View;
+  review?: boolean;
+}) {
+  const views = useMemo(() => readArchitecture(content), [content]);
+  const drawn = C4_VIEWS.filter((v) => views.diagrams[v]);
+  const [shown, setShown] = useState<C4View>(view && drawn.includes(view) ? view : !review && drawn.includes("containers") ? "containers" : (drawn[0] ?? "context"));
+  const counts = useMemo(() => (review ? Object.fromEntries(drawn.map((v) => [v, partCount(views.diagrams[v]!)])) : undefined), [review, drawn, views]);
+  const [placed, place] = useFrameViews();
+  const [reveal, open] = useReveal();
+  const diagram = views.diagrams[shown];
+  const parts = useMemo(() => (diagram ? partsOf(diagram, views.evidence, views.described) : {}), [diagram, views]);
+  if (!diagram) return <p className="text-sm text-muted-foreground">The document draws no view in Mermaid&apos;s C4 syntax yet.</p>;
+  const head = (
+    <>
+      <ViewSwitch views={drawn} shown={shown} onShow={setShown} counts={counts} />
+      <C4Legend marks={false} productName={productName} />
+    </>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <C4Frame
+        key={shown}
+        source={markDiagram(diagram.source, { own: ownAliases(diagram, productName) })}
+        label={`${C4_LABEL[shown]} view`}
+        name="Diagram"
+        view={placed[shown] ?? null}
+        onView={place(shown)}
+        parts={parts}
+        onRow={open}
+        head={head}
+      />
+      <Parts key={`parts-${shown}`} diagram={diagram} evidence={views.evidence} described={views.described} limit={review ? undefined : 3} reveal={reveal} />
+    </div>
+  );
+}
+
+/** "Added Postgres and Website; changed Server": a view's change in words. */
+function changeWords(change: ViewChange): string[] {
+  const nameOf = (alias: string, d: C4Diagram | null) => d?.elements.find((e) => e.alias === alias)?.name ?? alias;
+  const relWords = (key: string, d: C4Diagram | null) => {
+    const r = d?.rels.find((x) => x.key === key);
+    const [from, to] = key.split("->");
+    const label = r ? /"([^"]*)"/.exec(r.line)?.[1] : undefined;
+    return `${nameOf(from, d)} → ${nameOf(to, d)}${label ? ` (${label})` : ""}`;
+  };
+  const list = (xs: string[]) => (xs.length <= 2 ? xs.join(" and ") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const out: string[] = [];
+  if (change.added.length) out.push(`Adds ${list(change.added.map((a) => nameOf(a, change.after)))}.`);
+  if (change.changed.length) out.push(`Changes ${list(change.changed.map((a) => nameOf(a, change.after)))}.`);
+  if (change.removed.length) out.push(`Removes ${list(change.removed.map((a) => nameOf(a, change.before)))}.`);
+  if (change.addedRels.length) out.push(`Draws ${list(change.addedRels.map((k) => relWords(k, change.after)))}.`);
+  if (change.changedRels.length) out.push(`Redraws ${list(change.changedRels.map((k) => relWords(k, change.after)))}.`);
+  if (change.removedRels.length) out.push(`No longer draws ${list(change.removedRels.map((k) => relWords(k, change.before)))}.`);
+  return out;
+}
+
+/**
+ * An Architecture change drawn (boards 3 and 5): each view it changes,
+ * before and after, side by side on a screen wide enough to read both
+ * (`2xl`) and as a Before and After toggle below it, 44pt below `lg`; what changed in words, and what shows each element it
+ * adds. With no `before` it is the baseline's create card: every view,
+ * After alone.
+ */
+export function ArchitectureChange({ before, after, productName }: { before: string | null; after: string; productName?: string }) {
+  const changes = useMemo(() => compareViews(before === null ? null : readArchitecture(before), readArchitecture(after)), [before, after]);
+  const { evidence, described } = useMemo(() => readArchitecture(after), [after]);
+  const views = changes.map((c) => c.view);
+  const [view, setView] = useState<C4View | null>(null);
+  const [side, setSide] = useState<"before" | "after">("after");
+  const [placed, place] = useFrameViews();
+  const [reveal, open] = useReveal();
+  const change = changes.find((c) => c.view === view) ?? changes[0];
+  const afterParts = useMemo(() => (change?.after ? partsOf(change.after, evidence, described) : {}), [change, evidence, described]);
+  const beforeParts = useMemo(() => {
+    if (!change?.before) return {};
+    // What the Before drew is told as it was, beside what the After's table says of it.
+    const was = before === null ? null : readArchitecture(before);
+    const parts = partsOf(change.before, was?.evidence ?? {}, was?.described ?? {});
+    // A part the change removes has no row in the After's table to open.
+    for (const alias of Object.keys(parts)) if (!change.after?.elements.some((e) => e.alias === alias)) parts[alias].row = false;
+    return parts;
+  }, [change, before]);
+  if (!change) return <p className="text-sm text-muted-foreground">It changes no view&apos;s drawing.</p>;
+  const baseline = before === null;
+  const marked =
+    change.after &&
+    (baseline
+      ? markDiagram(change.after.source, { own: ownAliases(change.after, productName) })
+      : markDiagram(change.after.source, {
+          added: change.added,
+          changed: change.changed,
+          addedRels: change.addedRels,
+          changedRels: change.changedRels,
+          own: ownAliases(change.after, productName),
+        }));
+  const was = change.before && markDiagram(change.before.source, { own: ownAliases(change.before, productName) });
+  const words = baseline ? [] : changeWords(change);
+  const shows = change.added.filter((a) => evidence[a]);
+  const nameOf = (alias: string) => change.after?.elements.find((e) => e.alias === alias)?.name ?? alias;
+  const switcher = <ViewSwitch views={views} shown={change.view} onShow={setView} />;
+  const column = (which: "before" | "after", source: string | null) => (
+    <div className={`${side === which || baseline ? "flex" : "hidden"} min-w-0 flex-1 flex-col gap-1 2xl:flex`}>
+      {source ? (
+        <C4Frame
+          key={`${change.view}-${which}`}
+          source={source}
+          label={baseline ? `${C4_LABEL[change.view]} view` : `${C4_LABEL[change.view]} view, ${which}`}
+          name={baseline ? "Diagram" : `Diagram, ${which}`}
+          view={placed[change.view] ?? null}
+          onView={place(change.view)}
+          parts={which === "before" ? beforeParts : afterParts}
+          onRow={open}
+          head={!baseline && <h4 className="text-xs font-medium text-muted-foreground">{which === "before" ? "Before" : "After"}</h4>}
+          fullHead={switcher}
+        />
+      ) : (
+        <p className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+          {which === "before" ? "Not drawn before" : "No longer drawn"}
+        </p>
+      )}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {switcher}
+        <C4Legend marks={!baseline} productName={productName} />
+      </div>
+      {!baseline && (
+        <div role="group" aria-label="Before or after" className="grid grid-cols-2 overflow-hidden rounded-md border border-border 2xl:hidden">
+          {(["before", "after"] as const).map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={side === s}
+              onClick={() => setSide(s)}
+              className={`min-h-11 text-sm lg:min-h-8 ${side === s ? "bg-accent font-medium text-foreground" : "text-muted-foreground"}`}
+            >
+              {s === "before" ? "Before" : "After"}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-col gap-3 2xl:flex-row">
+        {!baseline && column("before", was ?? null)}
+        {column("after", marked ?? null)}
+      </div>
+      {words.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-2xs uppercase tracking-wide text-muted-foreground">What changes</h4>
+          <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+            {words.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {shows.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-2xs uppercase tracking-wide text-muted-foreground">What shows it</h4>
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {shows.map((a) => (
+              <li key={a} className="flex flex-wrap gap-x-2">
+                <span className="font-medium">{nameOf(a)}:</span>
+                <Markdown>{evidence[a]}</Markdown>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {change.after && <Parts key={change.view} diagram={change.after} evidence={evidence} described={described} limit={baseline ? undefined : 3} reveal={reveal} />}
+    </div>
+  );
+}
+
+/** The raw text, folded beneath the drawing: *The text, line by line*. */
+export function TextFold({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm text-muted-foreground hover:text-foreground lg:min-h-7">
+        <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+        The text, line by line
+      </summary>
+      <div className="mt-2">{children}</div>
+    </details>
+  );
+}

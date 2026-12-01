@@ -1,0 +1,17 @@
+# The pinned scanners scan.sh runs (AFK-6886). Sigstore checks are off
+# because the cell gateway doesn't reach sigstore's TUF host; mise.lock's
+# digests stand in for them, and `locked` refuses what it doesn't name.
+# Re-pin with `mise lock --platform linux-arm64,linux-x64` here.
+[tools]
+python = "3.13.18"
+"aqua:google/osv-scanner" = "2.7.0"
+"aqua:gitleaks/gitleaks" = "8.30.1"
+"aqua:aquasecurity/trivy" = "0.76.0"
+"aqua:astral-sh/uv" = "0.13.0"
+"pipx:semgrep" = "1.180.0"
+
+[settings]
+locked = true
+aqua.cosign = false
+aqua.github_attestations = false
+aqua.slsa = false

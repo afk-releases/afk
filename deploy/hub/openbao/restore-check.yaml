@@ -1,0 +1,173 @@
+# A hub's OpenBao snapshot, restored weekly into a throwaway (AFK-5749;
+# restore_check_job.py), so a nightly that uploads a snapshot the seal can't
+# open is found before the day it is needed. Wednesdays at 03:30 UTC, after
+# that night's snapshot and before the ops manager's weekly restore drill,
+# which reads this CronJob's times and fails on a failed or stale run
+# (restore-drill.sh). install.sh fills in the image, the memory limit and
+# the raft room, each openbao-0's as the openbao release renders them, and the
+# backup store and Key Vault's hosts; on an Azure hub only.
+#
+# The Security lead's ruling (AFK-5749): it runs as openbao/openbao, the one
+# subject the seal key is federated to and the snapshot job's already, so
+# nothing new can unwrap the key. Whatever unseals the throwaway holds every
+# secret while it runs, so nothing reaches it: no Service, and none of
+# openbao-0's labels but the workload identity's azure.workload.identity/use,
+# which the federated token needs and no Service or policy selects on; its
+# listener on 127.0.0.1 alone, no ingress at all, no
+# Kubernetes token (it never signs in to the hub's OpenBao), no shared
+# process namespace, and the pod gone minutes after it ends, failed or not,
+# with the raft emptyDir in it. No literal credential is here: the cell's
+# fence reads this namespace before each delivery and refuses one.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-restore-check
+  namespace: openbao
+spec:
+  schedule: "30 3 * * 3"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  # The drill reads the CronJob's times, which outlive its Jobs.
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # The check's waits, each at most restore_check_job.py's DEADLINE of
+      # 600 s: unsealed and active, the fetch and force-restore, and unsealed
+      # and active again. Past them all the run is stuck, so it ends.
+      activeDeadlineSeconds: 1800
+      # Short, as the Security lead's term asks, so the pod and its emptyDir
+      # go: the CronJob controller records lastSuccessfulTime as it syncs the
+      # finished Job, seconds after it ends, well inside the 5 minutes.
+      ttlSecondsAfterFinished: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: openbao-restore-check
+            azure.workload.identity/use: "true"
+        spec:
+          serviceAccountName: openbao
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: { type: RuntimeDefault }
+          initContainers:
+            # The throwaway's config: the hub's seal and plugin blocks, from
+            # the chart's ConfigMap, beside a listener on 127.0.0.1.
+            - name: config
+              image: python:3.13-alpine@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
+              command: [python3, -I, /opt/check/restore_check_job.py, config, /etc/openbao-hub/extraconfig-from-values.hcl, /openbao/restore-check/config.hcl]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: check, mountPath: /opt/check, readOnly: true }
+                - { name: hub-config, mountPath: /etc/openbao-hub, readOnly: true }
+                - { name: config, mountPath: /openbao/restore-check }
+              # python reading one config file of a few KB and writing another.
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 64Mi }
+            # The throwaway, a native sidecar: it stops once the check ends.
+            - name: openbao
+              image: __IMAGE__
+              restartPolicy: Always
+              command: [bao, server, -config=/openbao/restore-check/config.hcl]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: data, mountPath: /openbao/data }
+                - { name: config, mountPath: /openbao/restore-check, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+              # openbao-0's own: it holds the same store (AFK_OPENBAO_MEMORY).
+              resources:
+                requests: { cpu: 100m, memory: __MEMORY__ }
+                limits: { memory: __MEMORY__ }
+          containers:
+            - name: check
+              image: python:3.13-alpine@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
+              command: [python3, -I, /opt/check/restore_check_job.py, check]
+              env:
+                - { name: AFK_SNAPSHOT_ACCOUNT, value: "__ACCOUNT__" }
+                - { name: AFK_SNAPSHOT_CONTAINER, value: "__CONTAINER__" }
+                - { name: AFK_SNAPSHOT_PREFIX, value: "__PREFIX__" }
+                - { name: AFK_SNAPSHOT_SCRIPT_DIR, value: /opt/snapshot }
+                - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+              securityContext:
+                runAsUser: 65534
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: check, mountPath: /opt/check, readOnly: true }
+                - { name: snapshot, mountPath: /opt/snapshot, readOnly: true }
+              # It holds the whole snapshot in memory, which is no bigger than
+              # the store openbao-0 holds in its memory: 12.05 MB on 24 Nov 2026
+              # against 256Mi (openbao/values.yaml).
+              resources:
+                requests: { cpu: 10m, memory: 64Mi }
+                limits: { memory: __MEMORY__ }
+          volumes:
+            - name: check
+              configMap: { name: openbao-restore-check }
+            - name: snapshot
+              configMap: { name: openbao-snapshot }
+            - name: hub-config
+              configMap: { name: openbao-config, items: [{ key: extraconfig-from-values.hcl, path: extraconfig-from-values.hcl }] }
+            # The throwaway's config, a few KB.
+            - { name: config, emptyDir: { medium: Memory, sizeLimit: 1Mi } }
+            # Its raft and the KMS plugin, the room openbao-0's claim has for
+            # the same (AFK_OPENBAO_STORAGE).
+            - { name: data, emptyDir: { sizeLimit: __DATA_SIZE__ } }
+            # Scratch outside the read-only root: room for the plugin's amd64
+            # layer, 6,371,966 bytes on ghcr.io (read 26 Nov 2026), ten times over.
+            - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+---
+# Nothing reaches the check's pod: no rule admits ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openbao-restore-check
+  namespace: openbao
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: openbao-restore-check }
+  policyTypes: [Ingress]
+---
+# Where it sends, by name, as only a toFQDNs rule can (the hub's Cilium has
+# FQDN policies on, aks-hub): DNS, then Entra ID for the workload identity's
+# tokens, the Key Vault for the seal, the backup account for the snapshot,
+# and GitHub's registry for the KMS plugin openbao-0 pulls too, on 443.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openbao-restore-check
+  namespace: openbao
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: openbao-restore-check }
+  egress:
+    - toEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, "k8s:k8s-app": kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: login.microsoftonline.com
+        - matchName: __VAULT_HOST__
+        - matchName: __BLOB_HOST__
+        - matchName: ghcr.io
+        - matchName: pkg-containers.githubusercontent.com
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]

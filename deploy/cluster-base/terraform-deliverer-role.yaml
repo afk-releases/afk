@@ -1,0 +1,66 @@
+# The terraform deliverer's reach in one job namespace, {{namespace}}
+# (AFK-1938; install.sh renders one per name in AFK_TERRAFORM_JOB_NAMESPACES,
+# and removes the Role and RoleBinding from a namespace it no longer names).
+# Exactly the calls src/lib/delivery/terraform-job.ts makes, and no exec,
+# no Secret create, no token request and no RBAC.
+#
+# A Job it starts may mount any Secret here and runs as `terraform`, or in a
+# throwaway sandbox's namespace as `sandbox-runner` (AFK-3162), so its reach
+# is that account's. The namespace therefore enforces Pod Security's
+# restricted profile (AFK-2703), so no Job of it runs as root, privileged,
+# with a capability or on the host. The root's job/setup.sh, or the
+# sandbox's setup.sh, labels it the same, so neither apply undoes the other.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{namespace}}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-terraform
+  namespace: {{namespace}}
+  labels:
+    afk.dev-squad.com/terraform-deliverer: "true"
+rules:
+  # That the root's job setup made its `terraform` account, or the sandbox's
+  # setup its `sandbox-runner`.
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [terraform, sandbox-runner]
+    verbs: [get]
+  # The root at a version, packed for its Jobs.
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create]
+  # Its Jobs: started, watched, and listed to find the saved plans earlier
+  # save Jobs named.
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, create]
+  # A Job's log, through its pod.
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  # The saved plans, each by the name its save Job was given: whether one
+  # is still there, and deleting it once applied or superseded. There is no
+  # list, which would return every Secret's data.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-terraform
+  namespace: {{namespace}}
+  labels:
+    afk.dev-squad.com/terraform-deliverer: "true"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-terraform }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-terraform, namespace: afk-deliver-terraform }

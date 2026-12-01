@@ -1,0 +1,26 @@
+{{/*
+The slim cell's session PriorityClasses (AFK-2631), at the afk-cell chart's
+values (deploy/cell/chart/templates/priority-classes.yaml): its agent names
+the conversation, landing and Do classes on every session pod it makes, as
+in every cell, so the virtual cluster's API server refuses a pod whose class
+it lacks. The person, incident, verdict, standing and do-back classes the
+agent names only once it reads them, so they are here too.
+
+None sets a preemptionPolicy, where the cell chart has Never on most
+(AFK-11148): vcluster syncs a session pod to the host with its class and
+priority blanked but its policy kept, and the host's Priority admission,
+computing PreemptLowerPriority for a pod with no class, refuses one that
+says Never. Nothing schedules inside the virtual cluster, so a policy here
+decides nothing but that refusal.
+*/}}
+{{- $cell := .Values.cell.name }}
+{{- range $c := list (dict "kind" "person" "value" 20000) (dict "kind" "conversation" "value" 10000) (dict "kind" "incident" "value" 7000) (dict "kind" "verdict" "value" 6000) (dict "kind" "landing" "value" 5000) (dict "kind" "do-back-3" "value" 1300) (dict "kind" "do-back-2" "value" 1200) (dict "kind" "do-back-1" "value" 1100) (dict "kind" "do" "value" 1000) (dict "kind" "standing" "value" 30000) }}
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-{{ $c.kind }}
+  labels: {{- include "afk-integration.labels" $ | nindent 4 }}
+value: {{ $c.value }}
+description: "afk's slim cell {{ $cell }}: {{ $c.kind }} sessions"
+{{- end }}

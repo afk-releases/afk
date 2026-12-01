@@ -1,0 +1,3 @@
+# What deploy/local/up.sh writes: the CA's certificate, OpenBao's recovery
+# keys, the filled-in values and the image builds.
+.state/

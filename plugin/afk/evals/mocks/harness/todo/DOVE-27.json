@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-27",
+  "id": "d0ca1033-185e-4bda-9c0f-c7364a5358ae",
+  "title": "Mark the notes that are new since the last digest",
+  "state": "open",
+  "outcome": null,
+  "body": "Readers go through a printed digest looking for what they haven't seen, and nothing tells them.\nEach build should remember which notes it held, in the ledger the Architecture document names (`vendor/ledger/`, kept at `.dovetail/ledger.json`, which `.gitignore` already ignores), and `digest()` should put “(new)” after the heading of every section whose note was not in the previous build. The first build ever marks nothing.\n\n**Done when:** a digest built twice from the same notes marks nothing the second time, and one built after adding a note marks that note alone.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

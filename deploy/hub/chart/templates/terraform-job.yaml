@@ -1,0 +1,66 @@
+{{- if not .Values.down }}
+{{- if .Values.terraformJob.namespace }}
+# The hub's Terraform job (deploy/terraform/job) writes the sign-in app's client
+# secret into one Secret here (deploy/terraform/modules/hub-door), and nothing
+# else. Kubernetes can't scope `create` to a name, so it may create Secrets in
+# this namespace, but read or change only that one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-terraform-oidc-secret
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.identityProvider.clientSecret.name }}]
+    verbs: [get, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-terraform-oidc-secret
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: afk-terraform-oidc-secret
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.terraformJob.serviceAccount }}
+    namespace: {{ .Values.terraformJob.namespace }}
+---
+# Its saved plans (AFK-906): in save mode the job writes the plan it made
+# into a Secret of its own namespace, which the apply-saved run mounts and
+# afk deletes once applied. A plan holds secret values, so it is kept in the
+# cluster and nowhere else. It may create Secrets there and do nothing else
+# with them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-terraform-saved-plans
+  namespace: {{ .Values.terraformJob.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-terraform-saved-plans
+  namespace: {{ .Values.terraformJob.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: afk-terraform-saved-plans
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.terraformJob.serviceAccount }}
+    namespace: {{ .Values.terraformJob.namespace }}
+{{- end }}
+{{- end }}

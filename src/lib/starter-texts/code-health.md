@@ -1,0 +1,34 @@
+**Code health** (starter version 1)
+
+Code that is hard to read is slow and risky to change. These rules keep each function small and plain, so that new code passes the common analysers' out-of-the-box gates and code a change touches never gets worse.
+
+**Measures.** These rules serve one measure, which the codebase pass reads and this product's Quality register targets: the share of new or changed functions landed each week that carry no Code health smell, a smell a commit body explains counted as a miss.
+
+**Limits.** A function, or a file where the table says so, carries a smell where a figure is past its limit. Each limit is the most that CodeScene, SonarQube and Qlty all let pass with the rules they run out of the box.
+
+| Smell | What it counts | Limit |
+|---|---|---|
+| complexity | a function's cyclomatic complexity | 8 (Clojure 7) |
+| cognitive complexity | a function's cognitive complexity | 15 |
+| lines | a function's lines of code | 69 (Clojure 49; Go and Perl 79) |
+| arguments | a function's arguments | 4 (a constructor's 5) |
+| nesting | how deep a function's control flow nests | 3 |
+| bumps | a function's separate chunks of conditional logic nested 2 deep or more | 1 |
+| operators in a condition | the logical operators in one condition | 1 |
+| average complexity | the mean cyclomatic complexity of a file's functions | 3.9 (Go and Perl 4.9) |
+| duplicated lines | the lines of a block repeated elsewhere | 9 |
+| returns | a function's return statements | 5 |
+| assertion blocks | a test file's blocks of 4 or more asserts in a row (in Clojure, 6) | 3 |
+| file lines | a new file's lines of code | 999 (Clojure 399; Kotlin, Python, Ruby and Scala 599) |
+| file complexity | a new file's total cognitive complexity | 49 |
+
+1. A new function carries no smell, and a new file none.
+2. A function a change touches gains no smell and gets no worse on any it had, and is put right where the fix is small.
+3. A change that would make worse a function already past a limit splits it first.
+4. Code a change doesn't touch is left alone, and file lines and file complexity are held only in a new file.
+5. An exception is named in a commit body: its file and function, and why its shape is inherent, such as a table, a parser's dispatch with one branch per token, or generated code. A todo to split it later is no explanation. The review judges the explanation.
+6. The platform's reading measures every change against these limits. A function in a language the reading can't measure is read by eye against the same limits.
+7. Primitive obsession, where bare strings and numbers stand for the domain's own things, and string-heavy arguments are read by the review, not measured.
+8. This product may tighten a limit here, never loosen one.
+
+**Files not yet meeting these rules** are listed in this product's *Code health files list*, each with its findings, and its todo or *when touched*.

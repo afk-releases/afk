@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-15",
+  "id": "1a0e5477-5c92-4f1e-9d73-0b7a9e2c4d52",
+  "title": "The table of contents prints as one line — give it list markup",
+  "state": "open",
+  "outcome": null,
+  "body": "`digest()` in `scripts/serve.js` puts `toc()`'s newline-separated text on the page as\nbare escaped text, so the browser collapses it and a printed digest reads\n“1. Q3 Planning 2. Known Risks” on a single line.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

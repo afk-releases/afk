@@ -1,0 +1,29 @@
+{
+  "deploy/cell/chart": {
+    "buildkit.fenced.resources": "the fenced BuildKit's CPU and memory requests and limits: a size",
+    "buildkit.fenced.storage": "the fenced BuildKit's state volume size: a size",
+    "buildkit.fenced.storageClass": "the fenced BuildKit's state volume's storage class: which disk, not what the pod holds or reaches",
+    "buildkit.resources": "BuildKit's CPU and memory, which the fenced BuildKit falls back to: a size",
+    "buildkit.storageClass": "BuildKit's storage class, which the fenced BuildKit falls back to: which disk, not what the pod holds or reaches",
+    "dns.cpu": "the sessions' resolver's CPU request: a size",
+    "dns.memoryLimit": "the sessions' resolver's memory limit: a size",
+    "dns.replicas": "how many resolver pods run: a count",
+    "gateway.concurrency": "the egress gateway's worker threads: a count",
+    "gateway.cpu": "the egress gateway's CPU request: a size",
+    "gateway.memoryLimit": "the egress gateway's memory limit: a size",
+    "gateway.replicas": "how many egress gateway pods run: a count",
+    "sessions": "read only for whether it is set: afk-cell.sessions decides by sessions.memory and pool.node.memory, both pinned, and taking sessions away changes sessions.memory's pin too",
+    "sessions.storageClass": "the storage class BuildKit falls back to last: which disk, not what the pod holds or reaches"
+  },
+  "deploy/hub/chart": {
+    "door.replicas": "how many door proxies run: a count",
+    "zot": "only hashed into Zot's checksum annotation, which restarts Zot when its values change; each field a listed template decides by is read by name",
+    "zot.keepReleases": "how many releases Zot's retention keeps: a count",
+    "zot.memory.disk.limit": "Zot's disk reader's memory limit (AFK-8994): a size",
+    "zot.memory.gate.limit": "the gate in front of Zot's memory limit (AFK-8994): a size",
+    "zot.memory.zot.limit": "Zot's own container's memory limit (AFK-8994): a size",
+    "zot.storage": "Zot's volume size: a size",
+    "zot.storageClass": "Zot's volume's storage class: which disk, not what the pod holds or reaches",
+    "zot.untaggedDelay": "how long an untagged manifest stays before Zot's GC takes it: a duration"
+  }
+}

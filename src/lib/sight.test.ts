@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { ownerScopeOf } from "./domain/activity";
+import { adminAll, EVERYTHING, may, roleIn, productOwner, seesClient, seesOwner, seesProduct, type Sight } from "./sight";
+
+/* A person's reach (AFK-1039): the highest role reaching a scope, and what each role may do. */
+
+const viewerOnGlobex: Sight = { all: null, clients: {}, products: { globex: "viewer" } };
+const memberAtClient: Sight = { all: null, clients: { acme: "member" }, products: { till: "member", shop: "admin" } };
+const viewerAtAll: Sight = { all: "viewer", clients: {}, products: { globex: "admin" } };
+
+describe("what a person may do at a scope (AFK-1039)", () => {
+  it("lets a Viewer read and nothing more, and only where they hold it", () => {
+    expect(may(viewerOnGlobex, "read", { kind: "product", id: "globex" })).toBe(true);
+    expect(may(viewerOnGlobex, "steer", { kind: "product", id: "globex" })).toBe(false);
+    expect(may(viewerOnGlobex, "read", { kind: "product", id: "till" })).toBe(false);
+    expect(may(viewerOnGlobex, "read", { kind: "all" })).toBe(false);
+    expect(seesClient(viewerOnGlobex, "globex")).toBe(false);
+  });
+
+  it("takes All clients' role as the floor, and a narrower higher role over it", () => {
+    expect(roleIn(viewerAtAll, { kind: "product", id: "till" })).toBe("viewer");
+    expect(roleIn(viewerAtAll, { kind: "product", id: "globex" })).toBe("admin");
+    expect(may(viewerAtAll, "admin", { kind: "product", id: "globex" })).toBe(true);
+    expect(adminAll(viewerAtAll)).toBe(false);
+  });
+
+  it("keeps a Member from an Admin's acts, and an Admin of a product from All clients'", () => {
+    expect(may(memberAtClient, "steer", { kind: "client", id: "acme" })).toBe(true);
+    expect(may(memberAtClient, "admin", { kind: "product", id: "till" })).toBe(false);
+    expect(may(memberAtClient, "admin", { kind: "product", id: "shop" })).toBe(true);
+    expect(may(memberAtClient, "adminAll", { kind: "product", id: "shop" })).toBe(false);
+  });
+
+  it("shows what belongs to no scope only to someone who reads All clients (AFK-2033)", () => {
+    expect(seesOwner(viewerOnGlobex, null)).toBe(false);
+    expect(seesOwner(viewerOnGlobex, undefined)).toBe(false);
+    expect(seesOwner(viewerAtAll, null)).toBe(true);
+    expect(seesOwner(viewerOnGlobex, productOwner("globex"))).toBe(true);
+    expect(seesOwner(viewerOnGlobex, productOwner("till"))).toBe(false);
+    expect(seesOwner(viewerOnGlobex, productOwner(null))).toBe(false);
+  });
+
+  it("shows a client's things to a role at that client or above, never to a role on one of its products alone", () => {
+    expect(seesOwner(memberAtClient, { kind: "client", id: "acme" })).toBe(true);
+    expect(seesOwner(viewerOnGlobex, { kind: "client", id: "acme" })).toBe(false);
+    expect(seesOwner(viewerAtAll, { kind: "client", id: "acme" })).toBe(true);
+    expect(seesOwner(viewerOnGlobex, { kind: "all" })).toBe(false);
+    expect(seesOwner(viewerAtAll, { kind: "all" })).toBe(true);
+  });
+
+  it("leaves a Mac's one person, and anyone with no sight of their own, everything", () => {
+    expect(may(EVERYTHING, "adminAll", { kind: "all" })).toBe(true);
+    expect(seesProduct(EVERYTHING, "anything")).toBe(true);
+  });
+});
+
+describe("whose an Inbox item is (AFK-8606)", () => {
+  const atClient = { product: null, client: { id: "acme", name: "Acme" } };
+  it("cuts a client session's question by its client: its people see it, another client's and a product's alone don't", () => {
+    expect(ownerScopeOf(atClient)).toEqual({ kind: "client", id: "acme" });
+    expect(seesOwner(memberAtClient, ownerScopeOf(atClient))).toBe(true);
+    expect(seesOwner(viewerOnGlobex, ownerScopeOf(atClient))).toBe(false);
+    expect(seesOwner({ all: null, clients: {}, products: { till: "admin" } }, ownerScopeOf(atClient))).toBe(false);
+    expect(seesOwner(viewerAtAll, ownerScopeOf(atClient))).toBe(true);
+  });
+
+  it("keeps a product's item its product's, and one with neither at All clients", () => {
+    expect(ownerScopeOf({ product: { id: "till" } })).toEqual(productOwner("till"));
+    expect(ownerScopeOf({ product: null })).toBeNull();
+    expect(seesOwner(memberAtClient, ownerScopeOf({ product: null }))).toBe(false);
+  });
+});

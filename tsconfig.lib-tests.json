@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "node_modules/.cache/tsc/lib-tests.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "./tsconfig.lib.json"
+    },
+    {
+      "path": "./tsconfig.src.json"
+    }
+  ],
+  "include": [
+    "next-env.d.ts",
+    "src/lib/*.test.ts",
+    "src/lib/*.test.tsx",
+    "src/lib/*.test.mts"
+  ],
+  "exclude": []
+}

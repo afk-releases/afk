@@ -1,0 +1,15 @@
+{
+  "afk-cell.agentName": "the cell agent's ServiceAccount and role name, derived from the cell's name: what it may do is the rules in rbac.yaml, listed",
+  "afk-cell.clientRole": "the client ClusterRole's name, derived from the cell's name: its rules are in rbac.yaml, listed, and admission.yaml holds a binding to it",
+  "afk-cell.corednsImage": "passes images.coredns from values through, with a fallback no install reaches: the pin a delivery renders is values.yaml's, which chart-values.pins.json holds (AFK-7748)",
+  "afk-cell.deployerRole": "the deployer ClusterRole's name, derived from the cell's name: its rules are in rbac.yaml, listed",
+  "afk-cell.envoyImage": "passes images.envoy from values through, with a fallback no install reaches: the pin a delivery renders is values.yaml's, which chart-values.pins.json holds (AFK-7748)",
+  "afk-cell.labels": "the labels every object of the cell carries: part-of, managed-by and the cell's name; no selector a fence reads is written here",
+  "afk-cell.name": "the cell's name, required from values: what every other name is derived from",
+  "afk-cell.platformClass": "the PriorityClass name of the cell's own parts (AFK-2626): which part the scheduler keeps first, not what any pod holds or reaches",
+  "afk-cell.sessionsKubeLabels": "the labels of the sessions' identities' objects (AFK-1933): part-of, managed-by and a marker; what the identities may do is sessions-kube.yaml's, listed",
+  "afk-cell.vclusterRole": "the virtual cluster syncer's ClusterRole name, derived from the cell's name: its rules are in rbac.yaml, listed",
+  "afk-hub.labels": "the labels every object of the hub carries: part-of and managed-by; no selector a fence reads is written here",
+  "afk-hub.originPort": "the port the board's or the designs' origin carries, as an origin writes it (door.port; nothing at 443), for the sign-in redirect URL (AFK-8589): formatting, which holds or reaches nothing",
+  "afk-integration.labels": "the labels every object of the integration chart carries: part-of and managed-by; no selector a fence reads is written here"
+}

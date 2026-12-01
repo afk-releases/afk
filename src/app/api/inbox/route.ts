@@ -1,0 +1,55 @@
+import { NextResponse } from "next/server";
+import { INBOX_SETTLE_MS, sharedInbox } from "@/lib/inbox";
+import { readRoute } from "@/lib/read-memo";
+import { productOwner, seesOwner, type Sight } from "@/lib/sight";
+import { inboxItemsFor } from "@/lib/ref-sight";
+import { leanInboxItem, type InboxPayload, type LeanInboxPayload } from "@/lib/domain/activity";
+import { inboxFor, itemReaches, reachFactsOf } from "@/lib/inbox-address";
+import { inboxReadsOf } from "@/lib/store/bound/inbox-pushes";
+import { personFrom, personIdOf } from "@/lib/sign-in";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * The Inbox (AFK-685): everything that waits on a person, across every live
+ * product, each reader sent what is addressed to them (AFK-1040), for the two pages that show it — the Inbox and Activity's Needs
+ * you cards. The rail's and the phone tab's count ride `/api/status` as the
+ * items' keys (AFK-723). One read shared with them and the push tick
+ * (`sharedInbox`); the server's nudges are what refresh it, and an
+ * unchanged one is answered from the read memo, 304 where the tab holds it
+ * (ADR 0062).
+ *
+ * With `items=lean`, as the page asks, each item carries what its row and
+ * pane head draw (AFK-2116): an amendment its id and document, an ask when
+ * it was raised, and each pane reads the rest as it opens. A tab still on the
+ * release before asks without it, and reads every field.
+ *
+ * Its answer settles for `INBOX_SETTLE_MS` while only the line moves, and
+ * a person's press breaks that (AFK-9105), as the shared read's does.
+ */
+export const GET = readRoute(async (req?: Request) => {
+  // The last read where only its time has run out (AFK-3914): a look need not wait for a fresh one.
+  const inbox = await sharedInbox({ lastRead: true });
+  if (!req || new URL(req.url).searchParams.get("items") !== LEAN) return NextResponse.json(inbox);
+  return NextResponse.json({ ...inbox, items: inbox.items.map(leanInboxItem) } satisfies LeanInboxPayload);
+}, { memo: true, sight: inboxOf, settleMs: INBOX_SETTLE_MS });
+
+/** The `items=` that asks for each item without what only its pane draws (AFK-2116). */
+const LEAN = "lean";
+
+/**
+ * One hub person's Inbox (AFK-1040): the items at the scopes they hold that
+ * are addressed to them, each in For you or Your groups with why, read or
+ * unread as they opened it, as `itemReaches` decides for every reader of the
+ * Inbox (AFK-2031). A Mac's one person has it whole, all For you.
+ */
+async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sight: Sight, req: Request): Promise<P> {
+  const me = personIdOf(personFrom(req));
+  const items: P["items"][number][] = inbox.items.filter((i) => itemReaches(reachFactsOf(i), me, sight));
+  // A notice is its product's (AFK-7227): counted only for someone who sees that product.
+  const notices = inbox.notices?.filter((n) => seesOwner(sight, productOwner(n.productId)));
+  if (!me) return { ...inbox, items: [], notices: [] };
+  // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131).
+  const mineNow = inboxFor({ items }, me, await inboxReadsOf(me));
+  return { ...inbox, items: await inboxItemsFor(mineNow.items, sight), ...(notices ? { notices } : {}) };
+}

@@ -1,0 +1,942 @@
+{{- /* At the take-down (down, AFK-2146) this goes with the fence release,
+which cell/install.sh drops only once the agent's and the unfenced
+BuildKit's pods are gone, and the fenced BuildKit the agent made with them
+(AFK-6763), so the agent never writes without it. */}}
+{{- if not .Values.down }}
+# The fence around the cell agent's cluster-wide rights (AFK-811). Where the
+# hub shares this cluster, production is next door, so the cell's label is
+# the whole boundary, and this policy holds every write the agent makes to
+# it, whatever RBAC would allow:
+# - a namespace it makes is named `<cell>-…`, carries the cell's label, and
+#   is none of the hub's or the bundle's;
+# - it never adds, changes or removes the cell label on a namespace that
+#   exists, and never deletes one that isn't the cell's;
+# - anything namespaced it writes is in a namespace labelled for this cell;
+# - a RoleBinding it writes names only the cell's own roles: the deployer
+#   role only in an environment's namespace (AFK-814);
+# - a ClusterRoleBinding it writes is a virtual cluster's syncer's: named
+#   for the cell, naming the vcluster role, for a service account in one of
+#   the cell's namespaces (AFK-814);
+# - it writes nothing else cluster-scoped.
+{{- if eq .Values.part "fence" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-fence
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        resources: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+  matchConditions:
+    - name: the-cell-agent
+      expression: request.userInfo.username == "system:serviceaccount:{{ .Release.Namespace }}:afk-cell-agent"
+  variables:
+    - name: cell
+      expression: '"{{ include "afk-cell.name" . }}"'
+    - name: isNamespace
+      expression: request.resource.group == "" && request.resource.resource == "namespaces"
+    - name: protected
+      expression: >-
+        ["default", "kube-system", "kube-public", "kube-node-lease", "afk", "afk-terraform", "openbao", "zot",
+         "envoy-gateway-system", "cert-manager", "cnpg-system", "external-secrets", "agent-sandbox-system",
+         "vcluster", "spot-soak", "gatekeeper-system", "calico-system", "tigera-operator"]
+    - name: newCell
+      expression: >-
+        has(object.metadata) && has(object.metadata.labels) && "afk.dev-squad.com/cell" in object.metadata.labels
+        ? object.metadata.labels["afk.dev-squad.com/cell"] : ""
+    - name: oldCell
+      expression: >-
+        oldObject != null && has(oldObject.metadata.labels) && "afk.dev-squad.com/cell" in oldObject.metadata.labels
+        ? oldObject.metadata.labels["afk.dev-squad.com/cell"] : ""
+    # A cluster-scoped request carries no namespace at all, not an empty one.
+    - name: requestNamespace
+      expression: 'has(request.namespace) ? request.namespace : ""'
+    - name: isClusterBinding
+      expression: request.resource.group == "rbac.authorization.k8s.io" && request.resource.resource == "clusterrolebindings"
+    - name: namespacePurpose
+      expression: >-
+        namespaceObject != null && has(namespaceObject.metadata.labels) && "afk.dev-squad.com/purpose" in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels["afk.dev-squad.com/purpose"] : ""
+    - name: namespaceCell
+      expression: >-
+        namespaceObject != null && has(namespaceObject.metadata.labels) && "afk.dev-squad.com/cell" in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels["afk.dev-squad.com/cell"] : ""
+  validations:
+    - expression: >-
+        !variables.isNamespace || request.operation != "CREATE" ||
+        (request.name.startsWith(variables.cell + "-") && !(request.name in variables.protected) && variables.newCell == variables.cell)
+      message: the cell agent makes only namespaces named for its cell and labelled with it, and none of the hub's
+    - expression: >-
+        !variables.isNamespace || request.operation != "UPDATE" ||
+        (variables.oldCell == variables.cell && variables.newCell == variables.cell)
+      message: the cell agent changes only its own cell's namespaces, and never their cell label
+    - expression: >-
+        !variables.isNamespace || request.operation != "DELETE" || variables.oldCell == variables.cell
+      message: the cell agent deletes only its own cell's namespaces
+    - expression: >-
+        variables.isNamespace || variables.requestNamespace != "" || request.resource.resource == "tokenreviews" || variables.isClusterBinding
+      message: the cell agent writes nothing cluster-scoped but its cell's namespaces
+    - expression: >-
+        !variables.isClusterBinding || (request.name.startsWith("afk-cell-" + variables.cell + "-vc-" + variables.cell + "-") &&
+        (request.operation == "DELETE" ||
+         (object.roleRef.kind == "ClusterRole" && object.roleRef.name == "{{ include "afk-cell.vclusterRole" . }}" &&
+          size(object.subjects) == 1 && object.subjects[0].kind == "ServiceAccount" && object.subjects[0].namespace.startsWith(variables.cell + "-") &&
+          object.subjects[0].namespace != "{{ .Release.Namespace }}")))
+      message: the cell agent binds cluster-wide only the vcluster role, to a virtual cluster's syncer in one of its cell's namespaces
+    - expression: >-
+        variables.isNamespace || variables.requestNamespace == "" || variables.namespaceCell == variables.cell
+      message: the cell agent writes only in namespaces labelled for its cell
+    - expression: >-
+        !(request.resource.group == "rbac.authorization.k8s.io" && request.resource.resource == "rolebindings") ||
+        request.operation == "DELETE" ||
+        (object.roleRef.kind == "ClusterRole" && object.roleRef.name == "{{ include "afk-cell.clientRole" . }}") ||
+        (object.roleRef.kind == "ClusterRole" && object.roleRef.name == "{{ include "afk-cell.deployerRole" . }}" && variables.namespacePurpose == "environment") ||
+        (object.roleRef.kind == "Role" && object.roleRef.name == "afk-cell-agent" && variables.requestNamespace == "{{ .Release.Namespace }}")
+      message: the cell agent binds only its cell's own roles
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-fence
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-fence
+  validationActions: [Deny]
+{{- with .Values.environments }}
+{{- if .domain }}
+---
+# Environments (AFK-814): what holds every environment in this cell, whoever
+# writes it (the agent, an environment's deployer, a virtual cluster's
+# syncer). An environment's namespace is labelled with its host label: each
+# route it holds names that host under the cell's domain, or `<name>-<host>`
+# there, and nothing else; no Service takes an address of its own, so the
+# cell's ingress is the only way in.
+# Its own NetworkPolicies (AFK-1570) name only pods in its own namespace, in
+# every rule, so beside the cell's policy, which already lets those pods
+# reach one another, they widen nothing: they fence only the pods the
+# environment labels `afk.dev-squad.com/fence`, which the cell's policy
+# leaves out. The agent's own two policies there are the agent's alone,
+# but for the namespace's own removal.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-environments
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        afk.dev-squad.com/cell: {{ include "afk-cell.name" $ }}
+        afk.dev-squad.com/purpose: environment
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: ["*"]
+        resources: [httproutes, grpcroutes]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        resources: [ingresses]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [services]
+        operations: [CREATE, UPDATE]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        resources: [networkpolicies]
+        operations: [CREATE, UPDATE, DELETE]
+  variables:
+    - name: isPolicy
+      expression: request.resource.resource == "networkpolicies"
+    - name: isAgent
+      expression: request.userInfo.username == "system:serviceaccount:{{ $.Release.Namespace }}:afk-cell-agent"
+    # A peer naming another namespace or an address reaches past the
+    # environment; a rule with no peers at all reaches everything.
+    - name: ownPeers
+      expression: >-
+        !variables.isPolicy || request.operation == "DELETE" ||
+        ((!has(object.spec.ingress) || object.spec.ingress.all(r, has(r.from) && size(r.from) > 0 &&
+           r.from.all(p, !has(p.namespaceSelector) && !has(p.ipBlock)))) &&
+         (!has(object.spec.egress) || object.spec.egress.all(r, has(r.to) && size(r.to) > 0 &&
+           r.to.all(p, !has(p.namespaceSelector) && !has(p.ipBlock)))))
+    - name: suffix
+      expression: '".{{ .domain }}"'
+    - name: host
+      expression: >-
+        has(namespaceObject.metadata.labels) && "afk.dev-squad.com/host" in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels["afk.dev-squad.com/host"] : "-"
+    - name: names
+      expression: >-
+        request.resource.resource == "ingresses"
+        ? (has(object.spec.rules) ? object.spec.rules.map(r, has(r.host) ? r.host : "") : [""])
+        : (has(object.spec.hostnames) ? object.spec.hostnames : [""])
+  validations:
+    - expression: >-
+        variables.isPolicy || request.resource.resource == "services" ||
+        (size(variables.names) > 0 && variables.names.all(n, n == variables.host + variables.suffix || (n.endsWith("-" + variables.host + variables.suffix) && !n.contains("*"))))
+      messageExpression: '"an environment routes only its own names: " + variables.host + variables.suffix + ", or <name>-" + variables.host + variables.suffix'
+    - expression: >-
+        request.resource.resource != "services" || !has(object.spec.type) || object.spec.type == "ClusterIP"
+      message: an environment's Services stay inside the cluster; it is reached through the cell's ingress
+    - expression: >-
+        !variables.isPolicy || variables.isAgent || !(request.name in ["afk-cell", "afk-cell-fenced"]) ||
+        (request.operation == "DELETE" && has(namespaceObject.metadata.deletionTimestamp))
+      message: the cell's own network policies in an environment are its agent's alone
+    - expression: variables.isAgent || variables.ownPeers
+      message: an environment's own network policies name only pods in its own namespace, in every rule
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-environments
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" $ }}-environments
+  validationActions: [Deny]
+{{- end }}
+{{- end }}
+{{- $webhookCa := "" }}
+{{- if include "afk-cell.webhooks" . }}
+---
+# The fence's webhooks' certificate, which the agent serves them with on
+# 8443: the placing webhook's (AFK-1290) and the verifying webhook's
+# (AFK-3764). Made here, once, and kept across upgrades.
+{{- $secretName := "afk-cell-placement-tls" }}
+{{- $service := printf "afk-cell-agent.%s.svc" $.Release.Namespace }}
+{{- $held := lookup "v1" "Secret" $.Release.Namespace $secretName }}
+{{- $crt := "" }}{{- $key := "" }}{{- $ca := "" }}
+{{- if and $held $held.data (index $held.data "ca.crt") }}
+{{- $crt = index $held.data "tls.crt" }}{{- $key = index $held.data "tls.key" }}{{- $ca = index $held.data "ca.crt" }}
+{{- else }}
+{{- $authority := genCA (printf "afk-cell-%s-placement" (include "afk-cell.name" $)) 3650 }}
+{{- $cert := genSignedCert $service nil (list $service (printf "afk-cell-agent.%s" $.Release.Namespace)) 3650 $authority }}
+{{- $crt = $cert.Cert | b64enc }}{{- $key = $cert.Key | b64enc }}{{- $ca = $authority.Cert | b64enc }}
+{{- end }}
+{{- $webhookCa = $ca }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+type: kubernetes.io/tls
+data:
+  tls.crt: {{ $crt }}
+  tls.key: {{ $key }}
+  ca.crt: {{ $ca }}
+{{- end }}
+{{- with include "afk-cell.releaseKey" . }}
+---
+# afk's release signatures, checked where a cell admits a pod (AFK-3764): a
+# pod in one of the cell's clients' namespaces that names an afk image in
+# the cell's Zot (afk/: the runner, the default toolchain, the builder,
+# whether as a container, an init container or an image volume) is admitted
+# only where each is named by digest and that digest is signed by the
+# release key (`verifyReview` in cell-agent/release-verify.mts, which the
+# agent serves at /verify). A pod naming no afk image never reaches it, so a
+# down agent holds up nothing else, and never its own restart.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-verify
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+webhooks:
+  - name: verify.{{ include "afk-cell.name" $ }}.cells.afk.dev-squad.com
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 15
+    clientConfig:
+      service: { name: afk-cell-agent, namespace: {{ $.Release.Namespace }}, path: /verify, port: 8443 }
+      caBundle: {{ $webhookCa }}
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ include "afk-cell.name" $ | quote }}] }
+        - { key: afk.dev-squad.com/client, operator: Exists }
+    # A pod as it is made, and a container added to one that runs (an
+    # ephemeral container): never a running pod's other updates, since what
+    # it runs was judged when it was made.
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods/ephemeralcontainers]
+        operations: [UPDATE]
+        scope: Namespaced
+    matchConditions:
+      # Only a pod naming an afk image in the cell's Zot, by any case of its host, with 443 or without.
+      - name: names-an-afk-image
+        expression: >-
+          [object.spec.containers,
+           has(object.spec.initContainers) ? object.spec.initContainers : [],
+           has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers : []].exists(cs, cs.exists(c, has(c.image) && c.image.lowerAscii().replace(":443/", "/").startsWith({{ printf "%s/afk/" ($.Values.zot.hostname | lower) | quote }})))
+          || (has(object.spec.volumes) && object.spec.volumes.exists(v, has(v.image) && has(v.image.reference) && v.image.reference.lowerAscii().replace(":443/", "/").startsWith({{ printf "%s/afk/" ($.Values.zot.hostname | lower) | quote }})))
+{{- end }}
+{{- $envPool := (.Values.environments | default dict).pool }}
+{{- $steadyPool := .Values.steadyPool | default dict }}
+{{- $steadyTol := $steadyPool.toleration }}
+{{- $placed := list }}
+{{- /* A pod on the eval pool (AFK-4320) is placed by the agent, and left there. */}}
+{{- range (list .Values.pool.toleration $steadyTol $envPool (.Values.evals | default dict).toleration) }}{{ if . }}{{ $placed = append $placed .key }}{{ end }}{{ end }}
+{{- if .Values.pool.placeByPolicy }}
+{{- with .Values.pool.toleration }}
+---
+# The cell's pool (AFK-814): every pod made in one of its clients'
+# namespaces (workloads, checks, deliveries, environments, and what a virtual
+# cluster syncs into them) runs on the cell's own nodes, whatever its chart
+# says, so nothing of a client's ever lands on the hub's node. Where its
+# environments have a pool of their own (AFK-1210), or the cell a steady
+# pool (AFK-1290), theirs go there instead. A pod already placed on another
+# of the cell's pools, a warm pod on the steady pool, is left there, and so
+# is a check's pod the agent put on the check pods' own pool (AFK-4739).
+{{ include "afk-cell.placePolicy" (dict "root" $ "name" "pool" "toleration" . "placed" $placed "checksKey" ((($.Values.checks | default dict).pool | default dict).key) "environments" (ternary "excluded" "" (not (empty (or $envPool $steadyTol))))) }}
+{{- end }}
+{{- with $envPool }}
+---
+# The environments' own pool (AFK-1210): every pod in an environment's
+# namespace (integration, demo, a Do's own, and what its virtual cluster
+# syncs there) runs on it, never on the pool where the cell's sessions run.
+# It scales from zero, and code under test never shares a node with them.
+{{ include "afk-cell.placePolicy" (dict "root" $ "name" "environments-pool" "toleration" . "placed" $placed "environments" "only") }}
+{{- else }}
+{{- with $steadyTol }}
+---
+# The steady client pool (AFK-1290): every pod in an environment's
+# namespace runs on it, always on, since pace never holds an environment,
+# and its Postgres would otherwise hold a scaling node up.
+{{ include "afk-cell.placePolicy" (dict "root" $ "name" "steady-pool" "toleration" . "nodeSelector" $steadyPool.nodeSelector "placed" $placed "environments" "only") }}
+{{- end }}
+{{- end }}
+{{- else }}
+---
+# Where the cluster serves no MutatingAdmissionPolicy (`placeByPolicy:
+# false`, OVH's MKS), the fence places the same pods by a webhook its agent
+# serves (AFK-1290), on the same rules (`placementPatch` in
+# cell-agent/templates.mts): an environment's on the environments' pool, else
+# the steady pool, else the cell's pool; every other client pod on the cell's
+# pool; a pod already placed on one is left alone. Only the cell's clients'
+# namespaces: never the cell's own, the hub's or the cluster's, so a down
+# agent never holds up its own restart, and fails closed for nothing else.
+# It also pulls their images as the products-pull policy below does
+# (`pullPolicyPatch`, AFK-6331), so it is here on such a cluster even where
+# the cell names no pool, and it sees an ephemeral container as it is added.
+# Its certificate is the fence's webhooks' (above).
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-place
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+webhooks:
+  - name: place.{{ include "afk-cell.name" $ }}.cells.afk.dev-squad.com
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    failurePolicy: Fail
+    reinvocationPolicy: IfNeeded
+    timeoutSeconds: 10
+    clientConfig:
+      service: { name: afk-cell-agent, namespace: {{ $.Release.Namespace }}, path: /place, port: 8443 }
+      caBundle: {{ $webhookCa }}
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ include "afk-cell.name" $ | quote }}] }
+        - { key: afk.dev-squad.com/client, operator: Exists }
+    rules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+        scope: Namespaced
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods/ephemeralcontainers]
+        operations: [UPDATE]
+        scope: Namespaced
+{{- end }}
+{{- if .Values.pool.placeByPolicy }}
+{{- $zot := .Values.zot.hostname | lower }}
+---
+# A client's pod pulls every image it names that isn't open to all
+# (AFK-6331). Zot reads a client's products/ only with that client's reader
+# (AFK-6259), but a node starts an image it already holds without asking
+# Zot, and a pool's nodes are shared by the cell's clients. So every image in
+# a pod in one of the cell's clients' namespaces is pulled `Always`, whatever
+# the pod says, and the node asks Zot for the manifest with the pod's own
+# pull secret at each start: another client's digest gets a 401, even where
+# the node holds it. Left alone are only images any pod may read: afk's own
+# (afk/, release/), the mirrors (mirror/), and the public registries Zot
+# mirrors, by host or as a bare Docker Hub name. Anything else is pulled,
+# including a name for Zot this doesn't recognise (its address, say) or a
+# bare image ID, which can't be pulled and so never starts. Containers, init
+# containers, image volumes, and an ephemeral container as it is added. It
+# fails closed: no pod in those namespaces is made unpatched. Where the
+# cluster serves no MutatingAdmissionPolicy, the placing webhook above does
+# the same.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-products-pull
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ include "afk-cell.name" . | quote }}] }
+        - { key: afk.dev-squad.com/client, operator: Exists }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods/ephemeralcontainers]
+        operations: [UPDATE]
+  variables:
+    # An image reference as compared: lower case, and :443 taken off a host.
+    # Open: under afk/, mirror/ or release/ on the cell's Zot; on a mirrored
+    # registry; or a bare Docker Hub name that isn't an image ID.
+    - name: open
+      expression: >-
+        [{{ printf "%s/afk/" $zot | quote }}, {{ printf "%s/mirror/" $zot | quote }}, {{ printf "%s/release/" $zot | quote }}]
+    - name: mirrors
+      expression: >-
+        {{ include "afk-cell.mirrors" . | fromJsonArray | toJson }} + ["index.docker.io", "registry-1.docker.io"]
+    - name: creating
+      expression: request.operation == "CREATE"
+    - name: added
+      expression: >-
+        has(object.spec.ephemeralContainers) ? object.spec.ephemeralContainers.filter(c,
+          !(oldObject != null && has(oldObject.spec.ephemeralContainers) && oldObject.spec.ephemeralContainers.exists(o, o.name == c.name))) : []
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          (variables.creating ? object.spec.containers.filter(c, !{{ include "afk-cell.openImage" "c.image" }})
+            .map(c, JSONPatch{op: "add", path: "/spec/containers/" + string(object.spec.containers.indexOf(c)) + "/imagePullPolicy", value: "Always"}) : [])
+          + (variables.creating && has(object.spec.initContainers) ? object.spec.initContainers.filter(c, !{{ include "afk-cell.openImage" "c.image" }})
+            .map(c, JSONPatch{op: "add", path: "/spec/initContainers/" + string(object.spec.initContainers.indexOf(c)) + "/imagePullPolicy", value: "Always"}) : [])
+          + variables.added.filter(c, !{{ include "afk-cell.openImage" "c.image" }})
+            .map(c, JSONPatch{op: "add", path: "/spec/ephemeralContainers/" + string(object.spec.ephemeralContainers.indexOf(c)) + "/imagePullPolicy", value: "Always"})
+          + (variables.creating && has(object.spec.volumes) ? object.spec.volumes.filter(v, has(v.image) && !{{ include "afk-cell.openImage" "(has(v.image.reference) ? v.image.reference : \"\")" }})
+            .map(v, JSONPatch{op: "add", path: "/spec/volumes/" + string(object.spec.volumes.indexOf(v)) + "/image/pullPolicy", value: "Always"}) : [])
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-products-pull
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-products-pull
+{{- end }}
+{{- if and (include "afk-cell.gateway" .) (.Values.environments | default dict).domain (or .Values.pool.placeByPolicy .Values.pool.toleration) }}
+---
+# A Do's own environment's DNS (AFK-1622): every pod made in a namespace the
+# agent fences behind the gateway (`afk.dev-squad.com/egress: gateway`, a
+# `do-<ref>` environment's) resolves through the cell's resolver, on its
+# environments' port (Service `afk-dns-environments`, dns.yaml), which answers
+# cluster names and the environments' domain and NXDOMAIN for every other
+# name, forwarding none. Whatever DNS the pod names is overwritten, so its
+# chart, its manifests and any pod it makes at runtime are held alike. Its
+# namespace's policy reaches that resolver and never the cluster's DNS
+# (`environmentNetworkPolicy`), which the agent drops only once this
+# ConfigMap below says the fence holds it.
+#
+# One exception, accepted by the Security lead: a pod a virtual cluster's
+# syncer made (`vcluster.loft.sh/managed-by`) that already names its own DNS
+# (`dnsPolicy: None`) is left alone. That is every pod synced from inside,
+# pointed at the virtual cluster's own CoreDNS, and overwriting it would
+# break every name inside. That CoreDNS's own pod keeps `dnsPolicy: Default`
+# (vcluster's manifest), so it is set here, and its upstream is this
+# resolver. A product pod forging the label gains nothing: with the cluster's
+# DNS out of its policy, the only resolvers it can reach are this one and its
+# own namespace's pods, none of which has a way out but this.
+#
+# The policy and its binding are cluster-scoped, so neither an environment's
+# deployer nor its virtual cluster's syncer, which hold namespaced roles, can
+# write them. A missing resolver Service refuses the pod rather than letting
+# it fall back.
+{{- if .Values.pool.placeByPolicy }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-environment-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  paramKind: { apiVersion: v1, kind: Service }
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}
+        afk.dev-squad.com/egress: gateway
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+  matchConditions:
+    - name: not-synced-from-a-virtual-cluster
+      expression: >-
+        !(has(object.metadata.labels) && "vcluster.loft.sh/managed-by" in object.metadata.labels &&
+          has(object.spec.dnsPolicy) && object.spec.dnsPolicy == "None")
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [
+            JSONPatch{op: "add", path: "/spec/dnsPolicy", value: "None"},
+            JSONPatch{op: "add", path: "/spec/dnsConfig", value: Object.spec.dnsConfig{
+              nameservers: [params.spec.clusterIP],
+              searches: [request.namespace + ".svc.cluster.local", "svc.cluster.local", "cluster.local"],
+              options: [
+                Object.spec.dnsConfig.options{name: "ndots", value: "5"},
+                Object.spec.dnsConfig.options{name: "single-request"},
+                Object.spec.dnsConfig.options{name: "timeout", value: "2"},
+                Object.spec.dnsConfig.options{name: "attempts", value: "3"}
+              ]
+            }}
+          ]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-environment-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-environment-dns
+  paramRef:
+    name: afk-dns-environments
+    namespace: {{ .Release.Namespace }}
+    parameterNotFoundAction: Deny
+---
+{{- else }}
+# Where the cluster serves no MutatingAdmissionPolicy, the agent's placing
+# webhook (above) sets the same DNS, on the same rules (`environmentDnsPatch`
+# in cell-agent/templates.mts).
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-cell-environment-dns
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+data:
+  by: {{ ternary "policy" "webhook" (not (not .Values.pool.placeByPolicy)) | quote }}
+{{- end }}
+{{- end }}
+{{- if and (eq .Values.part "fence") .Values.sandbox.runtimeClassName }}
+---
+# The cell's sandbox (AFK-1135): every pod made in one of its clients'
+# sessions or checks namespaces, which run a product's own code, a check a
+# branch nobody has reviewed, runs under the sandbox's RuntimeClass, whoever
+# makes it (the agent, or agent-sandbox's controller from a Sandbox or a warm
+# pool's template). The agent names it from the ConfigMap below; this holds
+# it to that, so an agent that lost the setting starts nothing unsandboxed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-sandbox
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ include "afk-cell.name" . | quote }}] }
+        - { key: afk.dev-squad.com/purpose, operator: In, values: [sessions, checks] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+  validations:
+    - expression: >-
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.sandbox.runtimeClassName | quote }}
+      message: a session's or a check's pod in this cell runs under its sandbox, RuntimeClass {{ .Values.sandbox.runtimeClassName }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-sandbox
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-sandbox
+  validationActions: [Deny]
+{{- end }}
+{{- $evals := .Values.evals | default dict }}
+{{- if and (eq .Values.part "fence") (or .Values.sandbox.runtimeClassName $evals.runtimeClassName) }}
+---
+# The agent's sandbox and eval pool, as its environment (AFK-1135, AFK-4320).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-cell-sandbox
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+data:
+  {{- with .Values.sandbox.runtimeClassName }}
+  CELL_SANDBOX_RUNTIME_CLASS: {{ . | quote }}
+  {{- end }}
+  {{- if $evals.runtimeClassName }}
+  {{- if not $evals.toleration }}{{ fail "evals.toleration: an eval pool is tainted for evals alone" }}{{ end }}
+  CELL_EVALS_RUNTIME_CLASS: {{ $evals.runtimeClassName | quote }}
+  CELL_EVALS_NODE_SELECTOR: {{ $evals.nodeSelector | default dict | toJson | quote }}
+  CELL_EVALS_TOLERATION: {{ $evals.toleration | toJson | quote }}
+  {{- end }}
+{{- end }}
+{{- if eq .Values.part "fence" }}
+---
+# Who in a client's sessions or checks namespace runs privileged (AFK-4320,
+# the Security standard's *A privileged eval pod under Kata*): only an eval's
+# own container, `check` in an `afk-eval` pod labelled task=eval in a
+# sessions namespace, under the eval pool's RuntimeClass, on its nodes, as
+# uid 1000, with no host namespace, hostPath or service account token. No
+# other container there adds a capability or runs privileged, and none is
+# granted at all where the cell names no eval pool, so the grant fails
+# closed off the VM.
+{{- $granted := `has(c.securityContext) && ((has(c.securityContext.privileged) && c.securityContext.privileged) || (has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) && size(c.securityContext.capabilities.add) > 0))` }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-eval-grant
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ include "afk-cell.name" . | quote }}] }
+        - { key: afk.dev-squad.com/purpose, operator: In, values: [sessions, checks] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods, pods/ephemeralcontainers]
+        operations: [CREATE, UPDATE]
+  variables:
+    - name: labels
+      expression: 'has(object.metadata.labels) ? object.metadata.labels : {}'
+    - name: evalPod
+      expression: >-
+        {{- if $evals.runtimeClassName }}
+        namespaceObject.metadata.labels["afk.dev-squad.com/purpose"] == "sessions" &&
+        "app" in variables.labels && variables.labels["app"] == "afk-eval" &&
+        "afk.dev-squad.com/task" in variables.labels && variables.labels["afk.dev-squad.com/task"] == "eval" &&
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ $evals.runtimeClassName | quote }} &&
+        has(object.spec.nodeSelector) &&
+        {{- range $k, $v := ($evals.nodeSelector | default dict) }}
+        {{ $k | quote }} in object.spec.nodeSelector && object.spec.nodeSelector[{{ $k | quote }}] == {{ $v | quote }} &&
+        {{- end }}
+        has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.key) && t.key == {{ $evals.toleration.key | quote }}) &&
+        has(object.spec.securityContext) && has(object.spec.securityContext.runAsUser) && object.spec.securityContext.runAsUser == 1000 &&
+        has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+        !(has(object.spec.hostNetwork) && object.spec.hostNetwork) && !(has(object.spec.hostPID) && object.spec.hostPID) && !(has(object.spec.hostIPC) && object.spec.hostIPC) &&
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) && !has(v.projected) && !has(v.secret)))
+        {{- else }}
+        false
+        {{- end }}
+  validations:
+    - expression: >-
+        !has(object.spec.containers) || object.spec.containers.all(c, !({{ $granted }}) || (variables.evalPod && c.name == "check" && !(has(c.securityContext.runAsUser) && c.securityContext.runAsUser != 1000)))
+      message: in a client's sessions or checks namespace only an eval's own container, on the eval pool under its RuntimeClass as uid 1000, runs privileged or adds a capability
+    - expression: >-
+        !has(object.spec.initContainers) || object.spec.initContainers.all(c, !({{ $granted }}))
+      message: no init container in a client's sessions or checks namespace runs privileged or adds a capability
+    - expression: >-
+        !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, !({{ $granted }}))
+      message: no ephemeral container in a client's sessions or checks namespace runs privileged or adds a capability
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-eval-grant
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-eval-grant
+  validationActions: [Deny]
+{{- end }}
+{{- if eq .Values.part "fence" }}
+---
+# Who in the cell's own namespace holds a grant past a plain container
+# (AFK-3011): a container that runs privileged, or adds any capability but
+# NET_BIND_SERVICE (the resolver's), is one of two. A fenced BuildKit's
+# `buildkitd`, rootful in a sandboxed cell, adding SYS_ADMIN alone or, by
+# `buildkit.fenced.sandboxed.privileged`, privileged, and only under the
+# sandbox's RuntimeClass, so its root is its pod's VM's, never a node's; a
+# cell that names no sandbox has none. Or QEMU's `install`, privileged, from
+# binfmt's image (AFK-811), exactly as `images.binfmt` pins it or as
+# `buildkit.binfmtAdmitted` lists, keeping the image's own entrypoint, its pod
+# mounting nothing. binfmt's DaemonSet follows the hub's chart version, which
+# a fence can lag, so a new pin goes into `buildkit.binfmtAdmitted` and the
+# fences are delivered before `images.binfmt` moves. Neither shares the node's network,
+# process or IPC namespaces, or mounts a path of the node's.
+{{- $granted := `has(c.securityContext) && ((has(c.securityContext.privileged) && c.securityContext.privileged) || (has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) && c.securityContext.capabilities.add.exists(a, a != "NET_BIND_SERVICE")))` }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-buildkit-grant
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: kubernetes.io/metadata.name, operator: In, values: [{{ .Release.Namespace | quote }}] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods, pods/ephemeralcontainers]
+        operations: [CREATE, UPDATE]
+  variables:
+    - name: app
+      expression: >-
+        has(object.metadata.labels) && "app" in object.metadata.labels ? object.metadata.labels["app"] : ""
+    - name: sandboxedBuildkit
+      expression: >-
+        {{- if .Values.sandbox.runtimeClassName }}
+        variables.app == "buildkit-fenced" && has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ .Values.sandbox.runtimeClassName | quote }}
+        {{- else }}
+        false
+        {{- end }}
+    - name: granted
+      expression: >-
+        {{- range $i, $l := list "containers" "initContainers" "ephemeralContainers" }}
+        {{ if $i }}|| {{ end }}(has(object.spec.{{ $l }}) && object.spec.{{ $l }}.exists(c, {{ $granted }}))
+        {{- end }}
+  validations:
+    - expression: >-
+        !has(object.spec.containers) || object.spec.containers.all(c, !({{ $granted }}) ||
+          (variables.sandboxedBuildkit && c.name == "buildkitd" &&
+           ((has(c.securityContext.privileged) && c.securityContext.privileged) || c.securityContext.capabilities.add.all(a, a == "SYS_ADMIN"))))
+      message: in the cell's namespace only a fenced BuildKit's buildkitd, under the sandbox's RuntimeClass, runs privileged or adds a capability, and SYS_ADMIN alone
+    - expression: >-
+        !has(object.spec.initContainers) || object.spec.initContainers.all(c, !({{ $granted }}) ||
+          (variables.app == "binfmt" && c.name == "install" && !has(c.command) &&
+           c.image in {{ prepend (.Values.buildkit.binfmtAdmitted | default list) .Values.images.binfmt | uniq | toJson }} &&
+           (!has(object.spec.volumes) || size(object.spec.volumes) == 0)))
+      message: in the cell's namespace only QEMU's install, from binfmt's image with its own entrypoint and no volume, is a privileged init container
+    - expression: >-
+        !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, !({{ $granted }}))
+      message: no ephemeral container in the cell's namespace runs privileged or adds a capability
+    - expression: >-
+        !variables.granted ||
+        (!(has(object.spec.hostNetwork) && object.spec.hostNetwork) && !(has(object.spec.hostPID) && object.spec.hostPID) &&
+         !(has(object.spec.hostIPC) && object.spec.hostIPC) &&
+         (!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))))
+      message: a pod granted privilege in the cell's namespace shares none of the node's namespaces and mounts none of its paths
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-buildkit-grant
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-buildkit-grant
+  validationActions: [Deny]
+{{- end }}
+{{- if and (eq .Values.part "fence") (include "afk-cell.sharedPool" .) }}
+{{- $pool := .Values.pool.toleration }}
+{{- $steady := (.Values.steadyPool | default dict).toleration }}
+{{- $checks := (.Values.checks | default dict).pool }}
+{{- $env := (.Values.environments | default dict).pool }}
+{{- $evals := .Values.evals | default dict }}
+---
+# What a pod may tolerate on a pool its cell's sessions and checks share
+# (AFK-5532, the Security standard's *Sharing a node pool*). A pod in a
+# client's sessions, checks or builds namespace names, by key and value, only
+# the pools its kind is placed on: a session's the cell's pool and steady
+# pool, and an eval's the eval pool too; a check's the cell's pool, the
+# checks pool and, for a journey's replay, the environments' pool; a build's
+# the cell's pool. AKS's Spot taint where one of those is Spot, and
+# Kubernetes' own node.kubernetes.io/* taints, are the only others. So no pod
+# of theirs tolerates the hub's pools, fenced BuildKit's or another cell's,
+# and none tolerates every taint by naming no key. The kind is the
+# namespace's purpose, which only the agent sets (the fence policy above),
+# and an eval's is held to its RuntimeClass as the eval grant below holds it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-tolerations
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ include "afk-cell.name" . | quote }}] }
+        - { key: afk.dev-squad.com/purpose, operator: In, values: [sessions, checks, builds] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE, UPDATE]
+  # An update is judged only where it changes the tolerations, so a pod made
+  # before the cell's pool moved can still have its labels or finalizers changed.
+  matchConditions:
+    - name: made-or-tolerations-changed
+      expression: >-
+        request.operation == "CREATE" ||
+        (has(object.spec.tolerations) ? object.spec.tolerations : []) != (has(oldObject.spec.tolerations) ? oldObject.spec.tolerations : [])
+  variables:
+    - name: purpose
+      expression: namespaceObject.metadata.labels["afk.dev-squad.com/purpose"]
+    - name: labels
+      expression: 'has(object.metadata.labels) ? object.metadata.labels : {}'
+    - name: evalPod
+      expression: >-
+        {{- if and $evals.runtimeClassName $evals.toleration }}
+        variables.purpose == "sessions" &&
+        "app" in variables.labels && variables.labels["app"] == "afk-eval" &&
+        "afk.dev-squad.com/task" in variables.labels && variables.labels["afk.dev-squad.com/task"] == "eval" &&
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ $evals.runtimeClassName | quote }}
+        {{- else }}
+        false
+        {{- end }}
+    - name: allowed
+      expression: >-
+        variables.purpose == "sessions"
+        ? (variables.evalPod ? {{ include "afk-cell.tolerated" (dict "root" $ "pools" (list $pool $steady $evals.toleration)) }} : {{ include "afk-cell.tolerated" (dict "root" $ "pools" (list $pool $steady)) }})
+        : variables.purpose == "checks" ? {{ include "afk-cell.tolerated" (dict "root" $ "pools" (list $pool $checks $env)) }}
+        : {{ include "afk-cell.tolerated" (dict "root" $ "pools" (list $pool)) }}
+  validations:
+    - expression: >-
+        !has(object.spec.tolerations) || object.spec.tolerations.all(t, has(t.key) &&
+          (t.key.startsWith("node.kubernetes.io/") ||
+           ((!has(t.operator) || t.operator == "Equal") && (t.key + "=" + (has(t.value) ? t.value : "")) in variables.allowed)))
+      messageExpression: >-
+        "a pod in a " + variables.purpose + " namespace of cell {{ include "afk-cell.name" . }} tolerates only the pools its kind is placed on: " + variables.allowed.join(", ")
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" . }}-tolerations
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ include "afk-cell.name" . }}-tolerations
+  validationActions: [Deny]
+{{- end }}
+{{- if eq .Values.part "fence" }}
+---
+# Which PriorityClass a pod in one of the cell's client namespaces may name
+# (AFK-2626). A product's own pod, or one a session makes through its kube
+# access, could otherwise name the platform's class and preempt afk's own
+# parts and other clients' sessions. So afk's classes, the hub's
+# `afk-platform` and any cell's `afk-cell-…`, are named there only as the
+# namespace's purpose allows: a session's pod its person (AFK-4497),
+# conversation, incident (AFK-3999), verdict (AFK-6072), landing, Do or do-back (AFK-7449)
+# class, and a check's or a
+# build's its landing class. Classes of the
+# cluster's own are left to it. Rendered in every fence, whatever its
+# values: `afk-platform` is the cluster-base bundle's, so it can exist
+# before a cell turns its own classes on.
+{{- $cell := include "afk-cell.name" . }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ $cell }}-priority
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ $cell | quote }}] }
+        - { key: kubernetes.io/metadata.name, operator: NotIn, values: [{{ .Release.Namespace | quote }}] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+  variables:
+    - name: class
+      expression: 'has(object.spec.priorityClassName) ? object.spec.priorityClassName : ""'
+    - name: purpose
+      expression: >-
+        has(namespaceObject.metadata.labels) && "afk.dev-squad.com/purpose" in namespaceObject.metadata.labels
+        ? namespaceObject.metadata.labels["afk.dev-squad.com/purpose"] : ""
+  validations:
+    - expression: >-
+        !(variables.class == "afk-platform" || variables.class.startsWith("afk-cell-")) ||
+        (variables.purpose == "sessions" && variables.class in ["afk-cell-{{ $cell }}-person", "afk-cell-{{ $cell }}-conversation", "afk-cell-{{ $cell }}-incident", "afk-cell-{{ $cell }}-verdict", "afk-cell-{{ $cell }}-landing", "afk-cell-{{ $cell }}-do", "afk-cell-{{ $cell }}-do-back-1", "afk-cell-{{ $cell }}-do-back-2", "afk-cell-{{ $cell }}-do-back-3"]) ||
+        (variables.purpose in ["checks", "builds", "delivery"] && variables.class == "afk-cell-{{ $cell }}-landing")
+        {{- /* An environment's pod its standing class (AFK-6952), which preempts nothing. */}} ||
+        (variables.purpose == "environment" && variables.class == "afk-cell-{{ $cell }}-standing")
+        {{- /* On a pool shared with sessions (AFK-5532), a check's its check class too, in a checks namespace alone. */}}
+        {{- if include "afk-cell.sharedPool" . }} ||
+        (variables.purpose == "checks" && variables.class == "afk-cell-{{ $cell }}-check")
+        {{- end }}
+      messageExpression: >-
+        "a pod in a " + (variables.purpose == "" ? "client" : variables.purpose) + " namespace of cell {{ $cell }} may not name PriorityClass " + variables.class
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ $cell }}-priority
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ $cell }}-priority
+  validationActions: [Deny]
+{{- if .Values.pool.placeByPolicy }}
+---
+# A client's environment above every session (AFK-6952): each pod made in one
+# of the cell's environment namespaces runs in the standing class, which no
+# session evicts and which evicts no session. A pod naming a class of its own
+# keeps it. The API's Priority plugin resolves a pod's priority before any
+# mutation, so the policy sets the value and the preemption policy beside the
+# name, as the class gives them. Where the cluster serves no
+# MutatingAdmissionPolicy, the agent's placing webhook does the same
+# (`standingPatch` in cell-agent/templates.mts).
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: afk-cell-{{ $cell }}-standing
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/cell, operator: In, values: [{{ $cell | quote }}] }
+        - { key: afk.dev-squad.com/client, operator: Exists }
+        - { key: afk.dev-squad.com/purpose, operator: In, values: [environment] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+  matchConditions:
+    - name: no-class-of-its-own
+      expression: '!has(object.spec.priorityClassName) || object.spec.priorityClassName == ""'
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [
+            JSONPatch{op: "add", path: "/spec/priorityClassName", value: "afk-cell-{{ $cell }}-standing"},
+            JSONPatch{op: "add", path: "/spec/priority", value: 30000},
+            JSONPatch{op: "add", path: "/spec/preemptionPolicy", value: "Never"}
+          ]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: afk-cell-{{ $cell }}-standing
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  policyName: afk-cell-{{ $cell }}-standing
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,70 @@
+<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "0078 Work has an owner, and each Inbox item names who it waits on" (b75bd5d6-7f9b-43b4-bab5-dbb62ef9dd29); change it there. -->
+
+# 0078 Work has an owner, and each Inbox item names who it waits on
+
+**Status:** accepted, AFK-1040 (part P5 of the multi-user plan, epic AFK-1035), 16 Oct 2026. Builds on [ADR 0077](0077-what-each-person-can-reach-is-one-route-manifest-checked-at-the-gate-at-the-scope-each-route-touches.md), and amends [ADR 0005](0005-the-question-queue-belongs-to-the-session-not-the-browser.md).
+
+## Decision
+
+**A todo and a session each have an owner** (`owner_person_id`/`owner_person_name`, nullable). The owner is the person accountable for the work, who gets its questions and settles a disagreement.
+
+- A todo filed by hand is its filer's.
+- A todo filed from a session takes that session's work's owner (`createTodo` in `store/bound/todo-writes.ts`, one statement: `ownerOfSessionWork`).
+- An exploration is its starter's.
+- A Do's owner is its todo's: a todo's session keeps none of its own and reads its todo's (`ownerOfSession`).
+- **Unowned** is work an agent filed with no person behind it: a role's own session and its findings, and an ops manager's ask.
+- An Admin of the scope reassigns it on the todo page and in session Details (`PATCH /api/todos/[id]/owner`, `/api/sessions/[id]/owner`), to someone who steers there, or to nobody.
+- A running session hears of a change as an `<afk-note>` on its next turn (`owner_changed` events, told under AFK-1038's `people_told`). The who's-who block names the owner, and sends a disagreement to them.
+
+**Each Inbox item names who it waits on** (`inbox-address.ts`). It's worked out once on the shared read and resolved to the people it reaches from one read of who holds what:
+
+| Item | Addressed to |
+|---|---|
+| a question, a stuck session | its work's owner; while unowned, everyone who steers at its scope |
+| an ask, a platform alert, an account out of usage (AFK-1230) | the scope's Admins |
+| an Ops policy amendment, a stored policy card | Policy approvers, who alone may press it ([ADR 0079](0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md)) |
+| a stored delivery card, a declared tool's card on prd | Production approvers (likewise) |
+| a held setting (AFK-1041) | Guardrail approvers at its scope but its asker, whatever role they hold there |
+| a ready kick-off | everyone who steers at the product |
+
+**An item addressed to a group nobody at its scope holds reaches that scope's Admins instead** (AFK-2912), so it never waits unseen. So does one whose owner holds no role at its scope any more (AFK-2031): its `to` stays the owner's, marked `ownerAway`, its row reads "Waiting on Admins of Acme · Olu Ade owns ACME-4 but holds no role there", and an Admin gives it another owner. An unheld group's `to` is marked `unheld`, its row reads "No Production approver at Fixture · add one on People", and a held setting's asker is still left out. The Admins see it, but the gate still takes an answer only from the group. A stored card's call result carries `nobody` (`nobodyToAnswer`), saying nobody can answer it yet. A Mac's one person holds every group, so a Mac never meets either.
+
+**Each reader is sent only what is addressed to them.** The cut is per person, after the memo.
+
+- *For you* holds what is theirs alone: an item whose only addressee they are, an owner's or a group of one.
+- *Your groups* holds an item they share with others. Each row says why: "For you · you own AFK-12", "Unowned · the first to answer owns it", "Waiting on Admins of afk".
+- Items addressed to someone else aren't sent at all.
+- The badge, tab title, phone bubble and Overview's Needs you count For you alone. `/api/status` carries For you's keys and `groupKeys` beside them. Overview is remembered per person on a hub (`readRoute`'s `perPerson`).
+- A Mac's one person is every item's only addressee, so a Mac is all For you, as it was.
+
+**The first answer to unowned work takes it** (`takeUnowned`, `takeUnownedTodo`): a question's answer, and an Admin's act on an ask. Its later questions go to that person.
+
+**Presence is per person.** A live session keeps who is in its turn (`presentPeople`, persisted as `presence_people`).
+
+- A card is live only where its addressee is among them.
+- A question to an owner who isn't here is stored for them, however many others are.
+- The walk-away clock stores a card left on screen for someone else.
+
+**Seen, opened and pushes are per person.**
+
+- `inbox_reads` holds each person's seen and opened. `inbox_pushes` keeps one record per item, for the push engine. On a hub one person's sight never silences another's push.
+- A push device records its person, and each push carries only that person's items. Nobody is pushed what they have seen, or a session they are watching. A sight counts for the appearance and stay it was of, so a new batch, a kick-off prepared again, an ask raised again or an item back after ten minutes pushes again to whoever saw the one before (AFK-2806, [Push notifications](../architecture/push-notifications.md)).
+- Session pushes go to the session's addressees. A surfaced todo goes to its owner, a demo to its product's steerers, and a refused Claude token to Admins at All clients.
+
+**History names who acted.** `InboxSettled.by`, said as "by Sam Okafor", or "by you" to them. A role's replace is recorded as `session_ended` `by: "replaced"`, never as a person's End: readers that mean a person's End read only `"you"`, and the revive guards treat both as ended for good (`endedForGood`).
+
+## Why
+
+- **For you means what only you can act on.** A group of one is exactly that. It keeps a Mac identical and matches the drawn For-you board (AFK-1022's answer).
+- **Asks go to Admins, not to every Member.** An ask's steps need accounts outside afk that an Admin holds. A `for_user` question is conversation, so it goes to the owner, with no new flag on `ask_questions` (AFK-1022's answer).
+- **Approvals are addressed here and enforced in P6** ([ADR 0079](0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md)), so neither part rewrites the other's addressing. A row waiting on more than one approval reads "Waiting on Production approvers · Fixture · 1 of 2 approved".
+- **Hidden, not shown greyed.** An Admin can't answer another's question, only reassign it. Activity's *Waiting on people* column shows everyone what waits on whom.
+
+## Consequences
+
+- Activity's Needs you column reads *Waiting on people*. A card not in the reader's own Inbox says whose it is. The Explorations count is the reader's own.
+- Metrics' and Overview's "without you" read "without anyone": hands-off is the AFK's measure.
+- A Viewer's line names the session's owner, or "nobody yet".
+- **The todo board filters by both** (AFK-1132, `todo-people.ts`). *Created by* is each person who filed one, and *A session*. *Owner* is Yours, Unowned, and each person who owns one. Both apply to the closed half on the server too (`?by=`, `?owner=`, `closedWhere`), with counts. The chips are only the people on the rows the reader was sent. On a Mac, You also takes the hand filings from before filers were kept, as Human did.
+- **A finished session's read is per person** (AFK-1132). `SessionRest.readBy` names who has opened the report (`sessions.rest_read_people`), and `restReadFor` reads it for one reader. So one addressee's look leaves another's finished card and push in place. A viewer naming no person still reads it for everyone (`rest_read_seq`). The ten-minute end (ADR 0033) reads neither.
+- **A card says whose it is before a press** (AFK-1132). The stream's `reader` frame carries `answers`, the work's ref and its scope, and is sent again on `owner_changed`. A reader who can't answer sees "Waiting on Sam Okafor, who owns SHOP-951. Only Sam can answer it." under options that don't press, and an Admin of the scope gets *Reassign…*. The session's header reads "· waiting on Sam Okafor", or "· needs you" for its owner. The refusal after a press stays as the backstop.

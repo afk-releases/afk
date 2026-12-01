@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-22",
+  "id": "7a64badd-b2f9-4c30-8d81-91f6b23a4e58",
+  "title": "Show each section's reading time under its heading",
+  "state": "open",
+  "outcome": null,
+  "body": "A printed digest is read in a meeting's first ten minutes, and nobody can tell which notes are a glance and which are a page.\n`sections()` in `src/sections.js` should give each section a `minutes` field, its words at 200 a minute, rounded up, never below 1.\n`digest()` in `scripts/serve.js` prints it on its own line under each section's heading: “2 min read”.\n\n**Done when:** a digest built from the two notes in `notes/` reads “1 min read” under each heading.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

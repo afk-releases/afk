@@ -1,0 +1,110 @@
+import { sessionUseReading } from "../store/bound/resource-use";
+import type { SessionSize } from "./types";
+import { log } from "../log";
+import { CODEBASE_PASS_TITLES, PASS_ROLE } from "../domain/sessions";
+
+/**
+ * Sizes learned from each product's own sessions (AFK-2625, P3 of AFK-2518's
+ * plan). afk can't know what products it will have, nor what their sessions
+ * will need as each matures, so under a cell's Kubernetes placement a
+ * session asks for what its product's recent sessions of its job held while
+ * they ran together, and the reading moves with them, up or down.
+ *
+ * - **The reading** is the store's (`sessionUseReading`): over the last
+ *   {@link LEARN}.lives runner lives ended in the last {@link LEARN}.days,
+ *   the p95 of each 10-minute window's summed use over how many ran in it,
+ *   for memory and for cores.
+ * - **Too few lives** (fewer than {@link LEARN}.fewest) and the job's
+ *   default stands: today's fixed sizes, and nothing more.
+ * - **An installation's `cells.productSizes`** is a floor the reading never
+ *   goes below.
+ *
+ * It is made everywhere, and asked for only where a cell places by
+ * Kubernetes: on `admission` a session asks today's sizes, request equal to
+ * limit, as before.
+ */
+
+export const LEARN = {
+  lives: 50,
+  days: 14,
+  windowS: 600,
+  fewest: 10,
+  cacheMs: 5 * 60_000,
+} as const;
+
+const MiB = 1024 ** 2;
+const MEMORY_STEP = 256 * MiB;
+const CPU_STEP_MILLIS = 50;
+
+/** A session's size as the reading gave it, and how many recent lives it read. */
+export interface LearnedSize {
+  size: SessionSize;
+  /** The recent lives the reading had, learned or not. */
+  lives: number;
+  /** Whether the size is the reading's; false where the default stood for want of lives. */
+  learned: boolean;
+}
+
+/**
+ * A reading as a size: memory rounded up to 256 MiB and CPU to 50m, never
+ * below the installation's floor, the default where it had too few lives.
+ * The CPU limit stays the job's (it sets `cpu.max`, which holds vitest to its
+ * workers), or the request where that is higher.
+ */
+export function sizeFromReading(
+  reading: { lives: number; memoryBytes: number | null; cores: number | null },
+  base: SessionSize,
+  floor: SessionSize | null,
+): LearnedSize {
+  if (reading.lives < LEARN.fewest || !reading.memoryBytes || reading.memoryBytes <= 0) {
+    return { size: floor ?? base, lives: reading.lives, learned: false };
+  }
+  const memoryBytes = Math.max(Math.ceil(reading.memoryBytes / MEMORY_STEP) * MEMORY_STEP, floor?.memoryBytes ?? 0);
+  const cpuRequestMillis = Math.max(
+    CPU_STEP_MILLIS,
+    Math.ceil(((reading.cores ?? 0) * 1000) / CPU_STEP_MILLIS) * CPU_STEP_MILLIS,
+    floor?.cpuRequestMillis ?? 0,
+  );
+  const cpuLimitMillis = Math.max(base.cpuLimitMillis, floor?.cpuLimitMillis ?? 0, cpuRequestMillis);
+  return { size: { cpuRequestMillis, cpuLimitMillis, memoryBytes }, lives: reading.lives, learned: true };
+}
+
+const g = globalThis as unknown as { __afkLearnedReadings?: Map<string, { at: number; reading: Promise<{ lives: number; memoryBytes: number | null; cores: number | null }> }> };
+const readings = (g.__afkLearnedReadings ??= new Map());
+
+/**
+ * The store's reading for a product's job, kept {@link LEARN}.cacheMs. A
+ * tech lead's leaves out its codebase passes (AFK-4571): each is sized as a
+ * Do and asks a Do's reading, so its lives would lift the role's other wakes.
+ */
+export function readingOf(productId: string, job: string, now = Date.now()): Promise<{ lives: number; memoryBytes: number | null; cores: number | null }> {
+  const key = `${productId}\u0000${job}`;
+  const held = readings.get(key);
+  if (held && now - held.at < LEARN.cacheMs) return held.reading;
+  const reading = sessionUseReading({
+    productId,
+    job,
+    since: new Date(now - LEARN.days * 24 * 3600_000).toISOString(),
+    lives: LEARN.lives,
+    windowS: LEARN.windowS,
+    ...(job === PASS_ROLE.architecture ? { exceptTitles: CODEBASE_PASS_TITLES } : {}),
+  }).catch((e: unknown) => {
+    // A reading that fails keeps no one from starting: the default stands, and the next asks again.
+    readings.delete(key);
+    log.warn("learned-sizes", `no learned size for ${job} sessions of product ${productId}: ${(e as Error).message}`);
+    return { lives: 0, memoryBytes: null, cores: null };
+  });
+  readings.set(key, { at: now, reading });
+  return reading;
+}
+
+/** Forget every reading held, for a test. */
+export function forgetReadings(): void {
+  readings.clear();
+}
+
+/** What a session of this product and job asks for, learned. */
+export async function learnedSize(productId: string | null, job: string, base: SessionSize, floor: SessionSize | null, now = Date.now()): Promise<LearnedSize> {
+  if (!productId) return { size: floor ?? base, lives: 0, learned: false };
+  return sizeFromReading(await readingOf(productId, job, now), base, floor);
+}

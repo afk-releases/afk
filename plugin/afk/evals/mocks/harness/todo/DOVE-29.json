@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-29",
+  "id": "e1db2144-296f-4ceb-a01d-d8475469b6bf",
+  "title": "Show each section's length in the contents",
+  "state": "open",
+  "outcome": null,
+  "body": "A reader choosing what to read first can't tell a two-line note from a two-page one in the contents.\nEach entry of the table of contents should end with the section's length in words, “1. Q3 Planning (6 words)”, counted as `words()` in `src/sections.js` counts them.\n\n**Done when:** a digest built from the two notes in `notes/` lists “1. Q3 Planning (6 words)” and “2. Known Risks (6 words)”.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

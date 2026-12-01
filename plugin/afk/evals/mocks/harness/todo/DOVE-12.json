@@ -1,0 +1,26 @@
+{
+  "ref": "DOVE-12",
+  "id": "e7db8144-296f-4ceb-a01d-d8475469b6be",
+  "title": "The digest's page title should carry the notes folder",
+  "state": "open",
+  "outcome": null,
+  "body": "Work from the exploration's plan, and put your questions to the exploration first.\n\n**What.** `scripts/serve.js` writes `digest.html` with no `<title>` at all, so a printed\npage header and a browser tab both read the filename. Give it one: the tool name and the\nnotes folder it was built from.\n\n**Why.** Two people here keep different notes folders and print from both. Which digest\nis which is not written anywhere on the page.\n\n**Seams.** This todo owns the page title. The line under the table of contents is the\nother half of the plan, in DOVE-11.\n\n**Done when:** a digest built from `notes/` opens as “Dovetail — notes/”.",
+  "creator": "agent",
+  "filedBy": {
+    "ref": "DOVE-1",
+    "sessionId": "f8b3c1d0-2a47-4e69-b5c8-70d9e3a12f46",
+    "title": "A digest you can trust at a glance",
+    "plans": [
+      {
+        "id": "5e428a11-9f63-4d70-8c25-a61b47f0d2e9",
+        "title": "Where the digest came from"
+      }
+    ]
+  },
+  "epic": {
+    "ref": "DOVE-11",
+    "title": "Say where the digest came from",
+    "label": "provenance"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

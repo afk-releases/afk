@@ -1,0 +1,166 @@
+import type { AlertReading } from "../store/alert-poll";
+import { objectOf, readFields, type Fields } from "@/lib/wire-read";
+import type { Cell, CellAgentEnd, CellAgentPod } from "./types";
+
+/**
+ * Each cell's agent restarting in a loop, watched (AFK-5351). On 5 Nov 2026
+ * Dev Squad's cell agent was OOM-killed five times in six minutes, each time
+ * afk's checks started (AFK-5344), and no alert group read bad: every landing
+ * in the cell failed as "its cell's agent restarted while it ran", and its Do
+ * tried again, which killed the agent again.
+ *
+ * The cell's agent reads its own pod at every hello and says it
+ * (`agentPod`): how often the kubelet has restarted its container, how the
+ * instance before this one ended, and its memory limit. The verdict comes
+ * from that pod record alone, never from a history the hub holds, which each
+ * hub install wipes: one hello after the hub restarts reads the cell again.
+ * A self-upgrade or a fence delivery makes a fresh pod, whose count starts at
+ * 0, so neither counts. The hub keeps the last record per cell in this
+ * process, and the agent starts it heard only for the details, and an
+ * `agent_restarts` source on the hub's own product reads them into one alert
+ * group per cell.
+ */
+
+/** Restarts of the agent's container, with the instance before this one started within {@link RESTART_WINDOW_MS}, that read bad. */
+export const AGENT_RESTARTS_BAD = 2;
+/** The window the instance before this one must have started in. */
+export const RESTART_WINDOW_MS = 30 * 60_000;
+/**
+ * A record older than this says nothing. An agent says hello at least every
+ * 10 minutes; one that has gone quiet is `gateway_behind`'s to tell, and a
+ * record kept past a window would read an old loop as live.
+ */
+const STALE_MS = RESTART_WINDOW_MS;
+/** How many of the starts it heard the hub keeps per cell, for the details. */
+const STARTS_KEPT = 10;
+
+/** The `agent_restarts` source's label on its product. */
+export const AGENT_RESTARTS_SOURCE_LABEL = "Cells' agents' restarts";
+
+/** The alert group's key for a cell's agent. */
+export const agentRestartsGroupKey = (cellId: string) => `agent-restarts:${cellId}`;
+
+const POD = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+const ISO = (v: unknown) => (typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v)) ? v : null);
+const whole = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < 1_000_000 ? v : null);
+const memory = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : null);
+
+const END = {
+  reason: (v) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : null),
+  exitCode: (v) => (typeof v === "number" && Number.isInteger(v) && v >= -255 && v <= 255 ? v : null),
+  startedAt: ISO,
+  finishedAt: ISO,
+} satisfies Fields<CellAgentEnd>;
+
+const AGENT_POD = {
+  pod: (v) => v as string,
+  startedAt: (v) => v as string,
+  restarts: whole,
+  lastEnd: (v) => (objectOf(v) ? readFields(END, v) : null),
+  limitBytes: memory,
+} satisfies Fields<CellAgentPod>;
+
+/** A hello's `agentPod` (AFK-5351): absent, or not a pod's name and a start, it says nothing. */
+export function readAgentPod(v: unknown): CellAgentPod | undefined {
+  const o = objectOf(v);
+  if (!o || typeof o.pod !== "string" || !POD.test(o.pod) || !ISO(o.startedAt)) return undefined;
+  return readFields(AGENT_POD, o);
+}
+
+interface Kept {
+  record: CellAgentPod;
+  at: number;
+  /** The agent starts this process heard, newest last: details only. */
+  heard: string[];
+}
+
+const g = globalThis as unknown as { __afkCellAgentPods?: Map<string, Kept> };
+const cells: Map<string, Kept> = (g.__afkCellAgentPods ??= new Map());
+
+/** What a cell's agent says of its own pod, at a hello. */
+export function agentPodReported(cellId: string, record: CellAgentPod, at = Date.now()): void {
+  const heard = [...(cells.get(cellId)?.heard ?? [])];
+  if (!heard.includes(record.startedAt)) heard.push(record.startedAt);
+  cells.set(cellId, { record, at, heard: heard.slice(-STARTS_KEPT) });
+}
+
+const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
+const hhmm = (iso: string) => `${new Date(Date.parse(iso)).toISOString().slice(11, 16)} UTC`;
+
+const RUNBOOK =
+  "The cell's agent (Deployment afk-cell-agent in the cell's namespace) runs every session's pod, check, build and delivery in the cell, and each restart loses the checks and starts it held: a landing then fails as \"its cell's agent restarted while it ran\", and its Do tries again, which can kill the agent again. Read why with `read_cell`: `agent-log` for what it was doing before each end, and `pods` for its restarts and last state. An OOM kill (OOMKilled, exit 137) means its container's memory limit, which `deploy/cell/chart/templates/agent.yaml` in afk sets (1Gi), not a value: it moves only by an afk change, which reaches every cell by the agent's self-upgrade at the first `hub` install that carries it. The way out on 5 Nov 2026 (AFK-5344) was the cell's own values in afk-deploy's cells/<cell>/values.yaml, switching off the feature whose work killed it (keeps then), delivered by a `<cell>-cell-fence` delivery, which replaces the agent's pod. Read every check a feature serves before turning it off by values. A fresh pod's count starts at 0, so this reads ok once the loop has stopped for 30 minutes or the pod is replaced.";
+
+/**
+ * The alert poll's readings: one group per cell whose agent's last hello read
+ * its own pod.
+ *
+ * - **Bad**: the kubelet has restarted the agent's container
+ *   {@link AGENT_RESTARTS_BAD} times or more, and the instance before this
+ *   one started within {@link RESTART_WINDOW_MS}, so it was itself a restart
+ *   and two fell inside the window.
+ * - **Ok** otherwise.
+ * - No reading where the agent couldn't read its pod, sent no record (an
+ *   agent from before AFK-5351), or last said hello past the window.
+ */
+export function agentRestartsReadings(cellList: Cell[], now = Date.now()): AlertReading[] {
+  const out: AlertReading[] = [];
+  for (const cell of cellList) {
+    const k = cells.get(cell.id);
+    if (!k || now - k.at > STALE_MS || k.record.restarts === null) continue;
+    const { record } = k;
+    const restarts = record.restarts!;
+    const end = record.lastEnd;
+    const prevStart = end?.startedAt ? Date.parse(end.startedAt) : NaN;
+    const looping = restarts >= AGENT_RESTARTS_BAD && now - prevStart <= RESTART_WINDOW_MS;
+    const details = {
+      cell: cell.name,
+      pod: record.pod,
+      restarts,
+      startedAt: record.startedAt,
+      lastEnd: end,
+      limit: record.limitBytes === null ? null : mib(record.limitBytes),
+      startsHeard: k.heard,
+      threshold: AGENT_RESTARTS_BAD,
+      windowMinutes: RESTART_WINDOW_MS / 60_000,
+      readAt: new Date(k.at).toISOString(),
+    };
+    if (looping) {
+      const why = [end?.reason, end?.exitCode !== null && end?.exitCode !== undefined ? `exit ${end.exitCode}` : null].filter(Boolean).join(", ");
+      const words = [
+        `restarted ${restarts} times`,
+        `its last end ${why ? `${why} ` : ""}at ${end?.finishedAt ? hhmm(end.finishedAt) : "an unread time"}`,
+        ...(record.limitBytes !== null ? [`limit ${mib(record.limitBytes)}`] : []),
+      ];
+      out.push({ groupKey: agentRestartsGroupKey(cell.id), label: `${cell.name}'s agent ${words.join("; ")}`, bad: true, details: { ...details, runbook: RUNBOOK } });
+      continue;
+    }
+    out.push({ groupKey: agentRestartsGroupKey(cell.id), label: `${cell.name}'s agent: ${restarts} restart${restarts === 1 ? "" : "s"} in its pod, not ${AGENT_RESTARTS_BAD} within 30 minutes`, bad: false, details });
+  }
+  return out;
+}
+
+/** The `agent_restarts` source on its product, made once per process; a source someone disabled stays disabled. */
+const made = new Map<string, Promise<boolean>>();
+export function ensureAgentRestartsSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
+  let p = made.get(slug);
+  if (!p) {
+    p = (async () => {
+      const { upsertAlertSource } = await import("../store/bound/alert-poll");
+      const { listProducts } = await import("../store/bound/products");
+      const product = (await listProducts("active")).find((x) => x.slug === slug);
+      if (!product) return false;
+      await upsertAlertSource({ productId: product.id, kind: "agent_restarts", label: AGENT_RESTARTS_SOURCE_LABEL });
+      return true;
+    })();
+    // Not made, or failed: tried again at the next hello that reads its pod.
+    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
+    made.set(slug, p);
+  }
+  return p;
+}
+
+/** Forget a cell's record: for tests, and a forgotten cell. */
+export function forgetAgentPods(cellId?: string): void {
+  if (cellId) cells.delete(cellId);
+  else cells.clear();
+}

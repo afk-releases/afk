@@ -1,0 +1,199 @@
+#!/bin/sh
+# mailbox: notes between the chats of one person's Kiro IDE.
+#
+# Each chat is named by its role and its work (explore/<spec>,
+# implement/#12, verify/#12). A message is a file under the home directory,
+# never in a repo, and needs nothing beyond what macOS ships.
+#
+#   mailbox send [--from <me>] <to> <kind> <text...>   (text "-" reads stdin)
+#   mailbox inbox <me>
+#   mailbox wait <me> [--timeout <seconds>]
+#   mailbox who
+#   mailbox close <me>
+#
+# Kinds: question, loose-end, note. A message that reaches a chat marked
+# waiting raises a macOS notification naming the chat, where osascript is
+# on PATH; elsewhere it does nothing.
+#
+# MAILBOX_DIR moves the folder (default ~/.kiro-mailbox), and MAILBOX_POLL
+# sets how often wait looks, in seconds (default 1).
+
+set -eu
+
+ROOT="${MAILBOX_DIR:-$HOME/.kiro-mailbox}"
+POLL="${MAILBOX_POLL:-1}"
+
+usage() {
+  sed -n '8,12p' "$0" | sed 's/^# *//' >&2
+  exit 64
+}
+
+fail() {
+  echo "mailbox: $*" >&2
+  exit 64
+}
+
+# A chat name is letters, digits and / # . _ -, never empty, never ..
+check_name() {
+  case "$1" in
+    '' | /* | */ | *//* | *..*) fail "not a chat name: '$1'" ;;
+    *[!A-Za-z0-9/#._-]*) fail "not a chat name: '$1' (use letters, digits and / # . _ -)" ;;
+  esac
+}
+
+# A chat's folder: its name with each / written as +, so explore/x and
+# explore stay apart.
+dir_of() {
+  printf '%s/chats/%s' "$ROOT" "$(printf '%s' "$1" | tr / +)"
+}
+
+name_of() {
+  basename "$1" | tr + /
+}
+
+ensure() {
+  mkdir -p "$1/new" "$1/read" "$ROOT/tmp"
+}
+
+open_chat() {
+  d=$(dir_of "$1")
+  ensure "$d"
+  rm -f "$d/closed"
+  [ -f "$d/opened" ] || date -u +%Y-%m-%dT%H:%M:%SZ >"$d/opened"
+}
+
+notify() {
+  command -v osascript >/dev/null 2>&1 || return 0
+  osascript -e "display notification \"A $2 from $3 has arrived.\" with title \"mailbox: $1\"" >/dev/null 2>&1 || true
+}
+
+# Prints every unread message of the chat at $1, oldest first, moving each
+# to read/. Sets DELIVERED to how many it printed.
+deliver() {
+  DELIVERED=0
+  for f in "$1/new"/*; do
+    [ -e "$f" ] || continue
+    id=$(sed -n '1,/^$/s/^id: //p' "$f")
+    from=$(sed -n '1,/^$/s/^from: //p' "$f")
+    kind=$(sed -n '1,/^$/s/^kind: //p' "$f")
+    at=$(sed -n '1,/^$/s/^at: //p' "$f")
+    echo "--- $kind $id from $from at $at"
+    sed '1,/^$/d' "$f"
+    echo
+    mv "$f" "$1/read/"
+    DELIVERED=$((DELIVERED + 1))
+  done
+  if [ "$DELIVERED" -gt 0 ]; then rm -f "$1/waiting"; fi
+}
+
+cmd_send() {
+  from=-
+  if [ "${1:-}" = --from ]; then
+    [ $# -ge 2 ] || usage
+    check_name "$2"
+    from=$2
+    shift 2
+  fi
+  [ $# -ge 3 ] || usage
+  to=$1 kind=$2
+  shift 2
+  check_name "$to"
+  case "$kind" in
+    question | loose-end | note) ;;
+    *) fail "kind is question, loose-end or note, not '$kind'" ;;
+  esac
+  if [ "$*" = - ]; then text=$(cat); else text=$*; fi
+  [ -n "$text" ] || fail "a message needs text"
+  d=$(dir_of "$to")
+  [ -f "$d/opened" ] && [ ! -f "$d/closed" ] ||
+    echo "mailbox: $to is not open yet; the message waits for it" >&2
+  ensure "$d"
+  id="$(date -u +%Y%m%d%H%M%S)-$$"
+  tmp="$ROOT/tmp/$id"
+  {
+    echo "id: $id"
+    echo "from: $from"
+    echo "kind: $kind"
+    echo "at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo
+    printf '%s\n' "$text"
+  } >"$tmp"
+  mv "$tmp" "$d/new/$id"
+  echo "sent $kind $id to $to"
+  if [ -f "$d/waiting" ]; then notify "$to" "$kind" "$from"; fi
+}
+
+cmd_inbox() {
+  [ $# -eq 1 ] || usage
+  check_name "$1"
+  open_chat "$1"
+  deliver "$(dir_of "$1")"
+  [ "$DELIVERED" -gt 0 ] || echo "No messages for $1."
+}
+
+cmd_wait() {
+  [ $# -ge 1 ] || usage
+  me=$1
+  shift
+  timeout=
+  if [ "${1:-}" = --timeout ]; then
+    [ $# -eq 2 ] || usage
+    case "$2" in '' | *[!0-9]*) fail "--timeout takes whole seconds" ;; esac
+    timeout=$2
+  elif [ $# -ne 0 ]; then
+    usage
+  fi
+  check_name "$me"
+  open_chat "$me"
+  d=$(dir_of "$me")
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$d/waiting"
+  start=$(date +%s)
+  while :; do
+    deliver "$d"
+    [ "$DELIVERED" -eq 0 ] || return 0
+    if [ -n "$timeout" ] && [ $(($(date +%s) - start)) -ge "$timeout" ]; then
+      echo "No message yet; $me is still waiting."
+      exit 3
+    fi
+    sleep "$POLL"
+  done
+}
+
+cmd_who() {
+  [ $# -eq 0 ] || usage
+  found=0
+  for d in "$ROOT/chats"/*; do
+    [ -f "$d/opened" ] && [ ! -f "$d/closed" ] || continue
+    found=1
+    unread=0
+    for f in "$d/new"/*; do
+      if [ -e "$f" ]; then unread=$((unread + 1)); fi
+    done
+    state=
+    [ -f "$d/waiting" ] && state=" waiting"
+    echo "$(name_of "$d")$state, $unread unread"
+  done
+  [ "$found" -eq 1 ] || echo "No open chats."
+}
+
+cmd_close() {
+  [ $# -eq 1 ] || usage
+  check_name "$1"
+  d=$(dir_of "$1")
+  [ -f "$d/opened" ] || fail "$1 is not open"
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$d/closed"
+  rm -f "$d/waiting"
+  echo "closed $1"
+}
+
+[ $# -ge 1 ] || usage
+command=$1
+shift
+case "$command" in
+  send) cmd_send "$@" ;;
+  inbox) cmd_inbox "$@" ;;
+  wait) cmd_wait "$@" ;;
+  who) cmd_who "$@" ;;
+  close) cmd_close "$@" ;;
+  *) usage ;;
+esac

@@ -1,0 +1,62 @@
+# afk's environments (AFK-637, ADR 0063). No product keeps an integration
+# (AFK-5519, AFK-10070), so no landing or sweep deploys one, and
+# staging (stg-hub, a delivery target) carries what afk-integration did, the
+# release proof among it. What this file declares is what a Do's pinned copy
+# and own environment deploy: a whole hub with its seeded fixture board and
+# a slim cell beside it, in a virtual cluster of their own in the cell that
+# serves afk's client (AFK-1210). Until AFK-2282 it sat in a `hub:` block
+# beside a `local:` one, the tier a Mac's afk ran as a process; the parser
+# still reads a `hub:` block, so a commit from before then reads as the hub
+# ran it.
+# afk has no demo environment: it holds no sittings.
+# A copy runs these from its commit's release where the train has built one,
+# and otherwise builds the hub and takes the rest from a kept release
+# (AFK-4392, AFK-4395). A copy's hub skips `next build`'s type check, as a
+# release's does: the commit it builds has passed `pnpm typecheck` already
+# (AFK-5042).
+# An afk carrying AFK-10070 reads this key and ignores it; a hub older than
+# that reads it absent as true and deploys afk-integration after a landing,
+# so it stays until every hub runs AFK-10070.
+follows_main: false
+# By-eye checks look at staging's hub (AFK-4868).
+by_eye: stg-hub
+images:
+  hub: { dockerfile: images/hub/Dockerfile, target: hub, args: { AFK_BUILD_VERSION: "${short}", AFK_BUILD_SKIP_TYPES: "1" } }
+  # The slim cell's sessions run this commit's runner. It names no builder:
+  # it has no BuildKit, so its Dos run the default toolchain.
+  runner: { dockerfile: images/runner/Dockerfile }
+chart:
+  path: deploy/integration/chart
+  set:
+    image: "${image.hub}"
+    host: "${host}"
+    # A pinned copy's do-copy-… or a Do's own do-… (AFK-3726): a copy seeds
+    # scripted and runs no release proof.
+    env: "${env}"
+    gateway.name: "${gateway.name}"
+    gateway.namespace: "${gateway.namespace}"
+    cell.runner: "${image.runner}"
+    cell.toolchain.image: "${install.cells-toolchain-image}"
+    cell.toolchain.uid: "${install.cells-toolchain-uid}"
+    cell.toolchain.gid: "${install.cells-toolchain-gid}"
+    cell.toolchain.path: "${install.cells-toolchain-path}"
+    # Its own sign-in app, a public client (the installation's hub root).
+    signIn.issuer: "${install.oidc-issuer}"
+    signIn.clientId: "${install.integration-client-id}"
+    signIn.jwksUri: "${install.oidc-jwks-uri}"
+    admin.subject: "${install.admin-subject}"
+    admin.label: "${install.admin-label}"
+    # The key its Dos' driver tokens are signed with (AFK-1367).
+    driver.key: "${hub.environment-key}"
+    # The install's wait, in whole minutes, the same number helm's --timeout
+    # takes: each Deployment's progress deadline (AFK-10057), so none fails
+    # the install before helm's wait ends.
+    installWait: "${install_wait}"
+cluster: virtual
+# How long the chart's install waits for its pods (AFK-7861). A pinned copy's
+# hub seeds its whole board inside that wait: three copies seeding at once on
+# one environments node took up to 13.5 minutes for AFK-7267's raise of REAL,
+# so 25 minutes holds about 1.8 times that, and room for the raises after it.
+install_wait: 25m
+# Behind the sign-in, so it answers 403 once the hub serves.
+health: /api/status

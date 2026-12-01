@@ -1,0 +1,238 @@
+{{- if not .Values.down }}
+# The cell's egress gateway (AFK-1000, ADR 0072): its sessions' pods' only
+# way out but the agent's runner forwarder and the cluster's DNS (the agent
+# writes their namespaces' policy). Envoy, two replicas, reading the config
+# the agent renders from its hub's orders (cell-agent/gateway.mts) from the
+# ConfigMap `afk-gateway`, which the agent alone writes, and reloading it
+# without a restart. Its credentials come from the hub's OpenBao, each
+# client's through its own store (`afk-gateway-credentials`, by External
+# Secrets), and its inspected hosts' certificates from the cell's own CA
+# below (`afk-gateway-certs`, gathered by the agent). Every request is one
+# JSON line on stdout, which the agent ships to the hub.
+{{- if and (ne .Values.part "fence") (include "afk-cell.gateway" .) }}
+{{- $gw := .Values.gateway | default dict }}
+# The cell's CA for inspected hosts: self-signed, its key never leaving this
+# namespace. Sessions' pods trust its certificate (the agent hands it them).
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: afk-gateway-selfsigned
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: afk-gateway-ca
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  isCA: true
+  commonName: afk gateway CA ({{ include "afk-cell.name" . }})
+  secretName: afk-gateway-ca
+  duration: 87600h
+  renewBefore: 720h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { name: afk-gateway-selfsigned, kind: Issuer }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: afk-gateway-ca
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  ca: { secretName: afk-gateway-ca }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-gateway
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-gateway }
+  ports:
+    - { name: proxy, port: 3128, targetPort: 3128 }
+    - { name: model, port: 8080, targetPort: 8080 }
+    # A Kiro engine's telemetry (AFK-7065), which ignores the proxy.
+    - { name: telemetry, port: 4318, targetPort: 4318 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-gateway
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  replicas: {{ dig "replicas" 2 $gw }}
+  selector:
+    matchLabels: { app: afk-gateway }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        app: afk-gateway
+        {{- include "afk-cell.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: {{ include "afk-cell.platformClass" . }}
+      # A drain (below) takes up to 20 s.
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsUser: 101
+        runAsGroup: 101
+        # Its credentials and certificates are Secret volumes at 0440: the
+        # group is what lets Envoy, as 101, read them (AFK-1034).
+        fsGroup: 101
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.steady.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # Spread across nodes where the cell has more than one.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: afk-gateway } }
+      {{- with include "afk-cell.upstreamBundle" (list . (include "afk-cell.envoyImage" .)) }}
+      # Behind the installation's proxy (AFK-2633), or on a network that
+      # re-signs TLS with no proxy to name (AFK-3817), its upstream TLS
+      # trusts the system's roots and that CA, gathered here.
+      initContainers: {{- . | trim | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: envoy
+          image: {{ include "afk-cell.envoyImage" . }}
+          # A fixed worker count (AFK-6687): one per core of its node otherwise.
+          args: [-c, /etc/afk/config/envoy.yaml, --log-level, warn, --drain-time-s, "15", --concurrency, {{ dig "concurrency" 2 $gw | quote }}]
+          ports:
+            - { name: proxy, containerPort: 3128 }
+            - { name: model, containerPort: 8080 }
+            - { name: telemetry, containerPort: 4318 }
+            - { name: health, containerPort: 9902 }
+            # Which config it serves (AFK-2972): the agent asks before a session starts.
+            - { name: generation, containerPort: 9903 }
+          readinessProbe:
+            httpGet: { path: /ready, port: 9902 }
+            periodSeconds: 2
+            failureThreshold: 1
+          livenessProbe:
+            tcpSocket: { port: 9902 }
+            periodSeconds: 10
+            failureThreshold: 6
+          # Stop taking new connections before the pod goes: fail the health
+          # check, so the readiness probe takes it out of the Service, and give
+          # what's in flight time to finish (AFK-990 lost 7 of 400 without).
+          lifecycle:
+            preStop:
+              exec:
+                command: [/bin/bash, -c, "exec 3<>/dev/tcp/127.0.0.1/9901 && printf 'POST /healthcheck/fail HTTP/1.0\\r\\n\\r\\n' >&3; sleep 20"]
+          resources:
+            requests: { cpu: {{ dig "cpu" "50m" $gw | quote }}, memory: {{ dig "memoryLimit" "512Mi" $gw | quote }} }
+            limits: { memory: {{ dig "memoryLimit" "512Mi" $gw | quote }} }
+          securityContext:
+            {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: config, mountPath: /etc/afk/config, readOnly: true }
+            # The revocations, apart from the config (AFK-7821): never optional, so a running replica has them.
+            - { name: revoked, mountPath: /etc/afk/revoked, readOnly: true }
+            - { name: creds, mountPath: /etc/afk/creds, readOnly: true }
+            - { name: certs, mountPath: /etc/afk/certs, readOnly: true }
+            # The hour's credentials the agent trades each Roles Anywhere certificate for (AFK-3892).
+            - { name: sessions, mountPath: /etc/afk/sessions, readOnly: true }
+            {{- with include "afk-cell.upstreamMount" . }}{{ . | trim | nindent 12 }}{{- end }}
+      volumes:
+        - name: config
+          configMap: { name: afk-gateway }
+        - name: revoked
+          configMap: { name: afk-gateway-revoked }
+        - name: creds
+          secret: { secretName: afk-gateway-credentials, optional: true, defaultMode: 0440 }
+        - name: certs
+          secret: { secretName: afk-gateway-certs, optional: true, defaultMode: 0440 }
+        - name: sessions
+          secret: { secretName: afk-gateway-sessions, optional: true, defaultMode: 0440 }
+        {{- with include "afk-cell.upstreamVolumes" . }}{{ . | trim | nindent 8 }}{{- end }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: afk-gateway
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: afk-gateway }
+---
+# Only the cell's sessions' pods reach the gateway, on its three ports (the
+# third a Kiro engine's telemetry, AFK-7065, which an eval's pod doesn't reach): the
+# proxy's token crosses the pod network in the clear, and this is what
+# contains it (AFK-990's verdict). The agent's pod alone reaches its
+# generation port (AFK-2972), which answers with a hash and a count, and on
+# /rejected (AFK-10349) with every listener's name and Envoy's whole reason
+# for each it rejected, read from the admin on loopback: a name or a regex
+# there can hold a client's hosts, owners and repos.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-gateway
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-gateway }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-session }
+        # An eval's pod (AFK-4320), on its session's eval token: the model as
+        # its session, and the proxy held to afk's base list (gateway.mts).
+        {{- if (.Values.evals | default dict).runtimeClassName }}
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-eval, afk.dev-squad.com/task: eval }
+        {{- end }}
+      ports: [{ port: 3128 }, { port: 8080 }]
+    # A Kiro engine's telemetry (AFK-7065), from a session's pod alone: an
+    # eval's pod runs no Kiro session.
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-session }
+      ports: [{ port: 4318 }]
+    - from:
+        - podSelector: { matchLabels: { app: afk-cell-agent } }
+      ports: [{ port: 9903 }]
+    # A lander's check's and a toolchain build's pods (AFK-1457), and the
+    # agent's step forwarder, which sends the fenced BuildKit's RUN steps on
+    # with their build's token (AFK-10183): the proxy only, never the model
+    # listener. The fenced BuildKit itself never reaches the gateway.
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: checks }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: check }
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: builds }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: build }
+        # A click op's device-code run (AFK-10223), by its forwarder on the
+        # run's own token, which the gateway holds to that run's hosts alone.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: checks }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: click-op-run }
+        - podSelector: { matchLabels: { app: afk-cell-agent } }
+        # A Do's own environment's pods (AFK-1562), which run its unlanded
+        # branch: the agent labels only those namespaces.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/egress: gateway }
+      ports: [{ port: 3128 }]
+{{- end }}
+{{- end }}

@@ -1,0 +1,67 @@
+# The machines door, inside the virtual cluster (AFK-1210): what the hub's
+# Envoy door is for its cells, for this one slim cell, on a ClusterIP and
+# never a public hostname. It asks for a client certificate this chart's CA
+# signed and refuses everything but the join without one, then says which
+# route a request came by in x-afk-door, removing anything a client sent
+# that names a person, as the hub's door does (deploy/hub/chart door.yaml).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-machines
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+data:
+  default.conf: |
+{{ include "afk-integration.machinesConf" . | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-machines
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  {{- include "afk-integration.progressDeadline" . | nindent 2 }}
+  replicas: 1
+  selector:
+    matchLabels: { app: afk-machines }
+  template:
+    metadata:
+      labels:
+        app: afk-machines
+        {{- include "afk-integration.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "afk-integration.machinesConf" . | sha256sum | trunc 16 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: nginx
+          image: {{ .Values.images.machines }}
+          ports:
+            - { name: https, containerPort: 8443 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/nginx/conf.d, readOnly: true }
+            - { name: tls, mountPath: /tls, readOnly: true }
+            - { name: ca, mountPath: /ca, readOnly: true }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+      volumes:
+        - name: config
+          configMap: { name: afk-machines }
+        - name: tls
+          secret: { secretName: afk-integration-machines-tls }
+        - name: ca
+          secret:
+            secretName: afk-integration-machines-ca
+            items: [{ key: ca.crt, path: ca.crt }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-machines
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-machines }
+  ports:
+    - { name: https, port: 8443, targetPort: https }

@@ -1,0 +1,16 @@
+# The class the hub chart's afk-home snapshots are taken in (AFK-4954,
+# ../hub/chart/templates/home-snapshots.yaml), on AKS: Azure Disk's CSI
+# driver, incremental, so a day's snapshot costs only what changed, and
+# deleted in Azure with its VolumeSnapshot. No resourceGroup, so they stay in
+# the cluster's node resource group, beside the disk (the Security lead's
+# ruling on AFK-4954). Made here, since the hub's own deliverer can't make a
+# VolumeSnapshotClass, and named afk's own rather than AKS's
+# csi-azuredisk-vsc, which a cluster needn't have.
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: afk-home-snapshots
+driver: disk.csi.azure.com
+deletionPolicy: Delete
+parameters:
+  incremental: "true"

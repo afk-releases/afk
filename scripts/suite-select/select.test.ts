@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+import { isModule, readJson, type Readings } from "./graph.mts";
+import { ownedRoots } from "../../src/lib/handed-back-reads.ts";
+import { closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, select, wholeFor, type Fallback, type SelectInput } from "./select.mts";
+
+/** Each module named, as an importer or an import, to what `graph` gives it. */
+function mapOf(graph: Record<string, string[]>): Map<string, string[]> {
+  const named = [...Object.keys(graph), ...Object.values(graph).flat()];
+  return new Map(named.map((m) => [m, graph[m] ?? []]));
+}
+
+/** A graph from `{ module: [imports] }`, with `lazy`'s imports added to the run reading alone. */
+function readings(graph: Record<string, string[]>, lazy: Record<string, string[]> = {}): Readings {
+  const run = Object.fromEntries([...mapOf({ ...lazy, ...graph })].map(([k, v]) => [k, [...v, ...(lazy[k] ?? [])]]));
+  return { load: mapOf(graph), run: mapOf(run) };
+}
+
+const GRAPH = readings(
+  {
+    "src/a.test.ts": ["src/a.ts"],
+    "src/b.test.ts": ["src/b.ts", "src/fixture.ts"],
+    "src/c.test.ts": ["src/inbox-summary.ts"],
+    "src/d.test.ts": [],
+    "src/a.ts": ["src/shared.ts"],
+    "src/b.ts": ["src/shared.ts"],
+    "src/inbox.ts": ["src/deep.ts"],
+    "src/test-setup.ts": ["src/calendar.ts"],
+  },
+  { "src/a.ts": ["src/later.ts"] },
+);
+
+function input(changed: string[] | null, over: Partial<SelectInput> = {}): SelectInput {
+  return {
+    changed,
+    tests: ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts", "src/d.test.ts"],
+    readings: GRAPH,
+    reads: { reads: { "k8s/x.yaml": ["src/d.test.ts"], "public/*": ["src/a.test.ts"], "deploy/**": ["src/b.test.ts"] }, untraced: { "src/c.test.ts": ["scripts/run"] } },
+    edges: { tests: { "src/d.test.ts": ["src/routes/one.ts"] }, setup: { "src/inbox-summary.ts": ["src/inbox.ts"] } },
+    fallback: { setup: ["src/test-setup.ts"], paths: [{ glob: "package.json", why: "a package" }, { glob: "**/vitest*.config.*", why: "a vitest config" }] },
+    exists: () => true,
+    isModule,
+    ...over,
+  };
+}
+
+describe("the selection's whole runs (Verification standard 1.1.8 (b))", () => {
+  it("runs the whole project with no list or an empty one", () => {
+    expect(select(input(null)).whole).toEqual({ path: null, why: "no list" });
+    expect(select(input([])).whole).toEqual({ path: null, why: "no list" });
+    expect(select(input([])).files).toHaveLength(4);
+  });
+
+  it("runs it whole for a path on the fall-back list, naming the path and why", () => {
+    expect(select(input(["src/a.ts", "package.json"])).whole).toEqual({ path: "package.json", why: "a package" });
+    expect(select(input(["src/lib/guardrails/vitest.config.mts"])).whole?.why).toBe("a vitest config");
+  });
+
+  it("runs it whole for a module the test setup loads, through its static imports", () => {
+    expect(select(input(["src/calendar.ts"])).whole).toEqual({ path: "src/calendar.ts", why: "the test setup loads it" });
+  });
+
+  it("runs it whole for a module the change deletes or renames, but not for one it only changes", () => {
+    const gone = input(["src/shared.ts"], { exists: (p) => p !== "src/shared.ts" });
+    expect(select(gone).whole).toEqual({ path: "src/shared.ts", why: "a module deleted or renamed" });
+    expect(select(input(["src/shared.ts"])).whole).toBeNull();
+  });
+
+  it("runs it whole for a path that is no module and that nothing in the read map holds", () => {
+    expect(select(input(["docs/notes.md"])).whole).toEqual({ path: "docs/notes.md", why: "no module, and the read map doesn't name it" });
+  });
+});
+
+describe("what a narrowed run selects (Verification standard 1.1.8 (c))", () => {
+  it("selects the test files whose run-time imports reach a changed module, lazy ones included", () => {
+    expect(select(input(["src/shared.ts"]))).toEqual({ whole: null, files: ["src/a.test.ts", "src/b.test.ts"], by: { "src/a.test.ts": "imports", "src/b.test.ts": "imports" } });
+    expect(select(input(["src/later.ts"])).files).toEqual(["src/a.test.ts"]);
+  });
+
+  it("selects a changed test file, and those importing a changed helper", () => {
+    expect(select(input(["src/d.test.ts"])).by).toEqual({ "src/d.test.ts": "changed" });
+    expect(select(input(["src/fixture.ts"])).files).toEqual(["src/b.test.ts"]);
+  });
+
+  it("selects by the read map: a path read, a directory listed, a tree read or copied", () => {
+    expect(select(input(["k8s/x.yaml"])).by).toEqual({ "src/d.test.ts": "reads" });
+    expect(select(input(["public/icon.png"])).by).toEqual({ "src/a.test.ts": "reads" });
+    expect(select(input(["public/icons/icon.png"])).whole?.why).toBe("no module, and the read map doesn't name it");
+    expect(select(input(["deploy/hub/chart/values.yaml"])).by).toEqual({ "src/b.test.ts": "reads" });
+  });
+
+  it("selects a test file for its own snapshots, whether or not the map names them (AFK-11886)", () => {
+    expect(select(input(["src/__snapshots__/a.test.ts.snap"])).by).toEqual({ "src/a.test.ts": "reads" });
+    expect(select(input(["src/__snapshots__/gone.test.ts.snap"])).whole?.why).toBe("no module, and the read map doesn't name it");
+  });
+
+  it("selects a test file whose untraced child's roots hold a changed path, whether or not the map names it", () => {
+    expect(select(input(["scripts/run/step.sh"])).by).toEqual({ "src/c.test.ts": "untraced" });
+  });
+
+  it("follows the setup as it loads: a file reaching inbox-summary.ts reaches inbox.ts and what it imports", () => {
+    expect(select(input(["src/deep.ts"])).files).toEqual(["src/c.test.ts"]);
+  });
+
+  it("follows a test file's own run-time loads the graph can't see, such as a computed import", () => {
+    expect(select(input(["src/routes/one.ts"])).by).toEqual({ "src/d.test.ts": "imports" });
+  });
+
+  it("follows a module's computed load or worker thread's script that edges.json's modules name (AFK-11886)", () => {
+    const edges = { tests: {}, setup: {}, modules: { "src/a.ts": ["src/worker.mts"] } };
+    const graph = readings({ ...Object.fromEntries([...GRAPH.load]), "src/worker.mts": ["src/parse.ts"] });
+    expect(select(input(["src/parse.ts"], { edges, readings: graph })).files).toEqual(["src/a.test.ts"]);
+    expect(select(input(["src/parse.ts"], { readings: graph })).files).toEqual([]);
+  });
+
+  it("follows the setup as it loads hand-back.ts for a file that reads under a handed-back root (AFK-11886)", () => {
+    const graph = readings({ ...Object.fromEntries([...GRAPH.load]), [HAND_BACK]: ["src/lib/public-guard.ts"] });
+    const reads = { reads: { "plugin/afk/evals/x.json": ["src/a.test.ts"], "plugin/**": ["src/b.test.ts"], "k8s/x.yaml": ["src/d.test.ts"] }, untraced: {} };
+    const handedBack = ["plugin/afk/evals"];
+    expect(select(input(["src/lib/public-guard.ts"], { readings: graph, reads, handedBack })).files).toEqual(["src/a.test.ts", "src/b.test.ts"]);
+    expect(select(input(["src/lib/public-guard.ts"], { readings: graph, reads })).files).toEqual([]);
+  });
+
+  it("selects nothing for a module no test file reaches, and runs no file the project doesn't hold", () => {
+    expect(select(input(["src/unreached.ts"]))).toEqual({ whole: null, files: [], by: {} });
+    expect(select(input(["src/a.test.ts"], { tests: ["src/b.test.ts"] })).files).toEqual([]);
+  });
+});
+
+describe("the hands_back: roots", () => {
+  it("are read as the test setup reads them (ownedRoots)", () => {
+    const globs = ["plugin/afk/evals", "!plugin/afk/evals/**/graders/**", "./src/lib/tools/tool-inputs.baseline.json", "src/x/**/*.json", "deploy/a/"];
+    expect(handedBackRootsOf(globs)).toEqual(ownedRoots(globs));
+    expect(handedBackRootsOf(globs)).toEqual(["plugin/afk/evals", "src/lib/tools/tool-inputs.baseline.json", "src/x", "deploy/a"]);
+  });
+});
+
+describe("the matchers", () => {
+  it("reads a glob's ** across directories and * within one name", () => {
+    expect(globMatch("**/vitest*.config.*", "vitest.config.mts")).toBe(true);
+    expect(globMatch("**/vitest*.config.*", "src/lib/guardrails/vitest.config.mts")).toBe(true);
+    expect(globMatch("tsconfig*.json", "tsconfig.lib.json")).toBe(true);
+    expect(globMatch("tsconfig*.json", "src/tsconfig.json")).toBe(false);
+    expect(globMatch("patches/**", "patches/postgres@1.patch")).toBe(true);
+    expect(globMatch(".env*", ".envrc")).toBe(true);
+    expect(globMatch(".env*", "x.env")).toBe(false);
+  });
+
+  it("reads a map key as the path, its directory's listing, or the tree under it", () => {
+    expect(keyHolds("a/b.json", "a/b.json")).toBe(true);
+    expect(keyHolds("a/*", "a/b.json")).toBe(true);
+    expect(keyHolds("a/*", "a/c/b.json")).toBe(false);
+    expect(keyHolds("*", "top.json")).toBe(true);
+    expect(keyHolds("a/**", "a/c/b.json")).toBe(true);
+    expect(keyHolds("a/**", "ab/c.json")).toBe(false);
+    expect(keyHolds("**", "x/y")).toBe(true);
+  });
+});
+
+describe("the shipped fall-back list (AFK-11886, criterion 2)", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const fallback = readJson<Fallback>(root, "scripts/suite-select/fallback.json");
+  const real = (p: string) => wholeFor({ ...input([p]), fallback, reads: { reads: {}, untraced: {} } }, p, closure(new Map(), fallback.setup));
+
+  it.each([
+    ["a setup file", "src/test-setup.ts"],
+    ["the inbox setup", "src/test-setup-inbox.ts"],
+    ["a global setup", "src/test-global-pglite.ts"],
+    ["what the global setup spawns", "src/test-pglite-pool.ts"],
+    ["the migrations it runs", "src/lib/store/pg-migrations/20261130222257_check-run-selection.sql"],
+    ["a shared: file", ".npmrc"],
+    ["package.json", "package.json"],
+    ["the lockfile", "pnpm-lock.yaml"],
+    ["a vitest config", "vitest.config.mts"],
+    ["a TypeScript config", "tsconfig.lib.json"],
+    ["the script", "scripts/suite-select/run.mts"],
+    ["the rule", "scripts/suite-select/select.mts"],
+    ["the fall-back list", "scripts/suite-select/fallback.json"],
+    ["the edges", "scripts/suite-select/edges.json"],
+    ["the read map", "scripts/suite-select/reads.json"],
+    ["the graph module", "scripts/suite-select/graph.mts"],
+    ["the graph it reuses", "plugin/afk/skills/improve-codebase-architecture/reach.mjs"],
+    ["the recorder", "src/lib/read-recorder.mts"],
+    ["the recorder's preload", "src/lib/read-recorder-preload.mjs"],
+  ])("runs the whole project for %s", (_, p) => {
+    expect(real(p)).toMatchObject({ path: p });
+  });
+});

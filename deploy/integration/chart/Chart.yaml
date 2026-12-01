@@ -1,0 +1,5 @@
+apiVersion: v2
+name: afk-integration
+description: afk's integration environment on a hub (AFK-1210) — a whole hub with its seeded fixture board, and a slim cell beside it, in a virtual cluster of their own in a cell.
+type: application
+version: 0.1.0

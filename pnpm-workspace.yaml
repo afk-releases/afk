@@ -1,0 +1,5 @@
+# pnpm 10 reads minimumReleaseAge only from here, never from package.json's
+# `pnpm` block (checked on 10.33.4, AFK-1151). A version published less than
+# three days ago does not resolve, so a hijacked release, as in the 2025 npm
+# worm campaigns, is not installed by the next install or update.
+minimumReleaseAge: 4320

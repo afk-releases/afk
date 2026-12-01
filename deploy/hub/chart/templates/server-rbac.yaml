@@ -1,0 +1,104 @@
+{{- if not .Values.down }}
+{{- /* What afk's server may do on its own cluster: the Roles server.yaml's
+afk-hub runs under, apart from it so .afk/guardrails.yaml holds them alone
+(AFK-10812). */}}
+{{- $shared := gt (int .Values.server.replicas) 1 }}
+---
+# What afk's server may ask of its cluster (AFK-811): cert-manager's signing
+# of a cell's client certificate by the machines issuer, and the wildcards it
+# issues for cells outside this cluster (AFK-813), by name; nothing else.
+# The request is deleted as soon as the certificate is read.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-cells
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [cert-manager.io]
+    resources: [certificaterequests]
+    verbs: [create, get, delete]
+  {{- with .Values.cells.wildcards }}
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+    resourceNames: [{{- range $i, $w := . }}{{ if $i }}, {{ end }}{{ include "afk-hub.cellWildcard" $w }}{{- end }}]
+  {{- end }}
+---
+# read_hub_log (AFK-4064): the server reads its own pods' logs, by the
+# names its servers note in the store, and nothing else: no list, no pod.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-logs
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-logs
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-logs }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+---
+{{- if include "afk-hub.exportScheduled" . }}
+# The scheduled export (AFK-10245): the leader reads CronJob afk-export's
+# last success into the backups alert and the Inbox. Get on that one
+# CronJob in this namespace, nothing else: no Jobs, pods or logs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-export
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    resourceNames: [afk-export]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-export
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-export }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-cells
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-cells }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+{{- if $shared }}
+---
+# The leader may rewrite that one slice and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-leader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, update]
+    resourceNames: [afk-hub-leader]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-leader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-leader }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+{{- end }}
+{{- end }}

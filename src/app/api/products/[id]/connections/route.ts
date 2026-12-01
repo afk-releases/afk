@@ -1,0 +1,74 @@
+import { NextResponse } from "next/server";
+import { getProduct } from "@/lib/store/bound/products";
+import { getClient } from "@/lib/store/bound/clients";
+import { connectionChoices, connectionViews, readLandInput, readUseInput, useConnection, useForLanding } from "@/lib/connections/connect";
+import { ConnectionRefused } from "@/lib/connections/types";
+import { OpenBaoError } from "@/lib/openbao";
+import { readRoute } from "@/lib/read-memo";
+import { noteSettingWrite } from "@/lib/people";
+import { adminAll, may } from "@/lib/sight";
+import { sightFrom } from "@/lib/sight-header";
+
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+/**
+ * A product's uses of its client's connections (AFK-2649, AFK-9810), for
+ * Settings › Connections: each, where it reaches and the connection it
+ * goes through, and, to an Admin of the product, the client's connections
+ * to pick from. Never a credential.
+ */
+export const GET = readRoute(
+  async (_req: Request, { params }: Params) => {
+    const { id } = await params;
+    const product = await getProduct(id);
+    if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
+    const client = await getClient(product.clientId);
+    return NextResponse.json({
+      connections: await connectionViews(id),
+      // A managed product picks a git connection to land or import through (AFK-9811), an unmanaged one its code, tracker and wiki.
+      choices: (await connectionChoices(product.clientId)).filter((c) => product.managed === false || c.lands),
+      client: client ? { id: client.id, name: client.name, slug: client.slug } : null,
+    });
+  },
+  // The client's connections are the client's own Settings: only a reader who may use one here, an Admin of the product, is sent them to pick from.
+  { memo: true, sight: (body: Read, sight, req) => (may(sight, "admin", { kind: "product", id: productIdOf(req) }) ? body : { ...body, choices: [] }) },
+);
+
+type Read = { connections: unknown[]; choices: unknown[]; client: unknown };
+
+/** The product a request to this route names, from its path: `/api/products/<id>/connections`. */
+function productIdOf(req: Request): string {
+  return new URL(req.url).pathname.split("/")[3] ?? "";
+}
+
+/**
+ * *+ Use a connection*: one of the client's connections for the product's
+ * code host, tracker or wiki, replacing the use of that kind it has. The
+ * place is checked inside the connection's reach and outside the fence,
+ * then read with its credential (409 with the refusal). On a managed
+ * product, `{ purpose: "land" | "import", repos }` lands or imports some of
+ * its repos through one of the client's git connections (AFK-9811).
+ */
+export async function POST(req: Request, { params }: Params) {
+  const { id } = await params;
+  const product = await getProduct(id);
+  if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
+  let made;
+  try {
+    const body = await req.json().catch(() => ({}));
+    const landing = readLandInput(body);
+    if (landing) made = await useForLanding(product, landing.connectionId, landing.purpose, landing.repos, adminAll(sightFrom(req)));
+    else {
+      const { connectionId, use } = readUseInput(body);
+      made = await useConnection(product, connectionId, use, undefined, adminAll(sightFrom(req)));
+    }
+  } catch (err) {
+    if (err instanceof ConnectionRefused) return NextResponse.json({ error: err.message }, { status: 409 });
+    return NextResponse.json({ error: (err as Error).message }, { status: err instanceof OpenBaoError ? 503 : 500 });
+  }
+  // Who used what (AFK-1036): the connection, what for and where, never a key.
+  await noteSettingWrite(req, `product:${id}`, "product.connection.use", { use: made.id, connection: made.connectionId, kind: made.kind, purpose: made.purpose, place: made.place });
+  return NextResponse.json({ connection: made, connections: await connectionViews(id) }, { status: 201 });
+}

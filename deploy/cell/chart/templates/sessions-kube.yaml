@@ -1,0 +1,988 @@
+{{- /* Whether NetworkPolicy `.o` (a CEL name: object or params) lets a pod reach only its own namespace's pods,
+     and the cell's resolver (afk-dns in namespace `.ns`) on its port, in every egress rule (AFK-4317). A rule with no
+     peers reaches everything, and a peer with a namespace or an address reaches past the namespace. */ -}}
+{{- define "afk-cell.sessionsEgressHeld" -}}
+!has({{ .o }}.spec.egress) || {{ .o }}.spec.egress.all(r, has(r.to) && size(r.to) > 0 && (
+  r.to.all(p, !has(p.namespaceSelector) && !has(p.ipBlock)) ||
+  (r.to.all(p, !has(p.ipBlock) && has(p.namespaceSelector) && has(p.podSelector)
+     && !has(p.namespaceSelector.matchExpressions) && !has(p.podSelector.matchExpressions)
+     && has(p.namespaceSelector.matchLabels) && p.namespaceSelector.matchLabels == {"kubernetes.io/metadata.name": "{{ .ns }}"}
+     && has(p.podSelector.matchLabels) && p.podSelector.matchLabels == {"app": "afk-dns"})
+   && has(r.ports) && size(r.ports) > 0 && r.ports.all(q, has(q.port) && string(q.port) == "5353" && !has(q.endPort)
+     && (!has(q.protocol) || q.protocol in ["UDP", "TCP"])))))
+{{- end -}}
+{{- /* Whether NetworkPolicy `.` (a CEL name) selects every pod in its namespace for Egress. */ -}}
+{{- define "afk-cell.sessionsEgressAll" -}}
+(!has({{ . }}.spec.podSelector) || ((!has({{ . }}.spec.podSelector.matchLabels) || size({{ . }}.spec.podSelector.matchLabels) == 0)
+  && (!has({{ . }}.spec.podSelector.matchExpressions) || size({{ . }}.spec.podSelector.matchExpressions) == 0)))
+&& has({{ . }}.spec.policyTypes) && "Egress" in {{ . }}.spec.policyTypes
+{{- end -}}
+{{- /* The refusal of an image off the hosts a session's identity may name (AFK-6562), `.` saying where the image is. */ -}}
+{{- define "afk-cell.sessionsImageWords" -}}
+an image a session's identity writes {{ . }} is on the cell's Zot under afk/, mirror/, release/ or an own product's products/<slug>/, on a registry Zot mirrors, or a bare Docker Hub name
+{{- end -}}
+{{- define "afk-cell.sessionsKubeClusterReads" -}}
+# Reading, cluster-wide: cluster-scoped kinds only, each by name, since a
+# namespaced kind here would reach every client's namespace (AFK-2708).
+# Namespaces' names and labels, nodes and their metrics (an OOM reading),
+# the classes a workload names, CRDs, and the admission objects that say
+# why a write was refused. Never PersistentVolumes or VolumeAttachments,
+# which name other namespaces' claims, nor cluster RBAC, which names other
+# clients' ServiceAccounts.
+- apiGroups: [""]
+  resources: [namespaces, nodes]
+  verbs: [get, list, watch]
+- apiGroups: [metrics.k8s.io]
+  resources: [nodes]
+  verbs: [get, list, watch]
+- apiGroups: [storage.k8s.io]
+  resources: [storageclasses]
+  verbs: [get, list, watch]
+- apiGroups: [apiextensions.k8s.io]
+  resources: [customresourcedefinitions]
+  verbs: [get, list, watch]
+- apiGroups: [scheduling.k8s.io]
+  resources: [priorityclasses]
+  verbs: [get, list, watch]
+- apiGroups: [node.k8s.io]
+  resources: [runtimeclasses]
+  verbs: [get, list, watch]
+- apiGroups: [networking.k8s.io]
+  resources: [ingressclasses]
+  verbs: [get, list, watch]
+- apiGroups: [admissionregistration.k8s.io]
+  resources: [validatingadmissionpolicies, validatingadmissionpolicybindings, mutatingadmissionpolicies, mutatingadmissionpolicybindings, validatingwebhookconfigurations, mutatingwebhookconfigurations]
+  verbs: [get, list, watch]
+{{- end -}}
+{{- if not .Values.down }}
+# The cluster's own identities for an installation's sessions (AFK-1933): what
+# its own product's sessions run kubectl and helm as, in place of a person's
+# sign-in, which no session in a cell holds. Off unless the cell's values turn
+# it on, and on in one cell per cluster: the names are the cluster's, so a
+# second cell turning it on fails its fence's install rather than sharing it.
+#
+# - A ServiceAccount per identity (`afk-session-<name>`, one per job that
+#   needs one) in namespace `sessionsKube.namespace`, with a token Secret of
+#   its own. The token is held by the hub as that job's KUBECONFIG credential
+#   and put in by the cell's egress gateway on this cluster's API host
+#   (ADR 0072): a session's pod holds a placeholder (deploy/cell/sessions-kubeconfig.sh).
+# - Each is bound to what `sessionsKube.access` names. `narrow`, the
+#   default, is the ClusterRole below: writing namespaces, workloads, their
+#   config, NetworkPolicies, exec and port-forward, and CloudNativePG's
+#   objects, with no Secret, no RBAC but its own reads binding, no
+#   cluster-scoped object but a namespace, and no escalate, impersonate or
+#   bind but of the reads role. Cluster-wide it reads only cluster-scoped
+#   kinds, each by name (AFK-2708): what is in a namespace is read only where
+#   a RoleBinding puts it, so no other client's namespace is read. The fence
+#   binds `afk-sessions-kube-read` (all but Secrets) in each of `reads`,
+#   `afk-sessions-kube-state` (state, never a log or a ConfigMap) in each of
+#   `stateReads`, and the restore drill's three reads in `restoreDrill`'s
+#   source; an identity binds the reads role to itself where it writes. What
+#   it leaves out (a chart that carries RBAC, such as a cell's first install;
+#   reading a Secret) goes by a delivery or a person.
+#   `cluster-admin` is the installation's explicit exception, which its Ops
+#   policy must name: it may act `--as` another identity, which no admission
+#   policy sees, so this policy holds it only as far as it doesn't.
+# - What this policy holds them to, whatever RBAC allows: no identity writes,
+#   execs or mints a token in their own namespace, nor changes their bindings
+#   or this policy. It fails closed: they write, delete and exec only in a
+#   namespace they made, which carries `afk.dev-squad.com/made-by:
+#   afk-sessions-kube` from its creation (so make one from a manifest with
+#   the label, never `kubectl create ns` or helm's --create-namespace), in an
+#   environment of the installation's own products (`ownProducts`), or in a
+#   fenced namespace as its identity; never in a `closed` one (today's
+#   names, so none is squatted), never making an `afk-` namespace but a
+#   fenced one, and never labelling one a cell's. A `fenced` namespace
+#   takes writes and execs from its one identity alone (the ops manager's
+#   restore drill), and CloudNativePG's objects are written only there. And,
+#   since Kubernetes lets a pod read every Secret and ServiceAccount its spec
+#   names, whatever its maker may read, and a privileged or host pod owns its
+#   node: no pod or workload template they write names a Secret (volume,
+#   projected source, env or envFrom), a ServiceAccount but `default`, a host
+#   path or CSI volume, the host's network, processes or IPC, or a
+#   privileged, escalating or capability-adding container. No Ingress or
+#   route but in its own environments, no Service but a ClusterIP without
+#   external IPs, and no claim naming a volume. What stays: a name an
+#   identity makes first is its own. Reads aren't admission's to hold.
+# - Where a node pulls their pods' images from (AFK-6562): a node pulls
+#   straight from the host an image names, past the gateway and its
+#   allow-list, so a host a session chose would carry what it put in the
+#   name and serve it what it likes. Every image they write (a container's,
+#   an init or ephemeral container's, an image volume's, and CloudNativePG's
+#   in a Cluster, its extensions, a Pooler or an image catalog) names afk/,
+#   mirror/, release/ or one of `ownProducts`' products/<slug>/ on the
+#   cell's Zot, by its hostname; a
+#   registry Zot mirrors; or a bare Docker Hub name: AFK-6331's `openImage`,
+#   with the own products added. Never another client's products/, which a
+#   made namespace's pod would start from a node's cache unasked, the hub's
+#   Zot, Zot by its address, or a bare image ID.
+# - Where a pod in a namespace they made sends (AFK-4317), on any CNI: no
+#   pod is made there, by anyone, unless NetworkPolicy `afk-sessions-egress`
+#   there selects every pod for Egress (policy `afk-sessions-kube-egress`,
+#   which reads it as its param), and every NetworkPolicy they write there
+#   lets a pod reach only its own namespace's pods and the cell's resolver,
+#   afk-dns, on its port. Policies only add up, so no pod there reaches the
+#   internet, the gateway, the cell's Zot or another namespace, and a DNS
+#   lookup carries nothing out (dns.yaml). They never delete that policy but
+#   with the namespace, nor take the mark off a namespace they made. A tool a
+#   pod needs comes through the session's own gateway, under its own
+#   allow-list, by `kubectl cp` (deploy/cell/sessions-kube-namespace.sh).
+# - Where a pod in a namespace they made runs (AFK-4916): on the
+#   environments' placement, beside code under test, never on the hub's or
+#   the cell's own untainted nodes. Where the cluster serves the policy, one
+#   places every pod there, whoever makes it (afk-sessions-kube-placement);
+#   on every cluster, afk-sessions-kube-place refuses a pod there that names
+#   a node, lacks that placement's labels, or tolerates or selects another
+#   pool, and its annotations name the placement.
+# - Where a pod they write in an own environment outside the gateway sends
+#   (AFK-7072): such an environment's own pods keep the internet, so every pod
+#   or workload template they write there carries `afk.dev-squad.com/fence`,
+#   which the agent's afk-cell-fenced shuts (policy
+#   `afk-sessions-kube-environments`, which reads it as its param). It then
+#   reaches only the pods in its namespace that the environment's own
+#   policies let it, and no DNS. Nor do they exec or attach in any pod there,
+#   or add an ephemeral container to one without the label (AFK-9139): an
+#   exec runs inside a pod the environment made, with its way out, and
+#   admission never sees the pod an exec names, so no exec is told apart.
+#   A port-forward stays, since it reaches a pod's ports and not the internet.
+# - Where a pod in a fenced namespace sends (AFK-6561): its own namespace's
+#   pods, the API server, and the hosts `fencedEgress` names for it on 443, with
+#   DNS answered only for their names. A CiliumClusterwideNetworkPolicy holds
+#   it, selecting the namespace by name, so it outlives the namespace the
+#   drill makes anew each run, and no identity writes Cilium's kinds. Since
+#   Cilium adds every policy's allows up, no NetworkPolicy they write there
+#   has an egress rule. It needs Cilium's FQDN policies, which aks-hub's ACNS
+#   turns on: a fence that can read the cluster's Cilium refuses to render it
+#   where its DNS proxy is off.
+# - Explorers (AFK-4348): a read-only identity per product, what that
+#   product's explorations run kubectl as (`afk-session-explore-<product>`,
+#   its token that product's KUBECONFIG for the explore job, put in by the
+#   gateway as the jobs' are). Cluster-wide it reads only the cluster-scoped
+#   kinds the narrow role reads, and writes nothing. In a namespace: all but
+#   Secrets in each of its `reads` (its product's own environments);
+#   `afk-sessions-kube-watch` (events, quotas and limit ranges, never a pod
+#   or a job, whose specs carry boot tickets and runs' tokens) in each of its
+#   `watches` (its client's sessions, checks, builds and delivery
+#   namespaces); and, for one of `ownProducts` alone, state in each of its
+#   `stateReads`. This policy refuses every write, delete and exec made as
+#   one, in every namespace, but the reviews `kubectl auth` asks of itself.
+# Their objects carry no cell label, which would make them the agent's.
+{{/* What a session's identity reads cluster-wide (AFK-2708), the narrow role's and an explorer's (AFK-4348): rules, unindented.
+     Here, in a guardrail file, so a change to it waits on the Security lead. */}}
+{{- if and (eq .Values.part "fence") .Values.sessionsKube.enabled }}
+{{- $ns := .Values.sessionsKube.namespace }}
+{{- $prefix := printf "system:serviceaccount:%s:" $ns }}
+{{- $madeByKey := "afk.dev-squad.com/made-by" }}
+{{- $madeBy := "afk-sessions-kube" }}
+{{- $fenceKey := "afk.dev-squad.com/fence" }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+    afk.dev-squad.com/purpose: sessions-kube
+{{- range .Values.sessionsKube.identities }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-session-{{ . }}
+  namespace: {{ $ns }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: afk-session-{{ . }}-token
+  namespace: {{ $ns }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+  annotations:
+    kubernetes.io/service-account.name: afk-session-{{ . }}
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  # Named for its role, since a binding's role can't change: a change of `access` is a new binding.
+  name: afk-session-{{ . }}-{{ $.Values.sessionsKube.access }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ eq $.Values.sessionsKube.access "cluster-admin" | ternary "cluster-admin" "afk-sessions-kube" }} }
+subjects:
+  - { kind: ServiceAccount, name: afk-session-{{ . }}, namespace: {{ $ns }} }
+{{- end }}
+{{- $closed := concat .Values.sessionsKube.closed .Values.sessionsKube.alsoClosed }}
+{{- range .Values.sessionsKube.explorers }}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,40}$" (toString .product)) }}{{ fail (printf "sessionsKube.explorers: %v is not a product's slug" .product) }}{{ end }}
+{{- if has (printf "explore-%s" .product) $.Values.sessionsKube.identities }}{{ fail (printf "sessionsKube.identities names explore-%s, an explorer's name" .product) }}{{ end }}
+{{- range concat (.reads | default list) (.watches | default list) }}
+{{- if has . $closed }}{{ fail (printf "sessionsKube.explorers: %s is closed, so no explorer reads it" .) }}{{ end }}
+{{- end }}
+{{- if and .stateReads (not (has .product $.Values.sessionsKube.ownProducts)) }}{{ fail (printf "sessionsKube.explorers: %s reads state only as one of ownProducts" .product) }}{{ end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-session-explore-{{ .product }}
+  namespace: {{ $ns }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: afk-session-explore-{{ .product }}-token
+  namespace: {{ $ns }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+  annotations:
+    kubernetes.io/service-account.name: afk-session-explore-{{ .product }}
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-session-explore-{{ .product }}-look
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-sessions-kube-look }
+subjects:
+  - { kind: ServiceAccount, name: afk-session-explore-{{ .product }}, namespace: {{ $ns }} }
+{{- $explorer := . }}
+{{- range $role, $list := dict "read" (.reads | default list) "watch" (.watches | default list) "state" (.stateReads | default list) }}
+{{- range $list }}
+{{- if lookup "v1" "Namespace" "" . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-session-explore-{{ $explorer.product }}-{{ $role }}
+  namespace: {{ . }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-sessions-kube-{{ $role }} }
+subjects:
+  - { kind: ServiceAccount, name: afk-session-explore-{{ $explorer.product }}, namespace: {{ $ns }} }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.sessionsKube.explorers }}
+---
+# What an explorer reads cluster-wide (AFK-4348): the narrow role's reads and nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-sessions-kube-look
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+rules: {{- include "afk-cell.sessionsKubeClusterReads" . | nindent 2 }}
+---
+# A shared namespace's trouble alone (AFK-4348): why a pod is stuck, refused or
+# evicted, and the quota it met, with no pod, job or Sandbox, whose specs carry
+# boot tickets and runs' tokens, and no log.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-sessions-kube-watch
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [events, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+{{- end }}
+{{- if or (ne .Values.sessionsKube.access "cluster-admin") .Values.sessionsKube.explorers }}
+---
+# Reading a namespace in full but its Secrets, bound only in a namespace by
+# a RoleBinding: the fence's in `reads`, an explorer's in its own, or an
+# identity's own where it writes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-sessions-kube-read
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, pods/status, events, services, endpoints, configmaps, persistentvolumeclaims, serviceaccounts, resourcequotas,
+      limitranges, replicationcontrollers, podtemplates]
+    verbs: [get, list, watch]
+  # Every other group, which holds no Secret: bound in a namespace, only its namespaced kinds.
+  - apiGroups: [apps, batch, autoscaling, policy, events.k8s.io, networking.k8s.io, discovery.k8s.io, coordination.k8s.io, rbac.authorization.k8s.io,
+      metrics.k8s.io, gateway.networking.k8s.io, gateway.envoyproxy.io, cert-manager.io, external-secrets.io, postgresql.cnpg.io, barmancloud.cnpg.io,
+      agents.x-k8s.io, extensions.agents.x-k8s.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+---
+# A namespace's state alone, where what it carries is other clients' work
+# (AFK-2708): what runs, its status and events, so a crash or an OOM shows;
+# never a pod's log or a ConfigMap, which carry what it served.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-sessions-kube-state
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/status, events, services, endpoints, persistentvolumeclaims, resourcequotas, limitranges, replicationcontrollers]
+    verbs: [get, list, watch]
+  - apiGroups: [apps, batch, autoscaling, policy, events.k8s.io, discovery.k8s.io, metrics.k8s.io]
+    resources: ["*"]
+    verbs: [get, list, watch]
+{{- end }}
+{{- if ne .Values.sessionsKube.access "cluster-admin" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-sessions-kube
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+rules:
+  {{- include "afk-cell.sessionsKubeClusterReads" . | nindent 2 }}
+  # Writing, where this policy lets it: namespaces and what runs in them.
+  - apiGroups: [""]
+    resources: [namespaces, pods, services, configmaps, persistentvolumeclaims, serviceaccounts]
+    verbs: [create, update, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [pods/exec, pods/attach, pods/portforward, pods/eviction]
+    verbs: [get, create]
+  - apiGroups: [apps, batch, postgresql.cnpg.io, barmancloud.cnpg.io]
+    resources: ["*"]
+    verbs: [create, update, patch, delete, deletecollection]
+  # NetworkPolicies, never Ingresses: a route is the cell's to serve.
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create, update, patch, delete, deletecollection]
+  # Its own reads where it writes (AFK-2708): one RoleBinding of the reads
+  # role, to itself, which this policy holds to a namespace it writes in.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [create, update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    verbs: [bind]
+    resourceNames: [afk-sessions-kube-read]
+{{- range $role, $list := dict "read" .Values.sessionsKube.reads "state" .Values.sessionsKube.stateReads }}
+{{- range $list }}
+{{- /* A namespace not there at delivery is skipped, never made: it stays shut until the next one. */}}
+{{- if lookup "v1" "Namespace" "" . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-sessions-kube-{{ $role }}
+  namespace: {{ . }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-sessions-kube-{{ $role }} }
+subjects:
+{{- range $.Values.sessionsKube.identities }}
+  - { kind: ServiceAccount, name: afk-session-{{ . }}, namespace: {{ $ns }} }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- with .Values.sessionsKube.restoreDrill }}
+{{- if lookup "v1" "Namespace" "" .source }}
+---
+# The hub's restore drill's reads of what it restores (AFK-1960, AFK-2708):
+# afk-pg's Cluster and ObjectStore by name, and its Backups, whose names are
+# generated, as a list. Nothing else of the hub's namespace but its state.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-sessions-kube-restore-drill
+  namespace: {{ .source }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [{{ .cluster }}]
+    verbs: [get]
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores]
+    resourceNames: [{{ .objectStore }}]
+    verbs: [get]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-sessions-kube-restore-drill
+  namespace: {{ .source }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-sessions-kube-restore-drill }
+subjects:
+  - { kind: ServiceAccount, name: afk-session-{{ .identity }}, namespace: {{ $ns }} }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $cilium := lookup "v1" "ConfigMap" "kube-system" "cilium-config" }}
+{{- range .Values.sessionsKube.fenced }}
+{{- $f := .namespace }}
+{{- $egress := get ($.Values.sessionsKube.fencedEgress | default dict) $f | default dict }}
+{{- $hosts := $egress.hosts | default list }}
+{{- if not $hosts }}{{ fail (printf "sessionsKube.fencedEgress names no hosts for fenced namespace %s, so nothing would hold where its pods send" $f) }}{{ end }}
+{{- range concat $hosts ($egress.searchDomains | default list) }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$" (toString .)) }}{{ fail (printf "sessionsKube.fencedEgress: %v is not a host name" .) }}{{ end }}
+{{- end }}
+{{- if and $cilium (ne (toString (index ($cilium.data | default dict) "enable-l7-proxy")) "true") }}
+{{- fail (printf "sessionsKube.fenced: %s's egress is held by name, and this cluster's Cilium has no DNS proxy (enable-l7-proxy isn't true): turn on aks-hub's FQDN policies first" $f) }}
+{{- end }}
+---
+# Where a pod in fenced namespace {{ $f }} sends (AFK-6561): its own
+# namespace, the API server, and these hosts on 443, looked up through the
+# cluster's DNS, which answers only their names, as written and under each
+# name the pods' search list (ndots 5) makes of them.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: afk-sessions-fenced-{{ $f }}
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: { "k8s:io.kubernetes.pod.namespace": {{ $f }} }
+  egress:
+    - toEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": {{ $f }} }
+    - toEndpoints:
+        - matchLabels: { "k8s:io.kubernetes.pod.namespace": kube-system, "k8s:k8s-app": kube-dns }
+      toPorts:
+        - ports: [{ port: "53", protocol: UDP }, { port: "53", protocol: TCP }]
+          rules:
+            dns:
+{{- $searches := concat (list (printf "%s.svc.cluster.local" $f) "svc.cluster.local" "cluster.local") ($egress.searchDomains | default list) }}
+{{- range $hosts }}
+              - matchName: {{ . }}
+{{- $h := . }}
+{{- range $searches }}
+              - matchName: {{ $h }}.{{ . }}
+{{- end }}
+{{- end }}
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+    - toFQDNs:
+{{- range $hosts }}
+        - matchName: {{ . }}
+{{- end }}
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-sessions-kube
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        # Subresources too (*/* is every resource and its subresources): exec,
+        # attach and port-forward are CONNECTs on pods' own.
+        resources: ["*/*"]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+  matchConditions:
+    - name: a-sessions-identity
+      expression: request.userInfo.username.startsWith("{{ $prefix }}")
+  variables:
+    # The namespace a request is in, or the namespace it is, for a namespace itself.
+    - name: target
+      expression: >-
+        has(request.namespace) && request.namespace != "" ? request.namespace :
+        (request.resource.group == "" && request.resource.resource == "namespaces" ? request.name : "")
+    - name: isNamespace
+      expression: request.resource.group == "" && request.resource.resource == "namespaces"
+    # The labels of the namespace it targets: the one it is in, or the namespace it changes.
+    - name: purpose
+      expression: >-
+        {{- include "afk-cell.sessionsKubeNsLabel" "afk.dev-squad.com/purpose" | nindent 8 }}
+    - name: product
+      expression: >-
+        {{- include "afk-cell.sessionsKubeNsLabel" "afk.dev-squad.com/product" | nindent 8 }}
+    # Whether the namespace it targets is one these identities made: a namespace they make
+    # carries the mark, and one they change or delete carried it already, so none is adopted.
+    - name: madeHere
+      expression: >-
+        variables.isNamespace ?
+          (request.operation == "CREATE"
+            ? object != null && has(object.metadata.labels) && object.metadata.labels[?"{{ $madeByKey }}"].orValue("") == "{{ $madeBy }}"
+            : oldObject != null && has(oldObject.metadata.labels) && oldObject.metadata.labels[?"{{ $madeByKey }}"].orValue("") == "{{ $madeBy }}") :
+          (namespaceObject != null && has(namespaceObject.metadata.labels) && namespaceObject.metadata.labels[?"{{ $madeByKey }}"].orValue("") == "{{ $madeBy }}")
+    - name: closed
+      expression: '{{ concat .Values.sessionsKube.closed .Values.sessionsKube.alsoClosed | toJson }}'
+    - name: ownProducts
+      expression: '{{ .Values.sessionsKube.ownProducts | toJson }}'
+    - name: fenced
+      expression: '{{ .Values.sessionsKube.fenced | default list | toJson }}'
+    - name: identities
+      expression: '{{ .Values.sessionsKube.identities | toJson }}'
+    - name: explorers
+      expression: '{{ $products := list }}{{ range .Values.sessionsKube.explorers }}{{ $products = append $products .product }}{{ end }}{{ $products | toJson }}'
+    - name: isNetworkPolicy
+      expression: request.resource.group == "networking.k8s.io" && request.resource.resource == "networkpolicies"
+    - name: isRoleBinding
+      expression: request.resource.group == "rbac.authorization.k8s.io" && request.resource.resource == "rolebindings"
+    # Where an image they name may be pulled from (AFK-6562), as `afk-cell.openImage` reads these:
+    # afk's own paths and the own products' on the cell's Zot, and the registries it mirrors.
+    - name: open
+      expression: >-
+        {{ $zot := .Values.zot.hostname | lower }}{{ $open := list (printf "%s/afk/" $zot) (printf "%s/mirror/" $zot) (printf "%s/release/" $zot) }}
+        {{- range .Values.sessionsKube.ownProducts }}{{ $open = append $open (printf "%s/products/%s/" $zot (lower .)) }}{{ end }}{{ $open | toJson }}
+    - name: mirrors
+      expression: >-
+        {{ include "afk-cell.mirrors" . | fromJsonArray | toJson }} + ["index.docker.io", "registry-1.docker.io"]
+    # Every pod spec the request writes: a pod's own, or a workload's template.
+    - name: podSpecs
+      expression: >-
+        object == null || (has(request.subResource) && request.subResource != "") ? [] :
+        request.resource.group == "" && request.resource.resource == "pods" && has(object.spec) ? [object.spec] :
+        request.resource.group == "batch" && request.resource.resource == "cronjobs" && has(object.spec) && has(object.spec.jobTemplate)
+          && has(object.spec.jobTemplate.spec) && has(object.spec.jobTemplate.spec.template) && has(object.spec.jobTemplate.spec.template.spec)
+          ? [object.spec.jobTemplate.spec.template.spec] :
+        request.resource.group in ["apps", "batch"] && has(object.spec) && has(object.spec.template) && has(object.spec.template.spec)
+          ? [object.spec.template.spec] :
+        request.resource.group == "postgresql.cnpg.io" && request.resource.resource == "poolers" && has(object.spec) && has(object.spec.template)
+          && has(object.spec.template.spec) ? [object.spec.template.spec] : []
+  validations:
+    # An explorer reads and nothing more (AFK-4348): whatever RBAC grants it, it creates, changes, deletes and
+    # execs nothing anywhere, but the reviews `kubectl auth whoami` and `can-i` ask of itself.
+    - expression: >-
+        !variables.explorers.exists(e, request.userInfo.username == "{{ $prefix }}afk-session-explore-" + e) ||
+        (request.operation == "CREATE" && ((request.resource.group == "authorization.k8s.io"
+          && request.resource.resource in ["selfsubjectaccessreviews", "selfsubjectrulesreviews"])
+          || (request.resource.group == "authentication.k8s.io" && request.resource.resource == "selfsubjectreviews")))
+      message: an explorer's identity writes, deletes and execs nothing
+    - expression: variables.target != "{{ $ns }}"
+      message: a session's identity never writes, execs or mints a token in its own namespace
+    - expression: >-
+        !(request.resource.group == "rbac.authorization.k8s.io" && request.resource.resource == "clusterrolebindings" && request.name.startsWith("afk-session-"))
+      message: a session's identity never changes its own binding
+    - expression: >-
+        !(request.resource.group == "admissionregistration.k8s.io" && request.name.startsWith("afk-sessions-kube"))
+      message: a session's identity never changes the policy that holds it
+    # Fail closed (AFK-1933, the ops manager's AFK-2193): a namespace is theirs only where it says
+    # so, so one added to the cluster later is shut to them from birth. They write, delete and
+    # exec only in a namespace they made, marked as they made it; in one of the installation's
+    # own products' environments; or in a fenced namespace, as its identity (the rule below).
+    - expression: >-
+        variables.target == "" || variables.fenced.exists(f, f.namespace == variables.target) ||
+        (!(variables.target in variables.closed) &&
+         (variables.madeHere || (!variables.isNamespace && variables.purpose == "environment" && variables.product in variables.ownProducts)))
+      message: a session's identity writes and execs only in a namespace it made (labelled {{ $madeBy }}), an own product's environment, or its fenced namespace
+    # Its own reads where it writes (AFK-2708): the one RoleBinding it may write is its own,
+    # `afk-session-<name>-read`, of the reads role, to itself alone, as it is and as it was, so
+    # no other binding (the fence's, the agent's, an environment's deployer) is changed or taken.
+    # Where it may write it is the rule above's: a namespace it made, an own environment, its fenced one.
+    - expression: >-
+        !variables.isRoleBinding || variables.identities.exists(i,
+          request.userInfo.username == "{{ $prefix }}afk-session-" + i && request.name == "afk-session-" + i + "-read" &&
+          [object, oldObject].all(o, o == null || (o.roleRef.apiGroup == "rbac.authorization.k8s.io" && o.roleRef.kind == "ClusterRole"
+            && o.roleRef.name == "afk-sessions-kube-read" && has(o.subjects) && size(o.subjects) == 1
+            && o.subjects[0].kind == "ServiceAccount" && o.subjects[0].name == "afk-session-" + i && o.subjects[0].namespace == "{{ $ns }}")))
+      message: the one RoleBinding a session's identity writes is its own afk-session-<name>-read, of afk-sessions-kube-read, to itself alone
+    - expression: >-
+        !(variables.isNamespace && request.operation == "CREATE") || !variables.target.startsWith("afk-") ||
+        variables.fenced.exists(f, f.namespace == variables.target)
+      message: a session's identity makes no afk- namespace but a fenced one
+    - expression: >-
+        !variables.isNamespace || object == null || !has(object.metadata.labels) || !("afk.dev-squad.com/cell" in object.metadata.labels)
+      message: a namespace a session's identity writes is no cell's
+    # Where a pod in a namespace they made sends (AFK-4317): only its own namespace and afk-dns,
+    # in every rule of every policy they write there, so together they widen nothing.
+    - expression: >-
+        !variables.isNetworkPolicy || object == null || !variables.madeHere ||
+        ({{- include "afk-cell.sessionsEgressHeld" (dict "o" "object" "ns" $.Release.Namespace) | nindent 10 }})
+      message: a NetworkPolicy a session's identity writes in a namespace it made lets a pod reach only its own namespace's pods and afk-dns on 5353
+    - expression: >-
+        !variables.isNetworkPolicy || object == null || request.name != "afk-sessions-egress" ||
+        ({{- include "afk-cell.sessionsEgressAll" "object" | nindent 10 }})
+      message: afk-sessions-egress selects every pod in its namespace for Egress
+    - expression: >-
+        !variables.isNetworkPolicy || request.operation != "DELETE" || request.name != "afk-sessions-egress" ||
+        (namespaceObject != null && has(namespaceObject.metadata.deletionTimestamp))
+      message: a session's identity removes afk-sessions-egress only with its namespace
+    - expression: >-
+        !(variables.isNamespace && request.operation == "UPDATE" && variables.madeHere) ||
+        (has(object.metadata.labels) && object.metadata.labels[?"{{ $madeByKey }}"].orValue("") == "{{ $madeBy }}")
+      message: a namespace a session's identity made keeps {{ $madeByKey }}={{ $madeBy }}
+    # Where a pod in a fenced namespace sends (AFK-6561): only what the fence's own Cilium policy
+    # names, since a NetworkPolicy's egress rule adds to it, so none they write there has one.
+    - expression: >-
+        !variables.isNetworkPolicy || object == null || !variables.fenced.exists(f, f.namespace == variables.target) ||
+        !has(object.spec.egress) || size(object.spec.egress) == 0
+      message: a NetworkPolicy a session's identity writes in a fenced namespace has no egress rule
+    # A pod reads whatever Secret or ServiceAccount it names, whoever made it, and a privileged
+    # or host pod is its node's: so no pod these identities write names either, or is (AFK-1933).
+    - expression: >-
+        variables.podSpecs.all(s, !(has(s.hostNetwork) && s.hostNetwork) && !(has(s.hostPID) && s.hostPID) && !(has(s.hostIPC) && s.hostIPC))
+      message: a pod a session's identity writes never shares its node's network, processes or IPC
+    - expression: >-
+        variables.podSpecs.all(s, (!has(s.serviceAccountName) || s.serviceAccountName in ["", "default"]) && (!has(s.serviceAccount) || s.serviceAccount in ["", "default"]))
+      message: a pod a session's identity writes runs as its namespace's default ServiceAccount
+    - expression: >-
+        variables.podSpecs.all(s, !has(s.volumes) || s.volumes.all(v, !has(v.hostPath) && !has(v.secret) && !has(v.csi)
+          && !(has(v.projected) && has(v.projected.sources) && v.projected.sources.exists(p, has(p.secret)))))
+      message: a pod a session's identity writes mounts no host path, Secret or CSI volume
+{{- range list "containers" "initContainers" "ephemeralContainers" }}
+    - expression: >-
+        variables.podSpecs.all(s, !has(s.{{ . }}) || s.{{ . }}.all(c,
+          !(has(c.securityContext) && ((has(c.securityContext.privileged) && c.securityContext.privileged)
+            || (has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation)
+            || (has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) && size(c.securityContext.capabilities.add) > 0)))
+          && (!has(c.env) || c.env.all(e, !(has(e.valueFrom) && has(e.valueFrom.secretKeyRef))))
+          && (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef)))))
+      message: a pod a session's identity writes has no privileged or escalating {{ . }}, no added capability, and reads no Secret into its environment
+    - expression: >-
+        variables.podSpecs.all(s, !has(s.{{ . }}) || s.{{ . }}.all(c, !has(c.image) || {{ include "afk-cell.openImage" "c.image" }}))
+      message: {{ template "afk-cell.sessionsImageWords" (printf "in a pod's %s" .) }}
+{{- end }}
+    - expression: >-
+        variables.podSpecs.all(s, !has(s.volumes) || s.volumes.all(v, !has(v.image) || !has(v.image.reference) || {{ include "afk-cell.openImage" "v.image.reference" }}))
+      message: {{ template "afk-cell.sessionsImageWords" "as a pod's image volume" }}
+    # An ephemeral container comes on a pod's own subresource (kubectl debug), which podSpecs leaves out.
+    - expression: >-
+        !(request.resource.group == "" && request.resource.resource == "pods" && has(request.subResource) && request.subResource == "ephemeralcontainers")
+        || object == null || !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, !has(c.image) || {{ include "afk-cell.openImage" "c.image" }})
+      message: {{ template "afk-cell.sessionsImageWords" "as an ephemeral container kubectl debug adds" }}
+    - expression: >-
+        !(request.resource.group == "" && request.resource.resource == "pods" && has(request.subResource) && request.subResource == "ephemeralcontainers")
+        || object == null || !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c,
+          !(has(c.securityContext) && ((has(c.securityContext.privileged) && c.securityContext.privileged)
+            || (has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation)
+            || (has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) && size(c.securityContext.capabilities.add) > 0)))
+          && (!has(c.env) || c.env.all(e, !(has(e.valueFrom) && has(e.valueFrom.secretKeyRef))))
+          && (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef))))
+      message: an ephemeral container kubectl debug adds as a session's identity is not privileged or escalating, adds no capability, and reads no Secret into its environment
+    # CloudNativePG's operator makes the pods for these, so admission never sees their images there:
+    # a Cluster's own and its extensions', a Pooler's PgBouncer, and every image a catalog lists, which
+    # a Cluster's or a Pooler's imageCatalogRef takes. A ClusterImageCatalog is no fenced namespace's,
+    # so the fenced-namespace rule below refuses them one; this holds it too, whatever RBAC allows.
+    - expression: >-
+        object == null || !(request.resource.group == "postgresql.cnpg.io" && request.resource.resource == "clusters") || !has(object.spec)
+        || ((!has(object.spec.imageName) || {{ include "afk-cell.openImage" "object.spec.imageName" }})
+          && (!has(object.spec.postgresql) || !has(object.spec.postgresql.extensions) || object.spec.postgresql.extensions.all(x,
+            !has(x.image) || !has(x.image.reference) || {{ include "afk-cell.openImage" "x.image.reference" }})))
+      message: {{ template "afk-cell.sessionsImageWords" "as a CloudNativePG Cluster's imageName or an extension's image" }}
+    - expression: >-
+        object == null || !(request.resource.group == "postgresql.cnpg.io" && request.resource.resource == "poolers") || !has(object.spec)
+        || !has(object.spec.pgbouncer) || !has(object.spec.pgbouncer.image) || {{ include "afk-cell.openImage" "object.spec.pgbouncer.image" }}
+      message: {{ template "afk-cell.sessionsImageWords" "as a CloudNativePG Pooler's PgBouncer image" }}
+    - expression: >-
+        object == null || !(request.resource.group == "postgresql.cnpg.io" && request.resource.resource in ["imagecatalogs", "clusterimagecatalogs"]) || !has(object.spec)
+        || ((!has(object.spec.images) || object.spec.images.all(i, (!has(i.image) || {{ include "afk-cell.openImage" "i.image" }})
+            && (!has(i.extensions) || i.extensions.all(x, !has(x.image) || !has(x.image.reference) || {{ include "afk-cell.openImage" "x.image.reference" }}))))
+          && (!has(object.spec.componentImages) || object.spec.componentImages.all(i, !has(i.image) || {{ include "afk-cell.openImage" "i.image" }})))
+      message: {{ template "afk-cell.sessionsImageWords" "in a CloudNativePG image catalog" }}
+    # A route or a Service that takes an address reaches people outside the cluster, or
+    # catches traffic meant for another (CVE-2020-8554): only in the installation's own
+    # environments, where the fence holds each route to its own hostnames.
+    - expression: >-
+        !(request.resource.group in ["networking.k8s.io", "gateway.networking.k8s.io", "traefik.io", "traefik.containo.us"]
+          && request.resource.resource in ["ingresses", "httproutes", "grpcroutes", "tcproutes", "tlsroutes", "udproutes", "ingressroutes", "ingressroutetcps", "ingressrouteudps"])
+        || (variables.purpose == "environment" && variables.product in variables.ownProducts)
+      message: a session's identity routes outside traffic only in the installation's own environments
+    - expression: >-
+        object == null || (has(request.subResource) && request.subResource != "") || !(request.resource.group == "" && request.resource.resource == "services")
+        || ((!has(object.spec.type) || object.spec.type == "ClusterIP") && (!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0))
+      message: a Service a session's identity writes is a ClusterIP with no external IPs
+    # A claim naming a volume would bind a static one that isn't its own. Once
+    # the binder has bound one it names its volume, so an update keeping the
+    # volume the claim already named (a grow) is let through (AFK-8937).
+    - expression: >-
+        object == null || (has(request.subResource) && request.subResource != "") || !(request.resource.group == "" && request.resource.resource == "persistentvolumeclaims")
+        || !has(object.spec.volumeName) || object.spec.volumeName == ""
+        || (oldObject != null && has(oldObject.spec.volumeName) && oldObject.spec.volumeName == object.spec.volumeName)
+      message: a claim a session's identity writes names no volume
+    # CloudNativePG's objects name Secrets the operator reads for them, so only a fenced namespace's own identity writes them.
+    - expression: >-
+        !(request.resource.group in ["postgresql.cnpg.io", "barmancloud.cnpg.io"]) || variables.fenced.exists(f, f.namespace == variables.target)
+      message: a session's identity writes CloudNativePG's objects only in a fenced namespace, as its one identity
+{{- range .Values.sessionsKube.fenced }}
+    - expression: variables.target != "{{ .namespace }}" || request.userInfo.username == "{{ $prefix }}afk-session-{{ .identity }}"
+      message: namespace {{ .namespace }} takes writes and execs from afk-session-{{ .identity }} alone
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-sessions-kube
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+spec:
+  policyName: afk-sessions-kube
+  validationActions: [Deny]
+---
+# No pod in a namespace they made, whoever makes it (a workload's controller
+# too), without its egress held (AFK-4317): NetworkPolicy afk-sessions-egress
+# in the pod's own namespace, the binding's param, selecting every pod for
+# Egress and reaching no further than the rules above let them write. A
+# namespace with none refuses every pod, so it fails closed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-sessions-kube-egress
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: networking.k8s.io/v1, kind: NetworkPolicy }
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { {{ $madeByKey }}: {{ $madeBy }} }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [pods]
+        operations: [CREATE]
+  validations:
+    - expression: >-
+        {{- include "afk-cell.sessionsEgressAll" "params" | nindent 8 }}
+        && ({{- include "afk-cell.sessionsEgressHeld" (dict "o" "params" "ns" .Release.Namespace) | nindent 10 }})
+      message: a pod in a namespace a session's identity made needs NetworkPolicy afk-sessions-egress there, selecting every pod for Egress and reaching only its own namespace and afk-dns (deploy/cell/sessions-kube-namespace.sh)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-sessions-kube-egress
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+spec:
+  policyName: afk-sessions-kube-egress
+  # No namespace: the param is looked up in the pod's own.
+  paramRef: { name: afk-sessions-egress, parameterNotFoundAction: Deny }
+  validationActions: [Deny]
+{{- /* Where a pod in a namespace they made runs (AFK-4916): the environments' placement, code under test's
+     (AFK-1210), as admission.yaml places an environment's pods: the environments' own pool, else the steady
+     pool, else the cell's pool. None of them is the hub's nodes or the cell's own. This copies admission.yaml's
+     chain and afk-cell.placePolicy's Spot rule, since those pick which named policy renders rather than return
+     a placement, and the agent's placementPatch copies them for MKS: sessions-kube.test.ts holds this one's
+     nodeSelector and tolerations to what the environments' placing policy patches, shape by shape. */ -}}
+{{- $envPool := (.Values.environments | default dict).pool }}
+{{- $steadyPool := .Values.steadyPool | default dict }}
+{{- $place := dict }}
+{{- if $envPool }}{{ $place = dict "toleration" $envPool "nodeSelector" (dict $envPool.key $envPool.value) }}
+{{- else if $steadyPool.toleration }}{{ $place = dict "toleration" $steadyPool.toleration "nodeSelector" ($steadyPool.nodeSelector | default (dict $steadyPool.toleration.key $steadyPool.toleration.value)) }}
+{{- else if .Values.pool.toleration }}{{ $place = dict "toleration" .Values.pool.toleration "nodeSelector" (dict .Values.pool.toleration.key .Values.pool.toleration.value) }}
+{{- end }}
+{{- with $place }}
+{{- $t := .toleration }}
+{{- $tolerations := list (dict "key" $t.key "operator" "Equal" "value" $t.value "effect" "NoSchedule") }}
+{{- if and $t.spot (ne ($.Values.cloud | default "azure") "aws") }}
+{{- $tolerations = append $tolerations (dict "key" "kubernetes.azure.com/scalesetpriority" "operator" "Equal" "value" "spot" "effect" "NoSchedule") }}
+{{- end }}
+{{- /* Every other pool's taint and labels, the cell's own nodes' (`steady`) among them, which a pod there names in neither its tolerations nor its nodeSelector. */ -}}
+{{- $others := list }}
+{{- range (list $.Values.pool.toleration $steadyPool.toleration $envPool (($.Values.checks | default dict).pool) (($.Values.evals | default dict).toleration) (($.Values.buildkit | default dict).pool)) }}
+{{- if and . (ne (toString .key) (toString $t.key)) }}{{ $others = append $others (toString .key) }}{{ end }}
+{{- end }}
+{{- range (list $.Values.pool.nodeSelector $steadyPool.nodeSelector (($.Values.steady | default dict).nodeSelector) (($.Values.evals | default dict).nodeSelector)) }}
+{{- range $k, $_ := (. | default dict) }}{{ if not (hasKey $place.nodeSelector $k) }}{{ $others = append $others $k }}{{ end }}{{ end }}
+{{- end }}
+{{- $others = $others | uniq | sortAlpha }}
+{{- $selects := list }}{{ range $k, $v := .nodeSelector }}{{ $selects = append $selects (printf "%s=%s" $k $v) }}{{ end }}
+{{- $tolerates := list }}{{ range $tolerations }}{{ $tolerates = append $tolerates (printf "%s=%s:NoSchedule" .key .value) }}{{ end }}
+{{- $words := printf "nodeSelector %s and tolerations %s (deploy/cell/sessions-kube-namespace.sh prints them)" (join ", " $selects) (join ", " $tolerates) }}
+{{- if $.Values.pool.placeByPolicy }}
+---
+# Placing a pod in a namespace they made, whoever makes it (a workload's
+# controller too), on the environments' placement (AFK-4916): its toleration
+# and nodeSelector are added, a value the pod names for the same key
+# overridden, so a bare pod runs beside code under test and never on the
+# hub's untainted system node. afk-sessions-kube-place below refuses what
+# this leaves elsewhere. Where the cluster serves no MutatingAdmissionPolicy
+# (OVH's MKS), nothing places them, and the pod names both itself.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: afk-sessions-kube-placement
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { {{ $madeByKey }}: {{ $madeBy }} }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+  matchConditions:
+    - name: not-yet-placed
+      expression: >-
+        !(has(object.spec.nodeSelector)
+          {{- range $k, $v := .nodeSelector }} && object.spec.nodeSelector[?{{ $k | quote }}].orValue("") == {{ $v | quote }}{{ end }}
+          && has(object.spec.tolerations)
+          {{- range $tolerations }} && object.spec.tolerations.exists(t, has(t.key) && t.key == {{ .key | quote }} && has(t.value) && t.value == {{ .value | quote }}){{ end }})
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [
+          {{- range $i, $tol := $tolerations }}{{ if $i }},{{ end }}
+            has(object.spec.tolerations)
+              ? JSONPatch{op: "add", path: "/spec/tolerations/-", value: Object.spec.tolerations{key: {{ $tol.key | quote }}, operator: "Equal", value: {{ $tol.value | quote }}, effect: "NoSchedule"}}
+              : JSONPatch{op: "add", path: "/spec/tolerations", value: [Object.spec.tolerations{key: {{ $tol.key | quote }}, operator: "Equal", value: {{ $tol.value | quote }}, effect: "NoSchedule"}]}
+          {{- end }}
+          ] + (has(object.spec.nodeSelector)
+            ? [
+              {{- $first := true }}
+              {{- range $k, $v := .nodeSelector }}{{ if not $first }},{{ end }}{{ $first = false }}
+                JSONPatch{op: "add", path: "/spec/nodeSelector/" + jsonpatch.escapeKey({{ $k | quote }}), value: {{ $v | quote }}}
+              {{- end }}
+              ]
+            : [JSONPatch{op: "add", path: "/spec/nodeSelector", value: {
+              {{- $first := true }}
+              {{- range $k, $v := .nodeSelector }}{{ if not $first }},{{ end }}{{ $first = false }} {{ $k | quote }}: {{ $v | quote }}{{ end }} }}])
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: afk-sessions-kube-placement
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+spec:
+  policyName: afk-sessions-kube-placement
+{{- end }}
+---
+# Holding a pod in a namespace they made, whoever makes it, to the
+# environments' placement (AFK-4916), after anything has placed it: its
+# nodeSelector holds every label that placement selects, it names no node
+# itself, and it tolerates and selects no other pool by its taint or labels,
+# the cell's own nodes' included, nor every taint by naming no key. Kubernetes
+# adds its own node.kubernetes.io/* tolerations to every pod first, so other
+# pools are refused by name rather than tolerations let through by list. Its
+# annotations are that placement, which sessions-kube-namespace.sh prints. A
+# cell that names no pool renders none of this: its own pods run anywhere.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-sessions-kube-place
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+  annotations:
+    afk.dev-squad.com/node-selector: {{ .nodeSelector | toJson | quote }}
+    afk.dev-squad.com/tolerations: {{ $tolerations | toJson | quote }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { {{ $madeByKey }}: {{ $madeBy }} }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [pods]
+        operations: [CREATE]
+  variables:
+    - name: others
+      expression: '{{ $others | toJson }}'
+  validations:
+    - expression: >-
+        !has(object.spec.nodeName) || object.spec.nodeName == ""
+      message: {{ printf "a pod in a namespace a session's identity made names no node, and runs where the scheduler puts it on the environments' placement, %s" $words | quote }}
+    - expression: >-
+        has(object.spec.nodeSelector)
+        {{- range $k, $v := .nodeSelector }} && object.spec.nodeSelector[?{{ $k | quote }}].orValue("") == {{ $v | quote }}{{ end }}
+      message: {{ printf "a pod in a namespace a session's identity made runs on the environments' placement, %s" $words | quote }}
+    - expression: >-
+        !has(object.spec.nodeSelector) || !variables.others.exists(k, k in object.spec.nodeSelector)
+      messageExpression: >-
+        "a pod in a namespace a session's identity made selects no other pool's label (" + variables.others.filter(k, k in object.spec.nodeSelector).join(", ") + "), which would leave it Pending; it runs on the environments' placement, " + {{ $words | toJson }}
+    - expression: >-
+        !has(object.spec.tolerations) || object.spec.tolerations.all(t, has(t.key) && t.key != "" && !(t.key in variables.others))
+      message: {{ printf "a pod in a namespace a session's identity made tolerates no other pool's taint, nor every taint by naming no key, and runs on the environments' placement, %s" $words | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-sessions-kube-place
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+spec:
+  policyName: afk-sessions-kube-place
+  validationActions: [Deny]
+{{- end }}
+{{- with .Values.sessionsKube.ownProducts }}
+---
+# No pod or workload template they write in an own product's environment that
+# isn't fenced behind the gateway (afk-integration) without the fence label
+# (AFK-7072): there the cell's afk-cell policy opens the internet to every pod
+# without it, for the environment's own reviewed pods, and NetworkPolicy
+# afk-cell-fenced, the binding's param, shuts every pod with it, so a labelled
+# pod reaches only what the environment's own policies add, which the
+# environments' admission holds to its own namespace's pods. Both policies are
+# the agent's alone; where the namespace holds no afk-cell-fenced (its fence
+# admits no policies of its own), every write fails closed. A Do's own
+# environment, behind the gateway (`afk.dev-squad.com/egress: gateway`),
+# keeps the rules above. An exec or attach there runs in a pod of the
+# environment's own, with its way out, and admission sees only the exec's
+# options, never the pod it names, so none is let through (AFK-9139); an
+# ephemeral container is a pod write, held to the label as the pod is. A
+# port-forward reaches a pod's ports, not the internet, and stays.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-sessions-kube-environments
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: networking.k8s.io/v1, kind: NetworkPolicy }
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/purpose, operator: In, values: [environment] }
+        - { key: afk.dev-squad.com/product, operator: In, values: {{ toJson . }} }
+        - { key: afk.dev-squad.com/egress, operator: NotIn, values: [gateway] }
+    resourceRules:
+      # Their own, and an ephemeral container kubectl debug adds: a status write adds no pod.
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [pods, pods/ephemeralcontainers]
+        operations: [CREATE, UPDATE]
+      # Exec and attach, CONNECTs whose object is their options, never the pod.
+      - apiGroups: [""]
+        apiVersions: ["*"]
+        resources: [pods/exec, pods/attach]
+        operations: [CONNECT]
+      - apiGroups: [apps, batch]
+        apiVersions: ["*"]
+        resources: ["*"]
+        operations: [CREATE, UPDATE]
+  matchConditions:
+    - name: a-sessions-identity
+      expression: request.userInfo.username.startsWith("{{ $prefix }}")
+  variables:
+    # Whether every pod the request writes carries the label: a pod's own, or a workload's template's.
+    - name: labelled
+      expression: >-
+        request.resource.group == "" ? has(object.metadata.labels) && "{{ $fenceKey }}" in object.metadata.labels :
+        request.resource.group == "batch" && request.resource.resource == "cronjobs"
+          ? !has(object.spec) || !has(object.spec.jobTemplate) || !has(object.spec.jobTemplate.spec) || !has(object.spec.jobTemplate.spec.template)
+            || (has(object.spec.jobTemplate.spec.template.metadata) && has(object.spec.jobTemplate.spec.template.metadata.labels)
+              && "{{ $fenceKey }}" in object.spec.jobTemplate.spec.template.metadata.labels) :
+        !has(object.spec) || !has(object.spec.template)
+          || (has(object.spec.template.metadata) && has(object.spec.template.metadata.labels) && "{{ $fenceKey }}" in object.spec.template.metadata.labels)
+  validations:
+    - expression: request.operation != "CONNECT"
+      message: a session's identity execs and attaches in no pod of an own environment outside the gateway, whose pods reach the internet; a port-forward reaches its ports
+    - expression: request.operation == "CONNECT" || variables.labelled
+      message: a pod or workload template a session's identity writes in an own environment outside the gateway carries the label {{ $fenceKey }}, so afk-cell-fenced holds it
+    - expression: >-
+        (!has(params.spec.podSelector.matchLabels) || size(params.spec.podSelector.matchLabels) == 0)
+        && has(params.spec.podSelector.matchExpressions) && size(params.spec.podSelector.matchExpressions) == 1
+        && params.spec.podSelector.matchExpressions.all(e, e.key == "{{ $fenceKey }}" && e.operator == "Exists")
+        && has(params.spec.policyTypes) && "Egress" in params.spec.policyTypes
+        && (!has(params.spec.egress) || size(params.spec.egress) == 0)
+      message: a pod a session's identity writes in an own environment outside the gateway needs NetworkPolicy afk-cell-fenced there, selecting every pod labelled {{ $fenceKey }} and letting none of them out
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-sessions-kube-environments
+  labels: {{- include "afk-cell.sessionsKubeLabels" $ | nindent 4 }}
+spec:
+  policyName: afk-sessions-kube-environments
+  # No namespace: the param is looked up in the write's own.
+  paramRef: { name: afk-cell-fenced, parameterNotFoundAction: Deny }
+  validationActions: [Deny]
+{{- end }}
+{{- end }}
+{{- end }}

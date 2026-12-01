@@ -1,0 +1,412 @@
+import type { ViewsDrift } from "./store/architect";
+export type { ViewsDrift } from "./store/architect";
+/**
+ * The architect's signed document read as data (AFK-2427, P2 of AFK-2399's
+ * plan): its three views, each a Mermaid diagram in C4's own syntax, their
+ * elements by alias, and the shape keys its evidence cites. Pure, so the
+ * Inbox draws a change with it in the browser and the weekly check diffs it
+ * on the server.
+ *
+ * A view is found by its diagram's first word (`C4Context`, `C4Container`,
+ * `C4Deployment`), never by its heading, so a heading reworded moves
+ * nothing. An element is a C4 call whose first argument is its alias;
+ * a relationship is keyed by the aliases it joins. Evidence is any
+ * backticked `read_shape` key anywhere in the document (`image:app/Dockerfile`),
+ * so the check reads both ways: a key cited that the reading no longer has,
+ * and an item the reading has that nothing cites. An element accepted
+ * before it is built cites the key it will have as planned, with the todo
+ * that builds it (`planned: image:app/Dockerfile by AFK-12`, AFK-2431), and
+ * the check expects that key while the todo is open.
+ *
+ * An element a test pays to reach is an edge (AFK-3331, R2 of AFK-3284's
+ * plan): its table row's Edge cell says its kinds (time, hardware, money,
+ * flakiness), the seam in front of it and where its own tests run, as
+ * `time; seam: the Store interface; tests: in the image`. The table
+ * decides; the diagram's description only draws it.
+ */
+
+export const C4_VIEWS = ["context", "containers", "deployment"] as const;
+export type C4View = (typeof C4_VIEWS)[number];
+
+/** Each view's diagram keyword, as Mermaid's C4 syntax opens it. */
+export const C4_KEYWORD: Record<C4View, string> = {
+  context: "C4Context",
+  containers: "C4Container",
+  deployment: "C4Deployment",
+};
+
+/** What each view is called on the page and the card. */
+export const C4_LABEL: Record<C4View, string> = {
+  context: "Context",
+  containers: "Containers",
+  deployment: "Deployment",
+};
+
+/** The C4 calls that draw an element, its alias first. */
+const ELEMENT_CALL =
+  /^\s*(Person|Person_Ext|System|System_Ext|SystemDb|SystemDb_Ext|SystemQueue|SystemQueue_Ext|Container|Container_Ext|ContainerDb|ContainerDb_Ext|ContainerQueue|ContainerQueue_Ext|Component|Component_Ext|ComponentDb|ComponentDb_Ext|ComponentQueue|ComponentQueue_Ext|Deployment_Node|Deployment_Node_L|Deployment_Node_R|Node|Node_L|Node_R|Boundary|Enterprise_Boundary|System_Boundary|Container_Boundary)\s*\(\s*([A-Za-z_][\w-]*)\s*[,)]/;
+
+/** The C4 calls that draw a relationship, from alias then to alias. */
+const REL_CALL = /^\s*(Rel|BiRel|Rel_U|Rel_Up|Rel_D|Rel_Down|Rel_L|Rel_Left|Rel_R|Rel_Right|Rel_Back)\s*\(\s*([A-Za-z_][\w-]*)\s*,\s*([A-Za-z_][\w-]*)\s*[,)]/;
+
+/** The shape reading's kinds, as `read_shape` keys them (`shape.ts`'s SHAPE_KINDS). */
+const SHAPE_KEY = /`((?:image|chart|workload|compose|run|target|chain|egress|credential):[^`\s]+)`/g;
+
+/** A key cited as planned, with the todo that builds it: `planned: image:app/Dockerfile by AFK-12`. */
+const PLANNED_KEY = /`planned:\s*((?:image|chart|workload|compose|run|target|chain|egress|credential):[^`\s]+)\s+by\s+([A-Za-z][A-Za-z0-9]*-\d+)\s*`/g;
+
+/** What an edge costs a test that reaches it (Decided 2 of AFK-3284's plan). */
+export const EDGE_KINDS = ["time", "hardware", "money", "flakiness"] as const;
+export type EdgeKind = (typeof EDGE_KINDS)[number];
+
+/** An element marked as an edge, read from its row's Edge cell. */
+export interface C4Edge {
+  /** The known kinds the cell's first part names, in the cell's order. */
+  kinds: EdgeKind[];
+  /** The seam in front of it, after `seam:`. */
+  seam?: string;
+  /** Where its own tests run, after `tests:`. */
+  tests?: string;
+  /** The cell as written. */
+  cell: string;
+}
+
+export interface C4Element {
+  alias: string;
+  /** The C4 call: `Container`, `System_Ext`, `Deployment_Node`… */
+  type: string;
+  /** Its label, the call's first quoted argument, or its alias where it has none. */
+  name: string;
+  /** Its line as written, trimmed, which is what a change compares. */
+  line: string;
+  /** Its technology, a container's or component's second quoted argument, or a node's type, where it gives one. */
+  techn?: string;
+  /** The boundary or node it is drawn inside, by alias, where it is inside one. */
+  parent?: string;
+}
+
+export interface C4Rel {
+  /** `from->to`. */
+  key: string;
+  from: string;
+  to: string;
+  line: string;
+  /** What the line says it carries, its first quoted argument. */
+  label?: string;
+  /** Over what, its second quoted argument. */
+  techn?: string;
+}
+
+/** The calls whose second quoted argument is a technology: a container's, a component's, a node's type. */
+const WITH_TECHN = /^(Container|Component|Deployment_Node|Node)/;
+
+/** A call's quoted arguments, in order. */
+function quoted(line: string): string[] {
+  return [...line.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+}
+
+export interface C4Diagram {
+  view: C4View;
+  /** The diagram's source, as fenced. */
+  source: string;
+  elements: C4Element[];
+  rels: C4Rel[];
+}
+
+export interface ArchitectureViews {
+  diagrams: Partial<Record<C4View, C4Diagram>>;
+  /** Every shape key the document cites, in order, once each, planned ones included. */
+  cited: string[];
+  /** Each key cited as planned, with the ref of the todo that builds it. */
+  planned: Record<string, string>;
+  /** The evidence cell of each element's table row, by alias, where its table has one. */
+  evidence: Record<string, string>;
+  /** What each element is, its table row's cell between its name and its evidence, where the row has one. */
+  described: Record<string, string>;
+  /** Each element marked as an edge in its row's Edge cell, by alias. */
+  edges: Record<string, C4Edge>;
+  /** Whether any table of elements has an Edge column, which is how a document says its edges are marked, none included. */
+  edgeColumn: boolean;
+}
+
+const FENCE = /```mermaid[^\n]*\n([\s\S]*?)```/g;
+
+/** Read one diagram's elements and relationships. */
+export function readDiagram(view: C4View, source: string): C4Diagram {
+  const elements: C4Element[] = [];
+  const rels: C4Rel[] = [];
+  // The boundaries and nodes open around this line, innermost last.
+  const open: string[] = [];
+  for (const raw of source.split("\n")) {
+    const line = raw.trim();
+    const rel = REL_CALL.exec(raw);
+    if (rel) {
+      const [label, techn] = quoted(line);
+      rels.push({ key: `${rel[2]}->${rel[3]}`, from: rel[2], to: rel[3], line, label: label || undefined, techn: techn || undefined });
+      continue;
+    }
+    const el = ELEMENT_CALL.exec(raw);
+    if (el) {
+      const args = quoted(line);
+      const techn = WITH_TECHN.test(el[1]) ? args[1] : undefined;
+      elements.push({ alias: el[2], type: el[1], name: args[0] || el[2], line, techn: techn || undefined, parent: open.at(-1) });
+      if (line.endsWith("{")) open.push(el[2]);
+      continue;
+    }
+    if (line.startsWith("}")) open.pop();
+  }
+  return { view, source, elements, rels };
+}
+
+function viewOf(source: string): C4View | null {
+  const first = source.trim().split(/\s/, 1)[0];
+  return C4_VIEWS.find((v) => C4_KEYWORD[v] === first) ?? null;
+}
+
+/** A table row's cells, trimmed, or null for a line that isn't one. */
+function cellsOf(line: string): string[] | null {
+  if (!line.trim().startsWith("|")) return null;
+  return line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+}
+
+/** A table's separator row, `|---|:--|`. */
+const SEPARATOR = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+/** An Edge cell that marks nothing: empty, a dash, or no. */
+const NOT_AN_EDGE = /^(|-+|—|–|no|none|n\/a)$/i;
+
+/** One Edge cell read: its kinds, seam and tests, or null where it marks nothing. */
+export function readEdge(cell: string): C4Edge | null {
+  const text = cell.trim();
+  if (NOT_AN_EDGE.test(text)) return null;
+  const parts = text.split(";").map((p) => p.trim());
+  const words: string[] = parts[0].toLowerCase().match(/[a-z]+/g) ?? [];
+  const kinds = words.filter((w): w is EdgeKind => (EDGE_KINDS as readonly string[]).includes(w));
+  const after = (label: string) => parts.find((p) => p.toLowerCase().startsWith(`${label}:`))?.slice(label.length + 1).trim() || undefined;
+  const edge: C4Edge = { kinds: [...new Set(kinds)], cell: text };
+  const seam = after("seam");
+  const tests = after("tests");
+  if (seam) edge.seam = seam;
+  if (tests) edge.tests = tests;
+  return edge;
+}
+
+/**
+ * The cells of each table row whose first cell is an alias the diagrams
+ * draw. A column its header names (Evidence, What it is, Edge) is read by
+ * that name, in a row with as many cells as the header; otherwise a row is
+ * read loosely: its last cell is its
+ * evidence, and the one before it, where the row has four or more and that
+ * column isn't Edge, what the element is.
+ */
+function rowsOf(
+  content: string,
+  aliases: Set<string>,
+): { evidence: Record<string, string>; described: Record<string, string>; edges: Record<string, C4Edge>; edgeColumn: boolean } {
+  const evidence: Record<string, string> = {};
+  const described: Record<string, string> = {};
+  const edges: Record<string, C4Edge> = {};
+  let edgeColumn = false;
+  const seen = new Set<string>();
+  const lines = content.split("\n");
+  // The header of the table this line is in, by lower-cased column name.
+  let header: string[] | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const cells = cellsOf(lines[i]);
+    if (!cells) {
+      header = null;
+      continue;
+    }
+    if (SEPARATOR.test(lines[i].trim())) continue;
+    if (SEPARATOR.test(lines[i + 1]?.trim() ?? "")) {
+      header = cells.map((c) => c.toLowerCase());
+      if (header.includes("edge")) edgeColumn = true;
+      continue;
+    }
+    if (cells.length < 2) continue;
+    const alias = cells[0].replace(/`/g, "");
+    if (!aliases.has(alias) || seen.has(alias)) continue;
+    seen.add(alias);
+    // By name only where the row has the header's cells, so a short row is read loosely.
+    const at = (name: string) => {
+      const n = header && header.length === cells.length ? header.indexOf(name) : -1;
+      return n >= 0 ? cells[n] : undefined;
+    };
+    // A table whose header names no Evidence column, as an Architecture split from its reference has (AFK-7225), carries none.
+    const evidenceCell = at("evidence") ?? (header && header.length === cells.length && !header.includes("evidence") ? undefined : cells[cells.length - 1]);
+    if (evidenceCell !== undefined) evidence[alias] = evidenceCell;
+    const loose = cells.length >= 4 && header?.[cells.length - 2] !== "edge" ? cells[cells.length - 2] : undefined;
+    const what = at("what it is") ?? loose;
+    if (what !== undefined) described[alias] = what;
+    const edgeCell = at("edge");
+    const edge = edgeCell === undefined ? null : readEdge(edgeCell);
+    if (edge) edges[alias] = edge;
+  }
+  return { evidence, described, edges, edgeColumn };
+}
+
+/** Each edge that lacks a known kind, its seam or where its tests run, with what it lacks. */
+export function incompleteEdges(views: Pick<ArchitectureViews, "edges">): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [alias, edge] of Object.entries(views.edges)) {
+    const lacks = [...(edge.kinds.length ? [] : ["kind"]), ...(edge.seam ? [] : ["seam"]), ...(edge.tests ? [] : ["tests"])];
+    if (lacks.length) out[alias] = lacks;
+  }
+  return out;
+}
+
+/** The document read as views: the first diagram of each kind, every key it cites, and each element's evidence. */
+export function readArchitecture(content: string): ArchitectureViews {
+  const diagrams: Partial<Record<C4View, C4Diagram>> = {};
+  for (const m of content.matchAll(FENCE)) {
+    const view = viewOf(m[1]);
+    if (view && !diagrams[view]) diagrams[view] = readDiagram(view, m[1]);
+  }
+  const planned: Record<string, string> = {};
+  const keys: { at: number; key: string }[] = [...content.matchAll(SHAPE_KEY)].map((m) => ({ at: m.index, key: m[1] }));
+  for (const m of content.matchAll(PLANNED_KEY)) {
+    planned[m[1]] ??= m[2].toUpperCase();
+    keys.push({ at: m.index, key: m[1] });
+  }
+  const cited = [...new Set(keys.sort((a, b) => a.at - b.at).map((k) => k.key))];
+  const aliases = new Set(Object.values(diagrams).flatMap((d) => d!.elements.map((e) => e.alias)));
+  return { diagrams, cited, planned, ...rowsOf(content, aliases) };
+}
+
+/**
+ * Whether a diagram marks an edge (AFK-5354), as "Edge (time):" in an
+ * element's description or a line's label once did: the form keeps edges to
+ * the tables' Edge column, so a table header or cell never counts.
+ */
+export function edgeMarkedInDiagrams(views: Pick<ArchitectureViews, "diagrams">): boolean {
+  return Object.values(views.diagrams).some((d) => [...d!.elements, ...d!.rels].some((x) => x.line.includes("Edge (")));
+}
+
+/**
+ * The keys an Architecture reference cites (AFK-7225), each plainly or as
+ * planned, read as the document's own are: the evidence cells and the keys
+ * Counted, not drawn that it holds count as cited, beside the document's.
+ */
+export function referenceKeys(content: string): Pick<ArchitectureViews, "cited" | "planned"> {
+  const planned: Record<string, string> = {};
+  const keys: { at: number; key: string }[] = [...content.matchAll(SHAPE_KEY)].map((m) => ({ at: m.index, key: m[1] }));
+  for (const m of content.matchAll(PLANNED_KEY)) {
+    planned[m[1]] ??= m[2].toUpperCase();
+    keys.push({ at: m.index, key: m[1] });
+  }
+  return { cited: [...new Set(keys.sort((a, b) => a.at - b.at).map((k) => k.key))], planned };
+}
+
+/** The keys the Architecture and its reference cite between them, and those either plans, the document's plan first (AFK-7225). */
+export function citedWithReference(views: Pick<ArchitectureViews, "cited" | "planned">, reference: string | null): Pick<ArchitectureViews, "cited" | "planned"> {
+  if (reference === null) return { cited: views.cited, planned: views.planned };
+  const more = referenceKeys(reference);
+  return { cited: [...new Set([...views.cited, ...more.cited])], planned: { ...more.planned, ...views.planned } };
+}
+
+export interface ViewChange {
+  view: C4View;
+  before: C4Diagram | null;
+  after: C4Diagram | null;
+  added: string[];
+  changed: string[];
+  removed: string[];
+  addedRels: string[];
+  changedRels: string[];
+  removedRels: string[];
+}
+
+/**
+ * How each view differs between two versions of the document, element by
+ * element and relationship by relationship. A view whose diagram reads the
+ * same is left out.
+ */
+export function compareViews(before: ArchitectureViews | null, after: ArchitectureViews): ViewChange[] {
+  const out: ViewChange[] = [];
+  for (const view of C4_VIEWS) {
+    const b = before?.diagrams[view] ?? null;
+    const a = after.diagrams[view] ?? null;
+    if (!a && !b) continue;
+    if (a && b && a.source.trim() === b.source.trim()) continue;
+    const diff = <T extends { line: string }>(xs: T[], ys: T[], key: (t: T) => string) => {
+      const was = new Map(xs.map((x) => [key(x), x.line]));
+      const is = new Map(ys.map((y) => [key(y), y.line]));
+      return {
+        added: [...is.keys()].filter((k) => !was.has(k)),
+        changed: [...is.keys()].filter((k) => was.has(k) && was.get(k) !== is.get(k)),
+        removed: [...was.keys()].filter((k) => !is.has(k)),
+      };
+    };
+    const els = diff(b?.elements ?? [], a?.elements ?? [], (e) => e.alias);
+    const rels = diff(b?.rels ?? [], a?.rels ?? [], (r) => r.key);
+    out.push({
+      view,
+      before: b,
+      after: a,
+      added: els.added,
+      changed: els.changed,
+      removed: els.removed,
+      addedRels: rels.added,
+      changedRels: rels.changed,
+      removedRels: rels.removed,
+    });
+  }
+  return out;
+}
+
+/** afk's marks for a change, from the Mocha palette: green added, peach changed. */
+export const C4_MARK = { added: "#a6e3a1", changed: "#fab387" } as const;
+
+/** The outline of the product's own system on its context view: surface2, as its containers are. */
+export const C4_OWN = "#585b70";
+
+/** The aliases of the product's own system in a diagram: a `System` named as the product is. */
+export function ownAliases(diagram: C4Diagram | null | undefined, productName: string | undefined): string[] {
+  if (!diagram || !productName) return [];
+  return diagram.elements.filter((e) => e.type === "System" && e.name.toLowerCase() === productName.toLowerCase()).map((e) => e.alias);
+}
+
+/**
+ * A diagram's source with what a change added outlined green and what it
+ * changed peach, by `UpdateElementStyle` and `UpdateRelStyle` lines added at
+ * its end. The document itself never carries them.
+ */
+export function markDiagram(
+  source: string,
+  marks: { added?: string[]; changed?: string[]; addedRels?: string[]; changedRels?: string[]; own?: string[] },
+): string {
+  const lines: string[] = [];
+  // The product's own system, outlined as a container is, so only another product reads blue.
+  for (const a of marks.own ?? []) if (!marks.added?.includes(a) && !marks.changed?.includes(a)) lines.push(`UpdateElementStyle(${a}, $borderColor="${C4_OWN}")`);
+  const el = (alias: string, colour: string) => `UpdateElementStyle(${alias}, $borderColor="${colour}", $fontColor="${colour}")`;
+  const rel = (key: string, colour: string) => {
+    const [from, to] = key.split("->");
+    return `UpdateRelStyle(${from}, ${to}, $lineColor="${colour}", $textColor="${colour}")`;
+  };
+  for (const a of marks.added ?? []) lines.push(el(a, C4_MARK.added));
+  for (const a of marks.changed ?? []) lines.push(el(a, C4_MARK.changed));
+  for (const r of marks.addedRels ?? []) lines.push(rel(r, C4_MARK.added));
+  for (const r of marks.changedRels ?? []) lines.push(rel(r, C4_MARK.changed));
+  if (lines.length === 0) return source;
+  return `${source.replace(/\s+$/, "")}\n${lines.map((l) => `  ${l}`).join("\n")}\n`;
+}
+
+/**
+ * The weekly check's comparison, both ways, of the keys the accepted
+ * document cites against a reading's. A key in `expected` (planned, its
+ * todo still open) that the reading lacks is not yet built, so not gone.
+ */
+export function driftOf(cited: string[], reading: string[], expected: ReadonlySet<string> = new Set()): ViewsDrift {
+  const has = new Set(reading);
+  const cites = new Set(cited);
+  return { gone: cited.filter((k) => !has.has(k) && !expected.has(k)), undrawn: [...new Set(reading)].filter((k) => !cites.has(k)) };
+}
+
+export function drifted(d: ViewsDrift): boolean {
+  return d.gone.length > 0 || d.undrawn.length > 0 || (d.relationships?.length ?? 0) > 0 || (d.unrecorded?.length ?? 0) > 0 || d.unmarked === true;
+}
+
+/** How many things a finding counts apart. */
+export function driftCount(d: ViewsDrift): number {
+  return d.gone.length + d.undrawn.length + (d.relationships?.length ?? 0) + (d.unrecorded?.length ?? 0) + (d.unmarked ? 1 : 0);
+}

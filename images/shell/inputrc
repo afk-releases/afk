@@ -1,0 +1,15 @@
+# Appended to the shell image's /etc/inputrc (AFK-6417, ADR 0083).
+#
+# A command card's text arrives as a bracketed paste, and bash 5.1+ draws a
+# paste highlighted, then at Enter walks the cursor back over it and writes
+# it again plain. Where bash's width and the browser's differ, that rewrite
+# lands beside earlier text, and the command shows twice on its line. With
+# the highlight off, Enter writes nothing back over the command.
+#
+# The order is the point. Readline 8.2 ties the two settings: turning
+# bracketed paste on turns the highlight on, and turning the highlight off
+# turns bracketed paste off, which shell-host.ts waits for (ESC[?2004h) before
+# it places anything. Paste on first, then the highlight off, leaves paste on
+# and the highlight off (src/lib/shell-inputrc.test.ts).
+set enable-bracketed-paste on
+set enable-active-region off

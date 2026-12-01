@@ -1,0 +1,8 @@
+# cert-manager on a hub's EKS cluster (deploy/cluster-base/install.sh, where
+# hub.env says AFK_CLOUD=aws; AFK-2143). Its identity is EKS Pod Identity: the
+# association the installation's Terraform makes for
+# cert-manager/cert-manager gives its pods the role the AWS bootstrap made,
+# which changes only `_acme-challenge` TXT records in the hub's zone. So
+# nothing here names it, and the ClusterIssuers take ambient credentials.
+crds:
+  enabled: true

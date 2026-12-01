@@ -1,0 +1,307 @@
+{{- if not .Values.down }}
+{{- /* Where the agent's code comes from: its release image, which the
+  packaging agent stamped (AFK-4677). A chart that names none fails to
+  render the agent (AFK-7337). */}}
+{{- $image := .Values.agentImage | default "" }}
+# The cell agent (AFK-811): the cell's one connection to its hub. Its code
+# is cell-agent/agent.mts and the files beside it, run on stock Node from
+# its own release image, afk/agent, by digest; a chart upgrade rolls it.
+# Helm, for the agent's self-upgrade, is copied in from its own image; so
+# are kubectl and buildctl, with which it builds and installs its clients'
+# environments (AFK-814).
+{{- if ne .Values.part "fence" }}
+{{- if not $image }}
+{{- fail "the chart names no agentImage: install the chart a release stamped, or package it with deploy/cell/package.sh and AFK_AGENT_IMAGE" }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+---
+{{- if .Values.joinToken }}
+# The one-time join token, made once, at install: an upgrade never brings a
+# spent one back. The agent deletes it once it has joined.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: afk-cell-join
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install
+    helm.sh/hook-delete-policy: before-hook-creation
+type: Opaque
+stringData:
+  token: {{ .Values.joinToken | quote }}
+---
+{{- end }}
+{{- with (.Values.keeps | default dict).storage }}
+# What the agent keeps of its checks' setups (AFK-4099): its own disk alone.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: afk-cell-keeps
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ $.Values.keeps.storageClass | default (dig "storageClass" "managed-csi" ($.Values.sessions | default dict)) }}
+  resources:
+    requests:
+      storage: {{ . }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: afk-cell-agent
+  template:
+    metadata:
+      labels:
+        app: afk-cell-agent
+        {{- include "afk-cell.labels" . | nindent 8 }}
+      annotations:
+        checksum/source: {{ $image | sha256sum }}
+    spec:
+      serviceAccountName: afk-cell-agent
+      priorityClassName: {{ include "afk-cell.platformClass" . }}
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.steady.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: tools
+          image: {{ .Values.images.helm }}
+          command: [sh, -c, 'cp "$(command -v helm)" /tools/helm']
+          volumeMounts:
+            - { name: tools, mountPath: /tools }
+          securityContext: {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+        - name: kubectl
+          image: {{ .Values.images.kubectl }}
+          command: [sh, -c, 'cp "$(command -v kubectl)" /tools/kubectl']
+          volumeMounts:
+            - { name: tools, mountPath: /tools }
+          securityContext: {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+        - name: buildctl
+          image: {{ .Values.images.buildkit }}
+          command: [sh, -c, 'cp "$(command -v buildctl)" /tools/buildctl']
+          volumeMounts:
+            - { name: tools, mountPath: /tools }
+          securityContext: {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+      containers:
+        - name: agent
+          # Its own image by digest, which upgradeTo pulled into the cell's
+          # Zot and checked before installing this (AFK-4677): nothing syncs
+          # once the old pod is gone.
+          image: {{ required "zot.hostname is required" .Values.zot.hostname }}/{{ $image }}
+          command: [node, /agent/agent.mts]
+          # The fence's sandbox setting (AFK-1135), where it names one.
+          envFrom:
+            - configMapRef: { name: afk-cell-sandbox, optional: true }
+          env:
+            - { name: CELL_NAME, value: {{ include "afk-cell.name" . | quote }} }
+            - { name: CELL_DISPLAY_NAME, value: {{ .Values.displayName | default .Values.name | quote }} }
+            - { name: CELL_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - { name: CELL_RELEASE, value: {{ .Release.Name | quote }} }
+            # The agent's own memory limit, which its kept answers are worked out from (AFK-8998).
+            - { name: CELL_AGENT_MEMORY, valueFrom: { resourceFieldRef: { containerName: agent, resource: limits.memory } } }
+            # One JSON object per log line, for the cluster's log agent (AFK-2224).
+            - { name: AFK_LOG_FORMAT, value: json }
+            - { name: HUB_MACHINES, value: {{ required "hub.machines is required" .Values.hub.machines | quote }} }
+            - { name: HUB_JOIN, value: {{ required "hub.join is required" .Values.hub.join | quote }} }
+            {{- with (.Values.hub | default dict).caConfigMap }}
+            # The hub door's own CA, where a public one didn't sign it (AFK-1427),
+            # beside the public ones: for the agent itself, and for helm's
+            # pulls from the cell's Zot, whose certificate the same CA signs.
+            - { name: NODE_EXTRA_CA_CERTS, value: /hub-ca/ca.crt }
+            - { name: SSL_CERT_DIR, value: /etc/ssl/certs:/hub-ca }
+            {{- end }}
+            {{- with include "afk-cell.upstream" . }}
+            # The installation's proxy (AFK-2633), which the gateway chains
+            # through with no token, and the hosts that go past it.
+            - { name: CELL_GATEWAY_UPSTREAM, value: {{ . | quote }} }
+            - { name: CELL_GATEWAY_UPSTREAM_TOKEN, value: "0" }
+            - { name: CELL_GATEWAY_UPSTREAM_NO_PROXY, value: {{ include "afk-cell.noProxy" $ | quote }} }
+            {{- end }}
+            {{- with (.Values.upstream | default dict).caConfigMap }}
+            # The CA the proxy, or a network with no proxy to name (AFK-3817),
+            # re-signs TLS with: the gateway's direct upstreams trust it, and
+            # the agent hands it sessions', checks' and builds' pods.
+            - { name: CELL_GATEWAY_UPSTREAM_CA, valueFrom: { configMapKeyRef: { name: {{ . }}, key: ca.crt } } }
+            {{- end }}
+            - { name: CELL_PROVIDER, value: {{ .Values.provider | quote }} }
+            - { name: CELL_CLUSTER, value: {{ .Values.cluster | quote }} }
+            - { name: CELL_POOL_TYPE, value: {{ .Values.poolType | quote }} }
+            - { name: CELL_SESSION_BUDGET, value: {{ .Values.sessionBudget | quote }} }
+            {{- /* A self-upgrade reuses the old release's values, which may have
+              no `sessions` at all (AFK-639): read it as absent then. */}}
+            {{- $poolNode := (.Values.pool | default dict).node | default dict }}
+            {{- if eq (include "afk-cell.sessions" .) "true" }}
+            - { name: CELL_SESSIONS, value: {{ toJson .Values.sessions | quote }} }
+            {{- end }}
+            {{- /* Its pools' nodes (AFK-1292), read through `default` as a self-upgrade's old values may name neither. */}}
+            {{- if $poolNode.memory }}
+            - { name: CELL_POOL_NODE, value: {{ $poolNode | toJson | quote }} }
+            {{- with ((.Values.steadyPool | default dict).node | default dict) }}{{ if .memory }}
+            - { name: CELL_STEADY_NODE, value: {{ toJson . | quote }} }
+            {{- end }}{{ end }}
+            {{- end }}
+            - { name: CELL_CHART_VERSION, value: {{ .Values.chart.version | quote }} }
+            - { name: CELL_GATEWAY, value: {{ ternary "1" "0" (eq (include "afk-cell.gateway" .) "true") | quote }} }
+            {{- if include "afk-cell.gateway" . }}
+            # Unreviewed builds run behind the gateway (AFK-1457), on a fenced BuildKit per client (AFK-1532).
+            - { name: CELL_BUILDKIT_FENCED, value: "1" }
+            # The gateway pod's memory limit, which the agent works the gateway's bounds out from (AFK-8988), as gateway.yaml sets it.
+            - { name: CELL_GATEWAY_MEMORY, value: {{ dig "memoryLimit" "512Mi" (.Values.gateway | default dict) | quote }} }
+            {{- end }}
+            - { name: CELL_ZOT_HOST, value: {{ required "zot.hostname is required" .Values.zot.hostname | quote }} }
+            # This chart's Zot reads the agent's readers (AFK-6259); integration's slim cell, with no Zot of its own, says nothing.
+            - { name: CELL_ZOT_READERS, value: "1" }
+            {{- with include "afk-cell.releaseKey" . }}
+            # The release key the fence's webhook and the agent's upgrades verify against (AFK-3764).
+            - { name: CELL_RELEASE_KEY, value: {{ . | toJson }} }
+            {{- end }}
+            - { name: CELL_CLIENT_ROLE, value: {{ include "afk-cell.clientRole" . | quote }} }
+            - { name: CELL_CLIENT_QUOTA, value: {{ .Values.clientQuota | toJson | quote }} }
+            {{- /* Read through `default`, since a self-upgrade reuses old values, which name neither (AFK-8992). */}}
+            - { name: CELL_CLIENT_QUOTAS, value: {{ .Values.clientQuotas | default dict | toJson | quote }} }
+            {{- with .Values.clientLimits }}
+            - { name: CELL_CLIENT_LIMITS, value: {{ . | toJson | quote }} }
+            {{- end }}
+            - { name: CELL_NODE_SELECTOR, value: {{ .Values.pool.nodeSelector | toJson | quote }} }
+            - { name: CELL_TOLERATION, value: {{ include "afk-cell.tolerationJson" (dict "root" . "toleration" .Values.pool.toleration) | quote }} }
+            {{- /* Read through `default`, since a self-upgrade reuses old values, which name neither (AFK-1290). */}}
+            {{- with .Values.steadyPool }}
+            - { name: CELL_STEADY_NODE_SELECTOR, value: {{ .nodeSelector | default dict | toJson | quote }} }
+            - { name: CELL_STEADY_TOLERATION, value: {{ include "afk-cell.tolerationJson" (dict "root" $ "toleration" .toleration) | quote }} }
+            {{- end }}
+            - { name: CELL_ENV_POOL, value: {{ include "afk-cell.tolerationJson" (dict "root" . "toleration" (.Values.environments | default dict).pool) | quote }} }
+            {{- with (.Values.checks | default dict).pool }}
+            - { name: CELL_CHECKS_POOL, value: {{ include "afk-cell.tolerationJson" (dict "root" $ "toleration" .) | quote }} }
+            {{- end }}
+            {{- with .Values.pool.next }}
+            - { name: CELL_POOL_NEXT, value: {{ . | toJson | quote }} }
+            {{- end }}
+            {{- with (.Values.environments | default dict).most }}
+            - { name: CELL_ENV_MOST, value: {{ . | quote }} }
+            {{- end }}
+            - { name: CELL_DENY_CIDRS, value: {{ .Values.network.denyCidrs | toJson | quote }} }
+            - { name: CELL_DOOR_PODS, value: {{ .Values.network.doorPods | toJson | quote }} }
+            {{- if (.Values.network.nodeFence | default dict).calico }}
+            - { name: CELL_NODE_FENCE, value: calico }
+            {{- end }}
+            - { name: CELL_ORAS_IMAGE, value: {{ .Values.images.oras | quote }} }
+            - { name: CELL_BUILDCTL_IMAGE, value: {{ .Values.images.buildkit | quote }} }
+            - { name: CELL_NODE_IMAGE, value: {{ .Values.images.node | quote }} }
+            {{- if (.Values.keeps | default dict).storage }}
+            - { name: CELL_KEEP_DIR, value: /keeps }
+            {{- with (.Values.keeps | default dict).most }}
+            - { name: CELL_KEEP_MOST, value: {{ . | quote }} }
+            {{- end }}
+            {{- end }}
+            - { name: CELL_MIRRORS, value: {{ include "afk-cell.mirrors" . | quote }} }
+            {{- with (.Values.registries | default dict).codeartifact }}
+            - { name: CELL_REGISTRIES, value: {{ dict "codeartifact" . | toJson | quote }} }
+            {{- end }}
+            - { name: CELL_WILDCARD_SECRET, value: {{ .Values.wildcard.secret | quote }} }
+            - { name: CELL_WILDCARD_RESTART, value: {{ ternary (list "zot") (list) (and (not .Values.zot.certIssuer) (ne .Values.wildcard.secret "")) | toJson | quote }} }
+            {{- with .Values.environments }}
+            {{- if .domain }}
+            - { name: CELL_ENV_DOMAIN, value: {{ .domain | quote }} }
+            - { name: CELL_ENV_INGRESS, value: {{ .ingress | quote }} }
+            {{- if eq .ingress "gateway" }}
+            - { name: CELL_ENV_GATEWAY, value: {{ dict "name" .gateway.name "namespace" $.Release.Namespace | toJson | quote }} }
+            - name: CELL_ENV_INGRESS_PODS
+              value: {{ dict "namespace" "envoy-gateway-system" "labels" (dict "gateway.envoyproxy.io/owning-gateway-name" .gateway.name "gateway.envoyproxy.io/owning-gateway-namespace" $.Release.Namespace) | toJson | quote }}
+            {{- else }}
+            - { name: CELL_ENV_INGRESS_PODS, value: {{ .nginxPods | toJson | quote }} }
+            {{- end }}
+            - { name: CELL_DEPLOYER_ROLE, value: {{ include "afk-cell.deployerRole" $ | quote }} }
+            - { name: CELL_VCLUSTER_ROLE, value: {{ include "afk-cell.vclusterRole" $ | quote }} }
+            - { name: CELL_VCLUSTER_REPO, value: {{ .vcluster.repo | quote }} }
+            - { name: CELL_VCLUSTER_VERSION, value: {{ .vcluster.version | quote }} }
+            {{- end }}
+            {{- end }}
+            - { name: HOME, value: /tmp }
+          ports:
+            - { name: zot, containerPort: 8081 }
+            - { name: openbao, containerPort: 8200 }
+            - { name: trees, containerPort: 8082 }
+            - { name: runner, containerPort: 8083 }
+            - { name: push, containerPort: 8084 }
+            - { name: steps, containerPort: 8085 }
+            # The fence's placing webhook (AFK-1290), where it renders one.
+            - { name: place, containerPort: 8443 }
+          volumeMounts:
+            - { name: tools, mountPath: /tools, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            {{- if (.Values.keeps | default dict).storage }}
+            - { name: keeps, mountPath: /keeps }
+            {{- end }}
+            # The builder's sign-in for the cell's Zot: BuildKit takes it from its client, the agent's buildctl (AFK-814).
+            - { name: zot-builder, mountPath: /etc/zot-builder, readOnly: true }
+            # Its certificate, the fence's: absent where the fence renders no webhook.
+            - { name: placement-tls, mountPath: /placement-tls, readOnly: true }
+            {{- if (.Values.hub | default dict).caConfigMap }}
+            - { name: hub-ca, mountPath: /hub-ca, readOnly: true }
+            {{- end }}
+          securityContext:
+            {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            # helm, kubectl and buildctl run beside it for environments (AFK-814): agent.memory's source says how much.
+            requests: { cpu: 25m, memory: {{ .Values.agent.memory.limit }} }
+            limits: { memory: {{ .Values.agent.memory.limit }} }
+      volumes:
+        - name: tools
+          emptyDir: {}
+        - name: tmp
+          # Environments' trees, unpacked while they build and install.
+          emptyDir: { sizeLimit: {{ .Values.agent.tmp }} }
+        {{- if (.Values.keeps | default dict).storage }}
+        - name: keeps
+          persistentVolumeClaim: { claimName: afk-cell-keeps }
+        {{- end }}
+        - name: zot-builder
+          secret:
+            secretName: zot-builder
+            items: [{ key: config.json, path: config.json }]
+        - name: placement-tls
+          secret: { secretName: afk-cell-placement-tls, optional: true }
+        {{- with (.Values.hub | default dict).caConfigMap }}
+        - name: hub-ca
+          configMap:
+            name: {{ . }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: afk-cell-agent
+  ports:
+    - { name: zot, port: 8081, targetPort: zot }
+    - { name: openbao, port: 8200, targetPort: openbao }
+    - { name: trees, port: 8082, targetPort: trees }
+    - { name: runner, port: 8083, targetPort: runner }
+    - { name: push, port: 8084, targetPort: push }
+    - { name: steps, port: 8085, targetPort: steps }
+    - { name: place, port: 8443, targetPort: place }
+{{- end }}
+{{- end }}

@@ -1,0 +1,9 @@
+# The hub image's context is the afk repo, less what a build makes or a Mac keeps.
+.git
+node_modules
+.next
+**/node_modules
+**/.DS_Store
+*.db
+*.db-*
+coverage

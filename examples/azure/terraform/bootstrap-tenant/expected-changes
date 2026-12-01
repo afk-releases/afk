@@ -1,0 +1,3 @@
+# What a person's apply of this root may change at this commit: one
+# `<actions> <address>` line per resource change in the saved plan (no-ops and
+# reads left out). A plan with any other change applies nothing.

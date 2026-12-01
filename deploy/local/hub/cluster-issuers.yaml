@@ -1,0 +1,12 @@
+# The local sample's certificates (AFK-1427): one ClusterIssuer, `local`,
+# signing with the CA deploy/local/up.sh makes once, whose key it puts in
+# the Secret afk-local-ca in namespace cert-manager and nowhere else. The CA
+# may sign names under afk.localhost alone (its name constraints), so
+# trusting it in a browser trusts nothing else.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: local
+spec:
+  ca:
+    secretName: afk-local-ca

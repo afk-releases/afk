@@ -1,0 +1,18 @@
+{
+  "id": "4d317eaa-8fc5-4241-b096-3eadc15f7084",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "0001 Sections are ordered by filename, never by date",
+  "description": "",
+  "folder": "adr",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "Notes carry no reliable date — they are copied between machines and their mtimes lie.\nFilename order is the one ordering the writer can see and control, so it is the one\nthe digest uses. A note that wants to come first is renamed, not re-dated."
+}

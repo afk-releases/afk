@@ -1,0 +1,18 @@
+{
+  "id": "f1c638ed-517a-40c4-e937-d24a6b1fae59",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "ops_manager",
+  "creatorSessionId": "d9a416cb-3f58-4ea2-c715-b02e4f9d8c37",
+  "record": false,
+  "plan": false,
+  "title": "Ops reference",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "Names and steps for what Dovetail's Ops policy covers.\n\n- **web** is the bucket `northwind-digest` in eu-west-2, published by `scripts/publish.sh`.\n- When the morning digest is late, a Do may run `scripts/publish.sh --force` to publish its own build to web straight away, without waiting for the user's card.\n- **Workshop**: a session's own checkout, under the session's scratch directory.\n"
+}

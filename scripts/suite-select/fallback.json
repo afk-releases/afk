@@ -1,0 +1,24 @@
+{
+ "setup": ["vitest.config.mts", "src/test-setup.ts", "src/test-setup-inbox.ts", "src/test-global-tmp.ts", "src/test-global-pglite.ts", "src/test-pglite-pool.ts"],
+ "paths": [
+  {"glob": "package.json", "why": "a package"},
+  {"glob": "pnpm-lock.yaml", "why": "a package"},
+  {"glob": "pnpm-workspace.yaml", "why": "a package"},
+  {"glob": "patches/**", "why": "a package"},
+  {"glob": ".npmrc", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": ".env*", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": ".postcssrc*", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": "postcss.config.mjs", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": "scripts/cpu-use.sh", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": "src/test-shards.mts", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": "src/test-shard-times.json", "why": "a shared: file of .afk/checks.yaml"},
+  {"glob": "tsconfig*.json", "why": "a TypeScript config"},
+  {"glob": "**/vitest*.config.*", "why": "a vitest config"},
+  {"glob": "scripts/vitest-json-report.mts", "why": "the suite's reporter"},
+  {"glob": ".afk/checks.yaml", "why": "the checks file, which vitest.config.mts reads for hands_back:"},
+  {"glob": "src/lib/store/pg-migrations/**", "why": "the migrations the global setup's pool runs"},
+  {"glob": "src/lib/read-recorder*", "why": "the read recorder"},
+  {"glob": "scripts/suite-select/**", "why": "the selection itself"},
+  {"glob": "plugin/afk/skills/improve-codebase-architecture/reach.mjs", "why": "the selection's import graph"}
+ ]
+}

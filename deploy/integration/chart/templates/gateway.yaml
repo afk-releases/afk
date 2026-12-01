@@ -1,0 +1,200 @@
+# The slim cell's egress gateway (AFK-1507), as a real cell runs it (the
+# afk-cell chart's gateway.yaml and dns.yaml, ADR 0072): Envoy reading the
+# config the cell agent renders from its hub's orders, and CoreDNS answering
+# cluster names alone for its sessions' pods. So a fixture Do here reaches
+# its model through the gateway, which holds the Claude key, and its pod
+# holds only its gateway token, as in production.
+#
+# What it has in place of a real cell's: its credentials are the Secret
+# `afk-gateway-credentials`, which the hub beside it writes itself
+# (AFK_GATEWAY_SECRET, gateway/writer.ts), since neither has OpenBao or
+# External Secrets; and no cert-manager, so the agent mints the CA and its
+# inspected hosts' certificates itself (AFK-10161) into the Secrets
+# cert-manager would have written. One replica of each, inside the environment's
+# quota. Its sessions' pods are fenced to it as a real cell's are (AFK-1570):
+# the agent's sessions policy is synced out to the host namespace, where the
+# cell around it leaves the pods labelled afk.dev-squad.com/fence to that
+# policy alone, once that cell's fence admits an environment's own policies.
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-gateway
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-gateway }
+  ports:
+    - { name: proxy, port: 3128, targetPort: 3128 }
+    - { name: model, port: 8080, targetPort: 8080 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-gateway
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  {{- include "afk-integration.progressDeadline" . | nindent 2 }}
+  replicas: 1
+  selector:
+    matchLabels: { app: afk-gateway }
+  template:
+    metadata:
+      labels:
+        app: afk-gateway
+        {{- include "afk-integration.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsUser: 101
+        runAsGroup: 101
+        # Its credentials are a Secret volume at 0440: the group lets Envoy, as 101, read them.
+        fsGroup: 101
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      # In a Do's own environment (AFK-1562) it chains through the outer
+      # cell's gateway, whose inspected hosts present that gateway's CA: its
+      # upstream TLS trusts the system's roots and that CA, gathered here.
+      initContainers:
+        - name: upstream-ca
+          image: {{ .Values.images.envoy }}
+          command: [sh, -c, 'cat /etc/ssl/certs/ca-certificates.crt > /etc/afk/upstream/bundle.crt && printf "%s\n" "${AFK_GATEWAY_CA:-}" >> /etc/afk/upstream/bundle.crt']
+          env:
+            - { name: AFK_GATEWAY_CA, valueFrom: { secretKeyRef: { name: afk-egress, key: AFK_GATEWAY_CA, optional: true } } }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: upstream, mountPath: /etc/afk/upstream }
+      containers:
+        - name: envoy
+          image: {{ .Values.images.envoy }}
+          # Two workers, as a cell's gateway runs (AFK-6687), not one per core of its node.
+          args: [-c, /etc/afk/config/envoy.yaml, --log-level, warn, --drain-time-s, "15", --concurrency, "2"]
+          # The environment's own gateway token, which its CONNECTs to the
+          # outer gateway carry (AFK-1562): this container's alone, never a
+          # session's, and absent outside a Do's own environment. An
+          # environment variable, since Envoy reads a tunnel's headers from
+          # nothing else; the user granted the Secrets standard's exception (20 Oct 2026).
+          env:
+            - { name: AFK_EGRESS_AUTH, valueFrom: { secretKeyRef: { name: afk-egress, key: AFK_EGRESS_AUTH, optional: true } } }
+          ports:
+            - { name: proxy, containerPort: 3128 }
+            - { name: model, containerPort: 8080 }
+            - { name: health, containerPort: 9902 }
+            # Which config it serves (AFK-2972): the slim cell's agent asks before a session starts.
+            - { name: generation, containerPort: 9903 }
+          readinessProbe:
+            httpGet: { path: /ready, port: 9902 }
+            periodSeconds: 2
+            failureThreshold: 1
+          livenessProbe:
+            tcpSocket: { port: 9902 }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: {{ .Values.cell.gatewayMemoryLimit | quote }} }
+          securityContext:
+            {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: config, mountPath: /etc/afk/config, readOnly: true }
+            # The revocations, apart from the config (AFK-7821): never optional, so a running replica has them.
+            - { name: revoked, mountPath: /etc/afk/revoked, readOnly: true }
+            - { name: creds, mountPath: /etc/afk/creds, readOnly: true }
+            - { name: certs, mountPath: /etc/afk/certs, readOnly: true }
+            # The hour's credentials the agent trades each Roles Anywhere certificate for (AFK-3892).
+            - { name: sessions, mountPath: /etc/afk/sessions, readOnly: true }
+            - { name: upstream, mountPath: /etc/afk/upstream, readOnly: true }
+      volumes:
+        - name: upstream
+          emptyDir: { sizeLimit: 4Mi }
+        - name: config
+          configMap: { name: afk-gateway }
+        - name: revoked
+          configMap: { name: afk-gateway-revoked }
+        - name: creds
+          secret: { secretName: afk-gateway-credentials, optional: true, defaultMode: 0440 }
+        - name: certs
+          secret: { secretName: afk-gateway-certs, optional: true, defaultMode: 0440 }
+        - name: sessions
+          secret: { secretName: afk-gateway-sessions, optional: true, defaultMode: 0440 }
+---
+# The sessions' resolver (AFK-1065): the agent makes no session pod without
+# its address, once the cell runs a gateway.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+data:
+  Corefile: |
+{{ include "afk-integration.corefile" . | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-dns }
+  ports:
+    - { name: dns, port: 53, targetPort: 5353, protocol: UDP }
+    - { name: dns-tcp, port: 53, targetPort: 5353, protocol: TCP }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  {{- include "afk-integration.progressDeadline" . | nindent 2 }}
+  replicas: 1
+  selector:
+    matchLabels: { app: afk-dns }
+  template:
+    metadata:
+      labels:
+        app: afk-dns
+        {{- include "afk-integration.labels" . | nindent 8 }}
+      annotations:
+        afk.dev-squad.com/corefile: {{ include "afk-integration.corefile" . | sha256sum | trunc 16 | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: coredns
+          image: {{ .Values.images.coredns }}
+          args: [-conf, /etc/coredns/Corefile]
+          ports:
+            - { name: dns, containerPort: 5353, protocol: UDP }
+            - { name: dns-tcp, containerPort: 5353, protocol: TCP }
+          readinessProbe:
+            httpGet: { path: /ready, port: 8181 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          # CoreDNS's binary carries the file capability NET_BIND_SERVICE (AFK-1427).
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL], add: [NET_BIND_SERVICE] }
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: config, mountPath: /etc/coredns, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: afk-dns }

@@ -1,0 +1,24 @@
+apiVersion: v2
+name: afk-cell
+description: A cell of an AFK (AFK-811) — its agent, which dials out to its hub, its own Zot and BuildKit, and the clients it serves.
+type: application
+# Stamped where the chart is packaged, never written here (AFK-2563):
+# deploy/cell/version.sh, and the hub for a release. Nothing names this one.
+version: 0.0.0-unstamped
+annotations:
+  # The files the agent's image carries (cell-agent/Dockerfile), the
+  # agent's source. Each one's directory is counted towards the version,
+  # less its tests and fixtures (AFK-6076), so a file outside
+  # deploy/cell/chart and cell-agent/ adds its directory.
+  afk.dev-squad.com/ships: cell-agent/agent.mts cell-agent/templates.mts cell-agent/gateway.mts cell-agent/release-verify.mts cell-agent/forwarder-admission.mts cell-agent/webhook-path.mts
+  # Only for a hub from before AFK-7337, which packs a release's tree with
+  # the bundle (files/agent.br) where its chart names this, and copies the
+  # shipped files into files/ where it doesn't. The agent that stamps the
+  # image leaves the bundle out, so no chart carries the source either way;
+  # templates/agent.yaml never reads it.
+  afk.dev-squad.com/packs: agent.br
+  # The release image templates/agent.yaml runs the agent from (AFK-4677):
+  # built from cell-agent/Dockerfile, and stamped into values' agentImage by
+  # the agent that packages the chart. A chart packaged without it renders
+  # no agent (AFK-7337).
+  afk.dev-squad.com/image: agent

@@ -1,0 +1,316 @@
+{{- if not .Values.down }}
+# The cell's own namespace reaches its hub only through its door (AFK-811),
+# as its clients' namespaces do (the agent writes theirs): every address but
+# the hub's own ranges, plus the cluster's DNS, the cell's own namespaces and,
+# where the hub shares this cluster, the door's pods. Every pod but the
+# sessions' resolver (AFK-1065), which reaches only the cluster's DNS by its
+# own policy (dns.yaml), and the fenced BuildKit (AFK-1457), which reaches
+# only what its own policy, below, names.
+{{- if ne .Values.part "fence" }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-cell-egress
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions: [{ key: app, operator: NotIn, values: [afk-dns, buildkit-fenced] }]
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{ toJson .Values.network.denyCidrs }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - namespaceSelector: { matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }} } }
+    {{- with .Values.network.doorPods }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .namespace }} } }
+          podSelector:
+            matchLabels: {{- toYaml .labels | nindent 14 }}
+    {{- end }}
+    {{- /* The environments' own ingress (AFK-814): the cluster sends traffic for
+       its public IP straight to its pods, so the agent's health check of an
+       environment's URL needs them, as an environment's own pods do. */}}
+    {{- with .Values.environments }}
+    {{- if and .domain (eq .ingress "gateway") }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: {{ .gateway.name }}
+              gateway.envoyproxy.io/owning-gateway-namespace: {{ $.Release.Namespace }}
+    {{- else if and .domain .nginxPods }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ .nginxPods.namespace }} } }
+          podSelector:
+            matchLabels: {{- toYaml .nginxPods.labels | nindent 14 }}
+    {{- end }}
+    {{- end }}
+{{- with .Values.network.apiServerCidrs }}
+---
+# The cluster's own API server, for the agent alone (AFK-2146): on EKS its
+# private endpoints sit in the cluster's VPC, which denyCidrs keeps every
+# other pod here from, so the agent reaches them on 443 by this policy, and
+# nothing else of the VPC.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-cell-agent-api
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-cell-agent }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range . }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports: [{ port: 443, protocol: TCP }]
+{{- end }}
+{{- with .Values.network.endpointCidrs }}
+---
+# The cloud's own private endpoints, for the gateway alone (AFK-2148): on EKS
+# a closed network reaches Bedrock through an interface endpoint in a range of
+# the VPC that holds only endpoints, which denyCidrs keeps every other pod
+# here from, so the gateway reaches that range on 443 by this policy, and
+# nothing else of the VPC.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-cell-gateway-endpoints
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-gateway }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        {{- range . }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports: [{ port: 443, protocol: TCP }]
+{{- end }}
+---
+# The agent's forwarders carry the cell's certificate, so only what needs
+# them reaches them: the cell's Zot (sync), the cluster's External Secrets,
+# the cell's clients' delivery Jobs, their check pods, for the trees they
+# check (AFK-812), and their sessions' runners (AFK-639), and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-cell-agent }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: zot } }
+      ports: [{ port: 8081 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: external-secrets } }
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: delivery }
+      ports: [{ port: 8200 }]
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: checks }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: check }
+        # A toolchain build's pod (AFK-1070): its tree, as a check's.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: builds }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: build }
+        # A delivery's build pod (AFK-1195): the commit's tree.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: delivery }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: delivery-build }
+        {{- if (.Values.evals | default dict).runtimeClassName }}
+        # An eval's pod (AFK-4320): its tree, and its report back, as a check's.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-eval, afk.dev-squad.com/task: eval }
+        {{- end }}
+      ports: [{ port: 8082 }]
+    # Builds' pushes (AFK-1070): BuildKit pushes a build's images here, and
+    # the build's own pod reads back the digest it pushed, each with the
+    # build's own sign-in, which holds it to its own toolchain's repository.
+    # Nothing else reaches this port.
+    - from:
+        - podSelector: { matchLabels: { app: buildkit } }
+        - podSelector: { matchLabels: { app: buildkit-fenced } }
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: builds }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: build }
+      ports: [{ port: 8084 }]
+    # A fenced build's RUN steps (AFK-10183): the step forwarder, which admits
+    # a step only by its build's own step credential, from a pod of that
+    # build's client's fenced BuildKit. Nothing else reaches this port.
+    - from:
+        - podSelector: { matchLabels: { app: buildkit-fenced } }
+      ports: [{ port: 8085 }]
+    # A session's runner (AFK-639): its own routes, its boot and its git, the
+    # only way its pod reaches the hub.
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-session }
+      ports: [{ port: 8083 }]
+    {{- if or (not .Values.pool.placeByPolicy) (include "afk-cell.releaseKey" .) }}
+    # The fence's webhooks (AFK-1290, AFK-3764): the cluster's API server,
+    # which is no pod here, so from anywhere, or only from
+    # network.webhookSources where a cell names them, and the agent's own
+    # pods, whose probe of the port the Ops policy runs (AFK-10612). They hold
+    # nothing: they answer where a pod belongs and whether its afk images are
+    # signed, and only the API server's call places or admits one.
+    {{- with .Values.network.webhookSources }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+        - podSelector: { matchLabels: { app: afk-cell-agent } }
+      ports: [{ port: 8443 }]
+    {{- else }}
+    - ports: [{ port: 8443 }]
+    {{- end }}
+    {{- end }}
+---
+# BuildKit is reached by nothing but the cell's own namespace (and kubectl's
+# exec, which is the cluster's API, not the network), its clients'
+# toolchain builds' pods (AFK-1070), whose buildx drives it, and their
+# delivery builds' pods (AFK-1195), whose buildctl does.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkit
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: buildkit }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: builds }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: build }
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: delivery }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: delivery-build }
+{{- end }}
+{{- end }}
+{{- /* At the take-down (down, AFK-6763) down 1 keeps this one, whose
+targets are gone by then, so it denies the fenced BuildKit all egress until
+install.sh has removed what the agent made; down 2 drops it. */}}
+{{- if and (ne .Values.part "fence") (ne (int .Values.down) 2) (include "afk-cell.gateway" .) }}
+---
+# Each client's fenced BuildKit (AFK-1457, buildkit-fenced.yaml) takes builds
+# here only from the agent, which drives a check's `build:` images; the
+# policy the agent makes beside each (AFK-1532) lets in that one client's
+# toolchain builds' pods, and no other client's. Each reaches only the
+# agent's step forwarder (its RUN steps, each with its build's step
+# credential, never a gateway token: AFK-10183) and push forwarder, the
+# cell's resolver and the cell's Zot (its pulls, through Zot's mirrors),
+# never the gateway itself. So a RUN step that ignores its proxy fails
+# closed, as a session's does.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkit-fenced
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: buildkit-fenced }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: afk-cell-agent } }
+      ports: [{ port: 1234 }]
+  egress:
+    - to:
+        - podSelector: { matchLabels: { app: afk-dns } }
+      ports:
+        - { port: 5353, protocol: UDP }
+        - { port: 5353, protocol: TCP }
+    - to:
+        - podSelector: { matchLabels: { app: zot } }
+      ports: [{ port: 5000, protocol: TCP }]
+    - to:
+        - podSelector: { matchLabels: { app: afk-cell-agent } }
+      ports: [{ port: 8084, protocol: TCP }, { port: 8085, protocol: TCP }]
+{{- end }}
+{{- with (.Values.network.nodeFence | default dict) }}
+{{- if and .calico (eq $.Values.part "fence") (not $.Values.down) }}
+---
+# The node fence (AFK-6291): where the nodes' addresses are public and change
+# as a pool scales, no denyCidrs holds them, so every NetworkPolicy above
+# that reaches 0.0.0.0/0 would reach each node's kubelet. A Calico tier ahead
+# of the NetworkPolicies' own holds one policy for every pod of the cell's
+# namespaces: it refuses whatever the agent keeps in the set below, each
+# node's addresses and its tunnel's, and the API server's node-local address
+# on every port but the API's, then passes the rest on to the
+# NetworkPolicies, unchanged. Being Calico's, no NetworkPolicy widens it.
+apiVersion: crd.projectcalico.org/v1
+kind: Tier
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  order: 100
+---
+apiVersion: crd.projectcalico.org/v1
+kind: GlobalNetworkPolicy
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}.nodes
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  tier: afk-cell-{{ include "afk-cell.name" $ }}
+  order: 10
+  namespaceSelector: afk.dev-squad.com/cell == '{{ include "afk-cell.name" $ }}'
+  selector: all()
+  types: [Egress]
+  egress:
+    - action: Deny
+      destination:
+        namespaceSelector: kubernetes.io/metadata.name == '{{ $.Release.Namespace }}'
+        selector: afk.dev-squad.com/node-fence == '{{ include "afk-cell.name" $ }}'
+    {{- with .apiServer }}
+    - action: Deny
+      protocol: TCP
+      destination:
+        nets: [{{ .cidr }}]
+        notPorts: [{{ .port }}]
+    - action: Deny
+      protocol: UDP
+      destination:
+        nets: [{{ .cidr }}]
+    {{- end }}
+    - action: Pass
+---
+# The nodes' addresses, which the agent writes as the nodes change: made
+# empty here, so the agent changes this one set and makes none. The release
+# never names its nets, so an upgrade leaves the agent's as they are.
+apiVersion: crd.projectcalico.org/v1
+kind: NetworkSet
+metadata:
+  name: afk-cell-nodes
+  labels:
+    {{- include "afk-cell.labels" $ | nindent 4 }}
+    afk.dev-squad.com/node-fence: {{ include "afk-cell.name" $ }}
+spec: {}
+{{- end }}
+{{- end }}

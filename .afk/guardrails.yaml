@@ -1,0 +1,856 @@
+# afk's guardrail files (AFK-1004, ADR 0081): the code that fences afk's
+# sessions, and the code that decides whether a change to it is held. While a
+# product holds guardrail changes, a landing that changes any of these waits
+# for the Security lead's verdict under the product's Security standard
+# (AFK-2863). The lander reads main's copy of this file, never a
+# branch's, and this file is always held itself.
+#
+# Keep each entry to a file that is guardrail code and nothing else, so a
+# hold catches guardrail changes and nothing more. Guardrail code stays
+# self-contained: a helper it imports from an unlisted file isn't held, so
+# src/lib/guardrails/imports.test.ts fails on any unlisted module a listed
+# file imports at runtime unless imports.baseline.json says why it decides
+# nothing (AFK-2036). A chart template decides through the helpers it
+# includes, so src/lib/guardrails/helm-includes.test.ts fails on any helper a
+# listed template includes from an unlisted file unless
+# helm-includes.baseline.json says why it decides nothing (AFK-6918). And it
+# decides through the values defaults it reads, so
+# src/lib/guardrails/chart-values.test.ts fails on a default in a chart's
+# values.yaml unlike its pin in chart-values.pins.json, or a read neither
+# pinned nor named in chart-values.baseline.json (AFK-7748).
+# All three run from src/lib/guardrails/vitest.config.mts, a config on a
+# listed path that reads nothing of the root vitest.config.mts, and
+# src/lib/guardrails/guarded-run.test.ts beside them fails a branch whose
+# .afk/checks.yaml no longer runs that config whole on every landing
+# (AFK-9262).
+paths:
+  # The two files every check exits through (AFK-9262): each `run:` line ends
+  # with cpu-use.sh's `exit "$status"`, and every vitest check loads the json
+  # reporter into vitest's own process, so a change to either could pass every
+  # check, the guards included. The reporter imports nothing of the repo.
+  - scripts/cpu-use.sh
+  - scripts/vitest-json-report.mts
+  # What chooses the test files a landing's `suite` runs (AFK-11886, the
+  # Security standard's narrowing, AFK-11848): the script, the rule, the
+  # import graph it reuses, its fall-back list and its edges, and the read
+  # recorder, which holds the read map true in every app test file. The read
+  # map, scripts/suite-select/reads.json, is not one (AFK-11842, kept by
+  # AFK-11873): an entry missing fails a run, one removed meets rule 1.1.8
+  # (d)'s replay, and the whole suite runs at every release.
+  - scripts/suite-select/run.mts
+  - scripts/suite-select/select.mts
+  - scripts/suite-select/graph.mts
+  - scripts/suite-select/enforce.mts
+  - scripts/suite-select/fallback.json
+  - scripts/suite-select/edges.json
+  - plugin/afk/skills/improve-codebase-architecture/reach.mjs
+  - src/lib/read-recorder.mts
+  - src/lib/read-recorder-children.mts
+  - src/lib/read-recorder-preload.mjs
+  # How a session's CLI decides whether a call runs: permission mode,
+  # canUseTool, refusing hooks, the checkout guard.
+  - src/lib/guardrails/**
+  # The held changes' store: what a verdict may write over, and when (AFK-2863).
+  - src/lib/store/guardrail-holds.ts
+  # Whether this afk is a hub, which decides that its sessions run in cells,
+  # in full bypass behind the deny list (AFK-1008, sessionsInCells).
+  - src/lib/hub.ts
+  - src/lib/checkout-guard.ts
+  # Whether a bearer is a session's runner's, which every runner call lets a
+  # caller in by (AFK-2214).
+  - src/lib/runner-auth.ts
+  # Session pods and their Sandbox, check and build pods, each client's
+  # namespaces and network policies, what the cell agent forwards from a pod,
+  # and the cell's fences around them.
+  - cell-agent/templates.mts
+  # Whom the cell agent's build forwarders admit (AFK-10583): which step
+  # credentials are live and from which BuildKit pods' addresses, and the
+  # repository a build's push sign-in may push under. agent.mts only wires
+  # them up, and src/lib/guardrails/forwarder-admission.test.ts fails where
+  # one is declared again in an unlisted file.
+  - cell-agent/forwarder-admission.mts
+  # What keeps a repo's checks.yaml from setting AFK_CELL_ZOT_READ, the only
+  # thing between a landing's check and its client's Zot reader, which
+  # checkPod above mounts where it is set (AFK-6330, AFK-6365).
+  - src/lib/check-zot-read.ts
+  # Whether an afk image a cell admits, or the chart its agent upgrades to,
+  # is signed by the release key (AFK-3764).
+  - cell-agent/release-verify.mts
+  # Whether a fence delivery hands its cell the release key at all, and so
+  # whether the cell checks those signatures (AFK-3764, AFK-6787): the whole
+  # decision, which deploy/cell/install.sh's release_key only runs.
+  - deploy/cell/live-release-key.mts
+  - deploy/cell/chart/templates/network-policy.yaml
+  - deploy/cell/chart/templates/admission.yaml
+  # Sessions' own kubectl identities, their roles and the policy that holds
+  # them (AFK-1933): what they read and write on a cluster (AFK-2708).
+  - deploy/cell/chart/templates/sessions-kube.yaml
+  # What the cells' deliverer reads before the fence binds the state role in
+  # a namespace (AFK-8750): which literal a session would read there first,
+  # and the exact fields that hold only a Secret's name.
+  - deploy/cell/state-read.py
+  # The helpers the cell chart's listed templates decide through (AFK-6918):
+  # which pool a pod runs on and the policy that places it, container
+  # security, whether the cell runs a gateway and checks release signatures,
+  # which images are open to all, the sessions' resolver, and what the
+  # installation's proxy is trusted with. _helpers.tpl keeps names, labels
+  # and sizes.
+  - deploy/cell/chart/templates/_fence.tpl
+  # What the cell agent, its clients, environments' deployers and virtual
+  # clusters may do on the cluster: the cell's roles and their bindings
+  # (AFK-4968, AFK-6479).
+  - deploy/cell/chart/templates/rbac.yaml
+  # Where afk's server may send a product's token for an alert source a
+  # session sets: Grafana's base URL from the card, refused where it names
+  # or resolves to anywhere but the open web (AFK-2877).
+  - src/lib/alert-collectors/address.ts
+  # afk's base allow-list, and the egress gateway's configuration. What a
+  # product's own allow-list may hold and who writes it (AFK-1006): its rules,
+  # the proposal tools, the store's writes, and Reading CI's token.
+  - src/lib/gateway/base-list.ts
+  - src/lib/gateway/orders.ts
+  # A click op's driver (AFK-10220, the Security standard's *Click ops*): the
+  # platforms' hosts and the stand-in only a copy serves, what the driver is
+  # spawned without and whether it may start, the hosts its own gateway
+  # variant holds, and who may see and take its screen (AFK-10221).
+  - src/lib/click-op-platforms.ts
+  # The platforms a product or its client declares (AFK-11816): the kinds a
+  # declared host may be, where they are kept, which reach a click op's
+  # product and whether the declared-platforms switch admits them, and the
+  # tools that propose, change and remove them.
+  - src/lib/domain/click-op-platforms.ts
+  - src/lib/store/click-op-platforms.ts
+  - src/lib/click-op-declared.ts
+  - src/lib/tools/click-op-platforms.ts
+  - src/lib/click-op-plan.ts
+  - src/lib/click-op-egress.ts
+  - src/lib/click-op-screen.ts
+  # A device-code run's providers (AFK-10223): each one's sign-in command,
+  # the verification pages a link must name to be shown, and the hosts its
+  # run reaches; the entrypoint that checks the account before the script.
+  - src/lib/click-op-device.ts
+  - src/lib/gateway/launch.ts
+  # The keys each gateway credential is written under, and the record of
+  # what was written, which the orders name (moved from orders.ts, AFK-5217).
+  - src/lib/gateway/written.ts
+  - src/lib/gateway/allow-list.ts
+  # The credentials' variables an inspected host may put in, which the
+  # allow-list's rules check an entry against (moved from tools/egress.ts, AFK-8887).
+  - src/lib/gateway/credential-variables.ts
+  - src/lib/gateway/ci-token.ts
+  # Which session a pinned copy's driver token is put in for, and for how
+  # long: its holder alone, while the copy stands (AFK-3726).
+  - src/lib/gateway/copy-driver.ts
+  # Whose a copy is, for run_in_copy and put_in_copy alike: a copy the
+  # session holds, or one following its todo's branches (AFK-7610).
+  - src/lib/environments/copy-holder.ts
+  # The name of a Do's own do-<ref>, the one environment outside its copies
+  # that the holder check lets run_in_copy reach (AFK-7610).
+  - src/lib/environments/do-name.ts
+  # What put_in_copy may write: only into a copy, only the Secret and keys
+  # main's .afk/environment.yaml names under copy_secrets (AFK-7610).
+  - src/lib/environments/copy-secret.ts
+  # An installation's move between a Do's full copies (AFK-10068): a step
+  # only on a copy its caller holds, an archive only into another live copy
+  # of the same holder, kept opaque and capped on afk's side, and deleted
+  # with the holder's last copy.
+  - src/lib/environments/copy-moves.ts
+  # Who may call a declared tool, and on whose yes (AFK-9861): a step's jobs,
+  # the ops manager alone on a step only it may deliver to, afk's own job
+  # only on a staging place, the caller's job as the store records it, and
+  # the user's card for each ask argument.
+  - src/lib/tool-callers.ts
+  # Which staging place's driver token is minted, and put in for a product's
+  # journey replays alone: each staging step's place URL, while it stands
+  # (AFK-6584).
+  - src/lib/gateway/staging-driver.ts
+  # Which session a proof's read-only driver token is leased to and put in
+  # for, on which staging host, and when it lapses: a Do on afk's own product
+  # alone, for two hours or until its pod leaves Running (AFK-6794).
+  - src/lib/gateway/proof-driver.ts
+  - src/lib/tools/staging-reads.ts
+  # Which of afk's own todos a Kiro replay may copy onto staging's fixture
+  # board, and what of it: the title and body as filed, the acceptance
+  # criteria as they stood at its close, and the fixed preamble naming only
+  # the ref and a base commit's sha; and the one copy of afk's Verification
+  # standard, taken by its place on afk's product. Each is refused on another
+  # product, a security finding, the redaction rules, the public guard or
+  # gitleaks (AFK-9597, the replay terms of AFK-9607; AFK-11905, on AFK-11910
+  # and AFK-11933 as AFK-12388 corrects it).
+  - src/lib/tools/replay-copy.ts
+  # Where staging's board takes a fixture product's Verification standard:
+  # only afk's own, under the hub's standard seal over exactly its text, on a
+  # board whose store holds the fixture seed's stamp, written as that
+  # product's tech-lead-owned standard (AFK-11905).
+  - src/app/api/products/[id]/docs/verification-standard/route.ts
+  # Which session a proof's steps lease writes the GitHub fixture organization
+  # for, on which paths, with which permissions, and when its token is minted
+  # and written empty: the steps lease's holder alone, on the fixture writer
+  # App's owner organization alone, while the lease stands (AFK-9602).
+  - src/lib/gateway/fixture-writer.ts
+  - src/lib/connections/github-fixture-writer.ts
+  # What a client's read use lets every session of the client read through
+  # the gateway, with whose key, on which paths, and what the fence keeps
+  # from it; and how each GitHub host's sources join into one entry, each
+  # key on its own rules (AFK-9815).
+  - src/lib/gateway/read-entries.ts
+  - src/lib/gateway/read-token.ts
+  # Which session a staging cluster's read-only token is minted for and put
+  # in for, on which API host, against which CA, with which methods, and what
+  # the identity may read: afk's ops manager or a Do on afk's own product
+  # alone, for two hours or until its pod leaves Running (AFK-7223).
+  - src/lib/gateway/staging-cluster.ts
+  - src/lib/gateway/staging-mint.ts
+  - deploy/cluster-base/staging-reader.yaml
+  # Which session Azure's reader's hour is traded for and put in for, on
+  # Resource Manager's host, with which methods and paths: afk's ops manager
+  # alone, under the one subscription the hub names, for an hour or until its
+  # pod leaves Running, and whose tokens afk-hub may create (AFK-5537).
+  - src/lib/gateway/azure-reader.ts
+  - src/lib/tools/azure-reads.ts
+  - deploy/hub/chart/templates/azure-reader.yaml
+  # Which session AWS's spend reader is assumed for and what it reads: afk's
+  # ops manager alone, the one budget and the billing view the hub names, as
+  # figures the hub answers with, or the scope probe's held and code alone;
+  # the lifetime STS gave its credential, logged as a number alone; and
+  # whose tokens afk-hub may create (AFK-10846).
+  - src/lib/aws-reader.ts
+  - src/lib/tools/aws-spend.ts
+  # The record each request writes and the month's count the cap reads.
+  - src/lib/store/aws-reads.ts
+  - deploy/hub/chart/templates/aws-reader.yaml
+  # What the soak's restarter may do on a staging cluster: get, list, watch
+  # and patch afk-hub's Deployment by name, in namespace afk alone, and the
+  # can-i readings that prove it after each apply (AFK-5517, terms AFK-7899
+  # and AFK-7900).
+  - deploy/cluster-base/staging-restarter.yaml
+  - deploy/cluster-base/staging-restarter-check.sh
+  # afk's Terraform deliverer (AFK-7826): terraform-deliverer.yaml makes its
+  # namespace, account and token Secret; terraform-deliverer-role.yaml is its
+  # Role in each job namespace, where it may create Jobs that mount any Secret
+  # there and run as terraform or sandbox-runner, and get and delete Secrets;
+  # and terraform-deliverer-check.sh fails a hub-bundle delivery where it or
+  # the hub's server reaches more than hub.env names (AFK-10812).
+  - deploy/cluster-base/terraform-deliverer.yaml
+  - deploy/cluster-base/terraform-deliverer-role.yaml
+  - deploy/cluster-base/terraform-deliverer-check.sh
+  # The bundle's and the cells' deliverers, each with its namespace, account
+  # and token Secret, and bound to cluster-admin: a subject added to either
+  # binding takes cluster-admin (AFK-10812).
+  - deploy/cluster-base/deliverer.yaml
+  - deploy/cell/deliverer.yaml
+  # What the hub's deliverer may read of volumes (AFK-7984), and what afk-pg's
+  # disk reader may read of the kubelet: nodes/stats, never nodes/proxy
+  # (AFK-2740).
+  - deploy/cluster-base/hub-deliverer-volumes.yaml
+  - deploy/cluster-base/pg-disk-reader.yaml
+  # Whom afk's hub server mints a deliverer's token for, on which cluster and
+  # for how long (AFK-2443): afk-hub may create a token for each deliverer
+  # alone, by name, and the server refuses any context but its own.
+  - src/lib/delivery/minted.ts
+  - deploy/cluster-base/deliverer-minter.yaml
+  - deploy/hub/chart/templates/deliverer.yaml
+  # The hub chart's other RBAC, each apart from the workload it serves
+  # (AFK-10812): afk's server's own Roles, the hub root's job's (Secrets in
+  # the hub's namespace, and the sign-in app's Secret there), and the backup
+  # reader's, afk-pg's disk reader's, afk-home's snapshots' and the shells'
+  # namespace's.
+  - deploy/hub/chart/templates/server-rbac.yaml
+  - deploy/hub/chart/templates/terraform-job.yaml
+  - deploy/hub/chart/templates/backups-rbac.yaml
+  - deploy/hub/chart/templates/pg-disk-rbac.yaml
+  - deploy/hub/chart/templates/home-snapshots-rbac.yaml
+  - deploy/hub/chart/templates/shells-rbac.yaml
+  # The integration chart's RBAC, which every pinned copy and Do's own
+  # environment runs (AFK-10812): its server's Roles, and its cell agent's and
+  # agent-sandbox install hook's bindings to cluster-admin.
+  - deploy/integration/chart/templates/server-rbac.yaml
+  - deploy/integration/chart/templates/cell-rbac.yaml
+  - deploy/integration/chart/templates/agent-sandbox-rbac.yaml
+  # RBAC applied outside a chart (AFK-10812): the restore drill's read binding
+  # for the ops manager's identity, the import pod's Roles, a session
+  # identity's read binding where it writes, a kind copy's Role, the
+  # example bootstrap job's Roles, and the local sample's Calico, whose
+  # ClusterRoles let calico-node and kube-controllers read every pod and
+  # NetworkPolicy they enforce (AFK-10529).
+  - deploy/hub/restore-drill-rbac.yaml
+  - deploy/hub/import-rbac.sh
+  - deploy/cell/sessions-kube-read.sh
+  - deploy/copy/kind/namespace.yaml
+  - examples/azure/terraform/bootstrap/job/setup-rbac.sh
+  - deploy/local/calico.yaml
+  # Cloud grants of cluster access in afk's Terraform (AFK-11115), which
+  # rbac-listed.test.ts finds beside Kubernetes RBAC: the EKS module's access
+  # entries and access policies, each AWS example root's admins with EKS's
+  # cluster admin policy, and the Azure tenant bootstrap module, where every
+  # resource is a grant (the deployment identity's roles and the condition on
+  # what it may assign, the admins' AKS RBAC Cluster Admin, Graph's app
+  # roles, the Deny on outside issuers).
+  - deploy/terraform/modules/eks-cluster/access.tf
+  - examples/aws/terraform/hub/access.tf
+  - examples/aws/terraform/cell/access.tf
+  - deploy/terraform/modules/hub-bootstrap-tenant/**
+  # What a fence delivery proves the cell's agent is refused (AFK-811): its
+  # real creates of RoleBindings as the agent and its server dry runs, each
+  # expected refused, beside its other checks (AFK-10812).
+  - deploy/cell/check.sh
+  # Which session a throwaway's hosts are routed for, inspected against which
+  # CA with which bearer, and when they close: its holder alone, while the
+  # group stands (AFK-3162).
+  - src/lib/gateway/throwaway-routes.ts
+  # Which cell's subject afk's server asks the installation's CA to issue for
+  # a gateway's IAM Roles Anywhere certificate (AFK-2634). OpenBao's PKI role
+  # issues only the subject the JWT's cell names; this decides the cell.
+  - src/lib/gateway/roles-anywhere-pki.ts
+  # The certificate afk's server holds for its own Check calls, `cell:hub`
+  # (AFK-2634), kept in memory and written only for Check's own turn.
+  - src/lib/roles-anywhere-held.ts
+  - src/lib/store/egress.ts
+  - src/lib/tools/egress.ts
+  - cell-agent/gateway.mts
+  - deploy/cell/chart/templates/gateway.yaml
+  # The sessions' resolver, which forwards no outside name (AFK-1065).
+  - deploy/cell/chart/templates/dns.yaml
+  # Checks' and builds' way out (AFK-1457): the fenced BuildKit their
+  # unreviewed builds run in, and its policy (network-policy.yaml, above);
+  # the builder's proxy and CA setup; and the agent's choice of BuildKit and
+  # its DNS (templates.mts, above).
+  - deploy/cell/chart/templates/buildkit-fenced.yaml
+  - images/builder/gateway.mts
+  # A throwaway cloud's fence (AFK-3162, the Security standard's *Throwaway
+  # clouds*): where branch Terraform acts as the sandbox runner. The refusals
+  # before init, the Job's identity, token life and proxy, the executor's
+  # spend stop, provider checks, Consumption refusal and the Do's role, and
+  # the sandbox's egress proxy, mirror and NetworkPolicy.
+  - src/lib/delivery/throwaway-checks.ts
+  - src/lib/delivery/throwaway-job.ts
+  - deploy/terraform/job/throwaway.sh
+  - deploy/terraform/job/token-server.py
+  - deploy/cluster-base/sandbox-egress.yaml
+  # The kill switch (AFK-1062): what stops the whole line, its record, its
+  # Admin's route and the board-down command. A change that weakens it waits
+  # for an approver as the gateway does.
+  - src/lib/kill-switch.ts
+  # Whether the switch is engaged, read below it by what refuses under it (AFK-5217).
+  - src/lib/kill-switch-engaged.ts
+  - src/lib/kill-switch-refused.ts
+  # Which cells its stop has reached, what its gateway step waits on (AFK-3229).
+  - src/lib/kill-switch-reach.ts
+  # The local research turns the switch aborts, apart from the research it refuses (AFK-5214).
+  - src/lib/research/running.ts
+  - src/lib/store/kill-switch.ts
+  - src/app/api/kill-switch/route.ts
+  - scripts/kill-switch.mts
+  # The refusal that keeps machines off the kill switch and cell routes
+  # (AFK-2036), and whether the gate took a caller for a machine (AFK-2214).
+  - src/lib/cells/http.ts
+  - src/lib/dial-out/machine.ts
+  # Who an act is recorded as: the kill switch, the grants, the SIEM's
+  # settings and a single-use grant record their person by it (AFK-2214).
+  - src/lib/actor.ts
+  # Delivery gates: who may deliver, a chain step's gates, how a commit counts
+  # as verified, and the roles' past verdicts they read (AFK-1002, AFK-1751).
+  - src/lib/delivery/gate.ts
+  # What a `deliver:` or `rollback:` line allows, which the gate trusts,
+  # parsed in a leaf of its own so reading a policy loads none of the gate
+  # (AFK-2036, AFK-11079).
+  - src/lib/delivery/delivery-lines.ts
+  # A role's verdict on a delivery's change set in place of the user's card
+  # (AFK-9443): who is asked, what a verdict lets go, and the store it binds
+  # to by digest. A Terraform change set's lines, which that digest hashes
+  # with the version, are written by terraform.ts, and a target's config
+  # lines, by key and hash, by config.ts (AFK-10963).
+  - src/lib/delivery/verdict-holds.ts
+  - src/lib/store/delivery-verdicts.ts
+  - src/lib/delivery/terraform.ts
+  - src/lib/delivery/config.ts
+  # Which stored card's Accept a call takes and which it voids (AFK-3074).
+  - src/lib/card-match.ts
+  # Who asks as one (AFK-2784): whose stored card a call takes, and whose card holds a target against whom.
+  - src/lib/asker.ts
+  # Which job the gate reads as afk's own rollback and which as its promotion, and whether a line names afk (AFK-9440).
+  - src/lib/afk-jobs.ts
+  # Who holds a delivery target, which the evaluate phase refuses beside (AFK-2554).
+  - src/lib/target-holds.ts
+  # Which of a todo's waits is its live one, which target-holds reads for a delivery wait (AFK-2599).
+  - src/lib/live-condition.ts
+  # The Ops policy's promotion windows the chain and a shared cluster deliver
+  # inside, and the measured targets gate a step opts into (AFK-2036).
+  - src/lib/delivery/window.ts
+  - src/lib/delivery/targets-gate.ts
+  # Whether a route's readings are within target, the targets gate's verdict (AFK-2214).
+  - src/lib/route-judge.ts
+  # The record read the gate judges a release-branch repo's delivery by (AFK-1495).
+  - src/lib/delivery/reviewed-main.ts
+  - src/lib/delivery/chain.ts
+  # What a chain step's gates read of the store, and Releases' batch of it,
+  # each answer the store's own for the same call (AFK-10890).
+  - src/lib/delivery/chain-reads.ts
+  # A target's repo, the one rule the gate, the holds and the chain read it by (AFK-2827, AFK-8853).
+  - src/lib/delivery/target-repo.ts
+  - src/lib/delivery/verdicts.ts
+  - src/lib/delivery/verified.ts
+  # The range gate's deciding code: whether a release Verify's review covers
+  # a range, the gate's line, and the store read it judges (AFK-2006).
+  - src/lib/delivery/range-gate.ts
+  - src/lib/store/range-cover.ts
+  # A shared cluster's gate: the chains of the products a target hosts (AFK-1141).
+  - src/lib/delivery/hosted.ts
+  # Production's journey gates: which journeys a version must have accepted
+  # and replayed, and what counts as either (AFK-1867).
+  - src/lib/delivery/journeys-gates.ts
+  # Which staging step a production step follows, and what a candidate's
+  # rounds there come to, which journeys-replayed reads after a staging step
+  # (AFK-5510).
+  - src/lib/delivery/staging.ts
+  - src/lib/delivery/rounds.ts
+  # The soak's lines after a place with a soak: line of its own: its floor,
+  # counts and readings, and what holds each (AFK-5515).
+  - src/lib/delivery/soak.ts
+  # Which of the soak's readings and time a place's maintenance windows set
+  # aside (AFK-12236).
+  - src/lib/delivery/soak-windows.ts
+  # The gates on what the ops manager read before a confirming call: alert
+  # groups reading bad, and an eval in a fence's cell (AFK-9442).
+  - src/lib/delivery/alert-gates.ts
+  # The whole check's gate on a production step: the commits a version runs,
+  # which of a check's runs meet it, and what each reads as (AFK-11878).
+  - src/lib/delivery/release-check.ts
+  - src/lib/delivery/release-check-lines.ts
+  # Which stored Delivery's Accept afk spends on a promotion's confirming
+  # call (AFK-11137): it refuses Proof session's Accept, one 7 days old or
+  # more, one with a delivery to the target since, and one whose target's
+  # `deliver:` line has changed (Limits › Card answers).
+  - src/lib/delivery/accepted-items.ts
+  # Whether a production fence delivery waits for staging's fence to have
+  # run the same chart (fenceWaitsForStaging, AFK-11285), and the chart an
+  # install script's output says it rendered, which that wait compares.
+  - src/lib/delivery/afk-holds.ts
+  - src/lib/delivery/rendered-chart.ts
+  # A stored card's Accept, claimed by the call that took it and spent only
+  # in the transaction of the write it licensed (AFK-2452).
+  - src/lib/card-claims.ts
+  # The delivery tool's run: the reasons a person's Accept must cover beyond
+  # gate.ts's (personsReasonsNow), and the confirming call, which refuses,
+  # holds or spends a card's Accept.
+  - src/lib/delivery/deliver.ts
+  # The accepted Ops policy's block parsed into the rules the gate enforces:
+  # which jobs a `deliver:` line names for a target, and its `ask`.
+  - src/lib/ops-schedule.ts
+  # The store's contracting steps a version would skip, read by git: the
+  # decider for a hub delivery's `store` lines and afk's own prepare.
+  - src/lib/delivery/store-steps.ts
+  # A target's declaration parsed: the delivery secret or minted deliverer
+  # it reaches, and its kind's settings, as its accepted card set them.
+  - src/lib/delivery/targets.ts
+  # How a change set's lines read, which the user's card shows and its
+  # Accept binds to, and where a target's source and a pin's commit are,
+  # which the gate reads.
+  - src/lib/delivery/change-set.ts
+  - src/lib/delivery/source.ts
+  # The target adapters and the helpers that build their change-set items
+  # (AFK-12544): every item is the marking gate.ts reads, `destructive` set
+  # here (a Helm drop, a signing drop, a migration, a node-rolling Terraform
+  # update) and the Delivery dangers read from an item's adapter, what,
+  # where and detail lines (a workload's image, a vercel.json header or
+  # route, a project's reach). An item dropped or reworded leaves the
+  # Delivery the user accepts.
+  - src/lib/delivery/helm.ts
+  - src/lib/delivery/install-output.ts
+  - src/lib/delivery/kubernetes.ts
+  - src/lib/delivery/kubectl-diff.ts
+  - src/lib/delivery/beyond-workload.ts
+  - src/lib/delivery/terraform-job.ts
+  - src/lib/delivery/terraform-device.ts
+  - src/lib/delivery/vercel.ts
+  - src/lib/delivery/app-store.ts
+  - src/lib/delivery/publish.ts
+  # Which journeys a todo's Journey: lines name, which judges whether a
+  # landed todo changed a journey since its acceptance, and which replays
+  # count for a version (AFK-1867).
+  - src/lib/journey-lines.ts
+  - src/lib/store/journey-replays.ts
+  # What changed a journey, which production's journeys-accepted, the
+  # lander's forced checks and the recorder all decide by, and which
+  # reported test is a journey's, which decides its result at landing
+  # (AFK-3754).
+  - src/lib/journey-changes.ts
+  - src/lib/journey-test.ts
+  # Which journeys and still a Do's todo owes before it lands, and what
+  # counts as their Accept, which the lander's Accepts gate decides by
+  # (AFK-5505).
+  - src/lib/todo-accepts.ts
+  # What holds a landing, and who may release it: the lander and land, the
+  # Guardrail approvers' gate (ADR 0079) and the held setting that turns the
+  # hold off.
+  - src/lib/lander.ts
+  # Who a git of record's credential on another host reaches (AFK-2635,
+  # AFK-9811): the remotes a land use names, a token only over HTTPS, the
+  # host checked before every call, and the pinned host key as the only one
+  # ssh trusts.
+  - src/lib/git-hosts.ts
+  # Which route reads or pushes a repo that holds its push (AFK-7571,
+  # AFK-7640).
+  - src/lib/push-route.ts
+  # The fence that keeps afk's App and a client's git connections off
+  # another client's repos (AFK-7629), moved out of push-route.ts so every
+  # use of a connection asks it too (AFK-9811).
+  - src/lib/fence.ts
+  # Which of a client's git connections a product's repo lands and clones
+  # through: its own land and import uses and those serving every product
+  # of its client, and never before Another host's entries moved (AFK-9811).
+  - src/lib/connections/land-routes.ts
+  # Which client an Another host entry's credential becomes a connection of,
+  # and which land uses route that client's repos through it (AFK-9811).
+  - src/lib/connections/host-move.ts
+  # A deploy key's host key: the one known_hosts line pinned, only where a
+  # fresh scan still shows the key its Admin confirmed, and a loopback host
+  # only for an Admin at All clients' fixture (AFK-9811).
+  - src/lib/connections/deploy-key.ts
+  # Whether afk may send a client's credential to a git host at all
+  # (AFK-9808's term 4, AFK-9972): no loopback, private, link-local or
+  # cluster address, the address pinned, and a proxied hub's rule.
+  - src/lib/connections/host-check.ts
+  # Which repos afk's GitHub App writes for a client: an installation's land
+  # uses, held to the fence, and the installations a client holds for
+  # import, Reading CI and publish targets (AFK-9812).
+  - src/lib/connections/app-routes.ts
+  # Which client each installation of afk's GitHub App became a connection
+  # of at the move, and which repos its land uses name (AFK-9812).
+  - src/lib/connections/app-move.ts
+  # Give to a client… and Land through it on an installation of afk's App:
+  # whose installation, product and repo each may name (AFK-9812).
+  - src/lib/connections/app-claims.ts
+  # A client's Admin claiming an installation of afk's App: only through
+  # GitHub's checked flow, and never one another client holds (AFK-9808's
+  # term 3, AFK-9812).
+  - src/lib/connections/github-app.ts
+  - src/lib/connections/github-binding.ts
+  # Which repos a client's connection to an installation of one of afk's
+  # Apps reaches once two are folded into one: the union of each one's bind
+  # (AFK-11556).
+  - src/lib/connections/same-installation.ts
+  # What a check may hand back to land on main without a branch, and how it
+  # is read (AFK-2564): the globs it owns, and nothing outside them.
+  - src/lib/hand-back.ts
+  # What a cell's record run hands back to the hub (AFK-3519): a token bound
+  # to one run in one cell, once, its cap, and only plain files inside that
+  # run's own directory.
+  - src/lib/cells/recording.ts
+  # What a cell keeps of a check's setup for later checks (AFK-4099): the
+  # inputs its key is read from, and that a landing's staged copy is
+  # published only once that landing has landed.
+  - src/lib/cells/keeps.ts
+  # How a recording's bundle is kept and unpacked, from a cell's record pod
+  # or a Mac job's composed folder (AFK-3651): its cap in bytes and files,
+  # and only plain files inside the run's own directory.
+  - src/lib/recording-bundle.ts
+  # The lander's own checks on every landing (AFK-1146): what the secret scan
+  # reads (and a public repo's guard, its names and its private identifiers,
+  # AFK-1197), and the findings reviewers weigh.
+  - src/lib/public-guard.ts
+  # The globs both it and hand-back.ts read paths by (AFK-8351), a leaf so a
+  # test that loads hand-back.ts loads nothing of the store.
+  - src/lib/path-match.ts
+  # What afk's export of the store publishes (exportedSelection) and the
+  # header naming each document, which the public guard reads to skip a
+  # private sibling's copy of a document the public export carries (AFK-4676).
+  - src/lib/docs-export.ts
+  - src/lib/landing-findings.ts
+  # The shape finding (AFK-2430): what a landing adds to what the product
+  # runs, and which relationships' evidence it touches.
+  - src/lib/landing-shape.ts
+  # The change each of them reads, both sides of a rename (AFK-2557).
+  - src/lib/landing-change.ts
+  # What that scan allows: main's copy is the only allowlist.
+  - .gitleaks.toml
+  # What a public repo publishes on purpose, past its guard's identifiers
+  # (AFK-1197): main's copy is the only allowlist.
+  - .afk/published
+  - src/lib/tools/land.ts
+  # Which product and namespace a session may push to on afk's remote, and
+  # the git route's grant of it (AFK-2214, AFK-2257); and the pre-receive
+  # hook that holds a push to that namespace, its write into each bare repo
+  # and the environment it reads it from (AFK-2257).
+  - src/lib/push-scope.ts
+  - src/lib/push-hook.ts
+  # The DCO gate land meets on a repo certified to DCO 1.1: whether the
+  # todo's owner has certified the landing, read from their card (AFK-2036).
+  - src/lib/dco.ts
+  # The subject cap land and askVerify refuse a branch on (AFK-2218): a
+  # commit's first line, counted in characters, against 72.
+  - src/lib/commit-subject.ts
+  # Whether a subject is written as a command, which askVerify refuses where
+  # main's .afk/commits.yaml declares `subject_form: statement` (AFK-4572):
+  # the rubric, the reading of the answer, and failing open.
+  - src/lib/subject-form.ts
+  # Whether a line a Do's sessions added to a document runs ahead of the hub,
+  # which askVerify refuses on afk's own repo on a hub (AFK-10308): which
+  # repos it reads, the lines it reads, the rubric, the reading of the
+  # answer, and failing open.
+  - src/lib/doc-hub-ahead.ts
+  # The Verify gate the lander meets for a Do's landing: the patch-id of a
+  # branch's change from where it leaves main, and whether a pass on that
+  # todo and repo matches it (AFK-1746, AFK-2006). And which of a repo's
+  # checks gate a landing: the `on` default and the filter (AFK-2006).
+  - src/lib/verify-gate.ts
+  # Which branch is a repo's main, which the gate takes a pass's base from:
+  # the one decider every reader of main imports (AFK-2617).
+  - src/lib/main-ref.ts
+  - src/lib/store/verify-passes.ts
+  # What a merge on GitHub put on main, against the commits afk checked
+  # (AFK-10411): only a checked landing's commits are recorded as afk's, by
+  # patch-id, parent and tree, and anything else is a merge afk didn't land.
+  - src/lib/pull-requests/judge.ts
+  # What afk may push over on its pull request without the Do and its Verify
+  # (AFK-10412): only GitHub's Update branch, one clean merge of main onto
+  # afk's head; any other commit there is a person's, which a push must carry
+  # by patch-id before afk pushes over it.
+  - src/lib/pull-requests/theirs.ts
+  # What a ruling binds a Verify to: read from the recorded answer to the
+  # question the asker named, never its words (AFK-2104).
+  - src/lib/verify-rulings.ts
+  # The shape gate a Do's Verify can't pass past (AFK-2430): a change the
+  # accepted Architecture doesn't account for, or a relationship it touches
+  # unconsulted, and the person's ruling that lifts it.
+  - src/lib/shape-gate.ts
+  # What the gate counts and reads: the shape reading's items, and the keys
+  # the Architecture cites.
+  - src/lib/shape.ts
+  - src/lib/architecture.ts
+  - src/lib/landing-checks.ts
+  # What fails a landing that drops a complete journey, and which journeys'
+  # fast checks run whatever their paths (AFK-1852).
+  - src/lib/journeys-gate.ts
+  - src/lib/approvals.ts
+  - src/lib/card-groups.ts
+  # Which of a session's update_repo changes loosen a repo's guards, and so
+  # wait on a Guardrail approver's card (AFK-2003).
+  - src/lib/repo-guards.ts
+  - src/lib/held-settings.ts
+  # What keeps the SIEM's view of the line (AFK-1061): what the export
+  # sends, to whom, and what its writers queue. A change that quietly stops
+  # sending a kind of record blinds it as turning the setting off does.
+  - src/lib/siem-export.ts
+  - src/lib/siem-route.ts
+  - src/lib/store/siem.ts
+  # What afk's health metrics send out, and where (AFK-2223): the sender, its
+  # setting's route, the attribute list every point is held to, and the
+  # store's counts it reads. One endpoint takes the whole installation's
+  # figures, so a change that lets an attribute carry content leaks across
+  # clients as a sink's destination change would.
+  - src/lib/health-metrics.ts
+  # Its clock, which hands the sender the redaction rules and the queue
+  # reader (moved out of health-metrics.ts, AFK-6048).
+  - src/lib/health-metrics-clock.ts
+  - src/lib/metric-attributes.ts
+  - src/lib/metrics-export-route.ts
+  - src/lib/store/health-counts.ts
+  # What keeps secrets out of transcripts (AFK-994, AFK-1064): the patterns
+  # and the exact matching, redactJsonl's walk of the CLI's own log, and the
+  # secrets a read of history matches exactly. A change that loosens a
+  # pattern or drops a source puts secrets in history and the hub's CLI log.
+  # redaction-mark.ts only formats placeholders, and stays out.
+  - src/lib/redaction.ts
+  - src/lib/redaction-rules.ts
+  # What keeps the hub's log to afk's own sessions, and secrets and People
+  # out of what read_hub_log returns (AFK-4064, on AFK-4102's terms): the
+  # product gate, and redaction, masking and the filter after them, failing
+  # closed. A change that loosens either hands every client's work, or a
+  # person's sign-in, to a session.
+  - src/lib/hub-log.ts
+  - src/lib/tools/hub-log.ts
+  # The same for a cell's logs, events and pods through read_cell (AFK-7221,
+  # on AFK-7189's terms): the product gate, and redaction, People masking
+  # and the filter on what the cell's agent answers, failing closed. The
+  # cell's own half, the pod reduction and the masking of other clients'
+  # names, is in cell-agent/templates.mts, held above.
+  - src/lib/cell-read.ts
+  - src/lib/tools/cell-read.ts
+  # Who is let in at all (AFK-1284): the sign-in gate and what a runner token
+  # reaches (runnerReaches), a person's ID token, roles and the route
+  # manifest with the scopes it checks at, query_history's roles and grants,
+  # a session's pipes on the side port and which cell may speak for it, and
+  # the hub door's routes, certificates and SecurityPolicy. And afk's own
+  # sign-in routes, once a hub signs people in itself (AFK-1210).
+  - src/proxy.ts
+  - src/lib/sign-in.ts
+  # Proof session (AFK-9601): which board has the fixture identity a proof's
+  # steps answer as, the identity no sign-in maps, and the header its pressing
+  # session's ref rides on to a route.
+  - src/lib/proof-session.ts
+  # What Proof session may answer of an item held live (proofSessionMay) and
+  # of a stored item (proofSessionRefusal): for an item with no approver
+  # group, where cardVote never runs, the only fence on a proof's steps
+  # since PROOF_SESSION_LIFTS takes these routes in (AFK-11915).
+  - src/app/api/sessions/[id]/permission/route.ts
+  - src/app/api/questions/[id]/answer/route.ts
+  # What a person's pick on a stored card counts as (answerStoredCard,
+  # AFK-12544): only the card's own option labels, one unless it is
+  # multi-select, and an approval card's Accept read from them for cardVote.
+  - src/lib/stored-card-answers.ts
+  # A server's own warm-up at its gate (AFK-4636): its in-memory key, and
+  # the method, routes and loopback hop it is admitted on.
+  - src/lib/warm-up-key.ts
+  - src/lib/id-token.ts
+  - src/app/api/auth/**
+  - src/lib/own-sign-in.ts
+  - src/lib/route-manifest.ts
+  - src/lib/scope-of.ts
+  # How the proxy lets an environment's driver token in (AFK-2036).
+  - src/lib/gateway/environment-driver.ts
+  # Who holds which role where, who counts as a Guardrail approver (groupsAt,
+  # reaches) and what a person sees (sightIn); and the sight a request carries
+  # to the routes, and the refusal they answer with (AFK-2036).
+  - src/lib/roles.ts
+  # Who a hub's chart names Admin at All clients, which roles.ts reads (AFK-2258).
+  - src/lib/hub-admins.ts
+  # Which person a hub's verified sign-in becomes and the groups it records,
+  # and the link codes only a chart Admin may redeem (AFK-2461).
+  - src/lib/hub-sign-in.ts
+  # How long the role world, a sign-in's link codes and a route's scope the
+  # gate reads stand once read: until a table they read is written (AFK-3913).
+  - src/lib/gate-kept.ts
+  - src/lib/access.ts
+  # The sight a request carries, read off its headers, which access.ts re-exports (AFK-6495).
+  - src/lib/sight-header.ts
+  - k8s/afk-pg/history-grants.sql
+  - k8s/afk-pg/history-roles.sql
+  - src/lib/runner-pipes.ts
+  - src/lib/cells/runner-in-cell.ts
+  - deploy/hub/chart/templates/door.yaml
+  # The helpers door.yaml and network-policy.yaml decide through (AFK-6918):
+  # whether the door's load balancer faces the internet and its source
+  # ranges, its access log and port, and the API server's egress rule.
+  - deploy/hub/chart/templates/_fence.tpl
+  # A door's access log sent to afk's server (AFK-4641, the clause of AFK-4629
+  # and AFK-4871): the listener that caps, reads through its fixed table and
+  # keeps hourly counts alone; the table reader and the software-or-person
+  # rule it decides through; and the NetworkPolicy that admits the door's
+  # pods alone to its port.
+  - src/lib/door-log.ts
+  - src/lib/wire-read.ts
+  - src/lib/automated.ts
+  - deploy/hub/chart/templates/network-policy.yaml
+  # Zot's gate (AFK-8361): who may write to the hub's Zot. Zot listens on
+  # loopback alone, and its gate passes a port-forward whole and gives any
+  # other source, the nodes network-policy.yaml admits included, reads alone.
+  - deploy/hub/chart/templates/zot.yaml
+  # The rest of who is let in, and what they reach (AFK-1371): the design
+  # origin's signed links and the rules it serves a design by; a cell's and a
+  # Mac's tokens, and how each joins and is looked up at the gate; what a
+  # client's grants and its "Keep products apart" switch open, the record they
+  # are read from, and the routes that give and revoke a grant; and a pod's
+  # proxy token for its cell's egress gateway, and its revocation.
+  - src/lib/design-links.ts
+  - src/lib/design-origin.ts
+  - src/lib/cells/tokens.ts
+  - src/lib/cells/joining.ts
+  - src/lib/mac-service/tokens.ts
+  - src/lib/mac-service/joining.ts
+  # The one door a Do's own environment's Mac agent reaches through its host's
+  # forward, which the hub picks from the job, and the cell's pipe it answers
+  # (AFK-1683, on Laurence's card of 25 Oct 2026).
+  - src/lib/mac-service/env-agent.ts
+  # Which client's sessions a till or printer serves (AFK-4143): who may lease,
+  # see and act on a device in one hub's pool of every client's Macs.
+  - src/lib/mac-service/device-clients.ts
+  # A Mac host's own fences (AFK-1005): the root helper that makes and
+  # deletes lease users and their pf anchors, the setup that installs it with
+  # the agent's sudoers line and the roles it takes, and the agent, which
+  # decides what runs as whom.
+  - mac-agent/helper.mts
+  - scripts/setup-mac-host.sh
+  # What root runs every ten minutes to move those parts to the hub's commit,
+  # from the git of record, forward only (AFK-2892).
+  - scripts/mac-host-upkeep.sh
+  - mac-agent/agent.mts
+  # The hub's side of the same fence (AFK-9550): a Mac that isn't a board's
+  # own and has no lease users is placed no build, test, agent or simulator job.
+  - src/lib/mac-service/placement.ts
+  # What the agent runs as a lease user: its Appium and its web inspector (AFK-1762).
+  - mac-agent/lease-run.mts
+  # What locks the auto-logged-in console the moment afk-console logs in (AFK-1821).
+  - mac-agent/console-lock.swift
+  # What runs a VM host's builds in throwaway VMs, the seam between the agent and Tart (AFK-1682).
+  - mac-agent/vm-runner.mts
+  # The token scheme both of those bind (AFK-1095).
+  - src/lib/dial-out/identity.ts
+  - src/lib/reach.ts
+  - src/lib/history/reach.ts
+  - src/lib/store/reach.ts
+  # What a person's pages say of work on products they hold no role on: cut
+  # to a count, never named (AFK-1131, AFK-1269), and whether a person sees
+  # a product at all, and in what role (seesProduct, roleIn).
+  - src/lib/ref-sight.ts
+  - src/lib/sight.ts
+  # A loop's ends a reader can't see, blanked in a refusal's words (AFK-2320),
+  # moved out of ref-sight.ts so the store loads no page cut (AFK-5227).
+  - src/lib/loop-sight.ts
+  - src/app/api/clients/[id]/grants/**
+  - src/lib/gateway/token.ts
+  # Whose gateway log a Security lead reads: its product's, and its own
+  # client's client-level sessions', never another client's (AFK-1456).
+  - src/lib/gateway/log-reach.ts
+  - src/lib/gateway/revocations.ts
+  # What a session's pod holds (AFK-1371): its boot, relocated into the pod,
+  # and the one-time ticket it is traded for, only in its own cell; and the
+  # client certificate a cell's agent reaches the hub with.
+  - src/lib/cells/pod-boot.ts
+  - src/app/api/runner/boot/route.ts
+  - src/lib/cells/certificates.ts
+  # The forwarder in a pod's runner, the one holder of its session's gateway
+  # token, and where it may send it; and the seal that keeps the runner's
+  # memory from what the session starts (AFK-9773).
+  - src/lib/pod-forwarder.ts
+  - images/runner/sealed.c
+  # The research session (AFK-1007): what a research request must pass
+  # (src/lib/guardrails/research-check.ts, above), what the research session
+  # may use and how it is told, its pod's lifetime, token and verdicts, and
+  # the pod's runner, which holds no data.
+  - src/lib/research/worker.ts
+  - src/lib/research/pod.ts
+  # A Kiro research turn's browser (AFK-10525): the loopback it is served
+  # on, the token that alone reaches it, and what the turn's env gains.
+  - src/lib/research/kiro-browser.ts
+  - src/lib/research/routes.ts
+  - src/lib/research/tokens.ts
+  - src/lib/cells/research.ts
+  # A Kiro session's gates (AFK-6830): the name each kiro-cli call is given,
+  # which guardrails/acp-hooks.ts's matchers read, and the engine that runs
+  # them on every permission request, sends the reject, answers allow-once or
+  # reject-once and nothing broader, and stops a session whose autopilot is on.
+  # The converter gathers each call's title, kind, input and toolId from
+  # kiro-cli's frames and keeps the first mapping, which is what a gate reads.
+  - src/lib/kiro-tools.ts
+  - src/lib/kiro-engine.ts
+  - src/lib/kiro-convert.ts
+  # A Kiro seat's cloud config (AFK-7095): the read of the engine's cache that
+  # stops a session whose org locks steering or skills, and fails closed on one
+  # it can't read, and the reads that refuse a cloud agent or power bringing
+  # MCP servers.
+  - src/lib/kiro-cloud-config.ts
+  # afk's own one-turn calls on a Kiro account (AFK-7009): the custom agent
+  # with no tools they run under, every permission rejected, the key in the
+  # environment of their kiro-cli alone, and the fence on loopback that is
+  # that kiro-cli's only way out, to the account's management and runtime
+  # hosts and nowhere else. On a sign-in (AFK-8031, the Security lead's
+  # decision 7 of plan 0b0fe3c7) kiro-cli holds a stand-in, and the fence ends
+  # its TLS for those two hosts with a CA the call mints in memory, constrained
+  # to them, and puts the access token in from hub memory.
+  - src/lib/one-turn.ts
+  - src/lib/kiro-fence.ts
+  - src/lib/kiro-fence-ca.ts
+  # A Kiro account on the sign-in of its holder (AFK-8027, the Security lead's
+  # terms in *Who is let in*): the scopes its client asks, the only OIDC host
+  # and calls afk makes, the verification links it shows, the recheck that the
+  # person still holds it, the refresh token and client secret kept on the hub
+  # with only the hour's access token written to slots, and the sign-in
+  # deleted at once when the holder changes.
+  - src/lib/kiro-signin.ts
+  # afk's release signatures (AFK-1874): what is signed, with which OpenBao
+  # key, and when a release is built unsigned. They are what makes an
+  # installation's release gate mean anything: a change that quietly stops
+  # signing weakens the supply-chain row of afk's controls with nothing else
+  # to hold it.
+  - src/lib/release-signing.ts

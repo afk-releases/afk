@@ -1,0 +1,38 @@
+# A kind copy's namespace (AFK-6948): the one namespace of the copy's
+# cluster a privileged pod runs in, for kind.sh's pod, which runs Docker and
+# the local sample's kind node inside it. The holder's own namespace, proof,
+# stays at Pod Security's baseline, and proof-vm admits only a pod under
+# Kata's RuntimeClass, which a copy's cluster has none of (throwaway.sh).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kind
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# The holder's reach here, beside what its role reads cluster-wide: the pod,
+# its logs, and exec into it, which is how it drives the sample, and deleting
+# the pod, which StatefulSet kind makes again from the spec kind.sh applied
+# on the same disk, as a machine restarts under a laptop's sample (AFK-3833).
+# It makes no pod here, changes neither the StatefulSet nor its claim, and
+# reads no Secret.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: afk-do-kind, namespace: kind }
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: afk-do-kind, namespace: kind }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-do-kind }
+subjects: [{ kind: ServiceAccount, name: afk-do, namespace: proof }]

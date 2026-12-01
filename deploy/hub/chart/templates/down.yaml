@@ -1,0 +1,45 @@
+{{- /*
+The take-down (AFK-2146): down 1 renders only the claims the chart keeps
+(helm.sh/resource-policy: keep), as it renders them but without keep, and
+every other template renders nothing, so a delivery drops the rest (the
+door's Gateway, and with it the load balancer) and the next, at down 2,
+renders nothing and drops the claims too, which their storage class's
+reclaim policy then deletes. Unset, nothing here renders.
+*/}}
+{{- if eq (int .Values.down) 1 }}
+{{- $nfs := and (gt (int .Values.server.replicas) 1) (eq .Values.server.sharedHome.mode "nfs") }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+{{- if not $nfs }}
+  name: afk-home
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.server.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.server.storage }}
+{{- else }}
+  name: {{ .Values.server.sharedHome.claim }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: {{ .Values.server.sharedHome.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.server.sharedHome.storage }}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-data
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.zot.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.zot.storage }}
+{{- end }}

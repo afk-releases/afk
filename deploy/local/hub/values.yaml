@@ -1,0 +1,150 @@
+# The local sample's hub (AFK-1427): the afk-hub chart's values for one kind
+# cluster on a laptop. deploy/local/up.sh writes these to
+# deploy/local/.state/hub-values.yaml with each __NAME__ filled in from what
+# it built, and installs from there.
+name: local
+
+# Every hostname under afk.localhost, which browsers and the cluster's DNS
+# (up.sh's CoreDNS rewrite) both answer without a DNS change.
+hostnames:
+  board: afk.localhost
+  machines: machines.afk.localhost
+  designs: designs.afk.localhost
+  join: join.afk.localhost
+  zot: zot.afk.localhost
+
+image:
+  digest: __HUB_DIGEST__
+
+# A board with nothing on it but its first Admin.
+seedFixture: false
+
+# The real board (AFK-10249): its own secrets in OpenBao, which up.sh sets
+# up for it (deploy/hub/openbao/board.py), and its sessions named without a
+# scratch instance's `dev-<port>/`. up.sh renders it false for one run where
+# a sample made before this change has no export to take first.
+realBoard: true
+
+# Dex, bundled in deploy/local/dex: its issuer is the URL the browser uses,
+# and the door and afk's server reach it inside the cluster, validating its
+# certificate with the sample's CA (trust.caConfigMap). The door's two
+# endpoints are named, so it reads no discovery document: over the tailnet
+# (AFK-8589) up.sh adds the tailnet name's own (door.alias, AFK-8628), and the
+# issuer and the token endpoint stay as they are.
+identityProvider:
+  issuer: https://dex.afk.localhost:5556/dex
+  jwksUri: https://dex.afk.localhost:5556/dex/keys
+  authorizationEndpoint: https://dex.afk.localhost:5556/dex/auth
+  tokenEndpoint: https://dex.afk.localhost:5556/dex/token
+  clientId: afk
+  subjectClaim: sub
+  emailClaim: email
+  backendRefs:
+    - { group: "", kind: Service, name: dex, namespace: dex, port: 5556 }
+
+# Dex's static user, by the subject Dex gives it: its userID `admin` on its
+# `local` connector.
+admins:
+  - label: admin@afk.localhost
+    subject: CgVhZG1pbhIFbG9jYWw
+
+certIssuer: local
+trust:
+  caConfigMap: afk-local-ca
+
+machinesCA:
+  commonName: afk local sample machines CA
+
+# The door's proxy on a NodePort the kind cluster maps to the host's
+# 127.0.0.1:9443, behind a Service with a name of its own, which the
+# cluster's DNS sends every *.afk.localhost name to. Inside the cluster it
+# answers on 443; the browser's origins carry 9443.
+door:
+  port: 9443
+  envoyProxy:
+    provider:
+      type: Kubernetes
+      kubernetes:
+        envoyService:
+          name: afk-door
+          type: NodePort
+          patch:
+            type: StrategicMerge
+            value:
+              spec:
+                ports:
+                  - { port: 443, nodePort: 30443 }
+
+server:
+  storage: 10Gi
+  storageClass: standard
+  resources:
+    # Read at 1,756 MB of a 2 GiB limit over a week on a client's sample
+    # (AFK-10249). The chart asks for the limit, so up.sh's BASE_MIB
+    # counts all 3 GiB.
+    requests: { cpu: 100m }
+    limits: { memory: 3Gi }
+
+postgres:
+  storage: 5Gi
+  walStorage: 1Gi
+  storageClass: standard
+  database: afk
+  # An empty board, in the schema its owner, afk, may create in: no seed
+  # makes one (seedFixture: false).
+  schema: public
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  # No disk reader: kind's kubelets serve certificates they signed
+  # themselves, which the cluster's CA can't verify (AFK-2740).
+  diskReader:
+    enabled: false
+  # query_history's two roles (AFK-10248), on the primary, since there is
+  # one instance. Their 8 connections are held within afk-pg's memory
+  # limit, which is also its request, so up.sh counts
+  # nothing more for them. up.sh gives a cluster made before this its
+  # roles' settings once (history-roles.py).
+  history:
+    enabled: true
+
+# No backups: this is for trying afk, not for running it.
+backup:
+  enabled: false
+
+# And no snapshots of OpenBao (hub.env's AFK_OPENBAO_VALUES), so nothing for
+# the backup reader to read (AFK-5072).
+backupReader:
+  enabled: false
+
+# A fixed ClusterIP in kind's service range, which up.sh names on the node
+# so it pulls the hub's image from here.
+zot:
+  clusterIP: 10.96.250.10
+  # One node, Zot's own, and no Cilium for zot-from-nodes (AFK-8361).
+  fromNodes: false
+  storage: 20Gi
+  storageClass: standard
+
+# A person's terminal (AFK-8591, ADR 0083): a shell pod of their own in
+# afk-shells, from the shell image images.sh builds. The chart requires a
+# node for it, the hub's own; the sample has one node, kind's, which is the
+# cell's pool too, as the Security lead accepted for the sample alone
+# (AFK-8571). up.sh counts its memory request among the sample's own parts.
+shells:
+  image:
+    digest: __SHELL_DIGEST__
+  nodeSelector:
+    kubernetes.io/hostname: afk-local-control-plane
+
+cells:
+  chart:
+    version: __CHART_VERSION__
+    digest: __CHART_DIGEST__
+  sessions:
+    runner: __RUNNER__
+    toolchain:
+      image: __TOOLCHAIN__
+      uid: 1000
+      gid: 1000
+      path: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

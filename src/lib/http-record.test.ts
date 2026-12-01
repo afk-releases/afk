@@ -1,0 +1,279 @@
+import { describe, expect, it } from "vitest";
+import { prettyBody, readHar } from "./http-exchanges";
+import { BODY_MAX, EXCHANGES_MAX, exchangeLine, exchangesOf, readExchanges, scrubbed, stepAt, toHar, walkThrough } from "./http-record";
+import { readRunOf } from "./record-read";
+import { makeRules } from "./redaction";
+
+const line = (x: object) => JSON.stringify(x);
+const request = {
+  kind: "request",
+  seq: 1,
+  started: 1000,
+  ms: 12,
+  request: {
+    method: "POST",
+    url: "http://api:3000/orders?token=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789",
+    httpVersion: "1.1",
+    headers: [
+      { name: "Authorization", value: "Bearer abc" },
+      { name: "Content-Type", value: "application/json" },
+      { name: "Cookie", value: "s=1" },
+    ],
+    body: '{"coffee":"flat white"}',
+    bodySize: 23,
+  },
+  response: { status: 201, statusText: "Created", headers: [{ name: "Set-Cookie", value: "s=2" }, { name: "Content-Type", value: "application/json" }], body: '{"id":7}', bodySize: 8 },
+};
+
+describe("readExchanges (AFK-1865)", () => {
+  it("reads what reads as an exchange, in the order they started, and skips the rest", () => {
+    const text = [
+      line({ ...request, started: 2000 }),
+      "not json",
+      line({ kind: "webhook", seq: 2, started: 1500, ms: 1, request: { method: "POST", url: "http://127.0.0.1:47101/hook", headers: [], body: "{}", bodySize: 2 }, response: { status: 204, statusText: "No Content", headers: [], body: "", bodySize: 0 } }),
+      line({ kind: "tunnel", seq: 3, started: 1200, ms: 50, host: "example.com:443", sent: 10, received: 20 }),
+      line({ kind: "other", started: 1 }),
+      line({ kind: "request", started: 1, request: { method: "GET" } }),
+    ].join("\n");
+    const ex = readExchanges(text);
+    expect(ex.map((e) => [e.kind, e.started])).toEqual([
+      ["tunnel", 1200],
+      ["webhook", 1500],
+      ["request", 2000],
+    ]);
+    expect(ex[0].response?.statusText).toBe("Tunnelled, not decrypted");
+  });
+});
+
+describe("scrubbed (AFK-1865)", () => {
+  it("drops credential headers and redacts what is left", () => {
+    const [e] = readExchanges(line(request));
+    const s = scrubbed(e, makeRules([["flat white", "a fixture's secret"]]));
+    expect(s.request.headers.map((h) => h.name)).toEqual(["Content-Type"]);
+    expect(s.response?.headers.map((h) => h.name)).toEqual(["Content-Type"]);
+    expect(s.request.body).not.toContain("flat white");
+    expect(s.request.url).not.toContain("sk-ant-api03");
+  });
+});
+
+describe("placing exchanges", () => {
+  it("finds the step a moment falls in", () => {
+    expect(stepAt(5, [10, 20])).toBeNull();
+    expect(stepAt(15, [10, 20])).toBe(0);
+    expect(stepAt(20, [10, 20])).toBe(1);
+  });
+
+  it("walks an http-only journey through its exchanges, step by step", () => {
+    const ex = readExchanges([line({ ...request, started: 150 }), line({ ...request, started: 160 })].join("\n"));
+    const walk = walkThrough(ex, ["Order", "Pay"], [100, 200]);
+    expect(walk.steps).toEqual([
+      { title: "Order", offsetMs: 0 },
+      { title: "Pay", offsetMs: 6000 },
+    ]);
+    expect(walk.placed.map((p) => [p.step, p.offsetMs])).toEqual([
+      [0, 0],
+      [0, 3000],
+    ]);
+    expect(walk.durationMs).toBe(7500);
+  });
+});
+
+describe("HAR (AFK-1865)", () => {
+  it("is kept as HAR 1.2 and read back as the pages show it", () => {
+    const [e] = readExchanges(line(request));
+    const har = toHar([{ exchange: e, step: 1, offsetMs: 4200 }]);
+    expect(JSON.parse(har).log.version).toBe("1.2");
+    const [v] = readHar(har);
+    expect(v).toMatchObject({ kind: "request", step: 1, offsetMs: 4200, method: "POST", status: 201, ms: 12 });
+    expect(v.request.body).toBe('{"coffee":"flat white"}');
+    expect(v.response.body).toBe('{"id":7}');
+    expect(readHar("nope")).toEqual([]);
+  });
+
+  it("says what it didn't keep: a body past BODY_MAX, and the exchanges past EXCHANGES_MAX (AFK-8984)", () => {
+    const long = "x".repeat(BODY_MAX + 10);
+    const text = Array.from({ length: EXCHANGES_MAX + 3 }, (_, i) => line({ ...request, started: 1000 + i, response: { ...request.response, body: long, bodySize: long.length } })).join("\n");
+    const { exchanges, cut } = exchangesOf(text);
+    expect(exchanges).toHaveLength(EXCHANGES_MAX);
+    expect(cut).toBe(3);
+    expect(exchanges[0].response!.body).toHaveLength(BODY_MAX);
+    // A cell hands the line back cut, and the first length rides it.
+    const [again] = readExchanges(exchangeLine(exchanges[0]));
+    expect(again.response!.cut).toBe(BODY_MAX + 10);
+    const har = JSON.parse(toHar(exchanges.map((exchange) => ({ exchange, step: 0, offsetMs: 0 })), 0, cut));
+    expect(har.log.comment).toBe("afk kept the first 500 exchanges of this recording, and not the 3 after them");
+    expect(har.log.entries[0].response.content.comment).toBe(`afk kept the first 65,536 of this body's ${(BODY_MAX + 10).toLocaleString("en-GB")} characters`);
+    expect(har.log.entries[0].request.postData.comment).toBeUndefined();
+    // Nothing cut, nothing said.
+    expect(JSON.parse(toHar([{ exchange: readExchanges(line(request))[0], step: 0, offsetMs: 0 }])).log.comment).toBeUndefined();
+  });
+
+  it("carries a cell's count of the exchanges it didn't keep back to the hub (AFK-8984)", () => {
+    expect(readRunOf({ blob: null, terminal: null, exchanges: [], exchangesCut: 12 })?.exchangesCut).toBe(12);
+    // A cell from before it says nothing, and reads as nothing cut.
+    expect(readRunOf({ blob: null, terminal: null, exchanges: [] })?.exchangesCut).toBe(0);
+  });
+
+  it("lays JSON out and leaves anything else as it came", () => {
+    expect(prettyBody('{"a":1}')).toBe('{\n  "a": 1\n}');
+    expect(prettyBody("plain")).toBe("plain");
+  });
+});
+
+/**
+ * Start afk's recording proxy on ports the OS assigns at bind (AFK-7307), never the fixed 47100 and 47101 a
+ * journey run uses, which sit in Linux's ephemeral range where any other socket in the check pod can hold them.
+ * Resolves with the ports it reports in its `.ready` file once both listeners are bound.
+ */
+async function startProxy(log: string, env: Record<string, string> = {}) {
+  const { spawn } = await import("node:child_process");
+  const { existsSync, readFileSync } = await import("node:fs");
+  const path = await import("node:path");
+  const child = spawn(process.execPath, [path.join(process.cwd(), "plugin/afk/driving/http-rec.cjs"), log], {
+    env: { ...process.env, ...env, AFK_RECORD_PROXY_PORT: "0", AFK_RECORD_RECEIVER_PORT: "0" },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr?.on("data", (d) => (stderr += d));
+  const exited = new Promise<never>((_, reject) =>
+    child.on("exit", (code, signal) => reject(new Error(`the proxy exited (${signal ?? code}) before it was ready: ${stderr}`))),
+  );
+  exited.catch(() => {});
+  try {
+    // The proxy writes `.ready` once both its listeners are bound. A starved check pod can take far longer
+    // than 5 s to get there (AFK-6835), so wait up to a minute, and fail at once where it exits instead.
+    const ready = (async () => {
+      for (const until = Date.now() + 60_000; !existsSync(`${log}.ready`) && child.exitCode === null && child.signalCode === null; ) {
+        if (Date.now() > until) throw new Error(`the proxy didn't start within 60 s: ${stderr}`);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    })();
+    await Promise.race([ready, exited]);
+  } catch (e) {
+    child.kill();
+    throw e;
+  }
+  const ports = JSON.parse(readFileSync(`${log}.ready`, "utf8")) as { proxy: number; receiver: number };
+  return { child, ports };
+}
+
+describe("the recording proxy's own way out (AFK-3699)", () => {
+  it("goes through the run's own proxy with its credentials, straight for what the run named direct, and logs neither credential", async () => {
+    const http = await import("node:http");
+    const net = await import("node:net");
+    const { mkdtempSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    // The run's own proxy, as a fenced cell's gateway is: it answers plain requests itself, and opens CONNECTs.
+    const seen: { url: string; auth: string | undefined }[] = [];
+    const upstream = http.createServer((req, res) => {
+      seen.push({ url: String(req.url), auth: req.headers["proxy-authorization"] });
+      res.end("via the gateway");
+    });
+    upstream.on("connect", (req, socket) => {
+      seen.push({ url: `CONNECT ${req.url}`, auth: req.headers["proxy-authorization"] });
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      socket.on("data", (d) => socket.end(Buffer.concat([Buffer.from("echo:"), d])));
+    });
+    const direct = http.createServer((_req, res) => res.end("straight"));
+    await Promise.all([new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r)), new Promise<void>((r) => direct.listen(0, "127.0.0.1", r))]);
+    const up = (upstream.address() as { port: number }).port;
+    const straight = (direct.address() as { port: number }).port;
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-httprec-"));
+    const log = path.join(dir, "http.jsonl");
+    let child: import("node:child_process").ChildProcess | undefined;
+    try {
+      const started = await startProxy(log, { AFK_UPSTREAM_PROXY: `http://run-1:afkgw1.secret@127.0.0.1:${up}`, AFK_UPSTREAM_NO_PROXY: "localhost,127.0.0.1" });
+      child = started.child;
+      const port = started.ports.proxy;
+      const get = (url: string) =>
+        new Promise<string>((resolve, reject) => {
+          const req = http.request({ host: "127.0.0.1", port, path: url, headers: { host: new URL(url).host } }, (res) => {
+            let body = "";
+            res.on("data", (d) => (body += d));
+            res.on("end", () => resolve(body));
+          });
+          req.on("error", reject);
+          req.end();
+        });
+      expect(await get("http://api.example/orders")).toBe("via the gateway");
+      expect(await get(`http://127.0.0.1:${straight}/`)).toBe("straight");
+      // HTTPS: a tunnel through the gateway, opened by afk's own CONNECT, its bytes passed unread.
+      const echoed = await new Promise<string>((resolve, reject) => {
+        const s = net.connect(port, "127.0.0.1", () => s.write("CONNECT tls.example:443 HTTP/1.1\r\nHost: tls.example:443\r\n\r\n"));
+        let said = "";
+        s.on("data", (d) => {
+          said += d.toString("latin1");
+          if (said.includes("\r\n\r\n") && !said.includes("echo:")) s.write(Buffer.from([0x16, 0x03, 0x01]));
+          if (said.includes("echo:")) {
+            resolve(said.slice(said.indexOf("echo:")));
+            s.destroy();
+          }
+        });
+        s.on("error", reject);
+      });
+      expect(echoed).toBe("echo:\u0016\u0003\u0001");
+      const basic = `Basic ${Buffer.from("run-1:afkgw1.secret").toString("base64")}`;
+      expect(seen).toEqual([
+        { url: "http://api.example/orders", auth: basic },
+        { url: "CONNECT tls.example:443", auth: basic },
+      ]);
+      await new Promise((r) => setTimeout(r, 100));
+      const kept = readFileSync(log, "utf8");
+      expect(kept.trim().split("\n")).toHaveLength(3);
+      expect(kept).not.toContain("afkgw1.secret");
+      expect(kept).not.toContain(Buffer.from("run-1:afkgw1.secret").toString("base64"));
+    } finally {
+      child?.kill();
+      upstream.close();
+      direct.close();
+    }
+  }, 90_000);
+});
+
+describe("the recording proxy's ports (AFK-7307)", () => {
+  it("starts and catches webhooks on the ports it was given while 47100 and 47101 are held", async () => {
+    const http = await import("node:http");
+    const net = await import("node:net");
+    const { mkdtempSync, readFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    // Hold the journey run's fixed ports, as another socket in a check pod can. Where something else already
+    // holds one, it is held all the same, so the holder's own EADDRINUSE counts.
+    const holders = await Promise.all(
+      [47100, 47101].map(
+        (p) =>
+          new Promise<import("node:net").Server | null>((resolve, reject) => {
+            const s = net.createServer();
+            s.once("error", (e: NodeJS.ErrnoException) => (e.code === "EADDRINUSE" ? resolve(null) : reject(e)));
+            s.listen(p, "0.0.0.0", () => resolve(s));
+          }),
+      ),
+    );
+    const log = path.join(mkdtempSync(path.join(tmpdir(), "afk-httprec-")), "http.jsonl");
+    let child: import("node:child_process").ChildProcess | undefined;
+    try {
+      const started = await startProxy(log);
+      child = started.child;
+      const { proxy, receiver } = started.ports;
+      expect([proxy, receiver]).not.toContain(47100);
+      expect([proxy, receiver]).not.toContain(47101);
+      // A webhook sent through the proxy to the receiver's own port is caught, not forwarded to itself.
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        const req = http.request({ host: "127.0.0.1", port: proxy, method: "POST", path: `http://127.0.0.1:${receiver}/hooks/paid`, headers: { host: `127.0.0.1:${receiver}` } }, (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode));
+        });
+        req.on("error", reject);
+        req.end('{"order":1}');
+      });
+      expect(status).toBe(204);
+      await new Promise((r) => setTimeout(r, 100));
+      const [hook] = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      expect(hook).toMatchObject({ kind: "webhook", request: { method: "POST", url: `http://127.0.0.1:${receiver}/hooks/paid`, body: '{"order":1}' } });
+    } finally {
+      child?.kill();
+      for (const h of holders) h?.close();
+    }
+  }, 90_000);
+});

@@ -1,0 +1,18 @@
+{
+  "id": "d5f96bc1-84b3-4e0a-b37b-b68e5f4c3d8c",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "tech_lead",
+  "creatorSessionId": "a2c638fe-5180-4bd7-e048-e35b2c1f0a59",
+  "record": false,
+  "plan": false,
+  "title": "Quality reference",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "What holds each of Dovetail's qualities at landing, and what reads it in production, for the digest's page and its build.\n\n| # | Held at landing by | Read in production by |\n|---|---|---|\n| Q1 | None yet | None yet |\n| Q2 | `npm test`'s build timing | None yet |\n"
+}

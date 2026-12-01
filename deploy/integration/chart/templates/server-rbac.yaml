@@ -1,0 +1,53 @@
+{{- /* What the server in server.yaml may do in its namespace, apart from it so .afk/guardrails.yaml holds it alone (AFK-10812). */}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-gateway
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [afk-gateway-credentials]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-gateway
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-gateway }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+{{- if .Values.releaseProof.product }}
+---
+# Its release proof's report (AFK-1368): the server writes one ConfigMap,
+# afk-environment-report, which the cell's agent reads for the hub. A
+# create can't be held to a name, so it may make ConfigMaps, and read and
+# change only that one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-report
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [afk-environment-report]
+    verbs: [get, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-report
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-report }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+{{- end }}

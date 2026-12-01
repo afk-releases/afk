@@ -1,0 +1,53 @@
+# The local sample's cell (AFK-1427), beside its hub in one kind cluster:
+# afk/deploy/cell/install.sh cells/local. Its fence, its egress gateway, its
+# sessions' resolver and its NetworkPolicies are a hosted cell's.
+name: local
+displayName: Local cell
+hub:
+  machines: https://machines.afk.localhost
+  join: https://join.afk.localhost
+  # The door's certificate is the sample's own CA's.
+  caConfigMap: afk-local-ca
+provider: kind
+cluster: afk-local, on this machine
+poolType: one kind node
+# up.sh sizes `memory` to the VM it finds (AFK-2673), as what its node
+# holds beside the sample's own parts: what is here is a 16 GiB VM's. The
+# node can't grow, so the hub hands a Do over, at its product's learned
+# size, only while the reserve stays free beside the sessions there
+# (AFK-10246): room for a role's session (about 1 GiB) beside a check's 3 GiB
+# or a Verify's up to 2.3 GiB, which then start without evicting a Do. No
+# figure counts Dos here (AFK-11092): `sessionBudget` stays the chart's.
+sessions:
+  memory: 5176Mi
+  reserve: 4096Mi
+  storageClass: standard
+  disk: 8Gi
+# Each of its own parts asks its limit (AFK-2626), so a
+# resolver's is what the version matrix saw one use at most, 14 MiB through
+# four scripted Dos on 1.37, times 1.5, at least its request (AFK-6901).
+# The agent, the Zot and the gateways keep the chart's: their use grows with
+# environments' helm and buildctl, the images and the sessions' traffic,
+# which scripted Dos never load (AFK-2629 reads them under replayed Dos).
+dns:
+  memoryLimit: 64Mi
+zot:
+  hostname: zot.local.afk.localhost
+  clusterIP: 10.96.250.12
+  certIssuer: local
+  storage: 20Gi
+  storageClass: standard
+buildkit:
+  storage: 16Gi
+network:
+  # The hub shares this cluster: its pods and services are reached only
+  # through its door (kind's default ranges). Unlike AKS, kind's node is also
+  # its API server, which the agent must reach, so the node's own address
+  # isn't denied here: a laptop's sample accepts that its cell can reach its
+  # one node.
+  denyCidrs: [10.244.0.0/16, 10.96.0.0/12, 169.254.169.254/32]
+  doorPods:
+    namespace: envoy-gateway-system
+    labels:
+      gateway.envoyproxy.io/owning-gateway-name: afk-hub
+      gateway.envoyproxy.io/owning-gateway-namespace: afk

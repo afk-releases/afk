@@ -1,0 +1,11 @@
+# The hub's own parts' PriorityClass (AFK-2626): its server, afk-pg, Zot,
+# OpenBao and this bundle's operators run in it, above every cell's sessions. Made here, once per cluster,
+# since the hub's own deliverer makes nothing cluster-scoped but what it
+# names; a pod outside the hub's namespaces that names it in a cell's client
+# namespace is refused by that cell's fence (afk-cell-<cell>-priority).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-platform
+value: 1000000
+description: "afk's hub: its server, afk-pg, Zot and OpenBao"

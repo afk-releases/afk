@@ -1,0 +1,216 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { keepWriting, loadersOf, RECORD_ENV, RECORD_FILE_ENV, RECORD_ROOT_ENV, repoPath, writeQuietly, type Recorded } from "./read-recorder.mts";
+import { dirsScriptNames, untracedOf, withPreload, wordsOf } from "./read-recorder-children.mts";
+
+const PRELOAD = fileURLToPath(new URL("./read-recorder-preload.mjs", import.meta.url));
+const RECORDER = fileURLToPath(new URL("./read-recorder.mts", import.meta.url));
+
+/** A repo of its own, its files written from `{ path: text }`. */
+function repo(files: Record<string, string>): string {
+  const root = mkdtempSync(path.join(tmpdir(), "afk-11877-"));
+  for (const [p, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, p)), { recursive: true });
+    writeFileSync(path.join(root, p), text);
+  }
+  return root;
+}
+
+/** The records a run left, by whether each is a child's. */
+function recordsIn(dir: string): Recorded[] {
+  return readdirSync(dir).map((f) => JSON.parse(readFileSync(path.join(dir, f), "utf8")) as Recorded);
+}
+
+describe("the read recorder in a test file's process and its node children", () => {
+  let root: string;
+  let records: Recorded[];
+
+  beforeAll(() => {
+    root = repo({
+      "data/a.txt": "a",
+      "data/b.txt": "b",
+      "data/c.txt": "c",
+      "data/d.txt": "d",
+      "data/e.txt": "e",
+      "data/f.txt": "f",
+      "data/g.txt": "g",
+      "data/h.txt": "h",
+      "data/i.txt": "i",
+      "thread.mjs": 'import { readFileSync } from "node:fs";\nreadFileSync("data/i.txt");\n',
+      "tree/one/x.txt": "x",
+      "deploy/hub/values.yaml": "",
+      "lib/mod.mjs": "export const m = 1;\n",
+      "node_modules/pkg/index.js": "",
+      "child.mjs": 'import { readFileSync } from "node:fs";\nreadFileSync("data/e.txt");\n',
+      "scripts/run.sh": "#!/bin/sh\ncat deploy/hub/values.yaml >/dev/null\nls ./deploy\n",
+      "main.mjs": `
+        import fs from "node:fs";
+        import { readFile } from "node:fs/promises";
+        import { execFileSync, execSync } from "node:child_process";
+        import { promisify } from "node:util";
+        fs.readFileSync("data/a.txt");
+        await readFile("data/b.txt");
+        fs.statSync("data/c.txt");
+        fs.realpathSync.native("data/g.txt");
+        fs.existsSync("data/missing");
+        fs.closeSync(fs.openSync("data/d.txt", "r"));
+        fs.closeSync(fs.openSync("written.txt", "w"));
+        fs.readdirSync("data");
+        fs.readdirSync("tree", { recursive: true });
+        fs.cpSync("tree", process.env.COPY_TO, { recursive: true });
+        fs.readFileSync("node_modules/pkg/index.js");
+        await import("./lib/mod.mjs");
+        execFileSync(process.execPath, ["child.mjs"], { env: { PATH: process.env.PATH } });
+        execFileSync("sh", ["scripts/run.sh"]);
+        execSync("cat data/f.txt");
+        execFileSync("sh", ["-c", "cat data/h.txt"]);
+        const { Worker } = await import("node:worker_threads");
+        await new Promise((resolve) => new Worker(new URL("./thread.mjs", import.meta.url)).on("exit", resolve));
+        const { stdout } = await promisify((await import("node:child_process")).execFile)("sh", ["-c", "echo $AFK_READ_RECORD_FILE"]);
+        fs.writeFileSync("seen-file.txt", stdout);
+      `,
+    });
+    const dir = path.join(root, "..", `${path.basename(root)}-records`);
+    execFileSync(process.execPath, ["main.mjs"], {
+      cwd: root,
+      env: { ...process.env, NODE_OPTIONS: `--import=${PRELOAD}`, [RECORD_ENV]: dir, [RECORD_FILE_ENV]: "src/x.test.ts", [RECORD_ROOT_ENV]: root, COPY_TO: path.join(dir, "..", `${path.basename(root)}-copy`) },
+    });
+    records = recordsIn(dir);
+  }, 60_000);
+
+  afterAll(() => {
+    for (const p of [root, `${root}-records`, `${root}-copy`]) rmSync(p, { recursive: true, force: true });
+  });
+
+  it("records the process's reads, opens to read, stats and checks under the repo, and no write or package, keeping each call's own properties such as realpathSync.native", () => {
+    const main = records.find((r) => r.modules.includes("main.mjs"))!;
+    expect(main.file).toBe("src/x.test.ts");
+    expect(main.reads).toEqual(expect.arrayContaining(["data/a.txt", "data/b.txt", "data/c.txt", "data/d.txt", "data/g.txt", "data/missing"]));
+    expect(main.reads).not.toContain("written.txt");
+    expect(main.reads.some((p) => p.startsWith("node_modules"))).toBe(false);
+  });
+
+  it("records a listing as its directory, and a recursive one or a copied tree as the tree", () => {
+    const main = records.find((r) => r.modules.includes("main.mjs"))!;
+    expect(main.lists).toEqual(["data/*", "tree/**"]);
+  });
+
+  it("records the modules node loads, the process's own script among them", () => {
+    const main = records.find((r) => r.modules.includes("main.mjs"))!;
+    expect(main.modules).toEqual(expect.arrayContaining(["main.mjs", "lib/mod.mjs"]));
+  });
+
+  it("preloads itself into a node child given an env of its own, whose reads and script are the same test file's", () => {
+    const child = records.find((r) => r.modules.includes("child.mjs"))!;
+    expect(child).toMatchObject({ file: "src/x.test.ts", child: true });
+    expect(child.reads).toContain("data/e.txt");
+  });
+
+  it("records an untraced child by the repo paths its command line names and the directories its scripts name", () => {
+    const main = records.find((r) => r.modules.includes("main.mjs"))!;
+    expect(main.untraced).toEqual(
+      expect.arrayContaining([
+        { command: "sh", cwd: "", paths: ["scripts/run.sh"], scriptDirs: ["deploy", "deploy/hub"] },
+        { command: "cat", cwd: "", paths: ["data/f.txt"], scriptDirs: [] },
+      ]),
+    );
+  });
+
+  it("reads a shell's -c line as a command line, so the paths in it are its child's (AFK-11886)", () => {
+    const main = records.find((r) => r.modules.includes("main.mjs"))!;
+    expect(main.untraced).toContainEqual({ command: "sh", cwd: "", paths: ["data/h.txt"], scriptDirs: [] });
+  });
+
+  it("preloads itself into a worker thread started from a file, whose script its test file loads and whose reads are its own (AFK-11886)", () => {
+    const main = records.find((r) => r.modules.includes("main.mjs"))!;
+    expect(main.modules).toContain("thread.mjs");
+    expect(records.find((r) => r.reads.includes("data/i.txt"))).toMatchObject({ file: "src/x.test.ts", child: true, modules: [] });
+  });
+
+  it("hands its children the test file, and keeps a promisified execFile's own answer", () => {
+    expect(readFileSync(path.join(root, "seen-file.txt"), "utf8").trim()).toBe("src/x.test.ts");
+  });
+});
+
+describe("the recorder in the test file's own process", () => {
+  it("records the modules vitest evaluated, by the worker's module map", () => {
+    const root = repo({ "src/a.ts": "", "run.mjs": "" });
+    const dir = `${root}-records`;
+    try {
+      const script = `
+        globalThis.__vitest_worker__ = { evaluatedModules: { fileToModulesMap: new Map([[${JSON.stringify(path.join(root, "src/a.ts"))}, []], ["node:fs", []], ["/elsewhere/b.ts", []]]) } };
+        const { startRecording } = await import(${JSON.stringify(RECORDER)});
+        startRecording({ root: ${JSON.stringify(root)}, dir: ${JSON.stringify(dir)}, file: "src/a.test.ts", child: false })();
+      `;
+      execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root });
+      const [record] = recordsIn(dir);
+      expect(record).toMatchObject({ file: "src/a.test.ts", child: false, evaluated: ["src/a.ts"] });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("what the recorder reads of a path and a command line", () => {
+  it("takes a path under the root by string, URL or Buffer, and leaves out packages, git, a URL taken for a path and anything outside", () => {
+    expect(repoPath("/r", "/r/a/b.txt")).toBe("a/b.txt");
+    expect(repoPath("/r", new URL("file:///r/a.txt"))).toBe("a.txt");
+    expect(repoPath("/r", Buffer.from("/r/a.txt"))).toBe("a.txt");
+    expect(repoPath("/r", "/r")).toBe("");
+    expect(repoPath("/r", "/r/node_modules/x/y.js")).toBeNull();
+    expect(repoPath("/r", "/r/src/node_modules/x.js")).toBeNull();
+    expect(repoPath("/r", "/r/.git/HEAD")).toBeNull();
+    expect(repoPath("/r", "/other/a.txt")).toBeNull();
+    expect(repoPath("/r", 3)).toBeNull();
+    expect(repoPath("/r", "http://127.0.0.1:40247")).toBeNull();
+  });
+
+  it("splits a command line into words, quotes off, with each --flag=value's value beside it", () => {
+    expect(wordsOf(`helm template "deploy/hub" --values=deploy/x.yaml | grep -q a; cat 'k8s/a'`)).toEqual(["helm", "template", "deploy/hub", "--values=deploy/x.yaml", "deploy/x.yaml", "grep", "-q", "a", "cat", "k8s/a"]);
+  });
+
+  it("resolves an untraced child's paths against its own working directory", () => {
+    const root = repo({ "deploy/hub/values.yaml": "", "deploy/run.sh": "cat ../k8s/x.yaml\n", "k8s/x.yaml": "" });
+    try {
+      const call = { command: "sh", args: ["run.sh", "hub/values.yaml", "missing.txt"], options: { cwd: path.join(root, "deploy") }, optionsAt: 2, shell: false };
+      expect(untracedOf(root, call)).toEqual({ command: "sh", cwd: "deploy", paths: ["deploy/hub/values.yaml", "deploy/run.sh"], scriptDirs: ["k8s"] });
+      expect(untracedOf(root, { ...call, options: { cwd: tmpdir() }, args: ["x"] }).cwd).toBeNull();
+      expect(dirsScriptNames(root, "deploy/hub/values.yaml")).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("gives a worker thread only its process's loaders, each with its value, since a thread refuses V8's flags", () => {
+    expect(loadersOf(["--no-wasm-code-gc", "--require", "/a.cjs", "--import=/b.mjs", "--conditions", "dev", "--max-old-space-size=100"])).toEqual(["--require", "/a.cjs", "--import=/b.mjs", "--conditions", "dev"]);
+  });
+
+  it("keeps a thread writing past a tick that meets its record's directory gone, and throws any other failure (AFK-11886)", async () => {
+    const gone = Object.assign(new Error("ENOENT: no such file or directory, open 'x.json'"), { code: "ENOENT" });
+    let calls = 0;
+    // The race the test setup's cleanup runs into: the first two ticks meet ENOENT, the third writes.
+    const written = new Promise<void>((resolve) => {
+      const timer = keepWriting(() => {
+        calls += 1;
+        if (calls <= 2) throw gone;
+        clearInterval(timer);
+        resolve();
+      }, 1);
+    });
+    await written;
+    expect(calls).toBe(3);
+    const denied = Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    expect(() => writeQuietly(() => { throw denied; })).toThrow(/EACCES/);
+  });
+
+  it("adds the preload to NODE_OPTIONS once", () => {
+    expect(withPreload(undefined, "/p.mts")).toBe("--import=/p.mts");
+    expect(withPreload("--max-old-space-size=100", "/p.mts")).toBe("--max-old-space-size=100 --import=/p.mts");
+    expect(withPreload("--import=/p.mts", "/p.mts")).toBe("--import=/p.mts");
+  });
+});

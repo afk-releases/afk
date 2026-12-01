@@ -1,0 +1,36 @@
+{{- if not .Values.down }}
+{{- if .Values.shells.image.digest }}
+{{- /* What afk's server may do in the shells' namespace shells.yaml makes, apart from it so .afk/guardrails.yaml holds it alone (AFK-10812). */}}
+---
+# What afk's server may do here: make, read, exec into and delete the pods,
+# and read the shells' quota, whose use its node-disk alert reports
+# (AFK-7952), and nothing else, in this namespace alone.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-shells
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    resourceNames: [shells]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-shells
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-shells }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+{{- end }}
+{{- end }}

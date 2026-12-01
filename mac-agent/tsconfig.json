@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "plugins": [],
+    "tsBuildInfoFile": "../node_modules/.cache/mac-agent.tsbuildinfo"
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.mts",
+    "../src/lib/mac-service/forwards.test.ts",
+    "../src/lib/mac-service/mac-refusal-words.test.ts",
+    "../src/lib/check-place/mac-record.test.ts",
+    "../scripts/setup-mac.test.ts"
+  ],
+  "exclude": []
+}

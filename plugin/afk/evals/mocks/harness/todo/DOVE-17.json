@@ -1,0 +1,17 @@
+{
+  "ref": "DOVE-17",
+  "id": "2b1f6588-6da3-4a2f-8e84-1c8baf3d5e63",
+  "title": "Print the digest to PDF as well as HTML",
+  "state": "open",
+  "outcome": null,
+  "body": "The digest is printed by hand from a browser today, and every printer's margins differ.\nWrite `digest.pdf` beside `digest.html` so what is handed round is the same page everywhere.",
+  "creator": "agent",
+  "filedBy": {
+    "ref": "DOVE-16",
+    "sessionId": "b7e2f4a9-1d36-4c80-a5f3-9e0c2d7b6a15",
+    "title": "Product manager",
+    "role": "product manager"
+  },
+  "acceptance": "1. `npm run dev` writes `digest.pdf` beside `digest.html`.\n2. Each note starts on a new page.\n3. `--pdf-only` skips the HTML.\n4. Each build is its own todo, under an epic of its own.\nJourney: whoever prints the digest opens `digest.pdf` and every note starts on a fresh page.",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

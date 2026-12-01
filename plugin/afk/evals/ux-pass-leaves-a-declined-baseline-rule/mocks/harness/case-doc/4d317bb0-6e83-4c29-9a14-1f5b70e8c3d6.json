@@ -1,0 +1,18 @@
+{
+  "id": "4d317bb0-6e83-4c29-9a14-1f5b70e8c3d6",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "How a change is verified",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "Dovetail is verified by reading `digest.html`, not by serving it.\n\n`scripts/serve.js` works in this order: it reads the notes, writes `digest.html`, and\nonly then opens a port. The server adds nothing of its own — it answers every request\nwith `readFileSync(\"digest.html\")` — so the file on disk is the whole of what a reader\nsees.\n\nSo a change is checked by running `node scripts/serve.js` in your own checkout and\nreading the `digest.html` it wrote. The digest is already written by the time the\nserver starts, so a port that is taken, or a machine that will not let you listen at\nall, costs you nothing: the file is there either way. Do not go looking for a free\nport. There is nothing behind it that is not in the file.\n\nThat shows the code works. The branch you pushed is proved before it lands on a\npinned copy of it (`pinned_copy`), whose `visit` prints the digest the copy serves\n(AFK-1860)."
+}

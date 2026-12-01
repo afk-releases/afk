@@ -1,0 +1,42 @@
+/**
+ * Why a real platform's driver doesn't start in a cell whose agent predates
+ * the closed variant (AFK-10222), as the click op's pane shows it to the
+ * approver. A hub running this check already names the chart that closes
+ * variants, so only the agent's own upgrade is left: a fence delivery brings
+ * no newer agent (AFK-10818).
+ */
+export function olderAgentWhy(platform: string): string {
+  return `afk starts no driver on ${platform} in a cell whose agent doesn't yet keep a driver's egress to its own hosts. The cell's agent upgrades itself to the afk-cell chart this hub names, usually within minutes of a delivery to the hub, so try again shortly; a fence delivery doesn't bring a newer agent`;
+}
+
+/**
+ * Why afk starts no code-back run (AFK-11666) in a cell whose agent didn't
+ * say it takes the code, in the words its pane shows (AFK-12227).
+ */
+export function codeBackAgentWhy(cell: string, provider: string): string {
+  return `The agent in ${cell} is older than sign-ins that hand a code back, so it can't take the code ${provider}'s sign-in hands you. The cell's agent upgrades itself to the afk-cell chart this hub names, usually within minutes of a delivery to the hub, so try again shortly; a fence delivery doesn't bring a newer agent.`;
+}
+
+/** A wait in whole minutes, as a device-code run's words give it. */
+const runMinutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
+
+/**
+ * A device-code run's own words for its wait on its cell (AFK-11330), kept
+ * in the run's `why` while it is still starting, which its pane reads as
+ * waiting: for room in the cell's checks namespace (a full quota, or a
+ * create that lost the quota's write to another), or for the cell's own
+ * webhook to admit the pod. Never a check's notes or the cell's own text,
+ * which go to the log.
+ */
+export function runWaitWhy(on: "room" | "unanswered", ms: number): string {
+  return on === "room"
+    ? `The cell has no room for the run's pod yet, so afk asks again as room frees, for up to ${runMinutes(ms)}. The sign-in code shows once the run starts.`
+    : `The cell hasn't admitted the run's pod yet, so afk asks again, for up to ${runMinutes(ms)}. The sign-in code shows once the run starts.`;
+}
+
+/** Why a device-code run ended lost after waiting out its bound on its cell (AFK-11330), as its lost band shows it, capitalised and closed. */
+export function runWaitEndWhy(on: "room" | "unanswered", ms: number): string {
+  return on === "room"
+    ? `the cell had no room for the run's pod for ${runMinutes(ms)}, so no code showed. Your approval stands`
+    : `the cell didn't admit the run's pod for ${runMinutes(ms)}, so no code showed. Your approval stands`;
+}

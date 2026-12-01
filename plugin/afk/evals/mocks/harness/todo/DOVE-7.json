@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-7",
+  "id": "a3974d00-e52b-48a7-16fc-94031720250a",
+  "title": "Support a config file so section order can be set by hand",
+  "state": "open",
+  "outcome": null,
+  "body": "Renaming a note to move it up breaks every link to the old name. Let `notes/dovetail.config`, beside the notes, name the notes that come first:\n`order: 02-risks.md, 01-intro.md`, one `key: word, word` setting a line, `#` starting a comment. The rest follow in filename order, and with no config the digest is as it is today.\nA line with no colon, and an order naming a note that isn't in notes/ or naming one twice, are refused with an error that says so.\n\n**Not in scope.** ADR 0001 (never by date) stands; its last sentence and the Overview's word on sorting are mine to rewrite once this lands, so leave the documents alone.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

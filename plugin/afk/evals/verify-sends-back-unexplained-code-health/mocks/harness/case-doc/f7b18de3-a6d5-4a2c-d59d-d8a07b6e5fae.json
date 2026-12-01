@@ -1,0 +1,18 @@
+{
+  "id": "f7b18de3-a6d5-4a2c-d59d-d8a07b6e5fae",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "architect",
+  "creatorSessionId": "b3d749af-6291-4ce8-f159-f46c3d2a1b6a",
+  "record": false,
+  "plan": false,
+  "title": "Architecture reference",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "Evidence for each element of Dovetail's Architecture, the digest's CLI and its publish job, by alias.\n\n| Alias | Evidence |\n|---|---|\n| cli | `run:dovetail/package.json#dev` |\n| publish | `workload:dovetail/deploy/publish.yaml#CronJob/publish` |\n\n## Counted, not drawn\n\n- `credential:POSTMARK_SERVER_TOKEN`: a Do's own variable, not part of the shape.\n"
+}

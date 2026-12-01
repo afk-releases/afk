@@ -1,0 +1,53 @@
+{{- if not .Values.down }}
+{{- /* What the backup reader in backups.yaml may read, apart from it so .afk/guardrails.yaml holds it alone (AFK-10812). */}}
+{{- $reader := .Values.backupReader | default dict }}
+{{- if ne $reader.enabled false }}
+{{- if .Values.backup.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-backup-reader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [afk-pg]
+    verbs: [get]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-backup-reader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-backup-reader }
+subjects:
+  - { kind: ServiceAccount, name: afk-backup-reader, namespace: {{ .Release.Namespace }} }
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-backup-reader
+  namespace: openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    resourceNames: [openbao-snapshot]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-backup-reader
+  namespace: openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-backup-reader }
+subjects:
+  - { kind: ServiceAccount, name: afk-backup-reader, namespace: {{ .Release.Namespace }} }
+{{- end }}
+{{- end }}

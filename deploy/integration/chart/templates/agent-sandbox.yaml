@@ -1,0 +1,81 @@
+# agent-sandbox inside the virtual cluster (AFK-1210), which the slim cell's
+# sessions run in: the release manifest the cluster-base bundle installs, at
+# its pin, copied by a hook from the hub image, which fetched it at its build
+# (AFK-5995), and refused unless its digest is the one named, then the label
+# domains a cell's warm pods carry (AFK-962). Nothing here reaches GitHub, so
+# a GitHub fault can't fail a copy's install. Each container's last lines are
+# its termination message, which the cell agent adds to a failed install's
+# error (envInstall), so a Do reads why the hook failed.
+{{- $hook := dict "helm.sh/hook" "pre-install,pre-upgrade" "helm.sh/hook-delete-policy" "before-hook-creation,hook-succeeded" }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-integration-sandbox-install
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+  annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "-10") $hook) | nindent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: afk-integration-sandbox-install
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+  annotations: {{- toYaml (merge (dict "helm.sh/hook-weight" "0") $hook) | nindent 4 }}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels: {{- include "afk-integration.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: afk-integration-sandbox-install
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: copy
+          image: {{ .Values.image }}
+          command:
+            - sh
+            - -c
+            - |
+              f=/app/agent-sandbox/{{ .Values.agentSandbox.version }}/sandbox-with-extensions.yaml
+              [ -f "$f" ] || { echo "the hub image carries no agent-sandbox {{ .Values.agentSandbox.version }} manifest at $f: its Dockerfile's AGENT_SANDBOX_VERSION and the chart's agentSandbox.version differ" >&2; exit 1; }
+              cp "$f" /tmp/sandbox.yaml
+          terminationMessagePolicy: FallbackToLogsOnError
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+      containers:
+        - name: install
+          image: {{ .Values.images.kubectl }}
+          terminationMessagePolicy: FallbackToLogsOnError
+          env:
+            - { name: HOME, value: /tmp }
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              echo "{{ .Values.agentSandbox.sha256 }}  /tmp/sandbox.yaml" | sha256sum -c -
+              kubectl apply --server-side --force-conflicts -f /tmp/sandbox.yaml
+              kubectl apply -f - <<'YAML'
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: agent-sandbox-config
+                namespace: agent-sandbox-system
+              data:
+                allowed-label-domains: |
+                  afk.dev-squad.com
+                  sandbox.users.io
+              YAML
+              kubectl -n agent-sandbox-system rollout restart deployment/agent-sandbox-controller
+              kubectl -n agent-sandbox-system rollout status deployment/agent-sandbox-controller --timeout=5m
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}

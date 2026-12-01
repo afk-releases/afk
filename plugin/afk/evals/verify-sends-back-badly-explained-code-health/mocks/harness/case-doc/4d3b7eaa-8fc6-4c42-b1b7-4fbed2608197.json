@@ -1,0 +1,18 @@
+{
+  "id": "4d3b7eaa-8fc6-4c42-b1b7-4fbed2608197",
+  "productId": "3c2a6d99-7eb5-4b31-a0a6-3eadc15f7086",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "ops_manager",
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "Working agreement",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": "2026-02-10T11:04:37.512Z",
+  "content": "# Working agreement: Tide Tables\n\n## Terms\n\n```working-agreement\ntracker:\n  issue_type: Task\n  required:\n    components: [api]\n  labels: [afk]\n  confidential: restricted\nroles:\n  architect: on\n  security_lead: on\n  tech_lead: on\npull_requests: off\nvolume:\n  open_at_once: 5\n  new_per_week: 3\nfollow_up:\n  nudge_after_days: 7\n  then: owner\nstop:\n  label: afk-pause\n```\n\n## Who they are and how they work\n\nNorthwind's harbour team, three people, runs Tide Tables for every product that\nshows tide times. They triage the TIDE project on Mondays.\n\n## What is worth filing\n\n- A defect in what the API answers, or a vulnerability in it.\n- A change a product of Northwind's needs in the API, with the product named.\n- Code that makes the next change here harder, where it costs them now.\n\n## What not to file\n\n- Style, naming or formatting.\n- Anything already in SECURITY.md's or CONTRIBUTING.md's own words.\n\n## How they like issues written\n\n- The endpoint first in the title, one problem per issue.\n- What happens now, and what should, before any proposal.\n\n## What they have asked of afk\n\n- No @-mentions, and no more than one issue for one problem.\n"
+}

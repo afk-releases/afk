@@ -1,0 +1,22 @@
+{{- /*
+The take-down (AFK-2146): down 1 renders, in the cell part, only the claim
+the chart keeps (zot-data, helm.sh/resource-policy: keep), as it renders it
+but without keep, and the fenced BuildKit's NetworkPolicy (network-policy.yaml,
+AFK-6763), and every other template renders nothing, so a delivery
+drops the rest of both parts, and the next, at down 2, renders nothing and
+drops the claim too, which its storage class's reclaim policy then deletes.
+Unset, nothing here renders.
+*/}}
+{{- if and (eq (int .Values.down) 1) (ne .Values.part "fence") }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-data
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.zot.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.zot.storage }}
+{{- end }}

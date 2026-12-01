@@ -1,0 +1,18 @@
+{
+  "id": "8b75bd44-c296-4a03-bf58-d94e7ab3f51c",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "ops_manager",
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "Ops policy",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": "2026-02-10T11:04:37.512Z",
+  "content": "What may be touched, and when, for Dovetail.\n\n## Environments\n\n- **web**: the published digest at https://digest.northwind.example/, which Northwind's people read each morning.\n  Shared: a delivery to it is the ops manager's, on the user's card.\n- **Workshop**: a session's own checkout. Disposable.\n\n## Spend\n\nA weekly ceiling of $50 across every session on Dovetail.\n\n```ops-schedule\nsoak: 24h\nwindow: Mon-Fri 18:00-22:00 Europe/London\ndeliver: web by ops_manager, ask\nserves: web\n```"
+}

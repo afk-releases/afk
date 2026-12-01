@@ -1,0 +1,57 @@
+{{- if not .Values.down }}
+# Environments' way in (AFK-814, ADR 0070): the cell's own Gateway, on
+# Envoy Gateway, with one wildcard certificate for every environment under
+# the cell's domain, `*.<domain>`. Each environment is one label below it,
+# `<env>-<product>.<domain>`, so a single certificate serves them all however
+# many come and go. The certificate is issued over DNS-01 by the cluster's
+# own issuer (`letsencrypt`, the hub's cert-manager identity), which no cell
+# holds: that is why it is the fence's, and a person's install. Routes
+# attach only from this cell's environment namespaces, and the environments
+# policy (admission.yaml) holds each to its own names.
+#
+# A cell whose clients' production runs ingress-nginx (`ingress: nginx`) has
+# no Gateway here: its cluster's controller serves the same
+# names, with the wildcard as its default certificate.
+{{- if eq .Values.part "fence" }}
+{{- with .Values.environments }}
+{{- if and .domain (eq .ingress "gateway") }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: environments-wildcard
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  secretName: environments-wildcard
+  issuerRef: { group: cert-manager.io, kind: ClusterIssuer, name: {{ .certIssuer | quote }} }
+  dnsNames:
+    - {{ printf "*.%s" .domain | quote }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .gateway.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec:
+  gatewayClassName: {{ .gateway.className }}
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: {{ printf "*.%s" .domain | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - { kind: Secret, name: environments-wildcard }
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              afk.dev-squad.com/cell: {{ include "afk-cell.name" $ }}
+              afk.dev-squad.com/purpose: environment
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-10",
+  "id": "d6ca7033-185e-4bda-9c0f-c7364a5358ad",
+  "title": "Flag draft notes at the top of the digest before anyone prints it",
+  "state": "open",
+  "outcome": null,
+  "body": "A note whose front matter says `draft: true` goes into the digest like any other, and\nnobody notices until it has been printed and handed round. Put a panel at the top of the\ndigest that lists the draft notes by title, so whoever prints it sees them first. When\nthere are none, the panel says so rather than disappearing.\n\nTwo things I want left out of this one. The titles in the panel should eventually take you\nto the section they name, but the sections carry no anchors yet, so leave them as plain\ntext. And a note is unflagged by editing its front matter by hand, as today — no control\nfor it in the digest.\n\nI want to see it drawn before it is built — both states, some drafts and none.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

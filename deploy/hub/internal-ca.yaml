@@ -1,0 +1,60 @@
+# A hub's internal CA (AFK-1063): what afk-pg's and OpenBao's certificates
+# are signed by, so the hops inside the cluster are TLS that their clients
+# verify, never trust blindly. cert-manager holds its key, in the Secret
+# cert-manager/afk-internal-ca, which nothing else mounts or reads; only its
+# certificate is published, as the ConfigMap afk-internal-ca in each
+# namespace whose clients need it (install.sh).
+#
+# A root that signs itself, once, and an issuer that signs from it.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: afk-internal-root
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: afk-internal-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: afk internal CA
+  secretName: afk-internal-ca
+  duration: 87600h      # ten years: renewing it means reissuing every leaf
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: ClusterIssuer, name: afk-internal-root, group: cert-manager.io }
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: afk-internal
+spec:
+  ca:
+    secretName: afk-internal-ca
+---
+# OpenBao's own: its Service's names, its pod's for raft, and 127.0.0.1 for
+# init.py's and cells.py's port-forward, which verify it too. OpenBao reads
+# it at start and not again, so it lasts as long as the CA, and a renewal
+# takes the pod's restart (a rolling update, which unseals itself).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: openbao-tls
+  namespace: openbao
+spec:
+  secretName: openbao-tls
+  duration: 43800h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  usages: [server auth, client auth]
+  dnsNames:
+    - openbao
+    - openbao.openbao
+    - openbao.openbao.svc
+    - openbao.openbao.svc.cluster.local
+    - openbao-0.openbao-internal
+    - openbao-0.openbao-internal.openbao.svc.cluster.local
+    - openbao-internal.openbao.svc.cluster.local
+  ipAddresses: [127.0.0.1]
+  issuerRef: { kind: ClusterIssuer, name: afk-internal, group: cert-manager.io }

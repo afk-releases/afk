@@ -1,0 +1,5 @@
+{
+  "credential": { "kind": "aws-web-identity", "roleArn": "arn:aws:iam::111111111111:role/afk/afk-example-hub/afk-example-hub-terraform" },
+  "protect": ["aws_eks_cluster", "aws_route53_zone", "aws_efs_file_system"],
+  "burst": ["module.hub.module.cluster.aws_eks_node_group.burst"]
+}

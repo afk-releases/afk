@@ -1,0 +1,26 @@
+# The hub's own server as the minter of one deliverer's tokens (AFK-2443):
+# afk-hub, in namespace afk, may create a token for {{account}} alone, by
+# name, and do nothing else in {{namespace}}. install.sh renders one per
+# deliverer the bundle makes, where hub.env says AFK_DELIVERERS_MINTED=true,
+# as only where this hub's own board delivers to this cluster. The server
+# mints an hour's token at each use (src/lib/delivery/minted.ts), so the
+# deliverer needs no long-lived token Secret (AFK_DELIVERER_TOKENS=false).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{account}}-minter
+  namespace: {{namespace}}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [{{account}}]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{account}}-minter
+  namespace: {{namespace}}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{account}}-minter }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: afk }

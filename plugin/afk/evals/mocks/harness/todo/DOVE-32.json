@@ -1,0 +1,30 @@
+{
+  "ref": "DOVE-32",
+  "names": "epic",
+  "id": "9d4e7a61-3c05-4b8f-a7d2-58e0916b3c47",
+  "title": "Watched: Dovetail is watched when it runs each week",
+  "label": "Watched",
+  "body": "",
+  "product": "Dovetail",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "members": [
+    {
+      "ref": "DOVE-91",
+      "title": "A note that fails to parse prints a clear error naming the file",
+      "state": "open",
+      "outcome": null
+    },
+    {
+      "ref": "DOVE-93",
+      "title": "A failed weekly run leaves a line in runs.log saying why",
+      "state": "open",
+      "outcome": null
+    },
+    {
+      "ref": "DOVE-92",
+      "title": "Each weekly run reports how long it took and how many notes it read",
+      "state": "open",
+      "outcome": null
+    }
+  ]
+}

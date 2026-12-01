@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { parseLoad, readLoadReport } from "./load-spec";
+
+/** `.afk/load.yaml` and what a load run's output reports (AFK-5515). */
+describe("a product's load (AFK-5515)", () => {
+  it("reads its command, the variable it takes the place's URL from, and the check it runs in", () => {
+    expect(parseLoad("base_url: LOAD_BASE_URL\nrun: pnpm soak\ncheck: e2e\n")).toEqual({ baseUrl: "LOAD_BASE_URL", run: "pnpm soak", check: "e2e" });
+  });
+
+  it("refuses what it would misread, saying where", () => {
+    expect(() => parseLoad("run: x\ncheck: e2e\n")).toThrow(/base_url: is missing/);
+    expect(() => parseLoad("base_url: not a name\nrun: x\ncheck: e2e\n")).toThrow(/base_url: is not a name/);
+    expect(() => parseLoad("base_url: U\nrun: x\ncheck: e2e\nusers: 40\n")).toThrow(/has users:, which it doesn't know/);
+    expect(() => parseLoad("- a list\n")).toThrow(/must be a map/);
+    expect(() => parseLoad("base_url: U\nrun: x\ncheck: Not A Check\n")).toThrow(/check: is Not A Check/);
+  });
+
+  it("reads each figure from its own line, the last of each counting, and leaves out what it never printed", () => {
+    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, crashes: 0, stalls: null, proof: null, proofSpend: null });
+    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null });
+    // The place's release proof (AFK-5519): its state and todo, the last line counting.
+    expect(readLoadReport("afk-soak: proof running PRF-3\nafk-soak: proof passed PRF-3\n").proof).toEqual({ state: "passed", todo: "PRF-3", cause: null });
+    expect(readLoadReport("afk-soak: proof unrun\n").proof).toEqual({ state: "unrun", todo: null, cause: null });
+    expect(readLoadReport("afk-soak: proof maybe PRF-3\nafk-soak: proof passed prf-3\n").proof).toBeNull();
+    // Why an unrun one couldn't run, on a line of its own, before or after it (AFK-10322); on any other state, or a word it doesn't know, none.
+    expect(readLoadReport("afk-soak: proof-cause cap\nafk-soak: proof unrun PRF-4\n").proof).toEqual({ state: "unrun", todo: "PRF-4", cause: "cap" });
+    expect(readLoadReport("afk-soak: proof unrun\nafk-soak: proof-cause spent\n").proof).toEqual({ state: "unrun", todo: null, cause: "spent" });
+    expect(readLoadReport("afk-soak: proof passed PRF-4\nafk-soak: proof-cause cap\n").proof).toEqual({ state: "passed", todo: "PRF-4", cause: null });
+    expect(readLoadReport("afk-soak: proof unrun\nafk-soak: proof-cause broke\n").proof).toEqual({ state: "unrun", todo: null, cause: null });
+    expect(readLoadReport("afk-soak: proof-cause cap\n").proof).toBeNull();
+  });
+});

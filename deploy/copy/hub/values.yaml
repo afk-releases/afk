@@ -1,0 +1,104 @@
+# A full copy's hub (AFK-3161): the afk-hub chart's values for afk's own
+# install on a throwaway AKS cluster, as the local sample's (deploy/local/hub)
+# on kind. deploy/copy/install.sh writes these to deploy/copy/.state/hub-values.yaml
+# with each __NAME__ filled in from the images afk copied into the copy's Zot.
+# Its names are the local sample's, under afk.localhost, which the copy's
+# CoreDNS and its nodes' hosts answer: nothing is named in public DNS, and
+# the copy has no public address. Its holder reaches it through its API.
+name: copy
+
+hostnames:
+  board: afk.localhost
+  machines: machines.afk.localhost
+  designs: designs.afk.localhost
+  join: join.afk.localhost
+  zot: zot.afk.localhost
+
+image:
+  digest: __HUB_DIGEST__
+
+# A fixture board, seeded by the image's own seed, whose every session runs
+# on afk's scripted CLI: no model, no key (the Security standard's *Full
+# copies*: no model key is ever in it).
+realBoard: false
+seedFixture: true
+seed:
+  scriptedAccount: scripted
+# Click ops' stand-ins (AFK-10899): the stand-in platform under /stand-in/
+# and the stand-in identity provider, so the copy's Admin can approve a
+# click op on either. A full copy is the only values file that sets it, and
+# fullCopy, without which the chart refuses it (AFK-11437).
+fullCopy: true
+standIns: true
+
+# Dex, the local sample's (deploy/local/dex), with its one static user.
+identityProvider:
+  issuer: https://dex.afk.localhost:5556/dex
+  jwksUri: https://dex.afk.localhost:5556/dex/keys
+  clientId: afk
+  subjectClaim: sub
+  emailClaim: email
+  backendRefs:
+    - { group: "", kind: Service, name: dex, namespace: dex, port: 5556 }
+
+admins:
+  - label: admin@afk.localhost
+    subject: CgVhZG1pbhIFbG9jYWw
+
+certIssuer: local
+trust:
+  caConfigMap: afk-local-ca
+
+machinesCA:
+  commonName: afk full copy machines CA
+
+# The door behind a ClusterIP Service of its own name, which the copy's DNS
+# sends every *.afk.localhost name to: the sandbox makes no public address.
+# Its holder port-forwards to it on 9443, the origin the browser uses.
+door:
+  port: 9443
+  envoyProxy:
+    provider:
+      type: Kubernetes
+      kubernetes:
+        envoyService:
+          name: afk-door
+          type: ClusterIP
+
+server:
+  storage: 10Gi
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 2Gi }
+
+postgres:
+  storage: 5Gi
+  walStorage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+# No backups or snapshots: the copy lives a day at most.
+backup:
+  enabled: false
+backupReader:
+  enabled: false
+
+# A fixed ClusterIP in AKS's service range, which the nodes' hosts name so
+# they pull the hub's images from here.
+zot:
+  clusterIP: 10.0.240.10
+  storage: 30Gi
+
+cells:
+  chart:
+    version: __CHART_VERSION__
+    digest: __CHART_DIGEST__
+  sessions:
+    runner: __RUNNER__
+    builder: __BUILDER__
+    toolchain:
+      image: __TOOLCHAIN__
+      uid: 1000
+      gid: 1000
+      path: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

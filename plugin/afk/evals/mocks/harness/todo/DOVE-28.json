@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-28",
+  "id": "cfb90f22-074e-4185-d23c-e4b079fc0cad",
+  "title": "Mark the notes whose text changed since the last digest",
+  "state": "open",
+  "outcome": null,
+  "body": "A reader skims a reprinted digest for what moved, and a note that was rewritten looks like every other.\nA note added since the last build is already marked “(new)”. Mark a note whose text has changed since the last build “(changed)” the same way, after its heading. Unchanged notes stay unmarked, and a first build still marks nothing.\n\n**Done when:** a digest built again after one note's text was edited marks that note alone “(changed)”.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

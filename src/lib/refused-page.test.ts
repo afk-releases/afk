@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { reachedLead, reachedPages, refusalLine, refusedHeader } from "./refused-page";
+import type { Scope } from "./scope";
+
+const fixture: Scope = { kind: "product", id: "p1", slug: "fixture", name: "Fixture", clientId: "c1", clientName: "Personal" };
+const personal: Scope = { kind: "client", id: "c1", slug: "personal", name: "Personal" };
+
+describe("the refused page's words (AFK-5740)", () => {
+  it("titles the page by its own name, and a page of one thing by its address alone", () => {
+    expect(refusedHeader("/p/fixture/settings")).toEqual({ title: "Settings", page: "settings" });
+    expect(refusedHeader("/p/fixture/settings/client")).toEqual({ title: "Settings", page: "settings" });
+    expect(refusedHeader("/spend")).toEqual({ title: "Spend", page: "spend" });
+    expect(refusedHeader("/c/personal/product-manager")).toEqual({ title: "Product manager", page: "product-manager" });
+    expect(refusedHeader("/todos/FIX-12")).toEqual({ title: "FIX-12", page: "todos" });
+    expect(refusedHeader("/sessions/s1")).toEqual({ title: "Session", page: null });
+    expect(refusedHeader("/docs/d1")).toEqual({ title: "Doc", page: null });
+  });
+
+  it("keeps New product's parent, up to its client's Overview", () => {
+    expect(refusedHeader("/c/personal/products/new")).toEqual({
+      title: "New product",
+      page: null,
+      parent: { href: "/c/personal", label: "Overview" },
+    });
+  });
+
+  it("names the role the page needs at the scope it was checked at, and the one the person holds", () => {
+    expect(refusalLine("Settings", "steer", { kind: "product", id: "p1" }, "Fixture", "viewer")).toBe(
+      "Settings is for a Member or an Admin of Fixture, and you're a Viewer there.",
+    );
+    expect(refusalLine("Settings", "steer", { kind: "client", id: "c1" }, "Personal", "viewer")).toBe(
+      "Settings is for a Member or an Admin of Personal, and you're a Viewer there.",
+    );
+    expect(refusalLine("New product", "admin", { kind: "client", id: "c1" }, "Personal", "member")).toBe(
+      "New product is for an Admin of Personal, and you're a Member there.",
+    );
+    expect(refusalLine("Spend", "steer", { kind: "all" }, null, "viewer")).toBe("Spend is for a Member or an Admin at All clients, and you're a Viewer there.");
+  });
+
+  it("says nothing of the scope or the need to someone with no role there", () => {
+    expect(refusalLine("Session", "read", { kind: "product", id: "p2" }, null, null)).toBe("You hold no role where this page is.");
+    expect(reachedPages(fixture, true, null, "settings")).toEqual([]);
+  });
+
+  it("lists the pages the person reaches there in the sidebar's order, the refused one left out", () => {
+    expect(reachedLead(fixture)).toBe("At Fixture you can open:");
+    expect(reachedLead({ kind: "all" })).toBe("At All clients you can open:");
+    expect(reachedPages(fixture, true, "viewer", "settings")).toEqual([
+      "overview", "inbox", "plan", "activity", "releases", "deployments", "explorations", "journeys", "docs", "todos",
+    ]);
+    expect(reachedPages(personal, true, "viewer", "settings")).toEqual(["overview", "inbox", "activity", "releases", "deployments", "explorations", "docs"]);
+    // A Member refused New product reaches the managers and Settings too.
+    const member = reachedPages(fixture, true, "member", null);
+    expect(member.slice(-5)).toEqual(["architect", "spend", "metrics", "audit", "settings"]);
+    expect(member).toContain("product-manager");
+    // A product another team runs lists only what applies to it (AFK-2647).
+    expect(reachedPages(fixture, false, "viewer", "settings")).toEqual(["overview", "inbox", "explorations", "docs"]);
+  });
+});

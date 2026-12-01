@@ -1,0 +1,850 @@
+# The take-down (AFK-2146, templates/down.yaml): 1 renders only the kept
+# claims, without keep; 2 renders nothing. Unset in every running hub.
+down: 0
+
+# afk-hub's values (AFK-810). Everything that makes one AFK differ from another
+# is here, so the chart installs as a client's AFK unchanged: its hostnames,
+# its identity provider and who may sign in, its backup target, its GitHub App
+# and its Claude accounts. An installation keeps its own in its repo (AFK-1049):
+# examples/azure/hub is the shape.
+#
+# Installed into namespace `afk` (afk-pg's backup identity is federated to
+# afk/afk-pg), with OpenBao as release `openbao` in namespace `openbao`.
+
+# The AFK's own name: the app registration and backups are named after it.
+name: ""
+
+# The cloud the hub's cluster runs on (AFK-2143): `azure` (AKS) or `aws`
+# (EKS). It picks what is the cloud's own: the storage classes the chart
+# makes, the identity afk-pg reaches its backups as, the door's load
+# balancer and afk-pg's disk reader's fence. Everything else is the same.
+cloud: azure
+
+# The kubectl context the hub's own cluster goes by, as hub.env's
+# AFK_KUBE_CONTEXT names it; install.sh sets it. The server mints a
+# deliverer's token only for a target on this context (AFK-2443,
+# src/lib/delivery/minted.ts). Empty: it mints none.
+kubeContext: ""
+
+# On aws, what the installation's AWS roots made, by value (AFK-2143).
+aws:
+  # The KMS key the bootstrap made for disks: set, the chart makes the
+  # storage class gp3-cmk (EBS gp3, encrypted under it), for the
+  # storageClass values here and in each cell's to name, as
+  # diskEncryptionSetId does on Azure. Empty: no such class.
+  ebsKmsKeyId: ""
+  # The EFS file system the shared home is an access point on, in
+  # server.sharedHome mode `nfs`.
+  efsFileSystemId: ""
+  # The VPC's address range, which afk-pg's disk reader may reach on 443
+  # (the API server's endpoints) and 10250 (the kubelets) and nothing else.
+  vpcCidr: ""
+  # The kubernetes Service's address, which afk-pg's disk reader, the backup
+  # reader and afk-home's snapshot jobs dial the API server at, on 443: on EKS
+  # it sits in the service range, outside vpcCidr, so its /32 goes here.
+  apiServerCidrs: []
+
+# The door's hostnames. Only `board`, `machines`, `designs`, `join` and
+# `issuer` are routed; zot resolves, in the public zone, to Zot's ClusterIP,
+# for nodes' pulls alone. `join` routes a cell's join and nothing else
+# (AFK-811), and `issuer` answers only `issuer.documents` (AFK-1073) and,
+# with `issuer.own`, this hub's own two issuer documents (AFK-2146).
+hostnames:
+  board: ""
+  machines: ""
+  designs: ""
+  join: ""
+  issuer: ""
+  zot: ""
+
+# afk's OIDC issuer documents (AFK-1073), by path on the issuer hostname: for
+# each afk instance that signs keyless accounts' tokens, its
+# `<path>/.well-known/openid-configuration` and `<path>/jwks`, each the JSON
+# that instance's `GET /api/issuer` prints. Public keys only.
+issuer:
+  documents: {}
+  # This hub's own issuer, served live (AFK-2146): true sets afk's server's
+  # AFK_ISSUER to https://<hostnames.issuer>, and the door routes that
+  # hostname's /.well-known/openid-configuration and /jwks (the discovery
+  # document's jwks_uri) to the server, unsigned, GET only. A cloud's trust
+  # of a keyless Claude account (AWS's IAM OIDC provider for
+  # https://<hostnames.issuer>) reads them there. The signing key is the
+  # server's own: in OpenBao at afk/issuer/signing where it holds afk's own
+  # secrets (the real board), otherwise issuer/signing.pem in its home on the
+  # volume. Then `documents` names no path of those two.
+  own: false
+
+# The hub's own image, pulled from its own Zot by digest.
+image:
+  repository: afk/hub
+  digest: ""
+
+# afk's release train (AFK-638): the hub builds afk's release in its cell
+# after every landing on afk, and Install now promotes it through this
+# delivery target, `<product slug>/<target>` (afk/hub on the hub that holds
+# afk's own board). Empty: this hub builds releases and promotes none.
+release:
+  target: ""
+
+# Whether this hub's board is the real one (AFK-1930), rendered as
+# AFK_REAL_BOARD. False on a fixture hub; true once the real board is
+# restored onto it at the cutover (AFK-815), where the store's address no
+# longer says so.
+realBoard: false
+
+# The installation's time zone, an IANA name, rendered as TZ and as
+# AFK_TIME_ZONE where it is set: the board's days and weeks (Overview,
+# Metrics, Spend, the Delivery lead) start at its midnight (AFK-2761).
+# Empty: the process runs in UTC, and the board's days are London's.
+# Budgets stay London's whatever this says (AFK-840).
+timeZone: ""
+
+# The fixture board, seeded once into an empty schema by the image's own
+# seed (scripts/hub-seed.mts) before the server starts. False once the real
+# board is restored (AFK-815): nothing is seeded.
+seedFixture: true
+
+# A fixture board's release proof (AFK-1368, AFK-5519), as staging's hub
+# runs it: once the server has run a commit for quietMinutes, it files a
+# todo on product `product` asking only to be closed done, and a real Do in
+# the board's cell closes it, at most perDay a UTC day. The seed makes that
+# product under a client of its own, Release proof, whose pool holds
+# seed.account's keyed account and whose sessions run `model`, so only the
+# proof calls a model. GET /api/status/soak reports it for the soak.
+# monthlyLimitUsd is the proof key's monthly spend limit, as its provider
+# sets it: afk reads no console, so it is given here, and the soak reports
+# the proof account's month against it, which the hub tells its ops
+# manager of before the key stops (AFK-11646); 0, none known, tells nothing.
+# Rendered as AFK_RELEASE_PROOF, _QUIET_MIN, _PER_DAY, _MODEL and
+# _LIMIT_USD. Empty product: no proof. Refused on a real board, and without
+# seed.account.
+releaseProof:
+  product: ""
+  model: ""
+  quietMinutes: 20
+  perDay: 8
+  monthlyLimitUsd: 0
+
+# Whether this fixture board serves click ops' stand-ins (AFK-10899): the
+# stand-in platform under /stand-in/ and the stand-in identity provider a
+# device-code run signs in at, on its click op platforms' lists as a pinned
+# copy's are (AFK_TIER=1). Rendered as AFK_STAND_INS=1. Only a full copy's
+# values (deploy/copy/hub/values.yaml) set it, so a Do signed in as that
+# copy's Admin can approve a click op on a stand-in. Refused on a real board
+# (seedFixture false or realBoard true), and unless fullCopy is true.
+standIns: false
+
+# Whether this hub is a full copy's (AFK-11437), a throwaway deploy/copy
+# installs, rather than a delivered hub, staging's included. Only a full
+# copy's values set it, and the chart refuses standIns without it.
+fullCopy: false
+
+# What the fixture seed adds (scripts/hub-seed.mts), and on EKS where the
+# secrets it and the server read come from (AFK-2146), so a rehearsal hub
+# rebuilt from nothing needs no person.
+seed:
+  # The keyed Claude account the seed makes the board's default, by slug:
+  # its file is <slug>.token in server.claudeAccountsSecret, read at
+  # ~/.afk/accounts/<slug>.token. Where secretsManager.claudeAccounts is
+  # set, one of its slugs. Rendered as AFK_SEED_ACCOUNT. Empty: none.
+  account: ""
+  # A scripted Claude account (AFK-1369) the seed makes by this slug, as
+  # afk-integration's does: afk's scripted CLI, no model, no key, no cost.
+  # Where set it is the board's default, put back at every start, so the
+  # keyed account serves only whoever is given it in Settings. Rendered as
+  # AFK_SEED_SCRIPTED_ACCOUNT. Empty: none. Refused with seedFixture false,
+  # so a real board never takes one.
+  scriptedAccount: ""
+  # A quiet seed (AFK-7342), as a rehearsal's hub takes: the same fixture
+  # board, then every standing role off, every row on Plan unplaced and
+  # every todo off Activity with a stop, so pressing Resume on a cell starts
+  # no session the seed made. Only when the seed runs, never at a restart.
+  # Rendered as AFK_SEED_QUIET. Refused with seedFixture false.
+  quiet: false
+  # Proof session (AFK-9601): the fixture identity a proof's steps answer
+  # a staging board's fixture items as, which the seed makes where the
+  # store holds the fixture seed's stamp. Staging's values alone set it.
+  # Rendered as AFK_SEED_PROOF_SESSION. Refused with seedFixture false or
+  # realBoard true.
+  proofSession: false
+  # A keyless Bedrock account (AFK-1073) the seed makes at this exact id,
+  # signing in as roleArn in region, so its tokens' subject is
+  # account:<accountId> on every rebuild: the subject the AWS bootstrap's
+  # trust for that role pins. It needs issuer.own, which signs its tokens.
+  # Rendered as AFK_SEED_BEDROCK_ACCOUNT_ID, _ROLE_ARN and _REGION. Never
+  # the board's default. Empty accountId: none.
+  bedrock:
+    accountId: ""     # e.g. a UUID of your own making, fixed for the installation
+    roleArn: ""       # e.g. arn:aws:iam::111111111111:role/afk/<name>/<name>-bedrock
+    region: ""        # e.g. eu-west-2
+  # On cloud aws alone: the secrets the AWS bootstrap made empty in Secrets
+  # Manager (deploy/terraform/modules/aws-bootstrap, `secrets`), named
+  # <bootstrap name>/<key>, which a person fills once with
+  # `aws secretsmanager put-secret-value`. Set, the chart renders a
+  # SecretStore in this namespace on that region, with no auth, so External
+  # Secrets' controller reads as its own identity (the bootstrap's workload
+  # for namespace external-secrets, service account external-secrets, whose
+  # `secrets` name these, by EKS Pod Identity), and an ExternalSecret for
+  # each Secret below. Each writes into its Secret, making it where there is
+  # none and otherwise merging, so the Secret stays no release's, as
+  # put-claude-account.sh leaves it. The server waits for both: neither
+  # volume is optional while it is set here.
+  secretsManager:
+    region: ""
+    # Each: { slug, secret }: the secret's whole value is written as
+    # <slug>.token in server.claudeAccountsSecret, so it holds the file as
+    # afk reads it (put-claude-account.sh): an Anthropic API key's is
+    # {"apiKey":"sk-ant-..."}, a subscription's setup-token is the token
+    # alone. Its account row's provider says which.
+    claudeAccounts: []
+    #  - slug: hub-fixture
+    #    secret: afk-example-hub/claude-hub-fixture
+    # The GitHub App (src/lib/git-of-record.ts, GitHubAppSecret): the
+    # secret's whole value is written as github-app.json in
+    # server.githubAppSecret, mounted at afk's secrets directory, which
+    # afk's server moves into OpenBao at its first boot where it holds afk's
+    # own. Its value is exactly afk's github-app.json, one JSON object:
+    #   {"appId": 123456, "slug": "<app slug>", "name": "<app name>",
+    #    "htmlUrl": "https://github.com/apps/<app slug>",
+    #    "clientId": "Iv23<...>" or null, "owner": "<GitHub owner>" or null,
+    #    "pem": "<the App's private key, PEM, each newline written \n>",
+    #    "createdAt": "<ISO 8601 time>"}
+    githubApp:
+      secret: ""      # e.g. afk-example-hub/github-app
+
+# How people sign in at the door: the AFK's OIDC provider, and the app it made
+# (deploy/terraform/modules/hub-door). Its client secret is written into the
+# Secret below by the hub's Terraform job.
+identityProvider:
+  issuer: ""          # e.g. https://login.microsoftonline.com/<tenant>/v2.0
+  jwksUri: ""         # e.g. https://login.microsoftonline.com/<tenant>/discovery/v2.0/keys
+  clientId: ""
+  # The door's authorisation and token endpoints, where the provider's own
+  # discovery document shouldn't be read for them (AFK-8589): deploy/local
+  # over a tailnet sends the browser to Dex at the tailnet name and fetches
+  # tokens from Dex inside the cluster. Both set, the door reads no discovery
+  # document; unset, it reads them from the issuer's.
+  authorizationEndpoint: ""
+  tokenEndpoint: ""
+  clientSecret:
+    name: afk-hub-oidc
+  # True: afk signs people in itself (AFK_OIDC_OWN, own-sign-in.ts) with the
+  # provider's app as a public client, the authorisation code flow with PKCE
+  # and no client secret, redirecting to https://<board>/api/auth/callback.
+  # The door then holds no OIDC policy and no clientSecret is read, so a hub
+  # rebuilt from nothing needs no secret for sign-in (AFK-2146). The board's
+  # route still marks requests `people` and drops any ID token a client sent.
+  own: false
+  # offline_access, so the door has a refresh token to renew a sign-in with
+  # (refreshToken: true) rather than sending the person back to the provider
+  # each time the access token lapses (AFK-4066).
+  scopes: [openid, profile, email, offline_access]
+  # How long the door keeps a refresh token whose own expiry it can't read
+  # (Entra's are opaque): a sign-in lasts this long without the provider.
+  # Seven days is the bound the Security standard's Limit Auth accepts
+  # (AFK-4101); an installation may hold it lower. Envoy Gateway's duration
+  # format, at most five digits a unit, so 168h rather than 604800s.
+  refreshTokenTTL: 168h
+  # Which of the ID token's claims afk's server reads (AFK-1036): it verifies
+  # the token itself and takes a person as the issuer and this subject. Entra's
+  # is `oid` (its `sub` differs per app); most providers' is `sub`.
+  subjectClaim: sub
+  # A display name, and an email or sign-in name: a comma-separated list,
+  # the first claim present wins.
+  nameClaim: name
+  emailClaim: preferred_username,email
+  # The person's groups, which roles are mapped from (AFK-1037): Entra's app
+  # roles are `roles`, Cognito's groups `cognito:groups`. A claim arrives as a
+  # JSON array, a JSON array in a string, or a string split by
+  # groupsDelimiter; `auto` reads all three.
+  groupsClaim: groups
+  groupsFormat: auto
+  groupsDelimiter: ","
+  # Where the door reaches the provider, for its discovery, token and keys,
+  # where that isn't the issuer's own URL from the cluster: Gateway API
+  # backendRefs, e.g. a provider in the cluster whose TLS a BackendTLSPolicy
+  # validates (deploy/local's Dex, AFK-1427). Empty: the issuer's URL.
+  backendRefs: []
+
+# A staging hub's journey replays (AFK-6584): the host the hub that delivers
+# it signs driver tokens for, this board's own, and that hub's public key,
+# which its deliverer hands install.sh (AFK_HUB_ENVIRONMENT_KEY). Set, the
+# door renders its driver route and afk takes the token as a machine at
+# Member. Production sets neither.
+driver:
+  host: ""
+  key: ""
+
+# The door admits whoever the identity provider signs in (AFK-1036): who may
+# sign in at all is the provider's own assignment (Entra's "Assignment
+# required", Okta's app assignment). Inside, a person sees only the no-role
+# page until they hold a role. These are the hub's bootstrap Admins, Admin at
+# All clients, each by the ID token's immutable subject (the claim above) and,
+# where it isn't identityProvider.issuer, its issuer. `label` is only a label:
+# a sign-in name can be renamed or reissued.
+admins: []
+#  - label: someone@example.com
+#    subject: 00000000-0000-0000-0000-000000000000
+
+# What this installation gives its products' environments (AFK-1210), as
+# `${install.NAME}` in their .afk/environment.yaml: a map of name to string,
+# so a product's tracked tree names none of the installation's details.
+# afk-integration reads its sign-in app's issuer, client id and JWKS
+# (`oidc-issuer`, `oidc-client-id`, `oidc-jwks-uri`) and its admin
+# (`admin-subject`, `admin-label`) from here. Each is a plain string, since a
+# deploy passes it to Helm's --set. The toolchain and builder its cells run
+# (`cells-toolchain-image`, `-uid`, `-gid`, `-path`, `cells-builder`) are
+# added from `cells.sessions`.
+environments:
+  install: {}
+
+# cert-manager's ClusterIssuer for the door's and Zot's certificates (DNS-01).
+certIssuer: letsencrypt
+
+# A CA of the installation's own (deploy/local, AFK-1427): a ConfigMap in
+# the hub's namespace whose ca.crt signed what the hub reaches over TLS
+# besides the public CAs, its identity provider and its Zot's certificate.
+# afk's server trusts it beside them, and the door validates Zot with it
+# instead. Empty: the public CAs alone.
+trust:
+  caConfigMap: ""
+
+# The installation's own proxy (AFK-2633), where what afk's server reaches
+# beyond the cluster (the model, GitHub's API, the registries it reads) must
+# go through one, as on a company's network. Node honours it (the image sets
+# NODE_USE_ENV_PROXY). A CA it inspects TLS with goes in trust.caConfigMap.
+# It takes no sign-in. Empty url: the server reaches them itself.
+proxy:
+  url: ""        # http://host:port, as the cluster's pods reach it
+  # Hosts that go past it: a name, or a suffix as .corp.example. The
+  # cluster's own names and its API server always do.
+  noProxy: []
+
+# How Envoy Gateway runs the door's proxy: an EnvoyProxy's spec, for this
+# Gateway alone. Empty: Envoy Gateway's defaults, a LoadBalancer Service,
+# or on aws an NLB through the AWS Load Balancer Controller.
+# deploy/local's is a NodePort its kind cluster maps to the host.
+door:
+  envoyProxy: {}
+  # How many proxies the door runs (AFK-5764). Two, with a disruption budget
+  # of one, so a drain or a node-image upgrade moves one at a time and the
+  # other answers meanwhile; Envoy Gateway's own default is one, which a
+  # drain leaves the board without until its replacement starts. An
+  # installation's envoyProxy that names its own replicas keeps them.
+  replicas: 2
+  # On aws with no envoyProxy, true makes the NLB internal, reached from
+  # aws.vpcCidr and through PrivateLink alone (AFK-2148): a cell in another
+  # VPC reaches it through an interface endpoint to the endpoint service the
+  # eks-hub module fronts it with, and people over the installation's own
+  # network. false: internet-facing.
+  internal: false
+  # The port people's browsers reach the door at, where it isn't 443, for
+  # the board's and the designs' origins and the sign-in's callback:
+  # deploy/local's door is the host's 127.0.0.1:9443, an unprivileged port.
+  # Inside the cluster it listens on 443 either way.
+  port: 443
+  # A second name (AFK-8628), { name, designsPort, authorizationEndpoint },
+  # on listeners with no hostname, for a hop with no SNI (Tailscale Serve).
+  alias: {}
+  # More listeners, { name, hostname, port }, each on the door's certificate.
+  extraListeners: []
+
+# The hub's own CA, which signs machines' client certificates for the door's
+# machines hostname (cell agents, Mac agents). Its key stays in the cluster.
+machinesCA:
+  commonName: ""
+  duration: 87600h  # ten years
+
+# The hub's own parts first (AFK-2626): its server, afk-pg (and its backup
+# sidecar) and Zot run in the PriorityClass `afk-platform`, which the
+# cluster-base bundle makes, above every cell's sessions, with memory
+# requests equal to their limits, so the kubelet never evicts them for a
+# session. CPU is left as it is. The door's proxy, the backup reader and
+# afk-pg's disk reader take the class too, as their requests stand, and two
+# servers on one node roll one at a time, since a third at its limit
+# wouldn't fit beside them (AFK-6631). afk-home's snapshot and drill jobs
+# and the scheduled export take the class and the raised requests too
+# (AFK-6991). OpenBao is its own release: deploy/hub/install.sh gives it the
+# class, or an installation's own values name it
+# (deploy/local/hub/openbao-values.yaml). Always so since AFK-10893.
+
+server:
+  # 1 runs one server, with Recreate. 2 runs a leader and a standby (AFK-1066,
+  # ADR 0088): only the one holding the lease in afk-pg serves and runs
+  # anything, and the standby takes over in seconds when it dies or is
+  # replaced. Off by default, so it costs nothing until an installation sets it.
+  replicas: 1
+  # true: a DaemonSet holds this release's server image on every node the
+  # server may run on (templates/prepull.yaml, AFK-5764), so a new node
+  # starts it without waiting for this hub's own Zot.
+  prePull: true
+  # afk-home, as both replicas mount it: afk's git remote, the products'
+  # workspaces, the keys, transcripts and uploads.
+  # - mode `node`: both pods on the node that holds the ReadWriteOnce disk
+  #   below, `afk-home`. Costs nothing, and survives a pod's loss and a rolling
+  #   update, never the node's.
+  # - mode `nfs`: a ReadWriteMany claim on Azure Files premium over NFS, in a
+  #   storage class of the chart's own (premium shares start at 100 GiB, about
+  #   £16 a month), with the pods on different nodes and a PodDisruptionBudget.
+  #   On aws, an access point on EFS (aws.efsFileSystemId) instead.
+  #   Survives a node's loss too. deploy/hub/install.sh copies the disk onto it once.
+  #   Its storage is the smallest premium share Azure Files bills, 100 GiB
+  #   (AFK-8994), more than `storage` below holds for a fixture board.
+  sharedHome:
+    mode: node
+    claim: afk-home-shared
+    storage: 100Gi
+    storageClass: afk-home-nfs
+    # The chart's own class for it; false where the cluster already has one.
+    createStorageClass: true
+  # The lander's clones and checks' trees (AFK-1066): a cache on each pod's
+  # own disk, never the shared one. A leader that takes over clones afresh.
+  # Past it the kubelet evicts the server, and the standby takes over. It
+  # holds a clone of each repo the lander lands: on Dev Squad's hub, whose
+  # board lands every repo afk serves, the largest bare repo on afk-home was
+  # afk's at 1.1 GiB and the ten largest came to about 2 GiB (the home disk
+  # reading's `grew`, 24 Nov 2026), so 20Gi holds each clone with its
+  # checkout several times over (AFK-8994). It comes out of the node's OS
+  # disk, which alerts at 85% full (`hub-server:node-disk`).
+  landerScratch: 20Gi
+  # The disk afk-home is on at one replica and in mode `node` (ReadWriteOnce).
+  # Kept, unmounted, after a move to mode `nfs`. Full, pushes, landings,
+  # transcripts, uploads and session starts fail on every product. 20Gi is
+  # a fixture board's, as staging's and the AWS rehearsal's hubs run on: a
+  # board doing real work grows past it, as Dev Squad's filled 20Gi on 3
+  # Nov 2026 (AFK-4764) and read 24.1 GiB of 128Gi on 24 Nov, so its own
+  # values set it (AFK-8994). The home volume alerts at 80% full
+  # (`hub-server:home-disk`, src/lib/home-disk.ts), with what holds the room.
+  storage: 20Gi
+  storageClass: managed-csi
+  # afk-home's snapshots (AFK-4954, templates/home-snapshots.yaml): a CSI
+  # VolumeSnapshot of the claim afk-home is on, taken daily and deleted once
+  # older than keepDays, and a weekly check that makes a scratch claim from
+  # the newest, counts what it holds and deletes it. Off by default: it needs
+  # the cluster's snapshot controller and a VolumeSnapshotClass for the
+  # claim's driver: on AKS, afk-home-snapshots, which the cluster-base bundle
+  # makes (deploy/cluster-base/home-snapshot-class.yaml), incremental, in the
+  # node resource group. Its scripts run in zot.diskImage.
+  homeSnapshots:
+    enabled: false
+    className: afk-home-snapshots
+    schedule: "30 2 * * *"
+    keepDays: 30
+    checkSchedule: "0 4 * * 0"
+  # The server's container, its git children with it (AFK-8994). Killed at
+  # the limit, every link drops until it restarts or the standby takes over.
+  # 2Gi is a fixture board's: staging's leader read a 549 MiB working set
+  # (`kubectl top`, 24 Nov 2026) with no OOM kill. A board doing real work
+  # needs more, so its own values set it: Dev Squad's leader, at 8Gi, peaked
+  # at 6,075 MiB of its cgroup, 3,477 MiB resident and 9 git children at once
+  # (server_readings, 2 to 24 Nov 2026), its git repacks past 4Gi (AFK-4407).
+  # The server's memory alerts at 80% of the limit (`hub-server:memory`).
+  # Its memory request is its limit.
+  resources:
+    requests: { cpu: 250m }
+    limits: { memory: 2Gi }
+  # The board store's pool in each server pod, as AFK_PG_POOL (AFK-8993).
+  # Unset, the server keeps its own ten (defaultPool in
+  # src/lib/store/driver.ts): postgres.js's own default max, kept since
+  # AFK-654, of which from 5 up one is kept for people's statements
+  # (RESERVE_FROM). Past it, statements queue in the store's dispatcher.
+  # Each pool, times the pods a rollout may run at once, comes out of afk-pg's
+  # max_connections: see postgres.parameters.
+  storePool: null
+  # How many clones and fetches afk's git remote serves at once in each
+  # server pod, as AFK_UPLOAD_PACKS (AFK-8989). Unset, the server keeps its
+  # own six (UPLOAD_PACKS_AT_ONCE in src/lib/git-remote.ts), sized from
+  # AFK-4244's reading of 1 Nov 2026: a clone of afk takes about 117 MiB from
+  # a repo left in about 50 packs, about 10 MiB from one pack with a bitmap,
+  # and each slot holds one pack-objects thread. Past it, a request waits
+  # for a slot, then is answered 503.
+  uploadPacks: null
+  # The GitHub App (git-of-record.ts): a Secret holding github-app.json, put
+  # into afk's secrets directory. Empty: no App, as on a fixture board. On
+  # EKS, seed.secretsManager.githubApp may write it.
+  githubAppSecret: ""
+  # Claude accounts: a Secret of <slug>.token files, put where afk reads them
+  # (~/.afk/accounts). Each account's provider and settings are rows in the
+  # board. Empty: none. The hub's egress reaches any provider on 443. On EKS,
+  # seed.secretsManager.claudeAccounts may write them.
+  claudeAccountsSecret: ""
+
+postgres:
+  instances: 1
+  # CloudNativePG's restart mark on the Cluster (templates/postgres.yaml): a
+  # new value remakes each instance, the way `kubectl cnpg restart` does, and
+  # a pod takes a change of class only when it is made again. With more than
+  # one instance it rolls replica first, then a switchover (the chart's
+  # primaryUpdateMethod, AFK-12325), so the hub loses its primary only for
+  # the switchover; on one, the operator remakes the primary's pod. This one
+  # rolls afk-pg into `afk-platform` wherever it ran before the class was
+  # always on (AFK-10893); a new Cluster starts with it, so nothing rolls
+  # there.
+  restartedAt: "2026-11-27T00:00:00Z"
+  # Unset, a PodDisruptionBudget only when there's a replica to switch over
+  # to (AFK-1705); true or false overrides it.
+  enablePDB: null
+  # Pinned by digest (AFK-1148).
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-202610120828-minimal-trixie@sha256:c9be7f221a05b18fe65259d9136affbabe3b39ad91c3b68f8f2f990a45f35f38
+  # Its data and WAL volumes (AFK-8994). Full, the store stops writing, for
+  # every person and session. Each alerts at 80% full (`hub_pg_disk`,
+  # templates/pg-disk.yaml, AFK-2740), which wakes the ops manager. 20Gi is
+  # twice what staging's fixture board runs on (afk-deploy's stg-hub values,
+  # 10Gi). A board doing real work grows past it, mostly session_events:
+  # Dev Squad's went from 16 GB on 29 Oct 2026 to 40.5 GB of 64Gi at 05:08
+  # UTC on 24 Nov, once October's session_events indexes were compacted
+  # (AFK-8857), about 0.9 GB a day, so its own values set it. The WAL volume holds only
+  # what archiving hasn't sent yet beyond Postgres's own max_wal_size (1 GB):
+  # Dev Squad's read 0.8 GB of 10Gi on 24 Nov. A rehearsal hub's 4Gi filled
+  # in 20 hours while its archiving was refused, so 5Gi holds about a day of
+  # a refused archive at that rate, and the alert comes first.
+  storage: 20Gi
+  walStorage: 5Gi
+  storageClass: managed-csi
+  # The fixture board's database, and the schema the seed builds it in. The
+  # cutover (AFK-815) restores the real board as `afk`.
+  database: afk_fixture
+  schema: fixture
+  # The pod is Guaranteed, last for the node's OOM killer (AFK-653), only
+  # where these requests equal their limits and backup.sidecarResources' do
+  # too. These defaults, with a CPU limit above its request, leave it
+  # Burstable, and the OOM killer may take it before other pods on its node.
+  # 1Gi is a fixture board's: staging's afk-pg read a 771 MiB working set
+  # (`kubectl top`, 24 Nov 2026), its page cache in it, with no OOM kill
+  # since 16 Nov. Dev Squad's, at 2Gi, read 1,609 to 1,679 MiB (AFK-8994).
+  # The connections' memory below is held within it.
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "1", memory: 1Gi }
+  # Where it runs (AFK-2760): a pool of its own, say, with a toleration for
+  # the taint that keeps everything else off it. Empty, wherever it fits.
+  nodeSelector: {}
+  tolerations: []
+  # Postgres's own settings, each as Postgres spells it.
+  # max_connections is Postgres's own default, and bounds slots
+  # (src/lib/store/connection-budget.ts, AFK-8993): less the 3
+  # superuser_reserved_connections that CloudNativePG's own sign-ins (as
+  # postgres) keep room for, it holds every pool that signs in. On the
+  # primary that is each server pod's (server.storePool, or ten, plus its
+  # listener, aside and compaction) at server.replicas, one more while a
+  # rollout surges one, the export's pg_dump, and history's two roles at 4
+  # each while it reads the primary (instances 1); on a replica, history's
+  # alone. Here that is 1 x 13 + 1 = 14 of 97, or 22 with history on.
+  # The memory the backends hold is bounded by the pools, never by this: at
+  # about 30Mi a busy backend (AFK-3290's reading on the M5), 14 hold about
+  # 420Mi and 22 about 660Mi of postgres.resources' 1Gi less shared_buffers'
+  # 256MB, so a raise of server.replicas or server.storePool raises afk-pg's
+  # memory with it. hub-pg-connections-chart.test.ts holds the sum.
+  parameters:
+    shared_buffers: 256MB
+    max_connections: "100"
+  # What reads how full its data and WAL volumes are (AFK-2740,
+  # templates/pg-disk.yaml), from the kubelet: it needs the cluster-base
+  # bundle's ClusterRoleBinding afk-pg-disk, and a kubelet serving a
+  # certificate the cluster's CA signed, as AKS's do. Off where neither
+  # holds. Its image is zot.diskImage unless named.
+  diskReader:
+    enabled: true
+    image: ""
+  # query_history's two read-only roles (AFK-652, AFK-3925): afk_history,
+  # the whole board for sessions on product afk, and afk_history_client,
+  # one client's rows for other products' explorations and roles. Enabled,
+  # afk-pg manages both (login, 4 connections each: each server pod's pool
+  # of 2 for the role, src/lib/history/pools.ts, at the leader and one
+  # stepping down, AFK-8993), External Secrets mints
+  # each one's password once into a Secret of its own (afk-pg-history,
+  # afk-pg-history-client), and afk's server reads the password as a file
+  # and connects to afk-pg-ro where there is more than one instance, else
+  # to afk-pg-rw. A cluster initdb makes with this on gets
+  # k8s/afk-pg/history-roles.sql's settings and set_config revoke at its
+  # bootstrap; one made before needs that file applied once as superuser,
+  # and until then the server refuses the scoped role (a cluster recovered
+  # from the M5's archive already carries them). Needs the board's database
+  # and schema: grantHistory grants the `public` schema's tables alone.
+  history:
+    enabled: false
+  # Made from another afk-pg's Barman Cloud archive instead of empty
+  # (AFK-2538): its container's URL and the folder under it, read through the
+  # backup identity (backup.clientId). While `replica` holds it follows that
+  # archive; false promotes it, which can't be undone. Enable it only on a
+  # cluster not yet made, and give backup.serverName a folder no afk-pg has
+  # written to, since CloudNativePG archives into none that holds WAL.
+  # finalLsn is the `FINAL LSN` the M5's switch command printed
+  # (scripts/switch-off-m5.mts): install.sh refuses replica false until the
+  # replica has replayed to it and holds the moved mark (AFK-3355).
+  recovery:
+    enabled: false
+    destinationPath: ""
+    serverName: ""
+    replica: true
+    finalLsn: ""
+
+# TLS inside the cluster (AFK-1063): afk-pg and OpenBao serve certificates
+# from the hub's internal CA (the ClusterIssuer afk-internal, which
+# deploy/hub/install.sh makes), refuse a plain connection, and afk's server
+# verifies both against the CA. Off only for a cluster with no cert-manager.
+internalTls:
+  enabled: true
+
+# A customer-managed key for volumes (AFK-1063): the disk encryption set the
+# bootstrap made with customer_managed_key. Set, the chart makes the storage
+# class managed-csi-cmk, whose disks it encrypts, for the storageClass values
+# here and in each cell's to name. A volume already made keeps its key: only
+# a new one takes the class. Empty: every disk is under the platform's key.
+diskEncryptionSetId: ""
+
+# What reads whether afk-pg's nightly base backup and OpenBao's nightly
+# snapshot worked (AFK-5072, templates/backups.yaml), from the API server:
+# Cluster afk-pg and its Backups here, where backup.enabled, and CronJob
+# openbao-snapshot in openbao. Off where an installation takes neither, as
+# deploy/local does. Its image is zot.diskImage unless named.
+backupReader:
+  enabled: true
+  image: ""
+
+# afk-pg's WAL and base backups, to Azure Blob through the workload identity
+# the AFK's bootstrap federated to afk/afk-pg. serverName is the folder under
+# destinationPath: never another afk-pg's, whose backups it would overwrite.
+# On aws, to S3 (destinationPath s3://<bucket>/<folder>) in place of
+# clientId (AFK-2143), as the IAM role the hub root's Pod Identity
+# association gives afk/afk-pg (AFK-2146), so empty roleArn. Set, roleArn is
+# the role IRSA gives it instead, by the service account's annotation.
+backup:
+  enabled: true
+  destinationPath: ""
+  serverName: ""
+  clientId: ""
+  roleArn: ""
+  retention: 30d
+  schedule: "0 0 2 * * *"
+  # The barman-cloud sidecar in afk-pg's pod, which archives its WAL. Its
+  # request counts beside Postgres's, and only a request equal to its limit
+  # leaves the pod Guaranteed (AFK-2760).
+  sidecarResources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+
+zot:
+  image: ghcr.io/project-zot/zot-minimal:v2.1.22
+  # A fixed ClusterIP, which the zone's zot record names (door.tf).
+  clusterIP: ""
+  # Five releases of about 3.7 GB each, the next one's copy and what is
+  # pruned but not yet collected (AFK-1817). Its disk alerts at 80% full
+  # (`hub-zot-disk`), and a hub delivery refuses a copy that won't fit.
+  storage: 30Gi
+  storageClass: managed-csi
+  # Retention (templates/zot.yaml, AFK-1817): how many tags each afk/
+  # repository keeps, newest pushed first, and how long a pruned manifest
+  # stays before Zot's GC takes it. The cell chart's versions are all kept.
+  keepReleases: 5
+  untaggedDelay: 3h
+  # Its containers' memory (templates/zot.yaml, AFK-8994): Zot itself, the
+  # gate in front of it and the disk reader. Killed, a node pulling the
+  # hub's images waits until it restarts. Read with `kubectl top` on 24 Nov
+  # 2026, Zot 505 to 554 MiB on Dev Squad's hub and 526 MiB on staging's,
+  # the gate 28 to 30 MiB and the disk reader 17 MiB, with no restart since
+  # 19 Nov on either. Each request is its limit.
+  memory:
+    zot: { limit: 1Gi }
+    gate: { limit: 256Mi }
+    disk: { limit: 128Mi }
+  # Whether the nodes reach Zot's gate (network-policy.yaml, AFK-8361), so a
+  # pod made from the hub's images starts on any node. Only deploy/local,
+  # one kind node with no Cilium, turns it off.
+  fromNodes: true
+  # The disk sidecar's and the gate's image (zot.yaml): Node, which reads the
+  # volume with `df` and serves the gate.
+  diskImage: docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+
+# The hub's cells (AFK-811). `chart` is the afk-cell chart every cell runs:
+# a cell whose version differs upgrades itself to it, and installs only a
+# package with this sha256 (deploy/cell/package.sh prints both, and
+# deploy/cell/publish.sh pushes it to this hub's Zot). `scope` is the secret
+# scope their clients read under in this hub's OpenBao. `agentImage` is the
+# agent's own image that chart runs (AFK-4677), which the release train
+# writes beside it.
+cells:
+  chart:
+    version: ""
+    digest: ""
+    agentImage: ""
+  scope: board
+  # Cells outside this cluster, where no identity writes the zone (AFK-813):
+  # the hub's cert-manager issues each one wildcard, `*.<domain>`, over
+  # DNS-01, as the Secret cell-wildcard-<cellId>, and afk's server hands it
+  # to that cell's agent alone. Each: { cellId, domain }, the cellId once the
+  # cell has joined; or { domain } alone (AFK-7716), as cell-wildcard-<domain,
+  # dots as dashes>, for the one joined cell an Admin named that domain for
+  # at Add a cell, so a cell joined anew under the same domain needs no edit.
+  wildcards: []
+  wildcardIssuer: letsencrypt
+  # Products whose own record needs bigger sessions than afk's sizes, per
+  # product slug (AFK-1051): { do?, conversation? }, each { cpuRequestMillis,
+  # cpuLimitMillis, memoryBytes }. A product with a conversation size gets a
+  # warm pool of its own.
+  productSizes: {}
+  # What its cells' sessions run (AFK-639), each named in the cell's own Zot,
+  # which syncs it from this hub's: afk's runner, copied into every session's
+  # pod, and the toolchain image a session runs in, with its user and PATH.
+  # Empty runs no session in any cell.
+  sessions:
+    runner: ""        # afk/runner:<tag>, deploy/cell/platform-images.sh
+    # What a cell builds its products' toolchains with (AFK-1070), from the
+    # devcontainer.json of the repo each flags: afk/builder:<tag>. Empty
+    # builds none, and every session runs on `toolchain` below.
+    builder: ""
+    toolchain:
+      image: ""       # afk/default:<tag>@<digest>, for products that name no toolchain of their own
+      uid: 1000
+      gid: 1000
+      path: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      # Whether the image has musl's loader of its own (an Alpine one): where
+      # it hasn't, a session's pod mounts the runner's where afk's CLI looks.
+      musl: false
+
+# People's terminals (AFK-1124): each person's is a shell pod of their own on
+# the hub's own node, built from images/shell for arm64 and amd64 by
+# deploy/cell/platform-images.sh and pulled from this hub's Zot by digest.
+# No digest: the hub has no terminal, and command cards wait in the Inbox.
+shells:
+  image:
+    repository: afk/shell
+    digest: ""
+  namespace: afk-shells
+  # The hub's own node, never a cell's pool where session-written code runs:
+  # required once there's an image (e.g. AKS's
+  # kubernetes.azure.com/agentpool: system, or EKS's
+  # eks.amazonaws.com/nodegroup: system). Tolerations to match, if any.
+  nodeSelector: {}
+  tolerations: []
+  # How long with no byte in or out of any of a pod's shells ends it.
+  idleMinutes: 60
+  # At most this much of the hub node's disk for all their pods together,
+  # counted by each pod's ephemeral-storage limit (1152Mi): 8Gi is 7 people
+  # at once (AFK-6436), and the only count of their pods there is: the next
+  # person's terminal waits, in words, until another person's pod ends
+  # (AFK-8997). The node also holds images, logs and the lander's clones, and
+  # the hub_server alert source reads how full it is.
+  ephemeralStorage: 8Gi
+  # What a shell pod may not reach, on top of the cluster itself: private
+  # ranges, CGNAT, link-local (the node's metadata) and Azure's wireserver.
+  blockedCidrs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 169.254.0.0/16
+    - 168.63.129.16/32
+  # An installation's own: its door's public address, so a shell pod can't
+  # reach even the hub's sign-in page, e.g. [203.0.113.7/32].
+  alsoBlocked: []
+  # The network's own way out, past the blocked ranges (AFK-10884): one
+  # address, a /32 or /128, that a shell pod reaches on TCP 443 alone, where
+  # the network's DNS answers outside names with a transparent egress
+  # appliance's private address, as a kind copy's sandbox does. A terminal
+  # reaches whatever that appliance forwards. Empty: no such rule.
+  wayOut: ""
+  # The installation's clusters, as a kubeconfig's text (AFK-4805): clusters,
+  # users and contexts, which every shell pod mounts read-only after the
+  # person's own ~/.kube/config. Public data alone: each user carries only an
+  # `exec` call, such as the shell image's afk-kube-signin, which signs the
+  # person in on their first kubectl call. The chart refuses anything more.
+  # Empty: no contexts, and a shell pod holds only what its person makes.
+  kubeconfig: ""
+  # The installation's proxy as a shell pod reaches it (AFK-8593), where
+  # proxy.url names one: shell pods get proxy.url as HTTPS_PROXY and
+  # HTTP_PROXY, and proxy.noProxy in NO_PROXY. Where the proxy sits inside
+  # the blocked ranges above, as a company's usually does, its one address
+  # (a /32 or /128) and one TCP port open a way to it past them, since a
+  # NetworkPolicy takes no hostname. The chart refuses a wider range, a
+  # link-local or metadata address, and an address with no proxy.url.
+  # Empty address: no way is opened, as for a proxy at a public address.
+  # A terminal then reaches whatever the proxy forwards, and a proxy that
+  # inspects TLS reads what a person sends through it, their own sign-ins
+  # included: one that forwards to the hub's or a cell's private ranges
+  # opens them to every terminal.
+  proxyEgress:
+    address: ""
+    port: 0
+  # The installation's CA as PEM certificates (AFK-8593), such as the one
+  # its proxy or network inspects TLS with: shell pods trust it beside the
+  # public roots, whether or not proxy.url is set. Its own value, since
+  # trust.caConfigMap is a ConfigMap in the hub's namespace, which a shell
+  # pod can't mount. Public data alone: the chart refuses a private key.
+  # Empty: the public roots alone.
+  caBundle: ""
+
+# Who the hub's own `hub` delivery acts as (AFK-1932, templates/deliverer.yaml):
+# a service account in this namespace of its own, bound to what install.sh
+# changes, whose token afk's delivery secret holds as a kubeconfig. Empty:
+# no deliverer, and the chart is delivered only by a person's own login.
+deliverer:
+  namespace: ""
+  # Its long-lived token Secret, for a pasted kubeconfig (AFK-1932). Off
+  # once the board that delivers this hub mints its tokens instead and the
+  # target names minted:<namespace>/afk-deliver-hub (AFK-2443): the Secret
+  # goes at that delivery, and its token with it.
+  tokenSecret: true
+  # Lets this hub's own server, afk-hub, mint the deliverer's tokens: a Role
+  # here creating a token for afk-deliver-hub alone (AFK-2443). Only where
+  # this hub's board delivers this hub, never one delivered from elsewhere.
+  minted: false
+  # The cells' namespaces whose Zot a release is published from
+  # (publish-release.py), e.g. [afk-cell-devsquad].
+  publishFrom: []
+
+# Azure's reader (AFK-5537, templates/azure-reader.yaml), as GUIDs from
+# Azure's tenant root. Empty clientId: azure_reads is refused.
+azureReader:
+  tenantId: ""
+  clientId: ""
+  subscriptionId: ""
+
+# AWS's spend reader (AFK-10846, templates/aws-reader.yaml): the role's ARN
+# in the organisation's management account, the billing view there that it
+# reads costs through, and the budget it views. Empty roleArn: aws_spend is
+# refused.
+awsReader:
+  roleArn: ""
+  billingViewArn: ""
+  budget: ""
+
+# The hub's Terraform job, which writes the sign-in app's client secret into
+# identityProvider.clientSecret.name: that one Secret, nothing else.
+# Empty where no Terraform job runs in the hub's cluster (an AWS hub, whose
+# roots run as jobs in the cluster that delivers it): no Role for it.
+terraformJob:
+  namespace: afk-terraform
+  serviceAccount: terraform
+
+# The installation's export (AFK-2636, templates/export.yaml): everything the
+# hub owns in one archive, encrypted to the Admin's archive key and signed by
+# this hub's signing key, which deploy/hub/import.sh brings into a fresh hub
+# on any cluster. Both public halves come from the Admin's own run of
+# `deploy/hub/export.sh <hub directory> --new-keys`, as one base64 line each;
+# the private halves are the Admin's and OpenBao's, never here. Unset, the
+# chart renders no export at all.
+export:
+  archiveKey: ""
+  signingKey: ""
+  # OpenBao's seal: `static` carries its key in the archive (a copy --new-keys
+  # put in OpenBao at export/seal); `kms` carries none, since the new hub
+  # opens the old snapshot through the old key (docs/INSTALL.md says how).
+  seal: static
+  # A cron schedule for an unattended export, e.g. "0 3 * * *". Empty, the
+  # CronJob is suspended and only export.sh starts it. It refuses to render
+  # without both public halves.
+  schedule: ""
+  # Where a scheduled export writes: a directory on the node, which the local
+  # sample's kind cluster mounts from the Mac's own disk. Empty, an emptyDir,
+  # which export.sh fetches from.
+  hostPath: ""
+  # The hostPath folder's group, as the node sees it, for the pod to join:
+  # the export runs as uid 1000, and a folder of the person's own lets its
+  # group write (the local sample's up.sh names it, AFK-10245). Empty: none.
+  hostPathGroup: ""
+  # How many of this hub's archives hostPath keeps, newest first.
+  keep: 7
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }

@@ -1,0 +1,155 @@
+# The slim cell (AFK-1210): the cell agent (cell-agent/agent.mts, which the
+# hub image carries at /app/cell-agent, AFK-4569), joined to the hub beside it. It holds the
+# whole virtual cluster, which is the environment's alone: no fence of its
+# own, since the cell's own fence holds everything the virtual cluster syncs
+# out. Its init step mints a join token with the hub's cells key, fresh at
+# every start, which it spends once and keeps its identity after.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  {{- include "afk-integration.progressDeadline" . | nindent 2 }}
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: afk-cell-agent }
+  template:
+    metadata:
+      labels:
+        app: afk-cell-agent
+        {{- include "afk-integration.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: afk-cell-agent
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        - name: join-token
+          image: {{ .Values.image }}
+          command: [sh, -c, 'mkdir -p /tmp/join-home/cells && cp /etc/afk-cells-key/tokens.key /tmp/join-home/cells/ && node seed/cell-join-token.mjs > /join/token']
+          env:
+            - { name: AFK_HOME, value: /tmp/join-home }
+            - { name: HOME, value: /tmp }
+          volumeMounts:
+            - { name: join, mountPath: /join }
+            - { name: tmp, mountPath: /tmp }
+            - { name: cells-key, mountPath: /etc/afk-cells-key, readOnly: true }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+        - name: tools
+          image: {{ .Values.images.helm }}
+          command: [sh, -c, 'cp "$(command -v helm)" /tools/helm']
+          volumeMounts:
+            - { name: tools, mountPath: /tools }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+        - name: kubectl
+          image: {{ .Values.images.kubectl }}
+          command: [sh, -c, 'cp "$(command -v kubectl)" /tools/kubectl']
+          volumeMounts:
+            - { name: tools, mountPath: /tools }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+      containers:
+        - name: agent
+          # The hub image built from the same commit carries the agent's source,
+          # so its digest names the agent's code (AFK-4569): the chart holds none.
+          image: {{ .Values.image }}
+          command: [node, /app/cell-agent/agent.mts]
+          # A failed install's pods are said by their termination message
+          # (AFK-5995): this one's last log lines where it ends in an error (AFK-6588).
+          terminationMessagePolicy: FallbackToLogsOnError
+          env:
+            - { name: CELL_NAME, value: {{ .Values.cell.name | quote }} }
+            - { name: CELL_DISPLAY_NAME, value: {{ .Values.cell.displayName | quote }} }
+            - { name: CELL_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+            - { name: CELL_RELEASE, value: afk-integration-cell }
+            - { name: HUB_MACHINES, value: {{ include "afk-integration.machines" . | quote }} }
+            - { name: HUB_JOIN, value: {{ include "afk-integration.machines" . | quote }} }
+            - { name: NODE_EXTRA_CA_CERTS, value: /ca/ca.crt }
+            - { name: CELL_JOIN_TOKEN_FILE, value: /join/token }
+            - { name: CELL_PROVIDER, value: "afk-integration" }
+            - { name: CELL_CLUSTER, value: "a virtual cluster in its cell" }
+            - { name: CELL_POOL_TYPE, value: "the environments' pool" }
+            - { name: CELL_SESSION_BUDGET, value: {{ .Values.cell.sessionBudget | quote }} }
+            - { name: CELL_SESSIONS, value: {{ include "afk-integration.sessions" . | quote }} }
+            - { name: CELL_CHART_VERSION, value: "" }
+            # Its egress gateway (gateway.yaml, AFK-1507), whose credentials
+            # its hub writes, with no OpenBao or cert-manager behind them.
+            - { name: CELL_GATEWAY, value: "1" }
+            # The limit the gateway's bounds are worked out from (AFK-8988), as gateway.yaml sets it.
+            - { name: CELL_GATEWAY_MEMORY, value: {{ .Values.cell.gatewayMemoryLimit | quote }} }
+            - { name: CELL_OPENBAO, value: "0" }
+            - { name: CELL_CERT_MANAGER, value: "0" }
+            # The cell around it holds its namespaces' way out (AFK-1570):
+            # it writes only the policies that fence, and labels its
+            # sessions' pods for that cell to leave to theirs.
+            - { name: CELL_INSIDE_ENVIRONMENT, value: "1" }
+            # In a Do's own environment (AFK-1562) its pods leave only through
+            # the outer cell's gateway, so its gateway chains through that one:
+            # where it is, and its CA, from the environment's afk-egress. Absent
+            # in integration, which runs main, where its gateway goes straight out.
+            - { name: CELL_GATEWAY_UPSTREAM, valueFrom: { secretKeyRef: { name: afk-egress, key: AFK_EGRESS_PROXY, optional: true } } }
+            - { name: CELL_GATEWAY_UPSTREAM_CA, valueFrom: { secretKeyRef: { name: afk-egress, key: AFK_GATEWAY_CA, optional: true } } }
+            # Its token there, which the agent's own Roles Anywhere trade carries through it (AFK-3892).
+            - { name: AFK_EGRESS_AUTH, valueFrom: { secretKeyRef: { name: afk-egress, key: AFK_EGRESS_AUTH, optional: true } } }
+            - { name: CELL_ZOT_HOST, value: {{ include "afk-integration.zotHost" . | quote }} }
+            - { name: CELL_CLIENT_ROLE, value: cluster-admin }
+            - { name: CELL_CLIENT_QUOTA, value: "{}" }
+            - { name: CELL_NODE_SELECTOR, value: "{}" }
+            - { name: CELL_TOLERATION, value: "null" }
+            - { name: CELL_DENY_CIDRS, value: "[]" }
+            - { name: CELL_NODE_IMAGE, value: {{ .Values.images.node | quote }} }
+            - { name: HOME, value: /tmp }
+          ports:
+            - { name: zot, containerPort: 8081 }
+            - { name: openbao, containerPort: 8200 }
+            - { name: trees, containerPort: 8082 }
+            - { name: runner, containerPort: 8083 }
+            - { name: push, containerPort: 8084 }
+          volumeMounts:
+            - { name: tools, mountPath: /tools, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: join, mountPath: /join, readOnly: true }
+            - { name: ca, mountPath: /ca, readOnly: true }
+          securityContext:
+            {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 25m, memory: 96Mi }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: tools
+          emptyDir: {}
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }
+        - name: join
+          emptyDir: { sizeLimit: 1Mi }
+        - name: cells-key
+          secret: { secretName: afk-integration-cells-key }
+        - name: ca
+          secret:
+            secretName: afk-integration-machines-ca
+            items: [{ key: ca.crt, path: ca.crt }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-cell-agent }
+  ports:
+    - { name: zot, port: 8081, targetPort: zot }
+    - { name: openbao, port: 8200, targetPort: openbao }
+    - { name: trees, port: 8082, targetPort: trees }
+    - { name: runner, port: 8083, targetPort: runner }
+    - { name: push, port: 8084, targetPort: push }

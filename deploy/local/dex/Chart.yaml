@@ -1,0 +1,5 @@
+apiVersion: v2
+name: afk-local-dex
+description: The local sample's sign-in (AFK-1427) — Dex with one static user, a fixture identity for trying afk on a laptop, never a person's.
+type: application
+version: 0.1.0

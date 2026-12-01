@@ -1,0 +1,11 @@
+{
+  "browser": {
+    "isolated": true,
+    "launchOptions": {
+      "ignoreDefaultArgs": ["--mute-audio"],
+      "args": ["--force-device-scale-factor=2"]
+    },
+    "initScript": ["cursor.js"],
+    "initPage": ["pace.cjs", "rec.cjs"]
+  }
+}

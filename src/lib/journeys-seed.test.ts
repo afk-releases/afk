@@ -1,0 +1,233 @@
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { ensureJourneys, GO_AHEAD_SCRIPTS, HAND_ON_SCRIPTS, JOURNEYS_STANDARD, ONE_TURN_SCRIPTS, PASS_SCRIPTS, PRODUCT_MANAGER_SCRIPTS, SCRIPTED_ONE_TURN, STAND_IN_SCRIPTS } from "../../e2e/journeys-seed";
+import { containedScript } from "../../runner/scripted-cli.mts";
+import { PASS_KINDS, SCHEDULED_PASS_KINDS } from "./domain/sessions";
+import { SCHEDULED_PASS_TASK } from "./guardrails/scheduled-pass";
+import { everyWakeTask, explorationsHandedOnTask, sittingEndMessage, sittingPreface, prefaced, FIRST_STANDARD_PASS_TASK, HOLD_KICK_OFF_TASK, KICK_OFF_TASK, PASS_TASK, placeNextRedirectMessage, placeNextTask, proofSessionKickOff, rolledUp } from "./wakes";
+import { adminKeyAsk, commandToOps, exploreAndFile, fencedCommandAsk, heldForRole, keyToAskingDo, soakVerify } from "../../e2e/stories";
+import { openStore } from "./store";
+import { roleRoutedQuestionsMessage } from "./preambles";
+import { TEST_DB } from "./store/test-store";
+
+describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "journeys-seed-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("makes the product once, and writes the scripts at every boot", async () => {
+    const store = openStore(TEST_DB);
+    const scripts = path.join(dir, "scripted", "scripts.json");
+    const count = async () => (await store.listProducts("active")).filter((p) => p.name === "Journeys").length;
+    const before = await count();
+
+    expect(await ensureJourneys(store, scripts)).toContain(before ? "kept" : "made");
+    expect(await count()).toBe(1);
+    writeFileSync(scripts, "{}");
+
+    const clobbered = statSync(scripts).ino;
+    expect(await ensureJourneys(store, scripts)).toContain("kept");
+    expect(await count()).toBe(1);
+    expect(JSON.parse(readFileSync(scripts, "utf8"))).toEqual({ [exploreAndFile.prompt]: exploreAndFile.script, ...ONE_TURN_SCRIPTS, ...commandToOps.scripts, ...adminKeyAsk.scripts, ...fencedCommandAsk.scripts, ...keyToAskingDo.scripts, ...heldForRole.scripts, ...soakVerify.scripts, ...PASS_SCRIPTS, ...HAND_ON_SCRIPTS, ...STAND_IN_SCRIPTS, ...GO_AHEAD_SCRIPTS, ...PRODUCT_MANAGER_SCRIPTS, ...SCRIPTED_ONE_TURN });
+    // Replaced whole, by a rename, with nothing left beside it.
+    const replaced = statSync(scripts);
+    expect(replaced.ino).not.toBe(clobbered);
+    expect(readdirSync(path.dirname(scripts))).toEqual(["scripts.json"]);
+
+    // The same text is left as it is.
+    await ensureJourneys(store, scripts);
+    const kept = statSync(scripts);
+    expect([kept.ino, kept.mtimeMs]).toEqual([replaced.ino, replaced.mtimeMs]);
+  });
+
+  // AFK-10210: the product manager's hand-on wake runs the fixture's scripted answer, and rests finished.
+  it("runs the hand-on's first message as the scripted product manager's answer", async () => {
+    const scripts = path.join(dir, "hand-on", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    const task = explorationsHandedOnTask({ exploration: "FIX-1", filed: [{ ref: "FIX-2", title: "Hand-on demo: a" }], changed: [], plans: [], designs: [] });
+    const [turn] = containedScript(`${task}\n\nYou are unattended.`, scripts)!;
+    expect(turn.some((step) => typeof (step as { shell?: unknown }).shell === "string")).toBe(true);
+    expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted hand-on finished" } });
+  });
+
+  // AFK-11253: the tech lead in a Verify's place answers the head of a fixture Do's plan.
+  it("runs the tech lead's message in a Verify's place as its scripted answer", async () => {
+    const scripts = path.join(dir, "stand-in", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    const message = roleRoutedQuestionsMessage({
+      todo: { ref: "FIX-2", title: "Verify F1" },
+      questions: [{ question: "Build it?", header: "Plan", options: [{ label: "Yes, build that", recommended: true }] }],
+      role: "tech lead",
+      inPlaceOf: "Verify the change",
+    });
+    const [turn] = containedScript(message, scripts)!;
+    expect(turn).toContainEqual(expect.objectContaining({ tool: "answer_questions" }));
+    expect(containedScript(roleRoutedQuestionsMessage({ todo: { ref: "FIX-2", title: "Verify F1" }, questions: [], role: "tech lead" }), scripts)).toBeNull();
+  });
+
+  // AFK-11171: Proof session's kick-off on Fixture is prepared by the scripted product manager, and no other wake runs it.
+  it("runs Proof session's kick-off as a prepared deck, a proposal and What to place next", async () => {
+    const scripts = path.join(dir, "kick-off", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    for (const task of [HOLD_KICK_OFF_TASK, KICK_OFF_TASK]) {
+      const [turn] = containedScript(`${proofSessionKickOff(task)}\n\nYou are unattended.`, scripts)!;
+      const tools = turn.map((s) => (s as { tool?: string }).tool ?? null);
+      // Each {{step:N}} names the step that made it: the drawings, the proposal and the four slides.
+      expect(tools).toEqual([null, null, "publish_design", null, "publish_design", "propose", "add_slide", "add_slide", "add_slide", "add_slide", "order_deck", "place_next", "finish_assembly", null]);
+      const input = (n: number) => (turn[n] as { input: Record<string, unknown> }).input;
+      expect(input(5).design).toBe("{{step:4:design}}");
+      expect(input(7)).toMatchObject({ kind: "roadmap", design: "{{step:2:design}}" });
+      expect(input(8)).toEqual({ kind: "proposal", proposal: "{{step:5:proposal}}" });
+      expect(input(10).slides).toEqual(["{{step:6:id}}", "{{step:7:id}}", "{{step:8:id}}", "{{step:9:id}}"]);
+      expect(input(11).rows).toEqual([expect.objectContaining({ proposal: "{{step:5:proposal}}" })]);
+      expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted kick-off prepared" } });
+      // Each drawing's shell writes a folder publish_design reads.
+      for (const n of [1, 3]) {
+        const folder = execFileSync("/bin/sh", ["-c", (turn[n] as { shell: string }).shell], { encoding: "utf8" });
+        const manifest = JSON.parse(readFileSync(path.join(folder, "design.json"), "utf8"));
+        expect(readFileSync(path.join(folder, manifest.boards[0].file), "utf8")).toContain("<h1>");
+        rmSync(path.dirname(folder), { recursive: true, force: true });
+      }
+    }
+    // A kick-off a person holds, and every other wake, runs none of it.
+    expect(containedScript(HOLD_KICK_OFF_TASK, scripts)).toBeNull();
+    const own = Object.keys(PRODUCT_MANAGER_SCRIPTS).map((k) => k.slice("contains:".length));
+    for (const task of everyWakeTask()) expect(own.filter((words) => task.includes(words)), task).toEqual([]);
+  });
+
+  it("prepares What to place next again after Proof session's Redirect, from the open proposal", async () => {
+    const scripts = path.join(dir, "place-next", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    const [turn] = containedScript(String(placeNextRedirectMessage(2, "Put the checklist first", true)), scripts)!;
+    expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted What to place next prepared again" } });
+    // A person's Redirect, or a run-out's ask, runs none of it.
+    expect(containedScript(String(placeNextRedirectMessage(2, "Put the checklist first")), scripts)).toBeNull();
+    expect(containedScript(String(placeNextTask("2026-12-04T09:00:00Z", 10)), scripts)).toBeNull();
+
+    // Its shell reads the proposals through afk-tool and lists the open one.
+    const bin = path.join(dir, "place-next", "bin");
+    mkdirSync(bin, { recursive: true });
+    const calls = path.join(dir, "place-next", "calls");
+    writeFileSync(
+      path.join(bin, "afk-tool"),
+      `#!/bin/sh\nprintf '%s ' "$1" >> "${calls}"; cat >> "${calls}"\nif [ "$1" = read_proposal ]; then echo '[{"id":"p-done","state":"accepted"},{"id":"p-open","state":"open"}]'; else echo '{}'; fi\n`,
+    );
+    chmodSync(path.join(bin, "afk-tool"), 0o755);
+    const shell = (turn.find((s) => "shell" in s) as { shell: string }).shell;
+    execFileSync("/bin/sh", ["-c", shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const placed = readFileSync(calls, "utf8").split("place_next ")[1];
+    expect(JSON.parse(placed)).toEqual({ rows: [{ proposal: "p-open", milestone: expect.any(String), line: expect.any(String) }] });
+  });
+
+  // AFK-12524: Proof session's Finish has the scripted product manager put the kick-off's milestone on Plan, as the close's rules say.
+  describe("closes Proof session's kick-off by putting its milestone on Plan", () => {
+    const fake = (name: string, accepted: boolean) => {
+      const bin = path.join(dir, name, "bin");
+      mkdirSync(bin, { recursive: true });
+      const calls = path.join(dir, name, "calls.jsonl");
+      // A stand-in afk-tool: each call logged with its input, and answered as the board would.
+      writeFileSync(
+        path.join(bin, "afk-tool"),
+        `#!/usr/bin/env node
+const fs = require("fs");
+const tool = process.argv[2];
+const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
+const answers = {
+  read_deck: { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public", design: "design:d-1@1#desk.html" }, { kind: "proposal", title: "A launch checklist" }] },
+  add_todo: { ref: input.milestone ? "JRN-20" : "JRN-22" },
+  create_epic: { ref: "JRN-21" },
+  read_proposal: input.proposal ? { id: input.proposal, title: "A launch checklist on the status page", epic: null } : [{ id: "p-1", state: ${accepted ? '"accepted"' : '"rejected"'} }],
+};
+console.log(JSON.stringify(answers[tool] ?? {}));
+`,
+      );
+      chmodSync(path.join(bin, "afk-tool"), 0o755);
+      return { bin, calls: () => readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> }) };
+    };
+    const end = String(prefaced(sittingPreface(true, [], [], false, true), sittingEndMessage(4, [], true)));
+
+    it("files the milestone, moves its drawing, puts the accepted proposal's epic into it, then places it ahead of the epic", async () => {
+      const scripts = path.join(dir, "close", "scripts.json");
+      await ensureJourneys(openStore(TEST_DB), scripts);
+      const [turn] = containedScript(end, scripts)!;
+      expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted kick-off closed" } });
+      const { bin, calls } = fake("close-accepted", true);
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      const made = calls();
+      expect(made.map((c) => c.tool)).toEqual(["read_deck", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal", "read_proposal", "create_epic", "add_todo", "propose", "place_epic", "place_epic"]);
+      expect(made[1].input).toMatchObject({ title: "The fixture opens to the public", milestone: true });
+      expect(made[2].input).toEqual({ on: "JRN-20", text: expect.stringMatching(/^1\. [^]*\nJourney: [^]*no journey was added at the kick-off/) });
+      expect(made[3].input).toEqual({ design: "design:d-1@1#desk.html", todo_id: "JRN-20" });
+      expect(made[4].input).toEqual({ epic: "JRN-20", roadmap_position: 1 });
+      expect(made[8].input).toMatchObject({ epic: "JRN-21" });
+      expect(made[9].input).toEqual({ proposal: "p-1", epic: "JRN-21" });
+      // The epic goes into the milestone before the milestone is placed, just ahead of it.
+      expect(made[10].input).toEqual({ epic: "JRN-21", into: "JRN-20" });
+      expect(made[11].input).toEqual({ epic: "JRN-20", before: "JRN-21" });
+    });
+
+    it("leaves the milestone unplaced where no proposal was accepted", async () => {
+      const scripts = path.join(dir, "close", "scripts.json");
+      const [turn] = containedScript(end, scripts)!;
+      const { bin, calls } = fake("close-rejected", false);
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      expect(calls().map((c) => c.tool)).toEqual(["read_deck", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
+    });
+
+    it("runs for no person's end of the deck", async () => {
+      const scripts = path.join(dir, "close", "scripts.json");
+      expect(containedScript(String(sittingEndMessage(4, [])), scripts)).toBeNull();
+    });
+  });
+
+  // AFK-8187: a scripted role with nothing to run ends, so a pass that never stamped would start again every sweep.
+  it("runs every pass's wake as stamping its own meter and resting finished", async () => {
+    const scripts = path.join(dir, "passes", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    const stamp = { architecture: "record_architecture_pass", ux: "record_ux_pass", security: "record_security_pass", operations: "record_operations_pass" } as const;
+    const tasks = [
+      ...PASS_KINDS.map((pass) => [pass, PASS_TASK[pass]] as const),
+      ...SCHEDULED_PASS_KINDS.map((pass) => [pass, rolledUp(SCHEDULED_PASS_TASK[pass])] as const),
+      ["architecture", FIRST_STANDARD_PASS_TASK.scheduled] as const,
+      ["architecture", FIRST_STANDARD_PASS_TASK.attended] as const,
+    ];
+    for (const [pass, task] of tasks) {
+      const [turn] = containedScript(`${task}\n\nYou are unattended.`, scripts)!;
+      expect(turn, task).toContainEqual({ tool: stamp[pass] });
+      expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted pass stamped" } });
+    }
+  });
+
+  // AFK-7227: the narrowing journey's Security lead changes the product's own Security standard, accepted.
+  it("gives the product its Security standard, accepted, once", async () => {
+    const store = openStore(TEST_DB);
+    await ensureJourneys(store, path.join(dir, "standard", "scripts.json"));
+    const product = (await store.listProducts("active")).find((p) => p.name === "Journeys")!;
+    const meta = (await store.signedDocFor(product.id, "security_lead"))!;
+    expect(meta.acceptedAt).toBeTruthy();
+    expect((await store.getDoc(meta.id))!.content).toBe(JOURNEYS_STANDARD);
+    expect(await ensureJourneys(store, path.join(dir, "standard", "scripts.json"))).not.toContain("Security standard");
+  });
+
+  it("puts the journeys' client in the cell the others are in, on a board seeded before it did", async () => {
+    const store = openStore(TEST_DB);
+    const scripts = path.join(dir, "cell", "scripts.json");
+    const other = await store.createClient(`Served ${Math.random()}`);
+    await store.updateClient(other.id, { cellId: (await store.ensureLocalCell("Journeys' cell", 1)).id });
+    await ensureJourneys(store, scripts);
+    const journeys = async () => {
+      const product = (await store.listProducts("active")).find((p) => p.name === "Journeys")!;
+      return (await store.listClients()).find((c) => c.id === product.clientId)!;
+    };
+    expect((await journeys()).cellId).toBeTruthy();
+
+    // A client an earlier boot made in no cell is put there at the next.
+    await store.updateClient((await journeys()).id, { cellId: null });
+    expect(await ensureJourneys(store, scripts)).toContain("its client put in the others' cell");
+    expect((await journeys()).cellId).toBeTruthy();
+    expect(await ensureJourneys(store, scripts)).not.toContain("cell");
+  });
+});

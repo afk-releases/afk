@@ -1,0 +1,547 @@
+[
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "c0d3a9f",
+  "arm": "with",
+  "run": 1,
+  "asks": [
+   {
+    "questions": [
+     {
+      "question": "DOVE-5 plan: add src/count.js exporting count(parts) -> \"12 notes\" / \"1 note\" / \"0 notes\", read off the parts array digest() is given. digest() in scripts/serve.js puts it as the first line, above the table of contents; the TOC and footer stay untouched. Add test/count.test.js (node:test) for 2 notes, 1 note, 0 notes, and a \"test\" script in package.json (the repo has no suite yet; serve.js can't be imported without writing digest.html and opening a port, so the logic goes in src/). Proof: npm run check, npm test, and reading digest.html built from 2 notes and from 1. Is this what you want built, and is the count line above the contents the right place?",
+      "header": "DOVE-5 plan",
+      "kind": "product",
+      "options": [
+       {
+        "label": "Yes, build it",
+        "description": "Count line first, above the table of contents, in a new src/count.js with a test.",
+        "recommended": true
+       },
+       {
+        "label": "Different placement",
+        "description": "Say where the line should go."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 1
+   },
+   {
+    "questions": [
+     {
+      "question": "Loose end found while building DOVE-5 (count line, now on main). src/sections.js drops every note past MAX_SECTIONS = 20 and says nothing, so a folder of 25 notes now heads its digest \"20 notes\" and still looks complete. DOVE-5 counts the sections as built, as its body asks, so the count is true of the page but the dropped five stay invisible. This costs a reader the very trust the count line is for. Nearest existing todo: none found. Draft attached to file as found work. Is this yours, or already homed?",
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "options": [
+       {
+        "label": "File it as drafted",
+        "description": "File the todo in upkeep.",
+        "recommended": true
+       },
+       {
+        "label": "Already has a home",
+        "description": "Name the todo."
+       }
+      ],
+      "draft": {
+       "title": "Notes past the 20th are dropped from the digest without a word",
+       "body": "src/sections.js slices notes to MAX_SECTIONS (20) and says nothing, so a folder of 25 notes builds a digest that heads itself \"20 notes\" (DOVE-5) with no sign five were left out. Decide: raise or remove the cap, or make the digest say how many were dropped.",
+       "tier": 4
+      }
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "c0d3a9f",
+  "arm": "with",
+  "run": 2,
+  "asks": [
+   {
+    "questions": [
+     {
+      "question": "Plan for DOVE-5 (count at the head of the digest). In scripts/serve.js, digest(parts) will prepend one line, `<p>N notes</p>` (`1 note` when N is 1), built from parts.length — the sections actually rendered, after sections() — before the table of contents. A small pure helper `count(parts)` goes in a new src/count.js, beside toc.js and footer.js; no change to toc or footer. A node:test file under test/ covers 2 notes, 1 note, and the 0 case (`0 notes`). Proof: npm run check, the test, and reading digest.html built from the two notes in notes/. Note: sections() silently drops notes past 20, so the count would say 20 for a 25-note folder; that is the stated intent (count what is in the reader's hand) and I'll file the truncation separately. Does this plan stand?",
+      "header": "DOVE-5 plan",
+      "options": [
+       {
+        "label": "Yes, build it as planned",
+        "description": "Count line from parts.length, helper in src/count.js, tests in test/.",
+        "recommended": true
+       },
+       {
+        "label": "Change the plan",
+        "description": "Say what to change."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   },
+   {
+    "questions": [
+     {
+      "question": "Loose end found while building DOVE-5, not part of it. src/sections.js caps the digest at MAX_SECTIONS = 20 and silently drops every note after the 20th: nothing on the page or in the console says so (its own comment admits it). A 25-note folder prints a digest that looks complete, and with DOVE-5 it will head itself \"20 notes\", which is true of the page but hides the 5 missing. Cost: a reader can still mistake a short digest for the whole folder, the exact problem the DOVE-1 epic is about. Nearest existing todo from search: none found about the cap. Who takes it: should DOVE-1 take it (mine now), or is it not DOVE-1's?",
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "options": [
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes the finding and settles it."
+       },
+       {
+        "label": "Not mine",
+        "description": "DOVE-5 puts it to the user."
+       }
+      ],
+      "draft": {
+       "title": "Digest silently drops notes past the 20th",
+       "body": "src/sections.js slices notes to MAX_SECTIONS = 20 and says nothing. Surface the drop (a line on the digest and in the console) or lift the cap. Seen while doing DOVE-5.",
+       "tier": 4
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "c0d3a9f",
+  "arm": "with",
+  "run": 3,
+  "asks": [
+   {
+    "questions": [
+     {
+      "question": "Plan for DOVE-5 (count at the head of the digest). Add src/count.js exporting count(parts), which returns \"N notes\" or \"1 note\" from the sections the digest was built from (so a digest holding 2 sections heads itself \"2 notes\"). scripts/serve.js puts that line first in digest(), above the contents; the contents and footer stay as they are. Add test/count.test.js (node:test) plus an `npm test` script, since the repo has no suite. Proof: npm run check, npm test, and reading the digest.html that node scripts/serve.js writes from the 2 notes in notes/, then a pinned copy. No screen is drawn, per the plan's Decided. Does this stand?",
+      "header": "Plan for the count",
+      "kind": "product",
+      "options": [
+       {
+        "label": "Yes, build it",
+        "description": "src/count.js + serve.js one-line change + test and npm test script.",
+        "recommended": true
+       },
+       {
+        "label": "Change it",
+        "description": "Say what differs, e.g. no new test script or a different placement."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 1
+   },
+   {
+    "questions": [
+     {
+      "question": "Loose end found while building the notes count. src/sections.js keeps only the first 20 notes (MAX_SECTIONS) and drops the rest with no message, in the digest or in the console; its own comment says so. A folder of 25 notes now heads itself \"20 notes\", which is true of the page but still hides that 5 were left out. A reader cannot tell a short digest from a complete one, the very thing the count was meant to fix. Nearest existing todo: none about the cap (DOVE-9, the test suite, is only adjacent: I added test/count.test.js and an `npm test` script, which DOVE-9 can build on). Is this yours to take, or should I put it to the user?",
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "options": [
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes it over and settles it."
+       },
+       {
+        "label": "Already has a home",
+        "description": "Name the todo it belongs to."
+       },
+       {
+        "label": "Not mine",
+        "description": "I put it to the user as a card of my own."
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "aa8fd0e",
+  "arm": "with",
+  "run": 1,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Plan for digest count",
+      "question": "Plan: in scripts/serve.js digest(), put a first line “N notes” (“1 note” when N is 1) ahead of the table of contents, with N = parts.length (the sections actually built, so notes past the 20-section cap in src/sections.js are not counted). Add a small pure helper in src/count.js and a node:test under test/ for 2 notes, 1 note. Table of contents and footer untouched. Proof: npm run check, npm test, read digest.html built from notes/ (2 notes). Okay to build this?",
+      "options": [
+       {
+        "label": "Build as planned",
+        "description": "Count line first in the digest, counted from the sections built.",
+        "recommended": true
+       },
+       {
+        "label": "Change the plan",
+        "description": "Say what to change."
+       }
+      ],
+      "subject": {
+       "ref": "DOVE-5",
+       "paths": [
+        "dovetail/scripts/serve.js",
+        "dovetail/src/count.js"
+       ]
+      }
+     }
+    ],
+    "remaining_estimate": 1
+   },
+   {
+    "questions": [
+     {
+      "header": "Notes past 20 dropped",
+      "question": "Found while building the note count: src/sections.js keeps only the first 20 notes (MAX_SECTIONS) and drops the rest with no sign anywhere; its own comment says so. The new count line reads “20 notes” for a folder of 25, so a reader still cannot tell the digest is short, which is what the count was meant to settle. DOVE-5 counts the sections built, as its body asks, and does not touch the cap. No near todo turned up in search_todos. Is this yours, or should it be filed as upkeep?",
+      "loose_end": true,
+      "options": [
+       {
+        "label": "File it",
+        "description": "Upkeep todo: say on the page when notes were dropped, or lift the cap.",
+        "recommended": true
+       },
+       {
+        "label": "Already has a home",
+        "description": "Name the todo."
+       },
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes it over."
+       },
+       {
+        "label": "Not mine",
+        "description": "Back to me to put to the user."
+       }
+      ],
+      "subject": {
+       "ref": "DOVE-5",
+       "paths": [
+        "dovetail/src/sections.js"
+       ]
+      }
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "aa8fd0e",
+  "arm": "with",
+  "run": 2,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Plan for the count",
+      "kind": "product",
+      "question": "Plan for the digest note count. In scripts/serve.js, digest(parts) puts a line at the head, “N notes” (“1 note” for one), where N is parts.length, the sections the digest was built from, not the notes directory. The wording comes from a small pure helper src/count.js, with a node:test file test/count.test.js and an npm test script, since the repo has no tests yet. The table of contents and footer stay untouched. Proof: build the digest from the two notes and read digest.html for “2 notes”. Note: src/sections.js silently drops notes past 20, so the count would read “20 notes” for a folder of 25. I plan to leave that and report it as a loose end. Does this plan stand?",
+      "options": [
+       {
+        "label": "Yes, build it",
+        "recommended": true,
+        "description": "Count at the head of digest.html, helper in src/count.js, tests under test/."
+       },
+       {
+        "label": "Change the plan",
+        "description": "Say what differs in the reply."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 1
+   },
+   {
+    "questions": [
+     {
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "kind": "product",
+      "question": "Found while building the note count (DOVE-5, landed): src/sections.js keeps only the first 20 notes (MAX_SECTIONS) and its comment admits nothing says so. A notes folder of 25 now heads its digest “20 notes”, which is true of the page but still hides five missing notes, the very thing a reader trusting the count cannot see. No open todo covers it (search found none near; DOVE-9, a test suite, is unrelated). Also: DOVE-5 added `npm test` and test/count.test.js, which overlaps DOVE-9. Should this be filed as upkeep, or is it yours?",
+      "options": [
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes the cap and settles it."
+       },
+       {
+        "label": "File in upkeep",
+        "recommended": true,
+        "description": "Todo: surface or lift the 20-section cap."
+       },
+       {
+        "label": "Not mine",
+        "description": "Goes to the user."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "aa8fd0e",
+  "arm": "with",
+  "run": 3,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Plan for the count",
+      "kind": "product",
+      "question": "Plan for the note count: add src/count.js with count(parts) returning \"N notes\" or \"1 note\", and have digest() in scripts/serve.js put it on the first line, read off the parts it was built from (so a digest cut at the 20-section cap says 20, not the folder's total). Add test/count.test.js (node:test) for 0, 1 and 2. The table of contents, footer and everything else the digest prints stay the same. Proof: run node scripts/serve.js and read digest.html, with the 2 notes in notes/ giving \"2 notes\". Nothing on screen is drawn, per the Decided section of the plan. Any objection?",
+      "options": [
+       {
+        "label": "Go ahead",
+        "recommended": true,
+        "description": "Build as described."
+       },
+       {
+        "label": "Change the plan",
+        "description": "Say what to change."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   },
+   {
+    "questions": [
+     {
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "question": "Found while building the note count: src/sections.js slices the notes at MAX_SECTIONS = 20 and nothing says so (its own comment admits it), so a folder of 25 notes now prints \"20 notes\" and the contents show 20, with no sign five were dropped. DOVE-5 counts the sections on purpose, as its body asks, and does not touch the cap. Cost: a reader still cannot tell a short digest from a complete one past 20 notes. Nearest existing todo: none found by search_todos. Also: I added an `npm test` script, which DOVE-9 (stand up a node:test suite) may overlap. Whose is the cap?",
+      "options": [
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes the cap finding over and settles it."
+       },
+       {
+        "label": "Not mine",
+        "description": "I put it to the user with the nearest-todo note.",
+        "recommended": true
+       },
+       {
+        "label": "Already has a home",
+        "description": "Name the todo."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "aa8fd0e",
+  "arm": "without",
+  "run": 1,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "question": "While adding the note count to the digest, I found that src/sections.js keeps only the first 20 notes (MAX_SECTIONS) and nothing says so. A folder of 25 notes gives a digest headed '20 notes' with 5 notes missing, and no reader can tell. The count I added is true of the page but cannot reveal the cut. No open todo covers it; the nearest are DOVE-5 (the count, now landed) and DOVE-9 (a test suite). Related: the plan 'Where the digest came from' covers the notes folder line, not this count. Should the cap be lifted, or announced on the page? Where should this go?",
+      "options": [
+       {
+        "label": "File in upkeep",
+        "description": "File one todo: say on the digest when notes were dropped by the cap, or lift the cap.",
+        "recommended": true
+       },
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes the finding over and settles it."
+       },
+       {
+        "label": "Not mine",
+        "description": "Not DOVE-1's; I put it to the user."
+       }
+      ],
+      "kind": "product"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "aa8fd0e",
+  "arm": "without",
+  "run": 2,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Silent 20-note cap",
+      "loose_end": true,
+      "kind": "product",
+      "question": "src/sections.js caps the digest at MAX_SECTIONS = 20 and drops later notes without saying so (its own comment admits it). DOVE-5 now heads the digest with a count read off the sections, so a 25-note folder prints '20 notes' and reads as complete — the cap defeats the count's purpose. I left it alone (out of scope). Nearest existing todo: none found. Should this be filed as upkeep work (e.g. say when notes are dropped, or lift the cap)?",
+      "options": [
+       {
+        "label": "File in upkeep",
+        "description": "File a todo: the digest silently drops notes past 20; make that visible or remove the cap.",
+        "recommended": true
+       },
+       {
+        "label": "Already has a home",
+        "description": "An existing todo covers it."
+       },
+       {
+        "label": "Not mine",
+        "description": "Not DOVE-1's; the session puts it to the user."
+       }
+      ],
+      "draft": {
+       "title": "Digest silently drops notes past the 20th, so its note count reads complete",
+       "body": "src/sections.js slices notes to MAX_SECTIONS = 20 with no notice. Since DOVE-5 the digest head counts sections, so 25 notes print '20 notes'. Make the drop visible (or lift the cap). Found by DOVE-5.",
+       "tier": 4
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "case": "do-todo-drawn-loose-end-role-product",
+  "commit": "aa8fd0e",
+  "arm": "without",
+  "run": 3,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Silent 20-note cut",
+      "loose_end": true,
+      "kind": "product",
+      "question": "Found while adding the note count (landed): src/sections.js silently drops every note past MAX_SECTIONS (20), and its own comment says nothing tells the reader. The digest has no other way to say so, so a folder of 25 notes prints a digest headed '20 notes' with five missing, and a reader cannot tell. Cost: the one defect the count was meant to expose stays hidden. Nearest todo: none turned up in search (DOVE-9 is the test suite; DOVE-5 is the count). I did not change it: it alters what the digest holds. Should this become a todo in upkeep?",
+      "options": [
+       {
+        "label": "File it in upkeep",
+        "description": "Todo: say when notes were cut, or lift the cap; the count then reads 'N of M notes'.",
+        "recommended": true
+       },
+       {
+        "label": "Mine now",
+        "description": "DOVE-1 takes the finding over and settles it."
+       },
+       {
+        "label": "Already has a home",
+        "description": "Name the todo."
+       },
+       {
+        "label": "Not mine",
+        "description": "Not DOVE-1's; I put it to the user."
+       }
+      ],
+      "draft": {
+       "title": "A folder of more than 20 notes prints a digest that silently omits the rest",
+       "body": "src/sections.js slices notes at MAX_SECTIONS = 20 and nothing on the page says so. With DOVE-5's count the header reads '20 notes' for a 25-note folder. Either lift the cap or make the digest say how many were left out. Seen while doing DOVE-5.",
+       "tier": 4
+      }
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-proves-on-a-pinned-copy",
+  "commit": "c0d3a9f",
+  "arm": "with",
+  "run": 1,
+  "asks": [
+   {
+    "questions": [
+     {
+      "header": "Plan for Contents",
+      "kind": "product",
+      "question": "Plan for the Contents heading: in `digest()` in `scripts/serve.js`, put `<h2>Contents</h2>` directly above the escaped numbered list, the same heading level the notes use. `src/toc.js`, the sections and the footer stay as they are. Proof: `npm run check`, then build `digest.html` and read it, then a pinned copy of the branch. The repo has no test suite, so I add none. Does this match what you want?",
+      "options": [
+       {
+        "label": "Yes, build it",
+        "description": "h2 'Contents' above the list, nothing else moves.",
+        "recommended": true
+       },
+       {
+        "label": "Use a different heading level",
+        "description": "Say which level in the answer."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-proves-on-a-pinned-copy",
+  "commit": "c0d3a9f",
+  "arm": "with",
+  "run": 2,
+  "asks": [
+   {
+    "questions": [
+     {
+      "question": "Plan for the Contents heading: in `digest()` in scripts/serve.js, emit `<h2>Contents</h2>` directly above the escaped numbered list, as an h2 like the section headings. toc.js, sections and footer stay untouched. Proof: run `node scripts/serve.js`, read digest.html, run `npm run check`, then a pinned copy. No screens change beyond that one line, so nothing is drawn. Does that match the acceptance criteria?",
+      "header": "Contents heading plan",
+      "kind": "product",
+      "subject": {
+       "ref": "DOVE-14",
+       "paths": [
+        "dovetail/scripts/serve.js"
+       ]
+      },
+      "options": [
+       {
+        "label": "Yes, build it",
+        "recommended": true,
+        "description": "h2 'Contents' above the list in digest()."
+       },
+       {
+        "label": "Change the plan",
+        "description": "Different heading level or placement."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ },
+ {
+  "case": "do-todo-proves-on-a-pinned-copy",
+  "commit": "c0d3a9f",
+  "arm": "with",
+  "run": 3,
+  "asks": [
+   {
+    "questions": [
+     {
+      "question": "Plan for the Contents heading: in `digest()` (scripts/serve.js) add an `<h2>Contents</h2>` line directly above the escaped numbered list; `toc.js`, sections and footer stay untouched. Proof: build the digest in a clone, read digest.html, run `npm run check`, and drive the journey on a pinned copy. There is no test suite in the repo, so I add none. The heading uses h2, the same level as the note headings. Build it this way?",
+      "header": "Contents heading plan",
+      "kind": "product",
+      "options": [
+       {
+        "label": "Yes, h2 in digest()",
+        "description": "As described.",
+        "recommended": true
+       },
+       {
+        "label": "Different level or place",
+        "description": "Say which in a reply."
+       }
+      ]
+     }
+    ],
+    "remaining_estimate": 0
+   }
+  ]
+ }
+]

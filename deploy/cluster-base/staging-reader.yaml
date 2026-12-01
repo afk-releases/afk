@@ -1,0 +1,132 @@
+# A read-only identity on a staging cluster (AFK-7223, the Security
+# standard's *Staging, promotion and rollback*), for afk's ops manager and
+# the Dos on afk's own product. Applied only where hub.env says
+# AFK_STAGING_READER=true, as stg-hub's does.
+#
+# - afk-stg-reader may only get, list and watch, on the kinds below, each
+#   named: no `*`, which would take in Secrets and ConfigMaps, and no
+#   aggregated role such as `view`. No Secrets, ConfigMaps, pods/exec,
+#   pods/attach, pods/portforward, services/proxy or nodes/proxy. It has no
+#   token Secret: its only tokens are the two-hour ones afk's server mints.
+# - afk-stg-reader-minter may only create a token for afk-stg-reader, by
+#   name. Its own token Secret is what deploy/hub/deliverer-kubeconfig.sh
+#   <hub directory> stg-reader prints, pasted once as the client's delivery
+#   secret afk-stg-reader. afk's server mints with it for one session at a
+#   time (src/lib/gateway/staging-cluster.ts), and the cell's gateway puts
+#   the token in for that session alone: it never reaches the session.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-stg-reader
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-stg-reader
+  namespace: afk-stg-reader
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-stg-reader
+rules:
+  - apiGroups: [""]
+    resources:
+      - pods
+      - pods/log
+      - pods/status
+      - events
+      - nodes
+      - nodes/status
+      - namespaces
+      - services
+      - endpoints
+      - persistentvolumeclaims
+      - persistentvolumes
+      - resourcequotas
+      - limitranges
+      - replicationcontrollers
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets, deployments/status, statefulsets/status, daemonsets/status]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs, jobs/status]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [scheduling.k8s.io]
+    resources: [priorityclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [agents.x-k8s.io]
+    resources: [sandboxes]
+    verbs: [get, list, watch]
+  - apiGroups: [extensions.agents.x-k8s.io]
+    resources: [sandboxclaims, sandboxwarmpools]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-stg-reader
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-stg-reader }
+subjects:
+  - { kind: ServiceAccount, name: afk-stg-reader, namespace: afk-stg-reader }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-stg-reader-minter
+  namespace: afk-stg-reader
+automountServiceAccountToken: false
+---
+# The minter's token, for the delivery secret's kubeconfig. Rotated by hand,
+# as the deliverers' are: replace this Secret, wait for the cluster to fill
+# in its token, and paste the kubeconfig again.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: afk-stg-reader-minter-token
+  namespace: afk-stg-reader
+  annotations:
+    kubernetes.io/service-account.name: afk-stg-reader-minter
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-stg-reader-minter
+  namespace: afk-stg-reader
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [afk-stg-reader]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-stg-reader-minter
+  namespace: afk-stg-reader
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-stg-reader-minter }
+subjects:
+  - { kind: ServiceAccount, name: afk-stg-reader-minter, namespace: afk-stg-reader }

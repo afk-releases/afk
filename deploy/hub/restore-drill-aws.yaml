@@ -1,0 +1,90 @@
+# A hub's restore drill on EKS (AFK-3006): restore-drill.yaml but for what is
+# the cloud's own, which restore-drill.sh applies where hub.env says
+# AFK_CLOUD=aws. It reads the backups as the drill's own IAM role, which EKS
+# Pod Identity gives afk-restore-drill/afk-pg-drill (the service account
+# CloudNativePG makes for the cluster) by the hub root's association, made by
+# name before the namespace is (AFK-2146): the bootstrap's pg_restore_drill,
+# which may only read afk-pg's prefix of the backup bucket, never afk-pg's
+# role, which can write it. The lines marked IRSA only are kept, with
+# __ROLE_ARN__ filled, only where hub.env names AFK_RESTORE_DRILL_ROLE_ARN, a
+# role IRSA gives instead; restore-drill.sh leaves them out otherwise. The
+# drill cluster has no WAL archiver. Its objects carry restore-drill.yaml's
+# fence marks, though no fence here holds its pods' egress yet, so the drill
+# probes none (AFK-6561).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-restore-drill
+  labels: { afk.dev-squad.com/drill: fence }
+---
+# Nothing reaches the restored copy but CloudNativePG's operator, to the
+# instance's manager. The read-back is an exec, which no NetworkPolicy sees.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-the-operator-only
+  namespace: afk-restore-drill
+  labels: { afk.dev-squad.com/drill: fence }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports:
+        - { port: 8000 }
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: afk-backups
+  namespace: afk-restore-drill
+spec:
+  configuration:
+    destinationPath: __DESTINATION_PATH__
+    s3Credentials:
+      inheritFromIAMRole: true
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: afk-pg-drill
+  namespace: afk-restore-drill
+spec:
+  instances: 1
+  imageName: __IMAGE__
+  enablePDB: false
+  storage:
+    size: __STORAGE__
+    storageClass: __STORAGE_CLASS__
+  walStorage:
+    size: __WAL_STORAGE__
+    storageClass: __STORAGE_CLASS__
+  # Small and fixed, so the drill can't crowd the hub's own afk-pg.
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+  serviceAccountTemplate: # IRSA only
+    metadata: # IRSA only
+      annotations: # IRSA only
+        eks.amazonaws.com/role-arn: "__ROLE_ARN__" # IRSA only
+  bootstrap:
+    recovery:
+      source: afk-pg
+      database: __DATABASE__
+      owner: afk
+  externalClusters:
+    - name: afk-pg
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: afk-backups
+          serverName: __SERVER_NAME__

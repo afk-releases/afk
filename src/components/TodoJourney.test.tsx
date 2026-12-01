@@ -1,0 +1,280 @@
+// @vitest-environment jsdom
+//
+// AFK-4708. A todo's journey line says Loading… where its reads haven't
+// answered: the Plan step until the chrome's status says whether room holds
+// its start, and a landed todo's Released step until `/journey/released`
+// answers, never as not reached.
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StatusFailureContext } from "./useStatusFailure";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TodoJourney as Journey } from "@/lib/domain/todo-journey";
+import type { Todo } from "@/lib/domain/todos";
+import { NO_NEEDS, NO_PLACING } from "@/lib/todo-reading";
+import { aheadWords } from "@/lib/moment-words";
+import { expectAccessible } from "./test-a11y";
+
+/** When afk reads a failed first reading again: a minute from now, as `KEPT_FAILED_MS` sets it. */
+const RETRY_AT = new Date(Date.now() + 60_000).toISOString();
+
+let journey: Journey | null = null;
+let released: { released: unknown[] | null; retryAt?: string } | null = null;
+let status: unknown = null;
+let failed: string | null = null;
+let journeyFailed: string | null = null;
+vi.mock("@/lib/client-data", () => ({
+  useDetail: (endpoint: string) => ({
+    data: endpoint.endsWith("/journey/released") ? released : journey,
+    failure: endpoint.endsWith("/journey/released") ? failed : journeyFailed,
+    missing: false,
+    setData: () => {},
+    refresh: () => {},
+  }),
+  useDelayed: () => true,
+}));
+vi.mock("./StatusProvider", () => ({ useAppStatus: () => status }));
+vi.mock("./journey-hold", () => ({ useJourneyHold: () => false }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/activity", useSearchParams: () => new URLSearchParams("todo=FIX-9") }));
+
+const { default: TodoJourney, JourneyInPane } = await import("./TodoJourney");
+
+afterEach(() => {
+  cleanup();
+  journey = null;
+  released = null;
+  status = null;
+  failed = null;
+  journeyFailed = null;
+});
+
+const todo = (over: Partial<Todo> = {}) => ({ id: "id-FIX-9", ref: "FIX-9", productId: "p1", state: "open", outcome: null, createdAt: "2026-10-20T08:00:00.000Z", closedAt: null, kind: null, hold: null, ...over }) as Todo;
+const base: Journey = { dos: null, landings: [], verify: [], projectedStart: null, releasesHref: "/p/fixture/releases", roadmapHref: "/p/fixture/plan" };
+const reading = { filedBy: null, needs: NO_NEEDS, session: null, placing: NO_PLACING };
+const line = () => screen.getAllByRole("navigation", { name: "Where FIX-9 is" })[0];
+
+describe("TodoJourney before its reads answer (AFK-4708)", () => {
+  it("reads the Plan step as Loading… until the status answers, then the schedule's start", () => {
+    journey = { ...base, projectedStart: "2026-10-30T21:00:00.000Z", standing: { kind: "queued" } } as Journey;
+    const placed = { ...reading, placing: { ...NO_PLACING, queued: true, row: { key: "e1", name: "Releases", state: "placed" as const, place: 1 } } };
+    const held = render(<TodoJourney todo={todo()} reading={placed} />);
+    expect(line().textContent).toContain("PlanLoading…");
+    expect(line().textContent).not.toContain("starts");
+    held.unmount();
+    status = { queue: { products: [] } };
+    render(<TodoJourney todo={todo()} reading={placed} />);
+    expect(line().textContent).toMatch(/Planstarts /);
+  });
+
+  it("says the Plan step couldn't be read where the status's first read failed (AFK-8508)", () => {
+    journey = { ...base, projectedStart: "2026-10-30T21:00:00.000Z", standing: { kind: "queued" } } as Journey;
+    const placed = { ...reading, placing: { ...NO_PLACING, queued: true, row: { key: "e1", name: "Releases", state: "placed" as const, place: 1 } } };
+    render(
+      <StatusFailureContext.Provider value="afk answered 504: upstream request timeout. It may still go through.">
+        <TodoJourney todo={todo()} reading={placed} />
+      </StatusFailureContext.Provider>,
+    );
+    expect(line().textContent).toContain("Plancouldn't be read");
+    const title = "afk's status couldn't be read. afk answered 504: upstream request timeout. It may still go through.";
+    expect([...line().querySelectorAll("[title]")].some((e) => e.getAttribute("title") === title)).toBe(true);
+  });
+
+  it("reads a landed todo's Released step as Loading… until /journey/released answers, never as not reached", () => {
+    journey = { ...base, landings: [{ id: "l1", repo: "app", sha: "abc1234", at: "2026-10-20T11:16:00.000Z", sessionId: null }] };
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} />);
+    expect(line().textContent).toMatch(/ReleasedLoading…,$/);
+  });
+
+  it("says a landed todo's Released step couldn't be read where /journey/released failed (AFK-4652's words)", () => {
+    journey = { ...base, landings: [{ id: "l1", repo: "app", sha: "abc1234", at: "2026-10-20T11:16:00.000Z", sessionId: null }] };
+    failed = "afk answered 504: upstream request timeout. It may still go through.";
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} />);
+    expect(line().textContent).toMatch(/Releasedcouldn't be read,$/);
+    expect(line().querySelector('[title="The release couldn\'t be read. afk answered 504: upstream request timeout. It may still go through."]')).toBeTruthy();
+  });
+
+  it("says a landed todo's Released step couldn't be read where Releases' first reading failed, and when afk reads it again (AFK-8806)", () => {
+    journey = { ...base, landings: [{ id: "l1", repo: "app", sha: "abc1234", at: "2026-10-20T11:16:00.000Z", sessionId: null }] };
+    released = { released: null, retryAt: RETRY_AT };
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} />);
+    expect(line().textContent).toMatch(/Releasedcouldn't be read,$/);
+    expect(line().textContent).not.toContain("Loading…");
+    const title = `Releases couldn't be read. afk reads it again at ${aheadWords(RETRY_AT)}, and it shows here once it's in.`;
+    expect([...line().querySelectorAll("[title]")].some((e) => e.getAttribute("title") === title)).toBe(true);
+  });
+});
+
+// AFK-8506: the Path row of a phone's summary says only the step it is at, so
+// before the journey answers it would say Filed of a todo running or closed.
+describe("TodoJourney's Path row before the journey answers (AFK-8506)", () => {
+  it("reads Loading… in place of the step until the journey answers, never Filed", () => {
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} filedAtOnly now />);
+    expect(document.body.textContent).toBe("Loading…");
+    expect(document.body.textContent).not.toContain("Filed");
+  });
+
+  it("draws nothing where the journey's first read failed, since the row draws the line (AFK-9161)", () => {
+    journeyFailed = "afk couldn't be reached.";
+    const { container } = render(<TodoJourney todo={todo()} reading={reading} filedAtOnly now />);
+    expect(container.textContent).toBe("");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("reads the step it is at once the journey answers", () => {
+    journey = base;
+    render(<TodoJourney todo={todo()} reading={reading} filedAtOnly now />);
+    expect(document.body.textContent).not.toContain("Loading…");
+    expect(document.body.textContent).not.toMatch(/^Filed/);
+    expect(document.body.textContent).not.toBe("");
+  });
+});
+
+// AFK-9161: the journey line, whose steps past Filed are drawn only once the
+// journey answers, says why where its first read failed, beside the steps and
+// never inside a step's link or button.
+describe("TodoJourney's line where the journey's first read failed (AFK-9161)", () => {
+  const said = "The path couldn't be read. afk didn't answer in time (HTTP 504).";
+  const navs = () => screen.getAllByRole("navigation", { name: "Where FIX-9 is" });
+
+  it("draws the Filed step alone and the shared line beside the steps and under the phone's", () => {
+    journeyFailed = "afk didn't answer in time (HTTP 504).";
+    render(<TodoJourney todo={todo()} reading={reading} />);
+    const [desk, phone] = navs();
+    const lines = screen.getAllByRole("status");
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l.textContent).toBe(said);
+      expect(l.className).toContain("text-muted-foreground");
+      expect(l.closest("a, button")).toBeNull();
+    }
+    // At desk the line stands in the nav, beside its list of steps.
+    expect(desk.contains(lines[0])).toBe(true);
+    expect(desk.querySelector("ol")?.contains(lines[0])).toBe(false);
+    expect(desk.querySelector("ol")?.textContent).toMatch(/^Filed/);
+    expect(desk.querySelectorAll("ol > li")).toHaveLength(1);
+    // On a phone it stands under the nav.
+    expect(phone.contains(lines[1])).toBe(false);
+    expect(phone.compareDocumentPosition(lines[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(phone.textContent).toMatch(/^Filed/);
+    expect(phone.children).toHaveLength(1);
+  });
+
+  it("draws the Filed step alone and no line while the journey is held", () => {
+    render(<TodoJourney todo={todo()} reading={reading} />);
+    const [desk, phone] = navs();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(desk.textContent).toMatch(/^Filed/);
+    expect(desk.querySelectorAll("ol > li")).toHaveLength(1);
+    expect(phone.children).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("couldn't be read");
+  });
+});
+
+describe("TodoJourney's desk line in a narrow pane (AFK-9791)", () => {
+  it("lets its list shrink to the line, so a long step's words cut to an ellipsis inside it", () => {
+    journey = base;
+    render(<TodoJourney todo={todo()} reading={reading} />);
+    const list = line().querySelector("ol")!;
+    expect(list.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "max-w-full"]));
+  });
+});
+
+// AFK-10697: on Activity the path's steps open what they name in the pane beside, and everywhere else their own pages.
+describe("TodoJourney's step links beside a session pane", () => {
+  const landed: Journey = {
+    ...base,
+    dos: { firstId: "do-1", lastId: "do-2", count: 2, startedAt: "2026-10-20T09:00:00.000Z", lastAt: "2026-10-20T11:00:00.000Z" },
+    landings: [{ id: "l9", repo: "afk", sha: "c87fb2d".padEnd(40, "0"), at: "2026-10-20T10:30:00.000Z", sessionId: "do-2" }],
+    verify: [
+      { round: 1, state: "sent_back", sessionId: "v1", findings: 2, at: "2026-10-20T10:00:00.000Z" },
+      { round: 2, state: "passed", sessionId: "v2", findings: 0, at: "2026-10-20T10:10:00.000Z" },
+    ],
+  };
+  const hrefs = () => Object.fromEntries([...line().querySelectorAll("a")].map((a) => [a.querySelector("b")?.textContent, a.getAttribute("href")]));
+
+  it("opens the Do and the landing in the pane on Activity, as real links keeping the page's address", () => {
+    journey = landed;
+    released = { released: [] };
+    render(
+      <JourneyInPane>
+        <TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T11:00:00.000Z" })} reading={reading} />
+      </JourneyInPane>,
+    );
+    const links = hrefs();
+    expect(links.Do).toBe("/activity?todo=FIX-9&session=do-2");
+    expect(links.Landed).toBe("/activity?todo=FIX-9&session=landing%3Al9");
+  });
+
+  it("opens Started with the first Do on an open todo, and a round from Verified's list with its Verify", () => {
+    journey = { ...landed, landings: [] };
+    render(
+      <JourneyInPane>
+        <TodoJourney todo={todo()} reading={reading} />
+      </JourneyInPane>,
+    );
+    expect(hrefs().Started).toBe("/activity?todo=FIX-9&session=do-1");
+    fireEvent.click(screen.getAllByRole("button", { name: /Verified/ })[0]);
+    expect(screen.getByRole("link", { name: /Round 1/ }).getAttribute("href")).toBe("/activity?todo=FIX-9&session=v1");
+  });
+
+  it("keeps every step a link to its own page elsewhere, the todo page's included", () => {
+    journey = landed;
+    released = { released: [] };
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T11:00:00.000Z" })} reading={reading} />);
+    const links = hrefs();
+    expect(links.Do).toBe("/sessions/do-2");
+    expect(links.Landed).toBe("/landings/l9");
+  });
+});
+
+// AFK-10668: each step's mark is hidden, so its state reaches a screen reader
+// in hidden words: after its name where the step is plain text, after all it
+// shows where it is a link or a button, and nothing where its words say it.
+describe("what a screen reader hears of each step (AFK-10668)", () => {
+  const started = { firstId: "s1", lastId: "s1", count: 1, startedAt: "2026-10-20T09:00:00.000Z", lastAt: null };
+  const session = (status: string, rest: unknown = null) => ({ id: "s1", status, mode: "do", rest, asks: 0 });
+  const desk = () => [...line().querySelectorAll("ol > li:not([aria-hidden])")].map((li) => li.textContent);
+  const phone = () => [...screen.getAllByRole("navigation", { name: "Where FIX-9 is" })[1].children].map((c) => c.textContent);
+
+  it("reads a step still to come as not yet, and one waiting on you as such, at desk and on a phone", async () => {
+    journey = base;
+    render(<TodoJourney todo={todo()} reading={reading} />);
+    const steps = ["Not placed yet, waits on you,", "Do, not yet,", "Verified, not yet,", "Landed, not yet,", "Released, not yet,"];
+    expect(desk().slice(1)).toEqual(steps);
+    expect(phone().slice(1)).toEqual(steps);
+    // Filed's label says it is done, so it adds only the comma.
+    expect(desk()[0]).toMatch(/^Filed.*,$/);
+    expect(desk()[0]).not.toContain("done");
+    await expectAccessible(document.body, "TodoJourney");
+  });
+
+  it("adds nothing to a working step or one under way, whose words say it", () => {
+    journey = { ...base, dos: started };
+    render(<TodoJourney todo={todo()} reading={{ ...reading, session: session("running") } as never} />);
+    expect(desk()[2]).toBe("Doworking,");
+    cleanup();
+    journey = { ...base, dos: started };
+    render(<TodoJourney todo={todo()} reading={{ ...reading, session: session("idle", { state: "waiting", line: "on its build", read: true }) } as never} />);
+    expect(desk()[2]).toBe("Dowaiting,");
+    expect(phone()[2]).toBe("Do · waiting,");
+  });
+
+  it("names a done Do whose words are a span, and a parked one as waiting on you", () => {
+    journey = { ...base, dos: { ...started, lastAt: "2026-10-20T13:00:00.000Z" } };
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T13:00:00.000Z" })} reading={reading} />);
+    expect(desk()).toContain("Do4 h, done,");
+    cleanup();
+    journey = { ...base, dos: started };
+    render(<TodoJourney todo={todo()} reading={reading} />);
+    expect(desk()[2]).toBe("Doparked, waits on you,");
+  });
+
+  it("reads a plain step's state after its name, and adds nothing where its words say it is being read", () => {
+    journey = base;
+    render(<TodoJourney todo={todo({ landsCode: false } as Partial<Todo>)} reading={reading} />);
+    expect(desk().at(-1)).toBe("Closed, not yet,changes no code,");
+    cleanup();
+    journey = { ...base, landings: [{ id: "l1", repo: "app", sha: "abc1234", at: "2026-10-20T11:16:00.000Z", sessionId: null }] };
+    render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} />);
+    expect(desk().at(-1)).toBe("ReleasedLoading…,");
+  });
+});

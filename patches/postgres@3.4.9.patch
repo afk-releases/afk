@@ -1,0 +1,197 @@
+afk's patch of postgres.js 3.4.9 (AFK-10799): a connection the server ends
+no longer throws from a write on its null socket, keeps no dead write or
+FATAL for its next session, and a transaction whose connection closed sends
+no later statement, ROLLBACK or COMMIT on the session it opens next.
+src/ and cjs/src/ are patched alike; cf/src/ (workerd) is left alone.
+
+It answers upstream's reports on 3.4.9, each closed unmerged when 4.0.0
+shipped on 29 Oct 2026, with no 3.x release since:
+- #1154, #1208 and its PR #1209: nextWrite() on a null socket throws
+  outside any promise.
+- #1248: sql.begin()'s callback runs on after its connection closes, and a
+  dead session's FATAL fails the next session's first statement.
+- #1186: a transaction's local queue never settles once its connection
+  closes.
+
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716702ac888215c86ad6e0071aaf55ae519c..5644af43e096b92e351570b91b9a325c94f97fad 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -252,6 +252,14 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   function nextWrite(fn) {
++    // afk (AFK-10799): a write after closed() has no socket. Settle what is
++    // pending rather than throw outside any promise or drop the write.
++    if (!socket) {
++      nextWriteTimer !== null && clearImmediate(nextWriteTimer)
++      chunk = nextWriteTimer = null
++      error(Errors.connection('CONNECTION_CLOSED', options, socket))
++      return false
++    }
+     const x = socket.write(chunk, fn)
+     nextWriteTimer !== null && clearImmediate(nextWriteTimer)
+     chunk = nextWriteTimer = null
+@@ -425,6 +433,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       error(Errors.connection('CONNECTION_DESTROYED', options))
+ 
+     clearImmediate(nextWriteTimer)
++    chunk = nextWriteTimer = null
+     if (socket) {
+       socket.removeListener('data', data)
+       socket.removeListener('connect', connected)
+@@ -446,11 +455,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+ 
+     socket.removeAllListeners()
+     socket = null
++    // afk (AFK-10799): the next session starts with no write of this one's
++    // queued or scheduled, and no FATAL of this one's left to fail it.
++    chunk = nextWriteTimer = errorResponse = null
+ 
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // afk (AFK-10799): a statement written between the socket's error and its
++    // close is settled too, and none is left to take the next session's reply.
++    ;(query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    query = null
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+diff --git a/cjs/src/index.js b/cjs/src/index.js
+index f09c61c7e998f411560b95c9a8e1ed6a97972c11..83bef51e029ab3c4c9df0dd198b3690c09f07580 100644
+--- a/cjs/src/index.js
++++ b/cjs/src/index.js
+@@ -237,12 +237,21 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          // afk (AFK-10799): once its connection closes, the transaction's
++          // later statements and its local queue are refused, never sent on
++          // the session the connection opens next.
++          lost = e
++          while (queries.length)
++            queries.shift().reject(e)
++          reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -265,7 +274,7 @@ function Postgres(a, b) {
+         if (uncaughtError)
+           throw uncaughtError
+       } catch (e) {
+-        await (name
++        lost || await (name
+           ? sql`rollback to ${ sql(name) }`
+           : sql`rollback`
+         )
+@@ -290,6 +299,8 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        if (lost)
++          return q.reject(lost)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccde43b4570d5d071d6ffaab2669b3c2065a..949d7a57f8fd4a1a5f1c4e3cef030c836eeddee2 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -252,6 +252,14 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   function nextWrite(fn) {
++    // afk (AFK-10799): a write after closed() has no socket. Settle what is
++    // pending rather than throw outside any promise or drop the write.
++    if (!socket) {
++      nextWriteTimer !== null && clearImmediate(nextWriteTimer)
++      chunk = nextWriteTimer = null
++      error(Errors.connection('CONNECTION_CLOSED', options, socket))
++      return false
++    }
+     const x = socket.write(chunk, fn)
+     nextWriteTimer !== null && clearImmediate(nextWriteTimer)
+     chunk = nextWriteTimer = null
+@@ -425,6 +433,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       error(Errors.connection('CONNECTION_DESTROYED', options))
+ 
+     clearImmediate(nextWriteTimer)
++    chunk = nextWriteTimer = null
+     if (socket) {
+       socket.removeListener('data', data)
+       socket.removeListener('connect', connected)
+@@ -446,11 +455,17 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+ 
+     socket.removeAllListeners()
+     socket = null
++    // afk (AFK-10799): the next session starts with no write of this one's
++    // queued or scheduled, and no FATAL of this one's left to fail it.
++    chunk = nextWriteTimer = errorResponse = null
+ 
+     if (initial)
+       return reconnect()
+ 
+-    !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // afk (AFK-10799): a statement written between the socket's error and its
++    // close is settled too, and none is left to take the next session's reply.
++    ;(query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    query = null
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+diff --git a/src/index.js b/src/index.js
+index c7fba3dace20173f4cb13f3f138bb6d213b43683..4953e6c31fe9dc6cedb94a3f7bab7fc96f680bb0 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -237,12 +237,21 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , lost = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => {
++          // afk (AFK-10799): once its connection closes, the transaction's
++          // later statements and its local queue are refused, never sent on
++          // the session the connection opens next.
++          lost = e
++          while (queries.length)
++            queries.shift().reject(e)
++          reject(e)
++        })
+       ])
+     } catch (error) {
+       throw error
+@@ -265,7 +274,7 @@ function Postgres(a, b) {
+         if (uncaughtError)
+           throw uncaughtError
+       } catch (e) {
+-        await (name
++        lost || await (name
+           ? sql`rollback to ${ sql(name) }`
+           : sql`rollback`
+         )
+@@ -290,6 +299,8 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        if (lost)
++          return q.reject(lost)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)

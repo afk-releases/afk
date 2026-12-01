@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-26",
+  "id": "bea8fe11-f63d-4074-c12f-d3af68ebfb9c",
+  "title": "Read the notes in a module of their own, not in the server script",
+  "state": "open",
+  "outcome": null,
+  "body": "`notes()` lives in `scripts/serve.js`, beside the server, so nothing can read a notes folder without starting one.\nMove it into `src/notes.js`, exported, and have `scripts/serve.js` import it from there.\n\n**Done when:** the digest built from the two notes in `notes/` is byte for byte what it was.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

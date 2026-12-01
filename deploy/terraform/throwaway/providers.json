@@ -1,0 +1,56 @@
+[
+  {
+    "source": "registry.terraform.io/azure/azapi",
+    "version": "2.13.0",
+    "os": "linux",
+    "arch": "arm64",
+    "filename": "terraform-provider-azapi_2.13.0_linux_arm64.zip",
+    "url": "https://github.com/Azure/terraform-provider-azapi/releases/download/v2.13.0/terraform-provider-azapi_2.13.0_linux_arm64.zip",
+    "sha256": "e2948388d78d392b7992cc0e76d4f266545ffc8984ba458d7fa6884a5f04f376"
+  },
+  {
+    "source": "registry.terraform.io/hashicorp/azuread",
+    "version": "3.10.0",
+    "os": "linux",
+    "arch": "arm64",
+    "filename": "terraform-provider-azuread_3.10.0_linux_arm64.zip",
+    "url": "https://releases.hashicorp.com/terraform-provider-azuread/3.10.0/terraform-provider-azuread_3.10.0_linux_arm64.zip",
+    "sha256": "0e434655f525cc85a3f7aca969e394553305fee6d9d0ac5b57fba087d86c221f"
+  },
+  {
+    "source": "registry.terraform.io/hashicorp/azurerm",
+    "version": "4.81.0",
+    "os": "linux",
+    "arch": "arm64",
+    "filename": "terraform-provider-azurerm_4.81.0_linux_arm64.zip",
+    "url": "https://releases.hashicorp.com/terraform-provider-azurerm/4.81.0/terraform-provider-azurerm_4.81.0_linux_arm64.zip",
+    "sha256": "facf68ea5bf0f2b8ba720e7fba5f86492e1d4c591100460bb91c3f79f391f4b6"
+  },
+  {
+    "source": "registry.terraform.io/hashicorp/kubernetes",
+    "version": "2.38.0",
+    "os": "linux",
+    "arch": "arm64",
+    "filename": "terraform-provider-kubernetes_2.38.0_linux_arm64.zip",
+    "url": "https://releases.hashicorp.com/terraform-provider-kubernetes/2.38.0/terraform-provider-kubernetes_2.38.0_linux_arm64.zip",
+    "sha256": "63fab47349852d7802fb032e4f2b6a101ee1ce34b62557a9ad0f0f0f5b6ecfdc"
+  },
+  {
+    "source": "registry.terraform.io/hashicorp/time",
+    "version": "0.14.2",
+    "os": "linux",
+    "arch": "arm64",
+    "filename": "terraform-provider-time_0.14.2_linux_arm64.zip",
+    "url": "https://releases.hashicorp.com/terraform-provider-time/0.14.2/terraform-provider-time_0.14.2_linux_arm64.zip",
+    "sha256": "32bee9f2b2678e2a0789ad86e716d09ca1d5450180b3cd8033ee7a251bfd352e"
+  },
+  {
+    "source": "terraform",
+    "version": "1.16.7",
+    "os": "linux",
+    "arch": "arm64",
+    "filename": "terraform_1.16.7_linux_arm64.zip",
+    "url": "https://releases.hashicorp.com/terraform/1.16.7/terraform_1.16.7_linux_arm64.zip",
+    "sha256": "2d6a3f1098de94f1672aaa4e6873ef91ade9eac38851d3a403e2009193208de4"
+  }
+]

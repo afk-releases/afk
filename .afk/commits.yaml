@@ -1,0 +1,10 @@
+# afk's own commit rule, on top of the base every product keeps (AFK-3174):
+# each subject ends with its todo's ref in brackets, as AGENTS.md's
+# `# Commits` says. `wait_for`'s `verify` reads main's copy of this file and
+# refuses, before any round, a branch with a subject that doesn't.
+subject_ref: end
+# And each subject is a statement of what is true once the commit lands,
+# never a command (AFK-4572): the same ask reads each subject with one model
+# call and refuses one it reads as a command. A call that fails refuses
+# nothing, and the Verify reads the subject as before.
+subject_form: statement

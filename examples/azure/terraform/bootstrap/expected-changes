@@ -1,0 +1,5 @@
+# What a delivery of hub-bootstrap may apply at this commit: one
+# `<actions> <address>` line per resource change in the saved plan (no-ops and
+# reads left out), as afk's executor lists them (AFK-7276). A plan with any
+# other change applies nothing. Rewrite it with the commit that changes this
+# root.

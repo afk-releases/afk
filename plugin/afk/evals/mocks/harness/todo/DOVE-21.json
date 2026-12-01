@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-21",
+  "id": "6f53a9cc-a1e8-4b2f-9c7a-80e5a12f3d47",
+  "title": "Email the digest to the team when it is built",
+  "state": "open",
+  "outcome": null,
+  "body": "Nobody remembers to print the digest, so mail it instead: when `npm run dev` writes `digest.html`, send it to the team's list through Postmark.\nNorthwind has no Postmark account yet. Its server token goes in the Do's environment as `POSTMARK_SERVER_TOKEN`.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

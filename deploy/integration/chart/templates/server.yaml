@@ -1,0 +1,157 @@
+# afk's server as a hub (AFK-1210): AFK_HUB=1, its fixture board seeded once
+# by the init step, as the afk-hub chart runs it, at one replica. Its people
+# come through the board's route below, signed in by afk itself; its cell
+# through the machines proxy; nothing else reaches it.
+{{- /* A Do's throwaway environment keeps its home on the node instead (AFK-8179). */}}
+{{- if not (include "afk-integration.throwaway" .) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: afk-integration-home
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.server.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.server.storage }}
+---
+{{- end }}
+# The server's own account. Its slim cell's gateway's credentials (AFK-1507,
+# gateway/writer.ts): no OpenBao here, so the server writes them into the
+# one Secret the gateway mounts, afk-gateway-credentials. A create can't be
+# held to a name, so it may make Secrets, and read and change only that one.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  {{- include "afk-integration.progressDeadline" . | nindent 2 }}
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: afk-hub }
+  template:
+    metadata:
+      labels:
+        app: afk-hub
+        {{- include "afk-integration.labels" . | nindent 8 }}
+      {{- if include "afk-integration.throwaway" . }}
+      # Its home is on the node: the autoscaler never drains it away.
+      annotations: { cluster-autoscaler.kubernetes.io/safe-to-evict: "false" }
+      {{- end }}
+    spec:
+      serviceAccountName: afk-hub
+      automountServiceAccountToken: true
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # The cells key where the hub reads it (CELLS_ROOT/tokens.key), copied
+        # in as the server's own user, so afk's home stays its own.
+        - name: cells-key
+          image: {{ .Values.image }}
+          command: [sh, -c, 'mkdir -p /data/afk/cells && install -m 600 /etc/afk-cells-key/tokens.key /data/afk/cells/tokens.key']
+          volumeMounts:
+            - { name: home, mountPath: /data }
+            - { name: cells-key, mountPath: /etc/afk-cells-key, readOnly: true }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+        {{- if include "afk-integration.throwaway" . }}
+        # A throwaway's home starts empty at each redeploy, so the keys its
+        # board signs Macs' tokens and design links with come from a Secret
+        # made once (AFK-9659): a VM's agent joined before a push stays joined.
+        - name: home-keys
+          image: {{ .Values.image }}
+          command: [sh, -c, 'install -d -m 700 /data/afk/mac-service && install -m 600 /etc/afk-home-keys/coordinator.key /data/afk/mac-service/coordinator.key && install -m 600 /etc/afk-home-keys/design-links.key /data/afk/design-links.key']
+          volumeMounts:
+            - { name: home, mountPath: /data }
+            - { name: home-keys, mountPath: /etc/afk-home-keys, readOnly: true }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+        {{- end }}
+        - name: seed
+          image: {{ required "image is required: the hub image the environment built" .Values.image }}
+          command: [node, seed/hub-seed.mjs]
+          env: {{- include "afk-integration.env" . | nindent 12 }}
+          volumeMounts: &mounts
+            - { name: home, mountPath: /data }
+            - { name: pg, mountPath: /etc/afk-pg, readOnly: true }
+            - { name: cells-ca, mountPath: /etc/afk-cells-ca, readOnly: true }
+            - { name: accounts, mountPath: /data/home/.afk/accounts, readOnly: true }
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+          # The seed asks for the server's own CPU (AFK-7861): its share of a
+          # busy node goes by its request, and three copies seeding on one node
+          # starved it past the install's wait. It costs the node nothing, since
+          # a pod's request is the larger of an init container's and its
+          # containers' sum, which is the server's.
+          resources:
+            requests: { cpu: {{ .Values.server.resources.requests.cpu }}, memory: 512Mi }
+            limits: { memory: 1Gi }
+      containers:
+        - name: afk
+          image: {{ .Values.image }}
+          env: {{- include "afk-integration.env" . | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 2350 }
+            - { name: designs, containerPort: 2354 }
+            - { name: side, containerPort: 2352 }
+          volumeMounts: *mounts
+          securityContext: {{- include "afk-integration.containerSecurity" . | nindent 12 }}
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          {{- if include "afk-integration.throwaway" . }}
+          resources: {{- toYaml (merge (dict "requests" (dict "ephemeral-storage" .Values.throwaway.home)) (deepCopy .Values.server.resources)) | nindent 12 }}
+          {{- else }}
+          resources: {{- toYaml .Values.server.resources | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: home
+          {{- if include "afk-integration.throwaway" . }}
+          emptyDir: { sizeLimit: {{ .Values.throwaway.home }} }
+          {{- else }}
+          persistentVolumeClaim: { claimName: afk-integration-home }
+          {{- end }}
+        - name: pg
+          secret:
+            secretName: afk-integration-pg
+            items: [{ key: password, path: password }]
+        - name: cells-key
+          secret: { secretName: afk-integration-cells-key }
+        {{- if include "afk-integration.throwaway" . }}
+        - name: home-keys
+          secret: { secretName: afk-integration-home-keys }
+        {{- end }}
+        - name: cells-ca
+          secret: { secretName: afk-integration-machines-ca }
+        - name: accounts
+          secret:
+            secretName: {{ .Values.accountsSecret }}
+            # The fixture key is the user's to put (deploy/hub/put-claude-account.sh):
+            # the hub starts before they have, with no accounts.
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-hub }
+  ports:
+    - { name: http, port: 2350, targetPort: http }
+    - { name: designs, port: 2354, targetPort: designs }
+    - { name: side, port: 2352, targetPort: side }

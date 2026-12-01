@@ -1,0 +1,232 @@
+import { type ApproverGroup } from "./domain/delivery-chains";
+import { type Actor, type RoleScope } from "./domain/jobs";
+import { type HarnessSession } from "./domain/sessions";
+import { byPersonIf } from "./domain/todos";
+import { groupsAt, roleAt, type RoleWorld } from "./roles";
+import { meets } from "./sight";
+import type { OwnerChange } from "./owners-types";
+import { noteOwner } from "./session-events";
+import { isProofSessionPerson } from "./proof-session";
+export type { OwnerChange } from "./owners-types";
+
+/**
+ * Owners of work, and who each thing waiting on a person is addressed to
+ * (AFK-1040, P5 of the multi-user plan).
+ *
+ * A todo and an exploration each have an owner, the person accountable for
+ * it: whoever filed the todo by hand, or whose session filed it, and whoever
+ * started the exploration. A Do's owner is its todo's. Work an agent filed
+ * with no person behind it, a role's own finding, an ops manager's ask, a
+ * role's own session, is **unowned**, and waits for everyone who can steer
+ * at its scope: the first of them to answer owns it.
+ *
+ * What waits on a person is addressed one of four ways, and each resolves
+ * to the people it reaches at a scope:
+ *
+ * - **owner**: the work's owner, and nobody else;
+ * - **steer**: unowned work, every Member and Admin of the scope;
+ * - **admins**: an act only an Admin may do (an ask's steps), every Admin;
+ * - **group**: an approval, every member of its approver group;
+ * - **holder**: an act only an account's holder may do (AFK-8032: signing in
+ *   again), that one person.
+ *
+ * An item whose only addressee is the reader is theirs alone: *For you*.
+ * Any other they're among is *Your groups*. On a Mac the one person is every
+ * item's only addressee, so everything is For you, as it always was.
+ */
+
+export type Address =
+  | { kind: "owner"; owner: Actor }
+  | { kind: "steer"; scope: RoleScope }
+  | { kind: "admins"; scope: RoleScope }
+  | { kind: "group"; group: ApproverGroup; scope: RoleScope }
+  | { kind: "holder"; holder: Actor; account: string };
+
+/**
+ * Every person the role world knows of: whoever holds anything anywhere, or
+ * signed in with groups, and Proof session where it has reach on a fixture
+ * board (AFK-9601), so what it may answer is addressed to it too.
+ */
+export function peopleOf(world: RoleWorld): string[] {
+  const ids = new Set<string>();
+  if (world.macPersonId) ids.add(world.macPersonId);
+  if (world.fixture) ids.add(world.fixture.personId);
+  for (const id of world.chartAdminIds) ids.add(id);
+  for (const id of world.groups.keys()) ids.add(id);
+  for (const g of world.grants) ids.add(g.personId);
+  return [...ids];
+}
+
+/** The people an address reaches, by id, in a stable order. */
+export function addresseesOf(address: Address, world: RoleWorld): string[] {
+  if (address.kind === "owner") return [address.owner.id];
+  if (address.kind === "holder") return [address.holder.id];
+  const people = peopleOf(world).sort();
+  if (address.kind === "group") {
+    return people.filter((id) => groupsAt(world, id, address.scope).some((g) => g.role === address.group));
+  }
+  const need = address.kind === "admins" ? "admin" : "steer";
+  return people.filter((id) => meets(roleAt(world, id, address.scope)?.role ?? null, need));
+}
+
+/** Whether a person holds a role reaching a scope that lets them steer there. */
+export function steersAt(world: RoleWorld, personId: string, scope: RoleScope): boolean {
+  return meets(roleAt(world, personId, scope)?.role ?? null, "steer");
+}
+
+async function db() {
+  return { ...(await import("./store/bound/people")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")) };
+}
+
+/** The owner of a session's work: its todo's for a Do, else its own. */
+export async function ownerOfSession(session: HarnessSession): Promise<Actor | null> {
+  if (session.altitude !== "todo") return session.owner;
+  return (await (await db()).getTodo(session.attachId))?.owner ?? null;
+}
+
+/** As `ownerOfSession`, by id; null for a session that isn't there. */
+export async function ownerOfSessionId(sessionId: string): Promise<Actor | null> {
+  return await (await db()).ownerOfSessionWork(sessionId);
+}
+
+/** The people an address reaches now, from a fresh read of who holds what. */
+export async function addressees(address: Address): Promise<string[]> {
+  const { loadRoleWorld } = await import("./roles");
+  return addresseesOf(address, await loadRoleWorld());
+}
+
+/**
+ * Who a session's own pushes and cards wait on, by id: its work's owner, or
+ * everyone who steers at its scope while it is unowned.
+ */
+export async function addresseesOfSession(sessionId: string, world?: RoleWorld): Promise<string[]> {
+  const owner = await ownerOfSessionId(sessionId);
+  if (owner) return [owner.id];
+  const { scopeOfSession } = await import("./scope-of");
+  const scope = (await scopeOfSession(sessionId)) ?? { kind: "all" as const };
+  const { loadRoleWorld } = await import("./roles");
+  return addresseesOf({ kind: "steer", scope }, world ?? (await loadRoleWorld()));
+}
+
+/**
+ * Make a person the owner of a session's work, or nobody: a Do's todo, or
+ * the session itself. With `onlyIfUnowned` it writes only where nobody owns
+ * it yet, which is how the first answer takes unowned work. The owner after,
+ * and whether this changed it.
+ */
+export async function setOwnerOfSession(
+  sessionId: string,
+  owner: Actor | null,
+  change: OwnerChange,
+  onlyIfUnowned = false,
+): Promise<{ owner: Actor | null; changed: boolean }> {
+  const store = await db();
+  const session = await store.getSession(sessionId);
+  if (!session) return { owner: null, changed: false };
+  if (session.altitude === "todo") return await setOwnerOfTodo(session.attachId, owner, change, onlyIfUnowned);
+  const before = session.owner;
+  const after = (await store.setSessionOwner(sessionId, owner, onlyIfUnowned))?.owner ?? null;
+  const changed = (before?.id ?? null) !== (after?.id ?? null);
+  if (changed) await told([sessionId], after, change);
+  return { owner: after, changed };
+}
+
+/** As `setOwnerOfSession`, for a todo, whose sessions all read its owner. */
+export async function setOwnerOfTodo(
+  todoId: string,
+  owner: Actor | null,
+  change: OwnerChange,
+  onlyIfUnowned = false,
+): Promise<{ owner: Actor | null; changed: boolean }> {
+  const store = await db();
+  const todo = await store.getTodo(todoId);
+  if (!todo) return { owner: null, changed: false };
+  const before = todo.owner;
+  // Who made the change (AFK-3142): the reassigning person, or the one whose first answer took it.
+  const by = byPersonIf(change.how === "reassigned" ? change.by : owner);
+  const after = (await store.setTodoOwner(by, todo.id, owner, onlyIfUnowned))?.owner ?? null;
+  const changed = (before?.id ?? null) !== (after?.id ?? null);
+  if (changed) {
+    const sessions = await store.listSessionsFor("todo", todo.id);
+    await told(sessions.map((s) => s.id), after, change);
+  }
+  return { owner: after, changed };
+}
+
+/**
+ * The first answer to unowned work takes it: the answerer becomes its owner,
+ * and its later questions go to them alone. A no-op where somebody already
+ * owns it, or nobody answered as a person.
+ */
+export async function takeUnowned(sessionId: string, person: Actor | null): Promise<void> {
+  // Proof session never owns work (AFK-9601, the plan's Decided 12): its answer leaves the work unowned.
+  if (!person || (await isProofSessionPerson(person.id))) return;
+  await setOwnerOfSession(sessionId, person, { how: "answered" }, true);
+}
+
+/** As `takeUnowned`, for a todo: the first Admin to act on an unowned ask owns it. */
+export async function takeUnownedTodo(todoId: string, person: Actor | null): Promise<void> {
+  if (!person || (await isProofSessionPerson(person.id))) return;
+  await setOwnerOfTodo(todoId, person, { how: "answered" }, true);
+}
+
+/**
+ * Record the change on each session and tell the live ones (AFK-1040): a
+ * reassignment reaches a running session as a platform line on its next
+ * turn, and the live session's own idea of who to wait for moves now.
+ */
+async function told(sessionIds: string[], owner: Actor | null, change: OwnerChange): Promise<void> {
+  for (const id of sessionIds) await noteOwner(id, owner, change);
+}
+
+/**
+ * Whether this person may answer what a session asks (ADR 0005, amended by
+ * AFK-1040): its owner, or anyone who steers while it's unowned. Null where
+ * they may, else the reason, naming who may.
+ */
+export function answerRefusal(owner: Actor | null, person: Actor | null, ref: string | null, fixture = false): string | null {
+  // Proof session answers owned work on a fixture board too (AFK-9601, Laurence's 1d): the first press wins, and the owner stays.
+  if (!owner || !person || owner.id === person.id || fixture) return null;
+  return `Only ${owner.name}, who owns ${ref ?? "this work"}, can answer it.`;
+}
+
+/**
+ * Who a session's work is waiting on to answer, and whether this person may
+ * (ADR 0005, amended by AFK-1040): the first press by someone allowed to
+ * answer wins, and a press by anyone else is refused with who may. Its
+ * owner answers; while it is unowned anyone who steers may, and that
+ * answer takes it. An approval card is its group's, and who may press it
+ * stays as it was until P6 (AFK-1041).
+ */
+export async function answerGate(
+  sessionId: string,
+  person: Actor | null,
+): Promise<{ refusal: string | null; owner: Actor | null }> {
+  const store = await db();
+  const session = await store.getSession(sessionId);
+  if (!session) return { refusal: null, owner: null };
+  const todo = session.altitude === "todo" ? await store.getTodo(session.attachId) : null;
+  const owner = todo ? todo.owner : session.owner;
+  return { refusal: answerRefusal(owner, person, todo?.ref ?? session.ref, await isProofSessionPerson(person?.id)), owner };
+}
+
+/**
+ * The owner a reassignment names (AFK-1040): `{ personId }`, a person who
+ * steers at the scope, or `{ personId: null }` for nobody. An error to send
+ * back where it names no one who could answer the work's questions.
+ */
+export async function ownerFromBody(body: unknown, scope: RoleScope): Promise<{ owner: Actor | null } | { error: string }> {
+  const personId = (body as { personId?: unknown } | null)?.personId;
+  if (personId === null) return { owner: null };
+  if (typeof personId !== "string") return { error: "say personId, or null for nobody" };
+  const store = await db();
+  const person = await store.getPerson(personId);
+  if (!person) return { error: "no such person" };
+  // Never Proof session (AFK-9601): work handed to it would wait on a proof Do nobody is starting.
+  if (await isProofSessionPerson(person.id)) return { error: `${person.name} is a fixture identity, and owns no work` };
+  const { loadRoleWorld } = await import("./roles");
+  if (!steersAt(await loadRoleWorld(), person.id, scope)) {
+    return { error: `${person.name} can't steer here, so couldn't answer its questions` };
+  }
+  return { owner: { id: person.id, name: person.name } };
+}

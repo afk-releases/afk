@@ -1,0 +1,8 @@
+# The runner image's context is the afk repo; it copies only what its COPY lines name.
+**
+!runner
+!src/lib
+!plugin
+!images/runner
+!images/fetch.sh
+!design-fonts

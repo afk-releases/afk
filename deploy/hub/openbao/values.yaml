@@ -1,0 +1,123 @@
+# OpenBao on a hub (AFK-810): Helm release `openbao` in namespace `openbao`,
+# installed by deploy/hub/install.sh beside the afk-hub chart. One instance,
+# raft storage, and an auto-unseal through the AFK's Key Vault: its seal key
+# `openbao-seal`, reached as the managed identity the bootstrap federated to
+# openbao/openbao (workload identity, so no secret), through the Azure KMS
+# plugin. Per-AFK values (the
+# vault, the identity's client id, the tenant) come from install.sh.
+#
+# Initialised once, by the user (deploy/hub/openbao/init.py): its recovery
+# keys go to their password manager, and no root token is kept.
+#
+# TLS only (AFK-1063): the listener serves the certificate openbao-tls, which
+# the hub's internal CA signs (../internal-ca.yaml), and its clients verify
+# it against that CA: afk's server, the door, the snapshot job and the
+# user's scripts through a port-forward.
+global:
+  openshift: false
+  tlsDisable: false
+injector:
+  enabled: false
+csi:
+  enabled: false
+ui:
+  enabled: false
+server:
+  image:
+    tag: "2.7.1"
+  extraLabels:
+    azure.workload.identity/use: "true"
+  # The identity the bootstrap federated to openbao/openbao. The seal's plugin
+  # is handed its client id directly; the snapshot job needs it here.
+  serviceAccount:
+    create: true
+    name: openbao
+    annotations:
+      azure.workload.identity/client-id: "__CLIENT_ID__"
+  # Its memory (AFK-8994): killed at the limit, every secret read fails and
+  # no session starts until it restarts. Dev Squad's hub's OpenBao read a
+  # 119 to 121 MiB working set and staging's 63 MiB (`kubectl top`, 24 Nov
+  # 2026), neither restarted since 13 Nov. The request is the limit, so it
+  # is Guaranteed. An installation sets its own as AFK_OPENBAO_MEMORY in its
+  # hub.env, which deploy/hub/install.sh puts on both.
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 250m, memory: 256Mi }
+  # Mounted at /openbao/userconfig/openbao-tls/.
+  extraVolumes:
+    - { type: secret, name: openbao-tls }
+  # The CLI in the pod, as `bao` is run there by hand, checks the listener too.
+  extraEnvironmentVars:
+    BAO_CACERT: /openbao/userconfig/openbao-tls/ca.crt
+  # The chart's own readiness probe stays: `bao status -tls-skip-verify` in
+  # the pod, against its own listener on 127.0.0.1. An httpGet in its place
+  # can't be diffed against the live StatefulSet's exec by afk's evaluator
+  # (two handlers, AFK-1384's 72654adc), and the probe carries no secret.
+  # A changed config (a certificate path, a listener) restarts the one pod,
+  # rather than waiting for someone to delete it: it unseals itself.
+  updateStrategyType: RollingUpdate
+  # Its raft directory (AFK-8994): full, every secret write fails. It holds
+  # the store's bolt file, the raft log's and up to two raft snapshots, so a
+  # few times a snapshot's size: Dev Squad's hub's nightly snapshot was
+  # 12.05 MB on 24 Nov 2026, from 10.15 MB on 21 Nov (its PutBlob in Azure
+  # Monitor, read by the ops manager), so 2Gi is over 40 times that. A live
+  # hub's claim, data-openbao-0, grows by a hub delivery setting hub.env's
+  # AFK_OPENBAO_STORAGE, which install.sh passes over this size and grows the
+  # claim to (deploy/hub/openbao_grow.py, AFK-9854); group hub-pg-disk:openbao
+  # reads how full it is.
+  dataStorage:
+    enabled: true
+    size: 2Gi
+    storageClass: managed-csi
+  auditStorage:
+    enabled: false
+  standalone:
+    enabled: true
+    config: |
+      ui = false
+      disable_mlock = true
+
+      listener "tcp" {
+        tls_cert_file = "/openbao/userconfig/openbao-tls/tls.crt"
+        tls_key_file = "/openbao/userconfig/openbao-tls/tls.key"
+        tls_min_version = "tls12"
+        address = "[::]:8200"
+        cluster_address = "[::]:8201"
+        # Since v2.5.3 the unauthenticated sys/generate-root endpoints are off
+        # by default, and the authenticated ones need a token with sudo, which
+        # no one holds once init.py has revoked the root. A new root token, to
+        # change policies (cells.py, AFK-811), comes only from two of the
+        # user's recovery keys through these. The door never routes them.
+        disable_unauthed_generate_root_endpoints = false
+      }
+
+      storage "raft" {
+        path = "/openbao/data"
+        node_id = "openbao-0"
+      }
+
+      # Since 2.7 the Azure seal is a KMS plugin, not built in: pulled by
+      # digest at start into the data volume, and handed the workload
+      # identity's environment, which a plugin doesn't inherit.
+      plugin_directory = "/openbao/data/plugins"
+      plugin_auto_download = true
+      plugin "kms" "azurekeyvault" {
+        image = "ghcr.io/openbao/openbao-plugin-kms-azure:v0.1.0@sha256:7dd89c064f16dcaa8a49b389099edf23439a2b67d2d6871146e598b9b6f96324"
+        env = [
+          "AZURE_CLIENT_ID=__CLIENT_ID__",
+          "AZURE_TENANT_ID=__TENANT__",
+          "AZURE_FEDERATED_TOKEN_FILE=/var/run/secrets/azure/tokens/azure-identity-token",
+          "AZURE_AUTHORITY_HOST=https://login.microsoftonline.com/",
+        ]
+      }
+
+      seal "azurekeyvault" {
+        tenant_id   = "__TENANT__"
+        client_id   = "__CLIENT_ID__"
+        auth_method = "workload_identity"
+        vault_name  = "__VAULT__"
+        key_name    = "openbao-seal"
+      }
+
+      api_addr = "https://openbao.openbao.svc.cluster.local:8200"
+      cluster_addr = "https://openbao-0.openbao-internal.openbao.svc.cluster.local:8201"

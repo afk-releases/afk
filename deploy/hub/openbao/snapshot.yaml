@@ -1,0 +1,63 @@
+# A hub's OpenBao, snapshotted nightly (AFK-810; snapshot.py). At 02:30 UTC,
+# after afk-pg's base backup. As openbao/openbao, the service account the
+# AFK's backup role is federated to. install.sh fills in the account, the
+# container and the prefix.
+#
+# To take one now:
+#   kubectl --context afk-devsquad -n openbao create job --from=cronjob/openbao-snapshot snapshot-now
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-snapshot
+  namespace: openbao
+spec:
+  schedule: "30 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            azure.workload.identity/use: "true"
+        spec:
+          serviceAccountName: openbao
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 65534
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: snapshot
+              image: python:3.13-alpine@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a
+              command: [python3, /opt/snapshot/snapshot.py]
+              env:
+                - { name: AFK_SNAPSHOT_ACCOUNT, value: "__ACCOUNT__" }
+                - { name: AFK_SNAPSHOT_CONTAINER, value: "__CONTAINER__" }
+                - { name: AFK_SNAPSHOT_PREFIX, value: "__PREFIX__" }
+                - { name: BAO_ADDR, value: "https://openbao.openbao.svc.cluster.local:8200" }
+                - { name: BAO_CACERT, value: /etc/afk-internal-ca/ca.crt }
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              volumeMounts:
+                - { name: script, mountPath: /opt/snapshot }
+                - { name: token, mountPath: /var/run/secrets/openbao }
+                - { name: internal-ca, mountPath: /etc/afk-internal-ca, readOnly: true }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 128Mi }
+          volumes:
+            - name: internal-ca
+              configMap: { name: afk-internal-ca }
+            - name: script
+              configMap: { name: openbao-snapshot }
+            # Kubernetes auth's role `snapshot` takes only tokens meant for it.
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken: { audience: openbao, path: token, expirationSeconds: 600 }

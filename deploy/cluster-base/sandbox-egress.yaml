@@ -1,0 +1,253 @@
+# A throwaway sandbox's fence on the hub's cluster (AFK-3162), for its
+# runner's namespace {{namespace}} (install.sh renders one per name in
+# hub.env's AFK_THROWAWAY_NAMESPACES). Pods there run as the sandbox runner
+# with branch Terraform, so the Security standard's *Throwaway clouds* holds
+# their egress to the cloud's management and sign-in endpoints and the
+# sandbox's state store, and their providers to afk's mirror:
+#
+# - {{namespace}}'s NetworkPolicy lets its pods reach two things and nothing
+#   else, no cluster DNS included: the proxy and the mirror below, each at the
+#   fixed ClusterIP afk's executor names (hub.env's AFK_SANDBOX_PROXY_IP and
+#   AFK_SANDBOX_MIRROR_IP). Nothing reaches its pods.
+# - The proxy, Envoy, passes a CONNECT to port 443 of the hosts hub.env's
+#   AFK_SANDBOX_EGRESS_HOSTS names, and refuses every other request with 403.
+# - The mirror serves Terraform and each provider in afk's list
+#   (deploy/terraform/throwaway/providers.json at this commit): its init
+#   container fetches each zip from its publisher and keeps only one whose
+#   sha256 is the list's, and the executor checks each again before `init`.
+#   It is a pod here, outside the sandbox subscription, so nothing the runner
+#   reaches can write it.
+#
+# Both live in {{namespace}}-egress, which only {{namespace}}'s pods reach.
+#
+# A full copy's install runs here too (AFK-3161): the terraform deliverer,
+# which starts its Jobs, also makes the copy's kubeconfig as a Secret for
+# one run and deletes it after, and the one way out the run's pods have
+# beside the namespace's, to that copy's API server alone
+# (src/lib/delivery/throwaway-job.ts, copyInstallEgress), made and deleted
+# with the copy. Made and deleted by name, never read or listed, and only
+# in a sandbox's namespace. The copies' install maps, which every copy at a
+# commit shares, are listed and deleted once no Job mounts them and no pack
+# has claimed them (src/lib/environments/copy-maps.ts, AFK-11706); the
+# terraform deliverer's own Role makes and reads them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-copies
+  namespace: {{namespace}}
+  labels:
+    afk.dev-squad.com/terraform-deliverer: "true"
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-copies
+  namespace: {{namespace}}
+  labels:
+    afk.dev-squad.com/terraform-deliverer: "true"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-copies }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-terraform, namespace: afk-deliver-terraform }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{namespace}}-egress
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-runner-egress
+  namespace: {{namespace}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{namespace}}-egress } }
+          podSelector: { matchLabels: { app: sandbox-proxy } }
+      ports: [{ protocol: TCP, port: 3128 }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{namespace}}-egress } }
+          podSelector: { matchLabels: { app: sandbox-mirror } }
+      ports: [{ protocol: TCP, port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: only-the-sandbox
+  namespace: {{namespace}}-egress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{namespace}} } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sandbox-proxy
+  namespace: {{namespace}}-egress
+data:
+  envoy.yaml: |
+    static_resources:
+      listeners:
+        - name: proxy
+          address: { socket_address: { address: 0.0.0.0, port_value: 3128 } }
+          filter_chains:
+            - filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: sandbox
+                    access_log:
+                      - name: envoy.access_loggers.stdout
+                        typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                          log_format: { text_format_source: { inline_string: "%START_TIME% %REQ(:METHOD)% %REQ(:AUTHORITY)% %RESPONSE_CODE% %DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%\n" } }
+                    upgrade_configs: [{ upgrade_type: CONNECT }]
+                    route_config:
+                      virtual_hosts:
+                        - name: allowed
+                          domains: {{domains}}
+                          routes:
+                            - match: { connect_matcher: {} }
+                              route: { cluster: dfp, upgrade_configs: [{ upgrade_type: CONNECT, connect_config: {} }], timeout: 0s }
+                            - match: { prefix: "/" }
+                              direct_response: { status: 403, body: { inline_string: "the sandbox's proxy only tunnels\n" } }
+                        - name: refused
+                          domains: ["*"]
+                          routes:
+                            - match: { connect_matcher: {} }
+                              direct_response: { status: 403 }
+                            - match: { prefix: "/" }
+                              direct_response: { status: 403, body: { inline_string: "not on the sandbox's egress list\n" } }
+                    http_filters:
+                      - name: envoy.filters.http.dynamic_forward_proxy
+                        typed_config:
+                          "@type": type.googleapis.com/envoy.extensions.filters.http.dynamic_forward_proxy.v3.FilterConfig
+                          dns_cache_config: { name: dfp, dns_lookup_family: V4_ONLY }
+                      - name: envoy.filters.http.router
+                        typed_config: { "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router }
+      clusters:
+        - name: dfp
+          lb_policy: CLUSTER_PROVIDED
+          cluster_type:
+            name: envoy.clusters.dynamic_forward_proxy
+            typed_config:
+              "@type": type.googleapis.com/envoy.extensions.clusters.dynamic_forward_proxy.v3.ClusterConfig
+              dns_cache_config: { name: dfp, dns_lookup_family: V4_ONLY }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-proxy
+  namespace: {{namespace}}-egress
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sandbox-proxy } }
+  template:
+    metadata:
+      labels: { app: sandbox-proxy }
+      annotations: { afk.dev/config: "{{proxy_config_hash}}" }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: envoy
+          image: docker.io/envoyproxy/envoy:v1.39.4@sha256:74bd4eb5629708d3fadca1a5e6b85d208f338d7bb54e06b69565905c5294cc01
+          args: [-c, /etc/sandbox/envoy.yaml, --log-level, warn]
+          ports: [{ containerPort: 3128 }]
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: config, mountPath: /etc/sandbox, readOnly: true }]
+      volumes:
+        - name: config
+          configMap: { name: sandbox-proxy }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-proxy
+  namespace: {{namespace}}-egress
+spec:
+  clusterIP: {{proxy_ip}}
+  selector: { app: sandbox-proxy }
+  ports: [{ port: 3128, targetPort: 3128 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-mirror
+  namespace: {{namespace}}-egress
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sandbox-mirror } }
+  template:
+    metadata:
+      labels: { app: sandbox-mirror }
+      annotations: { afk.dev/providers: "{{providers_hash}}" }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        - name: fetch
+          image: mcr.microsoft.com/azure-cli:2.93.0-azurelinux4.0@sha256:cfbaa870e82545a693ad7ad5fad0c746607a61609541ef896fc229333d02fa98
+          command:
+            - bash
+            - -c
+            - |
+              set -euo pipefail
+              jq -c '.[]' /etc/sandbox/providers.json | while read -r p; do
+                f=$(jq -r .filename <<<"$p")
+                curl -fsSL -o "/mirror/$f.part" "$(jq -r .url <<<"$p")"
+                got=$(sha256sum "/mirror/$f.part" | cut -d' ' -f1)
+                [ "$got" = "$(jq -r .sha256 <<<"$p")" ] || { echo "$f hashes $got, not afk's list's" >&2; exit 1; }
+                mv "/mirror/$f.part" "/mirror/$f"
+                echo "✓ $f"
+              done
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: providers, mountPath: /etc/sandbox, readOnly: true }
+            - { name: mirror, mountPath: /mirror }
+      containers:
+        - name: serve
+          image: mcr.microsoft.com/azure-cli:2.93.0-azurelinux4.0@sha256:cfbaa870e82545a693ad7ad5fad0c746607a61609541ef896fc229333d02fa98
+          command: [python3, -m, http.server, "8080", --directory, /mirror]
+          ports: [{ containerPort: 8080 }]
+          resources: { requests: { cpu: 10m, memory: 64Mi }, limits: { memory: 256Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: mirror, mountPath: /mirror, readOnly: true }]
+      volumes:
+        - name: providers
+          configMap: { name: sandbox-mirror }
+        # What the mirror holds, so its zips can't fill the node's disk: providers.json's zips came to 166 MB on
+        # 24 Nov 2026 (AFK-8998), each fetched once, so 2Gi holds a list about twelve times that. Past
+        # it the kubelet evicts the pod, which fetches again, and a throwaway run meanwhile fails at the mirror,
+        # naming the zip beside curl's own error (throwaway.sh).
+        - name: mirror
+          emptyDir: { sizeLimit: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-mirror
+  namespace: {{namespace}}-egress
+spec:
+  clusterIP: {{mirror_ip}}
+  selector: { app: sandbox-mirror }
+  ports: [{ port: 8080, targetPort: 8080 }]

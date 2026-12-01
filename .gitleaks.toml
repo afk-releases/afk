@@ -1,0 +1,61 @@
+# What the lander's secret scan allows on afk's landings (AFK-1146). The
+# lander reads main's copy, never a branch's, ignores every `gitleaks:allow`
+# a landing adds, and reads only the lines a landing's commits add, under
+# `<commit>/<path>`. A finding is allowed only where both hold: it has a
+# fake's shape, as the Security standard's *Secrets* names them, and it is
+# where the standard lets such a fixture live (a `*.test.ts` file, or the
+# provider probe's bogus and decoy branch). Anything else is built so
+# gitleaks doesn't match it.
+#
+# Each allowlist sits on its rule, not at the top level: gitleaks skips a
+# whole file a top-level allowlist's `paths` names before `condition` is
+# read, so there a path would allow any key in a test file.
+[extend]
+useDefault = true
+
+# AKIABOGUS…, AKIADECOY…
+[[rules]]
+id = "aws-access-token"
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "match"
+paths = ['''(^|/)[^/]+\.test\.ts$''', '''(^|/)scripts/provider-probe\.mjs$''']
+regexes = ['''AKIA(BOGUS|DECOY)[A-Z0-9]*''']
+
+# sk_test_ with an obviously fake body
+[[rules]]
+id = "stripe-access-token"
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "match"
+paths = ['''(^|/)[^/]+\.test\.ts$''', '''(^|/)scripts/provider-probe\.mjs$''']
+regexes = ['''sk_test_[A-Za-z0-9]*(abcdefgh|ABCDEFGH|1234567890|0000000000|xxxxxxxx|XXXXXXXX|fake|FAKE|bogus|BOGUS|decoy|DECOY)[A-Za-z0-9]*''']
+
+# An inline PEM header with no key between it and its footer
+[[rules]]
+id = "private-key"
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "match"
+paths = ['''(^|/)[^/]+\.test\.ts$''', '''(^|/)scripts/provider-probe\.mjs$''']
+regexes = ['''-----BEGIN [A-Z ]*PRIVATE KEY-----(\\n|\s)*-----END [A-Z ]*PRIVATE KEY-----''']
+
+# Names in two minified npm packages of the hub image's server chunks, which
+# read as keys and hold none (AFK-12416): cytoscape's `h.keyCount,…` and the
+# mermaid parser's source map (`isKeyable2`, `getAllKeys2`, `toKey2`, …). Only
+# where the release-image scan's tree puts them, `layers/<12 hex>/app/.next/…`,
+# and only each whole match as it reads there.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+condition = "AND"
+regexTarget = "match"
+paths = ['''(^|/)layers/[0-9a-f]{12}/app/\.next/server/chunks/ssr/[^/]*cytoscape_dist_cytoscape_esm_mjs[^/]*\._\.js$''', '''(^|/)layers/[0-9a-f]{12}/app/\.next/server/chunks/ssr/[^/]*mermaid-parser_core_chunk[^/]*\._\.js\.map$''']
+regexes = [
+  '''^h\.keyCount,j=h\.atlasCount;$''',
+  '''^isKeyable2","isKeyable_default2"$''',
+  '''^keys2","keys_default2"$''',
+  '''^getAllKeys2","getAllKeys_default2"$''',
+  '''^isKey2","isKey_default2"$''',
+  '''^toKey2","toKey_default2"$''',
+]

@@ -1,0 +1,15 @@
+{
+  "ref": "DOVE-18",
+  "id": "3c207699-7eb4-4b30-9f95-2d9cb04e6f74",
+  "title": "Render digest.html to digest.pdf with the system print engine",
+  "state": "open",
+  "outcome": null,
+  "body": "Split from DOVE-17: the first build, criterion 1.",
+  "creator": "agent",
+  "filedBy": {
+    "todo": "DOVE-17",
+    "sessionId": "c8f305ba-2e47-4d91-b604-af1d3e8c7b26",
+    "title": "Print the digest to PDF as well as HTML"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

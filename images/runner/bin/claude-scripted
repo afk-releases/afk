@@ -1,0 +1,4 @@
+#!/bin/sh
+# afk's scripted CLI (AFK-1369), in place of bin/claude for a session on a
+# scripted Claude account: it calls no model and needs no key.
+exec /opt/afk/bin/node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /opt/afk/app/runner/claude-scripted.mjs "$@"

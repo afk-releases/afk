@@ -1,0 +1,5 @@
+{
+  "credential": { "kind": "azure-workload-identity" },
+  "protect": ["azurerm_kubernetes_cluster", "azurerm_dns_zone"],
+  "burst": ["module.hub.module.burst.azurerm_kubernetes_cluster_node_pool.this"]
+}

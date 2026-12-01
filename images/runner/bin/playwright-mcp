@@ -1,0 +1,6 @@
+#!/bin/sh
+# Playwright MCP from the runner image, with its own Chromium (AFK-641).
+export PLAYWRIGHT_BROWSERS_PATH=/opt/afk/ms-playwright
+# The runner's fonts, for its Chromium; set here so the product's own tools never see it.
+export FONTCONFIG_FILE=/opt/afk/etc/fonts/fonts.conf
+exec /opt/afk/bin/node /opt/afk/app/node_modules/@playwright/mcp/cli.js "$@"

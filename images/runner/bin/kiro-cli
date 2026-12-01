@@ -1,0 +1,30 @@
+#!/bin/sh
+# kiro-cli from the runner image (AFK-6739), with the defaults every kiro-cli
+# process in a session's pod gets; a value already in the environment wins.
+#
+# Its v3 engine, the Node and the server kiro-cli would otherwise unpack into
+# ~/.local/share/kiro-cli at its first start (about 310 MB), was unpacked when
+# the image was built, under the image's kiro/; these two point kiro-cli at it.
+here=$(cd "$(dirname "$0")/.." && pwd)
+export KIRO_KAS_NODE_PATH="${KIRO_KAS_NODE_PATH:-$here/kiro/node}"
+export KIRO_KAS_SERVER_PATH="${KIRO_KAS_SERVER_PATH:-$here/kiro/kas/node_modules/@kiro/agent/dist/server/acp-server.js}"
+# Its worker pools sized for the pod's CPU quota rather than the node's cores,
+# since every thread counts against the pod's pids limit.
+cpus=
+if read -r quota period </sys/fs/cgroup/cpu.max 2>/dev/null && [ "$quota" != max ] && [ "${period:-0}" -gt 0 ]; then
+  cpus=$(((quota + period - 1) / period))
+fi
+[ -n "$cpus" ] || cpus=$(nproc 2>/dev/null || echo 2)
+[ "$cpus" -ge 2 ] || cpus=2
+export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-$cpus}"
+export RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-$cpus}"
+# Its log in the session's scratch, one file per process, where the default,
+# /tmp/kiro-headless-chat.log, would sit in the pod's tmpfs.
+if [ -z "${KIRO_CHAT_LOG_FILE:-}" ]; then
+  logs="${AFK_SCRATCH:-${TMPDIR:-/tmp}}/kiro-cli"
+  mkdir -p "$logs" 2>/dev/null || true
+  export KIRO_CHAT_LOG_FILE="$logs/chat-$$.log"
+fi
+# Kiro's records name afk as the client application.
+export KIRO_CLI_CLIENT_APPLICATION="${KIRO_CLI_CLIENT_APPLICATION:-afk}"
+exec "$here/kiro/kiro-cli" "$@"

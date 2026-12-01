@@ -1,0 +1,63 @@
+# An example cell on AWS (AFK-2144), in an EKS cluster of its own:
+# afk/deploy/cell/install.sh cells/example.
+name: example
+displayName: "Example cell"
+hub:
+  machines: https://machines.afk.example.com
+  join: https://join.afk.example.com
+provider: Amazon EKS
+cluster: afk-example-cell · eu-west-2
+poolType: m7g.xlarge, 0–2 nodes
+sessionBudget: 4
+sessions:
+  # The largest job profile, a Do's 4608Mi (src/lib/cells/sessions.ts), plus
+  # the 1536Mi reserve: the hub admits a Do only where the budget holds both.
+  memory: 6144Mi
+  # Each disk under the bootstrap's key: the fence's class (cloud: aws).
+  storageClass: afk-cell-example-gp3-cmk
+  reserve: 1536Mi
+pool:
+  nodeSelector: { afk.dev-squad.com/cell: example }
+  toleration: { key: afk.dev-squad.com/cell, value: example }
+steady:
+  nodeSelector: { afk.dev-squad.com/pool: system }
+zot:
+  hostname: zot.example.afk.example.com
+  storageClass: afk-cell-example-gp3-cmk
+  clusterIP: 172.20.200.21
+  # Step ② (AFK-2149): every registry through the cell account's own ECR
+  # pull-through cache (its bootstrap's zot_mirrors), as Zot's own role, and
+  # MCR, which no cache of its serves, not at all.
+  mirrors:
+    docker.io: { url: https://222222222222.dkr.ecr.eu-west-2.amazonaws.com, prefix: docker-hub, credentialHelper: ecr }
+    ghcr.io: { url: https://222222222222.dkr.ecr.eu-west-2.amazonaws.com, prefix: github, credentialHelper: ecr }
+    quay.io: { url: https://222222222222.dkr.ecr.eu-west-2.amazonaws.com, prefix: quay, credentialHelper: ecr }
+    registry.k8s.io: { url: https://222222222222.dkr.ecr.eu-west-2.amazonaws.com, prefix: kubernetes, credentialHelper: ecr }
+    public.ecr.aws: { url: https://222222222222.dkr.ecr.eu-west-2.amazonaws.com, prefix: ecr-public, credentialHelper: ecr }
+    mcr.microsoft.com: ""
+# Step ② (AFK-2149): npm and PyPI from the cell account's CodeArtifact
+# domain, with the bucket the domain keeps packages in (its bootstrap's
+# codeartifact). The hub then sends this cell afk's base list with no public
+# registry in it.
+registries:
+  codeartifact: { domain: afk-example-cell, owner: "222222222222", region: eu-west-2, npm: npm, pypi: pypi, assets: assets-000000000000-eu-west-2 }
+buildkit:
+  emulate: []
+# EKS (AFK-2143): what the chart makes and runs as is AWS's, as hub.env's
+# AFK_CLOUD says for the scripts.
+cloud: aws
+# The cell bootstrap's disks key, and the cell root's VPC range.
+aws:
+  ebsKmsKeyId: arn:aws:kms:eu-west-2:222222222222:key/00000000-0000-0000-0000-000000000000
+  vpcCidr: 10.41.0.0/16
+network:
+  # The cluster's own nodes and services, and the instance metadata endpoint,
+  # are never reached from a session.
+  denyCidrs: [10.41.0.0/16, 172.20.0.0/16, 169.254.169.254/32]
+  # EKS puts its API's private endpoints in the VPC: the agent alone reaches
+  # them, and the kubernetes Service, on 443.
+  apiServerCidrs: [10.41.0.0/16, 172.20.0.1/32]
+  # The VPC's endpoints range (aws-network's endpoints_cidr), holding only
+  # its interface endpoints, Bedrock's among them: the gateway alone reaches
+  # it, on 443 (step ①, AFK-2148).
+  endpointCidrs: [10.41.192.0/24]

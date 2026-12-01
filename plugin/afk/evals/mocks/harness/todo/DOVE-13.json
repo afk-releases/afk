@@ -1,0 +1,26 @@
+{
+  "ref": "DOVE-13",
+  "id": "f8ec9255-3a70-4dfc-b12e-e9586570c7cf",
+  "title": "Say which notes folder the digest was built from, under the contents",
+  "state": "open",
+  "outcome": null,
+  "body": "Work from the exploration's plan, and put your questions to the exploration first.\n\n**What.** `scripts/serve.js` assembles the digest. Put one line directly under the table\nof contents naming the folder the notes were read from — “from notes/” — so a digest that\nhas been printed and handed round says which set of notes it holds.\n\n**Why.** The table of contents says what is in the digest and the footer says when it was\nmade. Neither says where it came from, and a reader holding the page cannot tell two\nfolders apart.\n\n**Not in scope.** The footer keeps the date to itself, and nothing about the order the\nsections come in.\n\n**Seams.** This todo owns the line under the contents;\nDOVE-12 owns the same fact in the page title.\n\n**Done when:** a digest built from `notes/` carries “from notes/” directly under the\ntable of contents.",
+  "creator": "agent",
+  "filedBy": {
+    "ref": "DOVE-1",
+    "sessionId": "f8b3c1d0-2a47-4e69-b5c8-70d9e3a12f46",
+    "title": "A digest you can trust at a glance",
+    "plans": [
+      {
+        "id": "5e428a11-9f63-4d70-8c25-a61b47f0d2e9",
+        "title": "Where the digest came from"
+      }
+    ]
+  },
+  "epic": {
+    "ref": "DOVE-11",
+    "title": "Say where the digest came from",
+    "label": "provenance"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

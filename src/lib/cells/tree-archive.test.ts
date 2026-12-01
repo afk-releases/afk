@@ -1,0 +1,202 @@
+import type { ChildProcess } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** Each child treeArchive spawns, so a test can see how many ran and whether one is gone. */
+const children: ChildProcess[] = [];
+/** A shell script git's archive is swapped for while set, to fail or stall it part way. */
+const stand: { in: string | null } = { in: null };
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:child_process")>();
+  return {
+    ...real,
+    spawn: (...args: Parameters<typeof real.spawn>) => {
+      const child = stand.in ? real.spawn("sh", ["-c", stand.in], args[2] as never) : real.spawn(...args);
+      children.push(child);
+      return child;
+    },
+  };
+});
+
+const { offerTree, treeArchive, withdrawTree } = await import("./checks");
+const { gitChildren } = await import("../git-children");
+const { log } = await import("../log");
+
+const whole = (s: ReadableStream<Uint8Array>) => new Response(s).arrayBuffer().then((b) => Buffer.from(b));
+const gone = (child: ChildProcess) => vi.waitFor(() => expect(child.exitCode !== null || child.signalCode !== null).toBe(true), { timeout: 5_000 });
+/** This process's directory of archives, once its first archive has made it. */
+const dir = () => (globalThis as unknown as { __afkCellArchiveDir: string }).__afkCellArchiveDir;
+
+/** A commit's tree streamed to cell agents (AFK-4446), from a repo far past a pipe's buffer, archived once for every ask (AFK-9651). */
+describe("a tree archive", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "tree-archive-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  writeFileSync(path.join(repo, "blob"), randomBytes(8 << 20));
+  writeFileSync(path.join(repo, "small"), "hello\n");
+  git("add", ".");
+  git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "big");
+  const sha = git("rev-parse", "main");
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  const thrown: unknown[] = [];
+  const onThrow = (e: unknown) => thrown.push(e);
+  const tokens: string[] = [];
+  const offer = () => {
+    const t = offerTree("cell-1", repo, sha);
+    tokens.push(t);
+    return t;
+  };
+  beforeEach(() => {
+    thrown.length = 0;
+    children.length = 0;
+    stand.in = null;
+    process.on("uncaughtException", onThrow);
+  });
+  afterEach(async () => {
+    process.off("uncaughtException", onThrow);
+    for (const t of tokens.splice(0)) withdrawTree(t);
+    await Promise.all(children.map(gone));
+    expect(gitChildren()).toBe(0);
+  });
+
+  const listed = (tar: Buffer) => execFileSync("tar", ["-t"], { input: tar, encoding: "utf8" }).trim().split("\n").sort();
+
+  it("streams whole when nobody cancels it", async () => {
+    offer();
+    const tar = await whole(treeArchive(repo, sha));
+    expect(listed(tar)).toEqual(["blob", "small"]);
+    const blob = execFileSync("tar", ["-xO", "blob"], { input: tar, maxBuffer: 16 << 20 });
+    expect(blob.length).toBe(8 << 20);
+  });
+
+  it("asked by many pods at once, runs one git, counted while it runs, and gives each the whole tar", async () => {
+    offer();
+    offer();
+    const asks = Array.from({ length: 12 }, () => treeArchive(repo, sha));
+    expect(children).toHaveLength(1);
+    expect(gitChildren()).toBe(1);
+    const tars = await Promise.all(asks.map(whole));
+    // A pod that asks once the archive is whole reads the same file.
+    tars.push(await whole(treeArchive(repo, sha)));
+    expect(children).toHaveLength(1);
+    const first = tars[0];
+    expect(listed(first)).toEqual(["blob", "small"]);
+    for (const t of tars) expect(t.equals(first)).toBe(true);
+    await gone(children[0]);
+    expect(gitChildren()).toBe(0);
+  });
+
+  it("errors where git can't archive the commit, rather than read as an empty tar, naming git's reason and logging it (AFK-4722), and the next ask archives afresh", async () => {
+    const warned = vi.spyOn(log, "warn").mockImplementation(() => {});
+    const bad = "0".repeat(40);
+    const t = offerTree("cell-1", repo, bad);
+    tokens.push(t);
+    try {
+      await expect(whole(treeArchive(repo, bad))).rejects.toThrow(/^git archive exited 128: fatal: not a valid object name: 0{40}/);
+      expect(warned).toHaveBeenCalledWith("cells", expect.stringMatching(/^the tree of 000000000000 was cut: git archive exited 128: fatal: /));
+      await expect(whole(treeArchive(repo, bad))).rejects.toThrow(/^git archive exited 128/);
+      expect(children).toHaveLength(2);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("failed by git mid-archive, errors every reader still following with git's reason, and the next ask spawns afresh", async () => {
+    offer();
+    stand.in = "head -c 3000000 /dev/zero; sleep 0.3; echo 'fatal: disk gone' >&2; exit 3";
+    const readers = [treeArchive(repo, sha).getReader(), treeArchive(repo, sha).getReader()];
+    expect((await readers[0].read()).done).toBe(false);
+    const drain = async (r: ReadableStreamDefaultReader<Uint8Array>) => {
+      for (;;) if ((await r.read()).done) return;
+    };
+    for (const r of readers) await expect(drain(r)).rejects.toThrow("git archive exited 3: fatal: disk gone");
+    stand.in = null;
+    expect(listed(await whole(treeArchive(repo, sha)))).toEqual(["blob", "small"]);
+    expect(children).toHaveLength(2);
+  });
+
+  it("cancelled by one reader mid-file, flowing or paused, ends only that read: git runs on and the others get the whole tar", async () => {
+    offer();
+    const flowing = treeArchive(repo, sha).getReader();
+    const paused = treeArchive(repo, sha).getReader();
+    const others = [treeArchive(repo, sha), treeArchive(repo, sha)];
+    expect((await flowing.read()).done).toBe(false);
+    expect((await paused.read()).done).toBe(false);
+    await flowing.cancel();
+    const tars = await Promise.all(others.map(whole));
+    await paused.cancel();
+    expect(children).toHaveLength(1);
+    expect(children[0].signalCode).toBeNull();
+    for (const t of tars) expect(listed(t)).toEqual(["blob", "small"]);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(thrown).toEqual([]);
+  });
+
+  it("stops git and removes its file only at the last withdraw of the tree's tokens", async () => {
+    const [a, b] = [offer(), offer()];
+    stand.in = "head -c 2000000 /dev/zero; exec sleep 30";
+    const reader = treeArchive(repo, sha).getReader();
+    expect((await reader.read()).done).toBe(false);
+    const [child] = children;
+    expect(readdirSync(dir())).toHaveLength(1);
+    withdrawTree(a);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(child.exitCode === null && child.signalCode === null).toBe(true);
+    withdrawTree(b);
+    await gone(child);
+    expect(readdirSync(dir())).toEqual([]);
+    const drain = async () => {
+      for (;;) if ((await reader.read()).done) return;
+    };
+    await expect(drain()).rejects.toThrow("the tree's offer ended before its archive did");
+    expect(thrown).toEqual([]);
+  });
+
+  it("removes a whole archive's file once no offer names its tree, while a reader already on it reads on", async () => {
+    const t = offer();
+    const tar = await whole(treeArchive(repo, sha));
+    const reader = treeArchive(repo, sha);
+    const files = readdirSync(dir());
+    expect(files).toHaveLength(1);
+    withdrawTree(t);
+    expect(existsSync(path.join(dir(), files[0]))).toBe(false);
+    expect((await whole(reader)).equals(tar)).toBe(true);
+  });
+});
+
+/**
+ * The tree route and the lander load checks.ts in separate bundles (2.15):
+ * a second copy finds the first's archive, and its first use clears no file
+ * the first is serving.
+ */
+describe("two copies of the archives", () => {
+  const repo = mkdtempSync(path.join(tmpdir(), "tree-archive-two-"));
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  writeFileSync(path.join(repo, "small"), "hello\n");
+  execFileSync("git", ["-C", repo, "add", "."]);
+  execFileSync("git", ["-C", repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "one"]);
+  const sha = execFileSync("git", ["-C", repo, "rev-parse", "main"], { encoding: "utf8" }).trim();
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("are one map and one directory, whichever copy asks", async () => {
+    children.length = 0;
+    vi.resetModules();
+    const route = await import("./checks");
+    vi.resetModules();
+    const lander = await import("./checks");
+    expect(lander.treeArchive).not.toBe(route.treeArchive);
+    const t = lander.offerTree("cell-1", repo, sha);
+    const first = await whole(route.treeArchive(repo, sha));
+    const second = await whole(lander.treeArchive(repo, sha));
+    expect(second.equals(first)).toBe(true);
+    expect(children).toHaveLength(1);
+    expect(readdirSync(dir())).toHaveLength(1);
+    route.withdrawTree(t);
+    expect(readdirSync(dir())).toEqual([]);
+  });
+});

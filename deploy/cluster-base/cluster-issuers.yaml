@@ -1,0 +1,40 @@
+# Let's Encrypt over DNS-01 in the hub's Azure DNS zone, as cert-manager's
+# managed identity (install.sh fills the {{…}} from Azure). Staging first:
+# its limits are generous, and check.sh uses it.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-staging-account
+    solvers:
+      - dns01:
+          azureDNS:
+            environment: AzurePublicCloud
+            subscriptionID: "{{subscriptionId}}"
+            resourceGroupName: "{{resourceGroup}}"
+            hostedZoneName: "{{zone}}"
+            managedIdentity:
+              clientID: "{{clientId}}"
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-account
+    solvers:
+      - dns01:
+          azureDNS:
+            environment: AzurePublicCloud
+            subscriptionID: "{{subscriptionId}}"
+            resourceGroupName: "{{resourceGroup}}"
+            hostedZoneName: "{{zone}}"
+            managedIdentity:
+              clientID: "{{clientId}}"

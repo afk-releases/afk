@@ -1,0 +1,83 @@
+# What afk publishes on purpose (AFK-1197): values its product's private repos
+# (afk-deploy) also hold, which a landing on afk may add anyway. The lander
+# reads main's copy of this file, never a landing's, so widening it is a
+# landing of its own. An entry matches a value whole; `*.domain` allows every
+# host under a third party's domain. Only third parties' public names and ids,
+# and a domain published by decision, belong here: never the installation's
+# own hosts, addresses or ids, nor a wildcard over a domain they sit under.
+
+# Kubernetes labels' domain, and the hub's hostname (AFK-1031's plan, Decided).
+afk.dev-squad.com
+
+# Third parties' public hosts.
+github.com
+*.github.io
+api.anthropic.com
+*.googleapis.com
+login.microsoftonline.com
+# Azure Resource Manager, which afk's Azure reader is let through to (AFK-5537).
+management.azure.com
+eu.api.ovh.com
+charts.external-secrets.io
+charts.jetstack.io
+# Microsoft's container registry, which the throwaway Job and the sandbox
+# mirror pull azure-cli from by digest (AFK-9361).
+mcr.microsoft.com
+# GitHub's and Quay's container registries, which the charts and images pull
+# from and a cell's Zot mirrors, and GitHub's API (AFK-6298).
+ghcr.io
+quay.io
+api.github.com
+# HashiCorp's releases, where Terraform and its providers are fetched from
+# and checked against their signed sums (AFK-3162).
+releases.hashicorp.com
+# Vercel's dashboard and its assets, where a click op's driver signs in and
+# acts (AFK-10220, from the sign-in spike's table, AFK-10218).
+vercel.com
+assets.vercel.com
+# Google's sign-in page, the page it hands a code back on, and the Google
+# Cloud CLI's public OAuth client, which a click op's Google run signs in
+# with (AFK-11666, the Security standard's Click ops as AFK-11904 amends it).
+accounts.google.com
+sdk.cloud.google.com
+32555940559.apps.googleusercontent.com
+
+# Third parties' public names that the release images' own packages carry,
+# npm's and Python's among them (AFK-12416): IANA's example domain and a
+# TEST-NET address, Anthropic's and Kiro's sites, AWS's documentation, and
+# Azure's platform address, the same in every virtual network.
+example.com
+192.0.2.1
+claude.ai
+platform.claude.com
+kiro.dev
+docs.aws.amazon.com
+168.63.129.16
+# AWS's site, its containers' metadata address, the same in every task, and
+# a private address every example uses, which maps no installation, in
+# kiro-cli's own package and an npm package's README (AFK-12416).
+aws.amazon.com
+169.254.170.23
+10.0.0.1
+
+# Microsoft Graph's app id, and its openid, profile and email scopes.
+00000003-0000-0000-c000-000000000000
+37f7f235-527c-4136-accd-4a02d197296e
+14dad69e-099b-42c9-810b-d002981feec1
+64a6cdd6-aab1-4aaf-94b8-3cc8405e90d0
+
+# EKS's kubernetes Service address in a cluster whose VPC is in 10.0.0.0/8,
+# where EKS picks 172.20.0.0/16 as the service range: the same on every such
+# cluster, so it names no installation. The AWS sample's values name it for
+# the readers that dial the API server there (AFK-6718).
+172.20.0.1
+
+# Values afk's tests, charts and guides name that afk-deploy names too
+# (AFK-12418), beside those above: a fixture address at IANA's example
+# domain, Google's and Cloudflare's public resolvers, Docker Hub's token host,
+# and the well-known application id of AKS's Azure AD server app.
+jo@example.com
+8.8.8.8
+1.1.1.1
+auth.docker.io
+6dae42f8-4368-4678-94ff-3960e28e3630

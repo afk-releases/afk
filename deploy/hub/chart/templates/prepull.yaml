@@ -1,0 +1,52 @@
+{{- if and (not .Values.down) .Values.server.prePull }}
+# The release's server image, held on every node afk's server may run on
+# (AFK-5764), so a node that has never run it starts the server once afk-home
+# is attached, without waiting for this hub's own Zot. A node-image upgrade
+# moves everything on the system pool twice, Zot with it: onto a surge node,
+# then back onto the reimaged one. Each new node is Ready before its drain
+# begins, and this DaemonSet's pod pulls the image there from Zot while Zot
+# still runs on the old node; when the servers move, the kubelet finds it.
+# No tolerations and no node selector, as the server has none: it lands on
+# the nodes the server can, the system pool's, and never on a tainted pool.
+# It runs nothing but a sleep, mounts nothing and reaches nothing, so no
+# network policy admits it anywhere; a new release rolls it, which pulls the
+# next image onto each node before the server's own rollout needs it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: afk-hub-prepull
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app: afk-hub-prepull
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 100% }
+  template:
+    metadata:
+      labels:
+        app: afk-hub-prepull
+        {{- include "afk-hub.labels" . | nindent 8 }}
+    spec:
+      priorityClassName: afk-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 0
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: hold
+          image: {{ include "afk-hub.image" (list . .Values.image) }}
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          securityContext:
+            {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 1m, memory: 8Mi }
+            limits: { memory: 16Mi }
+{{- end }}

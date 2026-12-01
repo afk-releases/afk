@@ -1,0 +1,55 @@
+# A full copy's nodes' names for its Zots (AFK-3161), as deploy/local/up.sh
+# puts them in kind's node: each node pulls the hub's and the cell's images
+# from zot.afk.localhost and zot.copy.afk.localhost, which no public DNS
+# names, over TLS from the copy's own CA. So on each node, from the
+# ConfigMap afk-copy-node install.sh makes: the two names at their Zots'
+# fixed ClusterIPs in /etc/hosts, the CA in the node's trust, and containerd
+# restarted once to read it. Privileged, with the host's PID namespace, in
+# kube-system, as only the copy's own install is: the node is the copy's,
+# and goes with it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: afk-copy-node
+  namespace: kube-system
+spec:
+  selector: { matchLabels: { app: afk-copy-node } }
+  template:
+    metadata:
+      labels: { app: afk-copy-node }
+    spec:
+      hostPID: true
+      automountServiceAccountToken: false
+      tolerations: [{ operator: Exists }]
+      initContainers:
+        - name: names
+          # Debian trixie, by digest, for nsenter (util-linux).
+          image: docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+          securityContext: { privileged: true }
+          command:
+            - /bin/bash
+            - -c
+            - |
+              set -euo pipefail
+              host() { nsenter -t 1 -m -u -i -n -p -- "$@"; }
+              mark=/etc/afk-copy-node
+              want=$(sha256sum /config/hosts /config/ca.crt | sha256sum | cut -c1-16)
+              [ "$(host cat "$mark" 2>/dev/null || true)" = "$want" ] && { echo "already set: $want"; exit 0; }
+              host sed -i '/afk\.localhost/d' /etc/hosts
+              cat /config/hosts | host tee -a /etc/hosts >/dev/null
+              cat /config/ca.crt | host tee /usr/local/share/ca-certificates/afk-copy.crt >/dev/null
+              host update-ca-certificates >/dev/null
+              host systemctl restart containerd
+              echo "$want" | host tee "$mark" >/dev/null
+              echo "set: $want"
+          volumeMounts: [{ name: config, mountPath: /config, readOnly: true }]
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 64Mi } }
+      containers:
+        - name: hold
+          image: docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+          command: [sleep, infinity]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 1m, memory: 8Mi }, limits: { memory: 16Mi } }
+      volumes:
+        - name: config
+          configMap: { name: afk-copy-node }

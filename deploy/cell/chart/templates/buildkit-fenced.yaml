@@ -1,0 +1,310 @@
+{{- define "afk-cell.fencedBuildkitd" -}}
+[worker.oci]
+  gc = true
+  maxUsedSpace = {{ .max | quote }}
+  minFreeSpace = {{ .min | quote }}
+# The agent's push forwarder (AFK-1070): a toolchain build's one way to
+# the cell's Zot, in the cluster, plain HTTP.
+[registry."afk-cell-agent.{{ .root.Release.Namespace }}.svc:8084"]
+  http = true
+{{- if and (.root.Values.hub | default dict).caConfigMap .root.Values.zot.hostname }}
+# The cell's Zot, where the hub's own CA signed its certificate (AFK-9763):
+# BuildKit takes a mirror's TLS from its host's entry, so this one covers its
+# pulls through every mirror below, its pushes and its named contexts.
+[registry.{{ .root.Values.zot.hostname | quote }}]
+  ca = ["/etc/afk/hub-ca/ca.crt"]
+{{- end }}
+# Every public registry it pulls from, through the cell's Zot's mirror of
+# it: its policy reaches no registry outside the cell.
+{{- range $registry, $_ := (include "afk-cell.mirrorMap" .root | fromJson) }}
+[registry.{{ $registry | quote }}]
+  mirrors = [{{ printf "%s/mirror/%s" $.root.Values.zot.hostname $registry | quote }}]
+{{- end }}
+{{- end -}}
+{{- if not .Values.down }}
+{{- if and (ne .Values.part "fence") (include "afk-cell.gateway" .) }}
+{{- /*
+The fenced BuildKit (AFK-1457): where a cell that runs a gateway builds what
+no review has passed, its products' toolchains (AFK-1070) and the lander's
+checks' `build:` images (AFK-638), from a branch's or main's Dockerfiles. Its
+RUN steps leave only through the cell's egress gateway, with each build's
+own token, handed to them as BuildKit's predefined HTTP(S)_PROXY args (kept
+out of the cache key and the history); its own pulls go through the cell's
+Zot's mirrors. It holds no credential: a push signs in through the build's
+own session. Its cache is a disk of its own, so an unreviewed build never
+writes a cache a delivery build reads. Delivery, environment and release
+builds stay on `buildkit`, above.
+
+There is one per client the cell serves (AFK-1532), so one client's RUN
+steps never share a process namespace with another's, nor read or write its
+cache: this chart holds only its pod's template, and the agent makes each
+client's Deployment, disk, Service and policy from it at that client's first
+build (`fencedBuildkitManifests`), setting its DNS (the cell's resolver),
+Zot's address and the sandbox runtime, since only the agent knows them. Each
+is scaled to zero when idle, and removed with its disk once the cell no
+longer serves its client.
+
+Its RUN steps trust the cell gateway's CA (AFK-1604), which the gateway's
+certificates for the hosts it inspects are signed by: BuildKit runs them
+through `afk-runc` (scripts/afk-runc.sh), which binds the CA read-only into
+each step at /dev/afk-gateway and names it in the CA bundle variables the step
+doesn't set itself. For each step it waits on, it also appends the CA to the
+image's own system bundle, which GnuTLS (Debian's wget, apt) reads in place of
+the variables, and puts that file back before BuildKit commits the step
+(AFK-2846). The init container writes it there, with the system's
+bundle, from the CA the agent sets on it (`AFK_GATEWAY_CA`); with none set,
+the steps run untouched and an inspected host fails them closed.
+
+Where the cell is sandboxed, the agent copies `buildkit-fenced-sandboxed`
+instead (AFK-3011), under the sandbox's RuntimeClass: rootless BuildKit never
+starts under Kata, since `newuidmap` can't take its file capabilities in the
+guest (AFK-2702). It runs rootful in its pod's VM, so each RUN step gets its
+own namespaces from BuildKit's runc, as on a node of its own. It adds
+SYS_ADMIN alone, for those namespaces and their mounts, and remounts its
+cgroups writable in the guest, for the steps'; `buildkit.fenced.sandboxed.privileged`
+runs it privileged instead. Admission (`afk-cell-<cell>-buildkit-grant`)
+refuses either grant to any pod but a fenced BuildKit under the sandbox's
+RuntimeClass, so it is never root on a node.
+*/}}
+{{- $fenced := .Values.buildkit.fenced | default dict }}
+{{- $fstorage := $fenced.storage | default "32Gi" }}
+{{- $fgib := 0 }}
+{{- if hasSuffix "Gi" (toString $fstorage) }}{{ $fgib = trimSuffix "Gi" (toString $fstorage) | atoi }}{{ end }}
+{{- $fstorageClass := $fenced.storageClass | default (.Values.buildkit.storageClass | default (dig "storageClass" "managed-csi" (.Values.sessions | default dict))) }}
+{{- /*
+The sandboxed pod's state lives in its memory (AFK-3011), on the guest's
+tmpfs, which the guest's kernel sizes at half the guest's memory whatever
+the emptyDir's sizeLimit (AFK-8053). So the state is half the memory limit,
+or a stateSize no larger, and the GC's figures follow it.
+*/}}
+{{- $sandboxed := $fenced.sandboxed | default dict }}
+{{- $sresources := $sandboxed.resources | default ($fenced.resources | default .Values.buildkit.resources) }}
+{{- $slimit := toString (dig "limits" "memory" "" $sresources) }}
+{{- $shalf := 0 }}
+{{- if regexMatch "^[0-9]+Gi$" $slimit }}{{ $shalf = div (mul (trimSuffix "Gi" $slimit | atoi) 1024) 2 }}{{ end }}
+{{- $sstate := toString ($sandboxed.stateSize | default (ternary (printf "%dMi" $shalf) "4Gi" (gt $shalf 0))) }}
+{{- $sformed := regexMatch "^[0-9]+(Gi|Mi)$" $sstate }}
+{{- $smib := 4096 }}
+{{- if regexMatch "^[0-9]+Gi$" $sstate }}{{ $smib = mul (trimSuffix "Gi" $sstate | atoi) 1024 }}{{ else if regexMatch "^[0-9]+Mi$" $sstate }}{{ $smib = trimSuffix "Mi" $sstate | atoi }}{{ end }}
+{{- if .Values.sandbox.runtimeClassName }}
+{{- if not (and $sformed (regexMatch "^[0-9]+Gi$" $slimit)) }}
+{{- fail (printf "buildkit.fenced.sandboxed: stateSize (%s) is a whole number of Gi or Mi, and its memory limit (%s) a whole number of Gi" $sstate $slimit) }}
+{{- end }}
+{{- if lt $smib 1024 }}
+{{- fail (printf "buildkit.fenced.sandboxed: a stateSize of %s is less than 1Gi, too small for its GC to keep a cache" $sstate) }}
+{{- end }}
+{{- if gt $smib $shalf }}
+{{- fail (printf "buildkit.fenced.sandboxed: a stateSize of %s is more than half its memory limit of %s, all the guest's tmpfs holds" $sstate $slimit) }}
+{{- end }}
+{{- end }}
+{{- if and $sformed (eq (mod $smib 1024) 0) }}{{ $sstate = printf "%dGi" (div $smib 1024) }}{{ end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkitd-fenced
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+data:
+  buildkitd.toml: |
+{{ include "afk-cell.fencedBuildkitd" (dict "root" . "max" (ternary (printf "%dGB" (div $fgib 2)) "20GB" (gt $fgib 0)) "min" (ternary (printf "%dGB" (div $fgib 8)) "5GB" (gt $fgib 0))) | indent 4 }}
+  # The sandboxed pod's (AFK-3011): its GC holds the cache to half its memory
+  # state, as the disk's does, and keeps an eighth of it free (AFK-8053).
+  buildkitd-sandboxed.toml: |
+{{ include "afk-cell.fencedBuildkitd" (dict "root" . "max" (printf "%dMB" (div $smib 2)) "min" (printf "%dMB" (div $smib 8))) | indent 4 }}
+  afk-runc: |
+{{ .Files.Get "scripts/afk-runc.sh" | indent 4 }}
+---
+# Each client's fenced BuildKit's pod, which the agent copies: `state` is
+# that client's own disk, of the size and class these annotations name.
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: buildkit-fenced
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+  annotations:
+    afk.dev-squad.com/storage: {{ $fstorage | quote }}
+    afk.dev-squad.com/storage-class: {{ $fstorageClass | quote }}
+template:
+  metadata:
+    labels:
+      app: buildkit-fenced
+      afk.dev-squad.com/dns: cell
+    annotations:
+      container.apparmor.security.beta.kubernetes.io/buildkitd: unconfined
+      cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+  spec:
+    automountServiceAccountToken: false
+    enableServiceLinks: false
+    {{- include "afk-cell.buildkitScheduling" . | nindent 4 }}
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+    initContainers:
+      # The agent sets AFK_GATEWAY_CA here (`fencedBuildkitManifests`).
+      - name: gateway-ca
+        image: {{ .Values.images.buildkit }}
+        command: [sh, -c, 'if [ -n "${AFK_GATEWAY_CA:-}" ]; then printf "%s\n" "$AFK_GATEWAY_CA" > /opt/afk-gateway/ca.crt && cat /etc/ssl/certs/ca-certificates.crt /opt/afk-gateway/ca.crt > /opt/afk-gateway/bundle.crt; fi']
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+        volumeMounts:
+          - { name: gateway-ca, mountPath: /opt/afk-gateway }
+        resources:
+          requests: { cpu: 10m, memory: 16Mi }
+          limits: { memory: 64Mi }
+    containers:
+      - name: buildkitd
+        image: {{ .Values.images.buildkit }}
+        args: [--addr, "unix:///run/user/1000/buildkit/buildkitd.sock", --addr, "tcp://0.0.0.0:1234", --oci-worker-no-process-sandbox, --oci-worker-binary, /etc/buildkit/afk-runc, --config, /etc/buildkit/buildkitd.toml]
+        ports:
+          - { name: buildkit, containerPort: 1234 }
+        readinessProbe:
+          exec: { command: [buildctl, debug, workers] }
+          initialDelaySeconds: 3
+        securityContext:
+          seccompProfile: { type: Unconfined }
+          appArmorProfile: { type: Unconfined }
+          runAsUser: 1000
+          runAsGroup: 1000
+        volumeMounts:
+          - { name: state, mountPath: /home/user/.local/share/buildkit }
+          - { name: config, mountPath: /etc/buildkit, readOnly: true }
+          - { name: gateway-ca, mountPath: /opt/afk-gateway, readOnly: true }
+          {{- if (.Values.hub | default dict).caConfigMap }}
+          # The CA that signed the cell's Zot's certificate (AFK-9763), which buildkitd.toml names.
+          - { name: hub-ca, mountPath: /etc/afk/hub-ca, readOnly: true }
+          {{- end }}
+        resources: {{- toYaml ($fenced.resources | default .Values.buildkit.resources) | nindent 10 }}
+      # Where the agent reads how full the state is before each build, with
+      # `df` and `du` by exec (AFK-6222), as it reads Zot's: it mounts the
+      # state read-only, listens on nothing and only sleeps.
+      - name: disk
+        image: {{ .Values.images.node }}
+        command: [sleep, "2147483647"]
+        volumeMounts:
+          - { name: state, mountPath: /state, readOnly: true }
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          {{- include "afk-cell.containerSecurity" . | nindent 10 }}
+        resources:
+          requests: { cpu: 1m, memory: 16Mi }
+          limits: { memory: 16Mi }
+    volumes:
+      - name: config
+        configMap: { name: buildkitd-fenced, defaultMode: 365 }   # 0555: afk-runc runs from it
+      - name: gateway-ca
+        emptyDir: { sizeLimit: 1Mi }
+      {{- with (.Values.hub | default dict).caConfigMap }}
+      - name: hub-ca
+        configMap:
+          name: {{ . }}
+          items: [{ key: ca.crt, path: ca.crt }]
+      {{- end }}
+      # A stand-in, so the API server takes the template (every mount needs
+      # its volume, AFK-1558): the agent puts the client's own disk here.
+      - name: state
+        emptyDir: {}
+---
+# A sandboxed cell's fenced BuildKit's pod (AFK-3011), which the agent copies
+# in place of the one above, setting the sandbox's RuntimeClass on it. Its
+# `state` is in its memory, so the agent makes it no disk.
+apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: buildkit-fenced-sandboxed
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+  annotations:
+    afk.dev-squad.com/state: memory
+template:
+  metadata:
+    labels:
+      app: buildkit-fenced
+      afk.dev-squad.com/dns: cell
+    annotations:
+      container.apparmor.security.beta.kubernetes.io/buildkitd: unconfined
+      cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+  spec:
+    automountServiceAccountToken: false
+    enableServiceLinks: false
+    {{- include "afk-cell.buildkitScheduling" . | nindent 4 }}
+    securityContext:
+      fsGroup: 1000
+    initContainers:
+      # The agent sets AFK_GATEWAY_CA here (`fencedBuildkitManifests`).
+      - name: gateway-ca
+        image: {{ .Values.images.buildkit }}
+        command: [sh, -c, 'if [ -n "${AFK_GATEWAY_CA:-}" ]; then printf "%s\n" "$AFK_GATEWAY_CA" > /opt/afk-gateway/ca.crt && cat /etc/ssl/certs/ca-certificates.crt /opt/afk-gateway/ca.crt > /opt/afk-gateway/bundle.crt; fi']
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+        volumeMounts:
+          - { name: gateway-ca, mountPath: /opt/afk-gateway }
+        resources:
+          requests: { cpu: 10m, memory: 16Mi }
+          limits: { memory: 64Mi }
+    containers:
+      - name: buildkitd
+        image: {{ .Values.images.buildkitRootful }}
+        command: [sh, -c, 'mount -o remount,rw /sys/fs/cgroup 2>/dev/null || true; exec buildkitd "$@"', buildkitd]
+        args: [--addr, "unix:///run/buildkit/buildkitd.sock", --addr, "tcp://0.0.0.0:1234", --oci-worker-binary, /etc/buildkit/afk-runc, --config, /etc/buildkit/buildkitd-sandboxed.toml]
+        ports:
+          - { name: buildkit, containerPort: 1234 }
+        readinessProbe:
+          exec: { command: [buildctl, debug, workers] }
+          initialDelaySeconds: 3
+        securityContext:
+          seccompProfile: { type: Unconfined }
+          appArmorProfile: { type: Unconfined }
+          runAsUser: 0
+          runAsGroup: 0
+          {{- if $sandboxed.privileged }}
+          privileged: true
+          {{- else }}
+          capabilities: { add: [SYS_ADMIN] }
+          {{- end }}
+        volumeMounts:
+          - { name: state, mountPath: /var/lib/buildkit }
+          - { name: config, mountPath: /etc/buildkit, readOnly: true }
+          - { name: gateway-ca, mountPath: /opt/afk-gateway, readOnly: true }
+          {{- if (.Values.hub | default dict).caConfigMap }}
+          # The CA that signed the cell's Zot's certificate (AFK-9763), which buildkitd.toml names.
+          - { name: hub-ca, mountPath: /etc/afk/hub-ca, readOnly: true }
+          {{- end }}
+        resources: {{- toYaml $sresources | nindent 10 }}
+      # Where the agent reads how full the state is before each build, with
+      # `df` and `du` by exec (AFK-6222), as it reads Zot's: it mounts the
+      # state read-only, listens on nothing and only sleeps.
+      - name: disk
+        image: {{ .Values.images.node }}
+        command: [sleep, "2147483647"]
+        volumeMounts:
+          - { name: state, mountPath: /state, readOnly: true }
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          {{- include "afk-cell.containerSecurity" . | nindent 10 }}
+        resources:
+          requests: { cpu: 1m, memory: 16Mi }
+          limits: { memory: 16Mi }
+    volumes:
+      - name: config
+        configMap: { name: buildkitd-fenced, defaultMode: 365 }   # 0555: afk-runc runs from it
+      - name: gateway-ca
+        emptyDir: { sizeLimit: 1Mi }
+      {{- with (.Values.hub | default dict).caConfigMap }}
+      - name: hub-ca
+        configMap:
+          name: {{ . }}
+          items: [{ key: ca.crt, path: ca.crt }]
+      {{- end }}
+      # tmpfs in the guest, with extended attributes and overlayfs, counted
+      # in the pod's memory: never a disk, which reaches the guest over
+      # virtiofs without them.
+      - name: state
+        emptyDir: { medium: Memory, sizeLimit: {{ $sstate }} }
+{{- end }}
+{{- end }}

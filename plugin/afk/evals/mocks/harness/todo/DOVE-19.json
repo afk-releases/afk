@@ -1,0 +1,15 @@
+{
+  "ref": "DOVE-19",
+  "id": "4d3187aa-8fc5-4c41-a0a6-3eadc15f7085",
+  "title": "Start every note on a new page in the PDF",
+  "state": "open",
+  "outcome": null,
+  "body": "Split from DOVE-17: the second build, criterion 2.",
+  "creator": "agent",
+  "filedBy": {
+    "todo": "DOVE-17",
+    "sessionId": "c8f305ba-2e47-4d91-b604-af1d3e8c7b26",
+    "title": "Print the digest to PDF as well as HTML"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

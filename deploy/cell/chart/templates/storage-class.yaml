@@ -1,0 +1,22 @@
+{{- if not .Values.down }}
+{{- if and (eq .Values.part "fence") (eq (.Values.cloud | default "azure") "aws") }}
+{{- with (.Values.aws | default dict).ebsKmsKeyId }}
+# The cell's disks under the installation's own key on EKS (AFK-2143): EBS
+# gp3, encrypted under the bootstrap's KMS key for disks. Cluster-scoped, so
+# the fence's, and named for the cell, so two cells in one cluster don't meet.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: afk-cell-{{ include "afk-cell.name" $ }}-gp3-cmk
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+  kmsKeyId: {{ . | quote }}
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+{{- end }}
+{{- end }}
+{{- end }}

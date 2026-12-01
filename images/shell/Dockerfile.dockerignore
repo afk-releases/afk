@@ -1,0 +1,12 @@
+# The shell image's context is the afk repo; it copies only what its COPY lines name.
+**
+!package.json
+!pnpm-lock.yaml
+!shell-agent
+!src/lib/shell-host.ts
+!src/lib/shell-wire.ts
+!src/lib/shell-agent-core.ts
+!src/lib/remove-tree.ts
+!src/lib/work-class.ts
+!images/shell/afk-kube-signin
+!images/shell/inputrc

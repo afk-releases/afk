@@ -1,0 +1,20 @@
+# The runner image's own install (AFK-6337): the Agent SDK, node-pty and
+# Playwright MCP, resolved once into pnpm-lock.yaml here and installed from it
+# frozen, so every build of a commit carries the same tree.
+# images/runner/lockfile.test.ts holds these to afk's own.
+
+# As afk's root has it: a version published less than three days ago does not
+# resolve (AFK-1151). pnpm 10 reads it only from here.
+minimumReleaseAge: 4320
+
+# npm's flat layout, which the runner had before: the runner and src/lib
+# resolve their imports from /opt/afk/app/node_modules, and bin/playwright-mcp
+# runs node_modules/@playwright/mcp/cli.js.
+nodeLinker: hoisted
+
+# Both libcs, so the lockfile's musl build of the CLI (with its integrity) is
+# what the Dockerfile copies to bin/claude, rather than a package fetched apart.
+supportedArchitectures:
+  os: [current]
+  cpu: [current]
+  libc: [glibc, musl]

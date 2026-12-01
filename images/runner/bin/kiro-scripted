@@ -1,0 +1,5 @@
+#!/bin/sh
+# afk's scripted ACP agent (AFK-6741), in place of bin/kiro-cli for a Kiro
+# account's session where Kiro is the stand-in (a tier): it calls no model and
+# needs no key. Its arguments (acp --agent-engine v3) are kiro-cli's, and unread.
+exec /opt/afk/bin/node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /opt/afk/app/runner/kiro-scripted.mjs "$@"

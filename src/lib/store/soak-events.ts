@@ -1,0 +1,161 @@
+import { randomUUID } from "node:crypto";
+import type { PgDb } from "./connection";
+
+/** A soak's event: a run of the product's load command, or a restart afk made the place carry (AFK-5515). */
+export type SoakEventKind = "load" | "restart";
+/** `lost`: the line lost it, or afk's own restart cut it (AFK-12657), so it is no reading of the candidate's. */
+export type SoakEventState = "running" | "passed" | "failed" | "lost";
+/** A place's release proof of the version, as a load run reported it (AFK-5519, `SoakProof` in load-spec.ts). */
+export interface SoakProof {
+  state: "passed" | "failed" | "running" | "unrun";
+  todo: string | null;
+  /** Why an `unrun` one couldn't run, where the run said (AFK-10322): the day's proofs `spent`, or the key's spend `cap`. */
+  cause: "spent" | "cap" | null;
+}
+
+/** One soak event on a staging place, as `soak_events` keeps it. */
+export interface SoakEvent {
+  id: string;
+  productId: string;
+  /** The staging target the candidate soaks on. */
+  target: string;
+  /** The candidate: the version that target's delivery carried. */
+  version: string;
+  kind: SoakEventKind;
+  /** The journey round it followed, from 1: one of each kind per round. */
+  round: number;
+  state: SoakEventState;
+  /** What a load run's output reported, each null where it printed none. */
+  load: number | null;
+  memoryMib: number | null;
+  crashes: number | null;
+  stalls: number | null;
+  /** The place's release proof of the version, as a load run reported it (AFK-5519); null where it printed none. */
+  proof: SoakProof | null;
+  /** A restart's declared tool call. */
+  toolCallId: string | null;
+  /** Why it failed or was lost, or a passed run's note. */
+  error: string | null;
+  startedAt: string;
+  endedAt: string | null;
+}
+
+interface Row {
+  id: string;
+  product_id: string;
+  target: string;
+  version: string;
+  kind: string;
+  round: number;
+  state: string;
+  load: number | null;
+  memory_mib: number | null;
+  crashes: number | null;
+  stalls: number | null;
+  proof: string | null;
+  proof_todo: string | null;
+  proof_cause: string | null;
+  tool_call_id: string | null;
+  error: string | null;
+  started_at: string | Date;
+  ended_at: string | Date | null;
+}
+
+const iso = (v: string | Date) => (v instanceof Date ? v : new Date(v)).toISOString();
+const num = (v: number | string | null) => (v === null ? null : Number(v));
+
+const STATES = new Set<string>(["running", "passed", "lost"]);
+/** A row's state: one a later release writes reads as failed, never as a pass. */
+const stateOf = (state: string): SoakEventState => (STATES.has(state) ? (state as SoakEventState) : "failed");
+
+const toEvent = (r: Row): SoakEvent => ({
+  id: r.id,
+  productId: r.product_id,
+  target: r.target,
+  version: r.version,
+  kind: r.kind === "restart" ? "restart" : "load",
+  round: Number(r.round),
+  state: stateOf(r.state),
+  load: num(r.load),
+  memoryMib: num(r.memory_mib),
+  crashes: num(r.crashes),
+  stalls: num(r.stalls),
+  proof:
+    r.proof === "passed" || r.proof === "failed" || r.proof === "running" || r.proof === "unrun"
+      ? { state: r.proof, todo: r.proof_todo, cause: r.proof === "unrun" && (r.proof_cause === "spent" || r.proof_cause === "cap") ? r.proof_cause : null }
+      : null,
+  toolCallId: r.tool_call_id,
+  error: r.error,
+  startedAt: iso(r.started_at),
+  endedAt: r.ended_at ? iso(r.ended_at) : null,
+});
+
+/** What a soak event ended with. */
+export type SoakEventEnd =
+  | { state: "passed"; load?: number | null; memoryMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; toolCallId?: string | null; note?: string | null }
+  | { state: "failed" | "lost"; error: string; toolCallId?: string | null };
+
+/**
+ * A candidate's soak events on a staging place (AFK-5515, part 5 of
+ * AFK-5244's plan): what `staging-rounds.ts` runs between rounds, and what
+ * the soak's load, restarts and readings lines read. One of each kind per
+ * round, held by the table's key, so a claim made twice writes once.
+ */
+export function makeSoakEvents(db: PgDb) {
+  return {
+    /** Claim a round's event of one kind, running: null where it is already claimed. */
+    async claimSoakEvent(input: { productId: string; target: string; version: string; kind: SoakEventKind; round: number }): Promise<SoakEvent | null> {
+      const id = randomUUID();
+      const r = await db
+        .prepare(
+          `INSERT INTO soak_events (id, product_id, target, version, kind, round, state) VALUES (?, ?, ?, ?, ?, ?, 'running')
+           ON CONFLICT (product_id, target, version, kind, round) DO NOTHING`,
+        )
+        .run(id, input.productId, input.target, input.version, input.kind, input.round);
+      if (r.changes === 0) return null;
+      return toEvent((await db.prepare(`SELECT * FROM soak_events WHERE id = ?`).get(id)) as Row);
+    },
+
+    /** A running event ended. Whether it ended it. */
+    async endSoakEvent(id: string, end: SoakEventEnd): Promise<boolean> {
+      const p = end.state === "passed" ? end : null;
+      const r = await db
+        .prepare(
+          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
+            WHERE id = ? AND state = 'running'`,
+        )
+        .run(
+          end.state,
+          p?.load ?? null,
+          p?.memoryMib ?? null,
+          p?.crashes ?? null,
+          p?.stalls ?? null,
+          p?.proof?.state ?? null,
+          p?.proof?.todo ?? null,
+          p?.proof?.cause ?? null,
+          end.toolCallId ?? null,
+          end.state === "passed" ? (end.note ?? null) : end.error,
+          id,
+        );
+      return r.changes > 0;
+    },
+
+    /** A candidate's events on a staging target, oldest first. */
+    async soakEventsOf(productId: string, target: string, version: string): Promise<SoakEvent[]> {
+      const rows = (await db
+        .prepare(`SELECT * FROM soak_events WHERE product_id = ? AND target = ? AND version = ? ORDER BY started_at, seq`)
+        .all(productId, target, version)) as Row[];
+      return rows.map(toEvent);
+    },
+
+    /** Events a previous lifetime left running end lost, saying so: none of them can still be running, and none of it was the candidate's (AFK-12657). */
+    async interruptSoakEvents(): Promise<number> {
+      const r = await db
+        .prepare(`UPDATE soak_events SET state = 'lost', error = 'afk restarted while it ran', ended_at = statement_timestamp() WHERE state = 'running'`)
+        .run();
+      return r.changes;
+    },
+  };
+}
+
+export type SoakEvents = ReturnType<typeof makeSoakEvents>;

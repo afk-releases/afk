@@ -1,0 +1,14 @@
+// afk's default toolchain (AFK-641): the image a product's sessions run in when none of its repos
+// names a devcontainer.json of its own (`update_repo` with `toolchain`). A hub's release train
+// builds the Dockerfile beside it into a cell's Zot as afk/default, with plain BuildKit for both
+// architectures (AFK-811); the Mac no longer builds it (AFK-2139). gh is in the Dockerfile rather
+// than a feature for that reason.
+//
+// The census in AFK-630's record is the contents list: what every product's sessions run (git,
+// python3, curl, jq, gh, openssl, dig, whois). Node and the rest come per repo from mise, whose
+// cache each product's pods mount, so a product's pinned versions need nothing here.
+{
+  "name": "afk-default",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode"
+}

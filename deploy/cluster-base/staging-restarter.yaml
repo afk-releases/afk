@@ -1,0 +1,130 @@
+# The soak's restarter on a staging cluster (AFK-5517, terms AFK-7899 and
+# AFK-7900 under the Security standard's *Staging, promotion and rollback*).
+# Applied only where hub.env says AFK_STAGING_READER=true, as stg-hub's does,
+# and only once the hub's namespace afk is there.
+#
+# - afk-stg-restarter may only get, list, watch and patch the one Deployment
+#   afk-hub in namespace afk, by name: `kubectl rollout restart` gets and
+#   patches it, and `rollout status` lists and watches it with the field
+#   selector metadata.name=afk-hub, which the API server authorises against
+#   the name. Nothing else: no other workload, ReplicaSets, pods, Secrets or
+#   exec, no create or delete, nothing cluster-wide.
+# - A patch could change anything in afk-hub's pod template, its image,
+#   command, env or service account among them, so the policy
+#   afk-stg-restarter refuses every write the restarter makes to a
+#   Deployment but an update of afk-hub that changes nothing beyond the pod
+#   template's kubectl.kubernetes.io/restartedAt annotation, which is all a
+#   rollout restart sets (AFK-9138).
+# - Its token Secret is what deploy/hub/deliverer-kubeconfig.sh <hub
+#   directory> stg-restarter prints, pasted once by the person who holds the
+#   board's delivery secrets as the client's delivery secret
+#   stg-hub-restarter. Only afk's declared rollout-restart tool on stg-hub
+#   uses it, run on afk's server for a soak: line's restarts. Rotated by
+#   hand, as the deliverers' are.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-stg-restarter
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-stg-restarter
+  namespace: afk-stg-restarter
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: afk-stg-restarter-token
+  namespace: afk-stg-restarter
+  annotations:
+    kubernetes.io/service-account.name: afk-stg-restarter
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-stg-restarter
+  namespace: afk
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [afk-hub]
+    verbs: [get, list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-stg-restarter
+  namespace: afk
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-stg-restarter }
+subjects:
+  - { kind: ServiceAccount, name: afk-stg-restarter, namespace: afk-stg-restarter }
+---
+# What the restarter's patch may change (AFK-9138): the restart annotation
+# alone. Matched on its own username, so no other writer is held by it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-stg-restarter
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: ["*"]
+        resources: [deployments, deployments/*]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+  matchConditions:
+    - name: the-restarter
+      expression: request.userInfo.username == "system:serviceaccount:afk-stg-restarter:afk-stg-restarter"
+  variables:
+    - name: restartedAt
+      expression: '"kubectl.kubernetes.io/restartedAt"'
+    - name: isAfkHub
+      expression: >-
+        request.operation == "UPDATE" && request.namespace == "afk" && request.name == "afk-hub"
+        && (has(request.subResource) ? request.subResource : "") == ""
+    # The pod template's annotations but the restart's, before and after.
+    - name: newAnnotations
+      expression: >-
+        variables.isAfkHub && has(object.spec.template.metadata) && has(object.spec.template.metadata.annotations)
+        ? object.spec.template.metadata.annotations.filter(k, k != variables.restartedAt) : []
+    - name: oldAnnotations
+      expression: >-
+        variables.isAfkHub && has(oldObject.spec.template.metadata) && has(oldObject.spec.template.metadata.annotations)
+        ? oldObject.spec.template.metadata.annotations.filter(k, k != variables.restartedAt) : []
+  validations:
+    - expression: >-
+        variables.isAfkHub
+        && object.spec.template.spec == oldObject.spec.template.spec
+        && has(object.spec.template.metadata) == has(oldObject.spec.template.metadata)
+        && (!has(object.spec.template.metadata) || (
+          has(object.spec.template.metadata.labels) == has(oldObject.spec.template.metadata.labels)
+          && (!has(object.spec.template.metadata.labels) || object.spec.template.metadata.labels == oldObject.spec.template.metadata.labels)
+          && variables.newAnnotations.size() == variables.oldAnnotations.size()
+          && variables.newAnnotations.all(k, k in variables.oldAnnotations
+               && object.spec.template.metadata.annotations[k] == oldObject.spec.template.metadata.annotations[k])))
+        && object.spec.selector == oldObject.spec.selector
+        && has(object.spec.replicas) == has(oldObject.spec.replicas) && (!has(object.spec.replicas) || object.spec.replicas == oldObject.spec.replicas)
+        && has(object.spec.strategy) == has(oldObject.spec.strategy) && (!has(object.spec.strategy) || object.spec.strategy == oldObject.spec.strategy)
+        && has(object.spec.minReadySeconds) == has(oldObject.spec.minReadySeconds) && (!has(object.spec.minReadySeconds) || object.spec.minReadySeconds == oldObject.spec.minReadySeconds)
+        && has(object.spec.revisionHistoryLimit) == has(oldObject.spec.revisionHistoryLimit) && (!has(object.spec.revisionHistoryLimit) || object.spec.revisionHistoryLimit == oldObject.spec.revisionHistoryLimit)
+        && has(object.spec.progressDeadlineSeconds) == has(oldObject.spec.progressDeadlineSeconds) && (!has(object.spec.progressDeadlineSeconds) || object.spec.progressDeadlineSeconds == oldObject.spec.progressDeadlineSeconds)
+        && has(object.spec.paused) == has(oldObject.spec.paused) && (!has(object.spec.paused) || object.spec.paused == oldObject.spec.paused)
+        && has(object.metadata.labels) == has(oldObject.metadata.labels) && (!has(object.metadata.labels) || object.metadata.labels == oldObject.metadata.labels)
+        && has(object.metadata.annotations) == has(oldObject.metadata.annotations) && (!has(object.metadata.annotations) || object.metadata.annotations == oldObject.metadata.annotations)
+        && has(object.metadata.ownerReferences) == has(oldObject.metadata.ownerReferences) && (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences)
+        && has(object.metadata.finalizers) == has(oldObject.metadata.finalizers) && (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)
+      message: the soak's restarter may only restart afk-hub, changing its pod template's kubectl.kubernetes.io/restartedAt annotation and nothing else
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-stg-restarter
+spec:
+  policyName: afk-stg-restarter
+  validationActions: [Deny]

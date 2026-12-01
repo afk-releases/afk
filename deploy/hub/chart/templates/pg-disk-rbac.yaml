@@ -1,0 +1,48 @@
+{{- if not .Values.down }}
+{{- /* What the disk reader in pg-disk.yaml may read, apart from it so .afk/guardrails.yaml holds it alone (AFK-10812). */}}
+{{- $reader := .Values.postgres.diskReader | default dict }}
+{{- if ne $reader.enabled false }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-pg-disk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-pg-disk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-pg-disk }
+subjects:
+  - { kind: ServiceAccount, name: afk-pg-disk, namespace: {{ .Release.Namespace }} }
+---
+# OpenBao's pod alone, by name, for the node its raft disk is on (AFK-9854).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-pg-disk
+  namespace: openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [openbao-0]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-pg-disk
+  namespace: openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-pg-disk }
+subjects:
+  - { kind: ServiceAccount, name: afk-pg-disk, namespace: {{ .Release.Namespace }} }
+{{- end }}
+{{- end }}

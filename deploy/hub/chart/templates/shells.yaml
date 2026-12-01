@@ -1,0 +1,128 @@
+{{- if not .Values.down }}
+{{- if .Values.shells.image.digest }}
+# People's shell pods (AFK-1124, ADR 0083): each person's terminal on a hub is
+# a pod of their own, made by afk's server on their first open in this
+# namespace, on the hub's own node, holding only what they sign into there in
+# a memory-backed home, and deleted after an hour idle (src/lib/shell-pods/).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.shells.namespace }}
+  labels:
+    {{- include "afk-hub.labels" . | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+{{- if .Values.shells.kubeconfig }}
+---
+# The installation's clusters (AFK-4805): their addresses, CAs and a sign-in
+# call, and no credential (afk-hub.shellContexts refuses one). Each shell pod
+# mounts it read-only after its person's own ~/.kube/config.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-shell-kubeconfig
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+  annotations:
+    afk.dev/contexts: {{ include "afk-hub.shellContexts" . | quote }}
+data:
+  kubeconfig: {{ .Values.shells.kubeconfig | quote }}
+{{- end }}
+{{- with include "afk-hub.shellCaBundle" . }}
+---
+# The installation's CA (AFK-8593), public data: each shell pod mounts it
+# read-only, and its agent writes the public roots and it into the pod's
+# memory before any shell starts, which git, curl, az, Go's tools and
+# Python read. Its own copy here, since a pod mounts a ConfigMap only from
+# its own namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-shell-ca
+  namespace: {{ $.Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+data:
+  ca.crt: {{ . | quote }}
+{{- end }}
+---
+# What a shell pod runs as: no token is mounted, and it is granted nothing.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-shell
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# One person, one pod: a ceiling on the node's disk they may take together
+# (AFK-6436), counted by each pod's ephemeral-storage limit. It is the only
+# count of them: a pod past it is refused, and the hub's server asks again
+# every ten seconds while the person's terminal waits for room (AFK-8997).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: shells
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  hard:
+    limits.ephemeral-storage: {{ .Values.shells.ephemeralStorage | quote }}
+---
+# Nothing reaches a shell pod: afk's server goes through the exec API, which
+# is the kubelet, never the pod network. So no session's pod, in a cell or
+# anywhere, can connect to one.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: no-way-in
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# And a shell pod reaches nothing of its own: the cluster's DNS, and the
+# internet outside the blocked ranges (the cluster's own, the node's metadata
+# and the hub's door), so az, gh, Terraform and a cluster's Entra-only API
+# endpoint answer, but not the hub's server, afk-pg, OpenBao or any cell.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: only-the-internet
+  namespace: {{ .Values.shells.namespace }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{ toJson (concat .Values.shells.blockedCidrs .Values.shells.alsoBlocked) }}
+{{- with include "afk-hub.shellProxyCidr" . }}
+    # The installation's proxy (AFK-8593), at one address and one port past
+    # the blocked ranges, where proxy.url names it: a terminal reaches
+    # whatever it forwards.
+    - to:
+        - ipBlock: { cidr: {{ . | quote }} }
+      ports:
+        - { port: {{ int $.Values.shells.proxyEgress.port }}, protocol: TCP }
+{{- end }}
+{{- with .Values.shells.wayOut }}
+    # The network's own way out (AFK-10884): where its DNS answers outside
+    # names with a transparent egress appliance's private address, as a kind
+    # copy's sandbox does, that one address on 443 alone.
+    - to:
+        - ipBlock: { cidr: {{ include "afk-hub.oneAddress" (list "shells.wayOut" .) | quote }} }
+      ports:
+        - { port: 443, protocol: TCP }
+{{- end }}
+{{- end }}
+{{- end }}

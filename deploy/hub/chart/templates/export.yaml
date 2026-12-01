@@ -1,0 +1,235 @@
+{{- if not .Values.down }}
+{{- /*
+The installation's export (AFK-2636): one Job that writes everything this hub
+owns to one archive, as a CronJob that is suspended unless export.schedule
+names a time, so nothing but deploy/hub/export.sh, a person's own run, or the
+Admin's schedule starts it. No route, session or afk's server can: its
+service account has no rights, and afk's server holds none over Jobs.
+
+Its first step dumps the store, before the second copies the home volume, so
+no repo is ever behind the board. The second (seed/move-archive.mjs pack)
+signs in to OpenBao as role `export`, which reads only the signing key, the
+static seal's key and a raft snapshot (deploy/hub/openbao/init.py), and
+writes the archive encrypted to export.archiveKey. Nothing clear leaves the
+pod, and its log holds names and counts alone.
+*/}}
+{{- $e := .Values.export | default dict }}
+{{- $keys := and $e.archiveKey $e.signingKey }}
+{{- if and $e.schedule (not $keys) }}{{ fail "export.schedule needs export.archiveKey and export.signingKey, from deploy/hub/export.sh --new-keys: an unattended export refuses without both" }}{{ end }}
+{{- if not (has ($e.seal | default "static") (list "static" "kms")) }}{{ fail "export.seal is static or kms" }}{{ end }}
+{{- if $keys }}
+{{- $shared := gt (int .Values.server.replicas) 1 }}
+{{- $nfs := and $shared (eq .Values.server.sharedHome.mode "nfs") }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-export
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: afk-export
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $e.schedule | default "0 3 * * *" | quote }}
+  suspend: {{ not $e.schedule }}
+  {{- with .Values.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            afk.dev/move: export
+            {{- include "afk-hub.labels" . | nindent 12 }}
+        spec:
+          serviceAccountName: afk-export
+          priorityClassName: afk-platform
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          {{- if not $nfs }}
+          # Beside the server: a ReadWriteOnce home attaches to one node.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app: afk-hub
+          {{- end }}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            fsGroup: 1000
+            {{- $group := "" }}{{ if hasKey $e "hostPathGroup" }}{{ $group = toString $e.hostPathGroup }}{{ end }}
+            {{- if and $e.hostPath (regexMatch "^[0-9]+$" $group) }}
+            # The hostPath folder's own group (AFK-10245), which a folder of the
+            # person's own lets write: fsGroup doesn't reach a hostPath.
+            supplementalGroups: [{{ $group }}]
+            {{- end }}
+            seccompProfile: { type: RuntimeDefault }
+          initContainers:
+            # The store first: a consistent dump of its schema, made as its owner.
+            - name: dump
+              image: {{ .Values.postgres.imageName }}
+              command:
+                - sh
+                - -ec
+                - |
+                  umask 077
+                  mkdir -p /work/stage/pg
+                  printf '*:*:*:afk:%s\n' "$(cat /etc/afk-pg/password)" > /tmp/pgpass
+                  pg_dump -Fc -n "$SCHEMA" -f /work/stage/pg/store.dump
+                  echo "dumped schema $SCHEMA: $(wc -c < /work/stage/pg/store.dump) bytes"
+              env:
+                - { name: PGHOST, value: "afk-pg-rw.{{ .Release.Namespace }}.svc" }
+                - { name: PGUSER, value: afk }
+                - { name: PGDATABASE, value: {{ .Values.postgres.database | quote }} }
+                - { name: PGPASSFILE, value: /tmp/pgpass }
+                - { name: SCHEMA, value: {{ .Values.postgres.schema | quote }} }
+                {{- if .Values.internalTls.enabled }}
+                - { name: PGSSLMODE, value: verify-full }
+                - { name: PGSSLROOTCERT, value: /etc/afk-internal-ca/ca.crt }
+                {{- end }}
+              volumeMounts:
+                - { name: work, mountPath: /work }
+                - { name: tmp, mountPath: /tmp }
+                - { name: pg, mountPath: /etc/afk-pg, readOnly: true }
+                {{- if .Values.internalTls.enabled }}
+                - { name: internal-ca, mountPath: /etc/afk-internal-ca, readOnly: true }
+                {{- end }}
+              securityContext: {{- include "afk-hub.containerSecurity" . | nindent 16 }}
+              resources: {{- include "afk-hub.platformResources" (list . $e.resources) | nindent 16 }}
+          containers:
+            - name: pack
+              image: {{ include "afk-hub.image" (list . .Values.image) }}
+              command: [node, seed/move-archive.mjs, pack]
+              env:
+                # Public halves alone: the archive is encrypted to the first and checked against the second.
+                - { name: AFK_EXPORT_ARCHIVE_KEY, value: {{ $e.archiveKey | quote }} }
+                - { name: AFK_EXPORT_SIGNING_KEY, value: {{ $e.signingKey | quote }} }
+                - { name: AFK_EXPORT_HUB, value: {{ required "name is required" .Values.name | quote }} }
+                - { name: AFK_EXPORT_SEAL, value: {{ $e.seal | default "static" | quote }} }
+                - { name: AFK_EXPORT_SCHEMA, value: {{ .Values.postgres.schema | quote }} }
+                - { name: AFK_EXPORT_OUT, value: /out }
+                - { name: AFK_EXPORT_KEEP, value: {{ $e.keep | default 7 | quote }} }
+                - { name: AFK_EXPORT_HOLD, value: "0" }
+                - { name: BAO_ROLE, value: export }
+                {{- if .Values.internalTls.enabled }}
+                - { name: BAO_CACERT, value: /etc/afk-internal-ca/ca.crt }
+                {{- end }}
+              volumeMounts:
+                - { name: work, mountPath: /work }
+                - { name: home, mountPath: /data, readOnly: true }
+                - { name: out, mountPath: /out }
+                - { name: openbao-token, mountPath: /var/run/secrets/openbao, readOnly: true }
+                {{- if .Values.internalTls.enabled }}
+                - { name: internal-ca, mountPath: /etc/afk-internal-ca, readOnly: true }
+                {{- end }}
+                {{- with .Values.server.claudeAccountsSecret }}
+                - { name: carry-accounts, mountPath: /secrets/{{ . }}, readOnly: true }
+                {{- end }}
+                {{- with .Values.server.githubAppSecret }}
+                - { name: carry-github-app, mountPath: /secrets/{{ . }}, readOnly: true }
+                {{- end }}
+              securityContext: {{- include "afk-hub.containerSecurity" . | nindent 16 }}
+              resources: {{- include "afk-hub.platformResources" (list . $e.resources) | nindent 16 }}
+          volumes:
+            # The clear dump, snapshot and Secrets, in the pod alone and gone with it.
+            - name: work
+              emptyDir: {}
+            - name: tmp
+              emptyDir: { medium: Memory, sizeLimit: 1Mi }
+            - name: home
+              persistentVolumeClaim:
+                claimName: {{ if $nfs }}{{ .Values.server.sharedHome.claim }}{{ else }}afk-home{{ end }}
+                readOnly: true
+            - name: out
+              {{- if $e.hostPath }}
+              hostPath: { path: {{ $e.hostPath | quote }}, type: Directory }
+              {{- else }}
+              emptyDir: {}
+              {{- end }}
+            - name: pg
+              secret:
+                secretName: afk-pg-app
+                items: [{ key: password, path: password }]
+            # A token for OpenBao's Kubernetes auth alone (audience openbao), not the API server's.
+            - name: openbao-token
+              projected:
+                sources:
+                  - serviceAccountToken: { path: token, audience: openbao, expirationSeconds: 600 }
+            {{- if .Values.internalTls.enabled }}
+            - name: internal-ca
+              configMap: { name: afk-internal-ca }
+            {{- end }}
+            {{- with .Values.server.claudeAccountsSecret }}
+            - name: carry-accounts
+              secret: { secretName: {{ . }}, optional: true }
+            {{- end }}
+            {{- with .Values.server.githubAppSecret }}
+            - name: carry-github-app
+              secret: { secretName: {{ . }}, optional: true }
+            {{- end }}
+---
+# The export reaches OpenBao and afk-pg, and the cluster's DNS to find them:
+# nothing else, in the cluster or out of it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-export-egress
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { afk.dev/move: export }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: openbao }
+      ports:
+        - { port: 8200, protocol: TCP }
+    - to:
+        - podSelector:
+            matchLabels: { cnpg.io/cluster: afk-pg }
+      ports:
+        - { port: 5432, protocol: TCP }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+{{- end }}
+---
+# afk-pg from the move's own pods: the export's dump, and import.sh's restore
+# (AFK-2636), which a person's run makes and deletes. afk-pg-from-afk is left
+# as it is.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-pg-from-move
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: afk-pg }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: afk.dev/move, operator: In, values: [export, import] }
+      ports:
+        - { port: 5432 }
+{{- end }}

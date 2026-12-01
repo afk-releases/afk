@@ -1,0 +1,18 @@
+{
+  "id": "7a64ac33-b185-4f92-ae47-c83d69a2f40b",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "Architecture",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "Dovetail's views, as its architect keeps them.\n\n## Containers\n\n- **The dovetail CLI** (`scripts/serve.js`, Node): reads the notes folder, builds the digest, writes\n  `digest.html` and serves it on 4173.\n- **The notes folder** (`notes/`): markdown files, read in filename order.\n- **The ledger** (`vendor/ledger/`): an embedded key-value store kept in one file, vendored from\n  Northwind's tools. Decided as the home of Dovetail's build history; no code reaches it yet.\n- **The Mac's print engine**: decided as what renders `digest.pdf`, for the PDF todos. Not built.\n\n## Edges\n\nAn edge is anything a test pays to reach.\n\n| Element | Kind | Seam in front of it | Where its own tests run |\n|---|---|---|---|\n| The ledger | time: opening one checks its journal's seal, about half a second | none yet | `npm test`, against a ledger in a temporary directory |\n| The Mac's print engine | hardware: a Mac | none yet | on a Mac only |\n\nThe notes folder and the port are not edges: a test reaches a temporary folder for nothing, and\nthe digest is written before the port is opened."
+}

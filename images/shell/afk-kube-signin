@@ -1,0 +1,48 @@
+#!/bin/bash
+# afk-kube-signin --tenant <tenant> --server-id <id>
+#
+# The exec call in the installation's kube contexts in a person's shell pod
+# (AFK-4805, ADR 0083): kubectl runs it for a token, and it prints kubelogin's
+# ExecCredential. Where az holds no sign-in for the tenant, it signs the person
+# in first, by device code, with the code on their terminal (/dev/tty), so a
+# script capturing kubectl's output still shows it. A lock in home makes two
+# kubectl calls at once sign in once. With no terminal to sign in on, it fails
+# at once, in one line, rather than wait on a prompt nobody sees.
+#
+# It holds no secret: the sign-in is the person's own, in the pod's
+# memory-backed home, gone with the pod.
+set -euo pipefail
+
+tenant= server_id=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --tenant) tenant=${2:-}; shift 2 ;;
+    --server-id) server_id=${2:-}; shift 2 ;;
+    *) echo "afk-kube-signin: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$tenant" ] || [ -z "$server_id" ]; then
+  echo "usage: afk-kube-signin --tenant <tenant> --server-id <id>" >&2
+  exit 2
+fi
+
+signed_in() {
+  [ -n "$(az account list --query "[?tenantId=='$tenant'].id" -o tsv 2>/dev/null)" ]
+}
+
+if ! signed_in; then
+  if ! { : </dev/tty >/dev/tty; } 2>/dev/null; then
+    echo "afk-kube-signin: not signed in to Azure and no terminal to sign in on: run az login --use-device-code --tenant $tenant" >&2
+    exit 1
+  fi
+  mkdir -p "$HOME/.azure"
+  exec 9>"$HOME/.azure/afk-kube-signin.lock"
+  flock 9
+  # Another call may have signed in while this one waited for the lock.
+  if ! signed_in; then
+    AZURE_CORE_LOGIN_EXPERIENCE_V2=off az login --use-device-code --tenant "$tenant" --allow-no-subscriptions </dev/tty >/dev/null 2>/dev/tty
+  fi
+  exec 9>&-
+fi
+
+exec kubelogin get-token --login azurecli --server-id "$server_id" --tenant-id "$tenant"

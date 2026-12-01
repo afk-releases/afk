@@ -1,0 +1,18 @@
+# The local sample's cluster (AFK-1427): one kind node, which is the hub's
+# node and the cell's pool both. Its door (NodePort 30443) and Dex (30556)
+# are published on the host's loopback alone, as https://afk.localhost:9443
+# and https://dex.afk.localhost:5556: unprivileged ports, since Docker
+# Desktop's and Colima's forwarders bind a privileged one on every interface.
+# up.sh adds its kubelet's profile to a copy of this (AFK-2628).
+# No kindnet (AFK-10529): up.sh installs Calico (calico.yaml) in its place,
+# over kind's own pod range.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  podSubnet: 10.244.0.0/16
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 30443, hostPort: 9443, listenAddress: 127.0.0.1, protocol: TCP }
+      - { containerPort: 30556, hostPort: 5556, listenAddress: 127.0.0.1, protocol: TCP }

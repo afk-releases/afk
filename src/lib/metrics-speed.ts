@@ -1,0 +1,238 @@
+import { addDays, addWeeks, dayKey, dayStart } from "./board-calendar";
+import { SPEED_PARTS, type Speed, type SpeedCheck, type SpeedDay, type SpeedFigures, type SpeedPart, type SpeedWeek } from "./domain/chrome-status";
+import { installsIn, lineSpeed, partFigures, partsOfTodos, todoPartsIn, type Install, type LineSpeedWindow, type Part, type Window } from "./line-speed";
+import { kept, keptByItem, WEEKS_KEEP_MS } from "./metrics-kept";
+import type { CheckRunRow } from "./store/line-speed";
+import type { SpeedReads } from "./metrics-screen-types";
+export type { SpeedReads } from "./metrics-screen-types";
+
+const DAYS = 7;
+
+/** Where a window stands at `now`: ended, still running, or yet to begin. */
+const standing = (w: Window, now: number) =>
+  new Date(w.to).getTime() <= now ? "finished" : new Date(w.from).getTime() <= now ? "live" : "future";
+
+const keyOf = (windows: readonly Window[]) => windows.map((w) => `${new Date(w.from).toISOString()}/${new Date(w.to).toISOString()}`).join(" ");
+
+/**
+ * `read` over `windows`, in their order: the finished ones from the keep,
+ * one batch for them all, and the running ones read now (`live` set). A
+ * future window gets `empty`.
+ */
+async function byStanding<T>(
+  name: string,
+  windows: readonly Window[],
+  now: number,
+  read: (ws: Window[], live: boolean) => Promise<T[]>,
+  empty: () => T,
+): Promise<T[]> {
+  const at = windows.map((w) => standing(w, now));
+  const finished = windows.filter((_, i) => at[i] === "finished");
+  const live = windows.filter((_, i) => at[i] === "live");
+  const [k, l] = await Promise.all([
+    finished.length ? kept(`speed ${name} ${keyOf(finished)}`, () => read(finished, false), now) : Promise.resolve([] as T[]),
+    live.length ? read(live, true) : Promise.resolve([] as T[]),
+  ]);
+  let fi = 0;
+  let li = 0;
+  return at.map((s) => (s === "finished" ? k[fi++] : s === "live" ? l[li++] : empty()));
+}
+
+/**
+ * `read` for the windows still running, with what ended before today kept
+ * (AFK-8511): each window's runs that ended before today's midnight come
+ * from one kept part from its start, judged once and standing a day, since
+ * a run's judgement never moves once it ends, and today's runs are judged
+ * on each look, one read for every window. The parts are read for every
+ * product and cut to the scope here, so one keep serves All and every
+ * product and client. A read that asks the breakdown or memory, or one
+ * repo, reads straight through.
+ */
+function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: number): SpeedReads["checkRunWindows"] {
+  const t = today.toISOString();
+  let live: Promise<CheckRunRow[]> | null = null;
+  const all = (from: string, to: string) => read([{ from, to }], { productIds: null });
+  return async (windows, scope, o = {}) => {
+    if (o.loading || o.memory?.length || scope.repo) return await read(windows, scope, o);
+    const inScope = (r: CheckRunRow) => !scope.productIds || scope.productIds.includes(r.productId);
+    const rows = await Promise.all(
+      windows.map(async (w, i) => {
+        const before = w.from < t ? kept(`speed check runs ${w.from} ${w.to < t ? w.to : t}`, () => all(w.from, w.to < t ? w.to : t), now, WEEKS_KEEP_MS) : Promise.resolve([]);
+        const after = w.to > t ? (live ??= all(t, "infinity")) : Promise.resolve([]);
+        const [k, l] = await Promise.all([before, after]);
+        return [...k, ...l.filter((r) => r.endedAt >= w.from && r.endedAt < w.to)].filter(inScope).map((r) => ({ ...r, i }));
+      }),
+    );
+    return rows.flat();
+  };
+}
+
+const EMPTY_WINDOW: LineSpeedWindow = { landings: null, checks: null, startToClose: { todos: 0, spread: null } };
+
+function figuresOf(w: LineSpeedWindow, recorded: boolean): SpeedFigures {
+  const l = w.landings;
+  const slowest = w.checks?.slowest ?? null;
+  return {
+    done: w.startToClose.todos,
+    startToCloseMs: w.startToClose.spread?.median ?? null,
+    recorded,
+    landed: l?.landed ?? 0,
+    conflict: l?.conflict ?? 0,
+    failed: l?.failed ?? 0,
+    landToLandedMs: l?.landToLanded?.median ?? null,
+    queueMs: l?.queue?.median ?? null,
+    firstTime: l ? { todos: l.firstTime.todos, first: l.firstTime.first } : { todos: 0, first: 0 },
+    slowestCheck:
+      slowest && slowest.medianMs !== null
+        ? { productId: slowest.productId, repo: slowest.repo, name: slowest.name, medianMs: slowest.medianMs, passed: slowest.passed }
+        : null,
+  };
+}
+
+/** Speed for the week starting `picked`, and the five before it, over `productIds` (null: every product). */
+export async function buildSpeed(
+  reads: SpeedReads,
+  opts: {
+    mondays: Date[];
+    current: Date;
+    productIds: string[] | null;
+    /** At a product, its name, so no product is read for the checks. */
+    productName: string | null;
+    now: number;
+  },
+): Promise<Speed> {
+  const { mondays, current, productIds, now } = opts;
+  const scope = { productIds };
+  const scopeKey = productIds ? [...productIds].sort().join(",") : "all";
+  const picked = mondays[mondays.length - 1];
+  const weekWindows: Window[] = mondays.map((m) => ({ from: m, to: addWeeks(m, 1) }));
+  const days = Array.from({ length: DAYS }, (_, i) => addDays(picked, i));
+  const dayWindows: Window[] = days.map((d) => ({ from: d, to: addDays(d, 1) }));
+  // The installation's days (AFK-2761), so today's Landed is Overview's Landed today.
+  const today = dayStart(new Date(now));
+
+  // The six weeks and the seven days, kept or read by where each stands.
+  const windows = [...weekWindows, ...dayWindows];
+  const liveReads = { ...reads, checkRunWindows: judgedToday(reads.checkRunWindows, today, now) };
+  const [figures, installs, parts] = await Promise.all([
+    byStanding(`figures ${scopeKey}`, windows, now, (ws, live) => lineSpeed(live ? liveReads : reads, ws, scope), () => EMPTY_WINDOW),
+    // Installs are the platform's, so no scope narrows them.
+    byStanding("installs", dayWindows, now, (ws) => installsIn(reads, ws), () => [] as Install[]),
+    weekParts(reads, weekWindows[weekWindows.length - 1], today, now, scopeKey, scope),
+  ]);
+  const recorded = (i: number) => figures[i].landings !== null || figures[i].checks !== null;
+
+  const weeks: SpeedWeek[] = mondays.map((m, i) => ({
+    monday: dayKey(m),
+    current: m.getTime() === current.getTime(),
+    ...figuresOf(figures[i], recorded(i)),
+  }));
+  const dayRows: SpeedDay[] = days.map((d, i) => {
+    const future = standing(dayWindows[i], now) === "future";
+    const w = figures[mondays.length + i];
+    return {
+      date: dayKey(d),
+      today: d.getTime() === today.getTime(),
+      future,
+      ...figuresOf(w, future || recorded(mondays.length + i)),
+      installs: installs[i].map((x) => ({ version: x.version.slice(0, 8), at: x.firstBootedAt })),
+    };
+  });
+
+  return {
+    weeks,
+    days: dayRows,
+    parts,
+    checks: await checksOf(reads, figures, mondays.length, opts.productName),
+  };
+}
+
+/**
+ * *Where the time went* for the week shown. A finished week's todos are
+ * kept whole; the running week's todos closed on a finished day are kept,
+ * and today's are listed on each visit, each todo's parts kept by todo
+ * (AFK-8511): a closed todo's parts are clipped to its first Do and its
+ * close, so only a todo closed since the last look, or closed again, reads
+ * its events.
+ */
+async function weekParts(
+  reads: SpeedReads,
+  week: Window,
+  today: Date,
+  now: number,
+  scopeKey: string,
+  scope: { productIds: string[] | null },
+): Promise<Speed["parts"]> {
+  const read = (w: Window) => todoPartsIn(reads, [w], scope).then((x) => x[0]);
+  const keep = (w: Window) => kept(`speed parts ${scopeKey} ${keyOf([w])}`, () => read(w), now);
+  let todos: Record<Part, number>[];
+  if (standing(week, now) === "finished") todos = await keep(week);
+  else {
+    const before: Window = { from: week.from, to: today };
+    const [k, l] = await Promise.all([
+      today.getTime() > new Date(week.from).getTime() ? keep(before) : Promise.resolve([]),
+      todayParts(reads, { from: today, to: addDays(today, 1) }, now, scope),
+    ]);
+    todos = [...k, ...l];
+  }
+  const f = partFigures(todos);
+  const rows: SpeedPart[] = SPEED_PARTS.map((part) => ({
+    part,
+    todos: f.parts[part].todos,
+    medianMs: f.parts[part].spread?.median ?? null,
+    p90Ms: f.parts[part].spread?.p90 ?? null,
+  }));
+  return { todos: f.todos, rows };
+}
+
+/** Today's closed todos' parts, each kept by its todo, first Do and close. */
+async function todayParts(reads: SpeedReads, w: Window, now: number, scope: { productIds: string[] | null }): Promise<Record<Part, number>[]> {
+  const rows = await reads.partTodoWindows([{ from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString() }], scope);
+  const keyOf = (r: (typeof rows)[number]) => `${r.id} ${r.firstDoAt} ${r.closedAt}`;
+  const byKey = new Map(rows.map((r) => [keyOf(r), r]));
+  const parts = await keptByItem(
+    "speed todo parts",
+    [...byKey.keys()],
+    async (missing) => {
+      const got = await partsOfTodos(reads, missing.map((k) => byKey.get(k)!));
+      return new Map(missing.map((k) => [k, got.get(byKey.get(k)!.id)!]));
+    },
+    now,
+  );
+  return rows.map((r) => parts.get(keyOf(r))!);
+}
+
+/**
+ * The week shown's checks, each with its median on each day, over the week
+ * and over the week before, and its lost runs. The rows are the checks that
+ * ran in the week, grouped by product and repo.
+ */
+async function checksOf(
+  reads: SpeedReads,
+  figures: LineSpeedWindow[],
+  weeks: number,
+  productName: string | null,
+): Promise<SpeedCheck[]> {
+  const week = figures[weeks - 1].checks?.checks ?? [];
+  if (week.length === 0) return [];
+  const key = (c: { productId: string; repo: string; name: string }) => `${c.productId} ${c.repo} ${c.name}`;
+  const index = (i: number) => new Map((figures[i].checks?.checks ?? []).map((c) => [key(c), c]));
+  const last = weeks >= 2 ? index(weeks - 2) : new Map();
+  const days = Array.from({ length: DAYS }, (_, d) => index(weeks + d));
+  const names = productName
+    ? null
+    : await reads.productsByIds([...new Set(week.map((c) => c.productId))]);
+  const rows: SpeedCheck[] = week.map((c) => ({
+    productId: c.productId,
+    product: productName ?? names?.get(c.productId)?.name ?? "Unknown product",
+    repo: c.repo,
+    name: c.name,
+    days: days.map((d) => d.get(key(c))?.medianMs ?? null),
+    testFiles: days.map((d) => d.get(key(c))?.testFiles ?? null),
+    weekMs: c.medianMs,
+    lastWeekMs: last.get(key(c))?.medianMs ?? null,
+    runs: c.runs,
+    lost: c.lost,
+  }));
+  return rows.sort((a, b) => a.product.localeCompare(b.product) || a.repo.localeCompare(b.repo) || (b.weekMs ?? 0) - (a.weekMs ?? 0));
+}

@@ -1,0 +1,130 @@
+{{- if not .Values.down }}
+# Whether afk-pg's nightly base backup and OpenBao's nightly snapshot worked
+# (AFK-5072), for afk's server, which reads it into the `hub_backups` alert.
+# It asks the API server for Cluster afk-pg and the Backups of its
+# ScheduledBackup afk-pg-nightly in this namespace, and for CronJob
+# openbao-snapshot in openbao, and answers GET with their times, phases and
+# conditions, and nothing else it read. It never reaches the backup store.
+#
+# Its rights: get on Cluster afk-pg and list on Backups here, and get on
+# CronJob openbao-snapshot in openbao, no Jobs, pods or logs, so the
+# snapshot Job's log stays a person's kubectl's. The hub's deliverer holds
+# everything in both namespaces, so this chart grants them. Only afk's
+# server reaches it, and it reaches only the API server (network-policy.yaml).
+{{- $reader := .Values.backupReader | default dict }}
+{{- if ne $reader.enabled false }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-backup-reader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-backup-reader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: afk-backup-reader
+  template:
+    metadata:
+      labels:
+        app: afk-backup-reader
+        {{- include "afk-hub.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: afk-backup-reader
+      priorityClassName: afk-platform
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: reader
+          image: {{ $reader.image | default .Values.zot.diskImage }}
+          env:
+            - { name: PARTS, value: {{ include "afk-hub.backupParts" . | quote }} }
+          command:
+            - node
+            - -e
+            - |
+              const fs = require("node:fs");
+              const https = require("node:https");
+              const SA = "/var/run/secrets/kubernetes.io/serviceaccount";
+              const ns = fs.readFileSync(`${SA}/namespace`, "utf8").trim();
+              const parts = process.env.PARTS.split(",").filter((p) => p === "afk-pg" || p === "openbao");
+              // The token rotates, so it is read at each request, as is the CA.
+              const get = (path) => new Promise((resolve, reject) => {
+                const req = https.request({
+                  host: process.env.KUBERNETES_SERVICE_HOST, port: process.env.KUBERNETES_SERVICE_PORT, path, method: "GET", timeout: 10000,
+                  ca: fs.readFileSync(`${SA}/ca.crt`),
+                  headers: { authorization: `Bearer ${fs.readFileSync(`${SA}/token`, "utf8").trim()}`, accept: "application/json" },
+                }, (res) => {
+                  let body = "";
+                  res.setEncoding("utf8");
+                  res.on("data", (c) => { body += c; });
+                  res.on("end", () => {
+                    if (res.statusCode !== 200) return reject(new Error(`${path.split("?")[0]} answered ${res.statusCode}`));
+                    try { resolve(JSON.parse(body)); } catch { reject(new Error(`${path.split("?")[0]} answered no JSON`)); }
+                  });
+                });
+                req.on("timeout", () => req.destroy(new Error(`the API server timed out`)));
+                req.on("error", reject);
+                req.end();
+              });
+              const created = (o) => (o.metadata && o.metadata.creationTimestamp) || null;
+              const read = {
+                // CloudNativePG labels each Backup a ScheduledBackup makes with its name.
+                "afk-pg": async () => {
+                  const cluster = await get(`/apis/postgresql.cnpg.io/v1/namespaces/${ns}/clusters/afk-pg`);
+                  const list = await get(`/apis/postgresql.cnpg.io/v1/namespaces/${ns}/backups?labelSelector=${encodeURIComponent("cnpg.io/scheduled-backup=afk-pg-nightly")}`);
+                  const backups = list.items.map((b) => ({
+                    name: b.metadata.name, createdAt: created(b),
+                    phase: (b.status && b.status.phase) || "", startedAt: (b.status && b.status.startedAt) || null,
+                    stoppedAt: (b.status && b.status.stoppedAt) || null, error: (b.status && b.status.error) || null,
+                  })).sort((a, b) => String(b.startedAt || b.createdAt).localeCompare(String(a.startedAt || a.createdAt))).slice(0, 10);
+                  const conditions = ((cluster.status && cluster.status.conditions) || [])
+                    .filter((c) => c.type === "ContinuousArchiving" || c.type === "LastBackupSucceeded")
+                    .map((c) => ({ type: c.type, status: c.status, reason: c.reason || null, message: c.message || null }));
+                  return { cluster: { createdAt: created(cluster), conditions }, backups };
+                },
+                openbao: async () => {
+                  const c = await get(`/apis/batch/v1/namespaces/openbao/cronjobs/openbao-snapshot`);
+                  const s = c.status || {};
+                  return { cronJob: { createdAt: created(c), lastScheduleTime: s.lastScheduleTime || null, lastSuccessfulTime: s.lastSuccessfulTime || null } };
+                },
+              };
+              require("node:http").createServer((req, res) => {
+                if (req.method !== "GET") { res.writeHead(405).end(); return; }
+                Promise.all(parts.map((p) => read[p]().catch((e) => {
+                  console.error(`afk-backup-reader: ${p}: ${e.message}`);
+                  return { error: e.message };
+                }))).then((answers) => {
+                  res.writeHead(200, { "content-type": "application/json" });
+                  res.end(JSON.stringify({ parts: Object.fromEntries(parts.map((p, i) => [p, answers[i]])) }));
+                });
+              }).listen(5001);
+          ports:
+            - { name: backups, containerPort: 5001 }
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 1m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-backup-reader
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: afk-backup-reader
+  ports:
+    - { name: backups, port: 5001, targetPort: backups }
+{{- end }}
+{{- end }}

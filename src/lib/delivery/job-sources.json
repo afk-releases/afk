@@ -1,0 +1,5 @@
+{
+  "deploy/hub/install.sh": ["deploy/delivery.sh", "deploy/hub", "deploy/cell/zot-copy.py"],
+  "deploy/cluster-base/install.sh": ["deploy/delivery.sh", "deploy/cluster-base", "deploy/cell/deliverer.yaml", "deploy/terraform/throwaway/providers.json"],
+  "deploy/cell/install.sh": ["deploy/delivery.sh", "deploy/cell", "deploy/hub/volume_detach.py", "deploy/hub/zot_grow.py", "cell-agent/release-verify.mts"]
+}

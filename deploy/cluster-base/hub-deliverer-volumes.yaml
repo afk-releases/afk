@@ -1,0 +1,35 @@
+# The hub's deliverer's one right on persistent volumes (AFK-7984): get,
+# so that a `hub` delivery's change set, which reads as afk-deliver-hub,
+# can say of each claim a dropped object takes with it whether its volume
+# goes too (droppedClaims in src/lib/delivery/helm.ts, AFK-5430). Volumes
+# are cluster-scoped, and the deliverer's namespaced cluster-admin doesn't
+# reach them. It is here rather than in the hub chart's
+# templates/deliverer.yaml because RBAC lets nobody grant what they don't
+# hold, so a hub delivery that added it to its own ClusterRole would be
+# refused. The namespace is the one the hub chart's deliverer.namespace
+# names on each installation. Never list or watch volumes, and nothing that writes.
+#
+# And get and list on VolumeAttachments (AFK-9571): a `hub` delivery that
+# grows a disk only detached, afk-pg's (pg_grow.py) or the hub's Zot's
+# (zot_grow.py), starts its pod again only once no VolumeAttachment names
+# the disk's volume. They are named by a hash, so finding one takes a list.
+# No watch, and nothing that writes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-deliver-hub-volumes
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumes]
+    verbs: [get]
+  - apiGroups: [storage.k8s.io]
+    resources: [volumeattachments]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-deliver-hub-volumes
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-deliver-hub-volumes }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: afk-deliver-hub }

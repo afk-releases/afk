@@ -1,0 +1,10 @@
+{
+  "ref": "DOVE-8",
+  "id": "b4a85e11-f63c-49b8-270d-a514283136eb",
+  "title": "Section headings lose their capitalisation in the digest",
+  "state": "open",
+  "outcome": null,
+  "body": "`src/sections.js` lowercases every heading before writing it out, so a note headed\n“Q3 Planning” comes through as “q3 planning”. Headings should reach the digest exactly\nas the note wrote them.\n\nThe table of contents in `src/toc.js` reads the headings back off the sections, so it\nfollows whatever this does.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

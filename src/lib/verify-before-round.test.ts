@@ -1,0 +1,807 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { commitFiles, initRepo } from "./git-objects-testing";
+
+/**
+ * What `askVerify` refuses before a round opens (AFK-3174): a subject
+ * without its ref where main's `.afk/commits.yaml` declares the rule, and on
+ * a public repo a branch that names another client; and where main declares
+ * `subject_form: statement`, a subject the one-turn reading calls a command
+ * (AFK-4572); and on every repo, a secret gitleaks finds in what the
+ * branch's commits add or say (AFK-3541); and on afk's own repo on a hub, a
+ * line the todo's sessions added to a document that the reading calls ahead
+ * of the hub (AFK-10308). Each refusal records no round, so
+ * the Do rewords or fixes before a Verify reads anything.
+ */
+const sandbox = vi.hoisted(() => {
+  const fs = require("node:fs");
+  const p = require("node:path");
+  const home = fs.mkdtempSync(p.join(require("node:os").tmpdir(), "afk-verify-before-"));
+  process.env.AFK_HOME = home;
+  return { home };
+});
+
+/**
+ * The subject reading's model call and the account it runs on (AFK-4572):
+ * a subject opening "Make" reads as a command, "Fail" as a call that came
+ * back with nothing, and any other as a statement.
+ */
+const turns = vi.hoisted(() => ({ prompts: [] as string[] }));
+vi.mock("./one-turn", async (orig) => ({
+  ...(await orig<typeof import("./one-turn")>()),
+  oneTurn: async (ask: { call: string; prompt: string }) => {
+    turns.prompts.push(ask.prompt);
+    if (ask.call === "doc-hub-ahead") return aheadAnswer(ask.prompt);
+    if (ask.call !== "subject-form") return null;
+    if (ask.prompt.includes("\nFail ")) return null;
+    return ask.prompt.includes("\nMake ") ? "command" : "statement";
+  },
+}));
+/**
+ * The document reading's answer (AFK-10308): a line saying what a route does refused, a line naming its
+ * `hub` delivery passed, and a document whose line says "Fail" as a call that came back with nothing.
+ */
+const aheadAnswer = vi.hoisted(() => (prompt: string): string | null => {
+  if (prompt.includes("Fail the reading")) return null;
+  const n = /<document n="(\d+)"[^>]*>\n(?:(?!<\/document>)[\s\S])*?<added>\nA route never closes a loop\./.exec(prompt)?.[1];
+  return n ? `${n}: A route never closes a loop.` : "NONE";
+});
+vi.mock("./session-pick", async (orig) => ({
+  ...(await orig<typeof import("./session-pick")>()),
+  accountAtLevel: async () => ({ id: "reading-account", name: "Reading", provider: "anthropic", providerSettings: {} }),
+}));
+
+/**
+ * Where the scan runs (AFK-3541), stood in for: gitleaks over the tree of
+ * additions it is offered, as the pinned image reads it. A file holding
+ * LEAKME is a finding unless main's config names its path, or its line says
+ * `gitleaks:allow` and the command doesn't pass `--ignore-gitleaks-allow`;
+ * STOPME stops the scan with exit 1. `down` makes the place answer an error,
+ * as an unreachable cell's does, `hang` never answers, and `none` is a dev
+ * server's place, which runs nothing.
+ */
+const place = vi.hoisted(() => ({ none: false, down: false, hang: null as null | (() => void), scans: [] as { run: string; files: string[] }[], reads: 0, readDown: false, readHang: null as null | (() => void) }));
+vi.mock("./check-place", async (orig) => {
+  const real = await orig<typeof import("./check-place")>();
+  const fs = await import("node:fs");
+  const p = await import("node:path");
+  const { GITLEAKS_FOUND_EXIT, MAIN_GITLEAKS_CONFIG } = await import("./public-guard");
+  const run: import("./check-place").CheckPlace["run"] = async (ctx, _file, checks) => {
+    const check = checks[0];
+    if (place.down) return [{ name: check.name, state: "error", output: "the cell agent didn't answer" }];
+    const dir = ctx.tree!.dir;
+    const files = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => fs.statSync(p.join(dir, f)).isFile());
+    place.scans.push({ run: check.run ?? "", files });
+    if (place.hang) {
+      place.hang();
+      return new Promise(() => {});
+    }
+    const config = files.includes(MAIN_GITLEAKS_CONFIG) ? fs.readFileSync(p.join(dir, MAIN_GITLEAKS_CONFIG), "utf8") : "";
+    const text = (f: string) => fs.readFileSync(p.join(dir, f), "utf8");
+    if (files.some((f) => text(f).includes("STOPME"))) return [{ name: check.name, state: "failed", exitCode: 1, output: "FTL Failed to load config" }];
+    const honoursAllow = !(check.run ?? "").includes("--ignore-gitleaks-allow");
+    const leak = files.find(
+      (f) => f !== MAIN_GITLEAKS_CONFIG && !config.includes(f.slice(13)) && text(f).split("\n").some((l) => l.includes("LEAKME") && !(honoursAllow && l.includes("gitleaks:allow"))),
+    );
+    return [leak ? { name: check.name, state: "failed", exitCode: GITLEAKS_FOUND_EXIT, output: `Finding: KEY=REDACTED\nFile: ${leak}` } : { name: check.name, state: "passed", output: "no leaks found" }];
+  };
+  // The code-health reading's pod (AFK-10365), its own command run on this machine; `readDown` answers as an unreachable cell, `readHang` never answers.
+  const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check) => {
+    place.reads++;
+    if (place.readDown) return { state: "error", output: "the cell agent didn't answer", report: null };
+    if (place.readHang) {
+      place.readHang();
+      return new Promise(() => {});
+    }
+    const { runLocally } = await import("./code-health/local-pod.fixture");
+    return await runLocally(ctx.clone, ctx.tree!.sha, check);
+  };
+  return { ...real, placeFor: () => (place.none ? real.placeFor(null) : { ...real.placeFor(null), where: "cell", run, readReport }) };
+});
+
+/** The store's document read, failing while `docsRead.down` is set, as a store that doesn't answer (AFK-11532). */
+const docsRead = vi.hoisted(() => ({ down: false }));
+vi.mock("./store/bound/docs", async (orig) => {
+  const real = await orig<typeof import("./store/bound/docs")>();
+  return { ...real, getDoc: async (id: string) => (docsRead.down ? Promise.reject(new Error("the store didn't answer")) : real.getDoc(id)) };
+});
+
+/** Main's ref, read as null while `unread.main` is set, as a bare whose HEAD names no branch reads (AFK-11277). */
+const unread = vi.hoisted(() => ({ main: false }));
+vi.mock("./main-ref", async (orig) => {
+  const real = await orig<typeof import("./main-ref")>();
+  return { ...real, mainRefOf: async (git: string) => (unread.main ? null : real.mainRefOf(git)) };
+});
+
+// The subject's git, which `askVerify` and the lander's scan run with `execFile`, starts from a small process of the
+// file's own (AFK-6046), as a fork of a worker holding PGlite costs several times one from a bare node (AFK-9667).
+// The fixtures' `execFileSync` calls stay forks.
+vi.mock("node:child_process", async (actual) => (await import("./exec-relay-testing")).execFileStandIn(await actual()));
+
+const docs = await import("./store/bound/docs");
+const db = { ...(await import("./store/bound/landings")), ...(await import("./store/bound/clients")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/todo-writes")), ...(await import("./store/bound/verifications")), ...(await import("./store/bound/verify-asks")) };
+const { BY_HUMAN } = await import("./domain/todos");
+const { askVerify, briefOf, SCAN_BEFORE_ROUND_MS } = await import("./verify");
+const { codeHealthOfBranch, secretsOfBranch } = await import("./lander");
+const { bareOf } = await import("./delivery/verdicts");
+
+const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+/** A product whose repo lands through `land`, main carrying `files`, a Do's todo and a work clone. */
+async function world(files: Record<string, string> = {}, repoName = "app") {
+  const p = await db.createProduct(`before ${Math.random().toString(36).slice(2)}`);
+  const repo = await db.createProductRepo(p.id, repoName);
+  await db.updateProductRepo(p.id, repoName, { lander: true });
+  // main's first commit, written in process as `git add -A` and `git commit` make it (AFK-9667).
+  initRepo(repo.localPath);
+  commitFiles(repo.localPath, { "README.md": "hi\n", ...files }, "init");
+  const product = (await db.getProduct(p.id))!;
+  const bare = await bareOf(product, repoName);
+  const work = path.join(sandbox.home, `work-${product.slug}`);
+  execFileSync("git", ["clone", "-q", bare, work]);
+  const todo = await db.createTodo(product.id, "Change a", BY_HUMAN);
+  const doSession = await db.createSession("todo", todo.id, "Do", "do");
+  return { product, bare, work, todo, doSession, repoName };
+}
+
+type World = Awaited<ReturnType<typeof world>>;
+
+/** Commit `text` to a.txt with `message` and push it as the Do's branch; `amend` rewords the tip instead. */
+function pushChange(w: World, message: string, opts: { text?: string; amend?: boolean } = {}): string {
+  if (!opts.amend) {
+    writeFileSync(path.join(w.work, "a.txt"), opts.text ?? "a\n");
+    git(w.work, "add", "-A");
+  }
+  git(w.work, ...AUTHOR, "commit", "-q", ...(opts.amend ? ["--amend"] : []), "-m", message);
+  git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+  return git(w.work, "rev-parse", "--short", "HEAD");
+}
+
+/** Commit `files` with `message` and push it as the Do's branch. */
+function pushFiles(w: World, message: string, files: Record<string, string>): string {
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(w.work, f)), { recursive: true });
+    writeFileSync(path.join(w.work, f), text);
+  }
+  git(w.work, "add", "-A");
+  git(w.work, ...AUTHOR, "commit", "-q", "-m", message);
+  git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+  return git(w.work, "rev-parse", "HEAD");
+}
+
+const ask = async (w: World) => askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p" }, secretsOfBranch, codeHealthOfBranch);
+const rounds = async (w: World) => (await db.verificationsOf(w.todo.id)).length;
+/** How each of the todo's asks ended, as its record keeps it (AFK-11277): the outcome, and the gates that refused it. */
+const ended = async (w: World) => (await db.verifyAsksOf(w.todo.id)).map((a) => (a.refusedBy.length ? `${a.outcome}: ${a.refusedBy.join(", ")}` : a.outcome));
+
+describe("a subject's ref, before the round (AFK-3174)", () => {
+  it("refuses a subject without its ref where main declares the rule, naming the commit, and opens the round once it's reworded", async () => {
+    const w = await world({ ".afk/commits.yaml": "subject_ref: end\n" });
+    const sha = pushChange(w, "The a file says a");
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toContain(`${sha}: "The a file says a"`);
+    expect(refused).toContain(`doesn't end with the todo's ref, as main's .afk/commits.yaml asks`);
+    expect(refused).toContain(`\` (${w.todo.ref})\``);
+    expect(refused).toContain("No Verify was asked for.");
+    expect(await rounds(w)).toBe(0);
+
+    // The ref at the front isn't the end.
+    pushChange(w, `${w.todo.ref}: The a file says a`, { amend: true });
+    expect(await ask(w)).toMatch(/doesn't end with the todo's ref/);
+    expect(await rounds(w)).toBe(0);
+
+    pushChange(w, `The a file says a (${w.todo.ref})`, { amend: true });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification).toMatchObject({ round: 1, state: "queued" });
+    expect(await ended(w)).toEqual(["refused: subject_ref", "refused: subject_ref", "opened"]);
+  });
+
+  it("opens the round on a repo whose main doesn't declare it, or declares something else", async () => {
+    const w = await world();
+    pushChange(w, "The a file says a");
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+
+    const other = await world({ ".afk/commits.yaml": "subject_ref: start\n" });
+    pushChange(other, "The a file says a");
+    expect(typeof (await ask(other))).not.toBe("string");
+  });
+
+  it("reads main's declaration, never the branch's", async () => {
+    const w = await world();
+    mkdirSync(path.join(w.work, ".afk"), { recursive: true });
+    writeFileSync(path.join(w.work, ".afk/commits.yaml"), "subject_ref: end\n");
+    pushChange(w, "The a file says a");
+    expect(typeof (await ask(w))).not.toBe("string");
+  });
+
+  it("counts a body run on from the subject as git's %s does, against the cap", async () => {
+    const w = await world();
+    pushChange(w, `The a file says a (AFK-1)\n${"and a body run on with no blank line ".repeat(3)}`);
+    expect(await ask(w)).toMatch(/carries a subject over 72 characters/);
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: subject_length"] });
+  });
+});
+
+describe("a public repo's guard, before the round (AFK-3174)", () => {
+  async function published() {
+    const w = await world();
+    await db.updateProductRepo(w.product.id, "app", { public: true });
+    const tag = Math.random().toString(36).slice(2, 7);
+    const globex = await db.createClient(`Globex ${tag}`);
+    await db.createProduct(`Hydra Portal ${tag}`, { clientId: globex.id });
+    return { ...w, tag };
+  }
+
+  it("refuses a branch whose change names another client, saying where and never the name, with no round", async () => {
+    const w = await published();
+    pushChange(w, "The a file cites a deck", { text: `// as hydra-portal-${w.tag}'s deck showed\n` });
+    const refused = await ask(w);
+    expect(refused).toMatch(/^app is public, so its code reaches people outside its client, and what it adds names another client at a\.txt:1: another client's product name or slug/);
+    expect(refused).toContain("No Verify was asked for.");
+    expect(refused).not.toContain(w.tag);
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: public_guard"] });
+  });
+
+  it("refuses one whose message names another client, and opens the round on a neutral change", async () => {
+    const w = await published();
+    pushChange(w, `The a file follows Hydra Portal ${w.tag}`);
+    expect(await ask(w)).toMatch(/names another client at the message of commit [0-9a-f]{12}:1/);
+    expect(await rounds(w)).toBe(0);
+
+    pushChange(w, "The a file follows the fixture", { amend: true });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+  });
+});
+
+describe("a subject written as a command, before the round (AFK-4572)", () => {
+  const declared = { ".afk/commits.yaml": "subject_ref: end\nsubject_form: statement\n" };
+
+  it("refuses a subject the reading calls a command, naming the commit, and opens the round once it's a statement", async () => {
+    const w = await world(declared);
+    const sha = pushChange(w, `Make the a file say a (${w.todo.ref})`);
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toContain(`${sha}: "Make the a file say a (${w.todo.ref})"`);
+    expect(refused).toContain("written as a command, as main's .afk/commits.yaml declares");
+    expect(refused).toContain("No Verify was asked for.");
+    expect(refused).toContain("git commit --amend");
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: subject_form"] });
+
+    pushChange(w, `The a file says a (${w.todo.ref})`, { amend: true });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification).toMatchObject({ round: 1, state: "queued" });
+  });
+
+  it("refuses nothing where the reading's call fails", async () => {
+    const w = await world(declared);
+    pushChange(w, `Fail to read the a file (${w.todo.ref})`);
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+  });
+
+  it("reads no subject where main doesn't declare the form, or declares it only on the branch", async () => {
+    const before = turns.prompts.length;
+    const w = await world({ ".afk/commits.yaml": "subject_ref: end\n" });
+    mkdirSync(path.join(w.work, ".afk"), { recursive: true });
+    writeFileSync(path.join(w.work, ".afk/commits.yaml"), "subject_ref: end\nsubject_form: statement\n");
+    pushChange(w, `Make the a file say a (${w.todo.ref})`);
+    expect(typeof (await ask(w))).not.toBe("string");
+    expect(turns.prompts.length).toBe(before);
+  });
+
+  it("names every command on the branch beside the other refusals, in one answer", async () => {
+    const w = await world(declared);
+    pushChange(w, "Make the a file say a");
+    pushChange(w, `Make the a file say b (${w.todo.ref})`, { text: "b\n" });
+    const refused = await ask(w);
+    expect(refused).toMatch(/doesn't end with the todo's ref/);
+    expect(refused).toMatch(/2 commits on this branch have subjects written as a command/);
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: subject_ref, subject_form"] });
+  });
+});
+
+describe("gitleaks over the branch, before the round (AFK-3541)", () => {
+  // Built at run time, so no file of afk's carries it.
+  const fake = () => ["KEY", "=", "LEAK", "ME"].join("");
+
+  it("refuses a branch that adds a secret, on a repo that isn't public, naming the file in the lander's words, with no round", async () => {
+    const w = await world();
+    const sha = pushFiles(w, "The app reads its key", { "config.env": `${fake()}\n` });
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toMatch(/^gitleaks found a secret in a file one of this branch's commits adds or changes/);
+    expect(refused).toContain("No Verify was asked for.");
+    expect(refused).toContain("rewrite the branch so no commit carries it");
+    expect(refused).toContain(`File: ${sha.slice(0, 12)}/config.env`);
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: secrets"] });
+  });
+
+  it("refuses one a later commit takes out again, and one in a commit's message", async () => {
+    const w = await world();
+    pushFiles(w, "The app reads its key", { "config.env": `${fake()}\n` });
+    pushFiles(w, "The key goes again", { "config.env": "KEY=\n" });
+    expect(await ask(w)).toMatch(/^gitleaks found a secret/);
+
+    const m = await world();
+    pushFiles(m, `The key rotates\n\nThe old one was ${fake()}`, { "a.txt": "one\n" });
+    expect(await ask(m)).toMatch(/^gitleaks found a secret/);
+    expect(place.scans.at(-1)!.files.some((f) => f.endsWith(".message"))).toBe(true);
+    expect(await rounds(m)).toBe(0);
+  });
+
+  it("counts no gitleaks:allow the branch adds, and passes a fake main's .gitleaks.toml allows at main's head", async () => {
+    const w = await world();
+    pushFiles(w, "A fake key for a test", { "fixture.env": `${fake()} # gitleaks:allow\n` });
+    expect(await ask(w)).toMatch(/^gitleaks found a secret/);
+    expect(place.scans.at(-1)!.run).toContain("--ignore-gitleaks-allow");
+
+    // Main allows the path only after the branch left it: main's head's config is the one read, not the base's.
+    const a = await world();
+    pushFiles(a, "A fake key for a test", { "fixture.env": `${fake()}\n` });
+    writeFileSync(path.join(a.product.repos[0].localPath, ".gitleaks.toml"), "[allowlist]\npaths = ['fixture.env']\n");
+    git(a.product.repos[0].localPath, "add", "-A");
+    git(a.product.repos[0].localPath, ...AUTHOR, "commit", "-qm", "Allow the fixture's fake");
+    const asked = await ask(a);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toBeUndefined();
+  });
+
+  it("joins a finding with the other refusals in one answer", async () => {
+    const w = await world({ ".afk/commits.yaml": "subject_ref: end\n" });
+    pushFiles(w, "The app reads its key", { "config.env": `${fake()}\n` });
+    const refused = await ask(w);
+    expect(refused).toMatch(/doesn't end with the todo's ref/);
+    expect(refused).toMatch(/gitleaks found a secret/);
+  });
+
+  it("opens the round with a notice where the scan stops, can't be placed, or outlasts its bound", async () => {
+    const w = await world();
+    pushFiles(w, "The scan stops", { "a.txt": "STOPME\n" });
+    const stopped = await ask(w);
+    if (typeof stopped === "string") throw new Error(stopped);
+    expect(stopped.verification.round).toBe(1);
+    expect(stopped.notice).toMatch(/^gitleaks over your branch stopped with exit 1 before it finished, so this round opened unscanned\. The lander scans your landing all the same/);
+
+    const d = await world();
+    pushFiles(d, "Nowhere to scan", { "a.txt": "a\n" });
+    place.down = true;
+    onTestFinished(() => void (place.down = false));
+    const down = await ask(d);
+    if (typeof down === "string") throw new Error(down);
+    expect(down.notice).toMatch(/^gitleaks over your branch couldn't run: the cell agent didn't answer, so this round opened unscanned/);
+  });
+
+  it("opens the round with a notice once the scan outlasts its bound", async () => {
+    const h = await world();
+    pushFiles(h, "The scan hangs", { "a.txt": "a\n" });
+    const started = new Promise<void>((resolve) => (place.hang = resolve));
+    onTestFinished(() => void (place.hang = null));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const pending = ask(h);
+    await started;
+    await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
+    const hung = await pending;
+    if (typeof hung === "string") throw new Error(hung);
+    expect(hung.verification.round).toBe(1);
+    expect(hung.notice).toMatch(/^gitleaks over your branch gave no answer within 2 minutes/);
+  });
+
+  it("scans nothing on a dev server, which lands nothing", async () => {
+    const w = await world();
+    pushFiles(w, "The app reads its key", { "config.env": `${fake()}\n` });
+    const was = place.scans.length;
+    place.none = true;
+    onTestFinished(() => void (place.none = false));
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.notice).toBeUndefined();
+    expect(place.scans.length).toBe(was);
+  });
+
+  it("opens the round on a clean branch with no notice", async () => {
+    const w = await world();
+    pushFiles(w, "The a file says a", { "a.txt": "a\n" });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.notice).toBeUndefined();
+  });
+});
+
+describe("document lines that run ahead of the hub, before the round (AFK-10308)", () => {
+  /** afk's own repo on a hub that runs `running`, the world's product being afk's own. */
+  async function onAHub(running: (w: World) => string = (w) => git(w.bare, "rev-parse", "main")) {
+    const w = await world({}, "afk");
+    const was = { hub: process.env.AFK_HUB, platform: process.env.AFK_HISTORY_PLATFORM, version: process.env.NEXT_PUBLIC_AFK_VERSION };
+    process.env.AFK_HUB = "1";
+    process.env.AFK_HISTORY_PLATFORM = w.product.slug!;
+    onTestFinished(() => {
+      for (const [k, v] of [["AFK_HUB", was.hub], ["AFK_HISTORY_PLATFORM", was.platform], ["NEXT_PUBLIC_AFK_VERSION", was.version]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+    const set = () => void (process.env.NEXT_PUBLIC_AFK_VERSION = running(w));
+    set();
+    return { ...w, set };
+  }
+
+  it("refuses a sentence stating what the change makes afk do, naming the document, and opens the round once it's reworded", async () => {
+    const w = await onAHub();
+    const doc = await docs.createDoc({ productId: w.product.id }, "Routes", "# Routes\n\nA question goes to its filer first.\n", "", null);
+    await docs.updateDoc(doc.id, { content: "# Routes\n\nA question goes to its filer first.\nA route never closes a loop.\n" }, w.doSession.id);
+    pushChange(w, `Routes skip an asker already waiting on (${w.todo.ref})`);
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toContain(`in *Routes* (doc ${doc.id}): "A route never closes a loop."`);
+    expect(refused).toContain("No Verify was asked for.");
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: documents_ahead"] });
+    const asked = turns.prompts.at(-1)!;
+    expect(asked).toContain(`<commit>\nRoutes skip an asker already waiting on (${w.todo.ref})\n</commit>`);
+    expect(asked).toContain("<paths>\na.txt\n</paths>");
+    // A line the Do didn't add is shown only as the context that ties it, never as a passage.
+    expect(asked).toContain("<context>\n# Routes\n\nA question goes to its filer first.\n</context>\n<added>\nA route never closes a loop.\n</added>");
+
+    await docs.updateDoc(doc.id, { content: "# Routes\n\nA question goes to its filer first.\nFrom the `hub` delivery that carries this change, a route never closes a loop.\n" }, w.doSession.id);
+    const opened = await ask(w);
+    if (typeof opened === "string") throw new Error(opened);
+    expect(opened.verification).toMatchObject({ round: 1, state: "queued" });
+  });
+
+  it("reads nothing where the hub's commit carries the branch, off a hub, or on another repo", async () => {
+    const carried = await onAHub((w) => git(w.work, "rev-parse", "HEAD"));
+    await docs.createDoc({ productId: carried.product.id }, "Routes", "A route never closes a loop.\n", "", carried.doSession.id);
+    pushChange(carried, `Routes skip an asker already waiting on (${carried.todo.ref})`);
+    carried.set();
+    const before = turns.prompts.length;
+    expect(typeof (await ask(carried))).not.toBe("string");
+    expect(turns.prompts.length).toBe(before);
+
+    const off = await onAHub();
+    await docs.createDoc({ productId: off.product.id }, "Routes", "A route never closes a loop.\n", "", off.doSession.id);
+    pushChange(off, `Routes skip an asker already waiting on (${off.todo.ref})`);
+    delete process.env.AFK_HUB;
+    expect(typeof (await ask(off))).not.toBe("string");
+    expect(turns.prompts.length).toBe(before);
+
+    const app = await world();
+    await docs.createDoc({ productId: app.product.id }, "Routes", "A route never closes a loop.\n", "", app.doSession.id);
+    process.env.AFK_HUB = "1";
+    process.env.AFK_HISTORY_PLATFORM = app.product.slug!;
+    pushChange(app, `Routes skip an asker already waiting on (${app.todo.ref})`);
+    expect(typeof (await ask(app))).not.toBe("string");
+    expect(turns.prompts.length).toBe(before);
+  });
+
+  it("refuses nothing where the reading fails, or where the todo's sessions added no line", async () => {
+    const w = await onAHub();
+    await docs.createDoc({ productId: w.product.id }, "Routes", "A route never closes a loop.\nFail the reading.\n", "", w.doSession.id);
+    pushChange(w, `Routes skip an asker already waiting on (${w.todo.ref})`);
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+
+    const bare = await onAHub();
+    pushChange(bare, `The a file says a (${bare.todo.ref})`);
+    const before = turns.prompts.length;
+    expect(typeof (await ask(bare))).not.toBe("string");
+    expect(turns.prompts.length).toBe(before);
+  });
+});
+
+describe("the code-health reading, beside the scan (AFK-10365)", () => {
+  const BASE = { "a.ts": "export function a(x: number) {\n  return x;\n}\n" };
+  const BRANCHY = `export function a(x: number) {\n${Array.from({ length: 12 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n`;
+
+  it("records the reading over the branch at its head, which the round's brief carries, refusing nothing", async () => {
+    const w = await world(BASE);
+    const head = pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toBeUndefined();
+    const run = await db.branchCheckRunAt(w.product.id, "app", "code-health", head);
+    expect(run).toMatchObject({ state: "passed", landingId: null, sha: head });
+    expect(run!.output).toMatch(/^1 function and 1 file past a Code health limit, for the reviewers to weigh:\n/);
+    expect(run!.output).toContain("`a.ts:1` `a`: complexity 1 → 13");
+    // A branch's reading is no reading of main: it keeps no counts.
+    expect((await db.checkReadingsOnMain(w.product.id)).filter((r) => r.check === "code-health")).toEqual([]);
+    const brief = await briefOf(asked.verification);
+    expect(brief!.findings.codeHealth).toBe(run!.output);
+  });
+
+  it("opens the round with a notice where the reading can't run, and the brief says it ended without an answer", async () => {
+    const w = await world(BASE);
+    pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    place.readDown = true;
+    onTestFinished(() => void (place.readDown = false));
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toBe("afk's code-health reading over your branch couldn't run: the cell agent didn't answer, so this round opened unread. The lander reads your landing all the same.");
+    expect((await briefOf(asked.verification))!.findings.codeHealth).toBe("the reading gave no answer, so weigh the change's functions by eye: it couldn't run: the cell agent didn't answer");
+  });
+
+  it("opens the round with a notice once the reading outlasts the scan's bound", async () => {
+    const w = await world(BASE);
+    pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    const started = new Promise<void>((resolve) => (place.readHang = resolve));
+    onTestFinished(() => void (place.readHang = null));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const pending = ask(w);
+    await started;
+    await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
+    const hung = await pending;
+    if (typeof hung === "string") throw new Error(hung);
+    expect(hung.verification.round).toBe(1);
+    expect(hung.notice).toBe("afk's code-health reading over your branch gave no answer within 2 minutes, so this round opened unread. The lander reads your landing all the same.");
+  });
+
+  it("refuses nothing on a product whose standard has no Code health section, or names no starter version in it", async () => {
+    const bare = await world(BASE);
+    pushFiles(bare, "The a function counts", { "a.ts": BRANCHY });
+    expect(typeof (await ask(bare))).not.toBe("string");
+    const unversioned = await world(BASE);
+    await docs.createDoc({ productId: unversioned.product.id, roleJob: "tech_lead" }, "Verification standard", "# Verification standard\n\n## Code health\n\nNo version here.\n");
+    pushFiles(unversioned, "The a function counts", { "a.ts": BRANCHY });
+    expect(typeof (await ask(unversioned))).not.toBe("string");
+  });
+
+  it("reads nothing on a dev server", async () => {
+    const w = await world(BASE);
+    pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    const was = place.reads;
+    place.none = true;
+    onTestFinished(() => void (place.none = false));
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.notice).toBeUndefined();
+    expect(place.reads).toBe(was);
+  });
+});
+
+describe("an unexplained finding, before the round, where the standard has a Code health section (AFK-10366)", () => {
+  const BASE = { "a.ts": "export function a(x: number) {\n  return x;\n}\n" };
+  const BRANCHY = `export function a(x: number) {\n${Array.from({ length: 12 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n`;
+  const SPLIT = `export function a(x: number) {\n  return low(high(x));\n}\n\nfunction low(x: number) {\n${Array.from({ length: 4 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n\nfunction high(x: number) {\n${Array.from({ length: 4 }, (_, i) => `  if (x === ${i + 4}) x++;`).join("\n")}\n  return x;\n}\n`;
+  const BODY = Array.from({ length: 12 }, (_, i) => `  const v${i} = items.reduce((sum, item) => sum + item.price * ${i}, rate);`).join("\n");
+  const FIRST = `export function first(items, rate) {\n${BODY}\n  return rate;\n}\n`;
+  const SECOND = `export function second(items, rate) {\n${BODY}\n  return rate;\n}\n`;
+
+  /** A world whose product's Verification standard adopted Code health, as R6 writes it. */
+  async function adopted(files: Record<string, string>) {
+    const w = await world(files);
+    await docs.createDoc({ productId: w.product.id, roleJob: "tech_lead" }, "Verification standard", "# Verification standard\n\n## Proof\n\nProve it.\n\n## Code health\n\nAdopted from afk's starter version 1.\n");
+    return w;
+  }
+
+  it("refuses a function and a file no commit message explains, counting each kind and listing each in the plan's words, with no round; then opens one once the Do splits the function", async () => {
+    const w = await adopted(BASE);
+    const head = pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toBe(
+      [
+        `afk's code-health reading found 1 function and 1 file in this branch past a Code health limit that no commit body explains. No Verify was asked for. Split each function, or, where its shape is inherent, name it in a commit body with why, for your Verify to judge: a function by its file and name and the name of each limit it is past, in one paragraph or list item, a file by its path and the limit's name, a duplicated block by a path in its group and "duplicated lines". Push again and ask for your Verify again. The reading said:`,
+        "`a.ts`: average complexity 1.0 → 13.0 (limit 3.9)",
+        "`a.ts:1` `a`: complexity 1 → 13 (limit 8)",
+      ].join("\n"),
+    );
+    expect({ rounds: await rounds(w), asks: await db.verifyAsksOf(w.todo.id) }).toMatchObject({ rounds: 0, asks: [{ outcome: "refused", refusedBy: ["code_health"], unexplained: { functions: 1, files: 1, duplicates: 0 }, headSha: head, repoName: "app", productId: w.product.id }] });
+    // The reading is still recorded at the head the ask read.
+    expect(await db.branchCheckRunAt(w.product.id, "app", "code-health", head)).toMatchObject({ state: "passed", landingId: null });
+    pushFiles(w, "The a function splits in two", { "a.ts": SPLIT });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toBeUndefined();
+  });
+
+  it("sends a function and a file a commit message explains to the Verify, opening the round", async () => {
+    const w = await adopted(BASE);
+    pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    git(w.work, ...AUTHOR, "commit", "-q", "--allow-empty", "-m", "a.ts's a is a table of twelve cases\n\na.ts's a stays past complexity, and its average complexity is the table's.");
+    git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect((await briefOf(asked.verification))!.findings.codeHealth).toContain("`a.ts:1` `a`: complexity 1 → 13 (limit 8)");
+  });
+
+  it("refuses a duplicated block no commit message explains, and opens the round once one names a path in its group and its limit", async () => {
+    const w = await adopted({ "a.ts": FIRST });
+    pushFiles(w, "The second total joins the first", { "a.ts": FIRST + SECOND });
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toMatch(/^afk's code-health reading found 1 duplicated block in this branch past a Code health limit that no commit body explains\. /);
+    expect(refused).toMatch(/\n`a\.ts:1-\d+` repeats `a\.ts:16-\d+`, \d+ lines$/);
+    expect(await rounds(w)).toBe(0);
+    git(w.work, ...AUTHOR, "commit", "-q", "--allow-empty", "-m", "a.ts keeps its duplicated lines, two totals a generator writes");
+    git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+  });
+
+  it("refuses nothing for a file it couldn't read, and opens the round on a clean branch as before", async () => {
+    const w = await adopted(BASE);
+    pushFiles(w, "The notes gain a line", { "notes.cobol": "IDENTIFICATION DIVISION.\n", "a.ts": "export function a(x: number) {\n  return x + 1;\n}\n" });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toBeUndefined();
+  });
+
+  it("joins the refusal with the other refusals in one answer", async () => {
+    const w = await adopted(BASE);
+    pushFiles(w, "The a function counts", { "a.ts": BRANCHY, "key.txt": "LEAKME\n" });
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toContain("gitleaks found a secret");
+    expect(refused).toContain("\n\nafk's code-health reading found 1 function and 1 file");
+  });
+
+  it("opens the round with the plan's notice where the reading can't run or outlasts the bound, and reads nothing on a dev server", async () => {
+    const w = await adopted(BASE);
+    pushFiles(w, "The a function counts", { "a.ts": BRANCHY });
+    place.readDown = true;
+    const down = await ask(w);
+    place.readDown = false;
+    if (typeof down === "string") throw new Error(down);
+    expect(down.notice).toBe("afk's code-health reading over your branch couldn't run: the cell agent didn't answer, so this round opened unread. The lander reads your landing all the same.");
+
+    const hung = await adopted(BASE);
+    pushFiles(hung, "The a function counts", { "a.ts": BRANCHY });
+    const started = new Promise<void>((resolve) => (place.readHang = resolve));
+    onTestFinished(() => void (place.readHang = null));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const pending = ask(hung);
+    await started;
+    await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
+    const late = await pending;
+    if (typeof late === "string") throw new Error(late);
+    expect(late.notice).toBe("afk's code-health reading over your branch gave no answer within 2 minutes, so this round opened unread. The lander reads your landing all the same.");
+    vi.useRealTimers();
+    place.readHang = null;
+
+    const dev = await adopted(BASE);
+    pushFiles(dev, "The a function counts", { "a.ts": BRANCHY });
+    place.none = true;
+    onTestFinished(() => void (place.none = false));
+    const none = await ask(dev);
+    if (typeof none === "string") throw new Error(none);
+    expect(none.notice).toBeUndefined();
+  });
+});
+
+describe("a rise in the calls a listed test file asserts, before the round (AFK-11532)", () => {
+  const LIST = "| File | Minutes a landing | What breaks | Home |\n|---|---|---|---|\n| `a.test.ts` | 0.010 | calls (1) | *when touched* |\n";
+  // The matchers' names are joined here, so this file asserts no more calls than it did.
+  const [called, last] = ["toHaveBeen" + "CalledWith", "toHaveBeen" + "LastCalledWith"];
+  const ONE = `it("a", () => {\n  expect(f).${called}(1);\n});\n`;
+  const TWO = `${ONE}it("b", () => {\n  expect(f).${last}(2);\n});\n`;
+
+  it("refuses a rise no commit message explains, naming the file, its row and both counts, then opens the round on one that does, and the brief shows the row", async () => {
+    const w = await world({ "a.test.ts": ONE });
+    await docs.createDoc({ productId: w.product.id }, "Test shape files list", LIST);
+    pushFiles(w, "The a test reads b", { "a.test.ts": TWO });
+    const refused = await ask(w);
+    expect(refused).toMatch(/^This branch adds to the calls asserted in a file the Test shape files list names/);
+    expect(refused).toContain('- `a.test.ts`, whose row reads "calls (1)" (home "*when touched*", 0.010 minutes a landing), asserts 1 call at the merge base and 2 at the head.');
+    expect({ rounds: await rounds(w), ended: await ended(w) }).toEqual({ rounds: 0, ended: ["refused: test_shape"] });
+
+    git(w.work, ...AUTHOR, "commit", "-q", "--amend", "-m", "The a test reads b\n\nThe call in a.test.ts is the request b sends, an outcome at the edge: calls asserted 1 to 2.");
+    git(w.bare, "fetch", "-q", "--force", w.work, `+HEAD:refs/heads/s/${w.todo.ref}/a`);
+    const head = git(w.work, "rev-parse", "--short", "HEAD");
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    const brief = await briefOf(asked.verification);
+    expect(brief!.findings.testShape).toContain(`\`a.test.ts\`, whose row reads "calls (1)" (home "*when touched*", 0.010 minutes a landing), asserts 1 call at the merge base and 2 at the head, a rise commit ${head} explains as the Do's claim`);
+  });
+
+  it("reads the rows of each part whose title begins with the list's, and refuses a rise in a file only a part lists", async () => {
+    const w = await world({ "a.test.ts": ONE });
+    await docs.createDoc({ productId: w.product.id }, "Test shape files list", "The list's opening, its rows moved to a part.\n");
+    await docs.createDoc({ productId: w.product.id }, "Test shape files list: part 2", LIST);
+    pushFiles(w, "The a test reads b", { "a.test.ts": TWO });
+    expect(await ask(w)).toContain('- `a.test.ts`, whose row reads "calls (1)"');
+    expect(await ended(w)).toEqual(["refused: test_shape"]);
+  });
+
+  it("opens the round with a notice, refusing nothing, where the list can't be read", async () => {
+    const w = await world({ "a.test.ts": ONE });
+    await docs.createDoc({ productId: w.product.id }, "Test shape files list", LIST);
+    pushFiles(w, "The a test reads b", { "a.test.ts": TWO });
+    docsRead.down = true;
+    onTestFinished(() => void (docsRead.down = false));
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice).toContain("The Test shape files list over your branch couldn't be read (the store didn't answer), so this round opened without its guard on asserted calls.");
+    expect(await ended(w)).toEqual(["opened"]);
+  });
+});
+
+describe("the record of how each ask ended before its round (AFK-11277)", () => {
+  it("records an ask that opens a round once, with its product, todo, repo, head and time, and no gate or count", async () => {
+    const w = await world();
+    const head = pushFiles(w, "The a file says a", { "a.txt": "a\n" });
+    const since = Date.now() - 1;
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    const [one, ...rest] = await db.verifyAsksOf(w.todo.id);
+    expect(rest).toEqual([]);
+    expect(one).toMatchObject({ productId: w.product.id, todoId: w.todo.id, repoName: "app", headSha: head, outcome: "opened", refusedBy: [], unexplained: null });
+    expect(Date.parse(one.askedAt)).toBeGreaterThanOrEqual(since);
+  });
+
+  it("records an ask that passes every gate and opens no round by what kept it from opening", async () => {
+    const w = await world();
+    pushChange(w, "The a file says a");
+    const disputing = async (finding: string) =>
+      askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", disputes: [{ finding, why: "it holds" }] }, secretsOfBranch, codeHealthOfBranch);
+    await ask(w);
+    // A round is under way: the ask parks on it.
+    const live = await ask(w);
+    if (typeof live === "string") throw new Error(live);
+    expect(live.verification.round).toBe(1);
+    const [first] = await db.verificationsOf(w.todo.id);
+    await db.endVerification(first.id, "sent_back", [{ id: "F1", kind: "verification", severity: "major", rule: "1.1", where: "a.txt", why: "no proof", fix: "prove it" }], null);
+    expect(await disputing("F9")).toMatch(/round 1 raised no finding F9/);
+    pushChange(w, "The a file says b", { text: "b\n" });
+    const second = await ask(w);
+    if (typeof second === "string") throw new Error(second);
+    await db.endVerification(second.verification.id, "passed", [], null);
+    expect(await ask(w)).toMatch(/already passed this change in round 2/);
+    expect(await ended(w)).toEqual(["opened", "live", "unknown_finding", "opened", "passed_already"]);
+  });
+
+  it("records an ask stopped at a finding's cap as capped, and one whose ruling doesn't hold as ruling_refused", async () => {
+    const w = await world();
+    pushChange(w, "The a file says a");
+    const F1 = { id: "F1", kind: "verification", severity: "major", rule: "1.1", where: "a.txt", why: "no proof", fix: "prove it" } as const;
+    const sendBack = async () => {
+      const asked = await ask(w);
+      if (typeof asked === "string") throw new Error(asked);
+      await db.endVerification(asked.verification.id, "sent_back", [F1], null);
+    };
+    await sendBack();
+    const ruling = await askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", rulings: [{ finding: "F1", question: "Does F1 hold?" }] }, secretsOfBranch, codeHealthOfBranch);
+    expect(ruling).toMatch(/F1 hasn't been argued twice/);
+    await sendBack();
+    await sendBack();
+    expect(await ask(w)).toMatch(/Ask it up the questions chain/);
+    expect(await ended(w)).toEqual(["opened", "ruling_refused", "opened", "opened", "capped"]);
+  });
+
+  it("records an ask refused because main can't be read as refused by main unread", async () => {
+    const w = await world();
+    const head = pushChange(w, "The a file says a");
+    unread.main = true;
+    onTestFinished(() => void (unread.main = false));
+    expect(await ask(w)).toMatch(/main/);
+    expect(await ended(w)).toEqual(["refused: main_unread"]);
+    expect((await db.verifyAsksOf(w.todo.id))[0].headSha.startsWith(head)).toBe(true);
+  });
+
+  it("records nothing for an ask that never reaches the gates", async () => {
+    const w = await world();
+    expect(await ask(w)).toMatch(/there is no branch/);
+    expect(await ended(w)).toEqual([]);
+  });
+});

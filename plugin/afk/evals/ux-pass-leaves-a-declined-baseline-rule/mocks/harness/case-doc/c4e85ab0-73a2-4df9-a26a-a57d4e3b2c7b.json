@@ -1,0 +1,18 @@
+{
+  "id": "c4e85ab0-73a2-4df9-a26a-a57d4e3b2c7b",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "tech_lead",
+  "creatorSessionId": "a2c638fe-5180-4bd7-e048-e35b2c1f0a59",
+  "record": false,
+  "plan": false,
+  "title": "Quality register",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": "2026-02-10T11:04:37.512Z",
+  "content": "Dovetail's qualities, the digest's page and its build, each with its target and owner. What holds and reads each is in the tech lead's Quality reference.\n\n| # | Quality | Target | Owner |\n|---|---|---|---|\n| Q1 | Page speed | The page's first paint under 1 s at p95. | Tech lead |\n| Q2 | Build speed | A notes folder of 200 files builds in under 2 s at p95. | Tech lead |\n\ntargets: Q1 1 s p95; Q2 2 s p95; Q5 1% of a route's requests in a day\n\n**Not rows here, by pointer:** what holds and reads each row is the Quality reference; security is the Security standard; safe acts are the Ops policy.\n"
+}

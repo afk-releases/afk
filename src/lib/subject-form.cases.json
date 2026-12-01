@@ -1,0 +1,132 @@
+[
+ {
+  "subject": "Keep scripts' cut-answer cases cover a reset (AFK-8646)",
+  "label": "command",
+  "source": "refused on the hub, 19 Nov"
+ },
+ {
+  "subject": "Keep upload tests pin the drain and read their own .part (AFK-8707)",
+  "label": "command",
+  "source": "refused on the hub, 22 Nov"
+ },
+ {
+  "subject": "Pin the filer route's words and drop a refused edit_todo hint (AFK-5068)",
+  "label": "command",
+  "source": "let through on the hub, 18 Nov, and sent back by its Verify"
+ },
+ {
+  "subject": "The hub's deliverer may get persistentvolumes, by the bundle (AFK-7984)",
+  "label": "statement",
+  "source": "refused on the hub, 18 Nov"
+ },
+ {
+  "subject": "pnpm test:moved-clock runs test files with the clock moved (AFK-8074)",
+  "label": "statement",
+  "source": "refused on the hub, 20 Nov"
+ },
+ {
+  "subject": "The lander's roles take the architect's kick-off from callers (AFK-6495)",
+  "label": "statement",
+  "source": "refused on the hub, 21 Nov"
+ },
+ {
+  "subject": "One move check reads every move of code between files (AFK-5965)",
+  "label": "statement",
+  "source": "refused on the hub, 22 Nov"
+ },
+ {
+  "subject": "A keep's .part goes once its stream closes; a cut acts once (AFK-8724)",
+  "label": "statement",
+  "source": "refused on the hub, 22 Nov"
+ },
+ {
+  "subject": "read_hub_log reads afk-pg's own log, cut to named fields (AFK-8118)",
+  "label": "statement",
+  "source": "refused on the hub, 22 Nov"
+ },
+ {
+  "subject": "Closing a linked todo as won't do closes its issue upstream (AFK-9058)",
+  "label": "statement",
+  "source": "refused on the hub, 22 Nov"
+ },
+ {
+  "subject": "Regions drawn only while something holds say why reads failed (AFK-9161)",
+  "label": "statement",
+  "source": "refused on the hub, 22 Nov"
+ },
+ {
+  "subject": "A cell's check pod is handed its landing's changed paths (AFK-3257)",
+  "label": "statement",
+  "source": "refused on the hub, 23 Nov"
+ },
+ {
+  "subject": "Prepare wakes wait on the session that has the release in hand (AFK-5658)",
+  "label": "statement",
+  "source": "refused on the hub, 23 Nov"
+ },
+ {
+  "subject": "A throwaway reads the egress list before it makes a cluster (AFK-9263)",
+  "label": "statement",
+  "source": "refused on the hub, 23 Nov"
+ },
+ {
+  "subject": "Check setup runs none of a branch's own code before the guards (AFK-9306)",
+  "label": "statement",
+  "source": "refused on the hub, 23 Nov"
+ },
+ {
+  "subject": "The no-release.json test passes the process's env through (AFK-3161)",
+  "label": "statement",
+  "source": "refused on the hub, 23 Nov"
+ },
+ {
+  "subject": "Gate code the chain and pod boot read moves into leaves (AFK-8853)",
+  "label": "statement",
+  "source": "refused on the hub, 23 Nov"
+ },
+ {
+  "subject": "scripts/doc-anchors.mts lists doc comments left astray (AFK-9568)",
+  "label": "statement",
+  "source": "refused on the hub, 24 Nov"
+ },
+ {
+  "subject": "Release images upgrade Debian's packages once a UTC day (AFK-7910)",
+  "label": "statement",
+  "source": "on main, opening with a verb's bare form"
+ },
+ {
+  "subject": "Check and eval pods reach the gateway through a forwarder (AFK-9774)",
+  "label": "statement",
+  "source": "on main, opening with a verb's bare form"
+ },
+ {
+  "subject": "Landings behind a hand-back re-run only its checks (AFK-7991)",
+  "label": "statement",
+  "source": "on main, opening with a verb's bare form"
+ },
+ {
+  "subject": "Plan sends rows folded and a row's todos as it unfolds (AFK-4525)",
+  "label": "statement",
+  "source": "on main, opening with a verb's bare form"
+ },
+ {
+  "subject": "Waiting on people hint names an Accept and an install (AFK-6524)",
+  "label": "statement",
+  "source": "on main, opening with a gerund"
+ },
+ {
+  "subject": "Drop the stale lock before each run (AFK-1)",
+  "label": "command",
+  "source": "made up, a plain command"
+ },
+ {
+  "subject": "Read each check's output once and cut it (AFK-1)",
+  "label": "command",
+  "source": "made up, two commands"
+ },
+ {
+  "subject": "Let the lander retry a refused push (AFK-1)",
+  "label": "command",
+  "source": "made up, a verb that has someone else act"
+ }
+]

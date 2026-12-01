@@ -1,0 +1,134 @@
+import type { CellRegistries, EgressEntry } from "../cells/types";
+
+/**
+ * afk's base list (AFK-1000): the hosts every product's sessions, checks and
+ * builds reach through their cell's gateway, beneath the product's own.
+ *
+ * Every product's list is enforced in a cell (AFK-1008), so this is all a
+ * session reaches beyond its product's own hosts, its siblings' and research.
+ * Only research is open, and the orders tunnel this list's read-only hosts
+ * for it (`openVariant` in `orders.ts`). It is a guardrail
+ * file (`.afk/guardrails.yaml`), so a landing that changes it waits for the
+ * Security lead's verdict once afk holds guardrail changes; each product's own
+ * hosts are in afk's store (AFK-1006, `allow-list.ts`). afk's hub and git
+ * remote aren't here: a session reaches them through its cell's agent, never
+ * the gateway.
+ *
+ * A host is here only if it is a poor way to leak data (AFK-988's plan,
+ * Decided 4). One that takes writes from whoever holds credentials of their
+ * own (a git push, a package publish, an image push) is inspected, with
+ * reads alone allowed (AFK-1561): a product's sessions, checks and
+ * builds read GitHub and the registries and write to none of them. A product
+ * that has to write names the host itself, with its own rules and its
+ * credential, in place of this one. Read-only hosts and CDNs stay tunnelled.
+ * Anthropic's API isn't here: a session reaches its model through the
+ * gateway's model listener, which puts its client's own key in, so a key of
+ * a session's own reaches nothing.
+ */
+const tunnel = (...hosts: string[]): EgressEntry[] => hosts.map((host) => ({ host, mode: "tunnel" as const }));
+/** The same hosts on port 80, for a client that fetches them over plain HTTP. */
+const plainHttp = (...hosts: string[]): EgressEntry[] => hosts.map((host) => ({ host, port: 80, mode: "tunnel" as const }));
+
+/** Reads only: GET and HEAD anywhere, and the POSTs named, each a path that reads. */
+const READS = { methods: ["GET", "HEAD"] };
+const readOnly = (host: string, ...posts: string[]): EgressEntry => ({ host, mode: "inspect", rules: [READS, ...posts.map((path) => ({ methods: ["POST"], path }))] });
+const readsOnly = (...hosts: string[]): EgressEntry[] => hosts.map((host) => readOnly(host));
+
+/** A fetch or clone over git's smart HTTP; a push is `git-receive-pack`, and refused. */
+const GIT_UPLOAD_PACK = "^/[^/]+/[^/]+/git-upload-pack$";
+/** npm's and pnpm's audit, which install runs: package names and versions go to the registry, and nothing is kept for anyone to read. */
+const NPM_AUDIT = "^/-/npm/v1/security/(advisories/bulk|audits(/quick)?)$";
+
+export const BASE_LIST: EgressEntry[] = [
+  // The CLI's own traffic (AFK-990's capture), less what a routed session doesn't need and an attacker's own sign-in could write to (AFK-1561).
+  ...tunnel("statsig.anthropic.com", "downloads.claude.ai"),
+  // GitHub: clones, archives, its API and its packages, read only. Its raw content, release downloads and package blobs are served read-only.
+  readOnly("github.com", GIT_UPLOAD_PACK),
+  ...readsOnly("api.github.com", "codeload.github.com", "ghcr.io"),
+  ...tunnel("*.githubusercontent.com", "pkg-containers.githubusercontent.com"),
+  // Package registries: installs, never a publish.
+  readOnly("registry.npmjs.org", NPM_AUDIT),
+  readOnly("registry.yarnpkg.com", NPM_AUDIT),
+  ...readsOnly("crates.io", "rubygems.org"),
+  ...tunnel("pypi.org", "files.pythonhosted.org", "proxy.golang.org", "sum.golang.org", "index.rubygems.org", "static.crates.io", "index.crates.io"),
+  // Toolchains and build-time downloads. containers.dev serves the devcontainer CLI's control manifest, which a toolchain build reads.
+  ...tunnel("containers.dev", "nodejs.org", "mise.jdx.dev", "mise-versions.jdx.dev", "cdn.playwright.dev", "playwright.download.prss.microsoft.com", "registry.terraform.io", "releases.hashicorp.com"),
+  // Container images. A cell's own pulls go through its Zot's mirrors; these are for a build's own reads (a tag's digest, a devcontainer's base), never a push.
+  // Docker Hub redirects a blob read to either of its CDNs, Cloudflare's or CloudFront's (AFK-1525 met CloudFront's from Azure).
+  ...readsOnly("registry-1.docker.io", "quay.io"),
+  ...tunnel("auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com", "mcr.microsoft.com", "*.data.mcr.microsoft.com", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io"),
+  // OS packages, which toolchain builds' and checks' setup install (AFK-1457). Their mirrors also on :80, since apt's
+  // sources and older Alpine images' repositories name http, its signatures guarding what it fetches (AFK-1525).
+  ...tunnel("deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"),
+  ...plainHttp("deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"),
+  // Fonts: a design's only network (AFK-962's stills and PDFs, AFK-972's note).
+  ...tunnel("fonts.googleapis.com", "fonts.gstatic.com"),
+  // The security scanners' databases (AFK-992's pass): OSV-Scanner's, Semgrep's rules (read only: a scan's upload is a write), Trivy's database.
+  ...tunnel("api.osv.dev", "osv-vulnerabilities.storage.googleapis.com", "mirror.gcr.io"),
+  readOnly("semgrep.dev"),
+];
+
+/**
+ * The public package and image registries a cell with registries of its own
+ * reads through those instead (AFK-2149): npm's, Yarn's and PyPI's, which
+ * CodeArtifact caches, and the container registries with their CDNs, which
+ * the cell's Zot mirrors through the installation's own cache. MCR is among
+ * them though no cache serves it, so such a cell reads no MCR image at all.
+ * GitHub's code, the toolchains' downloads, OS packages, the other package
+ * registries and the scanners' databases stay.
+ */
+const PUBLIC_REGISTRIES = new Set([
+  "registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org",
+  "ghcr.io", "pkg-containers.githubusercontent.com", "registry-1.docker.io", "auth.docker.io",
+  "production.cloudflare.docker.com", "production.cloudfront.docker.com", "quay.io", "cdn01.quay.io",
+  "cdn02.quay.io", "cdn03.quay.io", "mcr.microsoft.com", "*.data.mcr.microsoft.com", "mirror.gcr.io",
+]);
+
+/**
+ * A cell's own registries as its agent said them (AFK-2149), each part held to
+ * the shape its cloud gives it, since the hub puts them in a host it sends
+ * every gateway; null where it named none or they don't parse, so the cell
+ * keeps afk's whole base list.
+ */
+export function readCellRegistries(v: unknown): CellRegistries | null {
+  if (!v || typeof v !== "object") return null;
+  const ca = (v as { codeartifact?: unknown }).codeartifact;
+  if (!ca || typeof ca !== "object") return null;
+  const { domain, owner, region, npm, pypi, assets } = ca as Record<string, unknown>;
+  const name = /^[a-z][a-z0-9-]{1,48}[a-z0-9]$/;
+  const repo = /^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$/;
+  if (typeof domain !== "string" || !name.test(domain)) return null;
+  if (typeof owner !== "string" || !/^[0-9]{12}$/.test(owner)) return null;
+  if (typeof region !== "string" || !/^[a-z]{2}(-[a-z]+)+-[0-9]$/.test(region)) return null;
+  if (typeof npm !== "string" || !repo.test(npm) || typeof pypi !== "string" || !repo.test(pypi)) return null;
+  // CodeArtifact's own forms alone (AFK-7733): its host is built from these, and its asset bucket is `assets-<account>-<region>`.
+  if (typeof assets !== "string" || !new RegExp(`^assets-[0-9]{12}-${region}$`).test(assets)) return null;
+  return { codeartifact: { domain, owner, region, npm, pypi, assets } };
+}
+
+/** A CodeArtifact domain's repositories' host, where npm and pip read it. */
+export const codeartifactHost = (d: { domain: string; owner: string; region: string }) => `${d.domain}-${d.owner}.d.codeartifact.${d.region}.amazonaws.com`;
+
+/**
+ * The base list a cell is sent (AFK-2149): afk's whole list, or, where the
+ * cell reads from registries of its own, the list without the public
+ * registries those replace, and with its CodeArtifact host, read only, where
+ * the gateway puts in the token the cell's agent trades. npm's tarballs come
+ * from the domain's own bucket in S3, by a link CodeArtifact signs, so that
+ * one bucket's host is read too, inspected with nothing put in.
+ */
+export function baseListFor(registries: CellRegistries | null | undefined): EgressEntry[] {
+  if (!registries) return BASE_LIST;
+  const ca = registries.codeartifact;
+  return [
+    ...BASE_LIST.filter((e) => !PUBLIC_REGISTRIES.has(e.host)),
+    { host: codeartifactHost(ca), mode: "inspect", rules: [READS], codeartifact: { domain: ca.domain, owner: ca.owner, region: ca.region } },
+    // Inspected, never tunnelled (AFK-7733): a tunnel checks only SNI, so a request inside it could name another bucket.
+    readOnly(`${ca.assets}.s3.${ca.region}.amazonaws.com`),
+  ];
+}
+
+/** The base list as the allow-list card and list_egress show it, for the cell named: a host on 443 bare, on any other port host:port, each once. */
+export function baseHostsShown(registries: CellRegistries | null = null): string[] {
+  return [...new Set(baseListFor(registries).map((e) => (e.port && e.port !== 443 ? `${e.host}:${e.port}` : e.host)))];
+}

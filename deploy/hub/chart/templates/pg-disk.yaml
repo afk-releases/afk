@@ -1,0 +1,165 @@
+{{- if not .Values.down }}
+# How full afk-pg's disks and OpenBao's raft disk are (AFK-2740, AFK-9854),
+# for afk's server, which reads it into the `hub_pg_disk` alert.
+# CloudNativePG's pods take no sidecar and its exporter says nothing of the
+# filesystem, so this reader asks the kubelet, whose volume stats are what
+# `df` says of each claim. It lists afk-pg's pods in this namespace, gets
+# openbao-0 in namespace openbao, reads /stats/summary from each one's node
+# at port 10250 (verified against the cluster's CA, whose signer issues
+# AKS's kubelet serving certificates), and answers GET with each afk-pg
+# instance's data and WAL claims' and openbao-0's data claim's used,
+# available and capacity bytes, and nothing else it read. Each part that
+# fails says why in its place, so one can't silence the other.
+#
+# Its rights: list pods here and get pod openbao-0 in openbao (the Roles
+# below), and get nodes/stats, a ClusterRole and binding the cluster-base bundle makes
+# (deploy/cluster-base/pg-disk-reader.yaml), since the hub's deliverer holds
+# no nodes/stats to grant. nodes/stats covers every pod's figures on every
+# node, so it lives in a pod of its own rather than in afk's server, only
+# afk's server reaches it, and it reaches only the API server and the
+# kubelets (network-policy.yaml). Until the bundle carries the
+# binding the kubelet answers 403, and the alert reads the reader's silence.
+{{- $reader := .Values.postgres.diskReader | default dict }}
+{{- if ne $reader.enabled false }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-pg-disk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-pg-disk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: afk-pg-disk
+  template:
+    metadata:
+      labels:
+        app: afk-pg-disk
+        {{- include "afk-hub.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: afk-pg-disk
+      priorityClassName: afk-platform
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: reader
+          image: {{ $reader.image | default .Values.zot.diskImage }}
+          env:
+            - { name: PG_CLUSTER, value: afk-pg }
+            - { name: OPENBAO_NAMESPACE, value: openbao }
+            - { name: OPENBAO_POD, value: openbao-0 }
+          command:
+            - node
+            - -e
+            - |
+              const fs = require("node:fs");
+              const https = require("node:https");
+              const SA = "/var/run/secrets/kubernetes.io/serviceaccount";
+              const ns = fs.readFileSync(`${SA}/namespace`, "utf8").trim();
+              // The token rotates, so it is read at each request, as is the CA.
+              const get = (host, port, path) => new Promise((resolve, reject) => {
+                const req = https.request({
+                  host, port, path, method: "GET", timeout: 10000,
+                  ca: fs.readFileSync(`${SA}/ca.crt`),
+                  headers: { authorization: `Bearer ${fs.readFileSync(`${SA}/token`, "utf8").trim()}`, accept: "application/json" },
+                }, (res) => {
+                  let body = "";
+                  res.setEncoding("utf8");
+                  res.on("data", (c) => { body += c; });
+                  res.on("end", () => {
+                    if (res.statusCode !== 200) return reject(new Error(`${host}:${port}${path.split("?")[0]} answered ${res.statusCode}`));
+                    try { resolve(JSON.parse(body)); } catch { reject(new Error(`${host}:${port}${path.split("?")[0]} answered no JSON`)); }
+                  });
+                });
+                req.on("timeout", () => req.destroy(new Error(`${host}:${port} timed out`)));
+                req.on("error", reject);
+                req.end();
+              });
+              const volume = (stats, namespace, claim) => {
+                const v = ((stats && stats.volume) || []).find((x) => x.pvcRef && x.pvcRef.namespace === namespace && x.pvcRef.name === claim);
+                return v ? { usedBytes: v.usedBytes, availableBytes: v.availableBytes, capacityBytes: v.capacityBytes } : null;
+              };
+              const podStats = (summary, namespace, name) =>
+                (summary.pods || []).find((x) => x.podRef && x.podRef.namespace === namespace && x.podRef.name === name);
+              async function pg(summary) {
+                const list = await get(process.env.KUBERNETES_SERVICE_HOST, process.env.KUBERNETES_SERVICE_PORT,
+                  `/api/v1/namespaces/${ns}/pods?labelSelector=${encodeURIComponent(`cnpg.io/cluster=${process.env.PG_CLUSTER}`)}`);
+                const pods = list.items.filter((p) => p.status && p.status.phase === "Running" && p.status.hostIP);
+                const instances = [];
+                for (const host of [...new Set(pods.map((p) => p.status.hostIP))]) {
+                  const stats = await summary(host);
+                  for (const p of pods.filter((x) => x.status.hostIP === host)) {
+                    const name = p.metadata.name;
+                    // CloudNativePG names an instance's claims after it: <instance> and <instance>-wal.
+                    const s = podStats(stats, ns, name);
+                    instances.push({ name, data: volume(s, ns, name), wal: volume(s, ns, `${name}-wal`) });
+                  }
+                }
+                return instances;
+              }
+              // OpenBao's chart names its pod's raft claim after its volumeClaimTemplate, data-<pod>.
+              async function openbao(summary) {
+                const bns = process.env.OPENBAO_NAMESPACE, name = process.env.OPENBAO_POD;
+                const p = await get(process.env.KUBERNETES_SERVICE_HOST, process.env.KUBERNETES_SERVICE_PORT, `/api/v1/namespaces/${bns}/pods/${name}`);
+                if (!p.status || !p.status.hostIP) throw new Error(`${bns}/${name} is on no node`);
+                const data = volume(podStats(await summary(p.status.hostIP), bns, name), bns, `data-${name}`);
+                if (!data) throw new Error(`the kubelet on ${p.status.hostIP} named no data-${name} for ${bns}/${name}`);
+                return { name, data };
+              }
+              async function read() {
+                const summaries = new Map();
+                const summary = (host) => {
+                  if (!summaries.has(host)) summaries.set(host, get(host, 10250, "/stats/summary"));
+                  return summaries.get(host);
+                };
+                const [instances, bao] = await Promise.allSettled([pg(summary), openbao(summary)]);
+                for (const r of [instances, bao]) if (r.status === "rejected") console.error(`afk-pg-disk: ${r.reason.message}`);
+                return {
+                  ok: instances.status === "fulfilled" || bao.status === "fulfilled",
+                  body: {
+                    ...(instances.status === "fulfilled" ? { instances: instances.value } : { error: instances.reason.message }),
+                    openbao: bao.status === "fulfilled" ? bao.value : { error: bao.reason.message },
+                  },
+                };
+              }
+              require("node:http").createServer((req, res) => {
+                if (req.method !== "GET") { res.writeHead(405).end(); return; }
+                read().then(({ ok, body }) => {
+                  res.writeHead(ok ? 200 : 502, { "content-type": "application/json" });
+                  res.end(JSON.stringify(body));
+                }, (e) => {
+                  console.error(`afk-pg-disk: ${e.message}`);
+                  res.writeHead(502, { "content-type": "application/json" });
+                  res.end(JSON.stringify({ error: e.message }));
+                });
+              }).listen(5001);
+          ports:
+            - { name: disk, containerPort: 5001 }
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 1m, memory: 32Mi }
+            limits: { memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-pg-disk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: afk-pg-disk
+  ports:
+    - { name: disk, port: 5001, targetPort: disk }
+{{- end }}
+{{- end }}

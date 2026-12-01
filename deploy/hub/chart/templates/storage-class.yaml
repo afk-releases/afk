@@ -1,0 +1,39 @@
+{{- if not .Values.down }}
+{{- if include "afk-hub.aws" . }}
+{{- with .Values.aws.ebsKmsKeyId }}
+# Disks under the installation's own key on EKS (AFK-2143): EBS gp3, encrypted
+# under the bootstrap's KMS key for disks.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3-cmk
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+  kmsKeyId: {{ . | quote }}
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+{{- end }}
+{{- else }}
+{{- with .Values.diskEncryptionSetId }}
+# Disks under the installation's own key (AFK-1063): Azure's managed-csi, with
+# the bootstrap's disk encryption set.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: managed-csi-cmk
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: StandardSSD_LRS
+  diskEncryptionSetID: {{ . | quote }}
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+{{- end }}
+
+{{- end }}
+{{- end }}

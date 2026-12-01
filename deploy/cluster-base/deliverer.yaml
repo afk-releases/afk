@@ -1,0 +1,47 @@
+# The hub's own `hub-bundle` delivery (AFK-1932): who it acts as when afk
+# delivers this bundle from inside the cluster, with no person's login.
+# afk's helm target runs install.sh as a Job in this namespace, as this
+# service account, and evaluates and verifies as the same account: on a
+# token the hub's server mints at each use where hub.env says
+# AFK_DELIVERERS_MINTED=true (AFK-2443), or else through the kubeconfig
+# deploy/hub/deliverer-kubeconfig.sh assembles from its token (a delivery
+# secret of the board's, never a session's). The bundle installs
+# CRDs, webhooks, ClusterRoles and operators across the cluster, so it is
+# cluster-admin. Its namespace is its own, so the `hub` deliverer (the hub
+# chart's templates/deliverer.yaml) can't run a Job as it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-deliver-bundle
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-deliver-bundle
+  namespace: afk-deliver-bundle
+---
+# Its token, for the delivery secret's kubeconfig, left out where hub.env
+# says AFK_DELIVERER_TOKENS=false (AFK-2443). Rotated by hand, as the
+# Ops policy has it (AFK-2197): the person replaces this Secret with
+# kubectl, waits for the cluster to fill in its token, runs
+# deploy/hub/deliverer-kubeconfig.sh and pastes the kubeconfig again. A
+# delivery of its own target can't remake it, since that delivery is
+# evaluated with the token that went with the Secret.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: afk-deliver-bundle-token
+  namespace: afk-deliver-bundle
+  annotations:
+    kubernetes.io/service-account.name: afk-deliver-bundle
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-deliver-bundle
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-bundle, namespace: afk-deliver-bundle }

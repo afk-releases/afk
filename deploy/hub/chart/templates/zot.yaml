@@ -1,0 +1,283 @@
+{{- if not .Values.down }}
+# The platform Zot (AFK-810): the hub's own images, and from AFK-811 the
+# runner and the default toolchain, which cells' Zots pull from it.
+#
+# Every node pulls the hub's images from it at its fixed ClusterIP, which
+# the zone's zot record names, over TLS with a certificate cert-manager issued
+# for that name, so containerd needs no exception. The door routes its pull
+# side alone (GET and HEAD on /v2/, machines hostname, AFK-811) for cells'
+# Zots. Every writer pushes through `kubectl port-forward svc/zot`, which
+# needs the cluster's own Entra-gated API (deploy/hub/image.sh,
+# deploy/cell/publish.sh, zot_forward.py, src/lib/delivery/release-copy.ts),
+# so write is anonymous in Zot itself.
+#
+# What keeps writes to those (AFK-8361) is Zot's gate. Zot listens on
+# 127.0.0.1:5002 alone, so nothing outside its pod reaches it, a host process
+# on its own node included, which Cilium lets reach any port of a pod there.
+# The gate is Zot's port 5000, with zot-tls: a port-forward enters the pod
+# from loopback, and only a connection whose own address is loopback passes
+# whole. Any other source, a node pulling or the door, gets GET and HEAD on
+# /v2 and under /v2/, as the door's route, and 405 for anything else. So
+# network-policy.yaml admits the nodes on 5000, and a node only reads. The
+# gate runs zot.diskImage, an upstream image pinned by digest, never one
+# from this Zot, so the pod starts on a node that has pulled nothing yet.
+#
+# Retention (AFK-1817): a release is about 3.7 GB across its five images, and
+# every hub delivery copies one in, so afk/ keeps only its newest
+# `zot.keepReleases` tags: the release the hub names and those before it to
+# roll back to. A copy that failed before helm applied counts as a push too,
+# so the count is more than a cell's. Cells keep their own few and sync
+# afk/ from here on demand. The cell chart's versions (afk/charts/) are
+# small and all kept, for any cell still on an older one, and so is the
+# agent's image each one names (afk/agent, AFK-4677). A pruned manifest
+# goes once it is `zot.untaggedDelay` old. Zot applies the first policy
+# whose repositories match.
+#
+# How full its disk is (AFK-1817) is a sidecar's to say: Zot's own image has
+# no shell. It mounts the volume read-only and answers GET on `disk` with
+# what `df` says of the volume, as JSON, for afk's server (network-policy.yaml) and
+# for publish-release.py's fit check, through a port-forward.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: zot-tls
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  secretName: zot-tls
+  dnsNames: [{{ .Values.hostnames.zot | quote }}]
+  issuerRef: { kind: ClusterIssuer, name: {{ .Values.certIssuer }} }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-config
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+data:
+  config.json: |
+    {
+      "distSpecVersion": "1.1.1",
+      "storage": {
+        "rootDirectory": "/var/lib/registry",
+        "dedupe": true,
+        "gc": true,
+        "gcDelay": "1h",
+        "gcInterval": "1h",
+        "retention": {
+          "delay": {{ .Values.zot.untaggedDelay | quote }},
+          "policies": [
+            {
+              "repositories": ["afk/charts/**", "afk/agent"],
+              "deleteReferrers": true,
+              "deleteUntagged": true,
+              "keepTags": [{ "patterns": [".*"] }]
+            },
+            {
+              "repositories": ["**"],
+              "deleteReferrers": true,
+              "deleteUntagged": true,
+              {{- /* Release tags, and cosign's signatures beside them (sha256-<hex>.sig, AFK-1874), counted apart, so signatures never push a release out. */}}
+              "keepTags": [
+                { "patterns": ["^(.{0,3}|.*[^g]|.*[^i]g|.*[^s]ig|.*[^.]sig)$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} },
+                { "patterns": ["^sha256-[0-9a-f]{64}\\.sig$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} }
+              ]
+            }
+          ]
+        }
+      },
+      "http": {
+        "address": "127.0.0.1",
+        "port": "5002",
+        "accessControl": {
+          "repositories": {
+            "**": { "anonymousPolicy": ["read", "create", "update"] }
+          }
+        }
+      },
+      "log": { "level": "info" }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-data
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.zot.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.zot.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zot
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: zot
+  template:
+    metadata:
+      labels:
+        app: zot
+        {{- include "afk-hub.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ .Values.zot | toJson | sha256sum }}
+    spec:
+      priorityClassName: afk-platform
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: zot
+          image: {{ .Values.zot.image }}
+          args: [serve, /etc/zot/config.json]
+          volumeMounts:
+            - { name: config, mountPath: /etc/zot/config.json, subPath: config.json }
+            - { name: data, mountPath: /var/lib/registry }
+          securityContext: {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          # Through the gate: the kubelet probes the pod's address, never
+          # loopback, so a read through the gate is how it sees Zot answer.
+          # By number: the kubelet looks a named port up only among this
+          # container's own ports, and `registry` is the gate's (AFK-8519).
+          readinessProbe:
+            httpGet: { port: 5000, path: /v2/, scheme: HTTPS }
+          # A minute's grace, so the gate restarting never restarts Zot in
+          # the middle of a release copy.
+          livenessProbe:
+            httpGet: { port: 5000, path: /v2/, scheme: HTTPS }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: {{ .Values.zot.memory.zot.limit }} }
+            limits: { memory: {{ .Values.zot.memory.zot.limit }} }
+        - name: gate
+          image: {{ .Values.zot.diskImage }}
+          command:
+            - node
+            - -e
+            - |
+              const fs = require("node:fs"), http = require("node:http"), https = require("node:https"), { pipeline } = require("node:stream");
+              const TLS = "/etc/zot/tls";
+              // Hop-by-hop headers stay on their own hop; every other header passes, Host and Range included.
+              const HOP = new Set(["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te", "trailer", "expect"]);
+              const pass = (raw) => raw.flatMap((v, i) => (i % 2 || HOP.has(v.toLowerCase()) ? [] : [v, raw[i + 1]]));
+              // The socket's own address, never a header: a port-forward comes from loopback.
+              const loopback = (a = "") => a.startsWith("127.") || a.startsWith("::ffff:127.") || a === "::1";
+              const reads = (req) => (req.method === "GET" || req.method === "HEAD") && /^\/v2(\/|\?|$)/.test(req.url);
+              const pair = () => ({ cert: fs.readFileSync(`${TLS}/tls.crt`), key: fs.readFileSync(`${TLS}/tls.key`) });
+              let now = pair();
+              // No cap on a request's total time: a layer of hundreds of MB streams through here, as through the door's route.
+              const server = https.createServer({ ...now, requestTimeout: 0 }, (req, res) => {
+                if (!loopback(req.socket.remoteAddress) && !reads(req)) {
+                  res.writeHead(405, { allow: "GET, HEAD" }).end();
+                  return;
+                }
+                const up = http.request({ host: "127.0.0.1", port: 5002, method: req.method, path: req.url, headers: pass(req.rawHeaders) }, (r) => {
+                  res.writeHead(r.statusCode, r.statusMessage, pass(r.rawHeaders));
+                  // Zot breaking off after its headers breaks the answer here too, never ends it cleanly or leaves it open.
+                  pipeline(r, res, (err) => err && res.destroy(err));
+                });
+                up.on("error", () => (res.headersSent ? res.destroy() : res.writeHead(502).end()));
+                // And a writer breaking off mid-push breaks it off at Zot.
+                req.on("error", () => up.destroy());
+                req.on("close", () => req.complete || up.destroy());
+                res.on("close", () => up.destroy());
+                req.pipe(up);
+              });
+              server.listen(5000);
+              // cert-manager renews zot-tls in place, and nothing restarts the pod for it.
+              setInterval(() => {
+                try {
+                  const next = pair();
+                  if (!next.cert.equals(now.cert) || !next.key.equals(now.key)) server.setSecureContext((now = next));
+                } catch {}
+              }, 60_000);
+          ports:
+            - { name: registry, containerPort: 5000 }
+          volumeMounts:
+            - { name: tls, mountPath: /etc/zot/tls, readOnly: true }
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          # Zot's probes read through it, so a gate that isn't answering
+          # takes Zot out of its Service, as Zot not answering would.
+          resources:
+            requests: { cpu: 10m, memory: {{ .Values.zot.memory.gate.limit }} }
+            limits: { memory: {{ .Values.zot.memory.gate.limit }} }
+        - name: disk
+          image: {{ .Values.zot.diskImage }}
+          command:
+            - node
+            - -e
+            - |
+              // df's own figures: statfs's bsize isn't the unit its blocks count in on every filesystem.
+              const { execFileSync } = require("node:child_process");
+              require("node:http").createServer((req, res) => {
+                if (req.method !== "GET") { res.writeHead(405).end(); return; }
+                try {
+                  const [size, used, available] = execFileSync("df", ["-Pk", "/var/lib/registry"], { encoding: "utf8" })
+                    .trim().split("\n").at(-1).trim().split(/\s+/).slice(1, 4).map((k) => Number(k) * 1024);
+                  if (![size, used, available].every(Number.isFinite)) throw new Error("df");
+                  res.writeHead(200, { "content-type": "application/json" });
+                  res.end(JSON.stringify({ sizeBytes: size, usedBytes: used, availableBytes: available }));
+                } catch { res.writeHead(500).end(); }
+              }).listen(5001);
+          ports:
+            - { name: disk, containerPort: 5001 }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/registry, readOnly: true }
+          securityContext:
+            readOnlyRootFilesystem: true
+            {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          # No probe: a sidecar that isn't answering must never take Zot out
+          # of its Service, which nodes pull from.
+          resources:
+            requests: { cpu: 1m, memory: {{ .Values.zot.memory.disk.limit }} }
+            limits: { memory: {{ .Values.zot.memory.disk.limit }} }
+      volumes:
+        - name: config
+          configMap: { name: zot-config }
+        - name: tls
+          secret: { secretName: zot-tls }
+        - name: data
+          persistentVolumeClaim: { claimName: zot-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.zot.clusterIP }}
+  clusterIP: {{ . }}
+  {{- end }}
+  selector:
+    app: zot
+  ports:
+    - { name: https, port: 443, targetPort: registry }
+---
+# The disk sidecar's own Service, apart from zot's: the door and nodes reach
+# zot's 443, its gate, alone, and this answers only afk's server (network-policy.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot-disk
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  selector:
+    app: zot
+  ports:
+    - { name: disk, port: 5001, targetPort: disk }
+{{- end }}

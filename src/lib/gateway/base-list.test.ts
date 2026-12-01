@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import { BASE_LIST, baseHostsShown, baseListFor } from "./base-list";
+import type { CellRegistries } from "../cells/types";
+import { openVariant, researchVariant } from "./orders";
+
+const modeOf = (host: string, port = 443) => BASE_LIST.find((e) => e.host === host && (e.port ?? 443) === port)?.mode;
+
+describe("afk's base list", () => {
+  it("tunnels both of Docker Hub's blob CDNs, since a blob read is redirected to either (AFK-1525)", () => {
+    expect(modeOf("production.cloudflare.docker.com")).toBe("tunnel");
+    expect(modeOf("production.cloudfront.docker.com")).toBe("tunnel");
+  });
+
+  it("tunnels containers.dev, whose control manifest a toolchain build's devcontainer CLI reads (AFK-1525)", () => {
+    expect(modeOf("containers.dev")).toBe("tunnel");
+  });
+
+  it("tunnels the OS mirrors on :80 as well as :443, since apt fetches over plain HTTP (AFK-1525)", () => {
+    for (const host of ["deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"]) {
+      expect(modeOf(host)).toBe("tunnel");
+      expect(modeOf(host, 80)).toBe("tunnel");
+    }
+  });
+
+  it("names each host and port once", () => {
+    const keys = BASE_LIST.map((e) => `${e.host}:${e.port ?? 443}`);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("is shown host by host, each once, with :80 named apart (AFK-1525)", () => {
+    const shown = baseHostsShown();
+    expect(new Set(shown).size).toBe(shown.length);
+    expect(shown).toEqual(expect.arrayContaining(["deb.debian.org", "deb.debian.org:80", "github.com"]));
+    expect(shown).toHaveLength(BASE_LIST.length);
+  });
+});
+
+describe("afk's base list on a cell with registries of its own (AFK-2149)", () => {
+  const registries: CellRegistries = { codeartifact: { domain: "afk-test-cell", owner: "444455556666", region: "eu-west-2", npm: "npm", pypi: "pypi", assets: "assets-111122223333-eu-west-2" } };
+  const list = baseListFor(registries);
+  const hosts = new Set(list.map((e) => e.host));
+
+  it("names no public package or image registry, MCR included", () => {
+    for (const host of ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "ghcr.io", "registry-1.docker.io", "auth.docker.io", "quay.io", "mcr.microsoft.com", "*.data.mcr.microsoft.com", "mirror.gcr.io"]) {
+      expect(hosts.has(host), host).toBe(false);
+    }
+  });
+
+  it("reads the domain's repositories, the token put in, and fetches npm's tarballs from the domain's own bucket", () => {
+    expect(list.find((e) => e.codeartifact)).toEqual({
+      host: "afk-test-cell-444455556666.d.codeartifact.eu-west-2.amazonaws.com",
+      mode: "inspect",
+      rules: [{ methods: ["GET", "HEAD"] }],
+      codeartifact: { domain: "afk-test-cell", owner: "444455556666", region: "eu-west-2" },
+    });
+    expect(list.find((e) => e.host === "assets-111122223333-eu-west-2.s3.eu-west-2.amazonaws.com")).toEqual({ host: "assets-111122223333-eu-west-2.s3.eu-west-2.amazonaws.com", mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] });
+  });
+
+  it("keeps GitHub's code, the toolchains' downloads and the OS mirrors", () => {
+    for (const host of ["github.com", "api.github.com", "nodejs.org", "mise.jdx.dev", "deb.debian.org", "crates.io", "proxy.golang.org"]) expect(hosts.has(host), host).toBe(true);
+  });
+
+  it("leaves research the registry and its bucket inspected, opening only afk's own read-only hosts", () => {
+    const research = openVariant(researchVariant("p1", []), list);
+    const of = (host: string) => research.entries.filter((e) => e.host === host);
+    expect(of("afk-test-cell-444455556666.d.codeartifact.eu-west-2.amazonaws.com")).toEqual([]);
+    expect(of("assets-111122223333-eu-west-2.s3.eu-west-2.amazonaws.com")).toEqual([]);
+    expect(of("github.com")).toEqual([{ host: "github.com", mode: "tunnel" }]);
+  });
+
+  it("is afk's whole list on a cell with none, and shown as the cell is sent it", () => {
+    expect(baseListFor(null)).toBe(BASE_LIST);
+    expect(baseHostsShown(registries)).toContain("afk-test-cell-444455556666.d.codeartifact.eu-west-2.amazonaws.com");
+    expect(baseHostsShown(registries)).not.toContain("registry.npmjs.org");
+  });
+});

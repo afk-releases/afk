@@ -1,0 +1,67 @@
+# An example AFK's hub (AFK-810): afk/deploy/hub/install.sh hub installs the
+# afk-hub chart with these. Every value here is a placeholder: the tenant and
+# identities come from the bootstrap root's outputs, the sign-in app's client
+# id from the hub root's sign_in_client_id, and the digests from
+# afk/deploy/hub/image.sh, afk/deploy/cell/package.sh and platform-images.sh.
+name: example
+
+hostnames:
+  board: afk.example.com
+  machines: machines.afk.example.com
+  designs: designs.afk.example.com
+  join: join.afk.example.com
+  issuer: issuer.afk.example.com
+  zot: zot.afk.example.com
+
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000  # afk/hub:<commit>
+
+identityProvider:
+  issuer: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0
+  jwksUri: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/discovery/v2.0/keys
+  clientId: 00000000-0000-0000-0000-000000000000  # sign_in_client_id
+  # Entra: a person is their object id, and their groups are app roles.
+  subjectClaim: oid
+  groupsClaim: roles
+
+# Who holds Admin at All clients, by the identity provider's subject.
+admins:
+  - label: admin@example.com
+    subject: 00000000-0000-0000-0000-000000000000
+
+machinesCA:
+  commonName: afk example hub machines CA
+
+backup:
+  destinationPath: https://afkexamplebackups.blob.core.windows.net/pgbackups
+  serverName: example-hub
+  clientId: 00000000-0000-0000-0000-000000000000  # the bootstrap's pg-backup identity
+
+zot:
+  clusterIP: 10.0.200.10
+
+# The afk-cell chart its cells run (AFK-811): afk/deploy/cell/package.sh's
+# version and sha256, published by afk/deploy/cell/publish.sh hub, and the
+# agent's own image it was packaged with (AFK_AGENT_IMAGE, AFK-7337): built
+# from afk/cell-agent/Dockerfile into the hub's Zot as afk/agent, by tag and
+# digest. A chart naming no image runs no agent.
+cells:
+  chart:
+    version: 0.1.0
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    agentImage: afk/agent:000000000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  # What its cells' sessions run (AFK-639): afk/deploy/cell/platform-images.sh's
+  # tags, in each cell's Zot.
+  sessions:
+    runner: afk/runner:<commit>
+    builder: afk/builder:<commit>
+    toolchain:
+      image: afk/default:<commit>
+      uid: 1000
+      gid: 1000
+      path: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# The Claude accounts its sessions spawn with (AFK-639): each a <slug>.token,
+# put there with afk/deploy/hub/put-claude-account.sh hub <slug>.
+server:
+  claudeAccountsSecret: afk-hub-claude-accounts

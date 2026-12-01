@@ -1,0 +1,67 @@
+# Step ② (AFK-2149): every pod's image on a registry the installation's own
+# pull-through cache serves is pulled through that cache instead, so no node
+# pulls from a public registry. cluster-base's install.sh and the cell base
+# apply it first, before any chart, where hub.env or cell.env names
+# AFK_IMAGE_MIRROR (the account's ECR registry host, aws-registries'
+# `registry` output): {{mirror}} is that host. Each registry is kept under the
+# prefix aws-registries gives it, and a Docker Hub name is normalised as
+# Docker reads it (`node` is docker.io/library/node), so a pinned digest
+# stays what it was: the cache serves the same manifest. An image on any
+# other host, the cache's own and EKS's add-ons' among them, is left alone.
+#
+# Not in a cell's clients' namespaces: there the cell's own admission
+# policies hold every image to its Zot, which mirrors these registries
+# through the same cache (zot.mirrors).
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: afk-image-mirror
+spec:
+  # A pod that can't be rewritten isn't made: it would pull from a public
+  # registry.
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - { key: afk.dev-squad.com/client, operator: DoesNotExist }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [pods]
+        operations: [CREATE]
+  variables:
+    - name: cached
+      expression: >-
+        {"docker.io": "docker-hub", "index.docker.io": "docker-hub", "registry-1.docker.io": "docker-hub",
+        "ghcr.io": "github", "quay.io": "quay", "registry.k8s.io": "kubernetes", "public.ecr.aws": "ecr-public"}
+    # Each container's and init container's name and image through the
+    # cache, for those on a cached registry: the image as Docker reads it
+    # (its first part a host where it has a dot, a port or is localhost,
+    # else Docker Hub's), then its registry's prefix, and library/ before a
+    # bare Docker Hub name.
+    - name: containers
+      expression: >-
+        object.spec.containers.map(c, [string(c.name), c.image.contains("/") && (c.image.split("/")[0].contains(".") || c.image.split("/")[0].contains(":") || c.image.split("/")[0] == "localhost") ? string(c.image) : "docker.io/" + c.image])
+        .filter(p, p[1].split("/")[0] in variables.cached)
+        .map(p, [string(p[0]), "{{mirror}}/" + string(variables.cached[p[1].split("/")[0]]) + "/" + (variables.cached[p[1].split("/")[0]] == "docker-hub" && !p[1].substring(p[1].split("/")[0].size() + 1).split("@")[0].contains("/") ? "library/" : "") + p[1].substring(p[1].split("/")[0].size() + 1)])
+    - name: initContainers
+      expression: >-
+        !has(object.spec.initContainers) ? [] : object.spec.initContainers.map(c, [string(c.name), c.image.contains("/") && (c.image.split("/")[0].contains(".") || c.image.split("/")[0].contains(":") || c.image.split("/")[0] == "localhost") ? string(c.image) : "docker.io/" + c.image])
+        .filter(p, p[1].split("/")[0] in variables.cached)
+        .map(p, [string(p[0]), "{{mirror}}/" + string(variables.cached[p[1].split("/")[0]]) + "/" + (variables.cached[p[1].split("/")[0]] == "docker-hub" && !p[1].substring(p[1].split("/")[0].size() + 1).split("@")[0].contains("/") ? "library/" : "") + p[1].substring(p[1].split("/")[0].size() + 1)])
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{
+            containers: variables.containers.map(p, Object.spec.containers{name: p[0], image: p[1]}),
+            initContainers: variables.initContainers.map(p, Object.spec.initContainers{name: p[0], image: p[1]})
+          }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: afk-image-mirror
+spec:
+  policyName: afk-image-mirror

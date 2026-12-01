@@ -1,0 +1,75 @@
+# afk's journeys (AFK-1850): each journey's ref, as add_journey minted it, and
+# the test that plays it. The record (title, roles, why, state) is afk's, in
+# the store; this file holds only how the test runs. Main's copy gates
+# (doc ".afk/journeys.yaml: how a repo runs its product's journeys").
+# How a replay reaches afk (AFK-3636, AFK-3703): e2e/playwright.config.ts
+# reads E2E_BASE_URL, and a cell's replay serves afk at the release's commit
+# with copy:'s command. E2E_SERVE_WITHIN has the copy read its pod every 5
+# minutes and stop where afk doesn't answer within 40, so the replay prints
+# the copy's log and readings while its pod still runs (e2e/copy-watch.sh,
+# AFK-4890). The copy builds under webpack, as the lander's e2e check does,
+# not with Turbopack as afk ships: replays built with Turbopack at 8g froze
+# their whole pod within the check's first 5 minutes, every clock in it
+# silent until the pod's deadline (AFK-4890, 5 Nov 2026), where Turbopack's
+# builds peak at 7.0 to 8.6 GiB and webpack's at about 5.2 GB. AFK-4392
+# serves a replay from the release's own images instead.
+# cpu: is a copy replay's pod's, in place of `e2e`'s 1250m (AFK-6039): a
+# round on staging serves no copy and asks `e2e`'s own, but for a journey
+# marked replay: copy, whose attempt serves one (AFK-10901), so a copy
+# replay reads it, as does the environments pool's replay hold-back where a
+# chain replays on copies or a journey is so marked (replayNeedOf). The
+# copy's server, the scripted sessions it starts and Chromium share it, and
+# step 1 of AFK-3530 read about 3.9 s at 1 CPU, 3.0 s at 1.25 and 1.95 s at
+# 2, against Q2's 2 s. A replay is a record run, so it runs on Dev Squad's
+# cell's own pool (celldevsquad, D4ps_v6, about 3.36 CPUs free on an empty
+# node), never the checks pool: at 2500m, with its 50m hand-back and 500m
+# compose containers, it asks 3.05 CPUs, which an empty node holds.
+# room_waits: is where a staging place says which of the sessions a test
+# started waited for room (AFK-8193): a round's pod reads it once the test's
+# step fails, and an attempt whose sessions waited ends lost rather than
+# refusing the candidate. It is the staging place's, and no journey's.
+room_waits: /api/sessions/room-waits
+base_url: E2E_BASE_URL
+copy:
+  run: E2E_HOME=$(mktemp -d) E2E_SERVE_WITHIN=2400 sh e2e/serve.sh "$PORT"
+  health: /api/version
+  memory: 8g
+  cpu: 2500m
+journeys:
+  # An idea explored and filed as a todo (AFK-1859).
+  AFK-3530:
+    test:
+      file: e2e/explore.spec.ts
+      name: an idea explored and filed as a todo
+    fast: e2e
+    slow: corepack pnpm e2e e2e/explore.spec.ts
+    surfaces:
+      - kind: browser
+        name: Desk
+    # The steps whose time is the scripted exploration's, not afk's: a
+    # replay judges every other step against Q2 (AFK-4637).
+    waiting:
+      - The exploration asks a question
+      - The exploration asks whether to file it
+      - The exploration files a todo
+  # An Admin approves a click op, signs in on afk's browser, hands back and
+  # sees it done (AFK-10221). Staging serves no stand-in and its Proof
+  # session can't vote on Approve, so its rounds replay it on a copy at the
+  # candidate's commit, which serves both (AFK-10901).
+  AFK-10217:
+    test:
+      file: e2e/click-op.spec.ts
+      name: a click op approved, signed in and done
+    fast: e2e
+    slow: corepack pnpm e2e e2e/click-op.spec.ts
+    surfaces:
+      - kind: browser
+        name: Desk
+    replay: copy
+    # Every step after Approve waits on the click op's session and its
+    # browser, which the pane relays: their time is the session's, not afk's.
+    waiting:
+      - afk's browser opens the stand-in's sign-in in the pane
+      - The Admin takes control and signs in on afk's browser
+      - The Admin hands back
+      - afk does it, a line and a still per press

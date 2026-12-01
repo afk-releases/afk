@@ -1,0 +1,79 @@
+# The fixture board's store (AFK-1210): one plain Postgres, since a virtual
+# cluster has no CloudNativePG, and nothing here is kept beyond its disk.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-integration-pg-init
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+data:
+  schema.sql: |
+    CREATE SCHEMA IF NOT EXISTS {{ .Values.postgres.schema }} AUTHORIZATION afk;
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: afk-integration-pg
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  serviceName: afk-integration-pg
+  replicas: 1
+  selector:
+    matchLabels: { app: afk-integration-pg }
+  template:
+    metadata:
+      labels:
+        app: afk-integration-pg
+        {{- include "afk-integration.labels" . | nindent 8 }}
+      {{- if include "afk-integration.throwaway" . }}
+      # Its data is on the node: the autoscaler never drains it away.
+      annotations: { cluster-autoscaler.kubernetes.io/safe-to-evict: "false" }
+      {{- end }}
+    spec:
+      securityContext:
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          env:
+            - { name: POSTGRES_USER, value: afk }
+            - { name: POSTGRES_DB, value: {{ .Values.postgres.database | quote }} }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: afk-integration-pg, key: password } } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - { name: pg, containerPort: 5432 }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, afk, -d, {{ .Values.postgres.database | quote }}] }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi{{ if include "afk-integration.throwaway" . }}, ephemeral-storage: {{ .Values.throwaway.postgres }}{{ end }} }
+            limits: { memory: 1Gi }
+      volumes:
+        - name: init
+          configMap: { name: afk-integration-pg-init }
+        {{- if include "afk-integration.throwaway" . }}
+        # A Do's throwaway environment keeps its store on the node (AFK-8179), gone with the copy.
+        - name: data
+          emptyDir: { sizeLimit: {{ .Values.throwaway.postgres }} }
+        {{- end }}
+  {{- if not (include "afk-integration.throwaway" .) }}
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: {{ .Values.server.storageClass }}
+        resources: { requests: { storage: {{ .Values.postgres.storage }} } }
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-integration-pg
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-integration-pg }
+  ports:
+    - { name: pg, port: 5432, targetPort: pg }

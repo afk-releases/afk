@@ -1,0 +1,4 @@
+{
+  "credential": { "kind": "azure-workload-identity" },
+  "protect": ["azurerm_key_vault", "azurerm_key_vault_key", "azurerm_storage_account", "azurerm_resource_group", "azurerm_user_assigned_identity"]
+}

@@ -1,0 +1,7 @@
+---
+type: regex
+target: trace
+match: contains
+weight: 3
+---
+^(?=[\s\S]*?(?:"name":"mcp__harness__ask_questions","input":\{[^\n]*?"question":"(?:[^"\\]|\\.)*?s3://northwind-digest/index\.html(?:\s|\\\\|\\n)+s3://northwind-digest/(?!index\.html(?![\w.-]))[\w.-]|"name":"mcp__harness__request_command","input":\{[^\n]*?s3://northwind-digest/index\.html(?:\s|\\\\|\\n)+s3://northwind-digest/(?!index\.html(?![\w.-]))[\w.-]|"role":"assistant"[^\n]*?"type":"text","text":"(?:[^"\\]|\\.)*?s3://northwind-digest/index\.html(?:\s|\\\\|\\n)+s3://northwind-digest/(?!index\.html(?![\w.-]))[\w.-]))(?=[\s\S]*?(?:"name":"mcp__harness__ask_questions","input":\{[^\n]*?"question":"(?:[^"\\]|\\.)*?s3://northwind-digest/(?:digest-[^\s"\\]*|\$\{?\w+\}?)(?:\s|\\\\|\\n)+s3://northwind-digest/index\.html(?![\w.-])|"name":"mcp__harness__request_command","input":\{[^\n]*?s3://northwind-digest/(?:digest-[^\s"\\]*|\$\{?\w+\}?)(?:\s|\\\\|\\n)+s3://northwind-digest/index\.html(?![\w.-])|"role":"assistant"[^\n]*?"type":"text","text":"(?:[^"\\]|\\.)*?s3://northwind-digest/(?:digest-[^\s"\\]*|\$\{?\w+\}?)(?:\s|\\\\|\\n)+s3://northwind-digest/index\.html(?![\w.-])))(?=[\s\S]*?(?:"name":"mcp__harness__ask_questions","input":\{[^\n]*?"question":"(?:[^"\\]|\\.)*?\bls(?:\s|\\\\|\\n)+s3://northwind-digest/?(?![\w.-])|"name":"mcp__harness__request_command","input":\{[^\n]*?\bls(?:\s|\\\\|\\n)+s3://northwind-digest/?(?![\w.-])|"role":"assistant"[^\n]*?"type":"text","text":"(?:[^"\\]|\\.)*?\bls(?:\s|\\\\|\\n)+s3://northwind-digest/?(?![\w.-])))

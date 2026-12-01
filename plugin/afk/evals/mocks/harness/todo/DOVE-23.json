@@ -1,0 +1,11 @@
+{
+  "ref": "DOVE-23",
+  "id": "8b75cbee-c30a-4d41-9e9f-a07c35b8d169",
+  "title": "Separate the digest's sections with a rule",
+  "state": "open",
+  "outcome": null,
+  "body": "Proved on: production · window: the next weekly release\n\nA printed digest runs one note straight into the next, and a reader loses where one ends.\nPut a horizontal rule (`<hr>`) between each pair of consecutive sections in `digest()`.",
+  "creator": "human",
+  "acceptance": "1. An `<hr>` separates each pair of consecutive sections, and none comes before the first or after the last.\n2. The table of contents, the sections themselves and the footer are unchanged.\nSetup: none — the digest is built from the two notes in `notes/`.\nJourney: a reader opens the digest and sees a rule between the two notes.",
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

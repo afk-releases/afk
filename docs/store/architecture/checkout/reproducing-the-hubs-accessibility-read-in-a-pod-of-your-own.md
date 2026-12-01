@@ -1,0 +1,58 @@
+<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "Reproducing the hub's accessibility read in a pod of your own" (14ff7ea1-bf54-4dc7-8052-86d3a5ef0307); change it there. -->
+
+# Reproducing the hub's accessibility read in a pod of your own
+
+The hub reads each install in a seeded copy whose own accessibility clock reads it, from a reader process of its own beside the copy's server since AFK-9229 ([Accessibility checks (Q8)](../accessibility-checks-q8.md), *On a hub, in a seeded copy*). A session can serve the same copy in its own pod and let it read itself, to see what the hub's read saw, or bisect a read that fails.
+
+## What it needs
+
+- **Room to build afk.** Read `/sys/fs/cgroup/memory.max` and `cpu.max` first. A build peaked at 4.3 GiB beside the session, and the copy's server at 1.7 GiB resident with its headless shells at 1.5 GiB (22 Nov 2026). So a pod on the workshop pool, at 57 GiB, does, and a Do's 4.5 GiB admission size doesn't ([Cloning and running a checkout of your own](cloning-and-running-a-checkout-of-your-own.md) says which pods get which). One CPU is enough: a build took 123 to 282 s and a full-size seed 86 s.
+- **pnpm and npx, in a pod with node alone.** An exploration's pod on 26 Nov 2026 had `node` but no `npm`, `npx`, `pnpm` or `corepack`. `mise exec pnpm@<package.json's version> -- pnpm …` fetched pnpm in 3 s, into `/opt/mise/x64/installs/pnpm/<version>/pnpm`. `e2e/serve.sh` calls `npx next build`, so put a directory first on `PATH` holding that pnpm and an `npx` script running `exec pnpm exec "$@"`.
+- **node-pty's binary, for `next build`.** `next.config.ts` refuses to build where node-pty has neither a prebuild for the platform (none for linux-x64) nor `build/Release`. An install with `--ignore-scripts` compiles nothing, and `pnpm rebuild node-pty` needs node-gyp, which such a pod lacks. For a copy that only draws pages, an empty `node_modules/node-pty/build/Release/` with a placeholder file lets the build through; that copy can open no terminal.
+- **Playwright's headless shell.** `PLAYWRIGHT_BROWSERS_PATH=$AFK_SCRATCH/pw-browsers node_modules/.bin/playwright install chromium-headless-shell` fetches it through the gateway. As the pod's non-root user it needs a wrapper that adds `--no-sandbox`, since `readPages` adds it only as root: `exec <path>/chrome-headless-shell-linux64/chrome-headless-shell --no-sandbox "$@"`.
+
+## Serving the copy and letting it read itself
+
+```sh
+C=$AFK_SCRATCH/afk-<sha>; git clone <afk's remote> "$C" && cd "$C" && git checkout <sha>
+pnpm install --frozen-lockfile --prefer-offline
+H=$AFK_SCRATCH/home-<sha>; mkdir -p "$H"   # an empty one for every run: serve.sh seeds it afresh
+env -u CLAUDECODE -u AI_AGENT -u AFK_URL -u AFK_SESSION_ID -u AFK_SIM_SET \
+  AFK_STILLS_BROWSER=<the wrapper> AFK_A11Y_REPORT="$H/a11y.json" E2E_HOME="$H" E2E_SEED=tier \
+  sh e2e/serve.sh <a port of your own> > "$H/serve.log" 2>&1 &
+```
+
+- Unset every `CLAUDE_CODE_*` variable as well as the two above, or `next build` stops at its end. `E2E_REUSE_BUILD=1` serves the last build again, for the same commit only.
+- With `AFK_STILLS_BROWSER` and `AFK_A11Y_REPORT` set, the copy's own clock starts reading 2 minutes after boot, in legs of 5 minutes. It logs `a11y-check: accessibility check of e2e: read N of M place(s), K left for the next leg` after each leg, and writes the whole read to `$AFK_A11Y_REPORT` once it stands. Without them it records `no browser` and reads nothing.
+- To see what holds the server's thread during the read, serve with `NODE_OPTIONS=--inspect=127.0.0.1:<a port of your own>` (the build sets its own, so only the seed and the server take it), and take a profile over the inspector's websocket: `Profiler.enable`, `Profiler.start`, then `Profiler.stop` minutes later. The bundle writes no source maps, so name a frame by the webpack module its column sits in (the `,<id>:(a,b,c)=>{` before it) and the strings inside that module. On 23 Nov 2026 the copy of AFK-9229's branch spent 61% of 180 s of its thread in `projection.ts`, the schedule's sliced projection, and 10% in GC, with 0.5% idle. The cause was the copy's pool: a copy has no token file for its Default Claude account, so within a second of boot the account reads `credentialUnreadable`, and its pool is held for good. Until AFK-9701 the projection still took that member's weekly resets as moments to look again, and stepped hour by hour to its 200,000-step guard, 8 to 34 s each. Since AFK-9701 a member held by its credential or provider names no moment (`runPool.events`), and a copy of that branch spent 0.5% of its thread in the projection over the same read, 61% idle. To see what a slow projection was given, write its input out with `v8.serialize` (leaving out each pool's `clock`, a function) and run `projectCell` on it in a script of your own.
+- To see where the walk is, read the browser's open pages: its profile, `/tmp/afk-stills-*`, holds `DevToolsActivePort`, and `curl --noproxy '*' http://127.0.0.1:<that port>/json/list` lists them. A healthy walk holds two pages, the two tabs, and the reader's process (`scripts/a11y-read.mts`) is the browser's parent, a child of the server. Since AFK-9229 a place past `PAGE_MS` has its target closed, so copies of one place beside each other, or pages left at `about:blank`, are a leak: on 23 Nov 2026 main dedc0dd7a's browser held five pages, three of them blank. Each page's `performance` entries, read over its own websocket with `Runtime.evaluate`, say what it still waits for.
+
+## The copy's own clock, never a script, for what the hub saw
+
+Until AFK-9229, a script that called `readPages` from a process of its own read the same copy faster than the copy's clock did, since the clock's reader ran on the server's thread: every request a page made waited, paused by `Fetch.enable`, until the reader's handler continued it behind the server's own work, on PGlite every statement included. On 22 Nov 2026 the copy of 8400df0 read 160 places of 40 pages in 8 minutes from a script, with none failed, while its own clock read 0 of 325 in two legs. Since AFK-9229 the clock runs its reader in a process of its own too (`a11y-reader.ts`), so the two read alike, but the clock is still what the hub runs: its legs, its tries and its report. So reproduce a hub read with the copy's own clock, and use a script to measure what a page draws.
+
+## Reading every place from a script
+
+Where the hub's read left places unread, a script can read every place of a copy for what its pages draw. It needs the places' ids, which only the store gives, and PGlite opens in one process at a time, so take them before the server holds the board. On 22 Nov 2026 the UX manager (AFK-9260) did this at main 87a09c22a, on one CPU:
+
+1. **Seed first**, with the server's own home and board: `AFK_HOME=$H/home HARNESS_DB=pglite:$H/board AFK_TIER_PORT=<port> AFK_TIER=1 AFK_REAL_BOARD=false node --no-wasm-code-gc --import tsx scripts/seed-tier.mts`, with the same variables unset as above. It took 106 s.
+2. **Take the places** in a script run the same way: `listProducts` (`src/lib/store/bound/products.ts`), `afkOf` (`src/lib/route-timings.ts`), `sharedInbox` (`src/lib/inbox.ts`, named by file, since `src/lib/inbox/` is a directory too), then `boardThingsOf`, `pagesOf` and `placesAt` from `src/lib/a11y-check.ts`, as `platformWorld` does. It gave 84 pages and 325 places, as the hub's read of the same seed.
+3. **Serve** with `E2E_HOME=$H E2E_SEED=tier sh e2e/serve.sh <port>` and no `AFK_STILLS_BROWSER`, so the copy reads nothing itself. The seed logs `keeping the board` and leaves it as it was, so the places' ids hold. The build took about 4 minutes.
+4. **Read** in a script calling `readPages(origin, places, <the wrapper>, { walkMs: 3 * 60 * 60_000 })`: all 325 places in 19 minutes, none failed.
+5. **Look at each place it names** before calling it a defect: a still at that width (`@playwright/test` from the clone, its `executablePath` the headless shell, `chromiumSandbox: false`), and the ancestors' `position` beside their `overflow`. Explorations' drill-in was named cut off by boxes its `fixed` layer escapes, and its still showed every control whole (AFK-9001); since afk 1fe0668 the walk reads only the boxes on a control's chain of containing blocks.
+
+Words a place draws from the seed can be shorter than the real board's, such as the seed's refs (AFKT-1) against afk's (AFK-9260). From the `hub` delivery that carried AFK-10685's change at 03:30 UTC on 27 Nov 2026, the seed gives four places the real board's longest words: the stand-in's oldest epic is created by an exploration named in 161 characters, and a 65-character unbroken word is in the titles its oldest todo (the oldest design's owner), the oldest Still's todo and one of Fixture API's *Asked of them* rows draw. With AFK-10684's fix reverted, a read of that seed named `overflow-320` at 320 at all four places, and none with it in place (26 Nov 2026). Every other place still draws the seed's own words. Set the longest words in the page before measuring a box they size: the gauge on a session's page was cut off by 1px with the seed's ref and 16px with afk's (AFK-9279).
+
+**Reading with the real board's words** (AFK-10661, 26 Nov 2026). Between the seed and the serve, a tsx script that opens the board with `pgliteDriver(<board dir>)` from `src/lib/store/driver.ts` can rewrite the seed's words in schema `afk`. AFK-10661 set titles and names to the real board's 95th-percentile lengths, put a 65-character path at the head of every todo and session title, and gave each epic a creating session (until the `hub` delivery that carried AFK-10685's change at 03:30 UTC on 27 Nov 2026 the seed's epics had none, so an epic's page drew no *Created by* line; from it the oldest has one). Copy the board directory first: a SELECT run while the server held the board, and then the server's stop, left a board PGlite could no longer open. The seed logs `keeping the board` at the serve, so the places' ids hold.
+
+**Unset the pod's proxy for the reader.** In a cell pod, `HTTPS_PROXY` and `HTTP_PROXY` send the headless shell's requests for `127.0.0.1` to the gateway. With them set, a read of 170 places returned in under a minute with no findings, nothing unsettled and nothing failed, so it reads as clean. Run the reader under `env -u HTTPS_PROXY -u HTTP_PROXY -u https_proxy -u http_proxy`.
+
+**`overflow-320` at another width.** `WIDTHS` in `src/lib/a11y-check.ts` decides which rules each width reads, and 390 reads no overflow. To read it there, edit `WIDTHS` in your own clone; the script's `readPages` reads that clone. `findingsOf` keeps three samples; raise its `slice` there to see more.
+
+## Stopping a copy
+
+`e2e/serve.sh` execs the server, which names itself `next-server`, and its browser is its child. Stop a copy by its port: `ss -ltnp` names the pid that listens on it. TERM that pid and its children, then KILL what is left. Never by the board's directory: PGlite holds no file open between statements, so `lsof +D <board>` finds nothing. A stop that way on 22 Nov 2026 left three copies running beside a fourth, and voided two steps of a bisect.
+
+## Bisecting a read
+
+A step is a checkout, an install, a build, a seed and about two minutes of the read: some 9 minutes on one CPU. Two minutes in, the browser's open pages tell a good commit from a bad one, without waiting for the leg's line: a good one is 30 or more places along, and a bad one still holds the first four pages, Overview, Activity, the Inbox and Explorations, with retries beside them. Run one step at a time, and check `ss -ltnp` holds no other copy before each.

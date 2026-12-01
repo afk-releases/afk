@@ -1,0 +1,48 @@
+import { makeDecks } from "../decks";
+import { connection } from "./connection";
+
+/** `makeDecks` over the platform's one connection, built once in a bundle (AFK-5228). Only the store's bindings import it. */
+export const decksArea = makeDecks(connection.db);
+
+export const {
+  demoCuesFor,
+  recordSlideClip,
+  slideClipFile,
+  clipsDueForRetention,
+  markClipDeleted,
+  lastUserAnswerAt,
+  getDeck,
+  getSlide,
+  currentDeckForProduct,
+  listDecksForProduct,
+  createDeck,
+  listSlidesForDeck,
+  deckSummariesFor,
+  addSlide,
+  placeInSitting,
+  markSittingBriefed,
+  reachSittingEnd,
+  markSlideAsked,
+  editSlide,
+  answerSlide,
+  answerOpenSlide,
+  withdrawSlide,
+  orderDeck,
+  holdCurrentDeck,
+  hasHeldDeck,
+  previousAssembledDeck,
+  settleAssemblyOnRest,
+  finishAssembly,
+  assembledAwaitingCompact,
+  settleAssemblyBySlides,
+  joinAssembly,
+  failAssembly,
+  markDeckAnnounced,
+  demoCueForProduct,
+  holdCurrentDeckIfAttended,
+  deckAttended,
+  hasSatDeck,
+  roadmapReachedUser,
+  addDeckFeedback,
+  listDeckFeedback,
+} = decksArea;

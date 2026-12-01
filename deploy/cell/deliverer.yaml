@@ -1,0 +1,51 @@
+# The cell fence targets' deliverer (AFK-3584): who afk's delivery code acts
+# as when it delivers a cell's fence and values (install.sh, by its fence
+# target), with no person's login. One per cluster, whatever cells it holds:
+# in a hub's cluster deploy/cluster-base/install.sh applies this, and in a
+# cluster of cells alone the person who installs the cell applies it once
+# with kubectl. The board evaluates, applies and verifies in its own process:
+# in a hub's cluster whose hub.env says AFK_DELIVERERS_MINTED=true, on a
+# token the hub's server mints at each use (AFK-2443); elsewhere through the
+# kubeconfig deliverer-kubeconfig.sh assembles from its token (a delivery
+# secret of the board's, never a session's), since the hub has no identity
+# on another cluster to mint with.
+#
+# The fence makes ClusterRoles, their bindings, admission policies and
+# PriorityClasses, and a role that grants what it doesn't hold needs
+# `escalate` and `bind`, which reach as far as cluster-admin. So it is
+# cluster-admin, and the installation's Ops policy fences it. Its namespace
+# is its own, so no cell's agent, which reads Secrets in its cell's
+# namespace, reaches its token.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-deliver-cell
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-deliver-cell
+  namespace: afk-deliver-cell
+---
+# Its token, for the delivery secret's kubeconfig, left out in a hub's
+# cluster whose hub.env says AFK_DELIVERER_TOKENS=false (AFK-2443). Nothing
+# remakes a deleted token Secret on its own: rotate it by replacing this
+# Secret by hand, then paste the kubeconfig again.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: afk-deliver-cell-token
+  namespace: afk-deliver-cell
+  annotations:
+    kubernetes.io/service-account.name: afk-deliver-cell
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-deliver-cell
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-cell, namespace: afk-deliver-cell }

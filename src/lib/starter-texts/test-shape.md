@@ -1,0 +1,19 @@
+**Test shape** (starter version 3)
+
+A test pays for what it reaches. These rules keep the suite quick and cheap as the product grows, without making change dear.
+
+**Measures.** These rules serve two measures, which the codebase pass reads and this product's Quality register targets: the share of the suite's time that the median landing's change reaches through imports, and the share of the suite's time spent loading modules. Beside them stand the check times the register sets. Rules 2 to 4 keep the first small, since a test that goes through a stand-in reaches only the logic it tests. Rules 4 and 6 keep the second small, since a test loads only what it needs.
+
+**Edges.** An edge is anything a test pays to reach: time (a database, git, a build), scarce hardware (a Mac, a simulator, a device), money (a paid API, a cloud account) or flakiness (the network, a real clock). This product's edges are those its architecture's views mark, each with the seam in front of it and where the edge's own tests run.
+
+1. While the product is small and changing, test through its real edges.
+2. Put a narrow seam in front of each edge from the start: an interface holding only the reads and writes the code needs.
+3. Test logic through a stand-in for the seam. Prove the edge's own side once, against the real edge, covering what the stand-ins assume.
+4. Push a test down to its seam only once that seam has stopped moving, meaning its interface hasn't changed for four weeks. Until then, make the test's fixtures cheaper, such as a prepared state restored per test rather than built per test. Where a file's time goes to reaching the real edge rather than to its fixtures, make the edge cheaper to reach while it stays real, such as starting the many processes its code starts from a small process of its own rather than from the large one that runs the tests. A cheaper way that starts processes of its own names in its proof what they add to the check's memory peak, against the room the check keeps.
+5. Assert on outcomes, not on the calls a stand-in received.
+6. A test that needs an expensive edge runs where the edge is, and holds only what needs it. Logic that runs on a Mac only because its file imports a macOS framework is split out.
+7. New tests follow these rules, whatever the file around them does. A file on the list of files not yet meeting them is never made worse.
+8. No gate is cut to save cost. Capacity is added instead.
+9. When a measure misses its target, the tech lead decides for each test file that dominates it, from a split of the file's time by cause: between what it sends its edges, its fixtures, the processes it starts and the modules it loads. Push it down where the seam behind it has stopped moving; otherwise make its fixtures cheaper, make its edge cheaper to reach while it stays real, or narrow what it loads. What a file reaches doesn't say where its time goes, so a todo filed for a file asks for that split first and names its fix from it.
+
+**Files not yet meeting these rules** are listed in this product's list, each with its cost per landing, and its todo or *when touched*.

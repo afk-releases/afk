@@ -1,0 +1,26 @@
+# A cell's node fence (AFK-5552): nothing a pod sends reaches its own node.
+# The VPC CNI's network policy agent always lets a pod and its own node talk,
+# so that the kubelet's probes work, and so no NetworkPolicy closes the
+# kubelet or any other port on the node to the pods it runs. Here a new
+# connection that comes in from a pod's veth (eni*, or vlan* for a pod with a
+# security group of its own) to any of the node's own addresses is dropped,
+# matched by `fib daddr type local`, so an address the node gains later is
+# covered too. Only the Pod Identity agent is reached, which the cell's parts
+# take their roles from. Replies to the kubelet's probes are established, and
+# pass.
+table inet afk_node_fence {}
+delete table inet afk_node_fence
+table inet afk_node_fence {
+  chain from_pods {
+    ct state established,related accept
+    ip daddr 169.254.170.23 tcp dport 80 accept
+    ip6 daddr fd00:ec2::23 tcp dport 80 accept
+    fib daddr type local counter drop
+  }
+
+  chain input {
+    type filter hook input priority filter - 10; policy accept;
+    iifname "eni*" jump from_pods
+    iifname "vlan*" jump from_pods
+  }
+}

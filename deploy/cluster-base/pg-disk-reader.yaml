@@ -1,0 +1,24 @@
+# The hub's afk-pg disk reader's one right beyond its namespace (AFK-2740):
+# get on nodes/stats, the kubelet's /stats/summary, where the claims afk-pg
+# runs on say how full they are. The reader is the hub chart's
+# (templates/pg-disk.yaml, service account afk-pg-disk in the hub's
+# namespace, afk) and answers only afk-pg's own claims. It is here rather
+# than in the chart because RBAC lets nobody grant what they don't hold, and
+# the hub's deliverer holds no nodes/stats. Never nodes/proxy, which reaches
+# the kubelet's exec and logs too.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-pg-disk
+rules:
+  - apiGroups: [""]
+    resources: [nodes/stats]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-pg-disk
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-pg-disk }
+subjects:
+  - { kind: ServiceAccount, name: afk-pg-disk, namespace: afk }

@@ -1,0 +1,401 @@
+{{- if not .Values.down }}
+{{- with .Values.server.homeSnapshots }}{{ if .enabled }}
+# afk-home's snapshots (AFK-4954). afk-pg and OpenBao have backups of their
+# own; afk-home (afk's git remote with every session's branch, the CLI's
+# transcripts, clips, stills and /data/secrets) is kept by CSI
+# VolumeSnapshots of its claim, made here and nowhere by hand:
+#   - afk-home-snapshot, daily: takes a snapshot, waits for it to be ready,
+#     and deletes this chart's snapshots older than keepDays, never the newest
+#     ready one. Its class's deletionPolicy deletes the cloud's snapshot too.
+#   - afk-home-restore-claim, weekly: makes the claim afk-home-restore-check
+#     from the newest ready snapshot, waits for the check below to end, copies
+#     its counts into its own termination message, which restore-drill.sh
+#     reads from its pod's status, and deletes the claim. It may make a claim
+#     and read pods, never start one.
+#   - afk-home-restore-check, at the same time: mounts that claim read-only,
+#     with no token and no network, counts the git repos, transcripts, clips
+#     and stills on it, never reading a file, and writes the counts as its
+#     termination message. Its Job goes 10 minutes after it ends, since
+#     pvc-protection keeps the claim while even a finished pod names it.
+# A snapshot holds /data/secrets as the disk does, so making a disk from one
+# is no more than mounting afk-home: the hub's deliverer and cluster admins,
+# and the claim maker above, whose claim only the check's pod mounts (the
+# Security lead's ruling on AFK-4954).
+{{- $claim := ternary $.Values.server.sharedHome.claim "afk-home" (and (gt (int $.Values.server.replicas) 1) (eq $.Values.server.sharedHome.mode "nfs")) }}
+{{- $image := $.Values.zot.diskImage }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-home-snapshot
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-home-restore-claim
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+---
+# The check's own account, bound to nothing, and its token never mounted.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-home-restore-check
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The scripts' shared start: the API server, as the pod's own account.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-home-snapshots
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+data:
+  kube.js: |
+    const fs = require("node:fs");
+    const https = require("node:https");
+    const SA = "/var/run/secrets/kubernetes.io/serviceaccount";
+    const ns = fs.readFileSync(`${SA}/namespace`, "utf8").trim();
+    // The token rotates, so it is read at each request, as is the CA.
+    const kube = (method, path, body) => new Promise((resolve, reject) => {
+      const data = body === undefined ? undefined : JSON.stringify(body);
+      const req = https.request({
+        host: process.env.KUBERNETES_SERVICE_HOST, port: process.env.KUBERNETES_SERVICE_PORT, path, method, timeout: 30000,
+        ca: fs.readFileSync(`${SA}/ca.crt`),
+        headers: {
+          authorization: `Bearer ${fs.readFileSync(`${SA}/token`, "utf8").trim()}`, accept: "application/json",
+          ...(data ? { "content-type": "application/json" } : {}),
+        },
+      }, (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (c) => { text += c; });
+        res.on("end", () => {
+          if (res.statusCode === 404 && method !== "POST") return resolve(null);
+          if (res.statusCode < 200 || res.statusCode > 299) return reject(new Error(`${method} ${path.split("?")[0]} answered ${res.statusCode}: ${text.slice(0, 300)}`));
+          try { resolve(JSON.parse(text)); } catch { reject(new Error(`${method} ${path.split("?")[0]} answered no JSON`)); }
+        });
+      });
+      req.on("timeout", () => req.destroy(new Error(`${method} ${path.split("?")[0]} timed out`)));
+      req.on("error", reject);
+      req.end(data);
+    });
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const SNAPSHOTS = `/apis/snapshot.storage.k8s.io/v1/namespaces/${ns}/volumesnapshots`;
+    const LABEL = "afk.dev/home-snapshot";
+    const ours = async () => ((await kube("GET", `${SNAPSHOTS}?labelSelector=${encodeURIComponent(`${LABEL}=${process.env.CLAIM}`)}`)).items || [])
+      .sort((a, b) => Date.parse(a.metadata.creationTimestamp) - Date.parse(b.metadata.creationTimestamp));
+    const ready = (s) => s.status && s.status.readyToUse === true;
+    // Its last word, also as its termination message, which a pod's status keeps.
+    const done = (line, code) => {
+      console.log(line);
+      try { fs.writeFileSync("/dev/termination-log", line); } catch {}
+      process.exit(code);
+    };
+    module.exports = { kube, ns, sleep, SNAPSHOTS, LABEL, ours, ready, done };
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: afk-home-snapshot
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ .schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: afk-home-snapshot
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: afk-home-snapshot
+            {{- include "afk-hub.labels" $ | nindent 12 }}
+        spec:
+          serviceAccountName: afk-home-snapshot
+          priorityClassName: afk-platform
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: snapshot
+              image: {{ $image }}
+              env:
+                - { name: CLAIM, value: {{ $claim }} }
+                - { name: CLASS, value: {{ required "server.homeSnapshots.className is required" .className | quote }} }
+                - { name: KEEP_DAYS, value: {{ int .keepDays | quote }} }
+              command:
+                - node
+                - -e
+                - |
+                  const { kube, sleep, SNAPSHOTS, LABEL, ours, ready, done } = require("/scripts/kube.js");
+                  (async () => {
+                    const claim = process.env.CLAIM;
+                    const name = `${claim}-${new Date().toISOString().replace(/[-:]/g, "").slice(0, 13).toLowerCase()}`;
+                    await kube("POST", SNAPSHOTS, {
+                      apiVersion: "snapshot.storage.k8s.io/v1", kind: "VolumeSnapshot",
+                      metadata: { name, labels: { [LABEL]: claim } },
+                      spec: { volumeSnapshotClassName: process.env.CLASS, source: { persistentVolumeClaimName: claim } },
+                    });
+                    let snap = null;
+                    for (let i = 0; i < 180; i++) {
+                      snap = await kube("GET", `${SNAPSHOTS}/${name}`);
+                      if (snap && ready(snap)) break;
+                      if (snap && snap.status && snap.status.error) done(`afk-home-snapshot: ${name} failed: ${snap.status.error.message}`, 1);
+                      await sleep(10000);
+                    }
+                    if (!snap || !ready(snap)) done(`afk-home-snapshot: ${name} wasn't ready within 30 minutes`, 1);
+                    // Older than keepDays goes, never the newest ready one.
+                    const keepFrom = Date.now() - Number(process.env.KEEP_DAYS) * 86400000;
+                    const all = await ours();
+                    const newest = all.filter(ready).pop();
+                    const gone = all.filter((s) => s !== newest && s.metadata.name !== name && Date.parse(s.metadata.creationTimestamp) < keepFrom);
+                    for (const s of gone) await kube("DELETE", `${SNAPSHOTS}/${s.metadata.name}`);
+                    done(`afk-home-snapshot: ${name} ready (${snap.status.restoreSize}); ${all.length - gone.length} kept, ${gone.length} over ${process.env.KEEP_DAYS} days deleted`, 0);
+                  })().catch((e) => done(`afk-home-snapshot: ${e.message}`, 1));
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+              securityContext:
+                readOnlyRootFilesystem: true
+                {{- include "afk-hub.containerSecurity" $ | nindent 16 }}
+              resources:
+                requests: { cpu: 10m, memory: 128Mi }
+                limits: { memory: 128Mi }
+          volumes:
+            - name: scripts
+              configMap: { name: afk-home-snapshots }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: afk-home-restore-claim
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ .checkSchedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: afk-home-restore-claim
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 10800
+      template:
+        metadata:
+          labels:
+            app: afk-home-restore-claim
+            {{- include "afk-hub.labels" $ | nindent 12 }}
+        spec:
+          serviceAccountName: afk-home-restore-claim
+          priorityClassName: afk-platform
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: claim
+              image: {{ $image }}
+              env:
+                - { name: CLAIM, value: {{ $claim }} }
+              command:
+                - node
+                - -e
+                - |
+                  const { kube, ns, sleep, ours, ready, done } = require("/scripts/kube.js");
+                  const CLAIMS = `/api/v1/namespaces/${ns}/persistentvolumeclaims`;
+                  const SCRATCH = "afk-home-restore-check";
+                  // pvc-protection holds the delete while a pod names the claim, so
+                  // this outlasts the check Job's 10 minutes, and says whether it went.
+                  const gone = async () => {
+                    await kube("DELETE", `${CLAIMS}/${SCRATCH}`);
+                    for (let i = 0; i < 240; i++) {
+                      if (!await kube("GET", `${CLAIMS}/${SCRATCH}`)) return true;
+                      await sleep(5000);
+                    }
+                    return false;
+                  };
+                  (async () => {
+                    const started = Date.now();
+                    const snap = (await ours()).filter(ready).pop();
+                    if (!snap) done("afk-home-restore-claim: no ready snapshot of afk-home", 1);
+                    const source = await kube("GET", `${CLAIMS}/${process.env.CLAIM}`);
+                    if (!source) done(`afk-home-restore-claim: no claim ${process.env.CLAIM}`, 1);
+                    // One left by a run that was killed goes first.
+                    if (!await gone()) done(`afk-home-restore-claim: an earlier ${SCRATCH} is still there after 20 minutes`, 1);
+                    await kube("POST", CLAIMS, {
+                      apiVersion: "v1", kind: "PersistentVolumeClaim",
+                      metadata: { name: SCRATCH, labels: { app: SCRATCH }, annotations: { "afk.dev/from-snapshot": snap.metadata.name } },
+                      spec: {
+                        accessModes: ["ReadWriteOnce"], storageClassName: source.spec.storageClassName,
+                        resources: { requests: { storage: snap.status.restoreSize } },
+                        dataSource: { apiGroup: "snapshot.storage.k8s.io", kind: "VolumeSnapshot", name: snap.metadata.name },
+                      },
+                    });
+                    console.log(`afk-home-restore-claim: ${SCRATCH} made from ${snap.metadata.name}`);
+                    // The check's Job of this run: made since a few minutes before this one.
+                    let job = null;
+                    for (let i = 0; i < 900 && !job; i++) {
+                      const jobs = (await kube("GET", `/apis/batch/v1/namespaces/${ns}/jobs?labelSelector=${encodeURIComponent(`app=${SCRATCH}`)}`)).items || [];
+                      job = jobs.find((j) => Date.parse(j.metadata.creationTimestamp) > started - 600000
+                        && (j.status.conditions || []).some((c) => (c.type === "Complete" || c.type === "Failed") && c.status === "True"));
+                      if (!job) await sleep(8000);
+                    }
+                    // Its counts, before its Job goes and takes its pod.
+                    const pods = job ? (await kube("GET", `/api/v1/namespaces/${ns}/pods?labelSelector=${encodeURIComponent(`job-name=${job.metadata.name}`)}`)).items || [] : [];
+                    const said = pods.flatMap((p) => p.status.containerStatuses || []).map((c) => c.state && c.state.terminated && c.state.terminated.message).find(Boolean);
+                    const deleted = await gone();
+                    const passed = job && (job.status.conditions || []).some((c) => c.type === "Complete" && c.status === "True");
+                    done(`afk-home-restore-claim: ${snap.metadata.name}; the check ${job ? (passed ? "passed" : "failed") : "never ended"}${said ? ` ${said}` : ""}; ${SCRATCH} ${deleted ? "deleted" : "still there after 20 minutes"}`, passed && deleted ? 0 : 1);
+                  })().catch((e) => gone().finally(() => done(`afk-home-restore-claim: ${e.message}`, 1)));
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts, readOnly: true }
+              securityContext:
+                readOnlyRootFilesystem: true
+                {{- include "afk-hub.containerSecurity" $ | nindent 16 }}
+              resources:
+                requests: { cpu: 10m, memory: 128Mi }
+                limits: { memory: 128Mi }
+          volumes:
+            - name: scripts
+              configMap: { name: afk-home-snapshots }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: afk-home-restore-check
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ .checkSchedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: afk-home-restore-check
+    spec:
+      backoffLimit: 0
+      # Pending until the claim above exists, then minutes.
+      activeDeadlineSeconds: 7200
+      # The claim maker has its counts by then, and the claim can go.
+      ttlSecondsAfterFinished: 600
+      template:
+        metadata:
+          labels:
+            app: afk-home-restore-check
+            {{- include "afk-hub.labels" $ | nindent 12 }}
+        spec:
+          serviceAccountName: afk-home-restore-check
+          priorityClassName: afk-platform
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: check
+              image: {{ $image }}
+              command:
+                - node
+                - -e
+                - |
+                  // Names and kinds only: no file on the restored disk is opened.
+                  const fs = require("node:fs");
+                  const path = require("node:path");
+                  const HOME = "/restored/afk";
+                  const done = (line, code) => {
+                    console.log(line);
+                    try { fs.writeFileSync("/dev/termination-log", line); } catch {}
+                    process.exit(code);
+                  };
+                  const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch { return []; } };
+                  const files = (d) => dirs(d).reduce((n, e) => n + (e.isDirectory() ? files(path.join(d, e.name)) : e.isFile() ? 1 : 0), 0);
+                  try {
+                    const counts = {
+                      gitRepos: dirs(path.join(HOME, "git")).filter((p) => p.isDirectory())
+                        .reduce((n, p) => n + dirs(path.join(HOME, "git", p.name)).filter((r) => r.isDirectory() && r.name.endsWith(".git")).length, 0),
+                      transcripts: dirs(path.join(HOME, "cells", "transcripts")).filter((s) => s.isDirectory())
+                        .reduce((n, s) => n + dirs(path.join(HOME, "cells", "transcripts", s.name)).filter((f) => f.isFile() && f.name.endsWith(".jsonl")).length, 0),
+                      clips: files(path.join(HOME, "clips")),
+                      stills: files(path.join(HOME, "stills")),
+                    };
+                    const line = JSON.stringify(counts);
+                    done(counts.gitRepos > 0 ? line : `no git repo on the restored disk: ${line}`, counts.gitRepos > 0 ? 0 : 1);
+                  } catch (e) { done(`afk-home-restore-check: ${e.message}`, 1); }
+              volumeMounts:
+                - { name: restored, mountPath: /restored, readOnly: true }
+              securityContext:
+                readOnlyRootFilesystem: true
+                {{- include "afk-hub.containerSecurity" $ | nindent 16 }}
+              resources:
+                requests: { cpu: 10m, memory: 256Mi }
+                limits: { memory: 256Mi }
+          volumes:
+            - name: restored
+              persistentVolumeClaim: { claimName: afk-home-restore-check, readOnly: true }
+---
+# The check's pod, with the restored disk on it, reaches nothing.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-home-restore-check-egress
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-home-restore-check }
+  policyTypes: [Egress]
+{{- range (list "afk-home-snapshot" "afk-home-restore-claim") }}
+---
+{{- if include "afk-hub.aws" $ }}
+# The snapshot and claim jobs reach only the API server, by IP: on EKS, the
+# VPC's range on 443, where its endpoints are, and aws.apiServerCidrs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ . }}-egress
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: {{ . }} }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: { cidr: {{ required "aws.vpcCidr is required for afk-home's snapshots" $.Values.aws.vpcCidr | quote }} }
+      ports:
+        - { port: 443, protocol: TCP }
+{{- include "afk-hub.apiServerEgress" $ }}
+{{- else }}
+# The snapshot and claim jobs reach only the API server, by IP, in Cilium's
+# own kind, as afk-pg-disk-egress does.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ . }}-egress
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: { app: {{ . }} }
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports: [{ port: "443", protocol: TCP }]
+{{- end }}
+{{- end }}
+{{- end }}{{ end }}
+{{- end }}

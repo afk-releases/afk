@@ -1,0 +1,34 @@
+# An example cell (AFK-811), in the hub's own cluster: afk/deploy/cell/install.sh cells/example.
+name: example
+displayName: "Example cell"
+hub:
+  machines: https://machines.afk.example.com
+  join: https://join.afk.example.com
+provider: Azure AKS
+cluster: afk-example · UK South
+poolType: Standard_D4ps_v6, 0–1 nodes
+sessionBudget: 2
+sessions:
+  # The largest job profile, a Do's 4608Mi (src/lib/cells/sessions.ts), plus
+  # the 1536Mi reserve: the hub admits a Do only where the budget holds both.
+  memory: 6144Mi
+  reserve: 1536Mi
+pool:
+  nodeSelector: { afk.dev-squad.com/cell: example }
+  toleration: { key: afk.dev-squad.com/cell, value: example }
+steady:
+  nodeSelector: { kubernetes.azure.com/mode: system }
+zot:
+  hostname: zot.example.afk.example.com
+  clusterIP: 10.0.200.12
+buildkit:
+  emulate: []
+network:
+  # The hub shares this cluster: its pods, its services and its nodes are
+  # reached only through its door, and the instance metadata endpoint never.
+  denyCidrs: [10.244.0.0/16, 10.0.0.0/16, 10.224.0.0/16, 169.254.169.254/32]
+  doorPods:
+    namespace: envoy-gateway-system
+    labels:
+      gateway.envoyproxy.io/owning-gateway-name: afk-hub
+      gateway.envoyproxy.io/owning-gateway-namespace: afk

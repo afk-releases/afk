@@ -1,0 +1,692 @@
+# The take-down (AFK-2146, templates/down.yaml): 1 renders only the kept
+# claim, without keep; 2 renders nothing. Unset in every running cell.
+down: 0
+
+# afk-cell's values (AFK-811). Everything that makes one cell differ from
+# another is here, so the chart installs unchanged in a hosted pool beside its
+# hub or in a cluster of its own (OVH, AFK-813). An installation's cells keep
+# their values in its own repo (AFK-1049): examples/azure/cells/example is the shape.
+#
+# Installed into a namespace of its own, `afk-cell-<name>`, labelled with the
+# cell (deploy/cell/install.sh makes it). The cell's clients' namespaces are
+# made by the agent, never by the chart.
+
+# Which half of the cell this release is: `cell`, everything namespaced,
+# which the agent upgrades itself; or `fence`, the cluster-scoped RBAC and
+# the admission policy that hold the agent, which only a person installs
+# (deploy/cell/install.sh installs both).
+part: cell
+
+# The cell's name: its namespaces are named after it. Short, lowercase.
+name: ""
+# As people read it on the hub's Cells card.
+displayName: ""
+
+# The hub this cell joins: its door's machines and join hostnames.
+hub:
+  machines: ""   # https://machines.<hub host>
+  join: ""       # https://join.<hub host>
+  # A ConfigMap in the cell's namespace whose ca.crt signed the hub door's
+  # certificate, and the cell's Zot's, where a public CA didn't (deploy/local,
+  # AFK-1427): the agent and its helm trust it besides the public ones, and
+  # both BuildKits trust it for the cell's Zot alone (AFK-9763).
+  # Empty: the public ones alone.
+  caConfigMap: ""
+
+# The installation's own proxy (AFK-2633), where everything leaving the
+# cell's cluster must go through one, as on a company's network that
+# inspects TLS with a CA of its own. The egress gateway chains through it, so
+# its sessions', checks' and builds' requests do too, and Zot's mirror sync
+# and the unfenced BuildKit go through it themselves. Its CA is trusted beside
+# the public ones by all of them, and by sessions', checks' and builds' pods
+# beside the gateway's own. The proxy takes no sign-in. Empty proxy: the
+# cluster reaches the internet itself. A CA with no proxy (AFK-3817) is a
+# network that re-signs TLS transparently, as Zscaler's agent does: nothing
+# is chained, and all of them trust the CA as they go straight out.
+upstream:
+  proxy: ""        # http://host:port, as the cluster's pods reach it
+  # Hosts that go past it: a name, or a suffix as .corp.example. The
+  # cluster's own names (.svc, .cluster.local, localhost) always do.
+  noProxy: []
+  # A ConfigMap in the cell's namespace whose ca.crt the proxy, or the
+  # network, inspects TLS with. Empty: the public CAs alone.
+  caConfigMap: ""
+
+# The one-time join token from the hub's *Add a cell…*. Read on the first
+# install only (a pre-install hook), and deleted by the agent once spent.
+joinToken: ""
+
+# Where the cell runs, as the Cells card shows it. No Claude provider: a
+# client's account chooses that, never its cell (AFK-825).
+provider: ""
+# The cloud the cell's cluster runs on (AFK-2143): `azure` (AKS), or `aws`
+# (EKS), whose Spot nodes carry no taint of their own, so a Spot pool's
+# toleration is its own alone. Any other cluster (OVH, kind) is `azure` here:
+# only `spot: true` and `aws` below read it.
+cloud: azure
+# On aws, the KMS key the installation's bootstrap made for disks: set, the
+# fence makes the storage class afk-cell-<name>-gp3-cmk (EBS gp3, encrypted
+# under it), for the storageClass values here to name, since EKS makes no gp3
+# class of its own. Empty: none, and they name a class the cluster has.
+aws:
+  ebsKmsKeyId: ""
+cluster: ""
+poolType: ""
+# About how many sessions the cell holds at once, as the Cells card shows it.
+sessionBudget: 0
+
+# Its clients' sessions (AFK-639), each an agent-sandbox Sandbox in its
+# client's sessions namespace, placed by Kubernetes (AFK-2624, AFK-2631): a
+# session's pod never restarts, and the hub revives a session whose pod went
+# (evicted, OOM-killed, preempted, its node lost, or deleted), asking more
+# after a move for memory. `pool.node` sizes the pool's nodes (AFK-1292), and
+# `memory` may then be empty; otherwise `memory` is what the cell gives its
+# sessions in all, as on a cell of one node. Neither `memory` nor
+# `pool.node.memory`: no sessions run here.
+# Each session has a disk of its own.
+# The fence makes the sessions' PriorityClasses (AFK-2626),
+# `afk-cell-<name>-conversation`, `-landing` and `-do` among them, and the
+# agent names them: a conversation (and a warm pod, which becomes one) and a
+# landing (a check, a Verify, a build) preempt Dos, which preempt nothing.
+# Where the pool can still add a node a conversation starts by preempting a
+# Do, which moves to a new node. Where it can't (AFK-10246), as a cell that
+# sizes no `pool.node`, whose `memory` is its one figure, or a pool at
+# `pool.node.most`, the hub hands a Do over, new or coming back but not one
+# back for its verdict or an incident's, only while the Dos there and the
+# warm pods, with it, leave `reserve` free: `memory` less `reserve`, or each
+# node's `pool.node.memory` less `reserve`. Conversations and landings then
+# start in that room rather than evict a Do, and still preempt one where it
+# is taken. A cell with no Do yet takes one.
+# And the scheduler is the queue (AFK-2627): the hub keeps no arithmetic of
+# room, and hands a conversation and a landing's check over at once, and a
+# Do in afk's order while the cell's queue of Dos waiting for a node isn't
+# full. `queueDepth` sets it as a count of Dos; unset, the hub works it out
+# (AFK-8991): full once the waiting Dos ask what one node of their pool
+# gives a Do, so the pool grows a node at a time, and at one Do where the
+# pool can't grow (at `pool.node.most`, or a waiting Do's pod says no node
+# is coming). A Do past it waits in afk's order, under its holds, and is
+# handed over once one in the cell is placed. The sessions quota holds only
+# a count of pods, since a memory quota refuses a pod rather than letting it
+# wait.
+# `pods` (AFK-7831) is that count, the most pods each client's sessions
+# namespace holds, warm pods among them. It bounds how many session pods,
+# each with a disk of its own and a link to the hub, one client holds in the
+# cell at once, however many nodes its pool can make. Unset it is the most
+# pods the pools can run (AFK-7852), `pool.node.most` times `pool.node.pods`
+# with the steady pool's beside it, so only a runaway in afk meets it; where
+# `pool.node` sizes no pool, it is the pods the pools' nodes run as their
+# kubelets report them (`allocatable.pods`), at least Kubernetes' default of
+# 110 for one node, so a pool at no nodes still grows (AFK-8992). Memory binds
+# first on any node, so what it still bounds is a runaway's pods, each a disk
+# and a link to the hub. The quota refuses a pod past it outright, so the agent reports it with
+# the pods there, and the hub hands over no new Do once
+# only a fifth of it (at least 2) is left, which it keeps for conversations,
+# role wakes and Dos coming back.
+# `disk` is each session's own disk, a claim its Sandbox makes, which holds
+# its home, the CLI's transcript, $AFK_SCRATCH and, from AFK-9717, its /tmp:
+# past it every write in the session fails, and afk's hub tells the session
+# when a quarter is left and, once full, revives it in a new pod, whose /tmp
+# starts empty, where that frees enough. Read 24 Nov 2026 in afk-pg's
+# session_events (AFK-9717): from 10 to 24 Nov 182 sessions printed a df of
+# their 16Gi disk; two Dos filled it with a Postgres seeded at REAL in
+# $AFK_SCRATCH and freed it themselves within minutes, five more read 9 to
+# 12.7 GiB used, and the largest /tmp read 2.3 GiB. It replaces a 16Gi disk
+# with a 4Gi /tmp apart. 16Gi bills at Azure's E3 tier, and 20Gi or more at
+# E4's 32 GiB, twice the price for every session's disk.
+sessions:
+  memory: ""
+  reserve: 1536Mi
+  storageClass: managed-csi
+  disk: 16Gi
+  # queueDepth: null
+  # pods: 40
+
+# This chart's own version, which the agent reports and compares with the one
+# its hub names. Stamped with Chart.yaml's where the chart is packaged.
+chart:
+  version: 0.0.0-unstamped
+
+# The cell's own node pool, where BuildKit and its clients' workloads run, and
+# the always-on nodes where its agent and Zot run.
+pool:
+  nodeSelector: {}
+  toleration: null       # { key, value }: the pool's NoSchedule taint
+  # Place every pod in a client's namespaces on the pool by a
+  # MutatingAdmissionPolicy (AFK-814), where the cluster has it (GA in 1.36).
+  # Where it doesn't (false), the fence places them by a webhook its agent
+  # serves instead (AFK-1290).
+  placeByPolicy: true
+  # Its nodes, as the hub reads them before it sees one (AFK-1292): `memory` is
+  # what one node holds for session pods (its allocatable, less its
+  # DaemonSets and anything else the pool runs, such as BuildKit), `most`
+  # the most nodes it may have, `pods` the most pods one node's kubelet runs
+  # (its `maxPods`; unset 110, Kubernetes' default, and 250 on AKS under Azure
+  # CNI overlay). `most` times `pods`, with the steady pool's, is the most
+  # pods the pools can run, which `sessions.pods` is unset (AFK-7852). Empty
+  # `memory`: `sessions.memory` stands for it.
+  node:
+    memory: ""
+    most: 0
+  # The pool its sessions move to next (AFK-5532), as `{ arch }`: its nodes'
+  # architecture, amd64 or arm64. Named, the cell reports it beside its own
+  # pool's and builds each product's toolchain as one image for both, so no
+  # session on the new pool waits for a build. Name it a delivery before the
+  # move, and drop it once the move is done.
+  next: null
+# The always-on nodes where the cell's own parts run: its agent, Zot and
+# gateway. Never a client's.
+steady:
+  nodeSelector: {}
+# A steady client pool (AFK-1290), beside `pool`: always on, tainted and
+# labelled as the cell's, for what a client's pace never holds, so `pool` can
+# scale to zero: its environments (unless `environments.pool` names theirs),
+# its warm pods, and the conversations it has room for. `toleration` is its
+# NoSchedule taint, { key, value }; `nodeSelector` the labels it selects,
+# named in full, since its taint's key and value needn't be one of them.
+# Neither named: everything client-side stays on `pool`, as before.
+steadyPool:
+  nodeSelector: {}
+  toleration: null
+  # Its nodes, as `pool.node` (AFK-1292): read only beside `pool.node`.
+  node:
+    memory: ""
+    most: 0
+
+# Whether the cell checks afk's release signatures (AFK-3764). Where it does,
+# the fence's webhook refuses a pod in the cell's client namespaces that
+# names an afk image (afk/ in the cell's Zot: the runner, the default
+# toolchain, the builder) not signed by the release key, or named by tag
+# alone; the agent names afk images by digest, and upgrades only to a chart
+# signed by the key. `auto` is on wherever there is a key and off where there
+# isn't, so it never holds the line while afk's releases are unsigned; `on`
+# refuses an install with no key; `off` turns it off. The key is the
+# release's (`key` in the hub's release.json, a PEM), which
+# deploy/cell/install.sh fills in: leave it empty here. A change reaches the
+# cell by a delivery of its fence.
+releaseVerify:
+  mode: auto
+  key: ""
+
+# The cell's Zot: platform images synced from the hub's Zot on first pull,
+# through the agent, and the cell's own artefacts. Nodes pull from it at a
+# fixed ClusterIP that `hostname` names in public DNS, over TLS.
+zot:
+  hostname: ""
+  clusterIP: ""
+  certIssuer: letsencrypt
+  # Its disk (AFK-8994). Full, every push fails, so builds and landings wait.
+  # 30Gi fits a cell that builds no afk release: its afk/ holds keepReleases
+  # releases synced from the hub, about 4 GB a release across its five
+  # images (AFK-1813), most of their layers shared, beside its clients'
+  # images. A cell serving another client read 7.0 GB of 30Gi on 24 Nov 2026.
+  # The cell that builds afk's release train, for two architectures, holds
+  # more under release/: keepReleases + 3 releases (below), one of each
+  # architecture whole (about 8 GB) and each other only its own layers
+  # (three dropped together freed 1.3 GB on 24 Nov 2026), every release an
+  # environment, a copy or a pin holds, tagged `_held-` with no count
+  # (AFK-10747), each about 0.4 GB of its own layers there, so twenty held
+  # at once take about 8 GB, and every untagged
+  # build younger than untaggedDelay, at up to 125 builds a day (23 Nov
+  # 2026). So its own values size it: Dev Squad's cell read 32.7 GB of 128Gi
+  # on 24 Nov 2026, after three hours of builds filled 64Gi on 16 Nov
+  # (AFK-7500). The cells' Zot disks alert at 80% full (`cell_disk`).
+  storage: 30Gi
+  storageClass: managed-csi
+  # Per repository: the most recently pushed tags kept under afk/ (platform
+  # images synced from the hub), about 4 GB a release, and under release/
+  # (the release train's builds) the releases kept by `_built-` tags, beside
+  # the newest build's own tags, the one `_prepared` (AFK-4096), the one
+  # `_integration` on what afk's integration runs (AFK-5202), the one
+  # `_pinned` (AFK-7102) and every `_held-` (AFK-10747); the tags
+  # kept elsewhere; and how long, from its push, an untagged manifest stays
+  # before Zot's GC takes it (AFK-1813).
+  # keepReleases: three releases of about 4 GB take 12 GB of the 30Gi above,
+  # leaving room for a fourth to sync or build while the oldest waits for
+  # GC. Past it the oldest is dropped, and nothing is refused: afk/ syncs it
+  # again from the hub's Zot, which keeps five (the hub chart's
+  # zot.keepReleases), and a copy builds what it would have taken from
+  # release/ (CELL_KEPT_RELEASES in src/lib/environments/taken-images.ts
+  # copies this figure, and its test pins the two).
+  # keepTags covers the agent's own images (afk/agent), which its pod is
+  # made again from with no agent to sync them, so ten is more charts than a
+  # failed self-upgrade steps back through; and every other repository,
+  # where a dropped tag is pulled or built again where it is asked for, but
+  # for an image an environment's pods name by digest, which the hub keeps
+  # by a `_held-` tag counted apart while the environment runs it
+  # (AFK-10882).
+  keepReleases: 3
+  keepTags: 10
+  untaggedDelay: 3h
+  # Zot's own container (templates/zot.yaml). Killed at the limit, every
+  # pull from the cell fails until it restarts. Dev Squad's cell's Zot, at
+  # 128Gi and two architectures, read a 726 to 950 MiB working set
+  # (`kubectl top`, 24 Nov 2026), which counts the page cache of the blobs
+  # it serves, and no restart since its pod started on 19 Nov. Its request
+  # is its limit (AFK-2626).
+  memory: { limit: 1Gi }
+  # Whether products/ is still read without its client's own reader
+  # (AFK-6259): anonymously, or signed in as any client. Off, each client's
+  # pods pull with their client's reader, which reads only that client's
+  # products, and one client's pods read nothing of another's (AFK-6837).
+  # A cell takes this default when its agent next upgrades itself after the
+  # hub installs the chart, so a cell whose pods don't all pull with their
+  # reader sets `true` in its own values first. A fence delivery's check
+  # (check.sh's `zot`) proves the readers wherever it is off.
+  anonymousProducts: false
+  # The builder's password stays as generated until this changes (AFK-6907):
+  # a new value, landed in the cell's own values and delivered by its fence,
+  # mints a new one in place. Any string; a date reads well.
+  builderRotation: ""
+  # The public registries it mirrors, under mirror/<registry>/, for the
+  # lander's checks (AFK-812): a check's image on any other is refused. The
+  # chart's helpers add their defaults to whatever this names. Each is its
+  # URL, or (AFK-2149) `{ url, prefix, credentialHelper }` for a cache that
+  # keeps it under a prefix, as an AWS installation's ECR pull-through cache
+  # does (aws-registries' `mirrors` output); "" mirrors it not at all.
+  # The defaults: docker.io, ghcr.io, mcr.microsoft.com, public.ecr.aws,
+  # quay.io and registry.k8s.io, each at its public URL.
+  mirrors: {}
+
+# The installation's own registries (AFK-2149), where its pods install
+# packages in place of the public ones: an AWS CodeArtifact domain, as
+# aws-registries' `codeartifact` output gives it, with `assets` the S3
+# bucket its domain keeps packages in. Named, the agent tells the hub at each hello,
+# whose orders then send the cell afk's base list without npm's, PyPI's and
+# the container registries, and with the domain's host; the agent trades the
+# domain's token by its own role (the installation gives afk-cell-agent one)
+# for the gateway alone; and its sessions', checks' and builds' package
+# managers read from it. Empty: the public registries.
+registries: {}
+#  codeartifact: { domain: afk-example-cell, owner: "222222222222", region: eu-west-2, npm: npm, pypi: pypi, assets: assets-123456789012-eu-west-2 }
+
+# A cell outside its hub's cluster, where no identity writes DNS (AFK-813):
+# the hub's cert-manager issues it one wildcard, `*.<cell>.<hub's zone>`,
+# and the agent keeps it in this TLS Secret in the cell's namespace. Its Zot
+# serves it where `zot.certIssuer` is empty, and so does its ingress-nginx,
+# as the default certificate for its environments' hosts.
+wildcard:
+  secret: ""
+
+# What the agent keeps of its clients' checks' setups (AFK-4099): each
+# product's `keep:` paths, one archive per client, product, repo and key, on
+# a disk only the agent mounts, restored into later check pods. 70% of the
+# disk holds them, the copies read least lately going first. Empty storage
+# gives the agent no disk, and checks keep nothing. Empty storageClass is
+# the sessions'. `most` is the most one kept copy may be, past which the
+# agent refuses the stage and the next check sets up afresh (AFK-8992); the
+# agent holds it within that 70%. 8Gi: afk's own keep, its node_modules, came
+# to 1.1 GB on 23 Nov 2026, and no stage was refused for its size in the 45
+# days to then (check_runs in afk-pg).
+keeps:
+  storage: 32Gi
+  storageClass: ""
+  most: 8Gi
+
+# BuildKit, at zero replicas until a build scales it up; the agent scales it
+# back once it has been idle. `emulate` installs QEMU on the pool's nodes for
+# the architectures they don't have, so a cell builds platform images for
+# both (Dev Squad's builds amd64 on Arm). Its state, the build cache, is a
+# disk of `storage` on `storageClass` (the sessions' when empty) that outlives
+# scaling to zero (AFK-1222); the agent prunes the cache before each build
+# until half of it is free, so the other half fits one build (AFK-1406).
+buildkit:
+  emulate: []      # e.g. [amd64]
+  storage: 32Gi
+  storageClass: ""
+  # Its GC (AFK-1335): an empty minFreeSpace keeps an eighth of the disk
+  # free, and an empty maxUsedSpace sets no cap on the cache (AFK-9644),
+  # which the agent's prune before each build holds to half the disk. Sizes,
+  # as "32GB".
+  gc: { maxUsedSpace: "", minFreeSpace: "" }
+  # Its memory (AFK-8994). Killed at the limit, the build fails, and the
+  # agent builds it once more. What a build needs is what its cell builds,
+  # so the default is a cell's whose products are smaller than afk: a cell
+  # serving another client builds its products' images at a 5Gi limit (its
+  # own values), its builds taking their turns there on 17 and 18 Nov 2026
+  # (its `buildkit-disk` readings). afk's own build needs more, so the cell
+  # that builds it sets its own: a train build of afk was OOM-killed at 6Gi
+  # on 27 Oct 2026 (AFK-2693) and at 8Gi on 30 Oct (AFK-3370), and held
+  # 9.99 GiB of 10Gi on 2 Nov, so Dev Squad's cell gives it 12Gi, requested
+  # at its limit on a pool of its own (`pool`), after the kubelet evicted a
+  # BuildKit at a 1Gi request beside sessions 17 times on 1 and 2 Nov, each
+  # holding 6.7 to 10 GiB. A sandboxed cell's fenced BuildKit keeps its state
+  # in half its limit (below), so a raised limit raises that too.
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 6Gi }
+  # A pool of BuildKit's own (AFK-4299), as `{ key, value, spot }`: its
+  # NoSchedule taint's key and value, which its nodes are labelled with too,
+  # and `spot` where it is an AKS Spot pool. The open BuildKit, each fenced
+  # one and binfmt run there; empty, on the cell's pool. Its nodes need the
+  # sandbox's runtime where the cell is sandboxed, and its disks' class must
+  # attach there.
+  pool: null
+  # The fenced BuildKit (AFK-1457), where the cell runs a gateway: toolchain
+  # builds and checks' images, behind the gateway, on a disk of its own.
+  # Empty storageClass follows buildkit's; empty resources are buildkit's.
+  fenced:
+    storage: 32Gi
+    storageClass: ""
+    resources: {}
+    # Where the cell is sandboxed (AFK-3011), the fenced BuildKit runs rootful
+    # in its pod's VM, from `images.buildkitRootful`, since rootless BuildKit
+    # never starts under Kata (AFK-2702). It adds SYS_ADMIN alone; `privileged`
+    # runs it privileged instead, which under Kata is root in the guest VM with
+    # no host devices. Admission holds either to the sandbox's RuntimeClass.
+    # Its state is a memory-backed emptyDir, never the client's disk: under
+    # AKS's Kata a disk reaches the guest over virtiofs, which carries no
+    # extended attributes, and BuildKit's content hash needs them. So its
+    # cache goes at each scale to zero. The guest's kernel sizes that tmpfs at
+    # half the guest's memory whatever the emptyDir asks (AFK-8053), so the
+    # state is half its memory limit, `resources` (empty follows
+    # `fenced.resources`, then buildkit's), and its GC holds the cache to half
+    # of that. `stateSize` (in Gi or Mi) sets it smaller; the chart refuses to
+    # render where it is more than half the limit.
+    sandboxed: { privileged: false, stateSize: "", resources: {} }
+  # Pins of binfmt's image the fence admits besides `images.binfmt` (AFK-3011),
+  # each as repository:tag@sha256:digest. binfmt's DaemonSet renders at the
+  # hub's chart version, which a fence can lag, so to move `images.binfmt`, add
+  # the new pin here, deliver every fence, and only then change the image.
+  binfmtAdmitted: []
+
+# A sandboxed runtime (AFK-1135): the RuntimeClass every pod that runs a
+# product's own code, its sessions' and its checks', runs under, so a
+# container escape doesn't reach the node's other pods. Empty runs them on
+# the node's own runtime, as every cell did before. On AKS it is
+# `kata-vm-isolation`, AKS's own Kata class (a VM per pod), on a pool made
+# for it: x86 (Dsv6), Azure Linux, workload runtime KataVmIsolation, as an
+# installation's Terraform makes it where a cell is `sandboxed`. It is the
+# fence's, so it changes only by a delivery of the cell's fence target: the
+# fence release renders it as ConfigMap `afk-cell-sandbox`, which the agent
+# reads at its start, and an admission policy that refuses a session's or a
+# check's pod without it. Each such pod costs its node the class's overhead
+# beyond its limits (600Mi for Kata), which the hub counts on every session,
+# so size `sessions.memory` for it. A landing's check pod runs under it too
+# and also carries that overhead, so leave the pool's node room beyond
+# `sessions.memory` for the largest check its repos run plus 600Mi (afk's
+# own suite check: 4g, so 4.6Gi), or a landing waits behind running
+# sessions. *Cells* says what it costs and how to turn it on.
+sandbox:
+  runtimeClassName: ""
+
+# The cell's eval pool (AFK-4320): where a plugin eval's pod runs, under
+# `runtimeClassName` (Kata on AKS: a VM per pod), on the nodes `nodeSelector`
+# names, tainted by `toleration` for evals alone. Its pod is privileged inside
+# its VM, as uid 1000, so the bubblewrap sandbox `claude plugin eval` puts
+# round each case's shell can mount its procfs; admission holds that grant to
+# such a pod there (admission.yaml). Empty `runtimeClassName`: the cell runs
+# no eval, and no pod in its sessions or checks namespaces runs privileged.
+# Each node of the pool must leave an eval's pod `EVAL_NODE_ROOM` (afk's
+# src/lib/tools/evals.ts): 3,550m and 10,489,792Ki once its DaemonSets'
+# requests and the RuntimeClass's overhead are taken from its allocatable,
+# as a 4-vCPU, 16 GiB Dsv6 node under Kata does (AFK-10847). On a smaller
+# node a run_eval at its top concurrency waits for room no node of the pool
+# can make.
+evals:
+  runtimeClassName: ""
+  nodeSelector: {}
+  toleration: null       # { key, value }: the eval pool's NoSchedule taint
+
+# What each client's namespace may hold at once. An environment's namespace
+# holds it too, and afk's own integration environment is sized to fit this
+# default (AFK-3051): its own pods' 1984Mi, its slim cell's 6Gi budget and
+# the 1536Mi reserve beside it, since a warm pod sits outside the hub's count
+# (src/lib/environments/integration-quota.test.ts). They move together.
+# `pods` is 30: read 23 Nov 2026 in Dev Squad's cell, afk's integration
+# environment held 10 pods, one a check's; a checks namespace there held up to
+# 33 checks in flight on 22 Nov, which is why that cell sizes its own.
+clientQuota:
+  pods: "30"
+  requests.cpu: "2"
+  requests.memory: 10Gi
+# A purpose's own quota, where it needs one apart from `clientQuota`
+# (AFK-8992): checks from the checks pool and how many landings it runs at
+# once, an environment's from its chart. An entry holds for every client's
+# namespaces of that purpose in the cell, each key it names in place of that
+# key of `clientQuota`, so a key it leaves out, `pods` among them, keeps
+# `clientQuota`'s figure. Each is empty here, so a cell's own `clientQuota`
+# holds whole: a default here would override it.
+clientQuotas:
+  workloads: {}
+  delivery: {}
+  checks: {}
+  builds: {}
+  environments: {}
+# What a container in those namespaces gets where it names none (AFK-8992),
+# since the quota refuses a pod naming no request. The request is what
+# integration-quota.test.ts counts for such a container; the limit is what it
+# may reach before it is OOM-killed. Read 23 Nov 2026 in afk's integration
+# environment, in Dev Squad's cell: the five containers there on these
+# defaults had restarted none.
+clientLimits:
+  defaultRequest:
+    cpu: 100m
+    memory: 128Mi
+  default:
+    memory: 512Mi
+
+network:
+  # Address ranges the cell's namespaces never reach directly: the hub's pods
+  # and services where it shares this cluster, the node subnet, and the
+  # instance metadata endpoint.
+  denyCidrs: [169.254.169.254/32]
+  # Where denyCidrs holds the cluster's own API server, as an EKS cluster's
+  # VPC does its private endpoints: the ranges the agent alone reaches it at,
+  # on 443, such as the VPC's and the kubernetes Service's address.
+  apiServerCidrs: []
+  # Where denyCidrs holds the cloud's private endpoints, as a closed EKS
+  # network's VPC holds Bedrock's (AFK-2148): the ranges that hold only
+  # endpoints, which the gateway alone reaches, on 443.
+  endpointCidrs: []
+  # Where the hub shares this cluster, the door's own pods: the only hub pods
+  # a cell reaches, since the cluster sends traffic for the door's address
+  # straight to them.
+  doorPods: null    # { namespace, labels }
+  # Where the nodes have public addresses that change as a pool scales, as
+  # OVH's do, so no denyCidrs holds them (AFK-6291): with `calico`, the fence
+  # release adds a Calico tier whose one policy refuses every pod of the
+  # cell's namespaces the nodes' addresses, kept in a NetworkSet by the
+  # agent, before any NetworkPolicy is read. Needs Calico 3.28 or later (its
+  # tiers) enforcing policy, as Canal does. `apiServer` is where the cluster's
+  # API server answers at every node, as OVH's proxy does at the kubernetes
+  # Service's own address: refused on every port but that one. { cidr, port }
+  nodeFence:
+    calico: false
+    apiServer: null
+  # Where the fence's webhooks render, what alone reaches them on 8443
+  # (AFK-10612): NetworkPolicy peers, as the cluster's API server calls them,
+  # such as an EKS cluster's control-plane ranges or the Konnectivity agent's
+  # pods on AKS and OVH, which only a cell's own reading names. The agent's
+  # own pods are admitted beside them, since an Ops policy's TCP probe of the
+  # port runs from the agent of the product's cell (`probe`, src/lib/probes.ts).
+  # A probe from anywhere else, such as a board's own server off a hub or
+  # another cell's agent, must be named here too, or it reads closed and the
+  # deliveries that watch it fail. Empty, any source reaches 8443, and the
+  # agent's own budget and timeouts on its reviews are what hold it.
+  webhookSources: []
+
+# The agent's own release image (AFK-4677), in the cell's Zot: afk/agent by
+# its release's tag and digest, stamped where a current agent packages the
+# chart, never written here. Empty, the chart renders no agent (AFK-7337).
+agentImage: ""
+
+# The agent's own container (templates/agent.yaml, AFK-8994). Killed at its
+# memory limit, it stalls every client's sessions in the cell until it
+# restarts. Dev Squad's cell's agent read a 193 to 214 MiB working set
+# (`kubectl top`, 04:43 and 04:47 UTC on 24 Nov 2026), with no OOM kill
+# since its pod started. The limit is about five times that, for helm,
+# kubectl and buildctl, which run beside it for environments (AFK-814). It
+# was last met on 5 Nov 2026, when node's fetch held afk's 1.2 GB keep copy
+# whole on each restart, which a stream now pushes (AFK-5344).
+# Its request is its limit (AFK-2626).
+# `tmp` holds environments' trees, unpacked while they build and install:
+# afk's own, the largest, is 63 MB (git archive of afk 29f9b8b, 24 Nov
+# 2026), so 4Gi holds about 60 at once. Past it the kubelet evicts the
+# agent, as at its memory limit.
+agent:
+  memory: { limit: 1Gi }
+  tmp: 4Gi
+
+images:
+  node: docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+  helm: docker.io/alpine/helm:4.3.1@sha256:e3f8d5c462d75470fbb1fce79ad5c20063657096d1f98c0fcea869e2600e2e5e
+  oras: ghcr.io/oras-project/oras:v1.3.0@sha256:6ce045ce069a89934d6666b8b49f9c4c0145201bd6de6dbe2aee267814c55468
+  zot: ghcr.io/project-zot/zot:v2.1.22@sha256:96cda11459ce6f8c60da3b03f03e9f67fd11b3ae2d82c4c04c92b3c608996080
+  buildkit: docker.io/moby/buildkit:v0.34.0-rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855
+  # The same release rootful, for a sandboxed cell's fenced BuildKit (AFK-3011).
+  buildkitRootful: docker.io/moby/buildkit:v0.34.0@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
+  binfmt: docker.io/tonistiigi/binfmt:qemu-v10.0.4@sha256:8f58e6214f4cc9dc83ce8f5acad1ece508eb6b20e696a8c1e9f274481982c541
+  pause: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+  # The egress gateway (AFK-1000).
+  envoy: docker.io/envoyproxy/envoy:v1.39.4@sha256:74bd4eb5629708d3fadca1a5e6b85d208f338d7bb54e06b69565905c5294cc01
+  # The sessions' resolver (AFK-1065).
+  coredns: registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
+  # The agent's kubectl, for environments (AFK-814).
+  kubectl: docker.io/alpine/kubectl:1.36.4@sha256:a2cd8ee034cbe04d651e565b3373299b31921de5c2af86490559e21b3e197808
+
+# Its sessions' egress gateway (AFK-1000): Envoy, the pods' only way out
+# besides the agent and the cell's resolver, wherever the cell runs sessions. Off only by
+# `enabled: false`, when its sessions reach the internet as its other
+# namespaces do.
+gateway:
+  enabled: true
+  replicas: 2
+  cpu: 50m
+  # Envoy's workers (AFK-6687): fixed, so its memory doesn't grow with the
+  # cores of whichever node it lands on. Each worker holds its own Lua states
+  # and connections. Measured on a Dev Squad-sized config with a 14-day window
+  # of revocations, through config reloads and their drains, an envoy at 2
+  # workers peaked at 218 MiB, at 4 at 247 MiB and at 8 at 271 MiB, before the
+  # 45 MiB or so its live traffic adds.
+  concurrency: 2
+  # Reaches a cell as the chart's default by the agent's self-upgrade, at the
+  # first `hub` install that carries it; a cell's own value in afk-deploy's
+  # cells/<cell>/values.yaml reaches it only by that cell's fence delivery.
+  # The gateway's own bounds are worked out from it (AFK-8988, `gatewaySizes`
+  # in cell-agent/gateway.mts): the hosts its forward proxy caches, a
+  # sixteenth of it at about 2 KiB a host, and the most of a Kiro sign-in's
+  # request it holds, a sixteenth of it. Its Envoy reads the same limit off
+  # its cgroup, and nears it by resetting its heaviest streams from 85% and
+  # holding new connections back at 95%.
+  memoryLimit: 512Mi
+
+# The sessions' resolver (AFK-1065), which runs wherever the gateway does:
+# CoreDNS answering cluster names alone, forwarding nothing out (dns.yaml).
+dns:
+  replicas: 2
+  cpu: 20m
+  memoryLimit: 128Mi
+
+# How the cell serves its clients' integration, demo and Dos' own
+# environments (AFK-814). Empty `domain`: it serves none. Each environment is
+# `<env>-<product>.<domain>`, under one wildcard record (the cell's
+# `env_ip` in the installation's hub root, as examples/azure/terraform/cells.tf) and one wildcard certificate.
+# `ingress` is what the cell's clients' production runs: `gateway` (Envoy
+# Gateway, Dev Squad's) gets the Gateway in templates/environments.yaml;
+# `nginx` (ingress-nginx) names the controller's pods instead.
+environments:
+  domain: ""
+  ingress: gateway
+  gateway:
+    name: environments
+    className: envoy
+  certIssuer: letsencrypt
+  # Where ingress-nginx's pods are, for `ingress: nginx`: { namespace, labels }.
+  nginxPods: null
+  # A pool of their own (AFK-1210), { key, value, spot }: its NoSchedule
+  # taint and node label, and `spot: true` where it is an AKS Spot pool, whose
+  # nodes also carry kubernetes.azure.com/scalesetpriority=spot:NoSchedule
+  # (on EKS, `cloud: aws`, Spot nodes carry no such taint, and it adds none). The fence places every pod in an environment's namespace
+  # there rather than on the cell's pool, so code under test never shares a
+  # node with sessions. Null keeps them on the cell's pool.
+  pool: null
+  # The pool's most nodes (AFK-4379), as its node pool's maximum is: the hub
+  # counts room for a pinned copy or a Do's own environment there as each
+  # node's disk attach limit (its CSINode's) times this, and deploys one
+  # only where its disks fit beside every other environment's. Raise it
+  # after the node pool grows, and lower it before it shrinks. Null checks
+  # no room, as before.
+  most: null
+  # vcluster, for an environment that declares `cluster: virtual`: the
+  # cluster-base bundle's pin.
+  vcluster:
+    repo: https://charts.loft.sh
+    version: 0.37.3
+
+# Its check pods' own pool (AFK-4739), { key, value, arch, spot }: its
+# NoSchedule taint and node label, the architecture of its nodes, and `spot:
+# true` where it is an AKS Spot pool. The agent puts every check's pod there
+# but a journey's record run and a held pod, pinned to that architecture, and
+# keys what setup keeps by it; the fence's placing policy leaves such a pod
+# alone in a checks namespace. A pod no node of the pool takes in 5 minutes
+# (its quota or the cloud's capacity spent) runs on the cell's pool instead,
+# as a new pod. Where the cell names a sandbox, the pool's nodes run its
+# RuntimeClass too. Name it only once the pool can get its nodes. Null keeps
+# check pods on the cell's pool.
+#
+# Where it names the taint `pool` does (AFK-5532), sessions and checks share
+# one pool: a session's
+# pod prefers a node already running sessions; a check's pod waits for a node
+# in the class `afk-cell-<name>-check`, ranked as a landing but evicting
+# nobody, and the head's is made again in the landing class after 5 minutes,
+# or at once where the autoscaler says the pool can't grow; a journey's
+# replay runs on `environments.pool` where it is named; and admission holds
+# each pod in a sessions, checks or builds namespace to tolerating only the
+# pools its kind is placed on.
+checks:
+  pool: null
+
+# The cluster's own identities for the installation's own sessions (AFK-1933,
+# templates/sessions-kube.yaml), in the fence: what their kubectl and helm run
+# as, in place of a person's sign-in. On in one cell per cluster at most.
+# `identities` are names, one per job that needs one (`do`, `ops-manager`),
+# each a ServiceAccount `afk-session-<name>`. `access`: `narrow`, the
+# template's own ClusterRole, or `cluster-admin`, an exception the
+# installation's Ops policy names. They write and exec only in a namespace
+# they made with the label `afk.dev-squad.com/made-by: afk-sessions-kube`, in
+# an environment of `ownProducts` (product slugs: the installation's own,
+# whose environments' Secrets its sessions may reach), or in a `fenced`
+# namespace, [{ namespace, identity }], as its one identity. A pod in a
+# fenced namespace reaches only its own namespace's pods, the API server, and
+# on 443 each of the `hosts` that `fencedEgress`, { <namespace>: { hosts,
+# searchDomains } }, names for it, which every fenced namespace needs
+# (AFK-6561): a CiliumClusterwideNetworkPolicy the fence renders for it, which
+# needs Cilium's FQDN policies (aks-hub's ACNS), lets it look up only those
+# names, as written and under each name its pods' search list makes, the
+# cluster's own and the nodes' `searchDomains`. A pod in a
+# namespace they made reaches only that namespace and this cell's afk-dns
+# (AFK-4317): deploy/cell/sessions-kube-namespace.sh makes one so. A pod or
+# workload template they write in an environment of `ownProducts` outside the
+# gateway carries `afk.dev-squad.com/fence`, which the agent's afk-cell-fenced
+# shuts there (AFK-7072). `closed`, and
+# the installation's `alsoClosed`: names they never make, so none of today's
+# is squatted. What they read in a namespace (AFK-2708): all but Secrets in
+# each of `reads` (the installation's own and its workshop's namespaces) and
+# where they write, once they bind it (deploy/cell/sessions-kube-read.sh);
+# state alone, never a log or a ConfigMap, in each of `stateReads`, whose
+# pods carry other clients' work; and in `restoreDrill`, { source, cluster,
+# objectStore, identity }, the hub's drill's reads of what it restores. A
+# namespace not there at a delivery gets no binding until the next one.
+# `explorers` (AFK-4348), [{ product, reads, watches, stateReads }]: a
+# read-only identity per product for its explorations,
+# `afk-session-explore-<product>`, writing nothing. All but Secrets in each of
+# `reads` (its product's environments); events, quotas and limit ranges alone
+# in each of `watches` (its client's sessions, checks, builds and delivery
+# namespaces, whose pods carry boot tickets and runs' tokens); state in each
+# of `stateReads`, only for one of `ownProducts`. None names a closed one but
+# in `stateReads`.
+sessionsKube:
+  enabled: false
+  namespace: afk-sessions-kube
+  access: narrow
+  identities: []
+  closed: [afk, afk-shells, afk-terraform, afk-deliver-hub, afk-deliver-bundle, openbao, zot, kube-system, kube-public, kube-node-lease, cnpg-system, cert-manager,
+    external-secrets, envoy-gateway-system, agent-sandbox-system, gatekeeper-system, calico-system, tigera-operator]
+  alsoClosed: []
+  ownProducts: []
+  fenced: []
+  fencedEgress: {}
+  reads: []
+  stateReads: []
+  explorers: []
+  restoreDrill: null

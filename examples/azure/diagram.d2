@@ -1,0 +1,264 @@
+# afk on Azure: what this sample builds (AFK-2142). The SVG beside this is
+# what scripts/diagrams.sh renders from it; render it again after a change.
+#
+# The look: white, in Catppuccin Latte, set in Geist. Colour marks only what a
+# box is: mauve for afk, peach for an Azure service, blue for what's outside
+# the subscription, teal for people.
+
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme-id: 0
+  }
+}
+
+classes: {
+  afk: {
+    shape: rectangle
+    width: 230
+    style: {fill: "#f3ebfe"; stroke: "#8839ef"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  cloud: {
+    shape: rectangle
+    width: 210
+    style: {fill: "#fff0e6"; stroke: "#fe640b"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  outside: {
+    shape: rectangle
+    width: 230
+    style: {fill: "#e9f0fe"; stroke: "#1e66f5"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  people: {
+    shape: rectangle
+    width: 210
+    style: {fill: "#e4f4f4"; stroke: "#179299"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 13}
+  }
+  l1: {
+    style: {fill: "#eff1f5"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 12; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  l2: {
+    style: {fill: "#e6e9ef"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 10; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  l3: {
+    style: {fill: "#f6f7f9"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  plain: {
+    style: {fill: "#ffffff"; stroke: "#9ca0b0"; stroke-width: 2; border-radius: 8; font-color: "#4c4f69"; font-size: 14; bold: true}
+  }
+  grid: {
+    label: ""
+    style: {fill: transparent; stroke-width: 0}
+  }
+  hidden: {
+    style: {opacity: 0}
+  }
+  wire: {
+    style: {stroke: "#4c4f69"; stroke-width: 2; font-color: "#4c4f69"; font-size: 12}
+  }
+}
+
+direction: down
+
+title: |md
+  # afk on Azure
+
+  A hub and its cells in one AKS cluster, and any further cell on a cluster of its own.
+| {near: top-left}
+
+vars: {
+  d2-legend: {
+    a: afk {class: afk}
+    b: Azure service {class: cloud}
+    c: Outside your subscription {class: outside}
+    d: People {class: people}
+  }
+}
+
+idp: |md
+  **Microsoft Entra ID**<br/>or any OIDC provider: your people,<br/>their groups, the door's app
+| {class: outside}
+github: |md
+  **Your GitHub**<br/>only afk's App writes main
+| {class: outside}
+siem: |md
+  **Your SIEM**<br/>the audit record, as OpenTelemetry
+| {class: outside}
+claude: |md
+  **Claude**<br/>an Anthropic API key
+| {class: outside}
+registries: |md
+  **Public registries**<br/>npm, PyPI, container images:<br/>listed hosts only
+| {class: outside}
+
+people: "People" {
+  class: plain
+  grid-columns: 1
+  members: |md
+    **Members**<br/>say what they want,<br/>and answer what is theirs
+  | {class: people}
+  approvers: |md
+    **Approvers**<br/>sign off production,<br/>policy and guardrails
+  | {class: people}
+  viewers: |md
+    **Viewers**<br/>read the board and its record
+  | {class: people}
+}
+
+operator: |md
+  **Operator**<br/>administers the subscription
+| {class: people}
+
+subscription: "Azure subscription" {
+  class: l1
+  hub_rg: "Resource group · the hub" {
+    class: l2
+    aks: "AKS cluster · Azure CNI overlay and Cilium · WireGuard between nodes · encryption at host · no local accounts" {
+      class: l3
+      hub: "The hub · on the system pool" {
+        class: plain
+        server: |md
+          **Board server**<br/>leader and standby: the board,<br/>its git, the lander, deliveries
+        | {class: afk}
+        postgres: |md
+          **Postgres**<br/>the record, backed up<br/>to Blob storage
+        | {class: afk}
+        door: |md
+          **Door**<br/>people by OIDC,<br/>cells by client certificate
+        | {class: afk}
+        rest: "" {
+          class: grid
+          grid-rows: 2
+          grid-columns: 3
+          openbao: |md
+            **OpenBao**<br/>secrets, unsealed<br/>by a Key Vault key
+          | {class: afk}
+          zot: |md
+            **Zot**<br/>afk's release and<br/>platform images
+          | {class: afk}
+          shells: |md
+            **Shells**<br/>a person's own terminal
+          | {class: afk}
+          terraform: |md
+            **Terraform job**<br/>infrastructure changes,<br/>by delivery
+          | {class: afk}
+          base: |md
+            **Cluster base**<br/>cert-manager and<br/>Envoy Gateway
+          | {class: afk}
+        }
+        server -> rest {class: hidden}
+        postgres -> rest {class: hidden}
+        door -> rest {class: hidden}
+      }
+      cell: "A cell · its work on a pool of its own" {
+        class: plain
+        agent: |md
+          **Cell agent**<br/>the cell's only link<br/>to its hub
+        | {class: afk}
+        egress: |md
+          **Egress gateway**<br/>the only way out: allow-list,<br/>credential swap, request log
+        | {class: afk}
+        zot: |md
+          **Zot**<br/>images, and mirrors<br/>of public registries
+        | {class: afk}
+        rest: "" {
+          class: grid
+          grid-rows: 2
+          grid-columns: 3
+          sessions: |md
+            **Session pods**<br/>one per session, holding<br/>no readable credential
+          | {class: afk}
+          checks: |md
+            **Check pods**<br/>the lander's checks,<br/>with no secrets
+          | {class: afk}
+          research: |md
+            **Research pods**<br/>the open web,<br/>and none of your data
+          | {class: afk}
+          buildkit: |md
+            **BuildKit**<br/>your products' images,<br/>and afk's release
+          | {class: afk}
+          envs: |md
+            **Environments**<br/>your products'<br/>integration and demo
+          | {class: afk}
+          sandbox: |md
+            **Sandboxed pool**<br/>where you choose it: a VM<br/>of its own for each pod
+          | {class: afk}
+        }
+        agent -> rest {class: hidden}
+        egress -> rest {class: hidden}
+        zot -> rest {class: hidden}
+      }
+    }
+    services: "" {
+      class: grid
+      grid-columns: 3
+      dns: |md
+        **Azure DNS zone**<br/>names for the hub and its cells
+      | {class: cloud}
+      lb: |md
+        **Load balancer**<br/>the door's public address
+      | {class: cloud}
+      disks: |md
+        **Managed disks**<br/>encrypted with your own key
+      | {class: cloud}
+    }
+    aks -> services {class: hidden}
+  }
+  boot_rg: "Resource group · bootstrap: a person's own apply" {
+    class: l2
+    row: "" {
+      class: grid
+      grid-columns: 4
+      kv: |md
+        **Key Vault**<br/>OpenBao's seal key,<br/>the disks' key
+      | {class: cloud}
+      storage: |md
+        **Storage account**<br/>Terraform state, backups
+      | {class: cloud}
+      identities: |md
+        **Managed identities**<br/>Terraform, OpenBao,<br/>cert-manager, backups
+      | {class: cloud}
+      budget: |md
+        **Budget**<br/>an alert on what<br/>the subscription spends
+      | {class: cloud}
+    }
+  }
+  hub_rg -> boot_rg {class: hidden}
+}
+
+elsewhere: "Another cluster · another cloud, or your own" {
+  class: l1
+  cell: "A cell" {
+    class: l3
+    agent: |md
+      **Cell agent**<br/>dials out to the hub,<br/>which never reaches in
+    | {class: afk}
+    rest: "" {
+      class: grid
+      grid-columns: 1
+      egress: |md
+        **Egress gateway**<br/>the only way out,<br/>as in any cell
+      | {class: afk}
+      pods: |md
+        **Session, check
+      and research pods**<br/>for the clients this cell serves
+      | {class: afk}
+      envs: |md
+        **Environments**<br/>those clients'<br/>integration and demo
+      | {class: afk}
+      builds: |md
+        **BuildKit and Zot**<br/>its own builds<br/>and image mirrors
+      | {class: afk}
+    }
+    agent -> rest {class: hidden}
+  }
+}
+
+idp <- people: sign in {class: wire}
+idp -> subscription.hub_rg.aks.hub.door: OIDC {class: wire}
+github <- subscription.hub_rg.aks.hub.server {class: wire}
+siem <- subscription.hub_rg.aks.hub.server {class: wire}
+subscription.hub_rg.aks.hub.door <- subscription.hub_rg.aks.cell.agent {class: wire}
+claude <- subscription.hub_rg.aks.cell.egress {class: wire}
+registries <- subscription.hub_rg.aks.cell.egress {class: wire}
+elsewhere.cell.agent -> subscription.hub_rg.aks.hub.door: dials out, client certificate {class: wire}
+operator -> subscription: Entra {class: wire}

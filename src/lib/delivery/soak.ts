@@ -1,0 +1,512 @@
+import type { EvidenceItem } from "../domain/declared-tools";
+import type { DeliveryTarget } from "../domain/releases";
+import type { Product } from "../domain/products";
+import type { RouteReading } from "../domain/delivery-chains";
+import type { SoakLine } from "../ops-schedule-types";
+import type { QualityTargets, TargetsReading } from "../quality-targets";
+import { judged, MIN_FOR_TARGET, percentile, type RouteCondition } from "../route-judge";
+import type { PlaceProbeRow } from "../store/place-readings";
+import type { Resoak } from "../store/resoaks";
+import type { SoakEvent } from "../store/soak-events";
+import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
+import { floorAside, outsideWindows, readingsAside, type SetAside } from "./soak-windows";
+import type { Round } from "./rounds";
+import { span } from "./span";
+
+/**
+ * The soak, counted in events (AFK-5515, part 5 of AFK-5244's plan; settled
+ * with AFK-5244 on 9 Nov 2026). Where the Ops policy names a `soak:` line for
+ * the target a candidate soaks on (`soak: stg 2h, rounds 3, load 500,
+ * restarts 2 with restart-stg`), the step after it reads that line in place
+ * of the default soak's time alone, as one evidence line each:
+ *
+ * - `soak`: the floor, how long the candidate has run there since its
+ *   delivery finished;
+ * - `soak:rounds`: journey rounds that passed there (AFK-5510), where named;
+ * - `soak:load`: the load the product's own load command reported over its
+ *   runs (`.afk/load.yaml`), where named;
+ * - `soak:restarts`: restarts afk made the place carry with the tool named,
+ *   each counted once the place answered again, where named;
+ * - `soak:targets`, `soak:probes`, `soak:memory`, `soak:crashes` and
+ *   `soak:stalls`: the readings, always read, and a missing one holds;
+ *   memory against the candidate's own warm run ({@link memoryItem});
+ * - `soak:proof`: the place's own release proof of the candidate, where a
+ *   load run reported one (AFK-5519, {@link proofItem}). A failed one also
+ *   frees staging for a newer build (`stagingHold`, AFK-10322).
+ *
+ * A soak whose readings crossed the register's targets is soaked again
+ * (AFK-12235), as often as the line's `again` allows, once where it doesn't
+ * say: once the spell's hour has ended, afk's hub records a re-soak, and the
+ * floor, `soak:targets` and `soak:probes` read the place again from its
+ * start, while rounds, load and restarts already met stay met. A crossing
+ * past the allowance frees staging (`stagingHold`, AFK-11798). One function
+ * decides the soak's start, window and guards for these lines, staging's
+ * hold and the re-soak's record alike ({@link soakTargetsVerdict}).
+ *
+ * A line may declare the place's maintenance windows (`maintenance Sun 12:00
+ * 4h`, AFK-12236): a reading kept in an hour a window overlaps counts for
+ * nothing in `soak:targets` and the free and re-soak judgements, and the floor
+ * counts only time outside the windows, each line saying what it set aside
+ * (`soak-windows.ts`).
+ *
+ * A line still counting ends "to go", which Releases marks under way. What
+ * a count can't reach there (a place that isn't on staging runs no round or
+ * load) holds, saying why. Every line may be overridden for one version, as
+ * any gate's.
+ */
+
+export interface SoakWorld {
+  /** The candidate's journey rounds on the place, and how many complete journeys they judge; null where its build can't be read yet. */
+  rounds: (product: Product, place: DeliveryTarget, version: string) => Promise<{ journeys: number; rounds: Round[] } | null>;
+  /** Its soak events there, oldest first. */
+  events: (productId: string, place: string, version: string) => Promise<SoakEvent[]>;
+  /** Why the version runs no load command, or null where it declares one. */
+  loadMissing: (product: Product, place: DeliveryTarget, version: string) => Promise<string | null>;
+  /** Why afk can't call the restart tool on the place, or null where it can. */
+  restartRefusal: (productId: string, place: string, tool: string) => Promise<string | null>;
+  placeReadings: (productId: string, target: string, fromIso: string, toIso: string) => Promise<RouteReading[] | null>;
+  qualityTargets: (productId: string) => Promise<TargetsReading>;
+  probes: (productId: string) => Promise<PlaceProbeRow[]>;
+  /** The times afk soaked the candidate on the place again, oldest first (AFK-12235). */
+  resoaks: (productId: string, place: string, version: string) => Promise<Resoak[]>;
+}
+
+export interface SoakInput {
+  product: Product;
+  line: SoakLine;
+  /** The place the candidate soaks on: the step before's target. */
+  place: DeliveryTarget;
+  version: string;
+  /** When the candidate's delivery to the place finished; null where it hasn't reached it. */
+  since: Date | null;
+  /** The URLs the Ops policy's `probe:` lines name for the place. */
+  probeUrls: string[];
+  at: Date;
+}
+
+/** How far a soak's memory may rise over its warm run's, as a share: past it, memory isn't steady. */
+export const MEMORY_RISE = 0.25;
+/**
+ * Which load run after the candidate's delivery, or after its last carried
+ * restart, reads a warm server: the first reads a cold one, and on stg-hub
+ * the second read 40 to 140 MiB above it, with small steps after (AFK-9106).
+ */
+const WARM_RUN = 2;
+/** How long after a restart tool's call ends the place may take to answer, for the restart to count. */
+export const RESTART_ANSWER_MS = 10 * 60_000;
+
+const item = (key: string, label: string, met: boolean, detail?: string[]): EvidenceItem => ({ key, label, met, overridable: true, ...(detail?.length ? { detail } : {}) });
+const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+
+/** Each stretch a maintenance window set aside, as a detail line under the line that set it aside (AFK-12236). */
+function asideLines(aside: SetAside): string[] {
+  return aside.spells.map((s) => {
+    const start = new Date(s.start).toISOString();
+    const end = new Date(s.end).toISOString();
+    const to = end.slice(0, 10) === start.slice(0, 10) ? end.slice(11, 16) : end.slice(0, 16).replace("T", " ");
+    return `set aside: ${start.slice(0, 16).replace("T", " ")} to ${to} UTC, in its maintenance window ${s.window}`;
+  });
+}
+
+/**
+ * The floor: how long the candidate has run on the place since it arrived,
+ * or since afk soaked it again (AFK-12235), not counting time in the
+ * place's maintenance windows (AFK-12236). Before a re-soak's start, which
+ * can be the next hour boundary, it has soaked nothing, so it never says
+ * more to go than its floor.
+ */
+function floorItem(where: string, floorMs: number, verdict: SoakTargetsVerdict | null, at: Date): EvidenceItem {
+  if (!verdict) return item("soak", `soak: it hasn't reached ${where}, so it hasn't soaked there`, false);
+  const aside = verdict.aside.floor;
+  const soaked = Math.max(0, at.getTime() - verdict.from.getTime() - aside.ms);
+  const met = soaked >= floorMs;
+  const togo = met ? "" : `: ${span(floorMs - soaked)} to go`;
+  const notCounting = aside.ms > 0 ? `, not counting ${span(aside.ms)} in its maintenance window` : "";
+  const detail = asideLines(aside);
+  if (!verdict.resoak) return item("soak", `soaked ${span(soaked)} on ${where} of its floor ${span(floorMs)}${notCounting}${togo}`, met, detail);
+  return item("soak", `soaked again on ${where} ${span(soaked)} of its floor ${span(floorMs)}, from ${when(verdict.resoak.startedAt)}, after a spell crossed its targets${notCounting}${togo}`, met, detail);
+}
+
+/** How a load run that counts nothing ended, as its line says it: a loss is the line's or afk's own, never the candidate's (AFK-12657). */
+const ENDED_WORDS: Record<"failed" | "lost", string> = { failed: "failed, counting nothing", lost: "lost, not the candidate's, counting nothing" };
+/** A row's words, its first line, cut for a line's detail. */
+const firstLine = (text: string) => text.split("\n")[0].slice(0, 200);
+
+/** A passed run's note, where the line lost its earlier pods (AFK-12657). */
+const noteOf = (e: SoakEvent) => (e.error ? `; ${firstLine(e.error)}` : "");
+
+/** One load run, as a soak line's detail says it. */
+export function loadRunLine(e: SoakEvent): string {
+  if (e.state === "running") return `after round ${e.round}: running since ${when(e.startedAt)}`;
+  if (e.state !== "passed") return `after round ${e.round}: ${ENDED_WORDS[e.state]}: ${firstLine(e.error ?? "no reason recorded")}`;
+  const said = [
+    `load ${e.load ?? "not said"}`,
+    `memory ${e.memoryMib === null ? "not said" : `${e.memoryMib} MiB`}`,
+    `crashes ${e.crashes ?? "not said"}`,
+    `stalls ${e.stalls ?? "not said"}`,
+  ];
+  // A run the line lost first says so, as its note (AFK-12657).
+  return `after round ${e.round}: ${said.join(", ")}${noteOf(e)}`;
+}
+
+/** The soak's lines for a version on the place its line names. */
+export async function soakEvidence(q: SoakInput, world: SoakWorld): Promise<EvidenceItem[]> {
+  const { product, line, place, version, since, at } = q;
+  const where = place.name;
+  const staging = place.spec.place?.rung === "staging";
+  const out: EvidenceItem[] = [];
+  // Where the soak counts from, and what its readings come to, decided once for every line (AFK-12235).
+  const verdict = since ? await soakTargetsVerdict({ productId: product.id, place: where, version, since, line, at }, world) : null;
+
+  out.push(floorItem(where, line.floorMs, verdict, at));
+
+  const events = since ? await world.events(product.id, where, version) : [];
+  const loads = events.filter((e) => e.kind === "load");
+  const passedLoads = loads.filter((e) => e.state === "passed");
+  const notStaging = `${where} isn't a staging place, so afk runs no round, load or restart there`;
+  const notThere = `it hasn't reached ${where}`;
+
+  if (line.rounds !== null) {
+    const need = line.rounds;
+    if (!staging) out.push(item("soak:rounds", `rounds: ${notStaging}`, false));
+    else if (!since) out.push(item("soak:rounds", `rounds: ${notThere}, so no round has run`, false));
+    else {
+      const r = await world.rounds(product, place, version);
+      if (!r) out.push(item("soak:rounds", `rounds: the journeys ${version.slice(0, 7)} declares can't be read yet`, false));
+      else if (r.journeys === 0) out.push(item("soak:rounds", `rounds: ${version.slice(0, 7)} declares no complete journey, so no round runs on ${where}`, false));
+      else {
+        const refused = r.rounds.find((x) => x.state === "refused");
+        const passed = r.rounds.filter((x) => x.state === "passed").length;
+        if (refused) {
+          const why = refused.journeys.find((j) => j.at.state === "refused")?.journey.ref;
+          out.push(item("soak:rounds", `rounds: round ${refused.round} on ${where} refused it${why ? `: ${why} failed twice at a step` : ""}`, false));
+        } else {
+          const held = r.rounds.filter((x) => x.state === "held").length;
+          const met = passed >= need;
+          out.push(item("soak:rounds", `rounds: ${passed} of ${need} passed on ${where}${met ? "" : `: ${need - passed} to go`}`, met, held ? [`${held} round${held === 1 ? "" : "s"} couldn't run, which count${held === 1 ? "s" : ""} for nothing`] : undefined));
+        }
+      }
+    }
+  }
+
+  // Why no load runs here, where none can; read once for the load line and the readings.
+  const loadWhy = !staging ? notStaging : since ? await world.loadMissing(product, place, version) : null;
+
+  if (line.load !== null) {
+    const need = line.load;
+    const detail = loads.map(loadRunLine);
+    if (loadWhy) out.push(item("soak:load", `load: ${loadWhy}`, false));
+    else if (!since) out.push(item("soak:load", `load: ${notThere}, so nothing has loaded it`, false));
+    else {
+      const got = passedLoads.reduce((n, e) => n + (e.load ?? 0), 0);
+      const met = got >= need;
+      out.push(item("soak:load", `load: ${got} of ${need} over ${passedLoads.length} run${passedLoads.length === 1 ? "" : "s"} on ${where}${met ? "" : `: ${need - got} to go`}`, met, detail));
+    }
+  }
+
+  if (line.restarts !== null) {
+    const { count, tool } = line.restarts;
+    const carried = events.filter((e) => e.kind === "restart" && e.state === "passed").length;
+    const failed = events.filter((e) => e.kind === "restart" && (e.state === "failed" || e.state === "lost"));
+    const refusal = staging ? await world.restartRefusal(product.id, where, tool) : notStaging;
+    const met = carried >= count;
+    if (!met && refusal) out.push(item("soak:restarts", `restarts: ${refusal}`, false));
+    else if (!since) out.push(item("soak:restarts", `restarts: ${notThere}, so it has carried none`, false));
+    else {
+      out.push(
+        item(
+          "soak:restarts",
+          `restarts: ${carried} of ${count} carried on ${where} with ${tool}${met ? "" : `: ${count - carried} to go`}`,
+          met,
+          failed.map((e) => `after round ${e.round}: ${e.state === "lost" ? "lost, not the candidate's: " : ""}${firstLine(e.error ?? e.state)}`),
+        ),
+      );
+    }
+  }
+
+  // The readings: every one read, and a missing one holds.
+  if (!verdict) {
+    for (const k of ["targets", "probes", "memory", "crashes", "stalls"]) out.push(item(`soak:${k}`, `${k}: ${notThere}, so nothing has been read there`, false));
+    return out;
+  }
+  out.push(targetsItem(where, verdict));
+  out.push(await probesItem(q, verdict, world));
+  const reported = (k: "memoryMib" | "crashes" | "stalls", word: string): { runs: SoakEvent[]; missing: string | null } => {
+    if (loadWhy) return { runs: [], missing: `${word}: ${loadWhy}, so nothing reports it` };
+    if (passedLoads.length === 0) return { runs: [], missing: `${word}: no load run on ${where} has reported it yet` };
+    const lacking = passedLoads.find((e) => e[k] === null);
+    if (lacking) return { runs: [], missing: `${word}: the load run after round ${lacking.round} printed no \`afk-soak: ${word === "memory" ? "memory" : word}\` line, so it is missing` };
+    return { runs: passedLoads, missing: null };
+  };
+  const mem = reported("memoryMib", "memory");
+  out.push(mem.missing ? item("soak:memory", mem.missing, false) : memoryItem(mem.runs, events, line.floorMs, where));
+  for (const [k, word] of [
+    ["crashes", "crashes"],
+    ["stalls", "stalls"],
+  ] as const) {
+    const r = reported(k, word);
+    if (r.missing) {
+      out.push(item(`soak:${k}`, r.missing, false));
+      continue;
+    }
+    const n = r.runs.reduce((s, e) => s + (e[k] ?? 0), 0);
+    const said = r.runs.filter((e) => (e[k] ?? 0) > 0).map((e) => `after round ${e.round}: ${e[k]}`);
+    out.push(item(`soak:${k}`, n === 0 ? `${word}: none on ${where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}` : `${word}: ${n} on ${where}`, n === 0, said));
+  }
+  const proof = proofItem(passedLoads, where);
+  if (proof) out.push(proof);
+  return out;
+}
+
+/** The newest load run that reported a proof of the candidate, where one has: what its soak's proof line, and staging's hold, read (AFK-5519, AFK-10322). */
+export function newestProofRun(passedLoads: readonly SoakEvent[]): SoakEvent | null {
+  return passedLoads.filter((e) => e.proof).at(-1) ?? null;
+}
+
+/** Why a proof couldn't run, as its line says it (AFK-10322). */
+const CAUSE_WORDS: Record<NonNullable<NonNullable<SoakEvent["proof"]>["cause"]>, string> = {
+  spent: "the day's release proofs were spent, so it is tried again once the next UTC day begins",
+  cap: "the proof's key reached its spend limit, which only a person raises",
+};
+
+/**
+ * The place's own release proof of the candidate (AFK-5519), as the newest
+ * load run that reported one read it: a real session run end to end there.
+ * It holds until it passes, as every soak line does; one that couldn't run
+ * (a day's proofs spent, a start refused, the key's cap) holds too, saying
+ * so, since nothing has proved the candidate, and saying why where it was
+ * the day's count or the key's cap (AFK-10322). Null where no run reported
+ * a proof: a place that runs none has no line.
+ */
+export function proofItem(passedLoads: SoakEvent[], where: string): EvidenceItem | null {
+  const run = newestProofRun(passedLoads);
+  if (!run?.proof) return null;
+  const on = run.proof.todo ? ` (${run.proof.todo})` : "";
+  const read = [`read by the load run after round ${run.round}`];
+  switch (run.proof.state) {
+    case "passed":
+      return item("soak:proof", `proof: a real session passed on ${where}${on}`, true, read);
+    case "failed":
+      return item("soak:proof", `proof: a real session failed on ${where}${on}`, false, read);
+    case "running":
+      return item("soak:proof", `proof: a real session is running on ${where}${on}: its end to go`, false, read);
+    default: {
+      const cause = run.proof.cause ? CAUSE_WORDS[run.proof.cause] : null;
+      return item("soak:proof", `proof: a real session couldn't run on ${where}${on}${cause ? `: ${cause}` : ", so nothing has proved it"}`, false, read);
+    }
+  }
+}
+
+/**
+ * Memory, judged against the candidate's own warm-up (AFK-9106): from the
+ * warm run after its delivery or its last carried restart, over a window as
+ * long as the soak's floor, the newest run in it against the warm one. The
+ * window ends, so the verdict stands however long the candidate then waits:
+ * a slow creep every release shows past the floor holds nothing.
+ */
+export function memoryItem(runs: SoakEvent[], events: SoakEvent[], floorMs: number, where: string): EvidenceItem {
+  const restart = events.filter((e) => e.kind === "restart" && e.state === "passed").sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)).at(-1);
+  const after = restart ? runs.filter((e) => Date.parse(e.startedAt) > Date.parse(restart.startedAt)) : runs;
+  if (after.length < WARM_RUN) {
+    const need = WARM_RUN - after.length;
+    return item("soak:memory", `memory: warming up on ${where}: the first run after its ${restart ? "last restart" : "delivery"} reads a cold server, ${need} run${need === 1 ? "" : "s"} to go`, false);
+  }
+  const warm = after[WARM_RUN - 1];
+  const from = Date.parse(warm.startedAt);
+  const inWindow = after.slice(WARM_RUN - 1).filter((e) => Date.parse(e.startedAt) - from <= floorMs);
+  const base = warm.memoryMib!;
+  const last = inWindow.at(-1)!.memoryMib!;
+  const steady = last <= base * (1 + MEMORY_RISE);
+  const runsWord = `over ${inWindow.length} run${inWindow.length === 1 ? "" : "s"} in the ${span(floorMs)} from its warm run`;
+  return item(
+    "soak:memory",
+    steady ? `memory: steady on ${where}, ${base} MiB to ${last} MiB ${runsWord}` : `memory: rising on ${where}, ${base} MiB to ${last} MiB ${runsWord}, more than ${MEMORY_RISE * 100}% over the warm run's`,
+    steady,
+  );
+}
+
+/** How many times afk soaks a crossed candidate again (AFK-12235): the line's `again`, once where it doesn't say. */
+export const againAllowed = (line: Pick<SoakLine, "again">): number => line.again ?? 1;
+
+const HOUR_MS = 3_600_000;
+
+/** What a soak's readings come to over its window. */
+export type SoakReading =
+  | { kind: "unsigned"; why: string }
+  | { kind: "unkept" }
+  | { kind: "none"; targets: QualityTargets }
+  | { kind: "within"; targets: QualityTargets; routes: number }
+  | {
+      kind: "crossed";
+      targets: QualityTargets;
+      breaches: RouteCondition[];
+      /** Each crossing as a detail line says it, with the hour of its newest reading past the target where one is. */
+      lines: string[];
+      /** Whether the hour of the newest reading past a target has ended. */
+      spellOver: boolean;
+      /** Where a re-soak would start: the end of that hour, or the next hour's start where no single hour is past a target. */
+      startsAt: Date;
+    };
+
+/** The soak's start, window and guards, as {@link soakTargetsVerdict} decides them. */
+export interface SoakTargetsVerdict {
+  /** When the soak counts from: the newest re-soak's start, else the candidate's arrival. */
+  from: Date;
+  /** The newest re-soak, where the soak counts from it: none once the same version was delivered to the place again after it. */
+  resoak: Resoak | null;
+  /** How many re-soaks the candidate has had, and how many its line allows. */
+  resoaks: number;
+  allowed: number;
+  reading: SoakReading;
+  /** What the place's maintenance windows set aside since `from` (AFK-12236): the floor their own time, the readings whole hours. */
+  aside: { floor: SetAside; readings: SetAside };
+  /**
+   * What a crossing earns now: a re-soak while the allowance lasts, else
+   * staging freed (AFK-11798); null where the readings didn't cross, or a
+   * guard holds: the spell's hour hasn't ended, a probe of the place fails
+   * now, or a person's override of `soak:targets` stands on the next step.
+   */
+  act: "again" | "free" | null;
+}
+
+export interface SoakTargetsInput {
+  productId: string;
+  /** The staging place the candidate soaks on. */
+  place: string;
+  version: string;
+  /** When the candidate's delivery to the place finished. */
+  since: Date;
+  line: Pick<SoakLine, "again" | "maintenance">;
+  at: Date;
+}
+
+export interface SoakTargetsWorld extends Pick<SoakWorld, "placeReadings" | "qualityTargets" | "probes" | "resoaks"> {
+  /** Whether a Production approver's override of `soak:targets` stands on the step after the place at the version; absent, none is read. */
+  overridden?: () => Promise<boolean>;
+}
+
+/**
+ * The newest hour of a crossed route past its own target (AFK-12235,
+ * AFK-12188's first item): for Q5 an hour holding a failed request, for Q1
+ * and Q2 an hour of at least `MIN_FOR_TARGET` timed requests whose own p95
+ * is over the target, so one slow probe an hour never holds a spell open.
+ * Null where no single hour is past it.
+ */
+function pastHour(kept: RouteReading[], c: RouteCondition, t: QualityTargets): number | null {
+  const target = c.quality === "Q1" || c.quality === "Q2" ? t[c.quality] : null;
+  const past = judged(kept)
+    .filter((r) => r.method === c.method && r.route === c.route)
+    .filter((r) => (c.quality === "Q5" ? r.errors > 0 : target !== null && r.timed >= MIN_FOR_TARGET && (percentile(r.histogram, 0.95) ?? 0) > target))
+    .map((r) => Date.parse(r.hour));
+  return past.length ? Math.max(...past) : null;
+}
+
+/** What the place's readings from `from` come to against the signed register. */
+async function soakReading(q: SoakTargetsInput, from: Date, world: SoakTargetsWorld): Promise<SoakReading> {
+  const signed = await world.qualityTargets(q.productId);
+  if (!signed.ok) return { kind: "unsigned", why: signed.why };
+  const all = await world.placeReadings(q.productId, q.place, from.toISOString(), q.at.toISOString());
+  if (!all) return { kind: "unkept" };
+  const kept = outsideWindows(all, q.line.maintenance);
+  const t = signed.targets;
+  const { breaches, routes } = judgeReadings(kept, t);
+  if (!breaches.length) return routes === 0 ? { kind: "none", targets: t } : { kind: "within", targets: t, routes };
+  const hours = breaches.map((c) => pastHour(kept, c, t));
+  const lines = breaches.map((c, i) => `${breachLine(c, t)}${hours[i] === null ? "" : `, the newest in the hour from ${when(new Date(hours[i]!).toISOString())}`}`);
+  const newest = Math.max(...hours.map((h) => h ?? -Infinity));
+  const spellOver = !Number.isFinite(newest) || q.at.getTime() >= newest + HOUR_MS;
+  const startsAt = new Date(Number.isFinite(newest) ? newest + HOUR_MS : Math.floor(q.at.getTime() / HOUR_MS) * HOUR_MS + HOUR_MS);
+  return { kind: "crossed", targets: t, breaches, lines, spellOver, startsAt };
+}
+
+/**
+ * The one decider of a soak's start, window and guards (AFK-12235, and
+ * AFK-12188's second item), read by the soak's lines (`soakEvidence`),
+ * staging's hold (`soakFree` in `staging-targets.ts`) and the staging tick
+ * that records a re-soak. The soak counts from the candidate's arrival, or
+ * from its newest re-soak's start, and its readings are judged over that
+ * window. A crossing earns a re-soak while the line's allowance lasts, and
+ * frees staging once it is spent, each only once the hour of its newest
+ * reading past a target has ended, no probe of the place fails now, and no
+ * override of `soak:targets` stands on the next step: the place's readings
+ * are kept by the hour, every version's rows together, so a soak started
+ * inside that hour would carry the spell into its own window. Readings
+ * kept in an hour one of the place's maintenance windows overlaps count for
+ * nothing in any of it (AFK-12236). A version delivered to the place again
+ * after its re-soak counts from that delivery, its re-soaks still spent.
+ */
+export async function soakTargetsVerdict(q: SoakTargetsInput, world: SoakTargetsWorld): Promise<SoakTargetsVerdict> {
+  const all = await world.resoaks(q.productId, q.place, q.version);
+  const newest = all.at(-1);
+  const resoak = newest && Date.parse(newest.startedAt) > q.since.getTime() ? newest : null;
+  const from = resoak ? new Date(resoak.startedAt) : q.since;
+  const allowed = againAllowed(q.line);
+  const reading = await soakReading(q, from, world);
+  const act = reading.kind === "crossed" && reading.spellOver && (await guardsClear(q, world)) ? (all.length < allowed ? "again" : "free") : null;
+  const aside = { floor: floorAside(q.line.maintenance, from, q.at), readings: readingsAside(q.line.maintenance, from, q.at) };
+  return { from, resoak, resoaks: all.length, allowed, reading, aside, act };
+}
+
+/** Whether a crossing's guards past its spell are clear: no probe of the place fails now, and no override of `soak:targets` stands on the next step. */
+async function guardsClear(q: SoakTargetsInput, world: SoakTargetsWorld): Promise<boolean> {
+  const failing = (await world.probes(q.productId)).some((p) => p.target === q.place && p.failures > 0);
+  return !failing && !(await world.overridden?.());
+}
+
+/** The spell a re-soak followed, as a detail line under each targets line after it. */
+const spellLines = (resoak: Resoak | null): string[] => (resoak ? resoak.why.split("\n").map((l) => `soaked again after: ${l}`) : []);
+
+/** The hours of readings the place's maintenance windows set aside, as a line says them before its tail (AFK-12236); empty where none were. */
+const asideWords = (v: SoakTargetsVerdict): string => (v.aside.readings.ms > 0 ? `, ${span(v.aside.readings.ms)} set aside for its maintenance window` : "");
+
+/** Where the place's maintenance windows set readings aside, that the soak has none outside them (AFK-12236). */
+const outsideWords = (v: SoakTargetsVerdict): string => (v.aside.readings.ms > 0 ? " outside its maintenance window" : "");
+
+/** The place's readings over the soak's window, against the register's targets, those in a maintenance window set aside. */
+function targetsItem(where: string, v: SoakTargetsVerdict): EvidenceItem {
+  const r = v.reading;
+  const since = v.resoak ? `since afk soaked it again from ${when(v.resoak.startedAt)}` : "in the soak";
+  const detail = [...spellLines(v.resoak), ...asideLines(v.aside.readings)];
+  switch (r.kind) {
+    case "unsigned":
+      return item("soak:targets", `targets: nothing signed to hold the soak to: ${r.why}`, false);
+    case "unkept":
+      return item("soak:targets", `targets: no readings of ${where} are kept on this board, so its soak can't be read`, false);
+    case "none":
+      return item("soak:targets", `targets: ${where} has no readings past its warm-up${outsideWords(v)} ${since} yet`, false, detail);
+    case "within": {
+      const n = `${r.routes} route${r.routes === 1 ? "" : "s"} read`;
+      return item("soak:targets", `targets: ${where} within the register's ${targetsWords(r.targets)} ${since}: ${n}${asideWords(v)}`, true, detail);
+    }
+    case "crossed":
+      return crossedItem(where, v, r);
+  }
+}
+
+/** A crossing of the register's targets: soaked again next while the allowance lasts, crossed again after a re-soak, or today's line where the line allows none. */
+function crossedItem(where: string, v: SoakTargetsVerdict, r: Extract<SoakReading, { kind: "crossed" }>): EvidenceItem {
+  const over = `${r.breaches.length} route${r.breaches.length === 1 ? "" : "s"} over ${targetsWords(r.targets)}${asideWords(v)}`;
+  const aside = asideLines(v.aside.readings);
+  if (v.resoak) return item("soak:targets", `targets: ${where} crossed the register's targets again after afk soaked it again from ${when(v.resoak.startedAt)}: ${over}`, false, [...spellLines(v.resoak), ...r.lines, ...aside]);
+  const crossed = `targets: ${where} crossed the register's targets in the soak: ${over}`;
+  if (v.resoaks < v.allowed) return item("soak:targets", `${crossed}; afk soaks it again once the hour of the spell has ended and no probe fails`, false, [...r.lines, ...aside]);
+  return item("soak:targets", crossed, false, [...r.breaches.map((c) => breachLine(c, r.targets)), ...aside]);
+}
+
+/** The place's probes: each the Ops policy names has answered since the soak's start, and none is failing now. */
+async function probesItem(q: SoakInput, v: SoakTargetsVerdict, world: SoakWorld): Promise<EvidenceItem> {
+  const where = q.place.name;
+  if (q.probeUrls.length === 0) return item("soak:probes", `probes: the Ops policy names no \`probe: ${where} …\` line, so its probes can't be read`, false);
+  const rows = (await world.probes(q.product.id)).filter((p) => p.target === where && q.probeUrls.includes(p.url));
+  const failing = rows.filter((p) => p.failures > 0);
+  if (failing.length) {
+    return item("soak:probes", `probes: ${failing.length} of ${q.probeUrls.length} failing on ${where}`, false, failing.map((p) => `${p.url}: ${p.status}, failing since ${when(p.failingSince ?? p.at)}`));
+  }
+  const fresh = rows.filter((p) => Date.parse(p.at) >= v.from.getTime());
+  const unread = q.probeUrls.filter((u) => !fresh.some((p) => p.url === u));
+  if (unread.length) {
+    const since = v.resoak ? `afk soaked it again from ${when(v.resoak.startedAt)}` : "it arrived";
+    return item("soak:probes", `probes: ${unread.length} of ${q.probeUrls.length} on ${where} not read since ${since}${asideWords(v)}`, false, unread);
+  }
+  return item("soak:probes", `probes: ${q.probeUrls.length} of ${q.probeUrls.length} answering on ${where}`, true);
+}

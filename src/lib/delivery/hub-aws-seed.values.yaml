@@ -1,0 +1,26 @@
+# The seed a rehearsal hub adds to the AWS sample's values, for
+# hub-aws-seed.test.ts: a rebuild needing no person (AFK-2146). The sample
+# itself has no seed (AFK-5004), since a client's first admin adds its
+# accounts. The secrets are the rehearsal's hub bootstrap's (<name>/<key>),
+# filled once with `aws secretsmanager put-secret-value`, and read by
+# External Secrets' controller as the bootstrap's workload for
+# external-secrets/external-secrets, whose `secrets` name them.
+# The Secret the seed writes the GitHub App's key into.
+server:
+  githubAppSecret: afk-hub-github-app
+seed:
+  # The keyed account the seed makes the board's default: hub-fixture.token.
+  account: hub-fixture
+  # A keyless Bedrock account at the id the bootstrap's bedrock_web_identity
+  # subject names (account:<id>), as its bedrock_role_arn output.
+  bedrock:
+    accountId: 00000000-0000-4000-8000-000000000000
+    roleArn: arn:aws:iam::111111111111:role/afk/afk-example-hub/afk-example-hub-bedrock
+    region: eu-west-2
+  secretsManager:
+    region: eu-west-2
+    claudeAccounts:
+      - slug: hub-fixture
+        secret: afk-example-hub/claude-hub-fixture
+    githubApp:
+      secret: afk-example-hub/github-app

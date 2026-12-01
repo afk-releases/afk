@@ -1,0 +1,301 @@
+{{- if not .Values.down }}
+# afk-pg on the hub (AFK-810): the board's Postgres, under CloudNativePG,
+# named afk-pg in the release's namespace because the AFK's backup identity
+# is federated to that service account. Its WAL and nightly base backups go to
+# Azure Blob through workload identity (no SAS, no key): the pods carry the
+# webhook's label and the service account the identity's client id.
+{{- /* On EKS (AFK-2143) they go to S3 as the IAM role the hub root's Pod
+  Identity association gives afk/afk-pg (AFK-2146): EKS hands each container
+  of its pods, the plugin's sidecar among them, the node agent's address and a
+  token for it, so the service account carries nothing and no key exists
+  either, and the role's trust names no cluster's OIDC issuer. backup.roleArn
+  set, the service account carries that role's ARN for IRSA instead. */}}
+#
+# With postgres.recovery enabled (AFK-2538) it is instead made from another
+# afk-pg's Barman Cloud archive, read through the same identity, and while
+# recovery.replica holds it follows that archive as a replica cluster:
+# read-only, replaying the origin's WAL as it lands. recovery.replica false
+# promotes it, for good: CloudNativePG's standalone replica cluster has no way
+# back. The bootstrap is read only when the cluster is made, so turning
+# recovery on means deleting afk-pg and its volumes first, and the guard below
+# refuses to demote a live afk-pg that initdb made. The values stay set after
+# promotion: nothing edits a cluster's bootstrap back.
+{{- $recovery := .Values.postgres.recovery | default dict }}
+{{- $live := lookup "postgresql.cnpg.io/v1" "Cluster" .Release.Namespace "afk-pg" }}
+{{- if and $recovery.enabled $live (dig "spec" "bootstrap" "initdb" "" $live) }}
+{{- fail "postgres.recovery is enabled, but the live afk-pg was made by initdb and would be demoted in place: delete afk-pg and its volumes first" }}
+{{- end }}
+{{- /* The origin's archive is never afk-pg's own (AFK-3109): archiving into it,
+  with retention pruning it, would overwrite the origin's way back. barman-cloud
+  keys a folder by destinationPath joined with serverName, so a trailing slash
+  names the same folder. */}}
+{{- if and $recovery.enabled .Values.backup.enabled $recovery.destinationPath $recovery.serverName }}
+{{- if and (eq (trimSuffix "/" $recovery.destinationPath) (trimSuffix "/" (.Values.backup.destinationPath | default ""))) (eq $recovery.serverName .Values.backup.serverName) }}
+{{- fail (printf "postgres.recovery and backup both name destinationPath %s and serverName %s: afk-pg would archive into, and prune, the archive it recovers from; give backup.serverName a folder of its own" $recovery.destinationPath $recovery.serverName) }}
+{{- end }}
+{{- end }}
+{{- $identity := or .Values.backup.enabled $recovery.enabled }}
+{{- /* An archive at an Azure container's root (AFK-1984): the AFK's bootstrap
+  confines afk-pg's identity to its own folder, so barman-cloud's check that
+  the container exists, a list from the root, is refused, and with it the
+  empty-archive check at a new cluster's first archive and at a recovery
+  that archives. That check is skipped there; the origin guard above still
+  refuses archiving into the archive afk-pg recovers from. S3 keeps it. */}}
+{{- $skipEmptyCheck := and .Values.backup.enabled (regexMatch "^https://[^/]+\\.blob\\.core\\.windows\\.net/[^/]+/?$" (.Values.backup.destinationPath | default "")) }}
+{{- $promoting := and $recovery.enabled (eq $recovery.replica false) }}
+{{- $history := .Values.postgres.history | default dict }}
+{{- if .Values.backup.enabled }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: afk-backups
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  retentionPolicy: {{ .Values.backup.retention }}
+  instanceSidecarConfiguration:
+    resources: {{- include "afk-hub.platformResources" (list $ .Values.backup.sidecarResources) | nindent 6 }}
+  configuration:
+    destinationPath: {{ required "backup.destinationPath is required" .Values.backup.destinationPath }}
+    {{- include "afk-hub.backupCredentials" . | nindent 4 }}
+    wal:
+      compression: gzip
+      maxParallel: 4
+    data:
+      compression: gzip
+      jobs: 2
+---
+{{- end }}
+{{- if $recovery.enabled }}
+# The origin's archive, read and never written: no retention policy, so
+# nothing here prunes the origin's backups, and no cluster archives to it.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: afk-origin
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  instanceSidecarConfiguration:
+    resources: {{- include "afk-hub.platformResources" (list $ .Values.backup.sidecarResources) | nindent 6 }}
+  configuration:
+    destinationPath: {{ required "postgres.recovery.destinationPath is required" $recovery.destinationPath }}
+    {{- include "afk-hub.backupCredentials" . | nindent 4 }}
+    wal:
+      compression: gzip
+      maxParallel: 4
+---
+{{- end }}
+{{- if .Values.internalTls.enabled }}
+# afk-pg's server certificate from the hub's internal CA (AFK-1063), so afk's
+# server can verify it (verify-full) against the CA it's given. CloudNativePG
+# keeps its own CA for the replication users' client certificates, and
+# reloads this one when cert-manager renews it.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: afk-pg-server
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  secretName: afk-pg-server
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  usages: [server auth]
+  dnsNames:
+    {{- range $svc := list "afk-pg-rw" "afk-pg-ro" "afk-pg-r" }}
+    - {{ $svc }}
+    - {{ $svc }}.{{ $.Release.Namespace }}
+    - {{ $svc }}.{{ $.Release.Namespace }}.svc
+    - {{ $svc }}.{{ $.Release.Namespace }}.svc.cluster.local
+    {{- end }}
+  issuerRef: { kind: ClusterIssuer, name: afk-internal, group: cert-manager.io }
+---
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: afk-pg
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+  {{- if or $promoting $skipEmptyCheck .Values.postgres.restartedAt }}
+  annotations:
+    {{- with .Values.postgres.restartedAt }}
+    # What `kubectl cnpg restart` sets: a new value makes the operator make
+    # each instance again (AFK-10893), by the primaryUpdateMethod below.
+    kubectl.kubernetes.io/restartedAt: {{ . | quote }}
+    {{- end }}
+    {{- if $promoting }}
+    # What the promote is held to (AFK-3355): install.sh's promote guard
+    # (deploy/hub/promote-guard.sh) refuses it until the replica has replayed
+    # to the M5's FINAL LSN and holds the moved mark naming this hub.
+    afk.dev/final-lsn: {{ $recovery.finalLsn | default "" | quote }}
+    afk.dev/hub: {{ printf "https://%s" .Values.hostnames.machines | quote }}
+    {{- end }}
+    {{- if $skipEmptyCheck }}
+    cnpg.io/skipEmptyWalArchiveCheck: enabled
+    {{- end }}
+  {{- end }}
+spec:
+  instances: {{ .Values.postgres.instances }}
+  imageName: {{ .Values.postgres.imageName }}
+  primaryUpdateStrategy: unsupervised
+  # How the operator updates the primary once it has remade each replica
+  # (AFK-12325). With a replica, a roll goes replica first, then a
+  # switchover: the operator promotes the replica and remakes the former
+  # primary as a replica, so writes stop only for the switchover rather than
+  # for the primary's whole restart. On one instance there is nothing to
+  # switch over to, and `restart` keeps what it always did: a change Postgres
+  # can take in place, such as a parameter that needs a restart, restarts it
+  # in its pod, and any other remakes the pod.
+  primaryUpdateMethod: {{ if gt (int .Values.postgres.instances) 1 }}switchover{{ else }}restart{{ end }}
+  # A PDB on a single instance protects nothing: the node's drain takes
+  # Postgres down anyway, and the PDB only stalls the drain until someone
+  # deletes the pod (AFK-1705). Without one, a drain stops it cleanly and the
+  # operator brings it back on the next node from the same volumes.
+  enablePDB: {{ if kindIs "bool" .Values.postgres.enablePDB }}{{ .Values.postgres.enablePDB }}{{ else }}{{ gt (int .Values.postgres.instances) 1 }}{{ end }}
+  storage:
+    size: {{ .Values.postgres.storage }}
+    storageClass: {{ .Values.postgres.storageClass }}
+  walStorage:
+    size: {{ .Values.postgres.walStorage }}
+    storageClass: {{ .Values.postgres.storageClass }}
+  # Guaranteed QoS, which the node's OOM killer takes last (AFK-653), only
+  # where every container in the pod, Postgres and the barman sidecar, sets
+  # its CPU and memory requests equal to its limits. The memory request is
+  # lifted to the limit (AFK-2626), never the CPU's: a CPU limit above its
+  # request, as the chart's defaults set, leaves the pod Burstable, and the
+  # OOM killer may take it before other pods on its node.
+  resources: {{- include "afk-hub.platformResources" (list $ .Values.postgres.resources) | nindent 4 }}
+  # Ahead of every session's pod (AFK-2626).
+  priorityClassName: afk-platform
+  {{- if or .Values.postgres.nodeSelector .Values.postgres.tolerations }}
+  affinity:
+    {{- with .Values.postgres.nodeSelector }}
+    nodeSelector: {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with .Values.postgres.tolerations }}
+    tolerations: {{- toYaml . | nindent 6 }}
+    {{- end }}
+  {{- end }}
+  {{- if .Values.internalTls.enabled }}
+  certificates:
+    serverTLSSecret: afk-pg-server
+    serverCASecret: afk-pg-server
+  {{- end }}
+  postgresql:
+    parameters:
+      {{- range $k, $v := .Values.postgres.parameters }}
+      {{ $k }}: {{ $v | quote }}
+      {{- end }}
+    {{- if .Values.internalTls.enabled }}
+    # Every connection over TCP is TLS: a plain one is refused before it can
+    # authenticate. CloudNativePG's own rules (its local socket, and its
+    # replication over TLS with client certificates) come before these.
+    pg_hba:
+      - hostnossl all all all reject
+    {{- end }}
+  bootstrap:
+    {{- if $recovery.enabled }}
+    # CloudNativePG gives the owner afk-pg-app's password, which afk's server
+    # reads, once the cluster is promoted: a replica changes no role.
+    recovery:
+      source: origin
+      database: {{ .Values.postgres.database }}
+      owner: afk
+    {{- else }}
+    initdb:
+      database: {{ .Values.postgres.database }}
+      owner: afk
+      {{- if $history.enabled }}
+      # query_history's roles, made before afk-pg's managed roles log them
+      # in (AFK-3925): k8s/afk-pg/history-roles.sql for the board's two, as
+      # superuser, since only a superuser revokes set_config and sets
+      # temp_file_limit and track_activities.
+      postInitSQL:
+        {{- range $role := list "afk_history" "afk_history_client" }}
+        - CREATE ROLE {{ $role }} NOLOGIN
+        - ALTER ROLE {{ $role }} SET default_transaction_read_only = on
+        - ALTER ROLE {{ $role }} SET statement_timeout = '10s'
+        - ALTER ROLE {{ $role }} SET idle_in_transaction_session_timeout = '15s'
+        - ALTER ROLE {{ $role }} SET temp_file_limit = '1GB'
+        {{- end }}
+        - ALTER ROLE afk_history_client SET track_activities = off
+      postInitApplicationSQL:
+        - REVOKE EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) FROM PUBLIC
+        - GRANT EXECUTE ON FUNCTION pg_catalog.set_config(text, text, boolean) TO afk
+      {{- end }}
+    {{- end }}
+  {{- if $history.enabled }}
+  # query_history's sign-ins (AFK-3925), each password the Secret
+  # history.yaml has External Secrets mint. Each role's connectionLimit of 4
+  # is its pool of 2 in a server pod (src/lib/history/pools.ts) at the two
+  # pods that may hold one at once, and counts in max_connections' sum
+  # (src/lib/store/connection-budget.ts, AFK-8993). What they read is
+  # history-grants.sql's, which afk's server applies at every boot.
+  managed:
+    roles:
+      {{- range $role := list "afk_history" "afk_history_client" }}
+      - name: {{ $role }}
+        ensure: present
+        login: true
+        connectionLimit: 4
+        passwordSecret:
+          name: afk-pg-{{ trimPrefix "afk_" $role | replace "_" "-" }}
+      {{- end }}
+  {{- end }}
+  {{- if $recovery.enabled }}
+  replica:
+    enabled: {{ ne $recovery.replica false }}
+    source: origin
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: afk-origin
+          serverName: {{ required "postgres.recovery.serverName is required" $recovery.serverName }}
+  {{- end }}
+  {{- if and $identity (include "afk-hub.aws" .) }}
+  {{- if .Values.backup.roleArn }}
+  serviceAccountTemplate:
+    metadata:
+      annotations:
+        eks.amazonaws.com/role-arn: {{ .Values.backup.roleArn | quote }}
+  {{- end }}
+  {{- else if $identity }}
+  inheritedMetadata:
+    labels:
+      azure.workload.identity/use: "true"
+  serviceAccountTemplate:
+    metadata:
+      annotations:
+        azure.workload.identity/client-id: {{ required "backup.clientId is required" .Values.backup.clientId | quote }}
+  {{- end }}
+  {{- if .Values.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: afk-backups
+        serverName: {{ required "backup.serverName is required" .Values.backup.serverName }}
+  {{- end }}
+{{- if .Values.backup.enabled }}
+---
+# On the primary (AFK-1304): unset, CloudNativePG prefers the standby, where
+# pg_backup_start waits for a restartpoint and replay may cancel it once
+# max_standby_streaming_delay passes, as on 18 Oct 2026. The primary pays the
+# nightly I/O instead, and nothing can cancel it there.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: afk-pg-nightly
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  backupOwnerReference: self
+  target: primary
+  cluster:
+    name: afk-pg
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
+{{- end }}

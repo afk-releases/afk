@@ -1,0 +1,412 @@
+{{- if not .Values.down }}
+# The cell's Zot (AFK-811): the platform images (the runner, the default
+# toolchain, this chart), synced from the hub's Zot the first time a node or
+# build asks for one, through the agent, which alone holds the cell's
+# certificate; and the cell's own artefacts, which BuildKit pushes. No cell
+# pulls from another cell. It also mirrors the public registries the lander's
+# checks pull from (AFK-812), each under mirror/<registry>/, on first pull.
+# `compat: docker2s2` keeps an image published as a Docker manifest list
+# (cert-manager's, on quay.io) as it is; without it the sync refuses it
+# (AFK-1196).
+#
+# Retention (AFK-1813): a release is about 4 GB across its five images, so
+# afk/ keeps only its newest `zot.keepReleases` tags. The hub's
+# Zot keeps its newest five releases (AFK-1817), and afk/ is synced from it
+# again on demand, so a release older than those is gone from both. Under
+# release/, where the cell builds them, a build's own tags are counted apart
+# from the tags a release is kept by (AFK-4096), and only the newest build's
+# stay, for a build under way: the hub tags each release that built in full
+# `_built-<short>`, and the newest `zot.keepReleases` of those stay whatever
+# failed builds push after them; and it moves one `_prepared` tag onto the
+# release it prepares for Install now, which then stays however many builds
+# come after it, until another is prepared; and one `_integration` tag onto
+# the hub and runner of the release afk's integration runs, moved by each
+# deploy of it that succeeds (AFK-5202), so a pod made again can still pull
+# them; and one `_pinned` tag onto the release a rehearsal hub's
+# release.json names (AFK-7102), moved by the train while afk-deploy's main
+# names it, so a prepare can't take it before that hub's delivery copies it;
+# and `_held-<short>` onto each release an environment, a copy (deploying
+# or deployed) or a rehearsal pin holds, which no count limits, put on as a
+# copy takes its images and between builds, and taken off between builds
+# once nothing holds it (AFK-10747), so a copy whose release three newer
+# builds have passed can still pull it.
+# So release/ holds at most `zot.keepReleases` + 3 releases, the releases
+# held, and integration's two images, less what they share. Zot ranks a tag by its digest's first push, so a
+# `_built-` tag on an image unchanged since an older build ranks with that
+# build. Under products/, each repository keeps `zot.keepTags`, and every
+# `_held-` tag beside them, on an image an environment of the product runs,
+# until the hub takes it off (AFK-10882). Every other repository keeps
+# `zot.keepTags`. Zot dates an
+# untagged manifest from its push, so a pruned one stays until it is
+# `zot.untaggedDelay` old, which is short so a day of builds can't pile up.
+# Zot applies the first policy whose repositories match.
+#
+# Nodes pull from it at its fixed ClusterIP, which `zot.hostname` names in
+# public DNS, over TLS with a certificate from `zot.certIssuer`, or, in a
+# cluster that issues none, the wildcard its hub issues (`wildcard.secret`,
+# AFK-813), so containerd needs no exception. afk's own images and the
+# mirrors are read by anyone; a client's products/<slug>/ by that client's own
+# reader (AFK-6259), which the agent makes and whose hash `zot-access`, beside
+# Zot, writes into Zot's live config; pushing needs the builder's password,
+# generated here once and kept. A rotation (AFK-6907) is a new
+# `zot.builderRotation`: the Secret carries the value it was minted under,
+# and where the held one's differs (a Secret minted before this reads as
+# ""), the render mints a new password in place, so a fence delivery
+# replaces the Secret and never removes it.
+{{- if ne .Values.part "fence" }}
+{{- $rotation := toString (.Values.zot.builderRotation | default "") }}
+{{- $secret := lookup "v1" "Secret" .Release.Namespace "zot-builder" }}
+{{- if $secret }}{{ if ne (toString (index ($secret.metadata.annotations | default dict) "afk.dev-squad.com/builder-rotation" | default "")) $rotation }}{{ $secret = dict }}{{ end }}{{ end }}
+{{- $password := "" }}
+{{- if $secret }}{{ $password = index $secret.data "password" | b64dec }}{{ else }}{{ $password = randAlphaNum 32 }}{{ end }}
+{{- /* The held hash too (AFK-2015): bcrypt salts afresh at each render, so
+  a new hash of the same password would read as a change at every delivery. */}}
+{{- $htpasswd := "" }}
+{{- if and $secret (index $secret.data "htpasswd") }}{{ $htpasswd = index $secret.data "htpasswd" | b64dec }}{{ else }}{{ $htpasswd = htpasswd "builder" $password }}{{ end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: zot-builder
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+  {{- with $rotation }}
+  annotations:
+    afk.dev-squad.com/builder-rotation: {{ . | quote }}
+  {{- end }}
+type: Opaque
+stringData:
+  username: builder
+  password: {{ $password | quote }}
+  htpasswd: {{ $htpasswd | quote }}
+  # BuildKit's and oras's sign-in for pushing here.
+  config.json: {{ dict "auths" (dict .Values.zot.hostname (dict "auth" (printf "builder:%s" $password | b64enc))) | toJson | quote }}
+---
+{{- if .Values.zot.certIssuer }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: zot-tls
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  secretName: zot-tls
+  dnsNames: [{{ .Values.zot.hostname | quote }}]
+  issuerRef: { kind: ClusterIssuer, name: {{ .Values.zot.certIssuer }} }
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zot-config
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+data:
+  config.json: |
+    {{- include "afk-cell.zotConfig" . | nindent 4 }}
+  zot-access.mjs: |
+{{ .Files.Get "scripts/zot-access.mjs" | indent 4 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot-data
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.zot.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.zot.storage }}
+---
+# Zot's own identity (AFK-2149), which an installation can give a cloud role,
+# as an AWS cell's Pod Identity association does for its ECR mirrors. It reads
+# nothing of the cluster: no token is mounted.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-cell-zot
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zot
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: zot
+  template:
+    metadata:
+      labels:
+        app: zot
+        {{- include "afk-cell.labels" . | nindent 8 }}
+      annotations:
+        {{- /* The rendered config, so a change to its template restarts Zot as a change to its values does (AFK-5202). */}}
+        checksum/config: {{ printf "%s%s" (include "afk-cell.zotConfig" .) (.Files.Get "scripts/zot-access.mjs") | sha256sum }}
+    spec:
+      priorityClassName: {{ include "afk-cell.platformClass" . }}
+      serviceAccountName: afk-cell-zot
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.steady.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- with include "afk-cell.upstreamBundle" (list . .Values.images.node) }}
+        # Its mirror sync goes through the installation's proxy (AFK-2633),
+        # or trusts the CA its network re-signs TLS with (AFK-3817).
+        {{- . | trim | nindent 8 }}
+        {{- end }}
+        # Zot's live config and htpasswd, before it starts (AFK-6259).
+        - name: access-once
+          image: {{ .Values.images.node }}
+          command: [node, /etc/zot/base/zot-access.mjs, once]
+          volumeMounts: {{- include "afk-cell.zotAccessMounts" . | nindent 12 }}
+          securityContext:
+            {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 64Mi }
+      containers:
+        - name: zot
+          image: {{ .Values.images.zot }}
+          args: [serve, /etc/zot/live/config.json]
+          {{- with include "afk-cell.upstreamEnv" . }}
+          env: {{- . | trim | nindent 12 }}
+          {{- end }}
+          ports:
+            - { name: registry, containerPort: 5000 }
+          volumeMounts:
+            - { name: live, mountPath: /etc/zot/live, readOnly: true }
+            - { name: tls, mountPath: /etc/zot/tls, readOnly: true }
+            - { name: data, mountPath: /var/lib/registry }
+            {{- with include "afk-cell.upstreamMount" . }}{{ . | trim | nindent 12 }}{{- end }}
+          securityContext: {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+          readinessProbe:
+            tcpSocket: { port: registry }
+          livenessProbe:
+            tcpSocket: { port: registry }
+            initialDelaySeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: {{ .Values.zot.memory.limit }} }
+            limits: { memory: {{ .Values.zot.memory.limit }} }
+        # Writes Zot's live config and htpasswd again whenever the agent's
+        # readers change (AFK-6259): each client's reader's hash, never its
+        # password, and the products it reads. It reaches nothing and holds
+        # no token; Zot reloads both files as they change.
+        - name: access
+          image: {{ .Values.images.node }}
+          command: [node, /etc/zot/base/zot-access.mjs]
+          volumeMounts: {{- include "afk-cell.zotAccessMounts" . | nindent 12 }}
+          securityContext:
+            {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 1m, memory: 64Mi }
+            limits: { memory: 64Mi }
+        # Where the agent reads how full Zot's disk is, with `df` by exec
+        # (AFK-1813): Zot's own image has no shell. It mounts the volume
+        # read-only, listens on nothing and only sleeps.
+        - name: disk
+          image: {{ .Values.images.node }}
+          command: [sleep, "2147483647"]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/registry, readOnly: true }
+          securityContext: {{- include "afk-cell.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 1m, memory: 16Mi }
+            limits: { memory: 16Mi }
+      volumes:
+        - name: config
+          configMap: { name: zot-config }
+        - name: live
+          emptyDir: { medium: Memory, sizeLimit: 8Mi }
+        - name: readers
+          secret: { secretName: zot-readers, optional: true, items: [{ key: readers.json, path: readers.json }, { key: htpasswd, path: htpasswd }] }
+        - name: tls
+          secret: { secretName: {{ if .Values.zot.certIssuer }}zot-tls{{ else }}{{ required "zot.certIssuer or wildcard.secret" .Values.wildcard.secret }}{{ end }} }
+        - name: auth
+          secret:
+            secretName: zot-builder
+            items: [{ key: htpasswd, path: htpasswd }]
+        - name: data
+          persistentVolumeClaim: { claimName: zot-data }
+        {{- with include "afk-cell.upstreamVolumes" . }}{{ . | trim | nindent 8 }}{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.zot.clusterIP }}
+  clusterIP: {{ . }}
+  {{- end }}
+  selector:
+    app: zot
+  ports:
+    - { name: https, port: 443, targetPort: registry }
+{{- end }}
+{{- end }}
+
+{{- /* What zot-access reads and writes (AFK-6259): the base config, the builder's hash, the agent's readers, read-only, and the live files. */}}
+{{- define "afk-cell.zotAccessMounts" }}
+- { name: config, mountPath: /etc/zot/base, readOnly: true }
+- { name: auth, mountPath: /etc/zot/builder, readOnly: true }
+- { name: readers, mountPath: /etc/zot/readers, readOnly: true }
+- { name: live, mountPath: /etc/zot/live }
+{{- end }}
+
+{{- /* zot-config's config.json, which the Deployment hashes too. */}}
+{{- define "afk-cell.zotConfig" }}
+{
+  "distSpecVersion": "1.1.1",
+  "storage": {
+    "rootDirectory": "/var/lib/registry",
+    "dedupe": true,
+    "gc": true,
+    "gcDelay": "1h",
+    "gcInterval": "1h",
+    "retention": {
+      "delay": {{ .Values.zot.untaggedDelay | quote }},
+      "policies": [
+        {
+          "repositories": ["release/**"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          {{- /* Each kind of tag counted apart (Zot groups a tag under the first rule whose patterns match it, and these match
+            disjoint tags, so each counts alone): a build's own tags, which a failed build pushes too
+            and a later build moves its chart's version from, so only the newest, a build still under way; cosign's signatures
+            beside them (sha256-<hex>.sig, AFK-1874); and the tags a release is kept by (AFK-4096), each led by `_`, which no
+            other tag is: `_built-<short>` on a release built in full, the one `_prepared` on the release a hub prepared, and the
+            one `_integration` on the hub and runner afk's integration runs (AFK-5202), and the one `_pinned` on the release a
+            rehearsal hub's release.json names (AFK-7102), and `_held-<short>` on each release an environment, a copy or a pin holds,
+            which a rule with no count keeps every one of, until the hub takes it off (AFK-10747); each with its signature's as `<tag>.sig`. */}}
+          "keepTags": [
+            { "patterns": ["^([^_].{0,2}|[^_].*[^g]|[^_].*[^i]g|[^_].*[^s]ig|[^_].*[^.]sig|[^_.]sig)$"], "mostRecentlyPushedCount": 1 },
+            { "patterns": ["^sha256-[0-9a-f]{64}\\.sig$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} },
+            { "patterns": ["^_built-[0-9a-f]{12}$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} },
+            { "patterns": ["^_built-[0-9a-f]{12}\\.sig$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} },
+            { "patterns": ["^_prepared$", "^_prepared\\.sig$"], "mostRecentlyPushedCount": 2 },
+            { "patterns": ["^_integration$", "^_integration\\.sig$"], "mostRecentlyPushedCount": 2 },
+            { "patterns": ["^_pinned$", "^_pinned\\.sig$"], "mostRecentlyPushedCount": 2 },
+            { "patterns": ["^_held-[0-9a-f]{12}(\\.sig)?$"] }
+          ]
+        },
+        {
+          "repositories": ["afk/agent"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          {{- /* The agent's own image (AFK-4677), ahead of afk/**: its pod is made again from here with no agent to sync it,
+            so it keeps zot.keepTags' newest, more than the charts a failed upgrade can pull past it; signatures counted apart. */}}
+          "keepTags": [
+            { "patterns": ["^(.{0,3}|.*[^g]|.*[^i]g|.*[^s]ig|.*[^.]sig)$"], "mostRecentlyPushedCount": {{ .Values.zot.keepTags }} },
+            { "patterns": ["^sha256-[0-9a-f]{64}\\.sig$"], "mostRecentlyPushedCount": {{ .Values.zot.keepTags }} }
+          ]
+        },
+        {
+          "repositories": ["afk/**"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          {{- /* Release tags, and cosign's signatures beside them (sha256-<hex>.sig, AFK-1874), counted apart, so signatures never push a release out. */}}
+          "keepTags": [
+            { "patterns": ["^(.{0,3}|.*[^g]|.*[^i]g|.*[^s]ig|.*[^.]sig)$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} },
+            { "patterns": ["^sha256-[0-9a-f]{64}\\.sig$"], "mostRecentlyPushedCount": {{ .Values.zot.keepReleases }} }
+          ]
+        },
+        {
+          "repositories": ["products/**"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          {{- /* A product's own images: check images, toolchains, keeps and environments' (AFK-10882). Zot groups a tag under the
+            first rule whose patterns match it, and a rule with no patterns matches every tag, so `_held-<digest's twelve>`, on
+            an image an environment runs, is grouped apart from the count and kept with no count of its own until the hub's
+            env-hold takes it off; every other tag counts toward zot.keepTags. */}}
+          "keepTags": [
+            { "patterns": ["^_held-[0-9a-f]{12}$"] },
+            { "mostRecentlyPushedCount": {{ .Values.zot.keepTags }} }
+          ]
+        },
+        {
+          "repositories": ["**"],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          "keepTags": [{ "mostRecentlyPushedCount": {{ .Values.zot.keepTags }} }]
+        }
+      ]
+    }
+  },
+  "http": {
+    "address": "0.0.0.0",
+    "port": "5000",
+    "tls": { "cert": "/etc/zot/tls/tls.crt", "key": "/etc/zot/tls/tls.key" },
+    "compat": ["docker2s2"],
+    "auth": { "htpasswd": { "path": "/etc/zot/live/htpasswd" } },
+    {{- /* Who reads what (AFK-6259). afk's own images and the mirrors are read
+      by anyone, signed in or not: containerd signs in with a pod's pull secret
+      on every pull from this host. A client's products/<slug>/ is read by that
+      client's own reader, whose entry `access.mjs` adds per product, cloned
+      from products/**'s, since Zot takes the most specific match alone.
+      Anonymous and signed-in reads of products/ stay while
+      `zot.anonymousProducts` is set, so a cell's pods all carry their pull
+      secrets before it is turned off. The builder writes everything. */}}
+    {{- $builder := `{ "users": ["builder"], "actions": ["read", "create", "update", "delete"] }` }}
+    {{- $open := `"anonymousPolicy": ["read"], "defaultPolicy": ["read"], ` }}
+    {{- $products := ternary $open "" (.Values.zot.anonymousProducts | default false) }}
+    "accessControl": {
+      "repositories": {
+        "afk/**": { {{ $open }}"policies": [{{ $builder }}] },
+        "mirror/**": { {{ $open }}"policies": [{{ $builder }}] },
+        "release/**": { {{ $open }}"policies": [{{ $builder }}] },
+        "products/**": { {{ $products }}"policies": [{{ $builder }}] },
+        "**": { {{ $products }}"policies": [{{ $builder }}] }
+      }
+    }
+  },
+  "extensions": {
+    "sync": {
+      "enable": true,
+      "registries": [
+        {
+          "urls": ["http://afk-cell-agent.{{ .Release.Namespace }}.svc:8081"],
+          "onDemand": true,
+          "tlsVerify": false,
+          "maxRetries": 3,
+          "retryDelay": "5s",
+          "content": [{ "prefix": "afk/**" }]
+        }
+        {{- range $registry, $m := include "afk-cell.mirrorMap" . | fromJson }},
+        {
+          "urls": [{{ $m.url | quote }}],
+          "onDemand": true,
+          "tlsVerify": true,
+          "maxRetries": 3,
+          "retryDelay": "5s",
+          {{- with $m.credentialHelper }}
+          {{- /* Signed in as Zot's own role (AFK-2149): `ecr` trades its Pod Identity for ECR's token itself. */}}
+          "credentialHelper": {{ . | quote }},
+          {{- end }}
+          {{- if $m.prefix }}
+          {{- /* Through a cache that keeps the registry under a prefix: mirror/<registry>/<path> is <prefix>/<path> there. */}}
+          "content": [{ "prefix": {{ printf "%s/**" $m.prefix | quote }}, "stripPrefix": true, "destination": {{ printf "/mirror/%s" $registry | quote }} }]
+          {{- else }}
+          "content": [{ "prefix": "**", "destination": {{ printf "/mirror/%s" $registry | quote }} }]
+          {{- end }}
+        }
+        {{- end }}
+      ]
+    }
+  },
+  "log": { "level": "info" }
+}
+{{- end }}

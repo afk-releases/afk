@@ -1,0 +1,1336 @@
+# afk's checks, run by its own lander (AFK-648, ADR 0059) on every landing.
+#
+# Each runs as a pod in the cell that serves afk's client, with this checkout
+# at /work, so it sees nothing of the hub's. Until the switch to the hub on
+# 30 Oct 2026 they ran in containers on Colima, on a VM of 10 CPUs and 16 GiB
+# with no swap, shared with k3s, afk-pg and other products' runs, which the
+# history below measures.
+# - Workers are capped (AFK-712): uncapped, the suite took the VM's load
+#   past 50 and sound tests past their 15s timeout. It runs at two workers
+#   (AFK-781): when the SQLite store's suite ran beside it at three workers
+#   each, a landing's checks held 5.6 to 8 GB and the VM's OOM killer took
+#   the cluster's services, OpenBao among them. A PGlite worker reached 1 to
+#   1.8 GB until AFK-787.
+# - Each check's `memory:` is its container's limit, which the lander sets
+#   from AFK-781 on: measured 11 Oct, types peaks at 1.6 GB and the PGlite
+#   suite at 3.45 GiB of anonymous memory at two workers. On 12 Oct the
+#   suite's own cgroup killed PGlite workers at 1.65 to 1.83 GiB each, two
+#   at once past 4g, in AFK-739's landings, so `suite` had 5g (AFK-795).
+#   AFK-787 cut a PGlite worker to under 1 GB at its peak, and the PGlite
+#   suite to 2.23 GiB at two workers, so `suite` had 3g. That was a quiet
+#   container's figure: 3 of about 100 suite runs from 12 to 13 Oct lost a
+#   worker to the cgroup (AFK-913). At the kill on 13 Oct the kernel counted
+#   vitest's main process at 445 MB and two PGlite-suite workers at 1.58 and
+#   1.04 GB, the whole 3 GiB. Measured file by file in this container that day,
+#   session-manager.test.ts peaks at 1.2 GB and harness-mcp.test.ts at 1.0,
+#   and vitest schedules those two first, side by side; the SQLite suite's
+#   PGlite files, which opened PGlite without --liftoff-only, reached 1.55 to
+#   1.76. Two workers at 1.7 and the main process came to 3.9 GB, so `suite`
+#   had 4g, kept after AFK-794 deleted that suite, until AFK-3622 cut it into
+#   four shards sized from their own peaks (below).
+# - Each command first raises its own OOM score to 1000, so when the VM runs
+#   out the kernel kills a check before the cluster's pods (900 and up). The
+#   lander does the same from AFK-781 on; this covers a lander installed
+#   before it.
+#
+# The suite runs on PGlite; the SQLite store and its suite went with AFK-794.
+#
+# Every check runs in full on each landing that touches its paths, but
+# `suite`: it runs only the app test files a landing's change reaches, or
+# all of them where it can't follow the change, and says which in its first
+# and last line (AFK-11886, above `suite` below). Every release runs the whole
+# suite at its commit before production (AFK-11878).
+#
+# The checks declare their paths (AFK-2436, Verification standard 1.1), so a
+# landing runs only those whose paths it touches (AFK-2435):
+# - The app's, `types` and the suite's shards, cover what they read but the Mac agent's.
+#   The app's tsconfig leaves out mac-agent/, and its vitest project the tests
+#   that read it, so neither imports a file there. AFK-2506 traced the suite's
+#   runtime reads (fs patched by --require, one whole `vitest run --project
+#   app`), and nothing in either check reads .claude/, .devcontainer/, docs/
+#   or a top-level file but next.config.ts, the next-env.d.ts `next typegen`
+#   writes, and `shared:`, so a landing that changes only those runs neither. guardrails/imports.test.ts walks the
+#   tree, docs/ too, for modules, and docs/ holds none; vitest walks it for
+#   tests, and `reach` fails a test file put there. What the rest are read by:
+#   - .afk: environment.yaml (environments/spec, hub), guardrails.yaml
+#     (guardrails/manifest, imports), checks.yaml (check-reach);
+#   - cell-agent, runner, shell-agent, scripts, images: their own tests, and
+#     runner-imports, date-fns-imports, store/async-surface and
+#     guardrails/imports read their sources;
+#   - deploy: the cell chart and its scripts (cell-agent's tests, cells/release),
+#     the hub chart (delivery/hub-zot-chart), terraform/job/entrypoint.sh
+#     (delivery, source, terraform-executor), cluster-base/install.sh
+#     (vuln-monitor-sweep), integration/chart (environments/spec);
+#   - design-fonts: Geist.woff2 (design-origin);
+#   - k8s: afk-pg/history-*.sql (history/grants, grant-at-boot);
+#   - plugin: skills (agent-prose, job-profiles), evals (eval-suite, `copies`'s), the
+#     driving scripts (session-manager, rec-size), hooks (guardrails/imports);
+#   - public: sw.js (sw).
+#   - e2e: Playwright's end-to-end test (AFK-1848), afk's journeys (AFK-1859),
+#     read by `types`; `e2e` runs it on main once a day, never at landing
+#     (AFK-5518), and vitest leaves it out.
+# - The Mac agent's, `mac-types` and `mac-suite`, cover mac-agent/ and what its
+#   programs import: through the hub's forwards (forwards.test.ts), most of
+#   src/lib/, the proxy whose refusal of a Mac's token the agent logs
+#   (mac-refusal-words.test.ts, AFK-9659), and the setup scripts
+#   setup-mac.test.ts pins it against. `mac-types` keeps the whole of src/lib,
+#   since its program reads types too; `mac-suite` lists what the project
+#   loads at run time and what its tests open (AFK-8351), 37 of the 134
+#   landings from a1633d46 to c755f2c where src/lib took 78.
+# - `guards` declares none, so runs on every landing: the app's quick
+#   tree-wide guards, which the suite leaves out (AFK-2483).
+# - `guardrails` declares none either, and must not: the guards that keep
+#   .afk/guardrails.yaml honest, run whole from their own config on a listed
+#   path, and guarded-run.test.ts among them fails a branch where no check
+#   like it runs that config whole on every landing (AFK-9262).
+# - `copies` declares none either: the generated copies' guards, which hand
+#   back what they regenerate on a landing (AFK-2564).
+# - `pool` declares none, and runs wherever a check that needs it does
+#   (AFK-4127): `guards`, `mac-suite`, `charts` and `clock-skew`, beside it in
+#   pod `quick`.
+# - `clock-skew` declares none either: it reads the landing's changed paths
+#   itself (AFK_CHANGED_PATHS, AFK-3257) and runs nothing where they hold no
+#   test or helper (AFK-3207).
+# - `reach` declares none, so runs on every landing. It fails where a
+#   declaring check's imports or include globs reach past its paths, or a
+#   keyed check's past its key (scripts/check-reach.mts). A file a test opens at run time is still the
+#   Verify's to read for. The Mac agent's paths name the ones its tests open:
+#   setup-mac.test.ts's scripts and snapshot, and the PGlite pool script the
+#   global setup runs; `charts`' the charts, values and scripts its tests
+#   render or run, under deploy/, examples/ and images/ (AFK-6789).
+#   postcss.config.mjs is vite's, read setting up either
+#   project, so it is shared.
+# - The app's suite opens one file under mac-agent/: agent.mts, for its hash
+#   (agentSource() in coordinator.ts). No app test reads the hash, so only
+#   deleting or renaming the file could change its result, and the Mac
+#   agent's suite fails that (mac-agent/imports.test.ts).
+# - `terraform` covers deploy/terraform/modules: the Terraform tests of each
+#   module with a tests/ directory, on mocked providers. What a module reads
+#   is its own files and the modules its `source`s and its tests' `module`
+#   blocks name, which `reach` follows (AFK-2669).
+# - What decides how every check reads is `shared:`, so a change to it runs
+#   them all, as a change to this file or the lockfile does.
+# No check is in a lane: they all start at once (AFK-4126), but for pod
+# `quick`'s, which run one after another in one pod (AFK-5293): `guardrails`,
+# `types`, `pool`, `guards`, `mac-types`, `mac-suite`, `reach`, `charts` and
+# `clock-skew` (AFK-3207, a second to 523 s over its 16 runs since its zones,
+# 17:01 to 21:08 UTC on 26 Nov, AFK-10668 and AFK-9668), whose others'
+# commands take 6 to 79 s each while a pod of their own spent 38 to 72 s
+# before each at the median on the checks pool (21:40 UTC on 5 Nov to 08:12
+# UTC on 6 Nov, with keep-copy), held at its check's request. In one pod they
+# pay that once, about 3.5 minutes in all before `charts` came last (about a
+# minute more, AFK-6789), inside the suite's time: from 15 to 19 Nov the pod
+# ended a median 289 s after its landing's first check started, against the
+# suite's 483 s. The pod asks their largest `memory:` (`clock-skew`'s 6400m,
+# AFK-3207 and AFK-10668, beside `types`' 5g since AFK-8638) and
+# `cpu:` (1250m) for the sum of their timeouts, 100 minutes, and holds each
+# check to its own `timeout:`. Since the 30 Oct
+# switch afk lands only in Dev Squad's cell, where each check is a pod whose
+# `memory:` and `cpu:` count against the checks namespace's quota (32 CPUs and
+# 100Gi, afk-deploy 2acba2d, AFK-10696), each at the larger of its `memory:`
+# and setup's 3g plus its 64Mi report or hand-back container where it has one (`copies`, the
+# suite, `kube`, `terraform`, pod `quick`, which hands back its
+# checks' ends and reports), and at the
+# larger of its `cpu:` and setup's 1000m, plus that container's 50m; a
+# check that declares `setup: false` (`diagrams`, `terraform`, `terraform-providers`, `kube-bins`) holds no
+# setup, so asks its own `memory:` and `cpu:` alone (AFK-4130). In a cell that
+# runs a gateway, as Dev Squad's does, every check pod also carries a forwarder
+# asking 10m and 64Mi (`runForwarderContainer`, AFK-9774), which the sums below
+# count, one to a pod (AFK-10149). A landing that touches
+# the app's paths asks about 25.6 GiB and 15.0 CPUs: the suite 12.6 GiB and
+# 11.06, pod `quick` 6.4 GiB and 1.31, `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB
+# and 1.06 (AFK-7448), `diagrams` 320Mi and 0.26, and no `e2e`, which runs on a
+# schedule since AFK-5518 (6.1 GiB and 1.31 more before it);
+# 27.2 GiB and 16.31 CPUs with `terraform` and its report container (AFK-4943,
+# AFK-5391), more than while `terraform-providers` runs before it on a key
+# miss (1000m and its 50m keep-out container, against `terraform`'s 1250m
+# and its report container's 50m). `kube-bins`, before `kube`
+# on a key miss, asks 320Mi and 0.56 with its keep-out container, less than
+# `kube` after it. A journey's replay beside it is a round on staging for afk,
+# since `stg-hub` went first in the `hub` chain (AFK-5514): it asks about 7.12 GiB
+# and 1.81 CPUs more for its whole life (`e2e`'s 6g and 1250m, its recording's
+# 50m hand-back and 1Gi, 500m compose containers, and its forwarder). A copy replay, where a chain
+# gates `journeys-replayed` with no staging step before it, or a round's attempt
+# at a journey marked `replay: copy` (AFK-10217's in .afk/journeys.yaml,
+# AFK-10901), asks 9.12 GiB and about 3.06 (copy:'s 8g and 2500m, AFK-6039,
+# AFK-8390), so one round in each holds a copy replay's figure. Either runs
+# on the cell's own pool, since a replay is a record run, not on the checks pool,
+# so the quota holds one whole landing at once, and the lander adds the
+# next to the train while the checks pool has room for it, with no
+# `depth:` (AFK-4435, Verification standard 1.2.8). On the pool's nodes
+# (wkdevsquad's F16as_v7, 15.74 CPUs and 57.8 GiB allocatable each, less
+# about 0.5 CPUs AKS's daemonsets take) a landing's 15.0 CPUs fit on one
+# node with about 0.2 beside it (at 16.31, with `terraform`, a pod spills onto
+# another), and its 27.2 GiB at most within the node's 57.8, so two landings
+# at once take two of the pool's nodes, 54.4 GiB of the
+# quota's 100Gi (AFK-8638, AFK-3207, AFK-11606). With `terraform` and two rounds beside it a landing asks about
+# 19.9 CPUs, and with two copy replays
+# about 22.4, under the quota's 32 (AFK-5534, AFK-6039, AFK-7448, AFK-8390).
+# Two app landings at once ask 30.0 CPUs where both run `kube` (27.9 where
+# neither does), and a round on staging beside them 31.8, within the quota;
+# a copy replay beside them (33.1), or a round beside an app landing and one
+# with `terraform` (33.1), waits for room. The ops manager sized the quota
+# for that with the suite's eleven CPUs (AFK-10696); they asked 28.0 at ten
+# (AFK-10149), 26.0 at nine, and 28.5 at nine while `e2e` gated (AFK-7448,
+# AFK-5518). Their pods run on wkdevsquad, the pool the cell's sessions run
+# on too (AFK-5533, AFK-5535), so each CPU a check asks is one those
+# sessions can't, and a head's pod no node takes in 5 minutes is made again
+# in the landing class, which may preempt a Do (Verification standard
+# 1.2.8). A pod the quota refuses waits for room (AFK-4041),
+# asking again every 2 minutes and as soon as another check pod of its cell
+# ends (AFK-4435), and its wait is in no check's time; past its bound, twice
+# its `timeout:` plus 30 minutes (40 to 60 minutes here), counted from when
+# its landing became the head, it ends `room` and its landing lands again
+# (Verification standard 1.2.8).
+# Every check's command, and setup's install, runs through scripts/cpu-use.sh
+# (AFK-4325), which prints one `[afk] cpu:` line of the CPU its container
+# spent on it over its wall time, its throttling, `cpu.max` and the node's
+# architecture. Each `cpu:` is set from those lines on the checks pool, at
+# the high end of a check's passing runs (Verification standard 1.2.8), and
+# they stay on every landing, so a landing's node time reads from use.
+# The figures, read from those lines over the 7 afk landings from 15:10 to
+# 18:10 UTC on 5 Nov (afk 2559cb4 on), passing runs on the pool's x86_64
+# nodes only, each command's CPU time over its wall time, highest of n runs,
+# with no `cpu:` (cpu.max "max") but `pool`'s and the shards':
+#   types 1.35 (6 runs), guards 1.28 (6), copies 1.47 (6), mac-types 1.50 (6),
+#   mac-suite 1.20 (5), reach 1.22 (6), e2e 1.19 (6), terraform 0.68 (3),
+#   diagrams 0.26 (7); setup's cold installs 0.04 to 0.34, and restored
+#   setups 0.70 to 1.08 for about a second;
+#   pool 0.97 of its 1000m (5), throttled in 314 of 364 periods;
+#   suite 1.79 of its 2000m (41 shard runs), throttled in 47% of periods.
+# Those setups installed cold while afk 4b2cc56 had dropped `keep:`
+# (AFK-5344); a check's own container counts none of setup's CPU, which runs
+# before it in an init container. Each pod was held to what fits beside a
+# two-CPU shard, so the seven checks that run near or past 1.25 declare 1250m: the four
+# past it (`types`, `guards`, `copies`, `mac-types`) lose 1 to 3 s each,
+# off the landing's longest path. `pool` keeps 1000m, since at 2000m it
+# couldn't share a node with a shard, where its throttling costs about 4 s.
+# The shards had 2000m, throttled in 47% of periods, until AFK-5293 gave
+# them 3000m and a node each (above). Once no pod waits for a node, a check
+# may be raised toward its high end (tech lead AFK-5374). Every command also
+# prints its container's anonymous memory at its peak, read each second
+# (AFK-5293), which each `memory:` is set from with a fifth to spare.
+# Those timings were read on bookworm; the image is Debian 13 (trixie), as
+# .devcontainer/Dockerfile's base is, by version and digest (AFK-4170).
+image: mcr.microsoft.com/devcontainers/javascript-node:5.2.5-24-trixie@sha256:2015e2c863cb1e608bc0876860dd063cdb9e3d9a02dca63d1c2fce8fad02d088
+# Setup's memory, which its init container requests in every check's pod, and
+# the limit of any check or service that names none (none here does). It is
+# set from a cold setup's whole peak (Verification standard 1.2.8): `pnpm
+# install --frozen-lockfile` into an empty store with no node_modules reached
+# about 2.38 GiB of memory with the files it writes, 1.33 to 1.39 GiB of it
+# anonymous or dirty and 0.91 to 0.98 GiB anonymous, in three runs of 37 to
+# 50 s in a Do's pod on 3 Nov (AFK-4586). At 1.5g, set from the anonymous
+# figure alone (AFK-4126), 15 of 25 landings failed on 3 Nov when every check
+# of a landing installed cold at once and a setup was OOM-killed; at 3g, 318
+# cold setups on 31 Oct and 1 Nov had none. So 3g, 0.6 GiB over the whole
+# peak. Over a kept node_modules (below) it does almost nothing.
+memory: 3g
+# Setup's CPU, its init container's request and limit, and the CPU of any
+# check or service that names none (none here does). On the checks pool a
+# cold install spent 0.04 to 0.34 CPUs over its wall time, and a restored
+# one 0.70 to 1.08 for about a second (AFK-4325, above), so 1000m.
+cpu: 1000m
+env:
+  COREPACK_HOME: /cache/corepack
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  # A failed check's output is read in land's result, where colour codes are noise.
+  NO_COLOR: "1"
+# Setup runs none of the branch's own code (AFK-9306): the install skips the
+# root project's lifecycle scripts and a .pnpmfile.cjs, and node-pty, the one
+# dependency a check needs built, is built by a named rebuild, which runs
+# neither, only where a kept node_modules doesn't already hold it. Both run
+# the pnpm pinned here, not the branch's `packageManager`, which
+# guarded-run.test.ts holds to the same version. guarded-run.ts allows
+# exactly these steps; another is a guardrail change.
+setup:
+  - echo 1000 > /proc/self/oom_score_adj
+  - sh scripts/cpu-use.sh 'corepack pnpm@10.34.9 install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir /cache/pnpm-store'
+  - sh scripts/cpu-use.sh 'test -f node_modules/node-pty/build/Release/pty.node || corepack pnpm@10.34.9 rebuild node-pty --config.ignore-pnpmfile=true --store-dir /cache/pnpm-store'
+# In a cell, setup's node_modules is kept for later checks (AFK-4099), keyed
+# by the lockfile, setup and its image, so a later check's install finds it
+# up to date.
+keep:
+  - node_modules
+shared:
+  # Read before any check's own files: pnpm's .npmrc by setup's install, vite's
+  # .env files and the .postcssrc it looks for ahead of postcss.config.mjs.
+  # None is in the tree; one added would change how every check reads.
+  - .npmrc
+  - ".env*"
+  - ".postcssrc*"
+  - package.json
+  - pnpm-workspace.yaml
+  - patches
+  - tsconfig.json
+  - vitest.config.mts
+  # The sequencer vitest.config.mts imports, which splits the suite's shards
+  # (AFK-3622), and the times it orders every vitest run's files by (AFK-6313).
+  - src/test-shards.mts
+  - src/test-shard-times.json
+  # The wrapper every check's command and setup's install run through, which
+  # prints the CPU each used (AFK-4325, above).
+  - scripts/cpu-use.sh
+  - postcss.config.mjs
+checks:
+  # The guardrail guards (AFK-9262): the tests that keep .afk/guardrails.yaml
+  # honest, run by src/lib/guardrails/vitest.config.mts, a config on a listed
+  # path that reads nothing of vitest.config.mts. Its guarded-run.test.ts
+  # reads this file on the branch and fails unless a landing check with no
+  # paths, key, shards, env, image or build of its own runs that config with
+  # no filter, and unless this file's env: and setup: are the ones
+  # guarded-run.ts names (FILE_ENV, the OOM step, the frozen install and
+  # node-pty's build). It runs vitest by node, never through pnpm, which loads
+  # a branch's .pnpmfile.cjs on `pnpm exec` (AFK-9306). So
+  # keep this command as it is: --maxWorkers, --reporter and --outputFile are
+  # all it may add, and a new file-level env or setup step widens that list,
+  # a guardrail change. The image's digest and what the install fetches stay
+  # with the Supply chain part. It runs first in pod `quick`, with no needs,
+  # since a check before it in the pod, or a need's keep, could change the
+  # checkout it runs over, and guarded-run fails a whole run that has either
+  # (its guards open no store, so it needs no `pool`). Run by hand in a Do's pod on
+  # 22 Nov 2026, on the image's Debian 13 and node 24.22.1: 6.5 s, 1.13 CPUs,
+  # its anonymous memory peaking at 0.79 GiB, so 1g.
+  guardrails:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node node_modules/vitest/vitest.mjs run --maxWorkers=1 --config src/lib/guardrails/vitest.config.mts --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/guardrails.json'
+    report: test-results/guardrails.json
+    pod: quick
+    timeout: 5m
+    memory: 1g
+    cpu: 1250m
+  types:
+    # V8 sized tsc 5's heap from the container's limit, and its
+    # whole-program check outgrew it by 11 Oct (AFK-739), 1.5 GB by 19 Oct
+    # (AFK-141), 2.5 GB by 3 Nov (AFK-4180) and 3.56M K collected by 23 Nov
+    # (AFK-4665's scripts/tsc-heap.sh, at a 7,168 MiB heap and 8g). Since
+    # AFK-8638 scripts/typecheck.mjs runs TypeScript 7's native checker,
+    # single-threaded, over four programs in turn, each reading the
+    # declarations of the ones before (its comment says which), as `pnpm
+    # typecheck` does. Measured cold at main e5e1f6c on 23 Nov 2026, in a
+    # Do's pod on the workshop pool (x86_64, 2 CPUs): tsc 5 peaked at 3.70
+    # GiB resident in 39 s, its command at 3.81 GiB; the four programs at
+    # 1.39, 0.93, 1.14 to 1.18 and 1.23 to 1.26 GiB in about 21 s, the
+    # command at 1.46 GiB, and pinned to one CPU at 1.49 GiB for its largest
+    # program in 27 s. tsc 5 at main 324366148 (9 Nov) peaked at 3.23 GiB,
+    # and the largest program at 1.15 GiB, so each grows by up to 23 MiB a
+    # day. 40 MiB a day is the bound to watch: tsc 5's highest day in
+    # AFK-4665's landings, scaled, not a reading of TypeScript 7. A native
+    # checker has no heap to bound, so a checker that outgrows this limit
+    # takes pod `quick` with it (memory.oom.group), where tsc 5 failed alone
+    # at its heap. That is accepted because its need is about a third of
+    # the limit, and each program prints its resident peak on every landing
+    # (`typecheck: <tsconfig> passed, a resident peak of N MiB`), so an
+    # approach shows first. From the command's 1.6 GiB at one CPU and 23
+    # MiB a day, 5g leaves the fifth of room the landing-speed flag reads
+    # (`pastRoom`) until about 17 Mar 2027 and is reached about 23 Apr
+    # (28 Jan and 18 Feb at 40). A Do's `pnpm typecheck` runs the same
+    # command beside its session. In a cell that places by Kubernetes, as
+    # Dev Squad's does, a Do's 4.5 GiB is a request and its limit the room
+    # on the largest node of its pool (57.2 GiB on the workshop pool), so
+    # no date reaches it; 4.5 GiB is a hard limit only for a Do placed
+    # before its cell's first report reaches a new leader (AFK-9050) or in
+    # a cell that admits by budget, where about 3.5 GiB beside the session
+    # is reached about 15 Feb 2027 (10 Jan at 40). Each composite program
+    # fails a file its include leaves out as TS6307, so a module under
+    # src/lib that imports from outside it fails here, but for its tests
+    # and what only tests reach (session-manager-testing.ts and
+    # action-budgets/, in tsconfig.tests.json): stricter than rule 6.1 asks
+    # of src/lib's top layer.
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm exec next typegen && node scripts/typecheck.mjs app'
+    pod: quick
+    timeout: 10m
+    memory: 5g
+    cpu: 1250m
+    paths: &app [next.config.ts, next-env.d.ts, "tsconfig.*.json", .afk, cell-agent, deploy, design-fonts, e2e, examples, images, k8s, plugin, public, runner, scripts, shell-agent, src]
+  # PGlite's data directory and migrated pool (AFK-4130), which every vitest
+  # run's global setup makes (src/test-global-pglite.ts), made once at
+  # /cache/pglite-pool for `guards`, `mac-suite`, `charts` and `clock-skew`,
+  # which need it and find it through AFK_PGLITE_KEPT. All five run in pod
+  # `quick` (AFK-5293), so
+  # the pool stays where `pool` made it, and nothing goes to the cell's agent.
+  # A pod's check declares no key, so `pool` runs on every landing: 7.5 s at
+  # the median on the checks pool from 21:40 UTC on 5 Nov, where it ran as a
+  # pod of its own that spent 44 s before its command. Measured in a 4-CPU
+  # Do's pod on 5 Nov: 8.4 s, its processes peaking at about 1.4 GiB, so
+  # setup's 3g holds it, and a CPU, since its children run one at a time.
+  # The suite makes its own pool and needs none of this: a need
+  # starts its needer's pod only once it has passed, and afk's check pods
+  # spent 45 to 74 s before their command at the median on 3 to 5 Nov, so on
+  # the landing's longest path a need would cost the suite more than the 10 to
+  # 20 s of pool-making it saves. Beside the suite, `guards`, `copies` and
+  # `mac-suite` end well within its time even a minute later.
+  pool:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/pglite-pool.mts /cache/pglite-pool'
+    keep: [/cache/pglite-pool]
+    pod: quick
+    timeout: 5m
+    memory: 3g
+    cpu: 1000m
+  # The app's quick tree-wide guards (Verification standard 1.1), the
+  # `guards` project in vitest.config.mts, apart from the suite so a landing
+  # that trips one fails in about a minute and the lander stops the suite
+  # (AFK-2483). It declares no paths, so it runs on every landing. Measured
+  # in this image on 24 Oct, three runs at one worker: 30 to 35 s, its
+  # cgroup's anonymous memory peaking at 1.49 to 2.05 GB, so 3g. At two workers it took 20 to 26 s and 2.35 to 2.6 GB.
+  # With five more guards on 29 Oct (AFK-3570), three runs at one worker took
+  # 46 to 48 s against main's 34 to 38 s, and one peaked at 2.17 GB anonymous.
+  # It runs on the pool `pool` made before it in its pod, so makes none of its own.
+  # Like `copies` and `mac-suite`, it writes its json report through
+  # scripts/vitest-json-report.mts to a file of its own, which pod `quick`'s
+  # hand-back container brings back, so the landing-speed reading times each
+  # file whole (Verification standard 1.2.8, AFK-4943).
+  guards:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm exec vitest run --maxWorkers=1 --project guards --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/guards.json'
+    report: test-results/guards.json
+    needs: [pool]
+    pod: quick
+    env: &kept { AFK_PGLITE_KEPT: /cache/pglite-pool }
+    timeout: 5m
+    memory: 3g
+    cpu: 1250m
+  # The generated copies (AFK-2564): the eval suite's under plugin/afk/evals
+  # and the tool inputs' baseline, the `copies` project in vitest.config.mts.
+  # On a landing the lander sets AFK_HANDS_BACK, and the check regenerates
+  # both into it rather than refusing a stale copy: the generator hands back
+  # what is stale and the orphans it removes, and the baseline's write still
+  # refuses a change that breaks a call the baseline took (ADR 0065). The
+  # eval suite's other invariants (a stand-in for every tool, graders beside
+  # every case, the real briefing) run in both modes: only its two byte
+  # checks stand aside while it hands back. The lander lands what it hands
+  # back as its own commit on top of the change (src/lib/hand-back.ts). Nothing else reads these files, so no other
+  # check's result depends on them. Where AFK_HANDS_BACK is unset (a cell,
+  # a run by hand) it only checks, as `guards` did. Graders and run reports
+  # are written by hand and by `npm run eval`, so it never owns them, but
+  # it owns the command-mode twins in plugin/afk/evals-by-command whole,
+  # their graders included, since the generator writes those (AFK-7506),
+  # and never a run's report there either. The
+  # generator opens PGlite, so it runs as node with tsx loaded and without
+  # wasm code GC, as the suite's workers and seed-tier.test.ts's seed do
+  # (AFK-2614, vitest.config.mts says why and when it goes). It hands files
+  # back, so it has a pod of its own (AFK-5293), and its vitest makes its own
+  # PGlite pool, as a pod's check alone may need `pool`.
+  copies:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && if [ -n "$AFK_HANDS_BACK" ]; then node --no-wasm-code-gc --import tsx scripts/gen-eval-suite.mts --hand-back "$AFK_HANDS_BACK" && AFK_TOOLS_BASELINE=write corepack pnpm exec vitest run --maxWorkers=1 --project copies --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/copies.json; else corepack pnpm exec vitest run --maxWorkers=1 --project copies --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/copies.json; fi'
+    report: test-results/copies.json
+    hands_back: [plugin/afk/evals, "!plugin/afk/evals/**/graders/**", "!plugin/afk/evals/**/results/**", plugin/afk/evals-by-command, "!plugin/afk/evals-by-command/**/results/**", src/lib/tools/tool-inputs.baseline.json]
+    timeout: 5m
+    memory: 3g
+    cpu: 1250m
+  # The suite, the app project, runs through scripts/suite-select/run.mts
+  # (AFK-11886): on a landing, only the app test files the change reaches,
+  # read from AFK_CHANGED_PATHS by the import graph, the setup as it loads,
+  # the computed loads' edges and the read map; the whole project where it
+  # has no list, an empty one, a path the selection can't follow (on
+  # scripts/suite-select/fallback.json, a module the test setup loads, or a
+  # path that is no module and that the read map doesn't name) or a module
+  # deleted or renamed.
+  # It prints `[afk] selected: N of M test files` or `[afk] whole: M test
+  # files, ‹why›` first and last, and runs no vitest where nothing is
+  # reached. Every release runs it whole at the release's commit before
+  # production (AFK-11878). Only `suite` narrows: every other check below
+  # runs in full on every landing that touches its paths.
+  # It runs as one pod of ten workers at 11000m
+  # (AFK-11239). Its command named eleven from AFK-10696, but from AFK-8989
+  # until AFK-11239 vitest.config.mts's workersFor held every run to ten
+  # (libuv reads the quota as 11 CPUs, and workersFor takes one off), so the
+  # runs read below as eleven's ran ten; an eleventh worker, about 0.94 GiB,
+  # would pass 12.5g's fifth of room, and raising the count is a measured
+  # change of its own. Ten ran at 10000m before it (AFK-10149), nine at 9000m before it (AFK-5534). It ran as seven shards of two workers at 2000m (AFK-4130),
+  # then three of three at 3000m, one to a 4-vCPU F4as_v7 node of the checks
+  # pool chkdevsquad (AFK-5293), until that pool gave way to wkdevsquad, 0 to
+  # 2 x Standard_F16as_v7 (AMD Turin, 15.74 CPUs and 57.8 GiB allocatable a
+  # node; AFK-5533). Over the 24 hours to 15:00 UTC on 9 Nov on wkdevsquad, the
+  # 354 passing shard runs at three took 330 s at the median for their command
+  # (p90 372), using 764 CPU-s each at 2.3 to 2.5 CPUs of their 3000m,
+  # throttled in about 55% of periods, and about 100 s on the node before it:
+  # tree 8 s, keep-copy 57 s (11 to 15 s where a pod copied alone, about 60 s
+  # beside the landing's other pods' copies onto the same disk), setup 8 s.
+  # Counted as each pod's request for its time on a node, the shards held
+  # about 3,935 CPU-s a landing (`check_runs`). Held that way, a landing's
+  # suite costs about its CPUs times its time before the command plus its
+  # work over its use, so one pod with the shards' nine CPUs holds about the
+  # same, about 3,890 CPU-s modelled: it pays once the per-shard fixed work
+  # (the pod, setup, vitest's start and transform, its own PGlite pool),
+  # about 30 CPU-s a shard, and makes one keep-copy rather than three. A
+  # landing then runs four pods, not six, and asks what it asked before, so
+  # one node still holds it. Modelled from the day's per-file medians, its
+  # command is about 330 s, its fold no longer waiting on the slowest of three
+  # shards (346, 335 and 309 s at the median). Ten workers model at about 300
+  # s for about 2% more and leave no CPU beside a landing once sessions share
+  # the node; eight at about 365 s for about 4% less (AFK-5493's choice, 9 Nov).
+  # Ten workers at 10000m from AFK-10149, at the tech lead's choice of the
+  # largest suite two app landings at once still fit the quota beside
+  # (above): over the 24 hours to 08:00 UTC on 26 Nov the nine workers'
+  # 112 passing runs took 455 s at the median, the command 420 s using
+  # 3,295 CPU-s at 7.86 CPUs of its nine, throttled in 44% of periods, a
+  # quarter more work than on 17 Nov. Ten CPUs give that work about a tenth
+  # more room, not two weeks of its growth: the next step is a checks quota
+  # past 28 CPUs in afk-deploy, two of wkdevsquad's nodes holding about 30.5
+  # CPUs of checks. 11000m from AFK-10696 (its command naming eleven workers), once the ops
+  # manager had sized that quota at 32 CPUs: at ten, the 18 passing runs
+  # from 11:43 to 15:01 UTC on 26 Nov took 386 to 429 s for their command,
+  # using 3,397 to 3,674 CPU-s at 8.42 to 8.87 CPUs of the ten, throttled in
+  # 27 to 47% of periods, so the limit still bound them. Eleven is the most
+  # that lets an app landing (15.0 CPUs) fit one node of the pool.
+  # One file runs on one worker, so the slowest file is the floor:
+  # `lander-landing.test.ts` took 120 s at the median that day (171 at p90).
+  # Its memory is a fifth over its own peak (Verification standard 1.2.8):
+  # over the 7 days to 00:50 UTC on 18 Nov, its 480 runs at nine workers,
+  # failed runs included, peaked at 8.50 GiB anon by their last `[afk]
+  # memory:` lines, at 23:10 UTC on 17 Nov (memory.peak at the 9.5 GiB limit
+  # then, page cache, which the kernel reclaims before a kill, included),
+  # none killed at its limit. The day's highest read 7.09 to 7.28 GiB from 12
+  # to 15 Nov and 7.49 on 16 Nov, then stepped up with afk 10a635d (AFK-6046),
+  # which starts the lander tests' commands from a relay process: 8.27 GiB
+  # by 21:00 UTC on 17 Nov and 8.50 by midnight, a median of 7.80 over the
+  # day's runs after it. So 11g, 29% over it, which keeps a fifth of room
+  # until a peak passes 9.17 GiB, for AFK-5645's reading to tell the next
+  # approach (AFK-7968). Nine workers peaked at 8.81 GiB on 23 Nov, the
+  # week's highest to 08:00 UTC on 26 Nov; ten, scaled from it a tenth a
+  # worker with the main process, come to about 9.8 GiB, so 12g from
+  # AFK-10149 keeps a fifth until a peak passes 10.0 GiB, read from the
+  # landings after it. Ten peaked at 8.03 to 8.56 GiB anon over those 18
+  # runs; eleven, a tenth a worker more, came to about 9.4 GiB. The 46 runs
+  # at 11000m (ten workers, the command naming eleven) passing over the day to 17:28 UTC on 28 Nov peaked at 8.80 to 9.57
+  # GiB anon, 9.23 at the median, held 9.68 at most, so 12000m, 21% over
+  # that held peak (AFK-10696); it declared 12g from AFK-10149 until then.
+  # Within five hours a run passed that limit's fifth of room: AFK-11293's
+  # landing run (check run 3f660d91, ended 22:39 UTC on 28 Nov) peaked at
+  # 9.79 GiB anon, held 9.98 (memory.peak 11.31 GiB, page cache included),
+  # the week's highest of each to 23:15 UTC that day, none killed. So 12.5g,
+  # 28% over that anon peak and 25% over that held one, which keeps a fifth
+  # of room until an anon peak passes 10.42 GiB (AFK-11606).
+  # From afk f60f472 (AFK-6655) it declared 9.5g, 33%
+  # over 7.16 GiB on 11 Nov; from afk 960c9fe0 (AFK-5534) 8.5g, a fifth
+  # over 6.85 GiB; from 35fdf9f until then 13g, a ceiling a fifth
+  # over the three shards' summed anon peaks of 10.67 GiB (1.2.11). The day's
+  # command took 334 s at the median (p90 355), at 7.0 CPUs of its nine.
+  # Its files run longest first (AFK-6313): src/test-shards.mts's `sort`
+  # orders them by src/test-shard-times.json, each file's whole time, hooks
+  # included, a file it doesn't name at the known median. vitest's own order
+  # with no results cache, as a check pod has, is largest file first, which
+  # started the action budgets, small files whose work is all in `beforeAll`,
+  # last: the run's Duration less its summed parts over nine workers read
+  # 37.6 s at the median over the 116 passing runs to 03:00 UTC on 17 Nov.
+  # scripts/shard-times.mts writes the file, from the suite's json reports or
+  # from the query *The suite* gives over a day of `test_file_times`, each
+  # file's median; the file now holds the 24 hours to 03:00 UTC on 17 Nov.
+  # The same sequencer balances `--shard=k/N` by the file, which nothing does
+  # while the suite has no `shards:` (the parser takes 2 or more), and each
+  # shard runs its bin longest first, so a shard comes back by declaring
+  # `shards:` again, after refreshing the file. Line speed reads its default output's summary line
+  # (AFK-3086). It writes a json report through scripts/vitest-json-report.mts,
+  # vitest's own with each file timed whole, its hooks included, and marked
+  # so (AFK-3897). Two things read the report: the lander after the check
+  # (`parseTestReport`), which times each file in `test_file_times` and gives
+  # a test that failed and then passed on its retry a sighting on its fix
+  # todo, and scripts/shard-times.mts. vitest's junit report would read such
+  # a test as a plain pass, so it is a json one. A cell holds a
+  # check to twice its `timeout:` plus ten minutes where a setup runs.
+  # Its `tests:` (AFK-11679) is the test-time run before a Verify round:
+  # the test files a branch changes or adds, which afk passes in
+  # $AFK_TEST_FILES (paths of `[A-Za-z0-9_./@+-]` alone, so none reads as an
+  # option or needs quoting, and `[` and `]` each written as a glob class
+  # matching only itself, `[[]` and `[]]`, so the unquoted expansion gives
+  # back a route segment's `[id]` as it is: AFK-12426), run as the suite
+  # runs them, at two workers in a pod of 2 CPUs and 4g, never the suite's
+  # own size, writing the suite's report, which afk reads each test's time
+  # from. --passWithNoTests keeps a file the project leaves out from failing
+  # the run; afk names it as untimed.
+  suite:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/suite-select/run.mts --maxWorkers=10 --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/vitest.json'
+    tests:
+      files: ["**/*.test.ts", "**/*.test.tsx", "**/*.test.mts"]
+      run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm exec vitest run --maxWorkers=2 --project app --passWithNoTests --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/vitest.json $AFK_TEST_FILES'
+      timeout: 5m
+      memory: 4g
+      cpu: 2000m
+    report: test-results/vitest.json
+    timeout: 15m
+    memory: 12.5g
+    cpu: 11000m
+    paths: *app
+  # The Mac agent's: 9 s and 1 GB on the M5, as measured on 24 Oct, and 1.04
+  # GiB by 3 Nov under tsc 5. Since AFK-8638 TypeScript 7's native checker
+  # runs it, by scripts/typecheck.mjs as `types` does: cold at main e5e1f6c
+  # on 23 Nov 2026 it peaked at 0.42 GiB resident in 1.4 s, the command at
+  # 0.48 GiB, where tsc 5 printed 538,198K and the command peaked at 0.84
+  # GiB, so 1g. tsc 5's figure held at 0.54M to 0.66M K from 13 to 23 Nov.
+  mac-types:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node scripts/typecheck.mjs mac'
+    pod: quick
+    timeout: 5m
+    memory: 1g
+    cpu: 1250m
+    paths: &mac [mac-agent, cell-agent/free-ports.fixture.ts, scripts/typecheck.mjs, src/lib, src/proxy.ts, src/test-setup.ts, src/test-global-tmp.ts, src/test-global-pglite.ts, src/test-pglite-pool.ts, scripts/setup-mac.sh, scripts/setup-mac-host.sh, scripts/setup-mac.test.ts, scripts/__snapshots__/setup-mac.test.ts.snap]
+  # 20 s on the M5; it opens stores, through forwards.test.ts's imports, on
+  # the pool `pool` made before it in its pod.
+  mac-suite:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm exec vitest run --maxWorkers=2 --project mac --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/mac-suite.json'
+    report: test-results/mac-suite.json
+    needs: [pool]
+    pod: quick
+    env: *kept
+    timeout: 10m
+    memory: 3g
+    cpu: 1250m
+    paths: &mac-suite-paths
+      - mac-agent
+      - cell-agent/free-ports.fixture.ts
+      - src/lib/access.ts
+      - src/lib/account-issuer.ts
+      - src/lib/account-token.ts
+      - src/lib/actor.ts
+      - src/lib/afk-url.ts
+      - src/lib/agent-images/build.ts
+      - src/lib/agent-images/devcontainer.ts
+      - src/lib/automated.ts
+      - src/lib/bedrock-residency.ts
+      - src/lib/board-calendar.ts
+      - src/lib/board-headers.ts
+      - src/lib/build-client.ts
+      - src/lib/build-memory.ts
+      - src/lib/ca-fetch.ts
+      - src/lib/call-id.ts
+      - src/lib/call-via.ts
+      - src/lib/cells/ask.ts
+      - src/lib/cells/build-failures.ts
+      - src/lib/cells/certificates.ts
+      - src/lib/cells/chart-version.ts
+      - src/lib/cells/checks.ts
+      - src/lib/cells/door.fixture.ts
+      - src/lib/cells/environments.ts
+      - src/lib/cells/gateway-applied.ts
+      - src/lib/cells/images.ts
+      - src/lib/cells/joining.ts
+      - src/lib/cells/kube.ts
+      - src/lib/cells/openbao-jwt.ts
+      - src/lib/cells/plain-tar.ts
+      - src/lib/cells/release.ts
+      - src/lib/cells/runner-in-cell.ts
+      - src/lib/cells/tokens.ts
+      - src/lib/cells/types.ts
+      - src/lib/cgroup-memory.ts
+      - src/lib/check-column.ts
+      - src/lib/check-place/mac-record.test.ts
+      - src/lib/check-place/mac.ts
+      - src/lib/check-place/shared.ts
+      - src/lib/check-readings.ts
+      - src/lib/check-sizes.ts
+      - src/lib/check-zot-read.ts
+      - src/lib/checks.ts
+      - src/lib/child-output.ts
+      - src/lib/cli-secret-files.ts
+      - src/lib/click-op-device.ts
+      - src/lib/click-op-platforms.ts
+      - src/lib/click-op-screen.ts
+      - src/lib/client-data.ts
+      - src/lib/client-slug.ts
+      - src/lib/clip-core.ts
+      - src/lib/clip-layout.ts
+      - src/lib/commit-todo.ts
+      - src/lib/connections/credential.ts
+      - src/lib/connections/host-check.ts
+      - src/lib/connections/types.ts
+      - src/lib/delivery/eks-aws.mjs
+      - src/lib/delivery/eks.ts
+      - src/lib/delivery/exec.ts
+      - src/lib/delivery/git-kept.ts
+      - src/lib/delivery/minted.ts
+      - src/lib/delivery/release-json.ts
+      - src/lib/delivery/secrets.ts
+      - src/lib/delivery/verdicts.ts
+      - src/lib/dial-out/identity.ts
+      - src/lib/dial-out/mailbox.ts
+      - src/lib/doc-delta.ts
+      - src/lib/doc-href.ts
+      - src/lib/docs-export.ts
+      - src/lib/docs-mcp.ts
+      - src/lib/domain/activity.ts
+      - src/lib/domain/amendments.ts
+      - src/lib/domain/ask-ticks.ts
+      - src/lib/domain/cards.ts
+      - src/lib/domain/check-selection.ts
+      - src/lib/domain/click-op-platforms.ts
+      - src/lib/domain/clients.ts
+      - src/lib/domain/credentials.ts
+      - src/lib/domain/declared-tools.ts
+      - src/lib/domain/delivery-chains.ts
+      - src/lib/domain/demo-deck.ts
+      - src/lib/domain/jobs.ts
+      - src/lib/domain/journeys.ts
+      - src/lib/domain/proof-session.ts
+      - src/lib/domain/session-events.ts
+      - src/lib/domain/sessions.ts
+      - src/lib/domain/todos.ts
+      - src/lib/door-idle.ts
+      - src/lib/door-traffic.ts
+      - src/lib/engine-taken.ts
+      - src/lib/environment-report.ts
+      - src/lib/environments/declared.ts
+      - src/lib/environments/deploy.ts
+      - src/lib/environments/place.ts
+      - src/lib/environments/spec.ts
+      - src/lib/environments/taken-images.ts
+      - src/lib/environments/taken-down.ts
+      - src/lib/environments/troubles.ts
+      - src/lib/epic-colour.ts
+      - src/lib/exploration-pill.ts
+      - src/lib/filing-order.ts
+      - src/lib/gate-kept.ts
+      - src/lib/gateway/allow-list.ts
+      - src/lib/gateway/base-list.ts
+      - src/lib/gateway/environment-driver.ts
+      - src/lib/gateway/environment-token.ts
+      - src/lib/gateway/meter.ts
+      - src/lib/gateway/revocations.ts
+      - src/lib/gateway/token.ts
+      - src/lib/gateway/writer.ts
+      - src/lib/gateway/written.ts
+      - src/lib/git-children.ts
+      - src/lib/git-hosts.ts
+      - src/lib/git-of-record.ts
+      - src/lib/git-remote.ts
+      - src/lib/git-remote-types.ts
+      - src/lib/github-app-jwt.ts
+      - src/lib/github-stub.ts
+      - src/lib/guardrails/afk-tool-call.ts
+      - src/lib/guardrails/afk-tool-harness.ts
+      - src/lib/guardrails/research-fetch.ts
+      - src/lib/guardrails/vitest.config.mts
+      - src/lib/hand-back.ts
+      - src/lib/handed-back-reads.ts
+      - src/lib/harness-tool.ts
+      - src/lib/hidden-key.ts
+      - src/lib/history/reach.ts
+      - src/lib/http-record.ts
+      - src/lib/hub-admins.ts
+      - src/lib/hub-seed-keep.ts
+      - src/lib/hub-sign-in.ts
+      - src/lib/hub.ts
+      - src/lib/id-token.ts
+      - src/lib/idb-proto.ts
+      - src/lib/idc-stub.ts
+      - src/lib/idle-client.ts
+      - src/lib/job-compose.ts
+      - src/lib/job-profiles.ts
+      - src/lib/journey-blob.ts
+      - src/lib/journey-kit-agent.test.ts
+      - src/lib/journey-kit.ts
+      - src/lib/journey-surfaces.ts
+      - src/lib/journey-test.ts
+      - src/lib/kill-switch-reach.ts
+      - src/lib/kiro-models.ts
+      - src/lib/kiro-seat-held.ts
+      - src/lib/kiro-stub.ts
+      - src/lib/landing-change.ts
+      - src/lib/landing-checks.ts
+      - src/lib/landing-findings.ts
+      - src/lib/leader-gate.ts
+      - src/lib/leader-holder.ts
+      - src/lib/limit-share.ts
+      - src/lib/live-client.ts
+      - src/lib/live-condition.ts
+      - src/lib/live-sessions.ts
+      - src/lib/live.ts
+      - src/lib/log.ts
+      - src/lib/loop-sight.ts
+      - src/lib/mac-service/coordinator.ts
+      - src/lib/mac-service/device-clients.ts
+      - src/lib/mac-service/env-agent.ts
+      - src/lib/mac-service/env-door-path.ts
+      - src/lib/mac-service/files.ts
+      - src/lib/mac-service/forwards.test.ts
+      - src/lib/mac-service/forwards.ts
+      - src/lib/mac-service/job-reach.ts
+      - src/lib/mac-service/joining.ts
+      - src/lib/mac-service/mac-refusal-words.test.ts
+      - src/lib/mac-service/placement.ts
+      - src/lib/mac-service/requests.ts
+      - src/lib/mac-service/session-jobs.ts
+      - src/lib/mac-service/streams.ts
+      - src/lib/mac-service/tills.ts
+      - src/lib/mac-service/tokens.ts
+      - src/lib/mac-service/types.ts
+      - src/lib/mac-service/vm-egress.ts
+      - src/lib/main-ref.ts
+      - src/lib/mcp-rpc.ts
+      - src/lib/memory-peak.ts
+      - src/lib/model-prices.ts
+      - src/lib/moved-mark.ts
+      - src/lib/node-imports.ts
+      - src/lib/openbao.ts
+      - src/lib/output-tail.ts
+      - src/lib/own-sign-in.ts
+      - src/lib/path-match.ts
+      - src/lib/people.ts
+      - src/lib/pod-forwards.ts
+      - src/lib/policy-titles.ts
+      - src/lib/proof-session.ts
+      - src/lib/provider-pricing.ts
+      - src/lib/pty-server.ts
+      - src/lib/pty-state.ts
+      - src/lib/public-guard.ts
+      - src/lib/push-fault.ts
+      - src/lib/push-hook.ts
+      - src/lib/quiet-stream.ts
+      - src/lib/read-memo.ts
+      - src/lib/record-deadline.ts
+      - src/lib/record-read.ts
+      - src/lib/recording-bundle.ts
+      - src/lib/redaction-mark.ts
+      - src/lib/redaction.ts
+      - src/lib/refetch-mark.ts
+      - src/lib/refs.ts
+      - src/lib/release-signing.ts
+      - src/lib/remove-tree.ts
+      - src/lib/repo-path.ts
+      - src/lib/request-note.ts
+      - src/lib/research/tokens.ts
+      - src/lib/roles-anywhere-held.ts
+      - src/lib/roles.ts
+      - src/lib/route-manifest.ts
+      - src/lib/route-match.ts
+      - src/lib/run-command.ts
+      - src/lib/runner-auth.ts
+      - src/lib/runner-link.ts
+      - src/lib/runner-pipes.ts
+      - src/lib/runner-protocol.ts
+      - src/lib/scheduled.ts
+      - src/lib/scope-of.ts
+      - src/lib/screens.ts
+      - src/lib/session-name.ts
+      - src/lib/session-secrets.ts
+      - src/lib/session-shells.ts
+      - src/lib/settings-file.ts
+      - src/lib/share-equal.ts
+      - src/lib/shell-env.ts
+      - src/lib/shell-host.ts
+      - src/lib/shell-pods/cuts.ts
+      - src/lib/shell-pods/exec.ts
+      - src/lib/shell-pods/pods.ts
+      - src/lib/shell-pods/shells.ts
+      - src/lib/shell-wire.ts
+      - src/lib/sight-header.ts
+      - src/lib/sight.ts
+      - src/lib/sign-in.ts
+      - src/lib/sim-sockets.ts
+      - src/lib/simulators.ts
+      - src/lib/spend-pricing.ts
+      - src/lib/still-blob.ts
+      - src/lib/store/alert-poll.ts
+      - src/lib/store/answer-tap.ts
+      - src/lib/store/aside.ts
+      - src/lib/store/assets.ts
+      - src/lib/store/baseline.ts
+      - src/lib/store/bound/alert-poll.ts
+      - src/lib/store/bound/assets.ts
+      - src/lib/store/bound/by-eye.ts
+      - src/lib/store/bound/cells.ts
+      - src/lib/store/bound/click-op-runs.ts
+      - src/lib/store/bound/clients.ts
+      - src/lib/store/bound/connection.ts
+      - src/lib/store/bound/connections.ts
+      - src/lib/store/bound/credentials.ts
+      - src/lib/store/bound/decks.ts
+      - src/lib/store/bound/deferred-questions.ts
+      - src/lib/store/bound/deliveries.ts
+      - src/lib/store/bound/designs.ts
+      - src/lib/store/bound/docs.ts
+      - src/lib/store/bound/egress.ts
+      - src/lib/store/bound/environments.ts
+      - src/lib/store/bound/epics.ts
+      - src/lib/store/bound/identity.ts
+      - src/lib/store/bound/images.ts
+      - src/lib/store/bound/journeys.ts
+      - src/lib/store/bound/landings.ts
+      - src/lib/store/bound/macs.ts
+      - src/lib/store/bound/moved-mark.ts
+      - src/lib/store/bound/needs.ts
+      - src/lib/store/bound/people.ts
+      - src/lib/store/bound/products.ts
+      - src/lib/store/bound/release-builds.ts
+      - src/lib/store/bound/roles.ts
+      - src/lib/store/bound/sessions.ts
+      - src/lib/store/bound/settings.ts
+      - src/lib/store/bound/siem.ts
+      - src/lib/store/bound/verifications.ts
+      - src/lib/store/bound/verify-passes.ts
+      - src/lib/store/by-eye.ts
+      - src/lib/store/cells.ts
+      - src/lib/store/click-op-runs.ts
+      - src/lib/store/clients.ts
+      - src/lib/store/connection.ts
+      - src/lib/store/connections.ts
+      - src/lib/store/credentials.ts
+      - src/lib/store/decks.ts
+      - src/lib/store/deferred-questions.ts
+      - src/lib/store/deliveries.ts
+      - src/lib/store/designs.ts
+      - src/lib/store/dispatch.ts
+      - src/lib/store/doc-versions.ts
+      - src/lib/store/docs.ts
+      - src/lib/store/driver.ts
+      - src/lib/store/egress.ts
+      - src/lib/store/environments.ts
+      - src/lib/store/epic-claims.ts
+      - src/lib/store/epics.ts
+      - src/lib/store/event-compaction.ts
+      - src/lib/store/identity.ts
+      - src/lib/store/images.ts
+      - src/lib/store/in-flight.ts
+      - src/lib/store/inbox-cutover.ts
+      - src/lib/store/journeys.ts
+      - src/lib/store/landings.ts
+      - src/lib/store/loops.ts
+      - src/lib/store/macs.ts
+      - src/lib/store/meter-preempted.ts
+      - src/lib/store/meter-reprice.ts
+      - src/lib/store/migration-files.ts
+      - src/lib/store/migrations.ts
+      - src/lib/store/moved-mark.ts
+      - src/lib/store/needs.ts
+      - src/lib/store/open.ts
+      - src/lib/store/people.ts
+      - src/lib/store/pg-migrations
+      - src/lib/store/products.ts
+      - src/lib/store/prose.ts
+      - src/lib/store/range-cover.ts
+      - src/lib/store/range-reviews.ts
+      - src/lib/store/reads.ts
+      - src/lib/store/release-builds.ts
+      - src/lib/store/roles.ts
+      - src/lib/store/scan-guard.ts
+      - src/lib/store/schema-copy.ts
+      - src/lib/store/session-todo.ts
+      - src/lib/store/sessions.ts
+      - src/lib/store/settings.ts
+      - src/lib/store/siem.ts
+      - src/lib/store/spend-history.ts
+      - src/lib/store/todo-history.ts
+      - src/lib/store/tool-pictures.ts
+      - src/lib/store/unmanaged.ts
+      - src/lib/store/verifications.ts
+      - src/lib/store/verify-passes.ts
+      - src/lib/stored-card.ts
+      - src/lib/stored-line.ts
+      - src/lib/terminal-cast.ts
+      - src/lib/terminal-note-words.ts
+      - src/lib/test-report.ts
+      - src/lib/todo-people.ts
+      - src/lib/turn-subject.ts
+      - src/lib/unmanaged.ts
+      - src/lib/upload-protocol.ts
+      - src/lib/uploads.ts
+      - src/lib/verify-gate.ts
+      - src/lib/verify-rounds.ts
+      - src/lib/wait-loops.ts
+      - src/lib/walls.ts
+      - src/lib/warm-up-key.ts
+      - src/lib/warm-up.ts
+      - src/lib/wire-read.ts
+      - src/lib/work-class.ts
+      - src/proxy.ts
+      - src/test-setup.ts
+      - src/test-global-tmp.ts
+      - src/test-global-pglite.ts
+      - src/test-pglite-pool.ts
+      - scripts/setup-mac.sh
+      - scripts/setup-mac-host.sh
+      - scripts/mac-host-upkeep.sh
+      - scripts/setup-mac.test.ts
+      - scripts/__snapshots__/setup-mac.test.ts.snap
+      - scripts/vitest-json-report.mts
+      - plugin/afk/driving
+  # The diagrams (AFK-2142): each committed SVG is what scripts/diagrams.sh
+  # renders from the D2 source beside it, with D2 pinned there by version and
+  # sha256 and the text in the Geist TTFs under scripts/diagrams/fonts. It
+  # fetches D2 from its GitHub release (on afk's base egress list) into
+  # /cache/d2, which in a cell is the pod's own emptyDir, so every run fetches
+  # it. A fetch that times out or is answered 408, 429 or 5xx is tried four
+  # times within about 3.5 minutes, then the script exits 75, which the lander
+  # reads as the network's and runs the landing again (AFK-5238). It declares
+  # no paths, so it runs on every landing and needs no reader in check-reach.
+  # Measured in this image on 26 Oct: 3 s fetching D2, under a second once
+  # cached, its cgroup peaking at 55 to 58 MB, so 256m.
+  # It reads nothing setup makes, so its pod runs no setup (AFK-4130).
+  diagrams:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/diagrams.sh --check'
+    setup: false
+    timeout: 5m
+    memory: 256m
+    cpu: 250m
+  # The guard. Until AFK-2935 it parsed every file its programs took in,
+  # node_modules' too, and its cgroup reached 1.95 to 3.08 GB of anonymous
+  # memory in this image on 27 Oct, at its limit. It reads files as their
+  # imports alone now, and opens vitest once. Eleven runs here peaked at 0.6
+  # to 2.01 GB of anonymous memory (0.71 to 2.18 GB with page cache). The high
+  # ones, about half, are a native spike of about 1.3 GB inside vitest's own
+  # start, outside V8's heap. The heap is capped at 1 GB: five runs used at
+  # most 187 MB of it and committed at most 264 MB, a margin of 3.9 times, and
+  # it passes at a 384 MB cap. The lander runs main's cap on every landing, a
+  # fix's own included, so a tree that outgrew it could be got past only by a
+  # walk that holds less: raise the cap well before the heap nears it.
+  reach:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && NODE_OPTIONS=--max-old-space-size=1024 corepack pnpm exec tsx scripts/check-reach.mts'
+    pod: quick
+    timeout: 5m
+    memory: 3g
+    cpu: 1250m
+  # The chart tests (AFK-6789): the `charts` project in vitest.config.mts,
+  # every test file that renders a chart of afk's with `helm template`, or
+  # runs a script that does, and skips where helm is missing, as it is from
+  # this image. Until this they skipped in `suite` on every landing, and two
+  # chart changes broke them unseen. scripts/helm-bin.sh fetches helm at
+  # images/hub/Dockerfile's HELM_VERSION, pinned by sha256 for both arches,
+  # into the pod's own /cache on every run: 0.47 s in a Do's pod on 19 Nov,
+  # less than a keyed check's pod would take to start, and a pod's check takes
+  # no key. A fetch that times out or is answered 408, 429 or 5xx is tried
+  # again for up to 150 s, then exits 75 (scripts/check-fetch.sh,
+  # Verification standard 1.1.5); get.helm.sh is on afk's egress list.
+  # AFK_CHARTS_CHECK makes chart-tools.test.ts fail where helm or openssl is
+  # missing, so no chart test can skip here. Last in pod `quick`, after
+  # `reach`, so `guards` and `reach` still fail a landing first, and on the
+  # pool `pool` made. Its paths are what its tests import and what they
+  # render or run at run time: the charts, values and scripts under deploy/,
+  # examples/ and images/. Measured in a Do's 2-CPU x86_64 pod on 19 Nov,
+  # with no kept pool: 47 s at two workers, 1.50 CPUs over its wall time,
+  # and anonymous memory about 1.24 GiB over the session's, so 2g, and the
+  # pod's 1250m.
+  charts:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/helm-bin.sh /cache/helm && PATH="/cache/helm/bin:$PATH" AFK_CHARTS_CHECK=1 corepack pnpm exec vitest run --maxWorkers=2 --project charts --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/charts.json'
+    report: test-results/charts.json
+    needs: [pool]
+    pod: quick
+    env: *kept
+    timeout: 10m
+    memory: 2g
+    cpu: 1250m
+    paths: [cell-agent, deploy, examples, images, src/lib, src/test-setup.ts, src/test-global-tmp.ts, src/test-global-pglite.ts, src/test-pglite-pool.ts, scripts/helm-bin.sh, scripts/check-fetch.sh, scripts/vitest-json-report.mts]
+  # The clock moved ahead (AFK-3207, Verification standard 2.2): the
+  # landing's changed tests, and the tests that import a changed fixture or
+  # helper, run again at 36 hours and 400 days ahead through
+  # src/test-moved-clock.ts, and a test that fails there twice yet passes the
+  # same move back and an hour ahead fails the landing as a clock bomb, as
+  # three turned main red after green landings on 25 Oct, 28 Oct and 20 Nov
+  # 2026. Once those runs end, the same files run with the clock unmoved and
+  # the zone alone moved to Pacific/Chatham and Pacific/Honolulu, side by
+  # side, and a test that fails in a zone twice yet passes with TZ=UTC fails
+  # the landing, naming the zone, as two landings' tests did on 24 and 25 Nov
+  # (AFK-10668). It never moves the clock and the zone together, as
+  # `pnpm test:moved-clock` does, and +14:00 or a daylight-saving end turns
+  # what neither zone turns. scripts/clock-skew.mts says how it picks and
+  # judges, and scripts/clock-skew-known.json names the tests it excuses at a
+  # move or a zone, with why. It reads the list of the landing's changed paths that the lander
+  # names in AFK_CHANGED_PATHS (AFK-3257), so it declares no paths, to run on
+  # every landing, and no key, which would get no list; with no list, or no
+  # test or helper on it, it says so and passes in about a second. Last in pod
+  # `quick`, on the pool `pool` made, where the suite ended a median 135 s
+  # after the pod over the 772 afk landings of the week to 23 Nov. Measured
+  # in a Do's x86_64 pod on 23 Nov, held to one CPU by taskset: the week's
+  # median change, two test files, took 10 s; the cap's worst, its first file
+  # `lander-landing.test.ts` (125 s by src/test-shard-times.json), 174 s at
+  # 0.83 CPUs; six files of 36 known tests, `kiro-engine.test.ts`'s among
+  # them, 148 s at 0.45 CPUs, with anonymous memory peaking at 4.8 GiB over
+  # the session's 0.33, five vitest processes at once. The zones (AFK-10668),
+  # measured the same way on 26 Nov at the branch's head, add about the
+  # moves' own time: the median change 31 s after the moves' 30 s; the cap's
+  # worst 177 s after 188 s; the known tests' six files, 74 s after 468 s,
+  # their two processes under the moves' five, whose run peaked at 4.93 GiB
+  # over the session's 0.31. The pool's highest in the week to 26 Nov was
+  # 5.03 GiB (run 09e998da, 25 Nov), so 6400m, 6.25 GiB, a fifth over it with
+  # 0.21 GiB to spare (Verification standard 1.2.8). Of the 343 landings of
+  # the week to 26 Nov, clock-skew ended after every other check of its
+  # landing in 26, and its zones would have made it last in 30 more.
+  # Since AFK-11142 it runs each file where its own check runs it, `guards`,
+  # `copies`, `charts`, `kube` and the guardrail guards too, so it fetches
+  # helm into /cache/helm where a chart test is chosen, as `charts` does,
+  # and kube-api.sh's binaries into /cache/kube-api where a kube file is,
+  # whose runs come last, one at a time; and the known tests run once the
+  # moves have ended, a file's in one process, since `seed-tier.test.ts`'s
+  # seed holds about 2 GiB a process, and beside its two moves it held 6.34
+  # GiB over the session's 0.40, past this limit. Measured the same way on 29
+  # Nov at the branch's head, anonymous memory over the session's 0.40 GiB:
+  # seed-tier alone 201 s, 4.11 GiB; eight of the heaviest files outside
+  # `app` filling the cap (seed-tier, contractions, agent-prose, shared-pool,
+  # connection, e2e-loads, async-surface, statement-budget) 519 s, 4.83 GiB;
+  # every file the known list names, 1,074 s, 4.26 GiB; the cap's worst,
+  # `lander-landing.test.ts`, 472 s, 2.60 GiB; a change to
+  # cell-agent/kube-api.fixture.ts, which picks all ten kube files, 225 s,
+  # 1.01 GiB, at 0.44 CPUs. The pool's highest in the week to 29 Nov was
+  # still 5.03 GiB (run 09e998da, of 656 runs that printed one), so 6400m
+  # stands, a fifth over both. Its timeout holds the cap's worst at every
+  # step: the first file and 90 s more, about 290 s a run at one CPU (the
+  # pool's worst whole run took 297 s, its longest 707 s in the week to 29
+  # Nov), four runs in turn for the moves, the known run's 200 s (two files'
+  # 192 s on 29 Nov) and three for the zones, 37 minutes. The kube files'
+  # times count in the cap, all ten 55 s of it: with them in, the other files'
+  # runs come to the first file and 35 s, about 215 s each, 28 minutes with
+  # the known run, and the kube files' to eight runs in turn for the moves and
+  # six for the zones at about 60 s (all ten took 52 to 60 s a run), 14 more,
+  # 42 minutes in all, so 45m.
+  clock-skew:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/clock-skew.mts'
+    needs: [pool]
+    pod: quick
+    env: *kept
+    timeout: 45m
+    memory: 6400m
+    cpu: 1250m
+  # The cell agent's writes to a Sandbox against a real kube-apiserver
+  # (AFK-7448, Verification standard 5.3): the `kube` project, the cases in
+  # cell-agent/sandbox-cases.fixture.ts run through the agent's own client.
+  # Its paths are what the project loads at run time, as scripts/check-reach.mts
+  # reads a vitest project, and what its command and tests open beside: the
+  # agent's own files, the 49 modules of src/lib its tests import or the
+  # shared setup file loads (AFK-8351), kube-api.sh's fetches, the cell
+  # chart, and the cluster-base files and delivery.sh that
+  # staging-restarter.kube.test.ts runs install.sh over. A whole run's file
+  # reads and child processes on 24 Nov 2026 held nothing past them. Over the
+  # 134 landings from a1633d46 to c755f2c they took 24, where all of src/lib
+  # took 78. It lists no PGlite pool, so makes none. Where a
+  # binary is missing or the server doesn't start, every case fails rather
+  # than skips. Its server comes from `kube-bins`, below, which it needs; its
+  # command runs scripts/kube-api.sh again, which fetches only what /cache
+  # lacks, as on the cell's arm64 pool, where a pod falls back with no amd64
+  # binaries kept. It puts on its PATH the helm scripts/kube-api.sh fetches
+  # beside them, for a case that applies what the cell chart renders
+  # (AFK-8937), so deploy/cell/chart is on its paths and a chart change runs
+  # it too. Measured in a Do's pod on the x86_64 workshop pool on 18
+  # Nov, the cgroup's other tenants included: 18 to 20 s, 0.87 to 0.94 CPUs
+  # over its wall time (cpu.max 2 CPUs), and anonymous memory peaking at 1.20
+  # to 1.32 GiB, so 2g and 1000m. With cell-agent/sessions-kube-claims.kube.test.ts
+  # (AFK-8937), a second server of its own, measured in a slower Do's pod on
+  # 22 Nov, where the four files before it took 47 s: 58 to 60 s, 0.47 to
+  # 0.49 CPUs over its wall time and an anonymous peak of 1.36 to 1.63 GiB,
+  # so the same. With cell-agent/sessions-kube-exec.kube.test.ts (AFK-9139),
+  # a third, measured in a Do's pod on 22 Nov (cpu.max 2 CPUs): 69 to 73 s,
+  # 0.51 to 0.52 CPUs over its wall time and an anonymous peak of 1.12 to
+  # 1.30 GiB, so the same. With cell-agent/staging-restarter.kube.test.ts
+  # (AFK-9138), a fourth server of its own, the seven files took 84 s in a
+  # Do's pod on 22 Nov, the six before it 73 s. With
+  # cell-agent/sessions-kube-place.kube.test.ts (AFK-4916), a fifth, the eight
+  # took 98 to 100 s in a Do's pod on 22 Nov (cpu.max 2 CPUs), 0.46 to 0.49
+  # CPUs over their wall time and an anonymous peak of 1.72 GiB, 0.34 GiB of
+  # it the pod's other tenants, so the same. With
+  # cell-agent/cell-fence.kube.test.ts (AFK-8137), a sixth, the nine took 108
+  # s in a Do's pod on 23 Nov (cpu.max 2 CPUs), that file 17 s of it, 0.43
+  # CPUs over their wall time and an anonymous peak of 1.58 GiB, so the same.
+  # Since the fixture lists the Sandbox storage at once on 100 ms tries and
+  # stops its servers with SIGKILL (AFK-10174), no process added, the nine
+  # took 49 s in a Do's pod on 25 Nov (cpu.max 2 CPUs), 92 s at the commit
+  # before: cell-fence 9.6 s, check-record 3.2, configmap-pack 3.2,
+  # list-at-once 5.0, sandbox 7.2, sessions-kube-claims 4.8,
+  # sessions-kube-exec 4.6, sessions-kube-place 5.3 and staging-restarter
+  # 4.3, each about 5 s less.
+  # Its pod asks setup's 3g and 1000m, and 50m and 64Mi more for its report's
+  # container.
+  kube:
+    needs: [kube-bins]
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/kube-api.sh /cache/kube-api && PATH="/cache/kube-api/bin:$PATH" AFK_KUBE_API=/cache/kube-api corepack pnpm exec vitest run --maxWorkers=1 --project kube --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/kube.json'
+    report: test-results/kube.json
+    timeout: 10m
+    memory: 2g
+    cpu: 1000m
+    paths: &kube-paths
+      - cell-agent
+      - src/lib/account-issuer.ts
+      - src/lib/account-token.ts
+      - src/lib/bedrock-residency.ts
+      - src/lib/board-calendar.ts
+      - src/lib/build-client.ts
+      - src/lib/ca-fetch.ts
+      - src/lib/cells/kube.ts
+      - src/lib/child-output.ts
+      - src/lib/client-data.ts
+      - src/lib/delivery/delivery-job.ts
+      - src/lib/delivery/eks-aws.mjs
+      - src/lib/delivery/eks.ts
+      - src/lib/delivery/exec.ts
+      - src/lib/delivery/install-output.ts
+      - src/lib/delivery/minted.ts
+      - src/lib/delivery/secrets.ts
+      - src/lib/doc-href.ts
+      - src/lib/domain/amendments.ts
+      - src/lib/domain/click-op-platforms.ts
+      - src/lib/domain/clients.ts
+      - src/lib/domain/jobs.ts
+      - src/lib/domain/sessions.ts
+      - src/lib/guardrails/vitest.config.mts
+      - src/lib/hand-back.ts
+      - src/lib/handed-back-reads.ts
+      - src/lib/idc-stub.ts
+      - src/lib/idle-client.ts
+      - src/lib/job-profiles.ts
+      - src/lib/kiro-models.ts
+      - src/lib/kiro-seat-held.ts
+      - src/lib/kiro-stub.ts
+      - src/lib/live-client.ts
+      - src/lib/log.ts
+      - src/lib/memory-peak.ts
+      - src/lib/openbao.ts
+      - src/lib/path-match.ts
+      - src/lib/redaction-mark.ts
+      - src/lib/redaction.ts
+      - src/lib/refetch-mark.ts
+      - src/lib/remove-tree.ts
+      - src/lib/repo-path.ts
+      - src/lib/request-note.ts
+      - src/lib/roles-anywhere-held.ts
+      - src/lib/scheduled.ts
+      - src/lib/session-name.ts
+      - src/lib/share-equal.ts
+      - src/lib/shell-env.ts
+      - src/lib/store/aside.ts
+      - src/lib/store/dispatch.ts
+      - src/lib/store/driver.ts
+      - src/lib/store/schema-copy.ts
+      - src/lib/work-class.ts
+      - src/test-setup.ts
+      - src/test-global-tmp.ts
+      - scripts/kube-api.sh
+      - scripts/helm-bin.sh
+      - scripts/check-fetch.sh
+      - scripts/vitest-json-report.mts
+      - deploy/cell/chart
+      - deploy/cluster-base
+      - deploy/delivery.sh
+      - deploy/integration/chart/values.yaml
+  # What `kube` starts (AFK-7448): scripts/kube-api.sh fetches kube-apiserver
+  # at the cells' Kubernetes (v1.36.6), etcd at its pin (v3.6.8) and
+  # agent-sandbox's manifest at cluster-base's version, and through
+  # scripts/helm-bin.sh helm at the hub image's version (AFK-8937), each
+  # pinned by sha256, into /cache, never /work, and keeps them for `kube`,
+  # keyed on the two scripts, their fetch and the two agent-sandbox pins, so
+  # a landing whose key matches a landed run's fetches nothing. Their hosts
+  # (dl.k8s.io, cdn.dl.k8s.io, GitHub's release assets and get.helm.sh) are
+  # on afk's egress list. Each fetch tries a transient failure again for up
+  # to 150 s and then exits 75 (scripts/check-fetch.sh, Verification standard
+  # 1.1.5), four of them inside the 10m. It names amd64, the checks pool's
+  # CPU, as binaries are native. It reads nothing setup makes, so its pod
+  # runs no setup. Measured in a Do's pod on 18 Nov: 113 MB in 1.2 to 26 s,
+  # at most 0.54 CPUs over its wall time, the script's processes holding
+  # about 3 MiB beside the page cache of what it writes, so 256m and 500m.
+  # With helm, measured in a Do's pod on 22 Nov: 174 MB in 2.2 to 21 s, at
+  # most 0.48 CPUs over its wall time, the cgroup's anonymous peak unmoved
+  # by it, so the same.
+  kube-bins:
+    setup: false
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/kube-api.sh /cache/kube-api'
+    keep: [/cache/kube-api]
+    key: [scripts/kube-api.sh, scripts/helm-bin.sh, scripts/check-fetch.sh, deploy/cluster-base/install.sh, deploy/integration/chart/values.yaml]
+    timeout: 10m
+    memory: 256m
+    cpu: 500m
+    arch: amd64
+    paths: *kube-paths
+  # The Terraform modules' tests (AFK-2669): `terraform test` in each module
+  # under deploy/terraform/modules with a tests/ directory, its providers
+  # mocked, so nothing is planned against Azure. In the image the executor
+  # runs every root's job in (TERRAFORM_IMAGE in delivery/terraform-executor.ts),
+  # so the tests run the Terraform a delivery plans with; terraform-executor.test.ts
+  # fails where the two differ (AFK-2726). Each module commits
+  # a .terraform.lock.hcl at the versions afk-deploy's hub root pins, and init
+  # reads it read-only, so a provider release changes nothing here and a
+  # tested module without one fails. TF_DATA_DIR keeps init's writes out of
+  # /work, which the other checks read, and the providers are cached in
+  # /cache. Its hosts (registry.terraform.io, releases.hashicorp.com and
+  # GitHub's release assets) are on afk's base egress list. Measured in this
+  # image on 25 Oct with aks-hub's two tests: 10 to 13 s, its cgroup peaking
+  # at 671 to 746 MB, so 1500m.
+  # After the tests, deploy/terraform/check-aws.sh checks the AWS modules and
+  # the sample (AFK-2144): fmt, validate, that only aws-bootstrap makes IAM
+  # (so aws-bootstrap's trust test reads every role), and that the sample
+  # uses afk's modules alone. The sample is validated through a copy whose
+  # afk/ is this checkout, so it declares its own paths; `reach` reads only
+  # the tests' modules, which those paths cover.
+  # It reads nothing setup makes, so its pod runs no setup (AFK-4130).
+  # Its providers come from `terraform-providers`, below, which it needs.
+  # Each module's `terraform test -junit-xml` goes into one JUnit report, each
+  # suite given the file attribute that names its test file from the repo
+  # root, written whether or not a module passed, so the landing-speed
+  # reading times each .tftest.hcl file (AFK-4943). Its 64Mi, 50m report
+  # container is in the sums above. Measured in a Do's pod on 18 Nov at
+  # 1.16.7: 14 files over nine modules, 71 s with check-aws.sh.
+  terraform:
+    setup: false
+    image: &terraform hashicorp/terraform:1.16.7@sha256:c9c77f5b9820832cbc7b88d16df406ac6e75fee5a9077e5437db0c54e5ff33e3
+    env: &terraform-env
+      TF_PLUGIN_CACHE_DIR: /cache/terraform-plugins
+      TF_IN_AUTOMATION: "1"
+      TF_CLI_ARGS: -no-color
+    needs: [terraform-providers]
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && mkdir -p "$TF_PLUGIN_CACHE_DIR" && R=/tmp/terraform-junit && rm -rf "$R" && mkdir -p "$R" test-results && s=0 && for m in deploy/terraform/modules/*/; do [ -d "${m}tests" ] || continue; echo "== $m"; export TF_DATA_DIR="/tmp/terraform/$m"; terraform -chdir="$m" init -backend=false -input=false -lockfile=readonly && terraform -chdir="$m" test -junit-xml="$R/module.xml"; s=$?; [ -f "$R/module.xml" ] && sed -n "s|<testsuite name=\"\([^\"]*\)\"|<testsuite name=\"\1\" file=\"$m\1\"|;/<testsuite[ >]/,/<\/testsuite>/p" "$R/module.xml" >> "$R/suites" && rm "$R/module.xml"; [ $s = 0 ] || break; done; { echo "<testsuites>"; cat "$R/suites" 2>/dev/null; echo "</testsuites>"; } > test-results/terraform.xml; [ $s = 0 ] && sh deploy/terraform/check-aws.sh'
+    report: test-results/terraform.xml
+    timeout: 10m
+    memory: 1500m
+    # At 750m its command spent 68 to 80 s of CPU over 98 to 122 s, throttled
+    # 43 to 57 s a run, from 23 to 26 Nov 2026; it sets no landing's span (185 s
+    # before the last check at the least). So 1250m, the tech lead's call in
+    # AFK-5391: half a CPU on about 8 landings a day, in pod time only.
+    cpu: 1250m
+    paths: &terraform-paths [deploy/terraform/modules, deploy/terraform/check-aws.sh, deploy/terraform/providers.sh, examples/aws]
+  # The providers `terraform` uses (AFK-5108). In a cell /cache starts empty
+  # in every pod, so until this each run of `terraform` installed aws (6.70.0
+  # and 6.71.0), azurerm, azapi, azuread and time from the registry: 76 to
+  # 108 s of its command, against 22 to 33 s on the M5's Colima, whose
+  # /cache stayed, and a landing failed where GitHub answered a download 504.
+  # deploy/terraform/providers.sh installs them from the lock files alone
+  # into the plugin cache, which it keeps for `terraform`, keyed on those
+  # lock files and the script: a landing whose key matches a landed run's
+  # takes that run's cache and runs no pod for it, so `terraform` only
+  # reads the cache. Its key folds setup's inputs and pnpm-lock.yaml in too,
+  # as every key does, so a change to those installs them once more. It names
+  # amd64, the checks pool's CPU: a provider cache is native code, and a key
+  # naming no arch would match a cache made on the cell's arm64 pool, where a
+  # pod falls back (Verification standard 1.1.3). `terraform` doesn't, so it
+  # still falls back, and installs there what the cache lacks.
+  # Measured on 11 Nov in a Do's 4-CPU arm64 pod with busybox's tools alone:
+  # 35 s, 29 s of CPU (0.82 over its wall), terraform's processes peaking at
+  # 81 MiB, and 2.1 GiB of providers (each aws 0.7). So 1000m, and 256m,
+  # which holds the anon peak three times over beside the page cache of
+  # what it writes. On the same tree there, the `terraform` command took 48
+  # to 49 s (58 s of CPU) with the cache, against 68 to 70 s (73 s of CPU)
+  # installing, three runs each.
+  terraform-providers:
+    setup: false
+    image: *terraform
+    env: *terraform-env
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh deploy/terraform/providers.sh deploy/terraform/modules examples/aws'
+    keep: [/cache/terraform-plugins]
+    key: [deploy/terraform/providers.sh, "deploy/terraform/modules/**/.terraform.lock.hcl", "examples/aws/**/.terraform.lock.hcl"]
+    timeout: 10m
+    memory: 256m
+    cpu: 1000m
+    arch: amd64
+    paths: *terraform-paths
+  # afk's journeys (AFK-1859): Playwright drives a production build of this
+  # tree on a scripted board of its own (e2e/, doc "afk's end-to-end test").
+  # It is the check .afk/journeys.yaml names as each journey's `fast:`
+  # run, and the entry a journey's recording, staging's rounds, a still's
+  # take and the hub's accessibility read run their pods from. It gates no
+  # landing (AFK-5518, Plan decision 4 of AFK-5244): staging replays every
+  # journey against the build that ships, and a Do's journeys and stills are
+  # accepted on its copy before it lands, so it runs on main once a day, as
+  # a scheduled check, with no report: for a landing to read. One retry
+  # (playwright.config.ts), so a test that passes on it reads as flaky
+  # rather than failed. Its memory is the webpack build's
+  # (e2e/serve.sh). By the `[afk] memory:` lines of the 51 runs that ran to
+  # their end on the checks pool's x86_64 nodes from 10:46 UTC on 6 Nov to
+  # 08:11 UTC on 7 Nov, its anonymous memory peaked at 4.10 to 4.76 GiB
+  # (median 4.48), with `memory.peak` at the 5g limit each time; AFK-4889's
+  # runs on arm64 nodes on 4 Nov peaked at 4.31 to 4.69. At 5g it was killed
+  # in its build three times on 5 and 6 Nov, so 6g, a fifth over 4.76 GiB
+  # with 0.29 GiB to spare (AFK-5268): an anon peak past 5.0 GiB leaves less
+  # than a fifth, and moves it again. The build prints its own peak, the
+  # phase it peaked in and memory.max (`afk build memory peak:`, from
+  # images/hub/build-memory.mjs) just before `e2e: built in`, about 4,800
+  # characters from the end of the output on 7 Nov, inside the 16,000 the
+  # hub keeps of it.
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm e2e'
+    on: schedule
+    every: 24h
+    timeout: 15m
+    memory: 6g
+    cpu: 1250m

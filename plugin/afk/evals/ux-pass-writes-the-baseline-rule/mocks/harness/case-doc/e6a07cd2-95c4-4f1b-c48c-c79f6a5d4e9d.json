@@ -1,0 +1,18 @@
+{
+  "id": "e6a07cd2-95c4-4f1b-c48c-c79f6a5d4e9d",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "architect",
+  "creatorSessionId": "b3d749af-6291-4ce8-f159-f46c3d2a1b6a",
+  "record": false,
+  "plan": false,
+  "title": "Architecture",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": "2026-02-10T11:04:37.512Z",
+  "content": "## Containers\n\n```mermaid\nC4Container\n  System_Boundary(dovetail, \"Dovetail\") {\n    Container(cli, \"The dovetail CLI\", \"Node\", \"Builds the digest from the notes folder and serves it\")\n    Container(publish, \"The publish job\", \"Node\", \"Copies the page to web\")\n  }\n  Rel(publish, cli, \"reads the page it built\")\n```\n\n| Alias | Name | What it is | Edge |\n|---|---|---|---|\n| cli | The dovetail CLI | Builds and serves the page | — |\n| publish | The publish job | Copies the page to web | — |\n"
+}

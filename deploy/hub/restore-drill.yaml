@@ -1,0 +1,97 @@
+# A hub's restore drill (AFK-1960): afk-pg's latest base backup recovered
+# into a scratch cluster in a namespace of its own, so a restore is proved
+# without going near the cluster that holds the board. restore-drill.sh fills
+# the __PLACEHOLDERS__ from the live afk-pg and the installation's hub.env,
+# applies this, reads a row back and deletes the namespace.
+#
+# It reads the backups with the drill's own identity, federated to
+# afk-restore-drill/afk-pg-drill (the service account CloudNativePG makes for
+# the cluster) and granted only Storage Blob Data Reader, never afk-pg's,
+# which can write them. The drill cluster has no WAL archiver.
+#
+# Where its pods send is the cell's fence's, never this file's (AFK-6561): a
+# CiliumClusterwideNetworkPolicy lets a pod here reach only this namespace,
+# the API server, and the backup account and Entra ID on 443, by name. The
+# objects marked `afk.dev-squad.com/drill: fence` go first, and the drill
+# probes that hold before anything reads the backups.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-restore-drill
+  labels: { afk.dev-squad.com/drill: fence }
+---
+# Nothing reaches the restored copy but CloudNativePG's operator, to the
+# instance's manager. The read-back is an exec, which no NetworkPolicy sees.
+# Ingress alone: the fence refuses an egress rule here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-the-operator-only
+  namespace: afk-restore-drill
+  labels: { afk.dev-squad.com/drill: fence }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports:
+        - { port: 8000 }
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: afk-backups
+  namespace: afk-restore-drill
+spec:
+  configuration:
+    destinationPath: __DESTINATION_PATH__
+    azureCredentials:
+      inheritFromAzureAD: true
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: afk-pg-drill
+  namespace: afk-restore-drill
+spec:
+  instances: 1
+  imageName: __IMAGE__
+  enablePDB: false
+  storage:
+    size: __STORAGE__
+    storageClass: __STORAGE_CLASS__
+  walStorage:
+    size: __WAL_STORAGE__
+    storageClass: __STORAGE_CLASS__
+  # Small and fixed, so the drill can't crowd the hub's own afk-pg.
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+  inheritedMetadata:
+    labels:
+      azure.workload.identity/use: "true"
+  serviceAccountTemplate:
+    metadata:
+      annotations:
+        azure.workload.identity/client-id: "__CLIENT_ID__"
+  bootstrap:
+    recovery:
+      source: afk-pg
+      database: __DATABASE__
+      owner: afk
+  externalClusters:
+    - name: afk-pg
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: afk-backups
+          serverName: __SERVER_NAME__

@@ -1,0 +1,18 @@
+{
+  "id": "c0e4b1a6-d9f8-4d5f-a8c2-a3bc9e0b4d29",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "product_manager",
+  "creatorSessionId": "b7e2f4a9-1d36-4c80-a5f3-9e0c2d7b6a15",
+  "record": false,
+  "plan": false,
+  "title": "Roadmap",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "The aim: the weekly digest is the one page the team reads to know what changed in its notes.\n\n1. **PDF export** (in progress): the digest is handed round as the same page everywhere, so it prints to PDF beside the HTML. Set by Sam Okafor at the October kick-off.\n2. **Watched**: a weekly run nobody notices failing is worse than none, so it reports what it did and why it failed."
+}

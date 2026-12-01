@@ -1,0 +1,202 @@
+{{- if not .Values.down }}
+# The cell's resolver for its sessions' pods (AFK-1065): CoreDNS, which
+# answers names under svc.cluster.local, through the cluster's DNS, and
+# NXDOMAIN for every other name, forwarding none of them anywhere. So a
+# lookup of `<data>.example.com` carries nothing out of the cell. A pod never
+# needs an outside name: it reaches everything through the gateway, an
+# explicit proxy that resolves upstream names itself. The agent points each
+# session pod it makes at this Service's address (`dnsPolicy: None`), and its
+# sessions namespaces' policy reaches this resolver instead of the cluster's
+# DNS (`sessionsNetworkPolicy` in cell-agent/templates.mts).
+#
+# Dos' own environments (AFK-1622) resolve through it too, on a port of their
+# own behind Service `afk-dns-environments`, which also answers the cell's
+# environments domain: the fence's admission sets every pod in such a
+# namespace to it, and their policy reaches it instead of the cluster's DNS
+# (`environmentNetworkPolicy`).
+{{- if and (ne .Values.part "fence") (include "afk-cell.gateway" .) }}
+{{- $dns := .Values.dns | default dict }}
+{{- $envDomain := (.Values.environments | default dict).domain }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+data:
+  Corefile: |
+{{ include "afk-cell.corefile" . | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-dns }
+  ports:
+    - { name: dns, port: 53, targetPort: 5353, protocol: UDP }
+    - { name: dns-tcp, port: 53, targetPort: 5353, protocol: TCP }
+{{- if $envDomain }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-dns-environments
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  selector: { app: afk-dns }
+  ports:
+    - { name: dns, port: 53, targetPort: {{ include "afk-cell.envDnsPort" . }}, protocol: UDP }
+    - { name: dns-tcp, port: 53, targetPort: {{ include "afk-cell.envDnsPort" . }}, protocol: TCP }
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  replicas: {{ dig "replicas" 2 $dns }}
+  selector:
+    matchLabels: { app: afk-dns }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        app: afk-dns
+        {{- include "afk-cell.labels" . | nindent 8 }}
+      annotations:
+        afk.dev-squad.com/corefile: {{ include "afk-cell.corefile" . | sha256sum | trunc 16 | quote }}
+    spec:
+      priorityClassName: {{ include "afk-cell.platformClass" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      {{- with .Values.steady.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: afk-dns } }
+      containers:
+        - name: coredns
+          image: {{ include "afk-cell.corednsImage" . }}
+          args: [-conf, /etc/coredns/Corefile]
+          ports:
+            - { name: dns, containerPort: 5353, protocol: UDP }
+            - { name: dns-tcp, containerPort: 5353, protocol: TCP }
+            {{- if $envDomain }}
+            - { name: env-dns, containerPort: {{ include "afk-cell.envDnsPort" . }}, protocol: UDP }
+            - { name: env-dns-tcp, containerPort: {{ include "afk-cell.envDnsPort" . }}, protocol: TCP }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /ready, port: 8181 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: {{ dig "cpu" "20m" $dns | quote }}, memory: {{ dig "memoryLimit" "128Mi" $dns | quote }} }
+            limits: { memory: {{ dig "memoryLimit" "128Mi" $dns | quote }} }
+          # CoreDNS's binary carries the file capability NET_BIND_SERVICE,
+          # and the kernel refuses to exec it where the bounding set has
+          # dropped that one too ("exec /coredns: operation not permitted",
+          # AFK-1427): every other capability stays dropped, and it binds 5353.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL], add: [NET_BIND_SERVICE] }
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: config, mountPath: /etc/coredns, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: afk-dns }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: afk-dns }
+---
+# Only the cell's sessions', checks' and builds' pods, Dos' own environments
+# and pods in namespaces the sessions' kubectl identities made reach the
+# resolver, and it reaches only the cluster's DNS: the
+# cell's own egress policy leaves it out (network-policy.yaml), so no later
+# change to its Corefile can send a query anywhere else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: afk-dns
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app: afk-dns }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-session }
+        {{- if (.Values.evals | default dict).runtimeClassName }}
+        # An eval's pod (AFK-4320).
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: sessions }
+          podSelector:
+            matchLabels: { app: afk-eval, afk.dev-squad.com/task: eval }
+        {{- end }}
+        # Checks', builds' and the fenced BuildKit's (AFK-1457).
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: checks }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: check }
+        # A click op's device-code run (AFK-10223): the gateway's name, which its forwarder dials.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: checks }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: click-op-run }
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/purpose: builds }
+          podSelector:
+            matchLabels: { afk.dev-squad.com/task: build }
+        - podSelector: { matchLabels: { app: buildkit-fenced } }
+        {{- if .Values.sessionsKube.enabled }}
+        # Every pod in a namespace the sessions' kubectl identities made
+        # (AFK-4317), whose own policies reach no other resolver.
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/made-by: afk-sessions-kube }
+        {{- end }}
+      ports:
+        - { port: 5353, protocol: UDP }
+        - { port: 5353, protocol: TCP }
+    {{- if $envDomain }}
+    # Every pod in a Do's own environment (AFK-1622), and what its virtual
+    # cluster syncs there, its CoreDNS among them: on the environments' port alone.
+    - from:
+        - namespaceSelector:
+            matchLabels: { afk.dev-squad.com/cell: {{ include "afk-cell.name" . }}, afk.dev-squad.com/egress: gateway }
+      ports:
+        - { port: {{ include "afk-cell.envDnsPort" . }}, protocol: UDP }
+        - { port: {{ include "afk-cell.envDnsPort" . }}, protocol: TCP }
+    {{- end }}
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+{{- end }}
+{{- end }}

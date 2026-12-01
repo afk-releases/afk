@@ -1,0 +1,102 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
+import { doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY } from "../../scripts/soak-load-script.mjs";
+import { isCode } from "./close-live-check";
+import { soakVerify } from "../../e2e/stories";
+import { readLoadReport } from "./load-spec";
+import { verifyTask } from "./wakes";
+
+/**
+ * afk's own soak load (AFK-5517, `scripts/soak-load.mjs`): the script a soak
+ * todo carries runs as the scripted CLI runs it, its push on real git; the
+ * fixture board's scripted Verify passes it on the words its proof carries;
+ * and the lines it prints are the ones `load-spec.ts` reads.
+ */
+
+const scratch = mkdtempSync(path.join(tmpdir(), "afk-soak-load-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+describe("afk's soak load (AFK-5517)", () => {
+  it("files a todo whose Do pushes a note of its own, asks for its Verify, lands, then closes its todo", async () => {
+    const turns = findScript(todoBody("fixture"))!;
+    expect(turns).toEqual(doScript("fixture").turns);
+    const [push, verify] = turns[0] as [{ shell: string }, { tool: string; input: { verify: { proof: string } } }];
+    expect(verify).toMatchObject({ tool: "wait_for", input: { verify: { repo: "fixture", branch: SOAK_BRANCH } } });
+    expect(verify.input.verify.proof).toContain(VERIFY_KEY);
+    // The push, against a bare Fixture repo where afk's remote would serve it.
+    const remote = path.join(scratch, "git", "fixture", "fixture.git");
+    const seed = path.join(scratch, "seed");
+    git(scratch, "init", "-q", "--bare", "-b", "main", remote);
+    git(scratch, "init", "-q", "-b", "main", seed);
+    writeFileSync(path.join(seed, "README.md"), "Fixture\n");
+    git(seed, "add", ".");
+    git(seed, "-c", "user.email=s@afk.invalid", "-c", "user.name=s", "commit", "-qm", "Fixture");
+    git(seed, "push", "-q", remote, "main");
+    const work = mkdtempSync(path.join(scratch, "do-"));
+    const ran = await runShell(push.shell, { PATH: process.env.PATH, HOME: scratch, AFK_URL: `file://${scratch}`, AFK_SCRIPTED_REF: "FIX-7" }, work);
+    expect(ran).toMatchObject({ code: 0 });
+    expect(git(scratch, "--git-dir", remote, "log", "--format=%s", `s/FIX-7/${SOAK_BRANCH}`, "-1")).toBe("Add a soak note [FIX-7]");
+    expect(git(scratch, "--git-dir", remote, "diff", "--name-only", "main", `s/FIX-7/${SOAK_BRANCH}`)).toBe("soak/FIX-7.md");
+    // Its land's confirming call carries what the first one handed back, whole.
+    const confirm = { state: "confirm", confirm: { paths: ["soak/FIX-7.md"], diff: " soak/FIX-7.md | 1 +" } };
+    expect(fromResults(turns[1][1], [confirm])).toMatchObject({ input: { paths: ["soak/FIX-7.md"], diff: " soak/FIX-7.md | 1 +" } });
+    expect(fromResults(turns[2][1], [{ code: 0, stdout: "FIX-7", stderr: "" }])).toMatchObject({ tool: "close_todo", input: { todo_id: "FIX-7", outcome: "done", no_live_check: SOAK_UNCHECKED } });
+    // A note under soak/ is no document, so the close says why nothing reads it after a delivery (AFK-7642).
+    expect(isCode("soak/FIX-7.md")).toBe(true);
+  });
+
+  it("has the fixture board's scripted Verify pass a soak Do's change, and no other", () => {
+    const file = path.join(scratch, "scripts.json");
+    writeFileSync(file, JSON.stringify(soakVerify.scripts));
+    const v = { round: 1, repoName: "fixture", branch: SOAK_BRANCH, headSha: "abc1234", disputes: [], rulings: [] };
+    const proof = (doScript("fixture").turns[0][1] as { input: { verify: { proof: string } } }).input.verify.proof;
+    expect(containedScript(verifyTask("FIX-7", { ...v, proof }, []), file)).toEqual([[{ tool: "record_verify", input: { verdict: "pass", note: expect.any(String) } }]]);
+    expect(containedScript(verifyTask("FIX-8", { ...v, proof: "The README says a Do changed it." }, []), file)).toBeNull();
+    expect(readFileSync(file, "utf8")).toContain(VERIFY_KEY);
+  });
+
+  it("prints load as the todos closed done whose landing landed, and only the figures the board gave", () => {
+    expect(landed({ work: [{ kind: "session" }, { kind: "landing", landingState: "landed" }] })).toBe(true);
+    expect(landed({ work: [{ kind: "landing", landingState: "failed" }] })).toBe(false);
+    expect(landed(null)).toBe(false);
+    const all = reportLines(2, { memoryMib: 812, crashes: 0, stalls: 1 }).join("\n");
+    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, crashes: 0, stalls: 1, proof: null, proofSpend: null });
+    // A figure the board couldn't give prints no line, so the soak holds on it as missing.
+    expect(readLoadReport(reportLines(1, { memoryMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null });
+  });
+
+  it("prints the board's release proof of its version where it gave one, which the soak reads back (AFK-5519)", () => {
+    expect(readLoadReport(reportLines(2, { memoryMib: 812, crashes: 0, stalls: 0, proof: { state: "passed", todo: "PRF-3" } }).join("\n")).proof).toEqual({ state: "passed", todo: "PRF-3", cause: null });
+    expect(readLoadReport(reportLines(2, { memoryMib: 812, crashes: 0, stalls: 0, proof: { state: "unrun", todo: null } }).join("\n")).proof).toEqual({ state: "unrun", todo: null, cause: null });
+    expect(reportLines(2, { memoryMib: 812, crashes: 0, stalls: 0, proof: null, proofSpend: null }).some((l) => l.includes("proof"))).toBe(false);
+  });
+
+  it("prints the proof's account's month against the key's limit, which the soak reads back (AFK-11646)", () => {
+    const proofSpend = { month: "2026-11", usd: 32.1, last72hUsd: 17.5, proofsUsd: 22, proofs: 19, limitUsd: 50 };
+    const lines = reportLines(2, { memoryMib: 812, crashes: 0, stalls: 0, proof: { state: "passed", todo: "PRF-3" }, proofSpend });
+    expect(lines.at(-1)).toBe("afk-soak: proof-spend 2026-11 usd=32.10 last72h=17.50 proofs-usd=22.00 proofs=19 limit=50.00");
+    expect(readLoadReport(lines.join("\n")).proofSpend).toEqual(proofSpend);
+    // A board with no limit, or a figure that isn't one, prints no line.
+    expect(reportLines(1, { proofSpend: null }).some((l) => l.includes("proof-spend"))).toBe(false);
+    expect(reportLines(1, { proofSpend: { ...proofSpend, usd: -1 } }).some((l) => l.includes("proof-spend"))).toBe(false);
+    expect(reportLines(1, { proofSpend: { ...proofSpend, month: "November" } }).some((l) => l.includes("proof-spend"))).toBe(false);
+  });
+
+  it("prints why a proof couldn't run on a line of its own, which the soak reads back (AFK-10322)", () => {
+    const lines = reportLines(2, { memoryMib: 812, crashes: 0, stalls: 0, proof: { state: "unrun", todo: "PRF-4", cause: "cap" } });
+    expect(lines.slice(-2)).toEqual(["afk-soak: proof unrun PRF-4", "afk-soak: proof-cause cap"]);
+    expect(readLoadReport(lines.join("\n")).proof).toEqual({ state: "unrun", todo: "PRF-4", cause: "cap" });
+    expect(readLoadReport(reportLines(1, { proof: { state: "unrun", todo: null, cause: "spent" } }).join("\n")).proof).toEqual({ state: "unrun", todo: null, cause: "spent" });
+    // A cause on a proof that ran, or one it doesn't know, prints nothing.
+    expect(reportLines(1, { proof: { state: "passed", todo: "PRF-4", cause: "cap" } }).some((l) => l.includes("proof-cause"))).toBe(false);
+    expect(reportLines(1, { proof: { state: "unrun", todo: null, cause: "whatever" } }).some((l) => l.includes("proof-cause"))).toBe(false);
+    // The line before this change's: the proof's own line still reads, the cause line beside it is passed over.
+    const old = /^\s*afk-soak:\s*proof\s+(passed|failed|running|unrun)(?:\s+([A-Z][A-Z0-9]{0,9}-\d{1,9}))?\s*$/;
+    expect(lines.filter((l) => old.test(l))).toEqual(["afk-soak: proof unrun PRF-4"]);
+  });
+});

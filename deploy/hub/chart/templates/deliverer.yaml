@@ -1,0 +1,272 @@
+{{- if not .Values.down }}
+{{- with .Values.deliverer }}{{ if .namespace }}
+# The hub's own `hub` delivery (AFK-1932): who it acts as when afk delivers
+# this chart from inside the cluster, with no person's login. afk's helm
+# target runs deploy/hub/install.sh as a Job in this namespace, as this
+# service account, and evaluates and verifies as the same account: on a
+# token the board's server mints at each use, where `minted` says so
+# (AFK-2443), or else through the kubeconfig deploy/hub/deliverer-kubeconfig.sh
+# assembles from its token Secret (a delivery secret of the board's, never a
+# session's). It holds what
+# install.sh changes and nothing more:
+#   - everything in the namespaces the hub's releases live in: this chart's
+#     own, openbao's, the shells' and its own (for its Jobs);
+#   - the cluster-scoped kinds they render: namespaces, the internal CA's
+#     ClusterIssuers, the disks' StorageClass, and OpenBao's
+#     ClusterRoleBinding to system:auth-delegator, whose two rights it holds
+#     so that it may bind it;
+#   - in cert-manager, the internal CA's Certificates and its Secret, whose
+#     ca.crt install.sh publishes;
+#   - in each namespace it holds a Role of its own in, that Role and its
+#     binding, which it keeps;
+#   - in the terraform job's namespace, the Role and RoleBinding this chart
+#     puts there, and the one right that Role grants;
+#   - a port-forward to each cell Zot a release is published from
+#     (publish-release.py), and a read of the door's Service.
+# Only a person's direct install makes it, since no account may grant what
+# it doesn't already hold; from then on each `hub` delivery keeps it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .namespace }}
+  labels:
+    {{- include "afk-hub.labels" $ | nindent 4 }}
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-deliver-hub
+  namespace: {{ .namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+{{- if .tokenSecret }}
+---
+# Its token, for the delivery secret's kubeconfig, where the board doesn't
+# mint it (`tokenSecret`; a hub delivered from another cluster, as staging's
+# is). Rotated by hand, as the Ops policy has it (AFK-2197): the person
+# replaces this Secret with kubectl, waits for the cluster to fill in its
+# token, runs deploy/hub/deliverer-kubeconfig.sh and pastes the kubeconfig
+# again. A delivery of its own target can't remake it, since that delivery
+# is evaluated with the token that went with the Secret.
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: afk-deliver-hub-token
+  namespace: {{ .namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+  annotations:
+    kubernetes.io/service-account.name: afk-deliver-hub
+{{- end }}
+{{- if .minted }}
+---
+# Where this hub's own board delivers it (AFK-2443): its server, as afk-hub,
+# mints this deliverer an hour's token at each use (src/lib/delivery/minted.ts),
+# and may create a token for it alone, by name, and do nothing else here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-hub-minter
+  namespace: {{ .namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [afk-deliver-hub]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-hub-minter
+  namespace: {{ .namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-hub-minter }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ $.Release.Namespace }} }
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-deliver-hub
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  # It may make any of these, since Kubernetes can't scope `create` to a
+  # name, but changes or removes only those the hub's releases hold.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, create]
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [{{ $.Release.Namespace }}, openbao, {{ $.Values.shells.namespace }}, {{ .namespace }}]
+    verbs: [update, patch]
+  - apiGroups: [cert-manager.io]
+    resources: [clusterissuers]
+    verbs: [get, list, watch, create]
+  - apiGroups: [cert-manager.io]
+    resources: [clusterissuers]
+    resourceNames: [afk-internal-root, afk-internal]
+    verbs: [update, patch, delete]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch, create]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    resourceNames: [{{ if include "afk-hub.aws" $ }}gp3-cmk{{ else }}managed-csi-cmk{{ end }}]
+    verbs: [update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    verbs: [get, list, watch, create]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [afk-deliver-hub]
+    verbs: [update, patch, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterrolebindings]
+    resourceNames: [afk-deliver-hub, openbao-openbao-server-binding]
+    verbs: [update, patch, delete]
+  # What system:auth-delegator grants, so it may keep OpenBao's binding to it.
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-deliver-hub
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-deliver-hub }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: {{ .namespace }} }
+{{- range (list $.Release.Namespace "openbao" $.Values.shells.namespace .namespace) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-hub
+  namespace: {{ . }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: {{ $.Values.deliverer.namespace }} }
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-hub
+  namespace: cert-manager
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [afk-internal-ca]
+    verbs: [get]
+  # Its own Role and RoleBinding here, which this chart keeps.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    resourceNames: [afk-deliver-hub]
+    verbs: [get, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-hub
+  namespace: cert-manager
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-hub }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: {{ .namespace }} }
+{{- if $.Values.terraformJob.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-hub
+  namespace: {{ $.Values.terraformJob.namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: [get, list, watch, create, update, patch, delete]
+  # The one right the saved plans' Role grants (terraform-job.yaml), so it may keep that Role.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-hub
+  namespace: {{ $.Values.terraformJob.namespace }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-hub }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: {{ .namespace }} }
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-hub
+  namespace: envoy-gateway-system
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, list]
+  # Its own Role and RoleBinding here, which this chart keeps.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    resourceNames: [afk-deliver-hub]
+    verbs: [get, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-hub
+  namespace: envoy-gateway-system
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-hub }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: {{ .namespace }} }
+{{- range .publishFrom }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-deliver-hub
+  namespace: {{ . }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [services, pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/portforward]
+    verbs: [create]
+  # Its own Role and RoleBinding here, which this chart keeps.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    resourceNames: [afk-deliver-hub]
+    verbs: [get, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-deliver-hub
+  namespace: {{ . }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-deliver-hub }
+subjects:
+  - { kind: ServiceAccount, name: afk-deliver-hub, namespace: {{ $.Values.deliverer.namespace }} }
+{{- end }}
+{{- end }}{{ end }}
+{{- end }}

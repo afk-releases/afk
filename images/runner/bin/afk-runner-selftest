@@ -1,0 +1,34 @@
+#!/bin/sh
+# Run every binary the runner image carries once, on whatever image this is (AFK-641).
+# The image's own entrypoint, on busybox with no glibc at all, and what a proof
+# pod runs on the product's image: a library left out fails here.
+set -e
+export FONTCONFIG_FILE=/opt/afk/etc/fonts/fonts.conf PLAYWRIGHT_BROWSERS_PATH=/opt/afk/ms-playwright
+B=/opt/afk/bin
+echo "node $($B/node --version)"
+echo "claude $($B/claude --version 2>&1 | head -1)"
+echo "playwright-mcp $($B/playwright-mcp --version 2>&1 | head -1)"
+echo "ffmpeg $($B/ffmpeg -version 2>&1 | head -1)"
+echo "ffprobe $($B/ffprobe -version 2>&1 | head -1)"
+echo "psql $($B/psql --version)"
+echo "vips $($B/vips --version)"
+echo "vipsthumbnail $($B/vipsthumbnail --help 2>&1 | head -1)"
+echo "idb $($B/idb --help 2>&1 | head -1)"
+echo "mise $($B/mise --version)"
+echo "$($B/kiro-cli --version)"
+echo "kiro engine node $(/opt/afk/kiro/node --version)"
+echo "buildctl $($B/buildctl --version)"
+echo "ps $($B/ps --version 2>&1 | head -1)"
+echo "lsof $($B/lsof -v 2>&1 | grep -m1 revision)"
+# NSS's certutil makes a database, so its softoken loads (AFK-1357).
+nss=$(mktemp -d) && $B/certutil -N -d "sql:$nss" --empty-password && test -s "$nss/cert9.db" && rm -rf "$nss" && echo "certutil ok"
+for c in /opt/afk/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell /opt/afk/ms-playwright/chromium-*/chrome-linux*/chrome; do
+  [ -x "$c" ] && echo "$(basename "$c") $("$c" --version 2>&1 | head -1)"
+done
+# A person's shell in the pod (AFK-964): node-pty loads and a pty answers.
+pty=$(cd /opt/afk/app && $B/node -e 'const p=require("node-pty").spawn("/bin/sh",["-c","echo pty-ok"],{});let o="";p.onData(d=>o+=d);p.onExit(()=>{console.log(o.trim());process.exit(o.includes("pty-ok")?0:1)})')
+echo "node-pty $pty"
+echo "afk-tool $($B/afk-tool --help)"
+# The runner's seal (AFK-9773): it loads, and makes node non-dumpable.
+echo "sealed.node $($B/node -e 'const m={exports:{}};process.dlopen(m,"/opt/afk/app/sealed.node");console.log(m.exports.sealed===true?"ok":"failed");process.exit(m.exports.sealed===true?0:1)')"
+echo "afk-runner-selftest: ok"

@@ -1,0 +1,37 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "rootDir": ".",
+    "outDir": "node_modules/.cache/tsc",
+    "tsBuildInfoFile": "node_modules/.cache/tsc/src.tsbuildinfo"
+  },
+  "references": [
+    {
+      "path": "./tsconfig.lib.json"
+    }
+  ],
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    "**/*.mts",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    "scripts/soak-load-script.mjs",
+    "scripts/eval-afk-tool.mjs",
+    "scripts/typecheck.mjs"
+  ],
+  "exclude": [
+    "node_modules",
+    "deploy/integration/chart/files",
+    "mac-agent",
+    "src/lib",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/*.test.mts",
+    "e2e/**/*.spec.ts"
+  ]
+}

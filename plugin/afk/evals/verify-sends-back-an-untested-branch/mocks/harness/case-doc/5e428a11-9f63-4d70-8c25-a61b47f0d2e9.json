@@ -1,0 +1,18 @@
+{
+  "id": "5e428a11-9f63-4d70-8c25-a61b47f0d2e9",
+  "productId": null,
+  "clientId": null,
+  "todoId": null,
+  "sessionId": "f8b3c1d0-2a47-4e69-b5c8-70d9e3a12f46",
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": true,
+  "title": "Where the digest came from",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "## Decided\n\n**Not drawn, on the user's call.** The screens this touches are the digest page itself —\nthe line under its table of contents, and the page title — and both are one line of text\nin a page that already has a footer in the same register. There is nothing to lay out, so\nthere is nothing a canvas would settle that this page does not. Written as a plan instead.\n\nWhich folder a digest was built from should be on the page, in two places: where a reader\nlooks (under the contents) and where a browser or a print header looks (the title). Both\nread the folder from the same place `scripts/serve.js` already reads the notes from.\n\nThe wording is settled too: “from notes/” under the contents, and “Dovetail — notes/” as\nthe title. A trailing slash in both, because it is a folder.\n\n## Derived\n\nDOVE-13 owns the line under the contents and DOVE-12 owns\nthe page title. They are two todos rather than one because the title needs `digest()` to emit a\ndocument rather than a fragment, which the line does not, and that is the larger half.\n\nNeither reads the folder from a flag or a config file. `scripts/serve.js` has the folder\nname as a literal today, and moving it is a separate piece of work nobody has asked for."
+}

@@ -1,0 +1,65 @@
+{{- if not .Values.down }}
+{{- with .Values.server.homeSnapshots }}{{ if .enabled }}
+{{- /* What afk-home-snapshot and afk-home-restore-claim in home-snapshots.yaml may do, apart from it so .afk/guardrails.yaml holds them alone (AFK-10812). */}}
+{{- $claim := ternary $.Values.server.sharedHome.claim "afk-home" (and (gt (int $.Values.server.replicas) 1) (eq $.Values.server.sharedHome.mode "nfs")) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-home-snapshot
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [get, list, create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-home-snapshot
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-home-snapshot }
+subjects:
+  - { kind: ServiceAccount, name: afk-home-snapshot, namespace: {{ $.Release.Namespace }} }
+---
+# Claims, never a pod of its own: it reads afk-home's claim for its class,
+# makes the scratch claim (create can't be held to a name) and deletes only
+# that one, lists the check's Jobs to know when it has ended, and reads their
+# pods for the counts. Pods only, never pods/log, exec or attach.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-home-restore-claim
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [{{ $claim }}]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    resourceNames: [afk-home-restore-check]
+    verbs: [get, delete]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-home-restore-claim
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-home-restore-claim }
+subjects:
+  - { kind: ServiceAccount, name: afk-home-restore-claim, namespace: {{ $.Release.Namespace }} }
+{{- end }}{{ end }}
+{{- end }}

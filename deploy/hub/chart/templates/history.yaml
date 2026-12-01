@@ -1,0 +1,52 @@
+{{- if not .Values.down }}
+{{- /*
+query_history's two passwords (AFK-3925), each minted once by External
+Secrets' Password generator into a basic-auth Secret afk-pg's managed role
+reads, and afk's server mounts as a file (AFK-1343: never an environment
+value). refreshInterval "0" makes it once and never again, so the password
+appears in no release, no diff and no delivery's change set.
+*/}}
+{{- if (.Values.postgres.history | default dict).enabled }}
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: afk-pg-history
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  length: 40
+  digits: 8
+  symbols: 0
+  noUpper: false
+  allowRepeat: true
+{{- range $role := list "afk_history" "afk_history_client" }}
+{{- $name := printf "afk-pg-%s" (trimPrefix "afk_" $role | replace "_" "-") }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  refreshInterval: "0"
+  target:
+    name: {{ $name }}
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    template:
+      type: kubernetes.io/basic-auth
+      metadata:
+        labels:
+          # afk-pg reloads a managed role's password when its Secret changes.
+          cnpg.io/reload: "true"
+      data:
+        username: {{ $role }}
+        password: {{ "{{ .password }}" | quote }}
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: afk-pg-history
+{{- end }}
+{{- end }}
+{{- end }}

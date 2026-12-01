@@ -1,0 +1,239 @@
+{
+  "config": {
+    "argv": [
+      "/usr/local/bin/node",
+      "/work/node_modules/@playwright/test/cli.js",
+      "test"
+    ],
+    "configFile": "/work/playwright.config.ts",
+    "rootDir": "/work/tests",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": false,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {
+      "actualWorkers": 1
+    },
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "/work/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "id": "",
+        "name": "",
+        "testDir": "/work/tests",
+        "testIgnore": [],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 30000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "/work/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {
+          "actualWorkers": 1
+        },
+        "name": "",
+        "testDir": "/work/tests",
+        "snapshotDir": "/work/tests",
+        "testIgnore": [],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 30000,
+        "use": {},
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": ""
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "json",
+        {
+          "outputFile": "report.json"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.64.1",
+    "workers": 1,
+    "webServer": null
+  },
+  "suites": [
+    {
+      "title": "reset-password.spec.ts",
+      "file": "reset-password.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [],
+      "suites": [
+        {
+          "title": "Reset password",
+          "file": "reset-password.spec.ts",
+          "line": 3,
+          "column": 6,
+          "specs": [
+            {
+              "title": "an admin resets a visitor's password",
+              "ok": true,
+              "tags": [],
+              "tests": [
+                {
+                  "timeout": 30000,
+                  "annotations": [],
+                  "expectedStatus": "passed",
+                  "projectId": "",
+                  "projectName": "",
+                  "results": [
+                    {
+                      "workerIndex": 0,
+                      "parallelIndex": 0,
+                      "status": "failed",
+                      "duration": 7,
+                      "error": {
+                        "message": "Error: the mail stub answered late\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m",
+                        "stack": "Error: the mail stub answered late\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n    at /work/tests/reset-password.spec.ts:10:61\n    at /work/tests/reset-password.spec.ts:8:5",
+                        "location": {
+                          "file": "/work/tests/reset-password.spec.ts",
+                          "column": 61,
+                          "line": 10
+                        },
+                        "snippet": "   8 |     await test.step(\"Admin: sends a reset link\", async () => {\n   9 |       // Fails on the first attempt, as a slow mail stub does, and passes on the retry.\n> 10 |       expect(testInfo.retry, \"the mail stub answered late\").toBeGreaterThan(0);\n     |                                                             ^\n  11 |     });\n  12 |     await test.step(\"Visitor: follows the link and sets a new password\", async () => {});\n  13 |     await test.step(\"Visitor: signs in with the new password\", async () => {});"
+                      },
+                      "errors": [
+                        {
+                          "location": {
+                            "file": "/work/tests/reset-password.spec.ts",
+                            "column": 61,
+                            "line": 10
+                          },
+                          "message": "Error: the mail stub answered late\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n\n   8 |     await test.step(\"Admin: sends a reset link\", async () => {\n   9 |       // Fails on the first attempt, as a slow mail stub does, and passes on the retry.\n> 10 |       expect(testInfo.retry, \"the mail stub answered late\").toBeGreaterThan(0);\n     |                                                             ^\n  11 |     });\n  12 |     await test.step(\"Visitor: follows the link and sets a new password\", async () => {});\n  13 |     await test.step(\"Visitor: signs in with the new password\", async () => {});\n    at /work/tests/reset-password.spec.ts:10:61\n    at /work/tests/reset-password.spec.ts:8:5"
+                        }
+                      ],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 0,
+                      "steps": [
+                        {
+                          "title": "Admin: opens the visitor's account from Visitors",
+                          "duration": 1,
+                          "steps": [
+                            {
+                              "title": "finds the visitor by email",
+                              "duration": 0
+                            }
+                          ]
+                        },
+                        {
+                          "title": "Admin: sends a reset link",
+                          "duration": 4,
+                          "error": {
+                            "message": "Error: the mail stub answered late\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m",
+                            "stack": "Error: the mail stub answered late\n\n\u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBeGreaterThan\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m\n\nExpected: > \u001b[32m0\u001b[39m\nReceived:   \u001b[31m0\u001b[39m\n    at /work/tests/reset-password.spec.ts:10:61\n    at /work/tests/reset-password.spec.ts:8:5",
+                            "location": {
+                              "file": "/work/tests/reset-password.spec.ts",
+                              "column": 61,
+                              "line": 10
+                            },
+                            "snippet": "   8 |     await test.step(\"Admin: sends a reset link\", async () => {\n   9 |       // Fails on the first attempt, as a slow mail stub does, and passes on the retry.\n> 10 |       expect(testInfo.retry, \"the mail stub answered late\").toBeGreaterThan(0);\n     |                                                             ^\n  11 |     });\n  12 |     await test.step(\"Visitor: follows the link and sets a new password\", async () => {});\n  13 |     await test.step(\"Visitor: signs in with the new password\", async () => {});"
+                          }
+                        }
+                      ],
+                      "startTime": "2026-10-29T07:21:32.694Z",
+                      "annotations": [],
+                      "attachments": [
+                        {
+                          "name": "error-context",
+                          "contentType": "text/markdown",
+                          "path": "/work/test-results/reset-password-Reset-passw-c89cf-resets-a-visitor-s-password/error-context.md"
+                        }
+                      ],
+                      "errorLocation": {
+                        "file": "/work/tests/reset-password.spec.ts",
+                        "column": 61,
+                        "line": 10
+                      }
+                    },
+                    {
+                      "workerIndex": 1,
+                      "parallelIndex": 0,
+                      "status": "passed",
+                      "duration": 7,
+                      "errors": [],
+                      "stdout": [],
+                      "stderr": [],
+                      "retry": 1,
+                      "steps": [
+                        {
+                          "title": "Admin: opens the visitor's account from Visitors",
+                          "duration": 1,
+                          "steps": [
+                            {
+                              "title": "finds the visitor by email",
+                              "duration": 1
+                            }
+                          ]
+                        },
+                        {
+                          "title": "Admin: sends a reset link",
+                          "duration": 3
+                        },
+                        {
+                          "title": "Visitor: follows the link and sets a new password",
+                          "duration": 1
+                        },
+                        {
+                          "title": "Visitor: signs in with the new password",
+                          "duration": 0
+                        }
+                      ],
+                      "startTime": "2026-10-29T07:21:33.136Z",
+                      "annotations": [],
+                      "attachments": []
+                    }
+                  ],
+                  "status": "flaky"
+                }
+              ],
+              "id": "193bb8f07ddb614d27ad-4e122c933b18489ebcb6",
+              "file": "reset-password.spec.ts",
+              "line": 4,
+              "column": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "stats": {
+    "startTime": "2026-10-29T07:21:32.264Z",
+    "duration": 918.5029999999999,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 1
+  }
+}

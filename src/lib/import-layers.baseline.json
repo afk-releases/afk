@@ -1,0 +1,6 @@
+{
+  "run": {},
+  "type": {
+    "src/lib/store/cells.ts -> src/lib/cells/types.ts": "On main when the layer check began (AFK-6045): takes `BuildkitDisk`, `Cell`, `CellClient`, `CellCluster`, `CellDisk`, `CellEnvironments`, `CellGatewayConfig`, `CellReport`, `CellShare`, `CellUnclaimed`, `PauseStrength`; move the types down from src/lib/cells/types.ts into the store or a domain slice."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "3c206d99-7eb4-4130-af85-2d9cb04e6f73",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": false,
+  "title": "Overview",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "`scripts/serve.js` builds the digest: it reads every `*.md` under the notes directory\nwith `notes()`, sorts them by filename, and writes one `digest.html` from what three\nmodules under `src/` build. `src/sections.js` turns each note into a section, `src/toc.js`\nbuilds the table of contents from those sections, and `src/footer.js` writes the closing line.\n\n`npm run dev` rebuilds the digest and serves it on 4173."
+}

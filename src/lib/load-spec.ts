@@ -1,0 +1,152 @@
+import { parse as parseYaml } from "yaml";
+
+/**
+ * `.afk/load.yaml`: a product's own load (AFK-5515, part 5 of AFK-5244's
+ * plan), which afk runs against the place a candidate soaks on, once after
+ * each journey round there, and reads from its standard output. afk adds
+ * nothing to the product's code: the command is the product's, and runs
+ * without afk too, pointed wherever `base_url:`'s variable says.
+ *
+ * ```yaml
+ * base_url: LOAD_BASE_URL   # the variable the command reads the place's URL from
+ * run: pnpm soak            # the command, run from the repo's root
+ * check: e2e                # the check in .afk/checks.yaml whose image, memory and timeout it runs with
+ * ```
+ *
+ * The command reports what it did with lines of its own, anywhere in its
+ * output, the last of each kind counting. A pod hands back only the last
+ * 16,000 characters of its output, so afk moves these lines to the end of it
+ * (`reportLast` in `delivery/soak-runs.ts`), and a long run loses none:
+ *
+ * ```
+ * afk-soak: load 120      # what it exercised, in the product's own unit
+ * afk-soak: memory 340    # the place's memory, in MiB, as the product reads it
+ * afk-soak: crashes 0     # the place's crashes it saw
+ * afk-soak: stalls 0      # the place's stalls it saw
+ * afk-soak: proof passed PRF-12   # a real session's proof of the version, where the place runs one
+ * ```
+ *
+ * A run that exits other than 0 counts nothing. The soak's lines sum `load`,
+ * `crashes` and `stalls` over a candidate's runs, and read `memory` steady
+ * while the newest run's is within 25% of the first's.
+ *
+ * `proof` (AFK-5519) is the place's own release proof of the version it
+ * runs: `passed`, `failed`, `running`, or `unrun` where it couldn't run (a
+ * day's proofs spent, a start refused, the key's cap), then the todo it ran
+ * on where it has one. The newest run's counts. A product whose load prints
+ * none has no proof line in its soak. An `unrun` one may say why on a line of
+ * its own (AFK-10322): `afk-soak: proof-cause spent` where the day's proofs
+ * were spent, `cap` where the proof's key reached its spend limit. A place
+ * that knows its proof key's monthly limit says where its month stands
+ * (AFK-11646): `afk-soak: proof-spend 2026-11 usd=32.10 last72h=17.50
+ * proofs-usd=22.00 proofs=19 limit=50.00`, dollars billed to the proof's
+ * account this UTC month, of it the last 72 hours and the proofs', how many
+ * proofs, and the limit.
+ */
+
+export const LOAD_PATH = ".afk/load.yaml";
+
+export interface LoadFile {
+  baseUrl: string;
+  run: string;
+  check: string;
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const CHECK_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+
+/** Parse a load file. Throws, saying where, on anything it would misread. */
+export function parseLoad(source: string): LoadFile {
+  let doc: unknown;
+  try {
+    doc = parseYaml(source);
+  } catch (e) {
+    throw new Error(`${LOAD_PATH} is not YAML: ${(e as Error).message}`);
+  }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(`${LOAD_PATH} must be a map with base_url:, run: and check:`);
+  const d = doc as Record<string, unknown>;
+  for (const key of Object.keys(d)) if (key !== "base_url" && key !== "run" && key !== "check") throw new Error(`${LOAD_PATH} has ${key}:, which it doesn't know — it holds only base_url:, run: and check:`);
+  const text = (key: string, what: string) => {
+    const v = d[key];
+    if (typeof v !== "string" || !v.trim()) throw new Error(`${LOAD_PATH}'s ${key}: is missing — write ${what}`);
+    return v.trim();
+  };
+  const baseUrl = text("base_url", "the variable the command reads the place's URL from, such as LOAD_BASE_URL");
+  if (!ENV_NAME.test(baseUrl)) throw new Error(`${LOAD_PATH}'s base_url: is ${baseUrl} — write the name of an environment variable`);
+  const run = text("run", "the command afk runs against the place");
+  const check = text("check", "the check in .afk/checks.yaml whose image it runs in");
+  if (!CHECK_NAME.test(check)) throw new Error(`${LOAD_PATH}'s check: is ${check} — write a check's name from .afk/checks.yaml`);
+  return { baseUrl, run, check };
+}
+
+/** How a place's release proof of the version stands, as a load run reported it (AFK-5519). */
+export type LoadProofState = "passed" | "failed" | "running" | "unrun";
+/** Why an `unrun` proof couldn't run, where the load said (AFK-10322). */
+export type LoadProofCause = "spent" | "cap";
+export interface LoadProof {
+  state: LoadProofState;
+  /** The todo the proof ran on, such as `PRF-12`; null where it has none. */
+  todo: string | null;
+  /** Why an `unrun` one couldn't run; null where the load said nothing of it, and on any other state. */
+  cause: LoadProofCause | null;
+}
+
+/** The proof's account's month on the place's ledger, against its key's limit (AFK-11646). Dollars. */
+export interface LoadProofSpend {
+  month: string;
+  usd: number;
+  last72hUsd: number;
+  proofsUsd: number;
+  proofs: number;
+  limitUsd: number;
+}
+
+/** What one load run reported: each figure null where its output printed no line of it. */
+export interface LoadReport {
+  load: number | null;
+  memoryMib: number | null;
+  crashes: number | null;
+  stalls: number | null;
+  proof: LoadProof | null;
+  proofSpend: LoadProofSpend | null;
+}
+
+const REPORT = /^\s*afk-soak:\s*(load|memory|crashes|stalls)\s+(\d{1,9})\s*$/;
+const PROOF = /^\s*afk-soak:\s*proof\s+(passed|failed|running|unrun)(?:\s+([A-Z][A-Z0-9]{0,9}-\d{1,9}))?\s*$/;
+const PROOF_CAUSE = /^\s*afk-soak:\s*proof-cause\s+(spent|cap)\s*$/;
+const USD = String.raw`(\d{1,7}(?:\.\d{1,2})?)`;
+const PROOF_SPEND = new RegExp(String.raw`^\s*afk-soak:\s*proof-spend\s+(\d{4}-\d{2})\s+usd=${USD}\s+last72h=${USD}\s+proofs-usd=${USD}\s+proofs=(\d{1,6})\s+limit=${USD}\s*$`);
+
+/** A run's report, read from its output: the last line of each kind counts. */
+export function readLoadReport(output: string): LoadReport {
+  const out: LoadReport = { load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null };
+  let cause: LoadProofCause | null = null;
+  for (const line of output.split("\n")) {
+    const p = PROOF.exec(line);
+    if (p) {
+      out.proof = { state: p[1] as LoadProofState, todo: p[2] ?? null, cause: null };
+      continue;
+    }
+    const c = PROOF_CAUSE.exec(line);
+    if (c) {
+      cause = c[1] as LoadProofCause;
+      continue;
+    }
+    const m = REPORT.exec(line);
+    if (!m) continue;
+    const n = Number(m[2]);
+    if (m[1] === "load") out.load = n;
+    else if (m[1] === "memory") out.memoryMib = n;
+    else if (m[1] === "crashes") out.crashes = n;
+    else out.stalls = n;
+  }
+  if (out.proof?.state === "unrun") out.proof.cause = cause;
+  return { ...out, proofSpend: proofSpendOf(output) };
+}
+
+/** The last `proof-spend` line a run printed (AFK-11646), or null. */
+function proofSpendOf(output: string): LoadProofSpend | null {
+  const s = output.split("\n").map((line) => PROOF_SPEND.exec(line)).filter((m) => m !== null).at(-1);
+  if (!s) return null;
+  return { month: s[1], usd: Number(s[2]), last72hUsd: Number(s[3]), proofsUsd: Number(s[4]), proofs: Number(s[5]), limitUsd: Number(s[6]) };
+}

@@ -1,0 +1,11 @@
+-- AFK-5668 (reversing ADR 0107, AFK-4687): an exploration's open todos that
+-- no other item holds are upkeep again, as ADR 0105 has them, and no
+-- `exploration:<session id>` key names an item. Every such row goes, the
+-- ones 20261105030522_exploration-rows placed and any a person placed since,
+-- so each todo they held reads as upkeep, at the `upkeep_position` it kept
+-- while the row held it, or unordered where it had none.
+--
+-- It deletes values only: the release before reads an exploration with no
+-- row as one not placed yet, as it read the rows it never recorded, so while
+-- an Install now rolls its todos wait in Not placed yet rather than start.
+DELETE FROM roadmap_rows WHERE key LIKE 'exploration:%';

@@ -1,0 +1,304 @@
+{{- if not .Values.down }}
+# What the cell agent may do (AFK-811).
+# - In its own namespace: everything this chart makes, so it can upgrade
+#   itself (`helm upgrade` of its own release).
+# - Cluster-wide: make, label and remove its clients' namespaces, and bind
+#   in them the one client role below. The admission policy (admission.yaml)
+#   holds every such write to namespaces named and labelled for this cell, so
+#   the hub's own namespaces, and other cells', are never reached.
+# - It reads Secrets, and pods, only where it has bound the client role, and
+#   in its own namespace: never cluster-wide, since a pod's spec carries
+#   credentials too (AFK-1530). The images it reports to the hub's
+#   vulnerability monitor (AFK-1453) are listed there alone.
+# - Environments (AFK-814): it binds, in an environment's namespace, the
+#   deployer role to that environment's own deployer, and, for a virtual
+#   cluster, the vcluster role to its syncer, cluster-wide. It installs
+#   nothing as itself: a chart goes in as the deployer, which holds no more
+#   than the deployer role.
+# - It reads the chart's cluster-scoped objects, so a self-upgrade that
+#   leaves them unchanged writes nothing to them. One that changes them is a
+#   person's install (deploy/cell/install.sh).
+# The namespaced half is the cell's own release; the cluster-scoped half is
+# the fence release (`part: fence`), which only a person installs, so the
+# agent's self-upgrade never reaches it.
+{{- if ne .Values.part "fence" }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["", apps, batch, networking.k8s.io, rbac.authorization.k8s.io, cert-manager.io, policy]
+    resources: ["*"]
+    verbs: ["*"]
+  # The egress gateway's credentials (AFK-1000): each client's own store, and
+  # the one ExternalSecret that gathers them.
+  - apiGroups: [external-secrets.io]
+    resources: [secretstores, externalsecrets]
+    verbs: ["*"]
+  # Its gateway's replicas' working sets (AFK-6687), where the cluster serves
+  # the metrics API, for the hub's alert on the gateway's memory.
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+  {{- if (.Values.network.nodeFence | default dict).calico }}
+  # The node fence's set (AFK-6291), which the fence release makes: the
+  # agent keeps it to the nodes' addresses, and touches no other.
+  - apiGroups: [crd.projectcalico.org]
+    resources: [networksets]
+    resourceNames: [afk-cell-nodes]
+    verbs: [get, update, patch]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-cell-agent
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-cell-agent }
+subjects:
+  - { kind: ServiceAccount, name: afk-cell-agent, namespace: {{ .Release.Namespace }} }
+{{- else }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "afk-cell.agentName" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, create, patch, update, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [{{ include "afk-cell.clientRole" . }}, {{ include "afk-cell.deployerRole" . }}, {{ include "afk-cell.vclusterRole" . }}]
+    verbs: [bind]
+  # A virtual cluster's syncer's binding (AFK-814), named and held by the
+  # admission policy to the vcluster role and the cell's own namespaces.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterrolebindings]
+    verbs: [create, patch, update, delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles, clusterrolebindings]
+    verbs: [get, list, watch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    verbs: [get, list, watch]
+  # A sandboxed cell's RuntimeClass (AFK-1135), for the overhead each pod costs.
+  - apiGroups: [node.k8s.io]
+    resources: [runtimeclasses]
+    verbs: [get]
+  # The disks each node attaches (AFK-4379), which the scheduler counts:
+  # how much room its environments' pool has. A CSINode carries no secret.
+  - apiGroups: [storage.k8s.io]
+    resources: [csinodes]
+    verbs: [get, list]
+  # Which node still holds a BuildKit's disk (AFK-10765): a build brings a
+  # BuildKit whose disk grows only detached up again only once none does.
+  # A VolumeAttachment names a volume, a node and its attacher, no secret.
+  - apiGroups: [storage.k8s.io]
+    resources: [volumeattachments]
+    verbs: [get, list]
+  # Its person class (AFK-4497), by name: it names the class on a person's
+  # session only once it reads it, so a fence that predates the class, and
+  # this grant, leaves those sessions conversations rather than refused.
+  - apiGroups: [scheduling.k8s.io]
+    resources: [priorityclasses]
+    {{- /* And its check class on a pool shared with sessions (AFK-5532), read the same way: until it reads it, a check's pod takes the landing class. */}}
+    {{- /* And its verdict class (AFK-6072): until it reads it, a Do back for its verdict takes the Do class. */}}
+    {{- /* And its incident class (AFK-3999): until it reads it, an incident's Do takes the verdict class. */}}
+    {{- /* And its standing class (AFK-6952): until it reads it, environments' pods and its BuildKit run with no class. */}}
+    {{- /* And its do-back classes (AFK-7449): until it reads one, a Do preempted that often takes the Do class. */}}
+    resourceNames: [afk-cell-{{ include "afk-cell.name" . }}-person, afk-cell-{{ include "afk-cell.name" . }}-verdict, afk-cell-{{ include "afk-cell.name" . }}-incident, afk-cell-{{ include "afk-cell.name" . }}-standing{{ if include "afk-cell.sharedPool" . }}, afk-cell-{{ include "afk-cell.name" . }}-check{{ end }}, afk-cell-{{ include "afk-cell.name" . }}-do-back-1, afk-cell-{{ include "afk-cell.name" . }}-do-back-2, afk-cell-{{ include "afk-cell.name" . }}-do-back-3]
+    verbs: [get]
+  # What each node's DaemonSets request (AFK-6479), which no session's pod is
+  # given beside them: their templates, reduced in the agent to a byte figure
+  # per node, never a running pod (AFK-1530). Read only.
+  - apiGroups: [apps]
+    resources: [daemonsets]
+    verbs: [get, list]
+  # What the cluster's own workloads request on each node (AFK-10742), such
+  # as a hub's server and afk-pg, or this cell's parts, which no session's
+  # pod moves: their templates, reduced in the agent to a byte figure per
+  # node like the DaemonSets', never a running pod. A list alone, never a
+  # get, so a read of one by name, as AFK-8268's of an environment's
+  # StatefulSet, stays refused.
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [list]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "afk-cell.agentName" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ include "afk-cell.agentName" . }} }
+subjects:
+  - { kind: ServiceAccount, name: afk-cell-agent, namespace: {{ .Release.Namespace }} }
+---
+# The client role: what the agent may do in a client's namespaces, once it
+# has bound this there. The only role it may bind.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "afk-cell.clientRole" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets, configmaps, resourcequotas, limitranges, serviceaccounts, pods, pods/log]
+    verbs: [get, list, watch, create, patch, update, delete]
+  # A session grown where it is (AFK-2628): its pod's resize in place. Its
+  # requests and limits only; nothing else of a pod.
+  - apiGroups: [""]
+    resources: [pods/resize]
+    verbs: [patch]
+  # Whether the cluster's autoscaler is adding a node for a Pending session
+  # pod (AFK-2627), which its sessions' transcripts say, and why a session's
+  # pod was refused (AFK-4374): read, never written.
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [get, list]
+  # An environment's deployer's short-lived token (AFK-814).
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    verbs: [create]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, patch, update, delete]
+  - apiGroups: [external-secrets.io]
+    resources: [secretstores, externalsecrets]
+    verbs: [get, list, watch, create, patch, update, delete]
+  # Its sessions (AFK-639): each an agent-sandbox Sandbox in its sessions namespace.
+  - apiGroups: [agents.x-k8s.io]
+    resources: [sandboxes]
+    verbs: [get, list, watch, create, patch, update, delete]
+  # Its warm pools (AFK-966): a template and a pool per conversation size, and
+  # a claim that hands a session one of the pool's ready Sandboxes.
+  - apiGroups: [extensions.agents.x-k8s.io]
+    resources: [sandboxtemplates, sandboxwarmpools, sandboxclaims]
+    verbs: [get, list, watch, create, patch, update, delete]
+  # The mise caches a product's sessions once shared (AFK-1070), which the
+  # agent now removes, each session keeping its own on its disk (AFK-1934).
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, create, delete]
+---
+# The deployer role (AFK-814): what an environment's own deployer may do in
+# its namespace, and so all a product's chart or manifests may make there.
+# Namespaced workloads, their config and their routes, and Roles of their
+# own (which RBAC holds to these same rights). Never quotas or limit ranges,
+# which would loosen the cell's own; never a Gateway or a certificate, which
+# are the cell's. The admission policy refuses a Service that would take an
+# address of its own, and a route for anyone else's name. Its own network
+# policies (AFK-1570), which a virtual cluster's syncer writes for it, only
+# as the admission policy holds them: naming its own namespace's pods alone,
+# so they narrow what a pod the environment fences reaches, and never widen
+# the cell's own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "afk-cell.deployerRole" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, pods/exec, pods/attach, pods/portforward, pods/status, pods/ephemeralcontainers, pods/resize, services, endpoints, configmaps, secrets, persistentvolumeclaims, serviceaccounts, events]
+    verbs: ["*"]
+  - apiGroups: [apps, batch, autoscaling, policy]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: ["*"]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: ["*"]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: ["*"]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes, grpcroutes, referencegrants]
+    verbs: ["*"]
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets]
+    verbs: ["*"]
+  # Generated credentials an ExternalSecret names (AFK-4968): the kinds the
+  # controller makes locally, alone. Never a webhook, which the controller
+  # would fetch from outside the environment's fence, nor a cloud token kind.
+  - apiGroups: [generators.external-secrets.io]
+    resources: [passwords, uuids]
+    verbs: ["*"]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: [snapshot.storage.k8s.io]
+    resources: [volumesnapshots]
+    verbs: ["*"]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings]
+    verbs: ["*"]
+---
+# The vcluster role (AFK-814): what a virtual cluster's syncer reads of the
+# host, in place of the ClusterRole vcluster would make itself, which the
+# agent may not. Read-only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "afk-cell.vclusterRole" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [persistentvolumes, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gatewayclasses, gateways]
+    verbs: [get, list, watch]
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses, csidrivers, csinodes, csistoragecapacities]
+    verbs: [get, list, watch]
+{{- range $ns := list "kube-system" "external-secrets" }}
+{{- if lookup "v1" "Namespace" "" $ns }}
+---
+# The cluster's own system pods (AFK-7221), for product afk's sessions'
+# `read_cell`: their state, logs and events, read and never written, in this
+# namespace alone, and only where it is there. Never a Secret, a ConfigMap,
+# exec, attach or a port-forward. The agent reduces a pod to a fixed list of
+# fields before anything leaves the cell, and the hub redacts what it sends
+# on.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "afk-cell.agentName" $ }}-system-reads
+  namespace: {{ $ns }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "afk-cell.agentName" $ }}-system-reads
+  namespace: {{ $ns }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ include "afk-cell.agentName" $ }}-system-reads }
+subjects:
+  - { kind: ServiceAccount, name: afk-cell-agent, namespace: {{ $.Release.Namespace }} }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

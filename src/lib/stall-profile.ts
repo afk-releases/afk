@@ -1,0 +1,466 @@
+/**
+ * What held a new leader's thread (AFK-6139). A hub's leader held its
+ * thread for 5 to 6 s in its first minute at takeover after takeover, each
+ * `held="none"`, and the stall log can't say whose code that was: a route,
+ * GC, or a callback no clock times, such as postgres.js parsing rows in its
+ * socket's. So for the first `PROFILE_MS` of a leader's lead (or of a single
+ * server's life) this runs V8's sampling profiler, in-process
+ * (`inspector.Session.connect()`, which opens no port), and at the end writes
+ * one `[afk] stall-profile:` line naming the worst hold past the stall log's
+ * threshold:
+ *
+ * - its start, end and length, and its samples against what the interval
+ *   predicts, with the shares of `(garbage collector)` and `(program)`: a
+ *   thread starved of CPU or blocked in the kernel shows as too few
+ *   samples or as `(program)`, never as the code it interrupted;
+ * - its top frames by self time, each with its callers up to the nearest of
+ *   afk's own (`src/…`), by function, file and line, resolved through the
+ *   chunk's source map where the build writes one, else the module the
+ *   chunk holds at that line;
+ * - the statements whose rows the store read inside the hold, by the route
+ *   or clock that asked and their rows and bytes, since postgres.js parses
+ *   them in a socket callback that names no caller.
+ *
+ * A leader that ends inside the window (`lose()`) writes its line first, at
+ * once, before it exits (`endServerProfile` from `leader.ts`'s exit). The
+ * profile itself is kept beside the home (`profiles/`) only where a hold
+ * passed the threshold, the newest `KEEP_FILES` of them. Neither names a
+ * regular expression by its source (`frameFunction`, AFK-7430).
+ *
+ * **After an unexplained hold** (AFK-6912). The hub's leader held its thread
+ * 2 to 3 s dozens of times an hour, long after any lead began, in bursts. A
+ * hold past `UNEXPLAINED_MS` that no clock held and V8's collections took
+ * less than half of (`stall-gc.ts`) opens a window of `AFTER_HOLD_MS` on any
+ * process but a standby, at most once in `AFTER_HOLD_EVERY_MS`
+ * (`profileUnexplainedHold`). The hold that opened it is over, so the line
+ * names the worst of the burst's next. Its spells came at heaps of 544 to
+ * 1,168 MB, so this window starts below `AFTER_HOLD_MAX_HEAP_MB`, and pays
+ * the profiler's start, about a second there, once; a start skipped at the
+ * cap spends the ten minutes too. Only holds that began once the profiler
+ * ran count, so the line never names its start's own.
+ */
+import { Session } from "node:inspector";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { SourceMap } from "node:module";
+import path from "node:path";
+import { log } from "./log";
+import { AFK_HOME } from "./repo-path";
+import { setAnswerTap } from "./store/answer-tap";
+import { requestNote } from "./request-note";
+import { tickingNow } from "./clock";
+
+/** How long after a lead begins the profiler runs. */
+export const PROFILE_MS = 120_000;
+/** V8's sampling interval, in microseconds. */
+export const SAMPLE_US = 1_000;
+/** How many profiles stay on disk. */
+export const KEEP_FILES = 5;
+/**
+ * The heap past which the profiler isn't started: `Profiler.start` walks the
+ * heap, about 0.85 ms a MB of small objects on Node 24 (AFK-6139's proof),
+ * so past this its own hold would pass the stall log's 500 ms. A standby
+ * carried at most 463 MB into a lead from 5 to 10 Nov 2026.
+ */
+export const MAX_HEAP_MB = 450;
+/** A hold no clock held, past which, with collections under half of it, a window opens. */
+export const UNEXPLAINED_MS = 2_000;
+/** How long the window after such a hold runs. */
+export const AFTER_HOLD_MS = 60_000;
+/** At most one window after a hold in this long. */
+export const AFTER_HOLD_EVERY_MS = 600_000;
+/** The heap past which that window isn't started: about a second of the profiler's start (`MAX_HEAP_MB`). */
+export const AFTER_HOLD_MAX_HEAP_MB = 1_200;
+/** How many frames the line names. */
+const TOP = 5;
+
+/** A V8 CPU profile, as `Profiler.stop` hands it back. */
+export interface CpuProfile {
+  nodes: { id: number; callFrame: CallFrame; children?: number[] }[];
+  startTime: number;
+  endTime: number;
+  samples: number[];
+  timeDeltas: number[];
+}
+export interface CallFrame {
+  functionName: string;
+  url: string;
+  lineNumber: number;
+  columnNumber: number;
+}
+
+/** A statement the store answered while the profiler ran: when, who asked, its rows and their bytes. */
+export interface Answer {
+  at: number;
+  by: string;
+  text: string;
+  rows: number;
+  bytes: number;
+}
+
+/** A frame named for the line: what the build calls it, and where afk's source has it. */
+export type Namer = (frame: CallFrame) => string;
+
+/** What one hold read off a profile. */
+export interface HoldReading {
+  from: number;
+  to: number;
+  ms: number;
+  samples: number;
+  expected: number;
+  gcShare: number;
+  programShare: number;
+  top: { frame: string; selfMs: number; callers: string[] }[];
+  answers: Answer[];
+}
+
+const SPECIAL = new Set(["(garbage collector)", "(program)", "(idle)", "(root)"]);
+
+/**
+ * A frame's function as the line and the kept profile may name it. V8 names a
+ * compiled regular expression's frame `RegExp: ` and its source, up to 1,024
+ * characters, and the redaction matcher's source is the secrets it matches
+ * (AFK-7430), so such a frame is `RegExp` alone; its callers say whose it was.
+ */
+export function frameFunction(functionName: string): string {
+  return functionName.startsWith("RegExp:") ? "RegExp" : functionName;
+}
+
+/** The profile with every frame named as `frameFunction` names it, in place. */
+export function scrubProfile(profile: CpuProfile): CpuProfile {
+  for (const n of profile.nodes) n.callFrame.functionName = frameFunction(n.callFrame.functionName);
+  return profile;
+}
+
+/** Whether a frame is afk's own source rather than a package's or Node's. */
+export function ownFrame(named: string): boolean {
+  return /(^|[\s/])src\//.test(named) && !named.includes("node_modules");
+}
+
+/**
+ * Read the samples falling in `[from, to]` (wall-clock ms, given that the
+ * profile started at `wall0`): their count against `(to - from) / interval`,
+ * the GC's and `(program)`'s shares, and the top frames by self time with
+ * their callers up to afk's own nearest.
+ */
+export function readHold(profile: CpuProfile, wall0: number, from: number, to: number, opts: { intervalUs?: number; name?: Namer; answers?: Answer[] } = {}): HoldReading {
+  const nameAs = opts.name ?? ((f: CallFrame) => `${f.functionName || "(anonymous)"} ${f.url}:${f.lineNumber + 1}`);
+  const name = (f: CallFrame) => nameAs({ ...f, functionName: frameFunction(f.functionName) });
+  const intervalMs = (opts.intervalUs ?? SAMPLE_US) / 1000;
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  const parent = new Map<number, number>();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const self = new Map<number, number>();
+  let t = profile.startTime;
+  let samples = 0;
+  let gc = 0;
+  let program = 0;
+  for (let i = 0; i < profile.samples.length; i++) {
+    t += profile.timeDeltas[i] ?? 0;
+    const wall = wall0 + (t - profile.startTime) / 1000;
+    if (wall < from || wall > to) continue;
+    samples++;
+    const id = profile.samples[i];
+    const fn = byId.get(id)?.callFrame.functionName;
+    if (fn === "(garbage collector)") gc++;
+    else if (fn === "(program)") program++;
+    self.set(id, (self.get(id) ?? 0) + 1);
+  }
+  // Self time by frame, nodes of one frame summed; the heaviest node's callers stand for it.
+  const byFrame = new Map<string, { count: number; heaviest: number; most: number }>();
+  for (const [id, count] of self) {
+    const node = byId.get(id)!;
+    if (SPECIAL.has(node.callFrame.functionName)) continue;
+    const key = name(node.callFrame);
+    const f = byFrame.get(key) ?? { count: 0, heaviest: id, most: 0 };
+    f.count += count;
+    if (count > f.most) {
+      f.most = count;
+      f.heaviest = id;
+    }
+    byFrame.set(key, f);
+  }
+  const top = [...byFrame.entries()]
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, TOP)
+    .map(([frame, f]) => {
+      const callers: string[] = [];
+      if (!ownFrame(frame)) {
+        for (let p = parent.get(f.heaviest); p !== undefined && callers.length < 6; p = parent.get(p)) {
+          const cf = byId.get(p)!.callFrame;
+          if (SPECIAL.has(cf.functionName)) break;
+          const named = name(cf);
+          callers.push(named);
+          if (ownFrame(named)) break;
+        }
+      }
+      return { frame, selfMs: Math.round(f.count * intervalMs), callers };
+    });
+  const answers = (opts.answers ?? [])
+    .filter((a) => a.at >= from && a.at <= to + 50)
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 3);
+  return {
+    from,
+    to,
+    ms: Math.round(to - from),
+    samples,
+    expected: Math.round((to - from) / intervalMs),
+    gcShare: samples ? gc / samples : 0,
+    programShare: samples ? program / samples : 0,
+    top,
+    answers,
+  };
+}
+
+/** The line a hold reads as. */
+export function holdLine(r: HoldReading, extra: string): string {
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const top = r.top.map((t) => `${t.selfMs}ms ${t.frame}${t.callers.length ? ` < ${t.callers.join(" < ")}` : ""}`).join(" | ");
+  const answers = r.answers.map((a) => `${a.by} ${a.rows} rows ${Math.round(a.bytes / 1024)}KB "${a.text.replace(/\s+/g, " ").trim().slice(0, 80)}"`).join(" | ");
+  return (
+    `worst hold ${r.ms}ms from ${new Date(r.from).toISOString()} to ${new Date(r.to).toISOString()}${extra}:` +
+    ` samples ${r.samples} of ${r.expected} expected, gc ${pct(r.gcShare)}, program ${pct(r.programShare)};` +
+    ` top ${top || "none"}; rows read inside it ${answers || "none"}`
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * Naming a frame in a built server: its chunk's source map where the build
+ * wrote one, else the module the chunk holds at that line.
+ * ------------------------------------------------------------------------- */
+
+const maps = new Map<string, SourceMap | null>();
+const modules = new Map<string, { at: number; id: string }[] | null>();
+
+function pathOf(url: string): string | null {
+  if (url.startsWith("file://")) return new URL(url).pathname;
+  return url.startsWith("/") ? url : null;
+}
+
+/** Where afk's source has a built frame, or the frame as the build names it. */
+export function nameFrame(f: CallFrame): string {
+  const fn = frameFunction(f.functionName) || "(anonymous)";
+  const file = pathOf(f.url);
+  const where = `${f.url}:${f.lineNumber + 1}:${f.columnNumber + 1}`;
+  if (!file || !file.includes(`${path.sep}.next${path.sep}`)) return `${fn} ${where}`;
+  let map = maps.get(file);
+  if (map === undefined) {
+    map = null;
+    try {
+      if (existsSync(`${file}.map`)) map = new SourceMap(JSON.parse(readFileSync(`${file}.map`, "utf8")));
+    } catch {
+      map = null;
+    }
+    maps.set(file, map);
+  }
+  const entry = map?.findEntry(f.lineNumber, f.columnNumber);
+  if (entry && "originalSource" in entry && entry.originalSource) {
+    const source = entry.originalSource.replace(/^.*?(src\/|node_modules\/)/, "$1");
+    return `${(entry as { name?: string }).name ?? fn} ${source}:${entry.originalLine + 1}`;
+  }
+  const mod = moduleAt(file, f.lineNumber, f.columnNumber);
+  return mod ? `${fn} ${mod} (${path.basename(file)}:${f.lineNumber + 1}:${f.columnNumber + 1})` : `${fn} ${where}`;
+}
+
+/** The module a Turbopack chunk holds at a line and column: its `[project]/…` id, the nearest before that point. */
+function moduleAt(file: string, line: number, column: number): string | null {
+  let ids = modules.get(file);
+  if (ids === undefined) {
+    ids = null;
+    try {
+      const text = readFileSync(file, "utf8");
+      ids = [...text.matchAll(/\[project\]\/[^"'\s]+/g)].map((m) => ({ at: m.index!, id: m[0].replace(/^\[project\]\//, "") }));
+      const starts = [0];
+      for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+      modules.set(`${file}\u0000lines`, starts.map((at) => ({ at, id: "" })));
+    } catch {
+      ids = null;
+    }
+    modules.set(file, ids);
+  }
+  if (!ids || ids.length === 0) return null;
+  const starts = modules.get(`${file}\u0000lines`) ?? [];
+  const offset = (starts[line]?.at ?? 0) + column;
+  let found: string | null = null;
+  for (const m of ids) {
+    if (m.at > offset) break;
+    found = m.id;
+  }
+  return found;
+}
+
+/* ---------------------------------------------------------------------------
+ * The window: started as a lead begins, read at its end or as the process
+ * exits inside it.
+ * ------------------------------------------------------------------------- */
+
+interface Window {
+  session: Session;
+  wall0: number;
+  started: number;
+  why: string;
+  holds: { from: number; to: number }[];
+  answers: Answer[];
+  timer: ReturnType<typeof setTimeout>;
+  startMs: number;
+}
+
+const g = globalThis as unknown as { __afkStallProfile?: Window | null; __afkStallLastBeat?: number; __afkStallProfileAfterHold?: number };
+
+/** Whether a window is open. */
+export function profiling(): boolean {
+  return !!g.__afkStallProfile;
+}
+
+/** Who asked for the statement being answered now: the route or the clock, or `other`. */
+export function whoAsks(): string {
+  const note = requestNote();
+  if (note?.route) return note.route;
+  const tick = tickingNow();
+  return tick ? `clock ${tick.clock}` : "other";
+}
+
+/** The stall log's last beat (`stall-log.ts`): a hold not yet read ends now, from there. */
+function pendingHold(threshold: number): { from: number; to: number } | null {
+  const last = g.__afkStallLastBeat;
+  const now = Date.now();
+  return last !== undefined && now - last >= threshold ? { from: last, to: now } : null;
+}
+
+/**
+ * Start a window of `ms` on this thread, once at a time: `why` says whose
+ * start it is ("leads", "boots"). `by` names who asked for a statement now:
+ * the route or the clock.
+ */
+export function startServerProfile(why: string, opts: { ms?: number; threshold?: number; dir?: string; by?: () => string; maxHeapMb?: number } = {}): void {
+  if (g.__afkStallProfile) return;
+  const heapMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
+  const maxHeapMb = opts.maxHeapMb ?? MAX_HEAP_MB;
+  if (heapMb > maxHeapMb) {
+    log.info("stall-profile", `${why}: not profiled, since at a heap of ${heapMb}MB (past ${maxHeapMb}MB) the profiler's start would hold the thread too long`);
+    return;
+  }
+  const t0 = performance.now();
+  const session = new Session();
+  try {
+    session.connect();
+    session.post("Profiler.enable");
+    session.post("Profiler.setSamplingInterval", { interval: SAMPLE_US });
+    session.post("Profiler.start");
+  } catch (e) {
+    log.warn("stall-profile", `the profiler didn't start: ${(e as Error).message}`);
+    return;
+  }
+  const wall0 = Date.now();
+  const startMs = Math.round(performance.now() - t0);
+  const w: Window = {
+    session,
+    wall0,
+    started: wall0,
+    why,
+    holds: [],
+    answers: [],
+    startMs,
+    timer: setTimeout(() => endServerProfile("its window ended", opts), opts.ms ?? PROFILE_MS),
+  };
+  w.timer.unref?.();
+  g.__afkStallProfile = w;
+  const by = opts.by ?? whoAsks;
+  setAnswerTap((a) => {
+    if (w.answers.length < 20_000) w.answers.push({ ...a, at: Date.now(), by: by() });
+  });
+}
+
+/**
+ * A hold no clock held, as the stall log read it with what collections took
+ * of it: past `UNEXPLAINED_MS` with collections under half, off a standby
+ * and with no window open, it opens one of `AFTER_HOLD_MS`, at most once in
+ * `AFTER_HOLD_EVERY_MS` (AFK-6912). Whether it opened one.
+ */
+export function profileUnexplainedHold(
+  hold: { ms: number; endedAt: number; gcMs: number | null; role: string },
+  opts: { now?: number; ms?: number; dir?: string; maxHeapMb?: number } = {},
+): boolean {
+  if (hold.ms < UNEXPLAINED_MS || hold.role === "standby" || g.__afkStallProfile) return false;
+  if (hold.gcMs !== null && hold.gcMs * 2 >= hold.ms) return false;
+  const now = opts.now ?? Date.now();
+  const last = g.__afkStallProfileAfterHold;
+  if (last !== undefined && now - last < AFTER_HOLD_EVERY_MS) return false;
+  g.__afkStallProfileAfterHold = now;
+  const gc = hold.gcMs === null ? "gc unread" : `gc ${Math.round(hold.gcMs)}ms`;
+  startServerProfile(`after a ${Math.round(hold.ms)}ms hold ending ${new Date(hold.endedAt).toISOString()} (${gc})`, {
+    ms: opts.ms ?? AFTER_HOLD_MS,
+    dir: opts.dir,
+    maxHeapMb: opts.maxHeapMb ?? AFTER_HOLD_MAX_HEAP_MB,
+  });
+  return !!g.__afkStallProfile;
+}
+
+/** A hold the stall log saw, `[from, to]` on `Date.now()`'s clock. */
+export function noteProfiledHold(from: number, to: number): void {
+  g.__afkStallProfile?.holds.push({ from, to });
+}
+
+/**
+ * End the window now, synchronously: the profiler stops, the worst hold past
+ * `threshold` (500 ms) is read and its line written, and its profile kept.
+ * A hold that has just ended and that the stall log hasn't read yet, as when
+ * `lose()` exits straight after one, is read from the stall log's last beat
+ * unless `pending` names it.
+ */
+export function endServerProfile(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null } = {}): void {
+  const w = g.__afkStallProfile;
+  if (!w) return;
+  g.__afkStallProfile = null;
+  setAnswerTap(null);
+  clearTimeout(w.timer);
+  const threshold = opts.threshold ?? 500;
+  const t0 = performance.now();
+  let profile: CpuProfile | null = null;
+  try {
+    w.session.post("Profiler.stop", (err, r) => {
+      if (!err) profile = (r as { profile: CpuProfile }).profile;
+    });
+    w.session.disconnect();
+  } catch (e) {
+    log.warn("stall-profile", `the profiler didn't stop: ${(e as Error).message}`);
+  }
+  const stopMs = Math.round(performance.now() - t0);
+  const pending = opts.pending === undefined ? pendingHold(threshold) : opts.pending;
+  // Only holds that began once the profiler ran: its own start's hold, and any before it, went unsampled (AFK-6912).
+  const holds = [...w.holds, ...(pending ? [pending] : [])].filter((h) => h.from >= w.wall0);
+  const worst = holds.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
+  const heapMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
+  const head = `${w.why}, ${why}: profiled ${Math.round((Date.now() - w.started) / 1000)} s (start ${w.startMs}ms, stop ${stopMs}ms, heap ${heapMb}MB, every ${SAMPLE_US / 1000}ms)`;
+  if (!profile || !worst || worst.to - worst.from < threshold) {
+    log.info("stall-profile", `${head}; no hold reached ${threshold}ms`);
+    return;
+  }
+  const t1 = performance.now();
+  const reading = readHold(profile, w.wall0, worst.from, worst.to, { name: nameFrame, answers: w.answers });
+  const readMs = Math.round(performance.now() - t1);
+  const t2 = performance.now();
+  const kept = keep(profile, opts.dir);
+  const keptMs = Math.round(performance.now() - t2);
+  log.info("stall-profile", `${head}; ${holdLine(reading, `, read in ${readMs}ms`)}${kept ? `; kept as ${kept} in ${keptMs}ms` : ""}`);
+}
+
+/** The profile beside the home, the newest `KEEP_FILES` kept. */
+function keep(profile: CpuProfile, dir: string | undefined): string | null {
+  try {
+    const at = dir ?? path.join(/*turbopackIgnore: true*/ AFK_HOME, "profiles");
+    mkdirSync(at, { recursive: true });
+    const file = path.join(at, `leader-${new Date().toISOString().replace(/[:.]/g, "-")}.cpuprofile`);
+    writeFileSync(file, JSON.stringify(scrubProfile(profile)));
+    const old = readdirSync(at)
+      .filter((f) => f.endsWith(".cpuprofile"))
+      .map((f) => ({ f, t: statSync(path.join(at, f)).mtimeMs }))
+      .sort((a, b) => b.t - a.t)
+      .slice(KEEP_FILES);
+    for (const o of old) rmSync(path.join(at, o.f), { force: true });
+    return file;
+  } catch (e) {
+    log.warn("stall-profile", `the profile wasn't kept: ${(e as Error).message}`);
+    return null;
+  }
+}

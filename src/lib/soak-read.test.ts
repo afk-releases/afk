@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { writeServerReading } from "@/lib/store/bound/server-readings";
+import { noteStallSpell } from "@/lib/store/bound/stall-readings";
+import type { ServerReadingWrite } from "@/lib/store/server-readings";
+import { API_ROUTES } from "./route-manifest";
+import { driverReaches } from "./sign-in";
+import { FRESH_MS, proofFigure, readSoakFigures, soakCut } from "./soak-read";
+
+const GiB = 2 ** 30;
+// Far enough ahead that no other test's leader row is newer than these.
+const T0 = Date.parse("2031-03-02T09:00:00.000Z");
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+
+const write = (o: Partial<ServerReadingWrite> & Pick<ServerReadingWrite, "holder" | "version">): Promise<void> =>
+  writeServerReading({
+    hour: at(0),
+    role: "leader",
+    pod: o.holder,
+    started: at(0),
+    readAt: at(0),
+    rssBytes: GiB,
+    rssPeak: GiB,
+    heapBytes: GiB / 2,
+    heapPeak: GiB / 2,
+    heapLimit: 2 * GiB,
+    cgBytes: 1.5 * GiB,
+    cgPeak: 1.5 * GiB,
+    cgMax: 4 * GiB,
+    gitChildren: 0,
+    gitChildrenPeak: 0,
+    leaseFailures: 0,
+    leaseFailedAt: null,
+    leaseError: null,
+    ...o,
+  });
+
+describe("a soak's figures for the running version (AFK-5517)", () => {
+  it("reads the leader's memory, this version's unclean ends and long stalls since it first started, and nothing of another version", async () => {
+    const v = `soak-${Math.random()}`;
+    const other = `soak-other-${Math.random()}`;
+    // The version's first process, then the one that found it gone unclean and leads now.
+    await write({ holder: `${v}/a`, version: v, started: at(0), readAt: at(5) });
+    const unclean = { holder: `${v}/a`, role: "leader", lastAt: at(5), cgBytes: null, cgMax: null, rssBytes: GiB, leaseFailedAt: null, leaseError: null };
+    await write({ holder: `${v}/b`, version: v, started: at(6), readAt: at(30), cgBytes: 2 * GiB, unclean });
+    // Another version's crash and stall, which this one doesn't carry.
+    await write({ holder: `${other}/a`, version: other, role: "standby", started: at(1), readAt: at(2), unclean });
+    await noteStallSpell({ holder: `clock-${v}`, at: at(10), ms: 6_000, version: v, role: "leader" });
+    await noteStallSpell({ holder: `clock-${v}`, at: at(12), ms: 7_000, version: v, role: "leader" });
+    await noteStallSpell({ holder: `clock-${other}`, at: at(12), ms: 9_000, version: other, role: "leader" });
+    const figures = await readSoakFigures(new Date(at(31)), v);
+    expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, crashes: 1, stalls: 2, proof: null, proofSpend: null });
+  });
+
+  it("reads no memory where the leader hasn't written lately, and every figure missing for a version that never wrote", async () => {
+    const v = `soak-${Math.random()}`;
+    await write({ holder: `${v}/a`, version: v, started: at(100), readAt: at(100), hour: at(100) });
+    expect(await readSoakFigures(new Date(Date.parse(at(100)) + FRESH_MS + 60_000), v)).toMatchObject({ memoryMib: null, crashes: 0, stalls: 0 });
+    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null });
+  });
+
+  it("is gated as /api/status is, and a staging place's replay driver reaches it", () => {
+    expect(API_ROUTES["/api/status/soak"]).toEqual(API_ROUTES["/api/status"]);
+    expect(driverReaches("/api/status/soak", true, "GET")).toBe(true);
+  });
+
+  it("sends the figures whole to a reader holding a role anywhere, and blank to one holding none", () => {
+    const figures = { version: "v1", since: at(0), memoryMib: 512, crashes: 0, stalls: 1, proof: { state: "passed" as const, todo: "PRF-3", cause: null } };
+    expect(soakCut(figures, { all: "viewer", clients: {}, products: {} })).toEqual(figures);
+    expect(soakCut(figures, { all: null, clients: {}, products: { p1: "viewer" } })).toEqual(figures);
+    expect(soakCut(figures, { all: null, clients: { c1: "member" }, products: {} })).toEqual(figures);
+    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null });
+  });
+});
+
+describe("the board's release proof of the running version (AFK-5519)", () => {
+  const kept = (o: object) => JSON.stringify({ commit: "0123456789abcdef", todo: "PRF-3", sessionId: null, why: null, startedAt: at(0), endedAt: null, ...o });
+
+  it("reads the kept proof where it is of this version, a skipped one as couldn't run", () => {
+    expect(proofFigure(kept({ state: "passed" }), "0123456789ab")).toEqual({ state: "passed", todo: "PRF-3", cause: null });
+    expect(proofFigure(kept({ state: "failed" }), "0123456")).toEqual({ state: "failed", todo: "PRF-3", cause: null });
+    expect(proofFigure(kept({ state: "starting" }), "0123456789ab")).toEqual({ state: "running", todo: "PRF-3", cause: null });
+    expect(proofFigure(kept({ state: "running" }), "0123456789ab")).toEqual({ state: "running", todo: "PRF-3", cause: null });
+    expect(proofFigure(kept({ state: "skipped", todo: null }), "0123456789ab")).toEqual({ state: "unrun", todo: null, cause: null });
+  });
+
+  it("says why a skipped one couldn't run, where it was the day's count or the key's cap (AFK-10322)", () => {
+    expect(proofFigure(kept({ state: "skipped", todo: null, cause: "spent" }), "0123456789ab")).toEqual({ state: "unrun", todo: null, cause: "spent" });
+    expect(proofFigure(kept({ state: "skipped", cause: "cap" }), "0123456789ab")).toEqual({ state: "unrun", todo: "PRF-3", cause: "cap" });
+    expect(proofFigure(kept({ state: "skipped", cause: "else" }), "0123456789ab")).toEqual({ state: "unrun", todo: "PRF-3", cause: null });
+    // A cause left on a proof started again says nothing once it runs.
+    expect(proofFigure(kept({ state: "starting", cause: "spent" }), "0123456789ab")).toEqual({ state: "running", todo: "PRF-3", cause: null });
+  });
+
+  it("reads none of another version, of nothing kept, or of a setting it can't parse", () => {
+    expect(proofFigure(kept({ state: "passed" }), "fedcba987654")).toBeNull();
+    expect(proofFigure(null, "0123456789ab")).toBeNull();
+    expect(proofFigure("{not json", "0123456789ab")).toBeNull();
+    expect(proofFigure(kept({ state: "passed" }), "unknown")).toBeNull();
+  });
+});

@@ -1,0 +1,4 @@
+#!/bin/sh
+# afk's tools from a shell (AFK-7502): `afk-tool list`, `afk-tool help <tool>`,
+# `afk-tool <tool>` with its JSON on stdin, through the session's runner.
+exec /opt/afk/bin/node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /opt/afk/app/runner/afk-tool.mjs "$@"

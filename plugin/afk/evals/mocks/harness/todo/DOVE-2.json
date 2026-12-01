@@ -1,0 +1,11 @@
+{
+  "ref": "DOVE-2",
+  "id": "5e428fbb-90d6-4352-c1a7-4fbed2608195",
+  "title": "Escape angle brackets in note titles",
+  "state": "closed",
+  "outcome": "done",
+  "body": "A note titled `<draft>` broke the digest's HTML. Escape titles on the way out.",
+  "creator": "human",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "closedAt": "2026-02-10T11:04:37.512Z"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "b9d3a0f5-c8f7-4c4e-f7b1-f2ab8d9a3c18",
+  "productId": "2b1f5c88-6da3-4029-9e74-1c8baf3d5e62",
+  "clientId": null,
+  "todoId": null,
+  "sessionId": null,
+  "roleJob": "delivery_lead",
+  "creatorSessionId": "a8c29ef4-b7e6-4b3d-e6a0-e19a7c8f2b07",
+  "record": false,
+  "plan": false,
+  "title": "Balance standard",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": "2026-02-10T11:04:37.512Z",
+  "content": "How Dovetail's upkeep is ordered: the work in no Plan item, lone todos included. The user gives upkeep one start in three on Plan.\n\n1. What stops the weekly digest build or loses a note comes first.\n2. A security finding the Security lead judges real.\n3. A defect the user meets.\n4. A proof of work already landed, oldest first.\n5. Debt every landing pays, then debt one file pays.\n\nWithin a tier, the older todo goes first.\n"
+}

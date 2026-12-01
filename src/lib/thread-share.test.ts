@@ -1,0 +1,242 @@
+// AFK-9105. In a spell of short holds the stall log names nothing, so three
+// of a person's looks held for half their time within a minute open a
+// window that times each resume by the read, clock or route it is for, and
+// one line names what held the thread, collections apart.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { log } from "./log";
+import { markTool, sharedRead, withRequestNote } from "./request-note";
+import { busyHold } from "./stall-log";
+import { startGcWatch } from "./stall-gc";
+import { forgetClocks, startClock } from "./clock";
+import { EVERY_MS, SPELL_MS, WINDOW_MS, closeWindow, forgetThreadShare, holderNow, noteHeldLook, sharing, threadShareLine } from "./thread-share";
+
+/** Three held looks of a person's, the spell that opens a window, ending at `at`. */
+const spell = (at: number) => [at - 2_000, at - 1_000, at].forEach((t) => noteHeldLook(t, 1_500, 1_000));
+
+/** Spin until the thread has had `ms` of CPU, however busy the machine: a wall-clock hold gets less CPU under load. */
+function holdCpu(ms: number): void {
+  const cpu = () => {
+    const u = (process as NodeJS.Process & { threadCpuUsage(): NodeJS.CpuUsage }).threadCpuUsage();
+    return (u.user + u.system) / 1000;
+  };
+  const from = cpu();
+  while (cpu() - from < ms) {
+    // spin
+  }
+}
+
+/** Work that resumes after an await and then holds the thread `ms`. */
+async function resumeAndHold(ms: number): Promise<void> {
+  await Promise.resolve();
+  busyHold(ms);
+}
+
+beforeEach(() => {
+  forgetThreadShare();
+  startGcWatch();
+});
+
+afterEach(() => {
+  forgetThreadShare();
+  forgetClocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("a spell of held looks", () => {
+  it("opens a window at its third look held for half its time, and not for looks the thread let be", async () => {
+    const at = Date.now();
+    noteHeldLook(at - 3_000, 1_500, 400);
+    noteHeldLook(at - 2_000, 1_500, 1_000);
+    noteHeldLook(at - 1_000, 1_500, 1_000);
+    expect(sharing()).toBe(false);
+    noteHeldLook(at, 1_200, 600);
+    expect(sharing()).toBe(true);
+  });
+
+  it("needs its looks within a minute", () => {
+    const at = Date.now();
+    noteHeldLook(at - SPELL_MS - 1, 1_500, 1_000);
+    noteHeldLook(at - 1_000, 1_500, 1_000);
+    noteHeldLook(at, 1_500, 1_000);
+    expect(sharing()).toBe(false);
+  });
+
+  it("opens at most one window in ten minutes", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    const at = Date.now();
+    spell(at);
+    await closeWindow();
+    spell(at + EVERY_MS - 1);
+    expect(sharing()).toBe(false);
+    spell(at + EVERY_MS);
+    expect(sharing()).toBe(true);
+  });
+});
+
+describe("the window", () => {
+  it("names each read and route by its share of the thread, with collections, the hooks and the untimed rest apart", async () => {
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    await sharedRead(() => resumeAndHold(60), "inbox").done;
+    await withRequestNote({ source: "person", route: "GET /api/status", statements: 0, bytes: null }, () => resumeAndHold(30));
+    // A timer's callback is no resume: busy time no name holds.
+    await new Promise<void>((resolve) =>
+      setTimeout(() => {
+        busyHold(40);
+        resolve();
+      }, 0),
+    );
+    const share = await closeWindow();
+    expect(share).not.toBeNull();
+    const byName = new Map(share!.names.map((n) => [n.name, n.ms]));
+    // A hold's wall time never bounds its name: shareOf takes each collection
+    // inside a name's resumes of SPAN_MS or more out of that name, and every
+    // collection in the window out of the untimed rest, and busyHold's
+    // Date.now() loop allocates, so a scavenge, longer on a loaded runner,
+    // can land inside any hold here (AFK-9345). Each floor allows for the
+    // window's collections; the busy time counts them, so it needs none,
+    // but busyHold ends at a whole millisecond of Date.now(), so each of its
+    // three holds may end up to 1 ms short of what it was asked.
+    const gc = share!.gcMs;
+    expect(byName.get("read inbox")! + gc).toBeGreaterThanOrEqual(55);
+    expect(byName.get("GET /api/status")! + gc).toBeGreaterThanOrEqual(25);
+    expect(byName.get("read inbox")! + gc).toBeGreaterThan(byName.get("GET /api/status")!);
+    expect(share!.untimedMs + gc).toBeGreaterThanOrEqual(30);
+    expect(share!.busyMs).toBeGreaterThanOrEqual(127);
+    // The names come most first, and the line gives them in that order, whichever a collection put first.
+    const ms = share!.names.map((n) => n.ms);
+    expect(ms).toEqual([...ms].sort((a, b) => b - a));
+    const line = threadShareLine(share!);
+    expect(info).toHaveBeenLastCalledWith("thread-share", line);
+    const at = share!.names.slice(0, 2).map((n) => line.indexOf(`${n.name} `));
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at[1]).toBeGreaterThan(at[0]);
+    expect(line).toMatch(/thread busy [\d,]+ ms \(\d+%\), [\d,]+ ms on CPU: (?=.*read inbox [\d,]+ ms \(\d+%\))(?=.*GET \/api\/status [\d,]+ ms \(\d+%\)).*collections [\d,]+ ms \(\d+%\), untimed callbacks [\d,]+ ms \(\d+%\), the hooks [\d,]+ ms \(\d+%\)(;|$)/);
+  });
+
+  // AFK-11714: a resume's wall time counts the time the kernel kept the
+  // thread off its CPU, so a starved server reads as slow code. The thread's
+  // own CPU time over the window tells the two apart.
+  it("gives the thread's own CPU time beside its busy time, so a wait off the CPU reads as one", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    await withRequestNote({ source: "line", route: "POST /api/runner/[id]/events", statements: 0, bytes: null }, async () => {
+      await Promise.resolve();
+      // The thread blocked off its CPU for 80 ms, as a starved process is.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80);
+    });
+    await withRequestNote({ source: "line", route: "POST /api/runner/[id]/hello", statements: 0, bytes: null }, async () => {
+      await Promise.resolve();
+      holdCpu(40);
+    });
+    const share = await closeWindow();
+    const byName = new Map(share!.names.map((n) => [n.name, n.ms]));
+    expect(byName.get("POST /api/runner/[id]/events")! + share!.gcMs).toBeGreaterThanOrEqual(75);
+    expect(share!.busyMs).toBeGreaterThanOrEqual(115);
+    // The CPU time holds the hold of 40 ms of CPU, and not the blocked wait.
+    expect(share!.cpuMs).toBeGreaterThanOrEqual(35);
+    expect(share!.cpuMs).toBeLessThan(share!.busyMs - 60);
+    expect(threadShareLine(share!)).toContain(`), ${Math.round(share!.cpuMs).toLocaleString("en-GB")} ms on CPU: `);
+  });
+
+  it("ends with what the server's container and its node waited for CPU, each only where read", () => {
+    const base = { from: Date.parse("2026-11-29T08:19:35Z"), to: Date.parse("2026-11-29T08:20:35Z"), busyMs: 52_781, cpuMs: 20_100, names: [{ name: "POST /api/runner/[id]/events", ms: 7_740 }], gcMs: 2_510, hooksMs: 900, untimedMs: 15_118 };
+    expect(threadShareLine({ ...base, waits: { someMs: 31_250, fullMs: 30_900, throttledMs: 0, nodeSomeMs: 44_002.5 } })).toBe(
+      "2026-11-29T08:19:35.000Z for 60 s, thread busy 52,781 ms (88%), 20,100 ms on CPU: POST /api/runner/[id]/events 7,740 ms (15%), collections 2,510 ms (5%), untimed callbacks 15,118 ms (29%), the hooks 900 ms (2%); " +
+        "the server's container waited for CPU 31,250 ms with some of it waiting, 30,900 ms with all of it waiting, 0 ms throttled; the node's tasks waited for CPU 44,003 ms",
+    );
+    expect(threadShareLine({ ...base, waits: {} })).toMatch(/the hooks 900 ms \(2%\)$/);
+    expect(threadShareLine({ ...base, waits: { nodeSomeMs: 10 } })).toMatch(/the hooks 900 ms \(2%\); the node's tasks waited for CPU 10 ms$/);
+  });
+
+  it("closes itself after a minute, its hooks off, and times nothing after", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    expect(sharing()).toBe(true);
+    vi.advanceTimersByTime(WINDOW_MS);
+    expect(sharing()).toBe(false);
+    await new Promise((resolve) => setImmediate(resolve));
+    const lines = info.mock.calls.filter(([tag, text]) => tag === "thread-share" && String(text).includes("thread busy"));
+    expect(lines).toHaveLength(1);
+    await sharedRead(() => resumeAndHold(5), "after").done;
+    expect(await closeWindow()).toBeNull();
+  });
+
+  it("names the innermost of a memoised read, a clock and a request", async () => {
+    const route = { source: "person" as const, route: "GET /api/inbox", statements: 0, bytes: null };
+    expect(holderNow()).toBe("other resumes");
+    await withRequestNote(route, async () => {
+      expect(holderNow()).toBe("GET /api/inbox");
+      await sharedRead(async () => expect(holderNow()).toBe("read inbox"), "inbox").done;
+    });
+  });
+
+  it("names a runner's tool call by its tool beside the route, and a name it can't print by the route alone", async () => {
+    const mcp = () => ({ source: "line" as const, route: "POST /api/runner/[id]/mcp/[name]", statements: 0, bytes: null });
+    await withRequestNote(mcp(), async () => {
+      markTool({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "query_history", arguments: {} } });
+      await Promise.resolve();
+      expect(holderNow()).toBe("POST /api/runner/[id]/mcp/[name] query_history");
+    });
+    await withRequestNote(mcp(), () => {
+      markTool({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "a name\nwith a line" } });
+      markTool({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+      expect(holderNow()).toBe("POST /api/runner/[id]/mcp/[name]");
+    });
+  });
+});
+
+describe("a clock's tick in the window", () => {
+  it("is named for the clock, a read inside it for the read, and work it left behind for neither (2.21)", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    const names: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let behind!: Promise<void>;
+    const ticked = new Promise<void>((done) =>
+      startClock({
+        name: "a sweep",
+        everyMs: 3_600_000,
+        first: "now",
+        tick: async () => {
+          await resumeAndHold(40);
+          names.push(holderNow());
+          await sharedRead(async () => {
+            await Promise.resolve();
+            names.push(holderNow());
+          }, "inbox").done;
+          // Work the tick starts and leaves running past its end.
+          behind = (async () => {
+            await gate;
+            names.push(holderNow());
+          })();
+          done();
+        },
+      }),
+    );
+    await ticked;
+    await new Promise((r) => setTimeout(r, 10));
+    release();
+    await behind;
+    expect(names).toEqual(["clock a sweep", "read inbox", "other resumes"]);
+    const share = await closeWindow();
+    // A collection inside the tick's hold is taken out of the clock's name, as in the window's test above.
+    expect(new Map(share!.names.map((n) => [n.name, n.ms])).get("clock a sweep")! + share!.gcMs).toBeGreaterThanOrEqual(35);
+  });
+});
+
+describe("the thread's shares across two copies of their module", () => {
+  it("are one state: a window one copy opens, the other closes", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    vi.resetModules();
+    const copy = await import("./thread-share");
+    spell(Date.now());
+    expect(copy.sharing()).toBe(true);
+    expect(await copy.closeWindow()).not.toBeNull();
+    expect(sharing()).toBe(false);
+  });
+});

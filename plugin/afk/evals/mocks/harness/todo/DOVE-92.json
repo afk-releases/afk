@@ -1,0 +1,15 @@
+{
+  "ref": "DOVE-92",
+  "id": "5a9f3b61-8e27-4c4d-b0f2-d6e8a1c37b94",
+  "title": "Each weekly run reports how long it took and how many notes it read",
+  "state": "open",
+  "outcome": null,
+  "body": "",
+  "creator": "agent",
+  "epic": {
+    "ref": "DOVE-32",
+    "title": "Watched: Dovetail is watched when it runs each week",
+    "label": "Watched"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

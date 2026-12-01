@@ -1,0 +1,57 @@
+# The local sample's identity provider (AFK-1427): Dex, serving its own TLS
+# on a NodePort the kind cluster maps to the host's 127.0.0.1:5556, so the
+# browser and the cluster reach it at one issuer URL. One static user, the
+# hub's first Admin, and one client, the hub's door. Its password and the
+# client's secret are generated here at the first install and kept; nothing
+# about them is in the repo.
+# v2.45.1, not v2.46.x: on sqlite3, whose one connection Dex holds, v2.46.0
+# and v2.46.1 deadlock at the first refresh grant (dexidp/dex#5017), which
+# the door makes about a day after a sign-in. Every request then hangs while
+# /dex/healthz still passes (AFK-9088). v2.45.1 opens a database v2.46.0 made
+# and keeps its keys and refresh tokens.
+image: ghcr.io/dexidp/dex:v2.45.1-distroless@sha256:8bfd667b384c2a2555c355c58c167e11127d2ea1a3711f1c246e4d7c5528eb2a
+
+# Where the browser reaches it, and the hostname its certificate names.
+host: dex.afk.localhost
+port: 5556
+nodePort: 30556
+
+# The board it signs people in to, as the browser reaches it: its door's callback.
+board: afk.localhost:9443
+
+# The Mac's tailnet name, where the sample answers over the tailnet
+# (AFK_LOCAL_TAILNET, AFK-8589): up.sh sets it. The browser then reaches Dex
+# at https://<tailnet>:<port>/dex through Tailscale Serve and the hub's door,
+# which takes the node port above, so Dex's Service has none, and the board's
+# callback at https://<tailnet> is allowed too; this Mac still reaches Dex
+# above (AFK-8628). The issuer stays, so every sign-in is the same person.
+tailnet: ""
+# The hub's namespace, where the door reads the client's secret.
+hubNamespace: afk
+
+# The PriorityClass Dex's pod runs in: up.sh names afk-platform, so no
+# session outranks the sample's only sign-in (AFK-10872). Empty: none, as in
+# a full copy.
+priorityClassName: ""
+
+# The class of the disk that keeps Dex's keys: kind's own in the sample, and
+# AKS's managed-csi in a full copy (deploy/copy/install.sh), since AKS has no
+# class named standard.
+storageClass: standard
+
+# The user's password at the first install, where one is given: a full
+# copy's, which afk's server mints (deploy/copy/install.sh). Empty: made
+# here. A kept password stays whatever this says.
+password: ""
+
+# The one user. Dex makes its subject from userID and the connector
+# (`local`), which deploy/local/hub/values.yaml names as the first Admin.
+user:
+  email: admin@afk.localhost
+  username: admin
+  userID: admin
+
+# cert-manager's issuer for its certificate, and the ConfigMap of that
+# issuer's CA (ca.crt) the door validates it with.
+certIssuer: local
+caConfigMap: afk-local-ca

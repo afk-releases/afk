@@ -1,0 +1,905 @@
+{{- if not .Values.down }}
+# The hub's front door (AFK-810): an Envoy Gateway, the hub's only public
+# route, on 443 alone. Three hostnames, each a listener of its own:
+# - board: people, signed in by the AFK's identity provider (OIDC): whoever the
+#   provider authenticates (AFK-1036). The door forwards their ID token, and
+#   afk's server verifies it again and reads who from it (src/lib/sign-in.ts,
+#   `throughTheDoor`; src/lib/id-token.ts). One route there skips sign-in
+#   (AFK-2141): GET or HEAD /api/version, so a probe reads the hub, not the
+#   redirect (AFK-11492);
+# - machines: a client certificate from the hub's own CA, then afk's own
+#   bearer token behind it;
+# - designs: the design origin, with no sign-in (a design's sandboxed frame
+#   can't sign in), authorised by the links the board signs;
+# - join (AFK-811): a cell's join and a Mac's (AFK-1931), and nothing else.
+#   Each carries only its one-time token or code, which afk trades for its
+#   first client certificate; a Mac also fetches its setup there with its code.
+# - issuer (AFK-1073): afk's OIDC issuer documents and nothing else, answered
+#   by the door itself from values, with no backend behind it, and with
+#   issuer.own (AFK-2146) this hub's own two, from afk's server. AWS fetches
+#   them to trust a keyless Claude account's tokens; they are public keys.
+# On machines, besides afk itself, a cell's agent reaches the pull side of
+# the hub's Zot and a narrow set of OpenBao's paths (AFK-811), each with the
+# cell's certificate, and /ws reaches afk's side port (AFK-965): a Mac's
+# streams, and a pod's simulator pipes through its cell's agent. Nothing else is routed: not Postgres, Zot's push side,
+# OpenBao's admin or the Kubernetes API.
+{{- /* door.alias and door.extraListeners: values.yaml says (AFK-8628). */}}
+{{- $alias := (.Values.door | default dict).alias | default dict }}
+{{- $extraListeners := (.Values.door | default dict).extraListeners | default list }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: afk-hub-door
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  secretName: afk-hub-door-tls
+  dnsNames:
+    - {{ .Values.hostnames.board | quote }}
+    - {{ .Values.hostnames.machines | quote }}
+    - {{ .Values.hostnames.designs | quote }}
+    {{- with .Values.hostnames.join }}
+    - {{ . | quote }}
+    {{- end }}
+    {{- with .Values.hostnames.issuer }}
+    - {{ . | quote }}
+    {{- end }}
+    {{- range $extraListeners }}
+    - {{ .hostname | quote }}
+    {{- end }}
+  issuerRef: { kind: ClusterIssuer, name: {{ .Values.certIssuer }} }
+---
+# The hub's machines CA: self-signed once, then the issuer of every machine's
+# client certificate. Its key stays in this Secret, which no session reads.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: afk-hub-machines-root
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: afk-hub-machines-ca
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  isCA: true
+  commonName: {{ required "machinesCA.commonName is required" .Values.machinesCA.commonName | quote }}
+  secretName: afk-hub-machines-ca
+  duration: {{ .Values.machinesCA.duration }}
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { kind: Issuer, name: afk-hub-machines-root }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: afk-hub-machines
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  ca:
+    secretName: afk-hub-machines-ca
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  gatewayClassName: envoy
+  infrastructure:
+    parametersRef: { group: gateway.envoyproxy.io, kind: EnvoyProxy, name: afk-hub-door }
+  listeners:
+    {{- $listeners := list "board" "machines" "designs" }}
+    {{- if .Values.hostnames.join }}{{ $listeners = append $listeners "join" }}{{ end }}
+    {{- if .Values.hostnames.issuer }}{{ $listeners = append $listeners "issuer" }}{{ end }}
+    {{- $all := list }}
+    {{- range $name := $listeners }}{{ $all = append $all (dict "name" $name "hostname" (index $.Values.hostnames $name) "port" 443) }}{{ end }}
+    {{- if $alias.name }}
+    {{- $all = concat $all (list (dict "name" "board-alias" "port" 443) (dict "name" "designs-alias" "port" (required "door.alias.designsPort is required" $alias.designsPort))) }}
+    {{- end }}
+    {{- range $extraListeners }}{{ $all = append $all (dict "name" .name "hostname" .hostname "port" .port) }}{{ end }}
+    {{- range $l := $all }}
+    - name: {{ $l.name }}
+      {{- with $l.hostname }}
+      hostname: {{ . | quote }}
+      {{- end }}
+      protocol: HTTPS
+      port: {{ $l.port }}
+      tls:
+        mode: Terminate
+        certificateRefs: [{ name: afk-hub-door-tls }]
+      allowedRoutes:
+        namespaces: { from: Same }
+    {{- end }}
+---
+# How Envoy Gateway runs this door's proxy: where an installation says
+# (deploy/local's NodePort, AFK-1427) or the hub is on EKS (AFK-2143), and
+# on every hub its access log, sent to afk's server (AFK-4641,
+# afk-hub.doorTelemetry). This Gateway's own EnvoyProxy.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: afk-hub-door
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec: {{- include "afk-hub.doorProxy" . | fromYaml | toYaml | nindent 2 }}
+---
+# The machines listener asks for a client certificate and refuses a
+# connection without one signed by the hub's CA. Its streams may sit quiet
+# for an hour (AFK-1931): a Mac's tunnel or a pod's simulator pipe carries
+# nothing while an `idb log` has nothing to say, and Envoy's default of five
+# minutes cut such a stream part-way.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: afk-hub-machines
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: afk-hub
+      sectionName: machines
+  timeout:
+    http:
+      streamIdleTimeout: 1h
+  tls:
+    clientValidation:
+      caCertificateRefs:
+        - { kind: Secret, name: afk-hub-machines-ca }
+---
+{{- /* The board's route only once the door can sign people in: until the
+  identity provider's app exists, nothing reaches the board at all. */}}
+{{- $routes := list }}
+{{- if .Values.identityProvider.clientId }}
+{{- $routes = append $routes (dict "route" "board" "door" "people" "host" .Values.hostnames.board) }}
+{{- if $alias.name }}{{ $routes = append $routes (dict "route" "board-alias" "door" "people" "host" $alias.name) }}{{ end }}
+{{- end }}
+{{- $routes = append $routes (dict "route" "machines" "door" "machines" "host" .Values.hostnames.machines) }}
+{{- range $r := $routes }}
+{{- $route := $r.route }}{{ $door := $r.door }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-{{ $route }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: {{ $route }} }
+  hostnames: [{{ $r.host | quote }}]
+  rules:
+    {{- if eq $door "people" }}
+    # The side port for people (AFK-1124): the nudges at /ws/live and each
+    # person's terminal at /ws/pty/<id>, with the prefix stripped as
+    # Tailscale Serve strips it on a Mac, so the server sees /live and
+    # /pty/<id> either way. In this route, so the board's SecurityPolicy signs
+    # the upgrade in and forwards its ID token like any page's request; afk
+    # then holds it to the ticket's person and Origin (ADR 0031). No request
+    # timeout: a terminal stays open for hours.
+    - matches:
+        - { method: GET, path: { type: PathPrefix, value: /ws/ } }
+      timeouts: { request: 0s }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: people }
+            {{- if $.Values.identityProvider.own }}
+            # afk signs people in itself (identityProvider.own): no door
+            # forwards an ID token, so none a client sent gets through.
+            remove: [x-afk-door-person, x-afk-id-token]
+            {{- end }}
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
+      backendRefs:
+        - { name: afk-hub, port: 2352 }
+    # A month's record of changes downloads as one gzipped file (AFK-3776),
+    # 24.4 MB for afk's October 2026: about 39 s on a 5 Mbit/s link, and
+    # Envoy's default 15 s cut it part-way, after its 200 (AFK-5641). Ten
+    # minutes takes that file down to about 330 kbit/s. The same filters as
+    # the rule below, in this route so the board's SecurityPolicy signs it in.
+    # On a staging hub this Exact match outranks the driver route's prefix
+    # rule, so a driver's GET here meets the sign-in where it met afk's
+    # refusal: no journey visits Audit, and changesExporter refuses every
+    # machine anyway.
+    - matches:
+        - { method: GET, path: { type: Exact, value: /api/audit/changes } }
+      timeouts: { request: 10m }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: people }
+            {{- if $.Values.identityProvider.own }}
+            remove: [x-afk-door-person, x-afk-id-token]
+            {{- end }}
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    # A session's transcript stream (AFK-7763), an EventSource held open while
+    # its panel is on screen. Envoy's default 15 s cut it, and an answer made
+    # in the browser's reconnect left its card up for seconds. Five minutes,
+    # not none: a device that drops off without closing stays a counted viewer
+    # only that long (session-viewers.ts), and each reconnect meets the
+    # sign-in again. The server pings every 25 s, under every idle timeout.
+    # The same filters as the rule below, in this route so the board's
+    # SecurityPolicy signs it in. The driver route repeats this match.
+    - matches:
+        - { method: GET, path: { type: RegularExpression, value: "/api/sessions/[^/]+/stream" } }
+      timeouts: { request: 5m }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: people }
+            {{- if $.Values.identityProvider.own }}
+            remove: [x-afk-door-person, x-afk-id-token]
+            {{- end }}
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    {{- end }}
+    {{- if eq $door "machines" }}
+    # A machine's git (AFK-4287): a cell's clone, fetch and push through its
+    # agent's forwarder, and a Mac's build fetch. Envoy counts the request
+    # timeout from the end of the request to the end of the answer, so the
+    # 60 s below would cut a clone whose wait for an upload-pack slot, packing
+    # and download pass it. Ten minutes carries about 1.2 GB to a client
+    # reading 2 MB/s, the cell forwarder idles out at the same 600 s, and it
+    # stays bounded, so a stalled reader's upload-pack slot comes free. The
+    # same filters as the rule below.
+    - matches:
+        - { path: { type: PathPrefix, value: /git/ } }
+      timeouts: { request: 10m }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: machines }
+            remove: [x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    # A lease's streamed answers (AFK-8181): a Mac job's file and a stopped
+    # recording's clip, passed on as the Mac sends them. The 60 s below would
+    # cut one longer than that after its 200, as it would a clone, so ten
+    # minutes, as /git/ has: about 1.2 GB to a client reading 2 MB/s. Every
+    # hop idles out no later: afk ends either answer once its Mac sends
+    # nothing for 50 s (STREAM_IDLE_MS, src/lib/mac-service/streams.ts), and
+    # answers a stop's wait before the clip within 50 s; the cell forwarder
+    # idles out at 600 s and breaks the pod's answer when this one breaks.
+    # The same filters as the rule below.
+    - name: streamed
+      matches:
+        - { method: GET, path: { type: RegularExpression, value: "/api/macs/jobs/[^/]+/files/[^/]+" } }
+        - { method: POST, path: { type: RegularExpression, value: "/api/macs/jobs/[^/]+/recordings/[^/]+/stop" } }
+      timeouts: { request: 10m }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: machines }
+            remove: [x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    # The machines' small JSON routes (AFK-4077), each body taken whole by
+    # Envoy and refused 413 past afk-hub-machines-small's cap before afk's
+    # server holds any of it: a cell's and a Mac's agent, and a runner's own
+    # small calls. A runner's events, MCP uploads and transcript, a cell's
+    # recording, Appium and git stay on the rule below, unbuffered, since
+    # buffering would hold a stream: afk's server caps each of those itself,
+    # and Next's proxyClientMaxBodySize caps them all (src/lib/capped-body.ts).
+    - name: small
+      matches:
+        {{- range list "certificate" "gateway-log" "hello" "openbao-jwt" "pod-ends" "poll" "progress" "report" }}
+        - { method: POST, path: { type: Exact, value: /api/cells/agent/{{ . }} } }
+        {{- end }}
+        {{- range list "certificate" "hello" "poll" "report" "signing" }}
+        - { method: POST, path: { type: Exact, value: /api/macs/agent/{{ . }} } }
+        {{- end }}
+        - { method: POST, path: { type: Exact, value: /api/runner/boot } }
+        - { method: POST, path: { type: RegularExpression, value: "/api/runner/[^/]+/(account-token|call|eval-spend|hello|inbox|memory|usage)" } }
+        - { method: POST, path: { type: Exact, value: /api/macs/jobs } }
+        - { method: POST, path: { type: RegularExpression, value: "/api/macs/jobs/[^/]+/(install|print|reach|recordings|sim|till)" } }
+      timeouts: { request: 60s }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: machines }
+            remove: [x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    {{- end }}
+    - {{- if eq $door "machines" }}
+      # An agent's long poll is held up to 25 s (cells, the Mac service):
+      # past Envoy's default of 15 s, which would answer it 504.
+      timeouts: { request: 60s }
+      {{- end }}
+      filters:
+        # Which way in this request took: set whatever the client sent, so
+        # afk can trust it (src/lib/sign-in.ts, DOOR_HEADER).
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: {{ $door }} }
+            {{- if or (eq $door "machines") $.Values.identityProvider.own }}
+            # Only the board's sign-in names a person: the door's, which
+            # forwards it after this filter, or afk's own from its cookie.
+            remove: [x-afk-door-person, x-afk-id-token]
+            {{- end }}
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+---
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-designs
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: designs }
+  hostnames: [{{ .Values.hostnames.designs | quote }}]
+  rules:
+    # The design origin answers GET and HEAD only.
+    - matches:
+        {{- range list "GET" "HEAD" }}
+        - method: {{ . }}
+        {{- end }}
+      filters:
+        # Designs read no cookie (ADR 0066), and the board's sign-in cookies,
+        # its refresh token among them, reach this origin wherever it shares
+        # the board's name, since a cookie ignores the port (AFK-8589). The
+        # refresh token never reaches afk's server.
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2354 }
+{{- if $alias.name }}
+---
+# Designs at the alias (AFK-8628), held to the X-Forwarded-Host Serve sets.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-designs-alias
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: designs-alias }
+  hostnames: [{{ $alias.name | quote }}]
+  rules:
+    - matches:
+        {{- range list "GET" "HEAD" }}
+        - method: {{ . }}
+          headers: [{ name: x-forwarded-host, value: {{ printf "%s:%v" $alias.name $alias.designsPort | quote }} }]
+        {{- end }}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2354 }
+{{- end }}
+{{- if .Values.identityProvider.clientId }}
+---
+# The board's one route past sign-in (AFK-2141): GET /api/version exactly,
+# or its HEAD (AFK-11492), which an outside monitor sends by default, the
+# build's version and nothing about a client or person, so a probe of
+# the hub reads the hub itself, and a 5xx when it is down, rather than the
+# sign-in's redirect. A route of its own, so the board's SecurityPolicy
+# (which targets afk-hub-board) doesn't cover it; an Exact match outranks
+# the board's prefix. afk holds the probe door to that path too
+# (src/lib/sign-in.ts, PROBE_PATH). Only beside the board's route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-board-probe
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: board }
+    {{- if $alias.name }}
+    - { name: afk-hub, sectionName: board-alias }
+    {{- end }}
+  hostnames: [{{ .Values.hostnames.board | quote }}{{ with $alias.name }}, {{ . | quote }}{{ end }}]
+  rules:
+    - matches:
+        - { method: GET, path: { type: Exact, value: /api/version } }
+        - { method: HEAD, path: { type: Exact, value: /api/version } }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: probe }
+            remove: [x-afk-door-person, x-afk-id-token, authorization, cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+{{- if .Values.standIns }}
+---
+# A full copy's stand-in identity provider's machine calls (AFK-11432): a
+# click op's device-code run asks for a code, polls for its token, reads
+# its account and does its one act, each from a pod with no person behind
+# it, so these four exactly pass the board's sign-in. Each answers only on
+# the stand-in's own client or bearer token, and afk's proxy passes
+# /stand-in/ paths as nobody. Rendered only with standIns, which the chart
+# refuses on a real board, so no delivered hub's door has it. A route of
+# its own, so the board's SecurityPolicy doesn't cover it; an Exact match
+# outranks the board's prefix. A browser click op's driver reaches the
+# stand-in's pages the same way (AFK-11816), with nobody of afk's behind
+# it: the second rule passes every /stand-in/ page, keeping the cookie the
+# stand-in signs its own account in with, and its prefix outranks the
+# board's shorter one.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-board-stand-in
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: board }
+  hostnames: [{{ .Values.hostnames.board | quote }}]
+  rules:
+    - matches:
+        - { method: POST, path: { type: Exact, value: /stand-in/device-authorization } }
+        - { method: POST, path: { type: Exact, value: /stand-in/token } }
+        - { method: GET, path: { type: Exact, value: /stand-in/user } }
+        - { method: POST, path: { type: Exact, value: /stand-in/nightly } }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: stand-in }
+            remove: [x-afk-door-person, x-afk-id-token, cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    - matches:
+        - { method: GET, path: { type: PathPrefix, value: /stand-in/ } }
+        - { method: POST, path: { type: PathPrefix, value: /stand-in/ } }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: stand-in }
+            remove: [x-afk-door-person, x-afk-id-token, authorization]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+{{- end }}
+{{- if .Values.driver.host }}
+---
+# A staging hub's one way in with no person (AFK-6584, the Security
+# standard's *Staging, promotion and rollback*): the journey replays of the
+# hub that delivers it, each request carrying an afkenv1 driver token that
+# hub signed for this host, which its cell's gateway puts in for replay pods
+# alone. Rendered only where driver.host is set, which production's values
+# never set, so production's door is the one it was. A route of its own, so
+# the board's SecurityPolicy doesn't cover it; its header match outranks the
+# board's routes at the same path. afk takes only a driver token on this
+# door, as a machine at Member reaching pages and API (src/lib/sign-in.ts,
+# driverReaches), never a person.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-board-driver
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: board }
+    {{- if $alias.name }}
+    - { name: afk-hub, sectionName: board-alias }
+    {{- end }}
+  hostnames: [{{ .Values.hostnames.board | quote }}{{ with $alias.name }}, {{ . | quote }}{{ end }}]
+  rules:
+    # The live channel's upgrade, as the board's route sends it (AFK-1124).
+    - matches:
+        - method: GET
+          path: { type: PathPrefix, value: /ws/ }
+          headers: [{ type: RegularExpression, name: authorization, value: "^Bearer afkenv1\\..+" }]
+      timeouts: { request: 0s }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: driver }
+            remove: [x-afk-door-person, x-afk-id-token, cookie]
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
+      backendRefs:
+        - { name: afk-hub, port: 2352 }
+    # A session's transcript stream, bounded as the board's route bounds it
+    # (AFK-7763). The board's rule matches the same method and path, and
+    # Envoy Gateway ranks its RegularExpression above the PathPrefix below,
+    # so this repeats that match exactly with the header added: otherwise a
+    # replay's stream would meet the board's sign-in.
+    - matches:
+        - method: GET
+          path: { type: RegularExpression, value: "/api/sessions/[^/]+/stream" }
+          headers: [{ type: RegularExpression, name: authorization, value: "^Bearer afkenv1\\..+" }]
+      timeouts: { request: 5m }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: driver }
+            remove: [x-afk-door-person, x-afk-id-token, cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    - matches:
+        - path: { type: PathPrefix, value: / }
+          headers: [{ type: RegularExpression, name: authorization, value: "^Bearer afkenv1\\..+" }]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: driver }
+            remove: [x-afk-door-person, x-afk-id-token, cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+{{- end }}
+{{- end }}
+{{- if .Values.hostnames.join }}
+---
+# A cell's join (AFK-811) and a Mac's (AFK-1931): POST to the two trades,
+# with nothing to say who is calling but the token or code in the body, and a
+# Mac's first fetches of its setup script and agent, which carry its join
+# code in x-afk-join-code. afk holds the join door to these paths too, and
+# answers the fetches only for a live, unspent code (src/lib/sign-in.ts).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-join
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: join }
+  hostnames: [{{ .Values.hostnames.join | quote }}]
+  rules:
+    - matches:
+        - { method: POST, path: { type: Exact, value: /api/cells/join } }
+        - { method: POST, path: { type: Exact, value: /api/macs/agent/join } }
+        - { method: GET, path: { type: Exact, value: /api/macs/setup.sh } }
+        - { method: GET, path: { type: Exact, value: /api/macs/agent-source } }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: join }
+            remove: [x-afk-door-person, x-afk-id-token, authorization]
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+---
+# The join door takes a body of 64 KiB at most (AFK-4077): Envoy holds each
+# whole and refuses one past that with 413, so nobody with no credential at
+# all puts more than that before afk's server. A join carries a token or code,
+# a certificate request and a name; the fetches carry no body. afk caps it
+# again (JOIN_BODY_MAX, src/lib/capped-body.ts).
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: afk-hub-join
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: afk-hub-join }
+  requestBuffer:
+    limit: 64Ki
+  {{- include "afk-hub.toServer" . | nindent 2 }}
+{{- end }}
+---
+# The machines' small routes take a body of 16 MiB at most (AFK-4077), held
+# whole by Envoy and refused with 413 past that: afk's MACHINE_BODY_MAX
+# (src/lib/capped-body.ts), so a cell, a Mac or a session's pod puts no more
+# before afk's server on these routes.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: afk-hub-machines-small
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: afk-hub-machines, sectionName: small }
+  requestBuffer:
+    limit: 16Mi
+  {{- include "afk-hub.toServer" . | nindent 2 }}
+---
+# How the door tries afk's server (AFK-5335, afk-hub.toServer): a 1 s
+# connect, and a request that never reached a server tried again across a
+# handover, on every route to it. The join route and the machines' small
+# rule have policies of their own, which carry the same.
+{{- $toServer := list "afk-hub-machines" "afk-hub-machines-side" "afk-hub-designs" }}
+{{- if $alias.name }}{{ $toServer = append $toServer "afk-hub-designs-alias" }}{{ end }}
+{{- if .Values.identityProvider.clientId }}
+{{- $toServer = concat $toServer (list "afk-hub-board" "afk-hub-board-probe") }}
+{{- if $alias.name }}{{ $toServer = append $toServer "afk-hub-board-alias" }}{{ end }}
+{{- if .Values.driver.host }}{{ $toServer = append $toServer "afk-hub-board-driver" }}{{ end }}
+{{- end }}
+{{- if .Values.standIns }}{{ $toServer = append $toServer "afk-hub-board-stand-in" }}{{ end }}
+{{- if and .Values.hostnames.issuer (.Values.issuer | default dict).own }}{{ $toServer = append $toServer "afk-hub-issuer" }}{{ end }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: afk-hub-to-server
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    {{- range $toServer }}
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ . }} }
+    {{- end }}
+  {{- include "afk-hub.toServer" . | nindent 2 }}
+---
+# afk's side port on machines (AFK-965): websockets under /ws, the prefix
+# stripped as Tailscale Serve strips it on a Mac, with no request timeout,
+# since a stream lasts as long as its connection. afk holds each to the
+# machine it is: a Mac's token for its streams, a session's token from the
+# cell that serves it for its simulator pipe, and nothing for a person.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-machines-side
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: machines }
+  hostnames: [{{ .Values.hostnames.machines | quote }}]
+  rules:
+    - matches:
+        - { method: GET, path: { type: PathPrefix, value: /ws } }
+      timeouts: { request: 0s }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: machines }
+            remove: [x-afk-door-person, x-afk-id-token]
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplacePrefixMatch, replacePrefixMatch: / }
+      backendRefs:
+        - { name: afk-hub, port: 2352 }
+---
+# The pull side of the hub's Zot, for cells' Zots (AFK-811): GET and HEAD on
+# /v2/ alone, on the machines hostname, so only a machine with the hub's
+# certificate pulls. Pushing stays unrouted.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-machines-zot
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: machines }
+  hostnames: [{{ .Values.hostnames.machines | quote }}]
+  rules:
+    - matches:
+        - { method: GET, path: { type: PathPrefix, value: /v2/ } }
+        - { method: HEAD, path: { type: PathPrefix, value: /v2/ } }
+        - { method: GET, path: { type: Exact, value: /v2 } }
+      # No cap on a request's total time, only Envoy's idle timeouts: a
+      # cell's Zot syncs a layer of hundreds of MB through here, and a cell
+      # outside Azure (on OVH, AFK-813) takes minutes for one. Envoy's
+      # default 15 s cut every such blob part-way, so it never synced.
+      timeouts: { request: 0s }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [authorization, x-afk-door, x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: zot, port: 443 }
+---
+# Zot speaks TLS with its own name's certificate (zot.yaml).
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: zot
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: "", kind: Service, name: zot }
+  validation:
+    hostname: {{ .Values.hostnames.zot | quote }}
+    {{- with .Values.trust.caConfigMap }}
+    caCertificateRefs: [{ group: "", kind: ConfigMap, name: {{ . | quote }} }]
+    {{- else }}
+    wellKnownCACertificates: System
+    {{- end }}
+---
+# OpenBao, for cells' External Secrets and delivery Jobs (AFK-811): a login
+# on the jwt-cells mount, a read under environment/, delivery/ or gateway/
+# (a cell's egress gateway's credentials, AFK-1000), and the
+# token's own lookup and revoke. Never its admin.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-machines-openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: machines }
+  hostnames: [{{ .Values.hostnames.machines | quote }}]
+  rules:
+    - matches:
+        # OpenBao takes PUT as POST, and Vault's client sends PUT.
+        - { method: POST, path: { type: Exact, value: /v1/auth/jwt-cells/login } }
+        - { method: PUT, path: { type: Exact, value: /v1/auth/jwt-cells/login } }
+        - { method: GET, path: { type: Exact, value: /v1/auth/token/lookup-self } }
+        - { method: POST, path: { type: Exact, value: /v1/auth/token/revoke-self } }
+        - { method: PUT, path: { type: Exact, value: /v1/auth/token/revoke-self } }
+        - { method: GET, path: { type: PathPrefix, value: /v1/environment/data/ } }
+        - { method: GET, path: { type: PathPrefix, value: /v1/delivery/data/ } }
+        - { method: GET, path: { type: PathPrefix, value: /v1/gateway/data/ } }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [authorization, x-afk-door, x-afk-door-person, x-afk-id-token]
+      backendRefs:
+        - { name: openbao, namespace: openbao, port: 8200 }
+{{- if .Values.internalTls.enabled }}
+---
+# OpenBao serves TLS only (AFK-1063), with a certificate from the hub's
+# internal CA: the door checks it against that CA and OpenBao's name.
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: openbao
+  namespace: openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: "", kind: Service, name: openbao }
+  validation:
+    hostname: openbao.openbao.svc
+    caCertificateRefs:
+      - { group: "", kind: ConfigMap, name: afk-internal-ca }
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: afk-hub-door
+  namespace: openbao
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  from:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: {{ .Release.Namespace }} }
+  to:
+    - { group: "", kind: Service, name: openbao }
+{{- if and .Values.identityProvider.clientId (not .Values.identityProvider.own) }}
+---
+# People sign in on the board's hostname: whoever the provider signs in gets
+# past, with their ID token forwarded for afk's server to verify and read.
+# Who may sign in at all is the provider's own assignment; what they reach,
+# afk's roles (AFK-1036). door.alias has its own (AFK-8628): its callback
+# and sign-in page, the same provider, client and token check.
+{{- $policies := list (dict "route" "afk-hub-board" "origin" (printf "https://%s%s" .Values.hostnames.board (include "afk-hub.originPort" (list . "board"))) "authorize" .Values.identityProvider.authorizationEndpoint) }}
+{{- if $alias.name }}
+{{- $policies = append $policies (dict "route" "afk-hub-board-alias" "origin" (printf "https://%s" $alias.name) "authorize" (required "door.alias.authorizationEndpoint is required" $alias.authorizationEndpoint)) }}
+{{- end }}
+{{- range $i, $p := $policies }}
+{{- if $i }}
+---
+{{- end }}
+{{- with $ }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: {{ $p.route }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ $p.route }} }
+  oidc:
+    provider:
+      issuer: {{ required "identityProvider.issuer is required" .Values.identityProvider.issuer | quote }}
+      {{- with .Values.identityProvider.backendRefs }}
+      backendRefs: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- /* Both named, the door reads no discovery document (AFK-8589). */}}
+      {{- with $p.authorize }}
+      authorizationEndpoint: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.identityProvider.tokenEndpoint }}
+      tokenEndpoint: {{ . | quote }}
+      {{- end }}
+    clientID: {{ .Values.identityProvider.clientId | quote }}
+    clientSecret:
+      name: {{ .Values.identityProvider.clientSecret.name }}
+    redirectURL: "{{ $p.origin }}/oauth2/callback"
+    logoutPath: /oauth2/logout
+    scopes: {{ toJson .Values.identityProvider.scopes }}
+    refreshToken: true
+    defaultRefreshTokenTTL: {{ required "identityProvider.refreshTokenTTL is required" .Values.identityProvider.refreshTokenTTL | quote }}
+    # Only a page is sent to the provider (AFK-4066). A signed-out fetch, RSC
+    # request or websocket can't follow the redirect, so it gets a 401 and no
+    # flow cookies: each redirect sets an OauthNonce/CodeVerifier pair, and a
+    # lapsed tab's orphan pairs overflowed the next sign-in's callback (431).
+    # Next's router falls back to a full navigation on the 401, which is sent.
+    # A browser that sends no Fetch Metadata is still redirected.
+    denyRedirect:
+      headers:
+        - { name: sec-fetch-mode, type: RegularExpression, value: "^(cors|no-cors|same-origin|websocket)$" }
+    forwardIDToken:
+      header: x-afk-id-token
+  jwt:
+    providers:
+      - name: idp
+        issuer: {{ .Values.identityProvider.issuer | quote }}
+        audiences: [{{ .Values.identityProvider.clientId | quote }}]
+        remoteJWKS:
+          uri: {{ required "identityProvider.jwksUri is required" .Values.identityProvider.jwksUri | quote }}
+          {{- with .Values.identityProvider.backendRefs }}
+          backendRefs: {{- toYaml . | nindent 12 }}
+          {{- end }}
+        extractFrom:
+          headers:
+            - { name: x-afk-id-token }
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and (.Values.issuer | default dict).own (not .Values.hostnames.issuer) }}{{ fail "issuer.own needs hostnames.issuer" }}{{ end }}
+{{- if .Values.hostnames.issuer }}
+{{- $own := (.Values.issuer | default dict).own }}
+{{- $ownPaths := dict "/.well-known/openid-configuration" "/api/issuer/openid-configuration" "/jwks" "/api/issuer/jwks" }}
+{{- if $own }}{{ range keys $ownPaths }}{{ if hasKey $.Values.issuer.documents . }}{{ fail (printf "issuer.documents names %s, which issuer.own serves" .) }}{{ end }}{{ end }}{{ end }}
+---
+# afk's issuer documents (AFK-1073): each path in issuer.documents answered
+# with its JSON by the door itself, GET only, and nothing else on this
+# hostname: no backend is behind it. Each afk instance that issues tokens
+# (the board, the integration tier) has its discovery document and JWKS
+# under a path of its own, its issuer URL; `GET /api/issuer` on that
+# instance prints what goes here.
+{{- range $i, $path := keys .Values.issuer.documents | sortAlpha }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: afk-hub-issuer-{{ $i }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  directResponse:
+    contentType: application/json
+    statusCode: 200
+    body:
+      type: Inline
+      inline: {{ index $.Values.issuer.documents $path | quote }}
+---
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-hub-issuer
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: afk-hub, sectionName: issuer }
+  hostnames: [{{ .Values.hostnames.issuer | quote }}]
+  rules:
+    {{- range $i, $path := keys .Values.issuer.documents | sortAlpha }}
+    - matches:
+        - { method: GET, path: { type: Exact, value: {{ $path | quote }} } }
+      filters:
+        - type: ExtensionRef
+          extensionRef: { group: gateway.envoyproxy.io, kind: HTTPRouteFilter, name: afk-hub-issuer-{{ $i }} }
+    {{- end }}
+    {{- if $own }}
+    # This hub's own issuer (AFK-2146), live from afk's server, whose
+    # AFK_ISSUER is https://<this hostname>: its discovery document and the
+    # JWKS it names, each rewritten to the server's route for it, with no
+    # sign-in. afk holds the issuer door to those two routes too
+    # (src/lib/sign-in.ts, ISSUER_PATHS).
+    {{- range $from := keys $ownPaths | sortAlpha }}
+    - matches:
+        - { method: GET, path: { type: Exact, value: {{ $from | quote }} } }
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - { name: x-afk-door, value: issuer }
+            remove: [x-afk-door-person, x-afk-id-token, authorization, cookie]
+        - type: URLRewrite
+          urlRewrite:
+            path: { type: ReplaceFullPath, replaceFullPath: {{ index $ownPaths $from | quote }} }
+      backendRefs:
+        - { name: afk-hub, port: 2350 }
+    {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,38 @@
+# Let's Encrypt over DNS-01 in the hub's Route 53 zone, on EKS (AFK-2143), as
+# cert-manager's Pod Identity role (cert-manager-values-aws.yaml): ambient
+# credentials, so neither issuer names a key or a role. install.sh fills the
+# {{…}} from hub.env. Staging first: its limits are generous, and check.sh
+# uses it.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-staging
+spec:
+  acme:
+    server: https://acme-staging-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-staging-account
+    solvers:
+      - selector:
+          dnsZones: ["{{zone}}"]
+        dns01:
+          route53:
+            region: "{{region}}"
+            hostedZoneID: "{{hostedZoneId}}"
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-account
+    solvers:
+      - selector:
+          dnsZones: ["{{zone}}"]
+        dns01:
+          route53:
+            region: "{{region}}"
+            hostedZoneID: "{{hostedZoneId}}"

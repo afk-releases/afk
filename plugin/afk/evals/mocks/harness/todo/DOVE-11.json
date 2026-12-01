@@ -1,0 +1,37 @@
+{
+  "ref": "DOVE-11",
+  "names": "epic",
+  "id": "e93b1f75-4a20-4c68-b1de-05a7c3f9d268",
+  "title": "Say where the digest came from",
+  "label": "provenance",
+  "body": "Two lines that say which notes folder a printed digest was built from.",
+  "product": "Dovetail",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "members": [
+    {
+      "ref": "DOVE-13",
+      "title": "Say which notes folder the digest was built from, under the contents",
+      "state": "open",
+      "outcome": null
+    },
+    {
+      "ref": "DOVE-12",
+      "title": "The digest's page title should carry the notes folder",
+      "state": "open",
+      "outcome": null
+    }
+  ],
+  "drawnBy": [
+    {
+      "ref": "DOVE-1",
+      "sessionId": "f8b3c1d0-2a47-4e69-b5c8-70d9e3a12f46",
+      "title": "A digest you can trust at a glance",
+      "plans": [
+        {
+          "id": "5e428a11-9f63-4d70-8c25-a61b47f0d2e9",
+          "title": "Where the digest came from"
+        }
+      ]
+    }
+  ]
+}

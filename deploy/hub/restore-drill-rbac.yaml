@@ -1,0 +1,16 @@
+# The restore drill's RBAC (AFK-10812), apart from restore-drill.yaml and
+# restore-drill-aws.yaml so .afk/guardrails.yaml holds it alone.
+# restore-drill.sh applies it after either, in the drill's namespace.
+---
+# The ops manager's identity reads what it restores here (AFK-2708): its
+# kubectl reads no namespace but where a binding puts it, and this namespace
+# is made anew each run. Its sessionsKube policy lets it bind only this.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-session-ops-manager-read
+  namespace: afk-restore-drill
+  labels: { afk.dev-squad.com/drill: fence }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: afk-sessions-kube-read }
+subjects:
+  - { kind: ServiceAccount, name: afk-session-ops-manager, namespace: afk-sessions-kube }

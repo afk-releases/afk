@@ -1,0 +1,10 @@
+{{- /* What the cell agent in cell.yaml may do, apart from it so .afk/guardrails.yaml holds it alone (AFK-10812): the whole virtual cluster, which is the environment's alone. */}}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: afk-integration-cell-agent
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects:
+  - { kind: ServiceAccount, name: afk-cell-agent, namespace: {{ .Release.Namespace }} }

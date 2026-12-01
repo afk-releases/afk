@@ -1,0 +1,461 @@
+{{- if not .Values.down }}
+# afk's server (AFK-810). At two replicas (AFK-1066) one leads and the other
+# stands by: the leader holds the lease in afk-pg, serves every request and
+# runs every clock, and points the Service's one EndpointSlice at itself
+# (src/lib/leader.ts). Its live sessions, runner links and read caches live in
+# its process's memory, so the standby holds nothing until it takes over, as a
+# restarted server does. At one replica, as before: no lease, Recreate.
+# Two replicas share afk-home one of two ways (server.sharedHome.mode): `node`
+# keeps the ReadWriteOnce disk and both pods on its node, which costs nothing
+# and survives a pod's loss and a rolling update; `nfs` moves it to an Azure
+# Files share both nodes mount, which survives a node's loss too.
+{{- /* On EKS (AFK-2143) `nfs` is an EFS access point instead. */}}
+# AFK_HUB=1 (in the image) makes it a hub: no sessions, nothing that shells out
+# to a Mac's tools, and the front door its only way in (src/lib/hub.ts).
+{{- $replicas := int .Values.server.replicas }}
+{{- $shared := gt $replicas 1 }}
+{{- $mode := .Values.server.sharedHome.mode }}
+{{- if and $shared (not (has $mode (list "node" "nfs"))) }}{{ fail "server.sharedHome.mode is node or nfs" }}{{ end }}
+{{- $nfs := and $shared (eq $mode "nfs") }}
+{{- $onNode := and $shared (eq $mode "node") }}
+{{- if not $nfs }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: afk-home
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+  annotations:
+    # afk's git remote and its products' workspaces: never with the release.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.server.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.server.storage }}
+{{- else }}
+{{- if and .Values.server.sharedHome.createStorageClass (include "afk-hub.aws" .) }}
+# EFS on EKS (AFK-2143): ReadWriteMany, so both replicas mount afk-home. Each
+# claim is an access point of its own on the installation's file system,
+# reached over its mount targets in the cluster's own network, and every
+# file on it is uid and gid 1000's, as the pods run.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Values.server.sharedHome.storageClass }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+provisioner: efs.csi.aws.com
+parameters:
+  provisioningMode: efs-ap
+  fileSystemId: {{ required "aws.efsFileSystemId is required for server.sharedHome mode nfs" .Values.aws.efsFileSystemId | quote }}
+  directoryPerms: "700"
+  uid: "1000"
+  gid: "1000"
+  basePath: /afk-home
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+mountOptions: [tls]
+---
+{{- else if .Values.server.sharedHome.createStorageClass }}
+# Azure Files premium over NFS (AFK-1066): ReadWriteMany, so both replicas
+# mount afk-home. A private endpoint in the cluster's own network, so the
+# share is never on the internet. Root squash off, since the pods run as
+# 1000 and the share's root is made theirs on first mount.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Values.server.sharedHome.storageClass }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+provisioner: file.csi.azure.com
+parameters:
+  protocol: nfs
+  skuName: Premium_LRS
+  networkEndpointType: privateEndpoint
+  rootSquashType: NoRootSquash
+  mountPermissions: "0777"
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+mountOptions: [nconnect=4, noresvport, actimeo=30]
+---
+{{- end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Values.server.sharedHome.claim }}
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+  annotations:
+    # afk's git remote and its products' workspaces: never with the release.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: {{ .Values.server.sharedHome.storageClass }}
+  resources:
+    requests:
+      storage: {{ .Values.server.sharedHome.storage }}
+---
+# Who may be disrupted (AFK-1066): a drain or a node upgrade takes one replica
+# at a time, so the other is there to take over.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: afk-hub
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $replicas }}
+  {{- if $shared }}
+  # A new standby comes up before an old pod goes, so one is always there to
+  # take over; readiness is "leads, or stands by warm", never "leads" alone
+  # (src/lib/leader.ts, AFK-7701).
+  strategy:
+    type: RollingUpdate
+    {{- /* On one node each server asks its whole memory limit, so a third
+    beside the two wouldn't fit (AFK-6631): an old pod goes first, and the
+    other serves, taking the lease if the leader went. */}}
+    {{- if $onNode }}
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+    {{- else }}
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+    {{- end }}
+  {{- else }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      app: afk-hub
+  template:
+    metadata:
+      labels:
+        app: afk-hub
+        {{- include "afk-hub.labels" . | nindent 8 }}
+    spec:
+      {{- if $onNode }}
+      # Beside the other on the disk's node: a ReadWriteOnce disk mounts on
+      # one node, which every pod of this Deployment then shares.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: afk-hub
+      {{- else if $nfs }}
+      # On different nodes where there are two, so losing a node loses one.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: afk-hub
+      {{- end }}
+      serviceAccountName: afk-hub
+      priorityClassName: afk-platform
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # The two mounts that nest in the home disk (afk-hub.mounts) have the
+        # runtime make /data/secrets and /data/home/.afk as root, 0755, on a
+        # fresh disk, where uid 1000 can write nothing (AFK-5551). First, ahead
+        # of seed, which mounts them too: each such directory is renamed aside
+        # within its parent, never deleted, and made again as uid 1000's. It
+        # runs where neither mount is set too, since nothing else makes HOME,
+        # Claude Code's cwd on one-turn calls and Check (AFK-11350).
+        - name: home-dirs
+          image: {{ include "afk-hub.image" (list . .Values.image) }}
+          command:
+            - sh
+            - -ec
+            - |
+              stamp=$(date -u +%Y%m%dT%H%M%SZ)
+              aside() {
+                [ -e "$1" ] && [ ! -w "$1" ] || return 0
+                to="$(dirname "$1")/.root-made-$(basename "$1" | sed 's/^\.//')-$stamp"
+                mv "$1" "$to"
+                echo "home-dirs: $1 was not writable by uid $(id -u); renamed to $to"
+              }
+              aside /data/home
+              aside /data/secrets
+              aside /data/home/.afk
+              mkdir -p /data/home/.afk /data/secrets
+              {{- /* With two servers the lander's mount nests in /data/afk too (AFK-6719). */}}
+              {{- if $shared }}
+              aside /data/afk
+              mkdir -p /data/afk
+              {{- end }}
+          volumeMounts:
+            - { name: home, mountPath: /data }
+          securityContext: {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+        {{- if include "afk-hub.caBundle" . }}
+        # The system's roots and the installation's CA, as one bundle for git (AFK-3816).
+        - name: ca-bundle
+          image: {{ include "afk-hub.image" (list . .Values.image) }}
+          command: [sh, -c, 'cat /etc/ssl/certs/ca-certificates.crt /etc/afk-ca/ca.crt > /etc/afk-ca-bundle/bundle.crt']
+          volumeMounts:
+            - { name: ca, mountPath: /etc/afk-ca, readOnly: true }
+            - { name: ca-bundle, mountPath: /etc/afk-ca-bundle }
+          securityContext: {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+        {{- end }}
+        {{- if .Values.seedFixture }}
+        - name: seed
+          image: {{ include "afk-hub.image" (list . .Values.image) }}
+          command: [node, seed/hub-seed.mjs]
+          env: {{- include "afk-hub.env" . | nindent 12 }}
+          volumeMounts: {{- include "afk-hub.mounts" . | nindent 12 }}
+          securityContext: {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+        {{- end }}
+      containers:
+        - name: afk
+          image: {{ include "afk-hub.image" (list . .Values.image) }}
+          env:
+            {{- include "afk-hub.env" . | nindent 12 }}
+            # One JSON object per log line, for the cluster's log agent (AFK-2224).
+            - { name: AFK_LOG_FORMAT, value: json }
+            {{- with .Values.kubeContext }}
+            # Its own cluster's context, the one target context it mints deliverers' tokens on (AFK-2443).
+            - { name: AFK_KUBE_CONTEXT, value: {{ . | quote }} }
+            {{- end }}
+            {{- with .Values.azureReader }}{{ if .clientId }}
+            # Azure's reader (AFK-5537, templates/azure-reader.yaml), whose tokens it trades for azure_reads.
+            - { name: AFK_AZURE_READER_TENANT_ID, value: {{ required "azureReader.tenantId is required with its clientId" .tenantId | quote }} }
+            - { name: AFK_AZURE_READER_CLIENT_ID, value: {{ .clientId | quote }} }
+            - { name: AFK_AZURE_READER_SUBSCRIPTION_ID, value: {{ required "azureReader.subscriptionId is required with its clientId" .subscriptionId | quote }} }
+            - { name: AFK_AZURE_READER_ACCOUNT, value: {{ printf "%s/afk-azure-reader" $.Release.Namespace | quote }} }
+            {{- end }}{{ end }}
+            {{- with .Values.awsReader }}{{ if .roleArn }}
+            # AWS's spend reader (AFK-10846, templates/aws-reader.yaml), whose tokens it trades for aws_spend.
+            - { name: AFK_AWS_READER_ROLE_ARN, value: {{ .roleArn | quote }} }
+            - { name: AFK_AWS_READER_BUDGET, value: {{ required "awsReader.budget is required with its roleArn" .budget | quote }} }
+            - { name: AFK_AWS_READER_BILLING_VIEW_ARN, value: {{ required "awsReader.billingViewArn is required with its roleArn" .billingViewArn | quote }} }
+            - { name: AFK_AWS_READER_ACCOUNT, value: {{ printf "%s/afk-aws-reader" $.Release.Namespace | quote }} }
+            {{- end }}{{ end }}
+            {{- if $shared }}
+            # The lease (AFK-1066): which replica leads, and where it points
+            # the door once it does.
+            - { name: AFK_LEADER_LEASE, value: "1" }
+            - { name: AFK_LEADER_SLICE, value: afk-hub-leader }
+            # SIGTERM is the lease's to answer: it gives the lease up, then exits.
+            - { name: NEXT_MANUAL_SIG_HANDLE, value: "1" }
+            - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
+            # Written once this server leads or its standby is warm; readinessProbe tests it (AFK-7701).
+            - { name: AFK_READY_FILE, value: /tmp/afk-ready }
+            {{- end }}
+            # The node's own disk, read by a statfs of an emptyDir on it
+            # (AFK-6436), and which node that is.
+            - { name: AFK_NODE_DISK_PATH, value: /node-disk }
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+            # The home volume itself, afk-home or the shared home, read by a
+            # statfs of its mount (AFK-4669).
+            - { name: AFK_HOME_DISK_PATH, value: /data }
+          ports:
+            - { name: http, containerPort: 2350 }
+            - { name: designs, containerPort: 2354 }
+            # The side port (AFK-965): machines' websockets alone, a Mac's
+            # streams and a pod's simulator pipes, through the door's /ws.
+            - { name: side, containerPort: 2352 }
+            # The door's access log (AFK-4641): OTLP over gRPC from the
+            # door's pods alone (network-policy.yaml), no HTTPRoute's.
+            - { name: door-log, containerPort: {{ include "afk-hub.doorLogPort" . }} }
+          volumeMounts:
+            {{- include "afk-hub.mounts" . | nindent 12 }}
+            {{- if $shared }}
+            # The lander's clones on this pod's own disk, not the share.
+            - { name: lander, mountPath: /data/afk/lander }
+            {{- end }}
+            # Nothing is written here: a directory on the node's own
+            # filesystem in every shape, which /data/afk/lander is only with
+            # two servers, to read that disk by (AFK-6436).
+            - { name: node-disk, mountPath: /node-disk, readOnly: true }
+            # Its own service account's token, in this container alone: it
+            # asks cert-manager to sign cells' certificates (AFK-811).
+            - { name: kube-api, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+          securityContext: {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+          # TCP: every HTTP route is behind the sign-in gate, which a probe
+          # from the kubelet can't pass.
+          startupProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          {{- if $shared }}
+          # Ready once it leads, or once its standby's pre-warm has ended or
+          # passed 60 s (src/lib/ready-mark.ts, AFK-7701), so a rolling
+          # update stops the next old pod, often the leader, only once the
+          # new standby is warm. Readiness routes nothing here: the door
+          # reaches the leader through the slice it writes.
+          readinessProbe:
+            exec: { command: [test, -e, /tmp/afk-ready] }
+            periodSeconds: 2
+          {{- else }}
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 10
+          {{- end }}
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+          resources: {{- include "afk-hub.platformResources" (list . .Values.server.resources) | nindent 12 }}
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: {{ if $nfs }}{{ .Values.server.sharedHome.claim }}{{ else }}afk-home{{ end }}
+        {{- if $shared }}
+        - name: lander
+          emptyDir: { sizeLimit: {{ .Values.server.landerScratch }} }
+        {{- end }}
+        - name: node-disk
+          emptyDir: { sizeLimit: 1Mi }
+        - name: kube-api
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+        - name: pg
+          secret:
+            secretName: afk-pg-app
+            items:
+              - { key: password, path: password }
+        {{- if (.Values.postgres.history | default dict).enabled }}
+        # query_history's passwords (AFK-3925). Optional, so the board starts
+        # before External Secrets has minted them; query_history says so then.
+        {{- range $name := list "afk-pg-history" "afk-pg-history-client" }}
+        - name: {{ trimPrefix "afk-" $name }}
+          secret:
+            secretName: {{ $name }}
+            optional: true
+            items:
+              - { key: password, path: password }
+        {{- end }}
+        {{- end }}
+        {{- if .Values.internalTls.enabled }}
+        # The hub's internal CA's certificate (AFK-1063), which install.sh publishes.
+        - name: internal-ca
+          configMap: { name: afk-internal-ca }
+        {{- end }}
+        {{- with .Values.trust.caConfigMap }}
+        - name: ca
+          configMap:
+            name: {{ . }}
+            items: [{ key: ca.crt, path: ca.crt }]
+        {{- end }}
+        {{- if include "afk-hub.caBundle" . }}
+        - name: ca-bundle
+          emptyDir: { sizeLimit: 8Mi }
+        {{- end }}
+        {{- if .Values.server.githubAppSecret }}
+        # Never optional: the pod, the seed's step with it, waits until the
+        # Secret is there, which on EKS seed.secretsManager's ExternalSecret
+        # makes (AFK-2146), so afk's server finds the App at its first boot.
+        - name: github-app
+          secret:
+            secretName: {{ .Values.server.githubAppSecret }}
+        {{- end }}
+        {{- if .Values.server.claudeAccountsSecret }}
+        - name: accounts
+          secret:
+            secretName: {{ .Values.server.claudeAccountsSecret }}
+            {{- if ((.Values.seed | default dict).secretsManager | default dict).claudeAccounts }}
+            # Written from Secrets Manager (AFK-2146): the pod waits for the
+            # ExternalSecret's first sync, so the seed's keyed account and
+            # afk's first boot find their files.
+            optional: false
+            {{- else }}
+            # Its keys are the user's to put (deploy/hub/put-claude-account.sh):
+            # the hub starts before they have, with no accounts.
+            optional: true
+            {{- end }}
+        {{- end }}
+{{- range .Values.cells.wildcards }}
+---
+# A cell's wildcard (AFK-813): its environments' hosts and its Zot, issued
+# here because no cell writes DNS. afk's server hands it to that cell alone:
+# the one its cellId names, or, where the entry names only a domain
+# (AFK-7716), the one joined cell an Admin named that domain for at Add a
+# cell, so a cell joined anew needs no edit here.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "afk-hub.cellWildcard" . }}
+  labels: {{- include "afk-hub.labels" $ | nindent 4 }}
+spec:
+  secretName: {{ include "afk-hub.cellWildcard" . }}
+  dnsNames: ["*.{{ .domain }}"]
+  issuerRef: { kind: ClusterIssuer, name: {{ $.Values.cells.wildcardIssuer }} }
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: afk-hub
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  {{- if not $shared }}
+  selector:
+    app: afk-hub
+  {{- end }}
+  ports:
+    - { name: http, port: 2350, targetPort: http }
+    - { name: designs, port: 2354, targetPort: designs }
+    - { name: side, port: 2352, targetPort: side }
+    - { name: door-log, port: {{ include "afk-hub.doorLogPort" . }}, targetPort: door-log, appProtocol: kubernetes.io/h2c }
+{{- if $shared }}
+---
+# The Service's one EndpointSlice (AFK-1066): the leader's address alone,
+# which the leader writes on taking the lease and at each renewal
+# (src/lib/leader-slice.ts). The chart owns its ports and labels and never
+# declares its endpoints, which are the leader's alone, so a delivery's diff
+# and verify never read the leader's address as drift (AFK-1066).
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: afk-hub-leader
+  labels:
+    {{- include "afk-hub.labels" . | nindent 4 }}
+    kubernetes.io/service-name: afk-hub
+    endpointslice.kubernetes.io/managed-by: afk-hub-leader
+addressType: IPv4
+ports:
+  - { name: http, port: 2350, protocol: TCP }
+  - { name: designs, port: 2354, protocol: TCP }
+  - { name: side, port: 2352, protocol: TCP }
+  - { name: door-log, port: {{ include "afk-hub.doorLogPort" . }}, protocol: TCP, appProtocol: kubernetes.io/h2c }
+{{- end }}
+{{- end }}

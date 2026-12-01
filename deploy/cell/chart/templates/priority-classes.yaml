@@ -1,0 +1,131 @@
+{{- if not .Values.down }}
+{{/*
+Who goes first when a node runs short (AFK-2626): the cell's own parts,
+then its clients' environments and its BuildKit, which preempt nobody
+(AFK-6952), then the sessions a person waits on (AFK-4497), then other conversations,
+roles' and passes', then an incident's Do (AFK-3999), then a Do back for its Verify's verdict (AFK-6072),
+then landings, then Dos, those preempted more often first (AFK-7449). Cluster-wide, so named for the
+cell like the rest of its fence, at the same values in every cell, so cells
+and a hub (whose `afk-platform` is the cluster-base bundle's) share a
+cluster in any mix. A person's session preempts a Do first and a role only
+where no Do frees enough; a conversation and a landing preempt a Do; a Do,
+an incident's and a verdict's included, preempts nothing. A warm pod is made at the person's class, since only a
+start a person waits on claims one and a pod's class never changes. The
+agent names the person class only once it reads it here (rbac.yaml), so a
+hub release that reaches the cell before this fence starts every session.
+*/}}
+{{- if eq .Values.part "fence" }}
+{{- $cell := include "afk-cell.name" . }}
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ include "afk-cell.platformClass" . }}
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 1000000
+description: "afk's cell {{ $cell }}: its agent, Zot, egress gateway and resolver"
+---
+# A client's environments and the cell's BuildKit (AFK-6952): above every
+# session, so none evicts an environment or a build mid-build, but evicting
+# nobody, so each waits for room as before. The fence's environment policy
+# (admission.yaml) or the agent's placing webhook puts an environment's pods
+# in it, and the agent its BuildKit, once it reads it here (rbac.yaml).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-standing
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 30000
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: its clients' environments and its BuildKit, which no session evicts and which wait for room"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-person
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 20000
+description: "afk's cell {{ $cell }}: the sessions a person waits on, and their warm pods"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-conversation
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 10000
+description: "afk's cell {{ $cell }}: roles, passes and the conversations no person waits on"
+---
+# A Do on an open incident (AFK-3999), new or coming back: ranked above a
+# Do back for its verdict, so it takes freed room ahead of every Verify and
+# every other Do, but evicting nobody. The agent names it only once it reads
+# it here (rbac.yaml), and the verdict class until then.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-incident
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 7000
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: an incident's Do, which waits for room rather than take it"
+---
+# A Do back for its change Verify's verdict (AFK-6072): ranked above a
+# landing, so it takes the room its round's pod frees ahead of other todos'
+# Verifies and checks, but evicting nobody. The agent names it only once it
+# reads it here (rbac.yaml), and a Do's class until then.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-verdict
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 6000
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: a Do back for its Verify's verdict, which waits for room rather than take it"
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-landing
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 5000
+description: "afk's cell {{ $cell }}: lander checks, Verify and builds"
+{{- if include "afk-cell.sharedPool" . }}
+---
+# A check's pod on a pool shared with sessions (AFK-5532): ranked as a
+# landing, so it goes before a Do once room frees, but evicting nobody,
+# until the agent makes it again in the landing class after its wait.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-check
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 5000
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: lander checks waiting for room on the pool they share with sessions"
+{{- end }}
+{{- range $tier := list 1 2 3 }}
+---
+# A Do back after its session's preemptions (AFK-7449), one tier per
+# preemption up to the third: the scheduler takes its victims from the
+# lowest class first, so from the Dos preempted fewest times, never the one
+# just back. Evicting nobody, and under a landing. The agent names a tier
+# only once it reads it here (rbac.yaml), and a Do's class until then.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-do-back-{{ $tier }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+value: {{ add 1000 (mul 100 $tier) }}
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: Dos preempted {{ if eq $tier 1 }}once{{ else if eq $tier 3 }}3 times or more{{ else }}{{ $tier }} times{{ end }}, which wait for room rather than take it"
+{{- end }}
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: afk-cell-{{ $cell }}-do
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+value: 1000
+preemptionPolicy: Never
+description: "afk's cell {{ $cell }}: Dos, which wait for room rather than take it"
+{{- end }}
+{{- end }}

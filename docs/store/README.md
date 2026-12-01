@@ -436,6 +436,10 @@ installation, are left out.
 - [Providers: Kiro accounts](architecture/providers/providers-the-floor-afks-accounts-at-a-glance-and-an-api-key/providers-kiro-accounts.md)
 - [Providers: what a spawn on each is given, and scripted accounts](architecture/providers/providers-the-floor-afks-accounts-at-a-glance-and-an-api-key/providers-what-a-spawn-on-each-is-given-and-scripted-accounts.md)
 
+## architecture/releasing-afk
+
+- [What a build of afk carries](architecture/releasing-afk/what-a-build-of-afk-carries.md)
+
 ## architecture/sessions
 
 - [Auto memory](architecture/sessions/auto-memory.md)

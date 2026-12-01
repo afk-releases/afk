@@ -357,13 +357,15 @@ by what it applies to, its core's headings and each part with its globs, and
 the session reads the core and each part its change touches by `section`. One
 with no shape is listed by id, and by its headings where it is too long to
 read whole. No line states a size. A change Verify gets the rules themselves
-instead: its first message (`verifyTask`, from `briefOf`) quotes, word for word
-in a fence from the store as the round starts, each shaped policy's core and the
+instead: its first message (`verifyTask`, from `briefOf`) quotes, in a fence
+from the store as the round starts, each shaped policy's core and the
 parts the branch's paths touch in the round's repo (`verifyRulesBlock`), names
 the parts it doesn't quote by heading alone, says where a policy doesn't apply
 at all, and quotes every part where the paths couldn't be read. From the `hub`
 delivery that carried AFK-11679's change at 08:12 UTC on 30 Nov 2026, a quoted part's `Applies to:` line
-gives way to the globs this branch's paths matched (`quotedPart`), and a
+gives way to the globs this branch's paths matched (`quotedPart`); from the
+`hub` delivery that carries AFK-12682's change, no `Applies to:` line is
+quoted at all, and `quotedPart` is gone. A
 part's line may take another part's globs by naming it, `part "<heading>"`
 outside backticks, resolved in `policyShape` once every part is read and
 listed in the briefing as "the paths of part …"; a name no part's heading has
@@ -378,7 +380,18 @@ with its statement, a blockquote first under its heading, is quoted as its
 heading and statement alone, and the policy's quote then carries a line
 saying a rule is read whole with `read_doc` by its number or name as
 `section` (AFK-6731). A rule with none, and a section's text above its first
-rule, are quoted word for word. A statement is one sentence of what the rule
+rule, are quoted word for word. From the `hub` delivery that carries
+AFK-12682's change, a Verify is quoted of each section only its heading, its
+record line (the first line starting `Record:` above its first rule), and
+each rule's heading with its statement under it, or with "(No statement yet:
+read it whole with read_doc.)" where it has none (`rulesIn`, `NO_STATEMENT`);
+a section's prose and every rule's body are left out, and one line under each
+policy (`readWholeLine`) says any section or rule is read in full with
+`read_doc`. A section with no rule heading at all, such as a starter text's
+numbered list adopted as it stands, is quoted whole but for its `Applies to:`
+line, so its rules still reach a Verify until AFK-12739 gives them headings.
+The tests in `policies.test.ts` read the quoted block line by line and fail
+on any line of another kind. A statement is one sentence of what the rule
 requires, its why and the rest in the rule's body (AFK-9071): `edit_doc` and
 `update_doc` warn, in `evidenceWarning`, where a write to a policy leaves a
 statement longer than one sentence and longer than it was (`statementsLengthened`
@@ -386,6 +399,13 @@ in `rule-text.ts`). `read_rule_use` lists the rules with no statement as
 `unstated`, and each owner's pass gives each one; it gives each statement's
 `statementLength`, `statementGrew` and `sentences`, and lists those of more
 than one sentence as `longStatements`, which each owner's pass cuts to one.
+From the `hub` delivery that carries AFK-12682's change, it also gives each
+section's `proseLength` (its text between its heading and its first rule, its
+`Applies to:` and `Record:` lines left out, `proseLength` in `policies.ts`)
+and `proseGrew`, and lists each section with no rule heading as `ruleless`;
+the owners' words (`ruleTextHolds`, `ruleUseStep`) and both pass skills say a
+requirement belongs in a rule with its statement, never in a section's prose,
+which no Verify is quoted, and each pass moves one found there into a rule.
 
 **Sessions that file see the epics they could join** (AFK-1317).
 `assembleProductContext` takes `{ epics }`, and with it lists under

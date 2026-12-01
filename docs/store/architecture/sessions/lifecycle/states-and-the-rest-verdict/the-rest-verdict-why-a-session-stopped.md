@@ -559,7 +559,12 @@ read-only, cannot write a row by driving the same function.
   `noteAheadAtPark` (`park-ahead.ts`), each branch under `s/<ref>/` whose
   tip main lacks (`workOffMain`, as `close_todo` reads it) and the newest
   version of each document the todo's sessions wrote since its newest
-  landing (`listTodoVersions`). Where either is there, the event carries
+  landing (`listTodoVersions`). From the `hub` delivery that carries
+  AFK-12716's change, a document counts only where that newest version is
+  of one the lander's export carries: owned by a product and not a role,
+  and kept by `exportedSelection`'s default set (no record, nothing in
+  `LEFT_OUT`), so a todo's attached records, such as a replay's, park
+  nothing. Where either is there, the event carries
   them as `ahead` (`ParkedAhead`, at most `PARKED_AHEAD_DOCS` documents
   named), and a dated line goes on the todo: "**Parked by afk** … with
   work ahead of main: …", naming the branches with their tips and the

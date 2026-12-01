@@ -5961,10 +5961,7 @@ export class Agent {
     if (read === "agent-log") {
       const pods = (await this.kube.list(`/api/v1/namespaces/${this.cfg.namespace}/pods?labelSelector=${encodeURIComponent("app=afk-cell-agent")}`)).filter((p) => !pod || p.metadata?.name === pod);
       if (pod && pods.length === 0) throw new Error(`${pod} is not one of this cell's agent pods`);
-      // A pod whose agent the kubelet restarted keeps the instance before this one's log, where an OOM kill's lead-up is (AFK-12618).
-      const restarted = (p: Record<string, any>) => (p.status?.containerStatuses ?? []).some((c: Record<string, any>) => c?.name === "agent" && Number(c.restartCount) > 0);
-      const read = await Promise.all(pods.flatMap((p) => [logs(this.cfg.namespace, p, ["agent"]), ...(restarted(p) ? [logs(this.cfg.namespace, p, ["agent"], true)] : [])]));
-      const lines = newest(read.flat());
+      const lines = newest((await agentLogReads(pods, (p, previous) => logs(this.cfg.namespace, p, ["agent"], previous))).flat());
       return { lines, namespaces: [this.cfg.namespace], masked, errors, cut, scanFull };
     }
     if (read === "pod-log") {
@@ -11507,6 +11504,16 @@ export function agentPodOf(pod: Record<string, any>, name: string, startedAt: nu
   };
 }
 
+/**
+ * Each agent pod's log, as `read` reads one, and, where the kubelet has
+ * restarted its agent, the log of the instance before this one too, where an
+ * OOM kill's lead-up is (AFK-12618).
+ */
+export function agentLogReads<T>(pods: Record<string, any>[], read: (pod: Record<string, any>, previous: boolean) => Promise<T[]>): Promise<T[][]> {
+  const restarted = (p: Record<string, any>) => (p.status?.containerStatuses ?? []).some((c: Record<string, any>) => c?.name === "agent" && Number(c.restartCount) > 0);
+  return Promise.all(pods.flatMap((p) => [read(p, false), ...(restarted(p) ? [read(p, true)] : [])]));
+}
+
 /** How often the agent reads its own memory (AFK-12618): often enough to see a push that fills it within a minute. */
 export const OWN_MEMORY_MS = 2_000;
 /** How many minutes of its own peaks it keeps and says: a release build's bound, and its wait for BuildKit. */
@@ -11521,7 +11528,8 @@ export const OWN_MEMORY_MINUTES = 180;
 export function workingSetOf(current: string, stat: string): number | null {
   const held = Number(current.trim());
   const inactive = /^inactive_file (\d+)$/m.exec(stat);
-  if (!Number.isSafeInteger(held) || held < 0 || !inactive) return null;
+  if (!inactive) return null;
+  if (!(Number.isSafeInteger(held) && held >= 0)) return null;
   return Math.max(0, held - Number(inactive[1]));
 }
 

@@ -7,7 +7,7 @@ import type { QualityTargets, TargetsReading } from "../quality-targets";
 import { judged, MIN_FOR_TARGET, percentile, type RouteCondition } from "../route-judge";
 import type { PlaceProbeRow } from "../store/place-readings";
 import type { Resoak } from "../store/resoaks";
-import type { SoakEvent } from "../store/soak-events";
+import type { SoakBuildReport, SoakEvent } from "../store/soak-events";
 import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
 import { floorAside, outsideWindows, readingsAside, type SetAside } from "./soak-windows";
 import type { Round } from "./rounds";
@@ -258,9 +258,7 @@ export async function soakEvidence(q: SoakInput, world: SoakWorld): Promise<Evid
     const said = r.runs.filter((e) => (e[k] ?? 0) > 0).map((e) => `after round ${e.round}: ${e[k]}`);
     out.push(item(`soak:${k}`, n === 0 ? `${word}: none on ${where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}` : `${word}: ${n} on ${where}`, n === 0, said));
   }
-  const proof = proofItem(passedLoads, where);
-  if (proof) out.push(proof);
-  if (line.build) out.push(buildItem(passedLoads, where, await world.trainAgentLimit(product)));
+  out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(line, passedLoads, where, () => world.trainAgentLimit(product))));
   return out;
 }
 
@@ -285,18 +283,35 @@ const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
 export function buildItem(passedLoads: SoakEvent[], where: string, trainLimit: number | null): EvidenceItem {
   const run = passedLoads.filter((e) => e.build).at(-1);
   if (!run?.build) return item("soak:build", `build: no load run on ${where} has reported its build of the release yet: its values name no soakBuild product, or no load has run since it built`, false);
-  const { state, limitBytes, peakMib } = run.build;
-  const read = [`after round ${run.round}: build ${state}${limitBytes === null ? "" : `, its agent's limit ${mib(limitBytes)}`}${peakMib === null ? "" : `, its peak ${peakMib} MiB`}`];
-  if (state === "failed") return item("soak:build", `build: the release build on ${where} failed, or its cell's agent restarted across it`, false, read);
-  if (state === "running") return item("soak:build", `build: the release build on ${where} is under way: its end to go`, false, read);
-  if (state === "unrun") return item("soak:build", `build: staging kept the release build on ${where} from running, so nothing has proved the candidate's cell agent; the ops manager is told`, false, read);
-  if (limitBytes === null) return item("soak:build", `build: the release built on ${where}, but its agent's memory limit at the build's start and end is unsaid, so it isn't held to the train's`, false, read);
-  if (trainLimit === null) return item("soak:build", `build: the release built on ${where} under a ${mib(limitBytes)} agent, but the agent in the cell the release train builds in hasn't said its limit to this hub in the last 30 minutes, so it can't be held to it`, false, read);
-  if (limitBytes > trainLimit) return item("soak:build", `build: the release built on ${where} under a ${mib(limitBytes)} agent, more than the ${mib(trainLimit)} the train's cell gives its agent, so it proves nothing at that limit`, false, read);
-  if (peakMib === null) return item("soak:build", `build: the release built on ${where}, but its agent's peak across it is unsaid, so how near it came to the limit isn't known`, false, read);
-  const line = Math.floor((BUILD_PEAK_SHARE * trainLimit) / 2 ** 20);
-  if (peakMib > line) return item("soak:build", `build: the release built on ${where}, but its agent peaked at ${peakMib} MiB, past three quarters of the ${mib(trainLimit)} the train's cell gives its agent (${line} MiB)`, false, read);
-  return item("soak:build", `build: the release built on ${where} under the candidate's cell agent, its limit ${mib(limitBytes)} within the train's ${mib(trainLimit)}, peaking at ${peakMib} MiB`, true, read);
+  const b = run.build;
+  const read = [`after round ${run.round}: build ${b.state}${b.limitBytes === null ? "" : `, its agent's limit ${mib(b.limitBytes)}`}${b.peakMib === null ? "" : `, its peak ${b.peakMib} MiB`}`];
+  const held = buildHold(b, where, trainLimit);
+  return held ? item("soak:build", `build: ${held}`, false, read) : item("soak:build", `build: the release built on ${where} under the candidate's cell agent, its limit ${mib(b.limitBytes!)} within the train's ${mib(trainLimit!)}, peaking at ${b.peakMib} MiB`, true, read);
+}
+
+/** The `soak:build` line, where the soak line names `build`; none otherwise, and the train's agent unread. */
+async function buildLines(line: SoakLine, passedLoads: SoakEvent[], where: string, trainLimit: () => Promise<number | null>): Promise<EvidenceItem[]> {
+  return line.build ? [buildItem(passedLoads, where, await trainLimit())] : [];
+}
+
+/**
+ * Why a reported build holds `soak:build`, the first that applies, in order;
+ * null where it is met. Each test runs only once those before it have
+ * passed over, so it reads its figures as said.
+ */
+function buildHold(b: SoakBuildReport, where: string, trainLimit: number | null): string | null {
+  const line = () => Math.floor((BUILD_PEAK_SHARE * trainLimit!) / 2 ** 20);
+  const holds: [() => boolean, () => string][] = [
+    [() => b.state === "failed", () => `the release build on ${where} failed, or its cell's agent restarted across it`],
+    [() => b.state === "running", () => `the release build on ${where} is under way: its end to go`],
+    [() => b.state === "unrun", () => `staging kept the release build on ${where} from running, so nothing has proved the candidate's cell agent; the ops manager is told`],
+    [() => b.limitBytes === null, () => `the release built on ${where}, but its agent's memory limit at the build's start and end is unsaid, so it isn't held to the train's`],
+    [() => trainLimit === null, () => `the release built on ${where} under a ${mib(b.limitBytes!)} agent, but the agent in the cell the release train builds in hasn't said its limit to this hub in the last 30 minutes, so it can't be held to it`],
+    [() => b.limitBytes! > trainLimit!, () => `the release built on ${where} under a ${mib(b.limitBytes!)} agent, more than the ${mib(trainLimit!)} the train's cell gives its agent, so it proves nothing at that limit`],
+    [() => b.peakMib === null, () => `the release built on ${where}, but its agent's peak across it is unsaid, so how near it came to the limit isn't known`],
+    [() => b.peakMib! > line(), () => `the release built on ${where}, but its agent peaked at ${b.peakMib} MiB, past three quarters of the ${mib(trainLimit!)} the train's cell gives its agent (${line()} MiB)`],
+  ];
+  return holds.find(([applies]) => applies())?.[1]() ?? null;
 }
 
 /** The newest load run that reported a proof of the candidate, where one has: what its soak's proof line, and staging's hold, read (AFK-5519, AFK-10322). */

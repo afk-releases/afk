@@ -158,18 +158,34 @@ export type BuildVerdict = { state: "passed" | "failed"; why: string | null } | 
  * reads as staging's, is built again.
  */
 export function judgeTry(end: BuildEnd, before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict {
-  const seen = podSeen(after);
-  if (seen && seen.pod === before.pod && seen.restarts > before.restarts) {
-    const last = after?.lastEnd;
-    const how = [last?.reason, last?.exitCode !== null && last?.exitCode !== undefined ? `exit ${last.exitCode}` : null].filter(Boolean).join(", ");
-    const n = seen.restarts - before.restarts;
-    return { state: "failed", why: `the cell's agent restarted ${n} time${n === 1 ? "" : "s"} across the build${how ? `, its last end ${how}` : ""}` };
-  }
-  if (seen && seen.pod !== before.pod) return { again: `the cell's agent pod was replaced under it (${before.pod} to ${seen.pod}), by a fence delivery or a self-upgrade` };
+  const byPod = podVerdict(before, after);
+  if (byPod) return byPod;
   if (end.ok) return { state: "passed", why: null };
-  if (end.lost) return { again: `the build was lost with the agent's pod unchanged: ${cleanBuildWhy(end.message)}` };
-  if (STAGING_FAULT.test(end.message)) return { again: `staging's own disk or reach: ${cleanBuildWhy(end.message)}` };
-  return { state: "failed", why: cleanBuildWhy(end.message) };
+  return failureVerdict(end.lost, end.message);
+}
+
+/** How the agent ended last, as words: `OOMKilled, exit 137`; empty where its pod didn't say. */
+function endWords(last: CellAgentPod["lastEnd"] | undefined): string {
+  const exit = typeof last?.exitCode === "number" ? `exit ${last.exitCode}` : null;
+  return [last?.reason, exit].filter(Boolean).join(", ");
+}
+
+/** What the agent's pod after a try says of it, whatever the build answered: a rise in its restarts on the same pod fails it, a pod replaced under it builds it again; null where the pod says neither. */
+function podVerdict(before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict | null {
+  const seen = podSeen(after);
+  if (!seen) return null;
+  if (seen.pod !== before.pod) return { again: `the cell's agent pod was replaced under it (${before.pod} to ${seen.pod}), by a fence delivery or a self-upgrade` };
+  const n = seen.restarts - before.restarts;
+  if (n <= 0) return null;
+  const how = endWords(after?.lastEnd);
+  return { state: "failed", why: `the cell's agent restarted ${n} time${n === 1 ? "" : "s"} across the build${how ? `, its last end ${how}` : ""}` };
+}
+
+/** A failed try with the agent's pod unchanged: built again where the hub lost it or staging's own fault failed it, else the candidate's. */
+function failureVerdict(lost: boolean, message: string): BuildVerdict {
+  if (lost) return { again: `the build was lost with the agent's pod unchanged: ${cleanBuildWhy(message)}` };
+  if (STAGING_FAULT.test(message)) return { again: `staging's own disk or reach: ${cleanBuildWhy(message)}` };
+  return { state: "failed", why: cleanBuildWhy(message) };
 }
 
 /** The build's next state after a try's verdict. Pure, for the suite. */
@@ -181,8 +197,8 @@ export function afterTry(build: SoakBuild, verdict: BuildVerdict, at: Date): Soa
 }
 
 /** A fresh build of a commit, waiting for a quiet board. */
-export function freshBuild(commit: string, at = new Date()): SoakBuild {
-  return { commit, state: "waiting", why: null, tries: 0, since: at.toISOString(), startedAt: null, endedAt: null, pod: null, limitBytes: null, endLimitBytes: null, peakBytes: null };
+export function freshBuild(product: string, commit: string, at = new Date()): SoakBuild {
+  return { product, commit, state: "waiting", why: null, tries: 0, since: at.toISOString(), startedAt: null, endedAt: null, pod: null, limitBytes: null, endLimitBytes: null, peakBytes: null };
 }
 
 /** A build that has waited past {@link START_BY_MS} to start a try, standing unrun; null where it may wait on. Pure, for the suite. */
@@ -275,28 +291,26 @@ const platformWorld: SoakBuildWorld = {
 
 /** The agent's pod from its first hello after `endedAt`, or the newest heard where none comes within {@link HELLO_WAIT_MS}. */
 async function podAfter(world: SoakBuildWorld, cellId: string, endedAt: number): Promise<CellAgentPod | null> {
-  for (let waited = 0; ; waited += 30_000) {
-    const said = world.podOf(cellId);
-    if (!said || said.at >= endedAt || waited >= HELLO_WAIT_MS) return said?.record ?? null;
+  let said = world.podOf(cellId);
+  for (let waited = 0; said && said.at < endedAt; waited += 30_000) {
+    if (waited >= HELLO_WAIT_MS) break;
     await world.sleep(30_000);
+    said = world.podOf(cellId);
   }
+  return said?.record ?? null;
 }
 
-/** One try: the build asked of the cell, judged on the agent's pod once it next says hello, and kept. */
-async function buildOnce(world: SoakBuildWorld, slug: string, build: SoakBuild, adopt: boolean): Promise<void> {
+/** The cell's `release` build of the source, for linux/arm64 alone: how it ended. */
+async function tryBuild(world: SoakBuildWorld, served: { cellId: string; clientId: string }, build: SoakBuild, adopt: boolean): Promise<BuildEnd> {
   const { releaseImages, checkStamp } = await import("./cells/release");
-  const served = await world.cellOf(slug);
-  if (!served) throw new Error(`${slug} is served by no cell`);
-  const { cellId, clientId } = served;
-  let end: BuildEnd;
   try {
     const { gitDir, tree, chartYaml } = await world.source();
     const image = agentImageOf(chartYaml);
     const images = releaseImages(build.commit).map((i) => ({ ...i, platforms: SOAK_PLATFORMS }));
     // Pushed under release/ at the commit's tag, and kept by none: the cell's Zot prunes it as any untagged build.
-    const r = await world.build(cellId, {
-      clientId,
-      product: slug,
+    const r = await world.build(served.cellId, {
+      clientId: served.clientId,
+      product: build.product,
       purpose: "release",
       sha: build.commit,
       gitDir,
@@ -305,26 +319,55 @@ async function buildOnce(world: SoakBuildWorld, slug: string, build: SoakBuild, 
       chart: { path: CHART_PATH, files: [], ...(image ? { image } : {}) },
       ...(adopt ? { adopt: true } : {}),
     });
-    if (r.lost) end = { ok: false, lost: true, message: r.lost };
-    else {
-      const missing = images.map((i) => i.name).filter((n) => !r.images[n]?.digest);
-      if (missing.length > 0 || !r.chart) throw new Error(`the cell built no ${[...missing, ...(r.chart ? [] : ["chart"])].join(", ")}`);
-      checkStamp(r.chart, image, build.commit, r.images, "");
-      end = { ok: true };
-    }
+    if (r.lost) return { ok: false, lost: true, message: r.lost };
+    const missing = images.map((i) => i.name).filter((n) => !r.images[n]?.digest);
+    if (missing.length > 0 || !r.chart) throw new Error(`the cell built no ${[...missing, ...(r.chart ? [] : ["chart"])].join(", ")}`);
+    checkStamp(r.chart, image, build.commit, r.images, "");
+    return { ok: true };
   } catch (e) {
-    end = { ok: false, lost: isLostTask(e), message: (e as Error).message };
+    return { ok: false, lost: isLostTask(e), message: (e as Error).message };
   }
+}
+
+/** One try: the build asked of the cell, judged on the agent's pod once it next says hello, and kept. */
+async function buildOnce(world: SoakBuildWorld, build: SoakBuild, adopt: boolean): Promise<void> {
+  const served = await world.cellOf(build.product);
+  if (!served) throw new Error(`${build.product} is served by no cell`);
+  const end = await tryBuild(world, served, build, adopt);
   const endedAt = new Date();
-  const after = await podAfter(world, cellId, endedAt.getTime());
-  const same = !!after && after.pod === build.pod!.pod;
-  const read = { endLimitBytes: same ? after!.limitBytes : null, peakBytes: same ? peakAcross(after!.peaks, build.startedAt!, endedAt.toISOString()) : null };
+  const after = await podAfter(world, served.cellId, endedAt.getTime());
+  const same = after?.pod === build.pod!.pod ? after : null;
+  const read = { endLimitBytes: same?.limitBytes ?? null, peakBytes: same ? peakAcross(same.peaks, build.startedAt!, endedAt.toISOString()) : null };
   const next = { ...afterTry(build, judgeTry(end, build.pod!, after), endedAt), ...read };
   await keep(next);
   log.info("soak-build", `afk ${build.commit.slice(0, 7)}'s build in its cell: ${next.state}${next.why ? `: ${next.why}` : ""}`);
 }
 
 const WAIT_QUIET = "waiting for no session to be mid-turn on the board";
+
+const JUDGED = new Set<SoakBuild["state"]>(["passed", "failed", "unrun"]);
+
+/** The kept build of `commit`, or a fresh one, kept. */
+async function buildOf(slug: string, commit: string, at: Date): Promise<SoakBuild> {
+  const kept = await readBuild();
+  if (kept && sameCommit(kept.commit, commit)) return kept;
+  const fresh = freshBuild(slug, commit, at);
+  await keep(fresh);
+  return fresh;
+}
+
+/** A new try of a waiting build, or why it waits on: a busy board, no cell, an agent unsaid, or not yet the candidate's. */
+async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | string> {
+  if ((await world.busy()) > 0) return WAIT_QUIET;
+  const served = await world.cellOf(build.product);
+  if (!served) return `waiting for a cell to serve ${build.product}`;
+  const record = world.podOf(served.cellId)?.record ?? null;
+  const pod = podSeen(record);
+  if (!pod) return "waiting for the cell's agent to say its pod";
+  const under = notYetUnder(record!, await world.chartOf(served.cellId), at);
+  if (under) return under;
+  return { ...build, state: "building", why: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod, limitBytes: record!.limitBytes, endLimitBytes: null, peakBytes: null };
+}
 
 /**
  * One step: start a try where the build waits, the board is quiet and the
@@ -334,12 +377,8 @@ const WAIT_QUIET = "waiting for no session to be mid-turn on the board";
  * for the suite.
  */
 export async function step(slug: string, commit: string, world: SoakBuildWorld = platformWorld, at = new Date()): Promise<{ state: "done" | "waiting"; settled?: Promise<void> }> {
-  let build = await readBuild();
-  if (!build || !sameCommit(build.commit, commit)) {
-    build = freshBuild(commit, at);
-    await keep(build);
-  }
-  if (build.state === "passed" || build.state === "failed" || build.state === "unrun") return { state: "done" };
+  const build = await buildOf(slug, commit, at);
+  if (JUDGED.has(build.state)) return { state: "done" };
   if (g.__afkSoakBuild) return { state: "waiting" };
   const late = startedTooLate(build, at);
   if (late) {
@@ -347,27 +386,18 @@ export async function step(slug: string, commit: string, world: SoakBuildWorld =
     log.warn("soak-build", `afk ${commit.slice(0, 7)}'s build stands unrun: ${late.why}`);
     return { state: "done" };
   }
-  const waiting = async (why: string) => {
-    if (build!.why !== why) await keep({ ...build!, why });
-    return { state: "waiting" as const };
-  };
   // A previous lifetime's try: asked again with `adopt`, so the agent joins the build it still runs, or answers lost.
   const adopt = build.state === "building";
-  if (!adopt) {
-    if ((await world.busy()) > 0) return await waiting(WAIT_QUIET);
-    const served = await world.cellOf(slug);
-    if (!served) return await waiting(`waiting for a cell to serve ${slug}`);
-    const record = world.podOf(served.cellId)?.record ?? null;
-    const pod = podSeen(record);
-    if (!pod) return await waiting("waiting for the cell's agent to say its pod");
-    const under = notYetUnder(record!, await world.chartOf(served.cellId), at);
-    if (under) return await waiting(under);
-    build = { ...build, state: "building", why: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod, limitBytes: record!.limitBytes, endLimitBytes: null, peakBytes: null };
-    await keep(build);
-    log.info("soak-build", `building afk ${commit.slice(0, 7)}'s release in its cell, try ${build.tries}`);
+  const started = adopt ? build : await startTry(world, build, at);
+  if (typeof started === "string") {
+    if (build.why !== started) await keep({ ...build, why: started });
+    return { state: "waiting" };
   }
-  const started = build;
-  const settled = buildOnce(world, slug, started, adopt)
+  if (!adopt) {
+    await keep(started);
+    log.info("soak-build", `building afk ${commit.slice(0, 7)}'s release in its cell, try ${started.tries}`);
+  }
+  const settled = buildOnce(world, started, adopt)
     .catch(async (e) => {
       log.warn("soak-build", `afk ${commit.slice(0, 7)}'s build couldn't be asked: ${(e as Error).message}`);
       await keep(afterTry(started, { again: cleanBuildWhy((e as Error).message) }, new Date())).catch(() => {});

@@ -1089,6 +1089,8 @@ export interface SoakBuildPod {
  * the hub image carries, under the cell agent the candidate brought.
  */
 export interface SoakBuild {
+  /** The fixture product whose cell builds it (`AFK_SOAK_BUILD`). */
+  product: string;
   commit: string;
   /**
    * `waiting` for a quiet board, `building`, `passed`, `failed` where the

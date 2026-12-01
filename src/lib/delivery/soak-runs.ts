@@ -306,7 +306,7 @@ export async function runLoadEvent(product: Product, ask: LoadAsk, event: SoakEv
     // The proof's key near its month's limit, where the place said (AFK-11646).
     await tellProofSpend(product, event.target, report.proofSpend);
     // A build staging itself kept from running, where the place said (AFK-12618).
-    await tellBuildUnrun(product, event.target, event.version, report.build);
+    await tellBuildUnrun(product, { target: event.target, version: event.version }, report.build);
   } catch (e) {
     await said(`afk couldn't run it: ${(e as Error).message}`)
       .then((error) => endSoakEvent(event.id, { state: "failed", error }))

@@ -139,11 +139,6 @@ export function readLoadReport(output: string): LoadReport {
   const out: LoadReport = { load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
   let cause: LoadProofCause | null = null;
   for (const line of output.split("\n")) {
-    const b = BUILD.exec(line);
-    if (b) {
-      out.build = { state: b[1] as LoadProofState, limitBytes: b[2] ? Number(b[2]) : null, peakMib: b[3] ? Number(b[3]) : null };
-      continue;
-    }
     const p = PROOF.exec(line);
     if (p) {
       out.proof = { state: p[1] as LoadProofState, todo: p[2] ?? null, cause: null };
@@ -163,7 +158,14 @@ export function readLoadReport(output: string): LoadReport {
     else out.stalls = n;
   }
   if (out.proof?.state === "unrun") out.proof.cause = cause;
-  return { ...out, proofSpend: proofSpendOf(output) };
+  return { ...out, proofSpend: proofSpendOf(output), build: buildOf(output) };
+}
+
+/** The last `build` line a run printed (AFK-12618), or null. */
+function buildOf(output: string): LoadBuild | null {
+  const b = output.split("\n").map((line) => BUILD.exec(line)).filter((m) => m !== null).at(-1);
+  if (!b) return null;
+  return { state: b[1] as LoadProofState, limitBytes: b[2] ? Number(b[2]) : null, peakMib: b[3] ? Number(b[3]) : null };
 }
 
 /** The last `proof-spend` line a run printed (AFK-11646), or null. */

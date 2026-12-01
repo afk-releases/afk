@@ -21,7 +21,7 @@ import { soakBuildUnrunOpsTask } from "../wakes";
 export const buildToldKey = (target: string) => `soak_build_unrun_told:${target}`;
 
 /** Tell the ops manager once of a build that couldn't run, where a load run on `target` reported one. Never throws. */
-export async function tellBuildUnrun(product: Product, target: string, version: string, build: LoadBuild | null, { tell = tellOpsManager }: { tell?: OpsTell } = {}): Promise<void> {
+export async function tellBuildUnrun(product: Product, { target, version }: { target: string; version: string }, build: LoadBuild | null, { tell = tellOpsManager }: { tell?: OpsTell } = {}): Promise<void> {
   try {
     if (build?.state !== "unrun" || !product.rolesOn.includes("ops_manager")) return;
     const before = await getSetting(buildToldKey(target));

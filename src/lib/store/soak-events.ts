@@ -82,6 +82,14 @@ const STATES = new Set<string>(["running", "passed", "lost"]);
 /** A row's state: one a later release writes reads as failed, never as a pass. */
 const stateOf = (state: string): SoakEventState => (STATES.has(state) ? (state as SoakEventState) : "failed");
 
+const BUILD_STATES = new Set<string | null>(["passed", "failed", "running", "unrun"]);
+
+/** A row's build, as a load run reported it (AFK-12618); null where it printed none, or a word a later release writes. */
+const buildOf = (r: Row): SoakBuildReport | null => (BUILD_STATES.has(r.build) ? { state: r.build as SoakBuildReport["state"], limitBytes: num(r.build_limit_bytes), peakMib: num(r.build_peak_mib) } : null);
+
+/** A passed end's build, as its three columns. */
+const buildColumns = (b: SoakBuildReport | null | undefined) => [b?.state ?? null, b?.limitBytes ?? null, b?.peakMib ?? null];
+
 const toEvent = (r: Row): SoakEvent => ({
   id: r.id,
   productId: r.product_id,
@@ -98,7 +106,7 @@ const toEvent = (r: Row): SoakEvent => ({
     r.proof === "passed" || r.proof === "failed" || r.proof === "running" || r.proof === "unrun"
       ? { state: r.proof, todo: r.proof_todo, cause: r.proof === "unrun" && (r.proof_cause === "spent" || r.proof_cause === "cap") ? r.proof_cause : null }
       : null,
-  build: r.build === "passed" || r.build === "failed" || r.build === "running" || r.build === "unrun" ? { state: r.build, limitBytes: num(r.build_limit_bytes), peakMib: num(r.build_peak_mib) } : null,
+  build: buildOf(r),
   toolCallId: r.tool_call_id,
   error: r.error,
   startedAt: iso(r.started_at),
@@ -148,9 +156,7 @@ export function makeSoakEvents(db: PgDb) {
           p?.proof?.state ?? null,
           p?.proof?.todo ?? null,
           p?.proof?.cause ?? null,
-          p?.build?.state ?? null,
-          p?.build?.limitBytes ?? null,
-          p?.build?.peakMib ?? null,
+          ...buildColumns(p?.build),
           end.toolCallId ?? null,
           end.state === "passed" ? (end.note ?? null) : end.error,
           id,

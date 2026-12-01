@@ -28,15 +28,15 @@ describe("a staging build that couldn't run (AFK-12618)", () => {
     const p = product();
     const target = `stg-${Math.random().toString(36).slice(2)}`;
     const { tell, said } = teller();
-    await tellBuildUnrun(p, target, V1, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
+    await tellBuildUnrun(p, { target, version: V1 }, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
     expect(said).toHaveLength(1);
     const words = String(said[0].message);
     for (const s of [target, "0123456", "soak:build holds", "redeliver", "override"]) expect(words).toContain(s);
     expect(said[0].event).toMatchObject({ type: "soak_build_unrun", payload: { target, version: V1 } });
     expect(await getSetting(buildToldKey(target))).toBe(V1);
-    await tellBuildUnrun(p, target, V1, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
+    await tellBuildUnrun(p, { target, version: V1 }, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
     expect(said).toHaveLength(1);
-    await tellBuildUnrun(p, target, V2, { state: "unrun", limitBytes: null, peakMib: null }, { tell });
+    await tellBuildUnrun(p, { target, version: V2 }, { state: "unrun", limitBytes: null, peakMib: null }, { tell });
     expect(said).toHaveLength(2);
   });
 
@@ -44,15 +44,15 @@ describe("a staging build that couldn't run (AFK-12618)", () => {
     const p = product();
     const target = `stg-${Math.random().toString(36).slice(2)}`;
     const quiet = teller();
-    for (const state of ["passed", "failed", "running"] as const) await tellBuildUnrun(p, target, V1, { state, limitBytes: 1073741824, peakMib: 400 }, { tell: quiet.tell });
-    await tellBuildUnrun(p, target, V1, null, { tell: quiet.tell });
-    await tellBuildUnrun({ ...p, rolesOn: [] } as Product, target, V1, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell: quiet.tell });
+    for (const state of ["passed", "failed", "running"] as const) await tellBuildUnrun(p, { target, version: V1 }, { state, limitBytes: 1073741824, peakMib: 400 }, { tell: quiet.tell });
+    await tellBuildUnrun(p, { target, version: V1 }, null, { tell: quiet.tell });
+    await tellBuildUnrun({ ...p, rolesOn: [] } as Product, { target, version: V1 }, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell: quiet.tell });
     expect(quiet.said).toHaveLength(0);
     const deaf = teller(false);
-    await tellBuildUnrun(p, target, V1, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell: deaf.tell });
+    await tellBuildUnrun(p, { target, version: V1 }, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell: deaf.tell });
     expect(await getSetting(buildToldKey(target))).toBe("");
     const { tell, said } = teller();
-    await tellBuildUnrun(p, target, V1, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
+    await tellBuildUnrun(p, { target, version: V1 }, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
     expect(said).toHaveLength(1);
   });
 

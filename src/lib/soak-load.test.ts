@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
-import { building, doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY } from "../../scripts/soak-load-script.mjs";
+import { building, doScript, holdForBuild, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY } from "../../scripts/soak-load-script.mjs";
 import { isCode } from "./close-live-check";
 import { soakVerify } from "../../e2e/stories";
 import { readLoadReport } from "./load-spec";
@@ -101,6 +101,8 @@ describe("afk's soak load (AFK-5517)", () => {
     for (const state of ["passed", "failed", "unrun"]) expect(building({ build: { state, limitBytes: 1073741824, peakMib: 400 } })).toBe(false);
     expect(building({ build: null })).toBe(false);
     expect(building({})).toBe(false);
+    expect(() => holdForBuild({ version: "0123456789ab", build: { state: "running", limitBytes: null, peakMib: null } }, "https://stg.example.test")).toThrow("https://stg.example.test is building its release in its cell under the agent 0123456789ab brought, or waiting to, so this run loads nothing and counts nothing");
+    expect(() => holdForBuild({ version: "0123456789ab", build: { state: "passed", limitBytes: 1073741824, peakMib: 400 } }, "https://stg.example.test")).not.toThrow();
   });
 
   it("prints why a proof couldn't run on a line of its own, which the soak reads back (AFK-10322)", () => {

@@ -34,7 +34,7 @@
  * from a bare clone in the `e2e` check's image.
  */
 
-import { building, landed, reportLines, todoBody } from "./soak-load-script.mjs";
+import { holdForBuild, landed, reportLines, todoBody } from "./soak-load-script.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,8 +51,7 @@ async function main(env = process.env) {
     return text ? JSON.parse(text) : {};
   };
   // Kept apart from the board's build of its own release (AFK-12618): a run beside it would load the cell the build is judged in.
-  const before = await api("/api/status/soak");
-  if (building(before)) throw new Error(`${base} is building its release in its cell under the agent ${before.version} brought, or waiting to, so this run loads nothing and counts nothing`);
+  holdForBuild(await api("/api/status/soak"), base);
   const { products } = await api("/api/products");
   const product = products.find((p) => p.slug === slug);
   if (!product) throw new Error(`${base} has no product ${slug}`);

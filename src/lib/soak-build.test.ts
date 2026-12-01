@@ -50,7 +50,7 @@ describe("a try judged against the agent's pod (AFK-12618)", () => {
 });
 
 describe("a build's tries (AFK-12618)", () => {
-  const building = (tries: number): SoakBuild => ({ ...freshBuild("a".repeat(40), AT), state: "building", tries, startedAt: AT.toISOString(), pod: POD, limitBytes: 2 ** 30 });
+  const building = (tries: number): SoakBuild => ({ ...freshBuild("fixture", "a".repeat(40), AT), state: "building", tries, startedAt: AT.toISOString(), pod: POD, limitBytes: 2 ** 30 });
 
   it("waits again after a try staging kept from running, and stands unrun once its tries are spent", () => {
     expect(afterTry(building(1), { again: "the hub restarted" }, AT)).toMatchObject({ state: "waiting", why: "built again: the hub restarted", tries: 1, endedAt: AT.toISOString() });
@@ -59,7 +59,7 @@ describe("a build's tries (AFK-12618)", () => {
   });
 
   it("stands unrun where no try could start within its bound, saying what it waited on", () => {
-    const waiting = { ...freshBuild("a".repeat(40), AT), why: "waiting for a cell to serve fixture" };
+    const waiting = { ...freshBuild("fixture", "a".repeat(40), AT), why: "waiting for a cell to serve fixture" };
     expect(startedTooLate(waiting, new Date(AT.getTime() + START_BY_MS - 1))).toBeNull();
     expect(startedTooLate(waiting, new Date(AT.getTime() + START_BY_MS + 1))).toMatchObject({ state: "unrun", why: "no try could start within 3 hours: waiting for a cell to serve fixture" });
     expect(startedTooLate(building(1), new Date(AT.getTime() + 2 * START_BY_MS))).toBeNull();
@@ -188,7 +188,7 @@ describe("the board's build, step by step (AFK-12618)", () => {
     // A fresh commit's build left building by a lifetime that ended.
     const { setSetting } = await import("./store/bound/settings");
     const other = commit();
-    await setSetting(SOAK_BUILD_SETTING, JSON.stringify({ ...freshBuild(other), state: "building", tries: 1, startedAt: new Date().toISOString(), pod: POD, limitBytes: 2 ** 30 }));
+    await setSetting(SOAK_BUILD_SETTING, JSON.stringify({ ...freshBuild("fixture", other), state: "building", tries: 1, startedAt: new Date().toISOString(), pod: POD, limitBytes: 2 ** 30 }));
     await (await step("fixture", other, w)).settled;
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ adopt: true, sha: other });

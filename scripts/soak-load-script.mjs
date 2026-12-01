@@ -114,3 +114,8 @@ export function building(figures) {
   return figures?.build?.state === "running";
 }
 
+/** Stop a run while the board builds its own release, or waits to: it loads nothing and counts nothing (AFK-12618). */
+export function holdForBuild(figures, base) {
+  if (building(figures)) throw new Error(`${base} is building its release in its cell under the agent ${figures.version} brought, or waiting to, so this run loads nothing and counts nothing`);
+}
+

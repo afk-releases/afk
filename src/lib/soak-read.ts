@@ -145,17 +145,36 @@ export interface SoakFigureBuild {
 
 /** The kept build, where it is of this version: one waiting or building is running. Pure, for the suite. */
 export function buildFigure(raw: string | null, version: string): SoakFigureBuild | null {
-  let b: SoakBuild | null = null;
+  const b = keptBuild(raw);
+  if (!b || !ofVersion(b.commit, version)) return null;
+  const state = SAID_BUILD.has(b.state) ? (b.state as SoakFigureBuild["state"]) : "running";
+  const [start, end, peak] = [wholeBytes(b.limitBytes), wholeBytes(b.endLimitBytes), wholeBytes(b.peakBytes)];
+  const limitBytes = start === null || end === null ? null : Math.max(start, end);
+  return { state, limitBytes, peakMib: peak === null ? null : Math.ceil(peak / 2 ** 20) };
+}
+
+/** The build states a figure says as they stand; any other is running. */
+const SAID_BUILD = new Set<string>(["passed", "failed", "unrun"]);
+
+/** The board's kept build, or null where it can't be read. */
+function keptBuild(raw: string | null): SoakBuild | null {
   try {
-    b = raw ? (JSON.parse(raw) as SoakBuild) : null;
+    return raw ? (JSON.parse(raw) as SoakBuild) : null;
   } catch {
     return null;
   }
-  if (!b?.commit || version.length < 7 || !b.commit.startsWith(version.slice(0, 7)) || !version.startsWith(b.commit.slice(0, 7))) return null;
-  const state = b.state === "passed" || b.state === "failed" || b.state === "unrun" ? b.state : "running";
-  const bytes = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null);
-  const [start, end, peak] = [bytes(b.limitBytes), bytes(b.endLimitBytes), bytes(b.peakBytes)];
-  return { state, limitBytes: start !== null && end !== null ? Math.max(start, end) : null, peakMib: peak === null ? null : Math.ceil(peak / 2 ** 20) };
+}
+
+/** Whether a kept commit is the version's: each starts with the other's first seven characters. */
+function ofVersion(commit: unknown, version: string): boolean {
+  if (typeof commit !== "string") return false;
+  if (Math.min(commit.length, version.length) < 7) return false;
+  return commit.startsWith(version.slice(0, 7)) && version.startsWith(commit.slice(0, 7));
+}
+
+/** A positive whole number of bytes, or null. */
+function wholeBytes(n: unknown): number | null {
+  return Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : null;
 }
 
 /** How recent the leader's row must be for its memory to count. */

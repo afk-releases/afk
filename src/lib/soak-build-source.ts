@@ -1,6 +1,7 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { CHART_PATH } from "./cells/chart-version";
+import { removeTree } from "./remove-tree";
 import { run } from "./run-command";
 
 /** What a staging hub's build of its own release reads from its own image and environment (AFK-12618, `soak-build.ts`): the source it builds, the whole commit it names, the product whose cell builds it, and how long the board waits quiet first. */
@@ -49,7 +50,7 @@ async function git(gitDir: string, args: string[], env?: Record<string, string>)
 export async function sourceTree(archive: string, dir: string): Promise<{ gitDir: string; tree: string; chartYaml: string }> {
   const work = path.join(/*turbopackIgnore: true*/ dir, "work");
   const gitDir = path.join(/*turbopackIgnore: true*/ dir, "git");
-  await rm(dir, { recursive: true, force: true });
+  await removeTree(dir);
   await mkdir(work, { recursive: true });
   const untar = await run("tar", ["-xzf", archive, "-C", work], dir);
   if (!untar.ok) throw new Error(`the hub image's source couldn't be unpacked: ${untar.stderr}`);
@@ -58,6 +59,6 @@ export async function sourceTree(archive: string, dir: string): Promise<{ gitDir
   await git(dir, ["add", "-A", "--force", "."], env);
   const tree = await git(dir, ["write-tree"], env);
   const chartYaml = await readFile(path.join(/*turbopackIgnore: true*/ work, CHART_YAML), "utf8");
-  await rm(work, { recursive: true, force: true });
+  await removeTree(work);
   return { gitDir, tree, chartYaml };
 }

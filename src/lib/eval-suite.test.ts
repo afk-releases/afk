@@ -384,7 +384,8 @@ describe("the eval suite is in step with the code", () => {
       if (sideOf(path) === "architect" && text.includes("You have just been switched on")) continue;
       // Nor is the product manager's hand-on: an exploration's filings wake it (AFK-10210).
       // Nor is a kick-off's close: the user reaching the end of the deck wakes it (AFK-12524).
-      if (["and afk hands it to you to finish", "has reached the end of the deck"].some((words) => text.includes(words))) continue;
+      // Nor is a kick-off's preparation, nor a person's words at its sitting: being switched on, and the person, wake it (AFK-12525).
+      if (["and afk hands it to you to finish", "has reached the end of the deck", "which has never held a kick-off: prepare one", "The user is present for a sitting"].some((words) => text.includes(words))) continue;
       // An origin case is started on no todo: it is woken *about* one, and the
       // routed message names it in the same place (AFK-290).
       // The ops manager is routed a Do's question (AFK-635).

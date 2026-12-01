@@ -201,6 +201,34 @@
           "canvas_url": {
             "type": "string",
             "format": "uri"
+          },
+          "journeys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "roles": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -7760,6 +7788,10 @@
           "note": {
             "type": "string",
             "maxLength": 500
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [

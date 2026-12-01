@@ -62,10 +62,12 @@ export function isSlashCommand(text: string): boolean {
  * way: a slash command's arguments and a wake's words can carry another
  * session's text as well as a header can.
  */
-export function withSpeaker(text: string, speaker: Speaker | null | undefined): string {
+export function withSpeaker(text: string, speaker: Speaker | null | undefined, event?: number): string {
   if (!speaker || isSlashCommand(text)) return escapeOwnTags(text);
   const role = speaker.role ? ` role="${attr(speaker.role)}"` : "";
-  return `<afk-message from="${attr(speaker.name)}"${role}>\n${escapeOwnTags(text)}\n</afk-message>`;
+  // The message's own event, where the session cites it (AFK-12525): a product manager's record of an answer in words.
+  const seq = event === undefined ? "" : ` event="${event}"`;
+  return `<afk-message from="${attr(speaker.name)}"${role}${seq}>\n${escapeOwnTags(text)}\n</afk-message>`;
 }
 
 /**

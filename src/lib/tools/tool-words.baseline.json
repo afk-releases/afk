@@ -184,7 +184,10 @@
           "A proposal slide shows a proposal you made with propose, named by id as proposal: the slide copies title, line, points and design from that proposal, so give none of them, and an answer on the stage is written on the proposal too. ",
           "A deck takes no by-eye check: add_slide refuses one. ",
           "Write it for someone coming in cold, as your briefing describes: title a headline, line one sentence on what changed, and points the bullets under it — what the user is looking at, why it matters, and what any term means the first time this deck uses it. ",
-          "design is an afk design, published with publish_design: its id or a design: link, pinned to the version current now and the board in the link or else the first; that board's still becomes the slide's picture with no capture and no add_asset; canvas_url, a canvas link, is for a design afk does not store."
+          "design is an afk design, published with publish_design: its id or a design: link, pinned to the version current now and the board in the link or else the first; that board's still becomes the slide's picture with no capture and no add_asset; canvas_url, a canvas link, is for a design afk does not store. ",
+          "journeys, on a roadmap slide, are every journey its milestone brings, with no limit: each something a person does end to end, which many todos will change, its first role a person, never one todo's demo. ",
+          "A new one gives title, roles and why; an existing one of this product gives its ref, with any of title, roles or why it changes. ",
+          "The stage shows them under the points, and a person's yes to the slide adds the new ones, being built, and rewrites the changed ones: their Accept, or their answer in words, which record_demo_outcome records citing their message."
         ],
         "$.title": [
           "Required, except on a proposal slide"
@@ -204,6 +207,21 @@
         ],
         "$.canvas_url": [
           "A canvas link, for a design afk does not hold"
+        ],
+        "$.journeys": [
+          "A roadmap slide's: every journey its milestone brings, new or an existing one by ref"
+        ],
+        "$.journeys[].ref": [
+          "An existing journey of this product, by ref; omit for a new one"
+        ],
+        "$.journeys[].title": [
+          "What a person does, end to end: a new journey's, or an existing one's new title"
+        ],
+        "$.journeys[].roles": [
+          "Who does it, a person first, by short name such as Manager or Guest"
+        ],
+        "$.journeys[].why": [
+          "One line on why it matters to them"
         ]
       }
     }
@@ -5591,7 +5609,7 @@
       ],
       "words": {
         "": [
-          "Read the kick-off's deck back: the slide the user is on, whether it has been assembled or held, and every slide in order — its id (what record_demo_outcome, ask_about_slide and add_asset take), kind, title, line, points, steps, canvas link, whether it has a still, outcome and note, and whether you have asked about it — and what the user has said about the demo itself on the stage, apart from any slide. ",
+          "Read the kick-off's deck back: the slide the user is on, whether it has been assembled or held, and every slide in order — its id (what record_demo_outcome, ask_about_slide and add_asset take), kind, title, line, points, steps, canvas link, whether it has a still, outcome and note, whether you have asked about it, and on a roadmap slide its journeys and the refs of those a person's yes added (journeysAdded) — and what the user has said about the demo itself on the stage, apart from any slide. ",
           "A role is a fresh session per wake, so the session at a kick-off is often not the one that prepared it: call this first at a kick-off, and before building on a deck you did not write. ",
           "epicsMade is every epic this product's product manager made since the last prepared deck — each with ref, title and members. ",
           "readinessPending is every todo of this product still pending the ops manager's readiness check (check_readiness), by ref."
@@ -6549,10 +6567,15 @@
         "": [
           "Record one slide's outcome as the user answers it. ",
           "outcome is one of accepted, rejected, redirected, noted — accepted, rejected or redirected for an ordinary slide, with note recording what they said; noted for a note slide (the deck's own opening note and information slide), which has nothing to accept or reject — advance it with \"noted\" or it rolls forward into every future deck unanswered. ",
-          "This call is the only source of the demo-rejections reading on the Spend screen; nothing is parsed back out of any prose."
+          "This call is the only source of the demo-rejections reading on the Spend screen; nothing is parsed back out of any prose. ",
+          "On a roadmap slide carrying journeys, cite the person's own message as message, event:<seq>, the event of the words they typed in this conversation answering it, whatever the outcome: accepted then adds its journeys as their Accept would, and the result lists them. ",
+          "Refused there without it, or citing anything but words a person typed here while the slide was before them, and on a slide already answered, whose answer stands."
         ],
         "$.note": [
           "What the user said, for an accept, reject or redirect"
+        ],
+        "$.message": [
+          "On a roadmap slide carrying journeys: event:<seq> of the person's typed message answering it"
         ]
       }
     }

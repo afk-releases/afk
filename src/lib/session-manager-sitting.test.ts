@@ -62,6 +62,7 @@ import { getDoc, setDocAccepted, updateDoc, createDoc } from "@/lib/store/bound/
 import { updateProduct, createProduct, setProductRole, setTodoOnActivity, setTodoWait, getTodo, getProduct } from "@/lib/store/bound/products";
 import { createSession, appendSessionEvent, getSession, setSessionCliId, listSessionEvents, listSessionsFor } from "@/lib/store/bound/sessions";
 import { fileHold, createTodo, setTodoState } from "@/lib/store/bound/todo-writes";
+import { journeysAddedOnYes, journeysOnProduct } from "@/lib/store/bound/journeys";
 import { PERSONAL_CLIENT_ID } from "@/lib/store/clients";
 import { storedCardsForSession, withdrawUnwaitedCards } from "@/lib/deferred-questions";
 import { answerStoredCard } from "@/lib/stored-card-answers";
@@ -465,6 +466,48 @@ describe("the self-serve sitting", () => {
 
     const ended = await endSitting(product.id);
     expect(ended.ok && ended.deck.heldAt).toBeTruthy();
+  });
+
+  /* AFK-12525: a milestone's slide carries its journeys, and a person's
+     Accept on the stage adds them with the answer; a Reject adds none. */
+  it("adds a milestone slide's journeys on a person's Accept, naming them to the product manager, and none on a Reject", async () => {
+    const { product, deck } = await aDeck();
+    const person = await signInPerson({ issuer: "https://issuer.example", subject: `sam-${++n}`, name: "Sam Okafor" });
+    const brings = [{ title: "A member books a class and pays", roles: ["Member"], why: "Paying as they book fills a class." }];
+    const kept = await addSlide(deck.id, { kind: "roadmap", title: "Members book online", line: "l", journeys: brings, sessionId: "pm-prepared" });
+    const dropped = await addSlide(deck.id, { kind: "roadmap", title: "Payments at the door", line: "l", journeys: [{ ...brings[0], title: "A walk-in pays at the desk" }] });
+    const { cli } = await aLiveManager(product.id);
+    await openSitting(product.id);
+    expect((await answerInSitting(product.id, dropped.id, "rejected", "Not yet", `person:${person.id}`)).ok).toBe(true);
+    expect(await until(() => cli.prompts.some((p) => p.includes("rejected the milestone on slide 6")))).toBe(true);
+    expect(cli.prompts.find((p) => p.includes("rejected the milestone on slide 6"))).toContain("No journey is added.");
+    expect(await journeysOnProduct(product.id)).toEqual([]);
+
+    expect((await answerInSitting(product.id, kept.id, "accepted", null, `person:${person.id}`)).ok).toBe(true);
+    const [added] = await journeysOnProduct(product.id);
+    expect(added).toMatchObject({ title: brings[0].title, state: "being_built", creatorSessionId: "pm-prepared" });
+    expect(await journeysAddedOnYes(product.id, null)).toMatchObject([{ ref: added.ref }]);
+    expect(await until(() => cli.prompts.some((p) => p.includes(`Its new journeys are added, being built: ${added.ref}`)))).toBe(true);
+    expect((await getSlide(kept.id))!.journeysAddedAt).not.toBeNull();
+  });
+
+  it("puts a person's typed message to a product manager in a block naming its event, and to no other session (AFK-12525)", async () => {
+    const { product } = await aDeck();
+    const sam = { id: `p-sam-${++n}`, name: "Sam Okafor" };
+    const { row, cli } = await aLiveManager(product.id);
+    await sessionRevives.resume(row.id, { text: "Accept slide 2", attachments: [], speaker: sam });
+    expect(await until(() => cli.prompts.some((p) => p.includes("Accept slide 2")))).toBe(true);
+    const seq = (await listSessionEvents(row.id)).filter((e) => e.type === "user_input").at(-1)!.seq;
+    expect(cli.prompts.find((p) => p.includes("Accept slide 2"))).toMatch(new RegExp(`<afk-message from="Sam Okafor"[^>]* event="${seq}">\\nAccept slide 2`));
+
+    const chat = await createSession("product", product.id, "A chat");
+    const chatCli = new ScriptedCli();
+    const chatSession = new LiveSession(chat.id, async () => testSpec(), { query: chatCli.fn });
+    live.set(chat.id, chatSession);
+    await running(chatCli, chatSession);
+    await sessionRevives.resume(chat.id, { text: "Accept slide 2", attachments: [], speaker: sam });
+    expect(await until(() => chatCli.prompts.some((p) => p.includes("Accept slide 2")))).toBe(true);
+    expect(chatCli.prompts.find((p) => p.includes("Accept slide 2"))).not.toContain(" event=");
   });
 
   /**

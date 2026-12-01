@@ -922,7 +922,8 @@ function SinceCard({ since, productId }: { since: NonNullable<ManagersPayload["s
     since.placed.length === 0 &&
     since.movedBack.length === 0 &&
     since.filed.length === 0 &&
-    since.looseEnds.length === 0;
+    since.looseEnds.length === 0 &&
+    since.journeysAdded.length === 0;
   return (
     <Card
       label="Since you last answered"
@@ -976,6 +977,7 @@ function SinceCard({ since, productId }: { since: NonNullable<ManagersPayload["s
             </div>
           )}
           <TodoLines label="Filed" lines={since.filed} productId={productId} />
+          <TodoLines label="Journeys added" lines={since.journeysAdded} productId={productId} />
           {since.looseEnds.length > 0 && (
             <div className="flex flex-col gap-1">
               <h3 className="text-xs font-medium">Loose ends</h3>

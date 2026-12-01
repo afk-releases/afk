@@ -217,6 +217,8 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   ROADMAP_FOLD_RULE: { seats: ["pm"] },
   MILESTONES_CLOSE_RULE: { seats: ["pm"] },
   SITTING_RULES: { seats: ["pm"] },
+  SLIDE_JOURNEYS_RULE: { seats: ["pm"] },
+  slideJourneysDuty: { seats: ["pm"] },
   sittingPreface: { seats: ["pm"] },
   readinessCheckedMessage: { seats: ["pm"] },
   byEyeSweepTask: { seats: ["ux"] },

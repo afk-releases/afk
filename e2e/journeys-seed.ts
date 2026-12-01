@@ -205,11 +205,18 @@ function designShell(folder: string, title: string, line: string): string {
 const PLACE_NEXT_MILESTONE = "Milestone 1: the fixture opens to the public";
 const PLACE_NEXT_LINE = "The proposal drawn for the first milestone, waiting on its Accept.";
 
-/** The milestone the scripted close files (AFK-12524): its body and its criteria, a prose Journey: line since the slide carries none yet. */
+/** The journeys the scripted kick-off's milestone brings (AFK-12525): a person's yes to its slide adds them. */
+const KICK_OFF_JOURNEYS = [
+  { title: "A visitor reads what is left before the fixture opens", roles: ["Visitor"], why: "A visitor knows when the fixture opens without asking anyone." },
+  { title: "An organiser ticks off a launch check", roles: ["Organiser", "Visitor"], why: "Each check done shows at once on the status page." },
+];
+
+/** The milestone the scripted close files (AFK-12524): its body and its criteria, whose Journey: line names the journeys a person's yes added, or is prose where none was. */
 const CLOSE_MILESTONE_BODY =
   "the fixture opening to the public. It sits first because nothing else on the board can start before it. Once its work is done, its Do walks its done-when and its journey on what is live and puts each to the person.";
-const CLOSE_MILESTONE_CRITERIA =
-  "1. The fixture's status page lists what is left before it opens to the public.\\nJourney: a person opens the fixture's status page and reads each launch check as done or still open; no journey was added at the kick-off, so this is prose.";
+const CLOSE_MILESTONE_DONE = "1. The fixture's status page lists what is left before it opens to the public.";
+const CLOSE_MILESTONE_PROSE =
+  "Journey: a person opens the fixture's status page and reads each launch check as done or still open; no journey was added at the kick-off, so this is prose.";
 
 /**
  * Proof session's kick-off on a fixture board, prepared as a model's would
@@ -238,7 +245,14 @@ const KICK_OFF_STEPS: unknown[] = [
   { tool: "add_slide", input: { kind: "note", title: "What this kick-off proposes", line: "One milestone, and one proposal for its first feature.", points: ["Nothing changes until the kick-off is finished."] } },
   {
     tool: "add_slide",
-    input: { kind: "roadmap", title: PLACE_NEXT_MILESTONE, line: "The fixture's launch, as one milestone.", points: ["Its first feature is the proposal on the next slide."], design: "{{step:2:design}}" },
+    input: {
+      kind: "roadmap",
+      title: PLACE_NEXT_MILESTONE,
+      line: "The fixture's launch, as one milestone.",
+      points: ["Its first feature is the proposal on the next slide."],
+      design: "{{step:2:design}}",
+      journeys: KICK_OFF_JOURNEYS,
+    },
   },
   { tool: "add_slide", input: { kind: "proposal", proposal: "{{step:5:proposal}}" } },
   { tool: "add_slide", input: { kind: "note", title: "Nothing changes yet", line: "Nothing is placed or changed until the kick-off is finished.", points: ["Answer each slide on the stage."] } },
@@ -288,12 +302,15 @@ const CLOSE_SHELL = [
   // Its name alone: Plan's Flag says it is a milestone, so no \"Milestone 1:\" before it.
   'title=$(field \'v.slides.filter((s)=>s.kind==="roadmap").at(-1).title.replace(/^Milestone \\d+: */,"").replace(/^./,(c)=>c.toUpperCase())\')',
   'design=$(field \'v.slides.filter((s)=>s.kind==="roadmap").at(-1).design??""\' || true)',
+  // The journeys a person's yes added from it (AFK-12525), by ref, or none.
+  'refs=$(field \'(v.slides.filter((s)=>s.kind==="roadmap").at(-1).journeysAdded??[]).map((j)=>j.ref).join(", ")\' || true)',
+  `if [ -n "$refs" ]; then journey="Journey: $refs"; else journey=${JSON.stringify(CLOSE_MILESTONE_PROSE)}; fi`,
   `afk-tool add_todo > "$out" <<JSON`,
   `{"title":"$title","milestone":true,"body":"What the fixture's kick-off put first on its roadmap: ${CLOSE_MILESTONE_BODY}"}`,
   "JSON",
   "milestone=$(field 'v.ref')",
   "afk-tool set_acceptance <<JSON",
-  `{"on":"$milestone","text":"${CLOSE_MILESTONE_CRITERIA}"}`,
+  `{"on":"$milestone","text":"${CLOSE_MILESTONE_DONE}\\n$journey"}`,
   "JSON",
   'if [ -n "$design" ]; then',
   "afk-tool move_design <<JSON",
@@ -333,6 +350,40 @@ const CLOSE_SHELL = [
   "JSON",
 ].join("\n");
 
+/**
+ * Proof session's Redirect of the kick-off's milestone (AFK-12525), redrawn
+ * as a model would: a new roadmap slide for the same milestone, its first
+ * journey changed, ordered just after the slide it redirected, so the stage
+ * counts it as the same milestone. Read through afk-tool, since the session
+ * hearing the Redirect may not be the one that prepared the deck.
+ */
+const REDRAW_SHELL = [
+  "set -e",
+  'out=$(mktemp)',
+  "afk-tool read_deck > \"$out\" <<'JSON'",
+  "{}",
+  "JSON",
+  `node -e '${[
+    'const fs=require("fs");',
+    'const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));',
+    'const r=v.slides.filter((s)=>s.kind==="roadmap"&&s.outcome==="redirected").at(-1);',
+    "if(!r)process.exit(1);",
+    'const journeys=(r.journeys??[]).map(({ref,title,roles,why},i)=>({...(ref?{ref}:{}),title:i===0?title+", and shares it":title,roles,why}));',
+    'fs.writeFileSync(process.argv[1]+".slide",JSON.stringify({kind:"roadmap",title:r.title,line:"Redrawn on the redirect: "+r.line,points:r.points??[],...(r.design?{design:r.design}:{}),journeys}));',
+    'fs.writeFileSync(process.argv[1]+".ids",JSON.stringify(v.slides.map((s)=>s.id))+"\\n"+r.id);',
+  ].join("")}' "$out"`,
+  'afk-tool add_slide < "$out.slide" > "$out.added"',
+  `node -e '${[
+    'const fs=require("fs");',
+    'const [ids,after]=fs.readFileSync(process.argv[1]+".ids","utf8").split("\\n");',
+    'const added=JSON.parse(fs.readFileSync(process.argv[1]+".added","utf8")).id;',
+    "const order=JSON.parse(ids);",
+    "order.splice(order.indexOf(after)+1,0,added);",
+    'console.log(JSON.stringify({slides:order}));',
+  ].join("")}' "$out" > "$out.order"`,
+  'afk-tool order_deck < "$out.order"',
+].join("\n");
+
 export const PRODUCT_MANAGER_SCRIPTS: Record<string, unknown[]> = {
   "contains:(no person, and not the user), has reached the end of the deck": [
     { say: "Scripted product manager: the kick-off's close, its milestone put on Plan." },
@@ -340,6 +391,11 @@ export const PRODUCT_MANAGER_SCRIPTS: Record<string, unknown[]> = {
     { rest: { state: "finished", line: "Scripted kick-off closed" } },
   ],
   "contains:pressed Hold a kick-off on this product, so where the task below says the user asked for it": KICK_OFF_STEPS,
+  "contains:(no person, and not the user), redirected the milestone on slide": [
+    { say: "Scripted product manager: the milestone redrawn on Proof session's Redirect, with its journeys." },
+    { shell: REDRAW_SHELL },
+    { rest: { state: "finished", line: "Scripted milestone redrawn" } },
+  ],
   "contains:on this staging board (no person, and not the user), redirected What to place next": [
     { say: "Scripted product manager: What to place next, prepared again after Proof session's Redirect." },
     { shell: PLACE_NEXT_SHELL },

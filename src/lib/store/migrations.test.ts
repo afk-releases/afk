@@ -696,6 +696,54 @@ describe("a milestone's roadmap position and the milestone holding an epic (AFK-
   });
 });
 
+describe("a roadmap slide's journeys, and the yes that added each journey (AFK-12525)", () => {
+  const STEP = 20261201100304;
+  it("adds them as nullable columns, leaving the rows the release before wrote as they were", async () => {
+    const driver = await pgliteDriver();
+    await runPgMigrations(driver, PG_MIGRATIONS.filter((m) => m.version < STEP));
+    await driver.exec(`
+      INSERT INTO products (id, name, slug) VALUES ('p', 'P', 'p');
+      INSERT INTO demo_decks (id, product_id) VALUES ('d', 'p');
+      INSERT INTO demo_slides (id, deck_id, position, kind, title, line) VALUES ('s', 'd', 0, 'roadmap', 'Members book', 'l');
+      INSERT INTO journeys (id, ref, product_id, title, why) VALUES ('j', 'P-1', 'p', 'A member books', 'It fills a class');
+    `);
+    await runPgMigrations(driver);
+    expect((await driver.query("SELECT journeys, added_by_session_id, journeys_added_at FROM demo_slides WHERE id = 's'", [])).rows[0]).toEqual({
+      journeys: null,
+      added_by_session_id: null,
+      journeys_added_at: null,
+    });
+    expect((await driver.query("SELECT slide_id, yes_person_id, yes_person_name, yes_event_seq, yes_at FROM journeys WHERE id = 'j'", [])).rows[0]).toEqual({
+      slide_id: null,
+      yes_person_id: null,
+      yes_person_name: null,
+      yes_event_seq: null,
+      yes_at: null,
+    });
+    // The release before inserts naming none of them.
+    await driver.exec("INSERT INTO demo_slides (id, deck_id, position, kind, title, line) VALUES ('s2', 'd', 1, 'note', 'Next', 'l')");
+    await driver.exec("INSERT INTO journeys (id, ref, product_id, title, why) VALUES ('j2', 'P-2', 'p', 'A member cancels', 'A credit')");
+  });
+
+  it("is what the store writes on a slide's journeys and the yes that adds them", async () => {
+    const store = openStore(TEST_DB);
+    const p = await store.createProduct(`Slide journeys ${Math.random()}`);
+    const deck = await store.createDeck(p.id);
+    const s = await store.addSlide(deck.id, {
+      kind: "roadmap",
+      title: "Members book online",
+      line: "l",
+      journeys: [{ title: "A member books a class", roles: ["Member"], why: "It fills a class." }],
+      sessionId: "pm-1",
+    });
+    expect(s.journeys).toEqual([{ title: "A member books a class", roles: ["Member"], why: "It fills a class." }]);
+    const { added } = await store.addSlideJourneys(s.id, { by: { id: "person-1", name: "Sam Okafor" }, eventSeq: 42 });
+    expect(added.map((j) => [j.title, j.creatorSessionId, j.state])).toEqual([["A member books a class", "pm-1", "being_built"]]);
+    expect((await store.getSlide(s.id))!.journeysAddedAt).not.toBeNull();
+    expect(await store.journeysOfSlides([s.id])).toEqual(new Map([[s.id, [{ ref: added[0].ref, title: "A member books a class" }]]]));
+  });
+});
+
 describe("a milestone's mark moves to milestone_at (AFK-3599)", () => {
   const STEP = 20261030075019;
   const DROP = 20261101182252;

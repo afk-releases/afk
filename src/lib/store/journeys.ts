@@ -1,6 +1,6 @@
 import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
-import { JOURNEY_ROLE_MAX, JOURNEY_ROLES_MAX, JOURNEY_STATES, JOURNEY_WHY_MAX, recordingFixLine, type Journey, type JourneyState } from "../domain/journeys";
+import { JOURNEY_STATES, journeyRoles as roles, journeyTitle as title, journeyWhy as why, recordingFixLine, type Journey, type JourneyState } from "../domain/journeys";
 import type { Identity } from "./identity";
 import { normalizeRef } from "../refs";
 import type { Products } from "./products";
@@ -161,6 +161,103 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
       .run(before.id);
     if (changed.changes === 0) return null;
     return getJourney(before.id);
+  }
+
+  /**
+   * A person's yes to a roadmap slide's journeys (AFK-12525): their Accept on
+   * the stage, or their answer in words that `record_demo_outcome` cites.
+   * Read from the slide as `add_slide` stored it, never from anything a
+   * session sends after: each new journey is added, being built, created by
+   * the session that added the slide, and each changed one rewritten; one
+   * kept as it is is left alone. Each written records the slide and the yes:
+   * the person, the cited event's seq for an answer in words (null for a
+   * press) and when.
+   *
+   * Once: the slide's `journeys_added_at` is a conditional write in the same
+   * transaction, and the journeys are written only where it changed the row,
+   * so a press and an answer in words racing on one slide add them once, and
+   * a second yes adds nothing. Nothing where the slide carries none. A
+   * changed journey since retired, or no longer the product's, is left alone.
+   */
+  function addSlideJourneys(
+    slideId: string,
+    yes: { by: { id: string; name: string }; eventSeq: number | null },
+  ): Promise<{ added: Journey[]; rewritten: Journey[] }> {
+    return db.transaction(async () => {
+      const claimed = (await db
+        .prepare(
+          `UPDATE demo_slides s SET journeys_added_at = statement_timestamp()
+             FROM demo_decks d
+            WHERE s.id = ? AND d.id = s.deck_id AND s.journeys IS NOT NULL AND s.journeys_added_at IS NULL
+          RETURNING s.journeys, s.added_by_session_id, d.product_id`,
+        )
+        .get(slideId)) as { journeys: string; added_by_session_id: string | null; product_id: string } | undefined;
+      if (!claimed) return { added: [], rewritten: [] };
+      const out = await writeSlideJourneys(JSON.parse(claimed.journeys), claimed.product_id, claimed.added_by_session_id);
+      const ids = [...out.added, ...out.rewritten].map((j) => j.id);
+      if (ids.length > 0) {
+        await db
+          .prepare(
+            `UPDATE journeys SET slide_id = ?, yes_person_id = ?, yes_person_name = ?, yes_event_seq = ?, yes_at = statement_timestamp()
+              WHERE id IN (SELECT value FROM json_array_elements_text(?::json) AS value)`,
+          )
+          .run(slideId, yes.by.id, yes.by.name, yes.eventSeq, JSON.stringify(ids));
+      }
+      return out;
+    })();
+  }
+
+  /** A slide's journeys written: each new one added by `creator`, each changed one of the product, not retired, rewritten. */
+  async function writeSlideJourneys(
+    given: { ref?: string; title: string; roles: string[]; why: string; changed?: boolean }[],
+    productId: string,
+    creator: string | null,
+  ): Promise<{ added: Journey[]; rewritten: Journey[] }> {
+    const out = { added: [] as Journey[], rewritten: [] as Journey[] };
+    for (const j of given) {
+      const fields = { title: j.title, roles: j.roles, why: j.why };
+      if (!j.ref) out.added.push(await addJourney({ productId, ...fields, creatorSessionId: creator }));
+      const found = j.ref && j.changed ? await getJourney(j.ref) : null;
+      if (found?.productId === productId && found.state !== "retired") out.rewritten.push((await updateJourney(found.id, fields))!);
+    }
+    return out;
+  }
+
+  /**
+   * The journeys a person's yes added or rewrote on a product (AFK-12525),
+   * newest first, for *Since you last answered*: those from a slide on the
+   * product's newest deck, and any at or after `since`, the person's last
+   * answer, which is the very yes that added them. Every one where `since`
+   * is null. One statement, the newest deck read inside it.
+   */
+  async function journeysAddedOnYes(productId: string, since: string | null): Promise<{ ref: string; title: string; at: string }[]> {
+    const rows = (await db
+      .prepare(
+        `SELECT j.ref, j.title, j.yes_at FROM journeys j
+          WHERE j.product_id = @product AND j.yes_at IS NOT NULL
+            AND (j.yes_at >= COALESCE(@since::timestamptz, '-infinity')
+              OR j.slide_id IN (SELECT s.id FROM demo_slides s
+                                 WHERE s.deck_id = (SELECT id FROM demo_decks WHERE product_id = @product
+                                                     ORDER BY created_at DESC, rowid DESC LIMIT 1)))
+          ORDER BY j.yes_at DESC, j.ref DESC`,
+      )
+      .all({ product: productId, since })) as { ref: string; title: string; yes_at: string | Date }[];
+    return rows.map((r) => ({ ref: r.ref, title: r.title, at: iso(r.yes_at) }));
+  }
+
+  /** The journeys each of these slides' yes added or last rewrote (AFK-12525), by slide id, oldest first. */
+  async function journeysOfSlides(slideIds: string[]): Promise<Map<string, { ref: string; title: string }[]>> {
+    const out = new Map<string, { ref: string; title: string }[]>();
+    if (slideIds.length === 0) return out;
+    const rows = (await db
+      .prepare(
+        `SELECT slide_id, ref, title FROM journeys
+          WHERE slide_id IN (SELECT value FROM json_array_elements_text(?::json) AS value)
+          ORDER BY created_at, ref`,
+      )
+      .all(JSON.stringify(slideIds))) as { slide_id: string; ref: string; title: string }[];
+    for (const r of rows) out.set(r.slide_id, [...(out.get(r.slide_id) ?? []), { ref: r.ref, title: r.title }]);
+    return out;
   }
 
   /**
@@ -413,7 +510,7 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
     return rows.map((r) => ({ journeyId: r.journey_id, version: r.version, recording: r.recording, at: iso(r.accepted_at), personId: r.person_id, personName: r.person_name }));
   }
 
-  return { getJourney, journeysByRefs, journeysOnProduct, addJourney, updateJourney, retireJourney, todosNamingJourneys, onActivityNaming, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, recorderTodoByLine, recordingFixesUnmarked, criteriaOfTodos, carriedStamp, acceptancesOf, carriedAcceptancesOf };
+  return { getJourney, journeysByRefs, journeysOnProduct, addJourney, updateJourney, retireJourney, addSlideJourneys, journeysAddedOnYes, journeysOfSlides, todosNamingJourneys, onActivityNaming, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, recorderTodoByLine, recordingFixesUnmarked, criteriaOfTodos, carriedStamp, acceptancesOf, carriedAcceptancesOf };
 }
 
 export type Journeys = ReturnType<typeof makeJourneys>;
@@ -438,40 +535,4 @@ export interface JourneyAcceptanceRow {
   at: string;
   personId: string;
   personName: string | null;
-}
-
-function title(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) throw new Error("a journey needs a title");
-  return trimmed;
-}
-
-function why(raw: string): string {
-  const line = raw.trim().replace(/\s+/g, " ");
-  if (!line) throw new Error("a journey needs one line on why it matters");
-  if (line.length > JOURNEY_WHY_MAX) throw new Error(`a journey's why is one line, at most ${JOURNEY_WHY_MAX} characters — got ${line.length}`);
-  return line;
-}
-
-/**
- * Its roles, by short name, in the order given: trimmed, and a name given
- * twice in any case kept once. At least one, since every journey is done by
- * somebody (the plan's decision 22).
- */
-export function roles(raw: string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const r of raw) {
-    const name = r.trim().replace(/\s+/g, " ");
-    if (!name) continue;
-    if (name.length > JOURNEY_ROLE_MAX) {
-      throw new Error(`a role is a short name such as Manager or Guest, at most ${JOURNEY_ROLE_MAX} characters — "${name}" is ${name.length}`);
-    }
-    if (seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    out.push(name);
-  }
-  if (out.length === 0) throw new Error("a journey names at least one role, such as Manager or Guest");
-  if (out.length > JOURNEY_ROLES_MAX) throw new Error(`a journey names at most ${JOURNEY_ROLES_MAX} roles`);
-  return out;
 }

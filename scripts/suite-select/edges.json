@@ -273,6 +273,10 @@
   "src/lib/doc-hub-ahead.test.ts": [
    "src/lib/doc-hub-ahead.cases.json"
   ],
+  "src/lib/eval-suite/kick-off-journeys.test.ts": [
+   "src/lib/hand-back.ts",
+   "src/lib/path-match.ts"
+  ],
   "src/lib/eval-suite/trace-graders.test.ts": [
    "src/lib/hand-back.ts",
    "src/lib/path-match.ts"

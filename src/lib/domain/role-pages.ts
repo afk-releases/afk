@@ -162,6 +162,8 @@ export interface ManagersPayload {
       why: string | null;
       taken: boolean;
     })[];
+    /** The journeys a person's yes added or rewrote (AFK-12525): from the newest kick-off deck's slides, and any since `at`, newest first. */
+    journeysAdded: ManagerTodoLine[];
   } | null;
 }
 

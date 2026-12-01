@@ -11,7 +11,7 @@ import SearchBox from "./SearchBox";
 import JourneyStanding, { STANDING_FILTER, journeyDay } from "./JourneyStanding";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { useDetail, useUrlState } from "@/lib/client-data";
-import type { JourneyRow, JourneysPayload, JourneyStanding as Standing } from "@/lib/domain/journeys";
+import { rolesWith, type JourneyRow, type JourneysPayload, type JourneyStanding as Standing } from "@/lib/domain/journeys";
 import { cn } from "@/lib/utils";
 
 /* ---------------------------------------------------------------------------
@@ -185,15 +185,8 @@ function RoleButton({ label, count, pressed, onPress }: { label: string; count: 
   );
 }
 
-/** "with Manager and Server": the roles after the one it starts with. */
-function withRoles(roles: string[]): string | null {
-  const rest = roles.slice(1);
-  if (rest.length === 0) return null;
-  return `with ${rest.length === 1 ? rest[0] : `${rest.slice(0, -1).join(", ")} and ${rest[rest.length - 1]}`}`;
-}
-
 function Row({ journey: j, href }: { journey: JourneyRow; href: string }) {
-  const sub = withRoles(j.roles);
+  const sub = rolesWith(j.roles);
   return (
     <li
       className={cn(

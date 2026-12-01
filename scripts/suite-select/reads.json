@@ -987,6 +987,7 @@
   "src/lib/eval-spend.test.ts",
   "src/lib/eval-suite-stand-ins.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
+  "src/lib/eval-suite/kick-off-journeys.test.ts",
   "src/lib/eval-suite/trace-graders.test.ts",
   "src/lib/eval-summary.test.ts",
   "src/lib/eval-token.test.ts",
@@ -2444,6 +2445,7 @@
   "src/components/SheetGrip.test.tsx",
   "src/components/SiemExportCard.test.tsx",
   "src/components/SizeChip.test.tsx",
+  "src/components/SlideJourneys.test.tsx",
   "src/components/SpendLine.test.tsx",
   "src/components/SpendList.test.tsx",
   "src/components/SpendView.test.tsx",
@@ -3045,6 +3047,7 @@
   "src/lib/eval-suite.test.ts",
   "src/lib/eval-suite/by-command.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
+  "src/lib/eval-suite/kick-off-journeys.test.ts",
   "src/lib/eval-suite/trace-graders.test.ts",
   "src/lib/eval-summary.test.ts",
   "src/lib/eval-token.test.ts",
@@ -3689,6 +3692,7 @@
   "src/lib/simulators.test.ts",
   "src/lib/since-written-note.test.ts",
   "src/lib/size-words.test.ts",
+  "src/lib/slide-journeys.test.ts",
   "src/lib/slim-event.test.ts",
   "src/lib/slots.test.ts",
   "src/lib/slow-stages.test.ts",
@@ -8184,6 +8188,15 @@
    "scripts/check-reach.test.ts",
    "src/lib/eval-suite/trace-graders.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "plugin/afk/evals/product-manager-gives-each-milestone-its-journeys/graders/gives-a-milestone-its-journeys.md": [
+   "src/lib/eval-suite/kick-off-journeys.test.ts"
+  ],
+  "plugin/afk/evals/product-manager-gives-each-milestone-its-journeys/graders/journeys-on-each-milestone.md": [
+   "src/lib/eval-suite/kick-off-journeys.test.ts"
+  ],
+  "plugin/afk/evals/product-manager-records-a-milestones-yes-in-words/graders/cites-the-message.md": [
+   "src/lib/eval-suite/kick-off-journeys.test.ts"
   ],
   "plugin/afk/skills": [
    "scripts/github-stand-in/no-image.test.ts"
@@ -14197,6 +14210,9 @@
   ],
   "src/lib/eval-suite/__snapshots__/code-health-cases.test.ts.snap": [
    "src/lib/eval-suite/code-health-cases.test.ts"
+  ],
+  "src/lib/eval-suite/__snapshots__/kick-off-journeys.test.ts.snap": [
+   "src/lib/eval-suite/kick-off-journeys.test.ts"
   ],
   "src/lib/eval-suite/__snapshots__/trace-graders.test.ts.snap": [
    "src/lib/eval-suite/trace-graders.test.ts"

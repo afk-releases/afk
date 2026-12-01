@@ -551,6 +551,29 @@ describe("the order holds items: milestones, epics, journeys and a person's own 
     expect(refs(both.rows[0].todos)).toEqual(refs([named, alone]));
   });
 
+  it("keeps a milestone in its own row whatever journeys its Journey: line names, and its needs with the highest placed item (AFK-12525)", () => {
+    const waiting = todo({ creator: "agent", creatorSessionId: "pm", milestoneAt: "2026-10-30T00:00:01.000Z" });
+    const m = todo({ creator: "agent", creatorSessionId: "pm", milestoneAt: "2026-10-30T00:00:02.000Z" });
+    const need = todo({ epicId: "e1" });
+    const journeysOf = new Map([[waiting.id, ["j1"]], [m.id, ["j1"]], [need.id, ["j1"]]]);
+    const needs = needsOf([[m, [need]]]);
+    // A person placed the journey's row: each milestone naming it stays in its own row, held.
+    const held = orderOf([waiting, m, need], { needs, journeysOf, placements: new Map([placed(journeyKey("j1"), 1)]) });
+    expect(held.rowOf.get(waiting.id)).toBe(milestoneKey(waiting.id));
+    expect(held.rowOf.get(m.id)).toBe(milestoneKey(m.id));
+    for (const t of [waiting, m]) expect(held.rows.find((r) => r.key === milestoneKey(t.id))?.state).toBe("held");
+    // So the waiting milestone, which needs nothing, starts no Do on nothing built.
+    expect(refs(held.sequence)).toEqual(refs([need]));
+    // Its need goes with the highest placed item holding it: the journey's row.
+    expect(held.rowOf.get(need.id)).toBe(journeyKey("j1"));
+    // Placed itself, the milestone keeps its own row, placed, behind the journey's.
+    const both = orderOf([waiting, m, need], { needs, journeysOf, placements: new Map([placed(journeyKey("j1"), 1), placed(milestoneKey(m.id), 2)]) });
+    expect(both.rowOf.get(m.id)).toBe(milestoneKey(m.id));
+    expect(both.rows.find((r) => r.key === milestoneKey(m.id))?.state).toBe("placed");
+    expect(both.rowOf.get(need.id)).toBe(journeyKey("j1"));
+    expect(both.rowOf.get(waiting.id)).toBe(milestoneKey(waiting.id));
+  });
+
   it("keeps a todo whose own epic is iced out, and lets an iced milestone or journey free what it holds", () => {
     const inIced = todo({ epicId: "e1" });
     const ready = todo({ epicId: "e2" });

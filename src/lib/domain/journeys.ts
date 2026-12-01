@@ -35,6 +35,51 @@ export const JOURNEY_ROLES_MAX = 8;
 /** Its why is one line. */
 export const JOURNEY_WHY_MAX = 300;
 
+/** "with Manager and Server": the roles after the one a journey starts with, as Journeys and a roadmap slide write them; moved from `JourneysView.tsx` (AFK-12525). Null where it has one role. */
+export function rolesWith(roles: readonly string[]): string | null {
+  const rest = roles.slice(1);
+  if (rest.length === 0) return null;
+  return `with ${rest.length === 1 ? rest[0] : `${rest.slice(0, -1).join(", ")} and ${rest[rest.length - 1]}`}`;
+}
+
+/** A journey's title as the store keeps it: trimmed, and never empty. Moved from `store/journeys.ts` (AFK-12525), so a roadmap slide's journeys are checked as the store checks them. */
+export function journeyTitle(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) throw new Error("a journey needs a title");
+  return trimmed;
+}
+
+/** A journey's why as the store keeps it: one line, at most `JOURNEY_WHY_MAX` characters. */
+export function journeyWhy(raw: string): string {
+  const line = raw.trim().replace(/\s+/g, " ");
+  if (!line) throw new Error("a journey needs one line on why it matters");
+  if (line.length > JOURNEY_WHY_MAX) throw new Error(`a journey's why is one line, at most ${JOURNEY_WHY_MAX} characters — got ${line.length}`);
+  return line;
+}
+
+/**
+ * Its roles, by short name, in the order given: trimmed, and a name given
+ * twice in any case kept once. At least one, since every journey is done by
+ * somebody (the plan's decision 22).
+ */
+export function journeyRoles(raw: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const r of raw) {
+    const name = r.trim().replace(/\s+/g, " ");
+    if (!name) continue;
+    if (name.length > JOURNEY_ROLE_MAX) {
+      throw new Error(`a role is a short name such as Manager or Guest, at most ${JOURNEY_ROLE_MAX} characters — "${name}" is ${name.length}`);
+    }
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    out.push(name);
+  }
+  if (out.length === 0) throw new Error("a journey names at least one role, such as Manager or Guest");
+  if (out.length > JOURNEY_ROLES_MAX) throw new Error(`a journey names at most ${JOURNEY_ROLES_MAX} roles`);
+  return out;
+}
+
 /**
  * Something a person does end to end (AFK-1850): a thing of its own, with a
  * ref from the counter todos share, which many todos change. Its test, how it

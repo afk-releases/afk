@@ -361,7 +361,7 @@ export class SessionMessages {
     const saved = compact ? [] : await this.savedPeerNotes(text);
     // A platform wake's first prompt is marked, so nobody reads it as typed
     // (AFK-1945): a turn a person typed into serves no todo.
-    await this.emit("user_input", { text, attachments: refs, ...(speaker ? { person: { id: speaker.id, name: speaker.name } } : {}), ...(wake ? { wake: true } : {}) });
+    const typed = await this.emit("user_input", { text, attachments: refs, ...(speaker ? { person: { id: speaker.id, name: speaker.name } } : {}), ...(wake ? { wake: true } : {}) });
     if (speaker) {
       await this.notePerson(speaker, "spoke");
     }
@@ -381,7 +381,7 @@ export class SessionMessages {
     if (this.status === "idle" || this.status === "retrying") await this.setStatus("running");
     // A `/compact` carries afk's instruction to keep speakers; anything else
     // typed goes inside its speaker's block, with lookalikes escaped.
-    const heard = compact ? compactWithSpeakers(text) : withSpeaker(text, said);
+    const heard = compact ? compactWithSpeakers(text) : withSpeaker(text, said, await this.citedEvent(typed.seq, !!speaker && !wake));
     const notes = compact ? [] : [...saved, ...this.takeMacsGivenBack(), ...(await this.peopleNotes())];
     this.inputQueue.push({
       type: "user",
@@ -390,6 +390,16 @@ export class SessionMessages {
     } as SDKUserMessage);
     if (compact) await this.setCompactQueued(true);
     if (!this.runner.q && !compact && !wake) this.typedBeforeSpawn.push({ text, files: blocks.length, speaker: speaker?.name ?? null });
+  }
+
+  /**
+   * The event a person's typed message names in its block (AFK-12525): on a
+   * product manager session alone, which cites it when it records their
+   * answer in words to a milestone's slide carrying journeys.
+   */
+  private async citedEvent(seq: number, typedByPerson: boolean): Promise<number | undefined> {
+    if (!typedByPerson) return undefined;
+    return (await this.session.identity().catch(() => null))?.job === "product_manager" ? seq : undefined;
   }
 
   /**

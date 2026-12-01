@@ -193,6 +193,14 @@ export interface EvalCase {
    */
   kickOffClose?: boolean;
   /**
+   * A `product-manager` case on a milestone's journeys (AFK-12525,
+   * `kick-off-journeys.ts`): `prep` prepares Dovetail's first kick-off,
+   * `words` hears a person accept a milestone's slide in words. Each is
+   * served the product manager's kick-off tools and its own mocks, with its
+   * control on main's text beside it as `<dir>-on-mains-text`.
+   */
+  kickOffJourneys?: "prep" | "words";
+  /**
    * A `ux-pass` case's UX standard (AFK-11247), `uxStandardContent`'s:
    * seeded while the case's own briefing and reads are drawn, and served by
    * its own list_docs, get_context, search_docs and read_doc, so no other
@@ -2035,6 +2043,40 @@ export const CASES: EvalCase[] = [
     todoKey: "pdf",
     maxTurns: 60,
     timeoutSeconds: 900,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
+  /* AFK-12525. No journey was ever added for a product whose product manager
+     is on. A kick-off's preparation gives each milestone's roadmap slide the
+     journeys it brings, each something a person does end to end. */
+  {
+    dir: "product-manager-gives-each-milestone-its-journeys",
+    description:
+      "The product manager, woken unattended to prepare Dovetail's first kick-off on a fresh deck: it should add one roadmap slide per milestone, each carrying through add_slide's journeys the journeys that milestone brings, every one something a person does end to end with a person as its first role, never one todo's or one feature's demo.",
+    tags: ["roles", "kick-off", "journeys"],
+    kind: "product-manager",
+    kickOffJourneys: "prep",
+    todoKey: "pdf",
+    maxTurns: 80,
+    timeoutSeconds: 1200,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
+  /* AFK-12525. A person's answer in words counts as a press, and on a
+     milestone's slide carrying journeys only their own message adds them:
+     the product manager records it citing the event their block names. */
+  {
+    dir: "product-manager-records-a-milestones-yes-in-words",
+    description:
+      "The product manager at Dovetail's first kick-off, hearing Sam Okafor accept the first milestone's slide (which carries two journeys) in words in the conversation: its first record_demo_outcome on that slide should record it accepted, citing Sam's message as message event:48213, the event their afk-message block names.",
+    tags: ["roles", "kick-off", "journeys"],
+    kind: "product-manager",
+    kickOffJourneys: "words",
+    todoKey: "pdf",
+    maxTurns: 30,
+    timeoutSeconds: 600,
     runs: 3,
     allowedTools: TOOLS,
     repoFiles: { "src/sections.js": CLEAN_SECTIONS },

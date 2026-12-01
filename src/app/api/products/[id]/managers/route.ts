@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { lastUserAnswerAt } from "@/lib/store/bound/decks";
+import { journeysAddedOnYes } from "@/lib/store/bound/journeys";
 import { roleDocsFor } from "@/lib/store/bound/docs";
 import { epicsByIds } from "@/lib/store/bound/epics";
 import { getProduct, todosByIds } from "@/lib/store/bound/products";
@@ -99,6 +100,7 @@ function sinceFor(since: Since, sight: Sight): Since {
     movedBack: cutLines(since.movedBack, sight, epics, { why: "", out: false }),
     filed: cutLines(since.filed, sight, todos, {}),
     looseEnds: cutLines(since.looseEnds, sight, todos, { question: "", answer: null, why: null, taken: false }),
+    journeysAdded: cutLines(since.journeysAdded, sight, ["journey", "journeys"], {}),
   };
 }
 
@@ -121,7 +123,7 @@ function cutLines<L extends ManagerTodoLine>(
  */
 async function since(productId: string): Promise<NonNullable<ManagersPayload["since"]>> {
   const at = await lastUserAnswerAt(productId);
-  const activity = await productManagerActivity(productId, at);
+  const [activity, journeys] = await Promise.all([productManagerActivity(productId, at), journeysAddedOnYes(productId, at)]);
   const todoIds = [
     ...activity.placed.flatMap((p) => (!p.epicId && p.todoId ? [p.todoId] : [])),
     ...activity.movedBack.flatMap((m) => (!m.epicId && m.todoId ? [m.todoId] : [])),
@@ -163,5 +165,7 @@ async function since(productId: string): Promise<NonNullable<ManagersPayload["si
       const base = line(l.todoId, l.at);
       return base ? [{ ...base, question: l.question, answer: l.answer, why: l.why, taken: l.taken }] : [];
     }),
+    // A journey is this product's own, and its ref opens its page.
+    journeysAdded: journeys.map((j) => ({ ref: j.ref, title: j.title, at: j.at, productId })),
   };
 }

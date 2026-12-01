@@ -22,7 +22,9 @@ export type { RowKey, RowSpot, Placement, RowMover, RowMove, OrderEpic, OrderExp
  * - an epic: its members on this product, wherever the epic is homed, so
  *   another product's epic is a row on each product that holds part of it
  *   (AFK-1316);
- * - a journey: the open todos whose criteria, or their epic's, name it;
+ * - a journey: the open todos whose criteria, or their epic's, name it,
+ *   but a milestone, whose Journey: line names the journeys it brings and
+ *   which keeps its own row (AFK-12525);
  * - a todo a person made an item of its own, while it is placed or iced.
  *
  * **A todo starts with the highest placed item that holds it.** Held by
@@ -577,7 +579,9 @@ export function productOrder(input: OrderInput): ProductOrder {
   for (const t of open) {
     const own = ownOf.get(t.id)!;
     if (own !== UPKEEP && !isMilestone(t)) hold(t.id, own);
-    for (const j of input.journeysOf?.get(t.id) ?? []) hold(t.id, journeyKey(j));
+    // A milestone names its journeys on its Journey: line, which keeps it in its own row (AFK-12525):
+    // held by a placed journey's row, a waiting milestone would start its final act on nothing built.
+    for (const j of isMilestone(t) ? [] : (input.journeysOf?.get(t.id) ?? [])) hold(t.id, journeyKey(j));
   }
 
   const rowOfTodo = new Map<string, RowKey>();

@@ -7,7 +7,7 @@ import { ensureJourneys, GO_AHEAD_SCRIPTS, HAND_ON_SCRIPTS, JOURNEYS_STANDARD, O
 import { containedScript } from "../../runner/scripted-cli.mts";
 import { PASS_KINDS, SCHEDULED_PASS_KINDS } from "./domain/sessions";
 import { SCHEDULED_PASS_TASK } from "./guardrails/scheduled-pass";
-import { everyWakeTask, explorationsHandedOnTask, sittingEndMessage, sittingPreface, prefaced, FIRST_STANDARD_PASS_TASK, HOLD_KICK_OFF_TASK, KICK_OFF_TASK, PASS_TASK, placeNextRedirectMessage, placeNextTask, proofSessionKickOff, rolledUp } from "./wakes";
+import { everyWakeTask, explorationsHandedOnTask, sittingAnswerMessage, sittingEndMessage, sittingPreface, prefaced, FIRST_STANDARD_PASS_TASK, HOLD_KICK_OFF_TASK, KICK_OFF_TASK, PASS_TASK, placeNextRedirectMessage, placeNextTask, proofSessionKickOff, rolledUp } from "./wakes";
 import { adminKeyAsk, commandToOps, exploreAndFile, fencedCommandAsk, heldForRole, keyToAskingDo, soakVerify } from "../../e2e/stories";
 import { openStore } from "./store";
 import { roleRoutedQuestionsMessage } from "./preambles";
@@ -79,6 +79,11 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
       const input = (n: number) => (turn[n] as { input: Record<string, unknown> }).input;
       expect(input(5).design).toBe("{{step:4:design}}");
       expect(input(7)).toMatchObject({ kind: "roadmap", design: "{{step:2:design}}" });
+      // The milestone brings its journeys (AFK-12525), each new, with who does it and why.
+      expect(input(7).journeys).toEqual([
+        { title: expect.any(String), roles: ["Visitor"], why: expect.any(String) },
+        { title: expect.any(String), roles: ["Organiser", "Visitor"], why: expect.any(String) },
+      ]);
       expect(input(8)).toEqual({ kind: "proposal", proposal: "{{step:5:proposal}}" });
       expect(input(10).slides).toEqual(["{{step:6:id}}", "{{step:7:id}}", "{{step:8:id}}", "{{step:9:id}}"]);
       expect(input(11).rows).toEqual([expect.objectContaining({ proposal: "{{step:5:proposal}}" })]);
@@ -121,9 +126,57 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
     expect(JSON.parse(placed)).toEqual({ rows: [{ proposal: "p-open", milestone: expect.any(String), line: expect.any(String) }] });
   });
 
+  // AFK-12525: Proof session's Redirect of the kick-off's milestone has it redrawn, its first journey changed, just after the slide it redirected.
+  it("redraws the milestone on Proof session's Redirect, with one journey changed, ordered after the redirected slide", async () => {
+    const scripts = path.join(dir, "redraw", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    const redirected = { id: "s-2", title: "Milestone 1: the fixture opens to the public", kind: "roadmap" as const, outcome: "redirected" as const, note: "Put the checklist first" };
+    const told = (proof: boolean) => String(sittingAnswerMessage(2, redirected, null, proof, { added: [], rewritten: [] }));
+    const [turn] = containedScript(told(true), scripts)!;
+    expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted milestone redrawn" } });
+    // A person's Redirect, and Proof session's of any other slide, runs none of it.
+    expect(containedScript(told(false), scripts)).toBeNull();
+    expect(containedScript(String(sittingAnswerMessage(3, { ...redirected, kind: "proposal" }, null, true)), scripts)).toBeNull();
+
+    const bin = path.join(dir, "redraw", "bin");
+    mkdirSync(bin, { recursive: true });
+    const calls = path.join(dir, "redraw", "calls.jsonl");
+    const journeys = [
+      { title: "A visitor reads what is left", roles: ["Visitor"], why: "Knows when it opens." },
+      { ref: "JRN-9", title: "An organiser ticks off a check", roles: ["Organiser"], why: "Done shows at once.", changed: true },
+    ];
+    writeFileSync(
+      path.join(bin, "afk-tool"),
+      `#!/usr/bin/env node
+const fs = require("fs");
+const tool = process.argv[2];
+const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
+const deck = { slides: [{ id: "s-1", kind: "note" }, { id: "s-2", kind: "roadmap", outcome: "redirected", title: "M1", line: "The launch.", points: ["First"], design: "design:d-1@1#desk.html", journeys: ${JSON.stringify(journeys)} }, { id: "s-3", kind: "proposal" }] };
+console.log(JSON.stringify(tool === "read_deck" ? deck : tool === "add_slide" ? { id: "s-4" } : {}));
+`,
+    );
+    chmodSync(path.join(bin, "afk-tool"), 0o755);
+    execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const made = readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> });
+    expect(made.map((c) => c.tool)).toEqual(["read_deck", "add_slide", "order_deck"]);
+    expect(made[1].input).toEqual({
+      kind: "roadmap",
+      title: "M1",
+      line: "Redrawn on the redirect: The launch.",
+      points: ["First"],
+      design: "design:d-1@1#desk.html",
+      journeys: [
+        { title: "A visitor reads what is left, and shares it", roles: ["Visitor"], why: "Knows when it opens." },
+        { ref: "JRN-9", title: "An organiser ticks off a check", roles: ["Organiser"], why: "Done shows at once." },
+      ],
+    });
+    expect(made[2].input).toEqual({ slides: ["s-1", "s-2", "s-4", "s-3"] });
+  });
+
   // AFK-12524: Proof session's Finish has the scripted product manager put the kick-off's milestone on Plan, as the close's rules say.
   describe("closes Proof session's kick-off by putting its milestone on Plan", () => {
-    const fake = (name: string, accepted: boolean) => {
+    const fake = (name: string, accepted: boolean, journeysAdded: { ref: string; title: string }[] | null = null) => {
       const bin = path.join(dir, name, "bin");
       mkdirSync(bin, { recursive: true });
       const calls = path.join(dir, name, "calls.jsonl");
@@ -136,7 +189,7 @@ const tool = process.argv[2];
 const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
 const answers = {
-  read_deck: { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public", design: "design:d-1@1#desk.html" }, { kind: "proposal", title: "A launch checklist" }] },
+  read_deck: { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public", design: "design:d-1@1#desk.html"${journeysAdded ? `, journeysAdded: ${JSON.stringify(journeysAdded)}` : ""} }, { kind: "proposal", title: "A launch checklist" }] },
   add_todo: { ref: input.milestone ? "JRN-20" : "JRN-22" },
   create_epic: { ref: "JRN-21" },
   read_proposal: input.proposal ? { id: input.proposal, title: "A launch checklist on the status page", epic: null } : [{ id: "p-1", state: ${accepted ? '"accepted"' : '"rejected"'} }],
@@ -175,6 +228,15 @@ console.log(JSON.stringify(answers[tool] ?? {}));
       const { bin, calls } = fake("close-rejected", false);
       execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
       expect(calls().map((c) => c.tool)).toEqual(["read_deck", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
+    });
+
+    // AFK-12525: the journeys Proof session's Accept added are named by ref on the milestone's Journey: line.
+    it("names on the milestone's Journey: line the journeys a yes added from its slide", async () => {
+      const scripts = path.join(dir, "close", "scripts.json");
+      const [turn] = containedScript(end, scripts)!;
+      const { bin, calls } = fake("close-journeys", false, [{ ref: "JRN-30", title: "A visitor reads" }, { ref: "JRN-31", title: "An organiser ticks" }]);
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      expect(calls()[2].input).toEqual({ on: "JRN-20", text: "1. The fixture's status page lists what is left before it opens to the public.\nJourney: JRN-30, JRN-31" });
     });
 
     it("runs for no person's end of the deck", async () => {

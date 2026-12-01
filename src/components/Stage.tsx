@@ -7,7 +7,7 @@ import { isYesterday } from "date-fns/isYesterday";
 import { Check, ChevronLeft, ChevronRight, CornerUpRight, ExternalLink, Minus, X } from "lucide-react";
 import { assetHref } from "@/lib/assets";
 import { useDetail } from "@/lib/client-data";
-import { assemblyState, type ClipMark, type DeckFeedback, type DeckSummary, type SlideKind, type SlideAnswer, type SlideOutcome, type StagePayload, type StageSlide, type SlideAmendment, type SlideQuestion } from "@/lib/domain/demo-deck";
+import { assemblyState, milestoneNumber, slideKindName, type ClipMark, type DeckFeedback, type DeckSummary, type SlideKind, type SlideAnswer, type SlideOutcome, type StagePayload, type StageSlide, type SlideAmendment, type SlideQuestion } from "@/lib/domain/demo-deck";
 import { type Actor } from "@/lib/domain/jobs";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,6 +22,7 @@ import { PinnedDesign } from "./DesignCard";
 import { useYou } from "./you-context";
 import { PERSON_TEXT, personColour } from "@/lib/person-colour";
 import RefText from "./RefText";
+import SlideJourneys from "./SlideJourneys";
 import { ScrollRegion } from "./ScrollRegion";
 import Loading from "./Loading";
 
@@ -118,6 +119,8 @@ export default function Stage({ productId }: { productId: string }) {
             key={viewing.id}
             slide={viewing}
             productId={productId}
+            milestone={milestoneNumber(slides, viewing.id)}
+            rethink={data.past.some((d) => d.id !== deck.id && d.heldAt !== null)}
             onAnswered={() => moveTo(index + 1)}
             onward={index === lastIndex ? (deck.endReachedAt ? "finished" : "finish") : index < slides.length - 1 ? "next" : null}
           />
@@ -252,7 +255,7 @@ function SlideChip({
         <>
           {n}
           <span className="sr-only">
-            : {slide.kind}, {showing ? "showing now" : "unanswered"}
+            : {slideKindName(slide.kind)}, {showing ? "showing now" : "unanswered"}
             {asked}
           </span>
         </>
@@ -268,7 +271,7 @@ function SlideChip({
             <Minus className="size-3" aria-hidden />
           )}
           <span className="sr-only">
-            {outcome[0].toUpperCase() + outcome.slice(1)}: slide {n}, {slide.kind}
+            {outcome[0].toUpperCase() + outcome.slice(1)}: slide {n}, {slideKindName(slide.kind)}
             {asked}
           </span>
         </>
@@ -349,7 +352,7 @@ function PreparingRow({ slide, n }: { slide: StageSlide; n: number }) {
     >
       <span className="w-5 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{n}</span>
       <span className="w-16 shrink-0 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
-        {slide.kind}
+        {slideKindName(slide.kind)}
       </span>
       <span className="min-w-0 flex-1 truncate">{slide.title}</span>
       {slide.kind === "journey" &&
@@ -380,11 +383,17 @@ function PreparingRow({ slide, n }: { slide: StageSlide; n: number }) {
 function Slide({
   slide,
   productId,
+  milestone,
+  rethink,
   onAnswered,
   onward,
 }: {
   slide: StageSlide;
   productId: string;
+  /** A roadmap slide's place among the deck's milestones (AFK-12525); null on any other. */
+  milestone: { n: number; of: number } | null;
+  /** Whether this kick-off rethinks a roadmap an earlier one settled: Accept's caption says so (AFK-12525). */
+  rethink: boolean;
   /** The answer was recorded: the stage moves on. */
   onAnswered: () => void;
   /** What sits where the outcome controls would on a slide that asks nothing (AFK-541). */
@@ -403,12 +412,11 @@ function Slide({
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold">{slide.title}</h2>
-        <p className="text-sm text-muted-foreground"><RefText text={slide.line} /></p>
-      </div>
+      <SlideHead slide={slide} milestone={milestone} />
 
       {slide.points && slide.points.length > 0 && <PointList points={slide.points} />}
+
+      {slide.kind === "roadmap" && <SlideJourneys journeys={slide.journeys ?? []} />}
 
       {slide.amendment && <AmendmentText amendment={slide.amendment} />}
 
@@ -488,7 +496,24 @@ function Slide({
         <OnwardControl onward={onward} slideId={slide.id} productId={productId} onNext={onAnswered} />
       )}
 
-      {showsControls && <OutcomeControls slideId={slide.id} kind={slide.kind} productId={productId} onAnswered={onAnswered} />}
+      {showsControls && (
+        <OutcomeControls slideId={slide.id} kind={slide.kind} productId={productId} onAnswered={onAnswered} meanings={answerMeanings(slide, rethink)} />
+      )}
+    </div>
+  );
+}
+
+/** A slide's title and line, under the eyebrow a milestone's slide carries (AFK-12525). */
+function SlideHead({ slide, milestone }: { slide: StageSlide; milestone: { n: number; of: number } | null }) {
+  return (
+    <div className="flex flex-col gap-1">
+      {milestone && (
+        <p className="text-2xs font-semibold uppercase tracking-wide text-primary">
+          Milestone {milestone.n} of {milestone.of}
+        </p>
+      )}
+      <h2 className="text-lg font-semibold">{slide.title}</h2>
+      <p className="text-sm text-muted-foreground"><RefText text={slide.line} /></p>
     </div>
   );
 }
@@ -735,9 +760,49 @@ function AnsweredChip({ outcome, note, by }: { outcome: SlideOutcome; note: stri
  */
 function redirectMeaning(kind: SlideKind): string {
   if (kind === "amendment") return "Say what should change — the ops manager redrafts it for the next demo.";
-  if (kind === "roadmap") return "Say what should change — the Roadmap is rewritten to it.";
   if (kind === "proposal") return "Say what should change — the product manager redraws the proposal.";
   return "Say what should change — it becomes a todo the product manager files.";
+}
+
+/**
+ * What each of a slide's three answers does (AFK-410), by its kind: an
+ * amendment's, a proposal's, a milestone's (AFK-12525) and any other's.
+ */
+function answerMeanings(slide: Pick<StageSlide, "kind" | "journeys">, rethink: boolean): Meanings {
+  if (slide.kind === "roadmap") return milestoneMeanings((slide.journeys?.length ?? 0) > 0, rethink);
+  const amendment = slide.kind === "amendment";
+  return {
+    accept: amendment
+      ? "Writes it to the Ops policy, word for word."
+      : slide.kind === "proposal"
+        ? "As drawn. The product manager files the work, and it joins its milestone on Plan."
+        : "As built. Anything you add becomes a todo of its own.",
+    reject: amendment ? "Not this. The ops manager hears your line, and nothing is written." : "Not right. Say what fell short, or the product manager asks.",
+    redirect: redirectMeaning(slide.kind),
+  };
+}
+
+type Meanings = { accept: string; reject: string; redirect: string };
+
+/**
+ * What each answer on a milestone's roadmap slide does (AFK-12525), as the
+ * design's captions say it: Accept adds its new journeys at once and puts the
+ * milestone on Plan at Finish, or changes Plan's at a rethink; Reject adds no
+ * journey; Redirect has the milestone redrawn with its journeys on a new slide.
+ */
+function milestoneMeanings(journeys: boolean, rethink: boolean): Meanings {
+  const plan = rethink
+    ? journeys
+      ? "New journeys join Journeys now, being built, and changed ones are rewritten. Plan's milestone changes to match when you finish."
+      : "Plan's milestone changes to match when you finish."
+    : journeys
+      ? "New journeys join Journeys now, being built, and the milestone joins Plan when you finish."
+      : "The milestone joins Plan when you finish.";
+  return {
+    accept: `As drawn. ${plan} Anything you add becomes a todo of its own.`,
+    reject: "Not right. Say what fell short, or the product manager asks. No journey is added.",
+    redirect: "Say what should change. The product manager redraws the milestone and its journeys on a new slide for you to answer.",
+  };
 }
 
 /**
@@ -754,11 +819,14 @@ function OutcomeControls({
   kind,
   productId,
   onAnswered,
+  meanings,
 }: {
   slideId: string;
   kind: SlideKind;
   productId: string;
   onAnswered: () => void;
+  /** What each answer does, as the slide's kind says it (`answerMeanings`). */
+  meanings: Meanings;
 }) {
   const [line, setLine] = useState("");
   // The answer whose write is out: its press reads Accepting…, Rejecting… or Redirecting… until afk answers.
@@ -786,30 +854,20 @@ function OutcomeControls({
       />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <ControlWithMeaning
-          meaning={
-            kind === "amendment"
-              ? "Writes it to the Ops policy, word for word."
-              : kind === "proposal"
-                ? "As drawn. The product manager files the work, and it joins its milestone on Plan."
-                : "As built. Anything you add becomes a todo of its own."
-          }
+          meaning={meanings.accept}
         >
           <Button size="sm" disabled={sending !== null} focusableWhenDisabled onClick={() => send("accepted")}>
             {sending === "accepted" ? "Accepting…" : "Accept"}
           </Button>
         </ControlWithMeaning>
         <ControlWithMeaning
-          meaning={
-            kind === "amendment"
-              ? "Not this. The ops manager hears your line, and nothing is written."
-              : "Not right. Say what fell short, or the product manager asks."
-          }
+          meaning={meanings.reject}
         >
           <Button variant="destructive" size="sm" disabled={sending !== null} focusableWhenDisabled onClick={() => send("rejected")}>
             {sending === "rejected" ? "Rejecting…" : "Reject"}
           </Button>
         </ControlWithMeaning>
-        <ControlWithMeaning meaning={redirectMeaning(kind)}>
+        <ControlWithMeaning meaning={meanings.redirect}>
           <Button variant="outline" size="sm" disabled={sending !== null || !said} focusableWhenDisabled onClick={() => send("redirected")}>
             {sending === "redirected" ? "Redirecting…" : "Redirect"}
           </Button>

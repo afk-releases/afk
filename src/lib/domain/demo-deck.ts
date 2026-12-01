@@ -342,6 +342,57 @@ export interface DemoSlide {
    * and why the role that had it first sent it on. Null on every other kind.
    */
   question: SlideQuestion | null;
+  /**
+   * A roadmap slide's journeys (AFK-12525): what its milestone brings, as
+   * `add_slide` stored them. A person's yes adds the new ones and rewrites
+   * the changed ones (`addSlideJourneys`). Null where it carries none.
+   */
+  journeys: SlideJourney[] | null;
+  /** When a person's yes added this slide's journeys, once (AFK-12525); null until then. */
+  journeysAddedAt: string | null;
+}
+
+/**
+ * One journey a roadmap slide brings (AFK-12525): a new one, with no `ref`,
+ * or an existing one of the product by `ref`, whose title, roles and why are
+ * as the slide would leave them, and `changed` where that differs from the
+ * journey as it stood when the slide was added.
+ */
+export interface SlideJourney {
+  ref?: string;
+  title: string;
+  roles: string[];
+  why: string;
+  changed?: boolean;
+}
+
+/** A slide's kind as the stage names it to a person (AFK-12525): a roadmap slide is a milestone's. */
+export function slideKindName(kind: SlideKind): string {
+  return kind === "roadmap" ? "milestone" : kind;
+}
+
+/** How a slide's journey is marked on the stage (AFK-12525): new, changed, or kept as it is. */
+export function slideJourneyMark(j: SlideJourney): "new" | "changed" | null {
+  if (!j.ref) return "new";
+  return j.changed ? "changed" : null;
+}
+
+/**
+ * A roadmap slide's place among the deck's milestones (AFK-12525): the
+ * stage's eyebrow, *Milestone {n} of {m}*, in the deck's order. A milestone
+ * is counted once however often it was redrawn: a redirected slide is left
+ * out of the count, and its redraw, which the product manager orders just
+ * after it, takes its number, as the redirected slide itself still shows.
+ * A withdrawn slide is left out. Null on any other kind of slide.
+ */
+export function milestoneNumber(slides: readonly Pick<DemoSlide, "id" | "kind" | "outcome">[], slideId: string): { n: number; of: number } | null {
+  const roadmap = slides.filter((s) => s.kind === "roadmap" && s.outcome !== "withdrawn");
+  const at = roadmap.findIndex((s) => s.id === slideId);
+  if (at === -1) return null;
+  const counts = (s: Pick<DemoSlide, "outcome">) => s.outcome !== "redirected";
+  const n = roadmap.slice(0, at).filter(counts).length + 1;
+  // A redirected last milestone not yet redrawn still counts itself.
+  return { n, of: Math.max(n, roadmap.filter(counts).length) };
 }
 
 /**

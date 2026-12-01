@@ -29,6 +29,9 @@ import {
 } from "./wakes";
 import { documentName, settleAmendmentAnswer } from "./amendments";
 import { isProofSessionPerson } from "./proof-session";
+import { addSlideJourneys } from "./store/bound/journeys";
+import { carriesJourneys } from "./slide-journeys";
+import { type Journey } from "./domain/journeys";
 
 /**
  * The self-serve sitting (AFK-521, adr/0051): the user moves through the
@@ -88,9 +91,15 @@ async function sittingDeck(productId: string): Promise<SittingResult<{ deck: Dem
   return { ok: true, deck };
 }
 
-/** A stage answer to the product manager, numbered along the walk, naming the proposal a kick-off's proposal slide shows, and Proof session where it answered (AFK-9887). */
-async function answerMessage(deckId: string, slide: DemoSlide, proposal: Proposal | null = null, proof = false): Promise<PlatformText> {
-  return sittingAnswerMessage(await slideNumber(deckId, slide.id), slide, proposal, proof);
+/** A stage answer to the product manager, numbered along the walk, naming the proposal a kick-off's proposal slide shows, the journeys a roadmap slide's Accept added (AFK-12525), and Proof session where it answered (AFK-9887). */
+async function answerMessage(
+  deckId: string,
+  slide: DemoSlide,
+  proposal: Proposal | null = null,
+  proof = false,
+  journeys: { added: Journey[]; rewritten: Journey[] } | null = null,
+): Promise<PlatformText> {
+  return sittingAnswerMessage(await slideNumber(deckId, slide.id), slide, proposal, proof, journeys);
 }
 
 async function endMessage(deckId: string, proof = false): Promise<PlatformText> {
@@ -278,7 +287,8 @@ export async function answerInSitting(
   // `record_demo_outcome`, or a second press, may have answered since. An
   // amendment slide is settled and delivered by whoever wrote its answer.
   const by = await actorOf(person);
-  const answered = await answerOpenSlide(slideId, outcome, note, by);
+  const yes = journeysOnAccept(slide, outcome, by);
+  const answered = await answerOpenSlide(slideId, outcome, note, by, yes.also);
   if (!answered) return { ok: false, reason: "already-answered" };
   // A kick-off's proposal slide (AFK-1955) shows a proposal record, which
   // the answer settles too, as its Inbox item's press would. One carrying an
@@ -297,7 +307,7 @@ export async function answerInSitting(
   await deliver(
     productId,
     at.deck,
-    await answerMessage(at.deck.id, answered, proposal, !!pressedBy),
+    await answerMessage(at.deck.id, answered, proposal, !!pressedBy, yes.journeys),
     {
       type: "slide_answered",
       payload: {
@@ -314,6 +324,21 @@ export async function answerInSitting(
   );
   if ((await lastSlide(at.deck.id))?.id === slideId) await reachEnd(productId, at.deck.id, pressedBy);
   return { ok: true, slide: answered };
+}
+
+/**
+ * A person's Accept of a roadmap slide adds the journeys it carries, in the
+ * answer's own transaction (AFK-12525): a person as `by`, on the stage's
+ * person-only route (AFK-12520), or nothing is added. `journeys` is what
+ * the answer added, once written, or null on a slide carrying none.
+ */
+function journeysOnAccept(slide: DemoSlide, outcome: SlideAnswer, by: Actor | null) {
+  const yes: { journeys: { added: Journey[]; rewritten: Journey[] } | null; also?: (s: DemoSlide) => Promise<void> } = {
+    journeys: carriesJourneys(slide) ? { added: [], rewritten: [] } : null,
+  };
+  const person = outcome === "accepted" ? by : null;
+  if (person && yes.journeys) yes.also = async (s) => { yes.journeys = await addSlideJourneys(s.id, { by: person, eventSeq: null }); };
+  return yes;
 }
 
 /** Feedback about the demo itself (AFK-410): recorded on the deck, then delivered like an answer. */

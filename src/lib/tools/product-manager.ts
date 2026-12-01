@@ -3,11 +3,13 @@ import { z } from "zod";
 import { proposalDesign } from "../proposal-design";
 import { pendingAmendmentFor } from "../store/bound/amendments";
 import { slidesWithAssets } from "../store/bound/assets";
-import { addSlide, answerSlide, editSlide, currentDeckForProduct, finishAssembly, orderDeck, withdrawSlide, roadmapReachedUser, listDeckFeedback, listSlidesForDeck, markSlideAsked, previousAssembledDeck, getSlide } from "../store/bound/decks";
+import { addSlide, answerOpenSlide, answerSlide, editSlide, currentDeckForProduct, finishAssembly, orderDeck, withdrawSlide, roadmapReachedUser, listDeckFeedback, listSlidesForDeck, markSlideAsked, previousAssembledDeck, getSlide } from "../store/bound/decks";
 import { listDesignStills, getDesign, moveDesign } from "../store/bound/designs";
 import { epicsMadeByRole, getEpic, setEpicAcceptance, getEpicWithMembers } from "../store/bound/epics";
 import { knownTodoPrefixes } from "../store/bound/identity";
-import { journeysByRefs } from "../store/bound/journeys";
+import { addSlideJourneys, journeysByRefs, journeysOfSlides } from "../store/bound/journeys";
+import { carriesJourneys, citedYes } from "../slide-journeys";
+import { journeyRoles, journeyTitle, journeyWhy, type Journey } from "../domain/journeys";
 import { needsForTodos } from "../store/bound/needs";
 import { currentPlaceNext, lastDrawnPlaceNext, preparePlaceNext, settlePlaceNext } from "../store/bound/place-next";
 import { getProduct, getTodo, askReadiness, setTodoAcceptance, todosByIds } from "../store/bound/products";
@@ -28,10 +30,10 @@ import { tick } from "../ready-sweep";
 import { announceDemo } from "../demo-announce";
 import { designPinLink } from "../domain/cards";
 import { acceptanceJourneyGap } from "../domain/criteria-journey";
-import { ADDABLE_SLIDE_KINDS, ADD_SLIDE_INPUT_KINDS, SLIDE_ANSWERS, SLIDE_LINE_MAX, SLIDE_TITLE_MAX } from "../domain/demo-deck";
+import { ADDABLE_SLIDE_KINDS, ADD_SLIDE_INPUT_KINDS, SLIDE_ANSWERS, SLIDE_LINE_MAX, SLIDE_TITLE_MAX, type DemoDeck, type DemoSlide, type SlideAnswer, type SlideJourney } from "../domain/demo-deck";
 import { type Todo } from "../domain/todos";
 import type { PlaceNextRow } from "../domain/activity";
-import { guardedText, slidePoints } from "./catalogue";
+import { guardedText, slidePoints, titleText } from "./catalogue";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { voiceOf, withVoice } from "./voice";
 import { pinDesign } from "../design-cards";
@@ -277,6 +279,105 @@ function placedAnswer(ref: string, spot: EpicSpot, result: PlaceEpicResult, push
 }
 
 /**
+ * A person's answer in words to a roadmap slide carrying journeys
+ * (AFK-12525): written only where the slide is unanswered, so it never
+ * overturns an answer a person pressed, citing their message, and on
+ * accepted adding the journeys in the answer's own transaction.
+ */
+async function recordInWords(
+  sessionId: string,
+  deck: DemoDeck,
+  shown: DemoSlide,
+  said: { outcome: SlideAnswer; note: string | null; message: string | undefined },
+) {
+  const standing = (outcome: string) => new Error(`slide ${shown.id} is already answered (${outcome}), and that answer stands: record nothing on it`);
+  if (shown.outcome !== null) throw standing(shown.outcome);
+  const yes = await citedYes(sessionId, deck, shown, said.message);
+  const accepted = said.outcome === "accepted";
+  let journeys: { added: Journey[]; rewritten: Journey[] } = { added: [], rewritten: [] };
+  const answered = await answerOpenSlide(shown.id, said.outcome, said.note, null, accepted ? async (s) => { journeys = await addSlideJourneys(s.id, yes); } : undefined);
+  if (!answered) throw standing((await getSlide(shown.id))?.outcome ?? "just now");
+  if (!accepted) return answered;
+  return { ...answered, journeysAdded: journeys.added.map((j) => j.ref), journeysRewritten: journeys.rewritten.map((j) => j.ref) };
+}
+
+/**
+ * One journey a roadmap slide brings, as `add_slide` takes it (AFK-12525):
+ * new, with its title, roles and why, or an existing one by ref with any of
+ * them it changes.
+ */
+const SLIDE_JOURNEY = z.object({
+  ref: z.string().trim().min(1).optional().describe("An existing journey of this product, by ref; omit for a new one"),
+  title: titleText().optional().describe("What a person does, end to end: a new journey's, or an existing one's new title"),
+  roles: z
+    .array(z.string())
+    .min(1)
+    .optional()
+    .describe("Who does it, a person first, by short name such as Manager or Guest"),
+  why: z.string().min(1).optional().describe("One line on why it matters to them"),
+});
+
+/**
+ * A roadmap slide's journeys as the slide stores them (AFK-12525): a new one
+ * whole, and an existing one of this product, not retired, with what it
+ * changes laid over it, marked changed where that differs. Each is checked
+ * as `addJourney` and `updateJourney` would check it, so a person's yes
+ * writes what the stage showed. Refused, naming the journey, otherwise.
+ */
+async function slideJourneysOf(productId: string, given: z.infer<typeof SLIDE_JOURNEY>[]): Promise<SlideJourney[]> {
+  const known = await journeysByRefs(given.flatMap((j) => (j.ref ? [normalizeRef(j.ref)] : [])));
+  const seen = new Set<string>();
+  return given.map(function slideJourneyOf(j, i) {
+    const which = j.ref ? `journey ${j.ref}` : `journey ${i + 1}`;
+    const base = j.ref ? knownJourney(known.get(normalizeRef(j.ref)), productId, which, seen) : null;
+    if (!base && !givesEveryField(j)) throw new Error(`${which} is new, so it gives title, roles and why`);
+    const fields = slideJourneyFields(j, base, which);
+    if (!base) return fields;
+    return { ref: base.ref, ...fields, ...(differs(fields, base) ? { changed: true } : {}) };
+  });
+}
+
+/** Whether a new journey gives all three of its fields. */
+function givesEveryField(j: z.infer<typeof SLIDE_JOURNEY>): boolean {
+  return [j.title, j.roles, j.why].every((f) => f !== undefined);
+}
+
+/** Whether a slide's journey rewrites the journey it names. */
+function differs(fields: SlideJourney, base: Journey): boolean {
+  return [fields.title !== base.title, fields.why !== base.why, fields.roles.join("\n") !== base.roles.join("\n")].some(Boolean);
+}
+
+/** The journeys `add_slide` stores on the slide: a roadmap slide's alone, checked; null where it gives none. */
+async function slideBrings(productId: string, kind: string, journeys: z.infer<typeof SLIDE_JOURNEY>[] | undefined): Promise<SlideJourney[] | null> {
+  if (!journeys?.length) return null;
+  if (kind !== "roadmap") throw new Error("journeys are a roadmap slide's: the journeys its milestone brings");
+  return await slideJourneysOf(productId, journeys);
+}
+
+/** Whether `record_demo_outcome` answers a slide of this deck carrying journeys, which only a person's yes adds. */
+function bringsOnDeck(shown: DemoSlide | null, deck: DemoDeck): shown is DemoSlide {
+  return shown?.deckId === deck.id ? carriesJourneys(shown) : false;
+}
+
+/** An existing journey a slide names by ref: this product's, not retired, and named once. Refused, naming it, otherwise. */
+function knownJourney(found: Journey | undefined, productId: string, which: string, seen: Set<string>): Journey {
+  if (!found || found.productId !== productId) throw new Error(`${which} is no journey of this product: list_journeys has their refs, and a new one gives no ref`);
+  if (found.state === "retired") throw new Error(`${which} is retired, and a person retired it: bring a new journey instead`);
+  if (seen.has(found.ref)) throw new Error(`${which} is given twice`);
+  seen.add(found.ref);
+  return found;
+}
+
+/** A slide journey's title, roles and why, each as the journeys store keeps it, laid over the journey it names. */
+function slideJourneyFields(j: z.infer<typeof SLIDE_JOURNEY>, base: Journey | null, which: string): SlideJourney {
+  try {
+    return { title: journeyTitle(j.title ?? base!.title), roles: journeyRoles(j.roles ?? base!.roles), why: journeyWhy(j.why ?? base!.why) };
+  } catch (e) {
+    throw new Error(`${which}: ${(e as Error).message}`);
+  }
+}
+
+/**
  * The product manager's own tools (AFK-344), beyond an exploration's: the
  * power to place its product's epics on the Roadmap itself, up to what it
  * judges the next demo can show, and (AFK-375) the power to write what done
@@ -506,38 +607,44 @@ export function productManagerTools(productId: string, sessionId: string): Harne
     setAcceptanceTool(productId, sessionId),
     defTool(
       "read_deck",
-      "Read the kick-off's deck back: the slide the user is on, whether it has been assembled or held, and every slide in order — its id (what record_demo_outcome, ask_about_slide and add_asset take), kind, title, line, points, steps, canvas link, whether it has a still, outcome and note, and whether you have asked about it — and what the user has said about the demo itself on the stage, apart from any slide. A role is a fresh session per wake, so the session at a kick-off is often not the one that prepared it: call this first at a kick-off, and before building on a deck you did not write. epicsMade is every epic this product's product manager made since the last prepared deck — each with ref, title and members. readinessPending is every todo of this product still pending the ops manager's readiness check (check_readiness), by ref.",
+      "Read the kick-off's deck back: the slide the user is on, whether it has been assembled or held, and every slide in order — its id (what record_demo_outcome, ask_about_slide and add_asset take), kind, title, line, points, steps, canvas link, whether it has a still, outcome and note, whether you have asked about it, and on a roadmap slide its journeys and the refs of those a person's yes added (journeysAdded) — and what the user has said about the demo itself on the stage, apart from any slide. A role is a fresh session per wake, so the session at a kick-off is often not the one that prepared it: call this first at a kick-off, and before building on a deck you did not write. epicsMade is every epic this product's product manager made since the last prepared deck — each with ref, title and members. readinessPending is every todo of this product still pending the ops manager's readiness check (check_readiness), by ref.",
       {},
       async () => {
         const deck = await requireOpenDeck();
         // One statement for which of this deck's slides have a still (AFK-728).
         const rows = await listSlidesForDeck(deck.id);
         const stills = await slidesWithAssets(rows.map((s) => s.id));
+        const added = await journeysOfSlides(rows.filter((s) => s.journeysAddedAt).map((s) => s.id));
         // A design's still is the slide's picture (AFK-848).
         const designStills = new Set<string>();
         for (const s of rows) {
           if (s.design && (await listDesignStills(s.design.id, s.design.version)).includes(s.design.board)) designStills.add(s.id);
         }
-        const slides = rows.map((s) => ({
-          id: s.id,
-          position: s.position,
-          kind: s.kind,
-          title: s.title,
-          line: s.line,
-          points: s.points,
-          steps: s.steps,
-          canvasUrl: s.canvasUrl,
-          ...(s.design ? { design: designPinLink(s.design) } : {}),
-          hasStill: stills.has(s.id) || (s.design !== null && designStills.has(s.id)),
-          outcome: s.outcome,
-          note: s.note,
-          asked: s.askedAt !== null,
-          carried: s.carriedFromSlideId !== null,
-          ...(s.amendment ? { amendment: { trust: s.amendment.trustRef } } : {}),
-          ...(s.question
-            ? { question: s.question.asker === "do" ? { todo: s.question.ref } : { session: s.question.ref } }
-            : {}),
-        }));
+        const slides = rows.map(function deckSlide(s) {
+          return {
+            id: s.id,
+            position: s.position,
+            kind: s.kind,
+            title: s.title,
+            line: s.line,
+            points: s.points,
+            steps: s.steps,
+            canvasUrl: s.canvasUrl,
+            ...(s.design ? { design: designPinLink(s.design) } : {}),
+            hasStill: stills.has(s.id) || (s.design !== null && designStills.has(s.id)),
+            outcome: s.outcome,
+            note: s.note,
+            asked: s.askedAt !== null,
+            carried: s.carriedFromSlideId !== null,
+            ...(s.amendment ? { amendment: { trust: s.amendment.trustRef } } : {}),
+            ...(s.question
+              ? { question: s.question.asker === "do" ? { todo: s.question.ref } : { session: s.question.ref } }
+              : {}),
+            // A roadmap slide's journeys, and those a person's yes added from it, by ref (AFK-12525).
+            ...(s.journeys ? { journeys: s.journeys } : {}),
+            ...(added.has(s.id) ? { journeysAdded: added.get(s.id)! } : {}),
+          };
+        });
         // An epic the product manager made is a decision it took without
         // the user (AFK-496), read back from the store rather than queued,
         // since the last assembled deck (the information slide reported it
@@ -563,7 +670,7 @@ export function productManagerTools(productId: string, sessionId: string): Harne
     ),
     defTool(
       "add_slide",
-      `Append one slide to the kick-off's deck — a fresh, empty one is already open (the kick-off's preparation inserts it before you wake). kind is one of ${ADDABLE_SLIDE_KINDS.join(", ")}: a note to open and close it, a roadmap slide per milestone, drawn, and a proposal slide for each proposal of the first milestone. A proposal slide shows a proposal you made with propose, named by id as proposal: the slide copies title, line, points and design from that proposal, so give none of them, and an answer on the stage is written on the proposal too. A deck takes no by-eye check: add_slide refuses one. Write it for someone coming in cold, as your briefing describes: title a headline, line one sentence on what changed, and points the bullets under it — what the user is looking at, why it matters, and what any term means the first time this deck uses it. design is an afk design, published with publish_design: its id or a design: link, pinned to the version current now and the board in the link or else the first; that board's still becomes the slide's picture with no capture and no add_asset; canvas_url, a canvas link, is for a design afk does not store.`,
+      `Append one slide to the kick-off's deck — a fresh, empty one is already open (the kick-off's preparation inserts it before you wake). kind is one of ${ADDABLE_SLIDE_KINDS.join(", ")}: a note to open and close it, a roadmap slide per milestone, drawn, and a proposal slide for each proposal of the first milestone. A proposal slide shows a proposal you made with propose, named by id as proposal: the slide copies title, line, points and design from that proposal, so give none of them, and an answer on the stage is written on the proposal too. A deck takes no by-eye check: add_slide refuses one. Write it for someone coming in cold, as your briefing describes: title a headline, line one sentence on what changed, and points the bullets under it — what the user is looking at, why it matters, and what any term means the first time this deck uses it. design is an afk design, published with publish_design: its id or a design: link, pinned to the version current now and the board in the link or else the first; that board's still becomes the slide's picture with no capture and no add_asset; canvas_url, a canvas link, is for a design afk does not store. journeys, on a roadmap slide, are every journey its milestone brings, with no limit: each something a person does end to end, which many todos will change, its first role a person, never one todo's demo. A new one gives title, roles and why; an existing one of this product gives its ref, with any of title, roles or why it changes. The stage shows them under the points, and a person's yes to the slide adds the new ones, being built, and rewrites the changed ones: their Accept, or their answer in words, which record_demo_outcome records citing their message.`,
       {
         kind: z.enum(ADD_SLIDE_INPUT_KINDS),
         title: guardedText("title", SLIDE_TITLE_MAX).optional().describe("Required, except on a proposal slide"),
@@ -577,8 +684,9 @@ export function productManagerTools(productId: string, sessionId: string): Harne
           .optional()
           .describe("A roadmap slide's afk design: its id or a design: link (design:<id>@<version>#<board file>), pinned as the call arrives"),
         canvas_url: z.string().url().optional().describe("A canvas link, for a design afk does not hold"),
+        journeys: z.array(SLIDE_JOURNEY).optional().describe("A roadmap slide's: every journey its milestone brings, new or an existing one by ref"),
       },
-      async ({ kind, title, line, points, proposal, design, canvas_url }) => {
+      async function addSlideCall({ kind, title, line, points, proposal, design, canvas_url, journeys }) {
         if (kind === "by_eye") {
           throw new Error("a deck takes no by-eye slide any more (AFK-1953): the UX manager puts a by-eye check to the Inbox once the change reaches the environment that checks look at");
         }
@@ -605,6 +713,7 @@ export function productManagerTools(productId: string, sessionId: string): Harne
         }
         if (proposal) throw new Error("proposal is only for a proposal slide");
         if (!title || !line) throw new Error("a slide needs a title and a line");
+        const brings = await slideBrings(productId, kind, journeys);
         const pinned = design ? await pinDesign(design, sessionId) : null;
         return withVoice(
           JSON.stringify(
@@ -615,9 +724,11 @@ export function productManagerTools(productId: string, sessionId: string): Harne
               canvasUrl: canvas_url,
               design: pinned,
               points,
+              journeys: brings,
+              sessionId,
             }),
           ),
-          [title, line, ...(points ?? [])].map((text) => ({ text })),
+          [title, line, ...(points ?? []), ...(brings ?? []).flatMap((j) => [j.title, j.why])].map((text) => ({ text })),
           "slide",
         );
       },
@@ -702,16 +813,19 @@ export function productManagerTools(productId: string, sessionId: string): Harne
     ),
     defTool(
       "record_demo_outcome",
-      `Record one slide's outcome as the user answers it. outcome is one of ${SLIDE_ANSWERS.join(", ")} — accepted, rejected or redirected for an ordinary slide, with note recording what they said; noted for a note slide (the deck's own opening note and information slide), which has nothing to accept or reject — advance it with "noted" or it rolls forward into every future deck unanswered. This call is the only source of the demo-rejections reading on the Spend screen; nothing is parsed back out of any prose.`,
+      `Record one slide's outcome as the user answers it. outcome is one of ${SLIDE_ANSWERS.join(", ")} — accepted, rejected or redirected for an ordinary slide, with note recording what they said; noted for a note slide (the deck's own opening note and information slide), which has nothing to accept or reject — advance it with "noted" or it rolls forward into every future deck unanswered. This call is the only source of the demo-rejections reading on the Spend screen; nothing is parsed back out of any prose. On a roadmap slide carrying journeys, cite the person's own message as message, event:<seq>, the event of the words they typed in this conversation answering it, whatever the outcome: accepted then adds its journeys as their Accept would, and the result lists them. Refused there without it, or citing anything but words a person typed here while the slide was before them, and on a slide already answered, whose answer stands.`,
       {
         slide: z.string().min(1),
         outcome: z.enum(SLIDE_ANSWERS),
         note: z.string().max(500).optional().describe("What the user said, for an accept, reject or redirect"),
+        message: z.string().min(1).optional().describe("On a roadmap slide carrying journeys: event:<seq> of the person's typed message answering it"),
       },
-      async ({ slide, outcome, note }) => {
-        await refuseWhileAssembling();
+      async function recordDemoOutcome({ slide, outcome, note, message }) {
+        const deck = await refuseWhileAssembling();
         await refuseAmendmentSlide(slide, "record an outcome on");
-        return JSON.stringify(await answerSlide(slide, outcome, note ?? null));
+        const shown = await getSlide(slide);
+        if (!bringsOnDeck(shown, deck)) return JSON.stringify(await answerSlide(slide, outcome, note ?? null));
+        return JSON.stringify(await recordInWords(sessionId, deck, shown!, { outcome, note: note ?? null, message }));
       },
     ),
     defTool(

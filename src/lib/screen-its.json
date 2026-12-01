@@ -75,7 +75,7 @@
   "src/components/ReviveHoldCard.tsx": {"its":4},
   "src/components/RoleTab.tsx": {"its":8,"reason":"AFK-12524: the Kick-off card's Ready line for a first kick-off word for word as the P3 line of AFK-12504's words table gives it (When you finish, its milestones join Plan), its naming the roadmap the card just named plainest"},
   "src/components/SpendList.tsx": {"its":2},
-  "src/components/Stage.tsx": {"its":2,"reason":"AFK-12524: a proposal's Accept caption word for word as the P3 line of AFK-12504's words table gives it (it joins its milestone on Plan), its naming the proposal's own milestone plainest"},
+  "src/components/Stage.tsx": {"its":4,"reason":"AFK-12524: a proposal's Accept caption word for word as the P3 line of AFK-12504's words table gives it (it joins its milestone on Plan), its naming the proposal's own milestone plainest; AFK-12525: a milestone's Accept and Redirect captions word for word as the P4 lines of the same table give them (a todo of its own, the milestone and its journeys), as the ordinary Accept's todo of its own already says"},
   "src/components/status-words.ts": {"its":8},
   "src/components/todo-modes.ts": {"its":1},
   "src/components/TodoBoard.tsx": {"its":1},

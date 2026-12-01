@@ -1,7 +1,7 @@
 import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import { type DesignPin, designPinOf } from "../domain/cards";
-import { demoCue, type DeckFeedback, type DemoCue, type DemoDeck, type ClipMark, type DemoSlide, type SlideAmendment, type SlideQuestion, type SlideKind, type SlideOutcome, type DeckSummary, SLIDE_OUTCOMES } from "../domain/demo-deck";
+import { demoCue, type DeckFeedback, type DemoCue, type DemoDeck, type ClipMark, type DemoSlide, type SlideAmendment, type SlideJourney, type SlideQuestion, type SlideKind, type SlideOutcome, type DeckSummary, SLIDE_OUTCOMES } from "../domain/demo-deck";
 import { type Actor } from "../domain/jobs";
 
 /**
@@ -105,6 +105,8 @@ interface SlideRow {
   asked_at: string | null;
   amendment_id: string | null;
   question_id: string | null;
+  journeys: string | null;
+  journeys_added_at: string | null;
 }
 
 function deckOf(r: DeckRow): DemoDeck {
@@ -161,6 +163,8 @@ function slideOfRow(
     askedAt: r.asked_at,
     amendment,
     question,
+    journeys: r.journeys ? (JSON.parse(r.journeys) as SlideJourney[]) : null,
+    journeysAddedAt: r.journeys_added_at,
   };
 }
 
@@ -262,8 +266,8 @@ export function makeDecks(db: PgDb) {
     "SELECT COALESCE(MAX(position), -1) + 1 AS n FROM demo_slides WHERE deck_id = ?",
   );
   const insertSlideStmt = db.prepare(
-    `INSERT INTO demo_slides (id, deck_id, position, kind, title, line, canvas_url, design_id, design_version, design_board, steps, points, carried_from_slide_id, amendment_id, question_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO demo_slides (id, deck_id, position, kind, title, line, canvas_url, design_id, design_version, design_board, steps, points, carried_from_slide_id, amendment_id, question_id, journeys, added_by_session_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const answerSlideStmt = db.prepare(
     `UPDATE demo_slides SET outcome = ?, note = ?, answered_by_person_id = ?, answered_by_person_name = ?, answered_at = statement_timestamp()
@@ -463,9 +467,16 @@ export function makeDecks(db: PgDb) {
       amendmentId?: string | null;
       /** A question slide's deferred question (AFK-528): a past deck's record since AFK-1905, which put no more on a deck. */
       questionId?: string | null;
+      /** A roadmap slide's journeys (AFK-12525), none where empty. */
+      journeys?: SlideJourney[] | null;
+      /** The product manager session adding it (AFK-12525), whose journeys a person's yes adds. */
+      sessionId?: string | null;
     },
   ): Promise<DemoSlide> {
-    return db.transaction(async () => {
+    // A roadmap slide's journeys and the session adding it (AFK-12525), worked out before the transaction.
+    const journeys = input.journeys?.length ? JSON.stringify(input.journeys) : null;
+    const sessionId = input.sessionId ?? null;
+    return db.transaction(async function insertSlide() {
       const id = randomUUID();
       const { n: position } = (await nextPositionStmt.get(deckId)) as { n: number };
       await insertSlideStmt.run(
@@ -484,6 +495,8 @@ export function makeDecks(db: PgDb) {
         input.carriedFromSlideId ?? null,
         input.amendmentId ?? null,
         input.questionId ?? null,
+        journeys,
+        sessionId,
       );
       if (input.carriedFromSlideId && input.kind !== "still") {
         const assets = (await assetsForSlideStmt.all(input.carriedFromSlideId)) as {
@@ -659,15 +672,26 @@ export function makeDecks(db: PgDb) {
    * nothing written, where it already has one — the product manager's
    * `record_demo_outcome` or a second press got there first — so an
    * amendment accepted is never overwritten by a reject, nor settled twice.
+   * `also` runs in the same transaction once the answer is written, so what
+   * a yes adds (a roadmap slide's journeys, AFK-12525) is written with it or
+   * not at all.
    */
-  function answerOpenSlide(slideId: string, outcome: SlideOutcome, note: string | null, by: Actor | null = null): Promise<DemoSlide | null> {
+  function answerOpenSlide(
+    slideId: string,
+    outcome: SlideOutcome,
+    note: string | null,
+    by: Actor | null = null,
+    also?: (answered: DemoSlide) => Promise<void>,
+  ): Promise<DemoSlide | null> {
     return db.transaction(async () => {
       const slide = await getSlide(slideId);
       if (!slide) throw new Error(`no slide ${slideId}`);
       if ((await answerOpenSlideStmt.run(outcome, note, by?.id ?? null, by?.name ?? null, slideId)).changes === 0) return null;
       const { n: remaining } = (await unansweredCountStmt.get(slide.deckId)) as { n: number };
       if (remaining === 0) await holdDeck(slide.deckId);
-      return (await getSlide(slideId))!;
+      const answered = (await getSlide(slideId))!;
+      await also?.(answered);
+      return also ? (await getSlide(slideId))! : answered;
     })();
   }
 

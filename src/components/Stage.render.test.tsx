@@ -61,6 +61,8 @@ const slide = (over: Partial<StageSlide>): StageSlide => ({
   askedAt: null,
   amendment: null,
   question: null,
+  journeys: null,
+  journeysAddedAt: null,
   stillAssetId: null,
   designStill: false,
   carriedFrom: null,
@@ -510,5 +512,65 @@ describe("Stage, the words for putting milestones on Plan (AFK-12524)", () => {
     page.payload = payload(deck([slide({ id: "slide-p", kind: "proposal", title: "A launch checklist" })]));
     render(<Stage productId="p1" />);
     screen.getByText("As drawn. The product manager files the work, and it joins its milestone on Plan.");
+  });
+});
+
+describe("Stage, a milestone's slide and the journeys it brings (AFK-12525)", () => {
+  const two = [
+    { title: "A member books a class and pays", roles: ["Member"], why: "Paying as they book is how a class fills." },
+    { ref: "FIX-205", title: "A studio owner takes a first booking", roles: ["Studio owner", "Member"], why: "The first booking is the moment.", changed: true },
+  ];
+  const seven = Array.from({ length: 7 }, (_, i) => ({ title: `Journey ${i + 1}`, roles: ["Studio owner", "Member", "Instructor"], why: `Why ${i + 1}.` }));
+  const milestone = (id: string, journeys: StageSlide["journeys"], over: Partial<StageSlide> = {}) =>
+    slide({ id, kind: "roadmap", title: `Milestone ${id}`, points: ["Done when a member books."], journeys, ...over });
+  const first = (slides: StageSlide[], current: string) => ({ ...payload(deck(slides, { currentSlideId: current })), past: [] });
+
+  it("reads as accessible to axe with two journeys: the eyebrow counting milestones, the journeys part and the captions (Q8)", async () => {
+    const opening = slide({ id: "slide-o", kind: "note", title: "What this proposes", outcome: "noted" });
+    const redirected = milestone("m1", two, { outcome: "redirected", note: "Passes first" });
+    const redrawn = milestone("m1b", two);
+    page.payload = first([opening, redirected, redrawn, milestone("m2", null), milestone("m3", seven)], "m1b");
+    render(<Stage productId="p1" />);
+    // The redraw takes the redirected milestone's number, and the count is of milestones, not slides.
+    screen.getByText("Milestone 1 of 3");
+    const part = screen.getByRole("region", { name: "Journeys it brings" });
+    expect(within(part).getAllByRole("listitem")).toHaveLength(2);
+    within(part).getByText("New");
+    within(part).getByText("Changed");
+    expect(within(part).getByRole("link", { name: /FIX-205/ }).getAttribute("href")).toBe("/todos/FIX-205");
+    expect(part.textContent).toContain("Who: Studio owner with Member. The first booking is the moment.");
+    screen.getByText("As drawn. New journeys join Journeys now, being built, and the milestone joins Plan when you finish. Anything you add becomes a todo of its own.");
+    screen.getByText("Not right. Say what fell short, or the product manager asks. No journey is added.");
+    screen.getByText("Say what should change. The product manager redraws the milestone and its journeys on a new slide for you to answer.");
+    expect(document.body.textContent).not.toContain("the Roadmap is rewritten");
+    // The strip names a roadmap slide a milestone.
+    const strip = screen.getByRole("navigation", { name: "Slides" });
+    expect(strip.textContent).toContain("slide 2, milestone");
+    expect(strip.textContent).not.toContain("roadmap");
+    await expectAccessible(document.body, "Stage milestone slide");
+  });
+
+  it("says a milestone that brings none, and drops Accept's journeys clause", () => {
+    page.payload = first([milestone("m1", two), milestone("m2", null)], "m2");
+    render(<Stage productId="p1" />);
+    screen.getByText("Milestone 2 of 2");
+    screen.getByText("No journey comes with this milestone. Any it gains later come to you on What to place next, or at a kick-off you hold.");
+    screen.getByText("As drawn. The milestone joins Plan when you finish. Anything you add becomes a todo of its own.");
+  });
+
+  it("lists seven journeys whole, and says at a rethink that changed ones are rewritten", () => {
+    page.payload = payload(deck([milestone("m1", seven)], { currentSlideId: "m1" }));
+    render(<Stage productId="p1" />);
+    const part = screen.getByRole("region", { name: "Journeys it brings" });
+    expect(within(part).getAllByRole("listitem")).toHaveLength(7);
+    expect(within(part).getAllByRole("listitem")[6].textContent).toContain("Who: Studio owner with Member and Instructor. Why 7.");
+    screen.getByText("As drawn. New journeys join Journeys now, being built, and changed ones are rewritten. Plan's milestone changes to match when you finish. Anything you add becomes a todo of its own.");
+  });
+
+  it("names a roadmap slide a milestone on the preparing row", () => {
+    page.payload = payload(deck([milestone("m1", two)], { assembledAt: null, currentSlideId: null }));
+    render(<Stage productId="p1" />);
+    expect(screen.getAllByText("milestone").length).toBeGreaterThan(0);
+    expect(screen.queryByText("roadmap")).toBeNull();
   });
 });

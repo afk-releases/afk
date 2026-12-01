@@ -60,6 +60,7 @@ const managers: ManagersPayload = {
     ],
     filed: [{ ref: "FIX-3", title: "Acme sign-in", at }],
     looseEnds: [{ ref: "FIX-4", title: "Fixture receipts", at, question: "Keep paper receipts?", answer: "Yes", why: null, taken: false }],
+    journeysAdded: [{ ref: "FIX-5", title: "A guest books a table", at, productId: "p1" }],
   },
 };
 
@@ -292,6 +293,14 @@ describe("a manager's place", () => {
     screen.getByText("It proposes everything from the goals, places its epics in the Plan, and reaches you in the Inbox after a kick-off.");
     screen.getByRole("heading", { name: "Placed in your Plan" });
     expect(document.body.textContent).not.toContain("on the Roadmap");
+  });
+
+  it("lists the journeys a person's yes added, by ref and title, each opening its page (AFK-12525)", () => {
+    view("product_manager");
+    const section = screen.getByRole("heading", { name: "Journeys added" }).parentElement!;
+    const link = within(section).getByRole("link", { name: /A guest books a table/ });
+    expect(link.getAttribute("href")).toBe("/todos/FIX-5");
+    expect(link.textContent).toContain("FIX-5");
   });
 
   it("says work on products the reader can't see as a count, with nothing to open and no tag (AFK-3786)", () => {

@@ -4,7 +4,7 @@ import { expectedApiKeySource, expectedUsageProvider, isCredentialUnreadable, ma
 import { API_RETRY_BUDGET_MS, API_RETRY_DELAY_MS, API_RETRY_MAX_ATTEMPTS, API_RETRY_PROMPT, gatewayAnswer, type TurnFailure, type TurnFault, turnFault } from "./api-retry";
 import { cellOfProduct } from "./capacity";
 import { staleAddressSender } from "./cli-transcript";
-import { sessionCredentialFiles } from "./credential-files";
+import { clientHandedVars, sessionCredentialFiles } from "./credential-files";
 import { DeltaPruner, pruneMark } from "./delta-prune";
 import { NoWaitStood } from "./first-turn";
 import { type Account, engineOf, isScriptedProvider, PROVIDER_LABEL, runsClaudeCode } from "./domain/clients";
@@ -135,6 +135,8 @@ export type QueryFn = (params: {
   sessionId?: string;
   account: Account;
   credentials?: Record<string, string>;
+  /** The variables of `credentials` its spawn handed from its client's own rows (AFK-12674): its cell's dispatch swaps their pod copies by these. */
+  clientHanded?: string[];
   /** A line for the session's transcript while its start waits: for room in its cell (AFK-639). */
   note?: (line: string) => void | Promise<void>;
   /** What its cell was asked to give it, where it places by Kubernetes (AFK-2625): recorded for its details. */
@@ -188,7 +190,7 @@ const runnerQuery: QueryFn = scriptedOnlyOffHub(async ({ prompt, options, sessio
  * runner pulling from the hub through the cell's agent (`cells/sessions.ts`).
  * Nothing on a hub spawns a session locally.
  */
-const cellQuery: QueryFn = async ({ prompt, options, sessionId, account, credentials, note, sized, person, started, carried, ended, unhanded, readOnlyClone }) => {
+const cellQuery: QueryFn = async ({ prompt, options, sessionId, account, credentials, clientHanded, note, sized, person, started, carried, ended, unhanded, readOnlyClone }) => {
   if (!sessionId) throw new Error("a session in a cell needs the id of its session");
   const memoryDir = (options.settings as { autoMemoryDirectory?: string } | undefined)?.autoMemoryDirectory ?? null;
   // Loaded here, not at the top: the cells' modules reach back into the store and the coordinator.
@@ -199,6 +201,7 @@ const cellQuery: QueryFn = async ({ prompt, options, sessionId, account, credent
     options,
     account,
     credentials: credentials ?? {},
+    clientHanded: clientHanded ?? [],
     cwd: options.cwd ?? "",
     memoryDir: typeof memoryDir === "string" ? memoryDir : null,
     plugin: PLUGIN_DIR,
@@ -226,16 +229,17 @@ export function defaultQuery(): QueryFn {
  * The credential variables a session's job is given on its product
  * (AFK-438), each checked on disk now, or read from OpenBao into the
  * session's own directory, with its own OpenBao token by path, `BAO_TOKEN_FILE`
- * (AFK-643, AFK-859). Throws naming
+ * (AFK-643, AFK-859), as `credentials`, and which of them were its client's own
+ * rows (AFK-12674), as `clientHanded`. Throws naming
  * the credential when one cannot be had, which fails the spawn:
  * `credentialEnv` says why there is no fallback. Nothing for a session on no
  * product.
  */
-async function sessionCredentialEnv(sessionId: string): Promise<Record<string, string>> {
+async function sessionCredentialEnv(sessionId: string): Promise<HandedCredentials> {
   const handed = await credentialsForSession(sessionId);
-  if (!handed) return {};
+  if (!handed) return NONE_HANDED;
   const product = await getProduct(handed.productId);
-  return sessionCredentialFiles({
+  const credentials = await sessionCredentialFiles({
     sessionId,
     productId: handed.productId,
     clientId: product?.clientId ?? "",
@@ -243,7 +247,13 @@ async function sessionCredentialEnv(sessionId: string): Promise<Record<string, s
     job: handed.job,
     credentials: handed.credentials,
   });
+  return { credentials, clientHanded: clientHandedVars(handed.credentials) };
 }
+
+/** What a spawn hands a session: its credentials' files by variable, and those of them its client's own rows gave. */
+type HandedCredentials = { credentials: Record<string, string>; clientHanded: string[] };
+
+const NONE_HANDED: HandedCredentials = { credentials: {}, clientHanded: [] };
 
 
 
@@ -728,7 +738,7 @@ export class SessionRunner {
         this.session.effort ?? undefined,
         undefined,
         this.session.account,
-        {},
+        NONE_HANDED,
         async ({ prompt, options }) => {
           // What `spawnRunner` does for a fresh one: the calls bound, the
           // session's input passed on.
@@ -908,7 +918,7 @@ export class SessionRunner {
     sending: EffortLevel | undefined,
     resumeFrom: string | undefined,
     account: Account,
-    credentials: Record<string, string>,
+    handed: HandedCredentials,
     via: QueryFn = this.queryFn,
   ): Promise<SessionQuery> {
     // The provider's own name for the model (AFK-839), or a throw naming the
@@ -926,7 +936,7 @@ export class SessionRunner {
       prompt: this.session.inputQueue as AsyncIterable<SDKUserMessage>,
       sessionId: this.session.id,
       account,
-      credentials,
+      ...handed,
       note: async (line) => {
         await this.session.record("cell_waiting", { line });
       },

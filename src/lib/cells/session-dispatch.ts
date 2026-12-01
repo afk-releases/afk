@@ -63,6 +63,8 @@ export const REFUSAL_SKEW_MS = 30_000;
 export interface CellDispatch extends Omit<RunnerParams, "env"> {
   account: Account;
   credentials: Record<string, string>;
+  /** The variables of `credentials` its spawn handed from its client's own rows (AFK-12674). */
+  clientHanded?: string[];
   /** Paths the boot is relocated from: the session's cwd, its memory folder, afk's plugin. */
   cwd: string;
   memoryDir: string | null;
@@ -285,7 +287,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
         job: p.job,
         account: d.account,
         credentials: d.credentials,
-        sessionId: d.sessionId,
+        clientHanded: d.clientHanded,
         // A gateway that routes by account (AFK-2758) takes the account's own slot, which the token names.
         byAccount: takesAccountSlots(cell),
         bedrockByAccount: takesBedrockSlots(cell),

@@ -66,7 +66,7 @@ import { vmEgressOf } from "../mac-service/vm-egress";
 import { clientCredentialKey, productCredentialKey, recordWritten, writtenCredentials } from "./written";
 import { setGatewayWriterFetchForTests } from "./writer";
 import { placeholderFor } from "./launch";
-import { sessionCredentialFiles } from "../credential-files";
+import { clientHandedVars, sessionCredentialFiles } from "../credential-files";
 import { credentialRef, refPathForJob, setOpenBaoConfigForTests, setOpenBaoFetchForTests } from "../openbao";
 import { type Account } from "../domain/clients";
 
@@ -326,10 +326,10 @@ describe("a client credential written for its client's list at dispatch", () => 
     const session = await createSession("todo", todo, "Do", "do");
     const rows = (await credentialsForSession(session.id))!.credentials;
     const credentials = await sessionCredentialFiles({ sessionId: session.id, productId: fam.shop.id, clientId: fam.client.id, productName: fam.shop.name, job: "do", credentials: rows });
-    return { sessionId: session.id, credentials };
+    return { credentials, clientHanded: clientHandedVars(rows) };
   }
 
-  const dispatch = (fam: Awaited<ReturnType<typeof family>>, account: Account, handed: { sessionId: string; credentials: Record<string, string> }) =>
+  const dispatch = (fam: Awaited<ReturnType<typeof family>>, account: Account, handed: { credentials: Record<string, string>; clientHanded: string[] }) =>
     writeGatewayCredentials({ clientId: fam.client.id, productId: fam.shop.id, productSlug: fam.shop.slug, job: "do", account, ...handed });
 
   it("writes the client's own file into the client's slot for the job, swaps the pod's copy at the path it was handed, and drops it once it reaches the job no more", async () => {
@@ -411,6 +411,43 @@ describe("a client credential written for its client's list at dispatch", () => 
     expect(readFileSync(onOther.credentials.MIRROR_TOKEN, "utf8")).toBe("shop-secret\n");
     const forOther = await dispatch(fam, account, onOther);
     expect(forOther.placeholders.has(onOther.credentials.MIRROR_TOKEN)).toBe(false);
+    expect(writes.find((w) => w.path.endsWith("/client-credentials/do/MIRROR_TOKEN"))).toMatchObject({ value: "Bearer client-secret" });
+  });
+
+  it("hands the pod the placeholder alone where the client's row it was handed is retired before dispatch, injecting nothing for it (AFK-12674)", async () => {
+    const fam = await family();
+    writeFileSync(join(dir, "mirror"), "client-secret\n");
+    const row = await createCredential({ clientId: fam.client.id }, "MIRROR_TOKEN", ["do"], join(dir, "mirror"));
+    await putClientEgressEntry(fam.client.id, "mirror.acme.dev", 443, { mode: "inspect", inject: [{ header: "authorization", credential: "MIRROR_TOKEN", prefix: "Bearer " }] }, "", "x");
+    const account = await createAccount(`Max ${n()}`, join(dir, "max.token"), { provider: "subscription" });
+    const handed = await handedDo(fam);
+    expect(readFileSync(handed.credentials.MIRROR_TOKEN, "utf8")).toBe("client-secret\n");
+
+    // Retired while the session waits for room in its cell.
+    await connection.db.prepare("UPDATE credentials SET retired_at = statement_timestamp() WHERE id = ?").run(row.id);
+    const written = await dispatch(fam, account, handed);
+    expect(written.placeholders.get(handed.credentials.MIRROR_TOKEN)).toBe(`${placeholderFor("MIRROR_TOKEN")}\n`);
+    expect(writes.some((w) => w.path.includes("client-credentials"))).toBe(false);
+  });
+
+  it("swaps the pod's copy of the client's row it was handed where a product's row of the same variable is added before dispatch (AFK-12674)", async () => {
+    const fam = await family();
+    writeFileSync(join(dir, "mirror"), "client-secret\n");
+    writeFileSync(join(dir, "shop-mirror"), "shop-secret\n");
+    await createCredential({ clientId: fam.client.id }, "MIRROR_TOKEN", ["do"], join(dir, "mirror"));
+    await putClientEgressEntry(fam.client.id, "mirror.acme.dev", 443, { mode: "inspect", inject: [{ header: "authorization", credential: "MIRROR_TOKEN", prefix: "Bearer " }] }, "", "x");
+    const account = await createAccount(`Max ${n()}`, join(dir, "max.token"), { provider: "subscription" });
+    const handed = await handedDo(fam);
+    expect(readFileSync(handed.credentials.MIRROR_TOKEN, "utf8")).toBe("client-secret\n");
+
+    // The product's row is made with the product under another client, since the store keeps a variable to one row per job.
+    const elsewhere = await createClient(`Globex ${n()}`);
+    await connection.db.prepare("UPDATE products SET client_id = ? WHERE id = ?").run(elsewhere.id, fam.shop.id);
+    await createCredential({ productId: fam.shop.id }, "MIRROR_TOKEN", ["do"], join(dir, "shop-mirror"));
+    await connection.db.prepare("UPDATE products SET client_id = ? WHERE id = ?").run(fam.client.id, fam.shop.id);
+
+    const written = await dispatch(fam, account, handed);
+    expect(written.placeholders.get(handed.credentials.MIRROR_TOKEN)).toBe(`${placeholderFor("MIRROR_TOKEN")}\n`);
     expect(writes.find((w) => w.path.endsWith("/client-credentials/do/MIRROR_TOKEN"))).toMatchObject({ value: "Bearer client-secret" });
   });
 

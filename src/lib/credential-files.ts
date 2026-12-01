@@ -725,6 +725,16 @@ export async function sessionCredentialFiles(opts: {
 }
 
 /**
+ * The variables a spawn handed from its client's own rows (AFK-12674):
+ * dispatch swaps the pod's copy of each by this, never by the rows as they
+ * stand by then, which may since have been retired or given a product's
+ * row of the same variable.
+ */
+export function clientHandedVars(credentials: Credential[]): string[] {
+  return credentials.filter((c) => c.clientId).map((c) => c.envVar);
+}
+
+/**
  * `readCredentialValues` for credentials that may be held in OpenBao: afk
  * reads them as a session of `job` on the owner's product would.
  */

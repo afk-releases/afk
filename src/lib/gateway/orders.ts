@@ -4,7 +4,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { isKeylessSecret, isRolesAnywhereSecret, readAccountSecret, rolesAnywhereTrust } from "../account-token";
 import { clientsOfCell, getCell } from "../store/bound/cells";
 import { getClient } from "../store/bound/clients";
-import { credentialsForProductJob, credentialsForSession, listClientCredentials, listCredentials } from "../store/bound/credentials";
+import { credentialsForProductJob, listClientCredentials, listCredentials } from "../store/bound/credentials";
 import { isOpenBaoRef, kvRead, openBaoConfig, refPathForJob, sessionLogin } from "../openbao";
 import { listClientEgressEntries, listEgressEntries } from "../store/bound/egress";
 import { listPoolMembers } from "../store/bound/pools";
@@ -363,8 +363,8 @@ export async function writeGatewayCredentials(d: {
   job: string;
   account: Account;
   credentials: Record<string, string>;
-  /** The session the credentials were handed to: which rows it was handed, a client's or a product's, is read again for it (AFK-12655). */
-  sessionId?: string;
+  /** The variables of `credentials` its spawn handed from its client's own rows (AFK-12674), never read again here. */
+  clientHanded?: string[];
   byAccount?: boolean;
   bedrockByAccount?: boolean;
   /** Its cell's gateway signs through IAM Roles Anywhere (AFK-2634), as its agent last said. */
@@ -513,33 +513,28 @@ async function bindOrForget(batch: CredentialBatch, content: string | UnreadCred
  * (AFK-12655), a file or an OpenBao reference, never from the copy the
  * session was handed, which may be a product's of the same name, into the
  * client's slot for the job. Written for every session of the client, its
- * products' and its own. The pod's copy is swapped only where the session
- * was handed the client's row itself, as `credentialsForSession` reads what
- * its spawn was handed, and is keyed by the path it was handed.
+ * products' and its own. The pod's copy is swapped only where its spawn
+ * handed the session the client's row itself (`clientHanded`, AFK-12674),
+ * never as the rows read by dispatch, and is keyed by the path it was
+ * handed. One whose row reaches the job no more by dispatch (retired,
+ * removed, or moved off it) is the placeholder alone, with nothing injected.
  */
-async function writeClientCopies(batch: CredentialBatch, job: string, d: { credentials: Record<string, string>; sessionId?: string }, placeholders: Map<string, string>): Promise<void> {
+async function writeClientCopies(batch: CredentialBatch, job: string, d: { credentials: Record<string, string>; clientHanded?: string[] }, placeholders: Map<string, string>): Promise<void> {
   const bound = boundCredentials(await listClientEgressEntries(batch.clientId));
   if (!bound.size) return;
   const reaching = new Map((await listClientCredentials(batch.clientId)).filter((c) => reachesJob(c, job)).map((c) => [c.envVar, c]));
-  const binding = [...bound].filter(([envVar]) => reaching.has(envVar));
-  if (binding.length === 0) return;
-  const handedIds = await handedRowIds(d);
-  for (const [envVar, fields] of binding) {
-    const row = reaching.get(envVar)!;
-    const handed = handedIds.has(row.id) ? d.credentials[envVar] : undefined;
-    await writeClientCopy(batch, { job, envVar, fields, row, handed }, placeholders);
+  const handedVars = new Set(d.clientHanded ?? []);
+  for (const [envVar, fields] of bound) {
+    const handed = handedVars.has(envVar) ? d.credentials[envVar] : undefined;
+    const row = reaching.get(envVar);
+    if (row) await writeClientCopy(batch, { job, envVar, fields, row, handed }, placeholders);
+    else if (handed !== undefined) placeholders.set(handed, `${placeholderFor(envVar)}\n`);
   }
 }
 
 /** Whether a client's row reaches every session of `job`: one naming todos, or retired, reaches none at the client. */
 function reachesJob(c: Credential, job: string): boolean {
   return c.jobs.includes(job as CredentialJob) && c.todos.length === 0 && !c.retiredAt;
-}
-
-/** The ids of the rows a session was handed, as its spawn read them: none where it was handed nothing. */
-async function handedRowIds(d: { credentials: Record<string, string>; sessionId?: string }): Promise<Set<string>> {
-  if (!d.sessionId || Object.keys(d.credentials).length === 0) return new Set();
-  return new Set(((await credentialsForSession(d.sessionId))?.credentials ?? []).map((c) => c.id));
 }
 
 /**

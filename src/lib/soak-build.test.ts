@@ -7,7 +7,7 @@ import { removeTree } from "./remove-tree";
 import { getSetting } from "./store/bound/settings";
 import { SOAK_BUILD_SETTING, SOAK_BUILD_TRIES, type SoakBuild } from "./domain/chrome-status";
 import type { CellAgentPod } from "./cells/types";
-import { afterTry, freshBuild, judgeTry, notYetUnder, peakAcross, SETTLE_MS, sourceTree, START_BY_MS, startedTooLate, step, type SoakBuildWorld } from "./soak-build";
+import { afterTry, freshBuild, judgeTry, notYetUnder, peakAcross, SETTLE_MS, sourceArchive, sourceTree, START_BY_MS, startedTooLate, step, type SoakBuildWorld } from "./soak-build";
 
 /**
  * A staging hub's build of its own release in its cell (AFK-12618): each try
@@ -92,6 +92,12 @@ describe("when a try may start under the candidate's agent, and its peak across 
 });
 
 describe("the source the hub image carries, as a release's tree (AFK-12618)", () => {
+  it("is the hub image's own archive, or an absolute path a copy's proof names", () => {
+    expect(sourceArchive({})).toBe("/app/source.tgz");
+    expect(sourceArchive({ AFK_SOAK_BUILD_SOURCE: "/data/stand-in.tgz" })).toBe("/data/stand-in.tgz");
+    expect(sourceArchive({ AFK_SOAK_BUILD_SOURCE: "stand-in.tgz" })).toBe("/app/source.tgz");
+  });
+
   it("is the tree git writes of the same files, ignored ones included, with the chart's own text", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "soak-source-"));
     try {

@@ -27,7 +27,8 @@ import { log } from "./log";
  * a fixture product its cell serves; a fixture board's alone), once its
  * server has run a commit for `AFK_SOAK_BUILD_QUIET_MIN` minutes (10), it
  * builds the source the hub image carries (`/app/source.tgz`,
- * images/hub/Dockerfile) in that cell: the six images a release builds, for
+ * images/hub/Dockerfile; `AFK_SOAK_BUILD_SOURCE` names another archive,
+ * for a copy's proof) in that cell: the six images a release builds, for
  * linux/arm64 alone since staging's cell has no amd64 emulation, and the
  * cell chart, by the cell's `release` build, the path a production release
  * takes, pushed into the cell's Zot under `release/`, and kept by no tag. A
@@ -76,6 +77,12 @@ const TICK_MS = 30_000;
 const BUILD_MS = 150 * 60_000;
 /** The source the hub image carries, its own build context (images/hub/Dockerfile). */
 const SOURCE = "/app/source.tgz";
+
+/** The source archive a try builds: the hub image's own, or `AFK_SOAK_BUILD_SOURCE` where a copy's proof names a stand-in. */
+export function sourceArchive(env: Record<string, string | undefined> = process.env): string {
+  const v = env.AFK_SOAK_BUILD_SOURCE?.trim();
+  return v && path.isAbsolute(v) ? v : SOURCE;
+}
 const CHART_YAML = `${CHART_PATH}/Chart.yaml`;
 /** How long a build may wait for a quiet board and its cell before it stands unrun, so a board that never quietens holds the soak rather than its load. */
 export const START_BY_MS = 3 * 3600_000;
@@ -261,7 +268,7 @@ const platformWorld: SoakBuildWorld = {
     const { liveSessions } = await import("./live-sessions");
     return liveSessions.listLive().filter((s) => isMidTurn(s.status)).length;
   },
-  source: () => sourceTree(SOURCE, path.join(/*turbopackIgnore: true*/ afkHome(), "soak-build")),
+  source: () => sourceTree(sourceArchive(), path.join(/*turbopackIgnore: true*/ afkHome(), "soak-build")),
   build: async (cellId, args) => (await import("./cells/images")).buildInCellImages(cellId, args, BUILD_MS),
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };

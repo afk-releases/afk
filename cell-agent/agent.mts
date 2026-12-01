@@ -5929,18 +5929,20 @@ export class Agent {
     // The containers whose scan stopped at `tailLines` (AFK-8984): their older lines in the window weren't read.
     const scanFull: string[] = [];
     let cut = 0;
-    const logs = async (ns: string, p: Record<string, any>, only?: string[]): Promise<{ stamp: string; line: string }[]> => {
+    const logs = async (ns: string, p: Record<string, any>, only?: string[], previous = false): Promise<{ stamp: string; line: string }[]> => {
       const name = String(p.metadata?.name);
       const out: { stamp: string; line: string }[] = [];
       for (const c of [...(p.spec?.initContainers ?? []), ...(p.spec?.containers ?? [])].map((c: Record<string, any>) => String(c?.name ?? "")).filter((c) => c && (!only || only.includes(c)))) {
-        const q = new URLSearchParams({ container: c, sinceSeconds: String(sinceSeconds), tailLines: String(tailLines), timestamps: "true" });
+        const q = new URLSearchParams({ container: c, sinceSeconds: String(sinceSeconds), tailLines: String(tailLines), timestamps: "true", ...(previous ? { previous: "true" } : {}) });
+        // The container before a restart, marked so (AFK-12618).
+        const where = previous ? `${name}/${c} (previous)` : `${name}/${c}`;
         try {
           const text = await this.kube.text(`/api/v1/namespaces/${ns}/pods/${encodeURIComponent(name)}/log?${q}`);
-          const read = logLinesOf(text, `${name}/${c}`);
-          if (read.length >= tailLines) scanFull.push(clean(`${name}/${c}`));
+          const read = logLinesOf(text, where);
+          if (read.length >= tailLines) scanFull.push(clean(where));
           out.push(...read);
         } catch (e) {
-          errors.push({ where: `${name}/${c}`, error: why(ns, e as Error) });
+          errors.push({ where, error: why(ns, e as Error) });
         }
       }
       return out;
@@ -5956,7 +5958,10 @@ export class Agent {
     if (read === "agent-log") {
       const pods = (await this.kube.list(`/api/v1/namespaces/${this.cfg.namespace}/pods?labelSelector=${encodeURIComponent("app=afk-cell-agent")}`)).filter((p) => !pod || p.metadata?.name === pod);
       if (pod && pods.length === 0) throw new Error(`${pod} is not one of this cell's agent pods`);
-      const lines = newest((await Promise.all(pods.map((p) => logs(this.cfg.namespace, p, ["agent"])))).flat());
+      // A pod whose agent the kubelet restarted keeps the instance before this one's log, where an OOM kill's lead-up is (AFK-12618).
+      const restarted = (p: Record<string, any>) => (p.status?.containerStatuses ?? []).some((c: Record<string, any>) => c?.name === "agent" && Number(c.restartCount) > 0);
+      const read = await Promise.all(pods.flatMap((p) => [logs(this.cfg.namespace, p, ["agent"]), ...(restarted(p) ? [logs(this.cfg.namespace, p, ["agent"], true)] : [])]));
+      const lines = newest(read.flat());
       return { lines, namespaces: [this.cfg.namespace], masked, errors, cut, scanFull };
     }
     if (read === "pod-log") {

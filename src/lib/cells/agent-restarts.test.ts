@@ -49,6 +49,9 @@ describe("a cell's agent restarts, read for the alert poll (AFK-5351)", () => {
       details: { restarts: 2, limit: "1024 MiB", lastEnd: { reason: "OOMKilled", exitCode: 137 }, startsHeard: [at(T0)] },
     });
     expect(String(loop.details?.runbook)).toMatch(/cells\/<cell>\/values\.yaml.*<cell>-cell-fence/);
+    // Beside it, the way out where the loop began at a hub install and falls in release builds (AFK-12618).
+    expect(String(loop.details?.runbook)).toMatch(/began at a `hub` install that moved the afk-cell chart.*release build.*`hub` rollback to the release before.*Runbook.*user's yes/);
+    expect(String(loop.details?.runbook)).toMatch(/`agent-log`.*`\(previous\)`/);
     expect(once).toMatchObject({ groupKey: agentRestartsGroupKey("c2"), bad: false });
   });
 

@@ -219,6 +219,37 @@ describe("cell-read (AFK-7221)", () => {
     expect(sys.lines).toEqual(["2026-11-15T16:00:03Z coredns-abc/coredns [INFO] [another client 1]-sessions/[name] resolved"]);
   });
 
+  it("reads the agent's previous container too, marked so, once the kubelet has restarted it (AFK-12618)", async () => {
+    const restarted = [{ metadata: { name: "afk-cell-agent-1" }, spec: { containers: [{ name: "agent" }] }, status: { containerStatuses: [{ name: "agent", restartCount: 3 }] } }];
+    const { agent, calls } = cluster({ objects: { "/api/v1/namespaces/afk-cell-fixture/pods?labelSelector=app%3Dafk-cell-agent": restarted } });
+    const kube = (agent as unknown as { kube: Kube }).kube;
+    kube.text = async (p: string) => {
+      calls.push(`LOG ${p}`);
+      return p.includes("previous=true") ? "2026-11-15T15:59:58Z pushing release/hub, 900 MiB held\n" : "2026-11-15T16:00:01Z started\n";
+    };
+    const read = await agent.cellRead({ ...READ, read: "agent-log" });
+    expect(read.lines).toEqual(["2026-11-15T15:59:58Z afk-cell-agent-1/agent (previous) pushing release/hub, 900 MiB held", "2026-11-15T16:00:01Z afk-cell-agent-1/agent started"]);
+    const logs = calls.filter((c) => c.startsWith("LOG"));
+    expect(logs).toHaveLength(2);
+    expect(logs.filter((c) => c.includes("previous=true"))).toHaveLength(1);
+  });
+
+  it("reads no previous container of an agent the kubelet never restarted, nor one whose previous log is gone", async () => {
+    const { agent, calls } = cluster();
+    await agent.cellRead({ ...READ, read: "agent-log" });
+    expect(calls.filter((c) => c.includes("previous=true"))).toEqual([]);
+    const restarted = [{ metadata: { name: "afk-cell-agent-1" }, spec: { containers: [{ name: "agent" }] }, status: { containerStatuses: [{ name: "agent", restartCount: 1 }] } }];
+    const gone = cluster({ objects: { "/api/v1/namespaces/afk-cell-fixture/pods?labelSelector=app%3Dafk-cell-agent": restarted } });
+    const kube = (gone.agent as unknown as { kube: Kube }).kube;
+    kube.text = async (p: string) => {
+      if (p.includes("previous=true")) throw new Error("previous terminated container \"agent\" in pod \"afk-cell-agent-1\" not found");
+      return "2026-11-15T16:00:01Z started\n";
+    };
+    const read = await gone.agent.cellRead({ ...READ, read: "agent-log" });
+    expect(read.lines).toEqual(["2026-11-15T16:00:01Z afk-cell-agent-1/agent started"]);
+    expect(read.errors).toEqual([{ where: "afk-cell-agent-1/agent (previous)", error: expect.stringContaining("not found") }]);
+  });
+
   it("names each container whose scan stopped at tailLines, and counts lines read past its most (AFK-8984)", async () => {
     const { agent } = cluster();
     const full = await agent.cellRead({ ...READ, tailLines: 2, read: "agent-log" });

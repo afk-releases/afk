@@ -2944,6 +2944,7 @@
   "src/lib/delivery/rollback.test.ts",
   "src/lib/delivery/rounds.test.ts",
   "src/lib/delivery/signing-key.test.ts",
+  "src/lib/delivery/soak-build-alone.test.ts",
   "src/lib/delivery/soak-build-tell.test.ts",
   "src/lib/delivery/soak-runs.test.ts",
   "src/lib/delivery/soak-windows.test.ts",
@@ -7213,6 +7214,10 @@
    "src/test-shards.test.ts"
   ],
   "docs/store/architecture/providers/providers-the-floor-afks-accounts-at-a-glance-and-an-api-key/*": [
+   "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "docs/store/architecture/releasing-afk/*": [
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],

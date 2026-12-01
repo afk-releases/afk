@@ -3102,8 +3102,10 @@ export function proofSpendNearLimitOpsTask(
 
 /**
  * The ops manager's words when a staging place's build of a candidate's
- * release in its cell couldn't run (AFK-12618): staging's own faults kept it
- * from running every try, so `soak:build` holds the candidate, never fails it.
+ * release in its cell reached no verdict (AFK-12618), worded by its cause
+ * (`SoakBuildCause`): `soak:build` holds the candidate, never fails it, and
+ * where the cause is the cell's agent, the words say it can be the
+ * candidate's own and offer no override.
  */
 export function soakBuildUnrunOpsTask(target: string, version: string, cause: SoakBuildCause | null): PlatformText {
   return platformText(
@@ -3119,7 +3121,7 @@ export function soakBuildUnrunOpsTask(target: string, version: string, cause: So
 /** Why a staging build stands unrun, by its cause (AFK-12618), each a sentence. */
 const UNRUN_WORDS: Record<SoakBuildCause | "unsaid", string> = {
   staging: `each try was lost to staging itself (the cell agent's pod replaced under it, the hub restarting, BuildKit lost, or the cell's disk or reach), or staging had no cell or chart to build with.`,
-  quiet: `no try could start in time, because the board never went quiet: a session was mid-turn at every look for 3 hours.`,
+  quiet: `no try could start in time: the cell's agent was ready, but at the last look a session was still mid-turn on the board, after 3 hours of waiting.`,
   agent: `no try could start in time, because the cell's agent never said its pod, never ran the afk-cell chart this candidate names, or never ran long enough under it.`,
   commit: `the hub's image names no whole commit (AFK_BUILD_COMMIT), which the cell's release build needs, so no try was asked.`,
   unsaid: `the place didn't say why.`,

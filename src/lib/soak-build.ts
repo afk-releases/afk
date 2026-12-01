@@ -203,25 +203,29 @@ async function buildOf(slug: string, commit: string, at: Date): Promise<SoakBuil
   return fresh;
 }
 
-/** What a build waits on before it reads its cell: the gap after a try staging lost, or a busy board; null where it may go on. */
-async function boardWait(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<Waiting | null> {
-  const gap = retryGapLeft(build, at);
-  if (gap) return gap;
-  return (await world.busy()) > 0 ? { why: WAIT_QUIET, cause: "quiet" } : null;
-}
-
-/** A new try of a waiting build, or why it waits on: a gap, a busy board, no cell, an agent unsaid, or not yet the candidate's. */
-async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | Waiting> {
-  const board = await boardWait(world, build, at);
-  if (board) return board;
+/** The cell's agent a try would run under, or why it can't yet: no cell, an agent unsaid, or not yet the candidate's. */
+async function agentReady(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<{ record: CellAgentPod; pod: SoakBuildPod } | Waiting> {
   const served = await world.cellOf(build.product);
   if (!served) return { why: `waiting for a cell to serve ${build.product}`, cause: "staging" };
   const record = world.podOf(served.cellId)?.record ?? null;
   const pod = podSeen(record);
   if (!pod) return { why: "waiting for the cell's agent to say its pod", cause: "agent" };
-  const under = notYetUnder(record!, await world.chartOf(served.cellId), at);
-  if (under) return under;
-  return { ...build, state: "building", why: null, cause: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod, limitBytes: record!.limitBytes, endLimitBytes: null, peakBytes: null };
+  return notYetUnder(record!, await world.chartOf(served.cellId), at) ?? { record: record!, pod };
+}
+
+/**
+ * A new try of a waiting build, or why it waits on. The cell and its agent
+ * are read first, so a wait kept as the gap after a lost try or a busy board
+ * (`staging`, `quiet`) says the agent was ready at that look, and a build
+ * whose agent never came up stands unrun as `agent` whatever the board did.
+ */
+async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | Waiting> {
+  const ready = await agentReady(world, build, at);
+  if ("why" in ready) return ready;
+  const gap = retryGapLeft(build, at);
+  if (gap) return gap;
+  if ((await world.busy()) > 0) return { why: WAIT_QUIET, cause: "quiet" };
+  return { ...build, state: "building", why: null, cause: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod: ready.pod, limitBytes: ready.record.limitBytes, endLimitBytes: null, peakBytes: null };
 }
 
 /**

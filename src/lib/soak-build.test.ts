@@ -240,6 +240,18 @@ describe("the board's build, step by step (AFK-12618)", () => {
     expect(await kept()).toMatchObject({ state: "unrun", tries: SOAK_BUILD_TRIES, why: expect.stringContaining("kept from running by staging itself") });
   });
 
+  it("stands unrun as the agent's where the agent never came up, however busy the board was at the last look, and as the board's only where the agent was ready", async () => {
+    const late = new Date(Date.now() + START_BY_MS + 60_000);
+    const stood = async (o: Parameters<typeof world>[0]) => {
+      const sha = commit();
+      await step("fixture", sha, world(o).w);
+      await step("fixture", sha, world(o).w, late);
+      return (await kept()).cause;
+    };
+    const notUp = { running: "0.3.430", named: "0.3.431" };
+    expect([await stood({ chart: notUp }), await stood({ chart: notUp, busy: 2 }), await stood({ busy: 2 })]).toEqual(["agent", "agent", "quiet"]);
+  });
+
   it("asks the cell to join a try a previous lifetime left building, rather than starting another", async () => {
     const sha = commit();
     const { w, asked } = world({ busy: 1 });

@@ -66,11 +66,11 @@ describe("a staging build that couldn't run (AFK-12618)", () => {
     const [staging, quiet, agent, commit, unsaid] = await Promise.all((["staging", "quiet", "agent", "commit", null] as const).map(words));
     expect({
       staging: [staging.includes("each try was lost to staging itself"), staging.includes("override soak:build for this version where the cause is staging's own")],
-      quiet: quiet.includes("the board never went quiet"),
+      quiet: [quiet.includes("the cell's agent was ready"), quiet.includes("a session was still mid-turn on the board")],
       agent: [agent.includes("never ran the afk-cell chart this candidate names"), agent.includes("can be the candidate's own cell agent failing to come up"), agent.includes("don't read it as staging's fault"), agent.includes("override")],
       commit: commit.includes("names no whole commit (AFK_BUILD_COMMIT)"),
       unsaid: unsaid.includes("the place didn't say why"),
-    }).toEqual({ staging: [true, true], quiet: true, agent: [true, true, true, false], commit: true, unsaid: true });
+    }).toEqual({ staging: [true, true], quiet: [true, true], agent: [true, true, true, false], commit: true, unsaid: true });
   });
 
   it("says its words under a told-once event the lost-tells sweep reads", () => {

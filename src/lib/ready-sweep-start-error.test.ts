@@ -1,6 +1,7 @@
 /* AFK-12302: a failed start's error the ready sweep logs or stores is cut before what it quotes, and redacted. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProduct, getTodo, recordStartFailure, setTodoOnActivity, setTodoRest } from "@/lib/store/bound/products";
+import { createProduct, getTodo, recordStartFailure, setTodoIncident, setTodoOnActivity, setTodoRest } from "@/lib/store/bound/products";
+import { connection } from "@/lib/store/bound/connection";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { createVerification, getVerification } from "@/lib/store/bound/verifications";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
@@ -116,6 +117,9 @@ describe("a failed start's error the ready sweep logs or stores (AFK-12302)", ()
     const said = lines.join("\n");
     expect(said).not.toContain(SECRET);
     expect(said).toContain(`the ready sweep could not revive ${todo.ref}: ${CUT}`);
+    const why = (await getTodo(todo.id))!.restWhy;
+    expect(why).toContain(CUT);
+    expect(why).not.toContain(SECRET);
   });
 
   it("a new Do whose start throws is logged cut, with no secret", async () => {
@@ -127,5 +131,37 @@ describe("a failed start's error the ready sweep logs or stores (AFK-12302)", ()
     const said = lines.join("\n");
     expect(said).not.toContain(SECRET);
     expect(said).toContain(`the ready sweep could not start ${todo.ref}: ${CUT}`);
+  });
+
+  it("a new Do whose start throws is recorded cut, with no secret, where the sweep passes over it", async () => {
+    const product = await createProduct(`Start error ${Math.random()}`);
+    const broken = await createTodo(product.id, "breaks on start", BY_HUMAN);
+    const next = await createTodo(product.id, "starts", BY_HUMAN);
+    await queue([broken.id, next.id]);
+    const w = world();
+    w.startDo = async (id) => {
+      if (id === broken.id) throw new Error(ERROR);
+      return "a-session";
+    };
+
+    await sweep(w);
+    const rows = (await connection.db.prepare("SELECT passed FROM sweep_starts WHERE todo_id = ?").all(next.id)) as { passed: unknown }[];
+    const passed = JSON.stringify(rows);
+    expect(passed).toContain(CUT);
+    expect(passed).not.toContain(SECRET);
+  });
+
+  it("an incident whose start throws is stamped and held cut, with no secret", async () => {
+    const product = await createProduct(`Start error ${Math.random()}`);
+    const todo = await createTodo(product.id, "prd is down", BY_HUMAN);
+    await setTodoIncident(BY_PLATFORM, todo.id, "prd is down");
+
+    await sweep(world());
+    const [stamp] = (await connection.db.prepare("SELECT incident_wait FROM todos WHERE id = ?").all(todo.id)) as { incident_wait: string | null }[];
+    expect(stamp.incident_wait).toContain(CUT);
+    expect(stamp.incident_wait).not.toContain(SECRET);
+    const holds = JSON.stringify(await connection.db.prepare("SELECT * FROM sweep_holds WHERE product_id = ?").all(product.id));
+    expect(holds).toContain(CUT);
+    expect(holds).not.toContain(SECRET);
   });
 });

@@ -816,8 +816,9 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     }
     if (missed) {
       await world.releaseRoom?.(todo);
-      log.error("ready-sweep", `the ready sweep could not revive ${todo.ref}: ${await startErrorWords(missed)}`);
-      await setTodoRest(BY_PLATFORM, todo.id, { missed: missedRestLine(todo, missed) });
+      const why = await startErrorWords(missed);
+      log.error("ready-sweep", `the ready sweep could not revive ${todo.ref}: ${why}`);
+      await setTodoRest(BY_PLATFORM, todo.id, { missed: missedRestLine(todo, why) });
       return;
     }
     started.push(todo.id);
@@ -942,8 +943,8 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
       return true;
     } catch (e) {
       await world.releaseRoom?.(todo);
-      const threw = e instanceof Error ? e.message : String(e);
-      log.error("ready-sweep", `the ready sweep could not start ${todo.ref}: ${await startErrorWords(threw)}`);
+      const threw = await startErrorWords(e instanceof Error ? e.message : String(e));
+      log.error("ready-sweep", `the ready sweep could not start ${todo.ref}: ${threw}`);
       passed.push({ ref: todo.ref, hold: "threw", line: threw });
       if (!firstHeld.has(todo.productId)) firstHeld.set(todo.productId, { hold: "threw", line: threw, ref: todo.ref });
       if (todo.incidentAt !== null) incidentHeld.set(todo.id, startThrewWait(threw));
@@ -961,7 +962,7 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     // Live, it holds its room already: none handed it at its Verify's verdict stays held (AFK-6071).
     if (await world.roomHanded?.(todo.id)) await world.releaseRoom?.(todo);
     const missed = await world.reviveRest(todo.id).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-    if (typeof missed === "string") log.error("ready-sweep", `the ready sweep could not tell ${todo.ref}'s live Do its wait: ${missed}`);
+    if (typeof missed === "string") log.error("ready-sweep", `the ready sweep could not tell ${todo.ref}'s live Do its wait: ${await startErrorWords(missed)}`);
   }
   for (const todo of dueRests.filter(isIncident).sort(byMark)) await reviveDue(todo);
   for (const todo of retries.filter(isIncident).sort(byMark)) await retryStart(todo);

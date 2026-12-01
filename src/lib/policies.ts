@@ -239,7 +239,7 @@ export interface PolicySection {
   line: number;
   /** Its rules, in order: each heading at `###` or deeper, its text running to the next heading of any level. */
   rules: PolicyRule[];
-  /** The section as a Verify is quoted it: word for word, but each rule with a statement cut to its heading and statement. */
+  /** The section as a Verify is quoted it (AFK-12682): its heading, its record line, and each rule's heading with its statement, or with `NO_STATEMENT` where it has none; nothing of its prose or a rule's body. A section with no rule is quoted whole, its `Applies to:` line aside. */
   quoted: string;
 }
 
@@ -266,22 +266,51 @@ export function statementOf(lines: string[], heading: number, end: number): stri
   return i > from ? lines.slice(from, i).join("\n") : null;
 }
 
-/** A section's rules, and its text with each stated rule cut to its heading and statement. */
+/** What a Verify is quoted under the heading of a rule with no statement, in place of its body (AFK-12682). */
+export const NO_STATEMENT = "(No statement yet: read it whole with read_doc.)";
+
+/** A section's record line (AFK-12682): a line starting `Record:` above its first rule, which names the record its evidence goes to. */
+const RECORD_LINE = /^\s*Record:/;
+
+/**
+ * A section's rules, and the section as a Verify is quoted it (AFK-12682):
+ * its heading, the first record line above its first rule, and each rule's
+ * heading with its statement under it, or `NO_STATEMENT` where it has none.
+ * The prose above the first rule and every rule's body are left out, so no
+ * text grows in what a Verify is handed but a heading or a statement. A
+ * section with no rule heading at all, such as a starter text's numbered
+ * list adopted as it stands, is quoted whole but for its `Applies to:` line,
+ * so its rules still reach a Verify until they are given headings.
+ */
 function rulesIn(lines: string[], headings: Heading[], start: number, end: number): { rules: PolicyRule[]; quoted: string } {
   const inside = headings.filter((h) => h.level >= 3 && h.line > start && h.line < end);
+  if (inside.length === 0) return { rules: [], quoted: lines.slice(start, end).filter((l) => !appliesLineOf(l)).join("\n").trimEnd() };
   const rules: PolicyRule[] = [];
-  const out = lines.slice(start, inside[0]?.line ?? end);
-  inside.forEach((h, i) => {
+  const record = lines.slice(start + 1, inside[0]?.line ?? end).find((l) => RECORD_LINE.test(l));
+  const out = [lines[start], ...(record ? [record.trim()] : [])];
+  for (const h of inside) {
     const next = headings.find((n) => n.line > h.line)?.line ?? lines.length;
-    const until = Math.min(next, end);
-    const statement = statementOf(lines, h.line, until);
+    const statement = statementOf(lines, h.line, Math.min(next, end));
     rules.push({ heading: h.text, line: h.line, statement });
-    // Whatever follows a rule up to the next one inside the section, a deeper heading's lead-in aside, is the rule's own text.
-    const stop = inside[i + 1]?.line ?? end;
-    if (statement === null) out.push(...lines.slice(h.line, stop));
-    else out.push(lines[h.line], "", statement, ...(stop < end ? [""] : []));
-  });
+    out.push(lines[h.line], "", statement ?? NO_STATEMENT, "");
+  }
   return { rules, quoted: out.join("\n").trimEnd() };
+}
+
+/**
+ * The length of a section's prose (AFK-12682), given its text from its `##`
+ * heading: what sits between the heading and its first rule, its `Applies
+ * to:` and record lines left out, which `read_rule_use` reads since a Verify
+ * is quoted none of it.
+ */
+export function proseLength(sectionText: string): number {
+  const lines = sectionText.split("\n");
+  const first = headingsOf(sectionText).find((h) => h.line > 0)?.line ?? lines.length;
+  return lines
+    .slice(1, first)
+    .filter((l) => !RECORD_LINE.test(l) && !appliesLineOf(l))
+    .join("\n")
+    .trim().length;
 }
 
 export interface PolicyPart extends PolicySection {
@@ -291,8 +320,6 @@ export interface PolicyPart extends PolicySection {
   own: string[];
   /** The parts its line takes by name, as written: `part "<heading>"`. */
   takes: string[];
-  /** The `Applies to:` line itself, as written, which a Verify is quoted in its place only the globs its branch matched. */
-  appliesLine: string;
 }
 
 export interface PolicyShape {
@@ -327,7 +354,7 @@ function appliesLineOf(line: string): { globs: string[]; takes: string[] } | nul
 /** A section as a part, where its first non-blank line is an `Applies to:` line, its globs its own until `resolveTakes` reads the parts it takes. */
 function partOf(section: PolicySection, first: string | undefined): PolicyPart | null {
   const applies = appliesLineOf(first ?? "");
-  return applies && first ? { ...section, globs: applies.globs, own: applies.globs, takes: applies.takes, appliesLine: first } : null;
+  return applies ? { ...section, globs: applies.globs, own: applies.globs, takes: applies.takes } : null;
 }
 
 /**
@@ -449,21 +476,6 @@ function partScope(part: PolicyPart): string {
   return [...part.own.map((g) => `\`${g}\``), ...taken].join(", ");
 }
 
-/**
- * A touched part as a Verify is quoted it (AFK-11679): its `Applies to:`
- * line, which can run to thousands of characters of globs, gives way to the
- * globs this branch's paths matched; the rest is quoted as it stands. Where
- * the paths couldn't be read the line stays whole.
- */
-function quotedPart(part: PolicyPart, repo: string, paths: string[] | null): string {
-  if (paths === null) return part.quoted;
-  const lines = part.quoted.split("\n");
-  const at = lines.indexOf(part.appliesLine);
-  if (at < 0) return part.quoted;
-  lines[at] = `Of the globs this part applies to, its own and those of any part it takes, this branch's paths in ${repo} matched ${globList(globsMatched(part.globs, repo, paths))}.`;
-  return lines.join("\n");
-}
-
 function scopeOf(appliesTo: string[] | null): string {
   return appliesTo === null ? "every change" : `changes touching ${globList(appliesTo)}`;
 }
@@ -474,13 +486,18 @@ function fenceFor(text: string): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
+/** The one line under each quoted policy saying how any of it is read whole (AFK-12682). */
+export function readWholeLine(id: string): string {
+  return `  Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with \`read_doc\` (doc_id: ${id}), its heading, number or name as \`section\`, where the diff needs it.`;
+}
+
 /**
  * The rules a change Verify's first message quotes (AFK-3345): for each
  * shaped policy, its core and the parts the branch's paths touch in the
- * round's repo, word for word in a fenced block, headings intact so a finding
- * cites them, but each rule with a statement cut to its heading and
- * statement, and a line saying how its whole text is read (AFK-6731); a line
- * where it doesn't apply. Every part where the paths
+ * round's repo, in a fenced block, each section as `rulesIn` quotes it: its
+ * heading, its record line and each rule's heading and statement, and
+ * nothing of its prose (AFK-12682). A line says how any of it is read whole,
+ * and a line stands where a policy doesn't apply. Every part where the paths
  * couldn't be read (`unread` says why). A policy with no shape is left to the
  * briefing's Policies block, read as before. Empty where no policy is shaped.
  */
@@ -503,14 +520,11 @@ export function verifyRulesBlock(policies: PolicyDoc[], repo: string, paths: str
     const inOrder = [...shape.core, ...reach.touched].sort((a, b) => a.line - b.line);
     const parts = reach.touched.length ? `the parts ${reach.touched.map((t) => t.heading).join("; ")}` : "no part";
     const rest = reach.untouched.length ? ` Its other parts, not quoted, as this change touches none of their paths: ${reach.untouched.map((u) => u.heading).join("; ")}.` : "";
-    const text = inOrder.map((s) => ("appliesLine" in s ? quotedPart(s as PolicyPart, repo, paths) : s.quoted)).join("\n\n");
+    const text = inOrder.map((s) => s.quoted).join("\n\n");
     const fence = fenceFor(text);
-    const stated = inOrder.some((s) => s.rules.some((r) => r.statement !== null));
     lines.push(
       `- ${p.title} (doc_id: ${p.id}), in its owner's words, from the store as this round starts: its core (${shape.core.map((c) => c.heading).join("; ") || "none"}) and ${parts}.${rest}`,
-      ...(stated
-        ? [`  A rule quoted by its heading and statement alone is read whole with \`read_doc\` (doc_id: ${p.id}), its number or name as \`section\`, where the diff needs it; a rule with no statement yet is quoted whole.`]
-        : []),
+      readWholeLine(p.id),
       `${fence}markdown`,
       text,
       fence,

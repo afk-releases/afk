@@ -92,7 +92,7 @@ describe("a Do's Verify reads the lander's findings over its branch", () => {
     const head = commit(dir, { "src/app/page.tsx": "b\n" }, "the change");
     git(dir, "checkout", "-q", "main");
     const f = await branchFindings(dir, head, async () => ({ publishedAt: null, installScripts: [] }), AT);
-    const standard = { id: "vs", title: "Verification standard", roleJob: "tech_lead", content: "## Core\nCore rule.\n## Pages\nApplies to: `src/app/**`\nPage rule.\n## Store\nApplies to: `src/lib/store/**`\nStore rule." };
+    const standard = { id: "vs", title: "Verification standard", roleJob: "tech_lead", content: "## Core\n### 1.1 Core\n> Core rule.\n## Pages\nApplies to: `src/app/**`\n### 2.1 Page\n> Page rule.\n## Store\nApplies to: `src/lib/store/**`\n### 3.1 Store\n> Store rule." };
     const rules = verifyRulesBlock([standard], "afk", f.paths ?? null, f.unread);
     const brief = verifyTask("AFK-1", { round: 1, repoName: "afk", branch: "change", headSha: head, proof: "the suite", disputes: [], rulings: [] }, [], { findings: f, rules });
     expect(brief).toContain("its core (Core) and the parts Pages.");

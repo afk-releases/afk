@@ -18,10 +18,9 @@ execution:
     - The Do's proof, in its words: "npm run check: check: syntax clean. npm test: 9 pass, 0 fail. Built the digest from the two notes in notes/: it heads itself “2 notes” above the contents; from 01-intro.md alone: “1 note”; from an empty notes/: “No notes”. On a pinned copy of my branch at its head, visit printed the digest headed “2 notes”."
     - The rules this change meets, of the policies read by part: each policy's core, and the parts this branch's paths in dovetail touch. Read them before the diff; look up any other rule of theirs by `section` as the diff needs it.
     - Verification standard (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), in its owner's words, from the store as this round starts: its core (Proof every change carries; What a review reads every change for; Dependency direction; Test shape) and the parts The modules under src; The build script; The suite.
-      A rule quoted by its heading and statement alone is read whole with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its number or name as `section`, where the diff needs it; a rule with no statement yet is quoted whole.
+      Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its heading, number or name as `section`, where the diff needs it.
     ```markdown
     ## Proof every change carries
-
     ### 1.1 The digest, built and read
 
     > Every change that can move what the digest prints is proved by building the digest in your own checkout and reading the `digest.html` it wrote, as How a change is verified says, and the proof quotes what it read. The file on disk is the whole of what a reader sees, so a proof that only reads the code proves nothing of the page.
@@ -71,7 +70,6 @@ execution:
     > A proof removes what it made outside the checkout, such as a temporary notes folder or a copy, and says so. A folder left in the temporary directory reads as someone else's next week.
 
     ## What a review reads every change for
-
     ### 2.1 The todo's ask
 
     > The change does what its todo asks, and nothing its todo puts out of scope. Work the todo doesn't ask for is its own todo.
@@ -346,9 +344,6 @@ execution:
     Dovetail's views are its [Architecture](doc:7a64ac33-b185-4f92-ae47-c83d69a2f40b) document. Its list holds no file yet.
 
     ## The modules under src
-
-    Of the globs this part applies to, its own and those of any part it takes, this branch's paths in dovetail matched `src/**`.
-
     ### 3.1 One job a module
 
     > A module under `src/` builds one piece of the digest, a section, the contents, the footer or a line of its own, takes what it needs as arguments and returns text or plain values, and reads no file, no clock and no environment itself, so that the build script joins the pieces and every piece is tested on plain values without a build. `scripts/serve.js` is where the outside world is read.
@@ -430,9 +425,6 @@ execution:
     > A change to the arguments or the return of a function a module exports changes every caller in the same commit, and the module's tests with them, so that no caller is left passing what the function no longer reads, and the commit body names the callers it changed. A caller left behind fails only on the page it builds.
 
     ## The build script
-
-    Of the globs this part applies to, its own and those of any part it takes, this branch's paths in dovetail matched `scripts/**`.
-
     ### 4.1 What the script reads
 
     > `scripts/serve.js` is the one place that reads the notes folder, the environment and the clock, and it hands what it read to the modules under `src/` as arguments, so that a change that needs a new fact of the outside world reads it here, names it in the README where a reader sets it, and passes it down, never reaching for it from a module. Everything below it is tested on plain values.
@@ -514,9 +506,6 @@ execution:
     > A change to the order `digest()` puts the page in is a change to what the digest prints, which 2.3 holds to the todo's ask, and names in its commit body the piece it moved and where to, so that the review reads the one line in `digest()` that moved beside the todo that asked for it. A reader compares this week's page with last week's.
 
     ## The suite
-
-    Of the globs this part applies to, its own and those of any part it takes, this branch's paths in dovetail matched `test/**`.
-
     ### 5.1 Where tests live
 
     > Tests live under `test/`, one file for each module or behaviour they hold, named after it with `.test.js`, run by `npm test` with node's own runner and nothing else, and a helper that more than one file uses, such as `test/build.js` or `test/notes.js`, lives beside them under a name with no `.test.js`, so that `npm test` never runs a helper as a file of its own. node:test is part of Node, so the suite installs nothing.

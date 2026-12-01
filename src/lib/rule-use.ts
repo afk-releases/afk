@@ -8,14 +8,16 @@
  * states no limit; since AFK-6731, the rules that don't open with their
  * statement, which is what a Verify is quoted of a rule that has one; and
  * since AFK-9071, each statement's length, growth and sentences, and the
- * rules whose statement runs past the one sentence it holds.
+ * rules whose statement runs past the one sentence it holds; and since
+ * AFK-12682, each section's prose and its growth, since a Verify is quoted
+ * none of it and a requirement kept there goes unread.
  *
  * A policy's parts and rules come from `policyShape`, and which headings a
  * finding cites from `headingsCited`, both in `policies.ts`: nothing here
  * parses a policy.
  */
 
-import { headingsCited, headingsOf, policyShape, statementOf, type Heading } from "./policies";
+import { headingsCited, headingsOf, policyShape, proseLength, statementOf, type Heading } from "./policies";
 import { POLICY_TITLES, type PolicyDoc } from "./policy-titles";
 import { headingKey, rulesOf, sentencesIn, statementIn, textUnder } from "./rule-text";
 import type { CitingFinding } from "./store/verifications";
@@ -64,6 +66,10 @@ export interface HeadingUse {
 export interface SectionUse extends HeadingUse {
   /** Where it is a part, the globs that bring it in; absent on the core. */
   part?: string[];
+  /** Its prose now, in characters: what sits between its heading and its first rule, its `Applies to:` and record lines left out (`proseLength`). */
+  proseLength: number;
+  /** How many characters its prose gained since the policy as it stood then, from none where it had no such section; null where no version of the policy was kept. */
+  proseGrew: number | null;
   rules: HeadingUse[];
 }
 
@@ -80,6 +86,8 @@ export interface RuleUse {
   unstated: string[];
   /** Every rule whose statement holds more than one sentence (AFK-9071), in the policy's order: each pass trims it to one. */
   longStatements: string[];
+  /** Every section holding no rule heading (AFK-12682), in the policy's order: a Verify is quoted it whole until its rules get headings and statements. */
+  ruleless: string[];
   /** Findings that name the policy and cite none of its headings, newest first, with the numbers they wrote that name none. */
   unmatched: { todo: string; at: string; rule: string; numbers: string[] }[];
   /** Each number findings wrote that names no heading, with its use as a heading's: a rule cited before it had a heading of its own, or after it lost one. */
@@ -147,6 +155,7 @@ export function ruleUse(policy: PolicyDoc, since: string, findings: CitingFindin
   const lines = policy.content.split("\n");
   const thenLengths = then ? lengthsOf(then.content) : null;
   const thenStatements = then ? statementLengthsOf(then.content) : null;
+  const thenProse = then ? proseLengthsOf(then.content) : null;
   const stated = (u: HeadingUse, text: string) => {
     const statement = statementIn({ heading: u.heading, key: headingKey(u.heading), line: 0, text });
     if (statement === null) return u;
@@ -171,7 +180,9 @@ export function ruleUse(policy: PolicyDoc, since: string, findings: CitingFindin
         return stated(sized(useOf(h), text), text);
       });
     const text = lines.slice(heading.line, Number.isFinite(end) ? end : lines.length).join("\n").trimEnd();
-    return { ...sized(useOf(heading), text), ...(part ? { part } : {}), rules };
+    const prose = proseLength(text);
+    const proseGrew = thenProse ? prose - (thenProse.get(headingKey(heading.text)) ?? 0) : null;
+    return { ...sized(useOf(heading), text), ...(part ? { part } : {}), proseLength: prose, proseGrew, rules };
   });
   // The rules a pass decides on: a section's rules, or the section itself where it holds none.
   const uncited = out.flatMap((s) => (s.rules.length ? s.rules : [s])).filter((u) => u.cited === 0).map((u) => u.heading);
@@ -180,9 +191,10 @@ export function ruleUse(policy: PolicyDoc, since: string, findings: CitingFindin
     .filter((h) => statementOf(lines, h.line, headings.find((n) => n.line > h.line)?.line ?? lines.length) === null)
     .map((h) => h.text);
   const longStatements = out.flatMap((s) => s.rules).filter((r) => (r.sentences ?? 0) > 1).map((r) => r.heading);
+  const ruleless = out.filter((s) => s.rules.length === 0).map((s) => s.heading);
   const numbersUnmatched = [...missing].map((n) => uses.get(n)!).sort((a, b) => b.cited - a.cited);
   const grownFrom = then ? { version: then.version, at: then.at, first: then.first } : null;
-  return { policy: policy.title, docId: policy.id, since, findings: named, sections: out, uncited, unstated, longStatements, unmatched, numbersUnmatched, grownFrom };
+  return { policy: policy.title, docId: policy.id, since, findings: named, sections: out, uncited, unstated, longStatements, ruleless, unmatched, numbersUnmatched, grownFrom };
 }
 
 /** The length of each `##` section and each rule of a policy's text, by `headingKey`: a section to the next `##`, a rule to the next heading. */
@@ -196,6 +208,19 @@ function lengthsOf(content: string): Map<string, number> {
     if (!out.has(key)) out.set(key, lines.slice(h.line, next ? next.line : lines.length).join("\n").trimEnd().length);
   }
   for (const r of rulesOf(content)) if (!out.has(r.key)) out.set(r.key, r.text.length);
+  return out;
+}
+
+/** The length of each `##` section's prose in a policy's text, by `headingKey`, as `proseLength` reads it. */
+function proseLengthsOf(content: string): Map<string, number> {
+  const lines = content.split("\n");
+  const headings = headingsOf(content);
+  const out = new Map<string, number>();
+  for (const h of headings.filter((h) => h.level === 2)) {
+    const next = headings.find((n) => n.line > h.line && n.level <= 2);
+    const key = headingKey(h.text);
+    if (!out.has(key)) out.set(key, proseLength(lines.slice(h.line, next ? next.line : lines.length).join("\n")));
+  }
   return out;
 }
 

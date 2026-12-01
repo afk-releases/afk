@@ -176,9 +176,11 @@ Where you are served `read_rule_use`, it counts which rules of the UX
 standard change Verifies cited since the last pass, and each rule's
 growth. For each rule none cited, the record states a decision and why: a
 guard (todo filed), retired (name never reused), or kept for what it
-prevents and costs. A grown rule's dated cases, commit ids and "until"
-lines go to the record its section links. Each `unstated` rule gets one;
-each in `longStatements` is cut to one sentence.
+prevents and costs. A grown rule's cases, commit ids and "until" lines
+go to the section's record. Each `unstated` rule gets one;
+each in `longStatements` is cut to one sentence. A Verify is quoted none
+of a section's prose, so a requirement belongs in a rule with its
+statement, never in prose: move any there (`proseGrew`) into a rule.
 
 ### 6. Stamp the pass
 

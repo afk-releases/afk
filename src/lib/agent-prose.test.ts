@@ -1247,12 +1247,18 @@ describe("the context budget", () => {
      a rule from its BASELINE.md into a product's UX standard, and that it
      copies the heading, statement and body word for word, which its eval
      case wrote in 1 of 3 runs at 1,654 words. The rule's own words sit in
-     BASELINE.md, behind the pointer. */
-  it("keeps every skill document under 1670 words", () => {
+     BASELINE.md, behind the pointer.
+
+     1670 → 1695 with AFK-12682: a Verify is quoted none of a section's
+     prose, so both pass skills' rule-use step says a requirement belongs
+     in a rule with its statement and moves one found in prose (about 25
+     words in each; improve-ux sat at 1669, and its step 5 gave back three
+     by naming the record shorter). */
+  it("keeps every skill document under 1695 words", () => {
     const sprawling: string[] = [];
     for (const { path, text } of skillDocs()) {
       const count = text.split(/\s+/).filter(Boolean).length;
-      if (count > 1670) sprawling.push(`${rel(path)} (${count})`);
+      if (count > 1695) sprawling.push(`${rel(path)} (${count})`);
     }
     expect(sprawling).toEqual([]);
   });

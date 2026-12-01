@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { globsMatch, headingsCited, headingsOf, policiesBlock, policyReach, policyShape, policyWarning, POLICY_WHOLE_LIMIT, sectionOf, verifyRulesBlock, type PolicyDoc, type Section } from "./policies";
+import { globsMatch, headingsCited, headingsOf, NO_STATEMENT, policiesBlock, proseLength, policyReach, policyShape, policyWarning, POLICY_WHOLE_LIMIT, sectionOf, verifyRulesBlock, type PolicyDoc, type Section } from "./policies";
 
 const DOC = [
   "# Standard",
@@ -244,7 +244,7 @@ describe("a policy's shape", () => {
       { heading: "1.2.1 Nested and stated", line: 11, statement: "> Each nested rule has its own." },
     ]);
     expect(shape.parts[0].rules).toEqual([{ heading: "2.1 Stated in a part", line: 16, statement: "> Parts too." }]);
-    // The section as a Verify is quoted it: its lead-in whole, a stated rule cut to its statement, an unstated one whole.
+    // The section as a Verify is quoted it (AFK-12682): its heading and record line, each rule's heading and statement, an unstated rule's heading alone.
     expect(shape.core[0].quoted).toBe(
       [
         "## Core",
@@ -255,8 +255,9 @@ describe("a policy's shape", () => {
         "> On a copy of its branch.",
         "",
         "### 1.2 Unstated",
-        "Text first.",
-        "> A quotation, not a statement.",
+        "",
+        NO_STATEMENT,
+        "",
         "#### 1.2.1 Nested and stated",
         "",
         "> Each nested rule has its own.",
@@ -264,9 +265,10 @@ describe("a policy's shape", () => {
     );
   });
 
-  it("quotes a section with no statement exactly as its text", () => {
-    const shape = policyShape(SHAPED)!;
-    for (const s of [...shape.core, ...shape.parts]) expect(s.quoted).toBe(s.text);
+  /* AFK-12682 */
+  it("quotes a section with no rule heading whole, as a starter text's numbered list is adopted, but for its Applies to: line", () => {
+    const shape = policyShape(["## Principles", "Prose.", "1. A rule in a list.", "## A part", "", "Applies to: `src/**`", "2. Another."].join("\n"))!;
+    expect([...shape.core, ...shape.parts].map((s) => s.quoted)).toEqual(["## Principles\nProse.\n1. A rule in a list.", "## A part\n\n2. Another."]);
   });
 
   it("says which parts a set of paths touches", () => {
@@ -300,88 +302,177 @@ describe("a change Verify's quoted rules", () => {
   const policy = (content: string, title = "Verification standard"): PolicyDoc => ({ id: "doc-1", title, roleJob: "tech_lead", content });
   const DOC = [
     "## Core",
+    "Core prose above the rules.",
     "### 2.11 Said once",
+    "> A fact is written once, as ```fenced``` code says.",
     "Core text.",
     "```",
     "a fence inside",
     "```",
     "## The store",
     "Applies to: `src/lib/store/**`",
+    "Store prose.",
     "### 2.3 Reversible",
+    "> Every migration reverses.",
     "Store text.",
     "## Pages",
     "Applies to: `src/app/**`",
+    "### 3.1 Pages rule",
+    "> Pages statement.",
     "Pages text.",
   ].join("\n");
 
-  it("quotes the core and the touched part word for word, in a fence nothing inside closes, and none of the others", () => {
+  it("quotes the core and the touched part by headings and statements, in a fence nothing inside closes, and none of the others", () => {
     const text = verifyRulesBlock([policy(DOC)], "afk", ["src/lib/store/x.ts"]).join("\n");
     expect(text).toContain("Verification standard (doc_id: doc-1), in its owner's words, from the store as this round starts: its core (Core) and the parts The store.");
-    expect(text).toContain("````markdown\n## Core\n### 2.11 Said once\nCore text.\n```\na fence inside\n```\n\n## The store\nOf the globs this part applies to, its own and those of any part it takes, this branch's paths in afk matched `src/lib/store/**`.\n### 2.3 Reversible\nStore text.\n````");
+    expect(text).toContain("````markdown\n## Core\n### 2.11 Said once\n\n> A fact is written once, as ```fenced``` code says.\n\n## The store\n### 2.3 Reversible\n\n> Every migration reverses.\n````");
     expect(text).toContain("Its other parts, not quoted, as this change touches none of their paths: Pages.");
     // Named by heading alone: their globs are no part of a Verify's brief (AFK-8819).
     expect(text).not.toContain("`src/app/**`");
-    expect(text).not.toContain("Pages text.");
+    expect(text).not.toContain("Pages statement.");
   });
 
-  /* AFK-11679 */
-  it("quotes a touched part with only the globs its branch matched in place of a long Applies to: line, the rest as it stands", () => {
+  /* AFK-12682: a part's Applies to: line, however long, is no part of what a Verify is quoted, read or not. */
+  it("quotes a touched part with no Applies to: line, whether or not its paths were read", () => {
     const many = Array.from({ length: 400 }, (_, i) => `\`src/lib/m${i}-read.ts\``);
     const long = ["## Core", "Core text.", "## The nudge path", `Applies to: ${many.join(", ")}, \`src/app/api/**\`, \`afk-deploy:**/*.tf\``, "Every look reads once.", "### 2.14 Memoised", "> A read is kept.", "The why."].join("\n");
     expect(long.length).toBeGreaterThan(7_500);
-    const text = verifyRulesBlock([policy(long)], "afk", ["src/lib/m7-read.ts", "src/app/api/todos/route.ts", "README.md"]).join("\n");
-    expect(text).toContain("## The nudge path\nOf the globs this part applies to, its own and those of any part it takes, this branch's paths in afk matched `src/lib/m7-read.ts`, `src/app/api/**`.\nEvery look reads once.\n### 2.14 Memoised\n\n> A read is kept.");
-    expect(text).not.toContain("m8-read");
-    // Where the paths couldn't be read every part is quoted, its line whole.
-    const unread = verifyRulesBlock([policy(long)], "afk", null).join("\n");
-    expect(text).not.toContain("Applies to: `");
-    expect(text.length).toBeLessThan(2_000);
-    expect(unread).toContain("src/lib/m399-read.ts");
+    for (const paths of [["src/lib/m7-read.ts", "README.md"], null]) {
+      const text = verifyRulesBlock([policy(long)], "afk", paths).join("\n");
+      expect(text).toContain("```markdown\n## Core\nCore text.\n\n## The nudge path\n### 2.14 Memoised\n\n> A read is kept.\n```");
+      expect(text).not.toContain("-read.ts");
+      expect(text.length).toBeLessThan(1_500);
+    }
   });
 
   it("quotes the core alone where no part is touched", () => {
     const text = verifyRulesBlock([policy(DOC)], "afk", ["README.md"]).join("\n");
-    expect(text).toContain("Core text.");
+    expect(text).toContain("## Core\n### 2.11 Said once");
     expect(text).toContain("and no part.");
-    expect(text).not.toContain("Store text.");
-    expect(text).not.toContain("Pages text.");
+    expect(text).not.toContain("## The store");
+    expect(text).not.toContain("## Pages");
   });
 
   it("quotes every part where the paths couldn't be read, and says why", () => {
     const text = verifyRulesBlock([policy(DOC)], "afk", null, "couldn't be worked out: no main").join("\n");
     expect(text).toContain("This branch's paths couldn't be read (couldn't be worked out: no main), so every part is quoted.");
-    expect(text).toContain("Store text.");
-    expect(text).toContain("Pages text.");
+    expect(text).toContain("> Every migration reverses.");
+    expect(text).toContain("> Pages statement.");
   });
 
-  /* AFK-6731 */
-  it("quotes a stated rule by its heading and statement, an unstated one whole, and says how a rule is read whole", () => {
-    const stated = [
-      "## Core",
-      "Record: [the record](doc:r)",
-      "### 2.11 Said once",
-      "> A fact is written once.",
-      "",
-      "The long why of 2.11.",
-      "### 2.12 Not stated yet",
-      "Its whole text.",
-      "## The store",
-      "Applies to: `src/lib/store/**`",
-      "### 2.3 Reversible",
-      "> Every migration reverses.",
-      "The long why of 2.3.",
-      "## Pages",
-      "Applies to: `src/app/**`",
-      "### 3.1 Pages rule",
-      "> Pages statement.",
-    ].join("\n");
-    const text = verifyRulesBlock([policy(stated)], "afk", ["src/lib/store/x.ts"]).join("\n");
-    expect(text).toContain("```markdown\n## Core\nRecord: [the record](doc:r)\n### 2.11 Said once\n\n> A fact is written once.\n\n### 2.12 Not stated yet\nIts whole text.\n\n## The store\nOf the globs this part applies to, its own and those of any part it takes, this branch's paths in afk matched `src/lib/store/**`.\n### 2.3 Reversible\n\n> Every migration reverses.\n```");
-    expect(text).not.toContain("The long why");
-    expect(text).not.toContain("Pages statement.");
-    expect(text).toContain("A rule quoted by its heading and statement alone is read whole with `read_doc` (doc_id: doc-1), its number or name as `section`, where the diff needs it");
-    // No statement anywhere: quoted as before, with no such line.
-    expect(verifyRulesBlock([policy(DOC)], "afk", ["src/lib/store/x.ts"]).join("\n")).not.toContain("read whole with `read_doc`");
+  /* AFK-12682 */
+  const PROSE = [
+    "## Core",
+    "",
+    "Record: [the record](doc:r)",
+    "",
+    "A preamble that grew.",
+    "",
+    "**Measures.** A line of its own.",
+    "### 2.11 Said once",
+    "> A fact is written once.",
+    "",
+    "The long why of 2.11.",
+    "### 2.12 Not stated yet",
+    "Its whole text.",
+    "> A quotation inside its body.",
+    "#### 2.12.1 Nested and stated",
+    "> Each nested rule has its own.",
+    "More of 2.12.1.",
+    "## The store",
+    "Applies to: `src/lib/store/**`",
+    "Record: [the store's record](doc:s)",
+    "Store prose.",
+    "### 2.3 Reversible",
+    "> Every migration reverses.",
+    "> Down as well as up.",
+    "The long why of 2.3.",
+    "## Pages",
+    "Applies to: `src/app/**`",
+    "### 3.1 Pages rule",
+    "> Pages statement.",
+    "## Test shape",
+    "**Test shape** (starter version 3)",
+    "1. Test through real edges.",
+  ].join("\n");
+
+  it("quotes each section's heading and record line and each rule's heading and statement, an unstated rule's heading alone, and none of the prose", () => {
+    const text = verifyRulesBlock([policy(PROSE)], "afk", ["src/lib/store/x.ts"]).join("\n");
+    expect(text).toContain(
+      [
+        "```markdown",
+        "## Core",
+        "Record: [the record](doc:r)",
+        "### 2.11 Said once",
+        "",
+        "> A fact is written once.",
+        "",
+        "### 2.12 Not stated yet",
+        "",
+        NO_STATEMENT,
+        "",
+        "#### 2.12.1 Nested and stated",
+        "",
+        "> Each nested rule has its own.",
+        "",
+        "## The store",
+        "Record: [the store's record](doc:s)",
+        "### 2.3 Reversible",
+        "",
+        "> Every migration reverses.",
+        "> Down as well as up.",
+        "",
+        "## Test shape",
+        "**Test shape** (starter version 3)",
+        "1. Test through real edges.",
+        "```",
+      ].join("\n"),
+    );
+    for (const prose of ["A preamble that grew.", "Measures", "The long why", "Its whole text.", "A quotation inside its body.", "More of 2.12.1.", "Store prose.", "Applies to:", "Pages statement."]) expect(text).not.toContain(prose);
+    expect(text).toContain("  Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with `read_doc` (doc_id: doc-1), its heading, number or name as `section`, where the diff needs it.");
+  });
+
+  it("quotes no line that isn't the block's own, a section's heading or record line, a rule's heading or statement, an unstated rule's mark, or a line of a section with no rule", () => {
+    const lines = verifyRulesBlock([policy(PROSE), policy(DOC, "UX standard")], "afk", null);
+    const ruleless = new Set([PROSE, DOC].flatMap((d) => [...policyShape(d)!.core, ...policyShape(d)!.parts]).filter((s) => s.rules.length === 0).map((s) => `## ${s.heading}`));
+    expect([...ruleless]).toEqual(["## Test shape"]);
+    let fence: string | null = null;
+    let inRuleless = false;
+    const kinds = lines.flatMap((block) => block.split("\n")).map((line) => {
+      if (fence === null) {
+        if (line.startsWith("- The rules this change meets")) return "lead";
+        if (/^- .+ \(doc_id: [^)]+\), in its owner's words/.test(line)) return "policy";
+        if (line.startsWith("  Only each section's heading and record line")) return "read whole";
+        if (!/^`{3,}markdown$/.test(line)) return `outside: ${line}`;
+        fence = line.replace("markdown", "");
+        return "fence";
+      }
+      if (line === fence) {
+        fence = null;
+        return "fence";
+      }
+      if (/^## /.test(line)) {
+        inRuleless = ruleless.has(line);
+        return "section";
+      }
+      if (inRuleless) return "a section with no rule";
+      if (/^Record: /.test(line)) return "record";
+      if (/^#{3,} /.test(line)) return "rule";
+      if (/^ {0,3}>/.test(line)) return "statement";
+      if (line === NO_STATEMENT) return "unstated";
+      if (line === "") return "blank";
+      return `inside: ${line}`;
+    });
+    expect(kinds.filter((k) => k.startsWith("outside:") || k.startsWith("inside:"))).toEqual([]);
+    expect(new Set(kinds)).toEqual(new Set(["lead", "policy", "read whole", "fence", "section", "record", "rule", "statement", "unstated", "blank", "a section with no rule"]));
+  });
+
+  it("measures a section's prose without its Applies to: and record lines", () => {
+    const shape = policyShape(PROSE)!;
+    expect(proseLength(shape.core[0].text)).toBe("A preamble that grew.\n\n**Measures.** A line of its own.".length);
+    expect(shape.parts.map((s) => proseLength(s.text))).toEqual(["Store prose.".length, 0]);
+    // A section with no rule is all prose.
+    expect(proseLength(shape.core[1].text)).toBe("**Test shape** (starter version 3)\n1. Test through real edges.".length);
   });
 
   it("says where a policy doesn't apply, and leaves a policy with no shape to the briefing", () => {

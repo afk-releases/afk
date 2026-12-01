@@ -164,7 +164,9 @@ lines go to the record its section links. Each `unstated` rule gets its
 statement, a blockquote first under its heading saying in one sentence
 what the rule requires: all a Verify is quoted of it. Each statement in
 `longStatements` is trimmed to one sentence, the rest moved into the
-rule's body.
+rule's body. A Verify is quoted none of a section's prose, so a
+requirement belongs in a rule with its statement, never in prose: move
+any found there (`proseGrew` shows where prose grew) into a rule.
 
 ### 7. Stamp the meter
 

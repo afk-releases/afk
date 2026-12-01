@@ -91,7 +91,7 @@ describe("read_rule_use", () => {
     // A number naming no heading is counted beside a finding's other citations, not only where it is the finding's only one.
     expect(use.numbersUnmatched).toEqual([{ heading: "2.7", cited: 2, lastAt: expect.any(String), todos: [todo.ref] }]);
     // It shows what keeping costs and states no limit (AFK-6573).
-    expect(Object.keys(use.sections[0])).toEqual(["heading", "cited", "lastAt", "todos", "length", "grew", "rules"]);
+    expect(Object.keys(use.sections[0])).toEqual(["heading", "cited", "lastAt", "todos", "length", "grew", "proseLength", "proseGrew", "rules"]);
     expect(JSON.stringify(use)).not.toMatch(/"(limit|cap|max|over)\w*":/i);
   });
 
@@ -159,6 +159,31 @@ describe("read_rule_use", () => {
     expect(use.unstated).toEqual(["Words are plain"]);
   });
 
+  /* AFK-12682: each section's prose, which no Verify is quoted, and its growth. */
+  it("gives each section's prose length and growth, its Applies to: and record lines left out", async () => {
+    const { product } = await seeded("Prose", []);
+    const doc = await createDoc({ productId: product.id }, "UX standard", "Applies to: `src/**`\n## Principles\nRecord: [r](doc:r)\nA lead-in.\n### A row says nothing twice\n> Each fact once.\n## Pages\nApplies to: `src/app/**`\n### Drawn\n> Drawn.");
+    await writtenLongAgo(doc.id);
+    await updateDoc(
+      doc.id,
+      { content: "Applies to: `src/**`\n## Principles\nRecord: [r](doc:r)\nA lead-in.\n\n**Edges.** A requirement kept in prose.\n### A row says nothing twice\n> Each fact once.\n## Pages\nApplies to: `src/app/**`, `src/components/**`\n### Drawn\n> Drawn.\n## Terms\nA new section all prose." },
+      null,
+    );
+    const use = await read(product.id, { policy: "UX standard", since: "2026-02-01T00:00:00Z" });
+    // A section with no rule heading is flagged: a Verify is quoted it whole.
+    expect(use.ruleless).toEqual(["Terms"]);
+    expect(use.sections.map((s) => [s.heading, s.proseLength, s.proseGrew])).toEqual([
+      ["Principles", "A lead-in.\n\n**Edges.** A requirement kept in prose.".length, "\n\n**Edges.** A requirement kept in prose.".length],
+      // A part's wider Applies to: line is scope, not prose.
+      ["Pages", 0, 0],
+      ["Terms", "A new section all prose.".length, "A new section all prose.".length],
+    ]);
+    // `since` before every version reads against the first, the prose unchanged since.
+    const fresh = await seeded("Prose unchanged", []);
+    const unchanged = await read(fresh.product.id, { policy: "Verification standard", since: "2020-01-01T00:00:00Z" });
+    expect(unchanged.sections.map((s) => [s.proseLength, s.proseGrew])).toEqual([[0, 0], [0, 0], [0, 0]]);
+  });
+
   it("reads a statement unchanged since the first version as grown by nothing, and one sentence as not long", async () => {
     const { product } = await seeded("Unchanged", []);
     const use = await read(product.id, { policy: "Verification standard", since: "2020-01-01T00:00:00Z" });
@@ -187,6 +212,16 @@ describe("read_rule_use", () => {
     expect(tool.description).toContain("each statement in `longStatements` is trimmed to one sentence of what the rule requires, the rest moved into the rule's body");
   });
 
+  /* AFK-12682 */
+  it("names the prose figures and tells the pass to move a requirement out of a section's prose", () => {
+    const [tool] = ruleUseTools("any");
+    expect(tool.description).toContain("`proseLength`");
+    expect(tool.description).toContain("`proseGrew`");
+    expect(tool.description).toContain("`ruleless`: every section with no rule heading, which a Verify is quoted whole");
+    expect(tool.description).toContain("A Verify is quoted only each section's heading and record line and each rule's heading and statement, never a section's prose");
+    expect(tool.description).toContain("a section whose prose holds a requirement, or that is in `ruleless`, has it moved into a rule with its statement");
+  });
+
   it("refuses a title the product holds no policy by", async () => {
     const { product } = await seeded("None", []);
     await expect(read(product.id, { policy: "UX standard" })).rejects.toThrow(/no policy titled UX standard/);
@@ -211,6 +246,9 @@ describe("the rule-use step in a role's pass", () => {
     expect(ruleTextHolds("the UX standard")).toMatch(/saying in one sentence what it requires, which is all a Verify is quoted of it/);
     expect(ruleTextHolds("the UX standard")).not.toMatch(/a sentence or two/);
     expect(ruleUseStep("the UX standard")).toMatch(/each statement in longStatements is cut to one sentence, the rest moved into its body/);
+    // AFK-12682: no Verify is quoted a section's prose, so a requirement belongs in a rule, and each pass moves one out of prose.
+    expect(ruleTextHolds("the UX standard")).toMatch(/A Verify is quoted none of a section's prose, so a requirement belongs in a rule with its statement, never in prose\./);
+    expect(ruleUseStep("the UX standard")).toMatch(/each requirement in a section's prose \(proseGrew\) moved into a rule\./);
     for (const [seat, policy] of [["tech_lead", "the Verification standard"], ["ux_manager", "the UX standard"]] as const) {
       const shape = ROLE_COPY[seat].docShape!;
       expect(shape.split(ruleTextHolds(policy))).toHaveLength(2);
@@ -231,5 +269,12 @@ describe("the rule-use step in a role's pass", () => {
     for (const seat of ["tech_lead", "ux_manager"] as const) expect(ROLE_COPY[seat].docShape!.match(/longStatements/g)).toHaveLength(1);
     expect(register).not.toMatch(/longStatements|one sentence/);
     expect(ROLE_COPY.security_lead.docShape).not.toMatch(/longStatements|in one sentence what it requires/);
+    // AFK-12682: the words on section prose are the two owners' alone, once each.
+    for (const seat of ["tech_lead", "ux_manager"] as const) {
+      expect(ROLE_COPY[seat].docShape!.match(/never in prose/g)).toHaveLength(1);
+      expect(ROLE_COPY[seat].docShape!.match(/proseGrew/g)).toHaveLength(1);
+    }
+    expect(register).not.toMatch(/section's prose|proseLength|proseGrew/);
+    expect(ROLE_COPY.security_lead.docShape).not.toMatch(/section's prose|proseLength|proseGrew/);
   });
 });

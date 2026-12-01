@@ -18,6 +18,7 @@ execution:
     - The Do's proof, in its words: "npm run check: check: syntax clean. npm test: 12 pass. Built the digest twice in my clone: the second build marks only the note I added “(new)”. On a pinned copy of my branch, visit printed the digest with Retro (new) after I added a note."
     - The rules this change meets, of the policies read by part: each policy's core, and the parts this branch's paths in dovetail touch. Read them before the diff; look up any other rule of theirs by `section` as the diff needs it.
     - Verification standard (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), in its owner's words, from the store as this round starts: its core (Proof every change carries; What a review reads every change for; Dependency direction; Test shape) and no part.
+      Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its heading, number or name as `section`, where the diff needs it.
     ```markdown
     ## Proof every change carries
 

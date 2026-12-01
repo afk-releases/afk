@@ -37,17 +37,18 @@ function keepsPolicy(policy: string, passes: string, writes: string, ruleUseOf?:
 /**
  * The rule-use step a pass ends on (AFK-3348): with no size cap on a policy,
  * this review is what keeps it small, so since AFK-6573 it weighs what each
- * rule grew, and since AFK-9071 it trims each statement past one sentence.
+ * rule grew, since AFK-9071 it trims each statement past one sentence, and
+ * since AFK-12682 it moves a requirement out of a section's prose into a rule.
  * Only the tech lead's, for the Verification standard, and the UX manager's,
  * for the UX standard, end on it.
  */
 export function ruleUseStep(policy: string): string {
-  return `Each pass also reads which of ${policy}'s rules change Verifies cited since the last, and how long each rule is and how much it grew since then (read_rule_use), and the pass closes by giving each rule none cited a decision and why: made a guard, with a todo filed for it; retired, with the number or name never reused; or kept, for what it prevents, a reason that also answers what the rule grew. A rule that grew is read for evidence that belongs in the record its section links, each rule it lists as unstated gets its statement at the pass, and each statement in longStatements is cut to one sentence, the rest moved into its body.`;
+  return `Each pass also reads which of ${policy}'s rules change Verifies cited since the last, and how long each rule is and how much it grew since then (read_rule_use), and the pass closes by giving each rule none cited a decision and why: made a guard, with a todo filed for it; retired, with the number or name never reused; or kept, for what it prevents, a reason that also answers what the rule grew. A rule that grew is read for evidence that belongs in the record its section links, each rule it lists as unstated gets its statement at the pass, each statement in longStatements is cut to one sentence, the rest moved into its body, and each requirement in a section's prose (proseGrew) moved into a rule.`;
 }
 
-/** Where a policy's evidence goes (AFK-6573), and that each rule opens with its statement (AFK-6731) of one sentence (AFK-9071), told to the owners whose pass ends on the rule-use step. */
+/** Where a policy's evidence goes (AFK-6573), that each rule opens with its statement (AFK-6731) of one sentence (AFK-9071), and that a section's prose is quoted to no Verify (AFK-12682), told to the owners whose pass ends on the rule-use step. */
 export function ruleTextHolds(policy: string): string {
-  return `Every rule in ${policy} opens with its statement: a blockquote, the first thing under its heading, saying in one sentence what it requires, which is all a Verify is quoted of it. A rule's text in ${policy} holds what it requires and why; its dated cases, commit ids, "until <ref> lands" lines and registers go in the record its section links, and edit_doc warns where a write adds one to a rule.`;
+  return `Every rule in ${policy} opens with its statement: a blockquote, the first thing under its heading, saying in one sentence what it requires, which is all a Verify is quoted of it. A Verify is quoted none of a section's prose, so a requirement belongs in a rule with its statement, never in prose. A rule's text in ${policy} holds what it requires and why; its dated cases, commit ids, "until <ref> lands" lines and registers go in the record its section links, and edit_doc warns where a write adds one to a rule.`;
 }
 
 /**

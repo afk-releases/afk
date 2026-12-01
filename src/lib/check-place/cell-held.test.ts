@@ -13,7 +13,7 @@ import type { CheckContext } from "./shared";
 
 const asked: { action: string; args: Record<string, unknown> }[] = [];
 const submitted: Record<string, unknown>[] = [];
-const cell = vi.hoisted(() => ({ answer: "up" as "up" | "never" }));
+const cell = vi.hoisted(() => ({ answer: "up" as "up" | "never", ends: [] as (string | null)[] }));
 // The job's times and what the run's row was told of them (AFK-2484).
 const clock = vi.hoisted(() => ({ job: {} as Record<string, unknown>, told: [] as string[] }));
 
@@ -36,7 +36,9 @@ vi.mock("../cells/coordinator", () => ({
     // The holder says so only once every service is up, then holds until the hub stops it.
     onOutput?.("[afk] the check's services are up");
     await new Promise((r) => setTimeout(r, 50));
-    return { setup: null, check: null, error: "the check's pod was removed before it finished" };
+    // How the line ended the held pod, where a case says (AFK-12688): its check-stop's removal reads `deleted`.
+    const reason = cell.ends.shift() ?? null;
+    return { setup: null, check: null, error: "the check's pod was removed before it finished", ...(reason ? { podEnd: { reason } } : {}) };
   },
   askCell: async (_cellId: string, task: { action: string; args: Record<string, unknown> }) => {
     asked.push(task);
@@ -54,10 +56,11 @@ vi.mock("../mac-service/session-jobs", () => ({
 }));
 vi.mock("../run-command", () => ({ git: async () => "", run: async () => "" }));
 // A built service's image, as the cell's agent answers it: for the platform of the pool its pod lands on (AFK-12328).
-const builds = vi.hoisted(() => ({ asked: [] as Record<string, unknown>[], platform: "linux/amd64" as string | undefined }));
+const builds = vi.hoisted(() => ({ asked: [] as Record<string, unknown>[], platform: "linux/amd64" as string | undefined, fail: null as string | null }));
 vi.mock("../cells/images", () => ({
   buildCheckImageInCell: async (_cellId: string, opts: Record<string, unknown>) => {
     builds.asked.push(opts);
+    if (builds.fail) throw new Error(builds.fail);
     const ref = `zot.cell/products/trip/check-${opts.name}@sha256:${"c".repeat(64)}`;
     return { ref, repository: ref.split("@")[0], digest: `sha256:${"c".repeat(64)}`, tag: opts.sha, ...(builds.platform ? { platform: builds.platform } : {}) };
   },
@@ -73,6 +76,17 @@ const file = parseChecks(`checks:
     run: e2e/journeys.sh
     services:
       web: { image: nginx:1, ports: [8080], health: "wget -qO- 127.0.0.1:8080" }
+`);
+
+// A Mac check whose service is built from its own Dockerfile.
+const built = () =>
+  parseChecks(`checks:
+  sim:
+    where: mac
+    mac: { kind: journey, scheme: Trip, project: Trip.xcodeproj, device: iPhone 17e }
+    run: e2e/journeys.sh
+    services:
+      web: { build: back, ports: [8080] }
 `);
 
 const ctx = {
@@ -138,15 +152,7 @@ describe("a Mac check's services on a hub (AFK-3650)", () => {
     asked.length = 0;
     builds.asked.length = 0;
     cell.answer = "up";
-    const built = parseChecks(`checks:
-  sim:
-    where: mac
-    mac: { kind: journey, scheme: Trip, project: Trip.xcodeproj, device: iPhone 17e }
-    run: e2e/journeys.sh
-    services:
-      web: { build: back, ports: [8080] }
-`);
-    const [outcome] = await cellPlace.run(ctx, built, built.checks);
+    const [outcome] = await cellPlace.run(ctx, built(), built().checks);
     expect(outcome.state).toBe("passed");
     // Asked for the held pod, and built for the platform of the pool it lands on.
     expect(builds.asked).toEqual([expect.objectContaining({ name: "sim-web", pod: { hold: true } })]);
@@ -158,11 +164,65 @@ describe("a Mac check's services on a hub (AFK-3650)", () => {
     // An agent from before names no platform: the pod is placed as it always was, and the line says nothing of one.
     asked.length = 0;
     builds.platform = undefined;
-    const [older] = await cellPlace.run(ctx, built, built.checks);
+    const [older] = await cellPlace.run(ctx, built(), built().checks);
     expect(older.state).toBe("passed");
     expect(asked.find((a) => a.action === "check")!.args).not.toHaveProperty("arch");
     expect(older.output).toMatch(/built in the cell, sha256:/);
     builds.platform = "linux/amd64";
+  });
+
+  it("pins the held pod to the Arm its service was built for natively, as its cell's BuildKit is (AFK-12688)", async () => {
+    asked.length = 0;
+    builds.platform = "linux/arm64";
+    const [outcome] = await cellPlace.run(ctx, built(), built().checks);
+    expect(outcome.state).toBe("passed");
+    expect(asked.find((a) => a.action === "check")!.args).toMatchObject({ hold: true, arch: "arm64" });
+    expect(outcome.output).toContain("built in the cell for linux/arm64");
+    builds.platform = "linux/amd64";
+  });
+
+  it("starts a failed build's line with its reason, though the build's output came with its head cut (AFK-12688)", async () => {
+    submitted.length = 0;
+    // buildctl's error, its stderr's tail cut mid-line as the agent keeps it.
+    builds.fail = [
+      "buildctl build: ed 12 static pages",
+      "#14 451.3 qemu: uncaught target signal 11 (Segmentation fault) - core dumped",
+      '#14 ERROR: process "/bin/sh -c pnpm build" did not complete successfully: exit code: 139',
+      'error: failed to solve: process "/bin/sh -c pnpm build" did not complete successfully: exit code: 139',
+    ].join("\n");
+    const [outcome] = await cellPlace.run(ctx, built(), built().checks);
+    expect(outcome.state).toBe("error");
+    const line = outcome.output.split("\n").find((l) => l.startsWith("[afk]"));
+    expect(line).toBe("[afk] qemu: uncaught target signal 11 (Segmentation fault) - core dumped — the image check-sim-web (back/Dockerfile at trip aaaaaaaaaaaa) failed to build in the cell");
+    expect(outcome.output).toContain("exit code: 139");
+    expect(submitted).toEqual([]);
+
+    // The cell's own refusal, one line, is its reason.
+    builds.fail = "the check names arch: amd64, and this cell's BuildKit runs on arm64, so its images weren't built: they would build under emulation";
+    const [refused] = await cellPlace.run(ctx, built(), built().checks);
+    expect(refused.output.split("\n").find((l) => l.startsWith("[afk]"))).toBe(`[afk] ${builds.fail} — the image check-sim-web (back/Dockerfile at trip aaaaaaaaaaaa) failed to build in the cell`);
+    builds.fail = null;
+  });
+
+  it("runs a Mac check again once where the line ends its held pod under the job, and fails it where only its stop did (AFK-12688)", async () => {
+    asked.length = 0;
+    cell.answer = "up";
+    clock.job = { state: "failed", log: "connect ECONNREFUSED 127.0.0.1:55307" };
+    // Its Spot node went under the first run's job; the second's pod was only removed by its stop.
+    cell.ends = ["node_lost", "deleted"];
+    const [outcome] = await cellPlace.run(ctx, file, file.checks);
+    expect(asked.filter((a) => a.action === "check")).toHaveLength(2);
+    expect(outcome.state).toBe("failed");
+    expect(outcome.output).toContain("run again: its last run was lost to the line, as its services' pod was lost with its node");
+
+    asked.length = 0;
+    cell.ends = ["evicted", "preempted"];
+    const [twice] = await cellPlace.run(ctx, file, file.checks);
+    expect(asked.filter((a) => a.action === "check")).toHaveLength(2);
+    expect(twice.state).toBe("interrupted");
+    expect(twice.output).toContain("lost to the line a second time, so the landing fails: first its services' pod was evicted from its node; then its services' pod was preempted for another");
+    clock.job = {};
+    cell.ends = [];
   });
 
   it("starts a Mac check's run where a Mac took its job, its wait in the line apart, with services or without (AFK-2484)", async () => {

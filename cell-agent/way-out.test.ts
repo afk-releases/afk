@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { CellAction, CellTasks } from "../src/lib/cells/types.ts";
 import { Agent, FENCES, readConfig, wayOut, type Kube, type WayOut } from "./agent.mts";
 
+const NODE = { metadata: { name: "n1", labels: {} }, status: { nodeInfo: { architecture: "amd64" } } };
+
 // Which cell runs are unreviewed, and how each gets out, is decided once, in
 // FENCES and wayOut (AFK-2043): an unreviewed run in a cell with a gateway
 // leaves only through it with its own token, on its client's fenced BuildKit
@@ -112,7 +114,9 @@ describe("a check's images (AFK-1457), built through the agent", () => {
   const image = { name: "web", dockerfile: "Dockerfile", context: ".", target: null, args: {} };
   const build = { clientId: "c1", product: "shop", sha: "a".repeat(40), tree: "t".repeat(32), images: [image] };
   const agentOf = (c: typeof cfg) => {
-    const a = new Agent(c, {} as Kube);
+    // Its one node runs its BuildKit, whose architecture a check's images are built for (AFK-12688).
+    const a = new Agent(c, { list: async (p: string) => (p === "/api/v1/nodes" ? [NODE] : []) } as unknown as Kube);
+    a.buildkitPods = async () => [{ spec: { nodeName: "n1" }, status: { phase: "Running" } }];
     a.served.set(client.id, client);
     a.unpackTree = async () => {};
     const seen: { scaled: WayOut; addressed: WayOut | null }[] = [];

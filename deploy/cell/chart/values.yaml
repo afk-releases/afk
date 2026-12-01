@@ -598,7 +598,10 @@ environments:
   # nodes also carry kubernetes.azure.com/scalesetpriority=spot:NoSchedule
   # (on EKS, `cloud: aws`, Spot nodes carry no such taint, and it adds none). The fence places every pod in an environment's namespace
   # there rather than on the cell's pool, so code under test never shares a
-  # node with sessions. Null keeps them on the cell's pool.
+  # node with sessions. Null keeps them on the cell's pool. `arch`, amd64 or
+  # arm64, names its nodes' architecture (AFK-12688): a check whose image the
+  # cell's BuildKit builds for an architecture no other pool a check may use
+  # has runs here, and without it only the pool's nodes up say it.
   pool: null
   # The pool's most nodes (AFK-4379), as its node pool's maximum is: the hub
   # counts room for a pinned copy or a Do's own environment there as each

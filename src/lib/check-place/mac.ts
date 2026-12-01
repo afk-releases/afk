@@ -80,6 +80,8 @@ export interface MacServices {
   /** `room` where the services' pod had no room in its place within its bound (AFK-4041), so the check ends `room`. */
   start(network: string): Promise<{ error: string; room?: true } | { targets: ForwardTarget[] }>;
   stop(network: string): Promise<void>;
+  /** How the line ended the services under the job (AFK-12688), where it did: the check is then lost, not failed. */
+  lost?(): { why: string; oom: boolean } | null;
 }
 
 /** Writes the wait and the start of a Mac check's run, as a cell's admission of a pod does (AFK-2484). */

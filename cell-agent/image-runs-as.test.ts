@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Agent, imageRunsAs, nodeArch, readConfig, type Kube, type WayOut } from "./agent.mts";
 
+const NODE = { metadata: { name: "n1", labels: {} }, status: { nodeInfo: { architecture: "amd64" } } };
+
 // What a release image's own config says it runs as (AFK-4392): the agent
 // reads it once the image has built, for its own node's platform, so a
 // pinned copy of afk runs the release's default toolchain as that user.
@@ -79,7 +81,9 @@ describe("a release build (AFK-4392)", () => {
   const image = (name: string) => ({ name, dockerfile: `images/${name}/Dockerfile`, context: ".", target: null, args: {}, platforms: ["linux/arm64", "linux/amd64"] });
 
   function agentOf(read: (path: string) => Promise<{ body: Buffer; type: string }>) {
-    const a = new Agent(cfg, {} as Kube);
+    // Its one node runs its BuildKit, whose architecture a check's images are built for (AFK-12688).
+    const a = new Agent(cfg, { list: async (p: string) => (p === "/api/v1/nodes" ? [NODE] : []) } as unknown as Kube);
+    a.buildkitPods = async () => [{ spec: { nodeName: "n1" }, status: { phase: "Running" } }];
     a.served.set(client.id, client);
     a.unpackTree = async () => {};
     a.withBuildKit = (async (_way: WayOut, fn: () => Promise<unknown>) => fn()) as never;

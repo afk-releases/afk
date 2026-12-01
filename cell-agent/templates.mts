@@ -2453,7 +2453,9 @@ const wait = () => new Promise((r) => setTimeout(r, 1000));
  *    check's recording proxy receives the services' webhooks.
  *
  * It runs on the cell's pool, or, where the agent puts it on the check pods'
- * own pool (`onPool`, AFK-4739), on that pool's nodes of its architecture.
+ * own pool (`onPool`, AFK-4739), on that pool's nodes of its architecture,
+ * or on the environments' pool where only that pool has nodes of the
+ * architecture it names (`toEnvironments`, AFK-12688).
  *
  * Every image comes through the cell's Zot, which the check finds named in
  * `AFK_CELL_ZOT`, pulled with its client's reader (AFK-6259). No service
@@ -2525,17 +2527,6 @@ export function checksPoolTakes(pool: Pick<ChecksPool, "arch">, args: Pick<Check
   return args.arch === undefined || args.arch === pool.arch;
 }
 
-/**
- * Why a cell can't run a check of the architecture it names (AFK-6471), or
- * null where it can: `checks` the checks pool's, where the cell has one and
- * it could take the check, and `pool` the architectures of the cell's pool.
- */
-export function archRefusal(arch: string | undefined, checks: string | null, pool: string[]): string | null {
-  if (arch === undefined || arch === checks || pool.includes(arch)) return null;
-  const has = [...new Set([...(checks ? [checks] : []), ...pool])].sort();
-  return `the check names arch: ${arch}, and this cell has no ${arch} node${has.length > 0 ? ` (its pools are ${has.join(" and ")})` : ""}, so it wasn't run elsewhere`;
-}
-
 /** What setup made, restored and sent back on tokens of the pod's own (AFK-4099): `layer` an image of its own (AFK-5239). */
 export interface KeepTokens {
   read: string | null;
@@ -2560,6 +2551,8 @@ export interface CheckPodOpts {
   outputs?: OutputTokens | null;
   /** The check pods' own pool, where the agent puts it there (AFK-4739). */
   onPool?: ChecksPool | null;
+  /** The environments' pool, where the agent puts a check there for its architecture (AFK-12688). */
+  toEnvironments?: boolean;
   /** On a pool shared with sessions (AFK-5532), `check` until its wait for a node is over, then `landing`. */
   cls?: "landing" | "check";
 }
@@ -2572,6 +2565,7 @@ interface CheckParts {
   gatewayCa: string | null;
   handBack: string | null;
   onPool: ChecksPool | null;
+  toEnvironments: boolean;
   cpuDefault: number | null;
   outStage: { token: string; archived: string[] } | null;
   outReads: { check: string; url: string; archived: string[] }[];
@@ -2685,7 +2679,7 @@ function outputTokensNamed(outputs: OutputTokens): boolean {
 }
 
 function checkParts(cfg: Config, client: CellClient, args: CheckArgs, opts: CheckPodOpts): CheckParts {
-  const given = { net: opts.net ?? null, gatewayCa: opts.gatewayCa ?? null, handBack: opts.handBack ?? null, onPool: opts.onPool ?? null };
+  const given = { net: opts.net ?? null, gatewayCa: opts.gatewayCa ?? null, handBack: opts.handBack ?? null, onPool: opts.onPool ?? null, toEnvironments: opts.toEnvironments === true };
   const kept = keptParts(cfg, args, opts);
   const recorded = recordParts(cfg, args, given.handBack, kept.outStage);
   const fence = fenceParts(cfg, client, args, given.net);
@@ -2808,7 +2802,15 @@ function checkPodNet(p: CheckParts): Record<string, any> {
 
 function checkPlacement(p: CheckParts): Record<string, any> {
   if (p.evals) return placementSpec(p.evals.pool);
-  return p.onPool ? checksPoolSpec(p.onPool) : archPinned(placementSpec(recordPool(p.cfg, p.args)), p.args.arch);
+  if (p.onPool) return checksPoolSpec(p.onPool);
+  // Moved to the environments' pool for its architecture (AFK-12688): its taint's label selected, as the fence places a pod there, so that pool's room counts it while it waits.
+  if (p.toEnvironments && p.cfg.environmentsPool) return archPinned(placementSpec(labelled(p.cfg.environmentsPool)), p.args.arch);
+  return archPinned(placementSpec(recordPool(p.cfg, p.args)), p.args.arch);
+}
+
+/** A pool's placement selecting its nodes by its taint's key and value where it names no labels of its own. */
+function labelled(p: Placement): Placement {
+  return Object.keys(p.nodeSelector).length > 0 || !p.toleration ? p : { ...p, nodeSelector: { [p.toleration.key]: p.toleration.value } };
 }
 
 /** A repo's volume, by its name as a volume may be named. */

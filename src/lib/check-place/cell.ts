@@ -11,6 +11,7 @@ import { CHECK_ARCHES, inLanes, shardsOf, type Check, type CheckArch, type Check
 import { withNeeds } from "../landing-checks";
 import { beforeCommandMs, cellOutcome, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerKit, offerTree, reportFromCell, runGateway, TREE_TTL_MS, withdrawTree, type CheckAnswer } from "../cells/checks";
 import { carriedCheck, fromCarry } from "../check-readings";
+import { buildFailure } from "../build-reason";
 import { REPLAY_JOB } from "../gateway/token";
 import { checkKeep, checkReuse, noteStaged, settleKeeps } from "../cells/keeps";
 import { memberTimes, podCheck, podLive, podMembersOf, podPreamble, podResults } from "../cells/pod-checks";
@@ -460,7 +461,7 @@ async function runOneInCell(
   if (check.where === "mac") {
     const notes: string[] = [];
     const services = heldServices(ctx, check, run.id, client.id, cellId, notes, { signal, progress, admitted: run.admitted });
-    const outcome = await runMacCheck(ctx, check, services, signal, { clock });
+    const outcome = heldLost(services, await runMacCheck(ctx, check, services, signal, { clock }));
     return notes.length > 0 ? { ...outcome, output: tail([...notes, outcome.output].join("\n")) } : outcome;
   }
   const outputs = outputsOf(ctx, checks, check, group);
@@ -496,9 +497,11 @@ export function outputsOf(ctx: Pick<CheckContext, "product" | "repo">, checks: C
  * cell that runs it and named by digest in its place (AFK-638): the check's
  * own from main's tree, a service's from the candidate's, either from another
  * repo at its ref where it names one, as Colima's place builds them on a Mac.
- * Each is built for the architecture of the nodes `made.pod` lands on, and the
- * check comes back naming that architecture, so its pod runs nowhere else
- * (AFK-12328).
+ * Each is built for the architecture of the node running the cell's BuildKit,
+ * never under emulation (AFK-12688), the cell refusing it where no pool
+ * `made.pod` may use has that architecture, and the check comes back naming
+ * it, so its pod runs nowhere else (AFK-12328). A failed build's error starts
+ * with the build's reason.
  */
 async function checkImagesInCell(ctx: CheckContext, check: Check, clientId: string, cellId: string, made: { notes: string[]; gateway: RunGateway; pod: CheckImagePod }): Promise<Check> {
   const { notes, gateway, pod } = made;
@@ -510,7 +513,7 @@ async function checkImagesInCell(ctx: CheckContext, check: Check, clientId: stri
     const from = b.repo ? await otherRepo(ctx, b.repo, b.ref!) : { repo: ctx.repo, gitDir: ctx.clone, sha: own === "main" ? ctx.mainSha : ctx.sha };
     const safe = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 63);
     const image = await buildCheckImageInCell(cellId, { clientId, product: ctx.product.slug, gitDir: from.gitDir, sha: from.sha, name: safe, build: b, gateway, pod: asked }).catch((e) => {
-      throw new Error(`the image check-${safe} (${b.dockerfile} at ${from.repo.name} ${from.sha.slice(0, 12)}) failed to build in the cell:\n${(e as Error).message}`);
+      throw new Error(buildFailure(`the image check-${safe} (${b.dockerfile} at ${from.repo.name} ${from.sha.slice(0, 12)}) failed to build in the cell`, (e as Error).message));
     });
     if (image.platform) platforms.add(image.platform);
     notes.push(`[afk] check-${safe}: ${b.dockerfile} at ${from.repo.name} ${from.sha.slice(0, 12)}, built in the cell${image.platform ? ` for ${image.platform}` : ""}, ${image.digest.slice(0, 19)}`);
@@ -550,10 +553,14 @@ export function builtArch(platforms: Set<string>): CheckArch | undefined {
  * only once every service has passed its health check. Its targets name
  * the pod, so each connection the Mac job makes is piped by the cell's
  * agent (`check-service`); it stops when the job ends, its pod removed.
+ * Ended under the job by the line, evicted, preempted or lost with its node
+ * (a Spot pool's, AFK-12688), the check is lost rather than failed (`lost`).
  */
 function heldServices(ctx: CheckContext, check: Check, runId: string, clientId: string, cellId: string, notes: string[], room: RoomWait = {}): MacServices {
   let held: { name: string; tree: string; ended: Promise<unknown> } | null = null;
+  let lostTo: CheckPodEnd | null = null;
   return {
+    lost: () => (lostTo ? heldLostWords(lostTo) : null),
     async start() {
       const { checkInCell } = await import("../cells/coordinator");
       const wait = 2 * check.timeoutMs + 30 * 60_000;
@@ -596,7 +603,8 @@ function heldServices(ctx: CheckContext, check: Check, runId: string, clientId: 
             unanswered: (note) => room.progress?.(note),
           },
         );
-        held = { name: args.name, tree, ended: ended.catch(() => {}) };
+        // A check-stop's removal ends it too, as `deleted`: only the line's own ends lose the run.
+        held = { name: args.name, tree, ended: ended.then((r) => void (r.podEnd && HELD_LOST.has(r.podEnd.reason) && (lostTo = r.podEnd)), () => {}) };
         const first = await Promise.race([said, ended.then((r) => ({ r }), (e: Error) => ({ e }))]);
         if (first === "up") {
           if (admitted) await roomWrite.then(() => room.admitted?.(admitted!));
@@ -742,6 +750,21 @@ async function askAgain<T>(ask: () => Promise<T>): Promise<T> {
 
 /** A memory size as a checks file writes one: `3.5g`, `512m`. */
 const memoryWords = (bytes: number) => (bytes >= 1024 ** 3 ? `${Number((bytes / 1024 ** 3).toFixed(2))}g` : `${Math.round(bytes / 1024 ** 2)}m`);
+
+/** A Mac check's outcome, lost where the line ended its services' pod under it (AFK-12688), so a landing runs it again once. */
+function heldLost(services: MacServices, ran: CheckOutcome): CheckOutcome {
+  const lost = ran.state === "passed" || ran.state === "stopped" ? null : services.lost?.();
+  return lost ? { ...ran, state: "interrupted", output: `${ran.output}\n[afk] lost to the line: ${lost.why}`, lineLost: lost } : ran;
+}
+
+/** How the line ends a held pod under its Mac job that loses the run (AFK-12688): never the removal its check-stop makes. */
+const HELD_LOST = new Set<CheckPodEnd["reason"]>(["evicted", "preempted", "node_lost"]);
+
+/** How the line ended a Mac check's held pod (AFK-12688), in words as for any check's pod, naming it its services'. */
+function heldLostWords(end: CheckPodEnd): { why: string; oom: boolean } {
+  const words = podEndWords(end);
+  return { ...words, why: words.why.replace(/^its /, "its services' ") };
+}
 
 /** How the line ended a check's pod (AFK-4200), in words, and whether it was a kill at its limit. */
 export function podEndWords(end: CheckPodEnd): { why: string; oom: boolean } {

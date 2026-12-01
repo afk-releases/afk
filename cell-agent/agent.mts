@@ -535,7 +535,6 @@ import {
   checksPoolFor,
   CHECK_ARCHES,
   checksPoolTakes,
-  archRefusal,
   placementReview,
   environmentDnsHeld,
   podsOffResolver,
@@ -656,6 +655,13 @@ export interface Config {
   environmentsPool: Placement | null;
   /** That pool's most nodes (AFK-4379), the chart's `environments.most`: null where it names none, and the hub then checks no room there. */
   environmentsMost: number | null;
+  /**
+   * That pool's nodes' architecture (AFK-12688), the `arch` its chart's
+   * `environments.pool` names: a check whose built image no other pool a
+   * check may use runs goes there. Null where it names none, when its nodes
+   * up say it, and with none up nothing does.
+   */
+  environmentsArch: string | null;
   /**
    * Its check pods' own pool (AFK-4739), the chart's `checks.pool`, where it
    * names one: each check's pod runs there, and on the cell's pool only
@@ -1418,8 +1424,14 @@ function registriesOf(given: { codeartifact?: Record<string, unknown> } | null):
 
 /** The chart's `pool.next`, `{ arch }`: null where it names none, or no architecture a toolchain is built for. */
 function poolNextOf(given: { arch?: unknown } | null): { arch: string } | null {
+  const arch = archNamed(given);
+  return arch ? { arch } : null;
+}
+
+/** The architecture a chart value names (`pool.next`, `environments.pool`): amd64 or arm64, else null. */
+function archNamed(given: { arch?: unknown } | null): string | null {
   const arch = typeof given?.arch === "string" ? given.arch.trim() : "";
-  return arch === "amd64" || arch === "arm64" ? { arch } : null;
+  return arch === "amd64" || arch === "arm64" ? arch : null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -1520,6 +1532,7 @@ function placementConfig(env: Env) {
     steady: placementOf(json(env.CELL_STEADY_NODE_SELECTOR, {}), json(env.CELL_STEADY_TOLERATION, null)),
     environmentsPool: placementOf({}, json(env.CELL_ENV_POOL, null)),
     environmentsMost: environmentsMostOf(env),
+    environmentsArch: archNamed(json(env.CELL_ENV_POOL, null)),
     checksPool: checksPoolOf(json(env.CELL_CHECKS_POOL, null)),
     poolNext: poolNextOf(json(env.CELL_POOL_NEXT, null)),
     denyCidrs: json(env.CELL_DENY_CIDRS, []),
@@ -2002,6 +2015,8 @@ interface CheckPlace {
   onPool: ChecksPool | null;
   archOff: boolean;
   poolArches: string[] | null;
+  /** Off its own pool onto the environments' pool, the only one a check may use with nodes of its architecture (AFK-12688). */
+  toEnvironments: boolean;
 }
 
 /** Why no node has taken a check's pod yet, as `checkPodWait` reads it. */
@@ -2077,25 +2092,73 @@ interface RewatchRun {
   pulled: KeepPulled;
 }
 
+type PlaceCfg = Pick<Config, "nodeSelector" | "toleration" | "sandbox" | "checksPool" | "sessions" | "environmentsPool" | "environmentsArch">;
+
 /**
- * The architecture of the nodes a check's pod lands on (AFK-12328), as its
- * `CheckArgs` would place it: the one it names; the check pods' own pool's;
- * else the nodes of the pool `recordPool` gives it, read from `nodes` (null
- * where they couldn't be read). Null where those can't say, or name none a
- * check may pin to.
+ * Which pool a check's pod runs on (AFK-6471, AFK-12688). The check pods'
+ * own pool, where the cell names one and the check may use it, unless it
+ * names another architecture than that pool's. Off it, a check naming an
+ * architecture runs on the pool `recordPool` gives it where that pool's nodes
+ * are of it, else on the environments' pool where that pool's are, else
+ * nowhere: `refused` says why, naming the architecture and every pool's.
+ * `nodes` the cell's, where they could be read; unread, it is placed on its
+ * own pool, pinned, as it names.
  */
-export function checkPodArch(
-  cfg: Pick<Config, "nodeSelector" | "toleration" | "sandbox" | "checksPool" | "sessions" | "environmentsPool">,
-  pod: CheckImagePod,
-  nodes: Record<string, any>[] | null,
-): string | null {
-  if (pod.arch) return pod.arch;
-  const placed = { record: pod.record ? ({} as CheckArgs["record"]) : undefined, hold: pod.hold, cellPool: pod.cellPool };
-  const onPool = checksPoolFor(cfg.checksPool, placed);
-  if (onPool) return onPool.arch;
-  const place = recordPool(cfg, placed);
-  const arches = place === cfg.environmentsPool ? placementArches(nodes ?? [], place) : poolArchitectures(nodes ?? [], { ...cfg, steady: null });
-  return arches.find((a) => CHECK_ARCHES.has(a)) ?? null;
+export function checkPoolOf(cfg: PlaceCfg, args: Pick<CheckArgs, "record" | "hold" | "eval" | "cellPool" | "arch">, nodes: Record<string, any>[] | null, said?: string): CheckPlace | { refused: string } {
+  const may = checksPoolFor(cfg.checksPool, args);
+  const archOff = may !== null && !checksPoolTakes(may, args);
+  const place: CheckPlace = { onPool: archOff ? null : may, archOff, poolArches: null, toEnvironments: false };
+  if (args.arch === undefined || nodes === null) return place;
+  const read: PoolsRead = { cfg, nodes, poolArches: poolArchitectures(nodes, { ...cfg, steady: null }) };
+  if (place.onPool) return { ...place, poolArches: read.poolArches };
+  const to = archPoolOf(read, args.arch, recordPool(cfg, args) === cfg.environmentsPool);
+  if (to === null) return { refused: archRefusalOf(read, args, said) };
+  return { ...place, poolArches: read.poolArches, toEnvironments: to === "environments" };
+}
+
+/** A cell's pools as {@link checkPoolOf} read them: its nodes, and its own pool's architectures. */
+interface PoolsRead {
+  cfg: PlaceCfg;
+  nodes: Record<string, any>[];
+  poolArches: string[];
+}
+
+/** The pool of `arch` a check off the checks pool runs on: its own (`onEnvironments` where that is the environments' pool), else the environments' pool, else none. */
+function archPoolOf(read: PoolsRead, arch: string, onEnvironments: boolean): "own" | "environments" | null {
+  const envArches = environmentsArches(read);
+  if ((onEnvironments ? envArches : read.poolArches).includes(arch)) return "own";
+  return envArches.includes(arch) ? "environments" : null;
+}
+
+/** The environments' pool's architectures: the one its chart names, else its nodes' up; none where the cell has no such pool. */
+function environmentsArches(read: Pick<PoolsRead, "cfg" | "nodes">): string[] {
+  const env = read.cfg.environmentsPool;
+  if (!env) return [];
+  return read.cfg.environmentsArch ? [read.cfg.environmentsArch] : placementArches(read.nodes, env);
+}
+
+/** Why no pool runs a check's architecture (AFK-6471), naming it and each pool's, the environments' pool where it can't say. */
+function archRefusalOf(read: PoolsRead, args: Pick<CheckArgs, "record" | "hold" | "eval" | "cellPool" | "arch">, said?: string): string {
+  const checks = checksPoolFor(read.cfg.checksPool, args)?.arch;
+  const envArches = environmentsArches(read);
+  const has = [...new Set([...(checks ? [checks] : []), ...read.poolArches, ...envArches])].sort();
+  const unsaid = read.cfg.environmentsPool && envArches.length === 0 ? "its environments' pool names no architecture and has no node up" : null;
+  const pools = [has.length > 0 ? `its pools are ${has.join(" and ")}` : null, unsaid].filter(Boolean).join(", and ");
+  return `${said ?? `the check names arch: ${args.arch}`}, and this cell has no ${args.arch} node${pools ? ` (${pools})` : ""}, so it wasn't run elsewhere`;
+}
+
+/**
+ * Why a check's images aren't built (AFK-12688), or null where they are:
+ * they are built for the architecture of the node running their BuildKit
+ * (`arch`, null where it couldn't be read), never emulated, and their pod
+ * pinned to it, so a check naming another, or one no pool a check may use
+ * runs that architecture, is refused before its build.
+ */
+export function checkImageRefusal(cfg: PlaceCfg, pod: CheckImagePod, arch: string | null, nodes: Record<string, any>[] | null): string | null {
+  if (!arch || !CHECK_ARCHES.has(arch)) return `its BuildKit's node${arch ? ` is ${arch}, no architecture a check's pod may run on` : "'s architecture couldn't be read"}, so its images weren't built`;
+  if (pod.arch && pod.arch !== arch) return `the check names arch: ${pod.arch}, and this cell's BuildKit runs on ${arch}, so its images weren't built: they would build under emulation`;
+  const placed = checkPoolOf(cfg, { record: pod.record ? ({} as CheckArgs["record"]) : undefined, hold: pod.hold, cellPool: pod.cellPool, arch: arch as CheckArgs["arch"] }, nodes, `its images build for ${arch}, its BuildKit's architecture`);
+  return "refused" in placed ? placed.refused.replace(/, so it wasn't run elsewhere$/, ", so they weren't built under emulation") : null;
 }
 
 /** The architectures of a pool's nodes: those its nodeSelector selects, else those labelled with its taint, as the fence places them. */
@@ -4220,19 +4283,6 @@ export class Agent {
    * with `next`, the architecture of the pool its sessions move to next
    * (AFK-5532), which the cell reports and builds toolchains for too.
    */
-  /**
-   * The architectures of the cell's pool, where a check's pod runs off the
-   * checks pool (AFK-6471), its steady pool left out; or null where its
-   * nodes can't be read, and then no check is refused for it.
-   */
-  async poolArches(): Promise<string[] | null> {
-    try {
-      return poolArchitectures(await this.kube.list("/api/v1/nodes"), { ...this.cfg, steady: null });
-    } catch {
-      return null;
-    }
-  }
-
   async nodeArchitectures(next = false): Promise<string[]> {
     try {
       const own = poolArchitectures(await this.kube.list("/api/v1/nodes"), this.cfg);
@@ -6462,17 +6512,14 @@ const base=process.env.BAO;
    * check pods' (AFK-4320), and the lander's own secrets scan the cell's,
    * never waiting on the pool for a node (AFK-5380). A check naming an
    * architecture (AFK-6471) runs only on nodes of it: off a checks pool of
-   * another, onto the cell's pool, pinned, and nowhere where neither has it.
+   * another, onto the cell's pool, pinned, else the environments' pool
+   * (AFK-12688), and nowhere where none has it ({@link checkPoolOf}).
    */
   private async checkPlace(args: CheckArgs): Promise<CheckPlace | { refused: string }> {
-    let onPool = checksPoolFor(this.cfg.checksPool, args);
-    const archOff = onPool !== null && !checksPoolTakes(onPool, args);
-    if (archOff) onPool = null;
-    const poolArches = args.arch !== undefined ? await this.poolArches() : null;
-    const refused = poolArches ? archRefusal(args.arch, onPool?.arch ?? null, poolArches) : null;
-    if (!refused) return { onPool, archOff, poolArches };
-    log(`${args.name} not run: ${refused}`, "warn");
-    return { refused };
+    const nodes = args.arch !== undefined ? await Promise.resolve().then(() => this.kube.list("/api/v1/nodes")).catch((): null => null) : null;
+    const placed = checkPoolOf(this.cfg, args, nodes);
+    if ("refused" in placed) log(`${args.name} not run: ${placed.refused}`, "warn");
+    return placed;
   }
 
   /**
@@ -6488,7 +6535,7 @@ const base=process.env.BAO;
     const shared = placed.onPool !== null && sharedPool(this.cfg);
     const cls: CheckRun["cls"] = shared && (await this.checkClass()) ? "check" : "landing";
     const keep = await this.keepFor(client, out.args, keepArch({ ...placed, args }));
-    const pod = checkPod(this.cfg, client, keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: ask.handBack, keep: keep.tokens, outputs: out.tokens, onPool: placed.onPool, cls });
+    const pod = checkPod(this.cfg, client, keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: ask.handBack, keep: keep.tokens, outputs: out.tokens, onPool: placed.onPool, toEnvironments: placed.toEnvironments, cls });
     const ns = pod.metadata.namespace as string;
     const way = wayOut(this.cfg, "check", args, client);
     return {
@@ -6723,7 +6770,7 @@ const base=process.env.BAO;
 
   /** A check's pod made again from its keep as it now stands, with a deadline of its own. */
   private async remakeCheckPod(w: CheckRun, onPool: ChecksPool | null, cls?: CheckRun["cls"]): Promise<void> {
-    w.pod = checkPod(this.cfg, w.client, w.keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: w.handBack, keep: w.keep.tokens, outputs: w.out.tokens, onPool, cls });
+    w.pod = checkPod(this.cfg, w.client, w.keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: w.handBack, keep: w.keep.tokens, outputs: w.out.tokens, onPool, toEnvironments: !onPool && w.toEnvironments, cls });
     await this.createCheckPod(w.ns, w.pod);
     w.until = checkPodUntil(w.pod);
   }
@@ -8843,17 +8890,19 @@ const base=process.env.BAO;
   }
 
   /**
-   * The platform a check's images are built for (AFK-12328): the
-   * architecture of the nodes their pod lands on ({@link checkPodArch}), so
-   * its containers start there, BuildKit emulating it where its own node is
-   * another. Where that pool's nodes can't say, as an environments pool at
-   * no nodes can't, its BuildKit's own node's, so the build is native and
-   * the pod, pinned to it, waits for such a node or is refused by name.
+   * The platform a check's images are built for (AFK-12688): that of the
+   * node running their BuildKit, so the build is native, never emulated;
+   * the hub pins their pod to it (AFK-12328), and the agent places that pod
+   * on a pool of it ({@link checkPoolOf}). Refused by name before any build
+   * where the check names another, or no pool a check may use has it
+   * ({@link checkImageRefusal}).
    */
   private async checkImagePlatform(pod: CheckImagePod, way: WayOut): Promise<string> {
     const nodes = await Promise.resolve().then(() => this.kube.list("/api/v1/nodes")).catch((): null => null);
-    const arch = checkPodArch(this.cfg, pod, nodes) ?? (await this.buildkitArch(way, nodes));
-    return platformOf(arch ? [arch] : nodes ? poolArchitectures(nodes, this.cfg) : []);
+    const arch = await this.buildkitArch(way, nodes);
+    const refused = checkImageRefusal(this.cfg, pod, arch, nodes);
+    if (refused) throw new Error(refused);
+    return `linux/${arch}`;
   }
 
   /** The architecture of the node its BuildKit's running pod is on, or null where none is read. */
@@ -8862,7 +8911,7 @@ const base=process.env.BAO;
     const pods = await this.buildkitPods(this.buildkitDeployment(way));
     const on = new Set(pods.filter((p) => p.status?.phase === "Running").map((p) => p.spec?.nodeName));
     const arches = nodes.filter((n) => on.has(n.metadata?.name)).map((n) => String(n.status?.nodeInfo?.architecture ?? ""));
-    return arches.find((a) => CHECK_ARCHES.has(a)) ?? null;
+    return arches.find(Boolean) ?? null;
   }
 
   /** BuildKit's cache, read for a release's build alone. */

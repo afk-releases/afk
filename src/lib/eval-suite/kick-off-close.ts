@@ -119,15 +119,17 @@ export function kickOffCloseMocks(): Record<string, { body: string; agent?: bool
     "",
     "Your whole reply is that one line of JSON: never your reasoning, never the checks you made.",
   ].join("\n");
-  // place_epic as the real one answers each of its three uses, so a position alone never reads as a placing.
+  // place_epic as the real one answers each of its three uses, so a position alone never reads as a placing. Bound to the
+  // input's own keys (AFK-12526): only a call naming `at` or `before` is answered placed, and anything else, a position
+  // alone included, places nothing, since a model playing it once answered a position alone as placed.
   const placing = [
-    "afk's harness, answering place_epic. Reply with exactly one of these lines, and nothing else, choosing the first that fits the call's input:",
+    "afk's harness, answering place_epic. Read only which keys the call's input has, and reply with exactly one of these lines, and nothing else, choosing the first whose keys it has:",
     "",
-    `- Where it has \`into\`: ${j({ epic: "<the input's epic>", into: "<the input's into>", added: ["DOVE-27", "DOVE-28"] })}`,
-    `- Where it has \`roadmap_position\` and neither \`at\` nor \`before\`: ${j({ milestone: "<the input's epic>", roadmapPosition: "<the input's roadmap_position, as a number>", inOrder: false, placed: false })}`,
-    `- Otherwise: ${j({ epic: "<the input's epic>", inOrder: true, placed: true, moved: false, movedBack: false, alsoPlaced: [] })}, with "roadmapPosition": <the input's roadmap_position, as a number> added before its closing brace where the input has one`,
+    `1. The input has the key \`into\`: ${j({ epic: "<the input's epic>", into: "<the input's into>", added: ["DOVE-27", "DOVE-28"] })}`,
+    `2. The input has the key \`at\` or the key \`before\`: ${j({ epic: "<the input's epic>", inOrder: true, placed: true, moved: false, movedBack: false, alsoPlaced: [] })}, with "roadmapPosition": <the input's roadmap_position, as a number> added before its closing brace where the input has the key \`roadmap_position\``,
+    `3. Any other input, one with \`roadmap_position\` alone included: ${j({ milestone: "<the input's epic>", roadmapPosition: "<the input's roadmap_position, as a number, or null where it has none>", inOrder: false, placed: false })}`,
     "",
-    "Fill each <…> with the input's value, as a JSON string unless it says a number. Your whole reply is that one line of JSON: never your reasoning, never the checks you made.",
+    "Line 2 is the only answer that says placed true, and only a call with `at` or `before` gets it. Fill each <…> with the input's value, as a JSON string unless it says a number. Your whole reply is that one line of JSON: never your reasoning, never the checks you made.",
   ].join("\n");
   return {
     place_epic: { body: placing, agent: true },

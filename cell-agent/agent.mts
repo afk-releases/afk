@@ -8381,6 +8381,8 @@ const base=process.env.BAO;
     const told = (line: string) => ask.told?.(line);
     const { release, waitedMs } = await this.turns.take(p, ask.turn ?? { clientId: "", product: "", sha: "", kind: "a build" }, told, named, ask.turnWaitMs);
     try {
+      // The release before it read once (AFK-12695), so a build run again reads the same.
+      const open = await this.openTurn(way, ask.turn);
       if (waitedMs > 0) told(`${named}'s turn came after waiting ${waitedMs < 60_000 ? `${Math.round(waitedMs / 1000)} s` : `${Math.round(waitedMs / 60_000)} min`}`);
       // What else held it since the last build of the same kind (AFK-5146): a release's cache is shared with every reviewed build.
       if (ask.turn?.kind === "a release's images") told(this.turns.heldSince(p, ask.turn, named));
@@ -8399,7 +8401,7 @@ const base=process.env.BAO;
             // A release's says which pod and node, and since when (AFK-5146): spells of slow builds have begun on fresh ones.
             if (ask.turn?.kind === "a release's images") told(`${named} is ${buildkitPodsLine(pods)}`);
             return fn();
-          }, told);
+          }, { told, turn: open });
           return { ok: true as const, value };
         } catch (e) {
           return { ok: false as const, error: e, ends: await this.buildkitEnds(p, since, seen) };
@@ -8470,7 +8472,7 @@ const base=process.env.BAO;
    * The BuildKit {@link withBuildKit} holds the turn on, brought up and kept
    * up while `fn` runs, with room on its disk for the build ({@link makeRoom}).
    */
-  async inBuildKit<T>(way: WayOut, p: string, fn: () => Promise<T>, told: (line: string) => void = () => {}): Promise<T> {
+  async inBuildKit<T>(way: WayOut, p: string, fn: () => Promise<T>, { told = () => {}, turn }: { told?: (line: string) => void; turn?: OpenTurn } = {}): Promise<T> {
     const which = way.buildkit!.client;
     const stamp = () =>
       this.kube.patch(p, { metadata: { annotations: { "afk.dev-squad.com/last-used": new Date().toISOString() } } }).catch(() => {});
@@ -8496,7 +8498,7 @@ const base=process.env.BAO;
     const detached = await this.detachGrown(p, told);
     await up();
     if (detached) await this.grownOnMount(p, told);
-    if (await this.makeRoom(way, p, told)) await up();
+    if (await this.makeRoom(way, p, told, turn)) await up();
     const beat = setInterval(() => void stamp(), 120_000);
     try {
       return await fn();
@@ -8677,52 +8679,96 @@ const base=process.env.BAO;
    * held outside the cache's records would, it remakes a fenced BuildKit's
    * Deployment and claim, as it does for a client it no longer serves, so
    * the build starts on an empty cache. The open BuildKit's disk is the
-   * chart's, never remade here. Its reading goes in the hello. Answers
+   * chart's, never remade here. Its prune leaves today's apt-get upgrades
+   * and what releases left ({@link BuildkitKept}), giving those up a pass at
+   * a time where room still falls short, and a release's turn stamps what
+   * its own left ({@link ReleaseStamp}). Its reading goes in the hello. Answers
    * whether it remade the BuildKit, which the caller then brings up again.
    * A reading that fails says so and holds no build back.
    */
-  async makeRoom(way: WayOut, p: string, told: (line: string) => void): Promise<boolean> {
+  async makeRoom(way: WayOut, p: string, told: (line: string) => void, turn: OpenTurn = NOT_A_RELEASE): Promise<boolean> {
     const client = way.buildkit!.client;
     const name = p.split("/").at(-1)!;
     const key = client ? client.id : "open";
     const named = client ? "the fenced BuildKit" : "the cell's BuildKit";
+    const at = new Date().toISOString();
+    // A release's turn on the open BuildKit stamps what its prune left, or would have, whether or not it prunes (AFK-12695).
+    const stamp = async (left?: string[]) => {
+      if (!client && turn.release) this.stampRelease(p, { at, kept: left ?? keptIds(await this.keptOn(way, turn)) });
+    };
     const read = await this.readBuildkitDisk(name, way.buildkit!.addr).catch((e: Error) => {
       told(`${named}'s disk can't be read: ${e.message.slice(0, 300)}`);
       return null;
     });
-    if (!read) return false;
+    if (!read) return (await stamp(), false);
     const disk: BuildkitDisk = { ...read, kind: client ? "fenced" : "open", clientId: client?.id ?? null, made: null };
     told(`${named}'s ${buildkitDiskLine(disk)}`);
     this.buildkitDisks.set(key, disk);
     const room = Math.floor(disk.sizeBytes * BUILDKIT_ROOM);
-    if (disk.sizeBytes - disk.usedBytes >= room) return false;
-    const freeMb = Math.ceil(room / 1e6);
-    try {
-      // The open BuildKit's day-keyed upgrades stay out of it (AFK-9644): no client's build is held to the release train's day.
-      const kept = client ? [] : await this.buildkitDayKept(way.buildkit!.addr).catch(() => []);
-      if (kept.length > 0) told(`${named}'s prune leaves today's ${kept.length} apt-get upgrade record${kept.length === 1 ? "" : "s"}`);
-      // What it took, by record (AFK-5146): the records a cached build never loads read as least recently used.
-      const took = await this.pruneBuildkit(way.buildkit!.addr, freeMb, kept);
-      if (typeof took === "string") told(`${named}'s prune ${pruneLineOf(took)}`);
-    } catch (e) {
-      told(`${named}'s prune failed: ${(e as Error).message.slice(0, 300)}`);
-    }
-    const after = await this.readBuildkitDisk(name, way.buildkit!.addr).catch(() => null);
+    if (disk.sizeBytes - disk.usedBytes >= room) return (await stamp(), false);
+    const { after, left } = await this.pruneInPasses(way, { name, room }, await this.keptOn(way, turn), told);
+    await stamp(left);
     disk.made = { by: "prune", usedBytes: after?.usedBytes ?? null };
     if (after && after.sizeBytes - after.usedBytes >= room) {
       told(`${named}'s cache pruned to leave ${gib(after.sizeBytes - after.usedBytes)} free`);
       return false;
     }
-    const left = after ? `${gib(after.sizeBytes - after.usedBytes)} free` : "a disk that can't be read";
+    const short = after ? `${gib(after.sizeBytes - after.usedBytes)} free` : "a disk that can't be read";
     // A sandboxed cell's fenced BuildKit keeps its state in its memory, and the open one's disk is the chart's: neither is remade.
     if (!client || this.cfg.sandbox) {
-      told(`${named}'s prune left ${left}, short of the ${gib(room)} one build needs: building anyway`);
+      told(`${named}'s prune left ${short}, short of the ${gib(room)} one build needs: building anyway`);
       return false;
     }
-    told(`${named}'s prune left ${left}, short of the ${gib(room)} one build needs: remaking it on an empty disk`);
+    told(`${named}'s prune left ${short}, short of the ${gib(room)} one build needs: remaking it on an empty disk`);
     await this.remakeFencedBuildkit(name);
     disk.made = { by: "remake", usedBytes: 0 };
     return true;
+  }
+
+  /**
+   * The cache pruned until `room` of the disk is free, leaving what `kept`
+   * names, and where that leaves too little, again, giving up one keep a
+   * pass ({@link keepPasses}). `name` is the BuildKit's Deployment. Answers
+   * the disk as the last prune left it, null where it can't be read, and
+   * what that prune left.
+   */
+  async pruneInPasses(way: WayOut, { name, room }: { name: string; room: number }, kept: BuildkitKept, told: (line: string) => void): Promise<{ after: Omit<BuildkitDisk, "kind" | "clientId" | "made"> | null; left: string[] }> {
+    const addr = way.buildkit!.addr;
+    const named = way.buildkit!.client ? "the fenced BuildKit" : "the cell's BuildKit";
+    let after: Omit<BuildkitDisk, "kind" | "clientId" | "made"> | null = null;
+    let left: string[] = [];
+    for (const pass of keepPasses(kept)) {
+      left = keptIds(pass);
+      const line = passLineOf(named, pass, after, room);
+      if (line) told(line);
+      try {
+        // What it took, by record (AFK-5146): the records a cached build never loads read as least recently used.
+        const took = await this.pruneBuildkit(addr, Math.ceil(room / 1e6), left);
+        if (typeof took === "string") told(`${named}'s prune ${pruneLineOf(took)}`);
+      } catch (e) {
+        told(`${named}'s prune failed: ${(e as Error).message.slice(0, 300)}`);
+      }
+      after = await this.readBuildkitDisk(name, addr).catch(() => null);
+      if (!after || after.sizeBytes - after.usedBytes >= room) break;
+    }
+    return { after, left };
+  }
+
+  /** What the BuildKit's prune leaves on this turn ({@link BuildkitKept}): nothing on a fenced one (AFK-9644), and on the open one nothing where `buildctl du` can't be read. */
+  async keptOn(way: WayOut, turn: OpenTurn): Promise<BuildkitKept> {
+    if (way.buildkit!.client) return NOTHING_KEPT;
+    return await this.buildkitKept(way.buildkit!.addr, turn.stamp, new Date()).catch(() => NOTHING_KEPT);
+  }
+
+  /** A release's {@link ReleaseStamp} written on the open BuildKit's Deployment; one that fails leaves the stamp before it. */
+  stampRelease(p: string, stamp: ReleaseStamp): void {
+    void this.kube.patch(p, { metadata: { annotations: { [RELEASE_STAMP]: JSON.stringify(stamp) } } }).catch(() => {});
+  }
+
+  /** What a turn on the BuildKit `way` names holds ({@link OpenTurn}), read once as the turn begins, before a release stamps its own; nothing on a fenced one. */
+  async openTurn(way: WayOut, turn?: BuildTurn): Promise<OpenTurn | undefined> {
+    if (way.buildkit?.client) return undefined;
+    return { release: turn?.kind === "a release's images", stamp: await this.releaseStamp(this.buildkitDeployment(way)) };
   }
 
   /**
@@ -8769,9 +8815,18 @@ const base=process.env.BAO;
     return await sh("/tools/buildctl", pruneArgsOf(addr, freeMb, keep), { timeoutMs: 15 * 60_000, stdoutOnly: true });
   }
 
-  /** The records a prune of the open BuildKit leaves, read from `buildctl du` ({@link dayKeptOf}). */
-  async buildkitDayKept(addr: string): Promise<string[]> {
-    return dayKeptOf(await sh("/tools/buildctl", ["--addr", addr, "du", "--format", "{{json .}}"], { timeoutMs: 60_000, stdoutOnly: true }), new Date());
+  /** The records a prune of the open BuildKit leaves, read from `buildctl du` ({@link keptOf}). */
+  async buildkitKept(addr: string, stamp: ReleaseStamp | null, now: Date): Promise<BuildkitKept> {
+    return keptOf(await sh("/tools/buildctl", ["--addr", addr, "du", "--format", "{{json .}}"], { timeoutMs: 60_000, stdoutOnly: true }), now, stamp);
+  }
+
+  /** The newest release's stamp on the open BuildKit's Deployment ({@link releaseStampOf}); null where there is none or it can't be read. */
+  async releaseStamp(p: string): Promise<ReleaseStamp | null> {
+    try {
+      return releaseStampOf((await this.kube.get(p))?.metadata?.annotations?.[RELEASE_STAMP]);
+    } catch {
+      return null;
+    }
   }
 
   /** What the cache's records hold, Shared and not, by `buildctl du`; null where it doesn't answer (AFK-5146). */
@@ -11348,8 +11403,8 @@ export function pruneArgsOf(addr: string, freeMb: number, keep: string[]): strin
 const APT_UPGRADE = /\bapt-get\b[^&|;]*\bupgrade\b/;
 
 /**
- * The records of `buildctl du` that the open BuildKit's prune leaves
- * (AFK-9644): each step running `apt-get upgrade`, options between the two
+ * The apt-get upgrade records of `buildctl du` that the open BuildKit's
+ * prune leaves (AFK-9644): each step running `apt-get upgrade`, options between the two
  * words or not, used since the UTC day began. The release train keys those
  * steps to the day (`AFK_APT_DAY`, AFK-7910), and a later build that day
  * takes them from the cache without loading them, so BuildKit, which
@@ -11376,6 +11431,113 @@ export function dayKeptOf(stdout: string, now: Date): string[] {
     if (/^[a-z0-9]+$/i.test(id) && APT_UPGRADE.test(description) && used >= day) kept.push(id);
   }
   return kept;
+}
+
+/** The annotation on the open BuildKit's Deployment that a release's turn writes (AFK-12695): {@link ReleaseStamp}, as JSON. */
+export const RELEASE_STAMP = "afk.dev-squad.com/last-release";
+
+/** The newest release's turn on the open BuildKit (AFK-12695): when it began, and the records its prune left. */
+export interface ReleaseStamp {
+  at: string;
+  kept: string[];
+}
+
+/** What a turn on the open BuildKit holds ({@link Agent.makeRoom}): whether it builds a release, and the stamp the release before it left, read once as the turn began. */
+export interface OpenTurn {
+  release: boolean;
+  stamp: ReleaseStamp | null;
+}
+
+/**
+ * The records the open BuildKit's prune leaves, by why: today's apt-get
+ * upgrades ({@link dayKeptOf}); those used or made since the newest release
+ * began (`recent`); and those an earlier release's prune left, which `buildctl
+ * du` still lists (`carried`). A cached build never loads a record again, so
+ * a record keeps the time of the build that made it, and only what each
+ * release left, carried on, holds it through the releases that take it from
+ * the cache (AFK-12695).
+ */
+export interface BuildkitKept {
+  day: string[];
+  recent: string[];
+  carried: string[];
+}
+
+export const NOTHING_KEPT: BuildkitKept = { day: [], recent: [], carried: [] };
+
+/** A turn that builds no release, and reads no stamp: every fenced BuildKit's. */
+export const NOT_A_RELEASE: OpenTurn = { release: false, stamp: null };
+
+/** Every id a {@link BuildkitKept} names, once. */
+export const keptIds = (k: BuildkitKept): string[] => [...new Set([...k.day, ...k.recent, ...k.carried])];
+
+/** A {@link ReleaseStamp} as the annotation holds it; null where it doesn't read as one. */
+export function releaseStampOf(annotation: unknown): ReleaseStamp | null {
+  const v = jsonOf(annotation) as Partial<ReleaseStamp> | null;
+  if (typeof v?.at !== "string" || !Array.isArray(v.kept)) return null;
+  if (!Number.isFinite(Date.parse(v.at))) return null;
+  return { at: v.at, kept: v.kept.filter(isRecordId) };
+}
+
+/** A string parsed as JSON; null where it isn't a string or doesn't parse. */
+function jsonOf(text: unknown): unknown {
+  try {
+    return typeof text === "string" ? JSON.parse(text.trim() || "null") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An id is a filter's value, so only one that reads as BuildKit's own goes into it. */
+const isRecordId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9]+$/i.test(id);
+
+/** The first of a record's fields that is set, as `buildctl du` names it in either case. */
+const fieldOf = (r: Record<string, unknown>, ...names: string[]): unknown => names.map((n) => r?.[n]).find((v) => v !== undefined && v !== null);
+
+/** `buildctl du`'s records by id, each with when it was last used, or made where it never was; none where it doesn't parse. */
+function duRecordsOf(stdout: string): { id: string; used: number }[] {
+  const records = jsonOf(stdout);
+  if (!Array.isArray(records)) return [];
+  return (records as Record<string, unknown>[])
+    .map((r) => ({ id: String(fieldOf(r, "id", "ID") ?? ""), used: Date.parse(String(fieldOf(r, "lastUsedAt", "LastUsedAt", "createdAt", "CreatedAt") ?? "")) }))
+    .filter((r) => isRecordId(r.id));
+}
+
+/** The records of `buildctl du` the open BuildKit's prune leaves ({@link BuildkitKept}); `stamp` null keeps only today's upgrades. */
+export function keptOf(stdout: string, now: Date, stamp: ReleaseStamp | null): BuildkitKept {
+  const day = dayKeptOf(stdout, now);
+  if (!stamp) return { day, recent: [], carried: [] };
+  const records = duRecordsOf(stdout);
+  const since = Date.parse(stamp.at);
+  const recent = [...new Set(records.filter((r) => r.used >= since).map((r) => r.id))].filter((id) => !day.includes(id));
+  const listed = new Set(records.map((r) => r.id));
+  const carried = [...new Set(stamp.kept)].filter((id) => listed.has(id) && !day.includes(id) && !recent.includes(id));
+  return { day, recent, carried };
+}
+
+/** The keeps of each prune a turn runs, while room still falls short: all it keeps, then without earlier releases' records, then without the newest release's (AFK-12695). */
+export function keepPasses(k: BuildkitKept): BuildkitKept[] {
+  const passes = [k];
+  if (k.carried.length > 0) passes.push({ ...k, carried: [] });
+  if (k.recent.length > 0) passes.push({ ...k, carried: [], recent: [] });
+  return passes;
+}
+
+/** What a pass of {@link Agent.pruneInPasses} says as it begins: what it leaves, and after a prune that fell short, how short; null where the first leaves nothing. */
+export function passLineOf(named: string, pass: BuildkitKept, after: Pick<BuildkitDisk, "usedBytes" | "sizeBytes"> | null, room: number): string | null {
+  const leaves = keptLineOf(pass);
+  if (after) return `${named}'s prune left ${gib(after.sizeBytes - after.usedBytes)} free, short of the ${gib(room)} one build needs: pruning again, leaving ${leaves || "nothing"}`;
+  return leaves ? `${named}'s prune leaves ${leaves}` : null;
+}
+
+/** What a prune leaves, as the build's output says it; empty where it leaves nothing. */
+export function keptLineOf(k: BuildkitKept): string {
+  const n = (count: number, what: string) => `${count} ${what.replace("{s}", count === 1 ? "" : "s")}`;
+  const parts: string[] = [];
+  if (k.day.length > 0) parts.push(`today's ${n(k.day.length, "apt-get upgrade record{s}")}`);
+  if (k.recent.length > 0) parts.push(`${n(k.recent.length, "record{s}")} used since the newest release began`);
+  if (k.carried.length > 0) parts.push(`${n(k.carried.length, "record{s}")} earlier releases left`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
 }
 
 /** A BuildKit's reading as its build's output says it: df's figures, then what the cache's records hold, and what is outside them. */

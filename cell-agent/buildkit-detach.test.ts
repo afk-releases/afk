@@ -123,7 +123,7 @@ function cell(start: Record<string, any> | null, o: Cell = {}) {
   vi.spyOn(process.stderr, "write").mockImplementation((line) => (logged.push(String(line)), true));
   const build = async () => {
     let built = false;
-    const done = agent.inBuildKit(opened, OPEN, async () => void (built = true, calls.push("build")), (l) => told.push(l));
+    const done = agent.inBuildKit(opened, OPEN, async () => void (built = true, calls.push("build")), { told: (l) => told.push(l) });
     await vi.advanceTimersByTimeAsync(40 * 60_000);
     await done;
     return built;
@@ -412,12 +412,12 @@ describe("every client of a BuildKit waits for a detach", () => {
   it("runs only inside withBuildKit's turn, in the agent's source", () => {
     const src = readFileSync(new URL("./agent.mts", import.meta.url), "utf8");
     const methods = src.split(/\n  (?=async [A-Za-z]+[<(])/);
-    const uses = /this\.buildctl\(|this\.buildkitCacheBytes\(|this\.readBuildkitDisk\(|this\.pruneBuildkit\(|this\.buildkitDayKept\(|= (?:delivery)?[bB]uildPod\(/;
+    const uses = /this\.buildctl\(|this\.buildkitCacheBytes\(|this\.readBuildkitDisk\(|this\.pruneBuildkit\(|this\.buildkitKept\(|= (?:delivery)?[bB]uildPod\(/;
     const users = methods.filter((m) => uses.test(m)).map((m) => m.match(/^async ([A-Za-z]+)/)?.[1] ?? "?");
-    expect(users.sort()).toEqual(["buildImages", "buildToolchain", "deliveryBuild", "envBuild", "makeRoom"]);
+    expect(users.sort()).toEqual(["buildImages", "buildToolchain", "deliveryBuild", "envBuild", "keptOn", "makeRoom", "pruneInPasses"]);
     for (const m of methods.filter((x) => uses.test(x))) {
       const name = m.match(/^async ([A-Za-z]+)/)![1];
-      if (name === "makeRoom") continue;
+      if (["makeRoom", "keptOn", "pruneInPasses"].includes(name)) continue;
       const taken = m.indexOf("this.withBuildKit(");
       expect(taken, name).toBeGreaterThan(-1);
       // A build pod is made only inside the turn; buildctl and the cache reads run only inside it.
@@ -425,8 +425,12 @@ describe("every client of a BuildKit waits for a detach", () => {
       expect(/this\.buildctl\(|this\.buildkitCacheBytes\(|kube\.create\(`\/api\/v1\/namespaces\/\$\{ns\}\/pods`, pod\)/.test(after) || name === "makeRoom", name).toBe(true);
       expect(/this\.buildctl\(|this\.buildkitCacheBytes\(|kube\.create\(`\/api\/v1\/namespaces\/\$\{ns\}\/pods`, pod\)/.test(m.slice(0, taken)), name).toBe(false);
     }
-    // makeRoom runs only from inBuildKit, which only withBuildKit calls.
+    // makeRoom runs only from inBuildKit, which only withBuildKit calls, and its prune's two parts only from makeRoom (AFK-12695).
     expect(src.match(/this\.makeRoom\(/g)).toHaveLength(1);
+    for (const part of ["pruneInPasses", "keptOn"]) {
+      const callers = methods.filter((m) => m.includes(`this.${part}(`)).map((m) => m.match(/^async ([A-Za-z]+)/)?.[1]);
+      expect(callers, part).toEqual(["makeRoom"]);
+    }
     expect(src.match(/this\.inBuildKit\(/g)).toHaveLength(1);
   });
 });

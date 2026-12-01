@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { Agent, BUILDKIT_ROOM, buildkitDiskLine, dayKeptOf, parseBuildkitDu, pruneArgsOf, readConfig, type Kube } from "./agent.mts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Agent, BUILDKIT_ROOM, buildkitDiskLine, dayKeptOf, keptOf, NOTHING_KEPT, parseBuildkitDu, pruneArgsOf, readConfig, RELEASE_STAMP, releaseStampOf, type Kube, type ReleaseStamp } from "./agent.mts";
 
 // Room on a BuildKit's disk before each build (AFK-6222): on 9 Nov eight
 // copies of afk filled Dev Squad's fenced BuildKit's 32Gi, its GC freed
@@ -54,7 +54,7 @@ const cellWith = (reads: (ReturnType<typeof disk> | Error)[], claimGets = 0) => 
   };
   const kept: string[][] = [];
   agent.pruneBuildkit = async (_addr: string, mb: number, keep: string[] = []) => void (pruned.push(mb), kept.push(keep));
-  agent.buildkitDayKept = async () => [];
+  agent.buildkitKept = async () => NOTHING_KEPT;
   return { agent, removed, applied, pruned, kept };
 };
 
@@ -114,7 +114,7 @@ describe("room on a BuildKit's disk before a build (AFK-6222)", () => {
     const cell = cellWith([disk(31.5), disk(30)], 2);
     const told: string[] = [];
     let built = 0;
-    await cell.agent.inBuildKit(fenced, FENCED, async () => void built++, (l) => told.push(l));
+    await cell.agent.inBuildKit(fenced, FENCED, async () => void built++, { told: (l) => told.push(l) });
     expect(built).toBe(1);
     expect(told.at(-1)).toBe("the fenced BuildKit's prune left 2.0 GB free, short of the 16.0 GB one build needs: remaking it on an empty disk");
     expect(cell.removed).toEqual([FENCED, CLAIM]);
@@ -144,7 +144,7 @@ describe("room on a BuildKit's disk before a build (AFK-6222)", () => {
     const cell = cellWith([new Error("kubectl exec: container disk not found")]);
     const told: string[] = [];
     let built = 0;
-    await cell.agent.inBuildKit(fenced, FENCED, async () => void built++, (l) => told.push(l));
+    await cell.agent.inBuildKit(fenced, FENCED, async () => void built++, { told: (l) => told.push(l) });
     expect(built).toBe(1);
     expect(told).toEqual(["the fenced BuildKit's disk can't be read: kubectl exec: container disk not found"]);
     expect(cell.agent.buildkitDisks.size).toBe(0);
@@ -212,7 +212,7 @@ describe("the open BuildKit's prune leaves today's apt upgrades (AFK-9644)", () 
 
   it("keeps them out of the open BuildKit's prune, saying how many, and leaves a fenced BuildKit's prune as it was", async () => {
     const open = cellWith([disk(28), disk(10)]);
-    open.agent.buildkitDayKept = async () => ["a1", "b2"];
+    open.agent.buildkitKept = async () => ({ ...NOTHING_KEPT, day: ["a1", "b2"] });
     const told: string[] = [];
     await open.agent.makeRoom(opened, OPEN, (l) => told.push(l));
     expect(open.kept).toEqual([["a1", "b2"]]);
@@ -220,7 +220,7 @@ describe("the open BuildKit's prune leaves today's apt upgrades (AFK-9644)", () 
 
     const fence = cellWith([disk(28), disk(10)]);
     let read = 0;
-    fence.agent.buildkitDayKept = async () => (read++, ["a1"]);
+    fence.agent.buildkitKept = async () => (read++, { ...NOTHING_KEPT, day: ["a1"] });
     await fence.agent.makeRoom(fenced, FENCED, () => {});
     expect(read).toBe(0);
     expect(fence.kept).toEqual([[]]);
@@ -228,7 +228,7 @@ describe("the open BuildKit's prune leaves today's apt upgrades (AFK-9644)", () 
 
   it("prunes as before where `buildctl du` can't be read", async () => {
     const cell = cellWith([disk(28), disk(10)]);
-    cell.agent.buildkitDayKept = async () => Promise.reject(new Error("connection refused"));
+    cell.agent.buildkitKept = async () => Promise.reject(new Error("connection refused"));
     const told: string[] = [];
     expect(await cell.agent.makeRoom(opened, OPEN, (l) => told.push(l))).toBe(false);
     expect(cell.kept).toEqual([[]]);
@@ -239,5 +239,136 @@ describe("the open BuildKit's prune leaves today's apt upgrades (AFK-9644)", () 
     const base = ["--addr", "tcp://b:1234", "prune", "--all", "--verbose", "--keep-storage", "16000", "--free-storage", "16000"];
     expect(pruneArgsOf("tcp://b:1234", 16000, ["a1", "b2"])).toEqual([...base, "--filter", "id!=a1,id!=b2"]);
     expect(pruneArgsOf("tcp://b:1234", 16000, [])).toEqual(base);
+  });
+});
+
+// Every release rebuilt the runner's build stage (AFK-12695): the prune
+// before each build took the records the release before had just made, as
+// used once, and a cached build never loads a record again, so its time
+// stays the build's that made it.
+describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () => {
+  type Rec = { id: string; description: string; createdAt: string; lastUsedAt: string };
+  const at = (ms: number) => new Date(ms).toISOString();
+  // A cell whose open BuildKit lists `records`, and whose Deployment holds what each release's turn stamps.
+  const releasing = (reads: ReturnType<typeof disk>[]) => {
+    const cell = cellWith(reads);
+    const records: Rec[] = [];
+    const stamps: string[] = [];
+    cell.agent.buildkitKept = async (_addr: string, stamp: ReleaseStamp | null, now: Date) => keptOf(JSON.stringify(records), now, stamp);
+    cell.agent.kube.patch = (async (p: string, body: any) => {
+      const stamp = body?.metadata?.annotations?.[RELEASE_STAMP];
+      if (p === OPEN && stamp !== undefined) stamps.push(stamp);
+      return {};
+    }) as never;
+    const stamp = () => releaseStampOf(stamps.at(-1));
+    const make = (id: string, description: string) => {
+      const t = at(Date.parse(stamp()!.at) + 60_000);
+      records.push({ id, description, createdAt: t, lastUsedAt: t });
+    };
+    return { ...cell, records, stamps, stamp, make };
+  };
+  const release = (stamp: ReleaseStamp | null) => ({ release: true, stamp });
+  afterEach(() => void vi.useRealTimers());
+
+  it("keeps what the newest release made, and what each release left, through the releases that take it from the cache", async () => {
+    const T = Date.parse("2026-12-01T09:00:00Z");
+    vi.useFakeTimers({ now: T, toFake: ["Date"] });
+    const cell = releasing([disk(12), disk(28), disk(10), disk(28), disk(10)]);
+    cell.records.push({ id: "old", description: "[linux/amd64 hub 3/17] RUN npm ci", createdAt: "2026-11-20T00:00:00Z", lastUsedAt: "2026-11-20T00:00:00Z" });
+    // Release A has room, builds the runner's build stage whole, and stamps.
+    await cell.agent.makeRoom(opened, OPEN, () => {}, release(null));
+    expect(cell.stamp()).toMatchObject({ kept: [] });
+    cell.make("x", "[linux/amd64 build 19/19] RUN sh /tmp/relocate.sh /opt/afk");
+    vi.setSystemTime(T + 20 * 60_000);
+    // Release B prunes, leaving x, and takes it from the cache without loading it.
+    const toldB: string[] = [];
+    await cell.agent.makeRoom(opened, OPEN, (l) => toldB.push(l), release(cell.stamp()));
+    expect(cell.kept).toEqual([["x"]]);
+    expect(toldB).toContain("the cell's BuildKit's prune leaves 1 record used since the newest release began");
+    expect(cell.stamp()).toMatchObject({ kept: ["x"] });
+    vi.setSystemTime(T + 40 * 60_000);
+    // Release C's prune still leaves x, as B's carried on.
+    const toldC: string[] = [];
+    await cell.agent.makeRoom(opened, OPEN, (l) => toldC.push(l), release(cell.stamp()));
+    expect(cell.kept).toEqual([["x"], ["x"]]);
+    expect(toldC).toContain("the cell's BuildKit's prune leaves 1 record earlier releases left");
+    expect(cell.stamp()).toMatchObject({ kept: ["x"] });
+  });
+
+  it("gives up earlier releases' records, then the newest release's, a prune at a time, where room still falls short", async () => {
+    const cell = releasing([disk(28), disk(26), disk(24), disk(20)]);
+    const t = at(Date.now() - 60 * 60_000);
+    cell.records.push({ id: "older", description: "[linux/arm64 stage-7 2/4] COPY --from=build /opt/afk /opt/afk", createdAt: t, lastUsedAt: t });
+    cell.records.push({ id: "newer", description: "[linux/amd64 own 3/9] RUN node build.mjs", createdAt: at(Date.now() - 10 * 60_000), lastUsedAt: at(Date.now() - 10 * 60_000) });
+    cell.agent.buildkitKept = async (_a, stamp, now) => ({ ...keptOf(JSON.stringify(cell.records), now, stamp), day: ["apt"] });
+    const told: string[] = [];
+    await cell.agent.makeRoom(opened, OPEN, (l) => told.push(l), release({ at: at(Date.now() - 30 * 60_000), kept: ["older", "gone"] }));
+    expect(cell.kept).toEqual([["apt", "newer", "older"], ["apt", "newer"], ["apt"]]);
+    expect(told.filter((l) => l.includes("prune"))).toEqual([
+      "the cell's BuildKit's prune leaves today's 1 apt-get upgrade record, 1 record used since the newest release began and 1 record earlier releases left",
+      "the cell's BuildKit's prune left 6.0 GB free, short of the 16.0 GB one build needs: pruning again, leaving today's 1 apt-get upgrade record and 1 record used since the newest release began",
+      "the cell's BuildKit's prune left 8.0 GB free, short of the 16.0 GB one build needs: pruning again, leaving today's 1 apt-get upgrade record",
+      "the cell's BuildKit's prune left 12.0 GB free, short of the 16.0 GB one build needs: building anyway",
+    ]);
+    // What the last prune left is what the next release carries.
+    expect(cell.stamp()).toMatchObject({ kept: ["apt"] });
+  });
+
+  it("prunes once where the keep leaves room", async () => {
+    const cell = releasing([disk(28), disk(10)]);
+    const t = at(Date.now() - 60 * 60_000);
+    cell.records.push({ id: "older", description: "COPY", createdAt: t, lastUsedAt: t });
+    await cell.agent.makeRoom(opened, OPEN, () => {}, release({ at: at(Date.now() - 30 * 60_000), kept: ["older"] }));
+    expect(cell.kept).toEqual([["older"]]);
+  });
+
+  it("keeps only today's upgrades where no release has stamped, and stamps the first", async () => {
+    const cell = releasing([disk(28), disk(10)]);
+    cell.records.push({ id: "fresh", description: "COPY", createdAt: at(Date.now() - 60_000), lastUsedAt: at(Date.now() - 60_000) });
+    await cell.agent.makeRoom(opened, OPEN, () => {}, release(null));
+    expect(cell.kept).toEqual([[]]);
+    expect(cell.stamps).toHaveLength(1);
+  });
+
+  it("reads no stamp from an annotation that isn't one, and no id that isn't BuildKit's", () => {
+    expect(releaseStampOf("not json")).toBeNull();
+    expect(releaseStampOf(JSON.stringify({ at: "never", kept: [] }))).toBeNull();
+    expect(releaseStampOf(JSON.stringify({ at: "2026-12-01T11:00:00Z", kept: ["a1", "not/an-id", 3] }))).toEqual({ at: "2026-12-01T11:00:00Z", kept: ["a1"] });
+  });
+
+  it("leaves what releases left from a build that is no release, and never moves the stamp", async () => {
+    const cell = releasing([disk(28), disk(10)]);
+    const t = at(Date.now() - 60 * 60_000);
+    cell.records.push({ id: "older", description: "COPY", createdAt: t, lastUsedAt: t });
+    await cell.agent.makeRoom(opened, OPEN, () => {}, { release: false, stamp: { at: at(Date.now() - 30 * 60_000), kept: ["older"] } });
+    expect(cell.kept).toEqual([["older"]]);
+    expect(cell.stamps).toEqual([]);
+  });
+
+  it("keeps nothing on a fenced BuildKit and never stamps it", async () => {
+    const cell = releasing([disk(28), disk(10)]);
+    let read = 0;
+    cell.agent.buildkitKept = async () => (read++, { ...NOTHING_KEPT, recent: ["x"] });
+    await cell.agent.makeRoom(fenced, FENCED, () => {}, release({ at: at(Date.now()), kept: ["x"] }));
+    expect(read).toBe(0);
+    expect(cell.kept).toEqual([[]]);
+    expect(cell.stamps).toEqual([]);
+  });
+
+  it("reads the release before once a turn, before the turn stamps its own, so a build run again reads the same", async () => {
+    const before = JSON.stringify({ at: "2026-12-01T11:00:00Z", kept: ["x"] });
+    let annotation = before;
+    const cell = cellWith([]);
+    cell.agent.kube.get = (async (p: string) => (p === OPEN ? { metadata: { annotations: { [RELEASE_STAMP]: annotation } } } : null)) as never;
+    const turns: unknown[] = [];
+    cell.agent.inBuildKit = (async (_w: unknown, _p: string, fn: () => Promise<unknown>, { turn }: { turn?: unknown }) => {
+      turns.push(turn);
+      annotation = JSON.stringify({ at: "2026-12-01T12:00:00Z", kept: [] });
+      if (turns.length === 1) throw new Error("EOF");
+      return fn();
+    }) as never;
+    cell.agent.buildkitEnds = async () => ["buildkit-0 is gone"];
+    await cell.agent.withBuildKit(opened, async () => "built", { turn: { clientId: "c1", product: "afk", sha: "0".repeat(40), kind: "a release's images" }, again: true });
+    expect(turns).toEqual([release(releaseStampOf(before)), release(releaseStampOf(before))]);
   });
 });

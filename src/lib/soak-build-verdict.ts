@@ -12,11 +12,12 @@ export const SETTLE_MS = 2 * 60_000;
  * A failure that is staging's own rather than the candidate's: BuildKit lost
  * under it (`buildkitEndsOf` in the agent: killed for memory, evicted,
  * preempted or lost with its node), its disk or Zot full, or its reach out
- * (egress, a registry or a mirror) down. Read as
+ * (egress, a registry or a mirror) down, or BuildKit never placed within
+ * the agent's wait, where no node had room for its request (AFK-12647). Read as
  * a reason to build again, then to hold the soak, never to fail it: a
  * candidate's fault worded so still holds the soak, as `unrun`.
  */
-export const STAGING_FAULT = /lost with its BuildKit|died under this build|no space left on device|ENOSPC|disk quota exceeded|quota exceeded|i\/o timeout|TLS handshake timeout|temporary failure in name resolution|could not resolve host|proxyconnect|403 Forbidden.*proxy|503 Service Unavailable|too many requests|429 Too Many Requests/i;
+export const STAGING_FAULT = /lost with its BuildKit|died under this build|BuildKit did not come up|no space left on device|ENOSPC|disk quota exceeded|quota exceeded|i\/o timeout|TLS handshake timeout|temporary failure in name resolution|could not resolve host|proxyconnect|403 Forbidden.*proxy|503 Service Unavailable|too many requests|429 Too Many Requests/i;
 
 /** The record of a build that can't be asked, since the board's image names no whole commit: unrun, never the candidate's. */
 export function noCommitBuild(product: string, version: string, at = new Date()): SoakBuild {
@@ -96,7 +97,7 @@ function podVerdict(before: SoakBuildPod, after: CellAgentPod | null): BuildVerd
 /** A failed try with the agent's pod unchanged: built again where the hub lost it or staging's own fault failed it, else the candidate's. */
 function failureVerdict(lost: boolean, message: string): BuildVerdict {
   if (lost) return { again: `the build was lost with the agent's pod unchanged: ${cleanBuildWhy(message)}` };
-  if (STAGING_FAULT.test(message)) return { again: `staging's own disk or reach: ${cleanBuildWhy(message)}` };
+  if (STAGING_FAULT.test(message)) return { again: `staging's own disk, reach or room: ${cleanBuildWhy(message)}` };
   return { state: "failed", why: cleanBuildWhy(message) };
 }
 

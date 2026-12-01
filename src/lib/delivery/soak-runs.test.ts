@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
  * so no round's attempt is asked. The cell, the tool's call and the place's
  * answer stand in.
  */
-const asked = vi.hoisted(() => ({ replay: [] as (boolean | undefined)[], lose: 0, lostAs: "its cell's agent restarted while it ran, and lost it", oom: false }));
+const asked = vi.hoisted(() => ({ replay: [] as (boolean | undefined)[], timeouts: [] as number[], lose: 0, lostAs: "its cell's agent restarted while it ran, and lost it", oom: false }));
 vi.hoisted(() => {
   const fs = require("node:fs");
   const p = require("node:path");
@@ -23,8 +23,9 @@ vi.mock("../check-place", async (orig) => ({
   ...(await orig<typeof import("../check-place")>()),
   checkShell: async () => ({}),
   placeFor: () => ({
-    record: async (ctx: { clone: string; sha: string }, _checks: unknown, check: { run: string }, opts: { replay?: boolean }) => {
+    record: async (ctx: { clone: string; sha: string }, _checks: unknown, check: { run: string; timeoutMs: number }, opts: { replay?: boolean }) => {
       asked.replay.push(opts.replay);
+      asked.timeouts.push(check.timeoutMs);
       // The line losing the pod, as a cell's agent restarting under it hands it back (AFK-4200).
       if (asked.lose > 0) {
         asked.lose--;
@@ -151,12 +152,21 @@ describe("a soak's events between rounds (AFK-5515)", () => {
       expect(ok).toMatchObject({ kind: "load", state: "passed", load: 120, memoryMib: 300, crashes: 0, stalls: 0 });
       // Its pod leaves the cell as a replay, the one variant the place's driver token is put in on (AFK-5517).
       expect(asked.replay).toEqual([true]);
+      // Bound by its check's timeout, where the load file names none of its own.
+      expect(asked.timeouts).toEqual([15 * 60_000]);
       const failing = await world({ soak: "stg 2h, load 500", url, files: { ...files, "load.sh": `${chatty}exit 3\n` } });
       expect(await failing.tick(ended(1))).toBe("busy");
       await soakRunsSettled();
       const [bad] = await failing.events();
       expect(bad).toMatchObject({ kind: "load", state: "failed", load: null });
       expect(bad.error).toMatch(/^the load run ended other than 0:\n/);
+      // A load file's own timeout: bounds its pod in place of the check's (AFK-12647).
+      asked.timeouts.length = 0;
+      const own = await world({ soak: "stg 2h, load 500", url, files, load: `${LOAD}timeout: 45m\n` });
+      expect(await own.tick(ended(1))).toBe("busy");
+      await soakRunsSettled();
+      expect((await own.events())[0]).toMatchObject({ kind: "load", state: "passed", load: 120 });
+      expect(asked.timeouts).toEqual([45 * 60_000]);
     } finally {
       place.close();
     }

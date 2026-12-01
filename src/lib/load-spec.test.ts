@@ -4,7 +4,12 @@ import { parseLoad, readLoadReport } from "./load-spec";
 /** `.afk/load.yaml` and what a load run's output reports (AFK-5515). */
 describe("a product's load (AFK-5515)", () => {
   it("reads its command, the variable it takes the place's URL from, and the check it runs in", () => {
-    expect(parseLoad("base_url: LOAD_BASE_URL\nrun: pnpm soak\ncheck: e2e\n")).toEqual({ baseUrl: "LOAD_BASE_URL", run: "pnpm soak", check: "e2e" });
+    expect(parseLoad("base_url: LOAD_BASE_URL\nrun: pnpm soak\ncheck: e2e\n")).toEqual({ baseUrl: "LOAD_BASE_URL", run: "pnpm soak", check: "e2e", timeoutMs: null });
+  });
+
+  it("reads a timeout of the load's own, in place of its check's (AFK-12647)", () => {
+    expect(parseLoad("base_url: U\nrun: x\ncheck: e2e\ntimeout: 45m\n").timeoutMs).toBe(45 * 60_000);
+    expect(() => parseLoad("base_url: U\nrun: x\ncheck: e2e\ntimeout: soon\n")).toThrow(/timeout: is "soon"/);
   });
 
   it("refuses what it would misread, saying where", () => {

@@ -40,7 +40,7 @@ import type { StagingStep } from "./staging";
  *   product's own load command (`.afk/load.yaml`, at the candidate's commit)
  *   runs once against the place's URL, in a pod in the product's cell, as a
  *   round's replay runs (no copy, the declared check's image, memory and
- *   timeout), leaving the cell as a replay does, so it reaches the place
+ *   timeout, or the load file's own `timeout:`, AFK-12647), leaving the cell as a replay does, so it reaches the place
  *   past its door (AFK-6584). Its `load`, `memory`, `crashes`, `stalls`,
  *   `proof` and `proof-cause` lines are kept on its row; its `proof-spend`
  *   line is kept in no column, and only tells (below).
@@ -211,7 +211,7 @@ async function loadInCell(product: Product, at: Extract<LoadAt, { file: LoadFile
       () => false,
     );
     if (!cloned) return { ok: false, output: `afk couldn't clone ${at.repo} to run its load` };
-    const loadCheck = { ...check, run: podStagingRun(at.file.baseUrl, url, reportLast(at.file.run), { limitBytes: check.memoryBytes }, ""), report: null, handsBack: null, paths: null };
+    const loadCheck = { ...check, timeoutMs: at.file.timeoutMs ?? check.timeoutMs, run: podStagingRun(at.file.baseUrl, url, reportLast(at.file.run), { limitBytes: check.memoryBytes }, ""), report: null, handsBack: null, paths: null };
     const repo = product.repos.find((x) => x.name === at.repo) ?? product.repos[0];
     const ctx = { product, repo, clone, bare: at.bare, sha: at.sha, mainSha: at.sha, landingId: null, sessionId: null, trigger: "schedule" as const, shell: await checkShell() };
     const outcome = await placeFor(product)

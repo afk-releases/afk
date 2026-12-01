@@ -1,5 +1,6 @@
 import { parse as parseYaml } from "yaml";
 import type { SoakBuildCause } from "./domain/chrome-status";
+import { parseDuration } from "./checks";
 
 /**
  * `.afk/load.yaml`: a product's own load (AFK-5515, part 5 of AFK-5244's
@@ -12,6 +13,7 @@ import type { SoakBuildCause } from "./domain/chrome-status";
  * base_url: LOAD_BASE_URL   # the variable the command reads the place's URL from
  * run: pnpm soak            # the command, run from the repo's root
  * check: e2e                # the check in .afk/checks.yaml whose image, memory and timeout it runs with
+ * timeout: 45m              # optional: the run's own bound, in place of the check's timeout
  * ```
  *
  * The command reports what it did with lines of its own, anywhere in its
@@ -44,6 +46,11 @@ import type { SoakBuildCause } from "./domain/chrome-status";
  * account this UTC month, of it the last 72 hours and the proofs', how many
  * proofs, and the limit.
  *
+ * `timeout:` (AFK-12647) bounds the load's pod in place of its check's
+ * timeout, so a load that waits on the place (its own build, say) is held to
+ * a bound of its own while the check, and the journey replays that run in
+ * it, keep theirs. Absent, the check's timeout bounds it.
+ *
  * `build` (AFK-12618) is the place's own build of its release in its cell,
  * under the cell agent the version brought: `afk-soak: build passed
  * limit=1073741824 peak=412`, its state as `proof`'s reads, the memory limit
@@ -59,10 +66,13 @@ export interface LoadFile {
   baseUrl: string;
   run: string;
   check: string;
+  /** The run's own bound from `timeout:`, in ms; null where the file names none and the check's timeout bounds it (AFK-12647). */
+  timeoutMs: number | null;
 }
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const CHECK_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+const KEYS = ["base_url", "run", "check", "timeout"];
 
 /** Parse a load file. Throws, saying where, on anything it would misread. */
 export function parseLoad(source: string): LoadFile {
@@ -72,9 +82,9 @@ export function parseLoad(source: string): LoadFile {
   } catch (e) {
     throw new Error(`${LOAD_PATH} is not YAML: ${(e as Error).message}`);
   }
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(`${LOAD_PATH} must be a map with base_url:, run: and check:`);
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error(`${LOAD_PATH} must be a map with base_url:, run: and check:, and timeout: where it bounds itself`);
   const d = doc as Record<string, unknown>;
-  for (const key of Object.keys(d)) if (key !== "base_url" && key !== "run" && key !== "check") throw new Error(`${LOAD_PATH} has ${key}:, which it doesn't know — it holds only base_url:, run: and check:`);
+  for (const key of Object.keys(d)) if (!KEYS.includes(key)) throw new Error(`${LOAD_PATH} has ${key}:, which it doesn't know — it holds only base_url:, run:, check: and timeout:`);
   const text = (key: string, what: string) => {
     const v = d[key];
     if (typeof v !== "string" || !v.trim()) throw new Error(`${LOAD_PATH}'s ${key}: is missing — write ${what}`);
@@ -85,7 +95,8 @@ export function parseLoad(source: string): LoadFile {
   const run = text("run", "the command afk runs against the place");
   const check = text("check", "the check in .afk/checks.yaml whose image it runs in");
   if (!CHECK_NAME.test(check)) throw new Error(`${LOAD_PATH}'s check: is ${check} — write a check's name from .afk/checks.yaml`);
-  return { baseUrl, run, check };
+  const timeoutMs = d.timeout === undefined ? null : parseDuration(d.timeout, `${LOAD_PATH}'s timeout:`);
+  return { baseUrl, run, check, timeoutMs };
 }
 
 /** How a place's release proof of the version stands, as a load run reported it (AFK-5519). */

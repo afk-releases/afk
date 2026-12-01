@@ -45,13 +45,18 @@ describe("a try judged against the agent's pod (AFK-12618)", () => {
       { again: expect.stringContaining("pod was replaced under it (afk-cell-agent-7d9f-abc to afk-cell-agent-7d9f-new)") },
       { again: expect.stringContaining("pod was replaced") },
       { again: expect.stringContaining("lost with the agent's pod unchanged") },
-      { again: expect.stringContaining("staging's own disk or reach") },
+      { again: expect.stringContaining("staging's own disk, reach or room") },
     ]);
   });
 
   it("builds again where BuildKit was lost under it, as the agent words it", () => {
     const lost = "buildctl build: exit 1\nafk-buildkit-0 died under this build: afk-buildkit-0 was killed by the kernel for memory at 08:10 UTC (its limit is 6Gi). The build was lost with its BuildKit, not failed by a step.";
-    expect(judgeTry({ ok: false, lost: false, message: lost }, POD, agent())).toEqual({ again: expect.stringContaining("staging's own disk or reach") });
+    expect(judgeTry({ ok: false, lost: false, message: lost }, POD, agent())).toEqual({ again: expect.stringContaining("staging's own disk, reach or room") });
+  });
+
+  it("builds again where BuildKit was never placed for want of room, as the agent words it (AFK-12647)", () => {
+    const unplaced = "BuildKit did not come up in 15 minutes: buildkit-7c55ffff59-x2x9q isn't scheduled (Unschedulable: 0/2 nodes are available: 2 Insufficient memory.)";
+    expect(judgeTry({ ok: false, lost: false, message: unplaced }, POD, agent())).toEqual({ again: expect.stringContaining("staging's own disk, reach or room: BuildKit did not come up") });
   });
 
   it("fails on any other failure, its first lines kept", () => {

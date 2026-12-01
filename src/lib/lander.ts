@@ -24,7 +24,7 @@ import { type GuardrailHold } from "./domain/delivery-chains";
 import { type RoleJob } from "./domain/jobs";
 import { type Journey } from "./domain/journeys";
 import { type Product, type ProductRepo } from "./domain/products";
-import { ROLE_DOCS, type HarnessSession } from "./domain/sessions";
+import { installationRoleDoc, ROLE_DOCS, type HarnessSession } from "./domain/sessions";
 import { type Todo } from "./domain/todos";
 import { CHECKS_PATH, checkLabel, parseChecks, type Check, type ChecksFile } from "./checks";
 import { checkedAgainLine, QUEUED_HELD_STEP, TRAIN_AGAIN_STEP, TRAIN_WAIT_STEP, type CheckedAgain } from "./landing-words";
@@ -4758,7 +4758,7 @@ async function settleDocsLanding(landing: Landing, end: LandingEnd, hash: string
  * A public repo's declaration is refused, said on the console, and its export
  * stays afk's own. A file that doesn't parse declares nothing.
  */
-async function installationExport(product: Product, repo: ProductRepo): Promise<boolean> {
+export async function installationExport(product: Product, repo: ProductRepo): Promise<boolean> {
   const bare = bareRepoPath(product.slug, repo.name);
   await prepareBare(bare, repo.localPath);
   const shown = await run("git", ["show", `HEAD:${DOCS_DECLARATION_PATH}`], bare);
@@ -4780,17 +4780,13 @@ async function installationExport(product: Product, repo: ProductRepo): Promise<
 /**
  * An installation's further documents (AFK-4411): the tree of the client
  * `product` belongs to, never another's, and each role's own documents on
- * `product` (`ROLE_DOCS`: the policies and the Architecture) under
- * `roles/<role>/`. The product manager's Roadmap and the roles' working
- * notes stay out: they go stale offline.
+ * `product` that `installationRoleDoc` keeps, under `roles/<role>/`.
  */
 async function installationDocs(product: Product): Promise<InstallationDocs> {
   const roles: InstallationDocs["roles"] = [];
-  for (const [job, titles] of Object.entries(ROLE_DOCS) as [RoleJob, string[]][]) {
-    if (job === "product_manager") continue;
-    const own = new Set(titles.map((t) => t.toLowerCase()));
+  for (const job of Object.keys(ROLE_DOCS) as RoleJob[]) {
     for (const d of await listDocsFor({ productId: product.id, roleJob: job })) {
-      if (own.has(d.title.toLowerCase())) roles.push({ ...d, folder: path.posix.join(ROLES_FOLDER, job, d.folder) });
+      if (installationRoleDoc(job, d.title)) roles.push({ ...d, folder: path.posix.join(ROLES_FOLDER, job, d.folder) });
     }
   }
   return { client: await listDocsFor({ clientId: product.clientId }), roles };

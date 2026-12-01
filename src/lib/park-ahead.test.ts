@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PARKED_AHEAD_DOCS, type ParkedAhead } from "./domain/activity";
 import type { DocVersionMeta } from "./domain/documents";
-import { docsAhead, noteAheadAtPark, parkedLine, type ParkReads } from "./park-ahead";
+import { docsAhead, noteAheadAtPark, parkedLine, type ExportSet, type ParkReads } from "./park-ahead";
 import { aheadOnCard, aheadOnRevive } from "./park-ahead-words";
 
 /*
@@ -19,14 +19,22 @@ function version(documentId: string, v: number, kind = "edit", at = "2026-11-11T
   } as DocVersionMeta;
 }
 
+/** What a product exports where no repo of it asks for its installation's set, and where one does. */
+const PLAIN: ExportSet = { productId: "p", clientId: "c", installation: false };
+const INSTALLATION: ExportSet = { ...PLAIN, installation: true };
+
+/** A version of a document attached to the todo, as a replay's record is. */
+const onTodo = (documentId: string, v: number, kind = "edit"): DocVersionMeta => ({ ...version(documentId, v, kind), productId: null, todoId: "t1", record: true });
+
 /** A stand-in for the park's reads: a todo whose body it keeps, and what it lists. */
-function reads(over: { branches?: ParkedAhead["branches"]; versions?: DocVersionMeta[]; landed?: string | null } = {}) {
+function reads(over: { branches?: ParkedAhead["branches"]; versions?: DocVersionMeta[]; landed?: string | null; set?: ExportSet } = {}) {
   const todo = { id: "t1", ref: "FIX-1", productId: "p", body: "The work." };
   const asked: (string | null)[] = [];
   const r: ParkReads = {
     todo: async (id) => (id === todo.id ? todo : null),
     branchesOffMain: async () => over.branches ?? [],
     lastLanded: async () => over.landed ?? null,
+    exportSet: async () => over.set ?? PLAIN,
     versionsSince: async (_id, since) => {
       asked.push(since);
       return over.versions ?? [];
@@ -81,12 +89,40 @@ describe("what a park leaves ahead of main", () => {
   });
 
   it("keeps each document's newest write, leaves out one deleted since, and counts past the cap", () => {
-    expect(docsAhead([version("d1", 4), version("d1", 3), version("d2", 2, "delete"), version("d2", 1, "create")]).docs).toEqual([
+    expect(docsAhead([version("d1", 4), version("d1", 3), version("d2", 2, "delete"), version("d2", 1, "create")], PLAIN).docs).toEqual([
       { id: "d1", title: "Testing", version: 4 },
     ]);
     const many = Array.from({ length: PARKED_AHEAD_DOCS + 2 }, (_, i) => version(`x${i}`, 1));
-    expect(docsAhead(many)).toMatchObject({ moreDocs: 2 });
-    expect(docsAhead(many).docs).toHaveLength(PARKED_AHEAD_DOCS);
+    expect(docsAhead(many, PLAIN)).toMatchObject({ moreDocs: 2 });
+    expect(docsAhead(many, PLAIN).docs).toHaveLength(PARKED_AHEAD_DOCS);
+  });
+
+  it("counts only documents a landing exports (AFK-12716)", () => {
+    const versions = [
+      onTodo("rec", 9),
+      { ...version("sess", 1), productId: null, sessionId: "s1" },
+      { ...version("role", 2), roleJob: "ops_manager", title: "Ops policy" },
+      { ...version("notes", 2), roleJob: "ops_manager", title: "Ops lessons" },
+      { ...version("road", 2), roleJob: "product_manager", title: "Roadmap" },
+      { ...version("ops", 5), title: "Ops policy" },
+      { ...version("cli", 1), productId: null, clientId: "c" },
+      { ...version("other", 1), productId: null, clientId: "c2" },
+      { ...version("rcd", 1), record: true },
+      version("d1", 4),
+    ];
+    expect(docsAhead(versions, PLAIN).docs.map((d) => d.id)).toEqual(["d1"]);
+    // A repo exporting its installation's set carries LEFT_OUT documents, the roles' policies and the client's tree.
+    expect(docsAhead(versions, INSTALLATION).docs.map((d) => d.id)).toEqual(["role", "ops", "cli", "d1"]);
+  });
+
+  it("parks nothing for a todo-attached document edited after the last landing", async () => {
+    const w = reads({ landed: "2026-11-10T09:00:00.000Z", versions: [onTodo("rec", 7), onTodo("maps", 3, "create")], set: INSTALLATION });
+    expect(await noteAheadAtPark("t1", AT, w.r)).toBeNull();
+    expect(w.todo.body).toBe("The work.");
+  });
+
+  it("parks nothing for a product document whose newest write moved it onto the todo", () => {
+    expect(docsAhead([onTodo("d1", 5, "move"), version("d1", 4)], INSTALLATION).docs).toEqual([]);
   });
 
   it("is said on the card and in what Revive sends", () => {

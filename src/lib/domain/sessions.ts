@@ -742,6 +742,18 @@ export const ROLE_DOCS: Record<RoleJob, string[]> = {
 };
 
 /**
+ * Whether a role's document on a product goes in an installation's export
+ * (AFK-4411): one `ROLE_DOCS` names for its role (the policies and the
+ * Architecture). The product manager's Roadmap and the roles' working notes
+ * stay out: they go stale offline. The lander's export and the park check
+ * (AFK-12716) both read it.
+ */
+export function installationRoleDoc(job: string, title: string): boolean {
+  if (job === "product_manager") return false;
+  return ((ROLE_DOCS as Record<string, string[]>)[job] ?? []).some((t) => t.toLowerCase() === title.toLowerCase());
+}
+
+/**
  * The ops manager's one document (AFK-437, adr/0046): the standard it judges
  * promotions and questions against, which changes only when the user accepts
  * a recommendation. Named once because the write gate in `tools/docs.ts` and

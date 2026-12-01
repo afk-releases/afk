@@ -1560,6 +1560,7 @@
   "src/lib/session-manager-route-bounds.test.ts",
   "src/lib/session-manager-sitting.test.ts",
   "src/lib/session-manager-spawn.test.ts",
+  "src/lib/session-manager-start-error.test.ts",
   "src/lib/session-manager-starts.test.ts",
   "src/lib/session-manager-tools-by-command.test.ts",
   "src/lib/session-manager-unasked-turns.test.ts",
@@ -3272,6 +3273,7 @@
   "src/lib/landing-view.test.ts",
   "src/lib/landing-wait.test.ts",
   "src/lib/landing-words.test.ts",
+  "src/lib/lapse-start-error.test.ts",
   "src/lib/leader-handover.test.ts",
   "src/lib/leader-pool.test.ts",
   "src/lib/leader-restart.test.ts",
@@ -3489,6 +3491,7 @@
   "src/lib/ready-sweep-promise-throws.test.ts",
   "src/lib/ready-sweep-queued.test.ts",
   "src/lib/ready-sweep-revive-room.test.ts",
+  "src/lib/ready-sweep-start-error.test.ts",
   "src/lib/ready-sweep-tick-room.test.ts",
   "src/lib/ready-sweep-verdict-room.test.ts",
   "src/lib/ready-sweep-verify-backoff.test.ts",
@@ -3640,6 +3643,7 @@
   "src/lib/session-manager-route-bounds.test.ts",
   "src/lib/session-manager-sitting.test.ts",
   "src/lib/session-manager-spawn.test.ts",
+  "src/lib/session-manager-start-error.test.ts",
   "src/lib/session-manager-starts.test.ts",
   "src/lib/session-manager-tools-by-command.test.ts",
   "src/lib/session-manager-unasked-turns.test.ts",
@@ -3707,6 +3711,8 @@
   "src/lib/stall-profile.test.ts",
   "src/lib/standing.test.ts",
   "src/lib/start-again.test.ts",
+  "src/lib/start-error-sweeps.test.ts",
+  "src/lib/start-error.test.ts",
   "src/lib/start-failure.test.ts",
   "src/lib/start-press.test.ts",
   "src/lib/starter-texts.test.ts",
@@ -12612,6 +12618,9 @@
   "src/lib/__snapshots__/session-manager-spawn.test.ts.snap": [
    "src/lib/session-manager-spawn.test.ts"
   ],
+  "src/lib/__snapshots__/session-manager-start-error.test.ts.snap": [
+   "src/lib/session-manager-start-error.test.ts"
+  ],
   "src/lib/__snapshots__/session-manager-starts.test.ts.snap": [
    "src/lib/session-manager-starts.test.ts"
   ],
@@ -15765,6 +15774,7 @@
    "src/lib/session-manager-route-bounds.test.ts",
    "src/lib/session-manager-sitting.test.ts",
    "src/lib/session-manager-spawn.test.ts",
+   "src/lib/session-manager-start-error.test.ts",
    "src/lib/session-manager-starts.test.ts",
    "src/lib/session-manager-tools-by-command.test.ts",
    "src/lib/session-manager-unasked-turns.test.ts",
@@ -18189,6 +18199,9 @@
    ""
   ],
   "src/lib/session-manager-spawn.test.ts": [
+   ""
+  ],
+  "src/lib/session-manager-start-error.test.ts": [
    ""
   ],
   "src/lib/session-manager-starts.test.ts": [

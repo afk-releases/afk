@@ -109,6 +109,21 @@ export function soakBuildProduct(env: Record<string, string | undefined> = proce
   return v && /^[a-z0-9][a-z0-9-]*$/.test(v) ? v : null;
 }
 
+/**
+ * The whole commit the board runs, which the cell's build names: the hub
+ * image's `AFK_BUILD_COMMIT`, where it is 40 hex and the version the server
+ * reports starts it; null otherwise, as on an image built before it.
+ */
+export function buildCommit(version: string | null, env: Record<string, string | undefined> = process.env): string | null {
+  const v = env.AFK_BUILD_COMMIT?.trim() ?? "";
+  return version && /^[0-9a-f]{40}$/.test(v) && v.startsWith(version) ? v : null;
+}
+
+/** The record of a build that can't be asked, since the board's image names no whole commit: unrun, never the candidate's. */
+export function noCommitBuild(product: string, version: string, at = new Date()): SoakBuild {
+  return { ...freshBuild(product, version, at), state: "unrun", why: "this hub's image names no whole commit (AFK_BUILD_COMMIT), which the cell's release build needs", endedAt: at.toISOString() };
+}
+
 function quietMs(env: Record<string, string | undefined> = process.env): number {
   const n = Number.parseInt(env.AFK_SOAK_BUILD_QUIET_MIN ?? "", 10);
   return (Number.isFinite(n) && n >= 0 ? n : 10) * 60_000;
@@ -409,6 +424,14 @@ export async function step(slug: string, commit: string, world: SoakBuildWorld =
   return { state: "waiting", settled };
 }
 
+/** Where the board's image names no whole commit, its version's build kept unrun, once; nothing is asked of the cell. */
+export async function keepNoCommit(slug: string, version: string, at = new Date()): Promise<void> {
+  const kept = await readBuild();
+  if (kept && sameCommit(kept.commit, version)) return;
+  await keep(noCommitBuild(slug, version, at));
+  log.warn("soak-build", `afk ${version.slice(0, 7)}'s build stands unrun: its image names no whole commit`);
+}
+
 let built = false;
 
 /**
@@ -419,7 +442,8 @@ let built = false;
  */
 export async function soakBuildClock(): Promise<ClockSpec> {
   const slug = soakBuildProduct();
-  const commit = runningVersion();
+  const version = runningVersion();
+  const commit = buildCommit(version);
   const b = slug && commit ? await readBuild().catch(() => null) : null;
   const known = !!(b && commit && sameCommit(b.commit, commit));
   const first = known ? 60_000 : Math.max(60_000, quietMs());
@@ -429,10 +453,10 @@ export async function soakBuildClock(): Promise<ClockSpec> {
     everyMs: TICK_MS,
     first,
     on: "hub",
-    enabled: () => !!slug && !!commit,
+    enabled: () => !!slug && !!version,
     tick: async (at: Date) => {
       if (built || at.getTime() < notBefore) return;
-      const s = await step(slug!, commit!).catch((e) => {
+      const s = await (commit ? step(slug!, commit) : keepNoCommit(slug!, version!).then(() => ({ state: "done" as const }))).catch((e) => {
         log.warn("soak-build", `${(e as Error).message}`);
         return { state: "waiting" as const };
       });

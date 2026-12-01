@@ -121,7 +121,7 @@ if [ ${#BUILD[@]} -gt 0 ]; then
     dir="$OUT/${repo#afk/}-$SHORT"
     [ -f "$dir/index.json" ] && { echo "✓ $repo:$SHORT (built before)"; continue; }
     case "$repo" in
-      afk/hub) context=.; file=images/hub/Dockerfile; target=(--target hub --build-arg "AFK_BUILD_VERSION=$SHORT" --build-arg "AFK_APT_DAY=$(date -u +%F)"
+      afk/hub) context=.; file=images/hub/Dockerfile; target=(--target hub --build-arg "AFK_BUILD_VERSION=$SHORT" --build-arg "AFK_BUILD_COMMIT=$COMMIT" --build-arg "AFK_APT_DAY=$(date -u +%F)"
         # Next's type check is always left out, as the release train leaves it
         # (cells/release.ts): it now outgrows Node's default heap of about 4 GiB
         # however much room the VM has, and the lander's `types` has checked

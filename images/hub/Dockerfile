@@ -276,6 +276,11 @@ RUN node seed/kill-switch.mjs --help >/dev/null && node seed/carry-transcripts.m
 # KEEP_ALIVE_TIMEOUT: Next's server keeps an idle connection past the door's
 # 60 s, so the door closes it first (SERVER_KEEP_ALIVE_MS, src/lib/door-idle.ts, AFK-5409).
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=2350 SHELL=/bin/bash AFK_HUB=1 KEEP_ALIVE_TIMEOUT=75000
+# The whole commit, which a cell's release build of source.tgz names (AFK-12618):
+# AFK_BUILD_VERSION holds its first 12 characters alone. Last, so nothing
+# above is keyed to it.
+ARG AFK_BUILD_COMMIT=
+ENV AFK_BUILD_COMMIT=${AFK_BUILD_COMMIT}
 USER node
 EXPOSE 2350 2354
 # Next's first lines as JSON where the chart asks for JSON logs (AFK-2224).

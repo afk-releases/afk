@@ -44,7 +44,7 @@ mkdir -p "$WORK/src" && git -C "$AFK" archive "$COMMIT" | tar -x -C "$WORK/src"
 for target in hub; do
   repo=afk/hub
   docker buildx build --platform linux/arm64 -f "$WORK/src/images/hub/Dockerfile" \
-    --build-arg AFK_BUILD_VERSION="$SHORT" --build-arg AFK_APT_DAY="$(date -u +%F)" --target "$target" \
+    --build-arg AFK_BUILD_VERSION="$SHORT" --build-arg AFK_BUILD_COMMIT="$COMMIT" --build-arg AFK_APT_DAY="$(date -u +%F)" --target "$target" \
     --output "type=oci,dest=$WORK/$target,tar=false,name=$repo:$SHORT" "$WORK/src"
 done
 

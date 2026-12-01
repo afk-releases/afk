@@ -97,7 +97,7 @@ const PLATFORMS = ["linux/arm64", "linux/amd64"];
 export function releaseImages(sha: string, now = new Date()): ImageBuildArgs["images"] {
   const day = aptDay(now);
   return [
-    { name: "hub", dockerfile: "images/hub/Dockerfile", context: ".", target: "hub", args: { AFK_BUILD_VERSION: sha.slice(0, 12), AFK_BUILD_SKIP_TYPES: "1", AFK_APT_DAY: day }, platforms: PLATFORMS },
+    { name: "hub", dockerfile: "images/hub/Dockerfile", context: ".", target: "hub", args: { AFK_BUILD_VERSION: sha.slice(0, 12), AFK_BUILD_COMMIT: sha, AFK_BUILD_SKIP_TYPES: "1", AFK_APT_DAY: day }, platforms: PLATFORMS },
     { name: "runner", dockerfile: "images/runner/Dockerfile", context: ".", target: null, args: {}, platforms: PLATFORMS },
     { name: "default", dockerfile: "images/default/Dockerfile", context: "images/default", target: null, args: { AFK_APT_DAY: day }, platforms: PLATFORMS },
     { name: "builder", dockerfile: "images/builder/Dockerfile", context: ".", target: null, args: { AFK_APT_DAY: day }, platforms: PLATFORMS },

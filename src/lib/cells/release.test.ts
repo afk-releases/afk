@@ -78,7 +78,7 @@ describe("what a release builds", () => {
     for (const name of ["hub", "default", "builder", "shell"]) expect(images.find((i) => i.name === name)?.args.AFK_APT_DAY, name).toBe("2026-11-18");
     expect(releaseImages(SHA, new Date("2026-11-19T00:00:00Z")).find((i) => i.name === "shell")?.args.AFK_APT_DAY).toBe("2026-11-19");
     // Two releases on one day name the same day, whatever their commits, so the second reuses the first's upgrade.
-    expect(releaseImages("f".repeat(40), late).map((i) => i.args)).toEqual(images.map((i) => (i.name === "hub" ? { ...i.args, AFK_BUILD_VERSION: "ffffffffffff" } : i.args)));
+    expect(releaseImages("f".repeat(40), late).map((i) => i.args)).toEqual(images.map((i) => (i.name === "hub" ? { ...i.args, AFK_BUILD_VERSION: "ffffffffffff", AFK_BUILD_COMMIT: "f".repeat(40) } : i.args)));
   });
 
   it("is the platform images platform-images.sh built by hand, and the hub's, each from a Dockerfile in afk's tree", () => {
@@ -93,7 +93,7 @@ describe("what a release builds", () => {
       // The agent's image is the train's alone (AFK-4677): nothing builds it by hand.
       if (i.name !== "hub" && i.name !== "agent") expect(byHand).toContain(`afk/${i.name}:`);
     }
-    expect(images[0]).toMatchObject({ target: "hub", args: { AFK_BUILD_VERSION: SHA.slice(0, 12), AFK_BUILD_SKIP_TYPES: "1" }, platforms: ["linux/arm64", "linux/amd64"] });
+    expect(images[0]).toMatchObject({ target: "hub", args: { AFK_BUILD_VERSION: SHA.slice(0, 12), AFK_BUILD_COMMIT: SHA, AFK_BUILD_SKIP_TYPES: "1" }, platforms: ["linux/arm64", "linux/amd64"] });
     // default, builder and shell take the day alone, never the commit, which would key their upgrade to each release (AFK-7910).
     for (const name of ["default", "builder", "shell"]) expect(Object.keys(images.find((i) => i.name === name)?.args ?? {})).toEqual(["AFK_APT_DAY"]);
     // The skip is the train's alone: the Dockerfile keeps the check unless told, and no other image is told (AFK-3133).

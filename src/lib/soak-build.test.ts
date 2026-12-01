@@ -7,7 +7,7 @@ import { removeTree } from "./remove-tree";
 import { getSetting } from "./store/bound/settings";
 import { SOAK_BUILD_SETTING, SOAK_BUILD_TRIES, type SoakBuild } from "./domain/chrome-status";
 import type { CellAgentPod } from "./cells/types";
-import { afterTry, freshBuild, judgeTry, notYetUnder, peakAcross, SETTLE_MS, sourceArchive, sourceTree, START_BY_MS, startedTooLate, step, type SoakBuildWorld } from "./soak-build";
+import { afterTry, buildCommit, freshBuild, keepNoCommit, judgeTry, notYetUnder, peakAcross, SETTLE_MS, sourceArchive, sourceTree, START_BY_MS, startedTooLate, step, type SoakBuildWorld } from "./soak-build";
 
 /**
  * A staging hub's build of its own release in its cell (AFK-12618): each try
@@ -117,6 +117,27 @@ describe("the source the hub image carries, as a release's tree (AFK-12618)", ()
     } finally {
       await removeTree(dir);
     }
+  });
+});
+
+describe("the whole commit a build names (AFK-12618)", () => {
+  const SHA = "3e6749018f69590f2a629dee8ccd0a701bb63dea";
+
+  it("is the image's AFK_BUILD_COMMIT where it is 40 hex and starts the version the server reports, since the cell refuses anything shorter", () => {
+    expect(buildCommit("3e6749018f69", { AFK_BUILD_COMMIT: SHA })).toBe(SHA);
+    expect(buildCommit("3e6749018f69", {})).toBeNull();
+    expect(buildCommit("3e6749018f69", { AFK_BUILD_COMMIT: "3e6749018f69" })).toBeNull();
+    expect(buildCommit("43c699bb139b", { AFK_BUILD_COMMIT: SHA })).toBeNull();
+    expect(buildCommit(null, { AFK_BUILD_COMMIT: SHA })).toBeNull();
+  });
+
+  it("where the image names none, keeps the version's build unrun once, saying why, and asks the cell nothing", async () => {
+    const version = SHA.slice(0, 12).replace("3e67", "9a1b");
+    await keepNoCommit("fixture", version);
+    const first = JSON.parse((await getSetting(SOAK_BUILD_SETTING)) ?? "null") as SoakBuild;
+    expect(first).toMatchObject({ commit: version, state: "unrun", why: expect.stringContaining("AFK_BUILD_COMMIT") });
+    await keepNoCommit("fixture", version, new Date(Date.now() + 60_000));
+    expect(JSON.parse((await getSetting(SOAK_BUILD_SETTING)) ?? "null")).toEqual(first);
   });
 });
 

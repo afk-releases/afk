@@ -52,7 +52,11 @@ vi.mock("../gateway/revocations", () => ({ revokeGatewayTokens: async () => unde
 vi.mock("../store/bound/sessions", async (orig) => ({
   ...(await orig<typeof import("../store/bound/sessions")>()),
   getSession: vi.fn(async (id: string) =>
-    id.startsWith("do-") ? { id, job: "do", altitude: "todo", attachId: "t1", cliSessionId: "cli" } : { id, job: "explore", altitude: "client", attachId: "client" },
+    id.startsWith("do-")
+      ? { id, job: "do", altitude: "todo", attachId: "t1", cliSessionId: "cli" }
+      : id.startsWith("drv-")
+        ? { id, job: "click_op", altitude: "product", attachId: "p1" }
+        : { id, job: "explore", altitude: "client", attachId: "client" },
   ),
   sessionMovedBytes: vi.fn(async () => null),
   // How often a Do's session was preempted (AFK-7449): do-p2 twice, every other none.
@@ -62,7 +66,7 @@ vi.mock("../store/bound/sessions", async (orig) => ({
 vi.mock("./joining", () => ({ cellInPool: async (token: string) => (token === "afkcell.gw1" ? "gw1" : token === "afkcell.plain" ? "plain" : null) }));
 vi.mock("../gateway/launch", () => ({ gatewayLaunch: () => ({ env: {}, settings: {} }) }));
 vi.mock("../gateway/orders", () => ({
-  gatewayProductOf: () => null,
+  gatewayProductOf: vi.fn(() => null),
   writeGatewayCredentials: vi.fn(async () => {
     order.push("credentials");
     return { route: null, placeholders: new Map(), byAccount: false, skipped: [] };
@@ -70,7 +74,7 @@ vi.mock("../gateway/orders", () => ({
 }));
 // Its account's launch, which reads its secret: stood in for, so the ticket is the real one.
 vi.mock("./pod-boot", async (orig) => ({ ...(await orig<typeof import("./pod-boot")>()), podLaunch: () => ({ env: {}, settings: {} }) }));
-vi.mock("../gateway/token", () => ({ mintGatewayToken: () => "afkgw.token" }));
+vi.mock("../gateway/token", () => ({ mintGatewayToken: () => "afkgw.token", SESSION_PLAN: "@" }));
 vi.mock("../commit-identity", () => ({ sessionGitEnv: async () => ({}) }));
 
 let hello: () => void = () => undefined;
@@ -176,6 +180,45 @@ describe("a session's start in a cell whose gateway reports what it serves (AFK-
       now.mockRestore();
     }
     expect(infos.at(-1)).toMatch(/its gateway's route in 40\.0 s, runner up in 30\.0 s, its runner's hello 40\.0 s after admission, first turn 45\.0 s after start$/);
+  });
+});
+
+describe("a click op driver's start, on its own variant's route (AFK-12604)", () => {
+  beforeEach(() => reportSessions("gw1", { budget, server: "", sandboxes: [], gateway: { host: "gateway.cell" } } as never));
+  afterEach(async () => {
+    vi.useRealTimers();
+    (await import("./gateway-applied")).forgetGatewayApplied();
+  });
+
+  it("holds its runner's boot while the gateway is still being given its stand-in host's certificate", async () => {
+    // The wait's 500 ms polls and the ticket's hold run on fake time.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    // The real wait, on the record the cell's polls write, in place of the stand-in the rest of this file uses.
+    const real = await vi.importActual<typeof import("./ask")>("./ask");
+    vi.mocked((await import("./ask")).awaitGatewayRoute).mockImplementationOnce(real.awaitGatewayRoute);
+    vi.mocked((await import("../gateway/orders")).gatewayProductOf).mockReturnValueOnce("p1");
+    const { ordersReported, ordersSent, ordersDigest } = await import("./gateway-applied");
+    // Its own variant, closed, as clickOpVariantsOf writes it for the driver's session.
+    const orders = { publicKey: "k", clients: [{ id: "client", products: [{ id: "p1", open: false, entries: [] }, { id: "p1", session: "drv-1", open: false, closed: true, entries: [] }] }] } as never;
+    const serve = (pending: object[]) => ordersReported("gw1", { applied: ordersDigest(orders), served: { digest: ordersDigest(orders), pending } as never });
+    // The cell already says what its replicas serve, from orders before the driver's.
+    const before = { publicKey: "k", clients: [] } as never;
+    ordersSent("gw1", before, Date.now() - 1_000);
+    ordersReported("gw1", { applied: ordersDigest(before), served: { digest: ordersDigest(before), pending: [] } as never });
+    const started = dispatch("drv-1");
+    await vi.advanceTimersByTimeAsync(20);
+    ordersSent("gw1", orders);
+    // The cell agent reports the stand-in's host pending on the session's own variant, as gateway.mts keys it.
+    serve([{ host: "afk.localhost", product: "p1", job: "@drv-1" }]);
+    const held = tradeBootTicket(asked[0]!, "afkcell.gw1", 1_200);
+    await vi.advanceTimersByTimeAsync(1_200);
+    expect(await held).toMatchObject({ held: expect.any(String) });
+    const traded = tradeBootTicket(asked[0]!, "afkcell.gw1", 5_000);
+    serve([]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(await traded).toHaveProperty("boot");
+    hello();
+    await started;
   });
 });
 

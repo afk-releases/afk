@@ -11,7 +11,7 @@ import { isScriptedProvider } from "../domain/clients";
 import { prepareRunner, type RunnerLink, type RunnerParams } from "../runner-link";
 import { BOOT_LIFE_MS, POD_HELLO_WAIT_MS, POD_SERVER, type RunnerBoot } from "../runner-protocol";
 import { gatewayProductOf, writeGatewayCredentials } from "../gateway/orders";
-import { mintGatewayToken } from "../gateway/token";
+import { mintGatewayToken, SESSION_PLAN } from "../gateway/token";
 import { takesAccountSlots, takesBedrockSlots, takesKiroSignIn, takesKiroSlots, takesRolesAnywhere, takesRuleKeys } from "./gateway-config";
 import { readsGitHub } from "../gateway/written";
 import { askCell, awaitGatewayRoute, GATEWAY_WAIT_MS } from "./ask";
@@ -212,6 +212,16 @@ export function podRefusal(
 }
 
 /**
+ * The job whose route a session's start waits on. A click op's driver meets
+ * its own variant, keyed by its session (AFK-12604), so a certificate its
+ * hosts bring, such as a full copy's stand-in host, holds its browser's first
+ * page too; every other job waits on its own.
+ */
+function routeJob(job: string, sessionId: string): string {
+  return job === "click_op" ? `${SESSION_PLAN}${sessionId}` : job;
+}
+
+/**
  * Run a session in the cell that serves its client: admitted by the cell's
  * budget, its Sandbox applied by the cell's agent, and its runner's link
  * returned once the runner has said hello.
@@ -318,7 +328,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
       // every replica carries its route (AFK-2972, AFK-4498): its services,
       // and whatever the session installs, reach out through the gateway from
       // their first request.
-      routed = awaitGatewayRoute(p.cellId, p.cellName, { client: p.clientId, product, job: p.job, account: written.byAccount ? d.account.id : null }, since, d.note, GATEWAY_WAIT_MS, unrouted.signal).catch(
+      routed = awaitGatewayRoute(p.cellId, p.cellName, { client: p.clientId, product, job: routeJob(p.job, d.sessionId), account: written.byAccount ? d.account.id : null }, since, d.note, GATEWAY_WAIT_MS, unrouted.signal).catch(
         () => 0,
       );
     }

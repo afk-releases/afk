@@ -69,7 +69,7 @@ product, 14 Oct). A Run now's prompt is the bare `PASS_TASK`, and is
 untouched. What the passes file outside an epic is upkeep, which the
 Delivery lead orders: since AFK-1190 the sitting's close places epics from
 the milestones and no longer readies the passes' findings (from the `hub`
-delivery that carries AFK-12524's change, it files the milestones on Plan and
+delivery that carried AFK-12524's change at 12:05 UTC on 1 Dec 2026, it files the milestones on Plan and
 places the first, holding its epics). The pass card
 shows the interval stepper on every product.
 
@@ -165,8 +165,8 @@ design 377d1762) has these cards, in order:
 - **Sessions**, then the goals.
 - **Roadmap**, whose line says to redirect it from *What to place next* in
   the Inbox, and which offers **Hold a kick-off** once a kick-off has been
-  held and none is open. From the `hub` delivery that carries AFK-12522's
-  change, the card first lists the roadmap's milestones above the folded
+  held and none is open. From the `hub` delivery that carried AFK-12522's
+  change at 12:05 UTC on 1 Dec 2026, the card first lists the roadmap's milestones above the folded
   prose (`RoadmapMilestones`), or says *No milestones yet. The product
   manager files the roadmap's milestones when you finish a kick-off.* Each
   row is Plan's Flag, the ref and title opening the milestone, where it
@@ -221,9 +221,9 @@ Whatever the outcome, an answer that withdraws something earlier taken as
 settled sends the product manager after the open todos resting on it before
 it ends its turn: `search_todos` on the answer's own terms, then close, re-aim or
 correct each, naming the answer, and message a live Do on one (AFK-485).
-Reaching the end places the first milestone's epics. From the `hub` delivery
-that carries AFK-12524's change, it puts the roadmap's milestones on Plan
-instead (`MILESTONES_CLOSE_RULE`): the close files each roadmap milestone with
+Reaching the end placed the first milestone's epics until the `hub` delivery
+that carried AFK-12524's change at 12:05 UTC on 1 Dec 2026; since then it puts
+the roadmap's milestones on Plan instead (`MILESTONES_CLOSE_RULE`): the close files each roadmap milestone with
 no Plan milestone yet as a todo marked milestone, titled with its name alone,
 with its criteria (a `Journey:` line naming only journeys a person's yes
 added, else prose), the design on its slide moved onto it (`move_design`) and

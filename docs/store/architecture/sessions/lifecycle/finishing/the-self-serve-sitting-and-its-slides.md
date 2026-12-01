@@ -36,7 +36,7 @@ deck takes no journey. `sitting.ts` holds all of it.
   "the user has reached the end", once, which starts the closing work. A held deck still reaches
   it (AFK-598): answering the last open slide holds the deck first. The
   stage then shows that the product manager is closing. From the `hub`
-  delivery that carries AFK-12524's change, Finish's line says finishing
+  delivery that carried AFK-12524's change at 12:05 UTC on 1 Dec 2026, Finish's line says finishing
   puts the milestones on Plan, the end line says the product manager now
   puts them on Plan and places the first one's work, never naming a
   sitting, and a proposal's Accept says its work joins its milestone on

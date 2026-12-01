@@ -40,7 +40,7 @@ Since 18 Oct 2026, P10 of epic AFK-1179's plan (decided 11 and 18), the product 
   - `read_roadmap` gives the product manager its rows in order, each with who moved it last, so it sees the person's drags before it places.
 - **What it did is recorded as `epic_placed` events** on its session. *Since you last answered* (*Since the last demo* until AFK-1955) lists them under *Placed on the Roadmap* (in place of *Readied* and *Placed in Ready*) and under *Moved back*, each with its why. A `todo_readied` event written before this still lists, under *Placed on the Roadmap*.
 - **The sitting's close places epics from the milestones** (`SITTING_RULES`). The passes' findings are no longer readied beside them. Filed outside an epic, they are upkeep, which the Delivery lead orders.
-- From the `hub` delivery that carries AFK-12524's change, the close files each roadmap milestone as a Plan milestone, puts the first one's epics into it and places it, and leaves the later ones waiting off Plan (`MILESTONES_CLOSE_RULE`).
+- From the `hub` delivery that carried AFK-12524's change at 12:05 UTC on 1 Dec 2026, the close files each roadmap milestone as a Plan milestone, puts the first one's epics into it and places it, and leaves the later ones waiting off Plan (`MILESTONES_CLOSE_RULE`).
 - **An owed journey's fix is filed into the journey's epic** (`OWED_JOURNEY_RULE`), so it starts at the epic's place. That epic is placed at once if it isn't placed already. A fix whose journey has no epic is upkeep. Assembly's one exception to placing nothing is now that epic.
 
 Filing, loose ends, epics, criteria, the Roadmap document and demos are unchanged.

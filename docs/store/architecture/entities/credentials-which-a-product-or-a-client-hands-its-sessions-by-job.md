@@ -99,9 +99,9 @@ stamp, but only where the row still holds what the change wrote: over a
 todo's close or another change landing meanwhile it writes nothing, and the
 person still gets the copies' error, while the copies the change added are
 already deleted: so the row as that writer left it can still name one, and a
-copy whose delete failed can be left that no row names (AFK-12590). From the
-`hub` delivery that carries AFK-12590's change, a settle takes the put-back's
-place: `narrowCredential` records which copies it wrote and deleted, and where
+copy whose delete failed could be left that no row named (AFK-12590), until the
+`hub` delivery that carried AFK-12590's change at 12:05 UTC on 1 Dec 2026. Since
+that delivery a settle takes the put-back's place: `narrowCredential` records which copies it wrote and deleted, and where
 the copies fail, `settleCredentialReach` (`store/credentials.ts`) locks the
 row, reads its todos' states and writes it once, where `settledReach`
 (`domain/credentials.ts`) puts it, with nothing slow inside the lock. Where the

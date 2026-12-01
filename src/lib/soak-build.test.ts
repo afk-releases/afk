@@ -7,7 +7,9 @@ import { removeTree } from "./remove-tree";
 import { getSetting } from "./store/bound/settings";
 import { SOAK_BUILD_SETTING, SOAK_BUILD_TRIES, type SoakBuild } from "./domain/chrome-status";
 import type { CellAgentPod } from "./cells/types";
-import { afterTry, buildCommit, freshBuild, keepNoCommit, judgeTry, notYetUnder, peakAcross, SETTLE_MS, sourceArchive, sourceTree, START_BY_MS, startedTooLate, step, type SoakBuildWorld } from "./soak-build";
+import { keepNoCommit, step, type SoakBuildWorld } from "./soak-build";
+import { buildCommit, sourceArchive, sourceTree } from "./soak-build-source";
+import { afterTry, freshBuild, judgeTry, notYetUnder, peakAcross, SETTLE_MS, START_BY_MS, startedTooLate, type BuildEnd } from "./soak-build-verdict";
 
 /**
  * A staging hub's build of its own release in its cell (AFK-12618): each try
@@ -33,10 +35,18 @@ describe("a try judged against the agent's pod (AFK-12618)", () => {
   });
 
   it("builds again where the pod was replaced, the hub lost the task with the agent running on, or staging's disk or reach failed it", () => {
-    expect(judgeTry({ ok: false, lost: true, message: "lost" }, POD, agent({ pod: "afk-cell-agent-7d9f-new" }))).toEqual({ again: expect.stringContaining("pod was replaced under it (afk-cell-agent-7d9f-abc to afk-cell-agent-7d9f-new)") });
-    expect(judgeTry({ ok: true }, POD, agent({ pod: "afk-cell-agent-7d9f-new", restarts: 3 }))).toEqual({ again: expect.stringContaining("pod was replaced") });
-    expect(judgeTry({ ok: false, lost: true, message: "the hub restarted" }, POD, agent())).toEqual({ again: expect.stringContaining("lost with the agent's pod unchanged") });
-    expect(judgeTry({ ok: false, lost: false, message: "failed to push: write /var/lib/zot/blob: no space left on device" }, POD, agent())).toEqual({ again: expect.stringContaining("staging's own disk or reach") });
+    const tries: [BuildEnd, CellAgentPod][] = [
+      [{ ok: false, lost: true, message: "lost" }, agent({ pod: "afk-cell-agent-7d9f-new" })],
+      [{ ok: true }, agent({ pod: "afk-cell-agent-7d9f-new", restarts: 3 })],
+      [{ ok: false, lost: true, message: "the hub restarted" }, agent()],
+      [{ ok: false, lost: false, message: "failed to push: write /var/lib/zot/blob: no space left on device" }, agent()],
+    ];
+    expect(tries.map(([end, after]) => judgeTry(end, POD, after))).toEqual([
+      { again: expect.stringContaining("pod was replaced under it (afk-cell-agent-7d9f-abc to afk-cell-agent-7d9f-new)") },
+      { again: expect.stringContaining("pod was replaced") },
+      { again: expect.stringContaining("lost with the agent's pod unchanged") },
+      { again: expect.stringContaining("staging's own disk or reach") },
+    ]);
   });
 
   it("builds again where BuildKit was lost under it, as the agent words it", () => {
@@ -76,11 +86,20 @@ describe("when a try may start under the candidate's agent, and its peak across 
   const settled = new Date(Date.parse(POD.startedAt) + SETTLE_MS);
 
   it("starts only under the chart this hub names, once the agent has run long enough that no upgrade ends it", () => {
-    expect(notYetUnder(agent(), chart, settled)).toBeNull();
-    expect(notYetUnder(agent(), chart, new Date(settled.getTime() - 1))).toMatch(/to have run 2 minutes since its start at 2026-12-01T03:05:00.000Z/);
-    expect(notYetUnder(agent(), { running: "0.3.430", named: "0.3.431" }, settled)).toBe("waiting for the cell's agent to run afk-cell 0.3.431, the chart this release names (it runs 0.3.430)");
-    expect(notYetUnder(agent(), { running: null, named: "0.3.431" }, settled)).toMatch(/it runs a chart it hasn't said/);
-    expect(notYetUnder(agent(), { running: "0.3.431", named: null }, settled)).toMatch(/for this hub to name an afk-cell chart/);
+    const at: [{ running: string | null; named: string | null }, Date][] = [
+      [chart, settled],
+      [chart, new Date(settled.getTime() - 1)],
+      [{ running: "0.3.430", named: "0.3.431" }, settled],
+      [{ running: null, named: "0.3.431" }, settled],
+      [{ running: "0.3.431", named: null }, settled],
+    ];
+    expect(at.map(([c, when]) => notYetUnder(agent(), c, when))).toEqual([
+      null,
+      expect.stringMatching(/to have run 2 minutes since its start at 2026-12-01T03:05:00.000Z/),
+      "waiting for the cell's agent to run afk-cell 0.3.431, the chart this release names (it runs 0.3.430)",
+      expect.stringMatching(/it runs a chart it hasn't said/),
+      expect.stringMatching(/for this hub to name an afk-cell chart/),
+    ]);
   });
 
   it("reads the highest minute from the try's start's minute to its end, and none where the agent said none then", () => {
@@ -129,11 +148,14 @@ describe("the whole commit a build names (AFK-12618)", () => {
   const SHA = "3e6749018f69590f2a629dee8ccd0a701bb63dea";
 
   it("is the image's AFK_BUILD_COMMIT where it is 40 hex and starts the version the server reports, since the cell refuses anything shorter", () => {
-    expect(buildCommit("3e6749018f69", { AFK_BUILD_COMMIT: SHA })).toBe(SHA);
-    expect(buildCommit("3e6749018f69", {})).toBeNull();
-    expect(buildCommit("3e6749018f69", { AFK_BUILD_COMMIT: "3e6749018f69" })).toBeNull();
-    expect(buildCommit("43c699bb139b", { AFK_BUILD_COMMIT: SHA })).toBeNull();
-    expect(buildCommit(null, { AFK_BUILD_COMMIT: SHA })).toBeNull();
+    const read: [string | null, Record<string, string>][] = [
+      ["3e6749018f69", { AFK_BUILD_COMMIT: SHA }],
+      ["3e6749018f69", {}],
+      ["3e6749018f69", { AFK_BUILD_COMMIT: "3e6749018f69" }],
+      ["43c699bb139b", { AFK_BUILD_COMMIT: SHA }],
+      [null, { AFK_BUILD_COMMIT: SHA }],
+    ];
+    expect(read.map(([version, env]) => buildCommit(version, env))).toEqual([SHA, null, null, null, null]);
   });
 
   it("where the image names none, keeps the version's build unrun once, saying why, and asks the cell nothing", async () => {
@@ -183,10 +205,8 @@ describe("the board's build, step by step (AFK-12618)", () => {
     const s = await step("fixture", sha, w);
     expect(await kept()).toMatchObject({ state: "building", tries: 1, pod: POD, limitBytes: 2 ** 30 });
     await s.settled;
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ purpose: "release", sha, offer: "b".repeat(40), clientId: "c-fixture", product: "fixture", chart: { path: "deploy/cell/chart", files: [] } });
-    expect(asked[0].images.map((i) => i.name)).toEqual(["hub", "runner", "default", "builder", "shell", "agent"]);
-    expect(new Set(asked[0].images.map((i) => JSON.stringify(i.platforms)))).toEqual(new Set([JSON.stringify(["linux/arm64"])]));
+    const shapes = asked.map((a) => ({ ...a, names: a.images.map((i) => i.name), platforms: [...new Set(a.images.map((i) => JSON.stringify(i.platforms)))] }));
+    expect(shapes).toMatchObject([{ purpose: "release", sha, offer: "b".repeat(40), clientId: "c-fixture", product: "fixture", chart: { path: "deploy/cell/chart", files: [] }, names: ["hub", "runner", "default", "builder", "shell", "agent"], platforms: [JSON.stringify(["linux/arm64"])] }]);
     expect(await kept()).toMatchObject({ state: "passed", why: null, limitBytes: 2 ** 30, endLimitBytes: 2 ** 30, peakBytes: 400 * 2 ** 20 });
     expect((await step("fixture", sha, w)).state).toBe("done");
   });

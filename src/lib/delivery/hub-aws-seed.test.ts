@@ -91,9 +91,10 @@ describe.skipIf(!helm)("the hub chart's rebuild with no person (AFK-2146)", () =
 
   it("builds its own release only where soakBuild names a product, on a fixture board (AFK-12618)", () => {
     expect(env(aws("soakBuild.product=fixture", "soakBuild.quietMinutes=3"))).toMatchObject({ AFK_SOAK_BUILD: "fixture", AFK_SOAK_BUILD_QUIET_MIN: "3" });
-    expect(env(aws("soakBuild.product=fixture")).AFK_SOAK_BUILD_QUIET_MIN).toBe("10");
-    expect(env(aws()).AFK_SOAK_BUILD).toBeUndefined();
-    expect(env(azure()).AFK_SOAK_BUILD).toBeUndefined();
+    expect([env(aws("soakBuild.product=fixture")).AFK_SOAK_BUILD_QUIET_MIN, env(aws()).AFK_SOAK_BUILD, env(azure()).AFK_SOAK_BUILD]).toEqual(["10", undefined, undefined]);
+  });
+
+  it("refuses soakBuild on a real board (AFK-12618)", () => {
     expect(() => aws("soakBuild.product=fixture", "seedFixture=false")).toThrow(/soakBuild is a fixture board's/);
     expect(() => aws("soakBuild.product=fixture", "realBoard=true")).toThrow(/soakBuild is a fixture board's/);
   });

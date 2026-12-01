@@ -104,11 +104,20 @@ describe("the board's build of its own release at the running version (AFK-12618
   const kept = (o: Record<string, unknown>) => JSON.stringify({ commit: "0123456789abcdef", state: "passed", why: null, tries: 1, startedAt: at(0), endedAt: at(9), pod: null, limitBytes: GiB, endLimitBytes: GiB, peakBytes: 400 * 2 ** 20 + 1, ...o });
 
   it("reads a passed, failed or unrun build as it stands, a waiting or building one as running, with the agent's limit and peak", () => {
-    expect(buildFigure(kept({}), "0123456789ab")).toEqual({ state: "passed", limitBytes: GiB, peakMib: 401 });
-    expect(buildFigure(kept({ state: "failed" }), "0123456")).toEqual({ state: "failed", limitBytes: GiB, peakMib: 401 });
-    expect(buildFigure(kept({ state: "unrun" }), "0123456789ab")).toEqual({ state: "unrun", limitBytes: GiB, peakMib: 401 });
-    expect(buildFigure(kept({ state: "waiting", limitBytes: null, endLimitBytes: null, peakBytes: null }), "0123456789ab")).toEqual({ state: "running", limitBytes: null, peakMib: null });
-    expect(buildFigure(kept({ state: "building", endLimitBytes: null, peakBytes: null }), "0123456789ab")).toEqual({ state: "running", limitBytes: null, peakMib: null });
+    const builds: [string, string][] = [
+      [kept({}), "0123456789ab"],
+      [kept({ state: "failed" }), "0123456"],
+      [kept({ state: "unrun" }), "0123456789ab"],
+      [kept({ state: "waiting", limitBytes: null, endLimitBytes: null, peakBytes: null }), "0123456789ab"],
+      [kept({ state: "building", endLimitBytes: null, peakBytes: null }), "0123456789ab"],
+    ];
+    expect(builds.map(([v, version]) => buildFigure(v, version))).toEqual([
+      { state: "passed", limitBytes: GiB, peakMib: 401 },
+      { state: "failed", limitBytes: GiB, peakMib: 401 },
+      { state: "unrun", limitBytes: GiB, peakMib: 401 },
+      { state: "running", limitBytes: null, peakMib: null },
+      { state: "running", limitBytes: null, peakMib: null },
+    ]);
   });
 
   it("says the higher of the limits the agent's pod said at the build's start and end, and none where either is unsaid", () => {
@@ -118,9 +127,7 @@ describe("the board's build of its own release at the running version (AFK-12618
   });
 
   it("reads nothing of another version's build, an unread setting or an unknown version", () => {
-    expect(buildFigure(kept({}), "fedcba987654")).toBeNull();
-    expect(buildFigure(null, "0123456789ab")).toBeNull();
-    expect(buildFigure("{not json", "0123456789ab")).toBeNull();
-    expect(buildFigure(kept({}), "unknown")).toBeNull();
+    const unread: [string | null, string][] = [[kept({}), "fedcba987654"], [null, "0123456789ab"], ["{not json", "0123456789ab"], [kept({}), "unknown"]];
+    expect(unread.map(([v, version]) => buildFigure(v, version))).toEqual([null, null, null, null]);
   });
 });

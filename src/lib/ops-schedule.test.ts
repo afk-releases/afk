@@ -147,8 +147,7 @@ prod_health: https://example.com/health
   it("reads whether a place's soak builds a release of the candidate in its cell, once and alone (AFK-12618)", () => {
     const parsed = (line: string) => parseOpsSchedule(`\`\`\`ops-schedule\nsoak: ${line}\n\`\`\``)!;
     const on = parsed("stg-hub 2h, rounds 3, load 4, restarts 1 with restart-stg-hub, build");
-    expect(on.errors).toEqual([]);
-    expect(on.schedule.soaks[0]).toMatchObject({ target: "stg-hub", rounds: 3, load: 4, restarts: { count: 1, tool: "restart-stg-hub" }, build: true });
+    expect({ errors: on.errors, soak: on.schedule.soaks[0] }).toMatchObject({ errors: [], soak: { target: "stg-hub", rounds: 3, load: 4, restarts: { count: 1, tool: "restart-stg-hub" }, build: true } });
     expect(parsed("stg-hub 2h, rounds 3").schedule.soaks[0]?.build).toBeUndefined();
     expect(["stg 2h, build 1", "stg 2h, build, build"].map((l) => parsed(l).errors)).toEqual([
       ['soak: stg\'s "build 1" is `build` alone: the place builds a release of the candidate in its own cell, under the cell agent the candidate brought'],

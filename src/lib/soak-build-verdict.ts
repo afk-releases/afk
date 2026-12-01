@@ -1,0 +1,118 @@
+import { SOAK_BUILD_TRIES, type SoakBuild, type SoakBuildPod } from "./domain/chrome-status";
+import type { CellAgentPod } from "./cells/types";
+import { makeRules, redactText } from "./redaction";
+
+/** How a staging hub's build of its own release is judged (AFK-12618, `soak-build.ts`): when a try may start, its verdict against the agent's pod, and the build's state after it. Pure, for the suite. */
+
+/** How long a build may wait for a quiet board and its cell before it stands unrun, so a board that never quietens holds the soak rather than its load. */
+export const START_BY_MS = 3 * 3600_000;
+/** How long the cell's agent must have run before a try starts under it: the upgrade that brings it starts tasks first (AFK-12618). */
+export const SETTLE_MS = 2 * 60_000;
+/**
+ * A failure that is staging's own rather than the candidate's: BuildKit lost
+ * under it (`buildkitEndsOf` in the agent: killed for memory, evicted,
+ * preempted or lost with its node), its disk or Zot full, or its reach out
+ * (egress, a registry or a mirror) down. Read as
+ * a reason to build again, then to hold the soak, never to fail it: a
+ * candidate's fault worded so still holds the soak, as `unrun`.
+ */
+export const STAGING_FAULT = /lost with its BuildKit|died under this build|no space left on device|ENOSPC|disk quota exceeded|quota exceeded|i\/o timeout|TLS handshake timeout|temporary failure in name resolution|could not resolve host|proxyconnect|403 Forbidden.*proxy|503 Service Unavailable|too many requests|429 Too Many Requests/i;
+
+/** The record of a build that can't be asked, since the board's image names no whole commit: unrun, never the candidate's. */
+export function noCommitBuild(product: string, version: string, at = new Date()): SoakBuild {
+  return { ...freshBuild(product, version, at), state: "unrun", why: "this hub's image names no whole commit (AFK_BUILD_COMMIT), which the cell's release build needs", endedAt: at.toISOString() };
+}
+
+const RULES = makeRules([]);
+/** A why cut to its first line, which names what failed, and its last three, where buildctl says why; anything afk's patterns take for a secret replaced. */
+export function cleanBuildWhy(why: string): string {
+  const lines = why.split("\n").filter((l) => l.trim());
+  const kept = lines.length > 4 ? [lines[0], "…", ...lines.slice(-3)] : lines;
+  return redactText(kept.join("\n").slice(-1000), RULES).text;
+}
+
+/** The agent's pod as a build sees it: null where its hello didn't say its restarts. */
+export function podSeen(record: CellAgentPod | null | undefined): SoakBuildPod | null {
+  return record && record.restarts !== null ? { pod: record.pod, restarts: record.restarts, startedAt: record.startedAt } : null;
+}
+
+/** The agent's highest per-minute peak from the minute `from` falls in to `to`, in bytes; null where it said none in that span. Pure, for the suite. */
+export function peakAcross(peaks: CellAgentPod["peaks"], from: string, to: string): number | null {
+  const start = Math.floor(Date.parse(from) / 60_000) * 60_000;
+  const end = Date.parse(to);
+  const inside = (peaks ?? []).filter((p) => Date.parse(p.at) >= start && Date.parse(p.at) <= end).map((p) => p.bytes);
+  return inside.length ? Math.max(...inside) : null;
+}
+
+/** Why a try can't start under the cell's agent yet, or null where it may: the chart it runs, and how long it has run. Pure, for the suite. */
+export function notYetUnder(agent: CellAgentPod, chart: { running: string | null; named: string | null }, at: Date): string | null {
+  if (!chart.named) return "waiting for this hub to name an afk-cell chart, whose agent the build runs under";
+  if (chart.running !== chart.named) return `waiting for the cell's agent to run afk-cell ${chart.named}, the chart this release names (it runs ${chart.running ?? "a chart it hasn't said"})`;
+  const ran = at.getTime() - Date.parse(agent.startedAt);
+  if (!(ran >= SETTLE_MS)) return `waiting for the cell's agent to have run ${SETTLE_MS / 60_000} minutes since its start at ${agent.startedAt}, so no upgrade under way ends the build`;
+  return null;
+}
+
+/** How a build ended, as the cell answered. */
+export type BuildEnd = { ok: true } | { ok: false; lost: boolean; message: string };
+
+/** A try's verdict: the build stands judged, or it is built again, saying why. */
+export type BuildVerdict = { state: "passed" | "failed"; why: string | null } | { again: string };
+
+/**
+ * Judge one try, given the agent's pod before it and after (AFK-12618). Pure,
+ * for the suite. A rise in the restart count on the same pod is the
+ * candidate's, whatever the build answered; a pod replaced under it, a task
+ * the hub lost with the agent running on, or a failure {@link STAGING_FAULT}
+ * reads as staging's, is built again.
+ */
+export function judgeTry(end: BuildEnd, before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict {
+  const byPod = podVerdict(before, after);
+  if (byPod) return byPod;
+  if (end.ok) return { state: "passed", why: null };
+  return failureVerdict(end.lost, end.message);
+}
+
+/** How the agent ended last, as words: `OOMKilled, exit 137`; empty where its pod didn't say. */
+function endWords(last: CellAgentPod["lastEnd"] | undefined): string {
+  const exit = typeof last?.exitCode === "number" ? `exit ${last.exitCode}` : null;
+  return [last?.reason, exit].filter(Boolean).join(", ");
+}
+
+/** What the agent's pod after a try says of it, whatever the build answered: a rise in its restarts on the same pod fails it, a pod replaced under it builds it again; null where the pod says neither. */
+function podVerdict(before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict | null {
+  const seen = podSeen(after);
+  if (!seen) return null;
+  if (seen.pod !== before.pod) return { again: `the cell's agent pod was replaced under it (${before.pod} to ${seen.pod}), by a fence delivery or a self-upgrade` };
+  const n = seen.restarts - before.restarts;
+  if (n <= 0) return null;
+  const how = endWords(after?.lastEnd);
+  return { state: "failed", why: `the cell's agent restarted ${n} time${n === 1 ? "" : "s"} across the build${how ? `, its last end ${how}` : ""}` };
+}
+
+/** A failed try with the agent's pod unchanged: built again where the hub lost it or staging's own fault failed it, else the candidate's. */
+function failureVerdict(lost: boolean, message: string): BuildVerdict {
+  if (lost) return { again: `the build was lost with the agent's pod unchanged: ${cleanBuildWhy(message)}` };
+  if (STAGING_FAULT.test(message)) return { again: `staging's own disk or reach: ${cleanBuildWhy(message)}` };
+  return { state: "failed", why: cleanBuildWhy(message) };
+}
+
+/** The build's next state after a try's verdict. Pure, for the suite. */
+export function afterTry(build: SoakBuild, verdict: BuildVerdict, at: Date): SoakBuild {
+  const endedAt = at.toISOString();
+  if ("state" in verdict) return { ...build, state: verdict.state, why: verdict.why, endedAt };
+  if (build.tries >= SOAK_BUILD_TRIES) return { ...build, state: "unrun", why: `${build.tries} tries kept from running by staging itself, the last: ${verdict.again}`, endedAt };
+  return { ...build, state: "waiting", why: `built again: ${verdict.again}`, endedAt };
+}
+
+/** A fresh build of a commit, waiting for a quiet board. */
+export function freshBuild(product: string, commit: string, at = new Date()): SoakBuild {
+  return { product, commit, state: "waiting", why: null, tries: 0, since: at.toISOString(), startedAt: null, endedAt: null, pod: null, limitBytes: null, endLimitBytes: null, peakBytes: null };
+}
+
+/** A build that has waited past {@link START_BY_MS} to start a try, standing unrun; null where it may wait on. Pure, for the suite. */
+export function startedTooLate(build: SoakBuild, at: Date): SoakBuild | null {
+  const from = Date.parse(build.endedAt ?? build.since);
+  if (build.state !== "waiting" || !(at.getTime() - from > START_BY_MS)) return null;
+  return { ...build, state: "unrun", why: `no try could start within ${START_BY_MS / 3600_000} hours${build.why ? `: ${build.why}` : ""}`, endedAt: at.toISOString() };
+}

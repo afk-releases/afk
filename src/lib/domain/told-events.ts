@@ -77,6 +77,7 @@ export const TOLD_EVENTS = [
   "proof_spend_near_limit",
   "soak_build_unrun",
   "afk_promotion_stuck",
+  "soak_build_alone",
   ...ROLE_WORDS_EVENTS,
 ] as const;
 

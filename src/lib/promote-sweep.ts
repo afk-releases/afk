@@ -4,6 +4,7 @@ import { PROMOTE_CLOCK } from "./afk-jobs";
 import { platformPromoteWorld, promoteProduct, type PromoteWorld } from "./delivery/promote";
 import { platformItemWorld, spendAcceptedItems, type ItemWorld } from "./delivery/accepted-items";
 import { answerDelivery } from "./answer-delivery";
+import { platformBuildAloneWorld, tellBuildAlone } from "./delivery/soak-build-alone";
 import type { DeferredQuestion } from "./domain/cards";
 import type { Product } from "./domain/products";
 import { log } from "./log";
@@ -19,16 +20,20 @@ import { log } from "./log";
  * accepted Delivery item whose evaluation reads met, judged as the session
  * that stored it (AFK-11137, `delivery/accepted-items.ts`), and tells a
  * session with no todo the Accept of an item whose call afk leaves to it
- * (AFK-12333), which waited untold for afk's call until then.
+ * (AFK-12333), which waited untold for afk's call until then. And each tick
+ * tells the ops manager once where `soak:build` alone has held a candidate
+ * from the step after staging for half an hour, whoever's line names that
+ * step (AFK-12646, `delivery/soak-build-alone.ts`).
  */
 export const PROMOTE_SWEEP_MS = 5 * 60 * 1000;
 
 export async function sweepPromotions(): Promise<void> {
-  const [world, platform] = await Promise.all([platformPromoteWorld(), platformItemWorld()]);
+  const [world, platform, alone] = await Promise.all([platformPromoteWorld(), platformItemWorld(), platformBuildAloneWorld()]);
   const items: ItemWorld = { ...platform, tellLeft: tellLeftAccept };
   for (const product of await listProducts("active")) {
     await promoteOne(product, world);
     await acceptedItemsOf(product, items);
+    await tellBuildAlone(product, alone);
   }
 }
 

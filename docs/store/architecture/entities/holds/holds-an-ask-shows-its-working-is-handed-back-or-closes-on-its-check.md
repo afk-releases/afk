@@ -68,7 +68,7 @@ Part 4 of [Holds: asks and trust todos](../holds-asks-and-trust-todos.md), which
   carries the link, and the user follows it in their own browser.
 - **A click op is an ask that carries one** (AFK-10219, part 1 of the click
   ops plan), from the `hub` delivery that carried afk e549ce707 at 12:12 UTC on 26 Nov 2026. `todos.click_op` (`20261125234318_todos-click-op.sql`) holds it
-  as JSON (`ClickOp` in `domain/todos.ts`), which `file_ask` and
+  as JSON (`ClickOp` in `domain/click-ops.ts`), which `file_ask` and
   `show_ask_working` take as `click_op`, from the `hub` delivery that
   carried AFK-10228's change at 16:58 UTC on 27 Nov 2026 only while the Click ops switch is on, refusing
   it otherwise (`CLICK_OPS_OFF_REFUSAL`), and, from the `hub` delivery that

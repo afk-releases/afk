@@ -76,11 +76,14 @@ describe("a build's tries (AFK-12618)", () => {
   it("waits a gap after a try staging lost, growing with each, before the next", () => {
     const lost = (tries: number): SoakBuild => ({ ...afterTry(building(tries), { again: "the hub restarted" }, AT) });
     const after = (b: SoakBuild, ms: number) => retryGapLeft(b, new Date(AT.getTime() + ms));
-    expect([after(lost(1), RETRY_GAP_MS - 1), after(lost(1), RETRY_GAP_MS), after(lost(2), 2 * RETRY_GAP_MS - 1), after(lost(2), 2 * RETRY_GAP_MS), after(building(1), 0)]).toEqual([
-      { why: "built again: the hub restarted", cause: "staging" },
+    // A wait for the agent inside the gap replaces the kept cause, and the gap holds all the same.
+    const agentWait = { ...lost(1), cause: "agent" as const };
+    expect([after(lost(1), RETRY_GAP_MS - 1), after(lost(1), RETRY_GAP_MS), after(lost(2), 2 * RETRY_GAP_MS - 1), after(lost(2), 2 * RETRY_GAP_MS), after(agentWait, RETRY_GAP_MS - 1), after(building(1), 0)]).toEqual([
+      { why: "waiting 5 minutes after try 1, which staging lost, before the next", cause: "staging" },
       null,
-      { why: "built again: the hub restarted", cause: "staging" },
+      { why: "waiting 10 minutes after try 2, which staging lost, before the next", cause: "staging" },
       null,
+      { why: "waiting 5 minutes after try 1, which staging lost, before the next", cause: "staging" },
       null,
     ]);
   });
@@ -250,6 +253,26 @@ describe("the board's build, step by step (AFK-12618)", () => {
     };
     const notUp = { running: "0.3.430", named: "0.3.431" };
     expect([await stood({ chart: notUp }), await stood({ chart: notUp, busy: 2 }), await stood({ busy: 2 })]).toEqual(["agent", "agent", "quiet"]);
+  });
+
+  it("holds the gap after a lost try through a wait for the agent inside it, and tries again only once the gap has run", async () => {
+    const sha = commit();
+    const t0 = Date.now();
+    await (await step("fixture", sha, world({ build: async () => ({ images: {}, chart: null, output: "", lost: "the hub restarted while it built" }) }).w, new Date(t0))).settled;
+    // The agent's pod replaced under it: a new one started 60 s in, settling until 180 s in.
+    const fresh = world({ pod: () => agent({ pod: "afk-cell-agent-7d9f-new", startedAt: new Date(t0 + 60_000).toISOString() }) });
+    await step("fixture", sha, fresh.w, new Date(t0 + 90_000));
+    const settling = await kept();
+    await step("fixture", sha, fresh.w, new Date(t0 + 200_000));
+    const ready = await kept();
+    const next = await step("fixture", sha, fresh.w, new Date(t0 + RETRY_GAP_MS + 60_000));
+    const tried = await kept();
+    await next.settled;
+    expect([settling, ready, tried].map((b) => ({ state: b.state, tries: b.tries, cause: b.cause }))).toEqual([
+      { state: "waiting", tries: 1, cause: "agent" },
+      { state: "waiting", tries: 1, cause: "staging" },
+      { state: "building", tries: 2, cause: null },
+    ]);
   });
 
   it("asks the cell to join a try a previous lifetime left building, rather than starting another", async () => {

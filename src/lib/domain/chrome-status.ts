@@ -1125,7 +1125,8 @@ export interface SoakBuild {
  *   them (the agent's pod replaced, the hub restarting, BuildKit lost, the
  *   cell's disk or reach), or no cell serving the build's product, or no
  *   afk-cell chart named by the hub;
- * - `quiet`: no try could start in time because the board never went quiet;
+ * - `quiet`: no try could start in time, because the cell's agent was ready
+ *   but a session was still mid-turn on the board at the last look;
  * - `agent`: no try could start in time because the cell's agent never said
  *   its pod, never ran the afk-cell chart the candidate names, or never ran
  *   long enough under it, which can be the candidate's own agent failing to

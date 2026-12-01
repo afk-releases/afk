@@ -111,11 +111,17 @@ export function afterTry(build: SoakBuild, verdict: BuildVerdict, at: Date): Soa
 /** The gap after a try staging lost, growing with each: 5 minutes after the first, 10 after the second, so a fault that mends itself in minutes isn't spent on at once, and three tries still fit well inside {@link START_BY_MS}. */
 export const RETRY_GAP_MS = 5 * 60_000;
 
-/** What a build waits on while its gap after a try staging lost runs, or null where a try may start. Pure, for the suite. */
+/**
+ * What a build waits on while its gap after a try staging lost runs, or null
+ * where a try may start. Pure, for the suite. Keyed on the lost try itself
+ * (a waiting build with tries and an end: only {@link afterTry} leaves one),
+ * never on the kept cause, which a wait for the agent during the gap
+ * replaces.
+ */
 export function retryGapLeft(build: SoakBuild, at: Date): Waiting | null {
-  if (build.cause !== "staging" || !build.endedAt) return null;
+  if (build.tries < 1 || !build.endedAt) return null;
   const left = Date.parse(build.endedAt) + build.tries * RETRY_GAP_MS - at.getTime();
-  return left > 0 ? { why: build.why ?? "waiting after a try staging lost", cause: "staging" } : null;
+  return left > 0 ? { why: `waiting ${(build.tries * RETRY_GAP_MS) / 60_000} minutes after try ${build.tries}, which staging lost, before the next`, cause: "staging" } : null;
 }
 
 /** Whether a waiting build already says this wait, so keeping it again would change nothing. */

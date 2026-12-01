@@ -41,6 +41,8 @@ import { policyCardRefusal, storeHooks } from "@/lib/session-hooks";
 import { roleCardRefusal } from "@/lib/session-specs";
 import { reached, routes } from "@/lib/route-policy";
 import { startedKickOffTitle } from "@/lib/domain/demo-deck";
+import { currentPlaceNext, getPlaceNext, preparePlaceNext, requestPlaceNext } from "@/lib/store/bound/place-next";
+import { KICK_OFF_WITHDRAW_NOTE } from "@/lib/place-next";
 import { BY_PLATFORM } from "@/lib/domain/todos";
 import type { A11yCheck, A11yFinding, BoardFlag, RouteReading, StallSpell } from "@/lib/domain/delivery-chains";
 import type { Product } from "@/lib/domain/products";
@@ -317,6 +319,34 @@ describe("the self-serve sitting", () => {
     await moveInSitting(product.id, closing.id);
     expect((await finishSitting(product.id, closing.id)).ok).toBe(true);
     expect(await payloads(row.id, "sitting_end")).toHaveLength(1);
+  });
+
+  it("withdraws an open What to place next as the end is reached and asks for it again, for the close to prepare (AFK-12526)", async () => {
+    const { product, closing } = await aDeck();
+    const { row, cli } = await aLiveManager(product.id);
+    const asked = (await requestPlaceNext(product.id, "2026-12-08T12:00:00.000Z", 40))!;
+    const open = (await preparePlaceNext(asked.id, { rows: [], runOutAt: asked.runOutAt, perDay: 40, sessionId: null }))!;
+    await openSitting(product.id);
+    expect((await finishSitting(product.id, closing.id)).ok).toBe(true);
+    expect(await until(() => cli.prompts.some((p) => p.includes("has reached the end")))).toBe(true);
+    const after = { withdrawn: await getPlaceNext(open.id), asked: await currentPlaceNext(product.id), told: cli.prompts.at(-1), ends: await payloads(row.id, "sitting_end") };
+    expect(after).toMatchObject({
+      withdrawn: { state: "withdrawn", settledNote: KICK_OFF_WITHDRAW_NOTE },
+      asked: { state: "preparing", runOutAt: open.runOutAt, perDay: 40 },
+      told: expect.stringContaining("This kick-off wins over the What to place next that was open on this product, so afk withdrew it and asked for it again."),
+      ends: [expect.objectContaining({ placeNextAgain: true })],
+    });
+  });
+
+  it("leaves a What to place next still preparing as the end is reached, and says nothing of it (AFK-12526)", async () => {
+    const { product, closing } = await aDeck();
+    const { cli } = await aLiveManager(product.id);
+    const asked = (await requestPlaceNext(product.id, null, null))!;
+    await openSitting(product.id);
+    expect((await finishSitting(product.id, closing.id)).ok).toBe(true);
+    expect(await until(() => cli.prompts.some((p) => p.includes("has reached the end")))).toBe(true);
+    const after = { kept: await currentPlaceNext(product.id), told: cli.prompts.at(-1)!.includes("afk withdrew it and asked for it again") };
+    expect(after).toMatchObject({ kept: { id: asked.id, state: "preparing" }, told: false });
   });
 
   it("refuses Finish anywhere but a last slide that asks nothing (AFK-541)", async () => {

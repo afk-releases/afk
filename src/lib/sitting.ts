@@ -32,6 +32,7 @@ import { isProofSessionPerson } from "./proof-session";
 import { addSlideJourneys } from "./store/bound/journeys";
 import { carriesJourneys } from "./slide-journeys";
 import { type Journey } from "./domain/journeys";
+import { withdrawForKickOff } from "./place-next";
 
 /**
  * The self-serve sitting (AFK-521, adr/0051): the user moves through the
@@ -102,10 +103,10 @@ async function answerMessage(
   return sittingAnswerMessage(await slideNumber(deckId, slide.id), slide, proposal, proof, journeys);
 }
 
-async function endMessage(deckId: string, proof = false): Promise<PlatformText> {
+async function endMessage(deckId: string, proof = false, placeNextAgain = false): Promise<PlatformText> {
   const slides = await walk(deckId);
   const open = slides.filter((s) => s.outcome === null && s.kind !== "note");
-  return sittingEndMessage(slides.length, await Promise.all(open.map(async (s) => ({ n: await slideNumber(deckId, s.id), title: s.title }))), proof);
+  return sittingEndMessage(slides.length, await Promise.all(open.map(async (s) => ({ n: await slideNumber(deckId, s.id), title: s.title }))), proof, placeNextAgain);
 }
 
 /**
@@ -208,12 +209,15 @@ export async function openSitting(productId: string, pressedBy: string | null = 
  * answering the last open slide holds the deck before its end is reached,
  * so a guard on the hold left that answer, and Finish after it, doing
  * nothing. Read afresh, since an answer delivered just before may have
- * briefed a session.
+ * briefed a session. An open What to place next is withdrawn and asked for
+ * again, for the close to prepare (AFK-12526).
  */
 async function reachEnd(productId: string, deckId: string, pressedBy: string | null): Promise<void> {
   const deck = await currentDeckForProduct(productId);
   if (!deck || deck.id !== deckId || !await reachSittingEnd(deckId)) return;
-  await deliver(productId, deck, await endMessage(deckId, !!pressedBy), { type: "sitting_end", payload: { deck: deckId, ...(pressedBy ? { pressedBy } : {}) } });
+  // The kick-off wins over a What to place next prepared before it (AFK-12526): the close prepares it again.
+  const again = await withdrawForKickOff(productId);
+  await deliver(productId, deck, await endMessage(deckId, !!pressedBy, again), { type: "sitting_end", payload: { deck: deckId, ...(pressedBy ? { pressedBy } : {}), ...(again ? { placeNextAgain: true } : {}) } });
 }
 
 /**

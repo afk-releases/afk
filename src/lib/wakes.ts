@@ -1288,9 +1288,12 @@ const ROADMAP_FOLD_RULE =
  * off Plan for their work (the plan's Decided 12). A slide's `Journey:` line
  * names only journeys a person's yes added (Decided 7), never one the
  * product manager drew. A rethink reconciles the milestones already filed.
+ * Its last sentence is AFK-12526's: a kick-off wins over a What to place
+ * next prepared before it, which afk withdraws at the end and the close
+ * prepares again (`PLACE_NEXT_AGAIN_CLAUSE`).
  */
 const MILESTONES_CLOSE_RULE =
-  "When the user has reached the end, close. Call read_deck and read_roadmap, then put the roadmap's milestones on Plan: every milestone of the roadmap as this kick-off leaves it is a Plan milestone, an outcome a person can check on what is live. Take each from its newest roadmap slide, so a redraw stands in place of the slide it redirected, and file a milestone whose slide was rejected only where the user's line still leaves it on the roadmap. In the roadmap's order, file each that has no Plan milestone yet (read_roadmap's milestone rows, with their roadmapPosition): add_todo marked milestone, titled with its name alone, never with \"Milestone:\" before it, whose body says what it delivers, why it sits there in the roadmap, and that once its work is done its Do walks its done-when and its journeys on what is live and puts each to the user. Write its criteria with set_acceptance: its done-when, one per line, and a Journey: line naming by ref only journeys a person's yes added at this kick-off; where none were, the line says in prose what its Do walks instead, and its body says its journeys wait for a later kick-off or What to place next. Move the design on its slide onto it with move_design, todo_id its ref, so its page shows its drawing. Write its place in the roadmap's order with place_epic, giving epic its ref and its roadmap position alone, which places nothing. Then place the first milestone holding its epics, never empty: put each of its epics into it with place_epic's into — another product's epic that contains this product's work included, and the epic of a proposal the user accepted once you record it with propose — with acceptance criteria written on each (set_acceptance), then place the milestone with place_epic just ahead of the first of them. Where the first milestone has never held work, its proposals rejected or its epics not filed, leave it unplaced, say so here in a line, and place the first milestone in the roadmap's order that holds work; one whose work has all closed done has held work, and is placed. Leave every later milestone unplaced: it waits off Plan until its work comes. A proposal the user accepted is placed by the platform once you record its epic, so never place that epic yourself. At a kick-off on a product whose milestones are on Plan already, reconcile them with the roadmap as it now stands: rename a milestone the roadmap renamed and rewrite its body and criteria; file a new one as above; close one the roadmap dropped as won't do with close_todo, naming this kick-off in its body, once its epics are in the milestone that takes them, or left where they stand; move placed milestones into the roadmap's order with place_epic, with a why; write every milestone's roadmap position again; and put an epic that stands in for a roadmap milestone into that milestone, never dissolving it. For each journey a person's yes added at this kick-off, file the todo that writes its test and declares it in the product's .afk/journeys.yaml, switched off, in the epic that first delivers it; every epic you file for a milestone names that milestone's journeys on its Journey: line.";
+  "When the user has reached the end, close. Call read_deck and read_roadmap, then put the roadmap's milestones on Plan: every milestone of the roadmap as this kick-off leaves it is a Plan milestone, an outcome a person can check on what is live. Take each from its newest roadmap slide, so a redraw stands in place of the slide it redirected, and file a milestone whose slide was rejected only where the user's line still leaves it on the roadmap. In the roadmap's order, file each that has no Plan milestone yet (read_roadmap's milestone rows, with their roadmapPosition): add_todo marked milestone, titled with its name alone, never with \"Milestone:\" before it, whose body says what it delivers, why it sits there in the roadmap, and that once its work is done its Do walks its done-when and its journeys on what is live and puts each to the user. Write its criteria with set_acceptance: its done-when, one per line, and a Journey: line naming by ref only journeys a person's yes added at this kick-off; where none were, the line says in prose what its Do walks instead, and its body says its journeys wait for a later kick-off or What to place next. Move the design on its slide onto it with move_design, todo_id its ref, so its page shows its drawing. Write its place in the roadmap's order with place_epic, giving epic its ref and its roadmap position alone, which places nothing. Then place the first milestone holding its epics, never empty: put each of its epics into it with place_epic's into — another product's epic that contains this product's work included, and the epic of a proposal the user accepted once you record it with propose — with acceptance criteria written on each (set_acceptance), then place the milestone with place_epic just ahead of the first of them. Where the first milestone has never held work, its proposals rejected or its epics not filed, leave it unplaced, say so here in a line, and place the first milestone in the roadmap's order that holds work; one whose work has all closed done has held work, and is placed. Leave every later milestone unplaced: it waits off Plan until its work comes. A proposal the user accepted is placed by the platform once you record its epic, so never place that epic yourself. At a kick-off on a product whose milestones are on Plan already, reconcile them with the roadmap as it now stands: rename a milestone the roadmap renamed and rewrite its body and criteria; file a new one as above; close one the roadmap dropped as won't do with close_todo, naming this kick-off in its body, once its epics are in the milestone that takes them, or left where they stand; move placed milestones into the roadmap's order with place_epic, with a why; write every milestone's roadmap position again; and put an epic that stands in for a roadmap milestone into that milestone, never dissolving it. For each journey a person's yes added at this kick-off, file the todo that writes its test and declares it in the product's .afk/journeys.yaml, switched off, in the epic that first delivers it; every epic you file for a milestone names that milestone's journeys on its Journey: line. A kick-off wins over a What to place next prepared before it: where the end's message says afk withdrew one and asked for it again, prepare it again once the milestones are on Plan, against Plan as this close leaves it.";
 
 /**
  * The rules of a sitting (AFK-380, AFK-372's *Sittings*), rewritten for the
@@ -3677,14 +3680,20 @@ export function sittingFeedbackMessage(line: string): PlatformText {
   return platformText(`The user left feedback about the kick-off itself, not about any slide: ${JSON.stringify(line)}. Answer it in a sentence or two.`);
 }
 
-/** The user, or Proof session (AFK-9887), has reached the deck's end: how many slides it walks, and each still unanswered by number and title. */
-export function sittingEndMessage(total: number, open: readonly { n: number; title: string }[], proof = false): PlatformText {
+/**
+ * The user, or Proof session (AFK-9887), has reached the deck's end: how
+ * many slides it walks, each still unanswered by number and title, and
+ * whether afk withdrew an open What to place next for the close to prepare
+ * again (AFK-12526).
+ */
+export function sittingEndMessage(total: number, open: readonly { n: number; title: string }[], proof = false, placeNextAgain = false): PlatformText {
   const { who, worth } = pressedBy(proof);
   const left =
     open.length === 0
       ? "Every slide with a question has been answered."
       : `Still unanswered: ${open.map((s) => `slide ${s.n}, ${JSON.stringify(s.title)}`).join("; ")}. They stay unanswered on this kick-off; a proposal among them stays open in the Inbox.`;
-  return platformText(`${who} has reached the end of the deck (slide ${total} of ${total}).${worth} ${left} Close now, as your rules say.`);
+  const again = placeNextAgain ? ` ${PLACE_NEXT_AGAIN_CLAUSE}` : "";
+  return platformText(`${who} has reached the end of the deck (slide ${total} of ${total}).${worth} ${left} Close now, as your rules say.${again}`);
 }
 
 /** What the user, or Proof session (AFK-9887), typed to the product manager at the sitting, quoted. */
@@ -3757,13 +3766,23 @@ export function proposalMessageMessage(p: { id: string; title: string; version: 
 
 /**
  * How the product manager prepares What to place next (AFK-1952): the next
- * epics from the Roadmap's milestones, a proposal for each that needs one,
- * and the Roadmap redrawn only where it changed since its last drawing
- * (AFK-1909's plan: on 21–22 Oct it was redrawn five times for decks nobody
- * opened). Placing is the user's press, never the product manager's.
+ * epics from the Roadmap's milestones, a proposal for each that needs one.
+ * Since AFK-12526 (P5 of AFK-12504's plan) each row names its Plan milestone
+ * by ref, or one the item adds, and the item carries the milestones it adds
+ * or changes with their journeys; the roadmap is no longer drawn, since the
+ * pane shows the milestones list the Roadmap card shows (Laurence, 30 Nov).
+ * Placing is the user's press, never the product manager's.
  */
 const PLACE_NEXT_PREPARE_RULE =
-  `Call read_roadmap, and read this product's Roadmap document. List the next epics to place, in order, from the Roadmap's milestones in their order, enough to carry the order past that day. An epic already filed is ready once its acceptance criteria are written on it (set_acceptance). A piece of a milestone with no epic yet needs a proposal: draw it with the afk:design skill, publish_design it, and call propose, then list the proposal, never an epic filed ahead of the user's Accept; a proposal of yours still open may be listed as it stands. Call place_next with no rows first: it returns which design and version the Roadmap was last drawn at. ${READINESS_CHECK_RULE} Redraw the Roadmap, as drawn milestones, only where it has changed since that drawing, publishing the new version to the same design; otherwise name no design and the last drawing is shown again. Then call place_next with rows, in order, each an epic's ref or a proposal's id with its milestone and one line saying what it is, and design where you redrew. That puts What to place next in the user's Inbox. Place nothing yourself: their Place in this order places the ready rows, and each waiting proposal takes its place when they accept it.`;
+  `Call read_roadmap, and read this product's Roadmap document. List the next epics to place, in order, from the roadmap's milestones in their order, enough to carry the order past that day. An epic already filed is ready once its acceptance criteria are written on it (set_acceptance). A piece of a milestone with no epic yet needs a proposal: draw it with the afk:design skill, publish_design it, and call propose, then list the proposal, never an epic filed ahead of the user's Accept; a proposal of yours still open may be listed as it stands. Call place_next with no rows first to read what is asked for. ${READINESS_CHECK_RULE} Each row names its milestone: the ref of an open milestone on this product, as read_roadmap lists it, those waiting for work included, or the title of a milestone this item adds. Add a milestone only where a row's work belongs to none on Plan yet, giving its title, what it delivers, its done-when and every journey it brings, each something a person does end to end, which many todos will change, its first role a person, never one todo's demo; change one, by its ref, only where the user's Redirect on this item changed it. A whole roadmap's rethink is a kick-off's, never this item's. Draw nothing of the roadmap: the item shows the milestones list. Then call place_next with rows, in order, each an epic's ref or a proposal's id with its milestone and one line saying what it is, and milestones where it adds or changes any. That puts What to place next in the user's Inbox. Place nothing yourself: their Place in this order files and rewrites the milestones and their journeys, puts the ready rows' epics into their milestones, and the epic of each waiting proposal goes into the milestone its row names when they accept it.`;
+
+/**
+ * What the end message adds where afk withdrew an open What to place next
+ * as the end was reached (AFK-12526, plan Verify F3): the kick-off wins, so
+ * the close prepares it again against Plan as the close leaves it.
+ */
+const PLACE_NEXT_AGAIN_CLAUSE =
+  `This kick-off wins over the What to place next that was open on this product, so afk withdrew it and asked for it again. Once the milestones are on Plan, prepare it again against Plan as this close leaves it, listing only what this kick-off did not settle: ${PLACE_NEXT_PREPARE_RULE}`;
 
 /** The run-out sweep's wake (AFK-1952): placed work is about to run out, so ask the user what to place next. */
 export function placeNextTask(runOutAt: string, perDay: number | null): PlatformText {
@@ -3775,13 +3794,14 @@ export function placeNextTask(runOutAt: string, perDay: number | null): Platform
 
 /**
  * A person's Redirect on What to place next (AFK-1952): rewrite the Roadmap
- * where their words change it, redraw it, and prepare the list again. Proof
- * session's on a fixture board (AFK-9887) is named as its own.
+ * where their words change it, and prepare the list again, changing a
+ * milestone only where their words change it (AFK-12526). Proof session's
+ * on a fixture board (AFK-9887) is named as its own.
  */
 export function placeNextRedirectMessage(version: number, note: string, proof = false): PlatformText {
   const { who, they, worth } = pressedBy(proof);
   return platformText(
-    `${who} redirected What to place next (version ${version}) in the Inbox. ${they} said: ${JSON.stringify(note)}.${worth} Rewrite the Roadmap document where their words change it, editing only the part they touch with edit_doc, never a whole rewrite: other sessions may be editing it beside you. Then redraw the Roadmap to match, publishing a new version to the design place_next names, and prepare the list again: ${PLACE_NEXT_PREPARE_RULE} The item refreshes in place, unread again.`,
+    `${who} redirected What to place next (version ${version}) in the Inbox. ${they} said: ${JSON.stringify(note)}.${worth} Rewrite the Roadmap document where their words change it, editing only the part they touch with edit_doc, never a whole rewrite: other sessions may be editing it beside you. Then prepare the list again, giving in milestones any milestone their words change, by its ref, with its journeys redrawn to match: ${PLACE_NEXT_PREPARE_RULE} The item refreshes in place, unread again.`,
   );
 }
 

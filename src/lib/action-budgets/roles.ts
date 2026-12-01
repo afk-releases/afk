@@ -91,13 +91,14 @@ async function placeNext(b: Board) {
   // An open member, so it has a row on the Roadmap to place.
   await setTodoEpic(BY_PLATFORM, (await createTodo(pid, `Member of listed next ${b.step}`, BY_HUMAN, "An epic's open member.")).id, epic.id);
   const waits = await createProposal({ productId: pid, title: `Waits ${b.step}`, line: "Its line.", points: [], designId: await design(b), version: 1, sessionId: null });
+  // Both rows name a milestone the item adds, with a journey (AFK-12526), so Place in this order files it, adds the journey and puts the epic into it.
+  const added = { todoId: null, ref: null, title: `The first ${b.step}`, delivers: "What it delivers.", doneWhen: ["It is live."], journeys: [{ title: `A person does it ${b.step}`, roles: ["Member"], why: "It matters." }], roadmapPosition: 1 };
   const prepared = await preparePlaceNext(at!.id, {
     rows: [
-      { epicId: epic.id, proposalId: null, milestone: "The first", line: "An epic to place." },
-      { epicId: null, proposalId: waits.id, milestone: "The first", line: "The proposal's work." },
+      { epicId: epic.id, proposalId: null, milestone: added.title, milestoneId: null, addsMilestone: true, line: "An epic to place." },
+      { epicId: null, proposalId: waits.id, milestone: added.title, milestoneId: null, addsMilestone: true, line: "The proposal's work." },
     ],
-    designId: b.kept.design,
-    designVersion: 1,
+    milestones: [added],
     runOutAt: null,
     perDay: null,
     sessionId: null,
@@ -172,7 +173,7 @@ export const ROLE_ACTIONS: Record<string, ActionBudget> = {
       return { params: { id: pid }, body: { pass: "ux" }, headers: person(b) };
     },
   },
-  // Place in this order: places the listed epic and settles the list.
+  // Place in this order: files the milestone it adds with its journey, puts the listed epic into it, places it, and settles the list.
   "POST /api/products/[id]/place-next/[placeNextId]/answer#placed": {
     arrange: async (b) => {
       const { pid, id } = await placeNext(b);

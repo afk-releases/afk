@@ -1,4 +1,5 @@
 import { listOpenPlaceNextsIn, getPlaceNext } from "../store/bound/place-next";
+import { placedThen } from "../place-next-words";
 import { listOpenProposalsIn, getProposal } from "../store/bound/proposals";
 import { boardFormat } from "../board-calendar";
 import { placeNextRedrawing, proposalAsksWhy } from "../domain/activity";
@@ -93,15 +94,16 @@ function placeNextItem(p: PlaceNext, product: { id: string; name: string }): Inb
   };
 }
 
-/** How a What to place next was settled, as History says it: what was placed, what waits on its proposal, and the redirects before it. */
-export function placeNextSettled(p: Pick<PlaceNext, "state" | "settledAt" | "settledBy" | "settledNote" | "placed" | "waiting" | "redirects">): InboxSettled {
+/**
+ * How a What to place next was settled, as History says it: *Placed by
+ * {name} at {moment}*, then what was placed, the milestones added or
+ * changed and the journeys added (AFK-12526), what waits on its proposal,
+ * and the redirects before it.
+ */
+export function placeNextSettled(p: Pick<PlaceNext, "state" | "settledAt" | "settledBy" | "settledNote" | "placed" | "waiting" | "redirects" | "applied">): InboxSettled {
   const by = p.settledBy ?? undefined;
   const redirected = p.redirects.length === 0 ? "" : p.redirects.length === 1 ? ", after your redirect" : `, after ${p.redirects.length} redirects`;
-  if (p.state === "placed") {
-    const placed = p.placed.length > 0 ? `: ${p.placed.join(", ")}` : ": nothing new, all of it already placed or waiting";
-    const waiting = p.waiting.length === 0 ? "" : `; ${p.waiting.length} ${p.waiting.length === 1 ? "is" : "are"} placed once you accept ${p.waiting.length === 1 ? "the proposal" : "the proposals"}`;
-    return { how: "Placed in this order", ...(by ? { by } : {}), at: p.settledAt, then: `${placed}${waiting}${redirected}` };
-  }
+  if (p.state === "placed") return { how: "Placed", ...(by ? { by } : {}), at: p.settledAt, then: `${placedThen(p.placed, p.applied ?? null, p.waiting.length)}${redirected}` };
   if (p.state === "withdrawn") return { how: "Withdrawn by the product manager", at: p.settledAt, then: p.settledNote ? `: ${p.settledNote}` : "" };
   return { how: "No longer open", at: null, then: "" };
 }

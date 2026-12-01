@@ -4917,15 +4917,55 @@
         "": [
           "What to place next (AFK-1952): the list the user places from, in their Inbox, when this product's placed work is about to run out — the roadmap slide and the reminder in one. ",
           "The platform wakes you for it; you never send one unasked. ",
-          "With no rows, it returns the current state: whether one is asked for (preparing) or open, the run-out, the rows as they are now (ready, placed, or waiting on a proposal), any Redirect the user gave and on which version, and lastDrawing, the design and version the Roadmap was last drawn at. ",
-          "With rows, it prepares it, or refreshes it after a Redirect, in place and unread again: rows are the next epics to place, in order, each with exactly one of epic (an epic's ref on this product's Roadmap, not placed yet, with its acceptance criteria written) or proposal (an open proposal's id, for work with no epic yet), and its milestone (the Roadmap milestone it falls under) and line (one sentence on what it is, for someone arriving cold). ",
-          "design is the Roadmap as drawn, its id or a design: link, only where you redrew it because the Roadmap changed since lastDrawing: name none and the last drawing is shown again. ",
-          "The platform puts each proposal row at its place, so the epic from an accepted proposal lands there among the neighbouring rows. ",
+          "With no rows, it returns the current state: whether one is asked for (preparing) or open, the run-out, the rows as they are now (ready, placed, or waiting on a proposal) with the milestone each names, the milestones it adds or changes, and any Redirect the user gave and on which version. ",
+          "With rows, it prepares it, or refreshes it after a Redirect, in place and unread again: rows are the next epics to place, in order, each with exactly one of epic (an epic's ref on this product, not placed yet, with its acceptance criteria written) or proposal (an open proposal's id, for work with no epic yet), its milestone, and line (one sentence on what it is, for someone arriving cold). ",
+          "A row's milestone is the ref of an open milestone on this product (read_roadmap lists them, those waiting for work included), or the title of one this item adds; anything else is refused. ",
+          "milestones are the milestones it adds or changes: each with title (its name alone), delivers (what it delivers and why it sits there in the roadmap), done_when (its criteria, one each), journeys (every journey it brings, as add_slide's roadmap slide takes them) and roadmap_position where it has one. ",
+          "Add only a milestone the rows name; change one, giving its ref, only after the user redirected this item and their words change it; a whole roadmap's rethink is a kick-off's. ",
+          "The user's Place in this order applies them as stored: it files each added milestone, rewrites each changed one, adds and rewrites their journeys, and puts each ready row's epic into the milestone it names, placing a milestone waiting for work just ahead of where its first epic would have gone. ",
+          "The platform puts each proposal row at its place, so the epic from an accepted proposal goes into the milestone its row names, among the neighbouring rows. ",
           "withdraw, a line giving the reason, takes back one asked for or open that no longer applies. ",
+          "It takes no design: the roadmap is not drawn. ",
           "You place nothing: Place in this order is the user's press, and Redirect reaches you as a message."
         ],
+        "$.rows[].milestone": [
+          "The ref of an open milestone on this product, or the title of one this item adds in milestones"
+        ],
+        "$.milestones": [
+          "The milestones this item adds, or changes by ref"
+        ],
+        "$.milestones[].ref": [
+          "An open milestone of this product that it changes, by ref; omit for one it adds"
+        ],
+        "$.milestones[].title": [
+          "The milestone's name alone, never with \"Milestone:\" before it"
+        ],
+        "$.milestones[].delivers": [
+          "What it delivers and why it sits where it does in the roadmap, for someone arriving cold"
+        ],
+        "$.milestones[].done_when": [
+          "Its done-when, one criterion each, checkable on what is live"
+        ],
+        "$.milestones[].journeys": [
+          "Every journey it brings, new or an existing one by ref, as a roadmap slide takes them"
+        ],
+        "$.milestones[].journeys[].ref": [
+          "An existing journey of this product, by ref; omit for a new one"
+        ],
+        "$.milestones[].journeys[].title": [
+          "What a person does, end to end: a new journey's, or an existing one's new title"
+        ],
+        "$.milestones[].journeys[].roles": [
+          "Who does it, a person first, by short name such as Manager or Guest"
+        ],
+        "$.milestones[].journeys[].why": [
+          "One line on why it matters to them"
+        ],
+        "$.milestones[].roadmap_position": [
+          "Its place in the roadmap's order, 1 first"
+        ],
         "$.design": [
-          "The Roadmap as drawn, where you redrew it: its id or a design: link"
+          "Taken no more: the roadmap is not drawn, and What to place next shows the milestones list"
         ],
         "$.withdraw": [
           "Why one asked for or open no longer applies"

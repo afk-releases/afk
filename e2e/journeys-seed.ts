@@ -201,9 +201,38 @@ function designShell(folder: string, title: string, line: string): string {
   );
 }
 
-/** The one row a scripted What to place next lists: an open proposal, read where its id is not to hand. */
-const PLACE_NEXT_MILESTONE = "Milestone 1: the fixture opens to the public";
+/** The scripted kick-off's roadmap slide: its one milestone, as the slide titles it. */
+const KICK_OFF_MILESTONE = "Milestone 1: the fixture opens to the public";
+
+/**
+ * The milestone the scripted kick-off's What to place next adds (AFK-12526):
+ * before the close, no Plan milestone exists for its row to name by ref, so
+ * the item adds the kick-off's own, titled as the close will file it. The
+ * close withdraws that item, since a kick-off wins over it.
+ */
+const KICK_OFF_PLACE_NEXT_MILESTONE = {
+  title: "The fixture opens to the public",
+  delivers: "The fixture's launch, as one milestone: its status page lists what is left before it opens.",
+  done_when: ["The fixture's status page lists what is left before it opens to the public."],
+};
 const PLACE_NEXT_LINE = "The proposal drawn for the first milestone, waiting on its Accept.";
+
+/**
+ * The milestone a scripted What to place next adds after the kick-off
+ * (AFK-12526), with one journey, and how it changes the kick-off's milestone
+ * once Proof session has redirected it, for L1's step 7.
+ */
+const PLACE_NEXT_ADDED = {
+  title: "The fixture takes its first visitors",
+  delivers: "Second, after the fixture opens: a visitor books a first visit with nobody's help.",
+  done_when: ["A visitor books a first visit on the fixture."],
+  journeys: [{ title: "A visitor books a first visit", roles: ["Visitor"], why: "The fixture fills without a phone call." }],
+  roadmap_position: 2,
+};
+const PLACE_NEXT_CHANGED = {
+  delivers: "Changed on Proof session's redirect: the launch checks come first, then the status page.",
+  done_when: ["Each launch check shows as done or still open on the status page."],
+};
 
 /** The journeys the scripted kick-off's milestone brings (AFK-12525): a person's yes to its slide adds them. */
 const KICK_OFF_JOURNEYS = [
@@ -247,7 +276,7 @@ const KICK_OFF_STEPS: unknown[] = [
     tool: "add_slide",
     input: {
       kind: "roadmap",
-      title: PLACE_NEXT_MILESTONE,
+      title: KICK_OFF_MILESTONE,
       line: "The fixture's launch, as one milestone.",
       points: ["Its first feature is the proposal on the next slide."],
       design: "{{step:2:design}}",
@@ -257,29 +286,64 @@ const KICK_OFF_STEPS: unknown[] = [
   { tool: "add_slide", input: { kind: "proposal", proposal: "{{step:5:proposal}}" } },
   { tool: "add_slide", input: { kind: "note", title: "Nothing changes yet", line: "Nothing is placed or changed until the kick-off is finished.", points: ["Answer each slide on the stage."] } },
   { tool: "order_deck", input: { slides: ["{{step:6:id}}", "{{step:7:id}}", "{{step:8:id}}", "{{step:9:id}}"] } },
-  { tool: "place_next", input: { rows: [{ proposal: "{{step:5:proposal}}", milestone: PLACE_NEXT_MILESTONE, line: PLACE_NEXT_LINE }] } },
+  {
+    tool: "place_next",
+    input: { rows: [{ proposal: "{{step:5:proposal}}", milestone: KICK_OFF_PLACE_NEXT_MILESTONE.title, line: PLACE_NEXT_LINE }], milestones: [KICK_OFF_PLACE_NEXT_MILESTONE] },
+  },
   { tool: "finish_assembly", input: {} },
   { rest: { state: "finished", line: "Scripted kick-off prepared" } },
 ];
 
 /**
- * What to place next prepared again after Proof session's Redirect
- * (AFK-11171), from the product's newest open proposal, read through
- * afk-tool since a later session holds no id. Keyed by words only Proof
- * session's Redirect carries (`placeNextRedirectMessage`), so a person's
- * Redirect, or one on any product without Proof session, runs none of it.
+ * What to place next prepared by the scripted product manager (AFK-12526),
+ * read through afk-tool since a later session holds no id: its one row the
+ * product's open proposal, or else an epic not placed yet, in a milestone
+ * the item adds with a journey. After Proof session's Redirect (`change`)
+ * it also changes the product's first Plan milestone, which only a
+ * Redirect lets it. At a close (`close`) it prepares only one the platform
+ * asked for again, having withdrawn the open one since the kick-off wins,
+ * and withdraws that where nothing is left to list.
  */
-const PLACE_NEXT_SHELL = [
-  "set -e",
-  'out=$(mktemp)',
-  "afk-tool read_proposal > \"$out\" <<'JSON'",
-  "{}",
-  "JSON",
-  `rows=$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).find((x)=>x.state==="open");if(!p)process.exit(1);console.log(JSON.stringify([{proposal:p.id,milestone:process.argv[2],line:process.argv[3]}]))' "$out" ${JSON.stringify(PLACE_NEXT_MILESTONE)} ${JSON.stringify(PLACE_NEXT_LINE)})`,
-  "afk-tool place_next <<JSON",
-  '{"rows":$rows}',
-  "JSON",
-].join("\n");
+function placeNextShell(mode: { change: boolean; close: boolean }): string {
+  const cfg = { ...mode, added: PLACE_NEXT_ADDED, changed: PLACE_NEXT_CHANGED, line: PLACE_NEXT_LINE, withdraw: "the kick-off settled everything there was to list" };
+  const script = [
+    'const fs=require("fs");const b=process.argv[1];const cfg=JSON.parse(process.argv[2]);',
+    'const read=(n)=>JSON.parse(fs.readFileSync(b+"."+n,"utf8")||"{}");',
+    'if(cfg.close&&read("now").state!=="preparing")process.exit(0);',
+    'const proposals=read("proposals");const p=(Array.isArray(proposals)?proposals:[]).find((x)=>x.state==="open");',
+    'const rows=read("roadmap").rows??[];',
+    'const e=rows.find((r)=>r.kind==="epic"&&r.state==="held");',
+    "const row=p?{proposal:p.id}:e?{epic:e.epic}:null;",
+    "if(!row){if(cfg.close){console.log(JSON.stringify({withdraw:cfg.withdraw}));process.exit(0);}process.exit(1);}",
+    'const m=rows.find((r)=>r.kind==="milestone");',
+    "const milestones=[cfg.added];",
+    "if(cfg.change&&m)milestones.push({ref:m.ref,title:m.title,...cfg.changed});",
+    "console.log(JSON.stringify({rows:[{...row,milestone:cfg.added.title,line:cfg.line}],milestones}));",
+  ].join("");
+  return [
+    "set -e",
+    'out=$(mktemp)',
+    ...["now:place_next", "proposals:read_proposal", "roadmap:read_roadmap"].flatMap((pair) => {
+      const [name, tool] = pair.split(":");
+      return [`afk-tool ${tool} > "$out.${name}" <<'JSON'`, "{}", "JSON"];
+    }),
+    `node -e '${script.replace(/'/g, "'\\''")}' "$out" '${JSON.stringify(cfg).replace(/'/g, "'\\''")}' > "$out.input"`,
+    '[ -s "$out.input" ] || exit 0',
+    'afk-tool place_next < "$out.input"',
+  ].join("\n");
+}
+
+/**
+ * What to place next prepared again after Proof session's Redirect
+ * (AFK-11171), adding a milestone with a journey and changing the kick-off's
+ * (AFK-12526). Keyed by words only Proof session's Redirect carries
+ * (`placeNextRedirectMessage`), so a person's Redirect, or one on any
+ * product without Proof session, runs none of it.
+ */
+const PLACE_NEXT_SHELL = placeNextShell({ change: true, close: false });
+
+/** The close's last step (AFK-12526): What to place next prepared again, where the end's withdrawal asked for it. */
+const PLACE_NEXT_AGAIN_SHELL = placeNextShell({ change: false, close: true });
 
 /**
  * Proof session's kick-off closed on a fixture board (AFK-12524), as the
@@ -388,6 +452,7 @@ export const PRODUCT_MANAGER_SCRIPTS: Record<string, unknown[]> = {
   "contains:(no person, and not the user), has reached the end of the deck": [
     { say: "Scripted product manager: the kick-off's close, its milestone put on Plan." },
     { shell: CLOSE_SHELL },
+    { shell: PLACE_NEXT_AGAIN_SHELL },
     { rest: { state: "finished", line: "Scripted kick-off closed" } },
   ],
   "contains:pressed Hold a kick-off on this product, so where the task below says the user asked for it": KICK_OFF_STEPS,

@@ -7,7 +7,6 @@ export const placeNextsArea = makePlaceNexts(connection.db);
 export const {
   getPlaceNext,
   currentPlaceNext,
-  lastDrawnPlaceNext,
   hasPlacedPlaceNext,
   listOpenPlaceNextsIn,
   placeNextsListing,
@@ -16,4 +15,5 @@ export const {
   preparePlaceNext,
   redirectPlaceNext,
   settlePlaceNext,
+  recordPlaced,
 } = placeNextsArea;

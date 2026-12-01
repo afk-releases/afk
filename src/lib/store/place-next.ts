@@ -1,13 +1,14 @@
 import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
-import type { PlaceNext, PlaceNextRedirect, PlaceNextRow, PlaceNextState } from "../domain/activity";
+import type { PlaceNext, PlaceNextApplied, PlaceNextMilestone, PlaceNextRedirect, PlaceNextRow, PlaceNextState } from "../domain/activity";
 import type { Actor } from "../domain/jobs";
 
 /**
  * What to place next (AFK-1952, P3 of AFK-1909's plan): one record per
  * run-out. The sweep asks for it (`requestPlaceNext`, 'preparing'), the
  * product manager's list opens it (`preparePlaceNext`), and a person's Place
- * in this order settles it (`settlePlaceNext`). A Redirect is written on it
+ * in this order settles it (`settlePlaceNext`), then records what it
+ * applied (`recordPlaced`, AFK-12526). A Redirect is written on it
  * and keeps it open until the product manager prepares it again. At most one
  * is preparing or open per product (`idx_place_nexts_one_open`). A row is
  * never deleted: History reads the settled ones, and a placed one opens
@@ -24,11 +25,14 @@ interface PlaceNextRowDb {
   version: number;
   prepared_at: string | null;
   rows: string;
+  milestones: string | null;
+  applied: string | null;
   design_id: string | null;
   design_version: number | null;
   redirects: string;
   placed: string;
   waiting: string;
+  creator_session_id: string | null;
   created_at: string;
   updated_at: string;
   settled_at: string | null;
@@ -50,11 +54,14 @@ function placeNextOf(r: PlaceNextRowDb): PlaceNext {
     version: r.version,
     preparedAt: r.prepared_at,
     rows: JSON.parse(r.rows) as PlaceNextRow[],
+    milestones: r.milestones ? (JSON.parse(r.milestones) as PlaceNextMilestone[]) : [],
+    applied: r.applied ? (JSON.parse(r.applied) as PlaceNextApplied) : null,
     designId: r.design_id,
     designVersion: r.design_version,
     redirects: JSON.parse(r.redirects) as PlaceNextRedirect[],
     placed: JSON.parse(r.placed) as string[],
     waiting: JSON.parse(r.waiting) as string[],
+    creatorSessionId: r.creator_session_id ?? null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     settledAt: r.settled_at,
@@ -66,9 +73,6 @@ function placeNextOf(r: PlaceNextRowDb): PlaceNext {
 export function makePlaceNexts(db: PgDb) {
   const getStmt = db.prepare("SELECT * FROM place_nexts WHERE id = ?");
   const currentStmt = db.prepare("SELECT * FROM place_nexts WHERE product_id = ? AND state IN ('preparing','open')");
-  const lastDrawnStmt = db.prepare(
-    "SELECT * FROM place_nexts WHERE product_id = ? AND design_id IS NOT NULL ORDER BY COALESCE(prepared_at, created_at) DESC, rowid DESC LIMIT 1",
-  );
   const placedStmt = db.prepare("SELECT 1 FROM place_nexts WHERE product_id = ? AND state = 'placed' LIMIT 1");
   const insertStmt = db.prepare(
     `INSERT INTO place_nexts (id, product_id, run_out_at, per_day, requested_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
@@ -76,8 +80,11 @@ export function makePlaceNexts(db: PgDb) {
   const reaskStmt = db.prepare("UPDATE place_nexts SET requested_at = ?, run_out_at = COALESCE(?, run_out_at), per_day = COALESCE(?, per_day) WHERE id = ? AND state IN ('preparing','open')");
   const prepareStmt = db.prepare(
     `UPDATE place_nexts SET state = 'open', version = version + 1, prepared_at = ${NOW}, updated_at = ${NOW},
-        rows = ?, design_id = ?, design_version = ?, run_out_at = ?, per_day = ?, creator_session_id = COALESCE(creator_session_id, ?)
+        rows = ?, milestones = ?, design_id = NULL, design_version = NULL, run_out_at = ?, per_day = ?, creator_session_id = COALESCE(creator_session_id, ?)
       WHERE id = ? AND state IN ('preparing','open')`,
+  );
+  const recordStmt = db.prepare(
+    "UPDATE place_nexts SET placed = ?, waiting = ?, applied = ?, settled_note = ? WHERE id = ? AND state = 'placed'",
   );
   const redirectStmt = db.prepare("UPDATE place_nexts SET redirects = ? WHERE id = ? AND state = 'open'");
   const settleStmt = db.prepare(
@@ -93,12 +100,6 @@ export function makePlaceNexts(db: PgDb) {
   /** The product's one still preparing or open, if any: what the sweep and the product manager's tool ask after. */
   async function currentPlaceNext(productId: string): Promise<PlaceNext | null> {
     const row = (await currentStmt.get(productId)) as PlaceNextRowDb | undefined;
-    return row ? placeNextOf(row) : null;
-  }
-
-  /** The newest one that carried a drawing of the Roadmap: a fresh one shows it until the Roadmap changes. */
-  async function lastDrawnPlaceNext(productId: string): Promise<PlaceNext | null> {
-    const row = (await lastDrawnStmt.get(productId)) as PlaceNextRowDb | undefined;
     return row ? placeNextOf(row) : null;
   }
 
@@ -149,15 +150,18 @@ export function makePlaceNexts(db: PgDb) {
     return (await reaskStmt.run(at.toISOString(), runOutAt, perDay, id)).changes > 0;
   }
 
-  /** The product manager's list, in order, and its drawing: the item opens, or refreshes in place, unread again. */
+  /**
+   * The product manager's list, in order, and the milestones it adds or
+   * changes (AFK-12526): the item opens, or refreshes in place, unread
+   * again. A drawing an earlier version carried goes, since none is made now.
+   */
   async function preparePlaceNext(
     id: string,
-    input: { rows: PlaceNextRow[]; designId: string | null; designVersion: number | null; runOutAt: string | null; perDay: number | null; sessionId: string | null },
+    input: { rows: PlaceNextRow[]; milestones?: PlaceNextMilestone[]; runOutAt: string | null; perDay: number | null; sessionId: string | null },
   ): Promise<PlaceNext | null> {
     const changed = await prepareStmt.run(
       JSON.stringify(input.rows),
-      input.designId,
-      input.designVersion,
+      JSON.stringify(input.milestones ?? []),
       input.runOutAt,
       input.perDay,
       input.sessionId,
@@ -195,10 +199,30 @@ export function makePlaceNexts(db: PgDb) {
     return changed.changes > 0 ? getPlaceNext(id) : null;
   }
 
+  /**
+   * What a person's Place in this order did, written once it has settled the
+   * item (AFK-12526): the epics placed, the proposals left waiting, what it
+   * applied of the milestones and journeys, which names the milestone each
+   * added one became, so a proposal accepted later finds it. Null where the
+   * item is not placed.
+   */
+  async function recordPlaced(
+    id: string,
+    done: { placed: string[]; waiting: string[]; applied: PlaceNextApplied; note: string | null },
+  ): Promise<PlaceNext | null> {
+    const changed = await recordStmt.run(
+      JSON.stringify(done.placed),
+      JSON.stringify(done.waiting),
+      JSON.stringify(done.applied),
+      done.note,
+      id,
+    );
+    return changed.changes > 0 ? getPlaceNext(id) : null;
+  }
+
   return {
     getPlaceNext,
     currentPlaceNext,
-    lastDrawnPlaceNext,
     hasPlacedPlaceNext,
     listOpenPlaceNextsIn,
     placeNextsListing,
@@ -207,6 +231,7 @@ export function makePlaceNexts(db: PgDb) {
     preparePlaceNext,
     redirectPlaceNext,
     settlePlaceNext,
+    recordPlaced,
   };
 }
 

@@ -11,7 +11,6 @@ import { addSlideJourneys, journeysByRefs, journeysOfSlides } from "../store/bou
 import { carriesJourneys, citedYes } from "../slide-journeys";
 import { journeyRoles, journeyTitle, journeyWhy, type Journey } from "../domain/journeys";
 import { needsForTodos } from "../store/bound/needs";
-import { currentPlaceNext, lastDrawnPlaceNext, preparePlaceNext, settlePlaceNext } from "../store/bound/place-next";
 import { getProduct, getTodo, askReadiness, setTodoAcceptance, todosByIds } from "../store/bound/products";
 import { roadmapPositions, setRoadmapPosition } from "../store/bound/roadmap";
 import { getProposal, showProposalOnSlide, listProposals, openProposalForDesign, createProposal, addProposalVersion, addProposalMessage, withdrawProposal, setProposalPlace, setProposalArchitecture } from "../store/bound/proposals";
@@ -34,6 +33,9 @@ import { ADDABLE_SLIDE_KINDS, ADD_SLIDE_INPUT_KINDS, SLIDE_ANSWERS, SLIDE_LINE_M
 import { type Todo } from "../domain/todos";
 import type { PlaceNextRow } from "../domain/activity";
 import { guardedText, slidePoints, titleText } from "./catalogue";
+import { SLIDE_JOURNEY, slideJourneysOf } from "./slide-journey-input";
+import { PLACE_NEXT_DESIGN, PLACE_NEXT_MILESTONE, placeNextCall } from "./place-next-tool";
+import { PLACE_NEXT_ROW } from "./place-next-rows";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { voiceOf, withVoice } from "./voice";
 import { pinDesign } from "../design-cards";
@@ -301,51 +303,9 @@ async function recordInWords(
   return { ...answered, journeysAdded: journeys.added.map((j) => j.ref), journeysRewritten: journeys.rewritten.map((j) => j.ref) };
 }
 
-/**
- * One journey a roadmap slide brings, as `add_slide` takes it (AFK-12525):
- * new, with its title, roles and why, or an existing one by ref with any of
- * them it changes.
- */
-const SLIDE_JOURNEY = z.object({
-  ref: z.string().trim().min(1).optional().describe("An existing journey of this product, by ref; omit for a new one"),
-  title: titleText().optional().describe("What a person does, end to end: a new journey's, or an existing one's new title"),
-  roles: z
-    .array(z.string())
-    .min(1)
-    .optional()
-    .describe("Who does it, a person first, by short name such as Manager or Guest"),
-  why: z.string().min(1).optional().describe("One line on why it matters to them"),
-});
 
-/**
- * A roadmap slide's journeys as the slide stores them (AFK-12525): a new one
- * whole, and an existing one of this product, not retired, with what it
- * changes laid over it, marked changed where that differs. Each is checked
- * as `addJourney` and `updateJourney` would check it, so a person's yes
- * writes what the stage showed. Refused, naming the journey, otherwise.
- */
-async function slideJourneysOf(productId: string, given: z.infer<typeof SLIDE_JOURNEY>[]): Promise<SlideJourney[]> {
-  const known = await journeysByRefs(given.flatMap((j) => (j.ref ? [normalizeRef(j.ref)] : [])));
-  const seen = new Set<string>();
-  return given.map(function slideJourneyOf(j, i) {
-    const which = j.ref ? `journey ${j.ref}` : `journey ${i + 1}`;
-    const base = j.ref ? knownJourney(known.get(normalizeRef(j.ref)), productId, which, seen) : null;
-    if (!base && !givesEveryField(j)) throw new Error(`${which} is new, so it gives title, roles and why`);
-    const fields = slideJourneyFields(j, base, which);
-    if (!base) return fields;
-    return { ref: base.ref, ...fields, ...(differs(fields, base) ? { changed: true } : {}) };
-  });
-}
 
-/** Whether a new journey gives all three of its fields. */
-function givesEveryField(j: z.infer<typeof SLIDE_JOURNEY>): boolean {
-  return [j.title, j.roles, j.why].every((f) => f !== undefined);
-}
 
-/** Whether a slide's journey rewrites the journey it names. */
-function differs(fields: SlideJourney, base: Journey): boolean {
-  return [fields.title !== base.title, fields.why !== base.why, fields.roles.join("\n") !== base.roles.join("\n")].some(Boolean);
-}
 
 /** The journeys `add_slide` stores on the slide: a roadmap slide's alone, checked; null where it gives none. */
 async function slideBrings(productId: string, kind: string, journeys: z.infer<typeof SLIDE_JOURNEY>[] | undefined): Promise<SlideJourney[] | null> {
@@ -359,23 +319,7 @@ function bringsOnDeck(shown: DemoSlide | null, deck: DemoDeck): shown is DemoSli
   return shown?.deckId === deck.id ? carriesJourneys(shown) : false;
 }
 
-/** An existing journey a slide names by ref: this product's, not retired, and named once. Refused, naming it, otherwise. */
-function knownJourney(found: Journey | undefined, productId: string, which: string, seen: Set<string>): Journey {
-  if (!found || found.productId !== productId) throw new Error(`${which} is no journey of this product: list_journeys has their refs, and a new one gives no ref`);
-  if (found.state === "retired") throw new Error(`${which} is retired, and a person retired it: bring a new journey instead`);
-  if (seen.has(found.ref)) throw new Error(`${which} is given twice`);
-  seen.add(found.ref);
-  return found;
-}
 
-/** A slide journey's title, roles and why, each as the journeys store keeps it, laid over the journey it names. */
-function slideJourneyFields(j: z.infer<typeof SLIDE_JOURNEY>, base: Journey | null, which: string): SlideJourney {
-  try {
-    return { title: journeyTitle(j.title ?? base!.title), roles: journeyRoles(j.roles ?? base!.roles), why: journeyWhy(j.why ?? base!.why) };
-  } catch (e) {
-    throw new Error(`${which}: ${(e as Error).message}`);
-  }
-}
 
 /**
  * The product manager's own tools (AFK-344), beyond an exploration's: the
@@ -930,105 +874,14 @@ export function productManagerTools(productId: string, sessionId: string): Harne
     ),
     defTool(
       "place_next",
-      `What to place next (AFK-1952): the list the user places from, in their Inbox, when this product's placed work is about to run out — the roadmap slide and the reminder in one. The platform wakes you for it; you never send one unasked. With no rows, it returns the current state: whether one is asked for (preparing) or open, the run-out, the rows as they are now (ready, placed, or waiting on a proposal), any Redirect the user gave and on which version, and lastDrawing, the design and version the Roadmap was last drawn at. With rows, it prepares it, or refreshes it after a Redirect, in place and unread again: rows are the next epics to place, in order, each with exactly one of epic (an epic's ref on this product's Roadmap, not placed yet, with its acceptance criteria written) or proposal (an open proposal's id, for work with no epic yet), and its milestone (the Roadmap milestone it falls under) and line (one sentence on what it is, for someone arriving cold). design is the Roadmap as drawn, its id or a design: link, only where you redrew it because the Roadmap changed since lastDrawing: name none and the last drawing is shown again. The platform puts each proposal row at its place, so the epic from an accepted proposal lands there among the neighbouring rows. withdraw, a line giving the reason, takes back one asked for or open that no longer applies. You place nothing: Place in this order is the user's press, and Redirect reaches you as a message.`,
+      `What to place next (AFK-1952): the list the user places from, in their Inbox, when this product's placed work is about to run out — the roadmap slide and the reminder in one. The platform wakes you for it; you never send one unasked. With no rows, it returns the current state: whether one is asked for (preparing) or open, the run-out, the rows as they are now (ready, placed, or waiting on a proposal) with the milestone each names, the milestones it adds or changes, and any Redirect the user gave and on which version. With rows, it prepares it, or refreshes it after a Redirect, in place and unread again: rows are the next epics to place, in order, each with exactly one of epic (an epic's ref on this product, not placed yet, with its acceptance criteria written) or proposal (an open proposal's id, for work with no epic yet), its milestone, and line (one sentence on what it is, for someone arriving cold). A row's milestone is the ref of an open milestone on this product (read_roadmap lists them, those waiting for work included), or the title of one this item adds; anything else is refused. milestones are the milestones it adds or changes: each with title (its name alone), delivers (what it delivers and why it sits there in the roadmap), done_when (its criteria, one each), journeys (every journey it brings, as add_slide's roadmap slide takes them) and roadmap_position where it has one. Add only a milestone the rows name; change one, giving its ref, only after the user redirected this item and their words change it; a whole roadmap's rethink is a kick-off's. The user's Place in this order applies them as stored: it files each added milestone, rewrites each changed one, adds and rewrites their journeys, and puts each ready row's epic into the milestone it names, placing a milestone waiting for work just ahead of where its first epic would have gone. The platform puts each proposal row at its place, so the epic from an accepted proposal goes into the milestone its row names, among the neighbouring rows. withdraw, a line giving the reason, takes back one asked for or open that no longer applies. It takes no design: the roadmap is not drawn. You place nothing: Place in this order is the user's press, and Redirect reaches you as a message.`,
       {
-        rows: z
-          .array(
-            z.object({
-              epic: z.string().min(1).optional(),
-              proposal: z.string().min(1).optional(),
-              milestone: guardedText("milestone", SLIDE_TITLE_MAX),
-              line: guardedText("line", SLIDE_LINE_MAX),
-            }),
-          )
-          .min(1)
-          .max(10)
-          .optional(),
-        design: z.string().trim().min(1).optional().describe("The Roadmap as drawn, where you redrew it: its id or a design: link"),
+        rows: z.array(PLACE_NEXT_ROW).min(1).max(10).optional(),
+        milestones: z.array(PLACE_NEXT_MILESTONE).max(10).optional().describe("The milestones this item adds, or changes by ref"),
+        design: PLACE_NEXT_DESIGN,
         withdraw: z.string().trim().min(1).max(400).optional().describe("Why one asked for or open no longer applies"),
       },
-      async ({ rows, design, withdraw }) => {
-        const current = await currentPlaceNext(productId);
-        const last = await lastDrawnPlaceNext(productId);
-        const lastDrawing = last?.designId ? `design:${last.designId}@${last.designVersion}` : null;
-        const orders = await readOrders();
-        const order = orders.byProduct.get(productId);
-        if (!rows && !withdraw) {
-          if (design) throw new Error("design comes with rows: name the rows the drawing goes with");
-          if (!current) return JSON.stringify({ state: "none", lastDrawing });
-          return JSON.stringify({
-            id: current.id,
-            state: current.state,
-            version: current.version,
-            runOutAt: current.runOutAt,
-            redirects: current.redirects.map((r) => ({ version: r.version, said: r.note, at: r.at })),
-            rows: (await placeNextRows(current, order)).map((r) => ({
-              position: r.position,
-              ...(r.epic ? { epic: r.epic.ref, title: r.epic.title } : {}),
-              ...(r.proposal ? { proposal: r.proposal.id, title: r.proposal.title, proposalState: r.proposal.state } : {}),
-              milestone: r.milestone,
-              line: r.line,
-              status: r.status,
-            })),
-            lastDrawing,
-          });
-        }
-        if (!current) {
-          throw new Error("no What to place next is asked for on this product: the platform asks for one when placed work is about to run out, and a Redirect on one has you prepare it again");
-        }
-        if (withdraw) {
-          if (rows || design) throw new Error("withdraw takes nothing else");
-          await settlePlaceNext(current.id, "withdrawn", { note: withdraw });
-          return JSON.stringify({ id: current.id, state: "withdrawn" });
-        }
-        const list: PlaceNextRow[] = [];
-        const seen = new Set<string>();
-        for (const row of rows!) {
-          if (!!row.epic === !!row.proposal) throw new Error("each row names exactly one of epic or proposal");
-          if (row.epic) {
-            const e = await getEpic(row.epic);
-            if (!e) throw new Error(`no epic ${row.epic}`);
-            const r = order?.rows.find((x) => x.key === epicKey(e.id));
-            if (!r) throw new Error(`${e.ref} has no open work on this product, so there is nothing of it to place here`);
-            if (r.state === "placed") throw new Error(`${e.ref} is already placed: list only what is to place next`);
-            if (r.state === "iced") throw new Error(`the user iced ${e.ref}: thawing it is theirs`);
-            if (seen.has(e.id)) throw new Error(`${e.ref} is listed twice`);
-            seen.add(e.id);
-            list.push({ epicId: e.id, proposalId: null, milestone: row.milestone, line: row.line });
-          } else {
-            const p = await getProposal(row.proposal!);
-            if (!p || p.productId !== productId) throw new Error(`no proposal ${row.proposal} on this product`);
-            if (p.state === "rejected" || p.state === "withdrawn") throw new Error(`proposal ${p.id} is ${p.state}: it takes no place`);
-            if (seen.has(p.id)) throw new Error(`proposal ${p.id} is listed twice`);
-            seen.add(p.id);
-            list.push({ epicId: null, proposalId: p.id, milestone: row.milestone, line: row.line });
-          }
-        }
-        let drawing = { designId: last?.designId ?? null, designVersion: last?.designVersion ?? null };
-        if (design) {
-          const pinned = await pinDesign(design, sessionId);
-          await takeDesign(pinned.id, "draw the Roadmap yourself and publish it, then name it here");
-          drawing = { designId: pinned.id, designVersion: pinned.version };
-        }
-        const runOut = order ? await runOutOf(order, orders) : null;
-        const prepared = await preparePlaceNext(current.id, {
-          rows: list,
-          ...drawing,
-          runOutAt: runOut?.at ?? current.runOutAt,
-          perDay: runOut?.perDay ?? current.perDay,
-          sessionId,
-        });
-        if (!prepared) throw new Error("it was settled while you prepared it");
-        // Each proposal's place in the order (AFK-1951's place_position): after what is placed now, at its row.
-        const placedNow = order?.rows.filter((r) => r.state === "placed").length ?? 0;
-        for (const [i, row] of list.entries()) if (row.proposalId) await setProposalPlace(row.proposalId, placedNow + i + 1);
-        return JSON.stringify({
-          id: prepared.id,
-          version: prepared.version,
-          inbox: `place_next:${prepared.id}`,
-          drawing: prepared.designId ? `design:${prepared.designId}@${prepared.designVersion}` : null,
-        });
-      },
+      async (args) => await placeNextCall(productId, sessionId, args),
     ),
   ];
 }

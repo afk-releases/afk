@@ -1549,14 +1549,15 @@ describe("route budgets: the board grows", () => {
       await addProposalVersion(proposal.id, v, [`What changed in ${v}.`]);
     }
     const asked = (await requestPlaceNext(p.id, null, null))!;
+    // A Plan milestone a row names, beside one it adds, so its pane reads the roadmap's list (AFK-12526).
+    const listedMilestone = await createTodo(p.id, "The first", BY_HUMAN);
+    await setMilestone(BY_PLATFORM, listedMilestone.id, true);
     const placeNext = (await preparePlaceNext(asked.id, {
       rows: [
-        { epicId: null, proposalId: proposal.id, milestone: "The first", line: "The proposal's work." },
-        { epicId: (await createEpic({ productId: p.id, title: "Listed next" })).id, proposalId: null, milestone: "The first", line: "An epic to place." },
+        { epicId: null, proposalId: proposal.id, milestone: "The second", milestoneId: null, addsMilestone: true, line: "The proposal's work." },
+        { epicId: (await createEpic({ productId: p.id, title: "Listed next" })).id, proposalId: null, milestone: "The first", milestoneId: listedMilestone.id, line: "An epic to place." },
       ],
-      designId: design.id,
-      designVersion: 3,
-      runOutAt: null,
+      milestones: [{ todoId: null, ref: null, title: "The second", delivers: "What it delivers.", doneWhen: ["It is live."], journeys: [{ title: "A person does it", roles: ["Member"], why: "It matters." }], roadmapPosition: 2 }], runOutAt: null,
       perDay: null,
       sessionId: null,
     }))!.id;

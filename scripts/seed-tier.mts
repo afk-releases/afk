@@ -2588,21 +2588,26 @@ const STAND_IN_INBOX = 12;
   );
   await store.setSessionStatus(drew.id, "ended");
   const next = await store.createEpic({ productId: platformStandIn.id, title: "The stand-in's next milestone", label: "Next", creatorSessionId: drew.id });
-  const { design: drawn } = await store.publishDesign({
-    owner: { productId: platformStandIn.id },
-    manifest: { title: "The stand-in's Roadmap, as drawn", boards: [{ file: "milestones.html", title: "Milestone by milestone", frame: "desk" as const, w: 1440, h: 900 }], notes: [] },
-    files: [],
-    note: "Drawn",
-    sessionId: null,
-  });
+  // Its rows name a Plan milestone and one the item adds, with a journey (AFK-12526).
+  const onPlan = await store.createTodo(platformStandIn.id, "The stand-in reads its own board", BY_HUMAN, "The first milestone.");
+  await store.setMilestone(BY_PLATFORM, onPlan.id, true);
   const asked = await store.requestPlaceNext(platformStandIn.id, new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(), 150);
   await store.preparePlaceNext(asked!.id, {
     rows: [
-      { epicId: next.id, proposalId: null, milestone: "The stand-in's Roadmap", line: "The next milestone's work, filed and ready to place." },
-      { epicId: null, proposalId: proposal.id, milestone: "The stand-in's Roadmap", line: "Each row unfolds to show its todos." },
+      { epicId: next.id, proposalId: null, milestone: onPlan.title, milestoneId: onPlan.id, line: "The next milestone's work, filed and ready to place." },
+      { epicId: null, proposalId: proposal.id, milestone: "The stand-in unfolds its rows", milestoneId: null, addsMilestone: true, line: "Each row unfolds to show its todos." },
     ],
-    designId: drawn.id,
-    designVersion: 1,
+    milestones: [
+      {
+        todoId: null,
+        ref: null,
+        title: "The stand-in unfolds its rows",
+        delivers: "Second, after the stand-in reads its own board: each row unfolds to show its todos.",
+        doneWhen: ["A person unfolds a row and reads its todos."],
+        journeys: [{ title: "A person unfolds a row of the plan", roles: ["Admin"], why: "The todos behind a row are one press away." }],
+        roadmapPosition: 2,
+      },
+    ],
     runOutAt: asked!.runOutAt,
     perDay: 150,
     sessionId: null,

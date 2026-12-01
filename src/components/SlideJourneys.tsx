@@ -12,16 +12,18 @@ import RefChip from "./RefChip";
  * roadmap slide's points, the head *Journeys it brings* with the count, and
  * each journey's title, its ref as a linked chip where it has one, *New* or
  * *Changed* where it is either, then who does it and why. A milestone that
- * brings none says so, and where any it gains later comes from.
+ * brings none says so, and where any it gains later comes from. What to
+ * place next draws it under each milestone it adds or changes (AFK-12526),
+ * a level down, as `heading` says.
  */
-export default function SlideJourneys({ journeys }: { journeys: readonly SlideJourney[] }) {
+export default function SlideJourneys({ journeys, heading: Heading = "h3" }: { journeys: readonly SlideJourney[]; heading?: "h3" | "h4" }) {
   const head = useId();
   return (
     <section aria-labelledby={head} className="flex flex-col gap-1.5">
       <div className="flex items-baseline gap-2">
-        <h3 id={head} className="text-2xs uppercase tracking-wide text-muted-foreground">
+        <Heading id={head} className="text-2xs uppercase tracking-wide text-muted-foreground">
           Journeys it brings
-        </h3>
+        </Heading>
         {journeys.length > 0 && <span className="font-mono text-2xs text-muted-foreground">{journeys.length}</span>}
       </div>
       {journeys.length === 0 ? (

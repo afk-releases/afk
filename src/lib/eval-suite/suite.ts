@@ -87,6 +87,7 @@ import type { HarnessTool } from "../harness-tool";
 import { CASES, scaffoldScript, type EvalCase } from "./cases";
 import { kickOffCloseMocks, kickOffCloseWake } from "./kick-off-close";
 import { KICK_OFF_JOURNEYS_TOOLS, kickOffJourneysMocks, kickOffJourneysWake, toolsBeforeJourneys } from "./kick-off-journeys";
+import { PLACE_NEXT_CASE_TOOLS, placeNextCaseMocks, placeNextCaseWake, placeNextToolBefore } from "./place-next-prepare";
 import { FILED, FIX_AND_REWORD, FIXTURES, fixAndRewordFiling, JOURNEYS_LISTED, MADE_EPIC, RESPONDERS, WATCHED } from "./responders";
 import { AGENTS_FILE, BY_COMMAND_TAG, shellGrader, shellScaffold, type CommandRule } from "./by-command";
 import { KEY_ASKS, KEY_PERSONS_SETTINGS, KEY_ROWS } from "./key-asks";
@@ -1668,6 +1669,50 @@ async function kickOffJourneysFiles(evalCase: EvalCase, { seeded, tools }: CaseW
   ];
 }
 
+/** A product manager case's wake: a kick-off's preparation or sitting, its close, What to place next, a hand-on, or a Do's builds to group. */
+function productManagerWake(evalCase: EvalCase, seeded: Seeded, ref: string): string {
+  if (evalCase.kickOffJourneys) return kickOffJourneysWake(evalCase.kickOffJourneys);
+  if (evalCase.kickOffClose) return kickOffCloseWake();
+  if (evalCase.placeNextPrepare) return placeNextCaseWake();
+  return evalCase.handedOn ? handedOnWake(seeded) : groupTheBuilds(seeded, ref);
+}
+
+/** A product manager case's own files where it carries any: a kick-off's close, a milestone's journeys or What to place next, each with its control. */
+async function productManagerFiles(evalCase: EvalCase, world: CaseWorld, brief: string, docs: string): Promise<[string, string][]> {
+  if (evalCase.kickOffClose) return kickOffCloseFiles(evalCase, world.ref, brief, docs);
+  if (evalCase.kickOffJourneys) return await kickOffJourneysFiles(evalCase, world, brief, docs);
+  return evalCase.placeNextPrepare ? await placeNextFiles(evalCase, world, brief, docs) : [];
+}
+
+/**
+ * The What to place next case's own files (AFK-12526): the catalogue with
+ * `place_next` and the tools preparing it reaches for, its mocks, and its
+ * control on main's text beside it as `<dir>-on-mains-text`, woken with
+ * main's run-out task and served main's `place_next`, with the mocks as
+ * main's `place_next` answers.
+ */
+async function placeNextFiles(evalCase: EvalCase, { seeded, tools }: CaseWorld, brief: string, docs: string): Promise<[string, string][]> {
+  if (evalCase.byCommand) throw new Error(`${evalCase.dir} reads its own catalogue and mocks, and a command-mode twin reads only the shared harness mocks`);
+  const pmSeat = { productId: seeded.productId, sessionId: seeded.productManager.id, job: "product_manager", rolesOn: ["product_manager"] } as const;
+  const own = (await grantedTools("product-manager", pmSeat)).filter((t) => (PLACE_NEXT_CASE_TOOLS as readonly string[]).includes(t.name));
+  if (own.length !== PLACE_NEXT_CASE_TOOLS.length) throw new Error(`${evalCase.dir}: the product manager is no longer served every tool its case names`);
+  const catalogue = toolsList([...tools, ...own.filter((t) => !tools.some((s) => s.name === t.name))]);
+  const before = placeNextToolBefore();
+  const mains = JSON.parse(catalogue) as { tools: { name: string }[] };
+  const control = { ...evalCase, dir: `${evalCase.dir}${MAINS_TEXT_SUFFIX}`, tags: [...evalCase.tags, "control"], placeNextPrepare: undefined };
+  const mocks = (rules: "now" | "before") => Object.entries(placeNextCaseMocks(rules));
+  return [
+    [`${evalCase.dir}/mocks/harness/_tools.json`, catalogue],
+    [`${control.dir}/case.yaml`, caseYaml(control, placeNextCaseWake("before"), brief)],
+    [`${control.dir}/scaffold.sh`, scaffoldScript(control, seeded.refs[evalCase.todoKey]!)],
+    [`${control.dir}/mocks/harness/list_docs.md`, docs],
+    [`${control.dir}/mocks/harness/_tools.json`, `${JSON.stringify({ tools: mains.tools.map((t) => before.get(t.name) ?? t) }, null, 2)}\n`],
+    ...([[evalCase.dir, "now"], [control.dir, "before"]] as const).flatMap(([dir, rules]) =>
+      mocks(rules).map(([tool, { body, agent }]) => [`${dir}/mocks/harness/${tool}.md`, mockFile(body, false, agent)] as [string, string]),
+    ),
+  ];
+}
+
 /**
  * A case's control on main's text (AFK-11818), as `<dir>-on-mains-text`:
  * the same wake and research, briefed and woken with declared platforms
@@ -2431,7 +2476,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
             ? [evalCase.told ? userSays(evalCase.told) : fileWhatWeSettled(), await originBriefing(seeded, evalCase.productManagerOn)]
           : evalCase.kind === "product-manager"
             ? [
-                evalCase.kickOffJourneys ? kickOffJourneysWake(evalCase.kickOffJourneys) : evalCase.kickOffClose ? kickOffCloseWake() : evalCase.handedOn ? handedOnWake(seeded) : groupTheBuilds(seeded, ref),
+                productManagerWake(evalCase, seeded, ref),
                 await productManagerBriefing(seeded, served),
               ]
             : evalCase.kind === "unmanaged-role"
@@ -2555,10 +2600,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
         if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers add_todo from its own mock, and a command-mode twin reads only the shared harness mocks`);
         raw.set(`${evalCase.dir}/mocks/harness/add_todo.md`, mockFile(fixAndRewordFiling(), false, true));
       }
-      // A kick-off's close (AFK-12524): its own deck, proposals, Plan and filings, and its control on main's sitting rules beside it.
-      if (evalCase.kickOffClose) for (const [path, text] of kickOffCloseFiles(evalCase, ref, brief, raw.get(`${evalCase.dir}/mocks/harness/list_docs.md`)!)) raw.set(path, text);
-      // A milestone's journeys (AFK-12525): the product manager's kick-off tools, its own mocks, and its control on main's text beside it.
-      if (evalCase.kickOffJourneys) for (const [path, text] of await kickOffJourneysFiles(evalCase, { seeded, tools, served, ref }, brief, raw.get(`${evalCase.dir}/mocks/harness/list_docs.md`)!)) raw.set(path, text);
+      // A product manager case's own files, and its control on main's text beside it: a kick-off's close (AFK-12524), a milestone's journeys (AFK-12525), What to place next (AFK-12526).
+      for (const [path, text] of await productManagerFiles(evalCase, { seeded, tools, served, ref }, brief, raw.get(`${evalCase.dir}/mocks/harness/list_docs.md`)!)) raw.set(path, text);
       if (evalCase.byCommand) {
         const { note, control } = evalCase.byCommand;
         // A note's control beside it (AFK-7507): the same twin, its briefing without the note.

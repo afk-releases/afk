@@ -5,7 +5,7 @@ import { tickCount } from "./ask-ticks";
 import type { AccountProvider } from "./clients";
 import type { StoredCard } from "./cards";
 import type { ApproverGroup, GateState, InboxGuardrail, InboxHeld, InboxKind } from "./delivery-chains";
-import type { DemoCue } from "./demo-deck";
+import type { DemoCue, SlideJourney } from "./demo-deck";
 import type { DocMeta } from "./documents";
 import type { Actor, ReviewerRole, RoleScope, SessionJob } from "./jobs";
 import type { ConsultationAsk, Exploration, ExplorationPlace, ExplorationWake, JourneyVerifyRound, LaneReading, PairReading, PartReading, Relationship, RelationshipWrite, RestState, SessionAltitude, SessionRest, SessionStatus, SessionWake, StoredTodoMode, TodoSessionSummary } from "./sessions";
@@ -222,10 +222,57 @@ export type PlaceNextState = (typeof PLACE_NEXT_STATES)[number];
 export interface PlaceNextRow {
   epicId: string | null;
   proposalId: string | null;
-  /** The Roadmap milestone it belongs to. */
+  /**
+   * The milestone it belongs to: the Plan milestone's title as it stood when
+   * the row was prepared, or the title of one of the item's `milestones` that
+   * it adds. Free text on an item prepared before AFK-12526.
+   */
   milestone: string;
+  /** The open Plan milestone the row names, by its todo's id (AFK-12526); null or absent where it names one the item adds, or free text. */
+  milestoneId?: string | null;
+  /** Whether the row names a milestone the item adds, by its title (AFK-12526). */
+  addsMilestone?: boolean;
   /** One sentence saying what it is. */
   line: string;
+}
+
+/**
+ * A milestone What to place next adds, or changes by its ref (AFK-12526, P5
+ * of AFK-12504's plan): stored on the item as the product manager prepared
+ * it, and applied from there by a person's Place in this order alone.
+ */
+export interface PlaceNextMilestone {
+  /** The Plan milestone it changes, by its todo's id and ref; both null on one it adds. */
+  todoId: string | null;
+  ref: string | null;
+  title: string;
+  /** What it delivers, for someone arriving cold: the milestone's body. */
+  delivers: string;
+  /** Its done-when, one criterion a line: the milestone's criteria. */
+  doneWhen: string[];
+  /** The journeys it brings, in a roadmap slide's shape. */
+  journeys: SlideJourney[];
+  /** Its place in the roadmap's order, where the product manager gave one. */
+  roadmapPosition: number | null;
+}
+
+/** What Place in this order would leave out now (AFK-12526): added milestones whose title Plan holds, and new journeys whose title the product holds, each with the ref it holds. */
+export interface PlaceNextHeld {
+  milestones: { title: string; ref: string }[];
+  journeys: { title: string; ref: string }[];
+}
+
+/** What Place in this order did beyond placing (AFK-12526), for History and the product manager. */
+export interface PlaceNextApplied {
+  /** Each milestone it filed (`added`) or rewrote, by ref and title. */
+  milestones: { ref: string; title: string; added: boolean }[];
+  /** The journeys it added and rewrote, by ref. */
+  journeysAdded: string[];
+  journeysRewritten: string[];
+  /** What it left out, a line each: a milestone Plan already held under the title, a journey whose title the product held. */
+  leftOut: string[];
+  /** The Plan milestone each added one became, or the one Plan already held under its title, by todo id, keyed by the title its rows name. */
+  milestoneOf: Record<string, string>;
 }
 
 export interface PlaceNextRedirect {
@@ -248,7 +295,11 @@ export interface PlaceNext {
   version: number;
   preparedAt: string | null;
   rows: PlaceNextRow[];
-  /** The Roadmap as drawn, at the version shown; null where it has never been drawn. */
+  /** The milestones it adds or changes (AFK-12526); none on an item prepared before. */
+  milestones: PlaceNextMilestone[];
+  /** What Place in this order applied of them (AFK-12526); null until it is placed, and on one placed before. */
+  applied: PlaceNextApplied | null;
+  /** The roadmap as drawn, on an item prepared before AFK-12526 stopped the drawing; null on every other. */
   designId: string | null;
   designVersion: number | null;
   /** Oldest first. */
@@ -256,6 +307,8 @@ export interface PlaceNext {
   /** What Place in this order placed, by epic ref, and the proposals' titles it left to take their places on Accept. */
   placed: string[];
   waiting: string[];
+  /** The product manager session that first prepared it: what it adds is filed as that session's (AFK-12526). */
+  creatorSessionId: string | null;
   createdAt: string;
   /** When it was last prepared: the Inbox item is unread again from then. */
   updatedAt: string;

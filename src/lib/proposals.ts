@@ -17,7 +17,7 @@ import { proposalSettled } from "./inbox/proposals";
 import { placeEpic, PlaceRefused, type EpicSpot } from "./place";
 import { readOrders } from "./order-read";
 import { epicKey } from "./order";
-import { listedSpot } from "./place-next";
+import { intoItsMilestone, listedSpot } from "./place-next";
 import { keepForRole } from "./role-words";
 import { log } from "./log";
 import { architectProposalAnswerMessage, architectProposalMessageMessage, proposalAnswerMessage, proposalMessageMessage } from "./wakes";
@@ -308,13 +308,21 @@ async function restateHistory(proposal: Proposal): Promise<void> {
   await rewriteInboxStayRow(stay.id, JSON.stringify({ ...stay.row, settled: proposalSettled(proposal) }));
 }
 
+/** An accepted proposal's epic placed: into the milestone its listing names (AFK-12526), or as a row of its own. */
+async function placeAccepted(productId: string, epicId: string, spot: EpicSpot, milestoneId: string | null): Promise<{ placed: boolean; moved: boolean; needs: string[] }> {
+  if (!milestoneId) return await placeEpic(BY_PLATFORM, productId, epicId, spot, "the user accepted its proposal");
+  await intoItsMilestone(productId, epicId, milestoneId, spot);
+  return { placed: true, moved: false, needs: [] };
+}
+
 /**
  * The product manager's record of the epic an accepted proposal's build was
  * filed as, and its placing on the strength of the person's Accept, which is
  * the decision the deck's gate stood in for (AFK-1909's answer). It places
  * with `placeEpic`, so needs come along and an iced epic is refused, and the
  * row reads as the product manager's placing, so a person's drags keep
- * precedence.
+ * precedence. Where the What to place next listing it names a Plan
+ * milestone, the epic goes into that milestone instead (AFK-12526).
  */
 export async function recordProposalEpic(
   proposal: Proposal,
@@ -326,11 +334,12 @@ export async function recordProposalEpic(
   if (proposal.epicId && proposal.epicId !== epic.id) throw new Error(`proposal ${proposal.id} already led to another epic`);
   await setProposalEpic(proposal.id, epic.id);
   await restateHistory({ ...proposal, epicId: epic.id });
-  // Where a What to place next listed it, among its listed neighbours (AFK-1952); else its position.
-  const spot = (await listedSpot(proposal.productId, proposal.id)) ?? (await spotFor(proposal.productId, proposal.placePosition));
+  // Where a What to place next listed it, among its listed neighbours (AFK-1952), and into the milestone its row names (AFK-12526); else its position.
+  const listed = (await listedSpot(proposal.productId, proposal.id)) ?? { spot: await spotFor(proposal.productId, proposal.placePosition), milestoneId: null };
+  const spot = listed.spot;
   if (typeof spot === "object" && spot.before === epicKey(epic.id)) return { epic: epic.ref, placed: false, at: "before", needs: [] };
   try {
-    const result = await placeEpic(BY_PLATFORM, proposal.productId, epic.id, spot, "the user accepted its proposal");
+    const result = await placeAccepted(proposal.productId, epic.id, spot, listed.milestoneId);
     return { epic: epic.ref, placed: result.placed || result.moved, at: spot === "end" ? "end" : "before", needs: result.needs };
   } catch (e) {
     throw new Error(e instanceof PlaceRefused ? `${epic.ref} is recorded on the proposal but can't be placed: ${e.message}` : String(e));

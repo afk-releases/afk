@@ -112,6 +112,7 @@
   "src/lib/moved-files-words.ts": {"its":1},
   "src/lib/node-disk-words.ts": {"its":5},
   "src/lib/openbao-watch.ts": {"its":1},
+  "src/lib/place-next-words.ts": {"its":2,"reason":"AFK-12526: the line beside Place in this order word for word as the P5 line of AFK-12504's words table gives it (is added with its {n} journeys), its naming the added milestone's own journeys plainest"},
   "src/lib/pool-read.ts": {"its":1},
   "src/lib/pull-landing-words.ts": {"its":2},
   "src/lib/record-read.ts": {"its":2},

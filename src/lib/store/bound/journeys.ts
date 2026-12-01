@@ -14,6 +14,7 @@ export const {
   updateJourney,
   retireJourney,
   addSlideJourneys,
+  addPlaceNextJourneys,
   journeysAddedOnYes,
   journeysOfSlides,
   todosNamingJourneys,

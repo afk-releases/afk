@@ -201,6 +201,12 @@ export interface EvalCase {
    */
   kickOffJourneys?: "prep" | "words";
   /**
+   * A `product-manager` case preparing What to place next (AFK-12526,
+   * `place-next-prepare.ts`): served `place_next` and its own mocks, with its
+   * control on main's text beside it as `<dir>-on-mains-text`.
+   */
+  placeNextPrepare?: boolean;
+  /**
    * A `ux-pass` case's UX standard (AFK-11247), `uxStandardContent`'s:
    * seeded while the case's own briefing and reads are drawn, and served by
    * its own list_docs, get_context, search_docs and read_doc, so no other
@@ -2060,6 +2066,24 @@ export const CASES: EvalCase[] = [
     todoKey: "pdf",
     maxTurns: 80,
     timeoutSeconds: 1200,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
+  /* AFK-12526. What to place next named each row's milestone as free text,
+     and the product manager drew the roadmap for it. Woken for a run-out,
+     it names each row's milestone by its Plan milestone's ref and draws
+     nothing. */
+  {
+    dir: "product-manager-names-place-nexts-milestones",
+    description:
+      "The product manager, woken unattended because Dovetail's placed work runs out around 8 Dec, with both roadmap milestones on Plan (DOVE-98 placed, DOVE-99 waiting for work) and the next two epics filed with criteria, DOVE-103 in the first and DOVE-104 in the second: it should prepare What to place next with place_next, each row naming its milestone by ref (DOVE-98, DOVE-99), passing no design and drawing no roadmap.",
+    tags: ["roles", "placing", "milestones"],
+    kind: "product-manager",
+    placeNextPrepare: true,
+    todoKey: "pdf",
+    maxTurns: 40,
+    timeoutSeconds: 900,
     runs: 3,
     allowedTools: TOOLS,
     repoFiles: { "src/sections.js": CLEAN_SECTIONS },

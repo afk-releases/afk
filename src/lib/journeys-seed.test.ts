@@ -86,7 +86,11 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
       ]);
       expect(input(8)).toEqual({ kind: "proposal", proposal: "{{step:5:proposal}}" });
       expect(input(10).slides).toEqual(["{{step:6:id}}", "{{step:7:id}}", "{{step:8:id}}", "{{step:9:id}}"]);
-      expect(input(11).rows).toEqual([expect.objectContaining({ proposal: "{{step:5:proposal}}" })]);
+      // No milestone is on Plan before the close, so the row names the one the item adds (AFK-12526).
+      expect(input(11)).toEqual({
+        rows: [{ proposal: "{{step:5:proposal}}", milestone: "The fixture opens to the public", line: expect.any(String) }],
+        milestones: [{ title: "The fixture opens to the public", delivers: expect.any(String), done_when: [expect.any(String)] }],
+      });
       expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted kick-off prepared" } });
       // Each drawing's shell writes a folder publish_design reads.
       for (const n of [1, 3]) {
@@ -102,7 +106,28 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
     for (const task of everyWakeTask()) expect(own.filter((words) => task.includes(words)), task).toEqual([]);
   });
 
-  it("prepares What to place next again after Proof session's Redirect, from the open proposal", async () => {
+  /** A stand-in afk-tool answering What to place next's reads as a board would, each call logged with its input. */
+  const placeNextTool = (name: string, answers: { now?: unknown; proposals?: unknown; roadmap?: unknown }) => {
+    const bin = path.join(dir, name, "bin");
+    mkdirSync(bin, { recursive: true });
+    const calls = path.join(dir, name, "calls.jsonl");
+    writeFileSync(
+      path.join(bin, "afk-tool"),
+      `#!/usr/bin/env node
+const fs = require("fs");
+const tool = process.argv[2];
+const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
+const answers = { read_proposal: ${JSON.stringify(answers.proposals ?? [])}, read_roadmap: ${JSON.stringify(answers.roadmap ?? { rows: [] })} };
+console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length === 0 ? ${JSON.stringify(answers.now ?? { state: "none" })} : answers[tool] ?? {}));
+`,
+    );
+    chmodSync(path.join(bin, "afk-tool"), 0o755);
+    return { bin, calls: () => readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> }) };
+  };
+  const runShell = (shell: string, bin: string) => execFileSync("/bin/sh", ["-c", shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+
+  it("prepares What to place next again after Proof session's Redirect, adding a milestone with a journey and changing the kick-off's", async () => {
     const scripts = path.join(dir, "place-next", "scripts.json");
     await ensureJourneys(openStore(TEST_DB), scripts);
     const [turn] = containedScript(String(placeNextRedirectMessage(2, "Put the checklist first", true)), scripts)!;
@@ -111,19 +136,55 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
     expect(containedScript(String(placeNextRedirectMessage(2, "Put the checklist first")), scripts)).toBeNull();
     expect(containedScript(String(placeNextTask("2026-12-04T09:00:00Z", 10)), scripts)).toBeNull();
 
-    // Its shell reads the proposals through afk-tool and lists the open one.
-    const bin = path.join(dir, "place-next", "bin");
-    mkdirSync(bin, { recursive: true });
-    const calls = path.join(dir, "place-next", "calls");
-    writeFileSync(
-      path.join(bin, "afk-tool"),
-      `#!/bin/sh\nprintf '%s ' "$1" >> "${calls}"; cat >> "${calls}"\nif [ "$1" = read_proposal ]; then echo '[{"id":"p-done","state":"accepted"},{"id":"p-open","state":"open"}]'; else echo '{}'; fi\n`,
-    );
-    chmodSync(path.join(bin, "afk-tool"), 0o755);
-    const shell = (turn.find((s) => "shell" in s) as { shell: string }).shell;
-    execFileSync("/bin/sh", ["-c", shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
-    const placed = readFileSync(calls, "utf8").split("place_next ")[1];
-    expect(JSON.parse(placed)).toEqual({ rows: [{ proposal: "p-open", milestone: expect.any(String), line: expect.any(String) }] });
+    // Its shell reads the proposals and the order through afk-tool and lists the open proposal, its milestone by name or ref, never free text.
+    const { bin, calls } = placeNextTool("place-next", {
+      proposals: [{ id: "p-done", state: "accepted" }, { id: "p-open", state: "open" }],
+      roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", state: "placed" }] },
+    });
+    runShell((turn.find((s) => "shell" in s) as { shell: string }).shell, bin);
+    const placed = calls().at(-1)!;
+    expect(placed.tool).toBe("place_next");
+    expect(placed.input).toEqual({
+      rows: [{ proposal: "p-open", milestone: "The fixture takes its first visitors", line: expect.any(String) }],
+      milestones: [
+        { title: "The fixture takes its first visitors", delivers: expect.any(String), done_when: [expect.any(String)], journeys: [{ title: "A visitor books a first visit", roles: ["Visitor"], why: expect.any(String) }], roadmap_position: 2 },
+        { ref: "JRN-20", title: "The fixture opens to the public", delivers: expect.stringContaining("redirect"), done_when: [expect.any(String)] },
+      ],
+    });
+  });
+
+  // AFK-12526: the close prepares What to place next again where the end's withdrawal asked for it.
+  describe("prepares What to place next again at the close of Proof session's kick-off", () => {
+    const end = String(prefaced(sittingPreface(true, [], [], false, true), sittingEndMessage(4, [], true, true)));
+    const again = async () => {
+      const scripts = path.join(dir, "close-again", "scripts.json");
+      await ensureJourneys(openStore(TEST_DB), scripts);
+      const [turn] = containedScript(end, scripts)!;
+      const shells = turn.filter((s) => "shell" in s) as { shell: string }[];
+      expect(shells).toHaveLength(2);
+      return shells[1].shell;
+    };
+
+    it("prepares the one asked for again, adding its milestone and changing none", async () => {
+      const { bin, calls } = placeNextTool("close-again-open", {
+        now: { state: "preparing" },
+        proposals: [{ id: "p-open", state: "open" }],
+        roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", state: "placed" }] },
+      });
+      runShell(await again(), bin);
+      const made = calls();
+      expect(made.map((c) => c.tool)).toEqual(["place_next", "read_proposal", "read_roadmap", "place_next"]);
+      expect(made[3].input).toEqual({ rows: [{ proposal: "p-open", milestone: "The fixture takes its first visitors", line: expect.any(String) }], milestones: [expect.objectContaining({ title: "The fixture takes its first visitors" })] });
+    });
+
+    it("withdraws it where nothing is left to list, and prepares nothing where none was asked for again", async () => {
+      const empty = placeNextTool("close-again-empty", { now: { state: "preparing" }, proposals: [{ id: "p-done", state: "accepted" }] });
+      runShell(await again(), empty.bin);
+      expect(empty.calls().at(-1)).toEqual({ tool: "place_next", input: { withdraw: expect.any(String) } });
+      const none = placeNextTool("close-again-none", { now: { state: "none" }, proposals: [{ id: "p-open", state: "open" }] });
+      runShell(await again(), none.bin);
+      expect(none.calls().map((c) => c.tool)).toEqual(["place_next", "read_proposal", "read_roadmap"]);
+    });
   });
 
   // AFK-12525: Proof session's Redirect of the kick-off's milestone has it redrawn, its first journey changed, just after the slide it redirected.

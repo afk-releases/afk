@@ -14,7 +14,7 @@ import RefChip from "./RefChip";
  * on a phone*): one row a milestone, in the roadmap's order, with Plan's
  * Flag, its ref and title opening it, where it stands, Plan's bar of its
  * todos and its journeys. The Roadmap card shows it, and What to place
- * next's roadmap section is to (AFK-12526). Below `lg` where it stands moves
+ * next's roadmap section too (AFK-12526). Below `lg` where it stands moves
  * under its title.
  */
 export default function RoadmapMilestones({ milestones }: { milestones: readonly RoadmapMilestone[] }) {

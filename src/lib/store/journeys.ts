@@ -207,6 +207,35 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
     })();
   }
 
+  /**
+   * The journeys a milestone on What to place next brings, on a person's
+   * Place in this order (AFK-12526): read from the item as the product
+   * manager prepared it, and written by the same writer as a slide's, each
+   * new one added by `creator`, the session that prepared it, and each
+   * changed one rewritten. Each written records the item and the person's
+   * yes. Once: the caller has already settled the item, so a second press
+   * reaches none of this.
+   */
+  function addPlaceNextJourneys(
+    { placeNextId, productId, creator }: { placeNextId: string; productId: string; creator: string | null },
+    given: { ref?: string; title: string; roles: string[]; why: string; changed?: boolean }[],
+    by: { id: string; name: string } | null,
+  ): Promise<{ added: Journey[]; rewritten: Journey[] }> {
+    return db.transaction(async () => {
+      const out = await writeSlideJourneys(given, productId, creator);
+      const ids = [...out.added, ...out.rewritten].map((j) => j.id);
+      if (ids.length > 0) {
+        await db
+          .prepare(
+            `UPDATE journeys SET place_next_id = ?, yes_person_id = ?, yes_person_name = ?, yes_event_seq = NULL, yes_at = statement_timestamp()
+              WHERE id IN (SELECT value FROM json_array_elements_text(?::json) AS value)`,
+          )
+          .run(placeNextId, by?.id ?? null, by?.name ?? null, JSON.stringify(ids));
+      }
+      return out;
+    })();
+  }
+
   /** A slide's journeys written: each new one added by `creator`, each changed one of the product, not retired, rewritten. */
   async function writeSlideJourneys(
     given: { ref?: string; title: string; roles: string[]; why: string; changed?: boolean }[],
@@ -510,7 +539,7 @@ export function makeJourneys(db: PgDb, identity: Identity, products: Pick<Produc
     return rows.map((r) => ({ journeyId: r.journey_id, version: r.version, recording: r.recording, at: iso(r.accepted_at), personId: r.person_id, personName: r.person_name }));
   }
 
-  return { getJourney, journeysByRefs, journeysOnProduct, addJourney, updateJourney, retireJourney, addSlideJourneys, journeysAddedOnYes, journeysOfSlides, todosNamingJourneys, onActivityNaming, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, recorderTodoByLine, recordingFixesUnmarked, criteriaOfTodos, carriedStamp, acceptancesOf, carriedAcceptancesOf };
+  return { getJourney, journeysByRefs, journeysOnProduct, addJourney, updateJourney, retireJourney, addSlideJourneys, addPlaceNextJourneys, journeysAddedOnYes, journeysOfSlides, todosNamingJourneys, onActivityNaming, recordingFixTodos, replayFixTodos, repoRecordingFixTodo, recorderTodoByLine, recordingFixesUnmarked, criteriaOfTodos, carriedStamp, acceptancesOf, carriedAcceptancesOf };
 }
 
 export type Journeys = ReturnType<typeof makeJourneys>;

@@ -38,7 +38,7 @@ describe("What to place next asked on a hub's fixture board (AFK-11171)", () => 
 
       // The next boot keeps it, preparing or open.
       expect(await ensureFixturePlaceNext(store, now)).toMatch(/is preparing, so it is kept/);
-      await store.preparePlaceNext(asked.id, { rows: [], designId: null, designVersion: null, runOutAt: asked.runOutAt, perDay: null, sessionId: null });
+      await store.preparePlaceNext(asked.id, { rows: [], runOutAt: asked.runOutAt, perDay: null, sessionId: null });
       expect(await ensureFixturePlaceNext(store, now)).toMatch(/is open, so it is kept/);
       expect((await store.currentPlaceNext(fixture.id))!.id).toBe(asked.id);
 

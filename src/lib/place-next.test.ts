@@ -3,14 +3,18 @@ import { roadmapReachedUser } from "@/lib/store/bound/decks";
 import { publishDesign } from "@/lib/store/bound/designs";
 import { createEpic, setTodoEpic } from "@/lib/store/bound/epics";
 import { currentPlaceNext, getPlaceNext, preparePlaceNext, requestPlaceNext } from "@/lib/store/bound/place-next";
-import { createProduct, setProductRole } from "@/lib/store/bound/products";
+import { createProduct, getTodo, listTodosForProduct, setProductRole } from "@/lib/store/bound/products";
 import { createProposal, getProposal } from "@/lib/store/bound/proposals";
 import { createTodo } from "@/lib/store/bound/todo-writes";
-import { PLACE_NEXT_WARNING_DAYS, type PlaceNextRow } from "@/lib/domain/activity";
+import { PLACE_NEXT_WARNING_DAYS, type PlaceNextMilestone, type PlaceNextRow } from "@/lib/domain/activity";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { PERSON_HEADER } from "@/lib/sign-in";
 import { readOrders } from "@/lib/order-read";
-import { epicKey } from "@/lib/order";
+import { epicKey, milestoneKey } from "@/lib/order";
+import { addJourney, journeysOnProduct } from "@/lib/store/bound/journeys";
+import { needsOf } from "@/lib/store/bound/needs";
+import { roadmapPositions, setMilestone } from "@/lib/store/bound/roadmap";
+import { connection } from "@/lib/store/bound/connection";
 import { placeEpic } from "@/lib/place";
 import { recordProposalEpic } from "@/lib/proposals";
 import { roleWakes } from "@/lib/role-wakes";
@@ -102,7 +106,7 @@ async function prepared(rows: (productId: string) => Promise<PlaceNextRow[]>) {
   await placeEpic(BY_PLATFORM, p.id, first.id, "end");
   const asked = (await requestPlaceNext(p.id, new Date(NOW.getTime() + 5 * DAY).toISOString(), 150))!;
   const list = await rows(p.id);
-  const open = (await preparePlaceNext(asked.id, { rows: list, designId: null, designVersion: null, runOutAt: asked.runOutAt, perDay: 150, sessionId: null }))!;
+  const open = (await preparePlaceNext(asked.id, { rows: list, runOutAt: asked.runOutAt, perDay: 150, sessionId: null }))!;
   return { p, first, open };
 }
 
@@ -240,7 +244,7 @@ describe("What to place next in the Inbox", () => {
     expect((await readInbox()).items.some((i) => i.key === `place_next:${open.id}`)).toBe(false);
     // The same version redirected again is a 409; prepared again, it is back.
     expect((await answer(req({ outcome: "redirected", note: "Again" }, "loopback"), params(p.id, open.id))).status).toBe(409);
-    await preparePlaceNext(open.id, { rows: open.rows, designId: null, designVersion: null, runOutAt: open.runOutAt, perDay: 150, sessionId: null });
+    await preparePlaceNext(open.id, { rows: open.rows, runOutAt: open.runOutAt, perDay: 150, sessionId: null });
     expect((await readInbox()).items.find((i) => i.key === `place_next:${open.id}`)?.placeNext?.version).toBe(2);
   });
 
@@ -319,7 +323,186 @@ describe("What to place next in the Inbox", () => {
     await answer(req({ outcome: "placed" }, "loopback"), params(p.id, open.id));
     const at = new Date().toISOString();
     const [row] = await settledRows([{ key: `place_next:${open.id}`, arrivedAt: at, openedAt: null, goneAt: at } as never]);
-    expect(row.settled).toMatchObject({ how: "Placed in this order" });
-    expect(row.settled!.then).toMatch(/^: [A-Z]+-\d+; 1 is placed once you accept the proposal$/);
+    expect(row.settled).toMatchObject({ how: "Placed" });
+    expect(row.settled!.then).toMatch(/^: [A-Z]+-\d+ placed; 1 is placed once you accept the proposal$/);
+  });
+});
+
+/** What each of these journeys records of the yes that wrote it: the item and the person. */
+async function rawJourneyYes(refs: string[]) {
+  const rows = (await connection.db
+    .prepare("SELECT ref, place_next_id, yes_person_name FROM journeys WHERE ref IN (SELECT value FROM json_array_elements_text(?::json) AS value)")
+    .all(JSON.stringify(refs))) as { ref: string; place_next_id: string; yes_person_name: string }[];
+  return refs.map((ref) => rows.find((r) => r.ref === ref));
+}
+
+/** An open milestone on the product, waiting for work. */
+async function milestone(productId: string, title: string) {
+  const m = await createTodo(productId, title, BY_HUMAN, "What it delivers.");
+  await setMilestone(BY_PLATFORM, m.id, true);
+  return m;
+}
+
+const ADDED: PlaceNextMilestone = {
+  todoId: null,
+  ref: null,
+  title: "Venues sell passes",
+  delivers: "Second, after Sign-in: a venue sets its prices and sells a pass alone.",
+  doneWhen: ["A venue sells a pass with nobody's help.", "A guest buys one."],
+  journeys: [
+    { title: "A venue owner sets prices", roles: ["Venue owner"], why: "A pass is how most venues sell." },
+    { title: "A guest buys a pass", roles: ["Guest", "Venue owner"], why: "It fills a class." },
+  ],
+  roadmapPosition: 2,
+};
+
+describe("Place in this order with the milestones it adds or changes (AFK-12526)", () => {
+  const placedKeys = async (productId: string) => (await readOrders()).byProduct.get(productId)!.rows.filter((r) => r.state === "placed").map((r) => r.key);
+  const milestoneOf = async (productId: string, title: string) => (await listTodosForProduct(productId)).find((t) => t.title === title && t.milestoneAt !== null);
+
+  it("files the added milestone, rewrites the changed one, adds and rewrites their journeys, and puts each ready epic into its milestone, placing each just ahead of the next", async () => {
+    listen();
+    const { signInPerson } = await import("@/lib/store/bound/people");
+    const sam = await signInPerson({ issuer: "test", subject: `sam-${Math.random()}`, name: "Sam Okafor" });
+    let refs = { a: "", b: "", signIn: "", door: "", kept: "", changed: "" };
+    let ids = { a: "", b: "", signIn: "", door: "" };
+    const { p, first, open } = await prepared(async (id) => {
+      const a = await epic(id, "Ready A");
+      const b = await epic(id, "Ready B");
+      const signIn = await milestone(id, "Sign-in");
+      const door = await milestone(id, "Payments at the door");
+      const kept = await addJourney({ productId: id, title: "A walk-in pays at the desk", roles: ["Front desk"], why: "No second till." });
+      const changed = await addJourney({ productId: id, title: "A guest pays at the door", roles: ["Guest"], why: "Cash." });
+      refs = { a: a.ref, b: b.ref, signIn: signIn.ref, door: door.ref, kept: kept.ref, changed: changed.ref };
+      ids = { a: a.id, b: b.id, signIn: signIn.id, door: door.id };
+      return [
+        { epicId: a.id, proposalId: null, milestone: "Sign-in", milestoneId: signIn.id, addsMilestone: false, line: "A." },
+        { epicId: b.id, proposalId: null, milestone: ADDED.title, milestoneId: null, addsMilestone: true, line: "B." },
+      ];
+    });
+    const changedDoor: PlaceNextMilestone = {
+      todoId: ids.door,
+      ref: refs.door,
+      title: "Card payments at the desk",
+      delivers: "Passes move out, so this is card payments at the desk alone.",
+      doneWhen: ["A walk-in pays by card."],
+      journeys: [
+        { ref: refs.kept, title: "A walk-in pays at the desk", roles: ["Front desk"], why: "No second till." },
+        { ref: refs.changed, title: "A guest pays at the door by card", roles: ["Guest"], why: "No cash.", changed: true },
+      ],
+      roadmapPosition: 3,
+    };
+    await preparePlaceNext(open.id, { rows: open.rows, milestones: [ADDED, changedDoor], runOutAt: open.runOutAt, perDay: 150, sessionId: "pm-session" });
+
+    expect((await answer(req({ outcome: "placed" }, `person:${sam.id}`), params(p.id, open.id))).status).toBe(200);
+    const filed = (await milestoneOf(p.id, ADDED.title))!;
+    expect((await getTodo(filed.id))!.body).toBe(`${ADDED.delivers}\n\nAdded from What to place next on Sam Okafor's Place in this order. Once its work is done, its Do walks its done-when and its journeys on what is live and puts each to the person.`);
+    const journeys = await journeysOnProduct(p.id);
+    const added = journeys.filter((j) => ADDED.journeys.some((g) => g.title === j.title));
+    expect(added.map((j) => [j.title, j.state, j.creatorSessionId])).toEqual([
+      ["A venue owner sets prices", "being_built", "pm-session"],
+      ["A guest buys a pass", "being_built", "pm-session"],
+    ]);
+    expect((await getTodo(filed.id))!.acceptance).toBe(`1. A venue sells a pass with nobody's help.\n2. A guest buys one.\nJourney: ${added.map((j) => j.ref).join(", ")}`);
+    expect((await roadmapPositions(p.id)).get(filed.id)).toBe(2);
+    // The changed one: its title, criteria naming every journey its part names, and a dated line on what it now delivers.
+    const door = (await getTodo(ids.door))!;
+    expect({ title: door.title, acceptance: door.acceptance, dated: door.body.includes("on Sam Okafor's Place in this order: Passes move out, so this is card payments at the desk alone.") }).toEqual({
+      title: "Card payments at the desk",
+      acceptance: `1. A walk-in pays by card.\nJourney: ${refs.kept}, ${refs.changed}`,
+      dated: true,
+    });
+    expect(journeys.find((j) => j.ref === refs.changed)!.title).toBe("A guest pays at the door by card");
+    // Each journey written records the item and the person's yes.
+    const { getJourney } = await import("@/lib/store/bound/journeys");
+    expect(await rawJourneyYes([...added.map((j) => j.ref), refs.changed])).toEqual([...added.map((j) => j.ref), refs.changed].map((ref) => ({ ref, place_next_id: open.id, yes_person_name: "Sam Okafor" })));
+    expect((await getJourney(refs.kept))!.title).toBe("A walk-in pays at the desk");
+    // Each epic in its milestone, each milestone placed just ahead of the next listed one, the first after what was placed.
+    expect(await placedKeys(p.id)).toEqual([epicKey(first.id), milestoneKey(ids.signIn), milestoneKey(filed.id)]);
+    const settled = (await getPlaceNext(open.id))!;
+    expect(settled).toMatchObject({
+      state: "placed",
+      placed: [refs.a, refs.b],
+      applied: {
+        milestones: [{ ref: filed.ref, title: ADDED.title, added: true }, { ref: refs.door, title: "Card payments at the desk", added: false }],
+        journeysAdded: added.map((j) => j.ref),
+        journeysRewritten: [refs.changed],
+        leftOut: [],
+        milestoneOf: { [ADDED.title]: filed.id },
+      },
+    });
+    // History says what was placed, added and changed.
+    const at = new Date().toISOString();
+    const [row] = await settledRows([{ key: `place_next:${open.id}`, arrivedAt: at, openedAt: null, goneAt: at } as never]);
+    expect(row.settled).toMatchObject({ how: "Placed", by: { name: "Sam Okafor" } });
+    expect(row.settled!.then).toBe(`: ${refs.a} and ${refs.b} placed, ${ADDED.title} and Card payments at the desk added or changed, 2 journeys added`);
+    // Settled once: a second press files nothing again.
+    expect((await answer(req({ outcome: "placed" }, `person:${sam.id}`), params(p.id, open.id))).status).toBe(409);
+    expect((await listTodosForProduct(p.id)).filter((t) => t.title === ADDED.title)).toHaveLength(1);
+    expect((await journeysOnProduct(p.id)).length).toBe(journeys.length);
+  });
+
+  it("leaves out an added milestone Plan now holds under its title and a journey whose title the product holds, with a line, and files no second one", async () => {
+    listen();
+    let b = { id: "", ref: "" };
+    const { p, open } = await prepared(async (id) => {
+      b = await epic(id, "Ready B");
+      return [{ epicId: b.id, proposalId: null, milestone: ADDED.title, milestoneId: null, addsMilestone: true, line: "B." }];
+    });
+    const other: PlaceNextMilestone = { ...ADDED, title: "Instructors run their day", journeys: [{ title: "An instructor checks in", roles: ["Instructor"], why: "The register." }] };
+    await preparePlaceNext(open.id, {
+      rows: [...open.rows, { epicId: (await epic(p.id, "Ready C")).id, proposalId: null, milestone: other.title, milestoneId: null, addsMilestone: true, line: "C." }],
+      milestones: [ADDED, other],
+      runOutAt: open.runOutAt,
+      perDay: 150,
+      sessionId: null,
+    });
+    // A kick-off filed one of the same title meanwhile, and a journey of the other's title.
+    const held = await milestone(p.id, "venues sell passes");
+    const heldJourney = await addJourney({ productId: p.id, title: "An instructor checks in", roles: ["Instructor"], why: "Held." });
+    const pane = (await (await read(new Request("http://afk.test/x"), params(p.id, open.id))).json()) as { held: unknown };
+    expect(pane.held).toEqual({ milestones: [{ title: ADDED.title, ref: held.ref }], journeys: [{ title: "An instructor checks in", ref: heldJourney.ref }] });
+
+    expect((await answer(req({ outcome: "placed" }, "loopback"), params(p.id, open.id))).status).toBe(200);
+    expect((await listTodosForProduct(p.id)).filter((t) => t.milestoneAt !== null && /venues sell passes/i.test(t.title))).toHaveLength(1);
+    expect((await journeysOnProduct(p.id)).filter((j) => j.title === "An instructor checks in")).toHaveLength(1);
+    const settled = (await getPlaceNext(open.id))!;
+    expect(settled.applied!.leftOut).toEqual([
+      `The milestone "${ADDED.title}" is on Plan already as ${held.ref}, so it is not added again, and its work goes into ${held.ref}.`,
+      `The journey "An instructor checks in" is on Journeys already as ${heldJourney.ref}, so it is named, not added again.`,
+    ]);
+    const instructors = (await milestoneOf(p.id, other.title))!;
+    expect((await getTodo(instructors.id))!.acceptance).toContain(`Journey: ${heldJourney.ref}`);
+    // B's epic went into the one Plan held, which joined Plan.
+    expect(await placedKeys(p.id)).toContain(milestoneKey(held.id));
+    expect((await needsOf(held.id)).needs.length).toBeGreaterThan(0);
+  });
+
+  it("puts the epic of a proposal accepted later into the milestone its row names", async () => {
+    listen();
+    let waiting = "";
+    const { p, open } = await prepared(async (id) => {
+      waiting = (await proposal(id, "Account")).id;
+      return [{ epicId: null, proposalId: waiting, milestone: ADDED.title, milestoneId: null, addsMilestone: true, line: "The account page." }];
+    });
+    await preparePlaceNext(open.id, { rows: open.rows, milestones: [ADDED], runOutAt: open.runOutAt, perDay: 150, sessionId: null });
+    expect((await answer(req({ outcome: "placed" }, "loopback"), params(p.id, open.id))).status).toBe(200);
+    const filed = (await milestoneOf(p.id, ADDED.title))!;
+    // Added, it waits for work off Plan until the proposal's epic comes.
+    expect(await placedKeys(p.id)).not.toContain(milestoneKey(filed.id));
+    expect((await answerProposal(req({ outcome: "accepted" }, "loopback"), { params: Promise.resolve({ id: p.id, proposalId: waiting }) })).status).toBe(200);
+    const account = await epic(p.id, "Account");
+    expect(await recordProposalEpic((await getProposal(waiting))!, account.ref)).toMatchObject({ placed: true });
+    expect(await placedKeys(p.id)).toContain(milestoneKey(filed.id));
+    expect((await needsOf(filed.id)).needs.map((n) => n.ref)).toEqual((await listTodosForProduct(p.id)).filter((t) => t.epicId === account.id).map((t) => t.ref));
+  });
+
+  it("stays refused to a session's token", async () => {
+    listen();
+    const { p, open } = await prepared(async (id) => [{ epicId: (await epic(id, "Next")).id, proposalId: null, milestone: ADDED.title, milestoneId: null, addsMilestone: true, line: "N." }]);
+    await preparePlaceNext(open.id, { rows: open.rows, milestones: [ADDED], runOutAt: open.runOutAt, perDay: 150, sessionId: null });
+    expect((await answer(req({ outcome: "placed" }, "runner:s1"), params(p.id, open.id))).status).toBe(403);
+    expect(await milestoneOf(p.id, ADDED.title)).toBeUndefined();
+    expect((await getPlaceNext(open.id))!.state).toBe("open");
   });
 });

@@ -66,7 +66,7 @@ describe("lastUserAnswerAt", () => {
   it("counts a What to place next redirected, and one placed", async () => {
     const { store, product } = await board();
     const asked = (await store.requestPlaceNext(product.id, null, null))!;
-    const open = (await store.preparePlaceNext(asked.id, { rows: [], designId: null, designVersion: null, runOutAt: null, perDay: null, sessionId: null }))!;
+    const open = (await store.preparePlaceNext(asked.id, { rows: [], runOutAt: null, perDay: null, sessionId: null }))!;
     expect(await store.lastUserAnswerAt(product.id)).toBeNull();
     const redirected = (await store.redirectPlaceNext(open.id, "Bookings first", { id: "person-1", name: "Sam" }))!;
     expect(await store.lastUserAnswerAt(product.id)).toBe(new Date(redirected.redirects[0].at).toISOString());

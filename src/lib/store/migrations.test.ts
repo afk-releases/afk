@@ -744,6 +744,43 @@ describe("a roadmap slide's journeys, and the yes that added each journey (AFK-1
   });
 });
 
+describe("What to place next's milestones, what its press applied, and the item on a journey (AFK-12526)", () => {
+  const STEP = 20261201143410;
+  it("adds them as nullable columns, leaving the rows the release before wrote as they were", async () => {
+    const driver = await pgliteDriver();
+    await runPgMigrations(driver, PG_MIGRATIONS.filter((m) => m.version < STEP));
+    await driver.exec(`
+      INSERT INTO products (id, name, slug) VALUES ('p', 'P', 'p');
+      INSERT INTO place_nexts (id, product_id, state, rows) VALUES ('pn', 'p', 'open', '[{"epicId":null,"proposalId":null,"milestone":"Free text","line":"l"}]');
+      INSERT INTO journeys (id, ref, product_id, title, why) VALUES ('j', 'P-1', 'p', 'A member books', 'It fills a class');
+    `);
+    await runPgMigrations(driver);
+    expect((await driver.query("SELECT milestones, applied, rows FROM place_nexts WHERE id = 'pn'", [])).rows[0]).toEqual({
+      milestones: null,
+      applied: null,
+      rows: '[{"epicId":null,"proposalId":null,"milestone":"Free text","line":"l"}]',
+    });
+    expect((await driver.query("SELECT place_next_id FROM journeys WHERE id = 'j'", [])).rows[0]).toEqual({ place_next_id: null });
+    // The release before inserts naming none of them.
+    await driver.exec("INSERT INTO place_nexts (id, product_id, state) VALUES ('pn2', 'p', 'withdrawn')");
+    await driver.exec("INSERT INTO journeys (id, ref, product_id, title, why) VALUES ('j2', 'P-2', 'p', 'A member cancels', 'A credit')");
+  });
+
+  it("is what the store reads and writes: an item from before reads as adding none, and a placed one records what it applied", async () => {
+    const store = openStore(TEST_DB);
+    const p = await store.createProduct(`Place next milestones ${Math.random()}`);
+    const asked = (await store.requestPlaceNext(p.id, null, null))!;
+    expect(asked).toMatchObject({ milestones: [], applied: null });
+    const milestones = [{ todoId: null, ref: null, title: "Venues sell passes", delivers: "d", doneWhen: ["w"], journeys: [], roadmapPosition: null }];
+    expect((await store.preparePlaceNext(asked.id, { rows: [], milestones, runOutAt: null, perDay: null, sessionId: null }))!.milestones).toEqual(milestones);
+    await store.settlePlaceNext(asked.id, "placed");
+    const applied = { milestones: [], journeysAdded: [], journeysRewritten: [], leftOut: ["l"], milestoneOf: { "Venues sell passes": "t1" } };
+    expect((await store.recordPlaced(asked.id, { placed: ["P-1"], waiting: [], applied, note: null }))!).toMatchObject({ placed: ["P-1"], applied });
+    const { added } = await store.addPlaceNextJourneys({ placeNextId: asked.id, productId: p.id, creator: "pm-1" }, [{ title: "A guest buys a pass", roles: ["Guest"], why: "y" }], { id: "person-1", name: "Sam Okafor" });
+    expect(added.map((j) => [j.title, j.creatorSessionId])).toEqual([["A guest buys a pass", "pm-1"]]);
+  });
+});
+
 describe("a milestone's mark moves to milestone_at (AFK-3599)", () => {
   const STEP = 20261030075019;
   const DROP = 20261101182252;

@@ -1610,6 +1610,7 @@
   "src/lib/slim-event.test.ts",
   "src/lib/slots.test.ts",
   "src/lib/slow-stages.test.ts",
+  "src/lib/soak-build.global.test.ts",
   "src/lib/soak-build.test.ts",
   "src/lib/soak-load.test.ts",
   "src/lib/soak-read-spend.test.ts",
@@ -3698,6 +3699,7 @@
   "src/lib/slim-event.test.ts",
   "src/lib/slots.test.ts",
   "src/lib/slow-stages.test.ts",
+  "src/lib/soak-build.global.test.ts",
   "src/lib/soak-build.test.ts",
   "src/lib/soak-load.test.ts",
   "src/lib/soak-read-spend.test.ts",
@@ -12769,6 +12771,9 @@
   "src/lib/__snapshots__/slow-stages.test.ts.snap": [
    "src/lib/slow-stages.test.ts"
   ],
+  "src/lib/__snapshots__/soak-build.global.test.ts.snap": [
+   "src/lib/soak-build.global.test.ts"
+  ],
   "src/lib/__snapshots__/soak-build.test.ts.snap": [
    "src/lib/soak-build.test.ts"
   ],
@@ -15823,6 +15828,7 @@
    "src/lib/simulators.test.ts",
    "src/lib/slots.test.ts",
    "src/lib/slow-stages.test.ts",
+   "src/lib/soak-build.global.test.ts",
    "src/lib/soak-build.test.ts",
    "src/lib/soak-load.test.ts",
    "src/lib/soak-read-spend.test.ts",

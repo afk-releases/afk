@@ -95,7 +95,8 @@ async function keep(build: SoakBuild): Promise<void> {
   await setSetting(SOAK_BUILD_SETTING, JSON.stringify(build));
 }
 
-const g = globalThis as unknown as { __afkSoakBuild?: Promise<void> | null };
+/** The try running in this process, and whether its version's build is judged: one per process, whichever bundle's copy of this module asks. */
+const g = globalThis as unknown as { __afkSoakBuild?: Promise<void> | null; __afkSoakBuilt?: boolean };
 
 /** What a build reads and asks, for the suite to stand in for. */
 export interface SoakBuildWorld {
@@ -263,8 +264,6 @@ export async function keepNoCommit(slug: string, version: string, at = new Date(
   log.warn("soak-build", `afk ${version.slice(0, 7)}'s build stands unrun: its image names no whole commit`);
 }
 
-let built = false;
-
 /**
  * The build's clock, on a hub whose chart names a fixture product to build
  * in: a step every {@link TICK_MS} until the build is judged. Its first
@@ -286,12 +285,12 @@ export async function soakBuildClock(): Promise<ClockSpec> {
     on: "hub",
     enabled: () => !!slug && !!version,
     tick: async (at: Date) => {
-      if (built || at.getTime() < notBefore) return;
+      if (g.__afkSoakBuilt || at.getTime() < notBefore) return;
       const s = await (commit ? step(slug!, commit) : keepNoCommit(slug!, version!).then(() => ({ state: "done" as const }))).catch((e) => {
         log.warn("soak-build", `${(e as Error).message}`);
         return { state: "waiting" as const };
       });
-      if (s.state === "done") built = true;
+      if (s.state === "done") g.__afkSoakBuilt = true;
     },
   };
 }

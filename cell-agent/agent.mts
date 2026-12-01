@@ -11545,7 +11545,12 @@ export class OwnMemory {
   private readonly minutes = new Map<number, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly read: () => number | null = () => workingSetOf(readFileSync("/sys/fs/cgroup/memory.current", "utf8"), readFileSync("/sys/fs/cgroup/memory.stat", "utf8"))) {}
+  private readonly read: () => number | null;
+
+  // A plain field, not a parameter property: the agent runs under Node's type stripping, which refuses one.
+  constructor(read: () => number | null = () => workingSetOf(readFileSync("/sys/fs/cgroup/memory.current", "utf8"), readFileSync("/sys/fs/cgroup/memory.stat", "utf8"))) {
+    this.read = read;
+  }
 
   /** One reading at `at`, kept where it is its minute's highest. */
   note(bytes: number, at = Date.now()): void {

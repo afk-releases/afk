@@ -459,6 +459,18 @@ describe("a step's evidence as gates", () => {
 });
 
 describe("a gate's short label", () => {
+  it("keeps a moment's whole UTC token, for the screen to redraw, and reads a line stored before it in its own form (AFK-12231)", () => {
+    const g = (key: string, label: string) => evidenceGates([{ key, label, met: false, overridable: true }])[0].label;
+    const lost = (when: string) => `journeys replayed: AFK-1's replay on stg was lost, and runs again at ${when}: it failed on stg's pull`;
+    const rows: [string, string, string][] = [
+      ["journeys-replayed", lost("2026-11-30 13:00 UTC"), "journeys replayed: lost once, runs again at 2026-11-30 13:00 UTC"],
+      ["journeys-replayed", lost("13:00 UTC"), "journeys replayed: lost once, runs again at 13:00 UTC"],
+      ["window", "outside every promotion window: the next opens 2026-11-30 08:00 UTC", "window: opens 2026-11-30 08:00 UTC"],
+      ["window", "outside every promotion window: the next opens 2026-11-30T08:00:00.000Z", "window: opens 2026-11-30 08:00 UTC"],
+    ];
+    expect(rows.map(([key, line]) => g(key, line))).toEqual(rows.map(([, , short]) => short));
+  });
+
   it("says a candidate was soaked again in every short label of a crossed soak, as todo 1's rows of AFK-12235's plan word them", () => {
     const g = (key: string, label: string, met: boolean) => evidenceGates([{ key, label, met, overridable: true }])[0];
     const rows: [string, string, boolean, string, string][] = [

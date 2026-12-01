@@ -12,6 +12,7 @@ import type { TodoJourney as Journey } from "@/lib/domain/todo-journey";
 import type { Todo } from "@/lib/domain/todos";
 import { NO_NEEDS, NO_PLACING } from "@/lib/todo-reading";
 import { aheadWords } from "@/lib/moment-words";
+import { gateMoments, inReaderZone } from "./test-zone";
 import { expectAccessible } from "./test-a11y";
 
 /** When afk reads a failed first reading again: a minute from now, as `KEPT_FAILED_MS` sets it. */
@@ -36,7 +37,7 @@ vi.mock("./StatusProvider", () => ({ useAppStatus: () => status }));
 vi.mock("./journey-hold", () => ({ useJourneyHold: () => false }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/activity", useSearchParams: () => new URLSearchParams("todo=FIX-9") }));
 
-const { default: TodoJourney, JourneyInPane } = await import("./TodoJourney");
+const { default: TodoJourney, JourneyInPane, ThingsList } = await import("./TodoJourney");
 
 afterEach(() => {
   cleanup();
@@ -276,5 +277,19 @@ describe("what a screen reader hears of each step (AFK-10668)", () => {
     journey = { ...base, landings: [{ id: "l1", repo: "app", sha: "abc1234", at: "2026-10-20T11:16:00.000Z", sessionId: null }] };
     render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} />);
     expect(desk().at(-1)).toBe("ReleasedLoading…,");
+  });
+});
+
+describe("a released thing's next place (AFK-12231)", () => {
+  it("draws the moment its gate's label names in afk's form in the reader's zone, never as UTC", () => {
+    inReaderZone();
+    const { ahead, aheadUtc } = gateMoments();
+    const places = [
+      { label: "stg", reached: true, at: "2026-10-20T08:00:00.000Z", next: null },
+      { label: "prd", reached: false, at: null, next: { words: `window: opens ${aheadUtc}`, you: false, underWay: false } },
+    ];
+    const { container } = render(<ThingsList things={[{ name: "infrastructure", repo: "infra", places }]} href={null} />);
+    expect(container.textContent).toContain(`window: opens ${aheadWords(ahead)}`);
+    expect(container.textContent).not.toMatch(/UTC/);
   });
 });

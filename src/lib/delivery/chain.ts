@@ -30,6 +30,7 @@ import { storeChainReads, type ChainReads } from "./chain-reads";
 import { alertsItem, noEvalItem, storeAlertGateWorld, NO_EVAL_MS, type AlertGateWorld } from "./alert-gates";
 import { checkJudged, checkKey, commitsRun, reposRun, type CheckGate } from "./release-check";
 import { checkToolWords } from "./release-check-lines";
+import { utcWords } from "../moment-words";
 
 /**
  * Delivery chains (AFK-1002, T10 of AFK-988's plan, decision 9): a
@@ -649,7 +650,7 @@ export async function judgeChain(input: ChainInput): Promise<ChainJudgement | nu
           const next = open ? null : nextWindowOpening(schedule, at);
           // A window's close names no edge here: the minute catches it, and a delivery judges afresh.
           counts(next ? next.getTime() : null);
-          evidence.push(item(key, open ? "inside a promotion window" : `outside every promotion window${next ? `: the next opens ${next.toISOString()}` : ""}`, open, schedule.windows.map((w) => w.text)));
+          evidence.push(item(key, open ? "inside a promotion window" : `outside every promotion window${next ? `: the next opens ${utcWords(next)}` : ""}`, open, schedule.windows.map((w) => w.text)));
         }
         break;
       }
@@ -666,11 +667,11 @@ export async function judgeChain(input: ChainInput): Promise<ChainJudgement | nu
       case "tool": {
         const on = g.step ?? target.name;
         const since = passedAt ?? new Date(at.getTime() - 24 * 3_600_000);
-        // Its line says how long ago the call passed, and the day it looks back over slides.
+        // Its line says when the call passed and how long before this reading, and the day it looks back over slides.
         counts();
         const [call] = await listToolCalls(product.id, { tool: g.tool, step: on, state: "ok", endedSince: since.toISOString(), limit: 1 });
         evidence.push(
-          item(key, call ? `${g.tool} passed on ${on} ${span(at.getTime() - new Date(call.endedAt!).getTime())} ago` : `no passing ${g.tool} on ${on} since ${since.toISOString()}: call the tool, then deliver again`, !!call),
+          item(key, call ? `${g.tool} passed on ${on} at ${utcWords(call.endedAt!)}, ${span(at.getTime() - new Date(call.endedAt!).getTime())} before this reading` : `no passing ${g.tool} on ${on} since ${utcWords(since)}: call the tool, then deliver again`, !!call),
         );
         break;
       }
@@ -811,7 +812,7 @@ async function passedBefore(input: ChainInput, chain: DeliveryChain, index: numb
   const before = chain.spec.steps[index - 1].target;
   const [passed] = await ranOn(product.id, before, version, reads);
   const passedAt = passed?.finishedAt ? new Date(passed.finishedAt) : null;
-  const words = passedAt ? `passed ${before}, delivered there ${passedAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : `hasn't passed ${before}: ${chain.name} delivers ${input.target.name} only what reached ${before} first`;
+  const words = passedAt ? `passed ${before}, delivered there ${utcWords(passedAt)}` : `hasn't passed ${before}: ${chain.name} delivers ${input.target.name} only what reached ${before} first`;
   return { line: item("step", words, !!passed), passedAt };
 }
 

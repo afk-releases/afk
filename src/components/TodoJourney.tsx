@@ -15,7 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useJourneyHold } from "./journey-hold";
 import Loading, { ReadFailed, readFailedLine } from "./Loading";
 import { useReadAgainAt } from "./ReadingWords";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, localMoments } from "@/lib/moment-words";
 import { useAppStatus } from "./StatusProvider";
 import { useStatusFailure } from "./useStatusFailure";
 import { roomHoldRead, type RoomRead } from "@/lib/plan-rows";
@@ -446,7 +446,7 @@ export function ThingsList({ things, href }: { things: JourneyThing[]; href: str
               .filter((p, i) => i > 0 || !p.reached)
               .map((p) => {
                 const tone: JourneyTone = p.reached ? "done" : p.next?.you ? "you" : p.next?.underWay ? "info" : "later";
-                const words = p.reached ? (p.at ? `since ${journeyWhen(p.at)}` : null) : (p.next?.words ?? null);
+                const words = p.reached ? (p.at ? `since ${journeyWhen(p.at)}` : null) : p.next?.words ? localMoments(p.next.words) : null;
                 return (
                   <li key={p.label} className={`flex min-w-0 items-baseline gap-1.5 ${tone === "later" ? "text-muted-foreground" : tone === "done" ? "" : tone === "you" ? "text-warning" : "text-info"}`}>
                     <Mark tone={tone} className="size-3 shrink-0 self-center" />

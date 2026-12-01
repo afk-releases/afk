@@ -9,6 +9,7 @@ import { bareRepoPath } from "../git-remote";
 import { releaseTarget } from "../release-target";
 import { span } from "./span";
 import { pinAt, targetSource } from "./source";
+import { utcWords } from "../moment-words";
 
 /**
  * The `targets` gate (AFK-1752, T11 of AFK-1676's plan, decisions 10 and
@@ -89,7 +90,6 @@ export function installCommit(version: string): string | null {
 
 const short = (sha: string) => sha.slice(0, 7);
 const HOUR = 3_600_000;
-const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")}`;
 
 function item(key: string, label: string, met: boolean, detail?: string[]): EvidenceItem {
   return { key, label, met, overridable: true, ...(detail?.length ? { detail } : {}) };
@@ -188,7 +188,7 @@ async function beforeItem(q: TargetsInput, signed: TargetsReading, world: Target
     to = Math.min(q.at.getTime(), Math.max(...installs.map((i) => Date.parse(i.last))) + HOUR);
   }
 
-  const window = `${when(new Date(from).toISOString())} to ${when(new Date(to).toISOString())} UTC`;
+  const window = `${utcWords(from)} to ${utcWords(to)}`;
   const { breaches, routes } = judgeReadings(readings, t);
   if (breaches.length) {
     return item(

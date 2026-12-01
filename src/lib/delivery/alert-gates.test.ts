@@ -24,14 +24,14 @@ describe("the alerts gate (AFK-9442)", () => {
 
   it("holds while one reads bad, naming the alert and since when, and an override may lift it", () => {
     const e = alertsItem("alerts", ["hub-server:node-disk", "cell-disk:*"], [group("hub-server:node-disk", "The hub's node disk 87% full", true, "2026-11-23T15:42:10.000Z"), group("cell-disk:a", "Dev Squad's cell's Zot disk 30% full")]);
-    expect(e).toMatchObject({ met: false, overridable: true, label: "The hub's node disk 87% full reads bad since 15:42 UTC" });
-    expect(e.detail).toEqual(["The hub's node disk 87% full: bad since 15:42 UTC", "Dev Squad's cell's Zot disk 30% full: ok"]);
+    expect(e).toMatchObject({ met: false, overridable: true, label: "The hub's node disk 87% full reads bad since 2026-11-23 15:42 UTC" });
+    expect(e.detail).toEqual(["The hub's node disk 87% full: bad since 2026-11-23 15:42 UTC", "Dev Squad's cell's Zot disk 30% full: ok"]);
   });
 
   it("counts several bad groups, the first gone bad first", () => {
     const e = alertsItem("alerts", ["cell-disk:*"], [group("cell-disk:b", "B's Zot disk 91% full", true, "2026-11-23T15:50:00.000Z"), group("cell-disk:a", "A's Zot disk 85% full", true, "2026-11-23T15:10:00.000Z")]);
     expect(e).toMatchObject({ met: false, label: "2 of 2 alert groups read bad" });
-    expect(e.detail?.[0]).toBe("A's Zot disk 85% full: bad since 15:10 UTC");
+    expect(e.detail?.[0]).toBe("A's Zot disk 85% full: bad since 2026-11-23 15:10 UTC");
   });
 
   it("holds on a key named exactly that has no reading yet, and passes a prefix that matches nothing", () => {
@@ -51,7 +51,7 @@ describe("the cell-start watch as alert groups (AFK-9442)", () => {
 
   it("reads the same cell bad while its alert is up, labelled with the alert's title", () => {
     const groups = cellStartReadings("acme", cells, [{ id: "c1", title: "Acme's cell isn't starting sessions", at: "2026-11-23T15:30:00.000Z" }]);
-    expect(alertsItem("alerts", ["cell-start:c1"], groups)).toMatchObject({ met: false, label: "Acme's cell isn't starting sessions reads bad since 15:30 UTC" });
+    expect(alertsItem("alerts", ["cell-start:c1"], groups)).toMatchObject({ met: false, label: "Acme's cell isn't starting sessions reads bad since 2026-11-23 15:30 UTC" });
   });
 
   // AFK-9656: a cell's name often names its client, and the gate's lines show on the product's Releases.
@@ -82,7 +82,7 @@ describe("the no-eval gate (AFK-9442)", () => {
 
   it("holds after an eval's last request until 15 minutes have passed, counting down", () => {
     const { item, clearsAt } = noEvalItem("no-eval:c1", "Dev Squad's cell", [{ sessionId: "AFK-1", lastAt: ago(4 * 60_000), running: false }], who, at);
-    expect(item).toMatchObject({ met: false, label: "an eval ran in Dev Squad's cell 4m ago: 11m to go", detail: ["AFK-1's eval: last request 15:56 UTC"] });
+    expect(item).toMatchObject({ met: false, label: "an eval ran in Dev Squad's cell 4m ago: 11m to go", detail: ["AFK-1's eval: last request 2026-11-23 15:56 UTC"] });
     expect(clearsAt).toBe(at.getTime() + 11 * 60_000);
   });
 
@@ -92,7 +92,7 @@ describe("the no-eval gate (AFK-9442)", () => {
       { sessionId: "AFK-2", lastAt: ago(2 * 60_000), running: false },
     ];
     const { item, clearsAt } = noEvalItem("no-eval:c1", "Dev Squad's cell", seen, who, at);
-    expect(item).toMatchObject({ met: false, label: "an eval runs in Dev Squad's cell", detail: ["AFK-2's eval: running since 15:20 UTC"] });
+    expect(item).toMatchObject({ met: false, label: "an eval runs in Dev Squad's cell", detail: ["AFK-2's eval: running since 2026-11-23 15:20 UTC"] });
     expect(clearsAt).toBeNull();
   });
 });

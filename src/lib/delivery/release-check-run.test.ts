@@ -159,7 +159,7 @@ describe("a release run (AFK-11878)", () => {
     const [again] = await until(() => db.releaseRunsAt(w.product.id, "app", "suite", [second]), (r) => told(r[0]));
     expect(again.incident).toBe(incident.ref);
     expect(await db.listOpenTodosForProduct(w.product.id)).toHaveLength(1);
-    expect((await db.getTodo(incident.id))!.body).toMatch(new RegExp(`\\n\\nSeen again \\d+ \\w{3} \\d\\d:\\d\\d UTC at ${second.slice(0, 7)}: 1 test file; landings since: none read$`));
+    expect((await db.getTodo(incident.id))!.body).toMatch(new RegExp(`\\n\\nSeen again \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC at ${second.slice(0, 7)}: 1 test file; landings since: none read$`));
   });
 
   it("leaves the output's tail out of the incident where the check printed nothing", async () => {

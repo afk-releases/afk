@@ -17,6 +17,7 @@ import { checkKey, commitState, commitsRun, type CheckGate } from "./release-che
 import { releaseRunsAt } from "../store/bound/release-runs";
 import { bareRepoPath } from "../git-remote";
 import { candidateOf, candidateOn, descendsIn, runsPast, stagingStepOf, stagingSteps, takenBy, type StagingStep } from "./staging";
+import { utcWords } from "../moment-words";
 
 /**
  * Candidates onto staging, and promotion from it (AFK-5516, part 7 of
@@ -110,7 +111,7 @@ function verdictHold(step: Pick<StagingStep, "staging" | "next">, candidate: Del
   if (free) return { free: true, candidate, why: free, ...marked };
   const held = `${step.staging.name} holds ${candidate.version.slice(0, 7)}`;
   const next = step.next ?? "the next step";
-  if (soak) return { free: false, candidate, why: `${held}, which afk soaks again from ${soak.from.slice(0, 16).replace("T", " ")} UTC after a spell crossed its targets, and ${next} hasn't taken it yet`, soak };
+  if (soak) return { free: false, candidate, why: `${held}, which afk soaks again from ${utcWords(soak.from)} after a spell crossed its targets, and ${next} hasn't taken it yet`, soak };
   return { free: false, candidate, why: `${held}, a candidate ${next} hasn't taken yet` };
 }
 
@@ -321,7 +322,7 @@ export async function promotions(product: Product, evidence: StepEvidence, now =
       const p: Promotion = { chain: chain.name, target, from, version: ran.version, since, unmet, evaluated: evaluated?.id ?? null, deliveredBy: ran.confirmedBy };
       const stepHeld = prepared && waitsForPress(targets.find((t) => t.name === target), ran.version, prepared) ? prepared.line : await afkHolds.promotionHeld(product, targets.find((t) => t.name === target), ran.version, holdWorld);
       if (stepHeld) held.push({ ...p, heldBy: stepHeld });
-      else if (afk) stalled.push({ ...p, unmet: [...unmet, `afk's evaluation ${afk.id.slice(0, 8)} has stood unconfirmed since ${afk.createdAt.slice(0, 16).replace("T", " ")} UTC`] });
+      else if (afk) stalled.push({ ...p, unmet: [...unmet, `afk's evaluation ${afk.id.slice(0, 8)} has stood unconfirmed since ${utcWords(afk.createdAt)}`] });
       else if (!unmet.length) {
         const hold = heldAgainst(await holds(product, target), OPS_ASKER, target);
         if (hold) held.push({ ...p, heldBy: hold.says });

@@ -40,7 +40,7 @@ import { useWrite } from "./useWrite";
 import PressRefusal from "./PressRefusal";
 import Loading, { ReadFailed } from "./Loading";
 import ReadingWords, { useReadAgainAt } from "./ReadingWords";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, localMoments } from "@/lib/moment-words";
 
 /* ---------------------------------------------------------------------------
  * afk's own version, and installing the next one (AFK-159).
@@ -606,14 +606,14 @@ function Install({
       setPressed({ lines: res.data.unmet, gates: res.data.waitGates ?? null, on: res.data.overrideOn ?? null, staging: res.data.staging, beside: detail });
       return;
     }
-    setError(`${res.line}${afterPress(res)}`);
+    setError(localMoments(`${res.line}${afterPress(res)}`));
   }
 
   return (
     <Foot framing={framing}>
       {stepHeld ? (
         <p className="text-2xs text-muted-foreground [overflow-wrap:anywhere]">
-          {staging ? stagingStepLine(staging) : waitGates!.filter((g) => g.key === "step").map((g) => g.detail ?? g.label).join("; ")}
+          {staging ? stagingStepLine(staging) : localMoments(waitGates!.filter((g) => g.key === "step").map((g) => g.detail ?? g.label).join("; "))}
         </p>
       ) : send ? (
         <Button
@@ -638,7 +638,7 @@ function Install({
             {otherGates && overrideOn
               ? otherGates.map((g) => (
                   <li key={g.key} className="flex flex-col gap-1">
-                    <span>{g.detail ?? g.label}</span>
+                    <span>{localMoments(g.detail ?? g.label)}</span>
                     {g.overridable && (
                       <GateOverride
                         productId={overrideOn.productId}
@@ -653,7 +653,7 @@ function Install({
                     )}
                   </li>
                 ))
-              : waits.map((w) => <li key={w}>{w}</li>)}
+              : waits.map((w) => <li key={w}>{localMoments(w)}</li>)}
           </ul>
         </div>
       )}
@@ -745,7 +745,7 @@ function Failed({ release, framing }: { release: ReleaseSummary; framing: Framin
 function PressFailure({ failure, deliveryId, framing }: { failure: { why: string; tail: string[] }; deliveryId: string; framing: Framing }) {
   return (
     <div className={`flex min-w-0 flex-col gap-1.5 ${inset(framing, "px-3 pb-2")}`}>
-      <p className="text-2xs text-destructive">Install now didn&rsquo;t start: {failure.why}.</p>
+      <p className="text-2xs text-destructive">Install now didn&rsquo;t start: {localMoments(failure.why)}.</p>
       <ScrollRegion
         as="pre"
         label="Install now log"

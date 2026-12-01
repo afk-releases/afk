@@ -1,5 +1,6 @@
 import type { CheckRun } from "../domain/chrome-status";
 import { INCIDENT_PENDING } from "../domain/releases";
+import { utcWords } from "../moment-words";
 
 /**
  * The words of a chain's `check` gate (AFK-11878), as AFK-11815's plan
@@ -27,12 +28,9 @@ export type CommitState =
 /** How many runs the line may lose at one commit before the step stays held and afk tells the tech lead. */
 export const LOST_MAX = 3;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** "29 Nov 18:40 UTC". */
+/** "2026-11-29 18:40 UTC", the gate lines' one form, which a screen redraws in afk's (AFK-12231). */
 export function whenWords(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+  return utcWords(iso);
 }
 
 /** How the line lost a run, in a few words. */

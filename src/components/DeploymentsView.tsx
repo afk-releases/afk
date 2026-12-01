@@ -13,7 +13,7 @@ import GateMark, { gateTone } from "./GateMark";
 import { inboxHref } from "./InboxProvider";
 import { GateOverride } from "./PlaceControls";
 import { ReleaseInstallButton } from "./ReleaseControl";
-import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { aheadWords, localMoments, sinceWords } from "@/lib/moment-words";
 import { useScope } from "./ScopeProvider";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -275,7 +275,7 @@ function LandedCard({ place, on, onOpen }: { place: LandedPlace; on: boolean; on
           {place.since && <span className="shrink-0 text-2xs font-normal text-muted-foreground">{sinceWords(place.since)}</span>}
         </p>{" "}
         {place.version && <Version repo={null} version={place.version} commit={/^[0-9a-f]{7,40}$/.test(place.version)} />}{" "}
-        <span className="text-2xs text-muted-foreground">{place.line}</span>
+        <span className="text-2xs text-muted-foreground">{localMoments(place.line)}</span>
       </CardButton>
       {place.building && (
         <div className="flex flex-col gap-0.5 rounded-lg border border-border bg-card px-3 py-2.5">
@@ -314,7 +314,7 @@ function PlaceCard({ place, on, onOpen }: { place: DeploymentPlace; on: boolean;
         {place.since && <span className="shrink-0 text-2xs font-normal text-muted-foreground">since {sinceWords(place.since)}</span>}
       </p>{" "}
       {place.version && <Version repo={place.repo} version={place.version} commit={place.commit} />}{" "}
-      <span className={`text-2xs ${TONE[place.tone].text}`}>{place.line}</span>{" "}
+      <span className={`text-2xs ${TONE[place.tone].text}`}>{localMoments(place.line)}</span>{" "}
       {place.more && <span className="text-2xs [overflow-wrap:anywhere] text-muted-foreground">{place.more}</span>}{" "}
       {place.serves && <ServesMark />}
     </CardButton>
@@ -374,7 +374,7 @@ function PhoneSection({ head, line, places, onOpen }: { head: string; line: stri
       <ul className="overflow-hidden rounded-lg border border-border bg-card">
         {shown.map((p) => (
           <li key={p.key} className="border-b border-border last:border-b-0">
-            <PhoneRow onClick={() => onOpen(p.key)} icon={<ToneMark tone={p.tone} className="size-4" />} name={p.name} since={p.since} sub={p.version ? `${p.repo && p.commit ? `${p.repo} ` : ""}${shownVersion(p.version, p.commit)}` : null} line={p.line} lineClass={TONE[p.tone].text} />
+            <PhoneRow onClick={() => onOpen(p.key)} icon={<ToneMark tone={p.tone} className="size-4" />} name={p.name} since={p.since} sub={p.version ? `${p.repo && p.commit ? `${p.repo} ` : ""}${shownVersion(p.version, p.commit)}` : null} line={localMoments(p.line)} lineClass={TONE[p.tone].text} />
           </li>
         ))}
         {fold && (
@@ -426,12 +426,12 @@ function GateRow({ productId, gate, deliveryId, onChanged }: { productId: string
         <span className="flex min-w-0 flex-col">
           {gate.card || gate.href ? (
             <Link href={gate.card ? inboxHref(gate.card) : gate.href!} className="[overflow-wrap:anywhere] text-primary hover:underline">
-              {gate.label}
+              {localMoments(gate.label)}
             </Link>
           ) : (
-            <span className="[overflow-wrap:anywhere]">{gate.label}</span>
+            <span className="[overflow-wrap:anywhere]">{localMoments(gate.label)}</span>
           )}
-          {gate.detail && <span className="text-xs text-muted-foreground">{gate.detail}</span>}
+          {gate.detail && <span className="text-xs text-muted-foreground">{localMoments(gate.detail)}</span>}
         </span>
       </span>
       {gate.install && <ReleaseInstallButton />}
@@ -452,7 +452,7 @@ function PlacePanel({ productId, place, history, onHistory, onChanged }: { produ
   const releases = pageHref("releases", scope);
   return (
     <>
-      <PanelHead title={place.name} line={`${runs} ${place.line}.`} />
+      <PanelHead title={place.name} line={`${runs} ${localMoments(place.line)}.`} />
       <div className="flex flex-col gap-5 px-5 py-4">
         {soak.length > 0 && next && (
           <section aria-label="The soak" className="flex flex-col gap-2">
@@ -489,7 +489,7 @@ function PlacePanel({ productId, place, history, onHistory, onChanged }: { produ
               )}
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">{place.quiet ? `Nothing waits to move here: ${place.quiet}.` : "Nothing waits to move here."}</p>
+            <p className="text-sm text-muted-foreground">{place.quiet ? `Nothing waits to move here: ${localMoments(place.quiet)}.` : "Nothing waits to move here."}</p>
           )}
           {place.version && !next && (
             <Link href={`${releases}?v=${encodeURIComponent(place.version)}`} className="inline-flex w-fit items-center gap-0.5 text-sm text-primary hover:underline">
@@ -506,7 +506,7 @@ function PlacePanel({ productId, place, history, onHistory, onChanged }: { produ
                   <li key={m.id} className="flex gap-3 text-sm">
                     <span className="w-20 shrink-0 font-mono text-2xs leading-5 text-muted-foreground">{sinceWords(m.at)}</span>
                     <span className="min-w-0">
-                      <span className={m.tone === "current" ? "" : TONE[m.tone].text}>{m.what}</span> <Version repo={null} version={m.version} commit={m.commit} />
+                      <span className={m.tone === "current" ? "" : TONE[m.tone].text}>{localMoments(m.what)}</span> <Version repo={null} version={m.version} commit={m.commit} />
                       <span className="text-muted-foreground"> · {m.by}</span>
                     </span>
                   </li>
@@ -650,7 +650,7 @@ function History({
                     <td className="px-3 py-2">
                       <span className="flex items-start gap-1.5">
                         <ToneMark tone={m.tone} className="mt-0.5 size-3.5" />
-                        <span className="[overflow-wrap:anywhere]">{m.what}</span>
+                        <span className="[overflow-wrap:anywhere]">{localMoments(m.what)}</span>
                       </span>
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{m.by}</td>
@@ -672,7 +672,7 @@ function History({
                       </span>
                       <span className="flex items-start gap-1.5 text-xs">
                         <ToneMark tone={m.tone} className="mt-0.5 size-3.5" />
-                        <span className="[overflow-wrap:anywhere]">{m.what}</span>
+                        <span className="[overflow-wrap:anywhere]">{localMoments(m.what)}</span>
                       </span>
                       <span className="text-2xs text-muted-foreground">
                         {rungWord(m)} · <Version repo={m.repo} version={m.version} commit={m.commit} /> · {m.by}

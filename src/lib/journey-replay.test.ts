@@ -481,8 +481,13 @@ describe("journey replays from a cell, on a hub (AFK-3703)", () => {
       expect(await w.at(w.a)).toMatchObject({ state: "failed", lost: true, tries: 1 });
       // Read back as waiting, and asked nothing until five minutes have passed.
       await askWaitingReplays();
-      expect((await replayed(d.id)).label).toMatch(/^journeys replayed: \S+'s replay on .+ was lost, and runs again at \d\d:\d\d UTC: /);
+      expect((await replayed(d.id)).label).toMatch(/^journeys replayed: \S+'s replay on .+ was lost, and runs again at \d{4}-\d\d-\d\d \d\d:\d\d UTC: /);
       expect((await w.at(w.a)).tries).toBe(1);
+      // A line stored before AFK-12231 names its hour bare, and still reads as waiting, a reason naming a failure included.
+      const stored = (await db.getDelivery(d.id))!.evidence;
+      const old = stored.map((e) => (e.key === "journeys-replayed" ? { ...e, label: e.label.replace(/runs again at \d{4}-\d\d-\d\d (\d\d:\d\d UTC): .*/, "runs again at $1: it failed on the image pull") } : e));
+      expect(old.find((e) => e.key === "journeys-replayed")!.label).toMatch(/was lost, and runs again at \d\d:\d\d UTC: it failed on the image pull$/);
+      expect(await db.setEvaluatedEvidence(d.id, old)).toBe(true);
       const later = Date.now() + 6 * 60_000;
       await askWaitingReplays(later);
       await replaysSettled();

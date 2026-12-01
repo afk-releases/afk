@@ -22,6 +22,7 @@ import { imageCommits } from "./image-commits";
 import { pinAt, targetSource } from "./source";
 import { stagingFor } from "./staging";
 import { isAncestor } from "./verdicts";
+import { utcWords } from "../moment-words";
 
 /**
  * Production's journey gates (AFK-1867, P9 of AFK-1826's plan; decision 14):
@@ -285,11 +286,8 @@ async function acceptedLine(d: Declared, reads: Reads): Promise<{ met: boolean; 
   return { met: true, line: `${ref} accepted by ${accepted.personName ?? "someone"} at ${at}${newest.sha === d.commit ? "" : `, unchanged since`}` };
 }
 
-/** "8 Nov at 21:40 UTC". */
-function onDay(at: string): string {
-  const d = new Date(at);
-  return `${d.getUTCDate()} ${d.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} at ${d.toISOString().slice(11, 16)} UTC`;
-}
+/** "2026-11-08 21:40 UTC", the gate lines' one form (AFK-12231). */
+const onDay = (at: string): string => utcWords(at);
 
 /** The journey's recording of main newer than any recorded one that isn't recorded, as `pendingRecordings` read it; null where there is none. */
 function pendingOf(journeyId: string, reads: Pick<Reads, "recorded" | "pending">): PendingRecording | null {
@@ -357,8 +355,12 @@ export function overTarget(steps: readonly ReplayStep[] | null, targetMs: number
     .sort((a, b) => b.ms - a.ms || a.n - b.n);
 }
 
-/** A `journeys-replayed` label whose first line is a replay lost once and running again (AFK-6522), with when. */
-export const LOST_ONCE = /^journeys replayed: \S+'s replay on .+? was lost, and runs again at (\d\d:\d\d) UTC/;
+/**
+ * A `journeys-replayed` label whose first line is a replay lost once and
+ * running again (AFK-6522), with when: `utcWords`' whole moment (AFK-12231),
+ * or the bare "13:00 UTC" a line stored before it names.
+ */
+export const LOST_ONCE = /^journeys replayed: \S+'s replay on .+? was lost, and runs again at ((?:\d{4}-\d\d-\d\d )?\d\d:\d\d UTC)/;
 
 /** When a replay its cell lost once runs again (AFK-6522), or null where it isn't one: a second loss, or anything else, runs nothing more. */
 export function retryAt(r: Pick<ReplayAt, "state" | "lost" | "tries" | "endedAt">): number | null {
@@ -375,7 +377,7 @@ function replayedLine(d: Declared, reads: Reads): { state: "passed" | "running" 
   if (r.state === "running") return { state: "running", line: `${ref} is replaying on ${r.place} against ${at}` };
   const again = retryAt(r);
   const reason = (error: string | null) => (attemptReason(error) ?? "no reason recorded").slice(0, 200);
-  if (again !== null) return { state: "again", line: `${ref}'s replay on ${r.place} was lost, and runs again at ${hhmm(again)} UTC: ${reason(r.error)}` };
+  if (again !== null) return { state: "again", line: `${ref}'s replay on ${r.place} was lost, and runs again at ${utcWords(again)}: ${reason(r.error)}` };
   // `failed on` keeps it a failure to `waitingLine`, so nothing is asked for a third time.
   if (r.state === "failed" && r.lost && r.tries > 1) return { state: "failed", line: `${ref} failed on ${r.place}, lost twice: 1. ${reason(r.earlierError)}; 2. ${reason(r.error)}` };
   if (r.state === "failed") return { state: "failed", line: `${ref} failed on ${r.place}${r.failedStep ? ` at step ${r.failedStep}` : ""}${r.error ? `: ${r.error.split("\n")[0].slice(0, 200)}` : ""}` };
@@ -472,7 +474,6 @@ export async function journeyGatesEvidence(input: JourneyGatesInput, names: { ac
   return out;
 }
 
-const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 /** One journey's line in a round, as `journeys-replayed`'s detail says it. */
 function roundLine(ref: string, staging: string, round: Round, at: Round["journeys"][number]["at"]): string {
@@ -489,7 +490,7 @@ function roundLine(ref: string, staging: string, round: Round, at: Round["journe
     case "failed-once":
       return `${ref} failed once in round ${round.round} on ${staging}${last?.failedStep ? ` at step ${last.failedStep}` : ""}, and runs once more${why}`;
     case "lost":
-      return `${ref}'s attempt ${last?.attempt ?? 1} in round ${round.round} on ${staging} was lost, and runs again at ${hhmm(at.retryAt)} UTC${why}`;
+      return `${ref}'s attempt ${last?.attempt ?? 1} in round ${round.round} on ${staging} was lost, and runs again at ${utcWords(at.retryAt)}${why}`;
     case "held":
       // Each attempt's reason, since each was lost on its own (AFK-6080).
       return `${ref} was lost ${LOST_MOST} times in round ${round.round} on ${staging}, so the round couldn't run: ${at.attempts.map((a, i) => `${i + 1}. ${(attemptReason(a.error) ?? "no reason recorded").slice(0, 200)}`).join("; ")}`;

@@ -69,6 +69,7 @@ import { recordResoak } from "../store/bound/resoaks";
 export { candidateOf } from "./staging";
 export { candidateRounds, keepStepFix } from "./candidate-rounds";
 import { candidateRounds } from "./candidate-rounds";
+import { utcWords } from "../moment-words";
 
 /** What one staging step's tick came to, for the log and the suite. */
 export type StepTick = { target: string; version: string | null; did: "asked" | "nothing" | "stopped" | "unplaced" | "soaking"; round?: number; ref?: string };
@@ -113,7 +114,7 @@ function heldWords(product: Product, step: StagingStep, { sha, held, why }: { sh
     round: held.round,
     ref: why.journey.ref,
     reasons: why.at.attempts.map((a) => attemptReason(a.error) ?? "no reason recorded"),
-    nextAt: new Date(Date.parse(held.endedAt!) + ROUND_GAP_MS).toISOString().slice(0, 16).replace("T", " ") + " UTC",
+    nextAt: utcWords(Date.parse(held.endedAt!) + ROUND_GAP_MS),
     ...(why.journey.onCopy ? { copy: attemptPlace(step, why.journey) } : {}),
   });
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Check, ChevronRight, CircleDashed, CircleX, LoaderCircle, RotateCcw, type LucideIcon } from "lucide-react";
 import PageHeader from "./PageHeader";
 import Loading from "./Loading";
-import { sinceWords } from "@/lib/moment-words";
+import { localMoments, sinceWords } from "@/lib/moment-words";
 import { useDetail } from "@/lib/client-data";
 import type { DeploymentsAcrossPayload, DeploymentsAcrossRow, DeploymentsAcrossRung, PlaceTone } from "@/lib/domain/deployments";
 import type { PlaceRung } from "@/lib/domain/releases";
@@ -153,7 +153,7 @@ function Where({ row }: { row: DeploymentsAcrossRow }) {
   const { text } = TONE[row.tone];
   return (
     <span className={`text-xs [overflow-wrap:anywhere] ${row.tone === "current" || row.tone === "waiting" ? "text-muted-foreground" : text}`}>
-      {row.line}
+      {localMoments(row.line)}
       {row.movedAt && <span className="text-muted-foreground"> · last move {sinceWords(row.movedAt)}</span>}
     </span>
   );

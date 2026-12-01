@@ -51,13 +51,13 @@ function input(over: Partial<TargetsInput> = {}): TargetsInput {
 describe("the targets gate before a delivery", () => {
   it("holds a version whose run on this board crossed a target over its soak, saying what it read against which target over which window", async () => {
     const [soak] = await targetsEvidence(input(), world([reading({ ms: 300 }), reading({ ms: 1800, hour: "2026-10-21T14:00:00.000Z" })]));
-    expect(soak).toMatchObject({ key: "targets", met: false, label: `targets: afk 1a2b3c4 on this board (tier-1a2b3c4d) crossed the register's targets over 2026-10-21 10:00 to 2026-10-22 12:00 UTC: 1 route over Q1 1 s, Q2 2 s and Q5 0.1%` });
+    expect(soak).toMatchObject({ key: "targets", met: false, label: `targets: afk 1a2b3c4 on this board (tier-1a2b3c4d) crossed the register's targets over 2026-10-21 10:00 UTC to 2026-10-22 12:00 UTC: 1 route over Q1 1 s, Q2 2 s and Q5 0.1%` });
     expect(soak.detail).toEqual([expect.stringMatching(/^GET \/api\/releases: p95 [\d,]+ ms over 80 requests, over Q1's 1 s$/)]);
   });
 
   it("lets through one that stayed within its targets for the policy's soak, past the warm-up", async () => {
     const [soak] = await targetsEvidence(input(), world([reading({ ms: 300 }), reading({ ms: 5000, warm: true })]));
-    expect(soak).toMatchObject({ met: true, label: "targets: afk 1a2b3c4 on this board (tier-1a2b3c4d) ran 26h, 2026-10-21 10:00 to 2026-10-22 12:00 UTC: 1 route past the warm-up within the register's Q1 1 s, Q2 2 s and Q5 0.1%" });
+    expect(soak).toMatchObject({ met: true, label: "targets: afk 1a2b3c4 on this board (tier-1a2b3c4d) ran 26h, 2026-10-21 10:00 UTC to 2026-10-22 12:00 UTC: 1 route past the warm-up within the register's Q1 1 s, Q2 2 s and Q5 0.1%" });
   });
 
   it("counts down a soak not yet run, and fails a 5xx share over Q5", async () => {

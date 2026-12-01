@@ -351,7 +351,7 @@ describe("rounds on a staging place (AFK-5510)", () => {
       ]);
       expect(rows[0].error!.split("\n").slice(0, 3)).toEqual([
         `it failed at step 2. Pays while ${URL_} had no room in its cell for what the test started there`,
-        "the waits: session s-1 waiting since 07:51:02 UTC",
+        "the waits: session s-1 waiting since 2026-11-18 07:51 UTC",
         "expect(locator).toBeVisible() failed",
       ]);
       const gate = await w.gate();

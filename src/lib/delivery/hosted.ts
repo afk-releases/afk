@@ -9,6 +9,7 @@ import { readOpsPolicy, type OpsWorld } from "../ops-wakes";
 import { chainOf, ranOn } from "./chain";
 import { span } from "./span";
 import { isAncestor } from "./verdicts";
+import { utcWords } from "../moment-words";
 
 /**
  * A shared cluster's gate (AFK-1141, T10 of AFK-988's plan): a platform
@@ -122,7 +123,7 @@ export async function judgeHosted(input: {
         if (!schedule?.windows.length) shut.push(`${p.name}'s accepted Ops policy names no window: to judge its window by`);
         else if (!promotionWindowOpen(schedule, at)) {
           const next = nextWindowOpening(schedule, at);
-          shut.push(`outside ${p.name}'s promotion windows${next ? `: the next opens ${next.toISOString()}` : ""}`);
+          shut.push(`outside ${p.name}'s promotion windows${next ? `: the next opens ${utcWords(next)}` : ""}`);
           detail.push(...schedule.windows.map((w) => w.text));
         }
       }

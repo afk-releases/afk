@@ -536,7 +536,7 @@ describe("a crossed soak soaked again once, worded as the plan's table (AFK-1223
 
   describe("readings in the place's maintenance window set aside (AFK-12236)", () => {
     const WINDOWED: SoakLine = { ...STG_HUB, maintenance: [{ day: 0, minute: 720, hours: 4, text: "Sun 12:00 4h" }], text: `${STG_HUB.text}, maintenance Sun 12:00 4h` };
-    const ASIDE = "set aside: 2026-11-29 12:00 to 16:00 UTC, in its maintenance window Sun 12:00 4h";
+    const ASIDE = "set aside: 2026-11-29 12:00 UTC to 2026-11-29 16:00 UTC, in its maintenance window Sun 12:00 4h";
     const verdict = (at: string, line: SoakLine) =>
       soakTargetsVerdict(
         { productId: "p1", place: "stg-hub", version: "v1", since: SINCE, line, at: new Date(at) },

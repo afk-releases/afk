@@ -11,7 +11,8 @@ import type { ReactNode } from "react";
 import type { HubReleaseView, ReleaseSummary } from "@/lib/domain/chrome-status";
 import type { GateState } from "@/lib/domain/delivery-chains";
 import type { InstallWaits, ReleaseEvidence } from "@/lib/domain/releases";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { gateMoments, inReaderZone } from "./test-zone";
 
 type Detail = { release?: ReleaseSummary | null; evidence: ReleaseEvidence | null; gate: GateState | null; waits: string[] | null } & Partial<InstallWaits>;
 // One object per look, as useDetail keeps its snapshot: a new look is a new object.
@@ -398,6 +399,35 @@ describe("the release panel on a hub", () => {
       fireEvent.click(screen.getByRole("button", { name: "Install now" }));
       expect(await screen.findByText("journeys replayed: 1 journey replaying against 0123456")).toBeTruthy();
       expect(screen.queryByText("Install now waits on the hub's gates")).toBeNull();
+    });
+
+    it("draws the moments its waits, their gates and a refused press name in afk's forms in the reader's zone, never as UTC (AFK-12231)", async () => {
+      inReaderZone();
+      const { past, ahead, pastUtc, aheadUtc } = gateMoments();
+      const reading = `range review: a release Verify is reading 6 commits since 531569f, since ${pastUtc}`;
+      detail.waits = [reading];
+      const { container, rerender } = render(panel(summary(hub({ prepared }))));
+      expect(screen.getByText(`range review: a release Verify is reading 6 commits since 531569f, since ${sinceWords(past)}`)).toBeTruthy();
+      detail.waitGates = [{ key: "range", label: "range review: reading", detail: reading, mark: "under-way" }];
+      detail.overrideOn = { productId: "afk-id", deliveryId: "dl1" };
+      rerender(panel(summary(hub({ prepared }))));
+      expect(screen.getByText(`range review: a release Verify is reading 6 commits since 531569f, since ${sinceWords(past)}`)).toBeTruthy();
+      const lost = `journeys replayed: AFK-1's replay on stg-hub was lost, and runs again at ${aheadUtc}: it couldn't reach stg`;
+      mutate.mockResolvedValueOnce({ ok: false, status: 409, data: { error: "Install now waits on the hub's gates", unmet: [lost] } });
+      fireEvent.click(screen.getByRole("button", { name: "Install now" }));
+      expect(await screen.findByText(`journeys replayed: AFK-1's replay on stg-hub was lost, and runs again at ${aheadWords(ahead)}: it couldn't reach stg`)).toBeTruthy();
+      expect(container.textContent).not.toMatch(/UTC/);
+    });
+
+    it("draws the moment a refusal's own line names in the reader's zone (AFK-12231)", async () => {
+      inReaderZone();
+      const { past, pastUtc } = gateMoments();
+      const line = `hub is destructive, and no backup has passed since ${pastUtc}: call the backup tool first, then deliver again`;
+      mutate.mockResolvedValueOnce({ ok: false, status: 409, data: { error: line }, line });
+      const { container } = render(panel(summary(hub({ prepared }))));
+      fireEvent.click(screen.getByRole("button", { name: "Install now" }));
+      await waitFor(() => expect(container.textContent).toContain(`no backup has passed since ${sinceWords(past)}`));
+      expect(container.textContent).not.toMatch(/UTC/);
     });
 
     it("drops a refused press's gates once a later look reads them passed", async () => {

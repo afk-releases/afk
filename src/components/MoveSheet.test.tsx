@@ -4,12 +4,13 @@
 // Override only on a line that may be overridden, the todos waiting on it,
 // and the commits it carries with how each is verified.
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { format } from "date-fns/format";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReleaseMoveSheet, ReleasesWaiting } from "@/lib/domain/releases";
 import { expectAccessible } from "./test-a11y";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, momentNearWords, sinceWords } from "@/lib/moment-words";
+import { gateMoments, inReaderZone } from "./test-zone";
 
 /** When afk reads a failed first reading again: a minute from now, as `KEPT_FAILED_MS` sets it. */
 const RETRY_AT = new Date(Date.now() + 60_000).toISOString();
@@ -202,5 +203,26 @@ describe("A move opened", () => {
     page.sheet = sheet();
     render(<MoveSheet productId="p1" open={{ row: "chain:infra", index: 1 }} onClose={() => {}} onChanged={() => {}} />);
     expect(screen.queryByRole("region", { name: "Rollbacks of prd" })).toBeNull();
+  });
+
+  it("draws each moment its gates name in afk's forms in the reader's zone, never as UTC (AFK-12231)", () => {
+    inReaderZone();
+    const { past, ahead, pastUtc, aheadUtc } = gateMoments();
+    const step = `passed stg, delivered there ${pastUtc}`;
+    page.sheet = {
+      ...sheet(),
+      line: `afk refused it: the next opens ${aheadUtc}`,
+      gates: [
+        { key: "step", label: step, mark: "met", reading: step, lines: [], overridable: false, override: null },
+        { key: "soak", label: "soak: 17h of 24h", mark: "under-way", reading: `soaked again on stg 17h of its floor 24h, from ${pastUtc}`, lines: [`set aside: ${pastUtc} to ${aheadUtc}, in its maintenance window Sun 12:00 4h`], overridable: true, override: null },
+      ],
+    };
+    render(<MoveSheet productId="p1" open={{ row: "chain:infra", index: 1 }} onClose={() => {}} onChanged={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "1 more" }));
+    expect(screen.getByText(`passed stg, delivered there ${sinceWords(past)}`)).toBeTruthy();
+    expect(screen.getByText(`soaked again on stg 17h of its floor 24h, from ${sinceWords(past)}`)).toBeTruthy();
+    expect(screen.getByText(`afk refused it: the next opens ${aheadWords(ahead)}`)).toBeTruthy();
+    expect(document.body.textContent).toContain(`set aside: ${momentNearWords(past)} to ${momentNearWords(ahead)}, in its`);
+    expect(document.body.textContent).not.toMatch(/UTC/);
   });
 });

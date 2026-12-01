@@ -54,3 +54,37 @@ export function momentNearWords(at: string | number | Date, now: Date = new Date
   if (isSameDay(d, now)) return format(d, "HH:mm");
   return isSameYear(d, now) ? format(d, "d MMM, HH:mm") : momentWords(d);
 }
+
+/**
+ * The one form a delivery's gate line names a moment in (AFK-12231): "2026-11-28
+ * 17:38 UTC". The stored judgement and `list_deliveries` keep it as written,
+ * since neither has a reader's zone, and every screen that draws the line
+ * redraws it with `localMoments`, which reads this same pattern back.
+ */
+export function utcWords(at: string | number | Date): string {
+  return `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** `utcWords`' form, and only it: a date, a minute and the zone. */
+const UTC_MOMENT = "(\\d{4}-\\d\\d-\\d\\d) (\\d\\d:\\d\\d) UTC";
+const UTC_SPAN = new RegExp(`${UTC_MOMENT} to ${UTC_MOMENT}`, "g");
+const UTC_ONE = new RegExp(UTC_MOMENT, "g");
+
+const parsed = (day: string, minute: string) => new Date(`${day}T${minute}:00.000Z`);
+
+/**
+ * A gate line as a person reads it (AFK-12231): each moment in `utcWords`'
+ * form redrawn in afk's own, in the reader's zone. A span (`… to …`) keeps
+ * both its times, as `momentNearWords` says them; a lone moment reads as
+ * `sinceWords` before now and `aheadWords` from now. Anything else in the
+ * line, an older line's own forms included, is left as written.
+ */
+export function localMoments(line: string, now: Date = new Date()): string {
+  const one = (day: string, minute: string) => {
+    const d = parsed(day, minute);
+    return d.getTime() < now.getTime() ? sinceWords(d, now) : aheadWords(d, now);
+  };
+  return line
+    .replace(UTC_SPAN, (...m: string[]) => `${momentNearWords(parsed(m[1], m[2]), now)} to ${momentNearWords(parsed(m[3], m[4]), now)}`)
+    .replace(UTC_ONE, (_, d: string, m: string) => one(d, m));
+}

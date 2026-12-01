@@ -12,6 +12,7 @@ import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
 import { floorAside, outsideWindows, readingsAside, type SetAside } from "./soak-windows";
 import type { Round } from "./rounds";
 import { span } from "./span";
+import { utcWords } from "../moment-words";
 
 /**
  * The soak, counted in events (AFK-5515, part 5 of AFK-5244's plan; settled
@@ -106,15 +107,12 @@ const WARM_RUN = 2;
 export const RESTART_ANSWER_MS = 10 * 60_000;
 
 const item = (key: string, label: string, met: boolean, detail?: string[]): EvidenceItem => ({ key, label, met, overridable: true, ...(detail?.length ? { detail } : {}) });
-const when = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
+const when = (iso: string) => utcWords(iso);
 
 /** Each stretch a maintenance window set aside, as a detail line under the line that set it aside (AFK-12236). */
 function asideLines(aside: SetAside): string[] {
   return aside.spells.map((s) => {
-    const start = new Date(s.start).toISOString();
-    const end = new Date(s.end).toISOString();
-    const to = end.slice(0, 10) === start.slice(0, 10) ? end.slice(11, 16) : end.slice(0, 16).replace("T", " ");
-    return `set aside: ${start.slice(0, 16).replace("T", " ")} to ${to} UTC, in its maintenance window ${s.window}`;
+    return `set aside: ${utcWords(s.start)} to ${utcWords(s.end)}, in its maintenance window ${s.window}`;
   });
 }
 

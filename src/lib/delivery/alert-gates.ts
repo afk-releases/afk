@@ -1,6 +1,7 @@
 import type { EvidenceItem } from "../domain/declared-tools";
 import type { AlertGroupStateRow } from "../store/alert-poll";
 import { span } from "./span";
+import { utcWords } from "../moment-words";
 
 /**
  * Two chain gates that read what the ops manager read by hand before a
@@ -38,7 +39,7 @@ export function namesGroup(patterns: readonly string[], key: string): boolean {
   return patterns.some((p) => (p.endsWith("*") ? key.startsWith(p.slice(0, -1)) : key === p));
 }
 
-const hhmm = (at: string) => `${at.slice(11, 16)} UTC`;
+const hhmm = (at: string) => utcWords(at);
 const labelOf = (g: AlertGroupReading) => g.label ?? g.groupKey;
 
 /** The `alerts` gate's line over the product's groups now. */

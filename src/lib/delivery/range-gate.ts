@@ -2,6 +2,7 @@ import { rangeReviewsTo } from "../store/bound/range-cover";
 import type { RangeReview, ReviewedRange } from "../domain/chrome-status";
 import type { ChainReads } from "./chain-reads";
 import { isAncestor } from "./verdicts";
+import { utcWords } from "../moment-words";
 
 /**
  * The `range` gate (AFK-1749, AFK-2006): whether a release Verify's review
@@ -70,7 +71,7 @@ export function rangeLine(review: RangeReview | null, counted: string, named = t
   if (!review) return { label: `range review: no release Verify has read ${counted} yet; evaluating the delivery asks for one`, met: false, untilReevaluated: true };
   const verify = named ? `a release Verify for ${review.target} (chain ${review.chain})` : "a release Verify";
   if (review.state === "queued" || review.state === "running") {
-    return { label: `range review: ${verify} is reading ${counted}, ${review.state === "queued" ? "starting" : `since ${review.startedAt?.slice(11, 16) ?? "now"} UTC`}`, met: false, untilReevaluated: false };
+    return { label: `range review: ${verify} is reading ${counted}, ${review.state === "queued" ? "starting" : `since ${review.startedAt ? utcWords(review.startedAt) : "now"}`}`, met: false, untilReevaluated: false };
   }
   if (review.state === "passed") return { label: `range review: ${verify} passed ${counted}`, met: true, untilReevaluated: false, ...(review.note ? { detail: [review.note.slice(0, 500)] } : {}) };
   const n = review.findings.length;

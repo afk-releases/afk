@@ -10,7 +10,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VersionRow, VersionsAcrossPayload, VersionsAcrossRow } from "@/lib/domain/releases";
 import { expectAccessible } from "./test-a11y";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { gateMoments, inReaderZone } from "./test-zone";
 
 /** When afk reads a failed first reading again: a minute from now, as `KEPT_FAILED_MS` sets it. */
 const RETRY_AT = new Date(Date.now() + 60_000).toISOString();
@@ -135,5 +136,19 @@ describe("ReleasesAcross", () => {
     render(<ReleasesAcross scope={{ kind: "client", id: "c1", name: "Acme", slug: "acme" } as never} />);
     expect(page.url).toBe("/api/releases?client=c1");
     expect(screen.getByText("Acme has no products you can reach.")).toBeTruthy();
+  });
+});
+
+describe("ReleasesAcross's gate words (AFK-12231)", () => {
+  it("draws the moments a row's line and a waiting rung name in afk's forms in the reader's zone, never as UTC", () => {
+    inReaderZone();
+    const { past, ahead, pastUtc, aheadUtc } = gateMoments();
+    const version = moving();
+    version.rungs.production = { ...version.rungs.production, line: `on window: opens ${aheadUtc}` };
+    page.payload = { rows: [row({ version, line: `Refused for staging: afk's evaluation d1 has stood unconfirmed since ${pastUtc}` })] };
+    render(<ReleasesAcross scope={{ kind: "all" }} />);
+    expect(document.body.textContent).toContain(`Waits on window: opens ${aheadWords(ahead)}`);
+    expect(document.body.textContent).toContain(`afk's evaluation d1 has stood unconfirmed since ${sinceWords(past)}`);
+    expect(document.body.textContent).not.toMatch(/UTC/);
   });
 });

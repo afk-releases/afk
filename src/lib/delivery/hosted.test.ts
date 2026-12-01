@@ -134,7 +134,7 @@ describe("a cluster target hosting another product's target", () => {
     const judge = (at: Date, w = named, t = target) => judgeHosted({ product: w.cluster.product, target: t, version: v, prior: null, git: w.cluster.bare, world: POLICY, at });
     const [closed] = await judge(shut);
     expect(closed).toMatchObject({ met: false, overridable: true });
-    expect(closed.label).toMatch(/outside .*'s promotion windows: the next opens 2026-10-19T08:00:00.000Z/);
+    expect(closed.label).toMatch(/outside .*'s promotion windows: the next opens 2026-10-19 08:00 UTC/);
     expect(closed.detail).toEqual(["Mon-Fri 08:00-10:00 UTC"]);
     expect((await judge(opened))[0].met).toBe(true);
 

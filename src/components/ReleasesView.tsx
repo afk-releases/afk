@@ -15,7 +15,7 @@ import MoveSheet, { type OpenMove } from "./MoveSheet";
 import GateMark, { gateTone } from "./GateMark";
 import { Button } from "@/components/ui/button";
 import { useDetail } from "@/lib/client-data";
-import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { aheadWords, localMoments, sinceWords } from "@/lib/moment-words";
 import { refreshingWords } from "@/lib/release-progress";
 import { sameCommit, short, waitsWords } from "@/lib/versions";
 import {
@@ -505,9 +505,10 @@ type PlaceLine = { rung: PlaceRung; text: string; why: string | null; tone: stri
 /** A rung's sentence where its place waits, refused it or rolled it back: the phone's line and the open row's lead (AFK-11921's answer, 30 Nov 2026). */
 function rungLine(r: PlaceRung, g: VersionRung): PlaceLine | null {
   const place = cap(RUNG_WORD[r]);
-  if (g.state === "waiting") return { rung: r, text: `${place} w${waitsWords(g).slice(1)}`, why: null, tone: "text-primary" };
-  if (g.state === "refused") return { rung: r, text: `${place} refused it${g.at ? `, ${sinceWords(g.at)}` : ""}`, why: g.line, tone: "text-destructive" };
-  if (g.state === "rolled-back") return { rung: r, text: `${place} rolled it back${g.until ? ` ${sinceWords(g.until)}` : ""}`, why: g.line, tone: "text-warning" };
+  const why = g.line ? localMoments(g.line) : null;
+  if (g.state === "waiting") return { rung: r, text: `${place} w${localMoments(waitsWords(g)).slice(1)}`, why: null, tone: "text-primary" };
+  if (g.state === "refused") return { rung: r, text: `${place} refused it${g.at ? `, ${sinceWords(g.at)}` : ""}`, why, tone: "text-destructive" };
+  if (g.state === "rolled-back") return { rung: r, text: `${place} rolled it back${g.until ? ` ${sinceWords(g.until)}` : ""}`, why, tone: "text-warning" };
   return null;
 }
 
@@ -875,7 +876,7 @@ function holdWords(hold: NextHold | null | undefined, after: PlaceRung | null, r
   const build = failed ? "the newest build that built" : "the newest build";
   if (!hold) return hold === null ? `takes ${build} next` : null;
   if (hold.kind === "running") return `a delivery to staging is under way; staging takes ${build} once it ends`;
-  if (hold.kind === "release-hold") return hold.why;
+  if (hold.kind === "release-hold") return localMoments(hold.why);
   const once = `takes ${build} once ${after ? RUNG_WORD[after] : "the next place"} takes ${repo} ${short(hold.sha)}`;
   const soak = hold.kind === "soaking-again" ? `, which afk soaks again from ${sinceWords(hold.from)} after a spell crossed its targets` : "";
   return `${once}${soak}, or staging refuses it`;
@@ -1060,7 +1061,10 @@ const CELL_WORDS: Record<Exclude<VersionRungState, "absent" | "none">, (name: Ve
 };
 
 function rungWords(name: VersionRungName, r: VersionRung, now = new Date()): CellWords | null {
-  return r.state === "absent" || r.state === "none" ? null : CELL_WORDS[r.state](name, r, now);
+  if (r.state === "absent" || r.state === "none") return null;
+  const w = CELL_WORDS[r.state](name, r, now);
+  // A rung's line is a gate's or a judgement's words, whose moments are drawn in the reader's zone (AFK-12231).
+  return { head: localMoments(w.head, now), line: w.line && localMoments(w.line, now) };
 }
 
 /** A place's cell at the desk, ending with hidden words naming its place. */
@@ -1192,17 +1196,17 @@ function GateLine({ productId, gate, deliveryId, onChanged }: { productId: strin
   const body = (
     <>
       <GateMark mark={gate.mark} className="mt-0.5 size-3 shrink-0" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{gate.label}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{localMoments(gate.label)}</span>
     </>
   );
   return (
     <div className="flex flex-col gap-1">
       {gate.card || gate.href ? (
-        <Link href={gate.card ? inboxHref(gate.card) : gate.href!} title={gate.detail ?? undefined} className={`flex min-h-11 items-center text-xs hover:underline lg:min-h-0 ${tone}`}>
+        <Link href={gate.card ? inboxHref(gate.card) : gate.href!} title={gate.detail ? localMoments(gate.detail) : undefined} className={`flex min-h-11 items-center text-xs hover:underline lg:min-h-0 ${tone}`}>
           <span className="flex min-w-0 items-start gap-1">{body}</span>
         </Link>
       ) : (
-        <p title={gate.detail ?? undefined} className={`flex items-start gap-1 text-xs ${gate.mark === "not-yet" ? "text-muted-foreground" : tone}`}>
+        <p title={gate.detail ? localMoments(gate.detail) : undefined} className={`flex items-start gap-1 text-xs ${gate.mark === "not-yet" ? "text-muted-foreground" : tone}`}>
           {body}
         </p>
       )}

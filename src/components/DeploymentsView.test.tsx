@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentPlace, DeploymentsPayload } from "@/lib/domain/deployments";
 import type { ReleasesWaiting } from "@/lib/domain/releases";
 import { expectAccessible } from "./test-a11y";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { gateMoments, inReaderZone } from "./test-zone";
 
 /** When afk reads a failed first reading again: a minute from now, as `KEPT_FAILED_MS` sets it. */
 const RETRY_AT = new Date(Date.now() + 60_000).toISOString();
@@ -252,6 +253,39 @@ describe("DeploymentsView", () => {
     expect(within(soak).getByText("journeys replayed: 1 of 1 failed")).toBeTruthy();
     expect(within(soak).getByRole("button", { name: "Override" })).toBeTruthy();
     expect(within(within(dialog).getByRole("region", { name: "Next" })).getByRole("button", { name: "Install now" })).toBeTruthy();
+  });
+
+  it("draws the moments a place's line and its gates name in afk's forms in the reader's zone, never as UTC (AFK-12231)", () => {
+    inReaderZone();
+    const { past, ahead, pastUtc, aheadUtc } = gateMoments();
+    const p = payload();
+    p.groups[0].rungs[1].boxes[0].places = [
+      place({
+        key: "hub",
+        target: "hub",
+        name: "hub",
+        tone: "moving",
+        line: `7c21d4e on its way: journeys replayed: lost once, runs again at ${aheadUtc}`,
+        next: {
+          version: "7c21d4e".padEnd(40, "0"),
+          commit: true,
+          deliveryId: "hub-d1",
+          gates: [
+            { key: "journeys-replayed", label: `journeys replayed: lost once, runs again at ${aheadUtc}`, detail: `journeys replayed: AFK-1's replay on stg-hub was lost, and runs again at ${aheadUtc}: it couldn't reach stg`, mark: "under-way" },
+            { key: "step", label: "passed stg-hub", detail: `passed stg-hub, delivered there ${pastUtc}`, mark: "met" },
+          ],
+        },
+        quiet: null,
+      }),
+    ];
+    page.payload = p;
+    render(<DeploymentsView productId="p" />);
+    expect(document.body.textContent).toContain(`7c21d4e on its way: journeys replayed: lost once, runs again at ${aheadWords(ahead)}`);
+    fireEvent.click(screen.getAllByRole("button", { name: /^hub\b/ })[0]);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText(`journeys replayed: AFK-1's replay on stg-hub was lost, and runs again at ${aheadWords(ahead)}: it couldn't reach stg`)).toBeTruthy();
+    expect(within(dialog).getByText(`passed stg-hub, delivered there ${sinceWords(past)}`)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/UTC/);
   });
 
   // AFK-12230: a place's own soak lines (AFK-5515) sit in The soak with the floor, counted there, and none under Next.

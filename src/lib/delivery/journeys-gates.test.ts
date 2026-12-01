@@ -1,4 +1,5 @@
 import { BY_PLATFORM } from "../domain/todos";
+import { utcWords } from "../moment-words";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -183,9 +184,9 @@ describe("production's journey gates", { timeout: SPAWN_HEAVY_BOUND }, () => {
     await db.endJourneyReplay(first.id, { state: "failed", failedStep: null, error: "its replay didn't come back from its cell (it error):\npulling the image timed out", lost: true });
     const [row] = await db.replaysAt([w.pays.id], [version]);
     expect(row).toMatchObject({ lost: true, tries: 1, earlierError: null });
-    const at = new Date(Date.parse(row.endedAt!) + 5 * 60_000).toISOString().slice(11, 16);
+    const at = utcWords(Date.parse(row.endedAt!) + 5 * 60_000);
     const once = line(await w.judge(), "journeys-replayed");
-    expect(once).toMatchObject({ met: false, label: `journeys replayed: ${w.pays.ref}'s replay on a copy was lost, and runs again at ${at} UTC: its replay didn't come back from its cell (it error):` });
+    expect(once).toMatchObject({ met: false, label: `journeys replayed: ${w.pays.ref}'s replay on a copy was lost, and runs again at ${at}: its replay didn't come back from its cell (it error):` });
     expect(once.untilReevaluated).toBeUndefined();
     expect(evidenceGates([once])[0]).toMatchObject({ label: `journeys replayed: lost once, runs again at ${at}`, mark: "under-way" });
 
@@ -332,7 +333,7 @@ describe("production's journey gates", { timeout: SPAWN_HEAVY_BOUND }, () => {
     before = await reads();
     await db.endRecording(waiting.id, { state: "failed", failedStep: "2. Pays", error: "no browser here" });
     const ended = new Date((await db.getRecording(waiting.id))!.endedAt!);
-    const when = `${ended.getUTCDate()} ${ended.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} at ${ended.toISOString().slice(11, 16)} UTC`;
+    const when = utcWords(ended);
     const failed = `${needs}; its new recording failed on ${when} at step 2. Pays, so there is nothing to accept yet, and ${fix.ref} is its fix`;
     // 5. Still unmet, and still overridable.
     expect(await accepts()).toMatchObject({ met: false, overridable: true, label: `journeys accepted: 1 of 1 complete journey not accepted: ${failed}`, detail: [failed] });
@@ -375,7 +376,7 @@ describe("production's journey gates", { timeout: SPAWN_HEAVY_BOUND }, () => {
     await db.createTodo(w.product.id, `${w.pays.ref}'s recording fails: A guest pays`, { creator: "agent", part: "journey_recorder" }, `- **Journey recording:** ${w.pays.ref}\n`);
     await db.endRecording(waiting.id, { state: "failed", failedStep: null, error: "its recording didn't come back from where it ran (it interrupted): lost to the line\nmore" });
     const ended = new Date((await db.getRecording(waiting.id))!.endedAt!);
-    const when = `${ended.getUTCDate()} ${ended.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} at ${ended.toISOString().slice(11, 16)} UTC`;
+    const when = utcWords(ended);
     expect(line(await w.judge(changed, { accepted: true, replayed: false }), "journeys-accepted").detail).toEqual([
       `${needs}; its new recording failed on ${when} in afk's own steps, not this product's (the run was lost where it ran, by afk's line or its cell), so there is nothing to accept yet`,
     ]);

@@ -37,6 +37,7 @@ import type { ReplayUnderWay } from "./store/journey-replay-queue";
 import { log } from "./log";
 import { withStamp } from "./told-stamp";
 import { PEAK_FILES, PEAK_MARK, peakOf, peakWords } from "./memory-peak";
+import { utcWords } from "./moment-words";
 
 export { PEAK_MARK, peakOf } from "./memory-peak";
 
@@ -635,7 +636,7 @@ async function replayInCell(
       // The first line, the reason a held round compares, names no session, so a hold for the same cause repeats quietly (AFK-6389).
       const waited = staging ? roomWaitsIn(outcome.output) : [];
       if (waited.length) {
-        const named = waited.map((w) => `session ${w.session} waiting since ${w.since.slice(11, 19)} UTC`).join(", ");
+        const named = waited.map((w) => `session ${w.session} waiting since ${Number.isNaN(Date.parse(w.since)) ? w.since : utcWords(w.since)}`).join(", ");
         return await lose(`it failed${result.failedStep ? ` at step ${result.failedStep}` : ""} while ${staging!.url} ${NO_ROOM}\nthe waits: ${named}\n${error}`);
       }
       return await fail(result.failedStep, error);

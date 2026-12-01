@@ -21,6 +21,7 @@ import type { ClientConnectionRow } from "../store/connections";
 import { vercelStubFetch } from "./vercel-stub";
 import type { DeliveryContext, TargetAdapter } from "./types";
 import { MAIN_UNREAD, mainNameOf } from "../main-ref";
+import { utcWords } from "../moment-words";
 
 /**
  * A Vercel project's environment, as a delivery (AFK-6274, ADR 0064's
@@ -459,7 +460,7 @@ async function buildTail(a: Api, teamId: string, id: string): Promise<string> {
   }
 }
 
-const stamp = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+const stamp = (ms: number) => utcWords(ms);
 
 /**
  * The build a production rollback serves again with no rebuild (AFK-11015):

@@ -11,7 +11,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReadingUnread, ReleasesPayload, ReleaseTodo, ReleaseTodos, StillReading, VersionRow, VersionRung, VersionsPayload } from "@/lib/domain/releases";
 import { expectAccessible } from "./test-a11y";
-import { aheadWords } from "@/lib/moment-words";
+import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { gateMoments, inReaderZone } from "./test-zone";
 
 /** When afk reads a failed first reading again: a minute from now, as `KEPT_FAILED_MS` sets it. */
 const RETRY_AT = new Date(Date.now() + 60_000).toISOString();
@@ -520,5 +521,23 @@ describe("Releases", () => {
     page.versions = { ...versions(), groups: [], placed: false };
     render(<ReleasesView productId="p" />);
     expect(screen.getByText(/None of afk's delivery targets declares a place, so it has no releases to follow/)).toBeTruthy();
+  });
+
+  it("draws the moments a gate's title and a refused line name in afk's forms in the reader's zone, never as UTC (AFK-12231)", () => {
+    inReaderZone();
+    const { past, ahead, pastUtc, aheadUtc } = gateMoments();
+    const opens = `outside every promotion window: the next opens ${aheadUtc}`;
+    const p = places();
+    p.groups[0].rows[0].moves[0].gates = [{ key: "window", label: `window: opens ${aheadUtc}`, detail: opens, mark: "not-yet", overridable: false }];
+    page.places = p;
+    const v = versions();
+    v.groups[0].versions[2].rungs.staging = r("refused", { line: `afk's evaluation d1 has stood unconfirmed since ${pastUtc}` });
+    page.versions = v;
+    render(<ReleasesView productId="p" />);
+    const gate = screen.getByText(`window: opens ${aheadWords(ahead)}`);
+    expect(gate.closest("[title]")!.getAttribute("title")).toBe(`outside every promotion window: the next opens ${aheadWords(ahead)}`);
+    expect(document.body.textContent).toContain(`afk's evaluation d1 has stood unconfirmed since ${sinceWords(past)}`);
+    const titles = [...document.querySelectorAll("[title]")].map((e) => e.getAttribute("title")).join(" ");
+    expect(`${document.body.textContent} ${titles}`).not.toMatch(/UTC/);
   });
 });

@@ -17,6 +17,7 @@ import type { Hold } from "../target-holds-types";
 import { sameAsker } from "../asker";
 import { AFK_PROMOTION_JOB, AFK_ROLLBACK_JOB, namesAfk } from "../afk-jobs";
 import { AFK_DELIVERER_WORD } from "./delivery-lines";
+import { utcWords } from "../moment-words";
 export type { DeliveryRule } from "../ops-schedule-types";
 
 /*
@@ -923,11 +924,11 @@ export async function migrationRefusal(target: DeliveryTarget, items: ChangeItem
   const passed = (name: string, since: Date) => passedCall(name, target.name, since);
   const windowStart = windowOpenedAt(schedule, at) ?? new Date(at.getTime() - 24 * 3_600_000);
   if (!(await passed(m.backup, windowStart))) {
-    return `${names} ${destructive.length === 1 ? "is" : "are"} destructive, and no \`${m.backup}\` has passed since ${windowStart.toISOString()} (the open promotion window, or the last 24 hours): call the backup tool first, then deliver again`;
+    return `${names} ${destructive.length === 1 ? "is" : "are"} destructive, and no \`${m.backup}\` has passed since ${utcWords(windowStart)} (the open promotion window, or the last 24 hours): call the backup tool first, then deliver again`;
   }
   const rehearsedSince = new Date(at.getTime() - schedule.rehearsalMs);
   if (!(await passed(m.rehearsal, rehearsedSince))) {
-    return `${names} ${destructive.length === 1 ? "is" : "are"} destructive, and no \`${m.rehearsal}\` has passed since ${rehearsedSince.toISOString()} (the policy's rehearsal period): call the rehearsal tool first`;
+    return `${names} ${destructive.length === 1 ? "is" : "are"} destructive, and no \`${m.rehearsal}\` has passed since ${utcWords(rehearsedSince)} (the policy's rehearsal period): call the rehearsal tool first`;
   }
   return null;
 }

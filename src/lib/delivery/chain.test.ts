@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryChainSpec } from "../domain/delivery-chains";
 import type { DocMeta } from "../domain/documents";
 import type { AppStoreTargetSpec, HelmTargetSpec, TerraformTargetSpec } from "../domain/releases";
+import { utcWords } from "../moment-words";
 
 /**
  * Delivery chains (AFK-1002) end to end, on two Terraform Cloud targets that
@@ -32,7 +33,7 @@ vi.mock("../shell-env", () => ({
   shellEnv: async () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }),
 }));
 
-const db = { ...(await import("../store/bound/landings")), ...(await import("../store/bound/release-runs")), ...(await import("../store/bound/chains")), ...(await import("../store/bound/deliveries")), ...(await import("../store/bound/products")), ...(await import("../store/bound/journeys")), ...(await import("../store/bound/journey-replays")), ...(await import("../store/bound/journey-runs")) };
+const db = { ...(await import("../store/bound/tools")), ...(await import("../store/bound/landings")), ...(await import("../store/bound/release-runs")), ...(await import("../store/bound/chains")), ...(await import("../store/bound/deliveries")), ...(await import("../store/bound/products")), ...(await import("../store/bound/journeys")), ...(await import("../store/bound/journey-replays")), ...(await import("../store/bound/journey-runs")) };
 const { bareRepoPath, prepareBare } = await import("../git-remote");
 const { confirmDelivery, contextFor, evaluateDelivery, refreshCheckLines } = await import("./deliver");
 const { chainProblem, chainSpecSchema, describeChain, judgeChain } = await import("./chain");
@@ -253,7 +254,7 @@ describe("a delivery chain", () => {
     await alerts.recordAlertReading(source.id, { groupKey: "hub-server:node-disk", label: "The hub's node disk 87% full", bad: true });
 
     const held = await evaluateDelivery(w.product, "prd", v, DO, POLICY);
-    expect(held.evidence.find((e) => e.key === "alerts")).toMatchObject({ met: false, overridable: true, label: expect.stringMatching(/^The hub's node disk 87% full reads bad since \d\d:\d\d UTC$/) });
+    expect(held.evidence.find((e) => e.key === "alerts")).toMatchObject({ met: false, overridable: true, label: expect.stringMatching(/^The hub's node disk 87% full reads bad since \d{4}-\d\d-\d\d \d\d:\d\d UTC$/) });
     const refused = await confirmDelivery(w.product, held.id, { changeSet: held.changeText, what: "to prd" }, DO, undefined, { world: POLICY });
     expect(refused.state).toBe("refused");
     expect(refused.delivery.judgement).toContain("The hub's node disk 87% full reads bad");
@@ -290,7 +291,7 @@ describe("a delivery chain", () => {
         },
       });
     const ran = (await judge("2026-11-23T15:55:00.000Z"))!;
-    expect(ran.evidence.find((e) => e.key === "no-eval:cell-1")).toMatchObject({ met: false, overridable: true, label: "an eval ran in Dev Squad's cell 5m ago: 10m to go", detail: ["AFK-1's eval: last request 15:55 UTC"] });
+    expect(ran.evidence.find((e) => e.key === "no-eval:cell-1")).toMatchObject({ met: false, overridable: true, label: "an eval ran in Dev Squad's cell 5m ago: 10m to go", detail: ["AFK-1's eval: last request 2026-11-23 15:55 UTC"] });
     expect(ran.standsMs).toBe(60_000);
     const runs = (await judge("2026-11-23T15:00:00.000Z", true))!;
     expect(runs.evidence.find((e) => e.key === "no-eval:cell-1")).toMatchObject({ met: false, label: "an eval runs in Dev Squad's cell" });
@@ -735,7 +736,7 @@ describe("a chain's check gate (AFK-11878)", () => {
     expect(started).toEqual([`infra/suite@${v}`]);
     const line = first.evidence.find((e) => e.key === "check:infra/suite")!;
     expect(line).toMatchObject({ met: false, overridable: true });
-    expect(line.label).toMatch(new RegExp(`^Whole suite is running at infra ${v.slice(0, 7)}, since \\d+ \\w{3} \\d\\d:\\d\\d UTC$`));
+    expect(line.label).toMatch(new RegExp(`^Whole suite is running at infra ${v.slice(0, 7)}, since \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC$`));
     expect(line.untilReevaluated).toBeUndefined();
 
     // Its run, as the place records it, serves the next evaluation: nothing starts again.
@@ -889,4 +890,18 @@ describe("a chain's check gate (AFK-11878)", () => {
     expect(j.checks).toEqual([{ repo: "app", check: "suite", shas: [a1], ask: [a1] }]);
     expect(j.evidence.find((e) => e.key === "check:app/suite")!.label).toBe(`Whole suite hasn't run at app ${a1.slice(0, 7)} yet: evaluating the step starts it`);
   }, GIT_HEAVY_BOUND);
+});
+
+describe("a chain's tool gate (AFK-12231)", () => {
+  it("names when the call passed and how long before the reading, and the moment it looks back from, in the gate lines' one form", async () => {
+    const w = await world([{ gate: "tool", tool: "backup" }]);
+    const v = w.land(TF("with-a-backup"));
+    const prd = (await db.listDeliveryTargets(w.product.id)).find((t) => t.name === "prd")!;
+    const judge = async (at: Date) => (await judgeChain({ product: w.product, target: prd, version: v, prior: null, schedule: null, git: w.bare, at }))!.evidence.find((e) => e.key.startsWith("tool:"))!;
+    const before = new Date(Date.now() + 60_000);
+    expect(await judge(before)).toMatchObject({ met: false, label: `no passing backup on prd since ${utcWords(before.getTime() - 24 * 3_600_000)}: call the tool, then deliver again` });
+    const call = await db.recordToolCall({ productId: w.product.id, tool: "backup", step: "prd", args: {}, command: [], sessionId: null, job: null, state: "ok" });
+    const later = new Date(Date.parse(call.endedAt!) + 2 * 3_600_000);
+    expect(await judge(later)).toMatchObject({ met: true, label: `backup passed on prd at ${utcWords(call.endedAt!)}, 2h before this reading` });
+  });
 });

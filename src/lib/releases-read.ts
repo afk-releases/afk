@@ -48,6 +48,7 @@ import { ago } from "./run-status";
 import { log } from "./log";
 import { moverWords } from "./mover-words";
 import { accepterShown, keptRoleWorld } from "./roles";
+import { utcWords } from "./moment-words";
 
 /* ---------------------------------------------------------------------------
  * Releases at product scope (AFK-1659, T1 of AFK-1626's plan): every thing a
@@ -1204,7 +1205,7 @@ function shortLabel(e: EvidenceItem): string {
       return /no readings|can't be read/.test(l) ? "watched: no reading of the watch" : "watched: can't be judged";
     }
     case e.key === "window":
-      return e.met ? "window: open" : /next opens (\S+)/.test(l) ? `window: opens ${l.match(/next opens (\S+)/)![1].slice(0, 16).replace("T", " ")} UTC` : /names no window/.test(l) ? "window: none named" : "window: closed";
+      return e.met ? "window: open" : /next opens \d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(l) ? `window: opens ${l.replace(/^[\s\S]*?next opens (\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)[\s\S]*$/, "$1 $2 UTC")}` : /names no window/.test(l) ? "window: none named" : "window: closed";
     case e.key === "verified": {
       if (!e.met) return /names no range review/.test(l) ? "verified: some need a range review this step doesn't name" : "verified: can't be read";
       const n = (r: RegExp) => Number(r.exec(l)?.[1] ?? 0);
@@ -1413,7 +1414,7 @@ async function trainMove(ctx: Ctx, stg: string): Promise<MoveIn> {
   if (schedule?.windows.length) {
     const open = promotionWindowOpen(schedule, at);
     const next = open ? null : nextWindowOpening(schedule, at);
-    gates.push({ key: "window", label: open ? "inside a promotion window" : `window: ${next ? `opens ${next.toISOString().slice(0, 16).replace("T", " ")} UTC` : schedule.windows[0].text}`, mark: open ? "met" : "not-yet" });
+    gates.push({ key: "window", label: open ? "inside a promotion window" : `window: ${next ? `opens ${utcWords(next)}` : schedule.windows[0].text}`, mark: open ? "met" : "not-yet" });
   }
   return { version, gates, quiet: null, deliveryId: null };
 }

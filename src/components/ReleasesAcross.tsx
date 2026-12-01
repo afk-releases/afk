@@ -6,7 +6,7 @@ import PageHeader from "./PageHeader";
 import Loading from "./Loading";
 import { useReadAgainAt } from "./ReadingWords";
 import { CardRung, RungMark, toneClass, versionName } from "./ReleasesView";
-import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { aheadWords, localMoments, sinceWords } from "@/lib/moment-words";
 import { useDetail } from "@/lib/client-data";
 import { waitsWords } from "@/lib/versions";
 import type { PlaceRung, VersionRung, VersionRungName, VersionsAcrossPayload, VersionsAcrossRow } from "@/lib/domain/releases";
@@ -61,7 +61,7 @@ export default function ReleasesAcross({ scope }: { scope: Extract<Scope, { kind
 }
 
 /** A row's line, and where its first reading failed, when afk reads it again: one sentence, as its neighbours' lines are. */
-const lineOf = (r: VersionsAcrossRow) => (r.retryAt ? `${r.line}, and afk reads them again at ${aheadWords(r.retryAt)}` : r.line);
+const lineOf = (r: VersionsAcrossRow) => (r.retryAt ? `${localMoments(r.line)}, and afk reads them again at ${aheadWords(r.retryAt)}` : localMoments(r.line));
 
 /** Where a row goes: its product's Releases, at its release where it has one. */
 const hrefOf = (r: VersionsAcrossRow) => `/p/${r.slug}/releases${r.version ? `?v=${r.version.sha}` : ""}`;
@@ -110,7 +110,7 @@ const STATE_WORD: Partial<Record<VersionRung["state"], string>> = { doing: "Unde
 
 function Rung({ name, rung }: { name: VersionRungName; rung: VersionRung | null }) {
   if (!rung || rung.state === "absent" || rung.state === "none") return <span className="text-xs text-muted-foreground">—</span>;
-  const words = rung.state === "waiting" && rung.line ? waitsWords(rung) : (STATE_WORD[rung.state] ?? (rung.at ? sinceWords(rung.at) : ""));
+  const words = rung.state === "waiting" && rung.line ? localMoments(waitsWords(rung)) : (STATE_WORD[rung.state] ?? (rung.at ? sinceWords(rung.at) : ""));
   return (
     <span className="flex items-center gap-1 text-xs">
       <RungMark name={name} rung={rung} />

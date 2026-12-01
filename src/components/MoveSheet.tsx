@@ -10,7 +10,7 @@ import { ReleaseInstallButton, Subject, Verified } from "./ReleaseControl";
 import { GateOverride } from "./PlaceControls";
 import GateMark, { gateMarkWords, gateTone } from "./GateMark";
 import { useDetail } from "@/lib/client-data";
-import { aheadWords, sinceWords } from "@/lib/moment-words";
+import { aheadWords, localMoments, sinceWords } from "@/lib/moment-words";
 import { refreshingWords, shownVersion } from "@/lib/release-progress";
 import { isReading, isUnread, isWaiting, SAYS_READING, type ReleaseMoveSheet, type ReleaseSheetGate, type ReleasesWaiting } from "@/lib/domain/releases";
 import { ReadFailed } from "./Loading";
@@ -87,7 +87,7 @@ function MoveBody({ productId, open, onChanged }: { productId: string; open: Ope
         </SheetTitle>
       </div>
       <div className="flex flex-col gap-5 px-5 py-4">
-        {data.line && <p className="text-sm text-muted-foreground">{data.line}</p>}
+        {data.line && <p className="text-sm text-muted-foreground">{localMoments(data.line)}</p>}
 
         <section aria-label={`Gates for ${data.to}`} className="flex flex-col gap-2">
           <h3 className="flex items-baseline gap-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -174,13 +174,13 @@ function SheetGateLine({
         <p className="text-sm">
           {gate.card || gate.href ? (
             <Link href={gate.card ? inboxHref(gate.card) : gate.href!} className={`hover:underline ${tone}`}>
-              {gate.label}
+              {localMoments(gate.label)}
             </Link>
           ) : (
-            gate.label
+            localMoments(gate.label)
           )}
         </p>
-        {gate.reading !== gate.label && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{gate.reading}</p>}
+        {gate.reading !== gate.label && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{localMoments(gate.reading)}</p>}
         {gate.override && (
           <p className="text-2xs text-warning">
             Overridden by {gate.override.by}: {gate.override.reason}
@@ -192,8 +192,8 @@ function SheetGateLine({
               {more ? "less" : `${gate.lines.length} more`}
             </button>
             {more && (
-              <ScrollRegion as="pre" label={gate.label} className="max-h-48 overflow-y-auto font-mono text-2xs whitespace-pre-wrap text-muted-foreground">
-                {gate.lines.join("\n")}
+              <ScrollRegion as="pre" label={localMoments(gate.label)} className="max-h-48 overflow-y-auto font-mono text-2xs whitespace-pre-wrap text-muted-foreground">
+                {localMoments(gate.lines.join("\n"))}
               </ScrollRegion>
             )}
           </>
@@ -228,7 +228,7 @@ function Rollbacks({ data }: { data: ReleaseMoveSheet }) {
               by {r.by}: {r.state}
             </span>
             <span className="text-2xs text-muted-foreground">{format(new Date(r.at), "EEE d MMM HH:mm")}</span>
-            {r.why && <span className="text-2xs text-muted-foreground [overflow-wrap:anywhere]">{r.why}</span>}
+            {r.why && <span className="text-2xs text-muted-foreground [overflow-wrap:anywhere]">{localMoments(r.why)}</span>}
           </li>
         ))}
       </ul>

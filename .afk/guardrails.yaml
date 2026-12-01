@@ -327,6 +327,15 @@ paths:
   - deploy/terraform/job/throwaway.sh
   - deploy/terraform/job/token-server.py
   - deploy/cluster-base/sandbox-egress.yaml
+  # The Terraform job's own decisions (AFK-12598). entrypoint.sh prints the
+  # AFK-CHANGES: line, each change's actions included, which jobPlanItems in
+  # terraform-job.ts (below) marks destructive or node-rolling; an action
+  # dropped or reworded there leaves the Delivery the user accepts.
+  # expected-changes.sh holds a saved plan to the changes its delivery or
+  # throwaway call pinned (AFK-7276), for entrypoint.sh and throwaway.sh
+  # alike; weakened, it lets an apply through beyond what was pinned.
+  - deploy/terraform/job/entrypoint.sh
+  - deploy/terraform/job/expected-changes.sh
   # The kill switch (AFK-1062): what stops the whole line, its record, its
   # Admin's route and the board-down command. A change that weakens it waits
   # for an approver as the gateway does.

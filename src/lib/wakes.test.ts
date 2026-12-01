@@ -113,6 +113,35 @@ describe("the alert poll's words", () => {
     expect(words.startsWith(wakes.ALERT_WAKE_TASK)).toBe(true);
     expect(words).toContain("The groups this is for:\n- afk.git held unrepacked: bad.\n- docs_export:afk: ok, again: the session last told of it ended before reading the alerts.");
   });
+
+  /* ask_questions takes no `interrupt` mark since AFK-687, and no sitting
+     holds questions since AFK-675: the words name the Inbox's routes (AFK-12617). */
+  it("name the Inbox's routes, and no interrupt mark, sitting or deck, in the task and as told", () => {
+    const told = wakes.alertWords([{ groupKey: "hub-server:repack", label: null, state: "bad", again: false }]);
+    for (const words of [wakes.ALERT_WAKE_TASK, told]) {
+      expect(words).not.toContain("interrupt");
+      expect(words).not.toContain("sitting");
+      expect(words).not.toContain("deck");
+      expect(words).toContain("What the runbook leaves to the user goes to their Inbox, which pushes each item to them as it arrives");
+      expect(words).toContain("with ask_questions marked `for_user`");
+      expect(words).toContain("with file_ask");
+      expect(words).toContain("with file_trust");
+    }
+  });
+
+  /* What the retired entry matches is the bare task and a roll-up rule after
+     it; an attended alert wake carries its groups after the task, so neither
+     the live task nor the retired one matches that prompt exactly. */
+  it("still reads the task as it was before AFK-12617, with the roll-up rule after it, as the platform's", () => {
+    const task = wakes.ALERT_WAKE_TASK.split("\n\n")[0].replace(
+      "What the runbook leaves to the user goes to their Inbox, which pushes each item to them as it arrives: a question only they can answer, with ask_questions marked `for_user`; a delivery the Ops policy reserves to them, whose confirming deliver puts it there; an act only their hand can do, with file_ask; and trust the accepted policy lacks, with file_trust.",
+      "Otherwise, where this product has sittings, interrupt the user only for harm already happening that waiting for the next sitting makes worse, with ask_questions marked `interrupt: harm`, and file the rest as an ask or a trust todo for the deck; where it has none, put it to the user.",
+    );
+    const before = `${task}\n\n${wakes.ROLL_UP_RULE}`;
+    expect(before).not.toBe(wakes.ALERT_WAKE_TASK);
+    expect(isPlatformPrompt(before)).toBe(true);
+    expect(isPlatformPrompt(task)).toBe(false);
+  });
 });
 
 describe("the Working agreement's drafting wake (AFK-12389)", () => {
@@ -337,6 +366,21 @@ describe("the retired wake tasks", () => {
     const built = entries.filter((e) => !ts.isStringLiteral(e) && !ts.isNoSubstitutionTemplateLiteral(e));
     expect(built.map((e) => e.getText().slice(0, 80))).toEqual([]);
     for (const e of entries) expect(isPlatformPrompt((e as ts.StringLiteral).text)).toBe(true);
+  });
+
+  it("keep retired finding wakes' words as literals too (AFK-12617)", () => {
+    const path = resolve(__dirname, "wakes.ts");
+    const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+    const list = source.statements
+      .filter(ts.isVariableStatement)
+      .flatMap((s) => [...s.declarationList.declarations])
+      .find((d) => ts.isIdentifier(d.name) && d.name.text === "RETIRED_FINDING_TASKS");
+    expect(list?.initializer && ts.isArrayLiteralExpression(list.initializer)).toBe(true);
+    const entries = (list!.initializer as ts.ArrayLiteralExpression).elements;
+    expect(entries.length).toBeGreaterThan(0);
+    const built = entries.filter((e) => !ts.isStringLiteral(e) && !ts.isNoSubstitutionTemplateLiteral(e));
+    expect(built.map((e) => e.getText().slice(0, 80))).toEqual([]);
+    for (const e of entries) expect(isPlatformPrompt(`${(e as ts.StringLiteral).text}\n\n${wakes.ROLL_UP_RULE}`)).toBe(true);
   });
 });
 

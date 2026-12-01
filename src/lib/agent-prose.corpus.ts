@@ -120,8 +120,8 @@ export const WAKE_FILES: Record<string, readonly string[] | null> = {
   ...GUARDRAIL_TEXTS,
 };
 
-/** The retired tasks and roll-up rules `wakes.ts` keeps word for word only to recognise past sessions by, which no agent is sent again (AFK-1795, AFK-11294). */
-export const NEVER_SENT = ["RETIRED_WAKE_TASKS", "RETIRED_ROLL_UP_RULES"];
+/** The retired tasks, finding wakes' words and roll-up rules `wakes.ts` keeps word for word only to recognise past sessions by, which no agent is sent again (AFK-1795, AFK-11294, AFK-12617). */
+export const NEVER_SENT = ["RETIRED_WAKE_TASKS", "RETIRED_ROLL_UP_RULES", "RETIRED_FINDING_TASKS"];
 
 const ROLES = ROLE_JOBS.map((job) => ROLE_SURFACE[job]);
 /** The seats that file todos and answer for them: an exploration, a pass, a role (`answersAsFiler`). */

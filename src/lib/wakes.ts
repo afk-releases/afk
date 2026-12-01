@@ -258,7 +258,7 @@ export function starterWaveTask(w: StarterWave): PlatformText {
  * ops manager reads them with `read_alerts`.
  */
 export const ALERT_WAKE_TASK =
-  defineFindingWake("Your alert poll found a change that has held past a transient. Call read_alerts, and respond per your Ops policy's runbook — diagnose always, and fix only what the runbook names in the window it names. Otherwise, where this product has sittings, interrupt the user only for harm already happening that waiting for the next sitting makes worse, with ask_questions marked `interrupt: harm`, and file the rest as an ask or a trust todo for the deck; where it has none, put it to the user.");
+  defineFindingWake("Your alert poll found a change that has held past a transient. Call read_alerts, and respond per your Ops policy's runbook — diagnose always, and fix only what the runbook names in the window it names. What the runbook leaves to the user goes to their Inbox, which pushes each item to them as it arrives: a question only they can answer, with ask_questions marked `for_user`; a delivery the Ops policy reserves to them, whose confirming deliver puts it there; an act only their hand can do, with file_ask; and trust the accepted policy lacks, with file_trust.");
 
 /** A group as the alert poll's words name it: its label (its key where it has none), the state told, and whether a lost wake carried it before. */
 export interface AlertWordsGroup {
@@ -1409,6 +1409,26 @@ function underRetiredRollUp(text: string): boolean {
 }
 
 /**
+ * Finding wakes' own words as they read before a rewording, without the
+ * roll-up rule they ended with: matched with `ROLL_UP_RULE` or any of
+ * `RETIRED_ROLL_UP_RULES` after them, so a session started under one, whose
+ * first prompt is exactly the task and its rule, still reads as the
+ * platform's. The alert wake's before AFK-12617 named the retired
+ * `interrupt: harm` mark and sittings. Literals, never built from a live
+ * constant.
+ */
+const RETIRED_FINDING_TASKS: readonly string[] = [
+  "Your alert poll found a change that has held past a transient. Call read_alerts, and respond per your Ops policy's runbook — diagnose always, and fix only what the runbook names in the window it names. Otherwise, where this product has sittings, interrupt the user only for harm already happening that waiting for the next sitting makes worse, with ask_questions marked `interrupt: harm`, and file the rest as an ask or a trust todo for the deck; where it has none, put it to the user.",
+];
+
+/** Whether `text` is a retired finding wake's words followed by the current or an outgoing roll-up rule. */
+function retiredFindingTask(text: string): boolean {
+  return RETIRED_FINDING_TASKS.some((task) =>
+    [ROLL_UP_RULE, ...RETIRED_ROLL_UP_RULES].some((rule) => text === `${task}\n\n${rule}`),
+  );
+}
+
+/**
  * Whether a session's first prompt is the platform's own words rather than
  * anybody's — `promptBeneath`'s test, since a wake titles by label and date
  * rather than from the prompt (the same reason `ARCH_PASS_PROMPT` was already
@@ -1417,8 +1437,9 @@ function underRetiredRollUp(text: string): boolean {
  * every `defineWake` and every retired text; the unattended half of every
  * task, and so every variable one, by `UNATTENDED_WAKE_SUFFIX`; a sitting's,
  * which carries its answers after it, by its opening; a retired *Do it
- * now* wake by how it began; and a finding wake started under an outgoing
- * roll-up rule by its task and that rule.
+ * now* wake by how it began; a finding wake started under an outgoing
+ * roll-up rule by its task and that rule; and a retired finding wake by its
+ * old words and any roll-up rule.
  */
 export function isPlatformPrompt(text: string): boolean {
   return (
@@ -1428,7 +1449,8 @@ export function isPlatformPrompt(text: string): boolean {
     text.startsWith(SITTING_OPENING_PREFIX) ||
     text.startsWith(PROOF_SESSION_SITTING_PREFIX) ||
     text.startsWith(RETIRED_ASK_DO_NOW_PREFIX) ||
-    underRetiredRollUp(text)
+    underRetiredRollUp(text) ||
+    retiredFindingTask(text)
   );
 }
 

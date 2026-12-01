@@ -1538,7 +1538,7 @@ describe("a start that fails before its process is up", () => {
     expect((await getDeferredQuestion(q.id))!.toldAt).toBeNull();
     expect(await getTodo(parked.todo.id)).toMatchObject({ waitOn: { kind: "sitting" }, startFailures: 1 });
     expect((await getTodo(parked.todo.id))!.startFailedWhy).toBe(
-      "didn't start · No conversation found with session ID: cli-stale",
+      "didn't start · Claude Code no longer has its conversation",
     );
   });
 
@@ -1555,7 +1555,7 @@ describe("a start that fails before its process is up", () => {
 
     expect(await getTodo(parked.todo.id)).toMatchObject({ waitOn: { kind: "sitting" }, startFailures: 1 });
     expect((await getTodo(parked.todo.id))!.startFailedWhy).toBe(
-      "didn't start · No conversation found with session ID: cli-stale",
+      "didn't start · Claude Code no longer has its conversation",
     );
   });
 
@@ -1571,7 +1571,7 @@ describe("a start that fails before its process is up", () => {
     const lost = (await listSessionEvents(parked.row.id)).filter((e) => e.type === "conversation_lost");
     expect(lost.map((e) => e.payload)).toEqual([{ handle: "cli-stale" }]);
     expect((await getTodo(parked.todo.id))!.startFailedWhy).toBe(
-      "didn't start · No conversation found with session ID: cli-stale",
+      "didn't start · Claude Code no longer has its conversation",
     );
 
     // The next wake spawns nothing: there is no conversation to resume.

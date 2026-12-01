@@ -3,6 +3,7 @@ import type { WorkGroup } from "./store/reviews";
 import { filerReach } from "./filer-reach";
 import type { ClockSpec } from "./clock";
 import { log } from "./log";
+import { startErrorWords } from "./start-error";
 
 /**
  * The review of finished work (AFK-289, re-keyed by AFK-305 and AFK-1319):
@@ -126,7 +127,7 @@ async function reviewOnce(world: ReviewWorld): Promise<WorkGroup[]> {
     // A filer that was woken but never came up is a review not given: the
     // stamp comes back off, and the next tick tries again (AFK-548).
     const unstamp = async (why: string) => {
-      log.error("work-review-sweep", `the review could not wake ${nameOf(group)}: ${why}`);
+      log.error("work-review-sweep", `the review could not wake ${nameOf(group)}: ${await startErrorWords(why)}`);
       await restoreWorkReviewed(group.sessionId, prior);
     };
     try {
@@ -134,7 +135,7 @@ async function reviewOnce(world: ReviewWorld): Promise<WorkGroup[]> {
         log.warn("work-review-sweep", `${nameOf(group)} finished with no origin to review it: the session cannot be resumed`);
       }
     } catch (e) {
-      log.error("work-review-sweep", `the review could not wake ${nameOf(group)}`, e);
+      log.error("work-review-sweep", `the review could not wake ${nameOf(group)}: ${await startErrorWords(e instanceof Error ? e.message : String(e))}`);
     }
     try {
       await world.notifyProductManager(group);

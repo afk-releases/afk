@@ -38,6 +38,7 @@ import { unmanagedRefusal } from "./unmanaged";
 import { type RoundRecord, VERIFY_ADAPTERS, type VerifyKindAdapter } from "./verify-kinds";
 import type { VerifyKind } from "./verify-rounds";
 import { startRevivalMessage, wakePrompt } from "./wakes";
+import { startErrorWords } from "./start-error";
 
 /**
  * Starting sessions (AFK-548, AFK-800, AFK-2300), moved out of
@@ -169,7 +170,7 @@ export class SessionStarts {
       await setClickOpRunSession(runId, record.id);
     });
     session.ifStartFails(async (why) => {
-      await updateClickOpRun(runId, { state: "lost", why: `afk's browser didn't start: ${why}`, ended: true });
+      await updateClickOpRun(runId, { state: "lost", why: `afk's browser didn't start: ${await startErrorWords(why)}`, ended: true });
     });
     return session.id;
   }

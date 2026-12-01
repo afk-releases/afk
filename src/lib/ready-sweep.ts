@@ -71,6 +71,7 @@ import { recordSweepStart } from "./store/bound/sweep-starts";
 import { recordHeldKillSwitch, recordHeldSweepFailed, recordHeldTick, type TickHold } from "./held-stretches";
 import { endVerification, noteVerifyStartFailure, queuedVerifications } from "./store/bound/verifications";
 import { log } from "./log";
+import { startErrorWords } from "./start-error";
 
 /**
  * The ready sweep (AFK-241, ADR 0028; AFK-1184, ADR 0084): start a Do on
@@ -815,7 +816,7 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     }
     if (missed) {
       await world.releaseRoom?.(todo);
-      log.error("ready-sweep", `the ready sweep could not revive ${todo.ref}: ${missed}`);
+      log.error("ready-sweep", `the ready sweep could not revive ${todo.ref}: ${await startErrorWords(missed)}`);
       await setTodoRest(BY_PLATFORM, todo.id, { missed: missedRestLine(todo, missed) });
       return;
     }
@@ -843,7 +844,7 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
       await world.retryStart(todo.id);
     } catch (e) {
       await world.releaseRoom?.(todo);
-      const why = e instanceof Error ? e.message : String(e);
+      const why = await startErrorWords(e instanceof Error ? e.message : String(e));
       log.error("ready-sweep", `the ready sweep could not start ${todo.ref} again: ${why}`);
       await recordStartFailure(todo.id, didNotStartLine(why));
       return;
@@ -886,9 +887,10 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     }
     if (missed) {
       await world.releaseRoom?.(todo, "verify");
-      log.error("ready-sweep", `the ready sweep could not start ${todo.ref}'s Verify, round ${v.round}: ${missed}`);
+      const why = await startErrorWords(missed);
+      log.error("ready-sweep", `the ready sweep could not start ${todo.ref}'s Verify, round ${v.round}: ${why}`);
       // Counted for its backoff (AFK-4781), as a start that fails once under way is.
-      await noteVerifyStartFailure(v.id, missed).catch((e: unknown) => log.error("ready-sweep", `the ready sweep could not count ${todo.ref}'s failed Verify start`, e));
+      await noteVerifyStartFailure(v.id, why).catch((e: unknown) => log.error("ready-sweep", `the ready sweep could not count ${todo.ref}'s failed Verify start`, e));
       return false;
     }
     started.push(v.todoId);
@@ -940,10 +942,11 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
       return true;
     } catch (e) {
       await world.releaseRoom?.(todo);
-      log.error("ready-sweep", `the ready sweep could not start ${todo.ref}`, e);
-      passed.push({ ref: todo.ref, hold: "threw", line: e instanceof Error ? e.message : String(e) });
-      if (!firstHeld.has(todo.productId)) firstHeld.set(todo.productId, { hold: "threw", line: e instanceof Error ? e.message : String(e), ref: todo.ref });
-      if (todo.incidentAt !== null) incidentHeld.set(todo.id, startThrewWait(e instanceof Error ? e.message : String(e)));
+      const threw = e instanceof Error ? e.message : String(e);
+      log.error("ready-sweep", `the ready sweep could not start ${todo.ref}: ${await startErrorWords(threw)}`);
+      passed.push({ ref: todo.ref, hold: "threw", line: threw });
+      if (!firstHeld.has(todo.productId)) firstHeld.set(todo.productId, { hold: "threw", line: threw, ref: todo.ref });
+      if (todo.incidentAt !== null) incidentHeld.set(todo.id, startThrewWait(threw));
       return false;
     }
   };

@@ -1,6 +1,6 @@
 import type { Actor } from "./domain/jobs";
 import { type HarnessSession, isLiveStatus, isRetiredMode } from "./domain/sessions";
-import { firstTurnMissed, missedWords } from "./first-turn";
+import { firstTurnMissed, missedWordsWhole } from "./first-turn";
 import { refuseOnKillSwitch } from "./kill-switch";
 import type { LiveSessionFace, UserInput } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
@@ -108,7 +108,7 @@ export async function startLostConversations(errored: string[]): Promise<{ start
       const record = await getSession(id);
       if (!record || (await startAgainRefusal(record)) || !(await firstWordsOf(record))) continue;
       const missed = await firstTurnMissed(id);
-      const why = missed ? missedWords(missed) : "the platform restarted before its first turn";
+      const why = missed ? missedWordsWhole(missed) : "the platform restarted before its first turn";
       if ((await listSessionEvents(id)).some((e) => e.type === "started_again")) {
         await appendSessionEvent(id, "first_start_lost", { why, again: "it was started again once already, and that start was lost too" });
         offered.push(id);

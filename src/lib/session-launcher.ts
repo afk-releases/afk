@@ -13,6 +13,7 @@ import { settleRoleStart } from "./role-start-watch";
 import { didNotStartLine, lostConversation } from "./start-failure";
 import { clearStartFailure, getTodo, recordStartFailure } from "./store/bound/products";
 import { appendSessionEvent, forgetSessionCliId, getSession } from "./store/bound/sessions";
+import { startErrorWords } from "./start-error";
 
 /**
  * Launching a session and settling its start (AFK-548), moved out of
@@ -172,7 +173,7 @@ export class SessionLauncher {
             await this.deliverHeldAnswers(todoId);
           }
         } else if ("why" in outcome) {
-          await recordStartFailure(todoId, didNotStartLine(outcome.why));
+          await recordStartFailure(todoId, didNotStartLine(await startErrorWords(outcome.why)));
         }
       } catch (e) {
         log.error("session-manager", `could not settle ${session.id}'s start`, e);

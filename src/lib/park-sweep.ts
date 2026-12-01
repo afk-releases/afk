@@ -31,6 +31,7 @@ import { AWAIT_SWEEP_MS, platformWorld as awaitWorld } from "./await-sweep";
 import { didNotWakeLine, lostConversation, startBackingOff } from "./start-failure";
 import type { ClockSpec } from "./clock";
 import { log } from "./log";
+import { startErrorWords } from "./start-error";
 
 /**
  * The park sweep (AFK-472): the clock behind `wait_for`, beside the ready
@@ -135,7 +136,7 @@ export interface ParkWorld {
  */
 export async function filerDidNotWake(todoId: string, why: string, who: string): Promise<void> {
   if (!lostConversation(why)) await clearParkSurfaced(todoId);
-  await recordStartFailure(todoId, didNotWakeLine(who, why));
+  await recordStartFailure(todoId, didNotWakeLine(who, await startErrorWords(why)));
 }
 
 /** When each todo's check wait was last run (AFK-2247). */

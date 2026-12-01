@@ -232,7 +232,7 @@ export async function lapseLostPlanVerifies(now = Date.now()): Promise<void> {
       // One cut before its first turn says so, never "ended without recording a verdict" (AFK-5298).
       const missed = v.sessionId ? await firstTurnMissed(v.sessionId) : null;
       // And one afk ended idle says that (AFK-11200).
-      await lapsePlanVerify(v, { tell: true, why: missed ? unstartedNote(missedWords(missed)) : await goneNote(v.sessionId) });
+      await lapsePlanVerify(v, { tell: true, why: missed ? unstartedNote(await missedWords(missed)) : await goneNote(v.sessionId) });
     } catch (e) {
       log.error("plan-verify", `the park sweep could not read plan Verify round ${v.round} of ${v.explorationSessionId}`, e);
     }

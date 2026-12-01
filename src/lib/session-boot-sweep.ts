@@ -253,12 +253,13 @@ export async function tellLostPeerMessages(errored: string[]): Promise<number> {
     const missed = await firstTurnMissed(id, since);
     if (!missed) continue;
     const words = reader === "explore" ? peerExplorationLostMessage : peerRoleLostMessage;
+    const why = await missedWords(missed);
     for (const m of messages) {
       const asker = await sessionTells.askerNamed(m.from);
       if (!asker) continue;
       // The runner's resend of a call the restart cut carries it again, and answers for it (AFK-10898).
-      if (peerMessages.carriedAgain(asker.sessionId, m.text, missedWords(missed))) continue;
-      await peerMessages.tellPeerLost(asker, m.session ?? row.ref ?? row.title, missedWords(missed), m.text, words);
+      if (peerMessages.carriedAgain(asker.sessionId, m.text, why)) continue;
+      await peerMessages.tellPeerLost(asker, m.session ?? row.ref ?? row.title, why, m.text, words);
       told++;
     }
   }

@@ -485,9 +485,7 @@ describe("a filer the stale park was put to that never came up", () => {
     );
     const after = (await getTodo(todo.id))!;
     expect(after.parkSurfacedAt).not.toBeNull();
-    expect(after.startFailedWhy).toBe(
-      "AFK-9 didn't wake · Claude Code returned an error result: No conversation found with session ID: 62a48245-8bc2-4211-b22a-823929cd12eb",
-    );
+    expect(after.startFailedWhy).toBe("AFK-9 didn't wake · Claude Code no longer has its conversation");
     // A day on and past the backoff, the sweep surfaces it no more.
     const { w, surfaced } = world();
     await parkSweep(w, DAY_ON + 2 * 60 * 60_000);

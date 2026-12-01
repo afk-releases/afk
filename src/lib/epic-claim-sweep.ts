@@ -4,6 +4,7 @@ import { epicClaimsSilentSince, epicClaimsToTell, markEpicClaimTold, settleEpicC
 import type { EpicClaim } from "./store/epic-claims";
 import type { ClockSpec } from "./clock";
 import { log } from "./log";
+import { startErrorWords } from "./start-error";
 
 /**
  * The claim wake (AFK-2929, Decided 8 and D3 of AFK-2908's plan): the found
@@ -75,7 +76,7 @@ async function sweepOnce(world: ClaimWorld, now: Date): Promise<ClaimTick> {
   for (const claim of await epicClaimsToTell()) {
     if (!(await markEpicClaimTold(claim.epicId))) continue;
     const unstamp = async (why: string) => {
-      log.error("epic-claim-sweep", `the found-work offer could not wake ${claim.epicRef}'s creator: ${why}`);
+      log.error("epic-claim-sweep", `the found-work offer could not wake ${claim.epicRef}'s creator: ${await startErrorWords(why)}`);
       await unmarkEpicClaimTold(claim.epicId);
     };
     let reached: boolean;

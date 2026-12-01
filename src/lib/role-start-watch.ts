@@ -8,10 +8,7 @@ import { nudge } from "./live";
 import { log } from "./log";
 import { isOpenBaoOutage } from "./openbao";
 import { openBaoAlert } from "./openbao-watch";
-import { redactText } from "./redaction";
-import { currentRules } from "./redaction-rules";
 import {
-  cutStartError,
   KEPT_KEY,
   roleStartAlertsUp,
   restoreRoleStarts,
@@ -27,6 +24,7 @@ import {
   roleStartUp,
   type RoleStarts,
 } from "./role-start-failures";
+import { startErrorWords } from "./start-error";
 import { readWaiting, sayCantStart, unsayCantStart } from "./role-start-dos";
 import { credentialsForProductJob } from "./store/bound/credentials";
 import { getProduct } from "./store/bound/products";
@@ -90,7 +88,7 @@ async function cameUp(row: Pick<HarnessSession, "id" | "ref" | "attachId">, job:
 
 /** A start ended before its first turn: it counts, and at the third in a row the alert goes up. */
 async function failed(row: Pick<HarnessSession, "id" | "ref" | "attachId">, job: RoleJob, error: string, now: number): Promise<void> {
-  const why = redactText(cutStartError(error), await currentRules()).text;
+  const why = await startErrorWords(error);
   const [credentials, boardTold] = await Promise.all([credentialsOf(row.attachId, job), boardTells(row.attachId, now)]);
   const rose = roleStartFailed(row.attachId, job, { why, sessionRef: row.ref, credentials, boardTold }, now);
   const r = roleStarts(row.attachId, job)!;

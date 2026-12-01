@@ -37,7 +37,7 @@ describe("firstTurnMissed", () => {
     await appendSessionEvent(s.id, "error", { message: "the platform restarted before this turn finished" });
     const missed = await firstTurnMissed(s.id);
     expect(missed).toEqual({ why: "the platform restarted before this turn finished", at: expect.any(String), waiting: "waiting for a node in Acme's cell" });
-    expect(missedWords(missed!)).toBe("the platform restarted before this turn finished, while waiting for a node in Acme's cell");
+    expect(await missedWords(missed!)).toBe("the platform restarted before this turn finished, while waiting for a node in Acme's cell");
   });
 
   describe("a start that failed where no wait stood (AFK-9300)", () => {
@@ -51,7 +51,7 @@ describe("firstTurnMissed", () => {
         await appendSessionEvent(s.id, "error", { message: waited, noWait: true });
         const missed = await firstTurnMissed(s.id);
         expect(missed).toEqual({ why: waited, at: expect.any(String), waiting: null });
-        expect(missedWords(missed!)).toBe(waited);
+        expect(await missedWords(missed!)).toBe(waited);
       }
     });
 
@@ -59,7 +59,7 @@ describe("firstTurnMissed", () => {
       const s = await aSession();
       await appendSessionEvent(s.id, "cell_waiting", { line: "waiting for room in Acme's cell" });
       await appendSessionEvent(s.id, "error", { message: silent });
-      expect(missedWords((await firstTurnMissed(s.id))!)).toBe(`${silent}, while waiting for room in Acme's cell`);
+      expect(await missedWords((await firstTurnMissed(s.id))!)).toBe(`${silent}, while waiting for room in Acme's cell`);
     });
   });
 

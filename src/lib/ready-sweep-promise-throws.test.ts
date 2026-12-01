@@ -67,7 +67,7 @@ describe("a promise of room that throws (AFK-4173)", () => {
     await sweep(w);
     expect(started).toEqual(["starts anyway"]);
     expect(released).toEqual([first.id]);
-    expect(error).toHaveBeenCalledWith("ready-sweep", `the ready sweep could not start ${first.ref}`, expect.objectContaining({ message: "the store is down" }));
+    expect(error).toHaveBeenCalledWith("ready-sweep", `the ready sweep could not start ${first.ref}: the store is down`);
   });
 
   it("is logged as that todo's failed revive, which is parked with the reason, and the tick revives the next", async () => {

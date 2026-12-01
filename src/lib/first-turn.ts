@@ -1,4 +1,5 @@
 import type { SessionEvent } from "./domain/chrome-status";
+import { startErrorWords } from "./start-error";
 import { lastSessionEnd, listStartEvents } from "./store/bound/sessions";
 
 /**
@@ -94,15 +95,24 @@ export interface FirstTurnReads {
   lastSessionEnd: typeof lastSessionEnd;
 }
 
-/** A missed start in words: "its runner … did not say hello within 20 min, while waiting for a node in Acme's cell". */
-export function missedWords(m: Pick<MissedStart, "why" | "waiting">): string {
+/**
+ * A missed start in words as afk may say it outside the session: "its
+ * runner … did not say hello within 20 min, while waiting for a node in
+ * Acme's cell", its error cut and redacted (`startErrorWords`, AFK-12302).
+ */
+export async function missedWords(m: Pick<MissedStart, "why" | "waiting">): Promise<string> {
+  return missedWordsWhole({ ...m, why: await startErrorWords(m.why) });
+}
+
+/** A missed start in words with its error whole, for the session's own events alone (`start-again.ts`). */
+export function missedWordsWhole(m: Pick<MissedStart, "why" | "waiting">): string {
   return m.waiting ? `${m.why}, while ${m.waiting}` : m.why;
 }
 
 /** A missed start in words, read off the store, or null where this session's start since `since` came up or may yet. */
 export async function missedStartWords(sessionId: string, since?: string): Promise<string | null> {
   const missed = await firstTurnMissed(sessionId, since);
-  return missed ? missedWords(missed) : null;
+  return missed ? await missedWords(missed) : null;
 }
 
 /**
@@ -111,7 +121,7 @@ export async function missedStartWords(sessionId: string, since?: string): Promi
  */
 export async function failedStartWords(sessionId: string, why: string): Promise<string> {
   const missed = await firstTurnMissed(sessionId).catch(() => null);
-  return missedWords(missed ?? { why, waiting: null });
+  return await missedWords(missed ?? { why, waiting: null });
 }
 
 /** A round's lapse note where its session never reached its first turn (AFK-5298), never "ended without recording a verdict". */

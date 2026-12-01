@@ -19,6 +19,7 @@ import { isKillSwitchRefused } from "./kill-switch-refused";
 import { sessionFactory } from "./session-factories";
 import type { EarlierFix } from "./range-review-types";
 import { goneNote } from "./verify-idle";
+import { startErrorWords } from "./start-error";
 export type { EarlierFix } from "./range-review-types";
 
 /**
@@ -100,9 +101,10 @@ export async function startNow(r: RangeReview): Promise<void> {
       log.info("range-review", `the release Verify of ${r.target}'s range waits on the kill switch, so its clock starts it once the switch is released`);
       return;
     }
-    log.error("range-review", `the release Verify of ${r.target}'s range didn't start, so its clock tries again after its backoff`, e);
+    const why = await startErrorWords(e instanceof Error ? e.message : String(e));
+    log.error("range-review", `the release Verify of ${r.target}'s range didn't start, so its clock tries again after its backoff: ${why}`);
     // Counted for its backoff (AFK-4781), as a start that fails once under way is.
-    await noteRangeReviewStartFailure(r.id, e instanceof Error ? e.message : String(e)).catch((err: unknown) => log.error("range-review", `the failed start of ${r.target}'s release Verify couldn't be counted`, err));
+    await noteRangeReviewStartFailure(r.id, why).catch((err: unknown) => log.error("range-review", `the failed start of ${r.target}'s release Verify couldn't be counted`, err));
   }
 }
 
@@ -379,7 +381,7 @@ export async function lapseRangeReview(r: RangeReview): Promise<boolean> {
   // One cut before its first turn says so (AFK-5298); it still lapses, so its delivery asks again as before.
   const missed = r.sessionId ? await firstTurnMissed(r.sessionId).catch(() => null) : null;
   // And one afk ended idle says that (AFK-11200).
-  const note = missed ? unstartedNote(missedWords(missed)) : await goneNote(r.sessionId);
+  const note = missed ? unstartedNote(await missedWords(missed)) : await goneNote(r.sessionId);
   if (!(await endRangeReview(r.id, "lapsed", [], note))) return false;
   const byPerson = r.sessionId ? (await lastSessionEnd(r.sessionId).catch(() => null))?.by === "you" : false;
   await followRangeLines({ review: { ...r, state: "lapsed", endedAt: new Date().toISOString() }, lapsed: true, byPerson });

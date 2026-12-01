@@ -35,7 +35,8 @@ import { span } from "./span";
  *   frees staging for a newer build (`stagingHold`, AFK-10322).
  * - `soak:build`: the place's own build of the candidate's release in its
  *   cell, under the cell agent the candidate brought, where the line names
- *   `build` (AFK-12618, {@link buildItem}).
+ *   `build` (AFK-12618, {@link buildItem}), its peak held against the build
+ *   of the version the step after runs (AFK-12718).
  *
  * A soak whose readings crossed the register's targets is soaked again
  * (AFK-12235), as often as the line's `again` allows, once where it doesn't
@@ -74,6 +75,8 @@ export interface SoakWorld {
   resoaks: (productId: string, place: string, version: string) => Promise<Resoak[]>;
   /** The memory limit, in bytes, that the agent in the cell the release train builds in said within 30 minutes (AFK-12618): what a staging build's agent is held to; null where none did. */
   trainAgentLimit: (product: Product) => Promise<number | null>;
+  /** A version's events on the place, matched by its commit whole or abbreviated, oldest first: the build of the version the step after runs (AFK-12718). */
+  eventsOfCommit: (productId: string, place: string, commit: string) => Promise<SoakEvent[]>;
 }
 
 export interface SoakInput {
@@ -87,6 +90,8 @@ export interface SoakInput {
   /** The URLs the Ops policy's `probe:` lines name for the place. */
   probeUrls: string[];
   at: Date;
+  /** The step's own target and the version its newest finished delivery put there, a rollback included; version null where it has had none (AFK-12718). */
+  running?: { target: string; version: string | null };
 }
 
 /** How far a soak's memory may rise over its warm run's, as a share: past it, memory isn't steady. */
@@ -258,12 +263,46 @@ export async function soakEvidence(q: SoakInput, world: SoakWorld): Promise<Evid
     const said = r.runs.filter((e) => (e[k] ?? 0) > 0).map((e) => `after round ${e.round}: ${e[k]}`);
     out.push(item(`soak:${k}`, n === 0 ? `${word}: none on ${where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}` : `${word}: ${n} on ${where}`, n === 0, said));
   }
-  out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(line, passedLoads, where, () => world.trainAgentLimit(product))));
+  out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(q, passedLoads, world)));
   return out;
 }
 
 /** How much of the train's agent limit a staging build's agent may peak at, as a share: past it, the build came near enough to the limit to hold (AFK-12618). */
 export const BUILD_PEAK_SHARE = 0.75;
+/**
+ * How far, in MiB, a staging build's agent may peak above the build of the
+ * version the step after runs, under the same limit, before it holds
+ * (AFK-12718): fixed, never a share of the limit, since neither a fault's
+ * rise nor the noise between two builds under one agent grows with it.
+ * ccf4b9db6's agent rose 454 MiB over the head's 95 on a kind copy.
+ */
+export const BUILD_RISE_MIB = 128;
+
+/** The build a candidate's is held against: the step's target, the candidate's version, and the version the target runs with its newest reported build there (AFK-12718). */
+export interface BuildBefore {
+  target: string;
+  candidate: string;
+  version: string | null;
+  build: SoakBuildReport | null;
+}
+
+/** The build of the version the target runs, where it can be a baseline; otherwise why not, as a detail line says it where the step after was read. */
+function baselineOf(b: SoakBuildReport, where: string, before: BuildBefore | undefined): { peakMib: number; version: string } | { why: string } {
+  const kept = before?.build ?? null;
+  const v = before?.version?.slice(0, 7);
+  const its = `the build of ${v}, which ${before?.target} runs,`;
+  // Each reason the kept build is no baseline, the first that applies, in order, as buildHold reads its own.
+  const nots: [() => boolean, () => string][] = [
+    [() => !before, () => "the step after isn't read here"],
+    [() => !v, () => `${before!.target} has had no delivery`],
+    [() => !kept, () => `${v}, which ${before!.target} runs, kept no build on ${where}`],
+    [() => kept!.state !== "passed", () => `${its} read ${kept!.state} on ${where}`],
+    [() => kept!.peakMib === null, () => `${its} said no peak`],
+    [() => kept!.limitBytes !== b.limitBytes, () => `${its} had an agent limit of ${kept!.limitBytes ?? "unsaid"}${kept!.limitBytes === null ? "" : " bytes"}, not this build's ${b.limitBytes} bytes`],
+  ];
+  const not = nots.find(([applies]) => applies());
+  return not ? { why: `no earlier peak to compare: ${not[1]()}, so three quarters of the train's limit judges it alone` } : { peakMib: kept!.peakMib!, version: v! };
+}
 
 const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
 
@@ -280,18 +319,33 @@ const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
  * which run only on a staging place, so it holds where no load has reported
  * one.
  */
-export function buildItem(passedLoads: SoakEvent[], where: string, trainLimit: number | null): EvidenceItem {
+export function buildItem(passedLoads: SoakEvent[], where: string, trainLimit: number | null, before?: BuildBefore): EvidenceItem {
   const run = passedLoads.filter((e) => e.build).at(-1);
   if (!run?.build) return item("soak:build", `build: no load run on ${where} has reported its build of the release yet: its values name no soakBuild product, or no load has run since it built`, false);
   const b = run.build;
   const read = [`after round ${run.round}: build ${b.state}${b.limitBytes === null ? "" : `, its agent's limit ${mib(b.limitBytes)}`}${b.peakMib === null ? "" : `, its peak ${b.peakMib} MiB`}`];
   const held = buildHold(b, where, trainLimit);
-  return held ? item("soak:build", `build: ${held}`, false, read) : item("soak:build", `build: the release built on ${where} under the candidate's cell agent, its limit ${mib(b.limitBytes!)} within the train's ${mib(trainLimit!)}, peaking at ${b.peakMib} MiB`, true, read);
+  if (held) return item("soak:build", `build: ${held}`, false, read);
+  // Past every bar the build's own figures meet, its peak against the build of what the step after runs (AFK-12718).
+  const base = baselineOf(b, where, before);
+  if ("why" in base) return item("soak:build", `build: ${builtWords(b, where, trainLimit!)}`, true, before ? [...read, base.why] : read);
+  const rise = b.peakMib! - base.peakMib;
+  const own = before!.candidate.slice(0, 7);
+  if (rise > BUILD_RISE_MIB) return item("soak:build", `build: the release built on ${where}, but its agent peaked at ${b.peakMib} MiB under ${own}, ${rise} MiB above the ${base.peakMib} MiB the build of ${base.version}, which ${before!.target} runs, peaked at there: more than the ${BUILD_RISE_MIB} MiB a build may rise`, false, read);
+  return item("soak:build", `build: ${builtWords(b, where, trainLimit!)}, within ${BUILD_RISE_MIB} MiB of the ${base.peakMib} MiB the build of ${base.version}, which ${before!.target} runs, peaked at`, true, read);
 }
 
-/** The `soak:build` line, where the soak line names `build`; none otherwise, and the train's agent unread. */
-async function buildLines(line: SoakLine, passedLoads: SoakEvent[], where: string, trainLimit: () => Promise<number | null>): Promise<EvidenceItem[]> {
-  return line.build ? [buildItem(passedLoads, where, await trainLimit())] : [];
+/** A build that met every bar of its own, as its met line opens. */
+const builtWords = (b: SoakBuildReport, where: string, trainLimit: number) => `the release built on ${where} under the candidate's cell agent, its limit ${mib(b.limitBytes!)} within the train's ${mib(trainLimit)}, peaking at ${b.peakMib} MiB`;
+
+/** The `soak:build` line, where the soak line names `build`; none otherwise, and the train's agent and the step after's build unread. */
+async function buildLines(q: SoakInput, passedLoads: SoakEvent[], world: SoakWorld): Promise<EvidenceItem[]> {
+  if (!q.line.build) return [];
+  const trainLimit = await world.trainAgentLimit(q.product);
+  const running = q.running;
+  if (!running) return [buildItem(passedLoads, q.place.name, trainLimit)];
+  const kept = running.version ? (await world.eventsOfCommit(q.product.id, q.place.name, running.version)).filter((e) => e.kind === "load" && e.state === "passed" && e.build).at(-1)?.build ?? null : null;
+  return [buildItem(passedLoads, q.place.name, trainLimit, { target: running.target, candidate: q.version, version: running.version, build: kept })];
 }
 
 /**

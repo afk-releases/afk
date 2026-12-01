@@ -94,6 +94,7 @@ function world(over: Partial<SoakWorld> & { roundsAre?: Round[] | null; eventsAr
     probes: async () => [probe()],
     resoaks: async () => [],
     trainAgentLimit: async () => 2 ** 30,
+    eventsOfCommit: async () => [],
     ...over,
   };
 }
@@ -271,6 +272,70 @@ describe("the place's own build of the candidate's release in its cell (AFK-1261
     expect(lines["soak:build"]).toEqual(["build: the release built on stg under the candidate's cell agent, its limit 1024 MiB within the train's 1024 MiB, peaking at 400 MiB", true]);
     const unheard = await judged(input({ line: { ...LINE, build: true } }), world({ eventsAre: [built(1, "passed")], trainAgentLimit: async () => null }));
     expect(unheard["soak:build"][1]).toBe(false);
+  });
+});
+
+describe("the candidate's build peak against the build of the version the step after runs (AFK-12718)", () => {
+  const GiB = 2 ** 30;
+  const CANDIDATE = "ccf4b9db6a1e2f3d4c5b6a7980716253a4b5c6d7";
+  const HUB_RUNS = "f03810df5246";
+  const report = (peakMib: number | null, state: "passed" | "failed" | "running" | "unrun" = "passed", limitBytes: number | null = GiB) => ({ state, limitBytes, peakMib });
+  const built = (peakMib: number) => load(1, { build: report(peakMib) });
+  const before = (build: ReturnType<typeof report> | null, version: string | null = HUB_RUNS) => ({ target: "hub", candidate: CANDIDATE, version, build });
+
+  it("holds ccf4b9db6's figures, 549 MiB against the 95 MiB the version hub runs peaked at, naming both peaks and versions", () => {
+    expect(buildItem([built(549)], "stg-hub", GiB, before(report(95)))).toMatchObject({
+      key: "soak:build",
+      label: "build: the release built on stg-hub, but its agent peaked at 549 MiB under ccf4b9d, 454 MiB above the 95 MiB the build of f03810d, which hub runs, peaked at there: more than the 128 MiB a build may rise",
+      met: false,
+    });
+  });
+
+  it("meets the head's figures, 95 MiB against 95", () => {
+    expect(buildItem([built(95)], "stg-hub", GiB, before(report(95)))).toMatchObject({
+      label: "build: the release built on stg-hub under the candidate's cell agent, its limit 1024 MiB within the train's 1024 MiB, peaking at 95 MiB, within 128 MiB of the 95 MiB the build of f03810d, which hub runs, peaked at",
+      met: true,
+    });
+  });
+
+  it("holds at the margin's edge: 223 MiB over 95 meets, 224 holds", () => {
+    expect(buildItem([built(223)], "stg-hub", GiB, before(report(95))).met).toBe(true);
+    expect(buildItem([built(224)], "stg-hub", GiB, before(report(95)))).toMatchObject({ label: expect.stringContaining("129 MiB above the 95 MiB"), met: false });
+  });
+
+  it("keeps three quarters of the train's limit beside the rise, a peak past it holding however near the earlier one", () => {
+    expect(buildItem([built(769)], "stg-hub", GiB, before(report(700)))).toMatchObject({ label: expect.stringContaining("past three quarters of the 1024 MiB"), met: false });
+  });
+
+  it("falls back to three quarters of the train's limit alone where no earlier peak was kept, saying why", () => {
+    const why = (b: ReturnType<typeof before> | undefined, peak = 549) => buildItem([built(peak)], "stg-hub", GiB, b);
+    const cases: [ReturnType<typeof before>, string][] = [
+      [before(null, null), "hub has had no delivery"],
+      [before(null), "f03810d, which hub runs, kept no build on stg-hub"],
+      [before(report(95, "failed")), "the build of f03810d, which hub runs, read failed on stg-hub"],
+      [before(report(95, "unrun")), "the build of f03810d, which hub runs, read unrun on stg-hub"],
+      [before(report(null)), "the build of f03810d, which hub runs, said no peak"],
+      [before(report(95, "passed", GiB / 2)), "the build of f03810d, which hub runs, had an agent limit of 536870912 bytes, not this build's 1073741824 bytes"],
+      [before(report(95, "passed", GiB + 1)), "the build of f03810d, which hub runs, had an agent limit of 1073741825 bytes, not this build's 1073741824 bytes"],
+    ];
+    for (const [b, said] of cases) expect(why(b)).toMatchObject({ met: true, detail: [expect.any(String), `no earlier peak to compare: ${said}, so three quarters of the train's limit judges it alone`] });
+    expect(why(undefined)).toMatchObject({ met: true, detail: [expect.any(String)] });
+    expect(why(before(null), 769)).toMatchObject({ label: expect.stringContaining("past three quarters of the 1024 MiB the train's cell gives its agent (768 MiB)"), met: false });
+  });
+
+  it("reads the newest passed load's build of the version the step after runs, by its commit", async () => {
+    const asked: string[] = [];
+    const kept = [load(1, { version: HUB_RUNS, build: report(400) }), load(2, { version: HUB_RUNS, build: report(95) }), load(3, { version: HUB_RUNS, state: "failed", build: report(900) }), load(4, { version: HUB_RUNS })];
+    const w = world({
+      eventsAre: [load(1, { build: report(549) })],
+      eventsOfCommit: async (_p, place, commit) => (asked.push(`${place} ${commit}`), kept),
+    });
+    const lines = await judged(input({ line: { ...LINE, build: true }, version: CANDIDATE, running: { target: "hub", version: HUB_RUNS } }), w);
+    expect(lines["soak:build"]).toEqual([expect.stringContaining("549 MiB under ccf4b9d, 454 MiB above the 95 MiB the build of f03810d"), false]);
+    expect(asked).toEqual([`stg ${HUB_RUNS}`]);
+    const none = await judged(input({ line: { ...LINE, build: true }, running: { target: "hub", version: null } }), w);
+    expect(none["soak:build"][1]).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 });
 

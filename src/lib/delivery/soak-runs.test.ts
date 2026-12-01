@@ -243,6 +243,7 @@ describe("a load run the line loses (AFK-12657)", () => {
         probes: async () => [],
         resoaks: async () => [],
         trainAgentLimit: async () => 2 ** 30,
+        eventsOfCommit: async () => [],
       },
     );
   const line = (items: Awaited<ReturnType<typeof lines>>, key: string) => items.find((i) => i.key === key);

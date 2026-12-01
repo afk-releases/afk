@@ -1,5 +1,5 @@
 import { placeReadingsBetween, listPlaceProbes } from "../store/bound/place-readings";
-import { soakEventsOf } from "../store/bound/soak-events";
+import { soakEventsOf, soakEventsOfCommit } from "../store/bound/soak-events";
 import { resoaksOf } from "../store/bound/resoaks";
 import { readQualityTargets } from "../quality-targets";
 import { agentLimitOf } from "../cells/agent-restarts";
@@ -11,7 +11,8 @@ import { loadFileOf, restartRefusal, roundsFor } from "./soak-reads";
  * git: the candidate's rounds and soak events on its place, its load file,
  * the restart tool's declaration, the place's readings and probes, the
  * times afk soaked the candidate again (AFK-12235), and the memory limit the
- * agent in the release train's cell said (AFK-12618).
+ * agent in the release train's cell said (AFK-12618), and the build of the
+ * version the step after runs (AFK-12718).
  * `soak.ts` judges them; nothing here decides.
  */
 export const platformSoakWorld: SoakWorld = {
@@ -32,4 +33,5 @@ export const platformSoakWorld: SoakWorld = {
     const cellId = await cellServing(product);
     return cellId ? agentLimitOf(cellId) : null;
   },
+  eventsOfCommit: (productId, place, commit) => soakEventsOfCommit(productId, place, commit),
 };

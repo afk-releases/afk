@@ -172,6 +172,29 @@ export function makeSoakEvents(db: PgDb) {
       return rows.map(toEvent);
     },
 
+    /**
+     * A version's events on a staging target where the version is named by
+     * its commit, whole or abbreviated to 7 characters or more, as
+     * `sameCommit` (`release-state.ts`) matches them: what the soak reads of
+     * the version a later step runs, since a delivery's version and a load
+     * run's can be the same commit at different lengths (AFK-12718). It seeks
+     * the table's key on the commit's first 7 characters, a range every such
+     * version sits in (hex sorts below `g`), so it walks only versions that
+     * share them, however long the target's history. Oldest first.
+     */
+    async soakEventsOfCommit(productId: string, target: string, commit: string): Promise<SoakEvent[]> {
+      if (commit.length < 7) return [];
+      const head = commit.slice(0, 7);
+      const rows = (await db
+        .prepare(
+          `SELECT * FROM soak_events WHERE product_id = ? AND target = ? AND version >= ? AND version < ?
+            AND (starts_with(version, ?::text) OR starts_with(?::text, version)) AND length(version) >= 7
+            ORDER BY started_at, seq`,
+        )
+        .all(productId, target, head, `${head}g`, commit, commit)) as Row[];
+      return rows.map(toEvent);
+    },
+
     /** Events a previous lifetime left running end lost, saying so: none of them can still be running, and none of it was the candidate's (AFK-12657). */
     async interruptSoakEvents(): Promise<number> {
       const r = await db

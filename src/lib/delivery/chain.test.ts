@@ -317,6 +317,7 @@ describe("a delivery chain", () => {
       probes: async () => [{ target: "stg", url: "https://stg.example.test/", status: "200", ms: 40, at: at.toISOString(), failures: 0, failingSince: null }],
       resoaks: async () => [],
       trainAgentLimit: async () => 2 ** 30,
+      eventsOfCommit: async () => [],
     };
     const prd = (await db.listDeliveryTargets(w.product.id)).find((t) => t.name === "prd")!;
     const j = (await judgeChain({ product: w.product, target: prd, version: v, prior: null, schedule, git: w.bare, at, soakWorld }))!;
@@ -350,6 +351,10 @@ describe("a delivery chain", () => {
     // A step whose step before has no line of its own soaks by the default, as before.
     const plain = (await judgeChain({ product: w.product, target: prd, version: v, prior: null, schedule: { ...schedule, soaks: [] }, git: w.bare, at, soakWorld }))!;
     expect(plain.evidence.filter((e) => e.key.startsWith("soak")).map((e) => e.label)).toEqual([expect.stringMatching(/^soaked 1h of the policy's 24h/)]);
+    // A line naming build reads the build kept for the version the step's own target runs, and none where it runs none (AFK-12718).
+    const asked: string[] = [], withBuild = parseOpsSchedule("```ops-schedule\nsoak: 24h\nsoak: stg 2h, rounds 3, load 500, build\n```")!.schedule;
+    for (const prior of [null, { version: v } as never]) await judgeChain({ product: w.product, target: prd, version: v, prior, schedule: withBuild, git: w.bare, at, soakWorld: { ...soakWorld, eventsOfCommit: async (_p, place, commit) => (asked.push(`${place} ${commit}`), []) } });
+    expect(asked).toEqual([`stg ${v}`]);
 
     // Releases keeps the judgement while what it read reads the same: a probe read again a minute on doesn't move it, a failing one does.
     const { judgementReads } = await import("./chain");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claimSoakEvent, endSoakEvent, soakEventsOf } from "./bound/soak-events";
+import { claimSoakEvent, endSoakEvent, soakEventsOf, soakEventsOfCommit } from "./bound/soak-events";
 
 describe("a load run's report of the place's release proof (AFK-5519)", () => {
   it("keeps the proof's state and todo a passed run reported, and none where it reported none", async () => {
@@ -29,5 +29,26 @@ describe("a load run's report of the place's release proof (AFK-5519)", () => {
     const [a, b] = await soakEventsOf(productId, "stg", "v1");
     expect(a.proof).toEqual({ state: "unrun", todo: "PRF-4", cause: "cap" });
     expect(b.proof).toEqual({ state: "unrun", todo: null, cause: "spent" });
+  });
+});
+
+describe("a version's events read by its commit, whole or abbreviated (AFK-12718)", () => {
+  const whole = "0f4f22a1b2c3d4e5f60718293a4b5c6d7e8f9012";
+
+  it("matches a 12-character version to the whole commit, and the whole to an abbreviation, as sameCommit does", async () => {
+    const productId = `p-${Math.random()}`;
+    const e = (await claimSoakEvent({ productId, target: "stg", version: whole.slice(0, 12), kind: "load", round: 1 }))!;
+    await endSoakEvent(e.id, { state: "passed", load: 2, build: { state: "passed", limitBytes: 2 ** 30, peakMib: 95 } });
+    expect((await soakEventsOfCommit(productId, "stg", whole)).map((x) => x.build)).toEqual([{ state: "passed", limitBytes: 2 ** 30, peakMib: 95 }]);
+    expect(await soakEventsOfCommit(productId, "stg", whole.slice(0, 7))).toHaveLength(1);
+    expect(await soakEventsOfCommit(productId, "stg-other", whole)).toEqual([]);
+  });
+
+  it("matches no other commit, nor a prefix shorter than 7 characters", async () => {
+    const productId = `p-${Math.random()}`;
+    await claimSoakEvent({ productId, target: "stg", version: whole, kind: "load", round: 1 });
+    await claimSoakEvent({ productId, target: "stg", version: "0f4f22b", kind: "load", round: 1 });
+    expect(await soakEventsOfCommit(productId, "stg", "0f4f22")).toEqual([]);
+    expect((await soakEventsOfCommit(productId, "stg", "0f4f22b")).map((x) => x.version)).toEqual(["0f4f22b"]);
   });
 });

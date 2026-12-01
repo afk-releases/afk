@@ -13,7 +13,7 @@ export function isReleaseVersion(version: string | null | undefined): version is
   return !!version && /^[0-9a-f]{7,40}$/.test(version);
 }
 
-/** Two shas name the same commit when the shorter is a prefix of the longer. */
+/** Two shas name the same commit when the shorter is a prefix of the longer. `soakEventsOfCommit` (`store/soak-events.ts`) keeps this rule in SQL. */
 export function sameCommit(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false;
   const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];

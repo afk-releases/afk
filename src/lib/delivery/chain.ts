@@ -625,7 +625,7 @@ export async function judgeChain(input: ChainInput): Promise<ChainJudgement | nu
             break;
           }
           const lines = await soakEvidence(
-            { product, line: own, place, version, since: passedAt, probeUrls: (schedule?.probes ?? []).filter((p) => p.target === before).map((p) => p.url), at },
+            { product, line: own, place, version, since: passedAt, probeUrls: (schedule?.probes ?? []).filter((p) => p.target === before).map((p) => p.url), at, running: runningOn(target, prior) },
             input.soakWorld,
           );
           // The floor ends at an instant; the events and readings move on their own, so the minute catches them.
@@ -1166,4 +1166,9 @@ export function gitFloorWorld(slug: string, repo: string, git: string, target: P
     contains: (r, commit, floor) => gitContains(r === repo ? git : bareRepoPath(slug, r), commit, floor),
     pinAt: (v) => (source ? pinAt(git, source, v) : Promise.resolve(null)),
   };
+}
+
+/** The step's own target and the version its newest finished delivery put there, a rollback included, as a soak's build reads it (AFK-12718). */
+function runningOn(target: DeliveryTarget, prior: Delivery | null): { target: string; version: string | null } {
+  return { target: target.name, version: prior?.version ?? null };
 }

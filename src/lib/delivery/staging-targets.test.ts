@@ -62,6 +62,7 @@ function makeWorld(o: { readings?: RouteReading[] | null; line?: SoakLine | null
     restartRefusal: async () => null,
     resoaks: async () => o.resoaks ?? [],
     trainAgentLimit: async () => 2 ** 30,
+    eventsOfCommit: async () => [],
   };
 }
 

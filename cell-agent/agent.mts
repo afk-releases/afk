@@ -883,6 +883,19 @@ export const reviewHeldBytes = (agentMemory: number | null): number =>
  * reservation no longer than that.
  */
 export const REVIEW_TIMEOUT_MS = 15_000;
+/**
+ * How long the webhooks keep an idle connection (AFK-12583). The API server
+ * pools its connections to a webhook in client-go's transport, which closes
+ * one left idle at 90 s (`utilnet.SetTransportDefaults`, Go's
+ * `http.DefaultTransport`), while Node closes one at 5 s unless told
+ * otherwise. Where the agent closes first, the API server can send a review
+ * down a connection the agent is closing, reads EOF, and refuses the pod,
+ * since nothing retries a POST. So the agent keeps one well past the API
+ * server, which always closes first; the margin also covers a hold of the
+ * agent's thread, through which its keep-alive timers fire late, as
+ * `src/lib/door-idle.ts` says of afk's servers behind the door.
+ */
+export const REVIEW_KEEP_ALIVE_MS = 120_000;
 /** How long a refused body's socket stays once the 413 is sent (AFK-9955): a caller on the same cluster reads it within this. */
 const REFUSED_GRACE_MS = 2_000;
 
@@ -7931,7 +7944,7 @@ const base=process.env.BAO;
   admissionWebhook(
     dir = PLACE_TLS,
     port = PLACE_PORT,
-    opts: { heldMax?: number; timeoutMs?: number } = {},
+    opts: { heldMax?: number; timeoutMs?: number; keepAliveMs?: number } = {},
   ): Server | null {
     const heldMax = opts.heldMax ?? reviewHeldBytes(Number(process.env.CELL_AGENT_MEMORY) || null);
     const crt = path.join(dir, "tls.crt");
@@ -7947,8 +7960,10 @@ const base=process.env.BAO;
     };
     const timeoutMs = opts.timeoutMs ?? REVIEW_TIMEOUT_MS;
     // A review sent slowly is ended, with a 408 once its headers are in, when the API server has given up on it (AFK-10612).
+    // These time a review from its first byte, so a connection idle between reviews is kept to the keep-alive, set
+    // past the API server's own idle timeout so it closes first (AFK-12583).
     const slow = { handshakeTimeout: timeoutMs, headersTimeout: timeoutMs, requestTimeout: timeoutMs, connectionsCheckingInterval: Math.min(1_000, timeoutMs) };
-    const server = createHttpsServer({ cert: readFileSync(crt), key: readFileSync(key), ...slow }, (req: IncomingMessage, res: ServerResponse) => {
+    const server = createHttpsServer({ cert: readFileSync(crt), key: readFileSync(key), ...slow, keepAliveTimeout: opts.keepAliveMs ?? REVIEW_KEEP_ALIVE_MS }, (req: IncomingMessage, res: ServerResponse) => {
       const url = (req.url ?? "").split("?")[0];
       if (req.method !== "POST" || (url !== "/place" && !(url === "/verify" && this.cfg.releaseKey))) {
         res.writeHead(404, { "content-type": "text/plain" });

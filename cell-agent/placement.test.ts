@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { connect } from "node:net";
+import { connect as tlsConnect } from "node:tls";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import {
   poolArchitectures,
   readConfig,
   REVIEW_HOLD_FACTOR,
+  REVIEW_KEEP_ALIVE_MS,
   REVIEW_MAX_BYTES,
   REVIEW_TIMEOUT_MS,
   reviewHeldBytes,
@@ -275,7 +277,7 @@ describe("the webhooks' budget and timeouts (AFK-10612)", () => {
     const tail = "{}]}}}";
     return Buffer.from(head + "{},".repeat(Math.floor((size - head.length - tail.length) / 3)) + tail);
   };
-  const serve = async (opts: { timeoutMs?: number } = {}) => {
+  const serve = async (opts: { timeoutMs?: number; keepAliveMs?: number } = {}) => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-place-"));
     execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "tls.key"), "-out", path.join(dir, "tls.crt")], { stdio: "ignore" });
     const kube = { get: async () => ({ metadata: { labels: ns("environment") } }) } as unknown as Kube;
@@ -406,6 +408,76 @@ describe("the webhooks' budget and timeouts (AFK-10612)", () => {
       close();
     }
   }, 30_000);
+});
+
+// The API server pools its connections to a webhook and closes one idle at 90 s, client-go's transport's
+// IdleConnTimeout, so the agent keeps one longer and the API server closes first (AFK-12583).
+describe("the webhooks' idle connections (AFK-12583)", () => {
+  const pod = JSON.stringify({ apiVersion: "admission.k8s.io/v1", kind: "AdmissionReview", request: { uid: "u-1", kind: { group: "", version: "v1", kind: "Pod" }, operation: "CREATE", namespace: "acme-acme-shop-integration", object: { spec: { containers: [] } } } });
+  const review = `POST /place HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(pod)}\r\n\r\n${pod}`;
+  const serve = async (opts: { timeoutMs?: number; keepAliveMs?: number }) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-place-"));
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "tls.key"), "-out", path.join(dir, "tls.crt")], { stdio: "ignore" });
+    const kube = { get: async () => ({ metadata: { labels: ns("environment") } }) } as unknown as Kube;
+    const server = new Agent(steady, kube).admissionWebhook(dir, 0, opts)!;
+    await new Promise((r) => server.once("listening", r));
+    // One connection held as the API server's pool holds it: a review is written down it whether or not the agent
+    // has closed it, and `answers` counts what came back on it.
+    const socket = tlsConnect({ port: (server.address() as { port: number }).port, host: "127.0.0.1", rejectUnauthorized: false });
+    let read = "";
+    socket.on("data", (c: Buffer) => (read += c.toString("utf8")));
+    socket.on("error", () => undefined);
+    const answers = () => read.split("HTTP/1.1 200 OK").length - 1;
+    const answered = async (n: number) => {
+      for (let i = 0; i < 100 && answers() < n; i++) await new Promise((r) => setTimeout(r, 20));
+      return answers();
+    };
+    await new Promise((r) => socket.once("secureConnect", r));
+    const close = () => {
+      socket.destroy();
+      server.closeAllConnections();
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    };
+    return { server, socket, answers, answered, close };
+  };
+
+  it("leaves a review sent down a connection the agent closed idle unanswered, the EOF the API server reads", async () => {
+    const { socket, answers, answered, close } = await serve({ keepAliveMs: 200 });
+    try {
+      socket.write(review);
+      expect(await answered(1)).toBe(1);
+      // The agent closes the idle connection; the next review goes down it as the pool sends it, and nothing answers.
+      await new Promise<void>((resolve) => socket.once("end", () => resolve()));
+      try {
+        socket.write(review);
+      } catch {
+        // A write the closed socket refuses is the same EOF.
+      }
+      if (!socket.destroyed) await new Promise((r) => socket.once("close", r));
+      expect(answers()).toBe(1);
+    } finally {
+      close();
+    }
+  });
+
+  it("keeps an idle connection past the API server's 90 s, and past the reviews' own timeouts", async () => {
+    expect(REVIEW_KEEP_ALIVE_MS).toBeGreaterThan(90_000);
+    const { server, socket, answers, answered, close } = await serve({ timeoutMs: 500 });
+    try {
+      expect(server.keepAliveTimeout).toBe(REVIEW_KEEP_ALIVE_MS);
+      socket.write(review);
+      expect(await answered(1)).toBe(1);
+      // Idle past the handshake, headers and request timeouts: those time a review, not the wait between two.
+      await new Promise((r) => setTimeout(r, 1_200));
+      expect(socket.readableEnded).toBe(false);
+      socket.write(review);
+      expect(await answered(2)).toBe(2);
+      expect(answers()).toBe(2);
+    } finally {
+      close();
+    }
+  });
 });
 
 // The chart, rendered both ways: where helm is on the machine (not in the lander's container).

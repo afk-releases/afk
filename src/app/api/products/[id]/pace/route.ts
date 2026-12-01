@@ -13,6 +13,7 @@ import { sightFrom } from "@/lib/access";
 import { planAfterWrite } from "@/lib/plan-kept";
 import { DROPPED_ANSWER, DROPPED_INIT, dropTried, freshenSchedule, orDropped, scheduleAfterWrite, wantAsked } from "@/lib/schedule-kept";
 import { personFrom } from "@/lib/sign-in";
+import { cents } from "@/lib/pace-words";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,7 @@ export async function PUT(req: Request, { params }: Params) {
   if (usd !== null && !(typeof usd === "number" && Number.isFinite(usd) && usd >= 0)) {
     return NextResponse.json({ error: "usdPerDay is a number of dollars a day, at least 0, or null" }, { status: 400 });
   }
-  const usdPerDay = usd === null ? null : Math.round(usd * 100) / 100;
+  const usdPerDay = usd === null ? null : cents(usd);
   await setPace(product.id, usdPerDay);
   await noteSettingWrite(req, `product:${product.id}`, "product.pace", { usdPerDay });
   invalidatePaceSpend();

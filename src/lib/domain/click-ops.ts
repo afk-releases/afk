@@ -49,12 +49,12 @@ export function signInTaken(kind: ClickOpSignIn["kind"]): kind is (typeof CLICK_
  * The writes on afk's own Settings a click op may carry (AFK-10224, part 9
  * of the click ops plan): a product key's reach (the todos whose Dos alone
  * it reaches), a key's jobs, a key's removal, a client's cell, a model
- * account's models, a cell's resume, ending a session, and one job's model
- * or effort at a level (AFK-12463). The kill switch, record retention and
- * the SIEM sink are never on it (decision 32): they stay a person's presses
- * on Settings.
+ * account's models, a cell's resume, ending a session, one job's model
+ * or effort at a level (AFK-12463), and a product's pace (AFK-11306). The
+ * kill switch, record retention and the SIEM sink are never on it (decision
+ * 32): they stay a person's presses on Settings.
  */
-export const SETTINGS_WRITES = ["key_reach", "key_jobs", "key_removal", "client_cell", "account_models", "cell_resume", "session_end", "job_dial"] as const;
+export const SETTINGS_WRITES = ["key_reach", "key_jobs", "key_removal", "client_cell", "account_models", "cell_resume", "session_end", "job_dial", "product_pace"] as const;
 
 export type SettingsWriteKind = (typeof SETTINGS_WRITES)[number];
 
@@ -74,7 +74,9 @@ export type SettingsWrite =
   | { write: "cell_resume"; cellId: string }
   | { write: "session_end"; sessionId: string }
   // One dial of one job's row on Settings › Models, at All clients, a client or a product; null clears it, so the level inherits again.
-  | { write: "job_dial"; dial: "model" | "effort"; job: SessionJob; level: RoleScope; value: string | null };
+  | { write: "job_dial"; dial: "model" | "effort"; job: SessionJob; level: RoleScope; value: string | null }
+  // A product's pace on its Plan, in dollars a day to the cent, or null to run it unpaced.
+  | { write: "product_pace"; productId: string; usdPerDay: number | null };
 
 /** What a click op on afk's own Settings says it does (AFK-10224, the design's desk-settings board), worded by `settings-click-op.ts`. */
 export interface SettingsWords {

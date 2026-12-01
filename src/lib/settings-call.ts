@@ -13,7 +13,7 @@ import type { SettingsWrite } from "./domain/click-ops";
  */
 
 export interface SettingsRequest {
-  method: "PATCH" | "DELETE" | "POST";
+  method: "PATCH" | "DELETE" | "POST" | "PUT";
   path: string;
   body?: Record<string, unknown>;
 }
@@ -49,6 +49,9 @@ export function settingsRequest(w: SettingsWrite): SettingsRequest {
         path: "/api/settings/models",
         body: { job: w.job, [w.dial]: w.value, ...(w.level.kind === "all" ? {} : { [w.level.kind]: w.level.id }) },
       };
+    case "product_pace":
+      // Plan's own Use on the pace popover, at the product it paces (AFK-11306).
+      return { method: "PUT", path: `/api/products/${seg(w.productId)}/pace`, body: { usdPerDay: w.usdPerDay } };
   }
 }
 
@@ -56,8 +59,9 @@ export function settingsRequest(w: SettingsWrite): SettingsRequest {
  * The scope a press on Settings makes this write at, which decides whether
  * the pane can send it for this person (`useWrite`): a product's key at its
  * product, a client's key or cell at its client, an account or a cell at All
- * clients, a job's dial at the level it sets, and a session at the click
- * op's own product. The route checks
+ * clients, a job's dial at the level it sets, a session at the click
+ * op's own product, and a pace at the product it paces, which may be
+ * another than the click op's (AFK-11306). The route checks
  * the request whatever this says.
  */
 export function settingsScope(w: SettingsWrite, productId: string): RoleScope {
@@ -76,5 +80,7 @@ export function settingsScope(w: SettingsWrite, productId: string): RoleScope {
       return { kind: "product", id: productId };
     case "job_dial":
       return w.level;
+    case "product_pace":
+      return { kind: "product", id: w.productId };
   }
 }

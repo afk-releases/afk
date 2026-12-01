@@ -37,7 +37,7 @@ export async function GET(req: Request, { params }: Params) {
   if (!todo) return NextResponse.json({ error: "not found" }, { status: 404 });
   // Side by side, so the reach adds no link to the look's chain (Verification standard 2.18).
   const [settings, on, runs, reach] = await Promise.all([
-    isClickOp(todo) && todo.clickOp.settings && todo.state === "open" ? settingsWords(todo.clickOp.settings) : null,
+    isClickOp(todo) && todo.clickOp.settings && todo.state === "open" ? settingsWords(todo.clickOp.settings, todo.productId) : null,
     clickOpsOn(),
     isClickOp(todo) && !todo.clickOp.settings ? listClickOpRuns(todo.id, 5) : [],
     paneReachOf(todo),

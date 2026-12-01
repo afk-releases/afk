@@ -10503,9 +10503,10 @@
                   "account_models",
                   "cell_resume",
                   "session_end",
-                  "job_dial"
+                  "job_dial",
+                  "product_pace"
                 ],
-                "description": "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value). Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings"
+                "description": "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value); product_pace: a product's pace on its Plan (pace, product). Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings"
               },
               "key": {
                 "description": "The key's variable, as its Credentials card lists it",
@@ -10632,6 +10633,23 @@
                     "type": "null"
                   }
                 ]
+              },
+              "pace": {
+                "description": "For product_pace: the pace a person decided, in dollars a day (0 holds every new Do), or null to run the product unpaced",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product": {
+                "description": "For product_pace: the product it paces, by name or id; this product by default, or another product of the same client unless the client keeps its products apart, and from afk's own product any product",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
@@ -11314,9 +11332,10 @@
                   "account_models",
                   "cell_resume",
                   "session_end",
-                  "job_dial"
+                  "job_dial",
+                  "product_pace"
                 ],
-                "description": "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value). Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings"
+                "description": "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value); product_pace: a product's pace on its Plan (pace, product). Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings"
               },
               "key": {
                 "description": "The key's variable, as its Credentials card lists it",
@@ -11443,6 +11462,23 @@
                     "type": "null"
                   }
                 ]
+              },
+              "pace": {
+                "description": "For product_pace: the pace a person decided, in dollars a day (0 holds every new Do), or null to run the product unpaced",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product": {
+                "description": "For product_pace: the product it paces, by name or id; this product by default, or another product of the same client unless the client keeps its products apart, and from afk's own product any product",
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [

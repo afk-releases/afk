@@ -3584,7 +3584,8 @@
                   "account_models",
                   "cell_resume",
                   "session_end",
-                  "job_dial"
+                  "job_dial",
+                  "product_pace"
                 ]
               },
               "key": {
@@ -3700,6 +3701,21 @@
                     "type": "null"
                   }
                 ]
+              },
+              "pace": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [
@@ -14383,7 +14399,8 @@
                   "account_models",
                   "cell_resume",
                   "session_end",
-                  "job_dial"
+                  "job_dial",
+                  "product_pace"
                 ]
               },
               "key": {
@@ -14499,6 +14516,21 @@
                     "type": "null"
                   }
                 ]
+              },
+              "pace": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "product": {
+                "type": "string",
+                "minLength": 1
               }
             },
             "required": [

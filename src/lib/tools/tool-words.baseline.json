@@ -2903,7 +2903,7 @@
           "A write on afk's own Settings, in place of click_op: a click op whose Approve makes the change from the approver's own browser, with no steps, no Do it myself and no driver; afk words its effect and its one step from the write"
         ],
         "$.settings.write": [
-          "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value). ",
+          "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value); product_pace: a product's pace on its Plan (pace, product). ",
           "Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings"
         ],
         "$.settings.key": [
@@ -2941,6 +2941,12 @@
         ],
         "$.settings.value": [
           "For job_dial: a model id or an effort level that Settings › Models offers the job at that level, or null to clear the dial so the level inherits again"
+        ],
+        "$.settings.pace": [
+          "For product_pace: the pace a person decided, in dollars a day (0 holds every new Do), or null to run the product unpaced"
+        ],
+        "$.settings.product": [
+          "For product_pace: the product it paces, by name or id; this product by default, or another product of the same client unless the client keeps its products apart, and from afk's own product any product"
         ],
         "$.key_vault": [
           "Refused: afk reads no Key Vault (AFK-4533). ",
@@ -9735,7 +9741,7 @@
           "A write on afk's own Settings, in place of click_op: a click op whose Approve makes the change from the approver's own browser, with no steps, no Do it myself and no driver; afk words its effect and its one step from the write"
         ],
         "$.settings.write": [
-          "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value). ",
+          "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value); product_pace: a product's pace on its Plan (pace, product). ",
           "Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings"
         ],
         "$.settings.key": [
@@ -9773,6 +9779,12 @@
         ],
         "$.settings.value": [
           "For job_dial: a model id or an effort level that Settings › Models offers the job at that level, or null to clear the dial so the level inherits again"
+        ],
+        "$.settings.pace": [
+          "For product_pace: the pace a person decided, in dollars a day (0 holds every new Do), or null to run the product unpaced"
+        ],
+        "$.settings.product": [
+          "For product_pace: the product it paces, by name or id; this product by default, or another product of the same client unless the client keeps its products apart, and from afk's own product any product"
         ]
       }
     }

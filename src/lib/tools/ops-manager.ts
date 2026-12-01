@@ -19,6 +19,7 @@ import { PROBE_PROVIDERS, type AskCheck, type AskPaste, type AskStep, type AskWo
 import { CLICK_OP_APPROVERS, CLICK_OP_SIGN_INS, CLICK_OP_SIGN_INS_TAKEN, signInTaken, SETTINGS_WRITES, type ClickOp, type ClickOpAws, type StoredClickOp } from "../domain/click-ops";
 import { CREDENTIAL_SCOPES } from "../domain/credentials";
 import { readSettingsWrite, settingsWords, SETTINGS_PLATFORM } from "../settings-click-op";
+import { notePaceAcross } from "../settings-pace";
 import { noRowFor } from "../click-op";
 import { clickOpTodoIds } from "../click-op-driver";
 import { needEndsFor } from "../wait-loops";
@@ -437,7 +438,7 @@ const SETTINGS = z
     write: z
       .enum(SETTINGS_WRITES)
       .describe(
-        "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value). Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings",
+        "key_reach: the todos whose Dos alone a key on this product's card reaches (key, todos; empty todos for every session of its jobs); key_jobs: the jobs a key reaches (key, jobs, scope); key_removal: a key off the card (key, scope); client_cell: the cell that runs the sessions of this product's client (cell, null for none); account_models: a model account's model map (account, models); cell_resume: a paused cell takes sessions again (cell); session_end: a session ends (session); job_dial: one job's model or effort on Settings › Models (dial, job, level, value); product_pace: a product's pace on its Plan (pace, product). Never the kill switch, record retention or the SIEM sink: those stay a person's presses on Settings",
       ),
     key: z.string().min(1).optional().describe("The key's variable, as its Credentials card lists it"),
     scope: z.enum(CREDENTIAL_SCOPES).optional().describe("Whose Credentials card the key is on: this product's (the default) or the client's"),
@@ -451,22 +452,25 @@ const SETTINGS = z
     job: z.enum(SESSION_JOBS).optional().describe("The job whose row on Settings › Models job_dial sets"),
     level: z.enum(["all", "client", "product"]).optional().describe("Where job_dial sets it: All clients, this product's client, or this product (the default)"),
     value: z.string().min(1).nullable().optional().describe("For job_dial: a model id or an effort level that Settings › Models offers the job at that level, or null to clear the dial so the level inherits again"),
+    pace: z.number().min(0).nullable().optional().describe("For product_pace: the pace a person decided, in dollars a day (0 holds every new Do), or null to run the product unpaced"),
+    product: z.string().min(1).optional().describe("For product_pace: the product it paces, by name or id; this product by default, or another product of the same client unless the client keeps its products apart, and from afk's own product any product"),
   })
   .optional()
   .describe("A write on afk's own Settings, in place of click_op: a click op whose Approve makes the change from the approver's own browser, with no steps, no Do it myself and no driver; afk words its effect and its one step from the write");
 
 /** A Settings write handed in, refused beside what only an ask as steps or a browser's click op takes. */
-async function settingsArgs(args: { settings?: z.infer<typeof SETTINGS>; click_op?: unknown; steps?: unknown; credential?: unknown; at_assembly?: unknown; key_vault?: unknown }, productId: string) {
+async function settingsArgs(args: { settings?: z.infer<typeof SETTINGS>; click_op?: unknown; steps?: unknown; credential?: unknown; at_assembly?: unknown; key_vault?: unknown }, productId: string, sessionId: string) {
   if (args.click_op) throw new Error("give settings or click_op, never both: a click op on afk's own Settings carries its write alone");
   if (args.steps) throw new Error("a click op on afk's own Settings takes no steps: afk words its one step from the write");
   if (args.credential || args.at_assembly || args.key_vault) throw new Error("a click op on afk's own Settings takes no check: it closes once the store holds what its write writes");
-  return settingsClickOp(args.settings!, productId);
+  return settingsClickOp(args.settings!, productId, sessionId);
 }
 
 /** A Settings write as its click op holds it, the effect and its one step worded by afk's code from it. */
-async function settingsClickOp(raw: NonNullable<z.infer<typeof SETTINGS>>, productId: string): Promise<{ clickOp: StoredClickOp; step: string }> {
+async function settingsClickOp(raw: NonNullable<z.infer<typeof SETTINGS>>, productId: string, sessionId: string): Promise<{ clickOp: StoredClickOp; step: string }> {
   const settings = await readSettingsWrite(raw, productId);
-  const words = await settingsWords(settings);
+  if (settings.write === "product_pace") await notePaceAcross(settings, productId, sessionId);
+  const words = await settingsWords(settings, productId);
   return {
     clickOp: {
       effect: words.effect,
@@ -1060,7 +1064,7 @@ export function opsManagerTools(
         await requireProduct();
         const working = readWorking(args);
         await refuseClickOpWhileOff(args);
-        const onSettings = args.settings ? await settingsArgs(args, productId) : null;
+        const onSettings = args.settings ? await settingsArgs(args, productId, sessionId) : null;
         const clickOp = onSettings?.clickOp ?? (await checkedClickOp(args.click_op, productId));
         const read = readAskCheck({ key_vault: args.key_vault, credential: args.credential, at_assembly: args.at_assembly });
         if ("error" in read) throw new Error(read.error);
@@ -1145,7 +1149,7 @@ export function opsManagerTools(
         if (ask.hold !== "ask" || ask.state !== "open") throw new Error(`${ask.ref} is not an open ask`);
         const working = readWorking(args, "show_ask_working");
         await refuseClickOpWhileOff(args);
-        const onSettings = args.settings ? await settingsArgs(args, productId) : null;
+        const onSettings = args.settings ? await settingsArgs(args, productId, sessionId) : null;
         const clickOp = onSettings?.clickOp ?? (await checkedClickOp(args.click_op, productId));
         let check = ask.holdCheck;
         if (args.credential) {

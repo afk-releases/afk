@@ -20,6 +20,7 @@ import { modelRungs, storedEffort, storedModel, type ModelLevel, type RungReport
 import { dialRow, dialSourceTail, JOB_WHO, MODELS_ROW_LABEL, type DialSource } from "./model-dial-words";
 import { listModels } from "./model-list";
 import { readPools } from "./pool-read";
+import { paceMade, paceWords, readPaceWrite } from "./settings-pace";
 
 
 /**
@@ -58,6 +59,8 @@ export interface SettingsWriteInput {
   job?: string;
   level?: "all" | "client" | "product";
   value?: string | null;
+  pace?: number | null;
+  product?: string;
 }
 
 /** A Settings click op's chip names afk's own Settings as its platform. */
@@ -139,6 +142,8 @@ export async function readSettingsWrite(input: SettingsWriteInput, productId: st
     }
     case "job_dial":
       return await readJobDial(input, productId, clientId);
+    case "product_pace":
+      return await readPaceWrite(input, productId);
   }
 }
 
@@ -196,9 +201,11 @@ const GONE = (what: string): SettingsWords => ({
   step: STEP,
 });
 
-/** What the pane says a write does, from the write and the store as it stands now. */
-export async function settingsWords(w: SettingsWrite): Promise<SettingsWords> {
+/** What the pane says a write does, from the write and the store as it stands now; `from`, the click op's own product, names a paced product's client where it isn't the same. */
+export async function settingsWords(w: SettingsWrite, from?: string): Promise<SettingsWords> {
   switch (w.write) {
+    case "product_pace":
+      return (await paceWords(w, from, STEP)) ?? GONE("the product");
     case "key_reach":
     case "key_jobs": {
       const credential = await getCredential(w.credentialId);
@@ -340,6 +347,8 @@ export async function settingsWriteMade(w: SettingsWrite): Promise<boolean> {
     }
     case "job_dial":
       return await jobDialMade(w);
+    case "product_pace":
+      return await paceMade(w);
   }
 }
 

@@ -16,11 +16,12 @@ const ONE_OF_EACH: SettingsWrite[] = [
   { write: "cell_resume", cellId: "cell-2" },
   { write: "session_end", sessionId: "s1" },
   { write: "job_dial", dial: "effort", job: "tech_lead", level: { kind: "product", id: "p1" }, value: "high" },
+  { write: "product_pace", productId: "p3", usdPerDay: 0 },
 ];
 
 describe("a Settings click op's writes (AFK-10224)", () => {
-  it("are the fixed list: a key's reach, its jobs, its removal, a client's cell, an account's models, a cell's resume, ending a session and a job's dial", () => {
-    expect([...SETTINGS_WRITES]).toEqual(["key_reach", "key_jobs", "key_removal", "client_cell", "account_models", "cell_resume", "session_end", "job_dial"]);
+  it("are the fixed list: a key's reach, its jobs, its removal, a client's cell, an account's models, a cell's resume, ending a session, a job's dial and a product's pace", () => {
+    expect([...SETTINGS_WRITES]).toEqual(["key_reach", "key_jobs", "key_removal", "client_cell", "account_models", "cell_resume", "session_end", "job_dial", "product_pace"]);
     expect(ONE_OF_EACH.map((w) => w.write)).toEqual([...SETTINGS_WRITES]);
   });
 
@@ -34,6 +35,7 @@ describe("a Settings click op's writes (AFK-10224)", () => {
       { method: "PATCH", path: "/api/cells/cell-2", body: { pause: null } },
       { method: "POST", path: "/api/sessions/s1/end" },
       { method: "PATCH", path: "/api/settings/models", body: { job: "tech_lead", effort: "high", product: "p1" } },
+      { method: "PUT", path: "/api/products/p3/pace", body: { usdPerDay: 0 } },
     ]);
     // A key's reach set back to none keeps the jobs it has.
     expect(settingsRequest({ ...(ONE_OF_EACH[0] as Extract<SettingsWrite, { write: "key_reach" }>), todos: [] }).body).toEqual({ todos: [] });
@@ -43,6 +45,9 @@ describe("a Settings click op's writes (AFK-10224)", () => {
     expect(settingsScope(ONE_OF_EACH[7], "p2")).toEqual({ kind: "product", id: "p1" });
     expect(settingsRequest({ write: "job_dial", dial: "model", job: "do", level: { kind: "all" }, value: null })).toEqual({ method: "PATCH", path: "/api/settings/models", body: { job: "do", model: null } });
     expect(settingsRequest({ write: "job_dial", dial: "model", job: "ux_manager", level: { kind: "client", id: "c1" }, value: "claude-sonnet-5-5" }).body).toEqual({ job: "ux_manager", model: "claude-sonnet-5-5", client: "c1" });
+    // A pace (AFK-11306): Plan's own PUT, sent at the product it paces, whichever product filed the click op, and null to run it unpaced.
+    expect(settingsScope(ONE_OF_EACH[8], "p1")).toEqual({ kind: "product", id: "p3" });
+    expect(settingsRequest({ write: "product_pace", productId: "p1", usdPerDay: null }).body).toEqual({ usdPerDay: null });
   });
 
   it("never reach the kill switch, record retention or the SIEM sink, which stay a person's presses on Settings (decision 32)", () => {

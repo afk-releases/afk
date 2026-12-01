@@ -19,7 +19,8 @@ export function andList(xs: readonly string[]): string {
   return `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
 
-const cents = (n: number) => Math.round(n * 100) / 100;
+/** A pace to the cent, as the pace route stores it. */
+export const cents = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * The stepper's step for a pace (AFK-3595): the round figure (1, 2 or 5 of

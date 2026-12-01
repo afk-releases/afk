@@ -99,7 +99,11 @@ given on each, its conversation, where *What to place next* put it
   person's Accept is that decision. Where a *What to place next* lists it,
   its epic goes just ahead of the first epic listed after it that is in the
   order then, else the end (`listedSpot`, AFK-1952); `place_position` is
-  the fallback for one no list names.
+  the fallback for one no list names. From the `hub` delivery that carries
+  AFK-12526's change, where the row names a Plan milestone, or an added one
+  Place in this order has filed, the epic goes into that milestone instead,
+  and the milestone, where not yet placed, is placed at that spot
+  (`intoItsMilestone`).
 - **One that changes the product's shape carries its architecture**
   (AFK-2432, P7 of AFK-2399's plan). Before proposing it, the product
   manager asks the architect (kind `architecture`), naming the design it
@@ -158,31 +162,74 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
   tick asks again. A product with no pace or nothing placed has no run-out,
   so no warning. One never prepared is asked again after a day, and so is a
   Redirect never redrawn. Every stamp the sweep decides by is its own `now`.
-- **Preparing it.** The product manager calls `place_next`: with no rows it
-  reads where it stands and `lastDrawing`; with rows (each an unplaced
+- **Preparing it.** From the `hub` delivery that carries AFK-12526's
+  change, the product manager calls `place_next` (`tools/place-next-tool.ts`):
+  with no rows it reads where it stands, the rows with the milestone each
+  names, and the milestones it adds or changes; with rows (each an unplaced
   epic, or an open proposal, with its milestone and line) it opens it, or
-  refreshes it in place. `design` names the Roadmap as drawn where it was
-  redrawn; otherwise the last drawing is shown again. Before it lists the
-  ready epics it calls `check_readiness` on their open todos
-  (`READINESS_CHECK_RULE`). Each proposal row's
-  `place_position` is set; nothing is placed. `withdraw` takes it back.
+  refreshes it in place. A row's milestone is the ref of an open Plan
+  milestone on the product (`milestoneId` on the stored row) or the title of
+  one the item adds (`addsMilestone`), and anything else, free text
+  included, is refused. `milestones` carries each milestone it adds or
+  changes, with its title, what it delivers, its done-when, its journeys in a
+  roadmap slide's shape (`slide-journey-input.ts`, shared with `add_slide`)
+  and an optional roadmap position, stored on the item
+  (`place_nexts.milestones`, step 20261201143410). It refuses an added
+  milestone no row names, one whose title an open milestone holds (name it
+  by ref), and a changed one before the person has redirected the item.
+  It takes no drawing: `design` stays in its input for sessions that loaded
+  the release before's shape and is refused with the reason, and
+  `lastDrawing` is gone; `PLACE_NEXT_PREPARE_RULE` draws no roadmap. Before
+  it lists the ready epics it calls `check_readiness` on their open todos
+  (`READINESS_CHECK_RULE`). Each proposal row's `place_position` is set;
+  nothing is placed. `withdraw` takes it back.
 - **Its Inbox item** is keyed `place_next:<id>`, kind *Roadmap*, from
-  "*product* product manager", unread again on each preparation. Its pane
-  (`PlaceNextPane`) shows the run-out, the list (Ready, Placed, or *Its
-  proposal waits for you*, linking to the proposal's item) and, at a desk,
-  the Roadmap as drawn; on a phone the drawing sits behind *Open the
-  Roadmap*. A redirected one is out of Needs you until it is prepared again.
-- **The presses are a person's alone** (`PERSON_ONLY_ROUTES`). *Place in
-  this order* places each ready row with `placeEpic`, in the listed order,
-  just ahead of the next listed epic already in the order or at the end, as
-  the product manager's placing; a row a person already placed stays. It
-  settles the record with what it placed and what waits on a proposal.
-  *Redirect*, on the shared `RedirectSheet`, tells the product manager to
-  edit the Roadmap with `edit_doc`, redraw it and prepare the list again;
-  a person's Redirect never waits for money.
+  "*product* product manager", unread again on each preparation. From the
+  `hub` delivery that carries AFK-12526's change, its pane (`PlaceNextPane`,
+  design 90825e2a v11) shows the run-out; the list (Ready, Placed, or *Its
+  proposal waits for you*, linking to the proposal's item), each row's
+  milestone as Plan's Flag, its ref chip and title, or *New* and the title
+  of one the item adds; *Milestones this adds or changes*, each with its
+  journeys in the stage's `SlideJourneys` part; and *The roadmap*, the
+  milestones list the Roadmap card shows (`readRoadmapMilestones`, read
+  from the route's one read of the orders). The line beside Place in this
+  order (`placeNextWillDo` in `place-next-words.ts`) says each thing the
+  press does, and names what it would leave out (`placeNextHeld`). A settled
+  item that carried a drawing of the roadmap, from before, opens it from its
+  header (*Open the roadmap as drawn*). A redirected one is out of Needs you
+  until it is prepared again.
+- **The presses are a person's alone** (`PERSON_ONLY_ROUTES`). From the
+  `hub` delivery that carries AFK-12526's change, *Place in this order*
+  first settles the record as placed in one conditional write, so a second
+  press applies nothing. From the stored item alone it then files each added
+  milestone (marked a milestone in the filing, as the preparing session's,
+  with its body, its criteria naming every journey its part names on a
+  `Journey:` line, and its roadmap position) and rewrites each changed one,
+  adds and rewrites their journeys through the store's one writer of a
+  slide's (`addPlaceNextJourneys`, each recording the item in
+  `journeys.place_next_id` and the person's yes), and puts each ready row's
+  epic into the milestone its row names (`intoItsMilestone`), a milestone
+  not yet placed going just ahead of the next listed one in the order, as
+  the product manager's placing (`place-next-milestones.ts`). It leaves out,
+  with a line, an added milestone whose title an open milestone on Plan
+  holds, its work going into that one, and a new journey whose title the product
+  holds. A row of free text, from an item prepared before, is placed as its
+  epic's own row, as before. It records what it placed, what waits, and
+  what it applied (`place_nexts.applied`). *Redirect*, on the shared
+  `RedirectSheet`, tells the product manager to edit the Roadmap with
+  `edit_doc` and prepare the list again, changing a milestone only where the
+  person's words change it; a person's Redirect never waits for money.
+- **A kick-off wins.** From the `hub` delivery that carries AFK-12526's
+  change, a kick-off's end (`reachEnd` in `sitting.ts`) withdraws an open
+  *What to place next* on its product (`withdrawForKickOff`) and asks a
+  fresh one with the same run-out, and the end message tells the product
+  manager to prepare it again once the milestones are on Plan; one still
+  preparing is left alone.
 - **The gate.** A placed *What to place next* opens `place_epic`'s
   `roadmapReachedUser` gate. History keeps each settled one, saying what was
-  placed, what waits, and any redirect before it. The past-decks line
+  placed, what waits, and any redirect before it; from the `hub` delivery
+  that carries AFK-12526's change, *Placed by {name} at {moment}* with the
+  milestones added or changed and the journeys added (`placedThen`). The past-decks line
 counts held-over slides as "held over".
 
 **Told, not asked** (AFK-471, until AFK-1955). Each recurring deck carried

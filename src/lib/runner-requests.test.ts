@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OUTBOX_GATHER_MS, ServerChannel, type Wire } from "./runner-channel";
+import { OUTBOX_GATHER_MS, OUTBOX_WAIT_MS, ServerChannel, type Wire } from "./runner-channel";
 import { HELLO_LOOK_MS, HELLO_MS, RUNNER_PROTOCOL, type RunnerHello } from "./runner-protocol";
 
 /**
@@ -117,6 +117,44 @@ describe("a working session's runner over a minute (AFK-11118)", () => {
     expect(sent.hello).toBe(3);
     await look(channel, PULLING);
     expect(sent.hello).toBe(3);
+  });
+
+  it("posts a minute of thinking with the CLI's messages and each OUTBOX_WAIT_MS, not each count alone (AFK-12558)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { wire, sent } = counting();
+    const channel = new ServerChannel(wire, "s");
+    void channel.deliver();
+    // A count of thinking tokens, or a running tool's progress, each second;
+    // a message from the CLI each ten.
+    for (let s = 1; s <= 60; s++) {
+      channel.send({ message: s % 2 ? { type: "system", subtype: "thinking_tokens", estimated_tokens: s * 50 } : { type: "tool_progress", elapsed_time_seconds: s } });
+      if (s % 10 === 0) channel.send({ message: { type: "assistant", n: s } });
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    await vi.advanceTimersByTimeAsync(OUTBOX_WAIT_MS);
+    await channel.drained();
+    expect(channel.acked).toBe(66);
+    // Main posted each second: 60.
+    expect(sent.events).toBe(12);
+  });
+
+  it("holds a count alone for OUTBOX_WAIT_MS, and posts it at once with the next message (AFK-12558)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { wire, sent } = counting();
+    const channel = new ServerChannel(wire, "s");
+    void channel.deliver();
+    channel.send({ message: { type: "system", subtype: "thinking_tokens", estimated_tokens: 50 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_WAIT_MS - 1);
+    expect(sent.events).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS + 1);
+    expect(sent.events).toBe(1);
+    channel.send({ message: { type: "tool_progress", elapsed_time_seconds: 1 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    channel.send({ message: { type: "user", n: 1 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    await channel.drained();
+    expect(sent.events).toBe(2);
+    expect(channel.acked).toBe(3);
   });
 
   it("gathers what the CLI writes within OUTBOX_GATHER_MS into one post", async () => {

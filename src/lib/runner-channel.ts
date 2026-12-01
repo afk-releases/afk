@@ -164,6 +164,24 @@ const BATCH = 200;
  */
 export const OUTBOX_GATHER_MS = 100;
 
+/**
+ * How long an entry nothing in afk reads waits for company (AFK-12558): the
+ * CLI's `thinking_tokens` and `tool_progress`, about a second apart while it
+ * thinks or a tool runs, were alone in nearly half of a busy hour's posts.
+ * Each goes with the next entry that wakes the sender, or after this long.
+ * Replaying the hub's busy hour of 30 Nov 2026, 5 s left about 62% of the
+ * posts and 10 s only 59%, so a longer wait buys little; nothing in afk
+ * reads these counts, so their 5 s delay costs no viewer anything.
+ */
+export const OUTBOX_WAIT_MS = 5_000;
+
+/** An entry that waits up to {@link OUTBOX_WAIT_MS} rather than waking the sender: a progress count nothing in afk reads. */
+export function waitsForCompany(entry: Omit<OutboxEntry, "seq">): boolean {
+  if (!("message" in entry)) return false;
+  const m = entry.message as { type?: unknown; subtype?: unknown } | null;
+  return m?.type === "tool_progress" || (m?.type === "system" && m.subtype === "thinking_tokens");
+}
+
 /** What a hello says, bar its `seq`: what makes one due before {@link HELLO_MS} (AFK-11118). */
 function helloKey(body: RunnerHello): string {
   return JSON.stringify({ ...body, seq: undefined });
@@ -247,6 +265,10 @@ export class ServerChannel {
   private outbox: OutboxEntry[] = [];
   private wakeSender: (() => void) | null = null;
   private onDrained: (() => void)[] = [];
+  /** Whether the outbox holds an entry that wakes the sender, or one that has waited {@link OUTBOX_WAIT_MS}. */
+  private due = false;
+  /** Ends the wait of the oldest entry queued since the last post that is waiting for company. */
+  private waitTimer: ReturnType<typeof setTimeout> | null = null;
 
   private started = Date.now();
   private lastHeard: number | null = null;
@@ -324,6 +346,20 @@ export class ServerChannel {
   /** Queue an entry under the next sequence number. */
   send(entry: Omit<OutboxEntry, "seq">) {
     this.outbox.push({ ...entry, seq: ++this.seq } as OutboxEntry);
+    if (!waitsForCompany(entry)) this.dueNow();
+    else if (!this.due) this.startWait();
+  }
+
+  /** Starts the wait of what waits for company, where none is running. */
+  private startWait() {
+    this.waitTimer ??= setTimeout(() => this.dueNow(), OUTBOX_WAIT_MS);
+  }
+
+  /** The outbox is due to post: what waits for company goes with it. */
+  private dueNow() {
+    if (this.waitTimer) clearTimeout(this.waitTimer);
+    this.waitTimer = null;
+    this.due = true;
     this.wakeSender?.();
   }
 
@@ -353,36 +389,69 @@ export class ServerChannel {
   async deliver(log: (...args: unknown[]) => void = () => {}): Promise<void> {
     let size = BATCH;
     for (;;) {
-      if (this.outbox.length === 0) {
-        for (const r of this.onDrained.splice(0)) r();
-        await new Promise<void>((r) => (this.wakeSender = r));
-        this.wakeSender = null;
-        // What the CLI writes together goes in one post (AFK-11118): every
-        // post costs the server's thread about the same, whatever it carries.
-        await sleep(OUTBOX_GATHER_MS);
+      if (this.outbox.length === 0 || !this.due) {
+        await this.untilDue();
         continue;
       }
       const batch = this.outbox.slice(0, size);
       try {
         const reply = (await this.until("events", { events: batch })) as { acked: number };
-        this.acked = Math.max(this.acked, reply.acked);
-        while (this.outbox.length > 0 && this.outbox[0].seq <= this.acked) this.outbox.shift();
+        this.applied(reply.acked);
         size = Math.min(size * 2, BATCH);
       } catch (e) {
         if (e instanceof Rejected) return;
         if (e instanceof TooLarge) {
-          if (batch.length > 1) size = Math.ceil(batch.length / 2);
-          else {
-            const [entry] = batch;
-            log(`dropping event ${entry.seq}: the server refused it alone as too large (${JSON.stringify(entry).length} characters)`);
-            if (this.outbox[0] === entry) this.outbox.shift();
-          }
+          size = this.refusedAsTooLarge(batch, size, log);
           continue;
         }
         log("could not hand over events:", e);
         await sleep(1_000);
       }
     }
+  }
+
+  /** Until the sender is woken, telling those waiting for an empty outbox first. */
+  private async untilDue() {
+    if (this.outbox.length === 0) for (const r of this.onDrained.splice(0)) r();
+    await new Promise<void>((r) => (this.wakeSender = r));
+    this.wakeSender = null;
+    // What the CLI writes together goes in one post (AFK-11118): every
+    // post costs the server's thread about the same, whatever it carries.
+    await sleep(OUTBOX_GATHER_MS);
+  }
+
+  /**
+   * The server applied everything up to `acked`: it leaves the outbox, and
+   * what is left waits as it would have, due where anything left wakes the
+   * sender (AFK-12558).
+   */
+  private applied(acked: number) {
+    this.acked = Math.max(this.acked, acked);
+    while (this.outbox.length > 0 && this.outbox[0].seq <= this.acked) this.outbox.shift();
+    this.left();
+  }
+
+  /** Entries left the outbox: what is left is due only where some of it wakes the sender, and otherwise waits. */
+  private left() {
+    if (this.outbox.some((e) => !waitsForCompany(e))) return;
+    this.due = false;
+    if (this.outbox.length > 0) this.startWait();
+    else if (this.waitTimer) {
+      clearTimeout(this.waitTimer);
+      this.waitTimer = null;
+    }
+  }
+
+  /** A batch refused as too large (AFK-8117): the size to send next, and one entry refused alone dropped. */
+  private refusedAsTooLarge(batch: OutboxEntry[], size: number, log: (...args: unknown[]) => void): number {
+    if (batch.length > 1) return Math.ceil(batch.length / 2);
+    const [entry] = batch;
+    log(`dropping event ${entry.seq}: the server refused it alone as too large (${JSON.stringify(entry).length} characters)`);
+    if (this.outbox[0] === entry) {
+      this.outbox.shift();
+      this.left();
+    }
+    return size;
   }
 
   /* ---------- calls ---------- */

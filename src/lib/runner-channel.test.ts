@@ -21,7 +21,7 @@ import type { AddressInfo } from "node:net";
 import { z } from "zod";
 import { writeAfkToolConfig } from "./cli-secret-files";
 import { connection } from "./store/bound/connection";
-import { away, callerOf, CallerGone, GaveUp, httpWire, NEVER_HEARD_MS, ServerChannel, type Wire, type WireReply } from "./runner-channel";
+import { away, callerOf, CallerGone, GaveUp, httpWire, NEVER_HEARD_MS, OUTBOX_GATHER_MS, OUTBOX_WAIT_MS, ServerChannel, type Wire, type WireReply } from "./runner-channel";
 import { CALL_ID_HEADER, clientCall, HELLO_MS, portRefuses, PROTOCOL_HEADER, RUNNER_PROTOCOL, TOOLS_HEADER, VIA_COMMAND, VIA_HEADER, type RunnerHello } from "./runner-protocol";
 import { beforeCli } from "./runner-start";
 import { defTool } from "./harness-tool";
@@ -286,6 +286,27 @@ describe("an events batch refused as too large (AFK-8117)", () => {
       { events: 1, status: 413 },
       { events: 1, status: 200 },
     ]);
+  });
+
+  it("holds a count sent after a lone entry is dropped for at most OUTBOX_WAIT_MS (AFK-12558)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const posted: number[][] = [];
+    const wire: Wire = {
+      async request(_method, _path, body) {
+        if (String(body).length > 2_000) return { status: 413, body: "too large" };
+        const seqs = (JSON.parse(String(body)) as { events: { seq: number }[] }).events.map((e) => e.seq);
+        posted.push(seqs);
+        return { status: 200, body: JSON.stringify({ acked: Math.max(...seqs) }) };
+      },
+    };
+    const channel = new ServerChannel(wire, "s");
+    void channel.deliver();
+    channel.send({ message: { type: "assistant", pad: "x".repeat(5_000) } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    // Dropped alone, so the outbox is empty again; a count sent now waits as any other.
+    channel.send({ message: { type: "system", subtype: "thinking_tokens", estimated_tokens: 50 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_WAIT_MS + OUTBOX_GATHER_MS);
+    expect(posted).toEqual([[2]]);
   });
 });
 

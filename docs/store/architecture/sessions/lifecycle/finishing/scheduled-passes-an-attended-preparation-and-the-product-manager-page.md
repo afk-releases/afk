@@ -199,7 +199,13 @@ session (AFK-1190), listed under *Placed in your Plan* (AFK-5740) and, for a mov
 later or out of the order, under *Moved back* with its why, beside the
 `todo_readied` events its `ready_todo` wrote before then; the todos its
 sessions filed; and the `origin_answered` loose ends it homed or took, each
-with its why. Each line carries its product, and the route's `sight:` cut
+with its why. From the `hub` delivery that carries AFK-12525's change, a
+fourth section, *Journeys added*, lists by ref and title, newest first, the
+journeys a person's yes to a milestone's slide added or rewrote: those from
+a slide on the product's newest deck, and any at or after the cut, since
+the yes that added them is itself an answer that moves the cut
+(`journeysAddedOnYes` in `store/journeys.ts`, read beside
+`currentDeckForProduct`). Each line carries its product, and the route's `sight:` cut
 keeps it whole only where the reader sees that product; the rest of each
 section, and a line on no product the memo knows, is one `hiddenLine`
 count (AFK-3786). Both event reads are one statement
@@ -225,7 +231,12 @@ its roadmap position written (`place_epic`'s `roadmap_position`, which
 `read_roadmap` reads back as `roadmapPosition`); it puts the first milestone's
 epics into it with `place_epic`'s `into` before placing it, leaves a first
 milestone that has never held work unplaced and places the first that has,
-and leaves the later ones waiting off Plan. A rethink's close renames,
+and leaves the later ones waiting off Plan. From the `hub` delivery that
+carries AFK-12525's change, the close also files, for each journey a
+person's yes added, the todo that writes its test and declares it in the
+product's `.afk/journeys.yaml`, switched off, in the epic that first
+delivers it, and every epic it files for a milestone names that milestone's
+journeys on its `Journey:` line. A rethink's close renames,
 files, closes as won't do and reorders milestones, and puts an epic that
 stands in for a milestone into it. Then, as the
 kick-off's last act before it rests, the product manager rewrites the Roadmap whole with one

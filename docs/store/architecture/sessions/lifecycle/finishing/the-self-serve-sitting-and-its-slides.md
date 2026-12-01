@@ -48,6 +48,47 @@ deck takes no journey. `sitting.ts` holds all of it.
   carries one line saying what it does. Redirect's line depends on the
   slide's kind: a roadmap slide rewrites the Roadmap, a proposal slide has
   the product manager redraw the proposal, and anything else becomes a todo.
+  From the `hub` delivery that carries AFK-12525's change, a roadmap slide's
+  Redirect line says the product manager redraws the milestone and its
+  journeys on a new slide, and its Accept and Reject lines say what each
+  does to the journeys (`milestoneMeanings` in `Stage.tsx`).
+- **From the `hub` delivery that carries AFK-12525's change, a milestone's
+  slide carries its journeys.** `add_slide`'s roadmap kind takes `journeys`,
+  with no limit: each new (title, roles, why) or an existing journey of the
+  product by ref, with its changes laid over it and marked `changed`
+  (`demo_slides.journeys`, with `added_by_session_id`, the session that
+  added the slide). `edit_slide` takes none: a slip is withdrawn and drawn
+  again. The stage draws the eyebrow *Milestone n of m*
+  (`milestoneNumber`, counting milestones in the deck's order, a redirected
+  slide's redraw taking its number), the journeys part under the points
+  (`SlideJourneys.tsx`), or the line a milestone that brings none shows, and
+  the strip and the preparing row name a roadmap slide a milestone
+  (`slideKindName`).
+  - **A person's yes adds them, once.** A person's Accept on the stage adds
+    them in the answer's own transaction (`answerOpenSlide`'s `also`, from
+    `answerInSitting`); `answerSlide` never does. In words,
+    `record_demo_outcome` on a roadmap slide carrying journeys needs
+    `message`, `event:<seq>`, for every outcome, and `citedYes`
+    (`slide-journeys.ts`) reads it as a `user_input` of the same session
+    with `person` set and no `wake`, typed from the later of the slide's
+    adding and the deck's assembly up to the deck's hold. Anything else is
+    refused, the words that woke the session as its task with words saying
+    to ask the person again or have them press. It writes through
+    `answerOpenSlide`, so it never overturns an answer a person pressed,
+    and adds the journeys only on accepted. `addSlideJourneys`
+    (`store/journeys.ts`) adds each new one, being built, created by the
+    session that added the slide, and rewrites each changed one, recording
+    on each the slide and the yes (`journeys.slide_id`, `yes_person_id`,
+    `yes_person_name`, `yes_event_seq`, null for a press, and `yes_at`),
+    only where its conditional stamp of `demo_slides.journeys_added_at`
+    changed the row, so racing yeses add them once.
+  - **The product manager hears them.** `sittingAnswerMessage` names a
+    roadmap slide *the milestone on slide n*, lists the journeys an Accept
+    added or rewrote, says a Reject added none, and has a Redirect redrawn
+    on a new slide ordered just after it. `read_deck` gives each roadmap
+    slide's `journeys` and, once a yes added them, `journeysAdded` by ref.
+    A person's typed message to a product manager session carries
+    `event="<seq>"` in its `<afk-message>` block, which it cites.
 - **Delivery.** Each input then goes to the live product manager as a
   platform message (`slide_answered`, `demo_feedback`, `sitting_end`, each
   an info line in the transcript). With none live, it wakes one, attended

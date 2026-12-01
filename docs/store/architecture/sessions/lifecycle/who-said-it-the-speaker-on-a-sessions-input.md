@@ -10,7 +10,13 @@ What the CLI hears is that text inside a block afk writes,
 `<afk-message from="…" role="…">`, the role being theirs at the session's
 scope (`roleAt`), on the dev server too; `escapeOwnTags` turns any lookalike of
 `<afk-message` or `<afk-note` in the typed text into `&lt;…`, so typing a
-header speaks as nobody else. A slash command stays bare. A message nobody
+header speaks as nobody else. From the `hub` delivery that carries
+AFK-12525's change, a person's typed message to a product manager session,
+and only that job, carries `event="<seq>"` too, its own `user_input` event,
+which `record_demo_outcome` cites when it records an answer in words to a
+milestone's slide carrying journeys (`withSpeaker`'s `event`, from
+`session-messages.ts`). The seq proves nothing alone: the tool reads that
+event in the store. Both engines take the block as text. A slash command stays bare. A message nobody
 typed (a platform message, a retry nudge, a hand-back) carries no block.
 
 On a hub, each product and client briefing defines "the user" once and names

@@ -387,6 +387,7 @@ installation, are left out.
 - [The plugin eval suite: running it](architecture/plugin-eval-suite/the-plugin-eval-suite-running-it.md)
 - [The plugin eval suite: the declared-platforms cases](architecture/plugin-eval-suite/the-plugin-eval-suite-the-declared-platforms-cases.md)
 - [The plugin eval suite: the kick-off close case](architecture/plugin-eval-suite/the-plugin-eval-suite-the-kick-off-close-case.md)
+- [The plugin eval suite: the milestone journeys cases](architecture/plugin-eval-suite/the-plugin-eval-suite-the-milestone-journeys-cases.md)
 - [The plugin eval suite: the role, exploration and Verify cases](architecture/plugin-eval-suite/the-plugin-eval-suite-the-role-exploration-and-verify-cases.md)
 - [The plugin eval suite: the UX-pass cases](architecture/plugin-eval-suite/the-plugin-eval-suite-the-ux-pass-cases.md)
 - [The plugin eval suite: what it cannot reach](architecture/plugin-eval-suite/the-plugin-eval-suite-what-it-cannot-reach.md)

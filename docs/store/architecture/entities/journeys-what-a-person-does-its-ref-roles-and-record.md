@@ -20,6 +20,8 @@ A journey's record is afk's, in the store (`journeys`, `src/lib/store/journeys.t
 | `state` | `being_built` (its test is switched off), `complete` (switched on and passing on main), `retired` (a person retired it). A new journey is being built | `being_built` → `complete`: only the lander, through `completeJourneys` (`src/lib/store/journey-runs.ts`), once a landing lands with its test reported passed or flaky (AFK-1852), or with the landing todo's own Accept of a recording of it counted at the branch head, where the landed commit declares it (AFK-9584, `acceptedComplete` in `journeys-gate.ts`): the route for a journey whose fast check runs on a schedule and so has no result at landing. A let-through completes nothing, since its recording failed. `retired`: a person's Retire on the journey's page (AFK-1856, `retireJourney`), through `POST /api/products/<id>/journeys/<ref>/retire`, a person-only route that refuses a session's token, a driver and a machine, and records an Audit decision of kind `journey`. Nothing writes a journey back to being built, nor a retired one back |
 | `creator_session_id` | The session that added it | `add_journey` |
 
+From the `hub` delivery that carries AFK-12525's change, a person's yes to a milestone's slide adds and rewrites journeys too, with `slide_id` and the yes (`yes_*`) ([the sitting](../sessions/lifecycle/finishing/the-self-serve-sitting-and-its-slides.md)).
+
 ## Its results at landing
 
 `journey_runs` (`src/lib/store/journey-runs.ts`, AFK-1852) keeps each journey's test as one landing's checks left it: the journey, the landing, the commit those checks ran on, the check its `fast` names, and the result (`passed`, `failed`, `flaky`, `skipped`, `absent` or `unread`). It also keeps (AFK-3504):

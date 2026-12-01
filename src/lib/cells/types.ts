@@ -2530,6 +2530,13 @@ export interface CellAgentPod {
   restarts: number | null;
   lastEnd: CellAgentEnd | null;
   limitBytes: number | null;
+  /**
+   * Its own working set's highest each minute, oldest first, read from its
+   * cgroup every 2 seconds (AFK-12618): a minute's start and its peak in
+   * bytes. Absent from an agent before AFK-12618, and empty where it can't
+   * read its cgroup.
+   */
+  peaks?: { at: string; bytes: number }[];
 }
 
 /** How the instance before this one ended (`lastState.terminated`): `OOMKilled` and 137 for an OOM kill. */

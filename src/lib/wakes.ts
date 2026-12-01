@@ -3101,6 +3101,20 @@ export function proofSpendNearLimitOpsTask(
 }
 
 /**
+ * The ops manager's words when a staging place's build of a candidate's
+ * release in its cell couldn't run (AFK-12618): staging's own faults kept it
+ * from running every try, so `soak:build` holds the candidate, never fails it.
+ */
+export function soakBuildUnrunOpsTask(target: string, version: string): PlatformText {
+  return platformText(
+    [
+      `${target} couldn't build afk ${version.slice(0, 7)}'s release in its own cell: each try was lost to staging itself (the cell agent's pod replaced under it, the hub restarting, or the cell's disk or reach), so nothing has proved the release build under the cell agent this candidate brings, and soak:build holds it from the next step.`,
+      `Read why from GET /api/status/soak on ${target}, the soak-build lines in the log of ${target}, and staging's cell with read_cell. Mend staging, then redeliver the candidate to ${target} to build it again, or override soak:build for this version where the cell agent's change is already proved some other way.`,
+    ].join("\n\n"),
+  );
+}
+
+/**
  * The ops manager's words when a round on a staging place couldn't run
  * (AFK-5510): one journey's attempts were lost three times in a round, so
  * the round holds and `journeys-replayed` doesn't pass on it. The

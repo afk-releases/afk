@@ -185,6 +185,17 @@ RUN esbuild scripts/image-scan.mts --bundle --platform=node --format=esm --targe
 RUN esbuild runner/kiro-scripted.mjs --bundle --platform=node --format=esm --target=node24 \
       --outfile=/src/hub-runner/kiro-scripted.mjs
 
+# The image's own build context as a source archive (AFK-12618): a staging
+# hub builds it as a release in its cell, under the cell agent this release
+# brought (src/lib/soak-build.ts). The release train's context is the
+# commit's tree with its chart stamped, so this is that tree; a build from a
+# working tree leaves out its git, installs and builds. Made once, on the
+# builder's platform.
+FROM --platform=$BUILDPLATFORM ${NODE_SLIM_IMAGE} AS source
+COPY . /source
+RUN tar -C /source --exclude=./.git --exclude=./node_modules --exclude=./.next --sort=name --owner=0 --group=0 --numeric-owner -czf /source.tgz . \
+  && ls -l /source.tgz
+
 # node-pty's binding on the target's platform, under QEMU where that isn't
 # the builder's: one C++ file, by the package's own node-gyp rebuild and the
 # cleanup its install runs, against the base's own Node headers.
@@ -253,6 +264,8 @@ COPY --from=kiro /kiro /opt/afk/kiro
 COPY images/runner/bin/kiro-cli /opt/afk/bin/kiro-cli
 RUN chmod -R a+rX /opt/afk/kiro && /opt/afk/bin/kiro-cli --version && /opt/afk/kiro/node --version
 COPY images/hub/console-json.mjs ./console-json.mjs
+# The source a staging hub builds as a release (AFK-12618, the `source` stage above).
+COPY --from=source /source.tgz ./source.tgz
 COPY --from=agent-sandbox /out/ ./agent-sandbox/
 # The cell agent's source, which integration's slim cell runs from this image
 # (deploy/integration/chart, AFK-4569): its imports beyond these are types.

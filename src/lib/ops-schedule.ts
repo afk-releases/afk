@@ -139,9 +139,9 @@ const COUNT = /^[1-9]\d{0,6}$/;
 
 /**
  * A target's own soak (AFK-5515): `<target> <floor>`, then any of `rounds N`,
- * `load N`, `restarts N with <tool>` and `again 0` or `again 1` (AFK-12235),
- * comma-separated, each once, and `maintenance <Day> <HH:MM> <N>h` in UTC
- * (AFK-12236), which may repeat.
+ * `load N`, `restarts N with <tool>`, `again 0` or `again 1` (AFK-12235) and
+ * `build` (AFK-12618), comma-separated, each once, and `maintenance <Day>
+ * <HH:MM> <N>h` in UTC (AFK-12236), which may repeat.
  */
 export function parseSoakLine(value: string): SoakLine | string {
   const [head, ...parts] = value.split(",").map((p) => p.trim());
@@ -157,7 +157,7 @@ export function parseSoakLine(value: string): SoakLine | string {
   return line;
 }
 
-const SOAK_SHAPE = "a place's soak is `<target> <floor>[, rounds N][, load N][, restarts N with <tool>][, again 0|1][, maintenance <Day> <HH:MM> <N>h]…`, e.g. `stg 2h, rounds 3, load 500, restarts 2 with restart-stg, again 0, maintenance Sun 12:00 4h`";
+const SOAK_SHAPE = "a place's soak is `<target> <floor>[, rounds N][, load N][, restarts N with <tool>][, again 0|1][, build][, maintenance <Day> <HH:MM> <N>h]…`, e.g. `stg 2h, rounds 3, load 500, restarts 2 with restart-stg, again 0, build, maintenance Sun 12:00 4h`";
 
 /** The counts a place's soak may name, each once. */
 const SOAK_COUNTS = ["rounds", "load", "restarts"] as const;
@@ -170,7 +170,7 @@ function readSoakPart(line: SoakLine, part: string): string | null {
   const kind = words[0].toLowerCase();
   const clause = SOAK_CLAUSES.get(kind);
   if (clause) return clause(line, words, part);
-  if (!isSoakCount(kind)) return `${name}: "${part}" is none of rounds, load, restarts, again or maintenance; ${SOAK_SHAPE}`;
+  if (!isSoakCount(kind)) return `${name}: "${part}" is none of rounds, load, restarts, again, build or maintenance; ${SOAK_SHAPE}`;
   if (line[kind] !== null) return `${name} names ${kind} twice`;
   if (!COUNT.test(words[1] ?? "")) return `${name}'s ${kind} "${words[1] ?? ""}" is not a whole number above 0`;
   return kind === "restarts" ? readRestarts(line, words) : readCount(line, kind, part);
@@ -202,6 +202,14 @@ function readAgain(line: SoakLine, words: string[]): string | null {
   return null;
 }
 
+/** A place's `build` (AFK-12618), written into `line`: why it can't be read, or null. */
+function readBuild(line: SoakLine, words: string[]): string | null {
+  if (line.build !== undefined) return `${line.target} names build twice`;
+  if (words.length !== 1) return `${line.target}'s "${words.join(" ")}" is \`build\` alone: the place builds a release of the candidate in its own cell, under the cell agent the candidate brought`;
+  line.build = true;
+  return null;
+}
+
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 /** `maintenance <Day> <HH:MM> <N>h`, N from 1 to 168. */
 const MAINTENANCE = /^maintenance\s+(sun|mon|tue|wed|thu|fri|sat)\s+([01]\d|2[0-3]):([0-5]\d)\s+([1-9]\d?|1[0-5]\d|16[0-8])h$/i;
@@ -221,6 +229,7 @@ function readMaintenance(line: SoakLine, part: string): string | null {
 /** The clauses a place's soak reads by their own shape, by their first word. */
 const SOAK_CLAUSES = new Map<string, (line: SoakLine, words: string[], part: string) => string | null>([
   ["again", (line, words) => readAgain(line, words)],
+  ["build", (line, words) => readBuild(line, words)],
   ["maintenance", (line, _words, part) => readMaintenance(line, part)],
 ]);
 

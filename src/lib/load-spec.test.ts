@@ -16,8 +16,8 @@ describe("a product's load (AFK-5515)", () => {
   });
 
   it("reads each figure from its own line, the last of each counting, and leaves out what it never printed", () => {
-    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, crashes: 0, stalls: null, proof: null, proofSpend: null });
-    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null });
+    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, crashes: 0, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
     // The place's release proof (AFK-5519): its state and todo, the last line counting.
     expect(readLoadReport("afk-soak: proof running PRF-3\nafk-soak: proof passed PRF-3\n").proof).toEqual({ state: "passed", todo: "PRF-3", cause: null });
     expect(readLoadReport("afk-soak: proof unrun\n").proof).toEqual({ state: "unrun", todo: null, cause: null });

@@ -65,9 +65,12 @@ const PROOF_CAUSES = ["spent", "cap"];
  * and the board's own release proof of the version it runs where it gave
  * one (AFK-5519): its state and the todo it ran on, then, for one that
  * couldn't run, why on a line of its own (`proof-cause`, AFK-10322), which
- * a hub that reads only the proof's line passes over; and the proof's
+ * a hub that reads only the proof's line passes over; the proof's
  * account's month against the key's limit, where the board gave it
- * (`proof-spend`, AFK-11646), which the hub tells its ops manager of.
+ * (`proof-spend`, AFK-11646), which the hub tells its ops manager of; and
+ * the board's build of its own release, with the memory limit of the agent
+ * it built under in bytes and its peak in MiB, where the board builds one
+ * (`build`, AFK-12618).
  */
 const isUsd = (n) => Number.isFinite(n) && n >= 0;
 const isCount = (n) => Number.isInteger(n) && n >= 0;
@@ -92,6 +95,22 @@ export function reportLines(load, figures) {
     if (proof.state === "unrun" && PROOF_CAUSES.includes(proof.cause)) lines.push(`afk-soak: proof-cause ${proof.cause}`);
   }
   lines.push(...proofSpendLines(figures?.proofSpend));
+  lines.push(...buildLines(figures?.build));
   return lines;
+}
+
+const BUILD_STATES = ["passed", "failed", "running", "unrun"];
+
+/** The board's build of its own release in its cell (AFK-12618), with the agent's memory limit it built under in bytes and its peak in MiB, each where the board gave it. */
+function buildLines(build) {
+  if (!build || !BUILD_STATES.includes(build.state)) return [];
+  const limit = Number.isSafeInteger(build.limitBytes) && build.limitBytes > 0 ? ` limit=${build.limitBytes}` : "";
+  const peak = isCount(build.peakMib) && build.peakMib > 0 ? ` peak=${build.peakMib}` : "";
+  return [`afk-soak: build ${build.state}${limit}${peak}`];
+}
+
+/** Whether the board is building its own release, or waiting to, so a load run now would share its cell with it (AFK-12618). */
+export function building(figures) {
+  return figures?.build?.state === "running";
 }
 

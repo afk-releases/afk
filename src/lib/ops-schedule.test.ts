@@ -144,6 +144,18 @@ prod_health: https://example.com/health
     ]);
   });
 
+  it("reads whether a place's soak builds a release of the candidate in its cell, once and alone (AFK-12618)", () => {
+    const parsed = (line: string) => parseOpsSchedule(`\`\`\`ops-schedule\nsoak: ${line}\n\`\`\``)!;
+    const on = parsed("stg-hub 2h, rounds 3, load 4, restarts 1 with restart-stg-hub, build");
+    expect(on.errors).toEqual([]);
+    expect(on.schedule.soaks[0]).toMatchObject({ target: "stg-hub", rounds: 3, load: 4, restarts: { count: 1, tool: "restart-stg-hub" }, build: true });
+    expect(parsed("stg-hub 2h, rounds 3").schedule.soaks[0]?.build).toBeUndefined();
+    expect(["stg 2h, build 1", "stg 2h, build, build"].map((l) => parsed(l).errors)).toEqual([
+      ['soak: stg\'s "build 1" is `build` alone: the place builds a release of the candidate in its own cell, under the cell agent the candidate brought'],
+      ["soak: stg names build twice"],
+    ]);
+  });
+
   it("reads a place's maintenance windows in UTC, which may repeat, and names the shape of one it can't read (AFK-12236)", () => {
     const parsed = (line: string) => parseOpsSchedule(`\`\`\`ops-schedule\nsoak: ${line}\n\`\`\``)!;
     expect(parsed("stg-hub 2h, again 1, maintenance Sun 08:00 4h, maintenance sun 12:00 4h").schedule.soaks[0]?.maintenance).toEqual([
@@ -179,7 +191,7 @@ prod_health: https://example.com/health
     expect(bad("stg 2h, rounds 0")).toEqual(['soak: stg\'s rounds "0" is not a whole number above 0']);
     expect(bad("stg 2h, rounds 2, rounds 3")).toEqual(["soak: stg names rounds twice"]);
     expect(bad("stg 2h, restarts 2")[0]).toMatch(/restarts name the declared tool afk restarts the place with/);
-    expect(bad("stg 2h, users 40")[0]).toMatch(/"users 40" is none of rounds, load, restarts, again or maintenance/);
+    expect(bad("stg 2h, users 40")[0]).toMatch(/"users 40" is none of rounds, load, restarts, again, build or maintenance/);
     expect(parseOpsSchedule("```ops-schedule\nsoak: stg 2h\nsoak: stg 3h\n```")!.errors).toEqual(["soak: stg is named twice"]);
     // Two words read as a place's soak, so a floor that isn't a duration says so.
     expect(bad("a while")).toEqual(['soak: a\'s floor "while" is not a duration (2h, 30m, 1d)']);

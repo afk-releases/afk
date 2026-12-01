@@ -42,6 +42,12 @@ import { parse as parseYaml } from "yaml";
  * proofs-usd=22.00 proofs=19 limit=50.00`, dollars billed to the proof's
  * account this UTC month, of it the last 72 hours and the proofs', how many
  * proofs, and the limit.
+ *
+ * `build` (AFK-12618) is the place's own build of its release in its cell,
+ * under the cell agent the version brought: `afk-soak: build passed
+ * limit=1073741824 peak=412`, its state as `proof`'s reads, the memory limit
+ * of the agent it built under in bytes, and the agent's peak across the build
+ * in MiB, each where the place knew it. The newest run's counts.
  */
 
 export const LOAD_PATH = ".afk/load.yaml";
@@ -101,6 +107,15 @@ export interface LoadProofSpend {
   limitUsd: number;
 }
 
+/** A place's build of its own release in its cell, as a load run reported it (AFK-12618). */
+export interface LoadBuild {
+  state: LoadProofState;
+  /** The memory limit of the cell agent it built under, in bytes; null where the place didn't say. */
+  limitBytes: number | null;
+  /** The agent's highest working set across the build, in MiB; null where the place didn't say. */
+  peakMib: number | null;
+}
+
 /** What one load run reported: each figure null where its output printed no line of it. */
 export interface LoadReport {
   load: number | null;
@@ -109,19 +124,26 @@ export interface LoadReport {
   stalls: number | null;
   proof: LoadProof | null;
   proofSpend: LoadProofSpend | null;
+  build: LoadBuild | null;
 }
 
 const REPORT = /^\s*afk-soak:\s*(load|memory|crashes|stalls)\s+(\d{1,9})\s*$/;
 const PROOF = /^\s*afk-soak:\s*proof\s+(passed|failed|running|unrun)(?:\s+([A-Z][A-Z0-9]{0,9}-\d{1,9}))?\s*$/;
 const PROOF_CAUSE = /^\s*afk-soak:\s*proof-cause\s+(spent|cap)\s*$/;
+const BUILD = /^\s*afk-soak:\s*build\s+(passed|failed|running|unrun)(?:\s+limit=(\d{1,15}))?(?:\s+peak=(\d{1,7}))?\s*$/;
 const USD = String.raw`(\d{1,7}(?:\.\d{1,2})?)`;
 const PROOF_SPEND = new RegExp(String.raw`^\s*afk-soak:\s*proof-spend\s+(\d{4}-\d{2})\s+usd=${USD}\s+last72h=${USD}\s+proofs-usd=${USD}\s+proofs=(\d{1,6})\s+limit=${USD}\s*$`);
 
 /** A run's report, read from its output: the last line of each kind counts. */
 export function readLoadReport(output: string): LoadReport {
-  const out: LoadReport = { load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null };
+  const out: LoadReport = { load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
   let cause: LoadProofCause | null = null;
   for (const line of output.split("\n")) {
+    const b = BUILD.exec(line);
+    if (b) {
+      out.build = { state: b[1] as LoadProofState, limitBytes: b[2] ? Number(b[2]) : null, peakMib: b[3] ? Number(b[3]) : null };
+      continue;
+    }
     const p = PROOF.exec(line);
     if (p) {
       out.proof = { state: p[1] as LoadProofState, todo: p[2] ?? null, cause: null };

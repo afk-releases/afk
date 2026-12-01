@@ -55,6 +55,12 @@ export interface SoakLine {
    */
   again?: 0 | 1;
   /**
+   * Whether the place builds a release of the candidate in its own cell,
+   * under the cell agent the candidate brought, and the soak reads it
+   * (`build`, AFK-12618); absent where the line doesn't name it.
+   */
+  build?: true;
+  /**
    * The place's declared maintenance windows (`maintenance Sun 12:00 4h`,
    * AFK-12236), in UTC, each weekly; absent where the line names none. A
    * reading kept in an hour a window overlaps counts for nothing, and the

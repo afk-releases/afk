@@ -1073,6 +1073,50 @@ export interface ReleaseProof {
 /** Why a release proof couldn't run, as the soak's proof line names it (AFK-10322). */
 export type ProofCause = "spent" | "cap";
 
+/** The board setting a staging hub's build of its own release is kept in (AFK-12618, `soak-build.ts`). */
+export const SOAK_BUILD_SETTING = "soak_build";
+
+/** The cell agent's pod as a build saw it, from the agent's own hello (`agent-restarts.ts`). */
+export interface SoakBuildPod {
+  pod: string;
+  restarts: number;
+  startedAt: string;
+}
+
+/**
+ * A staging hub's build of its own release in its cell (AFK-12618,
+ * `soak-build.ts`): the images and chart a release builds, from the source
+ * the hub image carries, under the cell agent the candidate brought.
+ */
+export interface SoakBuild {
+  commit: string;
+  /**
+   * `waiting` for a quiet board, `building`, `passed`, `failed` where the
+   * build failed or the agent restarted across it, and `unrun` where staging
+   * itself kept it from running {@link SOAK_BUILD_TRIES} times.
+   */
+  state: "waiting" | "building" | "passed" | "failed" | "unrun";
+  /** Why it failed or couldn't run, or what it waits on. */
+  why: string | null;
+  /** How many builds were started for the commit. */
+  tries: number;
+  /** When the board first read the commit's build as due. */
+  since: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  /** The agent's pod as the newest try started under it. */
+  pod: SoakBuildPod | null;
+  /** The agent's memory limit, in bytes, as its pod said it at the newest try's start; null where it didn't say. */
+  limitBytes: number | null;
+  /** The same, as its pod said it once the try ended, on the same pod; null until then, or where it didn't say. */
+  endLimitBytes: number | null;
+  /** The agent's highest working set across the try, in bytes, from its own per-minute peaks; null until read, or where it said none. */
+  peakBytes: number | null;
+}
+
+/** How many tries staging's own faults may take before the build stands unrun. */
+export const SOAK_BUILD_TRIES = 3;
+
 /**
  * What Install now reads on a hub (AFK-638): the release the cell built last,
  * the one prepared with the change set of the hub's delivery, which Install

@@ -242,6 +242,7 @@ describe("a load run the line loses (AFK-12657)", () => {
         qualityTargets: async () => ({ ok: true as const, targets: { Q1: 1000, Q2: 2000, Q5: 0.001 }, line: "targets" }),
         probes: async () => [],
         resoaks: async () => [],
+        trainAgentLimit: async () => 2 ** 30,
       },
     );
   const line = (items: Awaited<ReturnType<typeof lines>>, key: string) => items.find((i) => i.key === key);

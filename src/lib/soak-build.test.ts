@@ -1,0 +1,191 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { removeTree } from "./remove-tree";
+import { getSetting } from "./store/bound/settings";
+import { SOAK_BUILD_SETTING, SOAK_BUILD_TRIES, type SoakBuild } from "./domain/chrome-status";
+import type { CellAgentPod } from "./cells/types";
+import { afterTry, freshBuild, judgeTry, notYetUnder, peakAcross, SETTLE_MS, sourceTree, START_BY_MS, startedTooLate, step, type SoakBuildWorld } from "./soak-build";
+
+/**
+ * A staging hub's build of its own release in its cell (AFK-12618): each try
+ * judged against the agent's pod, staging's own faults built again and then
+ * held, never read as the candidate's, and the source the hub image carries
+ * offered as the release's tree.
+ */
+
+const POD = { pod: "afk-cell-agent-7d9f-abc", restarts: 0, startedAt: "2026-12-01T03:05:00.000Z" };
+const agent = (o: Partial<CellAgentPod> = {}): CellAgentPod => ({ ...POD, lastEnd: null, limitBytes: 2 ** 30, ...o });
+const AT = new Date("2026-12-01T08:00:00.000Z");
+
+describe("a try judged against the agent's pod (AFK-12618)", () => {
+  it("fails where the agent's restarts rose on the same pod, whatever the build answered, naming its last end", () => {
+    const oom = agent({ restarts: 2, lastEnd: { reason: "OOMKilled", exitCode: 137, startedAt: null, finishedAt: null } });
+    expect(judgeTry({ ok: false, lost: true, message: "its cell's agent restarted while it ran" }, POD, oom)).toEqual({ state: "failed", why: "the cell's agent restarted 2 times across the build, its last end OOMKilled, exit 137" });
+    expect(judgeTry({ ok: true }, POD, agent({ restarts: 1 }))).toEqual({ state: "failed", why: "the cell's agent restarted 1 time across the build" });
+  });
+
+  it("passes where it built with the agent's restarts unchanged", () => {
+    expect(judgeTry({ ok: true }, POD, agent())).toEqual({ state: "passed", why: null });
+    expect(judgeTry({ ok: true }, POD, null)).toEqual({ state: "passed", why: null });
+  });
+
+  it("builds again where the pod was replaced, the hub lost the task with the agent running on, or staging's disk or reach failed it", () => {
+    expect(judgeTry({ ok: false, lost: true, message: "lost" }, POD, agent({ pod: "afk-cell-agent-7d9f-new" }))).toEqual({ again: expect.stringContaining("pod was replaced under it (afk-cell-agent-7d9f-abc to afk-cell-agent-7d9f-new)") });
+    expect(judgeTry({ ok: true }, POD, agent({ pod: "afk-cell-agent-7d9f-new", restarts: 3 }))).toEqual({ again: expect.stringContaining("pod was replaced") });
+    expect(judgeTry({ ok: false, lost: true, message: "the hub restarted" }, POD, agent())).toEqual({ again: expect.stringContaining("lost with the agent's pod unchanged") });
+    expect(judgeTry({ ok: false, lost: false, message: "failed to push: write /var/lib/zot/blob: no space left on device" }, POD, agent())).toEqual({ again: expect.stringContaining("staging's own disk or reach") });
+  });
+
+  it("builds again where BuildKit was lost under it, as the agent words it", () => {
+    const lost = "buildctl build: exit 1\nafk-buildkit-0 died under this build: afk-buildkit-0 was killed by the kernel for memory at 08:10 UTC (its limit is 6Gi). The build was lost with its BuildKit, not failed by a step.";
+    expect(judgeTry({ ok: false, lost: false, message: lost }, POD, agent())).toEqual({ again: expect.stringContaining("staging's own disk or reach") });
+  });
+
+  it("fails on any other failure, its first lines kept", () => {
+    expect(judgeTry({ ok: false, lost: false, message: "the cell built no hub\nstep 14 failed" }, POD, agent())).toEqual({ state: "failed", why: "the cell built no hub\nstep 14 failed" });
+  });
+});
+
+describe("a build's tries (AFK-12618)", () => {
+  const building = (tries: number): SoakBuild => ({ ...freshBuild("a".repeat(40), AT), state: "building", tries, startedAt: AT.toISOString(), pod: POD, limitBytes: 2 ** 30 });
+
+  it("waits again after a try staging kept from running, and stands unrun once its tries are spent", () => {
+    expect(afterTry(building(1), { again: "the hub restarted" }, AT)).toMatchObject({ state: "waiting", why: "built again: the hub restarted", tries: 1, endedAt: AT.toISOString() });
+    expect(afterTry(building(SOAK_BUILD_TRIES), { again: "no space left on device" }, AT)).toMatchObject({ state: "unrun", why: `${SOAK_BUILD_TRIES} tries kept from running by staging itself, the last: no space left on device` });
+    expect(afterTry(building(1), { state: "failed", why: "it broke" }, AT)).toMatchObject({ state: "failed", why: "it broke" });
+  });
+
+  it("stands unrun where no try could start within its bound, saying what it waited on", () => {
+    const waiting = { ...freshBuild("a".repeat(40), AT), why: "waiting for a cell to serve fixture" };
+    expect(startedTooLate(waiting, new Date(AT.getTime() + START_BY_MS - 1))).toBeNull();
+    expect(startedTooLate(waiting, new Date(AT.getTime() + START_BY_MS + 1))).toMatchObject({ state: "unrun", why: "no try could start within 3 hours: waiting for a cell to serve fixture" });
+    expect(startedTooLate(building(1), new Date(AT.getTime() + 2 * START_BY_MS))).toBeNull();
+  });
+});
+
+describe("when a try may start under the candidate's agent, and its peak across the try (AFK-12618)", () => {
+  const chart = { running: "0.3.431", named: "0.3.431" };
+  const settled = new Date(Date.parse(POD.startedAt) + SETTLE_MS);
+
+  it("starts only under the chart this hub names, once the agent has run long enough that no upgrade ends it", () => {
+    expect(notYetUnder(agent(), chart, settled)).toBeNull();
+    expect(notYetUnder(agent(), chart, new Date(settled.getTime() - 1))).toMatch(/to have run 2 minutes since its start at 2026-12-01T03:05:00.000Z/);
+    expect(notYetUnder(agent(), { running: "0.3.430", named: "0.3.431" }, settled)).toBe("waiting for the cell's agent to run afk-cell 0.3.431, the chart this release names (it runs 0.3.430)");
+    expect(notYetUnder(agent(), { running: null, named: "0.3.431" }, settled)).toMatch(/it runs a chart it hasn't said/);
+    expect(notYetUnder(agent(), { running: "0.3.431", named: null }, settled)).toMatch(/for this hub to name an afk-cell chart/);
+  });
+
+  it("reads the highest minute from the try's start's minute to its end, and none where the agent said none then", () => {
+    const peaks = [
+      { at: "2026-12-01T07:58:00.000Z", bytes: 900 },
+      { at: "2026-12-01T08:00:00.000Z", bytes: 300 },
+      { at: "2026-12-01T08:07:00.000Z", bytes: 700 },
+      { at: "2026-12-01T08:20:00.000Z", bytes: 950 },
+    ];
+    expect(peakAcross(peaks, "2026-12-01T08:00:41.000Z", "2026-12-01T08:15:00.000Z")).toBe(700);
+    expect(peakAcross(peaks, "2026-12-01T08:10:00.000Z", "2026-12-01T08:15:00.000Z")).toBeNull();
+    expect(peakAcross(undefined, "2026-12-01T08:00:00.000Z", "2026-12-01T08:15:00.000Z")).toBeNull();
+  });
+});
+
+describe("the source the hub image carries, as a release's tree (AFK-12618)", () => {
+  it("is the tree git writes of the same files, ignored ones included, with the chart's own text", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "soak-source-"));
+    try {
+      const src = path.join(dir, "src");
+      mkdirSync(path.join(src, "deploy/cell/chart"), { recursive: true });
+      writeFileSync(path.join(src, "deploy/cell/chart/Chart.yaml"), "name: afk-cell\nversion: 0.3.431\n");
+      writeFileSync(path.join(src, ".gitignore"), "kept.log\n");
+      writeFileSync(path.join(src, "kept.log"), "a stamped file an ignore names\n");
+      execFileSync("tar", ["-C", src, "-czf", path.join(dir, "source.tgz"), "."]);
+      const got = await sourceTree(path.join(dir, "source.tgz"), path.join(dir, "out"));
+      expect(got.chartYaml).toBe("name: afk-cell\nversion: 0.3.431\n");
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: src, encoding: "utf8" }).trim();
+      git("init", "-q");
+      git("add", "-A", "--force", ".");
+      expect(got.tree).toBe(git("write-tree"));
+      expect(execFileSync("git", ["--git-dir", got.gitDir, "ls-tree", "-r", "--name-only", got.tree], { encoding: "utf8" }).trim().split("\n")).toEqual([".gitignore", "deploy/cell/chart/Chart.yaml", "kept.log"]);
+    } finally {
+      await removeTree(dir);
+    }
+  });
+});
+
+describe("the board's build, step by step (AFK-12618)", () => {
+  type Built = Awaited<ReturnType<SoakBuildWorld["build"]>>;
+  const kept = async () => JSON.parse((await getSetting(SOAK_BUILD_SETTING)) ?? "null") as SoakBuild;
+  const world = (o: { busy?: number; pod?: () => CellAgentPod | null; chart?: { running: string | null; named: string | null }; build?: (args: Parameters<SoakBuildWorld["build"]>[1]) => Promise<Built> } = {}) => {
+    const asked: Parameters<SoakBuildWorld["build"]>[1][] = [];
+    // The agent says hello at every read here, so a try's end is always followed by one.
+    const w: SoakBuildWorld = {
+      cellOf: async () => ({ cellId: "cell-stg", clientId: "c-fixture" }),
+      podOf: () => {
+        const record = o.pod ? o.pod() : agent({ peaks: [{ at: new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString(), bytes: 400 * 2 ** 20 }] });
+        return record ? { record, at: Date.now() + 1 } : null;
+      },
+      chartOf: async () => o.chart ?? { running: "0.3.431", named: "0.3.431" },
+      busy: async () => o.busy ?? 0,
+      source: async () => ({ gitDir: "/nowhere", tree: "b".repeat(40), chartYaml: "name: afk-cell\nversion: 0.3.431\n" }),
+      build: async (_cell, args) => {
+        asked.push(args);
+        if (o.build) return o.build(args);
+        return { images: Object.fromEntries(args.images.map((i) => [i.name, { digest: `sha256:${"c".repeat(64)}` }])), chart: {}, output: "" };
+      },
+      sleep: async () => {},
+    };
+    return { w, asked };
+  };
+  const commit = () => Array.from({ length: 40 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
+
+  it("waits for a quiet board, then builds the six release images for arm64 alone and the chart, and passes", async () => {
+    const sha = commit();
+    expect((await step("fixture", sha, world({ busy: 2 }).w)).state).toBe("waiting");
+    expect(await kept()).toMatchObject({ commit: sha, state: "waiting", tries: 0, why: "waiting for no session to be mid-turn on the board" });
+    // Under another chart than this hub names, nothing starts.
+    expect((await step("fixture", sha, world({ chart: { running: "0.3.430", named: "0.3.431" } }).w)).state).toBe("waiting");
+    expect(await kept()).toMatchObject({ state: "waiting", tries: 0, why: expect.stringContaining("to run afk-cell 0.3.431") });
+    const { w, asked } = world();
+    const s = await step("fixture", sha, w);
+    expect(await kept()).toMatchObject({ state: "building", tries: 1, pod: POD, limitBytes: 2 ** 30 });
+    await s.settled;
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ purpose: "release", sha, offer: "b".repeat(40), clientId: "c-fixture", product: "fixture", chart: { path: "deploy/cell/chart", files: [] } });
+    expect(asked[0].images.map((i) => i.name)).toEqual(["hub", "runner", "default", "builder", "shell", "agent"]);
+    expect(new Set(asked[0].images.map((i) => JSON.stringify(i.platforms)))).toEqual(new Set([JSON.stringify(["linux/arm64"])]));
+    expect(await kept()).toMatchObject({ state: "passed", why: null, limitBytes: 2 ** 30, endLimitBytes: 2 ** 30, peakBytes: 400 * 2 ** 20 });
+    expect((await step("fixture", sha, w)).state).toBe("done");
+  });
+
+  it("fails where the agent restarted across the build", async () => {
+    const sha = commit();
+    let calls = 0;
+    const { w } = world({ pod: () => (calls++ === 0 ? agent() : agent({ restarts: 1, lastEnd: { reason: "OOMKilled", exitCode: 137, startedAt: null, finishedAt: null } })), build: async () => ({ images: {}, chart: null, output: "", lost: "its cell's agent restarted while it ran" }) });
+    await (await step("fixture", sha, w)).settled;
+    expect(await kept()).toMatchObject({ state: "failed", why: "the cell's agent restarted 1 time across the build, its last end OOMKilled, exit 137" });
+  });
+
+  it("builds again where staging kept a try from running, and stands unrun once its tries are spent", async () => {
+    const sha = commit();
+    const { w, asked } = world({ build: async () => ({ images: {}, chart: null, output: "", lost: "the hub restarted while it built" }) });
+    for (let i = 1; i <= SOAK_BUILD_TRIES; i++) await (await step("fixture", sha, w)).settled;
+    expect(asked).toHaveLength(SOAK_BUILD_TRIES);
+    expect(await kept()).toMatchObject({ state: "unrun", tries: SOAK_BUILD_TRIES, why: expect.stringContaining("kept from running by staging itself") });
+  });
+
+  it("asks the cell to join a try a previous lifetime left building, rather than starting another", async () => {
+    const sha = commit();
+    const { w, asked } = world({ busy: 1 });
+    await step("fixture", sha, world().w).then((s) => s.settled);
+    // A fresh commit's build left building by a lifetime that ended.
+    const { setSetting } = await import("./store/bound/settings");
+    const other = commit();
+    await setSetting(SOAK_BUILD_SETTING, JSON.stringify({ ...freshBuild(other), state: "building", tries: 1, startedAt: new Date().toISOString(), pod: POD, limitBytes: 2 ** 30 }));
+    await (await step("fixture", other, w)).settled;
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ adopt: true, sha: other });
+    expect(await kept()).toMatchObject({ state: "passed", tries: 1 });
+  });
+});

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
-import { doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY } from "../../scripts/soak-load-script.mjs";
+import { building, doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY } from "../../scripts/soak-load-script.mjs";
 import { isCode } from "./close-live-check";
 import { soakVerify } from "../../e2e/stories";
 import { readLoadReport } from "./load-spec";
@@ -65,9 +65,9 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(landed({ work: [{ kind: "landing", landingState: "failed" }] })).toBe(false);
     expect(landed(null)).toBe(false);
     const all = reportLines(2, { memoryMib: 812, crashes: 0, stalls: 1 }).join("\n");
-    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, crashes: 0, stalls: 1, proof: null, proofSpend: null });
+    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null });
     // A figure the board couldn't give prints no line, so the soak holds on it as missing.
-    expect(readLoadReport(reportLines(1, { memoryMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null });
+    expect(readLoadReport(reportLines(1, { memoryMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null });
   });
 
   it("prints the board's release proof of its version where it gave one, which the soak reads back (AFK-5519)", () => {
@@ -85,6 +85,22 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(reportLines(1, { proofSpend: null }).some((l) => l.includes("proof-spend"))).toBe(false);
     expect(reportLines(1, { proofSpend: { ...proofSpend, usd: -1 } }).some((l) => l.includes("proof-spend"))).toBe(false);
     expect(reportLines(1, { proofSpend: { ...proofSpend, month: "November" } }).some((l) => l.includes("proof-spend"))).toBe(false);
+  });
+
+  it("prints the board's build of its own release with its agent's limit, which the soak reads back (AFK-12618)", () => {
+    expect(reportLines(1, { build: { state: "passed", limitBytes: 1073741824, peakMib: 412 } })).toContain("afk-soak: build passed limit=1073741824 peak=412");
+    expect(readLoadReport(reportLines(1, { build: { state: "failed", limitBytes: 1073741824, peakMib: 1020 } }).join("\n")).build).toEqual({ state: "failed", limitBytes: 1073741824, peakMib: 1020 });
+    expect(readLoadReport(reportLines(1, { build: { state: "unrun", limitBytes: null, peakMib: null } }).join("\n")).build).toEqual({ state: "unrun", limitBytes: null, peakMib: null });
+    expect(reportLines(1, { build: null }).some((l) => l.includes("build"))).toBe(false);
+    expect(reportLines(1, { build: { state: "whatever", limitBytes: 1073741824, peakMib: 1 } }).some((l) => l.includes("build"))).toBe(false);
+    expect(reportLines(1, { build: { state: "passed", limitBytes: -1, peakMib: 0.5 } })).toContain("afk-soak: build passed");
+  });
+
+  it("holds its run while the board builds its release, or waits to, and only then (AFK-12618)", () => {
+    expect(building({ build: { state: "running", limitBytes: null, peakMib: null } })).toBe(true);
+    for (const state of ["passed", "failed", "unrun"]) expect(building({ build: { state, limitBytes: 1073741824, peakMib: 400 } })).toBe(false);
+    expect(building({ build: null })).toBe(false);
+    expect(building({})).toBe(false);
   });
 
   it("prints why a proof couldn't run on a line of its own, which the soak reads back (AFK-10322)", () => {

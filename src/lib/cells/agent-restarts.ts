@@ -52,12 +52,22 @@ const END = {
   finishedAt: ISO,
 } satisfies Fields<CellAgentEnd>;
 
+/** An agent's per-minute peaks (AFK-12618), each a minute's start and its bytes; anything else dropped. */
+function peaksOf(v: unknown): { at: string; bytes: number }[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v
+    .slice(-200)
+    .map((p) => objectOf(p))
+    .flatMap((p) => (p && ISO(p.at) && typeof p.bytes === "number" && Number.isSafeInteger(p.bytes) && p.bytes >= 0 ? [{ at: p.at as string, bytes: p.bytes }] : []));
+}
+
 const AGENT_POD = {
   pod: (v) => v as string,
   startedAt: (v) => v as string,
   restarts: whole,
   lastEnd: (v) => (objectOf(v) ? readFields(END, v) : null),
   limitBytes: memory,
+  peaks: peaksOf,
 } satisfies Fields<CellAgentPod>;
 
 /** A hello's `agentPod` (AFK-5351): absent, or not a pod's name and a start, it says nothing. */
@@ -84,11 +94,23 @@ export function agentPodReported(cellId: string, record: CellAgentPod, at = Date
   cells.set(cellId, { record, at, heard: heard.slice(-STARTS_KEPT) });
 }
 
-const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
+/** What a cell's agent last said of its own pod, and when; null where this process hasn't heard it (AFK-12618). */
+export function agentPodOf(cellId: string): { record: CellAgentPod; at: number } | null {
+  const k = cells.get(cellId);
+  return k ? { record: k.record, at: k.at } : null;
+}
+
+/** The memory limit a cell's agent said within the window, in bytes: what a staging build's agent is held to (AFK-12618); null where it said none lately. */
+export function agentLimitOf(cellId: string, now = Date.now()): number | null {
+  const k = cells.get(cellId);
+  return k && now - k.at <= STALE_MS ? k.record.limitBytes : null;
+}
+
+const mib = (bytes: number) =>`${Math.round(bytes / 2 ** 20)} MiB`;
 const hhmm = (iso: string) => `${new Date(Date.parse(iso)).toISOString().slice(11, 16)} UTC`;
 
 const RUNBOOK =
-  "The cell's agent (Deployment afk-cell-agent in the cell's namespace) runs every session's pod, check, build and delivery in the cell, and each restart loses the checks and starts it held: a landing then fails as \"its cell's agent restarted while it ran\", and its Do tries again, which can kill the agent again. Read why with `read_cell`: `agent-log` for what it was doing before each end (from an agent carrying AFK-12618's change, the container before the newest restart too, its lines marked `(previous)`), and `pods` for its restarts and last state. An OOM kill (OOMKilled, exit 137) means its container's memory limit, which `deploy/cell/chart/templates/agent.yaml` in afk sets (1Gi), not a value: it moves only by an afk change, which reaches every cell by the agent's self-upgrade at the first `hub` install that carries it. The way out on 5 Nov 2026 (AFK-5344) was the cell's own values in afk-deploy's cells/<cell>/values.yaml, switching off the feature whose work killed it (keeps then), delivered by a `<cell>-cell-fence` delivery, which replaces the agent's pod. Read every check a feature serves before turning it off by values. Where the restarts began at a `hub` install that moved the afk-cell chart, and each falls in a release build (`release_builds` ending interrupted or failed since the agent's self-upgrade), the release train can't build a fix in that cell, since it builds with the agent it would replace: the way out is a `hub` rollback to the release before, which takes the cell's agent back with it, by the Ops policy's Runbook where it has an entry for it, else on the user's yes. A fresh pod's count starts at 0, so this reads ok once the loop has stopped for 30 minutes or the pod is replaced.";
+  "The cell's agent (Deployment afk-cell-agent in the cell's namespace) runs every session's pod, check, build and delivery in the cell, and each restart loses the checks and starts it held: a landing then fails as \"its cell's agent restarted while it ran\", and its Do tries again, which can kill the agent again. Read why with `read_cell`: `agent-log` for what it was doing before each end (from an agent carrying AFK-12618's change, the container before the newest restart too, its lines marked `(previous)`), and `pods` for its restarts and last state. An OOM kill (OOMKilled, exit 137) means its container's memory limit, the chart's `agent.memory.limit` value (1Gi in afk's `deploy/cell/chart/values.yaml`): a cell's own values in afk-deploy's cells/<cell>/values.yaml can raise it for that cell alone, delivered by a `<cell>-cell-fence` delivery, and an afk change to the default reaches every cell by the agent's self-upgrade at the first `hub` install that carries it. The way out on 5 Nov 2026 (AFK-5344) was the cell's own values in afk-deploy's cells/<cell>/values.yaml, switching off the feature whose work killed it (keeps then), delivered by a `<cell>-cell-fence` delivery, which replaces the agent's pod. Read every check a feature serves before turning it off by values. Where the restarts began at a `hub` install that moved the afk-cell chart, and each falls in a release build (`release_builds` ending interrupted or failed since the agent's self-upgrade), the release train can't build a fix in that cell, since it builds with the agent it would replace: the way out is a `hub` rollback to the release before, which takes the cell's agent back with it, by the Ops policy's Runbook where it has an entry for it, else on the user's yes. A fresh pod's count starts at 0, so this reads ok once the loop has stopped for 30 minutes or the pod is replaced.";
 
 /**
  * The alert poll's readings: one group per cell whose agent's last hello read

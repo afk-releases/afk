@@ -125,6 +125,18 @@ releaseProof:
   perDay: 8
   monthlyLimitUsd: 0
 
+# A fixture board's build of its own release (AFK-12618), as staging's hub
+# runs it once its values name a product: once the server has run a commit
+# for quietMinutes and no session on the board is mid-turn, it builds the
+# source its image carries in the cell serving product `product`, the six
+# images for linux/arm64 and the cell chart, by the cell's release build,
+# under the cell agent this release brought. GET /api/status/soak reports it,
+# and a soak line's `build` clause judges it. Rendered as AFK_SOAK_BUILD and
+# _QUIET_MIN. Empty product: no build. Refused on a real board.
+soakBuild:
+  product: ""
+  quietMinutes: 10
+
 # Whether this fixture board serves click ops' stand-ins (AFK-10899): the
 # stand-in platform under /stand-in/ and the stand-in identity provider a
 # device-code run signs in at, on its click op platforms' lists as a pinned

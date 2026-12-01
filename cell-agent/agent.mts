@@ -3896,6 +3896,8 @@ export class Agent {
   readonly startedAt = Date.now();
   /** Whether its last read of its own pod failed (AFK-5351), so a failure is logged once. */
   ownPodUnread = false;
+  /** Its own memory, sampled from its cgroup, as per-minute peaks its hello says (AFK-12618). */
+  readonly ownMemory = new OwnMemory();
   /** Its webhook path as its last dry run read it (AFK-10973), when, and the verdict its last hello said. */
   webhookPath: CellWebhookPath | null = null;
   webhookPathAt = 0;
@@ -5616,7 +5618,8 @@ export class Agent {
 
   /**
    * Its own pod (AFK-5351), read at each hello: the kubelet's restarts of its
-   * container, how the instance before this one ended, and its memory limit.
+   * container, how the instance before this one ended, its memory limit, and
+   * its own memory's per-minute peaks (AFK-12618).
    * A pod it can't read says only its name and this process's start, and
    * the failure once in the log.
    */
@@ -5626,11 +5629,11 @@ export class Agent {
       const pod = await this.kube.get(`/api/v1/namespaces/${this.cfg.namespace}/pods/${encodeURIComponent(name)}`);
       if (!pod) throw new Error(`no pod ${name} in ${this.cfg.namespace}`);
       this.ownPodUnread = false;
-      return agentPodOf(pod, name, this.startedAt);
+      return { ...agentPodOf(pod, name, this.startedAt), peaks: this.ownMemory.peaks() };
     } catch (e) {
       if (!this.ownPodUnread) log(`agent: its own pod: ${(e as Error).message}`, "warn");
       this.ownPodUnread = true;
-      return { pod: name, startedAt: new Date(this.startedAt).toISOString(), restarts: null, lastEnd: null, limitBytes: null };
+      return { pod: name, startedAt: new Date(this.startedAt).toISOString(), restarts: null, lastEnd: null, limitBytes: null, peaks: this.ownMemory.peaks() };
     }
   }
 
@@ -10843,6 +10846,7 @@ const base=process.env.BAO;
   }
 
   async loop(): Promise<never> {
+    this.ownMemory.start();
     await this.ensureIdentity();
     await this.recordChecks();
     this.forwarder("zot", 8081);
@@ -11501,6 +11505,69 @@ export function agentPodOf(pod: Record<string, any>, name: string, startedAt: nu
     lastEnd: t ? { reason: at(t.reason), exitCode: typeof t.exitCode === "number" ? t.exitCode : null, startedAt: at(t.startedAt), finishedAt: at(t.finishedAt) } : null,
     limitBytes,
   };
+}
+
+/** How often the agent reads its own memory (AFK-12618): often enough to see a push that fills it within a minute. */
+export const OWN_MEMORY_MS = 2_000;
+/** How many minutes of its own peaks it keeps and says: a release build's bound, and its wait for BuildKit. */
+export const OWN_MEMORY_MINUTES = 180;
+
+/**
+ * The agent's working set from its own cgroup's `memory.current` and
+ * `memory.stat` (AFK-12618): what it holds less the inactive file pages the
+ * kernel takes back before it kills for memory, as the kubelet counts a
+ * working set. Null where either can't be read as a whole number.
+ */
+export function workingSetOf(current: string, stat: string): number | null {
+  const held = Number(current.trim());
+  const inactive = /^inactive_file (\d+)$/m.exec(stat);
+  if (!Number.isSafeInteger(held) || held < 0 || !inactive) return null;
+  return Math.max(0, held - Number(inactive[1]));
+}
+
+/**
+ * The agent's own memory, read from its cgroup every {@link OWN_MEMORY_MS}
+ * and kept as each minute's highest working set, the newest
+ * {@link OWN_MEMORY_MINUTES} (AFK-12618). Its hello says them, so a staging
+ * hub reads the agent's peak across a build it ran from the agent's own
+ * cgroup rather than the metrics API's minute. Where its cgroup can't be
+ * read, it keeps nothing and its hello says no peaks.
+ */
+export class OwnMemory {
+  private readonly minutes = new Map<number, number>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(private readonly read: () => number | null = () => workingSetOf(readFileSync("/sys/fs/cgroup/memory.current", "utf8"), readFileSync("/sys/fs/cgroup/memory.stat", "utf8"))) {}
+
+  /** One reading at `at`, kept where it is its minute's highest. */
+  note(bytes: number, at = Date.now()): void {
+    const minute = Math.floor(at / 60_000);
+    if (bytes > (this.minutes.get(minute) ?? -1)) this.minutes.set(minute, bytes);
+    for (const m of this.minutes.keys()) if (m <= minute - OWN_MEMORY_MINUTES) this.minutes.delete(m);
+  }
+
+  /** Read it now; quiet where the cgroup can't be read. */
+  sample(at = Date.now()): void {
+    let bytes: number | null = null;
+    try {
+      bytes = this.read();
+    } catch {
+      bytes = null;
+    }
+    if (bytes !== null) this.note(bytes, at);
+  }
+
+  start(): void {
+    if (this.timer) return;
+    this.sample();
+    this.timer = setInterval(() => this.sample(), OWN_MEMORY_MS);
+    this.timer.unref();
+  }
+
+  /** Each minute's peak, oldest first, its minute's start as ISO. */
+  peaks(): { at: string; bytes: number }[] {
+    return [...this.minutes.entries()].sort((a, b) => a[0] - b[0]).map(([m, bytes]) => ({ at: new Date(m * 60_000).toISOString(), bytes }));
+  }
 }
 
 /** How often the agent looks at its session pods for OOM kills (AFK-1291). */

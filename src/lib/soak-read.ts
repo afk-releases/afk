@@ -4,7 +4,7 @@ import { getSetting } from "./store/bound/settings";
 import { listProducts } from "./store/bound/products";
 import { listPoolMembers } from "./store/bound/pools";
 import { spendTotals } from "./store/bound/spend";
-import { PROOF_SETTING, type ProofCause, type ReleaseProof } from "./domain/chrome-status";
+import { PROOF_SETTING, SOAK_BUILD_SETTING, type ProofCause, type ReleaseProof, type SoakBuild } from "./domain/chrome-status";
 import type { ServerReading } from "./store/server-readings";
 import type { StallSpell } from "./domain/delivery-chains";
 import type { Sight } from "./sight";
@@ -41,6 +41,14 @@ import type { Sight } from "./sight";
  *   (`AFK_RELEASE_PROOF_LIMIT_USD`), so the hub can tell the ops manager
  *   before the key stops; null where it proves nothing or has no limit.
  *
+ * - **Build** (AFK-12618): this board's build of its own release in its
+ *   cell, under the agent this version brought (`soak-build.ts`, staging's
+ *   hub): passed, failed, running (waiting for a quiet board or building), or
+ *   unrun where staging itself kept it from running, with the agent's memory
+ *   limit it built under, its pod's at the build's start and end, and the
+ *   agent's peak across it; null where it builds nothing or hasn't reached
+ *   this version.
+ *
  * Figures only, and the proof's todo ref: no session, product or person.
  * They are the whole install's, so `/api/status/soak` is gated as
  * `/api/status` is, and sends them only to a reader holding a role
@@ -55,6 +63,8 @@ export interface SoakFigures {
   crashes: number | null;
   stalls: number | null;
   proof: SoakFigureProof | null;
+  /** The board's build of its own release in its cell, where it builds one (AFK-12618). */
+  build?: SoakFigureBuild | null;
   /** The proof key's month, where this board proves releases and knows its limit (AFK-11646). */
   proofSpend?: ProofSpend | null;
 }
@@ -124,6 +134,30 @@ export function proofFigure(raw: string | null, version: string): SoakFigureProo
   return { state, todo: p.todo ?? null, cause };
 }
 
+/** The board's build of its own release, as the soak's load reports it (AFK-12618). */
+export interface SoakFigureBuild {
+  state: "passed" | "failed" | "running" | "unrun";
+  /** The memory limit of the cell agent it built under, in bytes, the higher of its pod's at the build's start and end; null where either is unsaid. */
+  limitBytes: number | null;
+  /** The agent's highest working set across the build, in MiB; null where it said none. */
+  peakMib: number | null;
+}
+
+/** The kept build, where it is of this version: one waiting or building is running. Pure, for the suite. */
+export function buildFigure(raw: string | null, version: string): SoakFigureBuild | null {
+  let b: SoakBuild | null = null;
+  try {
+    b = raw ? (JSON.parse(raw) as SoakBuild) : null;
+  } catch {
+    return null;
+  }
+  if (!b?.commit || version.length < 7 || !b.commit.startsWith(version.slice(0, 7)) || !version.startsWith(b.commit.slice(0, 7))) return null;
+  const state = b.state === "passed" || b.state === "failed" || b.state === "unrun" ? b.state : "running";
+  const bytes = (n: unknown) => (typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null);
+  const [start, end, peak] = [bytes(b.limitBytes), bytes(b.endLimitBytes), bytes(b.peakBytes)];
+  return { state, limitBytes: start !== null && end !== null ? Math.max(start, end) : null, peakMib: peak === null ? null : Math.ceil(peak / 2 ** 20) };
+}
+
 /** How recent the leader's row must be for its memory to count. */
 export const FRESH_MS = 10 * 60_000;
 
@@ -145,22 +179,23 @@ export function soakFigures(version: string, since: string | null, newest: Serve
 
 /** This board's figures for the version it runs. */
 export async function readSoakFigures(now = new Date(), version = process.env.NEXT_PUBLIC_AFK_VERSION || "unknown"): Promise<SoakFigures> {
-  const [since, proof, proofSpend] = await Promise.all([
+  const [since, proof, proofSpend, build] = await Promise.all([
     firstServerStart(version),
     getSetting(PROOF_SETTING).then((raw) => proofFigure(raw, version)),
     readProofSpend(now).catch(() => null),
+    getSetting(SOAK_BUILD_SETTING).then((raw) => buildFigure(raw, version)),
   ]);
-  if (!since) return { ...soakFigures(version, null, [], [], [], proof), proofSpend };
+  if (!since) return { ...soakFigures(version, null, [], [], [], proof), proofSpend, build };
   const [newest, unclean, spells] = await Promise.all([
     newestServerReadings(new Date(now.getTime() - FRESH_MS).toISOString()),
     uncleanServerEnds(since),
     standingStallSpells(since),
   ]);
-  return { ...soakFigures(version, since, newest, unclean, spells, proof), proofSpend };
+  return { ...soakFigures(version, since, newest, unclean, spells, proof), proofSpend, build };
 }
 
 /** The figures as a reader sees them: whole to anyone holding a role, a staging place's replay driver among them; blank to anyone else. */
 export function soakCut(figures: SoakFigures, sight: Sight): SoakFigures {
   const holds = sight.all !== null || Object.keys(sight.clients).length > 0 || Object.keys(sight.products).length > 0;
-  return holds ? figures : { version: figures.version, since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null };
+  return holds ? figures : { version: figures.version, since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
 }

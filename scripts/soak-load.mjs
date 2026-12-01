@@ -22,14 +22,19 @@
  *   crashes and long stalls for the version it runs (`soak-read.ts`), each
  *   line only where the board gave the figure, so a missing one holds the
  *   soak rather than passing it, and `afk-soak: proof`, the board's own
- *   release proof of that version, where it gave one (AFK-5519).
+ *   release proof of that version, where it gave one (AFK-5519), and
+ *   `afk-soak: build`, its build of its own release in its cell, where it
+ *   builds one (AFK-12618).
+ *
+ * Where the board is building that release, or waiting to, it files nothing
+ * and exits 1, so the run counts nothing and the build has the cell alone.
  *
  * It exits 1 where it couldn't file or start the work or read the board's
  * figures, so the run counts nothing. Plain Node, no install: the pod runs it
  * from a bare clone in the `e2e` check's image.
  */
 
-import { landed, reportLines, todoBody } from "./soak-load-script.mjs";
+import { building, landed, reportLines, todoBody } from "./soak-load-script.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -45,6 +50,9 @@ async function main(env = process.env) {
     if (!r.ok) throw new Error(`${init?.method ?? "GET"} ${path} answered ${r.status}: ${text.slice(0, 300)}`);
     return text ? JSON.parse(text) : {};
   };
+  // Kept apart from the board's build of its own release (AFK-12618): a run beside it would load the cell the build is judged in.
+  const before = await api("/api/status/soak");
+  if (building(before)) throw new Error(`${base} is building its release in its cell under the agent ${before.version} brought, or waiting to, so this run loads nothing and counts nothing`);
   const { products } = await api("/api/products");
   const product = products.find((p) => p.slug === slug);
   if (!product) throw new Error(`${base} has no product ${slug}`);

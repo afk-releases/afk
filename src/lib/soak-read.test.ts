@@ -4,7 +4,7 @@ import { noteStallSpell } from "@/lib/store/bound/stall-readings";
 import type { ServerReadingWrite } from "@/lib/store/server-readings";
 import { API_ROUTES } from "./route-manifest";
 import { driverReaches } from "./sign-in";
-import { FRESH_MS, proofFigure, readSoakFigures, soakCut } from "./soak-read";
+import { buildFigure, FRESH_MS, proofFigure, readSoakFigures, soakCut } from "./soak-read";
 
 const GiB = 2 ** 30;
 // Far enough ahead that no other test's leader row is newer than these.
@@ -48,14 +48,14 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     await noteStallSpell({ holder: `clock-${v}`, at: at(12), ms: 7_000, version: v, role: "leader" });
     await noteStallSpell({ holder: `clock-${other}`, at: at(12), ms: 9_000, version: other, role: "leader" });
     const figures = await readSoakFigures(new Date(at(31)), v);
-    expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, crashes: 1, stalls: 2, proof: null, proofSpend: null });
+    expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, crashes: 1, stalls: 2, proof: null, proofSpend: null, build: null });
   });
 
   it("reads no memory where the leader hasn't written lately, and every figure missing for a version that never wrote", async () => {
     const v = `soak-${Math.random()}`;
     await write({ holder: `${v}/a`, version: v, started: at(100), readAt: at(100), hour: at(100) });
     expect(await readSoakFigures(new Date(Date.parse(at(100)) + FRESH_MS + 60_000), v)).toMatchObject({ memoryMib: null, crashes: 0, stalls: 0 });
-    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null });
+    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
   });
 
   it("is gated as /api/status is, and a staging place's replay driver reaches it", () => {
@@ -68,7 +68,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     expect(soakCut(figures, { all: "viewer", clients: {}, products: {} })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: {}, products: { p1: "viewer" } })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: { c1: "member" }, products: {} })).toEqual(figures);
-    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null });
+    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
   });
 });
 
@@ -96,5 +96,31 @@ describe("the board's release proof of the running version (AFK-5519)", () => {
     expect(proofFigure(null, "0123456789ab")).toBeNull();
     expect(proofFigure("{not json", "0123456789ab")).toBeNull();
     expect(proofFigure(kept({ state: "passed" }), "unknown")).toBeNull();
+  });
+});
+
+describe("the board's build of its own release at the running version (AFK-12618)", () => {
+  const GiB = 2 ** 30;
+  const kept = (o: Record<string, unknown>) => JSON.stringify({ commit: "0123456789abcdef", state: "passed", why: null, tries: 1, startedAt: at(0), endedAt: at(9), pod: null, limitBytes: GiB, endLimitBytes: GiB, peakBytes: 400 * 2 ** 20 + 1, ...o });
+
+  it("reads a passed, failed or unrun build as it stands, a waiting or building one as running, with the agent's limit and peak", () => {
+    expect(buildFigure(kept({}), "0123456789ab")).toEqual({ state: "passed", limitBytes: GiB, peakMib: 401 });
+    expect(buildFigure(kept({ state: "failed" }), "0123456")).toEqual({ state: "failed", limitBytes: GiB, peakMib: 401 });
+    expect(buildFigure(kept({ state: "unrun" }), "0123456789ab")).toEqual({ state: "unrun", limitBytes: GiB, peakMib: 401 });
+    expect(buildFigure(kept({ state: "waiting", limitBytes: null, endLimitBytes: null, peakBytes: null }), "0123456789ab")).toEqual({ state: "running", limitBytes: null, peakMib: null });
+    expect(buildFigure(kept({ state: "building", endLimitBytes: null, peakBytes: null }), "0123456789ab")).toEqual({ state: "running", limitBytes: null, peakMib: null });
+  });
+
+  it("says the higher of the limits the agent's pod said at the build's start and end, and none where either is unsaid", () => {
+    expect(buildFigure(kept({ endLimitBytes: 2 * GiB }), "0123456789ab")).toMatchObject({ limitBytes: 2 * GiB });
+    expect(buildFigure(kept({ endLimitBytes: null }), "0123456789ab")).toMatchObject({ limitBytes: null });
+    expect(buildFigure(kept({ limitBytes: 0.5 }), "0123456789ab")).toMatchObject({ limitBytes: null });
+  });
+
+  it("reads nothing of another version's build, an unread setting or an unknown version", () => {
+    expect(buildFigure(kept({}), "fedcba987654")).toBeNull();
+    expect(buildFigure(null, "0123456789ab")).toBeNull();
+    expect(buildFigure("{not json", "0123456789ab")).toBeNull();
+    expect(buildFigure(kept({}), "unknown")).toBeNull();
   });
 });

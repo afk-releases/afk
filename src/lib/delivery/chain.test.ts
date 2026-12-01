@@ -316,6 +316,7 @@ describe("a delivery chain", () => {
       qualityTargets: async () => ({ ok: true as const, targets: { Q1: 1000, Q2: 2000, Q5: 0.001 }, line: "" }),
       probes: async () => [{ target: "stg", url: "https://stg.example.test/", status: "200", ms: 40, at: at.toISOString(), failures: 0, failingSince: null }],
       resoaks: async () => [],
+      trainAgentLimit: async () => 2 ** 30,
     };
     const prd = (await db.listDeliveryTargets(w.product.id)).find((t) => t.name === "prd")!;
     const j = (await judgeChain({ product: w.product, target: prd, version: v, prior: null, schedule, git: w.bare, at, soakWorld }))!;

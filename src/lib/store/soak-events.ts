@@ -13,6 +13,15 @@ export interface SoakProof {
   cause: "spent" | "cap" | null;
 }
 
+/** A place's build of its own release in its cell, as a load run reported it (AFK-12618, `LoadBuild` in load-spec.ts). */
+export interface SoakBuildReport {
+  state: "passed" | "failed" | "running" | "unrun";
+  /** The memory limit of the cell agent it built under, in bytes; null where the run didn't say. */
+  limitBytes: number | null;
+  /** The agent's highest working set across the build, in MiB; null where the run didn't say. */
+  peakMib: number | null;
+}
+
 /** One soak event on a staging place, as `soak_events` keeps it. */
 export interface SoakEvent {
   id: string;
@@ -32,6 +41,8 @@ export interface SoakEvent {
   stalls: number | null;
   /** The place's release proof of the version, as a load run reported it (AFK-5519); null where it printed none. */
   proof: SoakProof | null;
+  /** The place's build of its own release, as a load run reported it (AFK-12618); null where it printed none. */
+  build?: SoakBuildReport | null;
   /** A restart's declared tool call. */
   toolCallId: string | null;
   /** Why it failed or was lost, or a passed run's note. */
@@ -55,6 +66,9 @@ interface Row {
   proof: string | null;
   proof_todo: string | null;
   proof_cause: string | null;
+  build: string | null;
+  build_limit_bytes: number | string | null;
+  build_peak_mib: number | null;
   tool_call_id: string | null;
   error: string | null;
   started_at: string | Date;
@@ -84,6 +98,7 @@ const toEvent = (r: Row): SoakEvent => ({
     r.proof === "passed" || r.proof === "failed" || r.proof === "running" || r.proof === "unrun"
       ? { state: r.proof, todo: r.proof_todo, cause: r.proof === "unrun" && (r.proof_cause === "spent" || r.proof_cause === "cap") ? r.proof_cause : null }
       : null,
+  build: r.build === "passed" || r.build === "failed" || r.build === "running" || r.build === "unrun" ? { state: r.build, limitBytes: num(r.build_limit_bytes), peakMib: num(r.build_peak_mib) } : null,
   toolCallId: r.tool_call_id,
   error: r.error,
   startedAt: iso(r.started_at),
@@ -92,7 +107,7 @@ const toEvent = (r: Row): SoakEvent => ({
 
 /** What a soak event ended with. */
 export type SoakEventEnd =
-  | { state: "passed"; load?: number | null; memoryMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; toolCallId?: string | null; note?: string | null }
+  | { state: "passed"; load?: number | null; memoryMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; build?: SoakBuildReport | null; toolCallId?: string | null; note?: string | null }
   | { state: "failed" | "lost"; error: string; toolCallId?: string | null };
 
 /**
@@ -121,7 +136,7 @@ export function makeSoakEvents(db: PgDb) {
       const p = end.state === "passed" ? end : null;
       const r = await db
         .prepare(
-          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
+          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, build = ?, build_limit_bytes = ?, build_peak_mib = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
             WHERE id = ? AND state = 'running'`,
         )
         .run(
@@ -133,6 +148,9 @@ export function makeSoakEvents(db: PgDb) {
           p?.proof?.state ?? null,
           p?.proof?.todo ?? null,
           p?.proof?.cause ?? null,
+          p?.build?.state ?? null,
+          p?.build?.limitBytes ?? null,
+          p?.build?.peakMib ?? null,
           end.toolCallId ?? null,
           end.state === "passed" ? (end.note ?? null) : end.error,
           id,

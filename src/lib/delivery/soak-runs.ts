@@ -26,6 +26,7 @@ import type { InFlightKind } from "../takeover-types";
 import { ROUND_GAP_MS, type Round } from "./rounds";
 import { loadFileOf, restartRefusal, show, type LoadAt } from "./soak-reads";
 import { tellProofSpend } from "./proof-spend";
+import { tellBuildUnrun } from "./soak-build-tell";
 import { RESTART_ANSWER_MS } from "./soak";
 import type { StagingStep } from "./staging";
 
@@ -277,7 +278,7 @@ const ranAgain = (lost: string[]) => (lost.length === 0 ? null : `run again afte
 
 /** A load run's report, as its log line says it. */
 const reportWords = (report: ReturnType<typeof readLoadReport>) =>
-  `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}`;
+  `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}${report.build ? `, build ${report.build.state}` : ""}`;
 
 /**
  * One load run to its end. A pod the line loses runs again on the same row
@@ -304,6 +305,8 @@ export async function runLoadEvent(product: Product, ask: LoadAsk, event: SoakEv
     log.info("soak", `${product.slug}'s load run after round ${event.round} on ${event.target} reported ${reportWords(report)}`);
     // The proof's key near its month's limit, where the place said (AFK-11646).
     await tellProofSpend(product, event.target, report.proofSpend);
+    // A build staging itself kept from running, where the place said (AFK-12618).
+    await tellBuildUnrun(product, event.target, event.version, report.build);
   } catch (e) {
     await said(`afk couldn't run it: ${(e as Error).message}`)
       .then((error) => endSoakEvent(event.id, { state: "failed", error }))

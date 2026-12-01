@@ -7,7 +7,7 @@ import type { PlaceProbeRow } from "../store/place-readings";
 import type { SoakEvent } from "../store/soak-events";
 import type { Round } from "./rounds";
 import type { Resoak } from "../store/resoaks";
-import { memoryItem, proofItem, soakEvidence, soakTargetsVerdict, type SoakInput, type SoakWorld } from "./soak";
+import { buildItem, memoryItem, proofItem, soakEvidence, soakTargetsVerdict, type SoakInput, type SoakWorld } from "./soak";
 
 /**
  * A place's own soak (AFK-5515): each line of a `soak:` line judged from its
@@ -93,6 +93,7 @@ function world(over: Partial<SoakWorld> & { roundsAre?: Round[] | null; eventsAr
     qualityTargets: async () => SIGNED,
     probes: async () => [probe()],
     resoaks: async () => [],
+    trainAgentLimit: async () => 2 ** 30,
     ...over,
   };
 }
@@ -219,6 +220,57 @@ describe("a place's own soak, counted in events (AFK-5515)", () => {
     expect(none["soak:memory"]).toEqual(["memory: no load run on stg has reported it yet", false]);
     const unwarmed = await judged(input(), world({ placeReadings: async () => [] }));
     expect(unwarmed["soak:targets"]).toEqual(["targets: stg has no readings past its warm-up in the soak yet", false]);
+  });
+});
+
+describe("the place's own build of the candidate's release in its cell (AFK-12618)", () => {
+  const GiB = 2 ** 30;
+  const built = (n: number, state: "passed" | "failed" | "running" | "unrun", limitBytes: number | null = GiB, peakMib: number | null = 400) => load(n, { build: { state, limitBytes, peakMib } });
+
+  it("is a line only where the soak line names build, and holds where no load run reported one", async () => {
+    expect(Object.keys(await judged(input(), world()))).not.toContain("soak:build");
+    const lines = await judged(input({ line: { ...LINE, build: true } }), world());
+    expect(lines["soak:build"]).toEqual(["build: no load run on stg has reported its build of the release yet: its values name no soakBuild product, or no load has run since it built", false]);
+  });
+
+  it("is met where it built under an agent with a limit equal to the train's, or lower, peaking within three quarters of it", () => {
+    expect(buildItem([built(1, "running"), built(2, "passed")], "stg", GiB)).toMatchObject({
+      key: "soak:build",
+      label: "build: the release built on stg under the candidate's cell agent, its limit 1024 MiB within the train's 1024 MiB, peaking at 400 MiB",
+      met: true,
+      overridable: true,
+      detail: ["after round 2: build passed, its agent's limit 1024 MiB, its peak 400 MiB"],
+    });
+    expect(buildItem([built(1, "passed", GiB / 2)], "stg", GiB).met).toBe(true);
+    expect(buildItem([built(1, "passed", GiB, 768)], "stg", GiB).met).toBe(true);
+  });
+
+  it("holds where staging's agent had more room than the train's, byte for byte", () => {
+    expect(buildItem([built(1, "passed", GiB + 1)], "stg", GiB)).toMatchObject({ label: "build: the release built on stg under a 1024 MiB agent, more than the 1024 MiB the train's cell gives its agent, so it proves nothing at that limit", met: false });
+    expect(buildItem([built(1, "passed", 2 * GiB)], "stg", GiB).met).toBe(false);
+  });
+
+  it("holds where staging's limit is unsaid, or the train's agent is unheard", () => {
+    expect(buildItem([built(1, "passed", null)], "stg", GiB)).toMatchObject({ label: expect.stringContaining("its agent's memory limit at the build's start and end is unsaid"), met: false });
+    expect(buildItem([built(1, "passed")], "stg", null)).toMatchObject({ label: expect.stringContaining("hasn't said its limit to this hub in the last 30 minutes"), met: false });
+  });
+
+  it("holds where the agent's peak is unsaid, or past three quarters of the train's limit", () => {
+    expect(buildItem([built(1, "passed", GiB, null)], "stg", GiB)).toMatchObject({ label: expect.stringContaining("its agent's peak across it is unsaid"), met: false });
+    expect(buildItem([built(1, "passed", GiB, 769)], "stg", GiB)).toMatchObject({ label: "build: the release built on stg, but its agent peaked at 769 MiB, past three quarters of the 1024 MiB the train's cell gives its agent (768 MiB)", met: false });
+  });
+
+  it("holds while it runs, where it failed or the agent restarted across it, and where staging kept it from running", () => {
+    expect(buildItem([built(1, "running")], "stg", GiB)).toMatchObject({ label: "build: the release build on stg is under way: its end to go", met: false });
+    expect(buildItem([built(1, "failed")], "stg", GiB)).toMatchObject({ label: "build: the release build on stg failed, or its cell's agent restarted across it", met: false });
+    expect(buildItem([built(1, "unrun")], "stg", GiB)).toMatchObject({ label: expect.stringContaining("staging kept the release build on stg from running"), met: false });
+  });
+
+  it("reads the newest run that reported one, past a run that printed none, against the train's agent the world reads", async () => {
+    const lines = await judged(input({ line: { ...LINE, build: true } }), world({ eventsAre: [built(1, "running"), built(2, "passed"), load(3), restart(1)] }));
+    expect(lines["soak:build"]).toEqual(["build: the release built on stg under the candidate's cell agent, its limit 1024 MiB within the train's 1024 MiB, peaking at 400 MiB", true]);
+    const unheard = await judged(input({ line: { ...LINE, build: true } }), world({ eventsAre: [built(1, "passed")], trainAgentLimit: async () => null }));
+    expect(unheard["soak:build"][1]).toBe(false);
   });
 });
 

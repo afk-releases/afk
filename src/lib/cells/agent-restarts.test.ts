@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentPodReported, agentRestartsGroupKey, agentRestartsReadings, forgetAgentPods, readAgentPod } from "./agent-restarts";
+import { agentLimitOf, agentPodOf, agentPodReported, agentRestartsGroupKey, agentRestartsReadings, forgetAgentPods, readAgentPod } from "./agent-restarts";
 import type { Cell, CellAgentPod } from "./types";
 
 const T0 = Date.parse("2026-11-05T16:17:00.000Z");
@@ -52,6 +52,9 @@ describe("a cell's agent restarts, read for the alert poll (AFK-5351)", () => {
     // Beside it, the way out where the loop began at a hub install and falls in release builds (AFK-12618).
     expect(String(loop.details?.runbook)).toMatch(/began at a `hub` install that moved the afk-cell chart.*release build.*`hub` rollback to the release before.*Runbook.*user's yes/);
     expect(String(loop.details?.runbook)).toMatch(/`agent-log`.*`\(previous\)`/);
+    // The limit is a chart value a cell's own values can raise (AFK-8994), as the runbook says since AFK-12618.
+    expect(String(loop.details?.runbook)).toMatch(/`agent\.memory\.limit` value/);
+    expect(String(loop.details?.runbook)).not.toMatch(/not a value/);
     expect(once).toMatchObject({ groupKey: agentRestartsGroupKey("c2"), bad: false });
   });
 
@@ -94,6 +97,23 @@ describe("a cell's agent restarts, read for the alert poll (AFK-5351)", () => {
     expect(readAgentPod({ pod: "Not A Pod", startedAt: at(T0) })).toBeUndefined();
     expect(readAgentPod({ pod: "afk-cell-agent-x" })).toBeUndefined();
     expect(readAgentPod({ pod: "afk-cell-agent-x", startedAt: at(T0), restarts: -1 })).toMatchObject({ restarts: null, lastEnd: null, limitBytes: null });
+  });
+
+  it("reads the agent's per-minute peaks, dropping any it can't, and none from an agent that says none (AFK-12618)", () => {
+    const peaks = [{ at: at(T0), bytes: 5 }, { at: "never", bytes: 6 }, { at: at(T0 + MIN), bytes: -1 }, { at: at(T0 + 2 * MIN), bytes: 7, extra: 1 }, "x"];
+    expect(readAgentPod({ pod: "afk-cell-agent-x", startedAt: at(T0), peaks })?.peaks).toEqual([{ at: at(T0), bytes: 5 }, { at: at(T0 + 2 * MIN), bytes: 7 }]);
+    expect(readAgentPod({ pod: "afk-cell-agent-x", startedAt: at(T0) })).not.toHaveProperty("peaks");
+    expect(readAgentPod({ pod: "afk-cell-agent-x", startedAt: at(T0), peaks: "lots" })).not.toHaveProperty("peaks");
+  });
+
+  it("gives a cell's agent's pod and limit as its last hello said them, and no limit once that hello is past the window (AFK-12618)", () => {
+    forgetAgentPods();
+    agentPodReported("c7", { ...record(0, 10 * MIN), limitBytes: 2 ** 30 }, T0);
+    expect(agentPodOf("c7")).toMatchObject({ at: T0, record: { limitBytes: 2 ** 30 } });
+    expect(agentLimitOf("c7", T0 + 29 * MIN)).toBe(2 ** 30);
+    expect(agentLimitOf("c7", T0 + 31 * MIN)).toBeNull();
+    expect(agentLimitOf("c8", T0)).toBeNull();
+    expect(agentPodOf("c8")).toBeNull();
   });
   it("keeps one record for the hello route and the poll's clock, each with its own copy of the module", async () => {
     vi.resetModules();

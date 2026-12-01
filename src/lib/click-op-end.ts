@@ -1,7 +1,8 @@
 import type { AccountReading, ClickOpPlatform } from "./click-op-platforms";
 import { isClickOp } from "./click-op";
 import { driverPlan, type DriverPlan } from "./click-op-plan";
-import { CLICK_OP_LIVE_STATES, type ClickOp, type ClickOpRun, type Todo } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import { CLICK_OP_LIVE_STATES, type ClickOp, type ClickOpRun } from "./domain/click-ops";
 import { DRIVER_HELD_MS, DRIVER_IDLE_END, DRIVER_IDLE_MS, DRIVER_IDLE_WHY } from "./driver-idle";
 import { log } from "./log";
 import { hasControl, pageCdp, type PageCdp } from "./screens";

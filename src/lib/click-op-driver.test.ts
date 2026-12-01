@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { BY_HUMAN, CLICK_OP_SIGN_INS, signInTaken, type StoredClickOp } from "@/lib/domain/todos";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import { CLICK_OP_SIGN_INS, signInTaken, type StoredClickOp } from "@/lib/domain/click-ops";
 import type { PageCdp } from "@/lib/screens";
 import {
   awaitSignIn,

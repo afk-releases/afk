@@ -10,7 +10,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClickOp, Todo } from "@/lib/domain/todos";
+import type { Todo } from "@/lib/domain/todos";
+import type { ClickOp } from "@/lib/domain/click-ops";
 import ClickOpPane from "./ClickOpPane";
 import { momentDayWords } from "@/lib/moment-words";
 import { expectAccessible } from "./test-a11y";

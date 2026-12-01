@@ -4,7 +4,7 @@ import { isSessionJob, type SessionJob } from "./domain/jobs";
 import { EFFORT_LABEL, isEffortLevel, NO_EFFORT_LABEL } from "./domain/effort";
 import { isLiveStatus } from "./domain/sessions";
 import { productOfRow } from "./session-rows";
-import { SETTINGS_WRITES, type SettingsWords, type SettingsWrite } from "./domain/todos";
+import { SETTINGS_WRITES, type SettingsWords, type SettingsWrite } from "./domain/click-ops";
 import { getAccount, listAccounts } from "./store/bound/accounts";
 import { getCell, listCells } from "./store/bound/cells";
 import { getClient } from "./store/bound/clients";

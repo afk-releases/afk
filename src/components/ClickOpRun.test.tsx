@@ -9,7 +9,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClickOp, ClickOpPress, ClickOpRun, Todo } from "@/lib/domain/todos";
+import type { Todo } from "@/lib/domain/todos";
+import type { ClickOp, ClickOpPress, ClickOpRun } from "@/lib/domain/click-ops";
 import ClickOpRunView from "./ClickOpRun";
 import { DRIVER_IDLE_WHY } from "@/lib/driver-idle";
 import { codeBackAgentWhy, runWaitEndWhy, runWaitWhy } from "@/lib/click-op-words";

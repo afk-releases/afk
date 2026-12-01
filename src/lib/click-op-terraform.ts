@@ -1,4 +1,4 @@
-import type { ClickOpPlanReading, ClickOpTerraform, ClickOpRunScript } from "./domain/todos";
+import type { ClickOpPlanReading, ClickOpTerraform, ClickOpRunScript } from "./domain/click-ops";
 import { TF_MARK } from "./click-op";
 import { archive } from "./delivery/delivery-job";
 import { expectedChangesCheck, type ExpectedReading } from "./delivery/terraform-executor";

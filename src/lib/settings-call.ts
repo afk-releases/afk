@@ -1,5 +1,5 @@
 import type { RoleScope } from "./domain/jobs";
-import type { SettingsWrite } from "./domain/todos";
+import type { SettingsWrite } from "./domain/click-ops";
 
 /**
  * The request a click op on afk's own Settings sends (AFK-10224, part 9 of

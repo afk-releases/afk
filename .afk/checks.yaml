@@ -651,6 +651,7 @@ checks:
       - src/lib/domain/cards.ts
       - src/lib/domain/check-selection.ts
       - src/lib/domain/click-op-platforms.ts
+      - src/lib/domain/click-ops.ts
       - src/lib/domain/clients.ts
       - src/lib/domain/credentials.ts
       - src/lib/domain/declared-tools.ts

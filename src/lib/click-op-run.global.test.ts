@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClickOp, ClickOpRun, Todo } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import type { ClickOp, ClickOpRun } from "./domain/click-ops";
 import type { RunWorld } from "./click-op-run";
 
 /**

@@ -1,5 +1,6 @@
 import type { PgDb } from "./connection";
-import { BY_PLATFORM, bySessionOr, type AskCheck, type AskStep, type AskWorking, type LinkedIssue, type ListedTodo, type StoredClickOp, type NeedAdder, type Todo, type TodoActor, type TodoFiledBy, type TodoHold, type TodoWait } from "../domain/todos";
+import { BY_PLATFORM, bySessionOr, type AskCheck, type AskStep, type AskWorking, type LinkedIssue, type ListedTodo, type NeedAdder, type Todo, type TodoActor, type TodoFiledBy, type TodoHold, type TodoWait } from "../domain/todos";
+import type { StoredClickOp } from "../domain/click-ops";
 import { BY_SET, byParam } from "./todo-history";
 import { fixesHolding, loopsBack, openEdges, openEdgesFrom } from "./loops";
 import { loopRefusal, sessionWaitRef, standingLoops, type StandingLoop } from "../wait-loops";

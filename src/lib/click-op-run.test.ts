@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { BY_HUMAN, type StoredClickOp } from "@/lib/domain/todos";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import type { StoredClickOp } from "@/lib/domain/click-ops";
 import { OLD_RUN_UNSTOPPED, START_STOP_MS, startDriver, startStopMs, stopDriver } from "@/lib/click-op-driver";
 import { CODE_SEND_MS, codeSendMs, realWorld, runRoomMs, runRoute, runSettled, sendRunCode, type RunWorld } from "@/lib/click-op-run";
 import { onRoute, type RouteNeed } from "@/lib/cells/gateway-applied";

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Check, CircleAlert, CircleCheck, CircleStop, Copy, Hand, ImageOff, KeyRound, LoaderCircle, Smartphone } from "lucide-react";
-import type { ClickOp, ClickOpPlanReading, ClickOpPress, ClickOpRun, Todo } from "@/lib/domain/todos";
+import type { Todo } from "@/lib/domain/todos";
+import type { ClickOp, ClickOpPlanReading, ClickOpPress, ClickOpRun } from "@/lib/domain/click-ops";
 import { handsCodeBack, planCountWords, terraformOutput } from "@/lib/click-op";
 import { momentNearWords, momentWords } from "@/lib/moment-words";
 import { Button } from "@/components/ui/button";

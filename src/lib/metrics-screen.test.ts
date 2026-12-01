@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { openStore, PERSONAL_CLIENT_ID } from "./store";
 import type { DoEnd, DoEvent, DoEventType, DoneTodo } from "./store/measures";
-import { BY_HUMAN, type AskWorking, type StoredClickOp, type Todo, BY_PLATFORM } from "./domain/todos";
+import { BY_HUMAN, type AskWorking, type Todo, BY_PLATFORM } from "./domain/todos";
+import type { StoredClickOp } from "./domain/click-ops";
 import { buildMetricsScreen } from "./metrics-screen";
 import type { MetricsScreenDeps } from "./metrics-screen-types";
 import { TEST_DB } from "./store/test-store";

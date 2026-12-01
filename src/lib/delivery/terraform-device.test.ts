@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerraformJobTargetSpec } from "../domain/releases";
-import type { AskStep, ClickOpRun, StoredClickOp, Todo } from "../domain/todos";
+import type { AskStep, Todo } from "../domain/todos";
+import type { ClickOpRun, StoredClickOp } from "../domain/click-ops";
 import { initRepo } from "../git-objects-testing";
 
 /*

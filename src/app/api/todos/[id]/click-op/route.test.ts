@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { BY_HUMAN, type StoredClickOp } from "@/lib/domain/todos";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import type { StoredClickOp } from "@/lib/domain/click-ops";
 import { forgetRules } from "@/lib/redaction-rules";
 import { SECRETS_DIR } from "@/lib/repo-path";
 import { startClickOpRun, updateClickOpRun } from "@/lib/store/bound/click-op-runs";

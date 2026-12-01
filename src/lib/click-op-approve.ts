@@ -1,7 +1,8 @@
 import { voteOnGate, type GateVerdict } from "./approvals";
 import { clickOpGateKey, isClickOp } from "./click-op";
 import type { Actor } from "./domain/jobs";
-import type { ClickOp, Todo } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import type { ClickOp } from "./domain/click-ops";
 import { approveClickOp, getTodo } from "./store/bound/products";
 import { approvedPlatform, boundHash, planWorldFor, platformOf } from "./click-op-declared";
 import { DECLARED_OFF } from "./click-ops-switch";

@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { SETTINGS_WRITES, type SettingsWrite } from "./domain/todos";
+import { SETTINGS_WRITES, type SettingsWrite } from "./domain/click-ops";
 import { settingsRequest, settingsScope } from "./settings-call";
 
 const ONE_OF_EACH: SettingsWrite[] = [

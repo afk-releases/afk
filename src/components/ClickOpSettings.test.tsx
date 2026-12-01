@@ -8,7 +8,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ClickOp, SettingsWords, Todo } from "@/lib/domain/todos";
+import type { Todo } from "@/lib/domain/todos";
+import type { ClickOp, SettingsWords } from "@/lib/domain/click-ops";
 import ClickOpPane from "./ClickOpPane";
 import { expectAccessible } from "./test-a11y";
 

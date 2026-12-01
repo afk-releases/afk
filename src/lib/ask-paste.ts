@@ -20,7 +20,7 @@ import { closeDone, type AskCloseResult, type AskCloseWorld } from "./ask-close"
 import { CREDENTIAL_JOB_LABEL, type Credential, type ReachMove } from "./domain/credentials";
 import { type Actor } from "./domain/jobs";
 import type { Product } from "./domain/products";
-import { type AskKeyPaste } from "./domain/todos";
+import type { AskKeyPaste } from "./domain/credentials";
 
 /**
  * The paste step (AFK-684, the plan's Decided 18): an ask that ends in a

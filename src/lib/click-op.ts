@@ -1,4 +1,5 @@
-import type { ClickOp, ListedTodo } from "./domain/todos";
+import type { ListedTodo } from "./domain/todos";
+import type { ClickOp } from "./domain/click-ops";
 
 /**
  * A click op's words and keys (AFK-10219, part 1 of the click ops plan):

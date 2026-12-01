@@ -62,7 +62,7 @@ import { ASK_STEPS_RULE, NO_CLICK_OPS, COMMAND_RULES, askWallsRule, handRule, in
 import { commandLinesOf } from "./click-op-device";
 import { COMMAND_MOVES } from "./command-outcome";
 import type { RoleJob } from "./domain/jobs";
-import { CLICK_OP_SIGN_INS_TAKEN } from "./domain/todos";
+import { CLICK_OP_SIGN_INS_TAKEN } from "./domain/click-ops";
 
 /* What the platform is — true at every altitude, including the client
    sessions that hold no product. Those sessions are where a human arrives

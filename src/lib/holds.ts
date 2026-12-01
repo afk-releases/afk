@@ -1,7 +1,8 @@
 import { AGREEMENT_SUBJECT, type AmendedDocument } from "./domain/amendments";
 import { WORKING_AGREEMENT_TITLE } from "./domain/sessions";
 import { isCredentialJob } from "./domain/credentials";
-import { CREDENTIAL_SCOPES, PROBE_PROVIDERS, type AskCheck, type AskField, type AskKeyPaste, type AskPaste, type AskStep, type AskThen, type AskWorking, type CredentialProbe, type CredentialScope, type Todo, type ListedTodo } from "./domain/todos";
+import { PROBE_PROVIDERS, type AskCheck, type AskField, type AskPaste, type AskStep, type AskThen, type AskWorking, type CredentialProbe, type Todo, type ListedTodo } from "./domain/todos";
+import { CREDENTIAL_SCOPES, type AskKeyPaste, type CredentialScope } from "./domain/credentials";
 import { MAX_ANSWER_CHARS, takesAnswers } from "./domain/ask-ticks";
 import { WALL_LABEL } from "./walls";
 import { clickOpChip } from "./click-op";

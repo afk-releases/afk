@@ -6,7 +6,8 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/lib/domain/jobs";
-import { BY_HUMAN, type StoredClickOp } from "@/lib/domain/todos";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import type { StoredClickOp } from "@/lib/domain/click-ops";
 import type { PlatformSpec } from "@/lib/domain/click-op-platforms";
 import { PERSON_HEADER, STEPS_DRIVER, namesProofSession } from "@/lib/sign-in";
 import { PRESSED_BY_HEADER } from "@/lib/proof-session";

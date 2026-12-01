@@ -15,7 +15,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { LiveSession } from "@/lib/live-session";
 import { isLiveStatus } from "@/lib/domain/sessions";
-import { BY_HUMAN, type StoredClickOp } from "@/lib/domain/todos";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import type { StoredClickOp } from "@/lib/domain/click-ops";
 import { setClickOps } from "@/lib/click-ops-switch";
 import { STAND_IN_ACCOUNT_SELECTOR } from "@/lib/click-op-platforms";
 import type { PageCdp } from "@/lib/screens";

@@ -32,7 +32,9 @@ import { ANSWER_RULES, MASK_OFF, MASK_ON, REDACT_ENV } from "./playwright-inline
 import { CLICK_OPS_OFF, clickOpsOn, DECLARED_OFF } from "./click-ops-switch";
 import { approvalMoved, boundHash, planWorldFor, platformOf } from "./click-op-declared";
 import type { Actor } from "./domain/jobs";
-import { CLICK_OP_LIVE_STATES, CLICK_OP_SIGN_INS_TAKEN, signInTaken, type AskKeyPaste, type ClickOp, type ClickOpPress, type ClickOpRun, type Todo } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import { CLICK_OP_LIVE_STATES, CLICK_OP_SIGN_INS_TAKEN, signInTaken, type ClickOp, type ClickOpPress, type ClickOpRun } from "./domain/click-ops";
+import type { AskKeyPaste } from "./domain/credentials";
 import { log } from "./log";
 export { controlRefusal, screenRefusal } from "./click-op-screen";
 import type { RunWorld } from "./click-op-run";

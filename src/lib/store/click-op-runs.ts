@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
-import { CLICK_OP_LIVE_STATES, type ClickOpDeviceSignIn, type ClickOpPlanReading, type ClickOpPress, type ClickOpRun, type ClickOpRunState, type ClickOpStop } from "../domain/todos";
+import { CLICK_OP_LIVE_STATES, type ClickOpDeviceSignIn, type ClickOpPlanReading, type ClickOpPress, type ClickOpRun, type ClickOpRunState, type ClickOpStop } from "../domain/click-ops";
 
 interface RunRow {
   id: string;

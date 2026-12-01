@@ -45,6 +45,21 @@ export const CREDENTIAL_JOB_LABEL: Record<CredentialJob, string> = {
   alert_poll: "afk's alert poll",
 };
 
+/** Which Credentials card a credential check reads, and a paste slot writes: the ask's product's, or its client's. */
+export type CredentialScope = "product" | "client";
+
+export const CREDENTIAL_SCOPES = ["product", "client"] as const satisfies readonly CredentialScope[];
+
+/** A slot for a key: saved to the Credentials card, reaching its jobs, and only the Dos of `todos` where it names any (AFK-1780). */
+export interface AskKeyPaste {
+  name: string;
+  scope: CredentialScope;
+  jobs: CredentialJob[];
+  /** Todo refs, on the ask's product: the key reaches their Dos and those Dos' Verifies alone from the moment it is saved. */
+  todos?: string[];
+  plain?: never;
+}
+
 /**
  * One credential file (AFK-438) and its reach: the environment variable a
  * spawn is given, pointing at `filePath`, for every session whose job is in

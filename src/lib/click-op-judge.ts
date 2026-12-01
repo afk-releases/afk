@@ -1,6 +1,6 @@
 import type { ClickOpPlatform } from "./click-op-platforms";
 import { PRESS_TOOLS, browserTool } from "./click-op-press";
-import type { ClickOp, ClickOpRun } from "./domain/todos";
+import type { ClickOp, ClickOpRun } from "./domain/click-ops";
 import { readJudgeAnswer, type JudgeAsk } from "./guardrails/research-check";
 
 /**

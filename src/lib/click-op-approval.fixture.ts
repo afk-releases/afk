@@ -1,5 +1,5 @@
 import { approvedPlatform, planWorldFor, platformOf } from "./click-op-declared";
-import type { ClickOp } from "./domain/todos";
+import type { ClickOp } from "./domain/click-ops";
 
 /**
  * What an Approve keeps of a click op's platform, for a test that writes an

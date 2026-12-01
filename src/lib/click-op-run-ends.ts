@@ -1,6 +1,7 @@
 import { endRun, realWorld, sendStop, stopPod, stopWaiting, watchingRun, type RunWorld, type StopSend } from "./click-op-run";
-import type { ClickOpRun, Todo } from "./domain/todos";
-import { CLICK_OP_LIVE_STATES } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import type { ClickOpRun } from "./domain/click-ops";
+import { CLICK_OP_LIVE_STATES } from "./domain/click-ops";
 import { log } from "./log";
 import { outsideRequest } from "./request-note";
 import { outsideCount } from "./store/connection";

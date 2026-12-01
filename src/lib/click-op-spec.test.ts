@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import "./session-wire";
-import { BY_HUMAN, type StoredClickOp } from "@/lib/domain/todos";
+import { BY_HUMAN } from "@/lib/domain/todos";
+import type { StoredClickOp } from "@/lib/domain/click-ops";
 import { PRODUCT_JOBS, PLAYWRIGHT_MCP_PACKAGE } from "@/lib/session-specs";
 import { screenConfigPath } from "@/lib/screens";
 import { CLICK_OP_REFUSED_TOOLS, driverPlan, specShapeOf } from "@/lib/click-op-plan";

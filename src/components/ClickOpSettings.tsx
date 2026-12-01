@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { CircleCheck } from "lucide-react";
 import type { GateState } from "@/lib/domain/delivery-chains";
-import type { ClickOp, SettingsWords, SettingsWrite, Todo } from "@/lib/domain/todos";
+import type { Todo } from "@/lib/domain/todos";
+import type { ClickOp, SettingsWords, SettingsWrite } from "@/lib/domain/click-ops";
 import { useDetail } from "@/lib/client-data";
 import { clickOpApproverWords, clickOpGateKey } from "@/lib/click-op";
 import { settingsRequest, settingsScope } from "@/lib/settings-call";

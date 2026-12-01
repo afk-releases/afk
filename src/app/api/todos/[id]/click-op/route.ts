@@ -10,7 +10,7 @@ import { sightFrom } from "@/lib/sight-header";
 import type { Sight } from "@/lib/sight";
 import { currentRules } from "@/lib/redaction-rules";
 import { redactText } from "@/lib/redaction";
-import type { ClickOpRun } from "@/lib/domain/todos";
+import type { ClickOpRun } from "@/lib/domain/click-ops";
 import type { PaneReach } from "@/lib/domain/click-op-platforms";
 
 export const dynamic = "force-dynamic";

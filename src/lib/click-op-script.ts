@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { RUN_SCRIPT_BYTES } from "./click-op-device";
-import type { ClickOpRunScript } from "./domain/todos";
+import type { ClickOpRunScript } from "./domain/click-ops";
 import { bareRepoPath } from "./git-remote";
 import { mainRefOf } from "./main-ref";
 import { git } from "./run-command";

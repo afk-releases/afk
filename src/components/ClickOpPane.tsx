@@ -3,7 +3,8 @@
 import { Fragment, useEffect, useState, type RefObject } from "react";
 import { ChevronRight, CircleCheck } from "lucide-react";
 import type { GateState } from "@/lib/domain/delivery-chains";
-import type { AskOutput, ClickOp, ClickOpRun, ClickOpRunScript, SettingsWrite, Todo } from "@/lib/domain/todos";
+import type { AskOutput, Todo } from "@/lib/domain/todos";
+import type { ClickOp, ClickOpRun, ClickOpRunScript, SettingsWrite } from "@/lib/domain/click-ops";
 import { approverWords, type DeclaredHost, type PaneReach } from "@/lib/domain/click-op-platforms";
 import { runReach } from "@/lib/click-op-device";
 import { useDetail } from "@/lib/client-data";

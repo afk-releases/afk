@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NO_CLICK_OPS } from "./walls";
 import { HAND_ROUTER_RULE, OPS_HAND_MOVES, askedRoleMessage, clickOpFilingRule, handRouterRule, opsHandMoves, roleRoutedQuestionsMessage, routedQuestionsMessage } from "./preambles";
-import { CLICK_OP_SIGN_INS, CLICK_OP_SIGN_INS_TAKEN } from "./domain/todos";
+import { CLICK_OP_SIGN_INS, CLICK_OP_SIGN_INS_TAKEN } from "./domain/click-ops";
 import { CLICK_OPS_ON_FACTS, DEVICE_CODE_PLATFORMS } from "./click-op-platforms";
 
 /*

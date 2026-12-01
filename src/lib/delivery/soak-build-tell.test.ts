@@ -3,6 +3,7 @@ import type { Product } from "../domain/products";
 import type { OpsSaid, OpsSettled, OpsTell } from "../ops-tell";
 import { getSetting } from "../store/bound/settings";
 import { TOLD_EVENTS } from "../told-stamp";
+import type { LoadBuild } from "../load-spec";
 import { buildToldKey, tellBuildUnrun } from "./soak-build-tell";
 
 /** The ops manager told once staging couldn't build a candidate's release in its cell (AFK-12618). */
@@ -54,6 +55,22 @@ describe("a staging build that couldn't run (AFK-12618)", () => {
     const { tell, said } = teller();
     await tellBuildUnrun(p, { target, version: V1 }, { state: "unrun", limitBytes: 1073741824, peakMib: 400 }, { tell });
     expect(said).toHaveLength(1);
+  });
+
+  it("says what kept the build from a verdict, and never words the candidate's own agent as staging's fault", async () => {
+    const words = async (cause: LoadBuild["cause"]) => {
+      const { tell, said } = teller();
+      await tellBuildUnrun(product(), { target: `stg-${cause}-${Math.random().toString(36).slice(2)}`, version: V1 }, { state: "unrun", limitBytes: null, peakMib: null, cause }, { tell });
+      return String(said[0].message);
+    };
+    const [staging, quiet, agent, commit, unsaid] = await Promise.all((["staging", "quiet", "agent", "commit", null] as const).map(words));
+    expect({
+      staging: [staging.includes("each try was lost to staging itself"), staging.includes("override soak:build for this version where the cause is staging's own")],
+      quiet: quiet.includes("the board never went quiet"),
+      agent: [agent.includes("never ran the afk-cell chart this candidate names"), agent.includes("can be the candidate's own cell agent failing to come up"), agent.includes("don't read it as staging's fault"), agent.includes("override")],
+      commit: commit.includes("names no whole commit (AFK_BUILD_COMMIT)"),
+      unsaid: unsaid.includes("the place didn't say why"),
+    }).toEqual({ staging: [true, true], quiet: true, agent: [true, true, true, false], commit: true, unsaid: true });
   });
 
   it("says its words under a told-once event the lost-tells sweep reads", () => {

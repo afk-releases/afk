@@ -1,4 +1,5 @@
 import { parse as parseYaml } from "yaml";
+import type { SoakBuildCause } from "./domain/chrome-status";
 
 /**
  * `.afk/load.yaml`: a product's own load (AFK-5515, part 5 of AFK-5244's
@@ -47,7 +48,9 @@ import { parse as parseYaml } from "yaml";
  * under the cell agent the version brought: `afk-soak: build passed
  * limit=1073741824 peak=412`, its state as `proof`'s reads, the memory limit
  * of the agent it built under in bytes, and the agent's peak across the build
- * in MiB, each where the place knew it. The newest run's counts.
+ * in MiB, each where the place knew it. An `unrun` one may follow with
+ * `afk-soak: build-cause agent`, what kept it from a verdict (`staging`,
+ * `quiet`, `agent` or `commit`, `SoakBuildCause`). The newest run's counts.
  */
 
 export const LOAD_PATH = ".afk/load.yaml";
@@ -114,6 +117,8 @@ export interface LoadBuild {
   limitBytes: number | null;
   /** The agent's highest working set across the build, in MiB; null where the place didn't say. */
   peakMib: number | null;
+  /** What kept an `unrun` build from a verdict, from its `build-cause` line; null or absent where the place said none. */
+  cause?: SoakBuildCause | null;
 }
 
 /** What one load run reported: each figure null where its output printed no line of it. */
@@ -131,6 +136,7 @@ const REPORT = /^\s*afk-soak:\s*(load|memory|crashes|stalls)\s+(\d{1,9})\s*$/;
 const PROOF = /^\s*afk-soak:\s*proof\s+(passed|failed|running|unrun)(?:\s+([A-Z][A-Z0-9]{0,9}-\d{1,9}))?\s*$/;
 const PROOF_CAUSE = /^\s*afk-soak:\s*proof-cause\s+(spent|cap)\s*$/;
 const BUILD = /^\s*afk-soak:\s*build\s+(passed|failed|running|unrun)(?:\s+limit=(\d{1,15}))?(?:\s+peak=(\d{1,7}))?\s*$/;
+const BUILD_CAUSE = /^\s*afk-soak:\s*build-cause\s+(staging|quiet|agent|commit)\s*$/;
 const USD = String.raw`(\d{1,7}(?:\.\d{1,2})?)`;
 const PROOF_SPEND = new RegExp(String.raw`^\s*afk-soak:\s*proof-spend\s+(\d{4}-\d{2})\s+usd=${USD}\s+last72h=${USD}\s+proofs-usd=${USD}\s+proofs=(\d{1,6})\s+limit=${USD}\s*$`);
 
@@ -165,7 +171,9 @@ export function readLoadReport(output: string): LoadReport {
 function buildOf(output: string): LoadBuild | null {
   const b = output.split("\n").map((line) => BUILD.exec(line)).filter((m) => m !== null).at(-1);
   if (!b) return null;
-  return { state: b[1] as LoadProofState, limitBytes: b[2] ? Number(b[2]) : null, peakMib: b[3] ? Number(b[3]) : null };
+  const c = output.split("\n").map((line) => BUILD_CAUSE.exec(line)).filter((m) => m !== null).at(-1);
+  const cause = b[1] === "unrun" && c ? (c[1] as SoakBuildCause) : null;
+  return { state: b[1] as LoadProofState, limitBytes: b[2] ? Number(b[2]) : null, peakMib: b[3] ? Number(b[3]) : null, cause };
 }
 
 /** The last `proof-spend` line a run printed (AFK-11646), or null. */

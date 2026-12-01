@@ -263,7 +263,7 @@ describe("the place's own build of the candidate's release in its cell (AFK-1261
   it("holds while it runs, where it failed or the agent restarted across it, and where staging kept it from running", () => {
     expect(buildItem([built(1, "running")], "stg", GiB)).toMatchObject({ label: "build: the release build on stg is under way: its end to go", met: false });
     expect(buildItem([built(1, "failed")], "stg", GiB)).toMatchObject({ label: "build: the release build on stg failed, or its cell's agent restarted across it", met: false });
-    expect(buildItem([built(1, "unrun")], "stg", GiB)).toMatchObject({ label: expect.stringContaining("staging kept the release build on stg from running"), met: false });
+    expect(buildItem([built(1, "unrun")], "stg", GiB)).toMatchObject({ label: expect.stringContaining("the release build on stg reached no verdict"), met: false });
   });
 
   it("reads the newest run that reported one, past a run that printed none, against the train's agent the world reads", async () => {

@@ -12,7 +12,7 @@ import { runningVersion } from "./release-train";
 import { afkHome } from "./repo-path";
 import { log } from "./log";
 import { buildCommit, quietMs, soakBuildProduct, sourceArchive, sourceTree } from "./soak-build-source";
-import { afterTry, cleanBuildWhy, freshBuild, judgeTry, noCommitBuild, notYetUnder, peakAcross, podSeen, startedTooLate, type BuildEnd } from "./soak-build-verdict";
+import { afterTry, cleanBuildWhy, freshBuild, judgeTry, noCommitBuild, notYetUnder, peakAcross, podSeen, retryGapLeft, sameWait, startedTooLate, type BuildEnd, type Waiting } from "./soak-build-verdict";
 
 /**
  * A staging hub's build of its own release, under the cell agent the
@@ -203,17 +203,25 @@ async function buildOf(slug: string, commit: string, at: Date): Promise<SoakBuil
   return fresh;
 }
 
-/** A new try of a waiting build, or why it waits on: a busy board, no cell, an agent unsaid, or not yet the candidate's. */
-async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | string> {
-  if ((await world.busy()) > 0) return WAIT_QUIET;
+/** What a build waits on before it reads its cell: the gap after a try staging lost, or a busy board; null where it may go on. */
+async function boardWait(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<Waiting | null> {
+  const gap = retryGapLeft(build, at);
+  if (gap) return gap;
+  return (await world.busy()) > 0 ? { why: WAIT_QUIET, cause: "quiet" } : null;
+}
+
+/** A new try of a waiting build, or why it waits on: a gap, a busy board, no cell, an agent unsaid, or not yet the candidate's. */
+async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | Waiting> {
+  const board = await boardWait(world, build, at);
+  if (board) return board;
   const served = await world.cellOf(build.product);
-  if (!served) return `waiting for a cell to serve ${build.product}`;
+  if (!served) return { why: `waiting for a cell to serve ${build.product}`, cause: "staging" };
   const record = world.podOf(served.cellId)?.record ?? null;
   const pod = podSeen(record);
-  if (!pod) return "waiting for the cell's agent to say its pod";
+  if (!pod) return { why: "waiting for the cell's agent to say its pod", cause: "agent" };
   const under = notYetUnder(record!, await world.chartOf(served.cellId), at);
   if (under) return under;
-  return { ...build, state: "building", why: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod, limitBytes: record!.limitBytes, endLimitBytes: null, peakBytes: null };
+  return { ...build, state: "building", why: null, cause: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod, limitBytes: record!.limitBytes, endLimitBytes: null, peakBytes: null };
 }
 
 /**
@@ -236,8 +244,8 @@ export async function step(slug: string, commit: string, world: SoakBuildWorld =
   // A previous lifetime's try: asked again with `adopt`, so the agent joins the build it still runs, or answers lost.
   const adopt = build.state === "building";
   const started = adopt ? build : await startTry(world, build, at);
-  if (typeof started === "string") {
-    if (build.why !== started) await keep({ ...build, why: started });
+  if (!("state" in started)) {
+    if (!sameWait(build, started)) await keep({ ...build, ...started });
     return { state: "waiting" };
   }
   if (!adopt) {

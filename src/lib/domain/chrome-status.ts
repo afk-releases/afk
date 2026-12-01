@@ -1093,13 +1093,15 @@ export interface SoakBuild {
   product: string;
   commit: string;
   /**
-   * `waiting` for a quiet board, `building`, `passed`, `failed` where the
-   * build failed or the agent restarted across it, and `unrun` where staging
-   * itself kept it from running {@link SOAK_BUILD_TRIES} times.
+   * `waiting` to start a try, `building`, `passed`, `failed` where the build
+   * failed or the agent restarted across it, and `unrun` where it reached no
+   * verdict, for the reason {@link SoakBuild.cause} names.
    */
   state: "waiting" | "building" | "passed" | "failed" | "unrun";
   /** Why it failed or couldn't run, or what it waits on. */
   why: string | null;
+  /** What keeps it from a try, or kept it from a verdict, while it waits or once it stands unrun; null or absent on a fresh one, or one kept before it was said. */
+  cause?: SoakBuildCause | null;
   /** How many builds were started for the commit. */
   tries: number;
   /** When the board first read the commit's build as due. */
@@ -1116,7 +1118,30 @@ export interface SoakBuild {
   peakBytes: number | null;
 }
 
-/** How many tries staging's own faults may take before the build stands unrun. */
+/**
+ * What kept a staging hub's build of its own release from a verdict
+ * (AFK-12618):
+ * - `staging`: tries lost to staging itself, {@link SOAK_BUILD_TRIES} of
+ *   them (the agent's pod replaced, the hub restarting, BuildKit lost, the
+ *   cell's disk or reach), or no cell serving the build's product, or no
+ *   afk-cell chart named by the hub;
+ * - `quiet`: no try could start in time because the board never went quiet;
+ * - `agent`: no try could start in time because the cell's agent never said
+ *   its pod, never ran the afk-cell chart the candidate names, or never ran
+ *   long enough under it, which can be the candidate's own agent failing to
+ *   come up;
+ * - `commit`: the hub's image names no whole commit (`AFK_BUILD_COMMIT`).
+ */
+export type SoakBuildCause = "staging" | "quiet" | "agent" | "commit";
+export const SOAK_BUILD_CAUSES: readonly SoakBuildCause[] = ["staging", "quiet", "agent", "commit"];
+
+/**
+ * How many tries staging's own faults may take before the build stands
+ * unrun: three, since one lost try is chance (a node recycled, a restart
+ * under it), two in a row may be, and a third says staging needs mending.
+ * A try took about 4 minutes on the kind copy's arm64 cell, so three and
+ * their gaps fit well inside the 3 hours a build may wait to start.
+ */
 export const SOAK_BUILD_TRIES = 3;
 
 /**

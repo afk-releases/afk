@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
-import { building, doScript, holdForBuild, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY } from "../../scripts/soak-load-script.mjs";
+import { building, buildWaitMs, doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
 import { isCode } from "./close-live-check";
 import { soakVerify } from "../../e2e/stories";
 import { readLoadReport } from "./load-spec";
@@ -89,20 +89,50 @@ describe("afk's soak load (AFK-5517)", () => {
 
   it("prints the board's build of its own release with its agent's limit, which the soak reads back (AFK-12618)", () => {
     expect(reportLines(1, { build: { state: "passed", limitBytes: 1073741824, peakMib: 412 } })).toContain("afk-soak: build passed limit=1073741824 peak=412");
-    expect(readLoadReport(reportLines(1, { build: { state: "failed", limitBytes: 1073741824, peakMib: 1020 } }).join("\n")).build).toEqual({ state: "failed", limitBytes: 1073741824, peakMib: 1020 });
-    expect(readLoadReport(reportLines(1, { build: { state: "unrun", limitBytes: null, peakMib: null } }).join("\n")).build).toEqual({ state: "unrun", limitBytes: null, peakMib: null });
+    expect(readLoadReport(reportLines(1, { build: { state: "failed", limitBytes: 1073741824, peakMib: 1020, cause: "agent" } }).join("\n")).build).toEqual({ state: "failed", limitBytes: 1073741824, peakMib: 1020, cause: null });
+    expect(readLoadReport(reportLines(1, { build: { state: "unrun", limitBytes: null, peakMib: null } }).join("\n")).build).toEqual({ state: "unrun", limitBytes: null, peakMib: null, cause: null });
     expect(reportLines(1, { build: null }).some((l) => l.includes("build"))).toBe(false);
     expect(reportLines(1, { build: { state: "whatever", limitBytes: 1073741824, peakMib: 1 } }).some((l) => l.includes("build"))).toBe(false);
     expect(reportLines(1, { build: { state: "passed", limitBytes: -1, peakMib: 0.5 } })).toContain("afk-soak: build passed");
   });
 
-  it("holds its run while the board builds its release, or waits to, and only then (AFK-12618)", () => {
-    expect(building({ build: { state: "running", limitBytes: null, peakMib: null } })).toBe(true);
-    for (const state of ["passed", "failed", "unrun"]) expect(building({ build: { state, limitBytes: 1073741824, peakMib: 400 } })).toBe(false);
-    expect(building({ build: null })).toBe(false);
-    expect(building({})).toBe(false);
-    expect(() => holdForBuild({ version: "0123456789ab", build: { state: "running", limitBytes: null, peakMib: null } }, "https://stg.example.test")).toThrow("https://stg.example.test is building its release in its cell under the agent 0123456789ab brought, or waiting to, so this run loads nothing and counts nothing");
-    expect(() => holdForBuild({ version: "0123456789ab", build: { state: "passed", limitBytes: 1073741824, peakMib: 400 } }, "https://stg.example.test")).not.toThrow();
+  it("prints what kept an unrun build from a verdict on a line of its own, which the soak reads back (AFK-12618)", () => {
+    const lines = reportLines(1, { build: { state: "unrun", limitBytes: null, peakMib: null, cause: "agent" } });
+    expect({ tail: lines.slice(-2), build: readLoadReport(lines.join("\n")).build }).toEqual({ tail: ["afk-soak: build unrun", "afk-soak: build-cause agent"], build: { state: "unrun", limitBytes: null, peakMib: null, cause: "agent" } });
+    // A cause on a build that ran, or one it doesn't know, prints nothing.
+    expect([{ state: "failed", cause: "agent" }, { state: "unrun", cause: "whatever" }].map((build) => reportLines(1, { build }).some((l) => l.includes("build-cause")))).toEqual([false, false]);
+  });
+
+  it("reads the board's build as under way while it builds its release, or waits to, and only then (AFK-12618)", () => {
+    const states = [{ state: "running" }, { state: "passed" }, { state: "failed" }, { state: "unrun" }, null];
+    expect([...states.map((build) => building({ build })), building({})]).toEqual([true, false, false, false, false, false]);
+  });
+
+  describe("waits for the board's build before it files its work, within what its check's timeout leaves (AFK-12618)", () => {
+    const BASE = "https://stg.example.test";
+    /** The figures a board gives, building until `endsAt`, on a clock the sleeps move. */
+    const board = (endsAt: number) => {
+      let at = 0;
+      return {
+        now: () => at,
+        sleep: async (ms: number) => void (at += ms),
+        read: async () => ({ version: "0123456789ab", build: { state: at >= endsAt ? "passed" : "running", limitBytes: null, peakMib: null } }),
+      };
+    };
+
+    it("leaves two minutes at the defaults: the e2e check's 15 minutes, less the 12 the todos have and one around them", () => {
+      expect([buildWaitMs(720_000), buildWaitMs(900_000)]).toEqual([120_000, 0]);
+    });
+
+    it("goes on once a build that ends inside the bound has ended", async () => {
+      const b = board(100_000);
+      expect((await waitForBuild(b.read, BASE, { boundMs: 120_000, sleep: b.sleep, now: b.now })).build.state).toBe("passed");
+    });
+
+    it("files nothing and counts nothing where the build outlasts the bound", async () => {
+      const b = board(200_000);
+      await expect(waitForBuild(b.read, BASE, { boundMs: 120_000, sleep: b.sleep, now: b.now })).rejects.toThrow(`${BASE} was still building its release in its cell under the agent 0123456789ab brought, or waiting to, after 120s, all its check's timeout leaves this run to wait, so it loads nothing and counts nothing`);
+    });
   });
 
   it("prints why a proof couldn't run on a line of its own, which the soak reads back (AFK-10322)", () => {

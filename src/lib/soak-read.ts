@@ -4,7 +4,7 @@ import { getSetting } from "./store/bound/settings";
 import { listProducts } from "./store/bound/products";
 import { listPoolMembers } from "./store/bound/pools";
 import { spendTotals } from "./store/bound/spend";
-import { PROOF_SETTING, SOAK_BUILD_SETTING, type ProofCause, type ReleaseProof, type SoakBuild } from "./domain/chrome-status";
+import { PROOF_SETTING, SOAK_BUILD_CAUSES, SOAK_BUILD_SETTING, type ProofCause, type ReleaseProof, type SoakBuild, type SoakBuildCause } from "./domain/chrome-status";
 import type { ServerReading } from "./store/server-readings";
 import type { StallSpell } from "./domain/delivery-chains";
 import type { Sight } from "./sight";
@@ -141,6 +141,8 @@ export interface SoakFigureBuild {
   limitBytes: number | null;
   /** The agent's highest working set across the build, in MiB; null where it said none. */
   peakMib: number | null;
+  /** What kept an `unrun` build from a verdict; null on any other, or where the board kept none. */
+  cause: SoakBuildCause | null;
 }
 
 /** The kept build, where it is of this version: one waiting or building is running. Pure, for the suite. */
@@ -150,7 +152,12 @@ export function buildFigure(raw: string | null, version: string): SoakFigureBuil
   const state = SAID_BUILD.has(b.state) ? (b.state as SoakFigureBuild["state"]) : "running";
   const [start, end, peak] = [wholeBytes(b.limitBytes), wholeBytes(b.endLimitBytes), wholeBytes(b.peakBytes)];
   const limitBytes = start === null || end === null ? null : Math.max(start, end);
-  return { state, limitBytes, peakMib: peak === null ? null : Math.ceil(peak / 2 ** 20) };
+  return { state, limitBytes, peakMib: peak === null ? null : Math.ceil(peak / 2 ** 20), cause: unrunCause(state, b.cause) };
+}
+
+/** What kept an unrun build from a verdict, where the board kept a cause it knows; null on any other build. */
+function unrunCause(state: SoakFigureBuild["state"], cause: unknown): SoakBuildCause | null {
+  return state === "unrun" && SOAK_BUILD_CAUSES.includes(cause as SoakBuildCause) ? (cause as SoakBuildCause) : null;
 }
 
 /** The build states a figure says as they stand; any other is running. */

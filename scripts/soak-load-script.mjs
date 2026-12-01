@@ -100,13 +100,20 @@ export function reportLines(load, figures) {
 }
 
 const BUILD_STATES = ["passed", "failed", "running", "unrun"];
+/** What can keep the board's build from a verdict (`SoakBuildCause` in src/lib/domain/chrome-status.ts). */
+const BUILD_CAUSES = ["staging", "quiet", "agent", "commit"];
 
-/** The board's build of its own release in its cell (AFK-12618), with the agent's memory limit it built under in bytes and its peak in MiB, each where the board gave it. */
+/** The board's build of its own release in its cell (AFK-12618), with the agent's memory limit it built under in bytes and its peak in MiB, each where the board gave it, and an unrun one's cause on a line of its own. */
 function buildLines(build) {
   if (!build || !BUILD_STATES.includes(build.state)) return [];
   const limit = Number.isSafeInteger(build.limitBytes) && build.limitBytes > 0 ? ` limit=${build.limitBytes}` : "";
   const peak = isCount(build.peakMib) && build.peakMib > 0 ? ` peak=${build.peakMib}` : "";
-  return [`afk-soak: build ${build.state}${limit}${peak}`];
+  return [`afk-soak: build ${build.state}${limit}${peak}`, ...causeLines(build)];
+}
+
+/** An unrun build's cause, on a line of its own, where the board gave one it knows. */
+function causeLines(build) {
+  return build.state === "unrun" && BUILD_CAUSES.includes(build.cause) ? [`afk-soak: build-cause ${build.cause}`] : [];
 }
 
 /** Whether the board is building its own release, or waiting to, so a load run now would share its cell with it (AFK-12618). */
@@ -114,8 +121,31 @@ export function building(figures) {
   return figures?.build?.state === "running";
 }
 
-/** Stop a run while the board builds its own release, or waits to: it loads nothing and counts nothing (AFK-12618). */
-export function holdForBuild(figures, base) {
-  if (building(figures)) throw new Error(`${base} is building its release in its cell under the agent ${figures.version} brought, or waiting to, so this run loads nothing and counts nothing`);
+/** The `e2e` check's timeout in .afk/checks.yaml, which `.afk/load.yaml` runs the load as, so it bounds the whole run. */
+export const CHECK_MS = 15 * 60_000;
+/** Kept for filing and starting the todos and the last read, beside the run's own wait for them. */
+export const AROUND_MS = 60_000;
+
+/** How long a run may wait for the board's build to end: what the check's timeout leaves past the run's own wait for its todos and {@link AROUND_MS}; 2 minutes at the defaults. */
+export function buildWaitMs(waitMs, checkMs = CHECK_MS) {
+  return Math.max(0, checkMs - waitMs - AROUND_MS);
+}
+
+/**
+ * Wait while the board builds its own release, or waits to (AFK-12618), so
+ * the run loads the cell only once the build has it no more: reads the
+ * figures every `everyMs` until the build isn't running, and returns them.
+ * Past `boundMs` it throws, so the run loads nothing and counts nothing.
+ */
+export async function waitForBuild(read, base, { boundMs, sleep, now = Date.now, everyMs = 15_000 }) {
+  const until = now() + boundMs;
+  let figures = await read();
+  while (building(figures)) {
+    const left = until - now();
+    if (left <= 0) throw new Error(`${base} was still building its release in its cell under the agent ${figures.version} brought, or waiting to, after ${Math.round(boundMs / 1000)}s, all its check's timeout leaves this run to wait, so it loads nothing and counts nothing`);
+    await sleep(Math.min(everyMs, left));
+    figures = await read();
+  }
+  return figures;
 }
 

@@ -304,7 +304,7 @@ function buildHold(b: SoakBuildReport, where: string, trainLimit: number | null)
   const holds: [() => boolean, () => string][] = [
     [() => b.state === "failed", () => `the release build on ${where} failed, or its cell's agent restarted across it`],
     [() => b.state === "running", () => `the release build on ${where} is under way: its end to go`],
-    [() => b.state === "unrun", () => `staging kept the release build on ${where} from running, so nothing has proved the candidate's cell agent; the ops manager is told`],
+    [() => b.state === "unrun", () => `the release build on ${where} reached no verdict, so nothing has proved the candidate's cell agent; the ops manager is told why`],
     [() => b.limitBytes === null, () => `the release built on ${where}, but its agent's memory limit at the build's start and end is unsaid, so it isn't held to the train's`],
     [() => trainLimit === null, () => `the release built on ${where} under a ${mib(b.limitBytes!)} agent, but the agent in the cell the release train builds in hasn't said its limit to this hub in the last 30 minutes, so it can't be held to it`],
     [() => b.limitBytes! > trainLimit!, () => `the release built on ${where} under a ${mib(b.limitBytes!)} agent, more than the ${mib(trainLimit!)} the train's cell gives its agent, so it proves nothing at that limit`],

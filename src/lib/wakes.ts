@@ -23,7 +23,7 @@
  */
 import { type ByEyeCheck, type TodoRevive } from "./domain/activity";
 import { CARD_ANSWERS, COMMAND_ANSWERS, type DeferredQuestion } from "./domain/cards";
-import { type CheckRun, type Landing, type PlanVerification, type Verification, type RangeReview } from "./domain/chrome-status";
+import { type CheckRun, type Landing, type PlanVerification, type Verification, type RangeReview, type SoakBuildCause } from "./domain/chrome-status";
 import { type DeliveryLeadEvents, type EgressSuggestion, type StaleAsk, type RouteFlag, type RouteHold, type BrowserFlag, type HeldWake, type StallSpell } from "./domain/delivery-chains";
 import { type DemoSlide } from "./domain/demo-deck";
 import { type AmendmentOutcome } from "./domain/policy-amendments";
@@ -3105,14 +3105,25 @@ export function proofSpendNearLimitOpsTask(
  * release in its cell couldn't run (AFK-12618): staging's own faults kept it
  * from running every try, so `soak:build` holds the candidate, never fails it.
  */
-export function soakBuildUnrunOpsTask(target: string, version: string): PlatformText {
+export function soakBuildUnrunOpsTask(target: string, version: string, cause: SoakBuildCause | null): PlatformText {
   return platformText(
     [
-      `${target} couldn't build afk ${version.slice(0, 7)}'s release in its own cell: each try was lost to staging itself (the cell agent's pod replaced under it, the hub restarting, or the cell's disk or reach), so nothing has proved the release build under the cell agent this candidate brings, and soak:build holds it from the next step.`,
-      `Read why from GET /api/status/soak on ${target}, the soak-build lines in the log of ${target}, and staging's cell with read_cell. Mend staging, then redeliver the candidate to ${target} to build it again, or override soak:build for this version where the cell agent's change is already proved some other way.`,
+      `${target}'s build of afk ${version.slice(0, 7)}'s release in its own cell reached no verdict: ${UNRUN_WORDS[cause ?? "unsaid"]} So nothing has proved the release build under the cell agent this candidate brings, and soak:build holds it from the next step.`,
+      cause === "agent"
+        ? `This can be the candidate's own cell agent failing to come up, which is what soak:build is there to catch, so don't read it as staging's fault: read the agent in staging's cell with read_cell (its log, previous container included, and the restarts of its pod) before anything else. Where the candidate's agent is at fault, leave soak:build holding the candidate; where staging kept it from running, mend staging and redeliver the candidate to ${target}.`
+        : `Read the soak-build lines in the log of ${target}, which say each wait and try, and staging's cell with read_cell. Mend what kept it, then redeliver the candidate to ${target} to build it again, or override soak:build for this version where the cause is staging's own and the cell agent's change is already proved some other way.`,
     ].join("\n\n"),
   );
 }
+
+/** Why a staging build stands unrun, by its cause (AFK-12618), each a sentence. */
+const UNRUN_WORDS: Record<SoakBuildCause | "unsaid", string> = {
+  staging: `each try was lost to staging itself (the cell agent's pod replaced under it, the hub restarting, BuildKit lost, or the cell's disk or reach), or staging had no cell or chart to build with.`,
+  quiet: `no try could start in time, because the board never went quiet: a session was mid-turn at every look for 3 hours.`,
+  agent: `no try could start in time, because the cell's agent never said its pod, never ran the afk-cell chart this candidate names, or never ran long enough under it.`,
+  commit: `the hub's image names no whole commit (AFK_BUILD_COMMIT), which the cell's release build needs, so no try was asked.`,
+  unsaid: `the place didn't say why.`,
+};
 
 /**
  * The ops manager's words when a round on a staging place couldn't run

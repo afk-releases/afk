@@ -103,20 +103,22 @@ describe("the board's build of its own release at the running version (AFK-12618
   const GiB = 2 ** 30;
   const kept = (o: Record<string, unknown>) => JSON.stringify({ commit: "0123456789abcdef", state: "passed", why: null, tries: 1, startedAt: at(0), endedAt: at(9), pod: null, limitBytes: GiB, endLimitBytes: GiB, peakBytes: 400 * 2 ** 20 + 1, ...o });
 
-  it("reads a passed, failed or unrun build as it stands, a waiting or building one as running, with the agent's limit and peak", () => {
+  it("reads a passed, failed or unrun build as it stands, a waiting or building one as running, with the agent's limit and peak, and an unrun one's cause", () => {
     const builds: [string, string][] = [
       [kept({}), "0123456789ab"],
-      [kept({ state: "failed" }), "0123456"],
-      [kept({ state: "unrun" }), "0123456789ab"],
+      [kept({ state: "failed", cause: "agent" }), "0123456"],
+      [kept({ state: "unrun", cause: "agent" }), "0123456789ab"],
+      [kept({ state: "unrun", cause: "whatever" }), "0123456789ab"],
       [kept({ state: "waiting", limitBytes: null, endLimitBytes: null, peakBytes: null }), "0123456789ab"],
       [kept({ state: "building", endLimitBytes: null, peakBytes: null }), "0123456789ab"],
     ];
     expect(builds.map(([v, version]) => buildFigure(v, version))).toEqual([
-      { state: "passed", limitBytes: GiB, peakMib: 401 },
-      { state: "failed", limitBytes: GiB, peakMib: 401 },
-      { state: "unrun", limitBytes: GiB, peakMib: 401 },
-      { state: "running", limitBytes: null, peakMib: null },
-      { state: "running", limitBytes: null, peakMib: null },
+      { state: "passed", limitBytes: GiB, peakMib: 401, cause: null },
+      { state: "failed", limitBytes: GiB, peakMib: 401, cause: null },
+      { state: "unrun", limitBytes: GiB, peakMib: 401, cause: "agent" },
+      { state: "unrun", limitBytes: GiB, peakMib: 401, cause: null },
+      { state: "running", limitBytes: null, peakMib: null, cause: null },
+      { state: "running", limitBytes: null, peakMib: null, cause: null },
     ]);
   });
 

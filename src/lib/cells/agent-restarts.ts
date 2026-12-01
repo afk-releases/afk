@@ -52,7 +52,7 @@ const END = {
   finishedAt: ISO,
 } satisfies Fields<CellAgentEnd>;
 
-/** An agent's per-minute peaks (AFK-12618), each a minute's start and its bytes; anything else dropped. */
+/** An agent's per-minute peaks (AFK-12618), each a minute's start and its bytes; anything else dropped. The newest 200 at most: the agent says 180 (`OWN_MEMORY_MINUTES` in cell-agent/agent.mts), so a hello saying more is cut, with room for a later agent to keep a little more. */
 function peaksOf(v: unknown): { at: string; bytes: number }[] | undefined {
   if (!Array.isArray(v)) return undefined;
   return v
@@ -106,7 +106,7 @@ export function agentLimitOf(cellId: string, now = Date.now()): number | null {
   return k && now - k.at <= STALE_MS ? k.record.limitBytes : null;
 }
 
-const mib = (bytes: number) =>`${Math.round(bytes / 2 ** 20)} MiB`;
+const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
 const hhmm = (iso: string) => `${new Date(Date.parse(iso)).toISOString().slice(11, 16)} UTC`;
 
 const RUNBOOK =

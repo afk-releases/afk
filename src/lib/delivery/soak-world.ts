@@ -3,7 +3,6 @@ import { soakEventsOf } from "../store/bound/soak-events";
 import { resoaksOf } from "../store/bound/resoaks";
 import { readQualityTargets } from "../quality-targets";
 import { agentLimitOf } from "../cells/agent-restarts";
-import { getClient } from "../store/bound/clients";
 import type { SoakWorld } from "./soak";
 import { loadFileOf, restartRefusal, roundsFor } from "./soak-reads";
 
@@ -28,8 +27,9 @@ export const platformSoakWorld: SoakWorld = {
   probes: (productId) => listPlaceProbes(productId),
   resoaks: (productId, place, version) => resoaksOf(productId, place, version),
   trainAgentLimit: async (product) => {
-    // The cell serving the product's client, where the train builds its release (`cellServing` in cells/release.ts).
-    const cellId = (await getClient(product.clientId))?.cellId ?? null;
+    // The cell the train builds the product's release in, read as the train reads it.
+    const { cellServing } = await import("../cells/release");
+    const cellId = await cellServing(product);
     return cellId ? agentLimitOf(cellId) : null;
   },
 };

@@ -1,4 +1,4 @@
-import { SOAK_BUILD_TRIES, type SoakBuild, type SoakBuildPod } from "./domain/chrome-status";
+import { SOAK_BUILD_TRIES, type SoakBuild, type SoakBuildCause, type SoakBuildPod } from "./domain/chrome-status";
 import type { CellAgentPod } from "./cells/types";
 import { makeRules, redactText } from "./redaction";
 
@@ -20,8 +20,11 @@ export const STAGING_FAULT = /lost with its BuildKit|died under this build|no sp
 
 /** The record of a build that can't be asked, since the board's image names no whole commit: unrun, never the candidate's. */
 export function noCommitBuild(product: string, version: string, at = new Date()): SoakBuild {
-  return { ...freshBuild(product, version, at), state: "unrun", why: "this hub's image names no whole commit (AFK_BUILD_COMMIT), which the cell's release build needs", endedAt: at.toISOString() };
+  return { ...freshBuild(product, version, at), state: "unrun", why: "this hub's image names no whole commit (AFK_BUILD_COMMIT), which the cell's release build needs", cause: "commit", endedAt: at.toISOString() };
 }
+
+/** What a build waits on before a try can start, and whose that is. */
+export type Waiting = { why: string; cause: SoakBuildCause };
 
 const RULES = makeRules([]);
 /** A why cut to its first line, which names what failed, and its last three, where buildctl says why; anything afk's patterns take for a secret replaced. */
@@ -45,11 +48,11 @@ export function peakAcross(peaks: CellAgentPod["peaks"], from: string, to: strin
 }
 
 /** Why a try can't start under the cell's agent yet, or null where it may: the chart it runs, and how long it has run. Pure, for the suite. */
-export function notYetUnder(agent: CellAgentPod, chart: { running: string | null; named: string | null }, at: Date): string | null {
-  if (!chart.named) return "waiting for this hub to name an afk-cell chart, whose agent the build runs under";
-  if (chart.running !== chart.named) return `waiting for the cell's agent to run afk-cell ${chart.named}, the chart this release names (it runs ${chart.running ?? "a chart it hasn't said"})`;
+export function notYetUnder(agent: CellAgentPod, chart: { running: string | null; named: string | null }, at: Date): Waiting | null {
+  if (!chart.named) return { why: "waiting for this hub to name an afk-cell chart, whose agent the build runs under", cause: "staging" };
+  if (chart.running !== chart.named) return { why: `waiting for the cell's agent to run afk-cell ${chart.named}, the chart this release names (it runs ${chart.running ?? "a chart it hasn't said"})`, cause: "agent" };
   const ran = at.getTime() - Date.parse(agent.startedAt);
-  if (!(ran >= SETTLE_MS)) return `waiting for the cell's agent to have run ${SETTLE_MS / 60_000} minutes since its start at ${agent.startedAt}, so no upgrade under way ends the build`;
+  if (!(ran >= SETTLE_MS)) return { why: `waiting for the cell's agent to have run ${SETTLE_MS / 60_000} minutes since its start at ${agent.startedAt}, so no upgrade under way ends the build`, cause: "agent" };
   return null;
 }
 
@@ -101,18 +104,31 @@ function failureVerdict(lost: boolean, message: string): BuildVerdict {
 export function afterTry(build: SoakBuild, verdict: BuildVerdict, at: Date): SoakBuild {
   const endedAt = at.toISOString();
   if ("state" in verdict) return { ...build, state: verdict.state, why: verdict.why, endedAt };
-  if (build.tries >= SOAK_BUILD_TRIES) return { ...build, state: "unrun", why: `${build.tries} tries kept from running by staging itself, the last: ${verdict.again}`, endedAt };
-  return { ...build, state: "waiting", why: `built again: ${verdict.again}`, endedAt };
+  if (build.tries >= SOAK_BUILD_TRIES) return { ...build, state: "unrun", why: `${build.tries} tries kept from running by staging itself, the last: ${verdict.again}`, cause: "staging", endedAt };
+  return { ...build, state: "waiting", why: `built again: ${verdict.again}`, cause: "staging", endedAt };
 }
+
+/** The gap after a try staging lost, growing with each: 5 minutes after the first, 10 after the second, so a fault that mends itself in minutes isn't spent on at once, and three tries still fit well inside {@link START_BY_MS}. */
+export const RETRY_GAP_MS = 5 * 60_000;
+
+/** What a build waits on while its gap after a try staging lost runs, or null where a try may start. Pure, for the suite. */
+export function retryGapLeft(build: SoakBuild, at: Date): Waiting | null {
+  if (build.cause !== "staging" || !build.endedAt) return null;
+  const left = Date.parse(build.endedAt) + build.tries * RETRY_GAP_MS - at.getTime();
+  return left > 0 ? { why: build.why ?? "waiting after a try staging lost", cause: "staging" } : null;
+}
+
+/** Whether a waiting build already says this wait, so keeping it again would change nothing. */
+export const sameWait = (build: SoakBuild, w: Waiting) => build.why === w.why && build.cause === w.cause;
 
 /** A fresh build of a commit, waiting for a quiet board. */
 export function freshBuild(product: string, commit: string, at = new Date()): SoakBuild {
-  return { product, commit, state: "waiting", why: null, tries: 0, since: at.toISOString(), startedAt: null, endedAt: null, pod: null, limitBytes: null, endLimitBytes: null, peakBytes: null };
+  return { product, commit, state: "waiting", why: null, cause: null, tries: 0, since: at.toISOString(), startedAt: null, endedAt: null, pod: null, limitBytes: null, endLimitBytes: null, peakBytes: null };
 }
 
 /** A build that has waited past {@link START_BY_MS} to start a try, standing unrun; null where it may wait on. Pure, for the suite. */
 export function startedTooLate(build: SoakBuild, at: Date): SoakBuild | null {
   const from = Date.parse(build.endedAt ?? build.since);
   if (build.state !== "waiting" || !(at.getTime() - from > START_BY_MS)) return null;
-  return { ...build, state: "unrun", why: `no try could start within ${START_BY_MS / 3600_000} hours${build.why ? `: ${build.why}` : ""}`, endedAt: at.toISOString() };
+  return { ...build, state: "unrun", why: `no try could start within ${START_BY_MS / 3600_000} hours${build.why ? `: ${build.why}` : ""}`, cause: build.cause ?? "staging", endedAt: at.toISOString() };
 }

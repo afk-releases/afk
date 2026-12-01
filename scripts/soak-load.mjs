@@ -26,15 +26,18 @@
  *   `afk-soak: build`, its build of its own release in its cell, where it
  *   builds one (AFK-12618).
  *
- * Where the board is building that release, or waiting to, it files nothing
- * and exits 1, so the run counts nothing and the build has the cell alone.
+ * Where the board is building that release, or waiting to, it waits for the
+ * build's end before it files anything, as long as its check's timeout leaves
+ * room past its own wait for the todos (`buildWaitMs`); past that it files
+ * nothing and exits 1, so the run counts nothing and the build has the cell
+ * alone.
  *
  * It exits 1 where it couldn't file or start the work or read the board's
  * figures, so the run counts nothing. Plain Node, no install: the pod runs it
  * from a bare clone in the `e2e` check's image.
  */
 
-import { holdForBuild, landed, reportLines, todoBody } from "./soak-load-script.mjs";
+import { buildWaitMs, landed, reportLines, todoBody, waitForBuild } from "./soak-load-script.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,7 +54,7 @@ async function main(env = process.env) {
     return text ? JSON.parse(text) : {};
   };
   // Kept apart from the board's build of its own release (AFK-12618): a run beside it would load the cell the build is judged in.
-  holdForBuild(await api("/api/status/soak"), base);
+  await waitForBuild(() => api("/api/status/soak"), base, { boundMs: buildWaitMs(waitMs), sleep });
   const { products } = await api("/api/products");
   const product = products.find((p) => p.slug === slug);
   if (!product) throw new Error(`${base} has no product ${slug}`);

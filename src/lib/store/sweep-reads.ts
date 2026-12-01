@@ -59,6 +59,16 @@ const iso = (t: string | Date) => new Date(t).toISOString();
 /** The `settings` key a role's mark on a product is kept under: `sweep-read.mark.<role>.<product id>`, each role that sweeps keeping its own. */
 export const sweepMarkKey = (role: RoleJob, productId: string) => `sweep-read.mark.${role}.${productId}`;
 
+/** The `settings` key for when the tech lead's *Landings sweep* wake was last said on a product (AFK-10940). */
+export const landingsSweepKey = (productId: string) => `landings-sweep.said.${productId}`;
+
+/** A delivery that finished delivered to a target. */
+export interface SweepDeliveredRow {
+  id: string;
+  version: string;
+  deliveredAt: string;
+}
+
 export function makeSweepReads(db: PgDb) {
   return {
     /** A product's landings that landed after `since`, up to `until`, oldest first. */
@@ -156,6 +166,38 @@ export function makeSweepReads(db: PgDb) {
         deliveryVersion: r.delivery_version,
         deliveredAt: iso(r.delivered_at),
       }));
+    },
+
+    /** A product's deliveries to `target` that finished delivered after `since`, up to `until`, oldest first. */
+    async sweepDelivered(productId: string, target: string, since: string, until: string): Promise<SweepDeliveredRow[]> {
+      const rows = (await db
+        .prepare(
+          `SELECT id, version, finished_at FROM deliveries
+            WHERE product_id = ? AND target = ? AND state = 'delivered' AND finished_at > ? AND finished_at <= ?
+            ORDER BY finished_at, id`,
+        )
+        .all(productId, target, since, until)) as { id: string; version: string; finished_at: string }[];
+      return rows.map((r) => ({ id: r.id, version: r.version, deliveredAt: iso(r.finished_at) }));
+    },
+
+    /** The body and criteria of each of a product's todos named, by ref, as one text: what the Landings sweep's words read a lifted check by. */
+    async sweepTodoTexts(productId: string, refs: string[]): Promise<Map<string, string>> {
+      if (refs.length === 0) return new Map();
+      const rows = (await db
+        .prepare(`SELECT ref, body, acceptance FROM todos WHERE product_id = ? AND ref IN (SELECT json_array_elements_text(?::json))`)
+        .all(productId, JSON.stringify(refs))) as { ref: string; body: string | null; acceptance: string | null }[];
+      return new Map(rows.map((r) => [r.ref, `${r.body ?? ""}\n${r.acceptance ?? ""}`]));
+    },
+
+    /** When the Landings sweep wake was last said on a product, or null before any. Read past the cache, as the clock's own process writes it. */
+    async landingsSweepSaidAt(productId: string): Promise<string | null> {
+      const v = (await db.prepare("SELECT value FROM settings WHERE key = ?").pluck().get(landingsSweepKey(productId))) as string | undefined;
+      return v ?? null;
+    },
+
+    /** Stamp the Landings sweep wake as said on a product at `at`. A page shows no stamp, so the write nudges none. */
+    async stampLandingsSweep(productId: string, at: string): Promise<void> {
+      await prepareQuietly(db, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, { evicts: false }).run(landingsSweepKey(productId), at);
     },
 
     /** A role's mark on the product: the time its sweep's last read reached, or null before any. Read past the cache, as another process writes it. */

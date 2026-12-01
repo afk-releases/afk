@@ -25,6 +25,7 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "pass-schedule-sweep", load: async () => (await import("./pass-schedule-sweep")).passScheduleClock },
   { from: "place-next", load: async () => (await import("./place-next")).placeNextClock },
   { from: "by-eye-sweep", load: async () => (await import("./by-eye-sweep")).byEyeSweepClock },
+  { from: "landings-sweep", load: async () => (await import("./landings-sweep")).landingsSweepClock },
   { from: "transcript-review-sweep", load: async () => (await import("./transcript-review-sweep")).transcriptReviewClock },
   { from: "ops-reference-sweep", load: async () => (await import("./ops-reference-sweep")).opsReferenceClock },
   { from: "vuln-monitor-sweep", load: async () => (await import("./vuln-monitor-sweep")).vulnMonitorClock },

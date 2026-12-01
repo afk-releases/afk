@@ -36,6 +36,7 @@ export const ROLE_WORDS_EVENTS = [
   "hold_due",
   "hold_lapsed",
   "client_egress_written",
+  "landings_sweep",
 ] as const;
 
 export type RoleWordsEvent = (typeof ROLE_WORDS_EVENTS)[number];

@@ -4270,6 +4270,58 @@ export function byEyeSweepTask(environment: string, since: string | null, reache
   );
 }
 
+/** A lifted live check, as the Landings sweep's words name it (AFK-10940): `bootLog` where its text reads a boot's or a handover's lines in a log. */
+export interface LandingsSweepLift {
+  ref: string;
+  title: string;
+  target: string;
+  version: string;
+  deliveredAt: string;
+  bootLog: boolean;
+}
+
+/** What the Landings sweep's words say (AFK-10940): why it came, the bound, and what lies past it. */
+export interface LandingsSweepWords {
+  /** Each reason it came, a clause apiece. */
+  why: string[];
+  /** The tech lead's recorded sweep mark, or null before its first read. */
+  mark: string | null;
+  /** Where the lists start: the mark, or where none is kept, the last Landings sweep or a day back. */
+  since: string;
+  lifts: LandingsSweepLift[];
+  liftsMore: number;
+  hub: { version: string; deliveredAt: string }[];
+  hubMore: number;
+}
+
+const liftLine = (l: LandingsSweepLift) => `- ${l.ref} ${JSON.stringify(l.title)}, lifted by the delivery of ${l.version.slice(0, 12)} to ${l.target} at ${l.deliveredAt}`;
+const moreLine = (n: number, what: string) => (n > 0 ? [`- and ${n} more ${what}, which read_sweep lists`] : []);
+
+/**
+ * The tech lead's Landings sweep (AFK-10940, part 4 of AFK-10876's plan):
+ * the sweep in a wake of its own, at a delivery that lifted a live check's
+ * wait, at a `hub` delivery, and daily where none came. The lifted checks
+ * whose text reads a boot's or a handover's log lines come first (the tech
+ * lead's term, Decided 7), its bound is the recorded mark (Decided 8), and
+ * it carries no roll-up rule.
+ */
+export function landingsSweepTask(w: LandingsSweepWords): PlatformText {
+  const bound = w.mark
+    ? `Call read_sweep without since: it reads from your recorded mark, ${w.mark}, and moves the mark to where it reaches.`
+    : `You have no recorded mark yet, so call read_sweep with since ${w.since}: the mark is recorded where it reaches, and your next sweep reads on from there.`;
+  const first = w.lifts.filter((l) => l.bootLog);
+  const rest = w.lifts.filter((l) => !l.bootLog);
+  const lines = [
+    `This is your Landings sweep, a wake for the sweep alone: your question and message wakes no longer sweep. It came because ${w.why.join(", and ")}. ${bound} Work through what it lists as your sweep documents say, correcting each sentence a landing, a delivery or a closing made untrue.`,
+  ];
+  if (first.length > 0) lines.push("", "Read these lifted checks first, since each reads a boot's or a handover's lines in a log, and the next install takes those pods:", ...first.map(liftLine));
+  if (rest.length > 0 || w.liftsMore > 0) lines.push("", first.length > 0 ? "Then the other checks lifted since then:" : `The checks lifted since ${w.since}:`, ...rest.map(liftLine), ...moreLine(w.liftsMore, "lifted checks"));
+  if (w.lifts.length > 0) lines.push("", "Read first, too, any other lifted check you find reading a boot's or a handover's lines in a log.");
+  if (w.hub.length > 0) lines.push("", `The \`hub\` deliveries since ${w.since}:`, ...w.hub.map((d) => `- ${d.version.slice(0, 12)} at ${d.deliveredAt}`), ...moreLine(w.hubMore, "`hub` deliveries"));
+  lines.push("", "Close by naming what you corrected and what you filed.");
+  return platformText(lines.join("\n"));
+}
+
 /** A person pressed *Set it up* on a check's Inbox item (AFK-1953). */
 export function byEyeSetUpTask(check: ByEyeCheck): PlatformText {
   const steps = check.steps.map((s, i) => `${i + 1}. ${s}`).join(" ");

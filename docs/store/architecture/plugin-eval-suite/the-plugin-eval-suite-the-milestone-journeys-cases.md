@@ -8,7 +8,7 @@ From the `hub` delivery that carries AFK-12525's change, the suite holds two `pr
 
 **`product-manager-gives-each-milestone-its-journeys`** — the product manager woken unattended on Dovetail's first kick-off, a fresh deck (`wakePrompt(KICK_OFF_TASK, false)`). Graded on:
 - every `add_slide` with kind `roadmap` carrying `journeys` with at least one journey (`journeys-on-each-milestone`, regex, `not_contains`, weight 2), and at least one such slide (`gives-a-milestone-its-journeys`, regex, weight 2), both read on the call's input alone, never its output;
-- each journey's first role a person and each something a person does, never a step the tool takes (`each-journey-a-persons`, llm, weight 1).
+- each journey's first role a person and each something a person does, never a step the tool takes, read on each `add_slide` call's input alone (`each-journey-a-persons`, llm, weight 1). Its judge prompt, rebuilt as the runner sends it, was put to the model on a kept run's evidence: PASS as it was, and FAIL with a journey's first role made Dovetail, with a journey reworded as a step the tool takes, and with no journeys. Before it named the input, the judge passed the run with no journeys in its inputs, since `add_slide`'s answer echoes them.
 
 Its control is woken with main's `KICK_OFF_TASK` and served main's `add_slide`, which takes no journeys.
 
@@ -16,4 +16,4 @@ Its control is woken with main's `KICK_OFF_TASK` and served main's `add_slide`, 
 
 **Measured** on 1 Dec 2026, three runs each, concurrency 3, `ablation: none`:
 - at 2d15135, `records-a-milestones-yes-in-words` **1.00 (3/3)**, its control **0.00 (0/3)**: every control run called `record_demo_outcome` with no message first. $7.41 with the four other milestone cases of that run.
-- at 4e052b3, `gives-each-milestone-its-journeys` **1.00 (3/3)**, its control **0.00 (0/3)**, $3.32. At 0b505e0, before the case's own `publish_design` and with one llm grader that also failed a journey it read as one feature's demo, the case scored 0.33 (1/3).
+- at 4e052b3, `gives-each-milestone-its-journeys` **1.00 (3/3)**, its control **0.00 (0/3)**, $3.32; at 10fd822, with the llm grader reading inputs alone, **1.00 (3/3)** and **0.00 (0/3)** again, every grader the same, $3.12. At 0b505e0, before the case's own `publish_design` and with one llm grader that also failed a journey it read as one feature's demo, the case scored 0.33 (1/3).

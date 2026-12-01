@@ -204,8 +204,8 @@ fourth section, *Journeys added*, lists by ref and title, newest first, the
 journeys a person's yes to a milestone's slide added or rewrote: those from
 a slide on the product's newest deck, and any at or after the cut, since
 the yes that added them is itself an answer that moves the cut
-(`journeysAddedOnYes` in `store/journeys.ts`, read beside
-`currentDeckForProduct`). Each line carries its product, and the route's `sight:` cut
+(`journeysAddedOnYes` in `store/journeys.ts`, one statement that reads
+the newest deck inside it, beside `productManagerActivity`). Each line carries its product, and the route's `sight:` cut
 keeps it whole only where the reader sees that product; the rest of each
 section, and a line on no product the memo knows, is one `hiddenLine`
 count (AFK-3786). Both event reads are one statement

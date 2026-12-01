@@ -12,7 +12,7 @@ import { runningVersion } from "./release-train";
 import { afkHome } from "./repo-path";
 import { log } from "./log";
 import { buildCommit, quietMs, soakBuildProduct, sourceArchive, sourceTree } from "./soak-build-source";
-import { afterTry, cleanBuildWhy, freshBuild, judgeTry, noCommitBuild, notYetUnder, peakAcross, podSeen, retryGapLeft, sameWait, startedTooLate, type BuildEnd, type Waiting } from "./soak-build-verdict";
+import { afterTry, cleanBuildWhy, freshBuild, HELLO_WAIT_MS, judgeTry, noCommitBuild, notYetUnder, peakAcross, podSeen, retryGapLeft, sameWait, startedTooLate, unheardSince, type BuildEnd, type Waiting } from "./soak-build-verdict";
 
 /**
  * A staging hub's build of its own release, under the cell agent the
@@ -74,8 +74,6 @@ export { SOAK_BUILD_SETTING };
 const TICK_MS = 30_000;
 /** A release build's own bound (`cells/release.ts`), its turn on BuildKit included. */
 const BUILD_MS = 150 * 60_000;
-/** How long a try waits for the agent's first hello after its end, to read its pod and peaks: an agent says hello every 10 minutes. */
-export const HELLO_WAIT_MS = 12 * 60_000;
 /** The one platform staging's cell builds for: its nodes are Arm, and it emulates nothing. */
 export const SOAK_PLATFORMS = ["linux/arm64"];
 
@@ -203,11 +201,14 @@ async function buildOf(slug: string, commit: string, at: Date): Promise<SoakBuil
   return fresh;
 }
 
-/** The cell's agent a try would run under, or why it can't yet: no cell, an agent unsaid, or not yet the candidate's. */
+/** The cell's agent a try would run under, or why it can't yet: no cell, an agent unheard within {@link HELLO_WAIT_MS} or unsaid, or not yet the candidate's. */
 async function agentReady(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<{ record: CellAgentPod; pod: SoakBuildPod } | Waiting> {
   const served = await world.cellOf(build.product);
   if (!served) return { why: `waiting for a cell to serve ${build.product}`, cause: "staging" };
-  const record = world.podOf(served.cellId)?.record ?? null;
+  const heard = world.podOf(served.cellId);
+  const silent = unheardSince(heard, at);
+  if (silent) return silent;
+  const record = heard?.record ?? null;
   const pod = podSeen(record);
   if (!pod) return { why: "waiting for the cell's agent to say its pod", cause: "agent" };
   return notYetUnder(record!, await world.chartOf(served.cellId), at) ?? { record: record!, pod };

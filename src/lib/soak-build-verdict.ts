@@ -124,6 +124,15 @@ export function retryGapLeft(build: SoakBuild, at: Date): Waiting | null {
   return left > 0 ? { why: `waiting ${(build.tries * RETRY_GAP_MS) / 60_000} minutes after try ${build.tries}, which staging lost, before the next`, cause: "staging" } : null;
 }
 
+/** How long a try waits for the agent's first hello after its end, to read its pod and peaks: an agent says hello every 10 minutes. */
+export const HELLO_WAIT_MS = 12 * 60_000;
+
+/** Why a try can't start where the cell's agent was last heard past {@link HELLO_WAIT_MS} before `at`, as a pod that crashed before its hello leaves it; null where it was heard within it, or not at all. Pure, for the suite. */
+export function unheardSince(heard: { at: number } | null, at: Date): Waiting | null {
+  if (!heard || at.getTime() - heard.at <= HELLO_WAIT_MS) return null;
+  return { why: `waiting for the cell's agent to say hello again: last heard ${new Date(heard.at).toISOString()}, past the ${HELLO_WAIT_MS / 60_000} minutes it says hello within`, cause: "agent" };
+}
+
 /** Whether a waiting build already says this wait, so keeping it again would change nothing. */
 export const sameWait = (build: SoakBuild, w: Waiting) => build.why === w.why && build.cause === w.cause;
 

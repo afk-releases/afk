@@ -186,14 +186,14 @@ describe("the whole commit a build names (AFK-12618)", () => {
 describe("the board's build, step by step (AFK-12618)", () => {
   type Built = Awaited<ReturnType<SoakBuildWorld["build"]>>;
   const kept = async () => JSON.parse((await getSetting(SOAK_BUILD_SETTING)) ?? "null") as SoakBuild;
-  const world = (o: { busy?: number; pod?: () => CellAgentPod | null; chart?: { running: string | null; named: string | null }; build?: (args: Parameters<SoakBuildWorld["build"]>[1]) => Promise<Built> } = {}) => {
+  const world = (o: { busy?: number; heard?: number; pod?: () => CellAgentPod | null; chart?: { running: string | null; named: string | null }; build?: (args: Parameters<SoakBuildWorld["build"]>[1]) => Promise<Built> } = {}) => {
     const asked: Parameters<SoakBuildWorld["build"]>[1][] = [];
     // The agent says hello at every read here, so a try's end is always followed by one.
     const w: SoakBuildWorld = {
       cellOf: async () => ({ cellId: "cell-stg", clientId: "c-fixture" }),
       podOf: () => {
         const record = o.pod ? o.pod() : agent({ peaks: [{ at: new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString(), bytes: 400 * 2 ** 20 }] });
-        return record ? { record, at: Date.now() + 1 } : null;
+        return record ? { record, at: o.heard ?? Date.now() + 1 } : null;
       },
       chartOf: async () => o.chart ?? { running: "0.3.431", named: "0.3.431" },
       busy: async () => o.busy ?? 0,
@@ -236,14 +236,15 @@ describe("the board's build, step by step (AFK-12618)", () => {
 
   it("builds again where staging kept a try from running, and stands unrun once its tries are spent", async () => {
     const sha = commit();
-    const { w, asked } = world({ build: async () => ({ images: {}, chart: null, output: "", lost: "the hub restarted while it built" }) });
+    // Heard throughout, so each look reads the agent fresh.
+    const { w, asked } = world({ build: async () => ({ images: {}, chart: null, output: "", lost: "the hub restarted while it built" }), heard: Date.now() + 3_600_000 });
     // Each try 20 minutes after the last, past the growing gap after a lost one.
     for (let i = 1; i <= SOAK_BUILD_TRIES; i++) await (await step("fixture", sha, w, new Date(Date.now() + (i - 1) * 20 * 60_000))).settled;
     expect(asked).toHaveLength(SOAK_BUILD_TRIES);
     expect(await kept()).toMatchObject({ state: "unrun", tries: SOAK_BUILD_TRIES, why: expect.stringContaining("kept from running by staging itself") });
   });
 
-  it("stands unrun as the agent's where the agent never came up, however busy the board was at the last look, and as the board's only where the agent was ready", async () => {
+  it("stands unrun as the agent's where the agent never came up or went silent, however busy the board was at the last look, and as the board's only where the agent was ready", async () => {
     const late = new Date(Date.now() + START_BY_MS + 60_000);
     const stood = async (o: Parameters<typeof world>[0]) => {
       const sha = commit();
@@ -252,7 +253,10 @@ describe("the board's build, step by step (AFK-12618)", () => {
       return (await kept()).cause;
     };
     const notUp = { running: "0.3.430", named: "0.3.431" };
-    expect([await stood({ chart: notUp }), await stood({ chart: notUp, busy: 2 }), await stood({ busy: 2 })]).toEqual(["agent", "agent", "quiet"]);
+    // An agent last heard 13 minutes ago, past the 12 it says hello within, as a pod that crashed before its hello leaves it.
+    const silent = Date.now() - 13 * 60_000;
+    const causes = [await stood({ chart: notUp }), await stood({ chart: notUp, busy: 2 }), await stood({ heard: silent, busy: 2 }), await stood({ heard: silent }), await stood({ busy: 2 })];
+    expect(causes).toEqual(["agent", "agent", "agent", "agent", "quiet"]);
   });
 
   it("holds the gap after a lost try through a wait for the agent inside it, and tries again only once the gap has run", async () => {

@@ -217,8 +217,10 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
   epic's own row, as before. It records what it placed, what waits, and
   what it applied (`place_nexts.applied`). *Redirect*, on the shared
   `RedirectSheet`, tells the product manager to edit the Roadmap with
-  `edit_doc` and prepare the list again, changing a milestone only where the
-  person's words change it; a person's Redirect never waits for money.
+  `edit_doc` and prepare the list again; from the `hub` delivery that
+  carries AFK-12526's change it changes a milestone only where the person's
+  words change it and redraws nothing, where until then it also redraws the
+  Roadmap. A person's Redirect never waits for money.
 - **A kick-off wins.** From the `hub` delivery that carries AFK-12526's
   change, a kick-off's end (`reachEnd` in `sitting.ts`) withdraws an open
   *What to place next* on its product (`withdrawForKickOff`) and asks a

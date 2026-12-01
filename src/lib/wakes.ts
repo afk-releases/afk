@@ -3127,6 +3127,20 @@ const UNRUN_WORDS: Record<SoakBuildCause | "unsaid", string> = {
   unsaid: `the place didn't say why.`,
 };
 
+/** Bytes as whole MiB, or "unsaid" where null. */
+const mibOrUnsaid = (bytes: number | null) => (bytes === null ? "unsaid" : `${Math.round(bytes / 2 ** 20)} MiB`);
+
+/** The ops manager's words when `soak:build` alone has held a candidate from a step for 30 minutes (AFK-12646, `delivery/soak-build-alone.ts`). */
+export function soakBuildAloneOpsTask(c: { target: string; place: string; version: string; since: string; line: string; limitBytes: number | null; trainLimit: number | null; peakMib: number | null }): PlatformText {
+  return platformText(
+    [
+      `soak:build alone has kept afk ${c.version.slice(0, 7)} on ${c.place} from ${c.target} since ${c.since.slice(0, 16).replace("T", " ")} UTC: every other line of ${c.target}'s evidence reads met. Its line: ${c.line}`,
+      `The building agent's memory limit: ${mibOrUnsaid(c.limitBytes)}. The limit of the agent in the cell the release train builds in: ${mibOrUnsaid(c.trainLimit)}. The building agent's peak: ${c.peakMib === null ? "unsaid" : `${c.peakMib} MiB`}.`,
+      `Where the build failed or came near the train's limit, the candidate's cell agent may kill a release build in production, so leave soak:build holding it, read ${c.place}'s soak-build lines in its log and the agent in its cell with read_cell, and file what is wrong. Where the fault is in the reading itself (a limit unsaid, or the train's cell unheard), mend that; a person may override soak:build for this version only where the agent's change is proved some other way. You are told of each candidate and step once.`,
+    ].join("\n\n"),
+  );
+}
+
 /**
  * The ops manager's words when a round on a staging place couldn't run
  * (AFK-5510): one journey's attempts were lost three times in a round, so

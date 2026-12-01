@@ -175,6 +175,7 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   heldPromotionTask: { seats: ["ops"] },
   stuckPromotionTask: { seats: ["ops"] },
   soakBuildUnrunOpsTask: { seats: ["ops"] },
+  soakBuildAloneOpsTask: { seats: ["ops"] },
   stalledCandidateTask: { seats: ["ops"] },
   restageStoppedTask: { seats: ["ops"] },
   installFailedTask: { seats: ["ops"] },

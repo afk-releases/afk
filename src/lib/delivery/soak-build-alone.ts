@@ -2,10 +2,10 @@ import type { EvidenceItem } from "../domain/declared-tools";
 import type { Product } from "../domain/products";
 import type { OpsSchedule } from "../ops-schedule-types";
 import { opsHeard, tellOpsManager, type OpsTell } from "../ops-tell";
-import { platformText, type PlatformText } from "../platform-text";
 import { getSetting, setSetting } from "../store/bound/settings";
 import type { SoakBuildReport } from "../store/soak-events";
 import { withStamp } from "../told-stamp";
+import { soakBuildAloneOpsTask } from "../wakes";
 import { log } from "../log";
 
 /**
@@ -120,15 +120,13 @@ async function tellOnce(product: Product, words: BuildAloneWords, tell: OpsTell)
   await tell(
     product.id,
     { key: `soak-build-alone:${words.target}`, label: "soak:build holds a candidate" },
-    async () => ({ message: buildAloneOpsTask(words), event: withStamp("soak_build_alone", { target: words.target, place: words.place, version: words.version }, { kind: "setting", key: told, value: words.version }) }),
+    async () => ({ message: soakBuildAloneOpsTask(words), event: withStamp("soak_build_alone", { target: words.target, place: words.place, version: words.version }, { kind: "setting", key: told, value: words.version }) }),
     async (r) => {
       if (!opsHeard(r)) await setSetting(told, before ?? "");
     },
   );
   log.info("soak", `${product.slug}'s ops manager told that soak:build alone has held afk ${words.version.slice(0, 7)} from ${words.target} since ${words.since}`);
 }
-
-const mib = (bytes: number | null) => (bytes === null ? "unsaid" : `${Math.round(bytes / 2 ** 20)} MiB`);
 
 /** What the ops manager is told: the step, when `soak:build` was first read alone, its line, both limits in bytes and the peak in MiB, each null where unsaid. */
 export interface BuildAloneWords extends BuildStep {
@@ -137,17 +135,6 @@ export interface BuildAloneWords extends BuildStep {
   limitBytes: number | null;
   trainLimit: number | null;
   peakMib: number | null;
-}
-
-/** The ops manager's words when `soak:build` alone has held a candidate from a step for {@link ALONE_MS}. */
-export function buildAloneOpsTask(c: BuildAloneWords): PlatformText {
-  return platformText(
-    [
-      `soak:build alone has kept afk ${c.version.slice(0, 7)} on ${c.place} from ${c.target} since ${c.since.slice(0, 16).replace("T", " ")} UTC: every other line of ${c.target}'s evidence reads met. Its line: ${c.line}`,
-      `The building agent's memory limit: ${mib(c.limitBytes)}. The limit of the agent in the cell the release train builds in: ${mib(c.trainLimit)}. The building agent's peak: ${c.peakMib === null ? "unsaid" : `${c.peakMib} MiB`}.`,
-      `Where the build failed or came near the train's limit, the candidate's cell agent may kill a release build in production, so leave soak:build holding it, read ${c.place}'s soak-build lines in its log and the agent in its cell with read_cell, and file what is wrong. Where the fault is in the reading itself (a limit unsaid, or the train's cell unheard), mend that; a person may override soak:build for this version only where the agent's change is proved some other way. You are told of each candidate and step once.`,
-    ].join("\n\n"),
-  );
 }
 
 /** The world the promote sweep reads it in: the accepted Ops policy, the chains and their candidates, the step judged as afk's promotion judges it, and the soak's own reads. */

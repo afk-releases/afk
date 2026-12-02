@@ -79,24 +79,38 @@ describe("a Kiro session's jobs (AFK-10255)", () => {
   });
 
   it.runIf(existsSync("/proc/self/stat"))("reads a real job that a shell call backgrounds as KAS runs one, until it exits", async () => {
-    const jobs = new KiroJobs({ root: process.pid });
+    // The suite runs other files beside this one, in this container, and any detached process one starts while
+    // the call is open would read as a job (AFK-12746). So the reader sees the real `/proc`, kept to this
+    // worker's own row and the process groups this case starts as the session's.
+    const ours = new Set<number>();
+    const read = () => readProcs()?.filter((r) => r.pid === process.pid || ours.has(r.pgid)) ?? null;
+    // `/proc`'s start times are the kernel's real clock, so the windows are too: a moved `Date.now` would put the job outside every call.
+    const jobs = new KiroJobs({ root: process.pid, now: () => performance.timeOrigin + performance.now(), read });
     jobs.observe({ type: "assistant", message: { content: [{ type: "tool_use", id: "run_command_real", name: "Bash", input: { command: "sleep 30 > /dev/null 2>&1 &", description: "Sleep in the background" } }] } });
     // KAS's `bash -c`, in a process group of its own, returning once its output closes.
-    const shell = spawn("bash", ["-c", "sleep 30 > /dev/null 2>&1 & echo $!"], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
-    let out = "";
-    shell.stdout.on("data", (d) => (out += d));
-    await new Promise((resolve) => shell.on("close", resolve));
-    const sleeper = Number(out.trim());
-    onTestFinished(() => {
-      try {
-        process.kill(sleeper, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    });
+    const background = async () => {
+      const shell = spawn("bash", ["-c", "sleep 30 > /dev/null 2>&1 & echo $!"], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+      let out = "";
+      shell.stdout.on("data", (d) => (out += d));
+      await new Promise((resolve) => shell.on("close", resolve));
+      const sleeper = Number(out.trim());
+      onTestFinished(() => {
+        try {
+          process.kill(sleeper, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      });
+      return { shell, sleeper };
+    };
+    const { shell, sleeper } = await background();
+    ours.add(shell.pid!);
+    // Another file's detached process, started while the call is open: the race the filtered read closes.
+    await background();
     jobs.observe({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run_command_real", content: [] }] } });
     // A foreground call still running is beneath the reader, so it is no job.
     const foreground = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    ours.add(foreground.pid!);
     onTestFinished(() => void foreground.kill("SIGKILL"));
     const running = jobs.poll();
     expect(running.changed).toEqual({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: `kiro-job-${shell.pid}`, task_type: "local_bash", description: "Sleep in the background" }] });

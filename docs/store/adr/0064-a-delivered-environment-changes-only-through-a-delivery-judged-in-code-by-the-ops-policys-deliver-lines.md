@@ -12,3 +12,4 @@ This page is the index. The ADR lives in the parts below, in `adr/0064/`, each s
 - [Amendment of 10 Nov: a seventh kind, vercel](0064/amendment-of-10-nov-a-seventh-kind-vercel.md): AFK-6274.
 - [Amendments of 23 Nov: afk delivers lines naming it, and the gates and holds it reads](0064/amendments-of-23-nov-afk-delivers-lines-naming-it-and-the-gates-and-holds-it-reads.md): AFK-9440, AFK-9442, AFK-9593.
 - [Amendment of 29 Nov: a chain step's rollback floors](0064/amendment-of-29-nov-a-chain-steps-rollback-floors.md): AFK-11123.
+- [Amendment of 2 Dec: an eighth kind, registry, and the published gate](0064/amendment-of-2-dec-an-eighth-kind-registry-and-the-published-gate.md): AFK-12419, holding from the `hub` delivery that carries AFK-12419's change.

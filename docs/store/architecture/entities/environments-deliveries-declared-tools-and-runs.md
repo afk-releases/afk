@@ -55,7 +55,7 @@ registry, a config store, a migrations command), `terraform` (a Terraform
 Cloud workspace), `terraform-job`, `helm`, `app-store`, `publish` or `vercel`
 (a Vercel project's environment, production or a custom one, which a delivery
 uploads the version's files to and Vercel builds, AFK-6274, ADR 0064's
-amendment of 10 Nov), with credentials as references. Only the user's yes on a
+amendment of 10 Nov), and, from the `hub` delivery that carries AFK-12419's change, `registry` (an outside OCI registry a released version of afk is copied to, signed and by digest, ADR 0064's amendment of 2 Dec), with credentials as references. Only the user's yes on a
 card writes one.
 
 **What a `vercel` target reaches with the integration's token**, as AFK-6277's

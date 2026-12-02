@@ -160,6 +160,7 @@ installation, are left out.
 ## adr/0064
 
 - [Amendment of 10 Nov: a seventh kind, vercel](adr/0064/amendment-of-10-nov-a-seventh-kind-vercel.md)
+- [Amendment of 2 Dec: an eighth kind, registry, and the published gate](adr/0064/amendment-of-2-dec-an-eighth-kind-registry-and-the-published-gate.md)
 - [Amendment of 29 Nov: a chain step's rollback floors](adr/0064/amendment-of-29-nov-a-chain-steps-rollback-floors.md)
 - [Amendments of 17–18 Oct: change sets, chain constraints, build secrets and platforms](adr/0064/amendments-of-17-18-oct-change-sets-chain-constraints-build-secrets-and-platforms.md)
 - [Amendments of 23 Nov: afk delivers lines naming it, and the gates and holds it reads](adr/0064/amendments-of-23-nov-afk-delivers-lines-naming-it-and-the-gates-and-holds-it-reads.md)

@@ -436,32 +436,29 @@ describe("a change Verify's quoted rules", () => {
     const lines = verifyRulesBlock([policy(PROSE), policy(DOC, "UX standard")], "afk", null);
     const ruleless = new Set([PROSE, DOC].flatMap((d) => [...policyShape(d)!.core, ...policyShape(d)!.parts]).filter((s) => s.rules.length === 0).map((s) => `## ${s.heading}`));
     expect([...ruleless]).toEqual(["## Test shape"]);
+    // Each kind of line, by where it may stand: outside the fence, or inside it.
+    const OUTSIDE: [string, RegExp][] = [
+      ["lead", /^- The rules this change meets/],
+      ["policy", /^- .+ \(doc_id: [^)]+\), in its owner's words/],
+      ["read whole", /^ {2}Only each section's heading and record line/],
+    ];
+    const INSIDE: [string, RegExp][] = [
+      ["record", /^Record: /],
+      ["rule", /^#{3,} /],
+      ["statement", /^ {0,3}>/],
+      ["unstated", new RegExp(`^${NO_STATEMENT.replace(/[.()]/g, "\\$&")}$`)],
+      ["blank", /^$/],
+    ];
+    const kindIn = (table: [string, RegExp][], line: string, where: string) => table.find(([, re]) => re.test(line))?.[0] ?? `${where}: ${line}`;
     let fence: string | null = null;
-    let inRuleless = false;
+    let section = "";
     const kinds = lines.flatMap((block) => block.split("\n")).map((line) => {
-      if (fence === null) {
-        if (line.startsWith("- The rules this change meets")) return "lead";
-        if (/^- .+ \(doc_id: [^)]+\), in its owner's words/.test(line)) return "policy";
-        if (line.startsWith("  Only each section's heading and record line")) return "read whole";
-        if (!/^`{3,}markdown$/.test(line)) return `outside: ${line}`;
-        fence = line.replace("markdown", "");
-        return "fence";
-      }
-      if (line === fence) {
-        fence = null;
-        return "fence";
-      }
-      if (/^## /.test(line)) {
-        inRuleless = ruleless.has(line);
-        return "section";
-      }
-      if (inRuleless) return "a section with no rule";
-      if (/^Record: /.test(line)) return "record";
-      if (/^#{3,} /.test(line)) return "rule";
-      if (/^ {0,3}>/.test(line)) return "statement";
-      if (line === NO_STATEMENT) return "unstated";
-      if (line === "") return "blank";
-      return `inside: ${line}`;
+      if (fence === null && /^`{3,}markdown$/.test(line)) fence = line.replace("markdown", "");
+      else if (fence === null) return kindIn(OUTSIDE, line, "outside");
+      else if (line === fence) fence = null;
+      else if (line.startsWith("## ")) section = line;
+      else return ruleless.has(section) ? "a section with no rule" : kindIn(INSIDE, line, "inside");
+      return line.startsWith("## ") ? "section" : "fence";
     });
     expect(kinds.filter((k) => k.startsWith("outside:") || k.startsWith("inside:"))).toEqual([]);
     expect(new Set(kinds)).toEqual(new Set(["lead", "policy", "read whole", "fence", "section", "record", "rule", "statement", "unstated", "blank", "a section with no rule"]));

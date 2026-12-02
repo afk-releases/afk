@@ -204,17 +204,13 @@ describe("read_rule_use", () => {
   });
 
   /* AFK-9071: the description names the statement fields and tells the pass to trim each long statement. */
-  it("tells the pass to trim each statement in longStatements to one sentence, the rest into the rule's body", () => {
+  it("tells the pass to trim each statement in longStatements to one sentence, the rest into the rule's body, and to move a requirement out of a section's prose", () => {
     const [tool] = ruleUseTools("any");
     expect(tool.description).toContain("`longStatements`: every rule whose statement holds more than one sentence");
     expect(tool.description).toContain("`statementLength`");
     expect(tool.description).toContain("`sentences`");
     expect(tool.description).toContain("each statement in `longStatements` is trimmed to one sentence of what the rule requires, the rest moved into the rule's body");
-  });
-
-  /* AFK-12682 */
-  it("names the prose figures and tells the pass to move a requirement out of a section's prose", () => {
-    const [tool] = ruleUseTools("any");
+    // AFK-12682: the prose figures, the rule-less sections, and a requirement moved out of a section's prose.
     expect(tool.description).toContain("`proseLength`");
     expect(tool.description).toContain("`proseGrew`");
     expect(tool.description).toContain("`ruleless`: every section with no rule heading, which a Verify is quoted whole");

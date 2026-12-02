@@ -155,7 +155,7 @@ export function ruleUse(policy: PolicyDoc, since: string, findings: CitingFindin
   const lines = policy.content.split("\n");
   const thenLengths = then ? lengthsOf(then.content) : null;
   const thenStatements = then ? statementLengthsOf(then.content) : null;
-  const thenProse = then ? proseLengthsOf(then.content) : null;
+  const proseOf = proseFigures(then);
   const stated = (u: HeadingUse, text: string) => {
     const statement = statementIn({ heading: u.heading, key: headingKey(u.heading), line: 0, text });
     if (statement === null) return u;
@@ -180,9 +180,7 @@ export function ruleUse(policy: PolicyDoc, since: string, findings: CitingFindin
         return stated(sized(useOf(h), text), text);
       });
     const text = lines.slice(heading.line, Number.isFinite(end) ? end : lines.length).join("\n").trimEnd();
-    const prose = proseLength(text);
-    const proseGrew = thenProse ? prose - (thenProse.get(headingKey(heading.text)) ?? 0) : null;
-    return { ...sized(useOf(heading), text), ...(part ? { part } : {}), proseLength: prose, proseGrew, rules };
+    return { ...sized(useOf(heading), text), ...(part ? { part } : {}), ...proseOf(heading.text, text), rules };
   });
   // The rules a pass decides on: a section's rules, or the section itself where it holds none.
   const uncited = out.flatMap((s) => (s.rules.length ? s.rules : [s])).filter((u) => u.cited === 0).map((u) => u.heading);
@@ -209,6 +207,15 @@ function lengthsOf(content: string): Map<string, number> {
   }
   for (const r of rulesOf(content)) if (!out.has(r.key)) out.set(r.key, r.text.length);
   return out;
+}
+
+/** A section's prose figures (AFK-12682): its prose now, and what it gained since the policy as it stood then, from none where then it had no such section. */
+function proseFigures(then: PolicyThen | null): (heading: string, text: string) => { proseLength: number; proseGrew: number | null } {
+  const was = then ? proseLengthsOf(then.content) : null;
+  return (heading, text) => {
+    const now = proseLength(text);
+    return { proseLength: now, proseGrew: was ? now - (was.get(headingKey(heading)) ?? 0) : null };
+  };
 }
 
 /** The length of each `##` section's prose in a policy's text, by `headingKey`, as `proseLength` reads it. */

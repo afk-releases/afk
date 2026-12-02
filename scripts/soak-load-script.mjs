@@ -121,14 +121,14 @@ export function building(figures) {
   return figures?.build?.state === "running";
 }
 
-/** The `e2e` check's timeout in .afk/checks.yaml, which `.afk/load.yaml` runs the load as, so it bounds the whole run. */
-export const CHECK_MS = 15 * 60_000;
+/** The `timeout:` of `.afk/load.yaml`, which bounds the whole run in place of its check's (AFK-12647). */
+export const TIMEOUT_MS = 45 * 60_000;
 /** Kept for filing and starting the todos and the last read, beside the run's own wait for them. */
 export const AROUND_MS = 60_000;
 
-/** How long a run may wait for the board's build to end: what the check's timeout leaves past the run's own wait for its todos and {@link AROUND_MS}; 2 minutes at the defaults. */
-export function buildWaitMs(waitMs, checkMs = CHECK_MS) {
-  return Math.max(0, checkMs - waitMs - AROUND_MS);
+/** How long a run may wait for the board's build to end: what the load's timeout leaves past the run's own wait for its todos and {@link AROUND_MS}; 32 minutes at the defaults. */
+export function buildWaitMs(waitMs, timeoutMs = TIMEOUT_MS) {
+  return Math.max(0, timeoutMs - waitMs - AROUND_MS);
 }
 
 /**
@@ -142,7 +142,7 @@ export async function waitForBuild(read, base, { boundMs, sleep, now = Date.now,
   let figures = await read();
   while (building(figures)) {
     const left = until - now();
-    if (left <= 0) throw new Error(`${base} was still building its release in its cell under the agent ${figures.version} brought, or waiting to, after ${Math.round(boundMs / 1000)}s, all its check's timeout leaves this run to wait, so it loads nothing and counts nothing`);
+    if (left <= 0) throw new Error(`${base} was still building its release in its cell under the agent ${figures.version} brought, or waiting to, after ${Math.round(boundMs / 1000)}s, all the load's own timeout: (TIMEOUT_MS) leaves this run to wait, so it loads nothing and counts nothing`);
     await sleep(Math.min(everyMs, left));
     figures = await read();
   }

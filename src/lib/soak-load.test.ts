@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
-import { building, buildWaitMs, doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
+import { building, buildWaitMs, doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, TIMEOUT_MS, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
 import { isCode } from "./close-live-check";
 import { soakVerify } from "../../e2e/stories";
-import { readLoadReport } from "./load-spec";
+import { LOAD_PATH, parseLoad, readLoadReport } from "./load-spec";
 import { verifyTask } from "./wakes";
 
 /**
@@ -108,7 +108,7 @@ describe("afk's soak load (AFK-5517)", () => {
     expect([...states.map((build) => building({ build })), building({})]).toEqual([true, false, false, false, false, false]);
   });
 
-  describe("waits for the board's build before it files its work, within what its check's timeout leaves (AFK-12618)", () => {
+  describe("waits for the board's build before it files its work, within what the load's own timeout leaves (AFK-12618)", () => {
     const BASE = "https://stg.example.test";
     /** The figures a board gives, building until `endsAt`, on a clock the sleeps move. */
     const board = (endsAt: number) => {
@@ -120,8 +120,12 @@ describe("afk's soak load (AFK-5517)", () => {
       };
     };
 
-    it("leaves two minutes at the defaults: the e2e check's 15 minutes, less the 12 the todos have and one around them", () => {
-      expect([buildWaitMs(720_000), buildWaitMs(900_000)]).toEqual([120_000, 0]);
+    it("leaves 32 minutes at the defaults: the load's 45 minutes, less the 12 the todos have and one around them", () => {
+      expect([buildWaitMs(720_000), buildWaitMs(2_700_000)]).toEqual([1_920_000, 0]);
+    });
+
+    it("bounds the run by the timeout .afk/load.yaml declares", () => {
+      expect(parseLoad(readFileSync(path.join(__dirname, "../..", LOAD_PATH), "utf8")).timeoutMs).toBe(TIMEOUT_MS);
     });
 
     it("goes on once a build that ends inside the bound has ended", async () => {
@@ -131,7 +135,7 @@ describe("afk's soak load (AFK-5517)", () => {
 
     it("files nothing and counts nothing where the build outlasts the bound", async () => {
       const b = board(200_000);
-      await expect(waitForBuild(b.read, BASE, { boundMs: 120_000, sleep: b.sleep, now: b.now })).rejects.toThrow(`${BASE} was still building its release in its cell under the agent 0123456789ab brought, or waiting to, after 120s, all its check's timeout leaves this run to wait, so it loads nothing and counts nothing`);
+      await expect(waitForBuild(b.read, BASE, { boundMs: 120_000, sleep: b.sleep, now: b.now })).rejects.toThrow(`${BASE} was still building its release in its cell under the agent 0123456789ab brought, or waiting to, after 120s, all the load's own timeout: (TIMEOUT_MS) leaves this run to wait, so it loads nothing and counts nothing`);
     });
   });
 

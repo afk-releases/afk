@@ -5,6 +5,11 @@
 # note on Fixture's repo, and prints how many landed and the board's own
 # memory, crashes and long stalls (GET /api/status/soak). Plain Node: the
 # e2e check's image runs it from a bare clone, with no install.
+# `timeout:` bounds the load's pod alone, in place of the e2e check's 15m
+# (AFK-12647): 12 minutes for its todos, one around them, and up to 32 for
+# the board's own release build to end first (TIMEOUT_MS in
+# scripts/soak-load-script.mjs, which a test holds to this line).
 base_url: SOAK_BASE_URL
 run: NODE_USE_ENV_PROXY=1 node scripts/soak-load.mjs
 check: e2e
+timeout: 45m

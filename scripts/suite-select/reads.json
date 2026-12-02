@@ -4133,6 +4133,9 @@
   ".afk/guardrails.yaml": [
    "src/lib/guardrails/manifest.test.ts"
   ],
+  ".afk/load.yaml": [
+   "src/lib/soak-load.test.ts"
+  ],
   ".claude": [
    "scripts/github-stand-in/no-image.test.ts"
   ],

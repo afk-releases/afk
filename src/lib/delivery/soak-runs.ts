@@ -40,10 +40,11 @@ import type { StagingStep } from "./staging";
  *   product's own load command (`.afk/load.yaml`, at the candidate's commit)
  *   runs once against the place's URL, in a pod in the product's cell, as a
  *   round's replay runs (no copy, the declared check's image, memory and
- *   timeout, or the load file's own `timeout:`, AFK-12647), leaving the cell as a replay does, so it reaches the place
- *   past its door (AFK-6584). Its `load`, `memory`, `crashes`, `stalls`,
- *   `proof` and `proof-cause` lines are kept on its row; its `proof-spend`
- *   line is kept in no column, and only tells (below).
+ *   timeout, or the load file's own `timeout:`, AFK-12647), leaving the cell
+ *   as a replay does, so it reaches the place past its door (AFK-6584). Its
+ *   `load`, `memory`, `crashes`, `stalls`, `proof` and `proof-cause` lines
+ *   are kept on its row; its `proof-spend` line is kept in no column, and
+ *   only tells (below).
  * - **A load run the line loses** (AFK-12657): its pod lost with the cell's
  *   agent at a restart, ended by its node, or never placed for want of room,
  *   runs again on the same row once the agent has been heard since, up to

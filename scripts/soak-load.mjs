@@ -27,8 +27,9 @@
  *   builds one (AFK-12618).
  *
  * Where the board is building that release, or waiting to, it waits for the
- * build's end before it files anything, as long as its check's timeout leaves
- * room past its own wait for the todos (`buildWaitMs`); past that it files
+ * build's end before it files anything, as long as the load's own `timeout:`
+ * (`TIMEOUT_MS`) leaves room past its own wait for the todos (`buildWaitMs`),
+ * 32 minutes as afk declares it; past that it files
  * nothing and exits 1, so the run counts nothing and the build has the cell
  * alone.
  *

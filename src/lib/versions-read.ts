@@ -141,6 +141,16 @@ async function firstParents(git: string, repo: string, since: string): Promise<s
 }
 
 /**
+ * Where a target's version pins the code it carries: its own source, or for
+ * a registry target the source of the hub whose release it copies, whose pin
+ * the train writes with the release file's commit (AFK-12419).
+ */
+function pinnedSource(t: DeliveryTarget, byName: Map<string, DeliveryTarget>): ReturnType<typeof targetSource> {
+  const hub = t.spec.kind === "registry" ? byName.get(t.spec.from) : undefined;
+  return targetSource(hub ?? t);
+}
+
+/**
  * The commit each pinned delivery carries: kept by commits, and those not
  * yet kept read by one git for each repo, never one for each delivery
  * (AFK-6186), and each repo's bare copy readied once for the read.
@@ -149,7 +159,7 @@ async function pinsOf(deliveries: VersionDelivery[], byName: Map<string, Deliver
   const asked: { id: string; repo: string; git: string; ask: { pin: string; commit: string }; key: string }[] = [];
   for (const d of deliveries) {
     const t = byName.get(d.target);
-    const source = t ? targetSource(t) : null;
+    const source = t ? pinnedSource(t, byName) : null;
     if (!t || !source) continue;
     const git = await bare(targetRepo(t));
     asked.push({ id: d.id, repo: source.repo, git, ask: { pin: source.pin, commit: d.version }, key: `pin:${git}:${source.pin}:${d.version}` });

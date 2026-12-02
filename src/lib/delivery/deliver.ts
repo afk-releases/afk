@@ -49,10 +49,11 @@ import { appStoreTarget } from "./app-store";
 import { kubernetesTarget } from "./kubernetes";
 import { helmTarget } from "./helm";
 import { publishTarget } from "./publish";
+import { registryTarget } from "./registry-copy";
 import { terraformTarget } from "./terraform";
 import { terraformJobTarget } from "./terraform-job";
 import { vercelTarget } from "./vercel";
-import { NeverRan, type DeliveryContext, type Evaluation, type TargetAdapter } from "./types";
+import { NeverRan, Refusal, type DeliveryContext, type Evaluation, type TargetAdapter } from "./types";
 import { contextFor, dropDeliveryLine, endContext, resolveVersion, versionRepo } from "./context";
 import { withHeld, type CardVerdict, type CardWait } from "../stored-card";
 import type { InFlightKind } from "../takeover-types";
@@ -131,6 +132,7 @@ const ADAPTERS: Record<DeliveryTarget["spec"]["kind"], TargetAdapter> = {
   helm: helmTarget,
   "app-store": appStoreTarget,
   publish: publishTarget,
+  registry: registryTarget,
   vercel: vercelTarget,
 };
 
@@ -208,9 +210,10 @@ async function evaluateJudged(product: Product, target: DeliveryTarget, version:
       // A failed evaluation is recorded too, with what it said, so list_deliveries shows it and the error carries it.
       const why = await failureWhy(e);
       // A cell fence's rollback Helm won't render is refused, naming the way back (AFK-7419): no retry renders it.
-      const refusal = await fenceRenderRefusal(product, target, version, ctx.prior, e);
+      const refusal = e instanceof Refusal ? e.message : await fenceRenderRefusal(product, target, version, ctx.prior, e);
       if (refusal) {
-        const refused = await recordEvaluation({ productId: product.id, target: target.name, version, changes: [], changeText: "(not evaluated: Helm refused to render it under the chart the live hub names)", pins: {}, sessionId: who.sessionId, job: who.job });
+        const changeText = e instanceof Refusal ? `(not evaluated: ${target.name} refused ${version.slice(0, 7)})` : "(not evaluated: Helm refused to render it under the chart the live hub names)";
+        const refused = await recordEvaluation({ productId: product.id, target: target.name, version, changes: [], changeText, pins: {}, sessionId: who.sessionId, job: who.job });
         await updateDelivery(refused.id, { state: "refused", judgement: refusal, output: tail([...log, `✗ ${why}`]), finishedAt: new Date().toISOString() });
         nudge();
         throw Object.assign(new Error(`${target.name} at ${version.slice(0, 7)} is refused (delivery ${refused.id}): ${refusal}`), { deliveryId: refused.id });

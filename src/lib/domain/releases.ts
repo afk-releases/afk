@@ -664,7 +664,7 @@ export interface EnvironmentInstall {
  * A credential is a reference, never a secret: `openbao:delivery/…` on an
  * instance on OpenBao, or a path to a file on one without.
  */
-export type DeliveryTargetSpec = (KubernetesTargetSpec | TerraformTargetSpec | TerraformJobTargetSpec | HelmTargetSpec | AppStoreTargetSpec | PublishTargetSpec | VercelTargetSpec) & { place?: TargetPlace | null };
+export type DeliveryTargetSpec = (KubernetesTargetSpec | TerraformTargetSpec | TerraformJobTargetSpec | HelmTargetSpec | AppStoreTargetSpec | PublishTargetSpec | VercelTargetSpec | RegistryTargetSpec) & { place?: TargetPlace | null };
 
 /** A place's rung on a product's release ladder (AFK-5506): staging gates production, and a version is released past production. */
 export type PlaceRung = "staging" | "production" | "released";
@@ -976,6 +976,36 @@ export interface PublishTargetSpec {
   to: string;
   /** The public repo's branch the version is pushed to. */
   branch: string;
+}
+
+/**
+ * An outside OCI registry that a released version of afk is copied to
+ * (AFK-12419): the version is a commit of `repo`, an installation repo, and
+ * the release copied is the one its `from` helm target's release file names
+ * at that commit (`hub/release.json`), read from `from`'s hub Zot. Every
+ * image, the cell chart the version runs and each one's cosign signature go
+ * by digest, unchanged, to `<host>/<prefix>/<name>`, with a version index
+ * beside them at `<prefix>/release`, naming the public repo the product's
+ * `publish` target publishes to as its source. `images` names where the version names
+ * the afk commit it runs, as a helm target's do, so a wait on afk reads it.
+ * `host` is `stub://<name>` on the integration tier and in tests.
+ */
+export interface RegistryTargetSpec {
+  kind: "registry";
+  /** The repo whose commit is the version: the installation repo the `from` target delivers. */
+  repo: string;
+  /** The helm target installing a hub whose release file and Zot the copy reads. */
+  from: string;
+  /** Where the version names the afk commit of the release it copies. */
+  images: { repo: string; from: Record<string, string> };
+  /** The registry's host, as an image reference names it: ghcr.io. */
+  host: string;
+  /** The path every artefact goes under: afk-releases/afk. */
+  prefix: string;
+  /** The account the registry signs in, by its login; null where it takes the token alone. */
+  user: string | null;
+  /** The token, a delivery secret's reference. */
+  token: string;
 }
 
 /**

@@ -140,9 +140,9 @@ export function reposTaken(target: DeliveryTarget): string[] {
   return [...new Set(out)];
 }
 
-/** Where a target's version names the commits its images are built at: a Kubernetes target's (AFK-1080) or a helm target's (AFK-1912). */
+/** Where a target's version names the commits its images are built at: a Kubernetes target's (AFK-1080), a helm target's (AFK-1912) or a registry target's (AFK-12419). */
 export function imagesOf(target: DeliveryTarget): { repo: string; from: Record<string, string> } | null {
-  return target.spec.kind === "kubernetes" || target.spec.kind === "helm" ? (target.spec.images ?? null) : null;
+  return "images" in target.spec ? (target.spec.images ?? null) : null;
 }
 
 const FULL_SHA = /^[0-9a-f]{40}$/;

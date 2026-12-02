@@ -53,7 +53,7 @@ export const CHUNK = 16 << 20;
  */
 export const MARGIN = 2 ** 31;
 const MANIFEST_MAX = 4 << 20;
-const ACCEPT = [
+export const ACCEPT = [
   "application/vnd.oci.image.index.v1+json",
   "application/vnd.oci.image.manifest.v1+json",
   "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -212,6 +212,11 @@ export class Zot {
     this.fwd = null;
   }
 
+  /** Whether a port-forward is open to it now. */
+  get reached(): boolean {
+    return this.fwd !== null;
+  }
+
   raw(method: string, p: string, headers: Record<string, string> = {}, body?: Uint8Array, max?: number): Promise<Response> {
     if (!this.fwd) throw new Error(`${this.side.name}'s Zot isn't reached yet`);
     return deps.fetch(`https://127.0.0.1:${this.fwd.port}${p}`, { method, headers, body, max });
@@ -247,7 +252,7 @@ interface Manifest {
 }
 
 /** One entry's manifests, children before the one that names them, and the blobs they name. */
-interface Plan {
+export interface Plan {
   entry: ReleaseEntry;
   manifests: { digest: string; body: Buffer; type: string }[];
   blobs: Map<string, number>;
@@ -264,7 +269,7 @@ async function manifestOf(src: Zot, repo: string, digest: string): Promise<{ bod
   return { body: r.body, type };
 }
 
-async function planOf(src: Zot, entry: ReleaseEntry): Promise<Plan> {
+export async function planOf(src: Zot, entry: ReleaseEntry): Promise<Plan> {
   const plan: Plan = { entry, manifests: [], blobs: new Map() };
   const walk = async (digest: string, depth: number): Promise<void> => {
     if (depth > 4) throw new Refused(`${entry.to}@${entry.digest.slice(0, 19)} nests indexes deeper than a release does`);

@@ -8,7 +8,7 @@ import { releaseRunsAt } from "../store/bound/release-runs";
 import { readQualityTargets } from "../quality-targets";
 import { type ReviewedRange, LEFT_TO_RANGE } from "../domain/chrome-status";
 import { type Delivery, type DeliveryQuery, type EvidenceItem } from "../domain/declared-tools";
-import { type DeliveryChain, type DeliveryChainSpec, type LiveChainGate, type RollbackFloor } from "../domain/delivery-chains";
+import { type ChainGate, type DeliveryChain, type DeliveryChainSpec, type LiveChainGate, type RollbackFloor } from "../domain/delivery-chains";
 import { type Product } from "../domain/products";
 import { type DeliveryTarget, type TargetSource, type VerifiedHow } from "../domain/releases";
 import type { OpsSchedule } from "../ops-schedule-types";
@@ -31,6 +31,7 @@ import { alertsItem, noEvalItem, storeAlertGateWorld, NO_EVAL_MS, type AlertGate
 import { checkJudged, checkKey, commitsRun, reposRun, type CheckGate } from "./release-check";
 import { checkToolWords } from "./release-check-lines";
 import { utcWords } from "../moment-words";
+import { publishedEvidence, publishedRepo } from "./published-gate";
 
 /**
  * Delivery chains (AFK-1002, T10 of AFK-988's plan, decision 9): a
@@ -169,6 +170,14 @@ const gateSchema = z.discriminatedUnion("gate", [
     .describe(
       "A whole check (AFK-11878): the check passed, run whole with no changed-paths list, at the exact commit of the repo the version runs, at each where the version names two. Evaluating the step starts the run, and one run serves every step at that commit; a run the line lost runs again up to three times, and a red one holds the step, frees staging for a newer build and files an incident",
     ),
+  z
+    .object({
+      gate: z.literal("published"),
+      target: z.string().regex(NAME).nullable().optional().describe("The publish target it reads; absent or null for the product's one publishing the repo"),
+    })
+    .describe(
+      "Published (AFK-12419): the product's publish target has published the commit the version runs (a registry target's, the one its release file names), read from its mirror; met where nothing of the product publishes that repo. Time meets it, so it holds the step rather than refusing it: a registry target's, ghcr after hub",
+    ),
 ]);
 
 export const chainSpecSchema = z.object({
@@ -222,10 +231,18 @@ interface StepRead {
   repo: string;
 }
 
-/** What's wrong with a step's tool, check and floor gates, the first found, or null. */
+/** What could be wrong with each kind of gate that names something, by kind. */
+const GATE_PROBLEMS: Partial<{ [K in ChainGate["gate"]]: (at: StepRead, g: Extract<ChainGate, { gate: K }>) => string | null }> = {
+  tool: toolProblem,
+  check: checkProblem,
+  floor: floorProblem,
+  published: publishedProblem,
+};
+
+/** What's wrong with a step's tool, check, floor and published gates, the first found, or null. */
 function gatesProblem(at: StepRead): string | null {
   for (const g of at.step.gates) {
-    const why = g.gate === "tool" ? toolProblem(at, g) : g.gate === "check" ? checkProblem(at, g) : g.gate === "floor" ? floorProblem(at, g) : null;
+    const why = (GATE_PROBLEMS[g.gate] as ((at: StepRead, g: ChainGate) => string | null) | undefined)?.(at, g) ?? null;
     if (why) return why;
   }
   return null;
@@ -249,6 +266,16 @@ function floorProblem({ targets, step }: StepRead, g: { target: string }): strin
   const of = targets.find((t) => t.name === g.target);
   if (!of) return `${step.target}'s floor names ${g.target}, and there is no delivery target ${g.target}`;
   return of.spec.kind === "app-store" ? null : `${step.target}'s floor names ${g.target}, a ${of.spec.kind} target: a floor is held against an app-store target's build on sale`;
+}
+
+/** A published gate naming a target that isn't a publish target of the repo the step's version runs (AFK-12419). */
+function publishedProblem({ targets, step, target }: StepRead, g: { target?: string | null }): string | null {
+  if (!g.target) return null;
+  const of = targets.find((t) => t.name === g.target);
+  if (!of) return `${step.target}'s published names ${g.target}, and there is no delivery target ${g.target}`;
+  if (of.spec.kind !== "publish") return `${step.target}'s published names ${g.target}, a ${of.spec.kind} target: it reads what a publish target published`;
+  const repo = publishedRepo(target);
+  return of.spec.repo === repo ? null : `${step.target}'s published names ${g.target}, which publishes ${of.spec.repo}, where ${step.target}'s version runs a commit of ${repo}`;
 }
 
 /** Why a chain can't stand on this product, or null where it can. */
@@ -354,6 +381,9 @@ export function gateKey(g: DeliveryChainSpec["steps"][number]["gates"][number]):
   return g.gate;
 }
 
+/** What the published gate needs, as the card says it (AFK-12419). */
+const publishedGateWords = (g: { target?: string | null }) => (g.target ? `${g.target} published the version's commit` : "the product's publish target published the version's commit, where it has one");
+
 /** What a step's gate needs, as the card says it: one case a kind, so a new kind needs its words. */
 function gateWords(g: LiveChainGate, target: string): string {
   switch (g.gate) {
@@ -390,6 +420,8 @@ function gateWords(g: LiveChainGate, target: string): string {
       return `a person's Accept of any change it names (${g.match.map((p) => Object.entries(p).map(([f, v]) => `${f} ${v}`).join(", ")).join("; ")})`;
     case "check":
       return `${g.check} passed whole at the commit of ${g.repo} it runs`;
+    case "published":
+      return publishedGateWords(g);
     default: {
       const unjudged: never = g;
       return `the ${String((unjudged as { gate?: unknown }).gate)} gate, which this build has no judge for`;
@@ -772,6 +804,11 @@ export async function judgeChain(input: ChainInput): Promise<ChainJudgement | nu
         evidence.push(line);
         break;
       }
+      case "published":
+        // A publication lands at the Security lead's wake, so the minute catches it.
+        counts();
+        evidence.push(await publishedEvidence({ product, target, targets: await listDeliveryTargets(product.id), named: g.target, git, version }));
+        break;
       case "changes":
         // Read against the change set, which the chain never sees: the delivery's own judge reads it (`keptLine`, `personsReasons`, AFK-9593).
         break;

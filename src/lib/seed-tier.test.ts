@@ -13,6 +13,7 @@ import { quietBoard } from "./hub-seed-quiet";
 import { onAfkMain, readAfkMain } from "./install-decider";
 import { adoptsCodeHealth, codeHealthTarget } from "./code-health/policies";
 import { mainDue } from "./code-health/main-sweep";
+import { bareRepoPath } from "./git-remote";
 
 /**
  * The integration tier's seed (AFK-576), run as the `afk` run runs it, into
@@ -517,13 +518,49 @@ describe("afk's stand-in at afk's size (AFK-1672)", () => {
     const afk = (await store.listProducts()).find((p) => p.name === "afk")!;
     const chains = await store.listDeliveryChains(afk.id);
     expect(chains).toHaveLength(7);
-    expect(chains.every((c) => c.repo === "afk-deploy" && c.spec.steps.length === 1 && c.spec.steps[0].gates.map((g) => g.gate).join() === "verified,range")).toBe(true);
+    // Chain hub's second step, ghcr, copies afk's release out (AFK-12419); every first step is a verified and range one.
+    expect(chains.every((c) => c.repo === "afk-deploy" && c.spec.steps.length === (c.name === "hub" ? 2 : 1) && c.spec.steps[0].gates.map((g) => g.gate).join() === "verified,range")).toBe(true);
     for (const [repo, least] of [["afk", 600], ["afk-deploy", 300]] as const) {
       const shas = execFileSync("git", ["rev-list", "main"], { cwd: path.join(home, "products", afk.slug, repo), encoding: "utf8" }).trim().split("\n");
       expect(shas.length).toBeGreaterThanOrEqual(least);
       const verdicts = await store.verdictsFor(afk.id, repo, shas);
       expect(verdicts.filter((v) => v.verdict === "pass")).toHaveLength(shas.length);
     }
+  });
+
+  it("copies afk's releases to ghcr after the hub, holding the newest at published, with one copied and one refused as a rollback (AFK-12419)", async () => {
+    const afk = (await store.listProducts()).find((p) => p.name === "afk")!;
+    const targets = await store.listDeliveryTargets(afk.id);
+    expect(targets.find((t) => t.name === "hub")!.spec.place).toEqual({ installation: "the stand-in's hub", rung: "production", group: "afk" });
+    const ghcr = targets.find((t) => t.name === "ghcr")!.spec;
+    expect(ghcr).toMatchObject({ kind: "registry", repo: "afk-deploy", from: "hub", host: "ghcr.io", prefix: "afk-releases/afk", place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" } });
+    expect(targets.find((t) => t.name === "public-repo")!.spec).toMatchObject({ kind: "publish", repo: "afk" });
+    const hub = (await store.listDeliveryChains(afk.id)).find((c) => c.name === "hub")!;
+    expect(hub.spec.steps.map((s) => [s.target, s.gates.map((g) => g.gate).join()])).toEqual([["hub", "verified,range"], ["ghcr", "watched,published"]]);
+    // Three releases on afk-deploy's main, each naming its afk commit in hub/release.json and the pin.
+    const deploy = path.join(home, "products", afk.slug, "afk-deploy");
+    const released = execFileSync("git", ["log", "--format=%H", "-3", "main"], { cwd: deploy, encoding: "utf8" }).trim().split("\n").reverse();
+    const commitAt = (v: string) => JSON.parse(execFileSync("git", ["show", `${v}:hub/release.json`], { cwd: deploy, encoding: "utf8" })).commit as string;
+    const copies = released.map(commitAt);
+    expect(released.map((v) => execFileSync("git", ["show", `${v}:afk.commit`], { cwd: deploy, encoding: "utf8" }).trim())).toEqual(copies);
+    const ofGhcr = await store.listDeliveries(afk.id, { target: "ghcr" });
+    expect(ofGhcr.map((d) => [d.version, d.state])).toEqual([[released[0], "refused"], [released[1], "delivered"]]);
+    expect(ofGhcr[0].judgement).toMatch(/^a registry takes nothing back, so ghcr copies only versions after the last it copied/);
+    expect(ofGhcr[1].pins.afk).toBe(copies[1]);
+    // The hub ran the third release five hours ago, past the policy's two-hour watch, with its probe within the register.
+    const ofHub = await store.listDeliveries(afk.id, { target: "hub" });
+    expect(ofHub.map((d) => [d.version, d.state])).toEqual([[released[2], "delivered"], [released[1], "delivered"]]);
+    const policy = (await store.getDoc((await store.opsPolicyFor(afk.id))!.id))!;
+    expect(policy.acceptedAt).toBeTruthy();
+    expect(policy.content).toContain("watch: 2h");
+    const readings = await store.placeReadingsBetween(afk.id, "hub", ofHub[0].finishedAt!, new Date().toISOString());
+    expect(readings?.reduce((n, r) => n + r.requests, 0)).toBeGreaterThanOrEqual(300);
+    expect(readings?.every((r) => r.errors === 0)).toBe(true);
+    // public-repo's mirror published the second release's afk commit, and not the third's.
+    const bare = bareRepoPath(afk.slug, "afk");
+    const mirror = execFileSync("git", ["log", "--format=%(trailers:key=Published-from,valueonly)", "refs/afk/published/public-repo"], { cwd: bare, encoding: "utf8" });
+    expect(mirror).toContain(copies[1]);
+    expect(mirror).not.toContain(copies[2]);
   });
 
   it("carries the real board's shapes, scaled down here: open and closed work with long bodies, needs, epics and explorations (AFK-1744)", async () => {

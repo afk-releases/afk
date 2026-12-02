@@ -119,11 +119,14 @@ function carriedBy(world: VersionWorld, d: Delivered, byName: Map<string, Delive
 /**
  * Whether a target runs the train's release (AFK-9450): the train's own
  * target, or one taking its release from it (`release.from`, as stg-hub
- * does from hub). A fence, a bundle or a Terraform root pins the same
- * build only for its scripts, so it never moves a build's rung.
+ * does from hub), or a registry target copying the release its release
+ * file names (AFK-12419, `from`, as ghcr does from hub). A fence, a bundle
+ * or a Terraform root pins the same build only for its scripts, so it never
+ * moves a build's rung.
  */
 function runsRelease(t: DeliveryTarget, train: TrainGroup): boolean {
   if (t.name === train.target) return true;
+  if (t.spec.kind === "registry") return t.spec.from === train.target;
   return t.spec.kind === "helm" && t.spec.release?.from === train.target;
 }
 

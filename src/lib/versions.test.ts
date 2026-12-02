@@ -355,6 +355,24 @@ describe("the train's group on 22 and 23 Nov 2026", () => {
     expect(buildVersions(w2)[0].versions.find((x) => x.sha === AFK["310565d"])).toBeUndefined();
     expect(buildVersions(w2)[0].versions.map((x) => x.sha)).toEqual([AFK.cc219e4, AFK["630b218"], AFK["8400df0"]]);
   });
+
+  it("counts a registry target copying the hub's release on the released rung, and no other target there (AFK-12419)", () => {
+    const registry = (name: string, from: string): DeliveryTarget =>
+      ({ id: name, productId: "p", name, spec: { kind: "registry", repo: "afk-deploy", from, images: { repo: "afk", from: { release: "hub/release.json#commit" } }, host: "ghcr.io", prefix: "afk-releases/afk", user: null, token: "t", place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" } }, createdAt: h(100), updatedAt: h(100) }) as unknown as DeliveryTarget;
+    const copied = real("c0ffee00", "ghcr", "d79021c", "delivered", "2026-11-23T08:00:00Z", "2026-11-23T08:05:00Z");
+    const with_ = (target: DeliveryTarget): VersionWorld => ({
+      ...w,
+      targets: [...w.targets, target],
+      deliveries: [...deliveries, copied],
+      carried: new Map([...w.carried, [copied.id, { repo: "afk", sha: AFK["630b218"] }]]),
+    });
+    const v = buildVersions(with_(registry("ghcr", "hub")))[0].versions.find((x) => x.sha === AFK["630b218"])!;
+    expect(v.rungs.released).toMatchObject({ state: "done", at: "2026-11-23T08:05:00Z" });
+    expect(v.stands).toBe("Released");
+    // One copying another hub's release moves no rung of the train's build.
+    const other = buildVersions(with_(registry("ghcr", "rehearsal")))[0].versions.find((x) => x.sha === AFK["630b218"])!;
+    expect(other.rungs.released.state).toBe("absent");
+  });
 });
 
 describe("what a waiting version waits on, read from the records (AFK-9690)", () => {

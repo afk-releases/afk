@@ -135,9 +135,9 @@ export interface BuildPlace {
   pinned?: { sha: string; pin: string; from: string[] };
 }
 
-/** Where a target's version names the commits its images are built at: a Kubernetes target's (AFK-1080) or a helm target's (AFK-1912). */
+/** Where a target's version names the commits its images are built at: a Kubernetes target's (AFK-1080), a helm target's (AFK-1912) or a registry target's (AFK-12419). */
 function imagesOf(target: Pick<DeliveryTarget, "spec">): { repo: string; from: Record<string, string> } | null {
-  return target.spec.kind === "kubernetes" || target.spec.kind === "helm" ? (target.spec.images ?? null) : null;
+  return "images" in target.spec ? (target.spec.images ?? null) : null;
 }
 
 /**

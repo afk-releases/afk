@@ -142,3 +142,73 @@ describe("Releases by place on a hub, while its readings stand (AFK-3922)", () =
     expect(keptReads(`release-row:${product.id}`)).toBe(1);
   });
 });
+
+describe("afk's release copied out after the cells (AFK-12419)", () => {
+  it("puts a registry target after the hub in its chain on afk's release row, its cell the afk commit it last copied, and forks nothing", async () => {
+    const { product, running } = await anAfk();
+    const chains = await import("./store/bound/chains");
+    await db.putDeliveryTarget(product.id, "ghcr", {
+      kind: "registry",
+      repo: "afk-deploy",
+      from: "hub",
+      images: { repo: "afk", from: { release: "hub/release.json#commit" } },
+      host: "ghcr.io",
+      prefix: "afk-releases/afk",
+      user: null,
+      token: "t",
+      place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" },
+    });
+    const deploy = git(bareRepoPath(product.slug, "afk-deploy"), "rev-parse", "main");
+    await chains.putDeliveryChain(product.id, "hub", { artefact: "the hub", steps: [{ target: "hub", gates: [] }, { target: "ghcr", gates: [{ gate: "published" }] }] }, "afk-deploy", deploy);
+    const d = await db.recordEvaluation({ productId: product.id, target: "ghcr", version: deploy, changes: [], changeText: "", pins: { afk: running }, sessionId: null, job: "ops_manager", evidence: [] });
+    await db.updateDelivery(d.id, { state: "delivered", finishedAt: new Date().toISOString() });
+    await settle(product.id);
+    const on = await look(product.id);
+    const group = on.payload.groups[0];
+    expect(group.key).toBe(AFK_RELEASE_GROUP);
+    expect(group.places.map((p) => p.key)).toEqual(["workshop", "hub", "cells", "ghcr"]);
+    const row = group.rows[0];
+    expect(row.line).toBe("the hub, the session images and the cell chart, copied to ghcr.io once released");
+    expect(row.places[3]).toEqual({ name: "ghcr", target: "ghcr", carries: { by: "commit", repo: "afk" } });
+    expect(row.cells[3]).toMatchObject({ version: running, commit: true });
+    expect(row.moves).toHaveLength(3);
+    // Chain hub has no row of its own on a hub: its steps from the hub on are afk's release row.
+    expect(on.payload.groups.some((g) => g.rows.some((r) => r.chain === "hub"))).toBe(false);
+    expect(on.forks).toEqual([]);
+  });
+});
+
+describe("the move onto a registry target on afk's release row (AFK-12419)", () => {
+  it("names the afk commit the release file names at the hub's version, with the step's published gate", async () => {
+    const { product, running, built } = await anAfk();
+    const chains = await import("./store/bound/chains");
+    await db.putDeliveryTarget(product.id, "ghcr", {
+      kind: "registry",
+      repo: "afk-deploy",
+      from: "hub",
+      images: { repo: "afk", from: { release: "hub/release.json#commit" } },
+      host: "ghcr.io",
+      prefix: "afk-releases/afk",
+      user: null,
+      token: "t",
+      place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" },
+    });
+    await db.putDeliveryTarget(product.id, "public-repo", { kind: "publish", repo: "afk", to: "stub://afk-releases/afk", branch: "main" });
+    const work = path.join(process.env.AFK_HOME!, `deploy-${product.slug}`);
+    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work]);
+    const first = commit(work, "hub/release.json", JSON.stringify({ commit: running }));
+    const second = commit(work, "hub/release.json", JSON.stringify({ commit: built }));
+    await prepareBare(bareRepoPath(product.slug, "afk-deploy"), work);
+    await chains.putDeliveryChain(product.id, "hub", { artefact: "the hub", steps: [{ target: "hub", gates: [] }, { target: "ghcr", gates: [{ gate: "published", target: "public-repo" }] }] }, "afk-deploy", first);
+    const delivered = async (target: string, version: string, pins: Record<string, string> = {}) => {
+      const d = await db.recordEvaluation({ productId: product.id, target, version, changes: [], changeText: "", pins, sessionId: null, job: "ops_manager", evidence: [] });
+      await db.updateDelivery(d.id, { state: "delivered", finishedAt: new Date().toISOString() });
+    };
+    await delivered("ghcr", first, { afk: running });
+    await delivered("hub", second);
+    await settle(product.id);
+    const row = (await look(product.id)).payload.groups[0].rows[0];
+    expect(row.moves[2]).toMatchObject({ version: built });
+    expect(row.moves[2].gates.find((g) => g.key === "published")).toMatchObject({ label: "published: not yet", mark: "not-yet" });
+  });
+});

@@ -180,6 +180,10 @@ RUN esbuild scripts/release-copy.mts --bundle --platform=node --format=esm --tar
 # The release-image scan's reader (AFK-12416), as the copy is: Node and image-read.ts alone.
 RUN esbuild scripts/image-scan.mts --bundle --platform=node --format=esm --target=node24 \
       --outfile=/src/seed/image-scan.mjs
+# A released version's copy to an outside registry (AFK-12419), as the copy between Zots is: Node,
+# zot-copy.ts and the registry-*.ts files it runs alone.
+RUN esbuild scripts/registry-copy.mts --bundle --platform=node --format=esm --target=node24 \
+      --outfile=/src/seed/registry-copy.mjs
 # afk's scripted ACP agent, which a fixture board's Kiro stand-in runs in kiro-cli's place (AFK-7009): one file,
 # at the path the server starts it from (runner/kiro-scripted.mjs beside the server).
 RUN esbuild runner/kiro-scripted.mjs --bundle --platform=node --format=esm --target=node24 \
@@ -271,7 +275,7 @@ COPY --from=agent-sandbox /out/ ./agent-sandbox/
 # (deploy/integration/chart, AFK-4569): its imports beyond these are types.
 COPY --from=build /src/cell-agent/*.mts ./cell-agent/
 # A seed command that cannot load beside the server fails the build, not the operator (AFK-1476).
-RUN node seed/kill-switch.mjs --help >/dev/null && node seed/carry-transcripts.mjs --help >/dev/null && node seed/carry-git.mjs --help >/dev/null && node seed/move-archive.mjs --help >/dev/null && node seed/release-copy.mjs --help >/dev/null && node seed/image-scan.mjs --help >/dev/null
+RUN node seed/kill-switch.mjs --help >/dev/null && node seed/carry-transcripts.mjs --help >/dev/null && node seed/carry-git.mjs --help >/dev/null && node seed/move-archive.mjs --help >/dev/null && node seed/release-copy.mjs --help >/dev/null && node seed/image-scan.mjs --help >/dev/null && node seed/registry-copy.mjs --help >/dev/null
 # HOSTNAME: Kubernetes sets it to the pod's name, which Next would bind.
 # KEEP_ALIVE_TIMEOUT: Next's server keeps an idle connection past the door's
 # 60 s, so the door closes it first (SERVER_KEEP_ALIVE_MS, src/lib/door-idle.ts, AFK-5409).

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { Product } from "../domain/products";
-import type { DeliveryTarget, DeliveryTargetSpec, KubernetesTargetSpec, TargetPlace } from "../domain/releases";
+import type { DeliveryTarget, DeliveryTargetSpec, HelmTargetSpec, KubernetesTargetSpec, RegistryTargetSpec, TargetPlace } from "../domain/releases";
 import { CLUSTER, REGION, ROLE_ARN } from "./eks-aws.mjs";
 import { argocdStandInAllowed } from "./argocd";
 import { targetRepo } from "./target-repo";
 import { isMinted, parseMinted } from "./minted";
+import { releaseJsonPath } from "./release-json";
 
 /**
  * A delivery target's declaration (AFK-636, ADR 0064), as `set_target`
@@ -267,7 +268,32 @@ export const vercelTargetSchema = z.object({
   health: url.nullable(),
 });
 
-export const targetSpecSchema = z.discriminatedUnion("kind", [kubernetesTargetSchema, terraformTargetSchema, terraformJobTargetSchema, helmTargetSchema, appStoreTargetSchema, publishTargetSchema, vercelTargetSchema]);
+/** A registry's host as an image reference names it: ghcr.io, or a loopback host and port in tests and on the tier. */
+export const REGISTRY_HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$/;
+/** A repository path in a registry, as OCI's distribution spec allows one. */
+export const REGISTRY_PATH = /^[a-z0-9]+([._-][a-z0-9]+)*(\/[a-z0-9]+([._-][a-z0-9]+)*)*$/;
+/** Whether a registry host is this machine's, which only the tier and the suite may name. */
+export const loopbackRegistry = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+
+export const registryTargetSchema = z.object({
+  kind: z.literal("registry"),
+  place: placeSchema,
+  repo: z.string().min(1).max(64).describe("The installation repo whose commit is the version: the repo the `from` target delivers, afk-deploy"),
+  from: z.string().regex(NAME).describe("A helm target of this product installing a hub (deploy/hub/install.sh), whose release file at the version names the release copied and whose hub Zot it is read from: hub"),
+  images: imagesFrom("the delivered repo", "hub/release.json#commit").describe(
+    "Where the version names the afk commit of the release it copies, as the `from` target's own images do: { repo: afk, from: { release: hub/release.json#commit } }. A wait on afk reads it",
+  ),
+  host: z.string().max(253).regex(REGISTRY_HOST, "a registry's host: ghcr.io").describe("The registry's host: ghcr.io"),
+  prefix: z.string().max(200).regex(REGISTRY_PATH, "a registry path: afk-releases/afk").describe("The path every artefact goes under: afk-releases/afk"),
+  user: z
+    .string()
+    .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/)
+    .nullable()
+    .describe("The login of the account the registry signs in, a plain name and no secret; null where the token alone signs in"),
+  token: credential.describe("The registry token, a delivery secret's reference: it reaches the copy's process alone, on its stdin"),
+});
+
+export const targetSpecSchema = z.discriminatedUnion("kind", [kubernetesTargetSchema, terraformTargetSchema, terraformJobTargetSchema, helmTargetSchema, appStoreTargetSchema, publishTargetSchema, vercelTargetSchema, registryTargetSchema]);
 
 /** Where a target is, in a few words, as a briefing and Releases name it. */
 export function targetWhere(spec: DeliveryTargetSpec): string {
@@ -280,6 +306,7 @@ export function targetWhere(spec: DeliveryTargetSpec): string {
   if (spec.kind === "app-store") return `App Store Connect ${spec.bundleId}${spec.upload ? "" : ", validated only"}`;
   if (spec.kind === "publish") return `publishes ${spec.repo} to ${spec.to} ${spec.branch}`;
   if (spec.kind === "vercel") return `Vercel ${spec.team}/${spec.project} ${spec.environment}`;
+  if (spec.kind === "registry") return `copies ${spec.images.repo}'s releases to ${spec.host}/${spec.prefix}`;
   return `follows ${spec.pointer.repo} ${spec.pointer.branch}${spec.sync.by === "argocd" ? ` · ArgoCD ${spec.sync.app}` : ""}`;
 }
 
@@ -366,7 +393,51 @@ export function targetProblem(product: Pick<Product, "name" | "repos">, name: st
     // A publication is a fast-forward, so a commit can't be skipped: the landing guard has to have read each one first.
     if (!product.repos.find((r) => r.name === spec.repo)?.public) return `${spec.repo} isn't marked public, so its landings aren't guarded: mark it public (update_repo) before publishing it`;
   }
+  if (spec.kind === "registry") return registryProblem(product, name, spec);
   return null;
+}
+
+/** Why a registry target can't stand on this product, or null where it can (AFK-12419): the first of its problems. */
+function registryProblem(product: Pick<Product, "name" | "repos">, name: string, spec: RegistryTargetSpec): string | null {
+  const [at] = Object.values(spec.images.from);
+  const named = Object.keys(spec.images.from).length;
+  const offTier = loopbackRegistry(spec.host) && process.env.AFK_TIER !== "1" && !process.env.VITEST;
+  const problems: [boolean, string][] = [
+    [spec.from === name, `from names ${name} itself: it copies the release a hub's target installs`],
+    [spec.images.repo === spec.repo, `${spec.repo} is the delivered repo already: images name the repo the release is built from`],
+    [!product.repos.some((r) => r.name === spec.images.repo), `${product.name} has no repo ${spec.images.repo}`],
+    [named !== 1, "images.from names one place, the release file's commit: { release: hub/release.json#commit }"],
+    [named === 1 && (!VALUE_AT.test(at) || at.split("#")[0].split("/").includes("..")), `images.from: ${at} isn't <file in ${spec.repo}>#<dotted.path>`],
+    [offTier, `${spec.host} is this machine, which only the integration tier's stand-in registry may be`],
+  ];
+  return problems.find(([wrong]) => wrong)?.[1] ?? null;
+}
+
+/**
+ * Why a registry target's `from` can't stand among the product's other
+ * targets, or null where it can (AFK-12419): it names a helm target of the
+ * same product installing a hub, delivering the registry target's repo,
+ * whose release file names the release, and the images it declares read
+ * that file's commit.
+ */
+export function registryFromProblem(spec: DeliveryTargetSpec, targets: Pick<DeliveryTarget, "name" | "spec">[]): string | null {
+  if (spec.kind !== "registry") return null;
+  const source = targets.find((t) => t.name === spec.from)?.spec;
+  if (!source) return `from: this product has no delivery target ${spec.from}`;
+  if (source.kind !== "helm") return `from: ${spec.from} is a ${source.kind} target, not a helm target installing a hub`;
+  return hubFromProblem(spec, source);
+}
+
+/** Why a registry target can't copy what a helm target `from` names installs, or null where it can. */
+function hubFromProblem(spec: RegistryTargetSpec, hub: HelmTargetSpec): string | null {
+  const named = Object.values(spec.images.from)[0];
+  const file = releaseJsonPath(hub.script);
+  const problems: [boolean, string][] = [
+    [!isHubInstall(hub.script), `from: ${spec.from} runs ${hub.script}, not ${HUB_INSTALL}, so it has no release file or hub Zot to copy from`],
+    [hub.repo !== spec.repo, `from: ${spec.from} delivers ${hub.repo}, so its release file is read at a commit of ${hub.repo}, not ${spec.repo}`],
+    [named !== `${file}#commit`, `images.from names ${named}, where ${spec.from}'s release file names the commit at ${file}#commit`],
+  ];
+  return problems.find(([wrong]) => wrong)?.[1] ?? null;
 }
 
 /** The script a hub's release is published by (publish-release.py, AFK-638), and the only one `release.from` serves. */
@@ -419,7 +490,7 @@ export function alsoReachProblem(name: string, spec: DeliveryTargetSpec, targets
  * the product's, give the contexts a helm target's alsoReach reaches.
  */
 export function describeTarget(name: string, spec: DeliveryTargetSpec, targets: Pick<DeliveryTarget, "name" | "spec">[] = []): string[] {
-  const hosted = spec.kind === "app-store" || spec.kind === "publish" || spec.kind === "vercel" ? null : spec.hosts;
+  const hosted = "hosts" in spec ? spec.hosts : null;
   return [
     ...describeKind(name, spec, targets),
     ...(spec.place ? [placeLine(spec.place)] : []),
@@ -465,6 +536,20 @@ function migrationsLine(spec: KubernetesTargetSpec, m: NonNullable<KubernetesTar
   return `migrations: \`${m.command}\`${where}${m.backup ? `; destructive ones need a passing call of the tools ${m.backup} and ${m.rehearsal} on this step` : ""}`;
 }
 
+/** A registry target as its card says it (AFK-12419), as the plan's table words it. */
+function describeRegistry(name: string, spec: RegistryTargetSpec): string[] {
+  const user = spec.user ? `, signing in as ${spec.user}` : "";
+  return [
+    `${name}: copies each released version of ${spec.images.repo} to ${spec.host}/${spec.prefix} by digest, which nothing else writes`,
+    `from: ${spec.from}`,
+    `copies every image the release names, on each platform its index names, and the afk-cell chart the version runs, each with its cosign signature beside it and none of them changed`,
+    `tags each with the ${spec.images.repo} commit, and with the public commit where the product's publish target has published it, the chart with its version too, beside a version index at ${spec.prefix}/release; it never moves a tag`,
+    "refuses a version whose images the release-image scan finds anything in, one whose tag the registry holds at another digest, and a rollback, since a registry takes nothing back",
+    "reads each digest and signature back with no sign-in, where the registry answers one",
+    `token: ${spec.token}${user}`,
+  ];
+}
+
 function describeKind(name: string, spec: DeliveryTargetSpec, targets: Pick<DeliveryTarget, "name" | "spec">[]): string[] {
   if (spec.kind === "vercel") {
     const production = spec.environment === "production";
@@ -480,6 +565,7 @@ function describeKind(name: string, spec: DeliveryTargetSpec, targets: Pick<Deli
       ...(spec.health ? [`health: ${spec.health}`] : []),
     ];
   }
+  if (spec.kind === "registry") return describeRegistry(name, spec);
   if (spec.kind === "publish") {
     return [
       `${name}: publishes ${spec.repo}'s main to ${spec.to} ${spec.branch}, which nothing else writes`,

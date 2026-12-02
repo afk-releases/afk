@@ -1168,6 +1168,13 @@ function soakShort(e: EvidenceItem): string {
   return short.length > 60 ? `${short.slice(0, 57)}…` : short;
 }
 
+/** The published gate's reading in a few words (AFK-12419): the public commit, or not yet. */
+function publishedShort(e: EvidenceItem): string {
+  const m = / as ([0-9a-f]{7,})$/.exec(e.label);
+  if (e.met) return m ? `published: as ${m[1]}` : "published: nothing to wait for";
+  return /yet$/.test(e.label) ? "published: not yet" : "published: can't be read";
+}
+
 /** A gate's reading in a few words, from the line `judgeChain` writes. */
 function shortLabel(e: EvidenceItem): string {
   const l = e.label;
@@ -1195,6 +1202,8 @@ function shortLabel(e: EvidenceItem): string {
       if (/nothing signed/.test(l)) return "targets: no signed targets";
       return /no readings|hasn't run|hasn't reached|runs no code/.test(l) ? `targets: no reading of the ${half}` : "targets: can't be judged";
     }
+    case e.key === "published":
+      return publishedShort(e);
     case e.key === "watched": {
       const m = /: (.+) to go$/.exec(l);
       if (e.met) return "watched: over, within";
@@ -1615,23 +1624,104 @@ async function hubReleaseGroup(ctx: Ctx, hubTarget: string | null): Promise<Rele
     : emptyCell("this hub names no cell chart");
   const upgrades = "each cell upgrades to the chart the hub names";
   const toCells = quiet(behind.length ? upgrades : `nothing new: ${upgrades}`, upgrades);
+  // What copies the release out after the cells (AFK-12419): ghcr, the step after the hub in its chain.
+  const copies = await releaseCopies(ctx, hubTarget);
   return {
     key: AFK_RELEASE_GROUP,
     heading: "afk's release",
-    places: [w.place, hub, cellsPlace],
+    places: [w.place, hub, cellsPlace, ...copies.map((c) => c.place)],
     rows: [
       finish({
         key: AFK_RELEASE_ROW,
         name: "afk",
-        line: "the hub, the session images and the cell chart",
+        line: afkRowLine(copies.map((c) => c.host)),
         ...afkRow(ctx),
         // The hub reports the afk commit it runs; Install now delivers its target.
-        places: [commitPlace("Workshop", afkRepo(ctx)), commitPlace(hub.label, afkRepo(ctx), hubTarget), { name: cellsPlace.label, target: null, carries: { by: "follows" } }],
-        cells: [w.cell, hubCell, cellsCell],
-        moves: [move, toCells],
+        places: [
+          commitPlace("Workshop", afkRepo(ctx)),
+          commitPlace(hub.label, afkRepo(ctx), hubTarget),
+          { name: cellsPlace.label, target: null, carries: { by: "follows" } },
+          ...copies.map((c) => commitPlace(c.place.label, afkRepo(ctx), c.place.key)),
+        ],
+        cells: [w.cell, hubCell, cellsCell, ...copies.map((c) => c.cell)],
+        moves: [move, toCells, ...copies.map((c) => c.move)],
       }),
     ],
   };
+}
+
+/** The afk commit a registry target's version names (its release file's), kept by version: a commit's files never change. */
+const copiedCommits = new Map<string, string | null>();
+
+async function copiedCommitOf(product: Product, target: DeliveryTarget, version: string): Promise<string | null> {
+  if (target.spec.kind !== "registry") return null;
+  const key = `${product.slug}:${target.name}:${JSON.stringify(target.spec.images)}:${version}`;
+  if (copiedCommits.has(key)) return copiedCommits.get(key)!;
+  const { commitPublished } = await import("./delivery/published-gate");
+  const sha = await commitPublished(target, bareRepoPath(product.slug, target.spec.repo), version).catch(() => null);
+  if (sha) {
+    if (copiedCommits.size > 5_000) copiedCommits.clear();
+    copiedCommits.set(key, sha);
+  }
+  return sha;
+}
+
+/** afk's release row's line, naming each registry it is copied to once released (AFK-12419). */
+const afkRowLine = (hosts: string[]): string => `the hub, the session images and the cell chart${hosts.length ? `, copied to ${listed(hosts)} once released` : ""}`;
+
+/** A place copying afk's release: its place, its cell, the move onto it, and the registry's host. */
+type CopyPlace = { place: ReleasePlace; cell: ReleaseCell; move: MoveIn; host: string };
+
+/**
+ * Each registry target copying the hub's release (AFK-12419), as a place on
+ * afk's release row after the cells: the steps after the hub in its chain.
+ */
+async function releaseCopies(ctx: Ctx, hubTarget: string | null): Promise<CopyPlace[]> {
+  if (!hubTarget) return [];
+  const [targets, chains] = await Promise.all([targetsOf(ctx.product.id), chainsOf(ctx.product.id)]);
+  const chain = chains.find((c) => c.spec.steps.some((s) => s.target === hubTarget));
+  const hub = targets.find((t) => t.name === hubTarget);
+  if (!chain || !hub) return [];
+  const at = chain.spec.steps.findIndex((s) => s.target === hubTarget);
+  const copying = chain.spec.steps.slice(at + 1).flatMap((s) => {
+    const target = targets.find((t) => t.name === s.target);
+    return target?.spec.kind === "registry" && target.spec.from === hubTarget ? [{ target, gates: s.gates.length }] : [];
+  });
+  return Promise.all(copying.map((step) => copyPlace(ctx, chain, hub, step)));
+}
+
+/**
+ * One registry target's place on afk's release row: its cell reads the afk
+ * commit its last delivery copied, and its move is the step's, judged as
+ * chain hub's between installation commits, its version read as the afk
+ * commit the release file names.
+ */
+async function copyPlace(ctx: Ctx, chain: DeliveryChain, hub: DeliveryTarget, step: { target: DeliveryTarget; gates: number }): Promise<CopyPlace> {
+  const { target } = step;
+  const deliveries = await ctx.deliveries();
+  const mine = deliveries.get(target.name) ?? NONE_DELIVERED;
+  const path: Path = { key: `chain:${chain.name}`, name: chain.spec.artefact, line: null, repo: chain.repo, chain, steps: [{ target: hub, gates: 0 }, step] };
+  const before = await targetCell(ctx, hub, deliveries.get(hub.name)?.last ?? null);
+  const move = await moveTo(ctx, path, step, mine, before, await targetCell(ctx, target, mine.last));
+  return {
+    place: { key: target.name, label: target.name, line: stepLine(ctx, target), health: null, url: null },
+    cell: await copiedCell(ctx, target, mine.last),
+    move: await copiedMove(ctx, target, move),
+    host: target.spec.kind === "registry" ? target.spec.host : target.name,
+  };
+}
+
+/** A registry target's cell on afk's release row: the afk commit its last delivery copied. */
+async function copiedCell(ctx: Ctx, target: DeliveryTarget, last: Delivery | null): Promise<ReleaseCell> {
+  if (!last) return commitCell(null, null);
+  const copied = last.pins?.afk || (await copiedCommitOf(ctx.product, target, last.version));
+  return commitCell(copied, last.finishedAt ?? last.createdAt);
+}
+
+/** The move onto a registry target, its installation commit read as the afk commit the release file names. */
+async function copiedMove(ctx: Ctx, target: DeliveryTarget, move: MoveIn): Promise<MoveIn> {
+  const version = move.version ? await copiedCommitOf(ctx.product, target, move.version) : null;
+  return version ? { ...move, version } : move;
 }
 
 /* ---------- a move opened (AFK-1660) ---------- */

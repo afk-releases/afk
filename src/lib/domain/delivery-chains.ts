@@ -30,6 +30,7 @@ export type ReadingName = "route" | "board" | "stall" | "landing" | "a11y" | "br
  * - `floor` (AFK-1142): another chain's step constrains this one. The number at `from` (`<file>#<dotted.path>`) in the version, the oldest app build it accepts, is no higher than the build the App Store sells of `target`'s app: a till app's floor against the till on sale;
  * - `alerts` (AFK-9442): no alert group of the product whose key `groups` names (a key, or a prefix ending `*`) reads bad, the cell-start watch's `cell-start:<cell id>` among them: what the ops manager read before a confirming call, such as the hub's node disk;
  * - `no-eval` (AFK-9442): no eval ran in the `cell` (its id) for the last 15 minutes, read from that cell's gateway and from the evals this server runs there, since a fence's apply restarts the cell's agent, which ends a running eval;
+ * - `published` (AFK-12419): the product's `publish` target (the one `target` names, else the one publishing the repo) has published the commit the version runs, read from its mirror's `Published-from:` trailers; met where nothing of the product publishes that repo;
  * - `changes` (AFK-9593): never holds the step by itself. A change set with an item one of `match` names waits for the user as a Delivery on every `deliver:` line, whatever staging proved and whatever a role's verdict says: what the Ops policy keeps for the user, such as a cell's base or a move onto another pool.
  */
 export type ChainGate =
@@ -48,7 +49,8 @@ export type ChainGate =
   | { gate: "alerts"; groups: string[] }
   | { gate: "no-eval"; cell: string }
   | { gate: "changes"; match: ChangePattern[] }
-  | { gate: "check"; check: string; repo: string };
+  | { gate: "check"; check: string; repo: string }
+  | { gate: "published"; target?: string | null };
 
 /**
  * Which change-set items a step's `changes` gate keeps for the user

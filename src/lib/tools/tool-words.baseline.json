@@ -8090,6 +8090,13 @@
         "$.spec.steps[].gates[]|15.repo": [
           "The repo whose check it is: the chain's own, or one its target runs at a pin or builds images from (afk, for a hub installed from afk-deploy)"
         ],
+        "$.spec.steps[].gates[]|16": [
+          "Published (AFK-12419): the product's publish target has published the commit the version runs (a registry target's, the one its release file names), read from its mirror; met where nothing of the product publishes that repo. ",
+          "Time meets it, so it holds the step rather than refusing it: a registry target's, ghcr after hub"
+        ],
+        "$.spec.steps[].gates[]|16.target": [
+          "The publish target it reads; absent or null for the product's one publishing the repo"
+        ],
         "$.spec.steps[].rollbackFloors": [
           "Rollback floors (AFK-11123): afk's own rollback past one is refused with its line, and a person's rollback shows the line as a reason on its Delivery, as one past a store step's contracts mark is. ",
           "A forward delivery never reads them"
@@ -8255,6 +8262,13 @@
         ],
         "$.chains[].spec|0.steps[].gates[]|15.repo": [
           "The repo whose check it is: the chain's own, or one its target runs at a pin or builds images from (afk, for a hub installed from afk-deploy)"
+        ],
+        "$.chains[].spec|0.steps[].gates[]|16": [
+          "Published (AFK-12419): the product's publish target has published the commit the version runs (a registry target's, the one its release file names), read from its mirror; met where nothing of the product publishes that repo. ",
+          "Time meets it, so it holds the step rather than refusing it: a registry target's, ghcr after hub"
+        ],
+        "$.chains[].spec|0.steps[].gates[]|16.target": [
+          "The publish target it reads; absent or null for the product's one publishing the repo"
         ],
         "$.chains[].spec|0.steps[].rollbackFloors": [
           "Rollback floors (AFK-11123): afk's own rollback past one is refused with its line, and a person's rollback shows the line as a reason on its Delivery, as one past a store step's contracts mark is. ",
@@ -8461,7 +8475,7 @@
           "set_targets puts several on one card. ",
           "Credentials are references to delivery secrets (openbao:delivery/<scope>/clients/<client>/<name>), never secrets. ",
           "A target the product's Ops policy doesn't also list (`deliver: <name> by <jobs>`) can't be delivered to; adding it there is an amendment, through the ops manager. ",
-          "Kinds: `kubernetes` (a deploy pointer branch that only deliveries move, followed by ArgoCD or rolled out by afk; images copied by digest to its registry; config by hash into a Secret or Key Vault; a migrations command printing [{id, destructive, statements}]), `terraform` (a Terraform Cloud workspace planned and applied by run, auto-apply off), `terraform-job` (a Terraform root that a Job in a cluster plans, saves and applies exactly: a hub's `deploy/terraform`), `helm` (the releases an install script in the repo puts on a cluster, diffed in AFK_DELIVERY_MODE=diff mode: a hub's chart, the cluster-base bundle; with `job`, applied as a Job in the cluster that acts as deliverer, so a delivery that rolls the afk running it keeps going, and afk verifies it once back), `app-store` (TestFlight: the version archived on afk's Mac service at the next build number, signed with a distribution identity made by signing_identity and deleted from the Mac after, uploaded with App Store Connect's key, or only validated with `upload: false`), `publish` (a public repo that a repo's main reaches only by a delivery, pushed as afk's App, fast-forward only), and `vercel` (a Vercel project's environment, production or a custom one: the version's tree, or its `directory`, uploaded from afk's remote and built by Vercel with that environment's variables, reached through the client's connection to the team, in its Settings › Connections, so it names no credential)."
+          "Kinds: `kubernetes` (a deploy pointer branch that only deliveries move, followed by ArgoCD or rolled out by afk; images copied by digest to its registry; config by hash into a Secret or Key Vault; a migrations command printing [{id, destructive, statements}]), `terraform` (a Terraform Cloud workspace planned and applied by run, auto-apply off), `terraform-job` (a Terraform root that a Job in a cluster plans, saves and applies exactly: a hub's `deploy/terraform`), `helm` (the releases an install script in the repo puts on a cluster, diffed in AFK_DELIVERY_MODE=diff mode: a hub's chart, the cluster-base bundle; with `job`, applied as a Job in the cluster that acts as deliverer, so a delivery that rolls the afk running it keeps going, and afk verifies it once back), `app-store` (TestFlight: the version archived on afk's Mac service at the next build number, signed with a distribution identity made by signing_identity and deleted from the Mac after, uploaded with App Store Connect's key, or only validated with `upload: false`), `publish` (a public repo that a repo's main reaches only by a delivery, pushed as afk's App, fast-forward only), `vercel` (a Vercel project's environment, production or a custom one: the version's tree, or its `directory`, uploaded from afk's remote and built by Vercel with that environment's variables, reached through the client's connection to the team, in its Settings › Connections, so it names no credential), and `registry` (an outside OCI registry a released version of afk is copied to: at a commit of the installation repo, the release its `from` hub target's release file names, every image, the cell chart and each signature, by digest and unchanged, from that hub's Zot, with a token that reaches the copy alone)."
         ],
         "$.name": [
           "The target's name: stg, prd, infra-aws…"
@@ -8872,6 +8886,52 @@
         "$.spec|6.credential": [
           "Leave it out: the target delivers through the client's connection to the team, on its Settings › Connections. ",
           "A delivery secret named here is read only while the client has no connection to the team"
+        ],
+        "$.spec|7.place": [
+          "Where it stands among the product's places (AFK-5506): its installation, rung and group, and the URL it is reached at. ",
+          "Where a group has a staging place, a chain's first production step in it must follow a staging step of the same kind. ",
+          "Absent or null: not placed"
+        ],
+        "$.spec|7.place|0.installation": [
+          "The installation it belongs to, as Deployments boxes it: Dev Squad's hub, Dev Squad's staging"
+        ],
+        "$.spec|7.place|0.rung": [
+          "Its rung on the release ladder; null for a place outside the ladder, such as a rehearsal that takes a version only for a proof"
+        ],
+        "$.spec|7.place|0.group": [
+          "What it moves with: the places built from one commit, matched exactly, such as afk for every part afk's commit builds"
+        ],
+        "$.spec|7.place|0.url": [
+          "The address a person and a test reach the place at (AFK-5510): a staging place's rounds replay the product's journeys there, so a staging place without one holds journeys-replayed. ",
+          "Absent or null: none"
+        ],
+        "$.spec|7.repo": [
+          "The installation repo whose commit is the version: the repo the `from` target delivers, afk-deploy"
+        ],
+        "$.spec|7.from": [
+          "A helm target of this product installing a hub (deploy/hub/install.sh), whose release file at the version names the release copied and whose hub Zot it is read from: hub"
+        ],
+        "$.spec|7.images": [
+          "Where the version names the afk commit of the release it copies, as the `from` target's own images do: { repo: afk, from: { release: hub/release.json#commit } }. ",
+          "A wait on afk reads it"
+        ],
+        "$.spec|7.images.repo": [
+          "The repo the images are built from: another of the product's repos"
+        ],
+        "$.spec|7.images.from": [
+          "Per image, where the delivered repo names the image repo's commit it is built at"
+        ],
+        "$.spec|7.host": [
+          "The registry's host: ghcr.io"
+        ],
+        "$.spec|7.prefix": [
+          "The path every artefact goes under: afk-releases/afk"
+        ],
+        "$.spec|7.user": [
+          "The login of the account the registry signs in, a plain name and no secret; null where the token alone signs in"
+        ],
+        "$.spec|7.token": [
+          "The registry token, a delivery secret's reference: it reaches the copy's process alone, on its stdin"
         ]
       }
     }
@@ -9311,6 +9371,52 @@
         "$.targets[].spec|0|6.credential": [
           "Leave it out: the target delivers through the client's connection to the team, on its Settings › Connections. ",
           "A delivery secret named here is read only while the client has no connection to the team"
+        ],
+        "$.targets[].spec|0|7.place": [
+          "Where it stands among the product's places (AFK-5506): its installation, rung and group, and the URL it is reached at. ",
+          "Where a group has a staging place, a chain's first production step in it must follow a staging step of the same kind. ",
+          "Absent or null: not placed"
+        ],
+        "$.targets[].spec|0|7.place|0.installation": [
+          "The installation it belongs to, as Deployments boxes it: Dev Squad's hub, Dev Squad's staging"
+        ],
+        "$.targets[].spec|0|7.place|0.rung": [
+          "Its rung on the release ladder; null for a place outside the ladder, such as a rehearsal that takes a version only for a proof"
+        ],
+        "$.targets[].spec|0|7.place|0.group": [
+          "What it moves with: the places built from one commit, matched exactly, such as afk for every part afk's commit builds"
+        ],
+        "$.targets[].spec|0|7.place|0.url": [
+          "The address a person and a test reach the place at (AFK-5510): a staging place's rounds replay the product's journeys there, so a staging place without one holds journeys-replayed. ",
+          "Absent or null: none"
+        ],
+        "$.targets[].spec|0|7.repo": [
+          "The installation repo whose commit is the version: the repo the `from` target delivers, afk-deploy"
+        ],
+        "$.targets[].spec|0|7.from": [
+          "A helm target of this product installing a hub (deploy/hub/install.sh), whose release file at the version names the release copied and whose hub Zot it is read from: hub"
+        ],
+        "$.targets[].spec|0|7.images": [
+          "Where the version names the afk commit of the release it copies, as the `from` target's own images do: { repo: afk, from: { release: hub/release.json#commit } }. ",
+          "A wait on afk reads it"
+        ],
+        "$.targets[].spec|0|7.images.repo": [
+          "The repo the images are built from: another of the product's repos"
+        ],
+        "$.targets[].spec|0|7.images.from": [
+          "Per image, where the delivered repo names the image repo's commit it is built at"
+        ],
+        "$.targets[].spec|0|7.host": [
+          "The registry's host: ghcr.io"
+        ],
+        "$.targets[].spec|0|7.prefix": [
+          "The path every artefact goes under: afk-releases/afk"
+        ],
+        "$.targets[].spec|0|7.user": [
+          "The login of the account the registry signs in, a plain name and no secret; null where the token alone signs in"
+        ],
+        "$.targets[].spec|0|7.token": [
+          "The registry token, a delivery secret's reference: it reaches the copy's process alone, on its stdin"
         ]
       }
     }

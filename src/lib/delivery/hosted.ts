@@ -49,7 +49,7 @@ export async function openPromotion(productId: string, target: string, at: Date)
 }
 
 export function hostsOf(spec: DeliveryTargetSpec): HostedTarget[] {
-  return spec.kind === "app-store" || spec.kind === "publish" || spec.kind === "vercel" ? [] : (spec.hosts ?? []);
+  return "hosts" in spec ? (spec.hosts ?? []) : [];
 }
 
 export const hostedKey = (h: HostedTarget) => `hosted:${h.product}/${h.target}`;

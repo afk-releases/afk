@@ -392,6 +392,9 @@ paths:
   # The record read the gate judges a release-branch repo's delivery by (AFK-1495).
   - src/lib/delivery/reviewed-main.ts
   - src/lib/delivery/chain.ts
+  # The published gate: which publication a step that copies a release out of
+  # afk waits on, and what counts as published (AFK-12419).
+  - src/lib/delivery/published-gate.ts
   # What a chain step's gates read of the store, and Releases' batch of it,
   # each answer the store's own for the same call (AFK-10890).
   - src/lib/delivery/chain-reads.ts
@@ -474,6 +477,7 @@ paths:
   - src/lib/delivery/vercel.ts
   - src/lib/delivery/app-store.ts
   - src/lib/delivery/publish.ts
+  - src/lib/delivery/registry-copy.ts
   # Which journeys a todo's Journey: lines name, which judges whether a
   # landed todo changed a journey since its acceptance, and which replays
   # count for a version (AFK-1867).

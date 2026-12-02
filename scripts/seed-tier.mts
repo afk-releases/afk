@@ -2446,10 +2446,113 @@ let standInDesign = "";
       await store.recordVerdict({ productId: platformStandIn.id, repo, sha, role: "tech_lead", verdict: "pass", note: "the tier's stand-in", sessionId: null, fixedBy: fix, replacedNote: fix ? "a stand-in fail, since fixed" : null });
     }
   }
+  // afk's release copied to an outside registry (AFK-12419): the hub on production and ghcr, a registry target, on
+  // the released rung after it in chain hub, held by the watched and published gates, with public-repo publishing
+  // afk. Three versions each name a release in hub/release.json: the first, refused at ghcr as a rollback; the
+  // second, which ghcr copied; the third, which the hub ran past its watch a while ago and which waits at ghcr on
+  // published, since public-repo's mirror holds only the second. The hub's probe readings over that watch stay
+  // within the stand-in's Quality register, so watched is met, read live as the gate reads it.
+  const copies = [afk[539], afk[559], afk[579]];
+  const digestOf = (s: string) => `sha256:${createHash("sha256").update(s).digest("hex")}`;
+  const released: string[] = [];
+  for (const [i, commit] of copies.entries()) {
+    const short = commit.slice(0, 12);
+    const image = (name: string) => ({ from: `release/${name}`, digest: digestOf(`${name} ${commit}`), to: `afk/${name}`, tag: short, signature: digestOf(`${name}'s signature ${commit}`) });
+    writeFileSync(path.join(dPath, "hub", "release.json"), `${JSON.stringify({ commit, cell: "fixture", images: ["hub", "runner", "default", "builder", "shell"].map(image), chart: null }, null, 2)}\n`);
+    writeFileSync(path.join(dPath, "afk.commit"), `${commit}\n`);
+    dgit("add", ".");
+    dgit("commit", "-qm", `afk-deploy stand-in: the hub runs afk's release ${i + 1} of 3`);
+    released.push(dgit("rev-parse", "HEAD"));
+  }
+  for (const sha of released) {
+    await store.recordVerdict({ productId: platformStandIn.id, repo: "afk-deploy", sha, role: "tech_lead", verdict: "pass", note: "the tier's stand-in", sessionId: null, fixedBy: null, replacedNote: null });
+  }
+  await store.putDeliveryTarget(platformStandIn.id, "hub", {
+    kind: "helm",
+    repo: "afk-deploy",
+    script: "deploy/stand-in/install.sh hub",
+    context: `${tier}-afk-stand-in`,
+    credential: null,
+    health: null,
+    source: { repo: "afk", pin: "afk.commit" },
+    place: { installation: "the stand-in's hub", rung: "production", group: "afk" },
+  });
+  await store.putDeliveryTarget(platformStandIn.id, "ghcr", {
+    kind: "registry",
+    repo: "afk-deploy",
+    from: "hub",
+    images: { repo: "afk", from: { release: "hub/release.json#commit" } },
+    host: "ghcr.io",
+    prefix: "afk-releases/afk",
+    user: "afk-releases-push",
+    // A file that doesn't exist: nobody delivers here, and an attempt fails at its token.
+    token: path.join(secrets, "afk-releases-push-token"),
+    place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" },
+  });
+  await store.putDeliveryTarget(platformStandIn.id, "public-repo", { kind: "publish", repo: "afk", to: "stub://afk-releases/afk", branch: "main" });
+  await store.putDeliveryChain(
+    platformStandIn.id,
+    "hub",
+    { artefact: "the hub", steps: [{ target: "hub", gates: [{ gate: "verified" }, { gate: "range" }] }, { target: "ghcr", gates: [{ gate: "watched" }, { gate: "published", target: "public-repo" }] }] },
+    "afk-deploy",
+    first,
+  );
+  const standInPolicy = await store.createDoc(
+    { productId: platformStandIn.id, roleJob: "ops_manager" },
+    OPS_POLICY_TITLE,
+    [
+      "# Ops policy",
+      "",
+      "The integration tier's afk stand-in. Everything here is local, and nobody delivers here.",
+      "",
+      "- **Delivered places** (AFK-12419): `hub`, then `ghcr`, which copies each released version to an outside registry once the hub has run it past its watch and `public-repo` has published its afk commit.",
+      "",
+      "```ops-schedule",
+      "watch: 2h",
+      "deliver: hub by ops_manager",
+      "deliver: ghcr by ops_manager",
+      "```",
+    ].join("\n"),
+  );
+  await store.setDocAccepted(standInPolicy.id, true);
+  const { QUALITY_REGISTER_TITLE: standInRegister } = await import("../src/lib/domain/sessions");
+  const register = await store.createDoc(
+    { productId: platformStandIn.id, roleJob: "tech_lead" },
+    standInRegister,
+    "The afk stand-in's qualities, which the watched gate holds the hub to.\n\n`targets: Q1 800 ms p95; Q2 2 s p95; Q5 1% of a route's requests`\n",
+  );
+  await store.setDocAccepted(register.id, true);
+  const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+  const delivered = async (target: string, version: string, at: string, pins: Record<string, string> = {}) => {
+    const d = await store.recordEvaluation({ productId: platformStandIn.id, target, version, changes: [], changeText: "", pins, sessionId: null, job: "ops_manager", evidence: [] });
+    await store.updateDelivery(d.id, { state: "delivered", what: `afk's release, to ${target}`, judgement: "seeded (AFK-12419)", confirmedAt: at, finishedAt: at });
+  };
+  await delivered("hub", released[1], hours(30));
+  await delivered("ghcr", released[1], hours(26), { afk: copies[1], public: "" });
+  const rollback = await store.recordEvaluation({ productId: platformStandIn.id, target: "ghcr", version: released[0], changes: [], changeText: "(not evaluated: ghcr refused it)", pins: {}, sessionId: null, job: "ops_manager", evidence: [] });
+  await store.updateDelivery(rollback.id, {
+    state: "refused",
+    judgement: `a registry takes nothing back, so ghcr copies only versions after the last it copied: afk ${copies[0].slice(0, 7)} doesn't descend from afk ${copies[1].slice(0, 7)}`,
+    finishedAt: hours(20),
+  });
+  await delivered("hub", released[2], hours(5));
+  // The hub's probe over the watch after the third release and since: an answer a minute, each well within the register.
+  const tallies = [];
+  for (let h = 5; h >= 0; h--) {
+    const hour = new Date(Math.floor((Date.now() - h * 3_600_000) / 3_600_000) * 3_600_000).toISOString();
+    const histogram = new Array<number>(80).fill(0);
+    histogram[23] = 60;
+    tallies.push({ productId: platformStandIn.id, target: "hub", url: "https://stand-in-hub.invalid/api/health", hour, version: released[2], status: "200", requests: 60, errors: 0, histogram, bytes: 0, bytesMax: 0 });
+  }
+  await store.addPlaceTallies(tallies);
   const { bareRepoPath: dBare, prepareBare: dPrepare } = await import("../src/lib/git-remote");
   const slug = (await store.getProduct(platformStandIn.id))!.slug;
   await dPrepare(dBare(slug, "afk"), aPath);
   await dPrepare(dBare(slug, "afk-deploy"), dPath);
+  // public-repo's mirror: one root commit cut at the second release's afk commit, as publish.ts writes it, so that
+  // release has a public commit and the third has none yet.
+  const mirror = execFileSync("git", ["-C", dBare(slug, "afk"), "commit-tree", `${copies[1]}^{tree}`, "-m", `afk, published from one clean root\n\nPublished-from: ${copies[1]}\n`], { encoding: "utf8", env: asTier }).trim();
+  execFileSync("git", ["-C", dBare(slug, "afk"), "update-ref", "refs/afk/published/public-repo", mirror], { env: asTier });
 }
 // An open Inbox item of every kind on the stand-in (AFK-2814), beside the ask, question, amendment and stuck session
 // the units below bring, and an exploration that keeps a document, so the accessibility check draws each pane. Each

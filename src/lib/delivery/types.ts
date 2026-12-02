@@ -10,6 +10,15 @@ import type { DeliveryTarget } from "../domain/releases";
  */
 export class NeverRan extends Error {}
 
+/**
+ * What an adapter's `evaluate` throws where the version itself is refused,
+ * whatever retrying it would read (AFK-12419): a registry target's scan
+ * finding, a tag held at another digest, a rollback. The delivery ends
+ * `refused` with these words as its judgement, where any other throw ends
+ * it `failed`.
+ */
+export class Refusal extends Error {}
+
 /** What every phase of one delivery works from. */
 export interface DeliveryContext {
   product: Product;

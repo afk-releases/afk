@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -146,7 +147,7 @@ function argocdStub(server: string, token: string | null, args: string[]): Ran {
     if (verb === "diff") return ran(0, "");
     if (verb === "get" && args.includes("--refresh")) {
       try {
-        app.revision = execFileSync("git", ["-C", app.repo, "rev-parse", `refs/heads/${app.branch}`], { encoding: "utf8" }).trim();
+        app.revision = execFileSync("git", ["-C", app.repo, "rev-parse", `refs/heads/${app.branch}`], { cwd: tmpdir(), encoding: "utf8" }).trim();
       } catch {
         return fatal(`rpc error: code = Unknown desc = ${app.repo} has no branch ${app.branch}`);
       }

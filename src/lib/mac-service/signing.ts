@@ -128,7 +128,7 @@ export async function makeKeyAndCsr(commonName: string): Promise<{ key: string; 
   try {
     writeFileSync(keyFile, key, { mode: 0o600 });
     csr = await new Promise<string>((resolve, reject) => {
-      execFile("openssl", ["req", "-new", "-key", keyFile, "-subj", subject, "-sha256"], { timeout: 30_000 }, (err, stdout, stderr) =>
+      execFile("openssl", ["req", "-new", "-key", keyFile, "-subj", subject, "-sha256"], { cwd: tmpdir(), timeout: 30_000 }, (err, stdout, stderr) =>
         err ? reject(new Error(`openssl could not make the CSR: ${(stderr || err.message).trim()}`)) : resolve(stdout),
       );
     });

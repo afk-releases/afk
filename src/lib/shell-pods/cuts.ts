@@ -165,7 +165,7 @@ async function make(dir: string, ask: CutAsk): Promise<void> {
  */
 function lowGit(args: string[]): Promise<void> {
   const [command, argv] = clamped(cutDeps.git, args);
-  const child = spawn(command, argv, { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(command, argv, { cwd: os.tmpdir(), stdio: ["ignore", "ignore", "pipe"] });
   if (child.pid && process.platform !== "darwin") {
     try {
       cutDeps.setPriority(child.pid, CUT_NICE);

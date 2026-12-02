@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Duplex, Writable } from "node:stream";
@@ -360,7 +361,7 @@ async function head(home: string, dir: string): Promise<{ head: string | null; b
   if (!where || !existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ where, ".git"))) return { head: null, branches: true, shallow: [] };
   const shallow = shallowOf(where);
   try {
-    const { stdout } = await run("git", ["-C", where, "rev-parse", "--verify", "-q", RECEIVED]);
+    const { stdout } = await run("git", ["-C", where, "rev-parse", "--verify", "-q", RECEIVED], { cwd: tmpdir() });
     return { head: stdout.trim() || null, branches: true, shallow };
   } catch {
     return { head: null, branches: true, shallow };
@@ -392,7 +393,7 @@ function shallowOf(where: string): string[] {
 async function begin(where: string, branch: string, shallow: string[] | null, before: string[], fresh: boolean): Promise<void> {
   if (fresh) {
     mkdirSync(/*turbopackIgnore: true*/ where, { recursive: true });
-    await run("git", ["init", "-q", "-b", branch, where]);
+    await run("git", ["init", "-q", "-b", branch, where], { cwd: tmpdir() });
   }
   if (shallow?.length) writeFileSync(/*turbopackIgnore: true*/ shallowFile(where), [...new Set([...before, ...shallow])].map((sha) => `${sha}\n`).join(""));
 }
@@ -410,7 +411,7 @@ interface Unbundle {
  * prerequisite is missing or the pack won't fit.
  */
 function unbundle(where: string): Unbundle {
-  const git = spawn("git", ["-C", where, "bundle", "unbundle", "-"], { stdio: ["pipe", "pipe", "pipe"] });
+  const git = spawn("git", ["-C", where, "bundle", "unbundle", "-"], { cwd: tmpdir(), stdio: ["pipe", "pipe", "pipe"] });
   let stdout = "";
   let stderr = "";
   git.stdout.setEncoding("utf8").on("data", (d: string) => (stdout += d));
@@ -435,7 +436,7 @@ function unbundle(where: string): Unbundle {
  * and whose parents have now come in stops being one.
  */
 async function taken(where: string, refs: string, branch: string, shallow: string[] | null, before: string[], fresh: boolean): Promise<{ ok: true; kept?: string }> {
-  const git = (...args: string[]) => run("git", ["-C", where, ...args]);
+  const git = (...args: string[]) => run("git", ["-C", where, ...args], { cwd: tmpdir() });
   const tip = refs
     .split("\n")
     .map((line) => line.trim().split(" "))
@@ -466,11 +467,11 @@ async function keepStops(where: string, stops: string[], before: string[]): Prom
   const kept = new Set(stops);
   for (const sha of before) {
     if (kept.has(sha)) continue;
-    const { stdout } = await run("git", ["-C", where, "cat-file", "commit", sha]);
+    const { stdout } = await run("git", ["-C", where, "cat-file", "commit", sha], { cwd: tmpdir() });
     const parents = stdout.split("\n\n")[0].split("\n").filter((line) => line.startsWith("parent ")).map((line) => line.slice("parent ".length));
     for (const parent of parents) {
       try {
-        await run("git", ["-C", where, "cat-file", "-e", `${parent}^{commit}`]);
+        await run("git", ["-C", where, "cat-file", "-e", `${parent}^{commit}`], { cwd: tmpdir() });
       } catch {
         kept.add(sha);
         break;

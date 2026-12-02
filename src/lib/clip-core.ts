@@ -321,7 +321,7 @@ export function stretches(
 
 async function ffmpeg(args: string[]): Promise<string> {
   try {
-    const { stderr } = await run("ffmpeg", args, { maxBuffer: CHILD_OUTPUT_BYTES });
+    const { stderr } = await run("ffmpeg", args, { cwd: tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES });
     return stderr;
   } catch (e) {
     const err = e as { stderr?: string; code?: string | number; message: string };
@@ -356,7 +356,7 @@ export async function firstFrameAt(v: Pick<ClipVideoSource, "path" | "zero" | "s
 
 async function probe(file: string, entries: string, of = "csv=p=0"): Promise<string> {
   try {
-    const { stdout } = await run("ffprobe", ["-v", "error", ...entries.split(" "), "-of", of, file]);
+    const { stdout } = await run("ffprobe", ["-v", "error", ...entries.split(" "), "-of", of, file], { cwd: tmpdir() });
     return stdout.trim();
   } catch (e) {
     // A spawn that never started carries an empty stderr, so the reason is the error's own.

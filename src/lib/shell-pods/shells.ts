@@ -579,7 +579,7 @@ async function checkout(
   record?: (repo: string) => Promise<string | null>,
 ): Promise<Checked> {
   const bare = bareRepoPath(slug, repo);
-  const git = (...args: string[]) => run("git", ["-C", bare, ...args], { maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
+  const git = (...args: string[]) => run("git", ["-C", bare, ...args], { cwd: os.tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
   const dir = `${slug}/${repo}`;
   const answer = await request(personId, { op: "head", dir }, undefined, asked());
   const have = (answer.head as string | null) ?? null;
@@ -677,7 +677,7 @@ async function bundleFor(at: {
   const file = path.join(/*turbopackIgnore: true*/ tmp, "main.bundle");
   try {
     const off = at.bitmapsOff ? ["-c", "pack.useBitmaps=false"] : [];
-    await run("git", ["-C", at.bare, ...off, "bundle", "create", file, at.branch, ...(at.base ? [`^${at.base}`] : [])], { maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
+    await run("git", ["-C", at.bare, ...off, "bundle", "create", file, at.branch, ...(at.base ? [`^${at.base}`] : [])], { cwd: os.tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
   } catch (e) {
     await removeTree(tmp);
     throw e;
@@ -700,7 +700,7 @@ type Sent = "first checkout" | "only what's new" | "whole shallow bundle";
 
 /** How many commits `tip` has that `base` doesn't. */
 async function countBetween(bare: string, tip: string, base: string): Promise<number> {
-  return Number((await run("git", ["-C", bare, "rev-list", "--count", tip, `^${base}`])).stdout.trim());
+  return Number((await run("git", ["-C", bare, "rev-list", "--count", tip, `^${base}`], { cwd: os.tmpdir() })).stdout.trim());
 }
 
 /** Megabytes, as a tab's note says a size. */
@@ -746,7 +746,7 @@ async function reachBack(
     const otherMain = await mainRefOf(otherBare).catch(() => null);
     if (!otherMain) continue;
     try {
-      pins.push((await run("git", ["-C", otherBare, "show", `${otherMain}:${repo}.commit`])).stdout.trim());
+      pins.push((await run("git", ["-C", otherBare, "show", `${otherMain}:${repo}.commit`], { cwd: os.tmpdir() })).stdout.trim());
     } catch {
       continue;
     }
@@ -876,7 +876,7 @@ async function freshenCut(slug: string, wanted: Wanted): Promise<void> {
   const bare = bareRepoPath(slug, wanted.repo);
   const main = await mainRefOf(bare);
   if (!main?.startsWith("refs/heads/")) return;
-  const tip = (await run("git", ["-C", bare, "rev-parse", "--verify", "-q", `${main}^{commit}`])).stdout.trim();
+  const tip = (await run("git", ["-C", bare, "rev-parse", "--verify", "-q", `${main}^{commit}`], { cwd: os.tmpdir() })).stdout.trim();
   const back = await reachBack(slug, wanted.repo, wanted.pinning, tip, ancestorIn(bare), wanted.recorded ? [wanted.recorded] : []);
   const began = Date.now();
   const cut = await cutOf({ slug, repo: wanted.repo, bare, branch: main.slice("refs/heads/".length), tip, depth: back.depth });
@@ -888,7 +888,7 @@ async function freshenCut(slug: string, wanted: Wanted): Promise<void> {
 function ancestorIn(bare: string): (older: string, newer: string) => Promise<boolean> {
   return async (older, newer) => {
     try {
-      await run("git", ["-C", bare, "merge-base", "--is-ancestor", older, newer]);
+      await run("git", ["-C", bare, "merge-base", "--is-ancestor", older, newer], { cwd: os.tmpdir() });
       return true;
     } catch {
       return false;

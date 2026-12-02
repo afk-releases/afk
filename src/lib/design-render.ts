@@ -252,6 +252,7 @@ export async function launch(exe: string, opts: LaunchOptions = {}): Promise<Lau
   // Clamped below the board's class (work-class.ts): a browser is heavy,
   // and the accessibility walk starts one right after each install.
   const child: ChildProcess = spawn(...browserCommand(exe, args), {
+    cwd: os.tmpdir(),
     stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
     env: (opts.env ?? process.env) as NodeJS.ProcessEnv,
   });

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES } from "../child-output";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
@@ -424,7 +425,7 @@ export async function atMain(product: Product, repo: string, file: string): Prom
   const gitDir = bareRepoPath(product.slug, repo);
   if (!existsSync(/*turbopackIgnore: true*/ gitDir)) throw new Error(`${repo} has no repo on this hub`);
   try {
-    return (await exec("git", ["-C", gitDir, "show", `HEAD:${file}`], { maxBuffer: CHILD_OUTPUT_BYTES })).stdout;
+    return (await exec("git", ["-C", gitDir, "show", `HEAD:${file}`], { cwd: tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES })).stdout;
   } catch (e) {
     if (/does not exist in 'HEAD'|exists on disk, but not in 'HEAD'/.test(String((e as { stderr?: unknown }).stderr ?? ""))) return null;
     throw e;

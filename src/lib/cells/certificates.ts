@@ -146,7 +146,7 @@ export async function signWithOwnCa(cn: string, csrPem: string, caDir: string, o
     writeFileSync(csr, csrPem, { mode: 0o600 });
     writeFileSync(ext, "basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n", { mode: 0o600 });
     // The subject is the request's own; refused below unless it is the cell's.
-    const subject = await exec(openssl, ["req", "-in", csr, "-noout", "-subject", "-nameopt", "multiline"]).then((r) => /commonName\s*=\s*(.+)/.exec(r.stdout)?.[1]?.trim());
+    const subject = await exec(openssl, ["req", "-in", csr, "-noout", "-subject", "-nameopt", "multiline"], { cwd: tmpdir() }).then((r) => /commonName\s*=\s*(.+)/.exec(r.stdout)?.[1]?.trim());
     if (subject !== cn) throw new Error(`the request's subject must be CN=${cn}, not ${subject ?? "none"}`);
     const hours = parseInt(CERT_DURATION, 10);
     await exec(openssl, [
@@ -155,7 +155,7 @@ export async function signWithOwnCa(cn: string, csrPem: string, caDir: string, o
       "-set_serial", `0x${Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("hex")}`,
       "-days", String(Math.max(1, Math.round(hours / 24))),
       "-sha256", "-extfile", ext, "-out", out,
-    ]);
+    ], { cwd: tmpdir() });
     const certificate = readFileSync(/*turbopackIgnore: true*/ out, "utf8");
     const cert = new X509Certificate(certificate);
     if (commonName(cert) !== cn) throw new Error(`openssl signed ${commonName(cert) ?? "no subject"}, not ${cn}`);

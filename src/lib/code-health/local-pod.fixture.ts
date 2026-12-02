@@ -17,7 +17,7 @@ export async function runLocally(gitDir: string, tree: string, check: Pick<Check
   try {
     execFileSync("sh", ["-c", `git archive --format=tar "$1" | tar -x -C "$2"`, "sh", tree, dir], { cwd: gitDir });
     const command = check.run!.replaceAll("/work/", `${dir}/`).replace("cd /tmp", `cd ${JSON.stringify(tmpdir())}`);
-    const r = spawnSync("sh", ["-c", command], { encoding: "utf8" });
+    const r = spawnSync("sh", ["-c", command], { cwd: tmpdir(), encoding: "utf8" });
     const at = path.join(dir, check.report!);
     const output = `${r.stdout}${r.stderr}`;
     const report = existsSync(at) ? { text: readFileSync(at, "utf8") } : { missing: `the check wrote no report at ${check.report}` };

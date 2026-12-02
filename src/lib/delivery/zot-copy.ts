@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { createHash, type Hash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -143,7 +144,7 @@ export function closeForwards(): void {
  */
 async function portForward(side: Side, service: string, port: number): Promise<{ port: number; close: () => void }> {
   const env = { ...process.env, ...side.env };
-  const child: ChildProcess = spawn(/*turbopackIgnore: true*/ process.env.AFK_KUBECTL ?? "kubectl", [...side.kube, "-n", side.namespace, "port-forward", `svc/${service}`, `:${port}`], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child: ChildProcess = spawn(/*turbopackIgnore: true*/ process.env.AFK_KUBECTL ?? "kubectl", [...side.kube, "-n", side.namespace, "port-forward", `svc/${service}`, `:${port}`], { cwd: tmpdir(), env, stdio: ["ignore", "pipe", "pipe"] });
   forwards.add(child);
   child.on("exit", () => forwards.delete(child));
   const close = () => {

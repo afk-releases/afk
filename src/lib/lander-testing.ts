@@ -6,6 +6,7 @@
  * same mocks, are in lander-stand-ins.ts, which each file imports first.
  */
 import { BY_PLATFORM } from "./domain/todos";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -130,7 +131,7 @@ function template(files: Record<string, string>) {
       const bare = path.join(/*turbopackIgnore: true*/ dir, "app.git");
       await prepareBare(bare, checkout);
       const work = path.join(/*turbopackIgnore: true*/ dir, "work");
-      execFileSync("git", ["clone", "-q", bare, work]);
+      execFileSync("git", ["clone", "-q", bare, work], { cwd: tmpdir() });
       return { checkout, bare, work };
     })();
     templates.set(key, made);
@@ -262,18 +263,18 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
         if (cmd.action !== "check") continue;
         const args = cmd.args as unknown as Record<string, any>;
         const listed = args.changed ? offeredTree(cellId, args.changed) : null;
-        if (listed && "paths" in listed) changed.set(args.name, execFileSync("tar", ["-xOf", "-", "paths"], { input: changedPathsTar(listed.paths), encoding: "utf8" }));
+        if (listed && "paths" in listed) changed.set(args.name, execFileSync("tar", ["-xOf", "-", "paths"], { cwd: tmpdir(), input: changedPathsTar(listed.paths), encoding: "utf8" }));
         const tree = offeredTree(cellId, args.tree);
         const chunks: Uint8Array[] = [];
         if (tree && "gitDir" in tree) for await (const c of treeArchive(tree.gitDir, tree.sha) as unknown as AsyncIterable<Uint8Array>) chunks.push(c);
         const tar = Buffer.concat(chunks);
         // A tree with no files offers an empty archive, which tar won't list.
-        const files = tar.length === 0 ? [] : execFileSync("tar", ["-t"], { input: tar, encoding: "utf8" }).split("\n").filter(Boolean);
+        const files = tar.length === 0 ? [] : execFileSync("tar", ["-t"], { cwd: tmpdir(), input: tar, encoding: "utf8" }).split("\n").filter(Boolean);
         // The lander's own secrets scan (AFK-1146) runs on every landing, over the tree it was offered.
         if (args.run.includes("gitleaks")) {
           scans.push(args);
           const dir = mkdtempSync(path.join(/*turbopackIgnore: true*/ sandbox.home, "scan-"));
-          if (tar.length > 0) execFileSync("tar", ["-x", "-C", dir], { input: tar });
+          if (tar.length > 0) execFileSync("tar", ["-x", "-C", dir], { cwd: tmpdir(), input: tar });
           // tar -t escapes a name's control characters, so a name it lists may be no file's (AFK-3257).
           const holding = (mark: string) => files.find((f) => !f.endsWith("/") && existsSync(path.join(/*turbopackIgnore: true*/ dir, f)) && readFileSync(path.join(/*turbopackIgnore: true*/ dir, f), "utf8").includes(mark));
           const oom = holding("OOMME");

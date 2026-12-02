@@ -8321,7 +8321,7 @@ const base=process.env.BAO;
     let came = 0;
     res.on("data", (d: Buffer) => (came += d.length));
     await new Promise<void>((resolve, reject) => {
-      const tar = execFile("tar", ["-x", "-C", into], { maxBuffer: CHILD_OUTPUT_BYTES }, (err, _o, stderr) => (err ? reject(new Error(`unpacking the tree: ${overrunOf(err)}${stderr || err.message}`)) : resolve()));
+      const tar = execFile("tar", ["-x", "-C", into], { cwd: tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES }, (err, _o, stderr) => (err ? reject(new Error(`unpacking the tree: ${overrunOf(err)}${stderr || err.message}`)) : resolve()));
       // Node names a body that ends early only "aborted" (AFK-4722): say it was the tree's download, and how much came.
       res.on("error", (e) => {
         const why = e.message === "aborted" ? "the hub's connection closed before the whole tree came (the hub's log names why it stopped)" : e.message;
@@ -12131,7 +12131,7 @@ export const EXEC_OUTPUT_MAX = 256 * 1024;
 /** A process run to its end or its limit, its stdout and stderr together as they came, the tail past `EXEC_OUTPUT_MAX`. */
 export function runCapped(cmd: string, args: string[], env: Record<string, string>, limitMs: number): Promise<{ code: number | null; out: string; cut: boolean; timedOut: boolean; spawnError?: string }> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { cwd: tmpdir(), env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
     let chunks: Buffer[] = [];
     let size = 0;
     let cut = false;
@@ -12187,7 +12187,7 @@ function sh(cmd: string, args: string[], opts: { env?: Record<string, string>; i
     const child = execFile(
       cmd,
       args,
-      { env: { ...process.env, ...opts.env }, timeout: opts.timeoutMs ?? 10 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES },
+      { cwd: tmpdir(), env: { ...process.env, ...opts.env }, timeout: opts.timeoutMs ?? 10 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES },
       (err, stdout, stderr) =>
         err ? reject(new Error(`${path.basename(cmd)} ${args.find((a) => !a.startsWith("-")) ?? ""}: ${overrunOf(err)}${(stderr || stdout || err.message).slice(-3000)}`)) : resolve(`${stdout}${stderr && !opts.stdoutOnly ? `\n${stderr}` : ""}`.trim()),
     );
@@ -12356,7 +12356,7 @@ export async function agentImageHeldBecause(zot: AgentImageZot, ref: string): Pr
 
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) =>
-    execFile(cmd, args, { timeout: 10 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES }, (err, stdout, stderr) =>
+    execFile(cmd, args, { cwd: tmpdir(), timeout: 10 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES }, (err, stdout, stderr) =>
       err ? reject(new Error(`${path.basename(cmd)} ${args[0]}: ${overrunOf(err)}${(stderr || stdout || err.message).slice(-1500)}`)) : resolve(stdout),
     ),
   );

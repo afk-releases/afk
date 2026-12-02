@@ -36,6 +36,7 @@
  *   gives nothing. The commit goes with the text, so the session is told it.
  */
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { INSTRUCTIONS_CAP, type RepoInstructions } from "./runner-protocol";
 import { repoInstructionsNote } from "./kiro-tools";
@@ -103,7 +104,7 @@ async function textAt(root: string, commit: string, ref: string): Promise<string
 /** A git call's output in the checkout at `root`, at most `cap` bytes of it; null where it fails. */
 function git(root: string, args: string[], cap: number): Promise<Buffer | null> {
   return new Promise((resolve) => {
-    const child = spawn("git", ["-C", root, ...args], { stdio: ["ignore", "pipe", "ignore"], timeout: GIT_MS });
+    const child = spawn("git", ["-C", root, ...args], { cwd: tmpdir(), stdio: ["ignore", "pipe", "ignore"], timeout: GIT_MS });
     const chunks: Buffer[] = [];
     let size = 0;
     let full = false;

@@ -12,6 +12,7 @@
  * runner imports it with node's type stripping.
  */
 import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -32,7 +33,7 @@ export function nssDbDir(home: string): string {
 export function trustGatewayCa(certutil: string, home: string, caFile: string, env: NodeJS.ProcessEnv = process.env): void {
   const dir = nssDbDir(home);
   const db = `sql:${dir}`;
-  const run = (args: string[]) => execFileSync(certutil, args, { env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
+  const run = (args: string[]) => execFileSync(certutil, args, { cwd: tmpdir(), env, stdio: ["ignore", "pipe", "pipe"], timeout: 30_000 });
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (!existsSync(path.join(/*turbopackIgnore: true*/ dir, "cert9.db"))) run(["-N", "-d", db, "--empty-password"]);
   try {

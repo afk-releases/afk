@@ -1195,7 +1195,7 @@ async function handInCommit(product: Product, copy: FullCopy): Promise<string> {
 function streamInto(file: string, cmd: string, args: string[], env: Record<string, string>): Promise<string> {
   const fd = openSync(file, "r");
   return new Promise<string>((resolve, reject) => {
-    const child = spawn(cmd, args, { env: env as NodeJS.ProcessEnv, stdio: [fd, "pipe", "pipe"] });
+    const child = spawn(cmd, args, { cwd: tmpdir(), env: env as NodeJS.ProcessEnv, stdio: [fd, "pipe", "pipe"] });
     let out = "";
     let err = "";
     child.stdout!.on("data", (c: Buffer) => (out = (out + c.toString()).slice(-4000)));

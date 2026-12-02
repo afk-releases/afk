@@ -493,7 +493,7 @@ export async function diffObjects(live: string, merged: string, raised?: Raise[]
     }
     await turn();
   }
-  const d = await run("diff", ["-u", "-N", live, merged]);
+  const d = await run("diff", ["-u", "-N", live, merged], { cwd: tmpdir() });
   // diff exits 1 where there is a difference, and above 1 where it failed.
   if (!d.ok && d.code !== 1) throw new Error(`diff failed: ${d.out.slice(-1000)}`);
   return d.stdout;

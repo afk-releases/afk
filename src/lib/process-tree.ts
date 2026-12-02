@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { parseCpuTime, type ProcessReading } from "./resource-use.ts";
 
@@ -167,7 +168,7 @@ export function parseTable(stdout: string): Row[] {
 
 async function psTable(): Promise<Row[]> {
   try {
-    const { stdout } = await execFileAsync("ps", ["-eo", "pid=,ppid=,rss=,time=,lstart=,command="]);
+    const { stdout } = await execFileAsync("ps", ["-eo", "pid=,ppid=,rss=,time=,lstart=,command="], { cwd: tmpdir() });
     return parseTable(stdout);
   } catch {
     // A `ps` that will not run is not worth taking a platform down for; the
@@ -292,7 +293,7 @@ const CWD_ARGS = ["-w", "-d", "cwd", "-F", "pn"] as const;
 /** Every process's working directory. ~370ms, so it is read once per sweep. */
 async function cwdTable(): Promise<string> {
   try {
-    const { stdout } = await execFileAsync("lsof", [...CWD_ARGS]);
+    const { stdout } = await execFileAsync("lsof", [...CWD_ARGS], { cwd: tmpdir() });
     return stdout;
   } catch (e) {
     return (e as { stdout?: string }).stdout ?? "";
@@ -392,7 +393,7 @@ function psFor(args: string[]): string {
 /** As above, for any of the small process-listing commands used here. */
 function psOut([command, ...args]: string[]): string {
   try {
-    return execFileSync(command, args, { encoding: "utf8" });
+    return execFileSync(command, args, { cwd: tmpdir(), encoding: "utf8" });
   } catch (e) {
     return (e as { stdout?: string }).stdout ?? "";
   }

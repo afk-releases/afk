@@ -35,6 +35,7 @@
  * `.afk/checks.yaml`, since a check gets a tree with no history.
  */
 import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -78,13 +79,13 @@ const SEARCHED = ["src", "scripts", ".afk", "plugin"];
 
 /** git in `repo`, its output as text; `scripts/doc-anchors.mts` reads git through it too (AFK-9568). */
 export function git(repo: string, args: string[]): string {
-  return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: CHILD_OUTPUT_BYTES });
+  return execFileSync("git", ["-C", path.resolve(repo), ...args], { cwd: tmpdir(), encoding: "utf8", maxBuffer: CHILD_OUTPUT_BYTES });
 }
 
 /** `file` as `rev` holds it, or null where `rev` lacks it. */
 export function show(repo: string, rev: string, file: string): string | null {
   try {
-    return execFileSync("git", ["-C", repo, "show", `${rev}:${file}`], { encoding: "utf8", maxBuffer: CHILD_OUTPUT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["-C", path.resolve(repo), "show", `${rev}:${file}`], { cwd: tmpdir(), encoding: "utf8", maxBuffer: CHILD_OUTPUT_BYTES, stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }

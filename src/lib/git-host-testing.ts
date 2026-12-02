@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -38,6 +39,7 @@ export async function gitServer(root: string, token: string, opts: { user?: stri
  */
 export function gitBackend(req: IncomingMessage, res: ServerResponse, at: { root: string; path: string; query: string; user: string; before?: () => Promise<void> }): Promise<void> {
   const cgi = spawn("git", ["http-backend"], {
+    cwd: tmpdir(),
     env: {
       ...process.env,
       GIT_PROJECT_ROOT: at.root,

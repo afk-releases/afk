@@ -148,7 +148,7 @@ import { relationshipRoles } from "../src/lib/domain/sessions";
 import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import path from "node:path";
 import type { VerifyFinding } from "../src/lib/domain/chrome-status";
 import type { ChangeItem } from "../src/lib/domain/declared-tools";
@@ -652,6 +652,7 @@ writeFileSync(path.join(repoPath, ".devcontainer", "redis.conf"), "port 6379\nma
 await store.updateProductRepo(product.id, "fixture", { toolchain: true });
 const git = (...args: string[]) =>
   execFileSync("git", ["-C", repoPath, ...args], {
+    cwd: tmpdir(),
     stdio: "ignore",
     env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
   });
@@ -882,6 +883,7 @@ for (const [file, text] of Object.entries(gatesFiles)) {
 }
 const gatesGit = (...args: string[]) =>
   execFileSync("git", ["-C", gatesPath, ...args], {
+    cwd: tmpdir(),
     stdio: "ignore",
     env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
   });
@@ -1153,7 +1155,7 @@ await store.putDeclaredTool(product.id, "backup", {
 // Do. The policy names no `serves:` line, so the card says nothing of what
 // watches prd (AFK-2879): beside Fixture chain's, which says what does.
 {
-  const head = execFileSync("git", ["-C", repoPath, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const head = execFileSync("git", ["-C", repoPath, "rev-parse", "HEAD"], { cwd: tmpdir(), encoding: "utf8" }).trim();
   const { changeText: changeTextOf } = await import("../src/lib/delivery/change-set");
   const changes: ChangeItem[] = [{ adapter: "workload", what: "deployment/web", where: `${tier}-fixture-prd`, from: "exists", to: "update" }];
   const changeText = changeTextOf(changes);
@@ -1192,7 +1194,7 @@ await store.putDeliveryTarget(product.id, "infra", {
   const fixture = (await store.getProduct(product.id))!;
   const bare = webBare(fixture.slug, "fixture");
   await webPrepare(bare, repoPath);
-  const head = execFileSync("git", ["-C", bare, "rev-parse", "refs/heads/main"], { encoding: "utf8" }).trim();
+  const head = execFileSync("git", ["-C", bare, "rev-parse", "refs/heads/main"], { cwd: tmpdir(), encoding: "utf8" }).trim();
   await store.putDeliveryChain(product.id, "web", { artefact: "web", steps: [{ target: "stg", gates: [] }] }, "fixture", head);
 }
 
@@ -1222,7 +1224,7 @@ await store.putClientEgressEntry(product.clientId, "mirror.fixture.test", 443, {
   const graphClient = "0f1c5000-0000-4000-8000-00000000f1c5";
   const certDir = path.join(secrets, "graph-cert");
   mkdirSync(certDir, { recursive: true, mode: 0o700 });
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(certDir, "key.pem"), "-out", path.join(certDir, "cert.pem"), "-days", "3650", "-subj", "/CN=fixture-graph"], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", path.join(certDir, "key.pem"), "-out", path.join(certDir, "cert.pem"), "-days", "3650", "-subj", "/CN=fixture-graph"], { cwd: tmpdir(), stdio: "ignore" });
   const certificate = readFileSync(path.join(certDir, "cert.pem"), "utf8");
   const graphCert = delivery("graph-cert.json", JSON.stringify({ certificate, key: readFileSync(path.join(certDir, "key.pem"), "utf8") }));
   rmSync(certDir, { recursive: true, force: true });
@@ -1248,7 +1250,7 @@ await store.putClientEgressEntry(product.clientId, "mirror.fixture.test", 443, {
   const drill = `${tier}-fixture-drill`;
   if (!onHubBoard) {
     try {
-      execFileSync("kubectl", ["--context", "colima", "create", "namespace", drill], { stdio: "ignore" });
+      execFileSync("kubectl", ["--context", "colima", "create", "namespace", drill], { cwd: tmpdir(), stdio: "ignore" });
     } catch {
       // Already there from an earlier seed.
     }
@@ -1730,7 +1732,7 @@ await store.putDeclaredPlatform({
 // fixture-admin, the run turns nightly builds on with its own token.
 {
   const waiting = await store.createTodo(product.id, "Ship the nightly channel by a run", BY_HUMAN);
-  const gatesMain = execFileSync("git", ["-C", gatesPath, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const gatesMain = execFileSync("git", ["-C", gatesPath, "rev-parse", "HEAD"], { cwd: tmpdir(), encoding: "utf8" }).trim();
   await store.fileHold({
     productId: product.id,
     hold: "ask",
@@ -1788,7 +1790,7 @@ if (servesStandIn()) {
 // On a full copy alone, as the GitHub run below is, so the tier's refs stay.
 if (process.env.AFK_TIER !== "1" && standInHost === "afk.localhost") {
   const waiting = await store.createTodo(product.id, "Ship the nightly channel by a run signed in with a code back", BY_HUMAN);
-  const gatesMain = execFileSync("git", ["-C", gatesPath, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const gatesMain = execFileSync("git", ["-C", gatesPath, "rev-parse", "HEAD"], { cwd: tmpdir(), encoding: "utf8" }).trim();
   await store.fileHold({
     productId: product.id,
     hold: "ask",
@@ -1823,7 +1825,7 @@ if (process.env.AFK_TIER !== "1" && standInHost === "afk.localhost") {
 // until the code lapses. Staging and a pinned copy are seeded without it.
 if (process.env.AFK_TIER !== "1" && standInHost === "afk.localhost") {
   const waiting = await store.createTodo(product.id, "Read the fixture bot's GitHub profile by a run", BY_HUMAN);
-  const gatesMain = execFileSync("git", ["-C", gatesPath, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const gatesMain = execFileSync("git", ["-C", gatesPath, "rev-parse", "HEAD"], { cwd: tmpdir(), encoding: "utf8" }).trim();
   await store.fileHold({
     productId: product.id,
     hold: "ask",
@@ -2346,7 +2348,7 @@ let standInDesign = "";
   const dPath = repos.find((r) => r.name === "afk-deploy")!.localPath;
   const aPath = repos.find((r) => r.name === "afk")!.localPath;
   const asTier = { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" };
-  const inRepo = (dir: string) => (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env: asTier }).trim();
+  const inRepo = (dir: string) => (...args: string[]) => execFileSync("git", ["-C", dir, ...args], { cwd: tmpdir(), encoding: "utf8", env: asTier }).trim();
   const dgit = inRepo(dPath);
   const agit = inRepo(aPath);
   // Commits in bulk onto main, one file changed in each: fast-import, since hundreds of `git commit`s take minutes.
@@ -2367,7 +2369,7 @@ let standInDesign = "";
       stream += i ? `from :${i}\n` : from ? `from ${from}\n` : "";
       stream += `M 644 inline ${file}\ndata ${Buffer.byteLength(text)}\n${text}\n`;
     }
-    execFileSync("git", ["-C", dir, "fast-import", "--quiet", "--force"], { input: stream, env: asTier });
+    execFileSync("git", ["-C", dir, "fast-import", "--quiet", "--force"], { cwd: tmpdir(), input: stream, env: asTier });
     git("reset", "-q", "--hard", "main");
     return git("rev-list", "--reverse", `${from ? `${from}..` : ""}main`).split("\n");
   };
@@ -3031,6 +3033,7 @@ if (url) {
   };
   const sgit = (root: string, ...args: string[]) =>
     execFileSync("git", ["-C", root, ...args], {
+      cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
     }).trim();
@@ -3143,6 +3146,7 @@ if (url) {
   const cPath = (await store.getProduct(chained.id))!.repos[0].localPath;
   const cgit = (...args: string[]) =>
     execFileSync("git", ["-C", cPath, ...args], {
+      cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
     }).trim();
@@ -3294,6 +3298,7 @@ if (url) {
   const sPath = (await store.getProduct(staged.id))!.repos[0].localPath;
   const sgit = (...args: string[]) =>
     execFileSync("git", ["-C", sPath, ...args], {
+      cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
     }).trim();
@@ -3485,6 +3490,7 @@ if (onHubBoard) {
   }
   const vgit = (...args: string[]) =>
     execFileSync("git", ["-C", vPath, ...args], {
+      cwd: tmpdir(),
       stdio: "ignore",
       env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
     });
@@ -3518,6 +3524,7 @@ console.log(
   const wPath = (await store.getProduct(web.id))!.repos[0].localPath;
   const wgit = (...args: string[]) =>
     execFileSync("git", ["-C", wPath, ...args], {
+      cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" },
     }).trim();
@@ -3623,14 +3630,14 @@ console.log(
   // are landed ones, which the schedule reads as landing now while the todo is open on Activity.
   const standInAfk = (await store.getProduct(platformStandIn.id))!.repos.find((r) => r.name === "afk")!.localPath;
   const asTier = { ...process.env, GIT_AUTHOR_NAME: "afk tier", GIT_AUTHOR_EMAIL: "tier@afk.invalid", GIT_COMMITTER_NAME: "afk tier", GIT_COMMITTER_EMAIL: "tier@afk.invalid" };
-  const emptyTree = execFileSync("git", ["-C", standInAfk, "mktree"], { input: "", encoding: "utf8", env: asTier }).trim();
+  const emptyTree = execFileSync("git", ["-C", standInAfk, "mktree"], { cwd: tmpdir(), input: "", encoding: "utf8", env: asTier }).trim();
   const landedCommits: string[] = [];
   for (let i = 0; i < ORDER.waits; i++) {
     const waiting = await store.createTodo(platformStandIn.id, `Waiting ${i + 1}`, BY_HUMAN, `Waiting ${i + 1}'s body: landed, and waits for an install carrying it.`);
     await store.setTodoOnActivity(BY_PLATFORM, waiting.id, true);
     const waitingDo = await store.createSession("todo", waiting.id, "Do", "do");
     await store.setSessionStatus(waitingDo.id, "ended");
-    const commit = execFileSync("git", ["-C", standInAfk, "commit-tree", emptyTree, "-m", `What ${waiting.ref} landed`], { encoding: "utf8", env: asTier }).trim();
+    const commit = execFileSync("git", ["-C", standInAfk, "commit-tree", emptyTree, "-m", `What ${waiting.ref} landed`], { cwd: tmpdir(), encoding: "utf8", env: asTier }).trim();
     landedCommits.push(commit);
     await store.setTodoWait(BY_PLATFORM, waiting.id, { on: { kind: "install", commit }, why: "waits for an install carrying what it landed" });
     if (i >= ORDER.landed) continue;
@@ -3638,9 +3645,9 @@ console.log(
     await store.updateLanding(landing.id, { state: "landed", landedSha: commit });
   }
   // One merge onto main, with main's own tree, takes every one of them in, leaving the checkout's files as they were.
-  const mainTip = execFileSync("git", ["-C", standInAfk, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const merged = execFileSync("git", ["-C", standInAfk, "commit-tree", `${mainTip}^{tree}`, "-p", mainTip, ...landedCommits.flatMap((c) => ["-p", c]), "-m", "What the waiting Dos landed"], { encoding: "utf8", env: asTier }).trim();
-  execFileSync("git", ["-C", standInAfk, "update-ref", "HEAD", merged, mainTip], { env: asTier });
+  const mainTip = execFileSync("git", ["-C", standInAfk, "rev-parse", "HEAD"], { cwd: tmpdir(), encoding: "utf8" }).trim();
+  const merged = execFileSync("git", ["-C", standInAfk, "commit-tree", `${mainTip}^{tree}`, "-p", mainTip, ...landedCommits.flatMap((c) => ["-p", c]), "-m", "What the waiting Dos landed"], { cwd: tmpdir(), encoding: "utf8", env: asTier }).trim();
+  execFileSync("git", ["-C", standInAfk, "update-ref", "HEAD", merged, mainTip], { cwd: tmpdir(), env: asTier });
   // Passed by the roles as history, as every other commit of the stand-in's main is (AFK-1751).
   for (const sha of [...landedCommits, merged]) {
     await store.recordVerdict({ productId: platformStandIn.id, repo: "afk", sha, role: "tech_lead", verdict: "pass", note: "the tier's stand-in", sessionId: null, fixedBy: null, replacedNote: null });
@@ -3773,7 +3780,7 @@ console.log(
   const standInRepos = (await store.getProduct(platformStandIn.id))!.repos;
   const landingRows = ORDER.lander.flatMap((l) => {
     const repoDir = standInRepos.find((r) => r.name === l.repo)!.localPath;
-    const shas = execFileSync("git", ["-C", repoDir, "rev-list", "main"], { encoding: "utf8" }).trim().split("\n");
+    const shas = execFileSync("git", ["-C", repoDir, "rev-list", "main"], { cwd: tmpdir(), encoding: "utf8" }).trim().split("\n");
     return Array.from({ length: l.landings }, (_, i) => {
       const by = doneByDo[i % doneByDo.length];
       const startedAt = Date.now() - 14 * day + ((i + 0.5) * (14 * day - 3600_000)) / l.landings;
@@ -4045,7 +4052,7 @@ console.log(
     git("commit", "-q", "-m", "A guest orders a coffee");
     // afk's remote was made from the checkout above, so its main takes this commit too.
     const { bareRepoPath: ordersBare } = await import("../src/lib/git-remote");
-    execFileSync("git", ["-C", ordersBare(product.slug, "fixture"), "fetch", "-q", repoPath, "+main:main"], { stdio: "ignore" });
+    execFileSync("git", ["-C", ordersBare(product.slug, "fixture"), "fetch", "-q", repoPath, "+main:main"], { cwd: tmpdir(), stdio: "ignore" });
   }
   // A terminal journey and an http one (AFK-1865): a small CLI a person keeps
   // a list with, and a small orders API that sends a webhook on each order,
@@ -4194,7 +4201,7 @@ console.log(
     git("add", ".afk", "e2e", "bin", "api");
     git("commit", "-q", "-m", "A person keeps a list from the terminal, and a till orders through the API");
     const { bareRepoPath: cliBare } = await import("../src/lib/git-remote");
-    execFileSync("git", ["-C", cliBare(product.slug, "fixture"), "fetch", "-q", repoPath, "+main:main"], { stdio: "ignore" });
+    execFileSync("git", ["-C", cliBare(product.slug, "fixture"), "fetch", "-q", repoPath, "+main:main"], { cwd: tmpdir(), stdio: "ignore" });
   }
   console.log(`seed-tier: Fixture's journeys ${[building, complete, accepted, changed, retired, orders, cli, api].map((j) => j.ref).join(", ")}`);
 }

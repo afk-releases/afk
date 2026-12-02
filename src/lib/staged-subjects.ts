@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { existsSync } from "node:fs";
 import { promisify } from "node:util";
@@ -47,7 +48,7 @@ const exec = promisify(execFile);
 
 async function git(bare: string, args: string[]): Promise<string | null> {
   try {
-    const { stdout } = await exec("git", ["-C", bare, ...args], { timeout: 30_000, maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
+    const { stdout } = await exec("git", ["-C", bare, ...args], { cwd: tmpdir(), timeout: 30_000, maxBuffer: CHILD_OUTPUT_BYTES }).catch(rethrowNamed);
     return stdout.trim();
   } catch {
     return null;

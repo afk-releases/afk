@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { accountHelperDir, accountLaunch, type AccountSettings } from "./account-token";
 import { afkOwnReady } from "./openbao";
@@ -150,6 +150,7 @@ export function posixLocale(
 export async function systemLocale(): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("/usr/bin/defaults", ["read", "-g", "AppleLocale"], {
+      cwd: tmpdir(),
       timeout: LOCALE_TIMEOUT_MS,
     });
     return posixLocale(stdout.trim());
@@ -449,6 +450,7 @@ export function primeShellEnv(): void {
 function runProbe(shell: string, locale: string | null, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(shell, [...PROBE_ARGS], {
+      cwd: tmpdir(),
       // Next augments NodeJS.ProcessEnv to require NODE_ENV; a probe that
       // sets it would be telling the shell something, which is the opposite
       // of the point.

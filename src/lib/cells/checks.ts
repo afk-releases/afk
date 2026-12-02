@@ -213,7 +213,7 @@ function runArchive(a: Archive, key: string, gitDir: string, sha: string, fd: nu
   return new Promise((resolve) => {
     // Archiving the tree rather than the commit leaves out git's pax header,
     // which busybox's tar would unpack as a file.
-    const child = spawn("git", ["-C", gitDir, "archive", "--format=tar", `${sha}^{tree}`], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("git", ["-C", gitDir, "archive", "--format=tar", `${sha}^{tree}`], { cwd: tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
     a.child = child;
     // Counted with the server's other git children (AFK-3957), and given back
     // once, on the first of its exit, close or error (2.31).

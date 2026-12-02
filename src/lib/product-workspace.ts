@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import path from "node:path";
@@ -162,7 +163,7 @@ export async function cloneRepo(product: Product, url: string, localPath: string
   let last: unknown;
   for (const candidate of cloneCandidates(url)) {
     try {
-      await execFileAsync("git", ["clone", candidate, localPath], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+      await execFileAsync("git", ["clone", candidate, localPath], { cwd: tmpdir(), env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
       return;
     } catch (e) {
       last = e;
@@ -227,7 +228,7 @@ export async function checkoutFromBare(
   await removeTree(temp);
   mkdirSync(path.dirname(repo.localPath), { recursive: true });
   try {
-    await execFileAsync("git", ["clone", "--quiet", "--single-branch", "--branch", branch, "--no-tags", bare, temp]);
+    await execFileAsync("git", ["clone", "--quiet", "--single-branch", "--branch", branch, "--no-tags", bare, temp], { cwd: tmpdir() });
     await execFileAsync("git", ["update-ref", "-d", upstream], { cwd: temp });
     await syncRepoOrigin({ localPath: temp, remoteUrl: repo.remoteUrl });
     if (repo.remoteUrl && (await readRecord(repo, temp, branch))) {

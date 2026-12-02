@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES, namedOverrun } from "./child-output";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -108,7 +109,7 @@ export const du: Du = (paths) =>
   paths.length === 0
     ? Promise.resolve([])
     : new Promise((resolve, reject) => {
-        execFile("du", ["-x", "-s", "-B1", "--", ...paths], { timeout: 15 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES }, (err, stdout) => {
+        execFile("du", ["-x", "-s", "-B1", "--", ...paths], { cwd: tmpdir(), timeout: 15 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES }, (err, stdout) => {
           const counted = String(stdout ?? "")
             .split("\n")
             .map((line) => /^(\d+)\t(.+)$/.exec(line))

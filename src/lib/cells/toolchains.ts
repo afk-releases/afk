@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "../child-output";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -80,7 +81,7 @@ export function cellImageName(cellId: string, sandbox: string | null | undefined
 
 async function git(gitDir: string, args: string[]): Promise<string | null> {
   try {
-    return (await exec("git", ["-C", gitDir, ...args], { maxBuffer: CHILD_OUTPUT_BYTES, timeout: 60_000 }).catch(rethrowNamed)).stdout;
+    return (await exec("git", ["-C", gitDir, ...args], { cwd: tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES, timeout: 60_000 }).catch(rethrowNamed)).stdout;
   } catch {
     return null;
   }

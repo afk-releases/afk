@@ -41,29 +41,74 @@ export function publisherOf(targets: Pick<DeliveryTarget, "name" | "spec">[], re
 }
 
 /**
+ * What git answered for good, kept across looks on globalThis, so every
+ * bundle reads one (AFK-12419): the commit a full version names, which a
+ * commit's files never change, and the public commit of a commit once it
+ * is published, which a mirror that only moves forward never takes back.
+ * A commit not published yet is read again after `NOT_YET_MS`.
+ */
+const held = globalThis as unknown as { __afkPublishedKept?: { named: Map<string, string | null>; published: Map<string, string>; notYet: Map<string, number> } };
+const kept = (held.__afkPublishedKept ??= { named: new Map(), published: new Map(), notYet: new Map() });
+const NOT_YET_MS = 60_000;
+const KEPT_MAX = 5_000;
+
+function keep<T>(map: Map<string, T>, key: string, value: T): void {
+  if (map.size >= KEPT_MAX) map.clear();
+  map.set(key, value);
+}
+
+/** A failed `git show` that says the version has no such file: an answer, where a version the repo lacks isn't one. */
+const noFile = (out: string) => /does not exist|exists on disk, but not in/.test(out);
+
+/**
  * The commit of `repo` a target's version runs: the version itself where
  * it is a commit of `repo`, or the one the version's file names where a
  * registry target's images read it (`hub/release.json#commit`); null where
- * the version names none.
+ * the version names none, or git couldn't say.
  */
 export async function commitPublished(target: Pick<DeliveryTarget, "spec">, git: string, version: string): Promise<string | null> {
   if (target.spec.kind !== "registry") return targetRepo(target) === publishedRepo(target) ? version : null;
-  const at = Object.values(target.spec.images.from)[0];
-  if (!at) return null;
+  const at = Object.values(target.spec.images.from)[0] ?? "";
+  const key = `${git}:${at}:${version}`;
+  if (kept.named.has(key)) return kept.named.get(key)!;
+  const { sha, answered } = await namedAt(git, at, version);
+  // Kept only where git answered of a whole commit, whose files never change.
+  if (answered && FULL.test(version)) keep(kept.named, key, sha);
+  return sha;
+}
+
+const FULL = /^[0-9a-f]{40}$/;
+
+/** The whole commit `<file>#<dotted.path>` names at `version`, and whether git answered for good. */
+async function namedAt(git: string, at: string, version: string): Promise<{ sha: string | null; answered: boolean }> {
   const [file, dotted] = at.split("#");
   const shown = await run(tool("git"), ["show", `${version}:${file}`], { cwd: git });
-  const sha = shown.ok ? valueAt(shown.stdout, dotted) : null;
-  return sha && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  if (!shown.ok) return { sha: null, answered: noFile(shown.out) };
+  const value = valueAt(shown.stdout, dotted) ?? "";
+  return { sha: FULL.test(value) ? value : null, answered: true };
 }
 
 /** The mirrored commit whose trailer names `sha` exactly, on the publish target's mirror in `repo`'s bare repo; null where none does. */
 export async function publicCommitOf(slug: string, repo: string, publisher: string, sha: string): Promise<string | null> {
-  const r = await run(tool("git"), ["log", "-1", "--format=%H", "--fixed-strings", `--grep=${PUBLISHED_FROM}: ${sha}`, mirrorRef(publisher), "--"], { cwd: bareRepoPath(slug, repo) });
+  const key = `${slug}:${repo}:${publisher}:${sha}`;
+  const found = kept.published.get(key);
+  if (found) return found;
+  if (Date.now() - (kept.notYet.get(key) ?? 0) < NOT_YET_MS) return null;
+  const pub = await mirrored(bareRepoPath(slug, repo), publisher, sha);
+  if (pub) keep(kept.published, key, pub);
+  else keep(kept.notYet, key, Date.now());
+  return pub;
+}
+
+/** The mirrored commit naming `sha` in its own trailer, read by git; null where none does. */
+async function mirrored(git: string, publisher: string, sha: string): Promise<string | null> {
+  const r = await run(tool("git"), ["log", "-1", "--format=%H", "--fixed-strings", `--grep=${PUBLISHED_FROM}: ${sha}`, mirrorRef(publisher), "--"], { cwd: git });
   const found = r.ok ? r.stdout.trim() : "";
-  if (!/^[0-9a-f]{40}$/.test(found)) return null;
+  if (!FULL.test(found)) return null;
   // --grep reads the whole message: the trailer it matched must be the commit's own.
-  const named = await run(tool("git"), ["log", "-1", `--format=%(trailers:key=${PUBLISHED_FROM},valueonly,separator=%x20)`, found], { cwd: bareRepoPath(slug, repo) });
-  return named.ok && named.stdout.trim().split(/\s+/).includes(sha) ? found : null;
+  const named = await run(tool("git"), ["log", "-1", `--format=%(trailers:key=${PUBLISHED_FROM},valueonly,separator=%x20)`, found], { cwd: git });
+  const names = named.ok ? named.stdout.trim().split(/\s+/) : [];
+  return names.includes(sha) ? found : null;
 }
 
 /** The gate's line on the version: met once its commit is published, or where the product publishes the repo nowhere. */

@@ -1650,20 +1650,11 @@ async function hubReleaseGroup(ctx: Ctx, hubTarget: string | null): Promise<Rele
   };
 }
 
-/** The afk commit a registry target's version names (its release file's), kept by version: a commit's files never change. */
-const copiedCommits = new Map<string, string | null>();
-
+/** The afk commit a registry target's version names (its release file's), kept by `commitPublished` for good once git answers. */
 async function copiedCommitOf(product: Product, target: DeliveryTarget, version: string): Promise<string | null> {
   if (target.spec.kind !== "registry") return null;
-  const key = `${product.slug}:${target.name}:${JSON.stringify(target.spec.images)}:${version}`;
-  if (copiedCommits.has(key)) return copiedCommits.get(key)!;
   const { commitPublished } = await import("./delivery/published-gate");
-  const sha = await commitPublished(target, bareRepoPath(product.slug, target.spec.repo), version).catch(() => null);
-  if (sha) {
-    if (copiedCommits.size > 5_000) copiedCommits.clear();
-    copiedCommits.set(key, sha);
-  }
-  return sha;
+  return commitPublished(target, bareRepoPath(product.slug, target.spec.repo), version).catch(() => null);
 }
 
 /** afk's release row's line, naming each registry it is copied to once released (AFK-12419). */

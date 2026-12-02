@@ -261,7 +261,6 @@
   "src/lib/releases-kept.ts __afkReleasesKeptGoneV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/releases-kept.ts __afkReleasesKeptSlotsV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/releases-kept.ts __afkReleasesKeptV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
-  "src/lib/releases-read.ts copiedCommits": "the afk commit a registry target's version names, kept by its full commit, whose files never change (AFK-12419): each bundle's copy only reads the same file again",
   "src/lib/repo-index.ts __afkReferenceIndex": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/repo-index.ts __afkReferenceScans": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/research/research.ts __afkResearch": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",

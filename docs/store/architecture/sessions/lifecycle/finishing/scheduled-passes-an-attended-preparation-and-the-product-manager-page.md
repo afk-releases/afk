@@ -199,7 +199,7 @@ session (AFK-1190), listed under *Placed in your Plan* (AFK-5740) and, for a mov
 later or out of the order, under *Moved back* with its why, beside the
 `todo_readied` events its `ready_todo` wrote before then; the todos its
 sessions filed; and the `origin_answered` loose ends it homed or took, each
-with its why. From the `hub` delivery that carries AFK-12525's change, a
+with its why. From the `hub` delivery that carried AFK-12525's change at 05:47 UTC on 2 Dec 2026, a
 fourth section, *Journeys added*, lists by ref and title, newest first, the
 journeys a person's yes to a milestone's slide added or rewrote: those from
 a slide on the product's newest deck, and any at or after the cut, since
@@ -232,7 +232,7 @@ its roadmap position written (`place_epic`'s `roadmap_position`, which
 epics into it with `place_epic`'s `into` before placing it, leaves a first
 milestone that has never held work unplaced and places the first that has,
 and leaves the later ones waiting off Plan. From the `hub` delivery that
-carries AFK-12525's change, the close also files, for each journey a
+carried AFK-12525's change at 05:47 UTC on 2 Dec 2026, the close also files, for each journey a
 person's yes added, the todo that writes its test and declares it in the
 product's `.afk/journeys.yaml`, switched off, in the epic that first
 delivers it, and every epic it files for a milestone names that milestone's

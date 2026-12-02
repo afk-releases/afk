@@ -123,7 +123,7 @@ same owner and variable naming no todos and sharing one of its jobs is
 refused until a person removes it, since the two would share that job's copy
 path.
 
-From the `hub` delivery that carries AFK-12591's change, every write of a
+From the `hub` delivery that carried AFK-12591's change at 05:47 UTC on 2 Dec 2026, every write of a
 row and its OpenBao copies records itself on the row in the same write that
 starts it (`credentials.change`, JSON, and `change_at`, the store's clock):
 an add (`createChangingCredential`, inserted with it), a change of reach

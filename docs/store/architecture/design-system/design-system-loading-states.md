@@ -198,10 +198,10 @@ array defaulted from it:
   design's *Live links* reads *Live links couldn't be read. … Close this and
   open it again to read them.*, since it reads once. The Inbox's pane draws
   nothing beside a list not yet in, and opens a `?item=` once the list holds
-  it. Until the `hub` delivery that carries AFK-12340's change, a version
-  opened by `?v=` on Releases reads Loading… (*Releases …*) where it would say
+  it. Until the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, a version
+  opened by `?v=` on Releases read Loading… (*Releases …*) where it would say
   it isn't listed, or *Where this version stands is still being read. …* while
-  the list's reading runs; from that delivery, a `?v=` link opens no release
+  the list's reading ran; from that delivery, a `?v=` link opens no release
   until the list answers, and a commit the list can't place is said in the
   `role="status"` line above it once it has. From that delivery too, a
   release opened by a press reads *Reading its todos…* where its todos will
@@ -266,7 +266,7 @@ array defaulted from it:
   where that row goes), and where an epic's phone *Spend* row goes
   (`useSpendFailure`). The path draws Filed, then *Its path couldn't be
   read. …* beside the steps, outside any step's link. From the `hub`
-  delivery that carries AFK-12322's change, those two lines read *The
+  delivery that carried AFK-12322's change at 05:47 UTC on 2 Dec 2026, those two lines read *The
   spend couldn't be read. …* and *The path couldn't be read. …*, and
   Overview's repo landing line *The last landing couldn't be read. …*. A phone summary row
   never holds the line inside its link: `SummaryRow`'s `below` draws it
@@ -299,7 +299,7 @@ A region whose first answer says afk is still reading what it shows, while
 the first reading after a boot is under way (AFK-5438), draws that answer with
 `ReadingWords` (muted, `role="status"`): *Releases is still being read. It
 shows here once it's in.* Releases' versions and a version opened there
-(from the `hub` delivery that carries AFK-12340's change, Releases' releases
+(from the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, Releases' releases
 and an open release's gates),
 Deployments, Overview's Releases card, a move sheet's gates and Metrics'
 finished weeks read so, and Metrics draws a failed read of its weeks the same
@@ -310,7 +310,7 @@ each saying when afk reads it again and asking again just past that time
 read. afk reads them again at 14:05, and they show here once they're in.* on
 Releases, *This version couldn't be read. …* for a version opened, *This
 version's gates couldn't be read. …* and *This move's gates couldn't be read.
-…* for the gates (from the `hub` delivery that carries AFK-12340's change,
+…* for the gates (from the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026,
 *{product}'s releases couldn't be read. …* on Releases and *The gates couldn't be
 read. …* under an open release's *Gates for ⟨rung⟩*, with no version opened), *Where each of {product}'s places stands couldn't be read.
 afk reads it again at 14:05, and it shows here once it's in.* on Deployments
@@ -318,7 +318,7 @@ and *Releases couldn't be read. …* on Overview's card. A move's gate
 judgement whose read failed with no good reading to answer for it (AFK-9207)
 reads the same way under its *Gates for ⟨to⟩* head, in place of *reading
 gates…*, on a move in Releases' version pane (from the `hub` delivery that
-carries AFK-12340's change, under an open release's gates), the move onto the hub on afk's
+carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, under an open release's gates), the move onto the hub on afk's
 release row and the move sheet: *The gates for prd couldn't be read. afk reads
 them again at 14:05, and they show here once they're in.*, the sheet keeping
 *As the delivery recorded them, …* above where it falls back to the record.
@@ -331,7 +331,7 @@ reads them again in 40 seconds: press Override again then*, in whole seconds
 since the server's clock zone isn't the reader's. A product's row on
 Releases at a client or at All reads *Its versions couldn't be read, and afk
 reads them again at 14:05* in the warning tone (*Its releases couldn't be
-read, …* from the `hub` delivery that carries AFK-12340's change), and a landed todo's Released
+read, …* from the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026), and a landed todo's Released
 step reads *couldn't be read*, titled *Releases couldn't be read. afk reads it
 again at 14:05, and it shows here once it's in.* Up next's band on Activity
 reads its own words while its schedule is being worked out, *Working out what

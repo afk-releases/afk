@@ -99,8 +99,8 @@ given on each, its conversation, where *What to place next* put it
   person's Accept is that decision. Where a *What to place next* lists it,
   its epic goes just ahead of the first epic listed after it that is in the
   order then, else the end (`listedSpot`, AFK-1952); `place_position` is
-  the fallback for one no list names. From the `hub` delivery that carries
-  AFK-12526's change, where the row names a Plan milestone, or an added one
+  the fallback for one no list names. From the `hub` delivery that carried
+  AFK-12526's change at 05:47 UTC on 2 Dec 2026, where the row names a Plan milestone, or an added one
   Place in this order has filed, the epic goes into that milestone instead,
   and the milestone, where not yet placed, is placed at that spot
   (`intoItsMilestone`).
@@ -162,8 +162,8 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
   tick asks again. A product with no pace or nothing placed has no run-out,
   so no warning. One never prepared is asked again after a day, and so is a
   Redirect never redrawn. Every stamp the sweep decides by is its own `now`.
-- **Preparing it.** From the `hub` delivery that carries AFK-12526's
-  change, the product manager calls `place_next` (`tools/place-next-tool.ts`):
+- **Preparing it.** From the `hub` delivery that carried AFK-12526's
+  change at 05:47 UTC on 2 Dec 2026, the product manager calls `place_next` (`tools/place-next-tool.ts`):
   with no rows it reads where it stands, the rows with the milestone each
   names, and the milestones it adds or changes; with rows (each an unplaced
   epic, or an open proposal, with its milestone and line) it opens it, or
@@ -185,7 +185,7 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
   nothing is placed. `withdraw` takes it back.
 - **Its Inbox item** is keyed `place_next:<id>`, kind *Roadmap*, from
   "*product* product manager", unread again on each preparation. From the
-  `hub` delivery that carries AFK-12526's change, its pane (`PlaceNextPane`,
+  `hub` delivery that carried AFK-12526's change at 05:47 UTC on 2 Dec 2026, its pane (`PlaceNextPane`,
   design 90825e2a v11) shows the run-out; the list (Ready, Placed, or *Its
   proposal waits for you*, linking to the proposal's item), each row's
   milestone as Plan's Flag, its ref chip and title, or *New* and the title
@@ -199,7 +199,7 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
   header (*Open the roadmap as drawn*). A redirected one is out of Needs you
   until it is prepared again.
 - **The presses are a person's alone** (`PERSON_ONLY_ROUTES`). From the
-  `hub` delivery that carries AFK-12526's change, *Place in this order*
+  `hub` delivery that carried AFK-12526's change at 05:47 UTC on 2 Dec 2026, *Place in this order*
   first settles the record as placed in one conditional write, so a second
   press applies nothing. From the stored item alone it then files each added
   milestone (marked a milestone in the filing, as the preparing session's,
@@ -218,11 +218,11 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
   what it applied (`place_nexts.applied`). *Redirect*, on the shared
   `RedirectSheet`, tells the product manager to edit the Roadmap with
   `edit_doc` and prepare the list again; from the `hub` delivery that
-  carries AFK-12526's change it changes a milestone only where the person's
-  words change it and redraws nothing, where until then it also redraws the
-  Roadmap. A person's Redirect never waits for money.
-- **A kick-off wins.** From the `hub` delivery that carries AFK-12526's
-  change, a kick-off's end (`reachEnd` in `sitting.ts`) withdraws an open
+  carried AFK-12526's change at 05:47 UTC on 2 Dec 2026 it changes a milestone
+  only where the person's words change it and redraws nothing, where until
+  then it also redrew the Roadmap. A person's Redirect never waits for money.
+- **A kick-off wins.** From the `hub` delivery that carried AFK-12526's
+  change at 05:47 UTC on 2 Dec 2026, a kick-off's end (`reachEnd` in `sitting.ts`) withdraws an open
   *What to place next* on its product (`withdrawForKickOff`) and asks a
   fresh one with the same run-out, and the end message tells the product
   manager to prepare it again once the milestones are on Plan; one still
@@ -230,7 +230,7 @@ of its own (`place_nexts`, `store/place-next.ts`, `src/lib/place-next.ts`).
 - **The gate.** A placed *What to place next* opens `place_epic`'s
   `roadmapReachedUser` gate. History keeps each settled one, saying what was
   placed, what waits, and any redirect before it; from the `hub` delivery
-  that carries AFK-12526's change, *Placed by {name} at {moment}* with the
+  that carried AFK-12526's change at 05:47 UTC on 2 Dec 2026, *Placed by {name} at {moment}* with the
   milestones added or changed and the journeys added (`placedThen`). The past-decks line
 counts held-over slides as "held over".
 

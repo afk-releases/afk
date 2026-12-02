@@ -121,7 +121,7 @@ door's 15 s cut, a look waits for it 3 s at most (`RELEASES_COLD_WAIT_MS`) and
 answers `{ reading: true }` (`StillReading` in `domain/releases.ts`, AFK-5438),
 as a 200 only to a page that asks with `reading=say` (`SAYS_READING`) and as a
 503 to any other, so a tab on the release before passes over it;
-so do Releases' own routes (`?versions=1`, `?version=` until the `hub` delivery that carries AFK-12340's change, a move's sheet through
+so do Releases' own routes (`?versions=1`, `?version=` until the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, a move's sheet through
 `moveNow` and `/api/releases`,
 which keeps such a product as a row saying so), and each page, Overview's
 Releases card among them, says it is still being read and draws the reading
@@ -171,25 +171,19 @@ however busy the window was; under a group with older ones the page reads
 *These are the newest N versions, and older ones follow.* with Show older
 versions, which asks for a page more (`shown`), as Deployments' History does,
 and a version opened past the page takes its row from its own read (AFK-9410);
-from the `hub` delivery that carries AFK-12340's change, those words read
+from the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, those words read
 *These are the newest N releases, and older ones follow.* with Show older
 releases, and a release a `?v=` link opens past the page is in the page the
 route cut to hold it.
 From the `hub` delivery that carried AFK-12339's change at 20:00 UTC on 30 Nov 2026, the answer also carries, on each version that a place took or waits to take, what that place takes with it (`alsoTakes`, by rung): the versions newer than the one the place ran before it (or runs now, where it waits) and older than it, which the place never ran, each with its key, commit and todo count. From that delivery, each group carries its next release (`next`, keyed `next:<group>`): how many todos landed since its newest version on main of the repo that version is a commit of, and in the train's group the train's newest build (its commit, state, time and, where it failed or was interrupted, the first line of its output) and what keeps staging from taking it (`hold`): a delivery to staging under way, a release staging holds that the next step hasn't taken (`stagingHold`, mapped from its data, never its words), which from the `hub` delivery that carried AFK-12235's change at 20:00 UTC on 30 Nov 2026 reads `soaking-again`, with the re-soak's start, while afk soaks it again after a spell crossed its targets (`heldRelease` in `versions-read.ts`), or the ops manager's release hold with its own why, read in a keep of its own refreshed at most once a minute (`NEXT_HOLD_MS`) and absent while its first reading is under way. From that delivery, each group carries the todos of its newest moving version, its first 8 newest first (`RELEASE_TODOS_LISTED`: ref, title, kind, landed commit and time), which the list's keep watches by their refs alone (its `still`). From that delivery, `?versions=1&todos=<key>` answers one version's todos, or a next release's, from the landings the kept list holds, with one read of the store and no git (`releaseTodosNow`), and `?versions=1&v=<commit>` names the release the commit resolves to (`opened`, `resolveCommit`): a version's own commit, a delivery's version that carried one, a commit on main between two versions (the newer carried it, and the landing whose commit it is is `marked`), or one newer than the newest version (the next release), with every todo it carries and the page cut to hold it; a commit that is none of these is a 404. A version of the train's group, its todos and a release `?v=` opens in it reach only an Admin at All clients.
-Until the `hub` delivery that carries AFK-12340's change, a version opened (`?v=<commit>`, which Overview's
-Releases card lines and Deployments' place panel link to) lies over the table's
-right side at desk and opens as a sheet on a phone: where it is on each rung;
-the gates of its move as Releases' places read judges them, with Override, and
-the move sheet, or, for a moving or refused version or one the list lacks,
-Loading under *Gates* until that read answers and *The gates couldn't be read.*
-with Try again where it fails (AFK-6197); what changes where, that is whether the code each place of the
-group would run at it differs from what it runs now (the release train's hub
-with every build it doesn't run, the cells by the chart its build packaged, a
-fence's or Terraform root's code under its pin, a target's own paths through
-`howLandingChanges`), or, once a delivery there has carried it, what that
-delivery changed; the todos it carries; and the journeys their criteria name.
-On a phone each version is a card with its rungs as a strip.
-From the `hub` delivery that carries AFK-12340's change (AFK-11921's design
+Until 05:47 UTC on 2 Dec 2026 (AFK-12340), a version opened (`?v=<commit>`, which Overview's
+Releases card lines and Deployments' place panel link to) lay over the table's
+right side at desk and opened as a sheet on a phone: where it was on each rung;
+the gates of its move as Releases' places read judged them, with Override, and
+the move sheet (AFK-6197); what changed where; the todos it carried; and the
+journeys their criteria named. On a phone each version was a card with its
+rungs as a strip.
+From the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026 (AFK-11921's design
 ef4ec0e8), each release is a row that opens in place, a card on a phone, by a
 button with `aria-expanded` and no label, named by what it shows, each place's
 cell at the desk ending with hidden words naming its place; the drawer, its
@@ -234,7 +228,7 @@ page header's line and the gates' beside their heading. Every word on Releases
 that named a version names a release.
 One read,
 `versions-read.ts` (`/api/products/<id>/releases?versions=1`, and, until the
-`hub` delivery that carries AFK-12340's change, `?version=<commit>` for one
+`hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, `?version=<commit>` for one
 opened), builds the page with `versions.ts`. It is
 kept in `releases-kept.ts`, read again when a repo's main moves or what it
 took from a table moves, as a cheap stamp of the product's own rows reads it
@@ -256,7 +250,7 @@ its rungs and a line on how many more are moving and how many were refused or
 rolled back in the last day, opening that product's Releases at that version; a
 product whose targets declare no place says so (`versions-across.ts`,
 `/api/releases`, cut to the person's products before any is read). From the
-`hub` delivery that carries AFK-12340's change, those rows have no Built column,
+`hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, those rows have no Built column,
 show a rung's column only where a product in scope has a place on it, head the
 release column *Release* and keep *Where it stands*, and their lines name
 releases (*No releases: none of its delivery targets declares a place*, *Its
@@ -275,7 +269,7 @@ sheet ask. A todo's journey reads the same answer from a keep instead
 the look after each reading of Releases, so its look forks nothing. Between two places
 sits the next version and its gates, met, under way, not yet, or waiting on a
 person; a gate on a stored card links to it in the Inbox. A version opened on
-Releases (from the `hub` delivery that carries AFK-12340's change, an open
+Releases (from the `hub` delivery that carried AFK-12340's change at 05:47 UTC on 2 Dec 2026, an open
 release's gates) opens its move in a sheet (AFK-1660, `readMove`, `MoveSheet.tsx`,
 `/api/products/<id>/releases/move?row=&index=`): its gates as evidence lines,
 as Releases' own kept reading judges them, the reading the Override route

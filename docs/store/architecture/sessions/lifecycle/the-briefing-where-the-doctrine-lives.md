@@ -364,7 +364,7 @@ the parts it doesn't quote by heading alone, says where a policy doesn't apply
 at all, and quotes every part where the paths couldn't be read. From the `hub`
 delivery that carried AFK-11679's change at 08:12 UTC on 30 Nov 2026, a quoted part's `Applies to:` line
 gives way to the globs this branch's paths matched (`quotedPart`); from the
-`hub` delivery that carries AFK-12682's change, no `Applies to:` line is
+`hub` delivery that carried AFK-12682's change at 05:47 UTC on 2 Dec 2026, no `Applies to:` line is
 quoted at all, and `quotedPart` is gone. A
 part's line may take another part's globs by naming it, `part "<heading>"`
 outside backticks, resolved in `policyShape` once every part is read and
@@ -380,8 +380,8 @@ with its statement, a blockquote first under its heading, is quoted as its
 heading and statement alone, and the policy's quote then carries a line
 saying a rule is read whole with `read_doc` by its number or name as
 `section` (AFK-6731). A rule with none, and a section's text above its first
-rule, are quoted word for word. From the `hub` delivery that carries
-AFK-12682's change, a Verify is quoted of each section only its heading, its
+rule, are quoted word for word. From the `hub` delivery that carried
+AFK-12682's change at 05:47 UTC on 2 Dec 2026, a Verify is quoted of each section only its heading, its
 record line (the first line starting `Record:` above its first rule), and
 each rule's heading with its statement under it, or with "(No statement yet:
 read it whole with read_doc.)" where it has none (`rulesIn`, `NO_STATEMENT`);
@@ -399,7 +399,7 @@ in `rule-text.ts`). `read_rule_use` lists the rules with no statement as
 `unstated`, and each owner's pass gives each one; it gives each statement's
 `statementLength`, `statementGrew` and `sentences`, and lists those of more
 than one sentence as `longStatements`, which each owner's pass cuts to one.
-From the `hub` delivery that carries AFK-12682's change, it also gives each
+From the `hub` delivery that carried AFK-12682's change at 05:47 UTC on 2 Dec 2026, it also gives each
 section's `proseLength` (its text between its heading and its first rule, its
 `Applies to:` and `Record:` lines left out, `proseLength` in `policies.ts`)
 and `proseGrew`, and lists each section with no rule heading as `ruleless`;

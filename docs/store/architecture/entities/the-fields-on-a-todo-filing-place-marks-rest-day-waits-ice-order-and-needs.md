@@ -299,7 +299,7 @@ a milestone (`milestone:`, its needs closure on its product), an epic
 (`epic:`, its members on this product, wherever the epic is homed), a journey
 (`journey:`, the open todos naming it on a `Journey:` line of their criteria
 or their epic's, but for the journey recorder's fix todos, which are upkeep,
-AFK-7101, and from the `hub` delivery that carries AFK-12525's change a
+AFK-7101, and, since 05:47 UTC on 2 Dec 2026 (AFK-12525), a
 milestone, which keeps its own row), a todo a person made an item of its own (`todo:`, while
 placed or iced). ADR 0107's `exploration:<session id>` rows, from 5 Nov
 2026, are gone ([ADR 0108](../../adr/0108-an-explorations-lone-todos-are-upkeep-again.md), AFK-5668), and the key names no item.

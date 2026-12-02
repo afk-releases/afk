@@ -10,8 +10,8 @@ What the CLI hears is that text inside a block afk writes,
 `<afk-message from="…" role="…">`, the role being theirs at the session's
 scope (`roleAt`), on the dev server too; `escapeOwnTags` turns any lookalike of
 `<afk-message` or `<afk-note` in the typed text into `&lt;…`, so typing a
-header speaks as nobody else. From the `hub` delivery that carries
-AFK-12525's change, a person's typed message to a product manager session,
+header speaks as nobody else. From the `hub` delivery that carried
+AFK-12525's change at 05:47 UTC on 2 Dec 2026, a person's typed message to a product manager session,
 and only that job, carries `event="<seq>"` too, its own `user_input` event,
 which `record_demo_outcome` cites when it records an answer in words to a
 milestone's slide carrying journeys (`withSpeaker`'s `event`, from

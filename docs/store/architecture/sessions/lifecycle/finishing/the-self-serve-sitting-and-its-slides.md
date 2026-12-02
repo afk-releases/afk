@@ -48,11 +48,11 @@ deck takes no journey. `sitting.ts` holds all of it.
   carries one line saying what it does. Redirect's line depends on the
   slide's kind: a roadmap slide rewrites the Roadmap, a proposal slide has
   the product manager redraw the proposal, and anything else becomes a todo.
-  From the `hub` delivery that carries AFK-12525's change, a roadmap slide's
+  From the `hub` delivery that carried AFK-12525's change at 05:47 UTC on 2 Dec 2026, a roadmap slide's
   Redirect line says the product manager redraws the milestone and its
   journeys on a new slide, and its Accept and Reject lines say what each
   does to the journeys (`milestoneMeanings` in `Stage.tsx`).
-- **From the `hub` delivery that carries AFK-12525's change, a milestone's
+- **From the `hub` delivery that carried AFK-12525's change at 05:47 UTC on 2 Dec 2026, a milestone's
   slide carries its journeys.** `add_slide`'s roadmap kind takes `journeys`,
   with no limit: each new (title, roles, why) or an existing journey of the
   product by ref, with its changes laid over it and marked `changed`

@@ -142,6 +142,7 @@
   "src/lib/mac-service/env-door-path.ts": "the side-port path a cell's door pipe comes back on, a name; who may use it is env-agent's and the gate's",
   "src/lib/mac-service/session-jobs.ts": "a Mac job as a session reads it, for own_environment's answer; it lets nothing in",
   "src/lib/mac-service/types.ts": "the Mac service's shapes and its lookups of a device by name on one Mac (printerKey, tillOn, printerOn): which device a name is, never whom it serves",
+  "src/lib/moment-words.ts": "a gate line's moment in words, utcWords' one UTC form, and its redraw on a screen: how a time reads, never whether a gate is met (AFK-12231)",
   "src/lib/move-archive.ts": "newSigningPair, a fresh Ed25519 pair whose public half a foreign-spoiled import is checked against: it makes a key, and lets nothing in",
   "src/lib/moved-mark.ts": "whether this server's store moved to another hub (AFK-3354): it only ever makes the proxy refuse every request with a 503, never lets one in",
   "src/lib/one-turn-line.ts": "when a one-turn call's CLI starts, by the server's memory (AFK-8989): when it may run, never what it may reach or whether it runs fenced",

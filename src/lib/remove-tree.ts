@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { renameSync } from "node:fs";
 import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { clamped } from "./work-class.ts";
@@ -38,7 +39,8 @@ export async function removeTree(dir: string): Promise<void> {
   }
   try {
     // `rm -rf` prints only its failures, which Node's own 1 MiB default bounds (AFK-8990): an overrun ends it as any failure does, logged below.
-    await exec(...removeCommand(dir), { timeout: 30 * 60_000 });
+    // It starts in the system's temporary directory, which always exists, never in afk's checkout (AFK-12661).
+    await exec(...removeCommand(dir), { cwd: tmpdir(), timeout: 30 * 60_000 });
   } catch (e) {
     console.error(`[afk] remove tree: ${dir} could not be deleted:`, e instanceof Error ? e.message : e);
   }

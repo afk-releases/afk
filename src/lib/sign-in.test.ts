@@ -1,9 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ID_TOKEN_HEADER } from "./id-token";
 import { log } from "./log";
-import { BOOT_PATH, CELL_HEADER, JOIN_CODE_HEADER, configuredUser, crossSiteRefusal, displayNameOf, DOOR_HEADER, DOOR_PERSON_HEADER, driverReaches, fromAnotherSite, hashToken, hubSidePortOpens, isLoopbackAddress, namesProofSession, nearestHop, ownerOf, PERSON_HEADER, personOf, whoIs, type Lookups } from "./sign-in";
+import { BOOT_PATH, CELL_HEADER, JOIN_CODE_HEADER, configuredUser, crossSiteRefusal, displayNameOf, DOOR_HEADER, DOOR_PERSON_HEADER, driverReaches, fromAnotherSite, hashToken, hubSidePortOpens, isLoopbackAddress, namesProofSession, nearestHop, ownerOf, PERSON_HEADER, personOf, tailnetHost, whoIs, type Lookups } from "./sign-in";
+import { cwdStub, tmpdirSeen } from "./child-cwd.fixture";
 import { API_ROUTES, PAGES, PERSON_ONLY_ROUTES } from "./route-manifest";
 import { PRESSED_BY_HEADER } from "./proof-session";
 import { POST as answerPress } from "@/app/api/products/[id]/sittings/answer/route";
@@ -985,6 +986,21 @@ describe("configuredUser", () => {
       expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
+    }
+  });
+});
+
+describe("the tailscale probe", () => {
+  // A Mac with Tailscale's app installed asks that first, so the stub on PATH is never reached.
+  it.skipIf(existsSync("/Applications/Tailscale.app"))("reads the tailnet's status, started in the system's temporary directory (AFK-12661)", async () => {
+    const tailscale = cwdStub("tailscale", `echo '{"Self":{"DNSName":"mac.fixture.ts.net."}}'`);
+    vi.stubEnv("PATH", tailscale.path);
+    try {
+      expect(await tailnetHost()).toBe("mac.fixture.ts.net");
+      expect(tailscale.started()).toEqual([tmpdirSeen()]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(tailscale.bin, { recursive: true, force: true });
     }
   });
 });

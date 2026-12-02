@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import type { Actor } from "./domain/jobs";
 import { ENVIRONMENT_TOKEN_PREFIX } from "./gateway/environment-driver.ts";
@@ -912,7 +913,7 @@ type TailnetStatus = {
 async function tailnetStatus(): Promise<TailnetStatus | null> {
   for (const bin of TAILSCALE) {
     try {
-      const { stdout } = await run(bin, ["status", "--json"], { timeout: 5_000 });
+      const { stdout } = await run(bin, ["status", "--json"], { cwd: tmpdir(), timeout: 5_000 });
       return JSON.parse(stdout) as TailnetStatus;
     } catch {
       // The next candidate, or none.

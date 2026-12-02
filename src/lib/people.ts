@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { userInfo } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { promisify } from "node:util";
 import type { Person } from "./domain/delivery-chains";
 import type { Actor } from "./domain/jobs";
@@ -40,7 +40,7 @@ export function macAccount(): Promise<{ short: string; full: string }> {
   g.__afkMacAccount ??= (async () => {
     const short = userInfo().username;
     try {
-      const { stdout } = await run("id", ["-F"], { timeout: 2_000 });
+      const { stdout } = await run("id", ["-F"], { cwd: tmpdir(), timeout: 2_000 });
       return { short, full: stdout.trim() || short };
     } catch {
       return { short, full: short };

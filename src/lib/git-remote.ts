@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
@@ -189,7 +190,7 @@ export function prepareBare(bare: string, checkout: string): Promise<void> {
   const next = before.catch(() => {}).then(async () => {
     if (!existsSync(/*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ bare, "HEAD"))) {
       mkdirSync(bare, { recursive: true });
-      await git(["init", "--quiet", "--bare", bare]);
+      await git(["init", "--quiet", "--bare", bare], bare);
     }
     await boundConfig(bare);
     pinAttributes(bare);
@@ -859,7 +860,8 @@ export async function httpBackend(
     }
   }
 
-  const child = spawn(...httpBackendCommand(), { env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
+  // It starts outside afk's own checkout, which it never reads (AFK-12661): GIT_PROJECT_ROOT names the repos.
+  const child = spawn(...httpBackendCommand(), { cwd: tmpdir(), env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
   // Counted for the hub's server readings: its children's memory is the container's, never the server's RSS (AFK-3957).
   gitChildStarted();
   // The slot and the count go back once, on the first of the child's ends

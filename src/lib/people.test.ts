@@ -1,6 +1,7 @@
 // People (AFK-1036): the Mac's one person, whom every way of naming it
 // reaches, and a sign-in's refresh on a Mac and on a hub.
 
+import { rmSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const user = vi.hoisted(() => ({ login: null as string | null, name: null as string | null }));
@@ -17,9 +18,11 @@ import { signInOnHub } from "./hub-sign-in";
 import { macAccount, macPerson } from "./people";
 import { actorOf } from "./actor";
 import { peopleAt } from "./people-view";
+import { cwdStub, tmpdirSeen } from "./child-cwd.fixture";
 
 const g = globalThis as unknown as {
   __afkMacPerson?: { at: number };
+  __afkMacAccount?: Promise<{ short: string; full: string }>;
   __afkSignIns?: Map<string, { at: number }>;
   __afkConnection?: Connection;
 };
@@ -27,6 +30,22 @@ const g = globalThis as unknown as {
 beforeEach(() => {
   delete g.__afkMacPerson;
   g.__afkSignIns?.clear();
+});
+
+describe("the macOS account", () => {
+  it("reads the full name from id -F, started in the system's temporary directory (AFK-12661)", async () => {
+    const id = cwdStub("id", "echo 'Avery Quinn'");
+    delete g.__afkMacAccount;
+    vi.stubEnv("PATH", id.path);
+    try {
+      expect((await macAccount()).full).toBe("Avery Quinn");
+      expect(id.started()).toEqual([tmpdirSeen()]);
+    } finally {
+      vi.unstubAllEnvs();
+      delete g.__afkMacAccount;
+      rmSync(id.bin, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the Mac's one person", () => {

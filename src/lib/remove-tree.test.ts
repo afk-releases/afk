@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { cwdStub, onPath, tmpdirSeen } from "./child-cwd.fixture";
 import { isSessionEntry, removeAside, removeLeftAside, removeTree } from "./remove-tree";
 
 /** Deleting a tree off the server's thread (AFK-2293). */
@@ -21,6 +22,21 @@ describe("removeTree", () => {
     await removeTree(dir);
     expect(existsSync(dir)).toBe(false);
     await expect(removeTree(dir)).resolves.toBeUndefined();
+  });
+
+  it("starts its rm in the system's temporary directory, outside afk's checkout (AFK-12661)", async () => {
+    const rm = cwdStub("rm", `exec '${onPath("rm")}' "$@"`);
+    const dir = tree();
+    vi.stubEnv("PATH", rm.path);
+    try {
+      await removeTree(dir);
+      expect(existsSync(dir)).toBe(false);
+      expect(rm.started()).toEqual([tmpdirSeen()]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await removeTree(path.dirname(dir));
+    await removeTree(rm.bin);
   });
 
   it("leaves a path that isn't absolute alone, saying so", async () => {

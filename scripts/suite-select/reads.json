@@ -1053,6 +1053,7 @@
   "src/lib/git-of-record-sweep.test.ts",
   "src/lib/git-of-record.test.ts",
   "src/lib/git-remote-calls.test.ts",
+  "src/lib/git-remote-cwd.test.ts",
   "src/lib/git-remote.global.test.ts",
   "src/lib/git-remote.test.ts",
   "src/lib/go-ahead-check.test.ts",
@@ -3122,6 +3123,7 @@
   "src/lib/git-of-record-sweep.test.ts",
   "src/lib/git-of-record.test.ts",
   "src/lib/git-remote-calls.test.ts",
+  "src/lib/git-remote-cwd.test.ts",
   "src/lib/git-remote.global.test.ts",
   "src/lib/git-remote.test.ts",
   "src/lib/go-ahead-check.test.ts",
@@ -11264,6 +11266,9 @@
   "src/lib/__snapshots__/git-remote-calls.test.ts.snap": [
    "src/lib/git-remote-calls.test.ts"
   ],
+  "src/lib/__snapshots__/git-remote-cwd.test.ts.snap": [
+   "src/lib/git-remote-cwd.test.ts"
+  ],
   "src/lib/__snapshots__/git-remote.global.test.ts.snap": [
    "src/lib/git-remote.global.test.ts"
   ],
@@ -17480,6 +17485,7 @@
   "src/lib/git-remote-calls.test.ts": [
    ""
   ],
+  "src/lib/git-remote-cwd.test.ts": [],
   "src/lib/git-remote.global.test.ts": [
    ""
   ],

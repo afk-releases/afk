@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +34,6 @@ import {
   uploadPacksAtOnce,
 } from "./git-remote";
 import { gitChildren } from "./git-children";
-import { cwdStub, onPath, tmpdirSeen } from "./child-cwd.fixture";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "afk-git-remote-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -584,36 +583,6 @@ describe("Slots (AFK-4244)", () => {
     expect(uploadPacksAtOnce({})).toBe(UPLOAD_PACKS_AT_ONCE);
     expect(uploadPacksAtOnce({ AFK_UPLOAD_PACKS: "0" })).toBe(UPLOAD_PACKS_AT_ONCE);
     expect(uploadPacksAtOnce({ AFK_UPLOAD_PACKS: "lots" })).toBe(UPLOAD_PACKS_AT_ONCE);
-  });
-});
-
-describe("git started outside afk's checkout (AFK-12661)", () => {
-  const realGit = onPath("git");
-  const repo = process.cwd();
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("inits a new bare repo from inside it", async () => {
-    const stub = cwdStub("git", `exec '${realGit}' "$@"`);
-    const bare = path.join(scratch, "git", "p", "started.git");
-    vi.stubEnv("PATH", stub.path);
-    await prepareBare(bare, path.join(scratch, "no-checkout"));
-    expect(existsSync(path.join(bare, "HEAD"))).toBe(true);
-    expect(stub.started().length).toBeGreaterThan(0);
-    expect(stub.started()).not.toContain(repo);
-    expect(stub.started()[0]).toBe(realpathSync(bare));
-  });
-
-  it("serves http-backend from the system's temporary directory, and a clone still reads the refs", async () => {
-    const { bare } = fragmented("started", 1);
-    const served = bareRepoPath("p", "started-served");
-    rmSync(served, { recursive: true, force: true });
-    execFileSync("git", ["clone", "-q", "--bare", bare, served]);
-    const stub = cwdStub("git", `exec '${realGit}' "$@"`);
-    vi.stubEnv("PATH", stub.path);
-    const refs = await httpBackend(new Request("http://afk/git/p/started-served.git/info/refs?service=git-upload-pack"), "/p/started-served.git/info/refs", null, new Slots(1));
-    expect(refs.status).toBe(200);
-    expect(await refs.text()).toContain("refs/heads/main");
-    expect(stub.started()).toEqual([tmpdirSeen()]);
   });
 });
 

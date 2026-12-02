@@ -12,6 +12,7 @@ import { isPaidProvider, PROVIDER_LABEL, type AccountProvider, type AccountWithC
 import { useDetail } from "@/lib/client-data";
 import { figureBeside, weekPace } from "@/lib/limit-share";
 import { aheadWords } from "@/lib/moment-words";
+import { possessive } from "@/lib/hold-words";
 import { readAgoLine } from "@/lib/reading-age";
 import { formatSpendUsd } from "@/lib/spend-figures";
 import { uncappedFigure } from "@/lib/spend-format";
@@ -38,6 +39,12 @@ export interface PoolPayload {
   fromName: string;
   members: PoolMemberPayload[];
   pick: { accountId: string | null; name: string | null; backAt: string | null };
+  /**
+   * The pick for a new Do of `size` with the room kept for each account's
+   * running sessions counted (AFK-12491): its account, null where none fits
+   * one. Null where afk has no reading of them, or the pool isn't in effect.
+   */
+  room?: { size: string; accountId: string | null; name: string | null } | null;
   /** The accounts this person may add here (AFK-3018): the picker offers only these. */
   usable: { accountId: string; name: string; provider: AccountProvider }[];
 }
@@ -52,6 +59,8 @@ export interface PoolMemberPayload {
   week: { percent: number; resetsAt: string; startsAt?: string } | null;
   /** `credits` where a Kiro seat's month of credits holds it, never a stamp with a reason of its own (AFK-10848). */
   passed: { kind: string; why: string; until: string | null; credits?: true } | null;
+  /** Passed over for the sessions running on it (AFK-12491): how many hold room there. Nothing waits on it, and nothing is wrong. */
+  running?: number;
 }
 
 const keyOf = (l: PoolLevel) => (l.kind === "all" ? "all" : `${l.kind}:${l.id}`);
@@ -83,6 +92,7 @@ const outOfUsage = (m: PoolMemberPayload) => (m.passed?.kind === "usage" || m.pa
 /** Why one member is passed over, as the New work line says it. */
 function passedWords(m: PoolMemberPayload): string | null {
   const p = m.passed;
+  if (m.running !== undefined) return `${possessive(m.name)} room left is kept for the ${m.running} ${m.running === 1 ? "session" : "sessions"} running on it, so only smaller work starts there`;
   if (!p) return null;
   // A seat's window is its month of credits (AFK-10677).
   if (p.kind === "ceiling" && p.until) return `${m.name} is at its ceiling until ${m.week?.startsAt ? "its credits reset" : "the week resets"} ${resetsWords(p.until)}`;
@@ -106,6 +116,8 @@ function MemberPill({ m, inUse }: { m: PoolMemberPayload; inUse: boolean }) {
     );
   }
   if (p) return <span className={pill}>Held</span>;
+  // Passed over for its running sessions (AFK-12491): never Held, since nothing waits on it.
+  if (m.running !== undefined) return <span className={pill}>{m.running} running</span>;
   if (!inUse) return null;
   return (
     <span className="flex shrink-0 items-center gap-1 rounded-sm bg-primary/15 px-1.5 text-2xs text-primary">
@@ -306,6 +318,8 @@ export default function PoolCard({
   const all = level.kind === "all";
   const editable = !!data && !!send && (all || data.own);
   const members = data?.members ?? [];
+  // In use: the account a new Do of size M goes to where room kept moves it (AFK-12491), else the pick.
+  const inUse = data?.room?.accountId ?? data?.pick.accountId;
 
   // The pool is written whole, so while one write is out the card reads Saving… and its controls lock (AFK-4644).
   const [saving, setSaving] = useState(false);
@@ -423,7 +437,7 @@ export default function PoolCard({
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <strong className="text-sm font-medium">{m.name}</strong>
                       <span className="text-xs text-muted-foreground">{PROVIDER_LABEL[m.provider]}</span>
-                      <MemberPill m={m} inUse={data.inEffect && data.pick.accountId === m.accountId} />
+                      <MemberPill m={m} inUse={data.inEffect && inUse === m.accountId} />
                     </div>
                     {paid ? <BudgetFigures budget={budgetOf(m.accountId)} /> : <WeekFigures m={m} limit={limitOf(m.accountId)} />}
                     {m.passed && m.passed.kind !== "ceiling" && !outOfUsage(m) && (
@@ -480,8 +494,9 @@ export default function PoolCard({
             {all ? (
               <>
                 For every client and product without a pool of its own, and for anything under no client.
-                Subscriptions and Kiro seats come first, the one whose usage resets soonest leading; a paid account is
-                used only while no subscription or seat here has room, and stops once it reaches a budget. Accounts are
+                Subscriptions and Kiro seats come first, the one whose usage resets soonest leading where the sessions
+                already running on it leave room; a paid account is used only while no subscription or seat here is
+                under its ceiling, and stops once it reaches a budget. Accounts are
                 added in{" "}
                 <Link href={accountsHref} className="underline underline-offset-2">
                   Model accounts
@@ -490,9 +505,11 @@ export default function PoolCard({
               </>
             ) : data.own ? (
               <>
-                New and revived sessions on {level.kind === "client" ? `${name}'s products` : name} start on the account
-                whose usage resets soonest, and move to the next once it is out of usage or at its ceiling. A running
-                session stays on the account it started on. A ceiling of 100% is none. Accounts are added in{" "}
+                New and revived sessions on {level.kind === "client" ? `${possessive(name)} products` : name} start on the
+                account whose usage resets soonest where the sessions already running there leave room for them, and on
+                the next account otherwise; where none has room, afk starts no Do until one does. A running session stays
+                on its account. afk starts nothing on an account past its ceiling, so the rest is yours; a ceiling of 100%
+                keeps none. Accounts are added in{" "}
                 <Link href={accountsHref} className="underline underline-offset-2">
                   All clients › Model accounts
                 </Link>
@@ -524,6 +541,20 @@ export default function PoolCard({
   );
 }
 
+/**
+ * The New work line where room kept moves a new Do of its size (AFK-12491):
+ * none fits one, or a member ahead is passed over for its running sessions;
+ * null where it reads as today.
+ */
+function roomLead(data: PoolPayload): { line: string; smaller: boolean } | null {
+  const room = data.room;
+  if (!room) return null;
+  if (!room.accountId) return { line: `No account here has room for a new Do of size ${room.size}, so afk starts none until one has.`, smaller: true };
+  // Where the room pick isn't the pick, the line names it, as the In use pill marks it.
+  const moved = room.accountId !== data.pick.accountId || data.members.some((m) => m.running !== undefined);
+  return moved ? { line: `A new Do of size ${room.size} goes to ${room.name}.`, smaller: false } : null;
+}
+
 /** Where new work goes now, and why the members ahead of it are passed over. */
 function NewWork({ data }: { data: PoolPayload }) {
   useMinuteTick();
@@ -537,6 +568,16 @@ function NewWork({ data }: { data: PoolPayload }) {
     );
   }
   const why = data.inEffect ? data.members.flatMap((m) => passedWords(m) ?? []) : [];
+  // Room kept for each account's running sessions (AFK-12491), said only where it moves a new Do of its size.
+  const lead = data.inEffect ? roomLead(data) : null;
+  if (lead) {
+    return (
+      <p className="text-sm">
+        <b className="font-semibold">{lead.line}</b>
+        <span className="text-xs text-muted-foreground">{[lead.smaller ? " Smaller work still starts." : "", why.length > 0 ? ` ${andList(why)}.` : ""].join("")}</span>
+      </p>
+    );
+  }
   return (
     <p className="text-sm">
       <b className="font-semibold">New work goes to {data.pick.name}.</b>
@@ -576,7 +617,7 @@ function AddChoice({
             {daily && daily.budgetUsd !== null
               ? `${formatSpendUsd(daily.spentUsd)} of the ${formatSpendUsd(daily.budgetUsd, "whole")} daily budget`
               : "No daily budget"}{" "}
-            · used only while no subscription here has room
+            · used only while no subscription or seat here is under its ceiling
           </>
         ) : week?.uncapped ? (
           <>

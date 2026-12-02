@@ -12,7 +12,6 @@ import { usageOf } from "./windows";
 
 const MINUTE = 60_000;
 
-
 function round(n: number, places = 2): number {
   const f = 10 ** places;
   return Math.round(n * f) / f;
@@ -124,6 +123,8 @@ export function offFirstOf(outcomes: StretchOutcome[]): OffFirst {
 }
 
 export interface Report {
+  /** The last call replayed: a week that reset by then reset inside the span. */
+  until: number;
   stretches: number;
   usd: number;
   rewrites: Rewrites;
@@ -144,6 +145,7 @@ export function reportOf(run: ReplayRun, pool: ReplayPool, span: { from: number;
   const reset = weeks.filter((w) => Date.parse(w.resetsAt) <= span.until);
   const sum = (list: AccountWeek[], f: (w: AccountWeek) => number) => round(list.reduce((s, w) => s + f(w), 0));
   return {
+    until: span.until,
     stretches: o.length,
     usd: round(o.reduce((s, x) => s + usdOf(x), 0)),
     rewrites: rewritesOf(o),
@@ -158,4 +160,49 @@ export function reportOf(run: ReplayRun, pool: ReplayPool, span: { from: number;
     pastCeiling: sum(weeks, (w) => w.pastCeiling),
     offFirst: offFirstOf(o),
   };
+}
+
+/** How a run of another pick reads against today's under the same ceilings (AFK-12490, its plan's Derived 10's bars). */
+export interface Bars {
+  /** Its rewrites after a window filled cost at most half of today's. */
+  rewrites: boolean;
+  /** A stretch that waits for an account waits at most 15 minutes longer on average, and 60 at the 95th percentile. */
+  waits: boolean;
+  /** Each week that reset in the span leaves at most 2 points more below its ceiling than today's; the most it left more. */
+  unspent: boolean;
+  unspentMost: number;
+  /**
+   * No account-week reads further past its ceiling than today's worst, and
+   * the points past ceilings summed over every week are at most half of
+   * today's (Laurence's call of 1 Dec 2026, the plan's Decided 10).
+   */
+  pastCeiling: boolean;
+  pastCeilingMost: number;
+  pastCeilingSum: number;
+  /** All four. */
+  met: boolean;
+}
+
+/** `run`'s bars against `today`, both under the same ceilings over the same span. */
+export function barsOf(today: Report, run: Report): Bars {
+  const key = (w: AccountWeek) => `${w.accountId}|${w.resetsAt}`;
+  const todays = new Map(today.weeks.map((w) => [key(w), w]));
+  const reset = run.weeks.filter((w) => Date.parse(w.resetsAt) <= run.until);
+  const unspentMost = round(Math.max(0, ...reset.map((w) => w.unspentBelowCeiling - (todays.get(key(w))?.unspentBelowCeiling ?? 0))));
+  const most = (r: Report) => round(Math.max(0, ...r.weeks.map((w) => w.pastCeiling)));
+  const sum = (r: Report) => round(r.weeks.reduce((s, w) => s + w.pastCeiling, 0));
+  const pastCeilingMost = most(run);
+  const pastCeilingSum = sum(run);
+  const a = today.waits.waiting;
+  const b = run.waits.waiting;
+  const bars = {
+    rewrites: run.rewrites.usd <= today.rewrites.usd / 2,
+    waits: b.meanMin - a.meanMin <= 15 && b.p95Min - a.p95Min <= 60,
+    unspent: unspentMost <= 2,
+    unspentMost,
+    pastCeiling: pastCeilingMost <= most(today) && pastCeilingSum <= sum(today) / 2,
+    pastCeilingMost,
+    pastCeilingSum,
+  };
+  return { ...bars, met: bars.rewrites && bars.waits && bars.unspent && bars.pastCeiling };
 }

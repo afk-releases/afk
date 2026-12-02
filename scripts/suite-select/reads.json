@@ -535,6 +535,7 @@
   "src/lib/account-reads.test.ts",
   "src/lib/account-removal.test.ts",
   "src/lib/account-roles-anywhere.test.ts",
+  "src/lib/account-room.test.ts",
   "src/lib/account-stop.test.ts",
   "src/lib/account-token.test.ts",
   "src/lib/action-budgets/clients.test.ts",
@@ -1419,6 +1420,7 @@
   "src/lib/ready-sweep-promise-throws.test.ts",
   "src/lib/ready-sweep-queued.test.ts",
   "src/lib/ready-sweep-revive-room.test.ts",
+  "src/lib/ready-sweep-room-kept.test.ts",
   "src/lib/ready-sweep-start-error.test.ts",
   "src/lib/ready-sweep-tick-room.test.ts",
   "src/lib/ready-sweep-verdict-room.test.ts",
@@ -1495,9 +1497,13 @@
   "src/lib/role-start-failures.test.ts",
   "src/lib/role-start-words.test.ts",
   "src/lib/role-waits.test.ts",
+  "src/lib/role-wakes-room.test.ts",
   "src/lib/role-words.test.ts",
   "src/lib/roles-anywhere.test.ts",
   "src/lib/roles.test.ts",
+  "src/lib/room-kept-sites.test.ts",
+  "src/lib/room-reading.global.test.ts",
+  "src/lib/room-reading.test.ts",
   "src/lib/route-budgets-hub.test.ts",
   "src/lib/route-budgets.test.ts",
   "src/lib/route-check-sweep.test.ts",
@@ -1575,6 +1581,7 @@
   "src/lib/session-manager-verify-idle.test.ts",
   "src/lib/session-manager-wakes.test.ts",
   "src/lib/session-name.test.ts",
+  "src/lib/session-pick-room.test.ts",
   "src/lib/session-pick.test.ts",
   "src/lib/session-pinned-model.test.ts",
   "src/lib/session-reach.test.ts",
@@ -2551,6 +2558,7 @@
   "src/lib/account-reads.test.ts",
   "src/lib/account-removal.test.ts",
   "src/lib/account-roles-anywhere.test.ts",
+  "src/lib/account-room.test.ts",
   "src/lib/account-stop.test.ts",
   "src/lib/account-token.test.ts",
   "src/lib/action-budgets/clients.test.ts",
@@ -2630,6 +2638,7 @@
   "src/lib/budget-periods.test.ts",
   "src/lib/build-client.test.tsx",
   "src/lib/build-memory.test.ts",
+  "src/lib/build-reason.test.ts",
   "src/lib/by-eye.test.ts",
   "src/lib/call-id.global.test.ts",
   "src/lib/call-via.test.ts",
@@ -3001,6 +3010,7 @@
   "src/lib/domain.test.ts",
   "src/lib/domain/check-selection.test.ts",
   "src/lib/domain/criteria-journey.test.ts",
+  "src/lib/domain/installation-role-doc.test.ts",
   "src/lib/door-idle.test.ts",
   "src/lib/door-log.test.ts",
   "src/lib/drafts.test.ts",
@@ -3151,6 +3161,7 @@
   "src/lib/harness-mcp.test.ts",
   "src/lib/health-metrics-clock.test.ts",
   "src/lib/health-metrics.test.ts",
+  "src/lib/heap-keeps.test.ts",
   "src/lib/heard-runner-order.test.ts",
   "src/lib/held-answers-watch.global.test.ts",
   "src/lib/held-gone-holders.test.ts",
@@ -3291,6 +3302,7 @@
   "src/lib/landing-view.test.ts",
   "src/lib/landing-wait.test.ts",
   "src/lib/landing-words.test.ts",
+  "src/lib/landings-sweep.test.ts",
   "src/lib/lapse-start-error.test.ts",
   "src/lib/leader-handover.test.ts",
   "src/lib/leader-pool.test.ts",
@@ -3417,6 +3429,7 @@
   "src/lib/pipefail-readers.test.ts",
   "src/lib/place-carries.test.ts",
   "src/lib/place-item.test.ts",
+  "src/lib/place-next-words.test.ts",
   "src/lib/place-next.test.ts",
   "src/lib/place-steps.test.ts",
   "src/lib/place.test.ts",
@@ -3496,6 +3509,7 @@
   "src/lib/reach-wakes.test.ts",
   "src/lib/reach.test.ts",
   "src/lib/read-memo-settle.test.ts",
+  "src/lib/read-memo-sweep.test.ts",
   "src/lib/read-memo.test.ts",
   "src/lib/read-recorder.jsdom.test.ts",
   "src/lib/read-recorder.test.ts",
@@ -3509,6 +3523,7 @@
   "src/lib/ready-sweep-promise-throws.test.ts",
   "src/lib/ready-sweep-queued.test.ts",
   "src/lib/ready-sweep-revive-room.test.ts",
+  "src/lib/ready-sweep-room-kept.test.ts",
   "src/lib/ready-sweep-start-error.test.ts",
   "src/lib/ready-sweep-tick-room.test.ts",
   "src/lib/ready-sweep-verdict-room.test.ts",
@@ -3585,9 +3600,13 @@
   "src/lib/role-start-failures.test.ts",
   "src/lib/role-start-words.test.ts",
   "src/lib/role-waits.test.ts",
+  "src/lib/role-wakes-room.test.ts",
   "src/lib/role-words.test.ts",
   "src/lib/roles-anywhere.test.ts",
   "src/lib/roles.test.ts",
+  "src/lib/room-kept-sites.test.ts",
+  "src/lib/room-reading.global.test.ts",
+  "src/lib/room-reading.test.ts",
   "src/lib/route-budgets-hub.test.ts",
   "src/lib/route-budgets.test.ts",
   "src/lib/route-check-sweep.test.ts",
@@ -3668,6 +3687,7 @@
   "src/lib/session-manager-verify-idle.test.ts",
   "src/lib/session-manager-wakes.test.ts",
   "src/lib/session-name.test.ts",
+  "src/lib/session-pick-room.test.ts",
   "src/lib/session-pick.test.ts",
   "src/lib/session-pinned-model.test.ts",
   "src/lib/session-reach.test.ts",
@@ -3681,6 +3701,7 @@
   "src/lib/settings-call.test.ts",
   "src/lib/settings-click-op.test.ts",
   "src/lib/settings-file.test.ts",
+  "src/lib/settings-pace.test.ts",
   "src/lib/shape-gate.test.ts",
   "src/lib/shape.test.ts",
   "src/lib/share-equal.test.ts",
@@ -9015,6 +9036,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -9026,6 +9048,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts"
   ],
   "src/app/**": [
@@ -9035,6 +9058,7 @@
    "src/lib/a11y-pages.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/route-manifest.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/sign-in.test.ts",
@@ -9601,6 +9625,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts"
   ],
   "src/components/__snapshots__/AccountDialog.test.tsx.snap": [
@@ -10353,6 +10378,7 @@
    "src/lib/a11y-pages.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/sign-in.test.ts",
    "src/lib/store/bound/bound.test.ts",
@@ -10401,6 +10427,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts"
   ],
   "src/hooks/*": [
@@ -10409,6 +10436,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -10424,6 +10452,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -10438,6 +10467,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -10452,6 +10482,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -10468,6 +10499,7 @@
    "src/lib/leader-handover.test.ts",
    "src/lib/pass-reach.test.ts",
    "src/lib/quiet-report.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/session-wire.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
@@ -10479,6 +10511,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts"
   ],
   "src/lib/__snapshots__/a11y-check.browser.test.ts.snap": [
@@ -10531,6 +10564,9 @@
   ],
   "src/lib/__snapshots__/account-roles-anywhere.test.ts.snap": [
    "src/lib/account-roles-anywhere.test.ts"
+  ],
+  "src/lib/__snapshots__/account-room.test.ts.snap": [
+   "src/lib/account-room.test.ts"
   ],
   "src/lib/__snapshots__/account-stop.test.ts.snap": [
    "src/lib/account-stop.test.ts"
@@ -12092,6 +12128,9 @@
   "src/lib/__snapshots__/ready-sweep-revive-room.test.ts.snap": [
    "src/lib/ready-sweep-revive-room.test.ts"
   ],
+  "src/lib/__snapshots__/ready-sweep-room-kept.test.ts.snap": [
+   "src/lib/ready-sweep-room-kept.test.ts"
+  ],
   "src/lib/__snapshots__/ready-sweep-start-error.test.ts.snap": [
    "src/lib/ready-sweep-start-error.test.ts"
   ],
@@ -12308,6 +12347,9 @@
   "src/lib/__snapshots__/role-waits.test.ts.snap": [
    "src/lib/role-waits.test.ts"
   ],
+  "src/lib/__snapshots__/role-wakes-room.test.ts.snap": [
+   "src/lib/role-wakes-room.test.ts"
+  ],
   "src/lib/__snapshots__/role-words.test.ts.snap": [
    "src/lib/role-words.test.ts"
   ],
@@ -12316,6 +12358,12 @@
   ],
   "src/lib/__snapshots__/roles.test.ts.snap": [
    "src/lib/roles.test.ts"
+  ],
+  "src/lib/__snapshots__/room-reading.global.test.ts.snap": [
+   "src/lib/room-reading.global.test.ts"
+  ],
+  "src/lib/__snapshots__/room-reading.test.ts.snap": [
+   "src/lib/room-reading.test.ts"
   ],
   "src/lib/__snapshots__/route-budgets-hub.test.ts.snap": [
    "src/lib/route-budgets-hub.test.ts"
@@ -12544,6 +12592,9 @@
   ],
   "src/lib/__snapshots__/session-name.test.ts.snap": [
    "src/lib/session-name.test.ts"
+  ],
+  "src/lib/__snapshots__/session-pick-room.test.ts.snap": [
+   "src/lib/session-pick-room.test.ts"
   ],
   "src/lib/__snapshots__/session-pick.test.ts.snap": [
    "src/lib/session-pick.test.ts"
@@ -13050,6 +13101,7 @@
    "src/lib/a11y-pages.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/seed-tier-homes.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
@@ -15615,6 +15667,7 @@
    "src/lib/ready-sweep-promise-throws.test.ts",
    "src/lib/ready-sweep-queued.test.ts",
    "src/lib/ready-sweep-revive-room.test.ts",
+   "src/lib/ready-sweep-room-kept.test.ts",
    "src/lib/ready-sweep-start-error.test.ts",
    "src/lib/ready-sweep-tick-room.test.ts",
    "src/lib/ready-sweep-verdict-room.test.ts",
@@ -15665,8 +15718,11 @@
    "src/lib/role-default-pool.test.ts",
    "src/lib/role-holds.test.ts",
    "src/lib/role-waits.test.ts",
+   "src/lib/role-wakes-room.test.ts",
    "src/lib/role-words.test.ts",
    "src/lib/roles.test.ts",
+   "src/lib/room-reading.global.test.ts",
+   "src/lib/room-reading.test.ts",
    "src/lib/route-budgets-hub.test.ts",
    "src/lib/route-budgets.test.ts",
    "src/lib/route-check-sweep.test.ts",
@@ -15719,6 +15775,7 @@
    "src/lib/session-manager-unasked-turns.test.ts",
    "src/lib/session-manager-verify-idle.test.ts",
    "src/lib/session-manager-wakes.test.ts",
+   "src/lib/session-pick-room.test.ts",
    "src/lib/session-pick.test.ts",
    "src/lib/session-pinned-model.test.ts",
    "src/lib/session-scratch.test.ts",
@@ -16285,6 +16342,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16292,6 +16350,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16299,6 +16358,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16306,6 +16366,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16313,6 +16374,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16321,6 +16383,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16331,6 +16394,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16338,6 +16402,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16346,6 +16411,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16357,6 +16423,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16365,6 +16432,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16376,6 +16444,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16384,6 +16453,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16395,6 +16465,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16406,6 +16477,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16418,6 +16490,7 @@
    "src/components/CommandCard.warm.test.tsx",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/lib/store/bound/bound.test.ts",
    "src/lib/tools/harness-names.test.ts",
@@ -16429,6 +16502,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -16436,6 +16510,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/lib/pass-reach.test.ts",
+   "src/lib/room-kept-sites.test.ts",
    "src/lib/settings-call.test.ts",
    "src/test-shards.test.ts"
   ],
@@ -17548,6 +17623,9 @@
   "src/lib/reset-asks.test.ts": [],
   "src/lib/retention.test.ts": [],
   "src/lib/revive-hold.test.ts": [],
+  "src/lib/role-wakes-room.test.ts": [
+   ""
+  ],
   "src/lib/roles-anywhere.test.ts": [],
   "src/lib/route-budgets.test.ts": [],
   "src/lib/route-timings.test.ts": [
@@ -17607,6 +17685,9 @@
   "src/lib/session-manager-unasked-turns.test.ts": [],
   "src/lib/session-manager-verify-idle.test.ts": [],
   "src/lib/session-manager-wakes.test.ts": [],
+  "src/lib/session-pick-room.test.ts": [
+   ""
+  ],
   "src/lib/session-pick.test.ts": [],
   "src/lib/session-pinned-model.test.ts": [],
   "src/lib/shape-gate.test.ts": [],

@@ -129,11 +129,12 @@ describe("Plan's chart", () => {
 
   it("says a placed row's done-by as the day its bar ends, however far, or Later with nothing scheduled (AFK-3592, AFK-6113)", () => {
     const bar = (toH: number[]) => ({ segments: toH.map((h) => ({ kind: "work" as const, fromH: 0, toH: h })), beganBefore: false, runningNow: false, waits: [], ifPlacedLast: null });
-    // Noon UTC on Wed 21 Oct is the 21st in any zone the suite runs in.
-    expect(doneByWords(bar([5, 27]), "2026-10-20T09:00:00.000Z")).toBe("Wed 21 Oct");
-    // Noon UTC on Fri 6 Nov, past the seventh day, likewise.
-    expect(doneByWords(bar([17 * 24 + 3]), "2026-10-20T09:00:00.000Z")).toBe("Fri 6 Nov");
-    expect(doneByWords(bar([]), "2026-10-20T09:00:00.000Z")).toBe("Later");
+    // From 09:00 local on Tue 20 Oct, built from local fields: noon UTC read Thu 22 Oct at Chatham's +13:45 (AFK-12491).
+    const from = new Date(2026, 9, 20, 9).toISOString();
+    expect(doneByWords(bar([5, 27]), from)).toBe("Wed 21 Oct");
+    // Past the seventh day, about noon local on Fri 6 Nov, whatever daylight saving moved between.
+    expect(doneByWords(bar([17 * 24 + 3]), from)).toBe("Fri 6 Nov");
+    expect(doneByWords(bar([]), from)).toBe("Later");
   });
 
   it("says the day an ask reached you: its weekday within the week, else its date", () => {
@@ -189,6 +190,17 @@ describe("an unfolded todo's state", () => {
     expect(roomHoldOf(undefined, "p1")).toBeNull();
     expect(roomQueuedWords("FIX-22", room)).toBe("Queued, waiting for room in Rehearsal cell, 2 ahead");
     expect(roomQueuedWords("FIX-23", room)).toBe("Queued, after room frees in Rehearsal cell");
+  });
+
+  it("says the next start waits for room on its pool's accounts, kept for their running sessions, and leaves a later one its schedule's words (AFK-12491)", () => {
+    const R = "the room left on All clients' accounts is kept for the sessions running there";
+    const products = [
+      { productId: "p1", next: { ref: "FIX-22", at: 0 }, roomKept: { level: "All clients", line: R }, roomHold: { cellId: "c1", cell: "Rehearsal cell", ahead: 2 } },
+    ] as unknown as QueueProduct[];
+    const room = roomHoldOf(products, "p1")!;
+    expect(room).toEqual({ next: "FIX-22", accounts: "All clients", line: R });
+    expect(roomQueuedWords("FIX-22", room)).toBe("Queued, waiting for room on All clients' accounts");
+    expect(roomQueuedWords("FIX-23", room)).toBeNull();
   });
 
   it("orders working, yours, Dos under way, queued by start, dated waits before needs, then stopped beside iced (AFK-5674)", () => {

@@ -338,4 +338,5 @@ export const SCHEDULE_HOLDS = {
   cell: { modelled: false, why: "a hosted cell's room is its slots, which `doSlots` already counts" },
   never: { modelled: false, why: "the sweep fails such a Do rather than holding it" },
   "spend-ceiling": { modelled: false, why: "no product sets a weekly spend ceiling today (AFK-342)" },
+  room: { modelled: false, why: "the projection doesn't model what running sessions will still spend, and a wait for room lifts within the hour, below the schedule's grain (AFK-12491)" },
 } as const satisfies Record<Hold["kind"], HoldPlace>;

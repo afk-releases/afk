@@ -74,6 +74,12 @@ describe("Held's blocks", () => {
     expect(stopped.body).toBe("Northwind API's daily budget is spent · resets at 00:00. NW-1 waits for it.");
   });
 
+  it("says a pool of several by its level's accounts, with one possessive helper for All clients (AFK-12491)", () => {
+    expect(heldShort({ ...account, pool: { name: "All clients", size: 2, backAt: null } })).toBe("All clients' accounts all out of room");
+    expect(heldShort({ ...account, pool: { name: "Acme", size: 2, backAt: null } })).toBe("Acme's accounts all out of room");
+    expect(heldWords({ ...account, pool: { name: "All clients", size: 2, backAt: null } }, NOW).title).toBe("All clients' model accounts are all out of room");
+  });
+
   it("names an account as its provider meters it, and a ceiling as a ceiling (AFK-10677)", () => {
     // A ceiling below 100, a Kiro seat's or a subscription's, is a ceiling and never a full week.
     const ceiling = { ...account, account: "lead@acme.test", limit: "ceiling" as const, refs: ["ACME-4"] };

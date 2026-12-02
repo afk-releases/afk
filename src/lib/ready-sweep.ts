@@ -40,7 +40,7 @@ import { owedAnswers } from "./owed-answers";
 import type { LiveSessionFace } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
 import { refreshSpendCeiling, spendCeilingProductIds } from "./spend-ceiling";
-import { admission, holdLine, type Admission, type Hold } from "./admission";
+import { admission, holdLine, type Admission, type AdmissionPath, type Hold } from "./admission";
 import { sweepStartOf } from "./sweep-starts";
 import type { SweepStartLane, SweepStartPassed } from "./domain/sweep-starts";
 import { installedVersion } from "./installs";
@@ -52,8 +52,10 @@ import type { UsageRead } from "./account-check";
 import { pushBudgetCrossings } from "./budget-crossings";
 import { markHolds } from "./limit-marks";
 import { pickForSession } from "./session-pick";
+import { roomKeptLine } from "./hold-words";
+import { pendPick, reservedNow, roomAsk, warmDoOf } from "./room-reading";
 import { readPools, type PoolWorld } from "./pool-read";
-import { heldLimit, poolHeldLine } from "./account-pick";
+import { heldLimit, poolHeldLine, type AccountPick } from "./account-pick";
 import { resetWords } from "./usage-limit";
 import { adoptionSettled } from "./adoption-grace";
 import { nudgeClock, type ClockSpec } from "./clock";
@@ -128,6 +130,14 @@ export const READY_NUDGE_SETTLE_MS = 3_000;
 export interface SweepWorld {
   /** Every live session on this instance, in the manager's sense. */
   liveSessions: () => LiveSessionView[];
+  /**
+   * Whether a Do's start or revive fits an account of its pool once the
+   * sessions running there are counted (AFK-12491): the account and the
+   * estimate its pick reserves, the room-kept reason where none fits, or
+   * null where room is not read (none yet, a pinned todo). Absent holds
+   * nothing.
+   */
+  roomFor?: (todo: ListedTodo, path: AdmissionPath, pools: PoolWorld, now: number) => Promise<RoomFit | null>;
   /**
    * Start a Do on this todo, as the Start route does after its gate — one
    * that goes back in the queue if its process never comes up (AFK-548).
@@ -264,6 +274,7 @@ export interface SweepWorld {
 }
 
 const managerWorld: SweepWorld = {
+  roomFor: roomFitOf,
   roomForDo: onHub() ? async (productId, job) => await (await import("./cells/sessions")).roomForDo(productId, job) : undefined,
   roomsAtTick: onHub() ? async () => (await import("./cells/sessions")).roomsAtTick() : undefined,
   neverHoldsDo: onHub() ? async (productId) => await (await import("./cells/sessions")).neverHoldsDo(productId) : undefined,
@@ -768,8 +779,22 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     dosAhead: world.dosAhead,
     pace: paceGate(orders.paces),
     meter: async (productId) => (await meter(productId))?.line ?? null,
+    roomKept: async (todo, path) => {
+      const fit = (await world.roomFor?.(todo, path, pools, now)) ?? null;
+      if (fit && "held" in fit) return fit.held;
+      if (fit) fits.set(todo.id, fit);
+      else fits.delete(todo.id);
+      return null;
+    },
     tierOne,
   });
+  // Each admitted Do's fit, so its start reserves its estimate on that account at once (AFK-12491).
+  const fits = new Map<string, Extract<RoomFit, { accountId: string }>>();
+  // A revive's session is the warm Do its fit read, where it read one.
+  const pend = (todo: ListedTodo, sessionId?: string | null): void => {
+    const fit = fits.get(todo.id);
+    if (fit) pendPick({ key: todo.id, sessionId: sessionId ?? fit.sessionId, accountId: fit.accountId, usd: fit.usd }, now, { keepAccount: true });
+  };
   const isIncident = (t: Pick<Todo, "incidentAt">) => t.incidentAt !== null;
   // Due rests, longest-due first (AFK-407): a resting card is work already
   // in flight that gave its slot up on a promise, and the order's head is
@@ -823,6 +848,7 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     }
     started.push(todo.id);
     admit.take(todo, "revive");
+    pend(todo);
   };
   // Fresh starts on Activity that never came up (AFK-4262), once their
   // backoff has run: work a person or the sweep already started, so admitted
@@ -852,6 +878,7 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     }
     started.push(todo.id);
     admit.take(todo, "revive");
+    pend(todo);
   };
   // Each queued Verify (AFK-1746), oldest first: it takes the slot its Do
   // gave back by parking, ahead of due revives and new work (AFK-4723),
@@ -933,11 +960,12 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     try {
       // A new Do's promise spends what its cell owes for landings that landed (AFK-8991).
       await world.promiseRoom?.(todo, freshTodo(todo) ? "new" : "do");
-      const sessionId = await world.startDo(todo.id);
+      const sessionId = startedSession(await world.startDo(todo.id));
       // Recorded against what the tick had started before it.
-      await recordStart(todo, typeof sessionId === "string" ? sessionId : null);
+      await recordStart(todo, sessionId);
       started.push(todo.id);
       admit.take(todo, "start");
+      pend(todo, sessionId);
       // Its spend counts against its pool's room before the next todo meets the guard (AFK-11620).
       meter.started(todo.id, todo.productId);
       return true;
@@ -1210,7 +1238,14 @@ export async function queueStatus(world: SweepWorld = managerWorld, now = Date.n
           return cell && !cell.pause ? { cellId: cell.id, cell: cell.name, ahead } : null;
         }
       : undefined;
-  const products = await queueProducts({ orders, ready, dueRests, closures, candidates, blocked, liveDos, heldForAccount, meter, tierOne, pools, now, room });
+  // Room on its pool's accounts, as the sweep's admission would meet it (AFK-12491), read from what is kept alone.
+  const roomKept = world.roomFor
+    ? async (t: ListedTodo) => {
+        const fit = await world.roomFor!(t, "start", pools, now).catch(() => null);
+        return fit && "held" in fit ? { level: pools.nameOf(pools.poolOf({ kind: "product", id: t.productId }).from), line: fit.held } : null;
+      }
+    : undefined;
+  const products = await queueProducts({ orders, ready, dueRests, closures, candidates, blocked, liveDos, heldForAccount, meter, tierOne, pools, now, room, roomKept });
   const cells = await queueCells(local, holders);
   return {
     cells,
@@ -1449,6 +1484,8 @@ async function queueProducts(q: {
   now: number;
   /** Where a Kubernetes-placed cell holds this todo's start for room (AFK-4037), its cell and how many wait ahead; absent off a hub. */
   room?: (t: ListedTodo) => Promise<{ cellId: string; cell: string; ahead: number } | null>;
+  /** Where room on its pool's accounts is kept for the sessions running there (AFK-12491), its level and R; absent holds nothing. */
+  roomKept?: (t: ListedTodo) => Promise<{ level: string; line: string } | null>;
 }): Promise<QueueProduct[]> {
   const out = new Map<string, QueueProduct>();
   const of = (productId: string): QueueProduct => {
@@ -1482,8 +1519,8 @@ async function queueProducts(q: {
         if (admits.past(t.id)) admits.started(t.id);
         else p.meterHold = (await q.meter(t.productId))?.line ?? null;
       }
-      // Room in its cell, where nothing before it holds it (AFK-4037).
-      if (!p.paceHold && !p.meterHold && q.room) p.roomHold = await q.room(t);
+      // Room on its pool's accounts (AFK-12491), then in its cell (AFK-4037), where nothing before it holds it.
+      if (!p.paceHold && !p.meterHold) Object.assign(p, await nextRoom(t, q));
     }
   }
   // Every product with an order, so Overview can say where one runs out
@@ -1519,6 +1556,7 @@ async function queueProducts(q: {
     // A pool out of room is what holds it, as admission meets it first (AFK-1946).
     if (stop !== null) {
       p.meterHold = null;
+      p.roomKept = null;
       p.roomHold = null;
     }
     // Where its guard holds, the tier-1 upkeep that started anyway (AFK-3084).
@@ -1528,6 +1566,13 @@ async function queueProducts(q: {
     if (q.blocked.has(p.productId)) p.overCeiling = true;
   }
   return [...out.values()].sort((a, b) => a.productId.localeCompare(b.productId));
+}
+
+/** What holds a product's next start for room: its pool's accounts kept for their running sessions (never an incident's), else its cell's room. */
+async function nextRoom(t: ListedTodo, q: Pick<Parameters<typeof queueProducts>[0], "room" | "roomKept">): Promise<Pick<QueueProduct, "roomKept" | "roomHold">> {
+  const kept = t.incidentAt === null ? ((await q.roomKept?.(t)) ?? null) : null;
+  if (kept) return { roomKept: kept };
+  return q.room ? { roomHold: await q.room(t) } : {};
 }
 
 /** What a queued card's reason reads of its todo. */
@@ -1658,6 +1703,13 @@ function revivalReads(world: SweepWorld, now: number) {
       roomForDo: world.roomForDo,
       neverHoldsDo: neverOf,
       dosAhead: aheadOf,
+      // Room on its pool's accounts, as the sweep's revive meets it (AFK-12491), from what is kept alone.
+      roomKept: world.roomFor
+        ? async (todo, path) => {
+            const fit = await world.roomFor!(todo, path, pools, now).catch(() => null);
+            return fit && "held" in fit ? fit.held : null;
+          }
+        : undefined,
     });
   };
   const reason = async (todo: QueuedTodo): Promise<string> => {
@@ -1886,3 +1938,34 @@ export const readyClock: ClockSpec = {
   },
   tick: () => tick(),
 };
+
+/** The session a start's world names, where it names one (AFK-4458). */
+const startedSession = (id: void | string): string | null => (typeof id === "string" ? id : null);
+
+/** A Do's fit, as the sweep's admission reads it (AFK-12491): the account and estimate its pick reserves, or the room-kept reason. */
+export type RoomFit = { accountId: string; usd: number; sessionId: string | null } | { held: string };
+
+/**
+ * Whether a Do fits an account of its product's pool once the sessions
+ * running there are counted: a fresh Do's stretch at its todo's size, its
+ * own reservation left out, and for a revive the account its Do is warm on
+ * kept first, as the spawn's pick keeps it. Read from the kept reading and
+ * the pools alone, so a page asking it of every queued card reads nothing
+ * more for each. Null where room is not read: a todo pinned to an account,
+ * no reading yet, or no estimate.
+ */
+export async function roomFitOf(todo: ListedTodo, path: AdmissionPath, pools: PoolWorld, now: number): Promise<RoomFit | null> {
+  // No reading, or a pinned todo: nothing waits for room, and nothing more is read (AFK-12491).
+  if (todo.accountId || !reservedNow(now)) return null;
+  const level = { kind: "product" as const, id: todo.productId };
+  const warm = path === "revive" ? warmDoOf(todo.id, now) : null;
+  const work = { job: "do", size: todo.size ?? null, except: warm ? [todo.id, warm.sessionId] : todo.id };
+  const room = await roomAsk(work, pools.poolOf(level).members, now, true);
+  return room ? fitOf(pools.pickAt(level, { keep: warm?.accountId ?? null, room }), room.need, warm?.sessionId ?? null, pools.nameOf(pools.poolOf(level).from)) : null;
+}
+
+/** A pick with room kept as a Do's fit: its account and estimate, R where none fits, or null where neither applies. */
+function fitOf(pick: AccountPick, need: number | null, sessionId: string | null, level: string): RoomFit | null {
+  if (pick.account) return need === null ? null : { accountId: pick.account.id, usd: need, sessionId };
+  return pick.roomKept ? { held: roomKeptLine(level) } : null;
+}

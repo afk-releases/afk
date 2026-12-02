@@ -5,11 +5,13 @@ import { poolWriteRefusal, usableAccounts } from "@/lib/pool-reach";
 import { cardMembers, poolReachOf } from "@/lib/pool-card";
 import { isPaidProvider } from "@/lib/domain/clients";
 import { noteSettingWrite } from "@/lib/people";
-import { readPools } from "@/lib/pool-read";
+import { readPools, type PoolWorld } from "@/lib/pool-read";
+import type { PoolLevel } from "@/lib/domain/clients";
 import { parseScopeKey } from "@/lib/roles";
 import { nudgeTick } from "@/lib/ready-sweep";
-import { pickFrom, ruleOrder, weekNow } from "@/lib/account-pick";
+import { pickFrom, ruleOrder, weekNow, type PoolMember } from "@/lib/account-pick";
 import { monthStart } from "@/lib/limit-share";
+import { holdingNow, roomAsk } from "@/lib/room-reading";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,14 @@ export const dynamic = "force-dynamic";
  * stored but not in effect, `members` are its own, so the editor edits
  * what is stored, while `pick` is the pool in effect's. No credential,
  * path or key is in it.
+ *
+ * `room` (AFK-12491) is the pick for a new Do of size M with the room kept
+ * for the sessions running on each account counted, from the reading the
+ * hub's leader keeps: its account, or none where no member fits one; null
+ * where no reading stands or the pool isn't in effect. A member ahead of it
+ * passed over for its running sessions carries `running`, how many hold
+ * room on it. That state is this route's alone: no hold, and no other
+ * reader of the pick sees it.
  *
  * `usable` lists the accounts this person may add here: at a client or a
  * product, those in All clients' pool or shared to the client, unless they
@@ -50,6 +60,7 @@ export async function GET(req: Request) {
   const passedOf = pool.own && !pool.inEffect ? pickFrom(members, { now: pools.now }).passed : pick.passed;
   const passed = new Map(passedOf.map((p) => [p.accountId, p]));
   const reach = await poolReachOf(sightFrom(req), scope, pools.clientOf);
+  const { room, running } = pool.inEffect && pick.account ? await roomKeptOf(pools, scope, pool.members, passed) : { room: null, running: new Map<string, number>() };
   return NextResponse.json({
     scope,
     from: pool.from,
@@ -67,11 +78,33 @@ export async function GET(req: Request) {
         stopAt: isPaidProvider(m.account.provider) ? null : (m.stopAt ?? 100),
         week: week ? { percent: week.utilization * 100, resetsAt: week.resetsAt, ...(m.week?.monthly ? { startsAt: monthStart(week.resetsAt) } : {}) } : null,
         passed: p ? { kind: p.kind, why: p.why, until: p.until, ...(p.credits ? { credits: true as const } : {}) } : null,
+        ...(running.has(m.account.id) ? { running: running.get(m.account.id)! } : {}),
       };
     }),
     pick: { accountId: usable, name: pick.account?.name ?? null, backAt: pick.account ? null : pick.backAt },
+    room,
     usable: usableAccounts(reach, [...pools.accounts.values()]).map((a) => ({ accountId: a.id, name: a.name, provider: a.provider })),
   });
+}
+
+/**
+ * The pick for a new Do of size M with room kept (AFK-12491), from the
+ * reading the leader keeps, and how many sessions run on each member it
+ * passed over for them: usable, and ahead of its account in the order.
+ */
+async function roomKeptOf(pools: PoolWorld, scope: PoolLevel, members: PoolMember[], passed: Map<string, unknown>) {
+  const ask = await roomAsk({ job: "do", size: "M" }, members, pools.now, true);
+  const running = new Map<string, number>();
+  if (!ask) return { room: null, running };
+  const pick = pools.pickAt(scope, { room: ask });
+  const holding = holdingNow(pools.now);
+  const order = ruleOrder(members, pools.now);
+  const at = order.findIndex((m) => m.account.id === pick.account?.id);
+  // A paid account is passed over for want of a window, a held one for its hold, never for its running sessions.
+  const keptFor = (m: PoolMember) => !isPaidProvider(m.account.provider) && !passed.has(m.account.id);
+  for (const m of (at < 0 ? order : order.slice(0, at)).filter(keptFor)) running.set(m.account.id, holding.get(m.account.id) ?? 0);
+  for (const [id, n] of running) if (n === 0) running.delete(id);
+  return { room: { size: "M", accountId: pick.account?.id ?? null, name: pick.account?.name ?? null }, running };
 }
 
 export async function PUT(req: Request) {

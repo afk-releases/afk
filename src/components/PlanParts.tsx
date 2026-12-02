@@ -63,7 +63,7 @@ export function TodoState({ todo, now, size = true, wrap = false }: {
           : "text-muted-foreground";
   // A room-held start's words run long with a cell's name, so its whole words go on hover too (AFK-6585).
   const room = useContext(PlanRoom);
-  const line = "line" in s ? (s.line ?? undefined) : s.kind === "queued" && room ? roomQueuedWords(todo.ref, room) : undefined;
+  const line = "line" in s ? (s.line ?? undefined) : s.kind === "queued" && room ? (roomQueuedWords(todo.ref, room) ?? undefined) : undefined;
   return (
     <span
       data-state={s.kind}
@@ -132,7 +132,7 @@ function StateWords({ todo, now }: { todo: PlanTodo; now: string }) {
   const room = useContext(PlanRoom);
   const statusFailure = useStatusFailure();
   if (s.kind === "queued" && room === undefined) return <Loading inline failure={statusFailure} name="afk's status" className="text-xs" />;
-  const words = s.kind === "queued" && room ? roomQueuedWords(todo.ref, room) : todoStateWords(s, now);
+  const words = (s.kind === "queued" && room ? roomQueuedWords(todo.ref, room) : null) ?? todoStateWords(s, now);
   return s.kind === "waits_on" ? (
     <>
       {words}{" "}

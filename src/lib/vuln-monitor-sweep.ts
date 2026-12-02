@@ -1005,6 +1005,8 @@ const managerWorld: VulnMonitorWorld = {
       task: VULN_WAKE_TASK,
       attended: false,
       scheduled: true,
+      // A finding's wake, as an alert's: it never waits for room (AFK-12491).
+      finding: true,
     }),
 };
 

@@ -293,6 +293,8 @@ export type ReadyHold =
    * tier-1 upkeep that started anyway (AFK-3084), so `count` may be 0.
    */
   | { kind: "meter"; count: number; line: string; started?: string[] }
+  /** Room on a pool's accounts kept for the sessions running there (AFK-12491), once per reason, R. */
+  | { kind: "room-kept"; count: number; line: string }
   /** Ready todos whose needs will not finish by themselves; `on` is what they wait on, oldest filed first. */
   | { kind: "stalled"; count: number; on: string[] };
 

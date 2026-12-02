@@ -177,6 +177,8 @@ describe("the pick (AFK-2754)", () => {
     expect(one.account === null && poolHeldLine("Acme", one, clock)).toBe("this account's weekly limit is reached");
     const two = pickFrom([sub("lh1", 1, 5), sub("lh2", 0.95, 9, { stopAt: 90 })], { now: NOW });
     expect(two.account === null && poolHeldLine("Acme", two, clock)).toBe("Acme's accounts are all out of room · LH1 back at 17:00");
+    // One possessive helper, so All clients reads as English (AFK-12491).
+    expect(two.account === null && poolHeldLine("All clients", two, clock)).toBe("All clients' accounts are all out of room · LH1 back at 17:00");
   });
 });
 
@@ -273,5 +275,37 @@ describe("a member's five-hour window (AFK-12487)", () => {
     expect(fiveHourNow({ utilization: 0.9, resetsAt: iso(-H), at: iso(-3 * H) }, now)).toBeNull();
     // A reading stamped before the window it names began.
     expect(fiveHourNow({ utilization: 0.1, resetsAt: iso(H), at: iso(-5 * H) }, now)).toBeNull();
+  });
+});
+
+describe("the pick with room kept (AFK-12490)", () => {
+  // A at 90% of a week priced $10 a point ($100 to a 100% top), B at 50%.
+  const members = () => [sub("a", 0.9, 1), sub("b", 0.5, 2), paid("p", 0)];
+  const room = (need: number | null, reserved: Record<string, number>, waits = true) => ({
+    need,
+    reserved: (id: string) => reserved[id] ?? 0,
+    priceOf: () => 10,
+    waits,
+  });
+
+  it("gives the first subscription whose room covers the work after what its sessions reserve", () => {
+    expect(pickFrom(members(), { now: NOW, room: room(30, { a: 80 }) }).account?.id).toBe("b");
+    expect(pickFrom(members(), { now: NOW, room: room(30, { a: 60 }) }).account?.id).toBe("a");
+  });
+
+  it("waits where none fits and the work waits, and otherwise takes the first with room", () => {
+    const held = pickFrom(members(), { now: NOW, room: room(30, { a: 90, b: 480 }) });
+    expect(held).toMatchObject({ account: null, roomKept: true });
+    expect(pickFrom(members(), { now: NOW, room: room(30, { a: 90, b: 480 }, false) }).account?.id).toBe("a");
+  });
+
+  it("reads five hours at 0.99 as full", () => {
+    const full = [sub("a", 0.1, 1, { fiveHour: { utilization: 0.99, resetsAt: at(2) } }), sub("b", 0.5, 2)];
+    expect(pickFrom(full, { now: NOW, room: room(1, {}) }).account?.id).toBe("b");
+  });
+
+  it("keeps a warm session's account, and reads as without room with no estimate", () => {
+    expect(pickFrom(members(), { now: NOW, keep: "a", room: room(30, { a: 90 }) }).account?.id).toBe("a");
+    expect(pickFrom(members(), { now: NOW, room: room(null, { a: 90 }) }).account?.id).toBe("a");
   });
 });

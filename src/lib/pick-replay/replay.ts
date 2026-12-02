@@ -19,6 +19,7 @@ import type { Bucket, ReplayStretch, WindowKind } from "./data";
 import type { ReplayPool } from "./pool";
 
 export const TICK_MS = 5 * 60_000;
+const HOUR_MS = 60 * 60_000;
 
 /** A stretch running on an account, as a pick may read it. */
 export interface RunningView {
@@ -38,6 +39,8 @@ export interface PickAsk {
   members: PoolMember[];
   work: { stretch: ReplayStretch; move: boolean };
   running: readonly RunningView[];
+  /** Stretches that ended within the hour, which a session's reservation still holds for. */
+  recent: readonly RunningView[];
   /** Every stretch of the span at its real times, for a pick that estimates from those ended before `now`. */
   stretches: readonly MeterStretch[];
   /** A window's dollars a point (0–100), where its book prices it. */
@@ -134,6 +137,8 @@ export interface ReplayRun {
 export class Replay {
   private readonly outcomes = new Map<string, StretchOutcome>();
   private readonly running = new Map<string, Run>();
+  /** Ended stretches, newest last, until an hour past their last call. */
+  private ended: Run[] = [];
   /** Stretches with no account, in the order of their real starts: those that start at once first. */
   private readonly queue: { stretch: ReplayStretch; arrived: number; stalled?: Run }[] = [];
   private arrived = 0;
@@ -153,6 +158,7 @@ export class Replay {
       members: this.pool.members(now),
       work: { stretch, move },
       running: [...this.running.values()],
+      recent: this.ended,
       stretches: this.history,
       priceOf: (accountId, kind, at) => this.pool.windowAt(accountId, kind, at)?.usdPerPoint ?? null,
     });
@@ -201,8 +207,12 @@ export class Replay {
         this.pool.spend(run.accountId, now, b[1]);
         run.spent(now, b[1]);
       }
-      if (run.done()) this.running.delete(run.stretch.id);
+      if (run.done()) {
+        this.running.delete(run.stretch.id);
+        this.ended.push(run);
+      }
     }
+    this.ended = this.ended.filter((run) => now - run.lastAt < HOUR_MS);
   }
 
   /** Every stretch on an account with a full window moves, or waits where the pick gives none. */

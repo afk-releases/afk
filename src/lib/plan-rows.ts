@@ -5,7 +5,7 @@ import { verifyWaitWords } from "./domain/chrome-status";
 import { type ActivityWord } from "./domain/todos";
 import type { Stretch } from "./projection";
 import { textWidth } from "./title-cut";
-import { aheadWords } from "./hold-words";
+import { aheadWords, possessive } from "./hold-words";
 import type { QueueProduct } from "./domain/chrome-status";
 
 /**
@@ -186,16 +186,22 @@ export function todoStateWords(s: PlanTodoState, now: string): string {
  * so while it holds, a queued todo of the product reads it in place of a
  * start time (AFK-6585).
  */
-export interface RoomHold {
-  next: string;
-  cell: string;
-  ahead: number;
-}
+export type RoomHold =
+  | { next: string; cell: string; ahead: number; accounts?: undefined }
+  /**
+   * Room on its pool's accounts kept for the sessions running there
+   * (AFK-12491): `accounts` is the pool's level, `line` the reason, R. Only
+   * the next start reads it; a later one keeps its schedule's words, since
+   * smaller work that fits starts ahead of it.
+   */
+  | { next: string; accounts: string; line: string; cell?: undefined };
 
 /** The product's room hold from the chrome's queue status, or null where none holds its next start. */
 export function roomHoldOf(products: readonly QueueProduct[] | undefined, productId: string): RoomHold | null {
   const p = products?.find((x) => x.productId === productId);
-  return p?.next && p.roomHold ? { next: p.next.ref, cell: p.roomHold.cell, ahead: p.roomHold.ahead } : null;
+  if (!p?.next) return null;
+  if (p.roomKept) return { next: p.next.ref, accounts: p.roomKept.level, line: p.roomKept.line };
+  return p.roomHold ? { next: p.next.ref, cell: p.roomHold.cell, ahead: p.roomHold.ahead } : null;
 }
 
 /**
@@ -215,9 +221,12 @@ export function roomHoldRead(queue: { products?: readonly QueueProduct[] } | und
  * A queued todo's words while its product's next start waits for room
  * (AFK-6585): that start "Queued, waiting for room in Local cell, 2 ahead";
  * every later one "Queued, after room frees in Local cell", since only the
- * next start's place is counted.
+ * next start's place is counted. Room on its pool's accounts (AFK-12491)
+ * reads "Queued, waiting for room on Acme's accounts" for the next start
+ * alone, and null for a later one, which keeps its schedule's words.
  */
-export function roomQueuedWords(ref: string, room: RoomHold): string {
+export function roomQueuedWords(ref: string, room: RoomHold): string | null {
+  if (room.accounts !== undefined) return ref === room.next ? `Queued, waiting for room on ${possessive(room.accounts)} accounts` : null;
   return ref === room.next ? `Queued, ${aheadWords(room.cell, room.ahead)}` : `Queued, after room frees in ${room.cell}`;
 }
 

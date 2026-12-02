@@ -47,6 +47,7 @@ import type { SessionCards } from "./session-cards";
 import { sessionFactory } from "./session-factories";
 import { sessionLaunch } from "./session-launch";
 import { accountForSession, PoolHeld, readSpawnWorld } from "./session-pick";
+import { endPick, pendSpawn } from "./room-reading";
 import { resumeOnEngine } from "./fresh-start";
 import { pinnedKiroModel } from "./todo-account";
 import { sessionRevives } from "./session-revives";
@@ -540,7 +541,9 @@ export class SessionRunner {
     try {
       // The pick (AFK-2754): the pool's account for this spawn, with its
       // model and the warm rule. A wholly held pool starts nothing.
-      this.session.account = await accountForSession(this.session.id, { model: model ?? null, world: spawnWorld });
+      // With room kept for the sessions running on each account (AFK-12491), and pending until the meter shows it.
+      this.session.account = await accountForSession(this.session.id, { model: model ?? null, world: spawnWorld, room: {} });
+      await pendSpawn(this.session.id, this.session.account.id).catch((e: unknown) => log.error("session-manager", `could not keep ${this.session.id}'s pick as pending`, e));
       // A click op's driver only where every call passes afk's hook gate (AFK-10220, decision 24).
       if (spec.clickOpDriver) {
         const refused = (await import("./click-op-plan")).engineRefusal(engineOf(this.session.account.provider));
@@ -571,6 +574,8 @@ export class SessionRunner {
       this.q = await this.spawn(spec, model, sending, resumeFrom, this.session.account, credentials);
       if (this.q instanceof RunnerLink) this.attach(this.q);
     } catch (e) {
+      // Ended while it started, or failed: either holds no room (AFK-12491).
+      endPick(this.session.id);
       // Ended while it started (AFK-7395): the End ended the start, which is no failure.
       if (this.session.endedByHand) {
         this.session.settleStart({ up: false, ended: true });
@@ -897,6 +902,8 @@ export class SessionRunner {
 
   async failStart(e: unknown) {
     const why = e instanceof Error ? e.message : String(e);
+    // A start that failed holds no room on the account it picked (AFK-12491).
+    endPick(this.session.id);
     // A credential the account itself can't read fails every start on it
     // (AFK-1983): stamped, the sweep holds its work and the Inbox says what
     // to fix, where each todo would otherwise fail once in turn.

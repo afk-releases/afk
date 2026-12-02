@@ -646,6 +646,20 @@ describe("Up next's facts (AFK-3593)", () => {
     expect(heldWords(cell, status, now, up(20))).toBeNull();
     expect(heldWords({ ...cell, hold: { untilAt: null, clause: "the pace" } }, status, now, up(10))).toBe("Nothing new starts: the pace.");
   });
+
+  it("says room kept on its pool's accounts for the next start alone, and leaves a later card its schedule's words (AFK-12491)", async () => {
+    const { heldWords, startsWords } = await import("./UpNextCard");
+    const R = "the room left on Acme's accounts is kept for the sessions running there";
+    const products = [{ productId: "p1", next: { ref: "FIX-10", at: 0 }, roomKept: { level: "Acme", line: R }, roomHold: null }];
+    const status = { queue: { cells: [], products } } as never;
+    expect(heldWords(cell, status, now, up(10))).toBe(R);
+    expect(heldWords(cell, status, now, up(11))).toBeNull();
+    const room = { next: "FIX-10", accounts: "Acme", line: R };
+    expect(startsWords(up(10, { startsAt: "2026-10-30T21:52:00.000Z" }), cell, now, room)).toBe("when room frees on Acme's accounts");
+    expect(startsWords(up(11, { startsAt: "2026-10-30T13:40:00.000Z" }), cell, now, room)).toMatch(/^about /);
+    // All clients' possessive.
+    expect(startsWords(up(10), cell, now, { ...room, accounts: "All clients" })).toBe("when room frees on All clients' accounts");
+  });
 });
 
 // AFK-2712. Below `lg` the header's meta hides whole wherever the row can't

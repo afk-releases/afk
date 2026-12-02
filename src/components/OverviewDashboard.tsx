@@ -229,6 +229,8 @@ export function holdLine(h: ReadyHold): string {
       return `${noRoomWords(h.cell)}.`;
     case "room":
       return `${h.count} held: ${aheadWords(h.cell, h.ahead)}.`;
+    case "room-kept":
+      return `${h.count} held: ${h.line}. Smaller work still starts.`;
     case "paused":
       return `${h.count} held while ${pausedWords(h.cell)}.`;
     case "account":

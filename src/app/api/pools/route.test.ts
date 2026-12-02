@@ -7,16 +7,25 @@ import { SIGHT_HEADER } from "@/lib/access";
 
 // The sweep a write nudges is the sweep's own test's business.
 vi.mock("@/lib/ready-sweep", () => ({ tick: async () => {}, nudgeTick: () => {} }));
+// Every account's week at $10 a point, its five hours unpriced, for room kept (AFK-12491).
+vi.mock("@/lib/projection-pool-read", async (real) => ({
+  ...(await real<typeof import("@/lib/projection-pool-read")>()),
+  usdPerPointOf: async (ids: readonly string[]) => new Map(ids.map((id) => [id, 10])),
+  usdPerFiveHourPointOf: async () => new Map<string, number>(),
+}));
 
 const { GET, PUT } = await import("./route");
+const { forgetRoom, readRoom } = await import("@/lib/room-reading");
+const { forgetStretchCosts, readStretchCosts } = await import("@/lib/stretch-costs");
 
 const tag = () => Math.random().toString(36).slice(2);
 const inDays = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString();
 
 type Pool = {
   own: boolean;
-  members: { accountId: string; name: string; stopAt: number | null; passed: { kind: string; why: string; credits?: true } | null }[];
+  members: { accountId: string; name: string; stopAt: number | null; passed: { kind: string; why: string; credits?: true } | null; running?: number }[];
   pick: { accountId: string | null };
+  room?: { size: string; accountId: string | null; name: string | null } | null;
 };
 
 const url = (scope: string) => `http://x/api/pools?scope=${encodeURIComponent(scope)}`;
@@ -166,5 +175,40 @@ describe("a Kiro seat's credits in GET /api/pools", () => {
     expect(passed[spent.id]).toMatchObject({ kind: "usage", credits: true });
     expect(passed[locked.id]).toMatchObject({ kind: "usage", why: "Locked's Kiro organization locks steering in Kiro's cloud config." });
     expect(passed[locked.id]).not.toHaveProperty("credits");
+  });
+});
+
+/**
+ * The New work line's pick for a new Do of size M with room kept for each
+ * account's running sessions (AFK-12491), read from what the leader keeps.
+ */
+describe("GET /api/pools with room kept (AFK-12491)", () => {
+  it("names the account a Do of size M goes to past one whose room its running sessions keep, and how many run there", async () => {
+    const client = await createClient(`Pools ${tag()}`);
+    const soon = await createAccount(`Soon ${tag()}`, `none:room-a-${tag()}`, { provider: "scripted" });
+    const later = await createAccount(`Later ${tag()}`, `none:room-b-${tag()}`, { provider: "scripted" });
+    await recordLimitReading({ accountId: soon.id, window: "seven_day", resetsAt: inDays(1), utilization: 0.5 });
+    await recordLimitReading({ accountId: later.id, window: "seven_day", resetsAt: inDays(5), utilization: 0.5 });
+    const scope = `client:${client.id}`;
+    await put(scope, [{ accountId: soon.id }, { accountId: later.id }]);
+    const now = Date.now();
+    // Every job's stretch at $10, so an M Do needs $13; Soon has $500 of room, $495 of it kept for its two sessions.
+    await readStretchCosts(now, async () => [{ sessionId: "x", job: "verify", size: null, startAt: now - 3 * 3_600_000, endAt: now - 2 * 3_600_000, usd: 10 }]);
+    const running = (sessionId: string, accountId: string, usd: number) => ({ sessionId, job: "verify", size: null, todoId: null, accountId, lastCallAt: now - 60_000, stretchUsd: 1_000, recentUsd: usd, canRunAgain: true });
+    try {
+      // No reading yet: no room line, and the pick as today.
+      expect((await get(scope)).room).toBeNull();
+      await readRoom(now, { holders: async () => [running("r1", soon.id, 300), running("r2", soon.id, 195)], ended: async () => new Set<string>() });
+      const pool = await get(scope);
+      expect(pool.pick.accountId).toBe(soon.id);
+      expect(pool.room).toEqual({ size: "M", accountId: later.id, name: later.name });
+      expect(pool.members.map((m) => m.running)).toEqual([2, undefined]);
+      // With both kept full, none takes a Do of size M.
+      await readRoom(now, { holders: async () => [running("r1", soon.id, 495), running("r2", later.id, 495)], ended: async () => new Set<string>() });
+      expect((await get(scope)).room).toEqual({ size: "M", accountId: null, name: null });
+    } finally {
+      forgetRoom();
+      forgetStretchCosts();
+    }
   });
 });

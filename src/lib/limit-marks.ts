@@ -65,7 +65,7 @@ export async function markHolds(
   pools: PoolWorld,
   now: number,
 ): Promise<{ holds: boolean; moved: boolean; accountNow: Account | null; backAt: string | null }> {
-  const pick = await pickForSession(mark.id, { pools, now, holder: false });
+  const pick = await pickForSession(mark.id, { pools, now, holder: false, room: {} });
   if (!pick.account) return { holds: true, moved: false, accountNow: null, backAt: pick.backAt };
   const moved = pick.account.id !== mark.limitedAccountId;
   return { holds: !moved && Date.parse(mark.limitedUntil) > now, moved, accountNow: pick.account, backAt: null };

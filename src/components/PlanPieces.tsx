@@ -281,7 +281,7 @@ function SubRow({ todo, chart, steers }: { todo: PlanTodo; chart: Chart; steers:
         <TodoBar
           bar={todo.bar}
           chart={chart}
-          held={todo.state.kind === "queued" && room ? roomQueuedWords(todo.ref, room) : undefined}
+          held={todo.state.kind === "queued" && room ? (roomQueuedWords(todo.ref, room) ?? undefined) : undefined}
           unread={todo.state.kind === "queued" && room === undefined}
         />
       </span>

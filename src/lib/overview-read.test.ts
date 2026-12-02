@@ -581,6 +581,25 @@ describe("Overview's read (AFK-979)", () => {
     expect((await b.read()).now.ready.held).toEqual([{ kind: "meter", count: 3, line }]);
   });
 
+  it("says room kept on a pool's accounts once per reason, after the meter guard and before a cell's room (AFK-12491)", async () => {
+    const b = await board();
+    const guard = "The Dev Squad's subscription is 12 points ahead of its week; new starts wait";
+    const R = "the room left on The Dev Squad's accounts is kept for the sessions running there";
+    b.state.queue = {
+      ...QUIET_QUEUE,
+      queued: 4,
+      products: [
+        queued(b.afk.id, { queued: 2, next: { ref: "AFK-7", at: 0 }, roomKept: { level: "The Dev Squad", line: R } }),
+        queued(b.shop.id, { queued: 1, next: { ref: "SHOP-2", at: 1 }, roomKept: { level: "The Dev Squad", line: R } }),
+        queued(b.platform.id, { queued: 1, next: { ref: "PLAT-1", at: 2 }, meterHold: guard }),
+      ],
+    };
+    expect((await b.read()).now.ready.held).toEqual([
+      { kind: "meter", count: 1, line: guard },
+      { kind: "room-kept", count: 3, line: R },
+    ]);
+  });
+
   it("names the tier-1 upkeep that started past the meter guard, even with nothing else ready (AFK-3084)", async () => {
     const b = await board();
     const line = "The Dev Squad's subscription is 12 points ahead of its week; new starts wait";

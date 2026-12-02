@@ -282,7 +282,7 @@ describe("the Add an account menu (board 2)", () => {
     const items = await screen.findAllByRole("menuitem");
     expect(items.map((i) => i.textContent)).toEqual([
       expect.stringMatching(/^Globex Ltd · Claude subscription24% of the week · resets .*Globex Ltd is held by Example Member/),
-      expect.stringMatching(/^Dev Squad API · Anthropic API key\$12\.40 of the \$40 daily budget · used only while no subscription here has room$/),
+      expect.stringMatching(/^Dev Squad API · Anthropic API key\$12\.40 of the \$40 daily budget · used only while no subscription or seat here is under its ceiling$/),
     ]);
     await expectAccessible(document.body, "PoolCard add");
     await act(async () => fireEvent.click(items[1]));
@@ -445,12 +445,12 @@ describe("a Kiro seat in a pool", () => {
   it("says in the foot that the account whose usage resets soonest leads, at a pool of its own and at All clients (AFK-6839)", () => {
     pools = { "client:c1": pool({ members: [seat, lh1], pick: { accountId: "a-kiro", name: "Studio seat", backAt: null } }) };
     render(client());
-    expect(screen.getByText(/start on the account whose usage resets soonest, and move to the next once it is out of usage or at its ceiling\./)).toBeTruthy();
+    expect(screen.getByText(/start on the account whose usage resets soonest where the sessions already running there leave room for them, and on the next account otherwise; where none has room, afk starts no Do until one does\./)).toBeTruthy();
     cleanup();
     pools = { all: pool({ members: [seat, lh1, api], pick: { accountId: "a-kiro", name: "Studio seat", backAt: null } }) };
     render(<PoolCard level={{ kind: "all" }} name="All clients" accountsHref="/settings#model-accounts" />);
     expect(
-      screen.getByText(/Subscriptions and Kiro seats come first, the one whose usage resets soonest leading; a paid account is used only while no subscription or seat here has room, and stops once it reaches a budget\./),
+      screen.getByText(/Subscriptions and Kiro seats come first, the one whose usage resets soonest leading where the sessions already running on it leave room; a paid account is used only while no subscription or seat here is under its ceiling, and stops once it reaches a budget\./),
     ).toBeTruthy();
   });
 });
@@ -607,5 +607,54 @@ describe("Same as … where the parent's pool couldn't be read (AFK-9161)", () =
     render(client());
     expect((screen.getAllByRole("radio")[0] as HTMLInputElement).closest("label")!.textContent).toBe("Same as All clients");
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("room kept for the sessions running on each account (AFK-12491)", () => {
+  // LH (1) leads by the order, its room kept for 42 running sessions; LH (3) takes a new Do of size M.
+  const kept = member({ accountId: "a-lh1", name: "LH (1)", running: 42 });
+  const lh3 = member({ accountId: "a-lh3", name: "LH (3)", week: { percent: 20, resetsAt: at(6 * DAY) } });
+
+  it("names the account a new Do of size M goes to, says why the one ahead is passed over, and pills it with its running sessions, never Held", async () => {
+    pools = { "client:c1": pool({ members: [kept, lh3], room: { size: "M", accountId: "a-lh3", name: "LH (3)" } }) };
+    render(client());
+    const line = screen.getByText("A new Do of size M goes to LH (3).");
+    expect(line.parentElement!.textContent).toContain("LH (1)'s room left is kept for the 42 sessions running on it, so only smaller work starts there.");
+    const rows = screen.getAllByRole("listitem");
+    expect(within(rows[0]).getByText("42 running")).toBeTruthy();
+    expect(within(rows[0]).queryByText("Held")).toBeNull();
+    // No line in peach on its row: nothing waits on it, and nothing is wrong.
+    expect(rows[0].querySelector(".text-warning")).toBeNull();
+    expect(within(rows[1]).getByText("In use")).toBeTruthy();
+    await expectAccessible(document.body, "PoolCard with room kept");
+  });
+
+  it("says afk starts no Do of size M where no account fits one, and that smaller work still starts", () => {
+    pools = { "client:c1": pool({ members: [kept, { ...lh3, running: 7 }], room: { size: "M", accountId: null, name: null } }) };
+    render(client());
+    const line = screen.getByText("No account here has room for a new Do of size M, so afk starts none until one has.");
+    expect(line.parentElement!.textContent).toContain("Smaller work still starts.");
+    expect(line.parentElement!.textContent).toContain("LH (3)'s room left is kept for the 7 sessions running on it");
+  });
+
+  it("names where a new Do of size M goes wherever that isn't the pick, so the line and the In use pill agree, a member with nobody running on it passed over too", () => {
+    // LH (1) a fraction of a point under its ceiling: it fails the fit with nobody running on it.
+    pools = { "client:c1": pool({ members: [member({ accountId: "a-lh1", name: "LH (1)" }), lh3], room: { size: "M", accountId: "a-lh3", name: "LH (3)" } }) };
+    render(client());
+    expect(screen.getByText("A new Do of size M goes to LH (3).")).toBeTruthy();
+    expect(screen.queryByText("New work goes to LH (1).")).toBeNull();
+    const rows = screen.getAllByRole("listitem");
+    expect(within(rows[1]).getByText("In use")).toBeTruthy();
+    expect(within(rows[0]).queryByText("In use")).toBeNull();
+  });
+
+  it("reads as today where no member ahead is passed over for its running sessions, or with no reading", () => {
+    pools = { "client:c1": pool({ room: { size: "M", accountId: "a-lh1", name: "LH (1)" } }) };
+    render(client());
+    expect(screen.getByText("New work goes to LH (1).")).toBeTruthy();
+    cleanup();
+    pools = { "client:c1": pool({ room: null }) };
+    render(client());
+    expect(screen.getByText("New work goes to LH (1).")).toBeTruthy();
   });
 });

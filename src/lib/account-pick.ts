@@ -1,8 +1,10 @@
+import { fits, type RoomWindow } from "./account-room";
 import { accountStopLine, credentialStop, WINDOW_STOP_LINE } from "./account-stop";
 import { type AccountBudgetStatus } from "./domain/chrome-status";
 import { isPaidProvider, type Account } from "./domain/clients";
 import { FIVE_HOUR_MS, monthNow } from "./limit-share";
 import { providerStopNow } from "./provider-stop";
+import { possessive } from "./hold-words";
 import { creditsStopLine, resetWords } from "./usage-limit";
 
 /**
@@ -26,6 +28,10 @@ import { creditsStopLine, resetWords } from "./usage-limit";
  *     never read comes after every one with a known reset. A Kiro seat is
  *     windowed the same way, on its month of credits (AFK-6742): held at
  *     100%, its reset a month on from the last.
+ *     Asked for room kept (`room`, AFK-12490), the first of those whose
+ *     every window covers the work after what the sessions running there
+ *     reserve, a warm keep still first; where none does, the work waits, or
+ *     takes the first with room as without it.
  *  5. Then paid accounts with room in every budget, least spent today first.
  *  6. Otherwise the whole pool is held: no account, and the earliest time
  *     one comes back.
@@ -75,7 +81,30 @@ export interface PassedOver {
 /** A pick, from a pool or from a todo's pinned account alone (`pinned`, AFK-7264). */
 export type AccountPick =
   | { account: Account; passed: PassedOver[]; pinned?: true }
-  | { account: null; passed: PassedOver[]; backAt: string | null; pinned?: true };
+  | {
+      account: null;
+      passed: PassedOver[];
+      backAt: string | null;
+      pinned?: true;
+      /** No subscription or seat with room fits the work, which waits for room (`PickAsks.room`). */
+      roomKept?: true;
+    };
+
+/**
+ * Room kept for the work running on each account (AFK-12490, its plan's
+ * Derived 5): what the pick reads to give work only an account whose every
+ * window covers it after what the sessions there reserve.
+ */
+export interface RoomAsk {
+  /** The work's expected stretch, in dollars; null with no estimate, when the pick reads as without room. */
+  need: number | null;
+  /** Dollars reserved on an account, the asking session's own left out (`reservedByAccount`). */
+  reserved: (accountId: string) => number;
+  /** A window's dollars a point (0–100), null where it has no price yet. */
+  priceOf: (accountId: string, kind: RoomWindow["kind"]) => number | null;
+  /** Waits where no subscription or seat fits, rather than taking the first with room. */
+  waits: boolean;
+}
 
 export interface PickAsks {
   now: number;
@@ -85,6 +114,8 @@ export interface PickAsks {
   model?: (account: Account) => string | null;
   /** The account to keep while it has room: a warm session's last, or a hub client's slot. */
   keep?: string | null;
+  /** Room kept for running work (AFK-12490, AFK-12491). */
+  room?: RoomAsk;
 }
 
 /**
@@ -201,11 +232,53 @@ export function ruleOrder<M extends PoolMember>(members: M[], now: number): M[] 
   return [...windowed, ...paid];
 }
 
+/** The windows a member reports, as the fit reads them: its week or month of credits to its ceiling, and its five hours where they run now. */
+export function roomWindows(m: PoolMember, room: RoomAsk, now: number): RoomWindow[] {
+  const out: RoomWindow[] = [];
+  const week = weekNow(m.week, now);
+  if (week) {
+    const kind = m.week?.monthly ? "monthly_credits" : "seven_day";
+    out.push({ kind, utilization: week.utilization, top: (m.stopAt ?? 100) / 100, usdPerPoint: room.priceOf(m.account.id, kind) });
+  }
+  if (m.fiveHour && Date.parse(m.fiveHour.resetsAt) > now) {
+    out.push({ kind: "five_hour", utilization: m.fiveHour.utilization, top: 1, usdPerPoint: room.priceOf(m.account.id, "five_hour") });
+  }
+  return out;
+}
+
+/** Whether a member fits the work after what is reserved on it (Derived 5): a paid account never does, having no window. */
+export function memberFits(m: PoolMember, room: RoomAsk, now: number): boolean {
+  if (isPaidProvider(m.account.provider) || room.need === null) return false;
+  return fits(roomWindows(m, room, now), room.reserved(m.account.id), room.need);
+}
+
+/**
+ * Derived 5's fit: the first subscription or seat with room whose windows
+ * cover the work after what is reserved there. Where none does, null, or
+ * undefined where the fit doesn't apply: no estimate, or no subscription or
+ * seat with room, so a paid account takes the work as it would without it.
+ */
+function fitting(usable: PoolMember[], room: RoomAsk, now: number): PoolMember | null | undefined {
+  const windowed = usable.filter((m) => !isPaidProvider(m.account.provider));
+  if (room.need === null || windowed.length === 0) return undefined;
+  return windowed.find((m) => memberFits(m, room, now)) ?? null;
+}
+
+/** Room kept's part of the pick: the member that fits, "waits" where none does and the work waits, else undefined (no room asked, or it doesn't apply). */
+function roomPick(usable: PoolMember[], asks: PickAsks): PoolMember | "waits" | undefined {
+  if (!asks.room) return undefined;
+  const fit = fitting(usable, asks.room, asks.now);
+  if (fit !== null) return fit;
+  return asks.room.waits ? "waits" : undefined;
+}
+
 /** The pick for one spawn, from a pool's members. */
 export function pickFrom(members: PoolMember[], asks: PickAsks): AccountPick {
   const { usable, passed } = poolOrder(members, asks);
   const kept = asks.keep ? usable.find((m) => m.account.id === asks.keep) : undefined;
-  const chosen = kept ?? usable[0];
+  const fit = kept ? undefined : roomPick(usable, asks);
+  if (fit === "waits") return { account: null, passed, backAt: null, roomKept: true };
+  const chosen = kept ?? fit ?? usable[0];
   if (chosen) return { account: chosen.account, passed };
   const backs = passed.flatMap((p) => (p.until ? [p.until] : [])).sort();
   return { account: null, passed, backAt: backs[0] ?? null };
@@ -235,5 +308,5 @@ export function poolHeldLine(levelName: string, pick: Extract<AccountPick, { acc
   }
   const first = pick.backAt ? pick.passed.find((p) => p.until === pick.backAt) : undefined;
   const back = first ? ` · ${first.accountName} back at ${clock(first.until!)}` : "";
-  return `${levelName}'s accounts are all out of room${back}`;
+  return `${possessive(levelName)} accounts are all out of room${back}`;
 }

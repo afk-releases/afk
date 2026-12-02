@@ -1659,7 +1659,7 @@ describe("projectCell with a subscription pool", () => {
 describe("SCHEDULE_HOLDS", () => {
   it("places every kind of hold admission meets, modelled or left out with its reason (AFK-3144)", () => {
     expect(Object.keys(SCHEDULE_HOLDS).sort()).toEqual(
-      ["account", "adoption", "cell", "holder", "kill-switch", "meter", "never", "pace", "paused", "revive-held", "slots", "spend-ceiling"],
+      ["account", "adoption", "cell", "holder", "kill-switch", "meter", "never", "pace", "paused", "revive-held", "room", "slots", "spend-ceiling"],
     );
     for (const place of Object.values(SCHEDULE_HOLDS) as HoldPlace[]) expect(place.modelled ? place.how : place.why).toBeTruthy();
     // A new kind of hold fails the typecheck until it is placed.

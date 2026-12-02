@@ -33,13 +33,16 @@ const all: AdmissionFacts = {
   roomForDo: async () => false,
   pace: { hold: () => "the last 7 days spent $840, a week at $120 a day" },
   meter: async () => "Acme's subscription is 12 points ahead of its week; new starts wait",
+  roomKept: async () => ROOM,
 };
+
+const ROOM = "the room left on Acme's accounts is kept for the sessions running there";
 
 async function holds(path: "revive" | "start"): Promise<Hold["kind"][]> {
   const order: (keyof AdmissionFacts)[] =
     path === "revive"
-      ? ["killSwitch", "spendCeiling", "room", "adoptionPending", "accountStop", "holder", "cell", "neverHoldsDo", "roomForDo"]
-      : ["killSwitch", "spendCeiling", "room", "adoptionPending", "cell", "pace", "accountStop", "holder", "meter", "neverHoldsDo", "roomForDo"];
+      ? ["killSwitch", "spendCeiling", "room", "adoptionPending", "accountStop", "holder", "cell", "roomKept", "neverHoldsDo", "roomForDo"]
+      : ["killSwitch", "spendCeiling", "room", "adoptionPending", "cell", "pace", "accountStop", "holder", "meter", "roomKept", "neverHoldsDo", "roomForDo"];
   const facts: AdmissionFacts = { ...all };
   const seen: Hold["kind"][] = [];
   for (const key of order) {
@@ -60,6 +63,7 @@ describe("what holds a Do (AFK-1111)", () => {
       "account",
       "holder",
       "paused",
+      "room",
       "never",
       "cell",
     ]);
@@ -76,6 +80,7 @@ describe("what holds a Do (AFK-1111)", () => {
       "account",
       "holder",
       "meter",
+      "room",
       "never",
       "cell",
     ]);
@@ -191,5 +196,30 @@ describe("a new Do asks room as new work, and an incident's as an incident's (AF
     expect(await admission(facts).hold(incident, "revive")).toEqual({ kind: "cell", cell: "Local cell", ahead: 1 });
     expect(asked).toEqual(["room new", "ahead new", "room incident", "ahead incident", "room do", "ahead do", "room verify", "ahead verify", "room incident", "ahead incident"]);
     expect(holdLine({ kind: "cell", cell: "Local cell", ahead: 3 })).toBe("waiting for room in Local cell, 3 ahead");
+  });
+});
+
+describe("room kept on a pool's accounts (AFK-12491)", () => {
+  const kept = { ...clear, roomKept: async () => ROOM };
+
+  it("holds a Do's start and revive after the meter guard and before the cell's room, in R's words", async () => {
+    expect(await admission(kept).hold(todo, "start")).toEqual({ kind: "room", line: ROOM });
+    expect(await admission(kept).hold(todo, "revive")).toEqual({ kind: "room", line: ROOM });
+    expect(await admission(kept).hold(todo, "revive", "verdict")).toEqual({ kind: "room", line: ROOM });
+    expect(holdLine({ kind: "room", line: ROOM })).toBe(ROOM);
+  });
+
+  it("never holds a Verify, an incident's Do, or the tier-1 todo the meter guard lets past", async () => {
+    expect(await admission(kept).hold(todo, "revive", "verify")).toBeNull();
+    const incident = { ...todo, incidentAt: "2026-12-01T09:00:00.000Z" } as ListedTodo;
+    expect(await admission(kept).hold(incident, "start")).toBeNull();
+    expect(await admission(kept).hold(incident, "revive")).toBeNull();
+    const past = admission({ ...kept, meter: async () => "Acme's subscription is 12 points ahead of its week; new starts wait", tierOne: { past: () => true, started: () => {} } });
+    expect(await past.hold(todo, "start")).toBeNull();
+  });
+
+  it("asks nothing where no account is short of room", async () => {
+    expect(await admission({ ...clear, roomKept: async () => null }).hold(todo, "start")).toBeNull();
+    expect(await admission(clear).hold(todo, "start")).toBeNull();
   });
 });

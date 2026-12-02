@@ -69,7 +69,7 @@ export class SessionAccounts {
     if (!live || !isLiveStatus(live.status)) return true;
     const running = live.runningAccountId;
     // The pick for its next spawn (AFK-2754): with the whole pool held there is nowhere to take it, so it stays.
-    const next = (await pickForSession(sessionId, { holder: false })).account;
+    const next = (await pickForSession(sessionId, { holder: false, room: {} })).account;
     if (!next) return false;
     if (!running || running === next.id) return true;
     if (live.status !== "idle") return false;

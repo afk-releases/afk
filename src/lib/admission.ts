@@ -47,7 +47,12 @@ export type Hold =
   /** The product's pace holds new work (AFK-1187), as `paceHold` says it. */
   | { kind: "pace"; line: string }
   /** The client's subscriptions would run low before the next one is back (AFK-1946, AFK-8265), as `meterLine` says it. */
-  | { kind: "meter"; line: string };
+  | { kind: "meter"; line: string }
+  /**
+   * No account in the Do's pool has room for it once the sessions running
+   * there are counted (AFK-12491): `line` is the room-kept reason, R.
+   */
+  | { kind: "room"; line: string };
 
 /** Whether a Do is being revived on a todo it rested on, or started on new work. */
 export type AdmissionPath = "revive" | "start";
@@ -91,6 +96,14 @@ export interface AdmissionFacts {
   pace?: { hold(todo: ListedTodo): string | null };
   /** Why the meter guard holds the product's new work (AFK-1946), or null. Absent holds nothing. */
   meter?: (productId: string) => Promise<string | null>;
+  /**
+   * The room-kept reason where no account in the todo's pool fits its Do
+   * once the sessions running there are counted (AFK-12491), or null. Asked
+   * of a Do's start or revive after the meter guard and before the cell's
+   * room; never of a Verify, an incident's Do or the tier-1 todo the guard
+   * lets past. Absent holds nothing.
+   */
+  roomKept?: (todo: ListedTodo, path: AdmissionPath) => Promise<string | null>;
   /** Which tier-1 upkeep starts past the meter guard (AFK-3084, `tierOneGate`). Absent, the guard holds tier 1 as it holds the rest. */
   tierOne?: { past(todoId: string): boolean; started(todoId: string): void };
 }
@@ -126,6 +139,14 @@ export function admission(facts: AdmissionFacts): Admission {
     const ahead = (await facts.dosAhead?.(todo.productId, job)) ?? null;
     return { kind: "cell", cell: cell?.name ?? "its cell", ...(ahead !== null ? { ahead } : {}) };
   };
+  // Room on its pool's accounts (AFK-12491), where the caller has said it is asked: never a Verify's or an incident's.
+  const roomKept = async (todo: ListedTodo, path: AdmissionPath, asked: boolean): Promise<Hold | null> => {
+    const line = asked && !todo.incidentAt ? ((await facts.roomKept?.(todo, path)) ?? null) : null;
+    return line ? { kind: "room", line } : null;
+  };
+  // Room on its pool's accounts, then room in its cell: the last two holds on either path.
+  const roomThenCell = async (todo: ListedTodo, room: { path: AdmissionPath; asked: boolean }, cell: Pick<Cell, "name"> | null, job: RoomJob): Promise<Hold | null> =>
+    (await roomKept(todo, room.path, room.asked)) ?? (await roomIn(todo, cell, job));
   const account = async (todo: ListedTodo): Promise<Hold | null> => {
     if (todo.accountId && facts.pinStop) {
       const stop = await facts.pinStop(todo);
@@ -157,8 +178,9 @@ export function admission(facts: AdmissionFacts): Admission {
         const cell = await facts.cell(todo.productId);
         const pause = cell?.pause?.strength;
         if (cell && (pause === "turn" || pause === "now")) return { kind: "paused", cell: cell.name, strength: pause };
+        // A Do coming back waits for room on its pool's accounts (AFK-12491), then in its cell.
         // An incident's Do coming back waits behind no queue either (AFK-7391).
-        return await roomIn(todo, cell, job === "do" && todo.incidentAt !== null ? "incident" : job);
+        return await roomThenCell(todo, { path, asked: job !== "verify" }, cell, job === "do" && todo.incidentAt !== null ? "incident" : job);
       }
       // New work: a paused cell starts none of it, at any strength.
       const cell = await facts.cell(todo.productId);
@@ -171,9 +193,10 @@ export function admission(facts: AdmissionFacts): Admission {
       // and never one tier-1 todo of each client at a time (AFK-3084).
       const meter = todo.incidentAt === null ? ((await facts.meter?.(todo.productId)) ?? null) : null;
       if (meter && !facts.tierOne?.past(todo.id)) return { kind: "meter", line: meter };
+      // Then room on its pool's accounts (AFK-12491), for all but an incident's Do and the tier-1 todo the guard let past.
       // A new Do waits while the work in its cell waits for room; an incident's doesn't (AFK-4037),
       // nor for the queue its cell holds (AFK-7391).
-      return await roomIn(todo, cell, job === "do" ? (todo.incidentAt === null ? "new" : "incident") : job);
+      return await roomThenCell(todo, { path, asked: !meter }, cell, job === "do" ? (todo.incidentAt === null ? "new" : "incident") : job);
     },
     take(todo, path) {
       free -= 1;
@@ -213,6 +236,7 @@ export function holdLine(hold: Hold | null): string {
     case "pace":
       return `the pace of its product holds it: ${hold.line}`;
     case "meter":
+    case "room":
       return hold.line;
   }
 }

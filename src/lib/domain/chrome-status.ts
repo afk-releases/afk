@@ -959,6 +959,13 @@ export interface QueueProduct {
    * something before room does. Absent off a hub.
    */
   roomHold?: { cellId: string; cell: string; ahead: number } | null;
+  /**
+   * Where its next start waits for room on its pool's accounts, kept for
+   * the sessions running there (AFK-12491): the pool's level as the pool
+   * section names it, and the reason, R. Null where nothing holds it there,
+   * or something before it does. Absent on an older read.
+   */
+  roomKept?: { level: string; line: string } | null;
 }
 
 /** One cell's room, as the status bar and Settings say it (AFK-1188). */

@@ -409,6 +409,16 @@ function cellHolds(cells: QueueCell[], queued: QueueProduct[], waiting: number, 
   return holds;
 }
 
+/** Room on a pool's accounts kept for the sessions running there (AFK-12491), once per reason, with what of it could start. */
+function roomKeptHolds(queued: QueueProduct[]): ReadyHold[] {
+  const kept = new Map<string, number>();
+  for (const p of queued) {
+    const n = p.queued - p.stalled;
+    if (p.roomKept && n > 0) kept.set(p.roomKept.line, (kept.get(p.roomKept.line) ?? 0) + n);
+  }
+  return [...kept].map(([line, count]) => ({ kind: "room-kept", count, line }));
+}
+
 /** Ready at the scope: how many, what holds them, and with nothing held the next. */
 function readyOf(
   queue: QueueStatus,
@@ -476,8 +486,9 @@ function readyOf(
         products: paced.map((p) => ({ productId: p.productId, name: name(p.productId), line: p.paceHold! })),
       });
     }
-    // The meter guard (AFK-1946): a client's subscriptions running low (AFK-8265), once per line, with what of it could start.
-    holds.push(...metered);
+    // The meter guard (AFK-1946): a client's subscriptions running low (AFK-8265), once per line, with what of it could start;
+    // then room on a pool's accounts kept for the sessions running there (AFK-12491), after the guard as admission meets it.
+    holds.push(...metered, ...roomKeptHolds(queued));
     // A cell placed by Kubernetes holding new Dos for room (AFK-4037), once per cell, with what of it could start.
     const rooms = new Map<string, { cell: string; ahead: number; count: number }>();
     for (const p of queued.filter((p) => p.roomHold && p.queued - p.stalled > 0)) {

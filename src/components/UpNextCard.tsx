@@ -7,7 +7,7 @@ import type { AppStatus } from "@/lib/domain/chrome-status";
 import type { UpNext, UpNextCard as Card } from "@/lib/domain/route-contracts";
 import type { FoldedPlanPayload, FoldedRow, PlanIncident } from "@/lib/plan-rows";
 import { clockWords, holdWords, roomHoldOf, roomHoldRead, workingWords, type RoomHold, type RoomRead } from "@/lib/plan-rows";
-import { aheadWords } from "@/lib/hold-words";
+import { aheadWords, possessive } from "@/lib/hold-words";
 import { prefetchTodo } from "@/lib/todo-pane-client";
 import RefChip from "./RefChip";
 import IncidentBadge from "./IncidentBadge";
@@ -127,7 +127,10 @@ function ordinalWord(n: number): string {
  * slot frees if every one is in use, else at the sweep's next turn.
  */
 export function startsWords(card: Card, cell: UpNext["cells"][string] | null, now: string, room: RoomHold | null = null): string {
-  if (room) return `when room frees in ${room.cell}`;
+  // Room on its pool's accounts (AFK-12491) holds only the next start: a later one keeps its schedule's words.
+  if (room?.accounts !== undefined) {
+    if (card.todo.ref === room.next) return `when room frees on ${possessive(room.accounts)} accounts`;
+  } else if (room) return `when room frees in ${room.cell}`;
   const full = cell !== null && cell.inUse >= cell.slots;
   const slots = cell ? ` · ${cell.inUse} of ${cell.slots} in use` : "";
   if (!card.startsAt || Date.parse(card.startsAt) <= Date.parse(now) + 60_000) {
@@ -151,7 +154,9 @@ export function heldWords(cell: UpNext["cells"][string] | null, status: AppStatu
   if (cell?.hold) return holdWords({ kind: "pace", ...cell.hold }, now);
   if (!status) return undefined;
   const room = card ? roomHoldOf(status?.queue.products, card.product.id) : null;
-  if (room) return card!.todo.ref === room.next ? aheadWords(room.cell, room.ahead) : `waiting for room in ${room.cell}, behind ${room.next}`;
+  if (room?.accounts !== undefined) {
+    if (card!.todo.ref === room.next) return room.line;
+  } else if (room) return card!.todo.ref === room.next ? aheadWords(room.cell, room.ahead) : `waiting for room in ${room.cell}, behind ${room.next}`;
   const paused = cell ? status?.queue.cells.find((c) => c.name === cell.name && c.pause) : undefined;
   if (paused) return `${paused.name} is paused, so no new Do starts there`;
   return null;

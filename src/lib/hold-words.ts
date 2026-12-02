@@ -39,3 +39,17 @@ export function opening(words: string): string {
 export function within(words: string): string {
   return words.charAt(0).toLowerCase() + words.slice(1);
 }
+
+/** A name's possessive (AFK-12491): "All clients'" for a name ending in s, "Acme's" otherwise. */
+export function possessive(name: string): string {
+  return /s$/i.test(name) ? `${name}'` : `${name}'s`;
+}
+
+/**
+ * Why work waits for room on its pool's accounts (AFK-12491), R: "the room
+ * left on All clients' accounts is kept for the sessions running there".
+ * `level` is the pool's level as the pool section names it.
+ */
+export function roomKeptLine(level: string): string {
+  return `the room left on ${possessive(level)} accounts is kept for the sessions running there`;
+}

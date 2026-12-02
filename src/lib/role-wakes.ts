@@ -25,6 +25,8 @@ import { isAmbient } from "./rest-verdict";
 import { liveRoles } from "./role-sessions";
 import { adoptionSettled } from "./adoption-grace";
 import { PoolHeld, pickForSession } from "./session-pick";
+import { readPools } from "./pool-read";
+import { roomKeptLine } from "./hold-words";
 import type { SessionSpec } from "./session-spec";
 import { carriesStamp } from "./told-stamp";
 import { isProductSlug } from "./cells/names";
@@ -438,6 +440,8 @@ export class RoleWakes {
       hearsForRole?: boolean;
       /** A scheduled pass's own wake (AFK-9568): refused only by a live pass of this kind, and its refusals one spell of the pass. */
       pass?: PassKind;
+      /** A finding's wake, as an alert's: it never waits for room, however `scheduled` marks it (AFK-12491). */
+      finding?: boolean;
     },
   ): Promise<RoleWakeResult> {
     const kept = opts.untilPoolBack ? `${owner.altitude}:${owner.id}:${job}:${opts.label}:${opts.untilPoolBack}` : null;
@@ -491,13 +495,12 @@ export class RoleWakes {
     for (const [k, at] of this.refusalsLogged) if (now - at >= REFUSAL_LOG_MS) this.refusalsLogged.delete(k);
     this.refusalsLogged.set(key, now);
     const product = await getProduct(owner.id);
-    const why = "why" in result ? `: ${result.why}` : "";
     const holder = live
       ? `, held by its live session ${(await getSession(live.id))?.ref ?? live.id} (${live.status}${live.restVerdict ? `, ${live.restVerdict.state}: ${live.restVerdict.line}` : ""})`
       : result.reason === "already-live"
         ? ", while another wake of the role is under way"
         : "";
-    log.info("role-wakes", `${job}'s ${label} wake on ${product?.name ?? owner.id} was refused ${result.reason}${why}${holder}; said again at most hourly`);
+    log.info("role-wakes", `${job}'s ${label} wake on ${product?.name ?? owner.id} ${refusedWords(result)}${holder}; said again at most hourly`);
   }
 
   /** A scheduled pass's refusal, into the pass's own spell (AFK-9568): `logRefusal` says which count and which break it. */
@@ -560,7 +563,21 @@ export class RoleWakes {
   async wakeRoleNow(
     owner: WakeOwner,
     job: WakeJob,
-    opts: { label: string; title?: string; task: PlatformText; attended: boolean; replaceIfLive?: boolean; untilAdopted?: boolean; event?: { type: string; payload: unknown }; hearsForRole?: boolean; pass?: PassKind },
+    opts: {
+      label: string;
+      title?: string;
+      task: PlatformText;
+      attended: boolean;
+      replaceIfLive?: boolean;
+      untilAdopted?: boolean;
+      event?: { type: string; payload: unknown };
+      hearsForRole?: boolean;
+      pass?: PassKind;
+      /** Scheduled work, which waits for room on its accounts where unattended (AFK-12491). */
+      scheduled?: boolean;
+      /** A finding's wake, as an alert's: it never waits for room, however its sweep marks it (AFK-12491). */
+      finding?: boolean;
+    },
   ): Promise<RoleWakeResult> {
     const firstPrompt: UserInput = { text: wakePrompt(opts.task, opts.attended), attachments: [], wake: opts.event ? { event: opts.event } : {} };
     const title = opts.title ?? wakeTitle(opts.label);
@@ -607,7 +624,8 @@ export class RoleWakes {
     // fail its start, and a clock would mint an errored session every tick.
     // So the wake waits, and its caller tries again; before a replacing
     // wake ends the session it replaces.
-    const held = await this.startsHeld(owner, job, opts.attended);
+    // Scheduled, unattended work waits for room on its accounts too (AFK-12491); a finding's wake never does.
+    const held = await this.startsHeld(owner, job, opts.attended, { room: roomWaits(opts) });
     if (held) return held;
     for (const live of lives) {
       // A start the replace ends is a failed one (AFK-7392), so whatever was
@@ -706,10 +724,14 @@ export class RoleWakes {
    * account was passed over for the model, the spawn's own test. A read
    * that throws lets the wake through, as before.
    */
-  async wakeHeld(owner: WakeOwner, job: WakeJob): Promise<Extract<RoleWakeResult, { reason: "held" }> | null> {
+  async wakeHeld(owner: WakeOwner, job: WakeJob, opts: { room?: boolean } = {}): Promise<Extract<RoleWakeResult, { reason: "held" }> | null> {
     try {
       const { model } = await dialsFor(job, { productId: owner.id });
-      const pick = await pickForSession(null, { level: { kind: "product", id: owner.id }, model, warm: false });
+      const level = { kind: "product" as const, id: owner.id };
+      // Room kept (AFK-12491), only where its caller asks: no account fits the role's stretch once the sessions running there are counted.
+      const kept = opts.room ? await roomHeld(level, job, model) : null;
+      if (kept) return kept;
+      const pick = await pickForSession(null, { level, model, warm: false });
       if (pick.account || pick.passed.every((p) => p.kind === "model")) return null;
       return { ok: false, reason: "held", why: new PoolHeld(pick).message, backAt: pick.backAt };
     } catch (e) {
@@ -725,8 +747,8 @@ export class RoleWakes {
    * An attended wake, Run now's, is never held by the backoff, and its own
    * outcome counts.
    */
-  async startsHeld(owner: WakeOwner, job: WakeJob, attended: boolean): Promise<Extract<RoleWakeResult, { reason: "held" }> | null> {
-    return (await this.wakeHeld(owner, job)) ?? (attended ? null : await roleStartHold(owner, job));
+  async startsHeld(owner: WakeOwner, job: WakeJob, attended: boolean, opts: { room?: boolean } = {}): Promise<Extract<RoleWakeResult, { reason: "held" }> | null> {
+    return (await this.wakeHeld(owner, job, opts)) ?? (attended ? null : await roleStartHold(owner, job));
   }
 
   /** Wakes refused on a wholly held pool (AFK-3462), by owner, job and their caller's key, each with its timer. */
@@ -862,3 +884,29 @@ export async function startJobSession(
 
 /** Role wakes, as this process makes them. */
 export const roleWakes = new RoleWakes();
+
+/** A wake refused for room (AFK-12491): no account in the role's pool fits its job's stretch once the sessions running there are counted. */
+async function roomHeld(level: { kind: "product"; id: string }, job: WakeJob, model: string | null | undefined): Promise<Extract<RoleWakeResult, { reason: "held" }> | null> {
+  const pools = await readPools();
+  const pick = await pickForSession(null, { level, model, warm: false, pools, room: { work: { job }, waits: true } });
+  if (pick.account || !pick.roomKept) return null;
+  return { ok: false, reason: "held", why: roomKeptLine(pools.nameOf(pools.poolOf(level).from)), backAt: null, room: true };
+}
+
+/**
+ * How the hub's log says a refusal: "was refused held: …", or, for a wait
+ * for room (AFK-12491), "waits for room: the room left on Acme's accounts…".
+ */
+export function refusedWords(result: Extract<RoleWakeResult, { ok: false }>): string {
+  const why = "why" in result ? `: ${result.why}` : "";
+  return result.reason === "held" && result.room ? `waits for room${why}` : `was refused ${result.reason}${why}`;
+}
+
+/**
+ * Whether a wake asks for room kept (AFK-12491, its plan's Derived 7):
+ * scheduled work nobody attends, other than a finding's wake, which is an
+ * alert's however its sweep marks it.
+ */
+export function roomWaits(opts: { scheduled?: boolean; attended: boolean; finding?: boolean }): boolean {
+  return opts.scheduled === true && !opts.attended && opts.finding !== true;
+}

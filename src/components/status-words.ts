@@ -1,7 +1,7 @@
 import { format } from "date-fns/format";
 import { isSameDay } from "date-fns/isSameDay";
 import type { HeldFlag } from "@/lib/domain/chrome-status";
-import { noRoomWords, pausedWords } from "@/lib/hold-words";
+import { noRoomWords, pausedWords, possessive } from "@/lib/hold-words";
 import { meterPoints } from "@/lib/limit-share";
 import { METER_GUARD_POINTS, meterCatchUp, meterNoun, meterWindows } from "@/lib/meter-words";
 
@@ -55,7 +55,7 @@ export function heldShort(flag: HeldFlag): string {
     case "over":
       return `${flag.cell} over its ceiling`;
     case "account":
-      if (flag.pool) return `${flag.pool.name}'s accounts all out of room`;
+      if (flag.pool) return `${possessive(flag.pool.name)} accounts all out of room`;
       if (flag.stop !== null) return `${flag.account} stopped`;
       if (flag.limit === "ceiling") return `${flag.account} at its ceiling`;
       return flag.limit === "credits" ? `${flag.account} out of credits` : `${flag.account} at its weekly limit`;
@@ -113,7 +113,7 @@ export function heldWords(flag: HeldFlag, now: Date = new Date()): HeldWords {
       if (flag.pool) {
         const back = flag.pool.backAt ? `, first ${flag.account} on ${format(new Date(flag.pool.backAt), "EEE d MMM 'at' HH:mm")}` : "";
         return {
-          title: `${flag.pool.name}'s model accounts are all out of room`,
+          title: `${possessive(flag.pool.name)} model accounts are all out of room`,
           body: `All ${flag.pool.size} accounts in the pool are out of usage, at their ceiling or stopped, so ${refList(flag.refs)} ${verb} until one comes back${back}.`,
           links: [ACCOUNTS],
         };

@@ -163,6 +163,13 @@ export type ReachOptions<S extends LiveSessionFace = LiveSessionFace> = ReachPol
    */
   waitsForPool?: boolean;
   /**
+   * With `waitsForPool`, a fresh role or a revive waits too where no account
+   * in its pool has room for it once the sessions running there are counted
+   * (AFK-12491): only the work review (`reviewWork`) sets it, and it is
+   * never keyed on `waitsForPool` alone.
+   */
+  waitsForRoom?: boolean;
+  /**
    * This reach waits on no lost runner's revive (AFK-9483): it is that
    * revive's own (`reachLost`), or has waited for it already.
    */
@@ -252,8 +259,8 @@ export class ReachRun {
     return roleWakes.holdForTurnEnd(...args);
   }
   /** A wholly held pool, or a role whose starts keep failing while its backoff runs (AFK-12149), in words of its own. */
-  private async wakeHeld(owner: WakeOwner, job: WakeJob): ReturnType<RoleWakes["wakeHeld"]> {
-    return (await roleWakes.wakeHeld(owner, job)) ?? (await roleStartHold(owner, job));
+  private async wakeHeld(owner: WakeOwner, job: WakeJob, opts: { room?: boolean } = {}): ReturnType<RoleWakes["wakeHeld"]> {
+    return (await roleWakes.wakeHeld(owner, job, opts)) ?? (await roleStartHold(owner, job));
   }
   private launchRole(record: HarnessSession, wake: (session: LiveSessionFace) => void | Promise<void>): Promise<LiveSessionFace> {
     return roleWakes.launchRole(record, wake);
@@ -509,7 +516,7 @@ export class ReachRun {
       return { quiet: quiet.clock };
     }
     if (policy.waitsForPool && roleJob && roleProduct) {
-      const held = await this.wakeHeld({ altitude: "product", id: roleProduct }, roleJob);
+      const held = await this.wakeHeld({ altitude: "product", id: roleProduct }, roleJob, { room: policy.waitsForRoom === true });
       if (held) return { poolHeld: held.why };
     }
     const record =

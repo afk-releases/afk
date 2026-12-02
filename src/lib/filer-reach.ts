@@ -198,7 +198,7 @@ export class FilerReach {
         const delivered = deliveredEpic(facts);
         return [{ message, event: { type: "work_review", payload: { revived: !to.live, ...(delivered ? { delivered } : {}) } } }];
       },
-      { ifLive: "tell", standIn: "warmOrFresh", byHand: "revive", needs: "handle", title: wakeTitle("Work review"), clockFinding: "work review", waitsForPool: true },
+      { ifLive: "tell", standIn: "warmOrFresh", byHand: "revive", needs: "handle", title: wakeTitle("Work review"), clockFinding: "work review", waitsForPool: true, waitsForRoom: true },
     );
     if ("held" in reached || "quiet" in reached) return true;
     // Not started (AFK-3510), or not yet, while a lost runner's revive brings
@@ -452,6 +452,8 @@ export class FilerReach {
         // waits out adoption rather than counting on another tick.
         untilAdopted: true,
         untilPoolBack: `review:${group.sessionId}`,
+        // Part of the work review, which waits for room on its accounts (AFK-12491).
+        scheduled: true,
       },
     );
   }

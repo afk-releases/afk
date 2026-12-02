@@ -379,6 +379,11 @@ describe("holdLine", () => {
     expect(holdLine({ kind: "room", count: 2, cell: "Local cell", ahead: 3 })).toBe("2 held: waiting for room in Local cell, 3 ahead.");
   });
 
+  it("says room kept on a pool's accounts in R's words, and that smaller work still starts (AFK-12491)", () => {
+    const line = "the room left on Acme's accounts is kept for the sessions running there";
+    expect(holdLine({ kind: "room-kept", count: 2, line })).toBe(`2 held: ${line}. Smaller work still starts.`);
+  });
+
   it("says a ceiling of 0 as the Held pill does (AFK-1111)", () => {
     expect(holdLine({ kind: "no-room", count: 3, cell: "Laurences-MBP" })).toBe("Nothing can start on Laurences-MBP: its ceiling is 0.");
   });

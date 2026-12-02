@@ -2,8 +2,9 @@ import { getAccount } from "./store/bound/accounts";
 import { lastModelCallAt, ownerOfSessionWork, sessionSpawnAccount } from "./store/bound/sessions";
 import { providerHasHolder, type Account, type PoolLevel } from "./domain/clients";
 import { type Actor } from "./domain/jobs";
-import { WARM_MS, type AccountPick } from "./account-pick";
+import { WARM_MS, type AccountPick, type PoolMember, type RoomAsk } from "./account-pick";
 import { readPools, type PoolWorld } from "./pool-read";
+import { roomAsk, workOfSession, type RoomWork } from "./room-reading";
 import { accountRefusal, holdMacSubscriptions, peopleWithRoleAt } from "./account-holder";
 import type { RoleWorld } from "./roles";
 import { pinnedHeldLine, pinnedKiroModel, pinnedPick, pinOfSession, type TodoPin } from "./todo-account";
@@ -110,6 +111,16 @@ export interface SessionPickOptions {
   holder?: boolean;
   /** The level, for a spawn whose session isn't minted yet: a role's wake asks where its session would go. */
   level?: PoolLevel;
+  /**
+   * The fit (AFK-12491, its plan's Derived 7): the first subscription or
+   * seat whose room covers the work after what the sessions running there
+   * reserve. Only the spawn and revive, a usage window's mark and the move
+   * off an old account ask for it, and a role's wake where room is kept
+   * (`wakeHeld`). `work` names the job where no session does; `waits`
+   * gives no account where none fits (`roomKept`), rather than the first
+   * with room, which only a wake asks.
+   */
+  room?: { work?: RoomWork; waits?: boolean };
   now?: number;
 }
 
@@ -133,7 +144,14 @@ export async function pickForSession(sessionId: string | null | undefined, opts:
     opts.holder === false ? undefined : await holderAsk(owner, level, pools.poolOf(level).members.map((m) => m.account), world?.roles);
   const model = opts.model ? await modelAsk(opts.model) : undefined;
   const keep = opts.warm === false || !sessionId ? null : await warmAccount(sessionId, now);
-  return pools.pickAt(level, { holder, model, keep });
+  const room = opts.room ? await roomOf(sessionId, opts.room, pools.poolOf(level).members, now) : undefined;
+  return pools.pickAt(level, { holder, model, keep, room });
+}
+
+/** The fit's ask for a session's next spawn, or for the work a wake names (AFK-12491); undefined where neither can be read. */
+async function roomOf(sessionId: string | null | undefined, room: NonNullable<SessionPickOptions["room"]>, members: PoolMember[], now: number): Promise<RoomAsk | undefined> {
+  const work = room.work ?? (sessionId ? await workOfSession(sessionId) : null);
+  return work ? await roomAsk(work, members, now, room.waits ?? false) : undefined;
 }
 
 /** The account the pick gives this session's next spawn: for a caller that must have one, as a spawn must. Throws where the pool is wholly held. */

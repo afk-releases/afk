@@ -1207,8 +1207,11 @@ export type RoleWakeResult =
   | { ok: false; reason: "skill-off"; skills: string[] }
   /** A wake marked `waitsForMoney` while money is tight (AFK-1948): why, as `moneyWait` says it. */
   | { ok: false; reason: "money"; why: string }
-  /** Every account in the role's pool is held (AFK-3440): `PoolHeld`'s line, and when the first comes back. */
-  | { ok: false; reason: "held"; why: string; backAt: string | null };
+  /**
+   * Every account in the role's pool is held (AFK-3440): `PoolHeld`'s line, and when the first comes back.
+   * `room`: no account has room for it once the sessions running there are counted (AFK-12491), `why` its reason, R.
+   */
+  | { ok: false; reason: "held"; why: string; backAt: string | null; room?: true };
 
 /**
  * A refused wake that no retry would mend (AFK-2070, AFK-10741): the role or

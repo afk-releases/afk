@@ -402,6 +402,15 @@ describe("journeySteps", () => {
     expect(said(journeySteps(t, placed, queued, null, NOW, false, null))[1]).toMatch(/^info:Plan starts /);
   });
 
+  it("says the next start waits for room on its pool's accounts as Plan's row does, and leaves a later one its schedule's start (AFK-12491)", () => {
+    const placed = reading({ placing: { ...NO_PLACING, queued: true, row: { key: "e1", name: "Releases", state: "placed", place: 1 } } });
+    const queued = journey({ projectedStart: at(20, 8, 30), standing: { kind: "queued" } });
+    const t = todo({ createdAt: at(20, 8) });
+    const line = "the room left on Acme's accounts is kept for the sessions running there";
+    expect(said(journeySteps(t, placed, queued, null, NOW, false, { next: t.ref, accounts: "Acme", line }))[1]).toBe("info:Plan Queued, waiting for room on Acme's accounts");
+    expect(said(journeySteps(t, placed, queued, null, NOW, false, { next: "ACME-99", accounts: "Acme", line }))[1]).toMatch(/^info:Plan starts /);
+  });
+
   it("says Loading… for a queued todo's start until the chrome's status says whether room holds it (AFK-4708)", () => {
     const placed = reading({ placing: { ...NO_PLACING, queued: true, row: { key: "e1", name: "Releases", state: "placed", place: 1 } } });
     const queued = journey({ projectedStart: at(20, 8, 30), standing: { kind: "queued" } });

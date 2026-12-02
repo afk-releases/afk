@@ -5,6 +5,7 @@ import { bareRepoPath } from "../git-remote";
 import { run, tool } from "./exec";
 import { targetRepo } from "./target-repo";
 import { valueAt } from "./values";
+import { mirrorRef, PUBLISHED_FROM, publishedFrom } from "./published-from";
 
 /**
  * The `published` gate (AFK-12419): a step that copies a released version
@@ -20,12 +21,6 @@ import { valueAt } from "./values";
  * public only inside a later one has none of its own, and its version stays
  * held while a later one goes.
  */
-
-/** The trailer a mirrored commit names the commit of main it mirrors by: `PUBLISHED_FROM` in publish.ts. */
-const PUBLISHED_FROM = "Published-from";
-
-/** Where afk's bare repo keeps a publish target's mirror: `mirrorRef` in publish.ts. */
-const mirrorRef = (target: string) => `refs/afk/published/${target}`;
 
 const short = (sha: string) => sha.slice(0, 7);
 
@@ -50,6 +45,14 @@ export function publisherOf(targets: Pick<DeliveryTarget, "name" | "spec">[], re
 const held = globalThis as unknown as { __afkPublishedKept?: { named: Map<string, string | null>; published: Map<string, string>; notYet: Map<string, number> } };
 const kept = (held.__afkPublishedKept ??= { named: new Map(), published: new Map(), notYet: new Map() });
 const NOT_YET_MS = 60_000;
+/**
+ * The most answers either map keeps before it starts again, bounding the
+ * server's memory against versions × publish targets: each answer is a key
+ * of a path and two shas, about 200 bytes, so a full map is about 1 MB.
+ * A Releases look reads the versions of the last month, a few hundred, so
+ * 5,000 holds every look's answers many times over and is never reached in
+ * use; read again past it, an answer costs one git call.
+ */
 const KEPT_MAX = 5_000;
 
 function keep<T>(map: Map<string, T>, key: string, value: T): void {
@@ -106,9 +109,7 @@ async function mirrored(git: string, publisher: string, sha: string): Promise<st
   const found = r.ok ? r.stdout.trim() : "";
   if (!FULL.test(found)) return null;
   // --grep reads the whole message: the trailer it matched must be the commit's own.
-  const named = await run(tool("git"), ["log", "-1", `--format=%(trailers:key=${PUBLISHED_FROM},valueonly,separator=%x20)`, found], { cwd: git });
-  const names = named.ok ? named.stdout.trim().split(/\s+/) : [];
-  return names.includes(sha) ? found : null;
+  return (await publishedFrom(git, found)) === sha ? found : null;
 }
 
 /** The gate's line on the version: met once its commit is published, or where the product publishes the repo nowhere. */

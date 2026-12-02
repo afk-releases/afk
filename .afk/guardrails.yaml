@@ -395,6 +395,8 @@ paths:
   # The published gate: which publication a step that copies a release out of
   # afk waits on, and what counts as published (AFK-12419).
   - src/lib/delivery/published-gate.ts
+  # What a publication names it published by: its mirror's ref and trailer, which the gate reads.
+  - src/lib/delivery/published-from.ts
   # What a chain step's gates read of the store, and Releases' batch of it,
   # each answer the store's own for the same call (AFK-10890).
   - src/lib/delivery/chain-reads.ts

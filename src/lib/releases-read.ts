@@ -758,7 +758,7 @@ async function pathRow(ctx: Ctx, p: Path): Promise<ReleaseRow> {
   const deliveries = await ctx.deliveries();
   const lasts = p.steps.map((s) => deliveries.get(s.target.name)?.last ?? null);
   const cells: ReleaseCell[] = await Promise.all([workshopCell(ctx, p.repo), ...p.steps.map((s, i) => targetCell(ctx, s.target, lasts[i]))]);
-  const moves = await Promise.all(p.steps.map((s, i) => moveTo(ctx, p, s, deliveries.get(s.target.name) ?? NONE_DELIVERED, cells[i], cells[i + 1])));
+  const moves = await Promise.all(p.steps.map(async (s, i) => withRuns(ctx, s.target, await moveTo(ctx, p, s, deliveries.get(s.target.name) ?? NONE_DELIVERED, cells[i], cells[i + 1]))));
   const places: ReleaseRowPlace[] = [
     // The workshop's main is read as the first step would run it: a pin there names what it would deliver.
     { name: "Workshop", target: null, carries: { by: "target", target: p.steps[0].target.name } },
@@ -766,6 +766,12 @@ async function pathRow(ctx: Ctx, p: Path): Promise<ReleaseRow> {
   ];
   const takes = [...new Set(p.steps.flatMap((s) => reposTaken(s.target)))];
   return finish({ key: p.key, name: p.name, line: p.line, repo: p.repo, chain: p.chain?.name ?? null, takes, places, cells, moves });
+}
+
+/** A move onto a registry target, with the afk commit its version runs, so the release of afk it carries finds it (AFK-12419). */
+async function withRuns(ctx: Ctx, target: DeliveryTarget, move: MoveIn): Promise<MoveIn> {
+  const runs = move.version && target.spec.kind === "registry" ? await copiedCommitOf(ctx.product, target, move.version) : null;
+  return runs ? { ...move, runs } : move;
 }
 
 /** A target's last delivered delivery, and every delivery there since it, however many (AFK-8983). */

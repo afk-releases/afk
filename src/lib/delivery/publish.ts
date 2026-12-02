@@ -12,6 +12,9 @@ import { AFK_HOME } from "../repo-path";
 import { must, run, tool } from "./exec";
 import type { DeliveryContext, TargetAdapter } from "./types";
 import { MAIN_UNREAD, mainRefOf } from "../main-ref";
+import { mirrorRef, PUBLISHED_FROM, publishedFrom } from "./published-from";
+
+export { mirrorRef, PUBLISHED_FROM, publishedFrom };
 
 /**
  * A public repo, as a delivery (AFK-1652, ADR 0064's sixth kind): a
@@ -140,23 +143,10 @@ async function commitsOf(gitDir: string, from: string | null, to: string): Promi
   return { count, listed };
 }
 
-/** The trailer each mirrored commit ends with, naming the commit of main it mirrors. */
-export const PUBLISHED_FROM = "Published-from";
-
-/** Where afk's bare repo keeps a publish target's mirror of main. */
-export const mirrorRef = (target: string) => `refs/afk/published/${target}`;
-
 /** The mirror's last commit, as afk's bare repo holds it; null before the first publication. */
 async function mirrorHead(gitDir: string, target: string): Promise<string | null> {
   const r = await run(tool("git"), ["rev-parse", "--verify", "--quiet", `${mirrorRef(target)}^{commit}`], { cwd: gitDir });
   return r.ok && r.stdout.trim() ? r.stdout.trim() : null;
-}
-
-/** The commit of main a mirrored commit names in its trailer, or null where it names none. */
-export async function publishedFrom(gitDir: string, mirrored: string): Promise<string | null> {
-  const r = await run(tool("git"), ["log", "-1", `--format=%(trailers:key=${PUBLISHED_FROM},valueonly,separator=%x20)`, mirrored], { cwd: gitDir });
-  const sha = r.ok ? r.stdout.trim() : "";
-  return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 }
 
 /** Where the public branch stands: its head, and the commit of main it mirrors, or nothing published yet. */

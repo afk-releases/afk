@@ -146,6 +146,13 @@ export interface ReleaseMove {
    * reads it again. The gates shown, if any, are the delivery's record.
    */
   gatesUnread?: { retryAt: string };
+  /**
+   * The commit of the code its version runs, where that is another repo's
+   * than `version`'s: a registry target's afk commit, which its release file
+   * names at the installation commit it moves (AFK-12419), so a release of
+   * afk finds the move that waits on it. Absent elsewhere.
+   */
+  runs?: string;
 }
 
 /**
@@ -988,7 +995,8 @@ export interface PublishTargetSpec {
  * beside them at `<prefix>/release`, naming the public repo the product's
  * `publish` target publishes to as its source. `images` names where the version names
  * the afk commit it runs, as a helm target's do, so a wait on afk reads it.
- * `host` is `stub://<name>` on the integration tier and in tests.
+ * A loopback `host` (`127.0.0.1:<port>`, `localhost`) is the integration
+ * tier's and the suite's stand-in registry alone, as `registryProblem` holds it.
  */
 export interface RegistryTargetSpec {
   kind: "registry";

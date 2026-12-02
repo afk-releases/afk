@@ -212,3 +212,36 @@ describe("the move onto a registry target on afk's release row (AFK-12419)", () 
     expect(row.moves[2].gates.find((g) => g.key === "published")).toMatchObject({ label: "published: not yet", mark: "not-yet" });
   });
 });
+
+describe("the move onto a registry target off a hub (AFK-12419)", () => {
+  it("names on chain hub's row the afk commit its installation commit's release file names, so the release finds it", async () => {
+    const { product, running, built } = await anAfk();
+    delete process.env.AFK_HUB;
+    const chains = await import("./store/bound/chains");
+    await db.putDeliveryTarget(product.id, "ghcr", {
+      kind: "registry",
+      repo: "afk-deploy",
+      from: "hub",
+      images: { repo: "afk", from: { release: "hub/release.json#commit" } },
+      host: "ghcr.io",
+      prefix: "afk-releases/afk",
+      user: null,
+      token: "t",
+      place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" },
+    });
+    const work = path.join(process.env.AFK_HOME!, `deploy-off-${product.slug}`);
+    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work]);
+    const first = commit(work, "hub/release.json", JSON.stringify({ commit: running }));
+    const second = commit(work, "hub/release.json", JSON.stringify({ commit: built }));
+    await prepareBare(bareRepoPath(product.slug, "afk-deploy"), work);
+    await chains.putDeliveryChain(product.id, "hub", { artefact: "the hub", steps: [{ target: "hub", gates: [] }, { target: "ghcr", gates: [{ gate: "published" }] }] }, "afk-deploy", first);
+    for (const [target, version] of [["ghcr", first], ["hub", second]]) {
+      const d = await db.recordEvaluation({ productId: product.id, target, version, changes: [], changeText: "", pins: {}, sessionId: null, job: "ops_manager", evidence: [] });
+      await db.updateDelivery(d.id, { state: "delivered", finishedAt: new Date().toISOString() });
+    }
+    await settle(product.id);
+    const row = (await look(product.id)).payload.groups.flatMap((g) => g.rows).find((r) => r.chain === "hub")!;
+    expect(row.moves[1]).toMatchObject({ version: second, runs: built });
+    expect(row.moves[0].runs).toBeUndefined();
+  });
+});

@@ -32,12 +32,10 @@ export interface Looked {
 /** A tag in the registry, `<repository>:<tag>`, and the digest it reads at, or null where the registry holds no such tag. */
 export type Held = Record<string, string | null>;
 
-const MANIFEST_MAX = 4 << 20;
-
 /** The digest the manifest an item's tag names reads at, where it carries the package the values name; null where the tag isn't there. */
 async function digestByTag(src: Zot, it: LookItem): Promise<string | null> {
   if (!it.tag) return null;
-  const r = await src.req(`manifest ${it.from}:${it.tag}`, "GET", `/v2/${it.from}/manifests/${it.tag}`, { Accept: ACCEPT }, undefined, MANIFEST_MAX);
+  const r = await src.req(`manifest ${it.from}:${it.tag}`, "GET", `/v2/${it.from}/manifests/${it.tag}`, { Accept: ACCEPT });
   if (r.status !== 200) return null;
   const layers = (JSON.parse(r.body.toString()) as { layers?: { digest?: string }[] }).layers ?? [];
   // The manifest the tag names must carry the package the version's values name, as the cell's agent checks it.

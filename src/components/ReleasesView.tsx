@@ -1097,7 +1097,8 @@ function RungCell({ name, rung }: { name: PlaceRung; rung: VersionRung }) {
 function moveOf(releases: ReleasesPayload | null | undefined, sha: string): { open: OpenMove; move: ReleaseMove; to: string } | null {
   for (const g of releases?.groups ?? []) {
     for (const row of g.rows) {
-      const i = row.moves.findIndex((m) => sameCommit(m.version, sha));
+      // A move names its version, or the release of afk a registry target's version runs (AFK-12419).
+      const i = row.moves.findIndex((m) => sameCommit(m.version, sha) || sameCommit(m.runs, sha));
       if (i >= 0) return { open: { row: row.key, index: i }, move: row.moves[i], to: row.places[i + 1]?.name ?? "the next place" };
     }
   }

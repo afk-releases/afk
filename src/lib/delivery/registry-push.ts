@@ -4,7 +4,8 @@ import { CHUNK, planOf, Refused, type Side, Zot } from "./zot-copy";
 
 /**
  * A released version of afk copied to an outside OCI registry (AFK-12419):
- * what `registryCopy` in registry-copy.ts runs, in a process of its own
+ * what registry-copy.ts's execute runs through `runSpec` with
+ * `registryCopyCommand`, in a process of its own
  * (scripts/registry-copy.mts), so no byte of it passes through the
  * server's thread. Like zot-copy.ts, which it reads the hub's Zot with, it
  * imports nothing of afk's store or delivery modules.

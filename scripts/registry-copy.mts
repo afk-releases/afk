@@ -1,8 +1,8 @@
 /**
  * A released version of afk copied to an outside OCI registry (AFK-12419),
  * in a process of its own beside the server: seed/registry-copy.mjs in the
- * hub image, which `registryCopy` in src/lib/delivery/registry-copy.ts
- * starts for a registry target's evaluate, execute and verify. Nothing here
+ * hub image, which src/lib/delivery/registry-copy.ts's evaluate, execute and
+ * verify start through `runSpec` with `registryCopyCommand`. Nothing here
  * is run by hand.
  *
  * stdin: one line of JSON, `{mode, ...}`: `look` reads what the hub's Zot

@@ -297,6 +297,21 @@ describe("Releases", () => {
     expect(asked.some((e) => kindOf(e) === "places")).toBe(false);
   });
 
+  it("shows the release channel's gates of a move onto a registry target that names the release by the afk commit it runs (AFK-12419)", () => {
+    const v = versions();
+    v.groups[0].versions[0] = row(SHA, { rungs: { built: r("done"), staging: r("done"), production: r("done"), released: r("waiting") }, stands: "Waits on the gates for the release channel" });
+    page.versions = v;
+    const pl = places();
+    // Off a hub, chain hub's row moves an installation commit onto ghcr, and names the afk commit it runs.
+    pl.groups[0].rows[0].moves[0] = { version: "7ab197f".padEnd(40, "0"), runs: SHA, commit: true, gates: [{ key: "published", label: "published: not yet", mark: "not-yet", overridable: true }], quiet: null, reason: null, deliveryId: "d2" };
+    page.places = pl;
+    render(<ReleasesView productId="p" />);
+    const gates = screen.getByRole("region", { name: "Gates for the release channel" });
+    expect(within(gates).getByText("published: not yet")).toBeTruthy();
+    expect(within(gates).getByRole("button", { name: "Override" })).toBeTruthy();
+    expect(within(gates).queryByText(/No move onto the release channel waits on it now/)).toBeNull();
+  });
+
   it("says the open release's gates are still being read after a boot", () => {
     page.places = { reading: true, productId: "p", productName: "afk" };
     render(<ReleasesView productId="p" />);

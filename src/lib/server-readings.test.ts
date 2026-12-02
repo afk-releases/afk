@@ -23,11 +23,13 @@ import {
   REPACK_GROUP_KEY,
   repackReading,
   SILENT_MS,
+  takeKeeps,
   takeSample,
   takeWrite,
   noteLeaseFailure,
   UNCLEAN_GROUP_KEY,
   UNCLEAN_MS,
+  MAX_KEEPS,
 } from "./server-readings";
 
 const GiB = 2 ** 30;
@@ -69,6 +71,7 @@ const row = (o: Partial<ServerReading> = {}): ServerReading => ({
   stopCode: null,
   unclean: null,
   sources: null,
+  keeps: null,
   ...o,
 });
 
@@ -146,8 +149,33 @@ describe("the sampler", () => {
   });
 });
 
+describe("the keeps (AFK-12742)", () => {
+  it("carries each keep's peak in the hour on every write of it, and starts again at a new hour", () => {
+    expect(takeKeeps("2026-12-02T00:00:00.000Z", { "__afkA": 5, "__afkB": 0 })).toEqual({ __afkA: 5 });
+    expect(takeKeeps("2026-12-02T00:00:00.000Z", { "__afkA": 3, "__afkB": 7 })).toEqual({ __afkB: 7, __afkA: 5 });
+    expect(takeKeeps("2026-12-02T01:00:00.000Z", { "__afkA": 2 })).toEqual({ __afkA: 2 });
+  });
+
+  it("writes only the largest MAX_KEEPS of them", () => {
+    const read = Object.fromEntries(Array.from({ length: MAX_KEEPS + 10 }, (_, i) => [`__afkK${i}`, i + 1]));
+    const kept = takeKeeps("2026-12-02T00:00:00.000Z", read);
+    expect(Object.keys(kept)).toHaveLength(MAX_KEEPS);
+    expect(kept[`__afkK${MAX_KEEPS + 9}`]).toBe(MAX_KEEPS + 10);
+    expect(kept.__afkK0).toBeUndefined();
+  });
+});
+
 describe("hubServerReadings", () => {
   const now = at(min(1));
+
+  it("names the hour's largest keeps in the memory group's details (AFK-12742)", () => {
+    const keeps = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`__afkK${i}`, i + 1]));
+    const r = byKey(hubServerReadings(both({ keeps }), [], ROLES, now, 0));
+    const named = r[memoryGroupKey("leader")].details!.keeps as Record<string, number>;
+    expect(Object.keys(named)).toHaveLength(12);
+    expect(named.__afkK19).toBe(20);
+    expect(r[memoryGroupKey("standby")].details!.keeps).toBeNull();
+  });
 
   it("reads every group ok at ease, quoting the figures", () => {
     const r = byKey(hubServerReadings(both(), [], ROLES, now, 0));
@@ -318,6 +346,17 @@ describe("server_readings", () => {
     await writeServerReading(w({ holder, pod: holder, role: `leader-${holder}` }));
     const [kept] = (await newestServerReadings(H)).filter((r) => r.holder === holder);
     expect(kept.sources).toBeNull();
+    expect(kept.keeps).toBeNull();
+  });
+
+  it("keeps the newest write's keeps on the hour's row, and the last ones where a write carries none (AFK-12742)", async () => {
+    const holder = `p/${Math.random()}`;
+    const role = `leader-${holder}`;
+    await writeServerReading(w({ holder, pod: holder, role, keeps: { "__afkReadMemoV3.entries": 1_200, "fold cache bytes": 9e8 } }));
+    await writeServerReading(w({ holder, pod: holder, role, readAt: "2026-01-05T10:01:00.000Z", keeps: { "__afkReadMemoV3.entries": 1_500, "fold cache bytes": 9e8 } }));
+    await writeServerReading(w({ holder, pod: holder, role, readAt: "2026-01-05T10:02:00.000Z", keeps: null }));
+    const [kept] = (await newestServerReadings(H)).filter((r) => r.holder === holder);
+    expect(kept.keeps).toEqual({ "__afkReadMemoV3.entries": 1_500, "fold cache bytes": 9e8 });
   });
 
   it("lists the processes that found an unclean end since a time", async () => {

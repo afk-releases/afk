@@ -1,6 +1,9 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { appendSessionEvent, createSession, setSessionCliId, setSessionStatus } from "@/lib/store/bound/sessions";
+import { signInPerson } from "@/lib/store/bound/people";
+import { hereNow } from "@/lib/here-now";
+import { PERSON_HEADER } from "@/lib/sign-in";
 import type { SessionEvent } from "@/lib/domain/chrome-status";
 import type { SessionState } from "@/lib/transcript";
 import { GET } from "./route";
@@ -349,6 +352,39 @@ describe("what the stream relays after the frame", () => {
     } finally {
       live.release();
     }
+  });
+});
+
+// AFK-12742. A tab that closed while the stream said who reads it, or read
+// whether the session can come back, had already cleaned up, and the stream
+// went on to register its reader and its listener: the reader stayed here now
+// and the listener held the stream, its session among it, for the life of
+// the process.
+describe("a tab that closes while the stream connects", () => {
+  it("leaves no reader here now and no listener on the session", async () => {
+    const id = await seeded(3);
+    // A process carries it, so the stream would stay open for it: one with
+    // nothing to follow closes itself, which cleans up whatever it holds.
+    const live = { emitter: new EventEmitter(), addViewer: () => () => {} };
+    const sessions = ((globalThis as { __harnessLiveSessions?: Map<string, unknown> }).__harnessLiveSessions ??= new Map());
+    sessions.set(id, live);
+    onTestFinished(() => void sessions.delete(id));
+    const person = await signInPerson({ issuer: "https://stream.test", subject: `tab-${id}`, name: "Tab" });
+    const res = await GET(new Request(`http://x/api/sessions/${id}/stream?from=0`, { headers: { ...BROWSER.headers, [PERSON_HEADER]: `person:${person.id}` } }), {
+      params: Promise.resolve({ id }),
+    });
+    const reader = res.body!.getReader();
+    // The state frame is sent whole before the reader is said, which awaits the store.
+    const decoder = new TextDecoder();
+    let body = "";
+    while (!body.includes("\n\n")) body += decoder.decode((await reader.read()).value);
+    expect(body).toContain("event: state");
+    await reader.cancel();
+    const here = (globalThis as { __afkHereNow?: Map<string, unknown> }).__afkHereNow;
+    // At main the stream registers both within a few of the store's reads; wait past them.
+    for (let i = 0; i < 25 && !here?.has(id); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(hereNow(id)).toEqual([]);
+    expect(here?.has(id) ?? false).toBe(false);
   });
 });
 

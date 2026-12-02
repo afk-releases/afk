@@ -67,6 +67,8 @@ interface Entry<T> {
   /** The live map's fingerprint, where the computation read the map. */
   live: string | null;
   reads: Read[];
+  /** Its size as noted when it was stored (`sizeOf`): a route's body length; absent where nothing notes one. */
+  size?: number;
 }
 
 /** The presses so far (`request-note.ts`): every one, a summary's that follows a press included, and a person's own. */
@@ -98,6 +100,8 @@ interface Memo {
   fresh: Map<string, Map<string, number>>;
   /** Per key, the recompute armed at the end of a settled answer's settle (AFK-9105): at most one each. */
   trailing: Map<string, ReturnType<typeof setTimeout>>;
+  /** The entries of each kind of key (`kindOf`) and the sizes they noted, kept as entries come and go (AFK-12742). */
+  kinds: Map<string, { entries: number; size: number }>;
 }
 
 /**
@@ -117,9 +121,11 @@ function memo(): Memo {
     said: { hit: 0, joined: 0, computed: 0, direct: 0, notModified: 0 },
     fresh: new Map(),
     trailing: new Map(),
+    kinds: new Map(),
   };
   const fresh = g.__afkReadMemoV3.fresh;
   setInterval(() => sayFresh(fresh), FRESH_LOG_MS).unref();
+  setInterval(() => sweepDead(), DEAD_SWEEP_MS).unref();
   const seconds = Number(process.env.AFK_PG_PROFILE ?? 0);
   if (seconds > 0) {
     const said = g.__afkReadMemoV3.said;
@@ -131,8 +137,85 @@ function memo(): Memo {
   return g.__afkReadMemoV3;
 }
 
-/** How many answers are kept, at most; the oldest goes first. */
+/** How many answers are kept, at most; the oldest goes first. A backstop behind `sweepDead`. */
 const MAX_ENTRIES = 2_000;
+
+/** How often the answers no request can be served are dropped (`sweepDead`). */
+export const DEAD_SWEEP_MS = 60_000;
+
+/**
+ * A key as the memo's reading counts it (AFK-12742): its read's name, with
+ * each id and number in it put as `<id>` and `<n>`, so a key minted afresh
+ * for each reading, as `cell schedules <orders' uuid> <now>` is, counts
+ * under one kind.
+ */
+export function kindOf(key: string): string {
+  return readName(key)
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>")
+    .replace(/\d+/g, "<n>")
+    .trim();
+}
+
+/** Keep `entry` under `key`, its size noted by `sizeOf` and counted under its kind, the oldest dropped past `MAX_ENTRIES`. */
+function store<T>(m: Memo, key: string, entry: Entry<T>, sizeOf?: (value: T) => number): void {
+  drop(m, key);
+  entry.size = sizeOf?.(entry.value);
+  m.entries.set(key, entry as Entry<unknown>);
+  const kind = kindOf(key);
+  const k = m.kinds.get(kind) ?? { entries: 0, size: 0 };
+  k.entries++;
+  k.size += entry.size ?? 0;
+  m.kinds.set(kind, k);
+  if (m.entries.size > MAX_ENTRIES) drop(m, m.entries.keys().next().value!);
+}
+
+/** Drop `key`'s entry, where there is one, from the memo and its kind's count. */
+function drop(m: Memo, key: string): void {
+  const entry = m.entries.get(key);
+  if (!entry) return;
+  m.entries.delete(key);
+  const kind = kindOf(key);
+  const k = m.kinds.get(kind);
+  if (!k) return;
+  k.entries--;
+  k.size -= entry.size ?? 0;
+  if (k.entries <= 0) m.kinds.delete(kind);
+}
+
+/**
+ * Drop every answer no request can be served any more (AFK-12742). An
+ * answer is dead once `now` reaches its `at` + `MEMO_KEEP_MS`: its `until`
+ * is never later than that (`untilFor`, and `pass` only shortens it), a
+ * `lastRead` answer is served only inside it, and a settled one only while
+ * `now < until`. Without this, a key asked once and never again, as each
+ * shared orders reading's `cell schedules <uuid> …` is, stood until
+ * `MAX_ENTRIES` pushed it out, so the memo held 2,000 answers, most dead,
+ * on a leader that had led for hours. A key whose settle's recompute is
+ * still armed keeps its entry, which that recompute reads. Every key is
+ * walked, at most `MAX_ENTRIES`, never a value: the map is ordered by when
+ * each answer was stored, not by `at`, so a walk that stopped at the first
+ * live entry would leave an older answer stored late to the next sweep.
+ */
+export function sweepDead(now: number = Date.now()): number {
+  const m = memo();
+  let dropped = 0;
+  for (const [key, entry] of m.entries) {
+    if (now < entry.at + MEMO_KEEP_MS || m.trailing.has(key)) continue;
+    drop(m, key);
+    dropped++;
+  }
+  return dropped;
+}
+
+/** The memo's own reading (AFK-12742): each kind's entries and the sizes they noted, as `heap-keeps.ts` reads every keep. */
+export function memoKeeps(): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [kind, k] of memo().kinds) {
+    out[`read memo ${kind}`] = k.entries;
+    if (k.size) out[`read memo ${kind} size`] = k.size;
+  }
+  return out;
+}
 
 /** Called by `live-sessions.ts`: what a board reads of the live map, as one string. */
 export function setLiveFingerprint(fingerprint: () => string): void {
@@ -284,6 +367,7 @@ function pass(outer: Recorder | undefined, entry: Entry<unknown>): void {
 /** Forget every answer: for tests. */
 export function forgetReads(): void {
   memo().entries.clear();
+  memo().kinds.clear();
   memo().pending.clear();
   for (const timer of memo().trailing.values()) clearTimeout(timer);
   memo().trailing.clear();
@@ -401,6 +485,8 @@ export interface RememberOpts<T> {
   follows?: boolean;
   /** Whether a recompute at a settle's end changed the answer, and so nudges. Absent, it never nudges. */
   changed?: (before: T, after: T) => boolean;
+  /** The answer's size, noted once as it is stored, for the memo's reading (`memoKeeps`, AFK-12742): never a walk of the value. */
+  sizeOf?: (value: T) => number;
 }
 
 /**
@@ -450,7 +536,7 @@ function settleBehind<T>(key: string, compute: () => Promise<T>, opts: RememberO
  * once it ends its answer is remembered, where `keep` says it is worth it,
  * and the flight is gone either way.
  */
-function fly<T>(key: string, compute: () => Promise<T>, opts: { bucketMs?: number; keep?: (value: T) => boolean }, now: number): Flight<T> {
+function fly<T>(key: string, compute: () => Promise<T>, opts: { bucketMs?: number; keep?: (value: T) => boolean; sizeOf?: (value: T) => number }, now: number): Flight<T> {
   const m = memo();
   const bumps = bumpCount();
   const memory = memoryVersion();
@@ -479,11 +565,7 @@ function fly<T>(key: string, compute: () => Promise<T>, opts: { bucketMs?: numbe
   // as they were at the start, so the next request sees what moved.
   flight.done = computed
     .then((entry) => {
-      if (opts.keep?.(entry.value) ?? true) {
-        m.entries.delete(key);
-        m.entries.set(key, entry as Entry<unknown>);
-        if (m.entries.size > MAX_ENTRIES) m.entries.delete(m.entries.keys().next().value!);
-      }
+      if (opts.keep?.(entry.value) ?? true) store(m, key, entry, opts.sizeOf);
       return entry;
     })
     .finally(() => {
@@ -578,6 +660,7 @@ export function readRoute<A extends unknown[], T = any>(
     const out = await remember(`route ${url.pathname}${url.search}${who}`, async () => render(await handler(...args)), {
       bucketMs: opts.bucketMs,
       keep: (r) => r.etag !== null,
+      sizeOf: (r) => r.body.length,
       settleMs: opts.settleMs,
       follows: opts.follows,
       // A recompute at a settle's end nudges only where the tab would draw something new.

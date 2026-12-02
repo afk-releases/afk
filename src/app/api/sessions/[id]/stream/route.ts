@@ -338,10 +338,18 @@ export async function GET(req: Request, { params }: Params) {
           .catch(() => {});
       };
       // Listening after arriving, then told once, so a second tab of someone
-      // already here hears the list too.
-      if (counted) leave = arrive(id, reader);
-      stopHere = onHere(id, sayHere);
-      sayHere(hereNowOf(id));
+      // already here hears the list too. A tab that closed during the awaits
+      // above has already cleaned up, while `leave` and `stopHere` were still
+      // nothing: registering then would leave its reader here now, and the
+      // listener holding this stream, for the life of the process (AFK-12742).
+      const arriveHere = (): boolean => {
+        if (closed) return false;
+        if (counted) leave = arrive(id, reader);
+        stopHere = onHere(id, sayHere);
+        sayHere(hereNowOf(id));
+        return true;
+      };
+      if (!arriveHere()) return;
       // On a hub, a reader the session's agent hasn't been told of is noted
       // for its next turn (AFK-1022's answer on AFK-1038).
       if (reader && counted) void livePresence.noteReader(id, reader).catch((e) => log.error("sessions/stream", `could not note ${reader.name} reading ${id}`, e));

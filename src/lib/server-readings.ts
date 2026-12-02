@@ -35,6 +35,10 @@ import { countSpawnHolds, putBackSpawnTallies, takeSpawnTallies, type SpawnTally
  *   server's own work since the last write (`bySource`, `store/dispatch.ts`),
  *   added into the hour's row, so query_history reads who held the
  *   connections in an hour and install.
+ * - **What its heap holds, keep by keep** (AFK-12742): each in-process
+ *   keep's count, read at each write (`heap-keeps.ts`), and the hour's peak
+ *   of each kept here and written whole, so a heap that climbs across a lead
+ *   names what climbs with it.
  * - **How long each process it starts holds its thread** (AFK-7713), by
  *   caller and command, from `spawn-holds.ts`, into `spawn_readings`.
  * - **How the process before it ended.** A process stopped by SIGTERM
@@ -112,6 +116,8 @@ interface State {
   before: { read: boolean; unclean: UncleanEnd | null };
   /** The store's counts as the last write took them, and what writes that failed took since. */
   sources: { base: StoreSources | null; carry: StoreSources | null };
+  /** Each keep's peak count in `hour`, which every write of the hour carries whole (AFK-12742). */
+  keeps: { hour: string | null; peaks: Record<string, number> };
 }
 
 const g = globalThis as unknown as { __afkServerReadings?: State; __afkServerSampling?: boolean; __afkRepackLogged?: boolean };
@@ -125,6 +131,7 @@ const state = (): State =>
     role: null,
     before: { read: false, unclean: null },
     sources: { base: null, carry: null },
+    keeps: { hour: null, peaks: {} },
   });
 
 /** When this process's readings began: its start, as the hub's server readings count it up. */
@@ -229,6 +236,50 @@ export function takeWrite(role: string, now: Date, extra: Partial<ServerReadingW
   return w;
 }
 
+/**
+ * The keeps a row holds, at most: the largest. It bounds the row's `keeps`,
+ * which every minute's write rewrites whole and a read of a lead's rows takes
+ * hour by hour, to a few KB (a name and a number each, about 50 bytes). A
+ * pinned copy's row held 89 nonzero keeps on 2 Dec 2026 (AFK-12742), so 200
+ * holds every one with room for the board to grow keeps; a keep past the
+ * 200th, the smallest of the hour, is left out of the row.
+ */
+export const MAX_KEEPS = 200;
+
+/**
+ * The keeps the memory group's details name: the hour's largest. The details
+ * travel in every alert word the poll tells the ops manager, so they name
+ * what a reader takes in at a glance, which is the heap spaces and the few
+ * largest keeps; the row's `keeps` holds the rest.
+ */
+const ALERT_KEEPS = 12;
+
+/** The hour's largest keeps on a row, for the memory group's details; null on a row that read none. */
+const alertKeeps = (r: ServerReading) => (r.keeps ? largestKeeps(r.keeps, ALERT_KEEPS) : null);
+
+/** The `most` largest of `peaks`, leaving out what is nothing. */
+export function largestKeeps(peaks: Record<string, number>, most: number = MAX_KEEPS): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(peaks)
+      .filter(([, n]) => n > 0)
+      .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+      .slice(0, most),
+  );
+}
+
+/**
+ * `read` into the hour's peaks, starting them again at a new hour: what each
+ * write of `hour` carries, its largest {@link MAX_KEEPS}. A failed write
+ * loses nothing, since the peaks stay here until the hour turns.
+ */
+export function takeKeeps(hour: string, read: Record<string, number>): Record<string, number> {
+  const k = state().keeps;
+  if (k.hour !== hour) k.peaks = {};
+  k.hour = hour;
+  for (const [name, n] of Object.entries(read)) k.peaks[name] = Math.max(k.peaks[name] ?? 0, n);
+  return largestKeeps(k.peaks);
+}
+
 /** What a write that failed took, back into memory beside whatever came since. */
 function putBack(w: ServerReadingWrite): void {
   const s = state();
@@ -253,7 +304,9 @@ export async function writeServerReadings(now = new Date(), extra: Partial<Serve
   }
   const { processRole } = await import("./stall-log");
   const role = extra.role ?? (await processRole());
-  const w = takeWrite(role, now, extra, await db.storeSources());
+  const { readKeeps } = await import("./heap-keeps");
+  const keeps = takeKeeps(hourOf(now), readKeeps());
+  const w = takeWrite(role, now, { keeps, ...extra }, await db.storeSources());
   if (!w) return;
   try {
     await db.writeServerReading(w);
@@ -457,7 +510,7 @@ const pct = (n: number, of: number | null) => (of ? Math.round((n / of) * 100) :
 const at = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
 
 const MEMORY_RUNBOOK =
-  "afk-hub's container (Deployment afk-hub in the hub's namespace) is OOM-killed at its memory limit, `server.resources` in the installation's hub values (afk-deploy hub/values.yaml). The working set counts every child of the server, git http-backend, pack-objects and the tree archives check pods fetch included, which the server's RSS doesn't: many live git children means a burst of clones, which the route readings' POST /git counts show, or of trees archived for cells' check pods, one a tree on offer however many pods ask (AFK-9651), which GET /api/cells/agent/tree's counts show. A heap near its limit means V8 aborts with `heap out of memory`: the stall lines (`[afk] stall:` with rss= and heap=) and the route readings say what grew. Raise the limit by a `hub` delivery on the user's card, or find what holds the memory.";
+  "afk-hub's container (Deployment afk-hub in the hub's namespace) is OOM-killed at its memory limit, `server.resources` in the installation's hub values (afk-deploy hub/values.yaml). The working set counts every child of the server, git http-backend, pack-objects and the tree archives check pods fetch included, which the server's RSS doesn't: many live git children means a burst of clones, which the route readings' POST /git counts show, or of trees archived for cells' check pods, one a tree on offer however many pods ask (AFK-9651), which GET /api/cells/agent/tree's counts show. A heap near its limit means V8 aborts with `heap out of memory`: the keeps in the details, and `server_readings.keeps` hour by hour across the lead (a keep's count by name; a name ending bytes or size is a size), say which keep grew, beside the stall lines (`[afk] stall:` with rss= and heap=) and the route readings. Raise the limit by a `hub` delivery on the user's card, or find what holds the memory.";
 const LEASE_RUNBOOK =
   "The lease is one row in afk-pg (`server_leases`, src/lib/leader.ts). A standby that can't read it can't take over when the leader goes. A leader that can't renew it for 10 s exits and comes back as a standby. The message names why: a refused or timed-out connection points at afk-pg (its pods, its connections, its disk; read the hub_pg_disk source too), not at the server.";
 const SILENT_RUNBOOK =
@@ -507,6 +560,31 @@ export function gitSlotsReading(slots: SlotsLoad, now: Date, waitMs: number): Al
   };
 }
 
+/** The memory group's details: a row's figures against their limits, its largest keeps, and the runbook. */
+function memoryDetails(r: ServerReading, ws: number | null, heap: number) {
+  return {
+    holder: r.holder,
+    version: r.version,
+    readAt: r.readAt,
+    threshold: MEMORY_ALERT_PCT,
+    workingSet: gb(r.cgBytes),
+    workingSetPeak: gb(r.cgPeak),
+    limit: gb(r.cgMax),
+    workingSetPercent: ws,
+    rss: gb(r.rssBytes),
+    rssPeak: gb(r.rssPeak),
+    heap: gb(r.heapBytes),
+    heapPeak: gb(r.heapPeak),
+    heapLimit: gb(r.heapLimit),
+    heapPercent: heap,
+    gitChildren: r.gitChildren,
+    gitChildrenPeak: r.gitChildrenPeak,
+    // The hour's largest keeps (AFK-12742); the row's `keeps` holds the rest.
+    keeps: alertKeeps(r),
+    runbook: MEMORY_RUNBOOK,
+  };
+}
+
 /**
  * The `hub_server` source's readings, from each role's newest row and the
  * unclean ends found in the last hour. `roles` are those a process should be
@@ -542,25 +620,7 @@ export function hubServerReadings(
           ? `The hub's ${role} at ${ws}% of its memory limit (${gb(r.cgBytes)} of ${gb(r.cgMax)}), heap ${heap}%`
           : `The hub's ${role} heap at ${heap}% of its limit (${gb(r.heapBytes)} of ${gb(r.heapLimit)})`,
       bad: worst >= MEMORY_ALERT_PCT,
-      details: {
-        holder: r.holder,
-        version: r.version,
-        readAt: r.readAt,
-        threshold: MEMORY_ALERT_PCT,
-        workingSet: gb(r.cgBytes),
-        workingSetPeak: gb(r.cgPeak),
-        limit: gb(r.cgMax),
-        workingSetPercent: ws,
-        rss: gb(r.rssBytes),
-        rssPeak: gb(r.rssPeak),
-        heap: gb(r.heapBytes),
-        heapPeak: gb(r.heapPeak),
-        heapLimit: gb(r.heapLimit),
-        heapPercent: heap,
-        gitChildren: r.gitChildren,
-        gitChildrenPeak: r.gitChildrenPeak,
-        runbook: MEMORY_RUNBOOK,
-      },
+      details: memoryDetails(r, ws, heap),
     });
     const failing = r.leaseFailedAt !== null && now.getTime() - Date.parse(r.leaseFailedAt) <= LEASE_FAILING_MS;
     out.push({

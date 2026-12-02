@@ -51,6 +51,8 @@ export interface ServerReadingWrite {
   unclean?: UncleanEnd | null;
   /** The store's work by who sent it since the last write (AFK-4277); absent where no dispatcher hands statements out. */
   sources?: StoreSources | null;
+  /** Each in-process keep's peak count this hour, by name (`heap-keeps.ts`, AFK-12742); absent where none was read. */
+  keeps?: Record<string, number> | null;
 }
 
 /** What the pool's dispatcher counted for each source (`bySource`), beside the pool's size. */
@@ -78,6 +80,8 @@ export interface ServerReading extends ServerReadingWrite {
   unclean: UncleanEnd | null;
   /** The hour's sums; null on a row the release before wrote, which counted none. */
   sources: StoreSources | null;
+  /** The hour's keeps; null on a row written before they were read. */
+  keeps: Record<string, number> | null;
 }
 
 /** A source's count's column. */
@@ -115,6 +119,7 @@ interface Row extends Partial<Record<Counted, number | string | null>> {
   unclean_lease_failed_at: string | null;
   unclean_lease_error: string | null;
   store_pool?: number | string | null;
+  keeps?: Record<string, number> | string | null;
 }
 
 const whole = (n: number | null) => (n === null ? null : Math.round(n));
@@ -125,6 +130,48 @@ const COUNTED = SOURCES.flatMap((s) => [`${s}_sent`, `${s}_waited`, `${s}_wait_m
 /** A write's counts in `COUNTED`'s order, whole; all null where it has none. */
 const countedOf = (s: StoreSources | null): (number | null)[] =>
   SOURCES.flatMap((k) => (s ? [s[k].sent, s[k].waited, s[k].waitMs, s[k].heldMs].map(Math.round) : [null, null, null, null]));
+
+/**
+ * One write of a process's readings into its hour's row. Two writes of one
+ * process's hour fold into one row: the peaks are the hour's, the failures
+ * and the store's counts add (AFK-4277), and the rest is the newer write's.
+ * The keeps are the newer write's too, since the process carries the hour's
+ * peaks itself (AFK-12742).
+ */
+const WRITE_SQL = `INSERT INTO server_readings (hour, holder, role, pod, version, started, read_at, rss_bytes, rss_peak, heap_bytes, heap_peak, heap_limit,
+     cg_bytes, cg_peak, cg_max, git_children, git_children_peak, lease_failures, lease_failed_at, lease_error, stopped_at, stop_code,
+     unclean_holder, unclean_role, unclean_last_at, unclean_cg_bytes, unclean_cg_max, unclean_rss_bytes, unclean_lease_failed_at, unclean_lease_error,
+     store_pool, ${COUNTED.join(", ")}, keeps)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${COUNTED.map(() => "?").join(", ")}, ?::jsonb)
+   ON CONFLICT (hour, holder, role) DO UPDATE SET
+     read_at = GREATEST(server_readings.read_at, excluded.read_at),
+     rss_bytes = excluded.rss_bytes,
+     rss_peak = GREATEST(server_readings.rss_peak, excluded.rss_peak),
+     heap_bytes = excluded.heap_bytes,
+     heap_peak = GREATEST(server_readings.heap_peak, excluded.heap_peak),
+     heap_limit = excluded.heap_limit,
+     cg_bytes = excluded.cg_bytes,
+     cg_peak = GREATEST(server_readings.cg_peak, excluded.cg_peak),
+     cg_max = excluded.cg_max,
+     git_children = excluded.git_children,
+     git_children_peak = GREATEST(server_readings.git_children_peak, excluded.git_children_peak),
+     lease_failures = server_readings.lease_failures + excluded.lease_failures,
+     lease_failed_at = COALESCE(excluded.lease_failed_at, server_readings.lease_failed_at),
+     lease_error = COALESCE(excluded.lease_error, server_readings.lease_error),
+     stopped_at = COALESCE(excluded.stopped_at, server_readings.stopped_at),
+     stop_code = COALESCE(excluded.stop_code, server_readings.stop_code),
+     unclean_holder = COALESCE(server_readings.unclean_holder, excluded.unclean_holder),
+     unclean_role = COALESCE(server_readings.unclean_role, excluded.unclean_role),
+     unclean_last_at = COALESCE(server_readings.unclean_last_at, excluded.unclean_last_at),
+     unclean_cg_bytes = COALESCE(server_readings.unclean_cg_bytes, excluded.unclean_cg_bytes),
+     unclean_cg_max = COALESCE(server_readings.unclean_cg_max, excluded.unclean_cg_max),
+     unclean_rss_bytes = COALESCE(server_readings.unclean_rss_bytes, excluded.unclean_rss_bytes),
+     unclean_lease_failed_at = COALESCE(server_readings.unclean_lease_failed_at, excluded.unclean_lease_failed_at),
+     unclean_lease_error = COALESCE(server_readings.unclean_lease_error, excluded.unclean_lease_error),
+     store_pool = COALESCE(excluded.store_pool, server_readings.store_pool),
+     keeps = COALESCE(excluded.keeps, server_readings.keeps),
+     ${COUNTED.map((c) => `${c} = COALESCE(server_readings.${c} + excluded.${c}, excluded.${c}, server_readings.${c})`).join(",\n       ")}`;
+
 const iso = (t: string | null) => (t ? new Date(t).toISOString() : null);
 const num = (n: number | string | null) => (n === null ? null : Number(n));
 
@@ -136,8 +183,15 @@ const sourcesOf = (r: Row): StoreSources | null => {
   return out;
 };
 
+/** A write's keeps as the statement binds them: JSON text, or null. */
+const keepsParam = (keeps: Record<string, number> | null | undefined) => (keeps ? JSON.stringify(keeps) : null);
+
+/** A row's keeps, which a driver hands back as JSON text or parsed; null on a row written before they were read. */
+const keepsOf = (r: Row): Record<string, number> | null => (typeof r.keeps === "string" ? (JSON.parse(r.keeps) as Record<string, number>) : (r.keeps ?? null));
+
 const toReading = (r: Row): ServerReading => ({
   sources: sourcesOf(r),
+  keeps: keepsOf(r),
   hour: iso(r.hour)!,
   holder: r.holder,
   role: r.role,
@@ -183,44 +237,7 @@ const toReading = (r: Row): ServerReading => ({
  * minute and no screen reads them as they arrive.
  */
 export function makeServerReadings(db: PgDb) {
-  // Two writes of one process's hour fold into one row: the peaks are the
-  // hour's, the failures and the store's counts add (AFK-4277), and the rest
-  // is the newer write's.
-  const write = prepareQuietly(
-    db,
-    `INSERT INTO server_readings (hour, holder, role, pod, version, started, read_at, rss_bytes, rss_peak, heap_bytes, heap_peak, heap_limit,
-       cg_bytes, cg_peak, cg_max, git_children, git_children_peak, lease_failures, lease_failed_at, lease_error, stopped_at, stop_code,
-       unclean_holder, unclean_role, unclean_last_at, unclean_cg_bytes, unclean_cg_max, unclean_rss_bytes, unclean_lease_failed_at, unclean_lease_error,
-       store_pool, ${COUNTED.join(", ")})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${COUNTED.map(() => "?").join(", ")})
-     ON CONFLICT (hour, holder, role) DO UPDATE SET
-       read_at = GREATEST(server_readings.read_at, excluded.read_at),
-       rss_bytes = excluded.rss_bytes,
-       rss_peak = GREATEST(server_readings.rss_peak, excluded.rss_peak),
-       heap_bytes = excluded.heap_bytes,
-       heap_peak = GREATEST(server_readings.heap_peak, excluded.heap_peak),
-       heap_limit = excluded.heap_limit,
-       cg_bytes = excluded.cg_bytes,
-       cg_peak = GREATEST(server_readings.cg_peak, excluded.cg_peak),
-       cg_max = excluded.cg_max,
-       git_children = excluded.git_children,
-       git_children_peak = GREATEST(server_readings.git_children_peak, excluded.git_children_peak),
-       lease_failures = server_readings.lease_failures + excluded.lease_failures,
-       lease_failed_at = COALESCE(excluded.lease_failed_at, server_readings.lease_failed_at),
-       lease_error = COALESCE(excluded.lease_error, server_readings.lease_error),
-       stopped_at = COALESCE(excluded.stopped_at, server_readings.stopped_at),
-       stop_code = COALESCE(excluded.stop_code, server_readings.stop_code),
-       unclean_holder = COALESCE(server_readings.unclean_holder, excluded.unclean_holder),
-       unclean_role = COALESCE(server_readings.unclean_role, excluded.unclean_role),
-       unclean_last_at = COALESCE(server_readings.unclean_last_at, excluded.unclean_last_at),
-       unclean_cg_bytes = COALESCE(server_readings.unclean_cg_bytes, excluded.unclean_cg_bytes),
-       unclean_cg_max = COALESCE(server_readings.unclean_cg_max, excluded.unclean_cg_max),
-       unclean_rss_bytes = COALESCE(server_readings.unclean_rss_bytes, excluded.unclean_rss_bytes),
-       unclean_lease_failed_at = COALESCE(server_readings.unclean_lease_failed_at, excluded.unclean_lease_failed_at),
-       unclean_lease_error = COALESCE(server_readings.unclean_lease_error, excluded.unclean_lease_error),
-       store_pool = COALESCE(excluded.store_pool, server_readings.store_pool),
-       ${COUNTED.map((c) => `${c} = COALESCE(server_readings.${c} + excluded.${c}, excluded.${c}, server_readings.${c})`).join(",\n       ")}`,
-  );
+  const write = prepareQuietly(db, WRITE_SQL);
   // Each role's newest row, and every row naming an unclean end since a time.
   const newest = db.prepare(
     `SELECT DISTINCT ON (role) * FROM server_readings WHERE read_at >= ? ORDER BY role, read_at DESC, holder`,
@@ -264,6 +281,7 @@ export function makeServerReadings(db: PgDb) {
         u?.holder ?? null, u?.role ?? null, u?.lastAt ?? null, whole(u?.cgBytes ?? null), whole(u?.cgMax ?? null), whole(u?.rssBytes ?? null),
         u?.leaseFailedAt ?? null, u?.leaseError ?? null,
         w.sources?.pool ?? null, ...countedOf(w.sources ?? null),
+        keepsParam(w.keeps),
       );
     },
 

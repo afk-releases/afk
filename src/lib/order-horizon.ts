@@ -448,7 +448,8 @@ export function cellSchedules(
   // call the suite counts skips the memo, so there it is kept per reading
   // below, as a cold request's first product keeps it for the rest (AFK-3082).
   if (orders.shared && !inCountedCall()) {
-    return remember(`cell schedules ${orders.shared} ${key}`, () => scheduleCells(orders, now, tried), { bucketMs: ORDERS_KEEP_MS });
+    // Its size for the memo's reading (AFK-12742): the todos it schedules.
+    return remember(`cell schedules ${orders.shared} ${key}`, () => scheduleCells(orders, now, tried), { bucketMs: ORDERS_KEEP_MS, sizeOf: () => orders.todos.size });
   }
   let byOrders = memo.get(orders);
   if (!byOrders) memo.set(orders, (byOrders = new Map()));

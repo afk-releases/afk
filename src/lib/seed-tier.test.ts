@@ -544,9 +544,10 @@ describe("afk's stand-in at afk's size (AFK-1672)", () => {
     const copies = released.map(commitAt);
     expect(released.map((v) => execFileSync("git", ["show", `${v}:afk.commit`], { cwd: deploy, encoding: "utf8" }).trim())).toEqual(copies);
     const ofGhcr = await store.listDeliveries(afk.id, { target: "ghcr" });
-    expect(ofGhcr.map((d) => [d.version, d.state])).toEqual([[released[0], "refused"], [released[1], "delivered"]]);
-    expect(ofGhcr[0].judgement).toMatch(/^a registry takes nothing back, so ghcr copies only versions after the last it copied/);
-    expect(ofGhcr[1].pins.afk).toBe(copies[1]);
+    expect(ofGhcr.map((d) => [d.version, d.state])).toEqual([[released[2], "evaluated"], [released[0], "refused"], [released[1], "delivered"]]);
+    expect(ofGhcr[0].evidence.map((e) => [e.key, e.met])).toEqual([["watched", true], ["published", false]]);
+    expect(ofGhcr[1].judgement).toMatch(/^a registry takes nothing back, so ghcr copies only versions after the last it copied/);
+    expect(ofGhcr[2].pins.afk).toBe(copies[1]);
     // The hub ran the third release five hours ago, past the policy's two-hour watch, with its probe within the register.
     const ofHub = await store.listDeliveries(afk.id, { target: "hub" });
     expect(ofHub.map((d) => [d.version, d.state])).toEqual([[released[2], "delivered"], [released[1], "delivered"]]);

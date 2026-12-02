@@ -2545,6 +2545,21 @@ let standInDesign = "";
     tallies.push({ productId: platformStandIn.id, target: "hub", url: "https://stand-in-hub.invalid/api/health", hour, version: released[2], status: "200", requests: 60, errors: 0, histogram, bytes: 0, bytesMax: 0 });
   }
   await store.addPlaceTallies(tallies);
+  // ghcr's evaluation of the third release, waiting on its gates as judgeChain records them: watched met, published not yet.
+  await store.recordEvaluation({
+    productId: platformStandIn.id,
+    target: "ghcr",
+    version: released[2],
+    changes: [{ adapter: "image" as const, what: `afk-releases/afk/hub:${copies[2].slice(0, 12)}`, where: "ghcr.io", from: null, to: digestOf(`hub ${copies[2]}`).slice(0, 19) }],
+    changeText: `[image] afk-releases/afk/hub:${copies[2].slice(0, 12)} in ghcr.io: + ${digestOf(`hub ${copies[2]}`).slice(0, 19)}`,
+    pins: { afk: copies[2], public: "" },
+    sessionId: null,
+    job: "ops_manager",
+    evidence: [
+      { key: "watched", label: `watched: hub stayed within the register's Q1 800 ms p95, Q2 2 s p95 and Q5 1% of a route's requests for the watch after ${released[2].slice(0, 7)}: 1 route read`, met: true, overridable: true },
+      { key: "published", label: `published: public-repo hasn't published afk ${copies[2].slice(0, 7)} yet`, met: false, overridable: true },
+    ],
+  });
   const { bareRepoPath: dBare, prepareBare: dPrepare } = await import("../src/lib/git-remote");
   const slug = (await store.getProduct(platformStandIn.id))!.slug;
   await dPrepare(dBare(slug, "afk"), aPath);

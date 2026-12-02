@@ -249,4 +249,17 @@ describe("a blip crossing the register's targets in staging's soak soaks the can
     await db.recordDeliveryOverride({ productId: w.product.id, target: "hub", version: candidate, gate: "soak:proof", reason: "a known proof fault", by: null });
     expect(await stagingHold(w.product, await w.step(), notRefused)).toMatchObject({ free: false });
   });
+
+  it("frees staging on a crash a load run reported, which its soak:crashes line never forgets, until an override of that line stands (AFK-12789)", async () => {
+    const w = await hub();
+    const b = await w.build(w.afk0);
+    const { sha: candidate } = await w.landDeploy({ "afk.commit": `${w.afk0}\n`, "stg-hub/values.yaml": "release: b" });
+    await db.prepareReleaseBuild(b.id, { deployCommit: candidate, deliveryId: null });
+    await w.delivered("stg-hub", candidate, new Date(Date.now() - 2 * H));
+    const e = (await db.claimSoakEvent({ productId: w.product.id, target: "stg-hub", version: candidate, kind: "load", round: 1 }))!;
+    await db.endSoakEvent(e.id, { state: "passed", load: 1, memoryMib: 400, crashes: 1, stalls: 0 });
+    expect(await stagingHold(w.product, await w.step(), notRefused)).toMatchObject({ free: true, why: `stg-hub's soak of ${candidate.slice(0, 7)} can't meet its soak:crashes line: crashes: 1 on stg-hub` });
+    await db.recordDeliveryOverride({ productId: w.product.id, target: "hub", version: candidate, gate: "soak:crashes", reason: "a known crash", by: null });
+    expect(await stagingHold(w.product, await w.step(), notRefused)).toMatchObject({ free: false });
+  });
 });

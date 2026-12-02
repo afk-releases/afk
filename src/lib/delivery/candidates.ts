@@ -26,7 +26,9 @@ import { utcWords } from "../moment-words";
  *
  * - **Staging is free** while nothing has been delivered to it, or its
  *   newest delivered version was taken by the step after it, or its rounds
- *   refused it, or its own release proof of it failed (AFK-10322), or its
+ *   refused it, or its own release proof of it failed (AFK-10322), or a
+ *   reading of its soak can no longer be met, memory rising past its window
+ *   or any crash or stall (AFK-12789), or its
  *   soak crossed the register's targets (AFK-11798), or the step after it
  *   holds a `check` gate whose whole run at the candidate's commit went red
  *   (AFK-11878). Only then is a landing's proposal for the staging target due
@@ -77,7 +79,9 @@ export type RefusedOnStaging = (product: Product, step: Pick<StagingStep, "chain
  * runs, and nothing was delivered there, or its newest delivered version
  * reached the step after it, or a commit descended from it did (AFK-6590),
  * or its rounds refused it, or the place's own release proof of it failed
- * (AFK-10322), or its soak crossed the register's targets past the re-soaks
+ * (AFK-10322), or a reading of its soak can no longer be met, memory rising
+ * past its window or any crash or stall (AFK-12789), or its soak crossed the
+ * register's targets past the re-soaks
  * its `soak:` line allows (`soakTargetsCrossed`, AFK-11798, AFK-12235): a
  * verdict on the candidate, as a refusing round is, which the
  * soak's line keeps off the next step, so a newer build may replace it. A
@@ -124,7 +128,7 @@ async function verdictOn(product: Product, step: Pick<StagingStep, "chain" | "st
   // A fence's candidate rendered under a chart its hub no longer names never goes on (AFK-11285), so a newer render may replace it.
   const stale = await staleRender(product, step.staging, candidate);
   if (stale) return { free: stale, soak: null };
-  // A failed proof or a crossing of the targets past its re-soaks, unless a person's override of its line lets the candidate on (AFK-10322, AFK-11798, AFK-12235).
+  // A failed proof, a reading that can no longer be met or a crossing of the targets past its re-soaks, unless a person's override of its line lets the candidate on (AFK-10322, AFK-12789, AFK-11798, AFK-12235).
   const soaked = await soakFree({ product, step, candidate, at: new Date() }, await storeStagingTargetsWorld());
   if (soaked.free) return soaked;
   return { free: await redCheck(product, step, candidate), soak: soaked.soak };

@@ -8,6 +8,7 @@ import { TARGETS } from "../route-judge";
 import type { PlaceProbeRow } from "../store/place-readings";
 import { soakEvidence, type SoakWorld } from "./soak";
 import type { Resoak } from "../store/resoaks";
+import type { SoakEvent } from "../store/soak-events";
 import { resoakDue, soakFree, soakTargetsCrossed, type StagingTargetsStep, type StagingTargetsWorld } from "./staging-targets";
 
 /**
@@ -48,7 +49,7 @@ const step: StagingTargetsStep = {
 };
 const candidate = { version: "18f91fcf0000", finishedAt: new Date(DELIVERED).toISOString() };
 
-function makeWorld(o: { readings?: RouteReading[] | null; line?: SoakLine | null; overrides?: Pick<DeliveryOverride, "gate">[]; probes?: Pick<PlaceProbeRow, "target" | "failures">[]; signed?: boolean; resoaks?: Resoak[] } = {}): StagingTargetsWorld & SoakWorld {
+function makeWorld(o: { readings?: RouteReading[] | null; line?: SoakLine | null; overrides?: Pick<DeliveryOverride, "gate">[]; probes?: Pick<PlaceProbeRow, "target" | "failures">[]; signed?: boolean; resoaks?: Resoak[]; events?: SoakEvent[] } = {}): StagingTargetsWorld & SoakWorld {
   const readings = o.readings === undefined ? hours(Date.parse("2026-11-29T15:00:00.000Z")) : o.readings;
   return {
     soakLine: async () => (o.line === undefined ? LINE : o.line),
@@ -57,7 +58,7 @@ function makeWorld(o: { readings?: RouteReading[] | null; line?: SoakLine | null
     probes: async () => (o.probes ?? []).map((p) => ({ url: URL, status: p.failures ? "503" : "200", ms: 5, at: new Date().toISOString(), failingSince: null, ...p })),
     overrides: async () => (o.overrides ?? []).map((x, i) => ({ id: `o${i}`, productId: "p1", target: "hub", version: candidate.version, reason: "seen", by: null, createdAt: new Date().toISOString(), ...x })),
     rounds: async () => null,
-    events: async () => [],
+    events: async () => o.events ?? [],
     loadMissing: async () => null,
     restartRefusal: async () => null,
     resoaks: async () => o.resoaks ?? [],
@@ -154,5 +155,91 @@ describe("a crossed soak soaked again once before it frees staging (AFK-12235)",
     expect(await resoakDue({ product, step, candidate, at: inside }, once({ readings: slow }))).toBeNull();
     expect(await soakTargetsCrossed({ product, step, candidate, at: new Date(BLIP + H) }, makeWorld({ readings: slow }))).toMatch(/crossed the register's targets/);
     expect(await resoakDue({ product, step, candidate, at: new Date(BLIP + H) }, once({ readings: slow }))).toMatchObject({ startedAt: new Date(BLIP + H).toISOString() });
+  });
+});
+
+/**
+ * A reading the candidate's load runs report that can no longer be met frees
+ * staging (AFK-12789), as 04721c0's memory did on stg-hub on 1 Dec 2026: 636
+ * MiB at its warm run to 804 MiB two hours on, and still climbing a day later
+ * under a verdict its window had fixed.
+ */
+describe("a staging candidate's soak reading that can no longer be met (AFK-12789)", () => {
+  const M = 60_000;
+  /** 04721c0's load runs, each as minutes after its delivery and MiB: the warm run the second, at 50, and its window to 170. */
+  const RISING = "30:600,50:636,73:680,95:720,117:760,139:790,161:804";
+  const STEADY = "30:600,50:636,73:640,95:650,117:655,139:660,161:662";
+  const load = (i: number, min: number, over: Partial<SoakEvent> = {}): SoakEvent => ({
+    id: `l${i}`,
+    productId: "p1",
+    target: "stg-hub",
+    version: candidate.version,
+    kind: "load",
+    round: i,
+    state: "passed",
+    load: 2,
+    memoryMib: 500,
+    crashes: 0,
+    stalls: 0,
+    proof: null,
+    toolCallId: null,
+    error: null,
+    startedAt: new Date(DELIVERED + min * M).toISOString(),
+    endedAt: new Date(DELIVERED + (min + 5) * M).toISOString(),
+    ...over,
+  });
+  const series = (text: string): SoakEvent[] =>
+    text.split(",").map((pair, i) => {
+      const [min, mib] = pair.split(":").map(Number);
+      return load(i + 1, min, { memoryMib: mib });
+    });
+  const restart = (min: number): SoakEvent => ({ ...load(99, min), id: "r1", kind: "restart", load: null, memoryMib: null, crashes: null, stalls: null });
+  /** Past the window, with the place's readings within the register's targets, so only the readings line can free staging. */
+  const past = new Date(DELIVERED + 4 * H);
+  const read = (events: SoakEvent[], o: Parameters<typeof makeWorld>[0] = {}, when = past) => soakFree({ product, step, candidate, at: when }, makeWorld({ readings: hours(when.getTime(), BLIP, 0), events, ...o }));
+  const memoryWhy = "stg-hub's soak of 18f91fc can't meet its soak:memory line: memory: rising on stg-hub, 636 MiB to 804 MiB over 6 runs in the 2h from its warm run, more than 25% over the warm run's";
+
+  it("frees staging once memory reads rising and its window has ended, unless an override of soak:memory stands on the next step", async () => {
+    expect(await read(series(RISING))).toEqual({ free: memoryWhy, soak: null });
+    expect((await read(series(RISING), { overrides: [{ gate: "soak:memory" }] })).free).toBeNull();
+    expect((await read(series(RISING), { overrides: [{ gate: "soak:proof" }] })).free).toBe(memoryWhy);
+  });
+
+  it("holds staging while memory's window lasts, while it reads steady, or while a run inside the window still runs", async () => {
+    expect((await read(series(RISING), {}, new Date(DELIVERED + 165 * M))).free).toBeNull();
+    expect((await read(series(STEADY))).free).toBeNull();
+    expect((await read([...series(RISING), load(8, 165, { state: "running", memoryMib: null })])).free).toBeNull();
+  });
+
+  it("holds staging while a restart the line names is owed, since a carried one starts memory's window again", async () => {
+    const events = [restart(10), ...series(RISING)];
+    const restarts = (count: number): SoakLine => ({ ...LINE, restarts: { count, tool: "restart-stg" } });
+    expect((await read(events, { line: restarts(2) })).free).toBeNull();
+    expect((await read(events, { line: restarts(1) })).free).toBe(memoryWhy);
+  });
+
+  it("holds staging where a run printed no memory, or no soak: line holds the candidate", async () => {
+    const lacking = series(RISING).map((e, i) => (i === 3 ? { ...e, memoryMib: null } : e));
+    expect((await read(lacking)).free).toBeNull();
+    expect((await read(series(RISING), { line: null })).free).toBeNull();
+    const noGate = { ...step, chain: { spec: { artefact: "hub", steps: [{ target: "stg-hub", gates: [] }, { target: "hub", gates: [{ gate: "journeys-replayed" as const }] }] } } };
+    expect((await soakFree({ product, step: noGate, candidate, at: past }, makeWorld({ readings: hours(past.getTime(), BLIP, 0), events: series(RISING) }))).free).toBeNull();
+  });
+
+  it("frees staging at any crash or stall, whatever the window, unless an override of that line stands", async () => {
+    const inside = new Date(DELIVERED + 100 * M);
+    const crashed = series(STEADY).map((e, i) => (i === 2 ? { ...e, crashes: 1 } : e));
+    expect((await read(crashed, {}, inside)).free).toBe("stg-hub's soak of 18f91fc can't meet its soak:crashes line: crashes: 1 on stg-hub");
+    expect((await read(crashed, { overrides: [{ gate: "soak:crashes" }] }, inside)).free).toBeNull();
+    const stalled = series(STEADY).map((e, i) => (i === 4 ? { ...e, stalls: 3 } : e));
+    expect((await read(stalled, {}, inside)).free).toBe("stg-hub's soak of 18f91fc can't meet its soak:stalls line: stalls: 3 on stg-hub");
+    expect((await read(stalled, { overrides: [{ gate: "soak:stalls" }] }, inside)).free).toBeNull();
+  });
+
+  it("reads each line once its window has ended exactly as the soak's own lines do", async () => {
+    const place = { name: "stg-hub", spec: { place: { installation: "Acme's staging", rung: "staging", group: "acme" } } } as unknown as DeliveryTarget;
+    const events = series(RISING);
+    const lines = await soakEvidence({ product, line: LINE, place, version: candidate.version, since: new Date(DELIVERED), probeUrls: [URL], at: past }, makeWorld({ readings: hours(past.getTime(), BLIP, 0), events }));
+    expect(lines.find((e) => e.key === "soak:memory")).toMatchObject({ met: false, label: memoryWhy.replace(/^.*line: /, "") });
   });
 });

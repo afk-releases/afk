@@ -30,7 +30,9 @@ import { utcWords } from "../moment-words";
  *   each counted once the place answered again, where named;
  * - `soak:targets`, `soak:probes`, `soak:memory`, `soak:crashes` and
  *   `soak:stalls`: the readings, always read, and a missing one holds;
- *   memory against the candidate's own warm run ({@link memoryItem});
+ *   memory against the candidate's own warm run ({@link memoryItem}). One
+ *   that can no longer be met, memory rising past its window or any crash
+ *   or stall, frees staging for a newer build (`stagingHold`, AFK-12789);
  * - `soak:proof`: the place's own release proof of the candidate, where a
  *   load run reported one (AFK-5519, {@link proofItem}). A failed one also
  *   frees staging for a newer build (`stagingHold`, AFK-10322).
@@ -239,28 +241,8 @@ export async function soakEvidence(q: SoakInput, world: SoakWorld): Promise<Evid
   }
   out.push(targetsItem(where, verdict));
   out.push(await probesItem(q, verdict, world));
-  const reported = (k: "memoryMib" | "crashes" | "stalls", word: string): { runs: SoakEvent[]; missing: string | null } => {
-    if (loadWhy) return { runs: [], missing: `${word}: ${loadWhy}, so nothing reports it` };
-    if (passedLoads.length === 0) return { runs: [], missing: `${word}: no load run on ${where} has reported it yet` };
-    const lacking = passedLoads.find((e) => e[k] === null);
-    if (lacking) return { runs: [], missing: `${word}: the load run after round ${lacking.round} printed no \`afk-soak: ${word === "memory" ? "memory" : word}\` line, so it is missing` };
-    return { runs: passedLoads, missing: null };
-  };
-  const mem = reported("memoryMib", "memory");
-  out.push(mem.missing ? item("soak:memory", mem.missing, false) : memoryItem(mem.runs, events, line.floorMs, where));
-  for (const [k, word] of [
-    ["crashes", "crashes"],
-    ["stalls", "stalls"],
-  ] as const) {
-    const r = reported(k, word);
-    if (r.missing) {
-      out.push(item(`soak:${k}`, r.missing, false));
-      continue;
-    }
-    const n = r.runs.reduce((s, e) => s + (e[k] ?? 0), 0);
-    const said = r.runs.filter((e) => (e[k] ?? 0) > 0).map((e) => `after round ${e.round}: ${e[k]}`);
-    out.push(item(`soak:${k}`, n === 0 ? `${word}: none on ${where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}` : `${word}: ${n} on ${where}`, n === 0, said));
-  }
+  const restartsOwed = !!line.restarts && events.filter((e) => e.kind === "restart" && e.state === "passed").length < line.restarts.count;
+  out.push(...readingLines({ events, floorMs: line.floorMs, where, loadWhy, restartsOwed, at }).map((l) => l.item));
   out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(q, passedLoads, world)));
   return out;
 }
@@ -409,15 +391,21 @@ export function proofItem(passedLoads: SoakEvent[], where: string): EvidenceItem
  * Memory, judged against the candidate's own warm-up (AFK-9106): from the
  * warm run after its delivery or its last carried restart, over a window as
  * long as the soak's floor, the newest run in it against the warm one. The
- * window ends, so the verdict stands however long the candidate then waits:
- * a slow creep every release shows past the floor holds nothing.
+ * window ends, so a slow creep every release shows past the floor holds
+ * nothing, and a rise inside it holds the line for good, which frees staging
+ * once the window has ended (`readingLines`, AFK-12789).
  */
 export function memoryItem(runs: SoakEvent[], events: SoakEvent[], floorMs: number, where: string): EvidenceItem {
+  return memoryRead(runs, events, floorMs, where).item;
+}
+
+/** Memory's line, and where its window starts: the warm run's start, or null while it warms up. */
+function memoryRead(runs: SoakEvent[], events: SoakEvent[], floorMs: number, where: string): { item: EvidenceItem; from: number | null } {
   const restart = events.filter((e) => e.kind === "restart" && e.state === "passed").sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)).at(-1);
   const after = restart ? runs.filter((e) => Date.parse(e.startedAt) > Date.parse(restart.startedAt)) : runs;
   if (after.length < WARM_RUN) {
     const need = WARM_RUN - after.length;
-    return item("soak:memory", `memory: warming up on ${where}: the first run after its ${restart ? "last restart" : "delivery"} reads a cold server, ${need} run${need === 1 ? "" : "s"} to go`, false);
+    return { item: item("soak:memory", `memory: warming up on ${where}: the first run after its ${restart ? "last restart" : "delivery"} reads a cold server, ${need} run${need === 1 ? "" : "s"} to go`, false), from: null };
   }
   const warm = after[WARM_RUN - 1];
   const from = Date.parse(warm.startedAt);
@@ -426,11 +414,73 @@ export function memoryItem(runs: SoakEvent[], events: SoakEvent[], floorMs: numb
   const last = inWindow.at(-1)!.memoryMib!;
   const steady = last <= base * (1 + MEMORY_RISE);
   const runsWord = `over ${inWindow.length} run${inWindow.length === 1 ? "" : "s"} in the ${span(floorMs)} from its warm run`;
-  return item(
-    "soak:memory",
-    steady ? `memory: steady on ${where}, ${base} MiB to ${last} MiB ${runsWord}` : `memory: rising on ${where}, ${base} MiB to ${last} MiB ${runsWord}, more than ${MEMORY_RISE * 100}% over the warm run's`,
-    steady,
-  );
+  const label = steady ? `memory: steady on ${where}, ${base} MiB to ${last} MiB ${runsWord}` : `memory: rising on ${where}, ${base} MiB to ${last} MiB ${runsWord}, more than ${MEMORY_RISE * 100}% over the warm run's`;
+  return { item: item("soak:memory", label, steady), from };
+}
+
+/** A reading's line, and whether its unmet verdict is final: no later run, restart or wait can meet it (AFK-12789). */
+export interface ReadingLine {
+  item: EvidenceItem;
+  final: boolean;
+}
+
+export interface ReadingsInput {
+  /** The candidate's soak events on the place, oldest first. */
+  events: SoakEvent[];
+  floorMs: number;
+  where: string;
+  /** Why no load runs on the place, where none can; null otherwise. */
+  loadWhy: string | null;
+  /** Whether a restart the line names is still owed: fewer carried than its count, so memory's window may yet start again. */
+  restartsOwed: boolean;
+  at: Date;
+}
+
+/**
+ * The readings a load run reports, `soak:memory`, `soak:crashes` and
+ * `soak:stalls`, each as its line, and whether its unmet verdict is final:
+ * the one decider of the soak's lines and staging's hold (`soakFree` in
+ * `staging-targets.ts`, AFK-12789). A missing report holds and is never
+ * final. Memory is final once it reads rising and its window has ended: past
+ * the floor from its warm run, no load started inside it still running, and
+ * no restart owed, since a carried one starts the window again. Crashes and
+ * stalls are summed over every run, so any is final.
+ */
+export function readingLines(q: ReadingsInput): ReadingLine[] {
+  const passedLoads = q.events.filter((e) => e.kind === "load" && e.state === "passed");
+  const mem = reported(q, passedLoads, "memoryMib", "memory");
+  const out: ReadingLine[] = [mem.missing ? { item: item("soak:memory", mem.missing, false), final: false } : memoryLine(q, mem.runs)];
+  for (const [k, word] of [
+    ["crashes", "crashes"],
+    ["stalls", "stalls"],
+  ] as const) {
+    const r = reported(q, passedLoads, k, word);
+    if (r.missing) {
+      out.push({ item: item(`soak:${k}`, r.missing, false), final: false });
+      continue;
+    }
+    const n = r.runs.reduce((s, e) => s + (e[k] ?? 0), 0);
+    const said = r.runs.filter((e) => (e[k] ?? 0) > 0).map((e) => `after round ${e.round}: ${e[k]}`);
+    out.push({ item: item(`soak:${k}`, n === 0 ? `${word}: none on ${q.where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}` : `${word}: ${n} on ${q.where}`, n === 0, said), final: n > 0 });
+  }
+  return out;
+}
+
+/** The passed load runs that reported a reading, or why it is missing: no load runs there, none has reported yet, or a run printed no line for it. */
+function reported(q: Pick<ReadingsInput, "loadWhy" | "where">, passedLoads: SoakEvent[], k: "memoryMib" | "crashes" | "stalls", word: string): { runs: SoakEvent[]; missing: string | null } {
+  if (q.loadWhy) return { runs: [], missing: `${word}: ${q.loadWhy}, so nothing reports it` };
+  if (passedLoads.length === 0) return { runs: [], missing: `${word}: no load run on ${q.where} has reported it yet` };
+  const lacking = passedLoads.find((e) => e[k] === null);
+  if (lacking) return { runs: [], missing: `${word}: the load run after round ${lacking.round} printed no \`afk-soak: ${word}\` line, so it is missing` };
+  return { runs: passedLoads, missing: null };
+}
+
+/** Memory's line over runs that all reported it, final once it reads rising and its window has ended. */
+function memoryLine(q: ReadingsInput, runs: SoakEvent[]): ReadingLine {
+  const { item: memory, from } = memoryRead(runs, q.events, q.floorMs, q.where);
+  if (memory.met || from === null) return { item: memory, final: false };
+  const inside = (e: SoakEvent) => e.kind === "load" && e.state === "running" && Date.parse(e.startedAt) - from <= q.floorMs;
+  return { item: memory, final: q.at.getTime() - from > q.floorMs && !q.events.some(inside) && !q.restartsOwed };
 }
 
 /** How many times afk soaks a crossed candidate again (AFK-12235): the line's `again`, once where it doesn't say. */

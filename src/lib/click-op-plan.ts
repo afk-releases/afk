@@ -1,7 +1,8 @@
 import { afkOrigin } from "./afk-url";
 import { awsEnv, deviceProvidersHere, ownHostRefusal, providerFor, runHostsOf, type DeviceCodeProvider } from "./click-op-device";
 import { allowedOrigins, driverHosts, hostName, inspectRules, kindOf, platformNamed, platformsHere, STAND_IN_PATH, standInRunOrigin, type ClickOpPlatform } from "./click-op-platforms";
-import type { ClickOp, Todo } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import type { ClickOp } from "./domain/click-ops";
 import type { EgressEntry } from "./cells/types";
 import { afkOwnHosts } from "./guardrails/research-fetch";
 

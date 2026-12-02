@@ -80,6 +80,7 @@
   "src/lib/domain/activity.ts": "the board's activity types and wait words: a slice of the domain model, which domain.ts re-exported before AFK-5229; shared types and label tables that decide nothing",
   "src/lib/domain/cards.ts": "the stored card's types and its Accept and Decline labels",
   "src/lib/domain/chrome-status.ts": "the status chrome's types and labels: a slice of the domain model, which domain.ts re-exported before AFK-5229; shared types and label tables that decide nothing",
+  "src/lib/domain/click-ops.ts": "Click ops' types and value lists named once (sign-ins, approvers, run states, Settings writes), moved out of domain/todos.ts (AFK-12440), with signInTaken, a membership test on one list; click-op-screen.ts reads only CLICK_OP_LIVE_STATES from it at runtime, and the rest of its importers take types; it imports only types and decides nothing",
   "src/lib/domain/clients.ts": "client, account and ref-prefix types: a slice of the domain model, which domain.ts re-exported before AFK-5229; shared types and label tables that decide nothing",
   "src/lib/domain/credentials.ts": "the session jobs named once, as a list a credential can reach: which of them may call a declared tool is each step's jobs, judged in tool-callers.ts (AFK-9861)",
   "src/lib/domain/delivery-chains.ts": "delivery chains' and approver groups' types and label tables: a slice of the domain model, which domain.ts re-exported before AFK-5229; shared types and label tables that decide nothing",

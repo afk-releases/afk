@@ -1,4 +1,4 @@
-import type { ClickOpAws } from "./domain/todos";
+import type { ClickOpAws } from "./domain/click-ops";
 
 /**
  * A click op's run that signs itself in by device code (AFK-10223, part 6

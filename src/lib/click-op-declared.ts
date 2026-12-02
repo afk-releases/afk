@@ -3,7 +3,8 @@ import { kindOf, platformNamed, platformsHere, standInOriginHere, type ClickOpPl
 import { boardOrigin, driverPlan, type PlanWorld } from "./click-op-plan";
 import type { DeclaredPlatform, PaneReach, PlatformSpec } from "./domain/click-op-platforms";
 import { declaredPlatformsOn } from "./click-ops-switch";
-import type { ClickOp, Todo } from "./domain/todos";
+import type { Todo } from "./domain/todos";
+import type { ClickOp } from "./domain/click-ops";
 import { isClickOp } from "./click-op";
 import { declaredPlatformsFor } from "./store/bound/click-op-platforms";
 import { getProduct } from "./store/bound/products";

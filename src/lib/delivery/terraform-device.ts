@@ -1,6 +1,7 @@
 import type { ChangeItem } from "../domain/declared-tools";
 import type { TerraformJobTargetSpec } from "../domain/releases";
-import { BY_PLATFORM, type AskStep, type ClickOpRun, type StoredClickOp, type Todo } from "../domain/todos";
+import { BY_PLATFORM, type AskStep, type Todo } from "../domain/todos";
+import type { ClickOpRun, StoredClickOp } from "../domain/click-ops";
 import { runPlan, type RunPlan } from "../click-op-plan";
 import { bareRepoPath } from "../git-remote";
 import { NeverRan, type DeliveryContext, type Evaluation } from "./types";

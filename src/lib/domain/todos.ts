@@ -7,8 +7,6 @@ import type { ClickOp } from "./click-ops";
 import type { AskKeyPaste, CredentialScope } from "./credentials";
 import type { Actor, ReviewerRole, RoleJob, RoleScope } from "./jobs";
 
-export * from "./click-ops";
-
 /**
  * How a closed todo ended: delivered, or decided against. Recorded because a
  * bare "closed" reads as delivered to whoever finds it later, and the todo

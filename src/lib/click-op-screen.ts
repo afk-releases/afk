@@ -4,7 +4,7 @@
  * taking in the driver's world.
  */
 import type { Actor } from "./domain/jobs";
-import { CLICK_OP_LIVE_STATES, type ClickOpRun } from "./domain/todos";
+import { CLICK_OP_LIVE_STATES, type ClickOpRun } from "./domain/click-ops";
 import { clickOpRunOfSession } from "./store/bound/click-op-runs";
 
 /** Why a driver's run refuses this person its screen, or null where they are its approver: a run with no approver id refuses everyone. */

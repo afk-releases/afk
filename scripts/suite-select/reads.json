@@ -882,9 +882,11 @@
   "src/lib/delivery/promote.test.ts",
   "src/lib/delivery/proof-spend.test.ts",
   "src/lib/delivery/publish.test.ts",
+  "src/lib/delivery/published-gate.global.test.ts",
   "src/lib/delivery/raised-requests.test.ts",
   "src/lib/delivery/range-review.test.ts",
   "src/lib/delivery/record-reads.test.ts",
+  "src/lib/delivery/registry-copy.test.ts",
   "src/lib/delivery/release-check-run.global.test.ts",
   "src/lib/delivery/release-check-run.test.ts",
   "src/lib/delivery/release-check-search.global.test.ts",
@@ -2949,9 +2951,11 @@
   "src/lib/delivery/promote.test.ts",
   "src/lib/delivery/proof-spend.test.ts",
   "src/lib/delivery/publish.test.ts",
+  "src/lib/delivery/published-gate.global.test.ts",
   "src/lib/delivery/raised-requests.test.ts",
   "src/lib/delivery/range-review.test.ts",
   "src/lib/delivery/record-reads.test.ts",
+  "src/lib/delivery/registry-copy.test.ts",
   "src/lib/delivery/release-check-run.global.test.ts",
   "src/lib/delivery/release-check-run.test.ts",
   "src/lib/delivery/release-check-search.global.test.ts",
@@ -4091,6 +4095,7 @@
    "src/lib/cli-secret-files.test.ts",
    "src/lib/click-op-spec.test.ts",
    "src/lib/click-ops-briefing.test.ts",
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
    "src/lib/mcp-mend.test.ts",
@@ -8767,6 +8772,9 @@
   "scripts/provider-probe.mjs": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
+  "scripts/registry-copy.mts": [
+   "src/lib/delivery/registry-copy.test.ts"
+  ],
   "scripts/rehearse-load.mts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
@@ -8977,6 +8985,9 @@
   ],
   "SECURITY.md": [
    "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "seed/registry-copy.mjs": [
+   "src/lib/delivery/registry-copy.test.ts"
   ],
   "seed/release-copy.mjs": [
    "src/lib/delivery/release-copy.test.ts"
@@ -13184,6 +13195,7 @@
    "src/lib/a11y-check.browser.test.ts"
   ],
   "src/lib/ca-fetch.ts": [
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts"
   ],
   "src/lib/cells/__snapshots__/agent-gap.test.ts.snap": [
@@ -13886,6 +13898,9 @@
   "src/lib/delivery/__snapshots__/publish.test.ts.snap": [
    "src/lib/delivery/publish.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/published-gate.global.test.ts.snap": [
+   "src/lib/delivery/published-gate.global.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/raised-requests.test.ts.snap": [
    "src/lib/delivery/raised-requests.test.ts"
   ],
@@ -13894,6 +13909,9 @@
   ],
   "src/lib/delivery/__snapshots__/record-reads.test.ts.snap": [
    "src/lib/delivery/record-reads.test.ts"
+  ],
+  "src/lib/delivery/__snapshots__/registry-copy.test.ts.snap": [
+   "src/lib/delivery/registry-copy.test.ts"
   ],
   "src/lib/delivery/__snapshots__/release-check-run.global.test.ts.snap": [
    "src/lib/delivery/release-check-run.global.test.ts"
@@ -14010,15 +14028,27 @@
    "src/lib/proposed-deliveries.test.ts"
   ],
   "src/lib/delivery/package.json": [
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts"
   ],
+  "src/lib/delivery/registry-client.ts": [
+   "src/lib/delivery/registry-copy.test.ts"
+  ],
+  "src/lib/delivery/registry-look.ts": [
+   "src/lib/delivery/registry-copy.test.ts"
+  ],
+  "src/lib/delivery/registry-push.ts": [
+   "src/lib/delivery/registry-copy.test.ts"
+  ],
   "src/lib/delivery/spec-child.ts": [
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts"
   ],
   "src/lib/delivery/terraform-executor.ts": [
    "src/lib/delivery/throwaway.test.ts"
   ],
   "src/lib/delivery/zot-copy.ts": [
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts"
   ],
   "src/lib/design-origin.ts": [
@@ -14559,6 +14589,7 @@
   "src/lib/package.json": [
    "scripts/move-archive.test.ts",
    "src/lib/a11y-check.browser.test.ts",
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/kiro-fence-crash.test.ts"
   ],
@@ -15354,6 +15385,7 @@
    "src/lib/delivery/raised-requests.test.ts",
    "src/lib/delivery/range-review.test.ts",
    "src/lib/delivery/record-reads.test.ts",
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-check-run.global.test.ts",
    "src/lib/delivery/release-check-run.test.ts",
    "src/lib/delivery/release-check-search.global.test.ts",
@@ -16333,6 +16365,7 @@
   "src/package.json": [
    "scripts/move-archive.test.ts",
    "src/lib/a11y-check.browser.test.ts",
+   "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
    "src/lib/seed-tier-homes.test.ts",
@@ -17298,8 +17331,14 @@
    "scripts"
   ],
   "src/lib/delivery/publish.test.ts": [],
+  "src/lib/delivery/published-gate.global.test.ts": [],
   "src/lib/delivery/raised-requests.test.ts": [],
   "src/lib/delivery/range-review.test.ts": [],
+  "src/lib/delivery/registry-copy.test.ts": [
+   "",
+   "scripts",
+   "src/lib/delivery"
+  ],
   "src/lib/delivery/release-check-run.global.test.ts": [],
   "src/lib/delivery/release-check-run.test.ts": [],
   "src/lib/delivery/release-check-search.test.ts": [],
@@ -17601,7 +17640,9 @@
   "src/lib/releases-flat.test.ts": [],
   "src/lib/releases-gates-unread.test.ts": [],
   "src/lib/releases-hub-gates.test.ts": [],
-  "src/lib/releases-hub-kept.test.ts": [],
+  "src/lib/releases-hub-kept.test.ts": [
+   ""
+  ],
   "src/lib/releases-hub.test.ts": [],
   "src/lib/releases-judged.test.ts": [],
   "src/lib/releases-move-wait.test.ts": [],

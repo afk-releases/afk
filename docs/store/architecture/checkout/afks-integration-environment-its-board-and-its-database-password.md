@@ -40,7 +40,7 @@ A Do proves its change before landing on `pinned_copy` of its pushed branch, or 
 - **Fixture's own chain:** `web` is `stg` alone. It names no gate, but stg's migrations check runs from what stg runs, or the seed's main, never from the candidate.
 
 **The `afk` stand-in** (refs `AFKT-`), query_history's platform product, is afk-sized since AFK-1672 so Releases is measured against afk's own load. It has an `afk` repo of 600 commits and an `afk-deploy` repo of about 300 more, each moving its `afk.commit` pin on. So that the accessibility check draws every place it reads (AFK-2722), it also holds 3 iced todos, 3 scheduled ones surfacing 60 to 90 days after the seed, a document of its own in a folder (*How the stand-in is laid out*) and a design on its first todo, none naming a filing session.
-- **Seven one-step chains, each naming `verified` and `range`:**
+- **Seven chains, each naming `verified` and `range` at its first step; `hub` has a second, `ghcr`, a `registry` target on the released rung held by `watched` and `published` (`public-repo`, a publish target to a `stub://` mirror), with three releases in the stand-in's `hub/release.json` that ghcr refused, copied and holds (AFK-12419):**
   - `hub-infra` and `hub-bundle` are on the Terraform stub (AFK-1659).
   - `hub`, `devsquad-cell-fence`, `fixture-cell-fence` and two more cell chains are Helm targets running afk's scripts at the pin. Each names a kube context no cluster has, so nobody delivers there.
 - **What Releases shows:** hub-infra received the first commit a day before the seed ran, and main has moved on since without anyone asking. So Releases on afk shows its release row and seven installation rows, each with a move whose `verified` line reads hundreds of commits of both repos.

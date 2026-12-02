@@ -41,5 +41,6 @@
 | `cell` | Left out: a hosted cell's room is its slots, which `doSlots` counts |
 | `never` | Left out: the sweep fails such a Do rather than holding it |
 | `spend-ceiling` | Left out: no product sets one (AFK-342) |
+| `room` | Left out: the projection doesn't model what running sessions will still spend, and a wait for room lifts within the hour, below the schedule's grain (AFK-12491) |
 
 The five-hour window holds no start: it moves work to another subscription, so it is in no record.

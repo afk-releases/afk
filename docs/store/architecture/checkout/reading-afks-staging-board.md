@@ -12,8 +12,6 @@ A proof that runs on staging's board (`stg-hub`, at the URL its place names) is 
 - **A write never reaches staging.** The variant's GET and HEAD rule refuses any other method at the gateway, as *that method or path is not allowed on this host*; staging's own *a proof's driver reads alone* answers a GET it holds the driver off, such as `/api/products/<id>/credentials`.
 - **Who may call it.** A Do on afk's own product alone. The tool is served on afk's Do seat and refuses every other job and product.
 
-It reaches staging only once a `stg-hub` delivery carries the server's half and a `hub` delivery carries the lease and the orders.
-
 ### Taking a proof's steps there (AFK-7224)
 
 `staging_steps` leases the same session a proof's steps in place of its reads: a `steps` kind of the token (`afkenv1.<host>.<iat>.<exp>.steps.<sig>`), on the same lease and lapse, so a session holds one lease at a time and leasing either kind replaces the other (each under a key of its own, AFK-7658). The session's variant names the host, inspected, with no method rule and the live channel's websocket upgrade let through, as a pinned copy's holder gets its copy, so the Do drives `https://<host>/` in its browser or curls it.

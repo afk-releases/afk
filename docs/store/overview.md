@@ -325,7 +325,7 @@ or the health moving drops nothing, and each look lays the environments as it
 read them onto the places that show them (`withEnvironments`, AFK-3922). On a
 hub, afk's own release row is a reading of its own beside it (`release-row:`):
 the train's builds and prepared delivery (`hubReleaseRow`), the hub's
-last delivery, the move onto the hub and the cells' rows, made of the
+last delivery, the move onto the hub, the cells' rows and, from the `hub` delivery that carries AFK-12419's change, a place for each registry target after the hub in its chain, made of the
 evidence and step readings it holds, and read afresh after a press on the
 hub's step it holds. Each cell's state is read on the look, as this server last heard its
 agent (`cellStateHeard`), so a standing look reads no statement. Health URLs and App Store

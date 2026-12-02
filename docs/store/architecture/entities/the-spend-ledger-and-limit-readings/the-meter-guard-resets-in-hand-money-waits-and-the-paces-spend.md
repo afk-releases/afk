@@ -130,7 +130,9 @@ goes past a holding guard where no other tier-1 todo of its client has a Do
 live or resting, since a rest revives without meeting the guard; a start in
 the same tick counts too, so one per client at a time (`tierOneGate`, the
 `tierOne` fact admission reads). Every other hold still holds it: a paused
-cell, the pace, an account out of usage, the cell's room. Where the guard
+cell, the pace, an account out of usage, the cell's room; from the `hub`
+delivery that carries AFK-12491's change, not the room kept on the accounts
+in its pool, which a todo the guard let past never meets. Where the guard
 holds, each product carries what of it started anyway (`meterStarted`), the
 Held flag leaves it out of `refs` and names it in `started`, and Overview's
 Ready line says it after the hold: "AFK-3008 started anyway, as tier-1

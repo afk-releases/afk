@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Recorded } from "../../src/lib/read-recorder.mts";
 import { breachesOf, heldFor, listingHeld, refusal } from "./enforce.mts";
-import type { Fallback, ReadMap } from "./select.mts";
+import { readJson } from "./graph.mts";
+import type { Edges, Fallback, ReadMap } from "./select.mts";
 
 const FILE = "src/a.test.ts";
 const record = (over: Partial<Recorded>): Recorded => ({ file: FILE, pid: 1, child: false, reads: [], lists: [], modules: [], evaluated: [], untraced: [], ...over });
@@ -54,5 +55,27 @@ describe("the read map held in a test file's run (AFK-11886, criterion 6)", () =
     expect(heldFor(MAP, "src/b.test.ts")).toEqual({ keys: ["plugin/y.mjs"], roots: [] });
     expect(heldFor(MAP, "src/none.test.ts")).toEqual({ keys: [], roots: null });
     expect(refusal(FILE, ["reads x"])).toMatch(/^src\/a\.test\.ts breaks the suite's read map .*\n- it reads x\nRecord it again .*build-map\.mts --merge/);
+  });
+});
+
+describe("the shipped read map and a folder the docs export adds (AFK-12743)", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const map = readJson<ReadMap>(root, "scripts/suite-select/reads.json");
+  const fallback = readJson<Fallback>(root, "scripts/suite-select/fallback.json");
+  const edges = readJson<Edges>(root, "scripts/suite-select/edges.json");
+  const walkers = ["scripts/check-reach.test.ts", "src/test-shards.test.ts"];
+  const shipped = (file: string, over: Partial<Recorded>) => breachesOf([record({ file, ...over })], file, { map, fallback, loads: edges.tests[file] ?? [] });
+
+  it.each(walkers)("passes %s walking a new folder, and one nested in it, under docs/store", (file) => {
+    const walk = { lists: ["docs/store/*", "docs/store/brand-new/*", "docs/store/brand-new/nested/*"], reads: ["docs/store/brand-new", "docs/store/brand-new/nested", "docs/store/brand-new/a-document.md"] };
+    expect(shipped(file, walk)).toEqual([]);
+  });
+
+  it.each(walkers)("still fails %s on a new path outside docs/store", (file) => {
+    expect(shipped(file, { lists: ["docs/storefront/*", "docs/brand-new/*"], reads: ["docs/brand-new/a.md"] })).toEqual([
+      "lists docs/brand-new/*, which the read map doesn't list for it",
+      "lists docs/storefront/*, which the read map doesn't list for it",
+      "reads docs/brand-new/a.md, which the read map doesn't list for it",
+    ]);
   });
 });

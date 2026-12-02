@@ -13,8 +13,8 @@
  * `modules`, kept by hand, are kept as they are either way.
  *
  * It writes `reads.json`, each path read to the test files that read it
- * (`compacted`) and each test file with an untraced child to that child's
- * roots, and
+ * (`compacted`, a read under one of {@link TREES} as that tree) and each test
+ * file with an untraced child to that child's roots, and
  * `edges.json`, each test file's run-time loads that reach.mjs's graph
  * doesn't show, beside the setup's own (`SETUP_EDGES`).
  */
@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import type { Recorded } from "../../src/lib/read-recorder.mts";
 import { dirsScriptNames, type UntracedChild } from "../../src/lib/read-recorder-children.mts";
 import { treeGraph, type Readings } from "./graph.mts";
-import { closure, globMatch, type Edges, type Fallback, type ReadMap } from "./select.mts";
+import { closure, globMatch, underRoot, type Edges, type Fallback, type ReadMap } from "./select.mts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -72,6 +72,21 @@ export const COLLAPSE = 50;
 /** A key's own path: a listing's or a tree's directory, or the path read. */
 const pathOfKey = (key: string) => key.replace(/\/?\*\*?$/, "");
 
+/**
+ * The trees a read under is kept as the tree, `dir/**`, whatever it reads
+ * there: `docs/store`, where the lander's docs export makes a folder each time
+ * a document moves to a new place in the store's tree and lands it by itself,
+ * with no session to record the map again, so a walker listing every folder
+ * would fail the read map's guard at the next whole run (AFK-12743).
+ */
+export const TREES = ["docs/store"];
+
+/** A key as it is kept: one under a {@link TREES} root as that tree, any other as it is. */
+function treeOf(key: string): string {
+  const root = TREES.find((t) => underRoot(t, pathOfKey(key)));
+  return root === undefined ? key : `${root}/**`;
+}
+
 /** The directory `depth` names deep above a path, or null where the path is no deeper. */
 function dirAt(p: string, depth: number): string | null {
   const parts = p.split("/");
@@ -91,13 +106,14 @@ export function collapsed(keys: Set<string>): Set<string> {
 
 /**
  * The map as it is kept: a path on the fall-back list runs the whole project
- * whoever reads it, so it is left out, and a test file that reads a whole
- * tree, as a guard walking src/ does, has the tree named rather than every
- * file in it, which selects it for a change anywhere under it.
+ * whoever reads it, so it is left out; a read under one of {@link TREES} is
+ * kept as that tree; and a test file that reads a whole tree, as a guard
+ * walking src/ does, has the tree named rather than every file in it, which
+ * selects it for a change anywhere under it.
  */
 export function compacted(reads: Record<string, string[]>, fallback: Fallback): Record<string, string[]> {
   const listed = (key: string) => fallback.paths.some((f) => globMatch(f.glob, key) || globMatch(f.glob, pathOfKey(key)));
-  const perTest = inverted(Object.entries(reads).filter(([key]) => !listed(key)));
+  const perTest = inverted(Object.entries(reads).filter(([key]) => !listed(key)).map(([key, files]): [string, string[]] => [treeOf(key), files]));
   const out = inverted([...perTest].map(([f, keys]): [string, string[]] => [f, [...collapsed(new Set(keys))]]));
   return Object.fromEntries([...out].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, [...v].sort()]));
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isModule, readJson, type Readings } from "./graph.mts";
 import { ownedRoots } from "../../src/lib/handed-back-reads.ts";
-import { closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, select, wholeFor, type Fallback, type SelectInput } from "./select.mts";
+import { closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, select, wholeFor, type Edges, type Fallback, type ReadMap, type SelectInput } from "./select.mts";
 
 /** Each module named, as an importer or an import, to what `graph` gives it. */
 function mapOf(graph: Record<string, string[]>): Map<string, string[]> {
@@ -183,5 +183,24 @@ describe("the shipped fall-back list (AFK-11886, criterion 2)", () => {
     ["the recorder's preload", "src/lib/read-recorder-preload.mjs"],
   ])("runs the whole project for %s", (_, p) => {
     expect(real(p)).toMatchObject({ path: p });
+  });
+});
+
+describe("a docs-only change under the shipped read map (AFK-12743, criterion 3)", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const shipped = readJson<ReadMap & { tests: string[] }>(root, "scripts/suite-select/reads.json");
+  /** The folders c3189ad's map listed one by one under docs/store, each as `docs/store/<folder>/*`. */
+  const FOLDERS = ["", "adr", "adr/0022", "adr/0045", "adr/0059", "adr/0059/failures-overlap-and-checks-yaml", "adr/0064", "adr/0072", "architecture", "architecture/accessibility-checks", "architecture/cells", "architecture/cells/admission", "architecture/cells/sessions-toolchains-and-warm-pools", "architecture/cells/what-a-cell-is-made-of", "architecture/checkout", "architecture/checkout/the-suite", "architecture/design-system", "architecture/diagnosing-a-slow-afk", "architecture/entities", "architecture/entities/holds", "architecture/entities/the-spend-ledger-and-limit-readings", "architecture/inbox", "architecture/mac-service", "architecture/plugin-eval-suite", "architecture/postgres-store", "architecture/postgres-store/where-it-is-the-connection-and-the-schema", "architecture/projection", "architecture/providers", "architecture/providers/providers-the-floor-afks-accounts-at-a-glance-and-an-api-key", "architecture/releasing-afk", "architecture/sessions", "architecture/sessions/lifecycle", "architecture/sessions/lifecycle/a-do-asks-its-filer-first", "architecture/sessions/lifecycle/finishing", "architecture/sessions/lifecycle/states-and-the-rest-verdict", "architecture/sessions/lifecycle/the-runner", "kiro-ide", "records", "security"];
+  const walkers = ["scripts/check-reach.test.ts", "src/test-shards.test.ts"];
+  const before = Object.fromEntries([...Object.entries(shipped.reads).filter(([k]) => k !== "docs/store/**"), ...FOLDERS.map((f): [string, string[]] => [`docs/store/${f ? `${f}/` : ""}*`, walkers])]);
+  const fallback = readJson<Fallback>(root, "scripts/suite-select/fallback.json");
+  const edges = readJson<Edges>(root, "scripts/suite-select/edges.json");
+  const empty = { load: new Map(), run: new Map() };
+  const picked = (changed: string[], reads: Record<string, string[]>) => select({ changed, tests: shipped.tests, readings: empty, reads: { reads, untraced: shipped.untraced }, edges, fallback, exists: () => true, isModule });
+
+  it.each(FOLDERS)("selects the same files for a change in docs/store/%s as c3189ad's map did", (folder) => {
+    const changed = [`docs/store/${folder ? `${folder}/` : ""}a-document.md`];
+    expect(picked(changed, shipped.reads)).toEqual(picked(changed, before));
+    expect(picked(changed, shipped.reads).files).toEqual(expect.arrayContaining(walkers));
   });
 });

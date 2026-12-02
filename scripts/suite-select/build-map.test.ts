@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Recorded } from "../../src/lib/read-recorder.mts";
-import { COLLAPSE, compacted, edgesOf, mergedMaps, readMapOf, rootsOf, SETUP_EDGES, testsOfReport } from "./build-map.mts";
+import { COLLAPSE, compacted, edgesOf, mergedMaps, readMapOf, rootsOf, SETUP_EDGES, testsOfReport, TREES } from "./build-map.mts";
 
 const record = (over: Partial<Recorded>): Recorded => ({ file: "src/a.test.ts", pid: 1, child: false, reads: [], lists: [], modules: [], evaluated: [], untraced: [], ...over });
 const dirs = new Set(["deploy", "deploy/hub", "k8s"]);
@@ -79,5 +79,18 @@ describe("the map as it is kept", () => {
   it("keeps a tree's files where a test file reads fewer of them", () => {
     const reads = Object.fromEntries(Array.from({ length: COLLAPSE - 1 }, (_, i) => [`src/lib/m${i}.ts`, ["src/walk.test.ts"]]));
     expect(Object.keys(compacted(reads, { setup: [], paths: [] }))).toHaveLength(COLLAPSE - 1);
+  });
+
+  it("keeps every read under docs/store, the listing of docs/store itself included, as the one tree docs/store/** (AFK-12743)", () => {
+    expect(TREES).toEqual(["docs/store"]);
+    const walker = ["scripts/check-reach.test.ts"];
+    const reads = { "docs/store/*": walker, "docs/store/adr/0059/deep/*": walker, "docs/store/adr/x.md": ["src/one.test.ts"], "docs/storefront/*": walker, "docs/*": walker };
+    expect(compacted(reads, { setup: [], paths: [] })).toEqual({ "docs/*": walker, "docs/store/**": ["scripts/check-reach.test.ts", "src/one.test.ts"], "docs/storefront/*": walker });
+  });
+
+  it("adds no per-folder docs/store key back on a merge (AFK-12743)", () => {
+    const was = { reads: { "docs/store/**": ["scripts/check-reach.test.ts"] }, untraced: {} };
+    const fresh = { reads: compacted({ "docs/store/new/*": ["scripts/check-reach.test.ts"], "docs/store/new/a.md": ["src/test-shards.test.ts"] }, { setup: [], paths: [] }), untraced: {} };
+    expect(mergedMaps(was, fresh).reads).toEqual({ "docs/store/**": ["scripts/check-reach.test.ts", "src/test-shards.test.ts"] });
   });
 });

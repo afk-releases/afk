@@ -1,8 +1,9 @@
 import { addDays, addWeeks, dayKey, dayStart } from "./board-calendar";
 import { SPEED_PARTS, type Speed, type SpeedCheck, type SpeedDay, type SpeedFigures, type SpeedPart, type SpeedWeek } from "./domain/chrome-status";
-import { installsIn, lineSpeed, partFigures, partsOfTodos, todoPartsIn, type Install, type LineSpeedWindow, type Part, type Window } from "./line-speed";
+import { installsIn, lineSpeed, partFigures, partsOfTodos, PARTS_OF_TODOS_STATEMENTS, type Install, type LineSpeedWindow, type Part, type Window } from "./line-speed";
 import { kept, keptByItem, WEEKS_KEEP_MS } from "./metrics-kept";
-import type { CheckRunRow } from "./store/line-speed";
+import type { CheckRunRow, PartTodoRow } from "./store/line-speed";
+import { countClocked } from "./store/connection";
 import type { SpeedReads } from "./metrics-screen-types";
 export type { SpeedReads } from "./metrics-screen-types";
 
@@ -57,7 +58,8 @@ function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: numb
     const inScope = (r: CheckRunRow) => !scope.productIds || scope.productIds.includes(r.productId);
     const rows = await Promise.all(
       windows.map(async (w, i) => {
-        const before = w.from < t ? kept(`speed check runs ${w.from} ${w.to < t ? w.to : t}`, () => all(w.from, w.to < t ? w.to : t), now, WEEKS_KEEP_MS) : Promise.resolve([]);
+        // The running week has a part before today but on a Monday, so the week's turn sets it, and a count is told so (AFK-12786).
+        const before = w.from < t ? kept(`speed check runs ${w.from} ${w.to < t ? w.to : t}`, () => (countClocked(), all(w.from, w.to < t ? w.to : t)), now, WEEKS_KEEP_MS) : Promise.resolve([]);
         const after = w.to > t ? (live ??= all(t, "infinity")) : Promise.resolve([]);
         const [k, l] = await Promise.all([before, after]);
         return [...k, ...l.filter((r) => r.endedAt >= w.from && r.endedAt < w.to)].filter(inScope).map((r) => ({ ...r, i }));
@@ -117,7 +119,8 @@ export async function buildSpeed(
   const [figures, installs, parts] = await Promise.all([
     byStanding(`figures ${scopeKey}`, windows, now, (ws, live) => lineSpeed(live ? liveReads : reads, ws, scope), () => EMPTY_WINDOW),
     // Installs are the platform's, so no scope narrows them.
-    byStanding("installs", dayWindows, now, (ws) => installsIn(reads, ws), () => [] as Install[]),
+    // The week's finished days are none on a Monday, so their read is the week's turn's (AFK-12786).
+    byStanding("installs", dayWindows, now, (ws, live) => (live || countClocked(), installsIn(reads, ws)), () => [] as Install[]),
     weekParts(reads, weekWindows[weekWindows.length - 1], today, now, scopeKey, scope),
   ]);
   const recorded = (i: number) => figures[i].landings !== null || figures[i].checks !== null;
@@ -163,14 +166,20 @@ async function weekParts(
   scopeKey: string,
   scope: { productIds: string[] | null },
 ): Promise<Speed["parts"]> {
-  const read = (w: Window) => todoPartsIn(reads, [w], scope).then((x) => x[0]);
-  const keep = (w: Window) => kept(`speed parts ${scopeKey} ${keyOf([w])}`, () => read(w), now);
+  const read = async (w: Window, clocked: boolean) => {
+    if (clocked) countClocked();
+    const rows = await reads.partTodoWindows([storeWindow(w)], scope);
+    const parts = await partsOf(reads, rows);
+    return rows.map((r) => parts.get(r.id)!);
+  };
+  const keep = (w: Window, clocked = false) => kept(`speed parts ${scopeKey} ${keyOf([w])}`, () => read(w, clocked), now);
   let todos: Record<Part, number>[];
   if (standing(week, now) === "finished") todos = await keep(week);
   else {
     const before: Window = { from: week.from, to: today };
     const [k, l] = await Promise.all([
-      today.getTime() > new Date(week.from).getTime() ? keep(before) : Promise.resolve([]),
+      // Read but on a Monday, so the week's turn sets it (AFK-12786).
+      today.getTime() > new Date(week.from).getTime() ? keep(before, true) : Promise.resolve([]),
       todayParts(reads, { from: today, to: addDays(today, 1) }, now, scope),
     ]);
     todos = [...k, ...l];
@@ -185,16 +194,30 @@ async function weekParts(
   return { todos: f.todos, rows };
 }
 
+const storeWindow = (w: Window) => ({ from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString() });
+
+/**
+ * `partsOfTodos` over `rows`, telling a count its statements are the
+ * clock's (AFK-12786): whether a todo falls before today's midnight or
+ * after it, and in the running week or the one before, moves with the
+ * clock, and a part with no todos reads none. It tells the fixed number, so
+ * a statement a todo made there would still show.
+ */
+async function partsOf(reads: SpeedReads, rows: readonly PartTodoRow[]) {
+  if (rows.length) countClocked(PARTS_OF_TODOS_STATEMENTS);
+  return await partsOfTodos(reads, rows);
+}
+
 /** Today's closed todos' parts, each kept by its todo, first Do and close. */
 async function todayParts(reads: SpeedReads, w: Window, now: number, scope: { productIds: string[] | null }): Promise<Record<Part, number>[]> {
-  const rows = await reads.partTodoWindows([{ from: new Date(w.from).toISOString(), to: new Date(w.to).toISOString() }], scope);
+  const rows = await reads.partTodoWindows([storeWindow(w)], scope);
   const keyOf = (r: (typeof rows)[number]) => `${r.id} ${r.firstDoAt} ${r.closedAt}`;
   const byKey = new Map(rows.map((r) => [keyOf(r), r]));
   const parts = await keptByItem(
     "speed todo parts",
     [...byKey.keys()],
     async (missing) => {
-      const got = await partsOfTodos(reads, missing.map((k) => byKey.get(k)!));
+      const got = await partsOf(reads, missing.map((k) => byKey.get(k)!));
       return new Map(missing.map((k) => [k, got.get(byKey.get(k)!.id)!]));
     },
     now,

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { addWeeks, midnightOn } from "./board-calendar";
+import { addWeeks, midnightOn, weekStart } from "./board-calendar";
 import { openConnection, storeOver } from "./store";
 import { TEST_DB } from "./store/test-store";
+import { countStatements } from "./store/connection";
 import { SPEED_PARTS } from "./domain/chrome-status";
 import { type CheckRunState } from "./domain/releases";
 import { BY_HUMAN, type LandingState, BY_PLATFORM } from "./domain/todos";
@@ -298,3 +299,72 @@ async function speedBoard() {
   await b.check(c.landingId, "suite", "failed", new Date(c.started.getTime() - M), 30 * 1000, "Worker exited unexpectedly");
   return b;
 }
+
+describe("a count tells the clock's parts of Speed apart (AFK-12786)", () => {
+  type Board = Awaited<ReturnType<typeof board>>;
+  /** Speed for the week `now` is in, as Metrics reads it at `now`. */
+  const speedAt = (b: Board, now: number, reads = b.reads) => {
+    const monday = weekStart(new Date(now));
+    return buildSpeed(reads, { mondays: Array.from({ length: 6 }, (_, i) => addWeeks(monday, i - 5)), current: monday, productIds: [b.product.id], productName: "Widget", now });
+  };
+  /** What a counted look at `now` makes less what the clock set, after an uncounted one, as a budget's warm call comes before its measure. */
+  const unclocked = async (b: Board, now: Date, reads = b.reads) => {
+    await speedAt(b, now.getTime(), reads);
+    const { count, clocked } = await countStatements(() => speedAt(b, now.getTime(), reads));
+    return count - clocked;
+  };
+
+  it("counts a look before midnight, its todos all today's, as one after it, with todos either side or only before today", async () => {
+    const b = await board();
+    // Tuesday evening: the running week's todos are all today's.
+    await b.done(at(20, 22), 60 * M);
+    await b.done(at(20, 23), 60 * M);
+    const tuesday = await unclocked(b, at(20, 23.5));
+    // Just past midnight: Tuesday's todos are a finished day's, and none is today's yet.
+    expect(await unclocked(b, at(21, 0.25))).toBe(tuesday);
+    // Then one closes today: todos either side of midnight.
+    await b.done(at(21, 0.5), 60 * M);
+    expect(await unclocked(b, at(21, 0.75))).toBe(tuesday);
+  });
+
+  it("counts a Sunday's look as a Monday's, whose week holds no todo yet, and as one with Monday's todos", async () => {
+    const b = await board();
+    await b.done(at(25, 22), 60 * M);
+    await b.done(at(25, 23), 60 * M);
+    const sunday = await unclocked(b, at(25, 23.5));
+    // Sunday's todos are the week before's now, so the running week holds none.
+    expect(await unclocked(b, at(26, 0.25))).toBe(sunday);
+    await b.done(at(26, 0.5), 60 * M);
+    expect(await unclocked(b, at(26, 0.75))).toBe(sunday);
+    // And Tuesday's look, with a part before today again.
+    await b.done(at(27, 9), 60 * M);
+    expect(await unclocked(b, at(27, 10))).toBe(sunday);
+  });
+
+  it("counts a look on the last of a month as one on the first of the next, which splits nothing more than a midnight", async () => {
+    const b = await board();
+    await b.done(at(31, 22), 60 * M);
+    const saturday = await unclocked(b, at(31, 23.5));
+    await b.done(at(32, 0.25), 60 * M);
+    expect(await unclocked(b, at(32, 0.5))).toBe(saturday);
+  });
+
+  it("still counts a statement a todo made inside partsOfTodos, on either side of midnight", async () => {
+    const b = await board();
+    // A read of each todo's events one by one, as a loop over the board would.
+    const looped: SpeedReads = {
+      ...b.reads,
+      doEventsOfTodos: async (todos) => {
+        for (const t of todos) await b.store.doEventsOfTodos([t]);
+        return await b.store.doEventsOfTodos(todos);
+      },
+    };
+    await b.done(at(20, 22), 60 * M);
+    const one = await unclocked(b, at(20, 23.5), looped);
+    await b.done(at(20, 23), 60 * M);
+    expect(await unclocked(b, at(20, 23.75), looped)).toBe(one + 1);
+    // Past midnight, Tuesday's two read in the part before today, and a todo of today's makes three.
+    await b.done(at(21, 0.25), 60 * M);
+    expect(await unclocked(b, at(21, 0.5), looped)).toBe(one + 2);
+  });
+});

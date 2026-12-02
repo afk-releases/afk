@@ -1308,10 +1308,14 @@ export async function todoPartsIn(reads: PartsReads, windows: readonly Window[],
   return windows.map((_, i) => rows.filter((r) => r.i === i).map((r) => parts.get(r.id)!));
 }
 
+/** How many statements `partsOfTodos` makes for any todos at all, and none for none. */
+export const PARTS_OF_TODOS_STATEMENTS = 3;
+
 /**
  * The parts of each of these closed todos, by id: three statements whatever
- * their number. Each todo's parts are its own, clipped to its first Do and
- * its close, so a reader may keep them by todo (AFK-8511).
+ * their number (`PARTS_OF_TODOS_STATEMENTS`). Each todo's parts are its
+ * own, clipped to its first Do and its close, so a reader may keep them by
+ * todo (AFK-8511).
  */
 export async function partsOfTodos(reads: Omit<PartsReads, "partTodoWindows">, rows: readonly Omit<PartTodoRow, "i">[]): Promise<Map<string, Record<Part, number>>> {
   const todos = new Map(rows.map((r) => [r.id, r]));

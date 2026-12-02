@@ -427,9 +427,9 @@ describe("every client of a BuildKit waits for a detach", () => {
     }
     // makeRoom runs only from inBuildKit, which only withBuildKit calls, and its prune's two parts only from makeRoom (AFK-12695).
     expect(src.match(/this\.makeRoom\(/g)).toHaveLength(1);
-    for (const part of ["pruneInPasses", "keptOn"]) {
+    for (const [part, from] of Object.entries({ pruneInPasses: ["makeRoom"], stampKept: ["makeRoom"], keptOn: ["makeRoom", "stampKept"] })) {
       const callers = methods.filter((m) => m.includes(`this.${part}(`)).map((m) => m.match(/^async ([A-Za-z]+)/)?.[1]);
-      expect(callers, part).toEqual(["makeRoom"]);
+      expect(callers, part).toEqual(from);
     }
     expect(src.match(/this\.inBuildKit\(/g)).toHaveLength(1);
   });

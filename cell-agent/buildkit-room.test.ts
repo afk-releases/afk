@@ -267,7 +267,7 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     };
     return { ...cell, records, stamps, stamp, make };
   };
-  const release = (stamp: ReleaseStamp | null) => ({ release: true, stamp });
+  const release = (stamp: ReleaseStamp | null) => ({ release: true, stamp, at: new Date().toISOString() });
   afterEach(() => void vi.useRealTimers());
 
   it("keeps what the newest release made, and what each release left, through the releases that take it from the cache", async () => {
@@ -284,7 +284,7 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     const toldB: string[] = [];
     await cell.agent.makeRoom(opened, OPEN, (l) => toldB.push(l), release(cell.stamp()));
     expect(cell.kept).toEqual([["x"]]);
-    expect(toldB).toContain("the cell's BuildKit's prune leaves 1 record used since the newest release began");
+    expect(toldB).toContain("the cell's BuildKit's prune leaves 1 record the newest release used");
     expect(cell.stamp()).toMatchObject({ kept: ["x"] });
     vi.setSystemTime(T + 40 * 60_000);
     // Release C's prune still leaves x, as B's carried on.
@@ -305,8 +305,8 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     await cell.agent.makeRoom(opened, OPEN, (l) => told.push(l), release({ at: at(Date.now() - 30 * 60_000), kept: ["older", "gone"] }));
     expect(cell.kept).toEqual([["apt", "newer", "older"], ["apt", "newer"], ["apt"]]);
     expect(told.filter((l) => l.includes("prune"))).toEqual([
-      "the cell's BuildKit's prune leaves today's 1 apt-get upgrade record, 1 record used since the newest release began and 1 record earlier releases left",
-      "the cell's BuildKit's prune left 6.0 GB free, short of the 16.0 GB one build needs: pruning again, leaving today's 1 apt-get upgrade record and 1 record used since the newest release began",
+      "the cell's BuildKit's prune leaves today's 1 apt-get upgrade record, 1 record the newest release used and 1 record earlier releases left",
+      "the cell's BuildKit's prune left 6.0 GB free, short of the 16.0 GB one build needs: pruning again, leaving today's 1 apt-get upgrade record and 1 record the newest release used",
       "the cell's BuildKit's prune left 8.0 GB free, short of the 16.0 GB one build needs: pruning again, leaving today's 1 apt-get upgrade record",
       "the cell's BuildKit's prune left 12.0 GB free, short of the 16.0 GB one build needs: building anyway",
     ]);
@@ -340,7 +340,7 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     const cell = releasing([disk(28), disk(10)]);
     const t = at(Date.now() - 60 * 60_000);
     cell.records.push({ id: "older", description: "COPY", createdAt: t, lastUsedAt: t });
-    await cell.agent.makeRoom(opened, OPEN, () => {}, { release: false, stamp: { at: at(Date.now() - 30 * 60_000), kept: ["older"] } });
+    await cell.agent.makeRoom(opened, OPEN, () => {}, { release: false, stamp: { at: at(Date.now() - 30 * 60_000), kept: ["older"] }, at: at(Date.now()) });
     expect(cell.kept).toEqual([["older"]]);
     expect(cell.stamps).toEqual([]);
   });
@@ -369,6 +369,90 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     }) as never;
     cell.agent.buildkitEnds = async () => ["buildkit-0 is gone"];
     await cell.agent.withBuildKit(opened, async () => "built", { turn: { clientId: "c1", product: "afk", sha: "0".repeat(40), kind: "a release's images" }, again: true });
-    expect(turns).toEqual([release(releaseStampOf(before)), release(releaseStampOf(before))]);
+    expect(turns).toEqual([expect.objectContaining({ release: true, stamp: releaseStampOf(before) }), turns[0]]);
+  });
+  it("carries the stamp before on where `buildctl du` can't be read, so one failed read loses nothing", async () => {
+    const before = { at: at(Date.now() - 30 * 60_000), kept: ["x", "y"] };
+    const roomy = releasing([disk(12)]);
+    roomy.agent.buildkitKept = async () => Promise.reject(new Error("du: deadline exceeded"));
+    await roomy.agent.makeRoom(opened, OPEN, () => {}, release(before));
+    expect(roomy.stamp()).toMatchObject({ kept: ["x", "y"] });
+
+    const pruning = releasing([disk(28), disk(10)]);
+    pruning.agent.buildkitKept = async () => Promise.reject(new Error("du: deadline exceeded"));
+    await pruning.agent.makeRoom(opened, OPEN, () => {}, release(before));
+    expect(pruning.kept).toEqual([[]]);
+    expect(pruning.stamp()).toMatchObject({ kept: ["x", "y"] });
+  });
+
+  it("keeps only the newest release's own records, not the builds' between, and drops a carried record the release rebuilt", () => {
+    const stamp = { at: "2026-12-01T10:00:00Z", until: "2026-12-01T10:10:00Z", kept: ["stage", "ownold", "gone"] };
+    const du = JSON.stringify([
+      { id: "stage", description: "[linux/amd64 build 19/19] RUN sh /tmp/relocate.sh /opt/afk", lastUsedAt: "2026-12-01T09:00:00Z" },
+      { id: "ownold", description: "[linux/amd64 own 3/9] RUN node build.mjs", lastUsedAt: "2026-12-01T09:40:00Z" },
+      { id: "ownnew", description: "[linux/amd64 own 3/9] RUN node build.mjs", lastUsedAt: "2026-12-01T10:05:00Z" },
+      { id: "env", description: "[env 2/5] RUN npm ci", lastUsedAt: "2026-12-01T10:20:00Z" },
+    ]);
+    expect(keptOf(du, new Date("2026-12-01T10:30:00Z"), stamp)).toEqual({ day: [], recent: ["ownnew"], carried: ["stage"] });
+  });
+
+  // The steady state (round 1's F1): many releases, other builds adding
+  // records between them, and BuildKit's prune taking the oldest first.
+  it("keeps the runner's build stage through releases with other builds between them, the disk under 70% before each", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-01T09:00:00Z"), toFake: ["Date"] });
+    const size = 64 * GiB;
+    type Rec = { id: string; description: string; createdAt: string; lastUsedAt: string; size: number };
+    const records: Rec[] = [];
+    const stamps: string[] = [];
+    const pruned: string[] = [];
+    const usedBytes = () => records.reduce((a, r) => a + r.size, 0);
+    const cell = cellWith([]);
+    cell.agent.readBuildkitDisk = async () => ({ usedBytes: usedBytes(), sizeBytes: size, at: new Date().toISOString(), sharedBytes: 0, privateBytes: usedBytes(), ingestBytes: 0 });
+    cell.agent.buildkitKept = async (_a: string, stamp: ReleaseStamp | null, now: Date) => keptOf(JSON.stringify(records), now, stamp);
+    // BuildKit's prune: the least recently used first, until `mb` is free, sparing what the filter names.
+    cell.agent.pruneBuildkit = async (_a: string, mb: number, keep: string[] = []) => {
+      for (const r of [...records].filter((x) => !keep.includes(x.id)).sort((a, b) => Date.parse(a.lastUsedAt) - Date.parse(b.lastUsedAt))) {
+        if (size - usedBytes() >= mb * 1e6) break;
+        records.splice(records.indexOf(r), 1);
+        pruned.push(r.description);
+      }
+    };
+    cell.agent.kube.patch = (async (_p: string, body: any) => void stamps.push(body?.metadata?.annotations?.[RELEASE_STAMP])) as never;
+    let n = 0;
+    const tick = (minutes: number) => vi.setSystemTime(Date.now() + minutes * 60_000);
+    const make = (description: string, gb: number) => {
+      const t = new Date().toISOString();
+      records.push({ id: `r${n++}`, description, createdAt: t, lastUsedAt: t, size: gb * GiB });
+    };
+    const use = (description: string) => records.filter((r) => r.description === description).forEach((r) => (r.lastUsedAt = new Date().toISOString()));
+    const stage = ["[linux/amd64 build 19/19] RUN sh /tmp/relocate.sh /opt/afk", "[linux/arm64 build 19/19] RUN sh /tmp/relocate.sh /opt/afk", "mount /opt/afk from exec /bin/sh -c sh /tmp/relocate.sh /opt/afk"];
+    const copies = ["[linux/amd64 stage-7 2/4] COPY --from=build /opt/afk /opt/afk", "[linux/arm64 stage-7 2/4] COPY --from=build /opt/afk /opt/afk"];
+    for (let i = 0; i < 20; i++) (make(`[old ${i}] RUN apt-get install`, 1), tick(1));
+    const turnOn = async (release: boolean, build: () => void) => {
+      const turn = { release, stamp: releaseStampOf(stamps.at(-1)), at: new Date().toISOString() };
+      const before = usedBytes() / size;
+      await cell.agent.makeRoom(opened, OPEN, () => {}, turn);
+      tick(1);
+      build();
+      tick(5);
+      cell.agent.endRelease(OPEN, turn);
+      return before;
+    };
+    // The first release builds the runner's stage whole; the mounts of both architectures share a description.
+    await turnOn(true, () => {
+      for (const d of [...stage, stage[2]]) make(d, d.startsWith("mount") ? 2 : 3);
+      for (const d of copies) make(d, 2.9);
+      make("[linux/amd64 own 3/9] RUN node build.mjs", 0.3);
+    });
+    const readings: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      // Between releases, other builds: 4 GB of records no release uses.
+      for (let e = 0; e < 4; e++) (await turnOn(false, () => make(`[env ${i}.${e}] RUN npm ci`, 1)), tick(2));
+      // A cached release: the copies loaded under the own stage, which it builds again.
+      readings.push(await turnOn(true, () => (copies.forEach(use), make("[linux/amd64 own 3/9] RUN node build.mjs", 0.3))));
+    }
+    expect(pruned.filter((d) => stage.includes(d) || copies.includes(d))).toEqual([]);
+    expect(pruned.length).toBeGreaterThan(100);
+    expect(Math.max(...readings)).toBeLessThan(0.7);
   });
 });

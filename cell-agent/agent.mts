@@ -8380,9 +8380,10 @@ const base=process.env.BAO;
     const named = which ? "the fenced BuildKit" : "the cell's BuildKit";
     const told = (line: string) => ask.told?.(line);
     const { release, waitedMs } = await this.turns.take(p, ask.turn ?? { clientId: "", product: "", sha: "", kind: "a build" }, told, named, ask.turnWaitMs);
+    let open: OpenTurn | undefined;
     try {
       // The release before it read once (AFK-12695), so a build run again reads the same.
-      const open = await this.openTurn(way, ask.turn);
+      open = await this.openTurn(way, ask.turn);
       if (waitedMs > 0) told(`${named}'s turn came after waiting ${waitedMs < 60_000 ? `${Math.round(waitedMs / 1000)} s` : `${Math.round(waitedMs / 60_000)} min`}`);
       // What else held it since the last build of the same kind (AFK-5146): a release's cache is shared with every reviewed build.
       if (ask.turn?.kind === "a release's images") told(this.turns.heldSince(p, ask.turn, named));
@@ -8416,6 +8417,7 @@ const base=process.env.BAO;
       if (second.ok) return second.value;
       throw second.ends.length > 0 ? lostWithBuildKit(second.error, named, second.ends, first.ends) : second.error;
     } finally {
+      this.endRelease(p, open);
       release();
     }
   }
@@ -8691,10 +8693,9 @@ const base=process.env.BAO;
     const name = p.split("/").at(-1)!;
     const key = client ? client.id : "open";
     const named = client ? "the fenced BuildKit" : "the cell's BuildKit";
-    const at = new Date().toISOString();
     // A release's turn on the open BuildKit stamps what its prune left, or would have, whether or not it prunes (AFK-12695).
     const stamp = async (left?: string[]) => {
-      if (!client && turn.release) this.stampRelease(p, { at, kept: left ?? keptIds(await this.keptOn(way, turn)) });
+      if (!client && turn.release) this.stampRelease(p, { at: turn.at, kept: left ?? (await this.stampKept(way, turn)) });
     };
     const read = await this.readBuildkitDisk(name, way.buildkit!.addr).catch((e: Error) => {
       told(`${named}'s disk can't be read: ${e.message.slice(0, 300)}`);
@@ -8706,8 +8707,10 @@ const base=process.env.BAO;
     this.buildkitDisks.set(key, disk);
     const room = Math.floor(disk.sizeBytes * BUILDKIT_ROOM);
     if (disk.sizeBytes - disk.usedBytes >= room) return (await stamp(), false);
-    const { after, left } = await this.pruneInPasses(way, { name, room }, await this.keptOn(way, turn), told);
-    await stamp(left);
+    const kept = await this.keptOn(way, turn).catch(() => null);
+    const { after, left } = await this.pruneInPasses(way, { name, room }, kept ?? NOTHING_KEPT, told);
+    // Where `buildctl du` can't be read, what the release before kept is carried on: the next read drops what the prune took.
+    await stamp(kept ? left : turn.stamp?.kept);
     disk.made = { by: "prune", usedBytes: after?.usedBytes ?? null };
     if (after && after.sizeBytes - after.usedBytes >= room) {
       told(`${named}'s cache pruned to leave ${gib(after.sizeBytes - after.usedBytes)} free`);
@@ -8754,21 +8757,36 @@ const base=process.env.BAO;
     return { after, left };
   }
 
-  /** What the BuildKit's prune leaves on this turn ({@link BuildkitKept}): nothing on a fenced one (AFK-9644), and on the open one nothing where `buildctl du` can't be read. */
+  /** What the BuildKit's prune leaves on this turn ({@link BuildkitKept}): nothing on a fenced one (AFK-9644). Throws where `buildctl du` can't be read. */
   async keptOn(way: WayOut, turn: OpenTurn): Promise<BuildkitKept> {
     if (way.buildkit!.client) return NOTHING_KEPT;
-    return await this.buildkitKept(way.buildkit!.addr, turn.stamp, new Date()).catch(() => NOTHING_KEPT);
+    return await this.buildkitKept(way.buildkit!.addr, turn.stamp, new Date());
   }
+
+  /** What a release's stamp keeps where its turn prunes nothing: what a prune would leave, or where `buildctl du` can't be read, what the release before kept (AFK-12695). */
+  async stampKept(way: WayOut, turn: OpenTurn): Promise<string[]> {
+    return await this.keptOn(way, turn).then(keptIds, () => turn.stamp?.kept ?? []);
+  }
+
+  /** The {@link ReleaseStamp} each open BuildKit's Deployment was last given, by its path, so the release's end can add `until`. */
+  releaseStamps = new Map<string, ReleaseStamp>();
 
   /** A release's {@link ReleaseStamp} written on the open BuildKit's Deployment; one that fails leaves the stamp before it. */
   stampRelease(p: string, stamp: ReleaseStamp): void {
+    this.releaseStamps.set(p, stamp);
     void this.kube.patch(p, { metadata: { annotations: { [RELEASE_STAMP]: JSON.stringify(stamp) } } }).catch(() => {});
+  }
+
+  /** A release's turn ended: its stamp gains `until`, so what builds after it falls outside its window (AFK-12695). Nothing for any other turn. */
+  endRelease(p: string, turn: OpenTurn | undefined): void {
+    const stamp = this.releaseStamps.get(p);
+    if (turn?.release && stamp?.at === turn.at) this.stampRelease(p, { ...stamp, until: new Date().toISOString() });
   }
 
   /** What a turn on the BuildKit `way` names holds ({@link OpenTurn}), read once as the turn begins, before a release stamps its own; nothing on a fenced one. */
   async openTurn(way: WayOut, turn?: BuildTurn): Promise<OpenTurn | undefined> {
     if (way.buildkit?.client) return undefined;
-    return { release: turn?.kind === "a release's images", stamp: await this.releaseStamp(this.buildkitDeployment(way)) };
+    return { release: turn?.kind === "a release's images", stamp: await this.releaseStamp(this.buildkitDeployment(way)), at: new Date().toISOString() };
   }
 
   /**
@@ -11436,26 +11454,32 @@ export function dayKeptOf(stdout: string, now: Date): string[] {
 /** The annotation on the open BuildKit's Deployment that a release's turn writes (AFK-12695): {@link ReleaseStamp}, as JSON. */
 export const RELEASE_STAMP = "afk.dev-squad.com/last-release";
 
-/** The newest release's turn on the open BuildKit (AFK-12695): when it began, and the records its prune left. */
+/** The newest release's turn on the open BuildKit (AFK-12695): when it began and, once it has, ended, and the records its prune left. */
 export interface ReleaseStamp {
   at: string;
+  until?: string;
   kept: string[];
 }
 
-/** What a turn on the open BuildKit holds ({@link Agent.makeRoom}): whether it builds a release, and the stamp the release before it left, read once as the turn began. */
+/** What a turn on the open BuildKit holds ({@link Agent.makeRoom}): whether it builds a release, the stamp the release before it left, read once as the turn began, and when it began. */
 export interface OpenTurn {
   release: boolean;
   stamp: ReleaseStamp | null;
+  at: string;
 }
 
 /**
  * The records the open BuildKit's prune leaves, by why: today's apt-get
- * upgrades ({@link dayKeptOf}); those used or made since the newest release
- * began (`recent`); and those an earlier release's prune left, which `buildctl
- * du` still lists (`carried`). A cached build never loads a record again, so
- * a record keeps the time of the build that made it, and only what each
- * release left, carried on, holds it through the releases that take it from
- * the cache (AFK-12695).
+ * upgrades ({@link dayKeptOf}); those the newest release used or made, inside
+ * its own turn, which no other build shares (`recent`); and those an earlier
+ * release's prune left, which `buildctl du` still lists and no record of the
+ * newest release's has superseded (`carried`). A cached build never loads a
+ * record again, so a record keeps the time of the build that made it, and
+ * only what each release left, carried on, holds it through the releases
+ * that take it from the cache (AFK-12695). A record of the newest release's
+ * supersedes a carried one with the same description, the step rebuilt, so
+ * what is carried stays about one release's own records, and every other
+ * build's go as BuildKit chooses.
  */
 export interface BuildkitKept {
   day: string[];
@@ -11466,7 +11490,7 @@ export interface BuildkitKept {
 export const NOTHING_KEPT: BuildkitKept = { day: [], recent: [], carried: [] };
 
 /** A turn that builds no release, and reads no stamp: every fenced BuildKit's. */
-export const NOT_A_RELEASE: OpenTurn = { release: false, stamp: null };
+export const NOT_A_RELEASE: OpenTurn = { release: false, stamp: null, at: "" };
 
 /** Every id a {@link BuildkitKept} names, once. */
 export const keptIds = (k: BuildkitKept): string[] => [...new Set([...k.day, ...k.recent, ...k.carried])];
@@ -11476,7 +11500,8 @@ export function releaseStampOf(annotation: unknown): ReleaseStamp | null {
   const v = jsonOf(annotation) as Partial<ReleaseStamp> | null;
   if (typeof v?.at !== "string" || !Array.isArray(v.kept)) return null;
   if (!Number.isFinite(Date.parse(v.at))) return null;
-  return { at: v.at, kept: v.kept.filter(isRecordId) };
+  const until = typeof v.until === "string" && Number.isFinite(Date.parse(v.until)) ? { until: v.until } : {};
+  return { at: v.at, ...until, kept: v.kept.filter(isRecordId) };
 }
 
 /** A string parsed as JSON; null where it isn't a string or doesn't parse. */
@@ -11494,12 +11519,16 @@ const isRecordId = (id: unknown): id is string => typeof id === "string" && /^[a
 /** The first of a record's fields that is set, as `buildctl du` names it in either case. */
 const fieldOf = (r: Record<string, unknown>, ...names: string[]): unknown => names.map((n) => r?.[n]).find((v) => v !== undefined && v !== null);
 
-/** `buildctl du`'s records by id, each with when it was last used, or made where it never was; none where it doesn't parse. */
-function duRecordsOf(stdout: string): { id: string; used: number }[] {
+/** `buildctl du`'s records by id, each with its description and when it was last used, or made where it never was; none where it doesn't parse. */
+function duRecordsOf(stdout: string): { id: string; description: string; used: number }[] {
   const records = jsonOf(stdout);
   if (!Array.isArray(records)) return [];
   return (records as Record<string, unknown>[])
-    .map((r) => ({ id: String(fieldOf(r, "id", "ID") ?? ""), used: Date.parse(String(fieldOf(r, "lastUsedAt", "LastUsedAt", "createdAt", "CreatedAt") ?? "")) }))
+    .map((r) => ({
+      id: String(fieldOf(r, "id", "ID") ?? ""),
+      description: String(fieldOf(r, "description", "Description") ?? ""),
+      used: Date.parse(String(fieldOf(r, "lastUsedAt", "LastUsedAt", "createdAt", "CreatedAt") ?? "")),
+    }))
     .filter((r) => isRecordId(r.id));
 }
 
@@ -11507,12 +11536,14 @@ function duRecordsOf(stdout: string): { id: string; used: number }[] {
 export function keptOf(stdout: string, now: Date, stamp: ReleaseStamp | null): BuildkitKept {
   const day = dayKeptOf(stdout, now);
   if (!stamp) return { day, recent: [], carried: [] };
-  const records = duRecordsOf(stdout);
-  const since = Date.parse(stamp.at);
-  const recent = [...new Set(records.filter((r) => r.used >= since).map((r) => r.id))].filter((id) => !day.includes(id));
-  const listed = new Set(records.map((r) => r.id));
-  const carried = [...new Set(stamp.kept)].filter((id) => listed.has(id) && !day.includes(id) && !recent.includes(id));
-  return { day, recent, carried };
+  const records = duRecordsOf(stdout).filter((r) => !day.includes(r.id));
+  // A release's turn holds its BuildKit alone, so what it used or made between `at` and `until` is its own; a turn with no end read reaches to now.
+  const [from, to] = [Date.parse(stamp.at), Date.parse(stamp.until ?? "") || Infinity];
+  const newest = records.filter((r) => r.used >= from && r.used <= to);
+  const rebuilt = new Set(newest.map((r) => r.description).filter(Boolean));
+  const recent = [...new Set(newest.map((r) => r.id))];
+  const carried = records.filter((r) => stamp.kept.includes(r.id) && !recent.includes(r.id) && !rebuilt.has(r.description)).map((r) => r.id);
+  return { day, recent, carried: [...new Set(carried)] };
 }
 
 /** The keeps of each prune a turn runs, while room still falls short: all it keeps, then without earlier releases' records, then without the newest release's (AFK-12695). */
@@ -11535,7 +11566,7 @@ export function keptLineOf(k: BuildkitKept): string {
   const n = (count: number, what: string) => `${count} ${what.replace("{s}", count === 1 ? "" : "s")}`;
   const parts: string[] = [];
   if (k.day.length > 0) parts.push(`today's ${n(k.day.length, "apt-get upgrade record{s}")}`);
-  if (k.recent.length > 0) parts.push(`${n(k.recent.length, "record{s}")} used since the newest release began`);
+  if (k.recent.length > 0) parts.push(`${n(k.recent.length, "record{s}")} the newest release used`);
   if (k.carried.length > 0) parts.push(`${n(k.carried.length, "record{s}")} earlier releases left`);
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
 }

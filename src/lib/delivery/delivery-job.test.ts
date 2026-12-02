@@ -288,11 +288,14 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const statFile = path.join(dir, "memory.stat");
     writeFileSync(statFile, "anon 100\n");
     const [shell, c, outer] = meteredScript("/bin/sh", "");
-    // A sample each 20 ms rather than each second, so the test sets the interval it waits on.
+    // The sampler counts each read in a file rather than sleeping a second, so the work waits on reads, not on the clock.
+    const reads = path.join(dir, "reads");
+    writeFileSync(reads, "");
     expect(outer).toContain("sleep 1 >");
-    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 >", "sleep 0.02 >");
-    // The work grows to 5,000 bytes held for several samples, then drops back for several more before it ends.
-    const script = `printf 'anon 4000\\nshmem 1000\\n' > '${statFile}'; sleep 0.15; printf 'anon 200\\n' > '${statFile}'; sleep 0.15`;
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 >", `echo >> '${reads}'; true >`);
+    // The work grows to 5,000 bytes held for two whole reads, then drops back for two more before it ends.
+    const twoReads = `n=$(wc -l < '${reads}'); until [ $(wc -l < '${reads}') -gt $((n + 2)) ]; do :; done`;
+    const script = `printf 'anon 4000\\nshmem 1000\\n' > '${statFile}'; ${twoReads}; printf 'anon 200\\n' > '${statFile}'; ${twoReads}`;
     const out = execFileSync(shell, [c, local, script], { encoding: "utf8", timeout: 10_000 });
     expect(heldOf(out)).toBe(5000);
     expect(out).toContain(`${HELD_MARK} 5000\n`);
@@ -323,9 +326,9 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const statFile = path.join(dir, "memory.stat");
     writeFileSync(statFile, "anon 700\nshmem 7\n");
     const [shell, c, outer] = meteredScript("/bin/sh", "");
-    // The sampler's subshell held back before it sets its trap, so the work, ending at once, stops it first.
+    // The sampler's subshell held back before it sets its trap, in a loop with no child to outlive it, so the work, ending at once, stops it first.
     expect(outer).toContain("( q=0;");
-    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("( q=0;", "( sleep 0.1; q=0;");
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("( q=0;", `( until [ -e '${path.join(dir, "never")}' ]; do :; done; q=0;`);
     const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
     expect(r.stdout).toContain(`${HELD_MARK} 707\n`);
     expect(r.stderr).toBe("");

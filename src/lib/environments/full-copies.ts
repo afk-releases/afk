@@ -15,7 +15,6 @@ import type { Product } from "../domain/products";
 import type { HelmTargetSpec, TerraformJobTargetSpec } from "../domain/releases";
 import { archive, failedTail, jobEnds, jobKilledWords, jobLog, jobPeakWords, jobPollMs, type Kube, pack, PACK_BYTES, readJob } from "../delivery/delivery-job";
 import { egressListLineIn } from "../egress-list-reading";
-import { peakOf } from "../memory-peak";
 import { OUTPUT_TAIL } from "../output-tail";
 import { commandEnv, kubeAs, must, run, tool } from "../delivery/exec";
 import { copyRelease, sideOf } from "../delivery/release-copy";
@@ -820,7 +819,7 @@ export async function watchPhase(k: Kube, ns: string, job: string, said: (line: 
       if (read.state !== "running" || late) {
         // The Job's peak and, where it was killed at its memory limit, the words naming it (AFK-8998).
         const ends = read.state === "absent" ? [] : await jobEnds(k, ns, job);
-        await said(jobPeakWords(ns, job, peakOf(text), ends.filter((c) => !c.init).at(-1)?.limitBytes ?? null).replace("[afk] ", ""));
+        await said(jobPeakWords(ns, job, text, ends.filter((c) => !c.init).at(-1)?.limitBytes ?? null).replace("[afk] ", ""));
         if (read.state === "succeeded") return tail(400);
         const killed = read.state === "failed" ? jobKilledWords(ends) : undefined;
         const why = late ? `was still running ${Math.round(limitS / 60)} min after it started, so its log was read before its deadline` : read.state === "absent" ? "is gone" : killed ? `failed: ${killed}` : "failed";

@@ -53,7 +53,7 @@ import {
   type ScanSource,
   type VulnMonitorWorld,
 } from "./vuln-monitor-sweep";
-import { PEAK_FILES, peakOf } from "./memory-peak";
+import { heldOf, PEAK_FILES, peakOf } from "./memory-peak";
 import { vulnAlerts } from "./vuln-alerts";
 import { releaseImages } from "./cells/release";
 import { type Product } from "./domain/products";
@@ -193,6 +193,11 @@ describe("Trivy's output", () => {
     if (PEAK_FILES.some((f) => existsSync(f))) {
       expect(peakOf(ok.stdout)).toBeGreaterThan(0);
       expect(peakOf(failed.stdout)).toBeGreaterThan(0);
+    }
+    // And the most it held while it ran, where the container has cgroup v2's memory.stat (AFK-9922).
+    if (existsSync("/sys/fs/cgroup/memory.stat")) {
+      expect(heldOf(ok.stdout)).toBeGreaterThan(0);
+      expect(heldOf(failed.stdout)).toBeGreaterThan(0);
     }
 
     // An image with no findings is a whole, empty block: a clean scan, which resolves what was open.

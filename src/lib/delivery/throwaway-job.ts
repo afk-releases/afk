@@ -58,10 +58,9 @@ export const TREE_MODES: readonly ThrowawayMode[] = ["plan", "apply"];
 
 /**
  * Where a run's pod goes. A tree's run: the Terraform pool, where no session
- * runs, arm64 as afk's list is. Any other: the system pool, small, since an
- * Install's surge pod needs room beside it there (AFK-5286): its request is
- * what that room leaves, and its limit a delivery Job's, which it says its
- * peak against as it ends (`JOB_RESOURCES`, AFK-8998).
+ * runs, arm64 as afk's list is, sized as a Terraform executor Job is
+ * (`JOB_RESOURCES`). Any other: the system pool, small, since an Install's
+ * surge pod needs room beside it there (AFK-5286), at {@link ARM_CALL_RESOURCES}.
  */
 function placement(mode: ThrowawayMode): { pod: Record<string, unknown>; resources: typeof JOB_RESOURCES } {
   if (TREE_MODES.includes(mode)) {
@@ -75,9 +74,33 @@ function placement(mode: ThrowawayMode): { pod: Record<string, unknown>; resourc
   }
   return {
     pod: { nodeSelector: { "kubernetes.io/arch": "arm64", "kubernetes.azure.com/mode": "system" } },
-    resources: { requests: { cpu: "20m", memory: "128Mi" }, limits: JOB_RESOURCES.limits },
+    resources: ARM_CALL_RESOURCES,
   };
 }
+
+/**
+ * A run that carries no tree (a Do's destroy, the sweep's list and delete),
+ * afk's own ARM calls: what the scheduler holds for it on the system pool,
+ * and the most it may take of that node's memory. The 419 destroys on Dev
+ * Squad's hub from 24 Nov to 2 Dec 2026 peaked at 6m to 10m by
+ * `memory.peak`, page cache included (AFK-9922); the list and delete run the
+ * same executor and calls, and said no peak that week, since the sweep kept
+ * only a delete's line and deleted nothing. The request is the largest with
+ * a fifth to spare (12m), rounded up; the limit twice that.
+ */
+export const ARM_CALL_RESOURCES = { requests: { cpu: "20m", memory: "32Mi" }, limits: { memory: "64Mi" } };
+
+/**
+ * A copy's install, guard and move Jobs: what the scheduler holds for each on
+ * the Terraform pool, and the most it may take of that node's memory. The 431
+ * phases recorded as `afk:copy_phase` on Dev Squad's hub from 25 Nov to
+ * 2 Dec 2026 peaked by `memory.peak`, page cache included, at most at 161m
+ * (install-base; install-rest 148m, guard 117m, a move 64m) (AFK-9922). The
+ * request is the largest with a fifth to spare (193m), rounded up; the
+ * limit twice that, room for a hub's charts that grow before a kill fails
+ * the phase in words naming the limit (AFK-8998).
+ */
+export const COPY_JOB_RESOURCES = { requests: { cpu: "200m", memory: "256Mi" }, limits: { memory: "512Mi" } };
 
 /** afk's provider list as this build ships it. */
 export function listedProviders(): ListedProvider[] {
@@ -534,9 +557,7 @@ function copyJob(run: Omit<CopyInstall, "phase"> & { phase: CopyInstall["phase"]
         { name: "tmp", mountPath: "/tmp" },
       ],
     },
-    // A copy's install runs helm and kubectl over a whole hub's charts, with no measured peak yet: the Job says its
-    // peak as it ends, which the copy's output and the phase's afk:copy_phase call keep (AFK-9922), and a kill at the limit fails the phase in words naming it (AFK-8998).
-    resources: { requests: { cpu: "200m", memory: "512Mi" }, limits: { memory: "2Gi" } },
+    resources: COPY_JOB_RESOURCES,
   });
 }
 

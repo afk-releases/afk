@@ -1000,14 +1000,14 @@ describe("a copy's install phase, waited for (AFK-3161)", () => {
 
   it("fails a phase killed at its memory limit in words naming the limit, with its peak (AFK-8998)", async () => {
     const said: string[] = [];
-    const pods = { items: [{ spec: { containers: [{ name: "install", resources: { limits: { memory: "2Gi" } } }] }, status: { containerStatuses: [{ name: "install", state: { terminated: { reason: "OOMKilled", exitCode: 137 } } }] } }] };
+    const pods = { items: [{ spec: { containers: [{ name: "install", resources: { limits: { memory: "512Mi" } } }] }, status: { containerStatuses: [{ name: "install", state: { terminated: { reason: "OOMKilled", exitCode: 137 } } }] } }] };
     const k = (async (args: string[]) => {
-      const stdout = args.includes("pods") ? JSON.stringify(pods) : args.includes("get") ? `/1/${new Date().toISOString()}/` : args.includes("logs") ? `${LOG.join("\n")}\n[afk] memory peak: 2147483648` : "";
+      const stdout = args.includes("pods") ? JSON.stringify(pods) : args.includes("get") ? `/1/${new Date().toISOString()}/` : args.includes("logs") ? `${LOG.join("\n")}\n[afk] held memory peak: 503316480\n[afk] memory peak: 536870912` : "";
       return { ok: true, code: 0, out: "", stdout, stderr: "" };
     }) as unknown as Kube;
     const e = (await watchPhase(k, "afk-sandbox", "copy-base-x", async (l) => void said.push(l)).catch((x: unknown) => x)) as Error;
-    expect(e.message).toBe("job afk-sandbox/copy-base-x failed: it was killed at its memory limit of 2g");
-    expect(said.at(-1)).toBe("job afk-sandbox/copy-base-x's memory peaked at 2g of its 2g");
+    expect(e.message).toBe("job afk-sandbox/copy-base-x failed: it was killed at its memory limit of 512m");
+    expect(said.at(-1)).toBe("job afk-sandbox/copy-base-x's memory peaked at 512m of its 512m (held 480m)");
   });
 
   it("reads the log of a phase still running before its Job's deadline deletes its pod", async () => {
@@ -1028,9 +1028,9 @@ describe("a copy's install and guard phases, recorded (AFK-9922)", () => {
   const LOG = ["== The copy's CA (01:34:10)", "✓ the copy's CA"];
   /** A phase's Job as kubectl reads it, ended `state`, its log ending on its peak, and its container's limit. */
   const ended = (state: "succeeded" | "failed", reason?: string) => {
-    const pods = { items: [{ spec: { containers: [{ name: "install", resources: { limits: { memory: "2Gi" } } }] }, status: { containerStatuses: [{ name: "install", state: { terminated: { reason, exitCode: reason ? 137 : 0 } } }] } }] };
+    const pods = { items: [{ spec: { containers: [{ name: "install", resources: { limits: { memory: "512Mi" } } }] }, status: { containerStatuses: [{ name: "install", state: { terminated: { reason, exitCode: reason ? 137 : 0 } } }] } }] };
     return (async (args: string[]) => {
-      const stdout = args.includes("pods") ? JSON.stringify(pods) : args.includes("get") ? `${state === "succeeded" ? 1 : ""}/${state === "failed" ? 1 : ""}/${new Date().toISOString()}/` : args.includes("logs") ? `${LOG.join("\n")}${reason ? "" : "\n[afk] memory peak: 734003200"}` : "";
+      const stdout = args.includes("pods") ? JSON.stringify(pods) : args.includes("get") ? `${state === "succeeded" ? 1 : ""}/${state === "failed" ? 1 : ""}/${new Date().toISOString()}/` : args.includes("logs") ? `${LOG.join("\n")}${reason ? "" : "\n[afk] memory peak: 157286400"}` : "";
       return { ok: true, code: 0, out: "", stdout, stderr: "" };
     }) as unknown as Kube;
   };
@@ -1042,11 +1042,11 @@ describe("a copy's install and guard phases, recorded (AFK-9922)", () => {
     let mine: unknown[] = [];
     const c = copy({ group: "afk-tw-afk-81-copy", ref: "AFK-81", product: product.id, holder: "session:s81" });
     await setSettingQuietly("full_copies", JSON.stringify({ [c.group]: c }));
-    expect(await recordedPhase(product as never, c, "base", async (said) => ((running = await holds(product, "hub-infra")), (mine = await listToolCalls(product.id, { step: c.group, state: "running" })), watchPhase(ended("succeeded"), "afk-sandbox", "copy-base-81", said)))).toBe(`${LOG.join("\n")}\n[afk] memory peak: 734003200`);
+    expect(await recordedPhase(product as never, c, "base", async (said) => ((running = await holds(product, "hub-infra")), (mine = await listToolCalls(product.id, { step: c.group, state: "running" })), watchPhase(ended("succeeded"), "afk-sandbox", "copy-base-81", said)))).toBe(`${LOG.join("\n")}\n[afk] memory peak: 157286400`);
     const killed = await recordedPhase(product as never, c, "guard", (said) => watchPhase(ended("failed", "OOMKilled"), "afk-sandbox", "copy-guard-81", said)).catch((e: unknown) => e as Error);
-    expect((killed as Error).message).toBe("job afk-sandbox/copy-guard-81 failed: it was killed at its memory limit of 2g");
+    expect((killed as Error).message).toBe("job afk-sandbox/copy-guard-81 failed: it was killed at its memory limit of 512m");
     // What each line said still reaches the copy's own output.
-    expect((await fullCopies()).find((x) => x.group === c.group)!.output).toContain("job afk-sandbox/copy-base-81's memory peaked at 700m of its 2g");
+    expect((await fullCopies()).find((x) => x.group === c.group)!.output).toContain("job afk-sandbox/copy-base-81's memory peaked at 150m of its 512m");
     await setSettingQuietly("full_copies", "{}");
     // On the copy's own group, never the sandbox's step: a phase running holds no delivery to hub-infra, and its end wakes no Promote there.
     expect(running).toEqual([]);
@@ -1058,8 +1058,8 @@ describe("a copy's install and guard phases, recorded (AFK-9922)", () => {
       [c.group, "afk", "s81", { phase: "install-base", name: "copy", for: "session:s81" }, [COPY_PHASE_TOOL, "phase=install-base", `full-copy=${c.group}`], "ok"],
       [c.group, "afk", "s81", { phase: "guard", name: "copy", for: "session:s81" }, [COPY_PHASE_TOOL, "phase=guard", `full-copy=${c.group}`], "failed"],
     ]);
-    expect(calls[0].output).toBe("job afk-sandbox/copy-base-81's memory peaked at 700m of its 2g");
-    expect(calls[1].output).toBe(`job afk-sandbox/copy-guard-81 said no memory peak\njob afk-sandbox/copy-guard-81 failed: it was killed at its memory limit of 2g\n${LOG.join("\n")}`);
+    expect(calls[0].output).toBe("job afk-sandbox/copy-base-81's memory peaked at 150m of its 512m");
+    expect(calls[1].output).toBe(`job afk-sandbox/copy-guard-81 said no memory peak\njob afk-sandbox/copy-guard-81 failed: it was killed at its memory limit of 512m\n${LOG.join("\n")}`);
   });
 });
 

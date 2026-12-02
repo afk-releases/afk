@@ -17,7 +17,7 @@ import { copyReleaseFrom } from "./release-copy";
 import { jobSourcePaths } from "./job-source";
 import { resolveSource } from "./source";
 import { alsoReachProblem } from "./targets";
-import { archive, deliveryJobName, jobEnded, jobManifest, type Kube, ownJob, pack, startJob, waitForJob, WHOLE_REPO } from "./delivery-job";
+import { archive, deliveryJobName, HELM_JOB_RESOURCES, jobEnded, jobManifest, type Kube, ownJob, pack, startJob, waitForJob, WHOLE_REPO } from "./delivery-job";
 import type { DeliveryContext, TargetAdapter } from "./types";
 import { removeTree } from "../remove-tree";
 import { environmentKey } from "../gateway/environment-token";
@@ -661,6 +661,7 @@ export function helmJob(o: { name: string; job: HelmJob; like: Like; command: st
     labels: { "afk.dev/target": o.target, "afk.dev/commit": o.version, "afk.dev/delivery": o.deliveryId },
     deadlineS: JOB_DEADLINE_S,
     ttlS: HELM_JOB_TTL_S,
+    resources: HELM_JOB_RESOURCES,
     podMetadata: { labels: { "afk.dev/delivery": o.deliveryId } },
     pod: {
       serviceAccountName: o.job.serviceAccount,

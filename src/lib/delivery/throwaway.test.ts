@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { EGRESS_LIST_STALE_MS, egressReadingsIn } from "../egress-list-reading";
 import { type ListedProvider, mirrorFor, throwawayRefusals, type TreeFile } from "./throwaway-checks";
 import { JOB_RESOURCES } from "./delivery-job";
+import { ARM_CALL_RESOURCES, COPY_JOB_RESOURCES } from "./throwaway-job";
 import { portPrinted, refusedLoopbackPort } from "../../../cell-agent/free-ports.fixture.ts";
 import {
   COPY_INSTALL_LABEL,
@@ -228,7 +229,7 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
     for (const mode of ["list", "delete", "destroy"] as const) {
       expect(of(mode).nodeSelector).toEqual({ "kubernetes.io/arch": "arm64", "kubernetes.azure.com/mode": "system" });
       expect(of(mode).tolerations).toBeUndefined();
-      expect(of(mode).containers[0].resources).toEqual({ requests: { cpu: "20m", memory: "128Mi" }, limits: JOB_RESOURCES.limits });
+      expect(of(mode).containers[0].resources).toEqual(ARM_CALL_RESOURCES);
     }
   });
 
@@ -786,6 +787,8 @@ describe("a full copy's install Job (AFK-3161)", () => {
     expect(cmd).toContain("exec bash deploy/copy/install.sh");
     expect(run.env).toEqual(expect.arrayContaining([{ name: "AFK_COPY_PHASE", value: "base" }, { name: "AFK_COPY_GROUP", value: "afk-tw-afk-1-copy" }]));
     expect(pod.metadata.labels[COPY_INSTALL_LABEL]).toBe("afk-tw-afk-1-copy");
+    // Sized from the copy phases' own peaks (AFK-9922).
+    expect((run as unknown as { resources: unknown }).resources).toEqual(COPY_JOB_RESOURCES);
   });
 
   it("goes on the Terraform pool, as a tree's run does, off the hub's own node", () => {

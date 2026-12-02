@@ -561,7 +561,8 @@ async function sweepOne(product: Product, toolName: string, step: string, config
       }
       const verdicts = sweepVerdicts(groups.map((g) => ({ ...g, tags: g.tags ?? {} })), { now: Date.now(), prefix: config.prefix, keep: config.keep, todo: (ref) => states.get(ref) ?? "unknown" });
       const going = verdicts.filter((v) => v.delete);
-      const lines = [`the sandbox's ${groups.length} group${groups.length === 1 ? "" : "s"}:`, ...verdicts.map((v) => `${v.delete ? "delete" : "keep"} ${v.name}: ${v.why}`)];
+      // The list Job's peak line kept too, so its size has readings (AFK-9922).
+      const lines = [`the sandbox's ${groups.length} group${groups.length === 1 ? "" : "s"}:`, ...verdicts.map((v) => `${v.delete ? "delete" : "keep"} ${v.name}: ${v.why}`), ...summary(listed).filter((l) => l.startsWith("[afk] job "))];
       const deleted: string[] = [];
       if (going.length) {
         const log = await runJob(k, config, { mode: "delete", deletes: going.map((v) => v.name) });

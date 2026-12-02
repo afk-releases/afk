@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { meteredScript, PEAK_MARK } from "../memory-peak";
+import { HELD_MARK, heldOf, meteredScript, PEAK_MARK } from "../memory-peak";
 import { archive, failedTail, jobEnded, jobManifest, jobPollMs, ownJob, pack, PACK_BYTES, packBytes, readJob, topLevelSizes, waitForJob, WHOLE_REPO, type Kube } from "./delivery-job";
 
 /** kubectl answering every `get job` with `out`, or NotFound where it's null, and counting the reads. */
@@ -249,9 +249,12 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-peak-"));
     const peakFile = path.join(dir, "memory.peak");
     writeFileSync(peakFile, "123456789\n");
-    // The shell reads the cgroup's own file: a stand-in in its place.
+    // What the kernel can't drop at once is the anon, the dirty and writeback file pages and shmem: 1,023 of these bytes (AFK-9922).
+    const statFile = path.join(dir, "memory.stat");
+    writeFileSync(statFile, "anon 1000\nfile 99999\nfile_dirty 20\nfile_writeback 0\nshmem 3\n");
+    // The shell reads the cgroup's own files: stand-ins in their place.
     const [shell, c, outer, script] = meteredScript("/bin/sh", "echo ran; exit 3");
-    const local = outer.replace("'/sys/fs/cgroup/memory.peak'", `'${peakFile}'`);
+    const local = outer.replace("'/sys/fs/cgroup/memory.peak'", `'${peakFile}'`).replaceAll("/sys/fs/cgroup/memory.stat", statFile);
     const r = (() => {
       try {
         return { code: 0, out: execFileSync(shell, [c, local, script], { encoding: "utf8" }) };
@@ -260,7 +263,7 @@ describe("a delivery Job's memory (AFK-8998)", () => {
       }
     })();
     expect(r.code).toBe(3);
-    expect(r.out).toBe(`ran\n${PEAK_MARK} 123456789\n`);
+    expect(r.out).toBe(`ran\n${HELD_MARK} 1023\n${PEAK_MARK} 123456789\n`);
     // A TERM to the shell, as a Job's deadline sends one, reaches the command, which traps it.
     const termed = await new Promise<{ code: number | null; out: string }>((resolve) => {
       // The trap ends its own sleep, which would hold stdout open past the shell's end.
@@ -277,7 +280,22 @@ describe("a delivery Job's memory (AFK-8998)", () => {
       });
       p.on("close", (code) => resolve({ code, out }));
     });
-    expect(termed).toEqual({ code: 7, out: `started\ntermed\n${PEAK_MARK} 123456789\n` });
+    expect(termed).toEqual({ code: 7, out: `started\ntermed\n${HELD_MARK} 1023\n${PEAK_MARK} 123456789\n` });
+  });
+
+  it("says the most the work held while it ran, not what it held at the end (AFK-9922)", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-held-"));
+    const statFile = path.join(dir, "memory.stat");
+    writeFileSync(statFile, "anon 100\n");
+    const [shell, c, outer] = meteredScript("/bin/sh", "");
+    // A sample each 50 ms rather than each second, so the test sets the interval it waits on.
+    expect(outer).toContain("sleep 1 & wait $!");
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 & wait $!", "sleep 0.05 & wait $!");
+    // The work grows to 5,000 bytes held for several samples, then drops back for several more before it ends.
+    const script = `printf 'anon 4000\\nshmem 1000\\n' > '${statFile}'; sleep 0.3; printf 'anon 200\\n' > '${statFile}'; sleep 0.3`;
+    const out = execFileSync(shell, [c, local, script], { encoding: "utf8", timeout: 10_000 });
+    expect(heldOf(out)).toBe(5000);
+    expect(out).toContain(`${HELD_MARK} 5000\n`);
   });
 
   it("passes on a TERM that comes between the child's fork and its pid's assignment, and starts none after one before the fork (AFK-11637)", () => {
@@ -286,7 +304,8 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const peakFile = path.join(dir, "memory.peak");
     writeFileSync(peakFile, "123456789\n");
     const [shell, c, metered] = meteredScript("/bin/sh", "");
-    const outer = metered.replace("'/sys/fs/cgroup/memory.peak'", `'${peakFile}'`);
+    // No memory.stat, as on a cgroup v1 node: no held peak is said.
+    const outer = metered.replace("'/sys/fs/cgroup/memory.peak'", `'${peakFile}'`).replaceAll("/sys/fs/cgroup/memory.stat", path.join(dir, "absent"));
     // The child traps a TERM, then says it is ready, so a TERM it gets from then on is heard.
     const script = `trap 'kill $!; echo termed; exit 7' TERM; : > '${ready}'; echo started; sleep 5 & wait`;
     const run = (local: string) => {
@@ -307,14 +326,14 @@ describe("a delivery Job's memory (AFK-8998)", () => {
 
   it("fails a Job killed at its memory limit in words naming the limit, and hears its peak", async () => {
     const said: string[] = [];
-    const log = `${Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n")}\n${PEAK_MARK} 805306368`;
+    const log = `${Array.from({ length: 50 }, (_, i) => `line ${i}`).join("\n")}\n${HELD_MARK} 402653184\n${PEAK_MARK} 805306368`;
     const ended = jobEnded(endedJob("failed", log, { reason: "OOMKilled", exitCode: 137 }), "ns", "j", 60, undefined, (l) => said.push(l));
     await expect(ended).rejects.toThrow("job ns/j failed: it was killed at its memory limit of 1g");
     const output = await ended.catch((e: { output: string }) => e.output);
     expect(output.split("\n")).toHaveLength(41);
     expect(output).toContain(`${PEAK_MARK} 805306368`);
-    expect(output.split("\n").at(-1)).toBe("[afk] the 11 lines before these are in the whole log, kept in the cluster until the Job's TTL deletes it: kubectl -n ns logs job/j");
-    expect(said).toEqual(["[afk] job ns/j's memory peaked at 768m of its 1g"]);
+    expect(output.split("\n").at(-1)).toBe("[afk] the 12 lines before these are in the whole log, kept in the cluster until the Job's TTL deletes it: kubectl -n ns logs job/j");
+    expect(said).toEqual(["[afk] job ns/j's memory peaked at 768m of its 1g (held 384m)"]);
   });
 
   it("fails a Job that failed some other way as it did, and tells a passed Job's peak too", async () => {

@@ -376,6 +376,8 @@ describe("the sandbox's sweep (AFK-3162)", () => {
     expect(w.sources).toEqual([{ productId: "p", kind: "throwaway_sweep", label: "Sandbox sweep failing" }]);
     expect(record.output).toContain("delete afk-tw-afk-2-a: AFK-2 has closed");
     expect(record.output).toContain("keep afk-tw-afk-1-a: AFK-1 is open");
+    // The list Job's peak line, as the delete Job's, so the sweep's Jobs have readings to be sized from (AFK-9922).
+    expect(record.output).toMatch(/\n\[afk\] job afk-sandbox\/tw-list-sandbox-\S+ said no memory peak\n/);
     // The groups it deleted close their routes (AFK-3162).
     expect(w.closed).toContainEqual(["afk-tw-afk-1-b", "afk-tw-afk-2-a", "stray"]);
     expect(record.output).toContain("closed 3 routes through the gateway");

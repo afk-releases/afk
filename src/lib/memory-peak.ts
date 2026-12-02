@@ -3,7 +3,10 @@
  * for a container killed at its limit (AFK-2586). A replay's pod, every
  * delivery Job (AFK-8998) and a Trivy scan (AFK-9922) say their peak on
  * {@link PEAK_MARK}, so a size
- * can be worked out from what the work held rather than guessed.
+ * can be worked out from what the work held rather than guessed. Those
+ * peaks count page cache, which fills a cold Terraform or Trivy run's
+ * limit, so a delivery Job and a scan say their held peak too
+ * ({@link HELD_MARK}).
  */
 
 /** The line a pod says its memory's peak on, in bytes (AFK-4230). */
@@ -11,10 +14,35 @@ export const PEAK_MARK = "[afk] memory peak:";
 /** Where a container reads its own cgroup's peak: cgroup v2's, else v1's. */
 export const PEAK_FILES = ["/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory/memory.max_usage_in_bytes"];
 
+/**
+ * The line a pod says its held peak on, in bytes (AFK-9922): the most of its
+ * memory the kernel couldn't drop at once, its anon with the file pages
+ * still dirty or under writeback and shmem, read from `memory.stat` each
+ * second, as `scripts/cpu-use.sh` reads a check's (AFK-9259). Where the
+ * page cache fills `memory.peak` to the limit, this is the size's reading.
+ */
+export const HELD_MARK = "[afk] held memory peak:";
+
+/**
+ * Shell that starts the sampler {@link SAY_PEAK} stops, its pid in
+ * `afk_held`, where the container has cgroup v2's `memory.stat`: a
+ * subshell that keeps the most it reads and says it on {@link HELD_MARK}
+ * as it is stopped. It sleeps in a child it waits on, so the stop is heard
+ * within the second.
+ */
+export const START_HELD = `afk_held=; if [ -r /sys/fs/cgroup/memory.stat ]; then ( q=0; trap 'echo "${HELD_MARK} $q"; exit 0' TERM; while :; do h=0; while read -r k v; do case $k in anon|file_dirty|file_writeback|shmem) h=$((h + v)) ;; esac; done < /sys/fs/cgroup/memory.stat; [ $h -gt $q ] && q=$h; sleep 1 & wait $!; done ) & afk_held=$!; fi`;
+
 /** The highest peak a pod said, in bytes, or null where it said none (AFK-4230). */
 export function peakOf(output: string): number | null {
   let most: number | null = null;
   for (const m of output.matchAll(/^\[afk\] memory peak: (\d+)\s*$/gm)) most = Math.max(most ?? 0, Number(m[1]));
+  return most;
+}
+
+/** The highest held peak a pod said, in bytes, or null where it said none (AFK-9922). */
+export function heldOf(output: string): number | null {
+  let most: number | null = null;
+  for (const m of output.matchAll(/^\[afk\] held memory peak: (\d+)\s*$/gm)) most = Math.max(most ?? 0, Number(m[1]));
   return most;
 }
 
@@ -35,15 +63,20 @@ export function quantityBytes(q: string | undefined): number | null {
   return Math.round(Number(m[1]) * unit);
 }
 
-/** Shell that says its container's peak on {@link PEAK_MARK}, from the first of {@link PEAK_FILES} it can read, and nothing where none is. */
-export const SAY_PEAK = `for f in ${PEAK_FILES.map((f) => `'${f}'`).join(" ")}; do if [ -r "$f" ]; then echo "${PEAK_MARK} $(cat "$f")"; break; fi; done`;
+/**
+ * Shell that says its container's peak on {@link PEAK_MARK}, from the first
+ * of {@link PEAK_FILES} it can read, and nothing where none is; first, where
+ * {@link START_HELD} started a sampler, it stops it, which says the held peak.
+ */
+export const SAY_PEAK = `if [ -n "\${afk_held:-}" ]; then kill -TERM $afk_held 2>/dev/null; wait $afk_held; fi; for f in ${PEAK_FILES.map((f) => `'${f}'`).join(" ")}; do if [ -r "$f" ]; then echo "${PEAK_MARK} $(cat "$f")"; break; fi; done`;
 
 /**
  * A shell script run so that it says its container's peak as it ends
  * (AFK-8998): the script runs as a child of the shell, which passes a
  * TERM or INT on to it (so a Job's deadline still reaches the work), or
  * exits 143 without starting it where one comes first, waits
- * for it, says the peak on {@link PEAK_MARK} and exits with its code. A
+ * for it, says the peak on {@link PEAK_MARK}, and the held peak on
+ * {@link HELD_MARK} while it ran, and exits with its code. A
  * peak said before an OOM kill of the whole container is lost with it, so
  * the kill's own words name the limit instead ({@link killedWords}).
  */
@@ -53,6 +86,9 @@ export function meteredScript(shell: string, script: string): string[] {
     // TERM between the two still reaches the child (AFK-11637); one before the fork ends the shell before it starts one.
     `t=; trap 'if [ -n "$!" ]; then t=1; kill -TERM $! 2>/dev/null; else exit 143; fi' TERM INT`,
     `${shell} -c "$0" & c=$!`,
+    // The child known, the trap names it, since the held peak's sampler starts next and takes $! (AFK-9922).
+    `trap 't=1; kill -TERM $c 2>/dev/null' TERM INT`,
+    START_HELD,
     `wait $c; rc=$?`,
     // A trapped signal ends a wait early, without the child's code: wait again for it, as often as one comes.
     `while [ -n "$t" ] && [ $rc -gt 128 ]; do t=; wait $c; rc=$?; done`,

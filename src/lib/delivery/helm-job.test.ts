@@ -29,7 +29,7 @@ const db = { ...(await import("../store/bound/deliveries")), ...(await import(".
 const { bareRepoPath, prepareBare } = await import("../git-remote");
 const { contextFor, resumeInterruptedDeliveries } = await import("./deliver");
 const { helmJob, helmTarget, jobCommand, jobName } = await import("./helm");
-const { PACK_BYTES } = await import("./delivery-job");
+const { HELM_JOB_RESOURCES, PACK_BYTES } = await import("./delivery-job");
 const { describeTarget, helmTargetSchema, targetProblem } = await import("./targets");
 const { environmentKey } = await import("../gateway/environment-token");
 
@@ -173,6 +173,8 @@ describe("a helm target applied by a Job (AFK-1932)", () => {
     const pod = job.spec.template.spec;
     expect(pod).toMatchObject({ serviceAccountName: "afk-deliver-hub", nodeSelector: { pool: "system" }, securityContext: { runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } } });
     expect(pod.containers[0].image).toBe("zot/afk/hub@sha256:abc");
+    // Sized from the helm Jobs' own peaks, not a Terraform executor's (AFK-9922).
+    expect((pod.containers[0] as unknown as { resources: unknown }).resources).toEqual(HELM_JOB_RESOURCES);
     // On Zot's own node (AFK-8329, kept beside AFK-8361's gate), in the namespace `like` names.
     expect(pod.affinity).toEqual({
       podAffinity: { requiredDuringSchedulingIgnoredDuringExecution: [{ labelSelector: { matchLabels: { app: "zot" } }, namespaces: ["afk"], topologyKey: "kubernetes.io/hostname" }] },

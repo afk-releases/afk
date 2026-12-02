@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, namedOverrun } from "../child-output";
 import { gunzipSync } from "node:zlib";
 import { type run, tool } from "./exec";
-import { killedWords, meteredScript, peakOf, quantityBytes, sized, type ContainerEnd } from "../memory-peak";
+import { heldOf, killedWords, meteredScript, peakOf, quantityBytes, sized, type ContainerEnd } from "../memory-peak";
 
 /**
  * A Job in a target's cluster, as a delivery runs one (AFK-2553): helm's
@@ -142,22 +142,38 @@ function largest(binaryData: Record<string, string>): string {
 export const JOB_TTL_S = 86400;
 
 /**
- * Every delivery Job's container asks this much, and may use no more memory
- * than this. The request is what the scheduler holds for the Job on the node
- * it shares (the hub's system pool for a helm Job, the Terraform pool for an
- * executor's), and the limit keeps one Job from taking that node's memory
- * from what runs beside it. Neither figure is measured yet: they are the
- * inline helm and Terraform Jobs' sizes, made one (AFK-2553). So every Job
- * says its peak as it ends (`meteredScript`), which the delivery's record
- * keeps (`jobEnded`), and a Job killed at the limit fails in words naming
- * it, so a delivery past it is told (AFK-8998).
+ * A Terraform executor Job's container (and a throwaway's tree run) asks
+ * this much, and may use no more memory than this. The request is what the
+ * scheduler holds for the Job on the Terraform pool's node, and the limit
+ * keeps one Job from taking that node's memory from what runs beside it.
+ * Not sized yet: from 24 Nov to 2 Dec 2026 on Dev Squad's hub its Jobs'
+ * `memory.peak` read 901m to 1g of the 1Gi (hub-bootstrap, hub-infra,
+ * stg-hub-infra, the AWS rehearsal's roots) and, for a client's cell,
+ * 175m to 209m, with none killed at it: a cold `terraform init` fills the
+ * page cache with its providers, which the kernel reclaims, so those
+ * readings show the limit, not the need. So every Job says its held peak
+ * as it ends too (`START_HELD`, AFK-9922), the size's reading, and one
+ * killed at the limit fails in words naming it, so a delivery past it is
+ * told (AFK-8998).
  */
 export const JOB_RESOURCES = { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "1Gi" } };
 
 /**
+ * A helm delivery Job's container (`helmJob`): what the scheduler holds for
+ * it on the node it shares with the hub's Zot, and the most it may take of
+ * that node's memory. The 44 helm Jobs on Dev Squad's hub from 24 Nov to
+ * 2 Dec 2026 peaked at 135m to 154m (hub's 43) and 188m (hub-bundle's one)
+ * by `memory.peak`, which counts page cache too, so it is an upper bound on
+ * what they held (AFK-9922). The request is the largest with a fifth to
+ * spare (226m), rounded up; the limit twice that, room for a chart that
+ * grows before a kill fails its delivery in words naming the limit.
+ */
+export const HELM_JOB_RESOURCES = { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "512Mi" } };
+
+/**
  * A delivery's Job: run once (no retry, restart or second pod), killed at its
  * deadline, kept a day after it ends unless the caller keeps it longer, with
- * one container sized as every delivery Job is, unless the caller sizes it. The caller gives what is its
+ * one container sized as a Terraform executor's is, unless the caller sizes it. The caller gives what is its
  * own: its labels, the pod's metadata and spec, and the container.
  */
 export function jobManifest(o: {
@@ -319,10 +335,15 @@ export function jobKilledWords(ends: (ContainerEnd & { sidecar?: boolean })[]): 
   return ends.filter((c) => !c.sidecar || c.reason === "OOMKilled").map((c) => killedWords(c)).find((w): w is string => !!w);
 }
 
-/** The words a Job's record keeps of its peak (AFK-8998), against the limit its container ran at. */
-export function jobPeakWords(namespace: string, name: string, peak: number | null, limitBytes: number | null): string {
+/**
+ * The words a Job's record keeps of its peak (AFK-8998), against the limit its container ran at, and the held peak
+ * after it where the Job said one (AFK-9922), since page cache can fill the peak to the limit.
+ */
+export function jobPeakWords(namespace: string, name: string, log: string, limitBytes: number | null): string {
+  const peak = peakOf(log);
+  const held = heldOf(log);
   if (peak === null) return `[afk] job ${namespace}/${name} said no memory peak`;
-  return `[afk] job ${namespace}/${name}'s memory peaked at ${sized(peak)}${limitBytes ? ` of its ${sized(limitBytes)}` : ""}`;
+  return `[afk] job ${namespace}/${name}'s memory peaked at ${sized(peak)}${limitBytes ? ` of its ${sized(limitBytes)}` : ""}${held === null ? "" : ` (held ${sized(held)})`}`;
 }
 
 /**
@@ -341,9 +362,9 @@ export async function jobEnded(k: Kube, namespace: string, name: string, deadlin
   if (state !== "succeeded") {
     const killed = state === "failed" ? jobKilledWords(ends) : undefined;
     const why = state === "running" ? "didn't finish by its deadline" : state === "absent" ? "is gone" : killed ? `failed: ${killed}` : "failed";
-    said?.(jobPeakWords(namespace, name, peakOf(log), limit));
+    said?.(jobPeakWords(namespace, name, log, limit));
     throw Object.assign(new Error(`job ${namespace}/${name} ${why}`), { output: failedTail(log, namespace, name) });
   }
-  said?.(jobPeakWords(namespace, name, peakOf(log), limit));
+  said?.(jobPeakWords(namespace, name, log, limit));
   return log;
 }

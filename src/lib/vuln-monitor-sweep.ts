@@ -19,7 +19,7 @@ import { scanMain } from "./lander";
 import { mirrorFetched } from "./mirror";
 import { placeFor, type CellPlace, type ScanOutcome, type ScanSpec } from "./check-place";
 import { OUTPUT_TAIL } from "./output-tail";
-import { SAY_PEAK } from "./memory-peak";
+import { SAY_PEAK, START_HELD } from "./memory-peak";
 import { onHub } from "./hub";
 import { isPlatformProduct } from "./history/reach";
 import { kube } from "./cells/kube";
@@ -144,9 +144,12 @@ const FINDINGS_MAX_BYTES = 4 * 1024 ** 2;
 const SCAN_TIMEOUT_MS = 20 * 60_000;
 /**
  * What a scan's pod may hold, so it can't take its node's memory from what
- * runs beside it. Not measured yet: a scan says its peak as it ends
- * (`SAY_PEAK`, AFK-9922), and one killed at it fails with words that lead
- * with the kill and name it (`scanResult`, AFK-8998).
+ * runs beside it. Not sized yet: every scan on Dev Squad's hub from 25 Nov
+ * to 2 Dec 2026 (549 image and security scans) said a `memory.peak` of the
+ * whole 2 GiB, with none killed at it, since Trivy's database fills the page
+ * cache, which the kernel reclaims (AFK-9922). So a scan says its held peak
+ * as it ends too (`START_HELD`), the size's reading, and one killed at it
+ * fails with words that lead with the kill and name it (`scanResult`, AFK-8998).
  */
 const SCAN_MEMORY_BYTES = 2 * 1024 ** 3;
 
@@ -169,7 +172,8 @@ export function trivySpec(name: string, args: string): ScanSpec {
     image: TRIVY_IMAGE,
     // Trivy's lines sorted CRITICAL first, then as many as fit the block, halving until they do (AFK-8998).
     command: [
-      `set -o pipefail; f=$(mktemp) && e=$(mktemp) || exit 1`,
+      // The held peak's sampler first, so it reads the database's fetch too (AFK-9922).
+      `set -o pipefail; ${START_HELD}; f=$(mktemp) && e=$(mktemp) || exit 1`,
       `${fetch("--download-db-only", "--db-repository", TRIVY_DB_REPOSITORIES)} || ${fail}`,
       // Trivy's own words kept, to read whether it met a JAR with no Java DB to read it by.
       `scan() { ${trivy} 2> $e | sort -t '|' -k2,2 > $f; s=$?; cat $e >&2; return $s; }`,

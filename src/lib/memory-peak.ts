@@ -24,13 +24,20 @@ export const PEAK_FILES = ["/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory/
 export const HELD_MARK = "[afk] held memory peak:";
 
 /**
+ * Shell that sums, into `afk_h`, what of the container's memory the kernel
+ * can't drop at once, as `memory.stat` reads now.
+ */
+const HELD_NOW = `afk_h=0; while read -r afk_k afk_v; do case $afk_k in anon|file_dirty|file_writeback|shmem) afk_h=$((afk_h + afk_v)) ;; esac; done < /sys/fs/cgroup/memory.stat`;
+
+/**
  * Shell that starts the sampler {@link SAY_PEAK} stops, its pid in
  * `afk_held`, where the container has cgroup v2's `memory.stat`: a
  * subshell that keeps the most it reads and says it on {@link HELD_MARK}
  * as it is stopped. It sleeps in a child it waits on, so the stop is heard
- * within the second.
+ * within the second, and its trap ends that child, whose output goes
+ * nowhere, so nothing it leaves holds the script's output open.
  */
-export const START_HELD = `afk_held=; if [ -r /sys/fs/cgroup/memory.stat ]; then ( q=0; trap 'echo "${HELD_MARK} $q"; exit 0' TERM; while :; do h=0; while read -r k v; do case $k in anon|file_dirty|file_writeback|shmem) h=$((h + v)) ;; esac; done < /sys/fs/cgroup/memory.stat; [ $h -gt $q ] && q=$h; sleep 1 & wait $!; done ) & afk_held=$!; fi`;
+export const START_HELD = `afk_held=; if [ -r /sys/fs/cgroup/memory.stat ]; then ( q=0; s=; trap '[ -n "$s" ] && kill $s 2>/dev/null; echo "${HELD_MARK} $q"; exit 0' TERM; while :; do ${HELD_NOW}; [ $afk_h -gt $q ] && q=$afk_h; sleep 1 >/dev/null 2>&1 & s=$!; wait $s; done ) & afk_held=$!; fi`;
 
 /** The highest peak a pod said, in bytes, or null where it said none (AFK-4230). */
 export function peakOf(output: string): number | null {
@@ -67,8 +74,10 @@ export function quantityBytes(q: string | undefined): number | null {
  * Shell that says its container's peak on {@link PEAK_MARK}, from the first
  * of {@link PEAK_FILES} it can read, and nothing where none is; first, where
  * {@link START_HELD} started a sampler, it stops it, which says the held peak.
+ * A sampler stopped before its trap was set ends on the TERM itself, saying
+ * nothing, so then this reads the held memory once and says that.
  */
-export const SAY_PEAK = `if [ -n "\${afk_held:-}" ]; then kill -TERM $afk_held 2>/dev/null; wait $afk_held; fi; for f in ${PEAK_FILES.map((f) => `'${f}'`).join(" ")}; do if [ -r "$f" ]; then echo "${PEAK_MARK} $(cat "$f")"; break; fi; done`;
+export const SAY_PEAK = `if [ -n "\${afk_held:-}" ]; then kill -TERM $afk_held 2>/dev/null; wait $afk_held 2>/dev/null || { ${HELD_NOW} 2>/dev/null; echo "${HELD_MARK} $afk_h"; }; fi; for f in ${PEAK_FILES.map((f) => `'${f}'`).join(" ")}; do if [ -r "$f" ]; then echo "${PEAK_MARK} $(cat "$f")"; break; fi; done`;
 
 /**
  * A shell script run so that it says its container's peak as it ends

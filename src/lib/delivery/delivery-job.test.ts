@@ -1,6 +1,6 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -288,14 +288,47 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const statFile = path.join(dir, "memory.stat");
     writeFileSync(statFile, "anon 100\n");
     const [shell, c, outer] = meteredScript("/bin/sh", "");
-    // A sample each 50 ms rather than each second, so the test sets the interval it waits on.
-    expect(outer).toContain("sleep 1 & wait $!");
-    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 & wait $!", "sleep 0.05 & wait $!");
+    // A sample each 20 ms rather than each second, so the test sets the interval it waits on.
+    expect(outer).toContain("sleep 1 >");
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 >", "sleep 0.02 >");
     // The work grows to 5,000 bytes held for several samples, then drops back for several more before it ends.
-    const script = `printf 'anon 4000\\nshmem 1000\\n' > '${statFile}'; sleep 0.3; printf 'anon 200\\n' > '${statFile}'; sleep 0.3`;
+    const script = `printf 'anon 4000\\nshmem 1000\\n' > '${statFile}'; sleep 0.15; printf 'anon 200\\n' > '${statFile}'; sleep 0.15`;
     const out = execFileSync(shell, [c, local, script], { encoding: "utf8", timeout: 10_000 });
     expect(heldOf(out)).toBe(5000);
     expect(out).toContain(`${HELD_MARK} 5000\n`);
+  });
+
+  it("ends once the work does, leaving no sampler's sleep holding its output open (AFK-9922)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-held-"));
+    const statFile = path.join(dir, "memory.stat");
+    writeFileSync(statFile, "anon 100\n");
+    // A sleep that runs 30 s: one the sampler left behind would hold the pipe open that long.
+    writeFileSync(path.join(dir, "sleep"), "#!/bin/sh\nexec /bin/sleep 30\n");
+    chmodSync(path.join(dir, "sleep"), 0o755);
+    const [shell, c, outer] = meteredScript("/bin/sh", "");
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile);
+    const started = Date.now();
+    const out = await new Promise<string>((resolve) => {
+      const p = spawn(shell, [c, local, "echo ran"], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+      let said = "";
+      p.stdout.on("data", (d: Buffer) => (said += d));
+      p.on("close", () => resolve(said));
+    });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(out).toContain(`ran\n${HELD_MARK} 100\n`);
+  });
+
+  it("says a held peak where the sampler is stopped before it is ready to say one (AFK-9922)", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-held-"));
+    const statFile = path.join(dir, "memory.stat");
+    writeFileSync(statFile, "anon 700\nshmem 7\n");
+    const [shell, c, outer] = meteredScript("/bin/sh", "");
+    // The sampler's subshell held back before it sets its trap, so the work, ending at once, stops it first.
+    expect(outer).toContain("( q=0;");
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("( q=0;", "( sleep 0.1; q=0;");
+    const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
+    expect(r.stdout).toContain(`${HELD_MARK} 707\n`);
+    expect(r.stderr).toBe("");
   });
 
   it("passes on a TERM that comes between the child's fork and its pid's assignment, and starts none after one before the fork (AFK-11637)", () => {

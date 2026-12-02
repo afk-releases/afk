@@ -4295,7 +4295,6 @@ export interface LandingsSweepWords {
 }
 
 const liftLine = (l: LandingsSweepLift) => `- ${l.ref} ${JSON.stringify(l.title)}, lifted by the delivery of ${l.version.slice(0, 12)} to ${l.target} at ${l.deliveredAt}`;
-const moreLine = (n: number, what: string) => (n > 0 ? [`- and ${n} more ${what}, which read_sweep lists`] : []);
 
 /**
  * The tech lead's Landings sweep (AFK-10940, part 4 of AFK-10876's plan):
@@ -4309,6 +4308,7 @@ export function landingsSweepTask(w: LandingsSweepWords): PlatformText {
   const bound = w.mark
     ? `Call read_sweep without since: it reads from your recorded mark, ${w.mark}, and moves the mark to where it reaches.`
     : `You have no recorded mark yet, so call read_sweep with since ${w.since}: the mark is recorded where it reaches, and your next sweep reads on from there.`;
+  const moreLine = (n: number, what: string) => (n > 0 ? [`- and ${n} more ${what}, which read_sweep lists`] : []);
   const first = w.lifts.filter((l) => l.bootLog);
   const rest = w.lifts.filter((l) => !l.bootLog);
   const lines = [

@@ -224,6 +224,8 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   sittingPreface: { seats: ["pm"] },
   readinessCheckedMessage: { seats: ["pm"] },
   byEyeSweepTask: { seats: ["ux"] },
+  // The tech lead's sweep in a wake of its own (AFK-10940).
+  landingsSweepTask: { seats: ["tech"] },
   byEyeSetUpTask: { seats: ["ux"] },
   byEyeAcceptedTask: { seats: ["ux"] },
   byEyeRedirectedTask: { seats: ["ux"] },

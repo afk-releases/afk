@@ -237,6 +237,114 @@ async function scanned(ctx: DeliveryContext, repo: ProductRepo, images: { name: 
   return `${words.join("; ")}${scan.findings.length > words.length ? `; and ${scan.findings.length - words.length} more` : ""}`;
 }
 
+/** What evaluate has worked out of a version before it reads the hub's Zot. */
+interface Judging {
+  ctx: DeliveryContext;
+  spec: RegistryTargetSpec;
+  hub: HelmTargetSpec & { name: string };
+  file: string;
+  rel: ReleaseFile;
+  afkRepo: ProductRepo;
+  wants: Want[];
+  chartVersion: string;
+  publicCommit: string | null;
+  source: string | null;
+  recheck: Record<string, string> | undefined;
+}
+
+/** A registry takes nothing back: an afk commit the last copied isn't an ancestor of is a rollback, refused. */
+async function refuseRollback(ctx: DeliveryContext, afkRepo: ProductRepo, commit: string): Promise<void> {
+  const last = ctx.prior?.pins?.afk;
+  if (!last || (await descends(bareRepoPath(ctx.product.slug, afkRepo.name), last, commit))) return;
+  throw new Refusal(`a registry takes nothing back, so ${ctx.target.name} copies only versions after the last it copied: afk ${short(commit)} doesn't descend from afk ${short(last)}`);
+}
+
+/** The public commit the product's publish target published the afk commit as, and the public repo the index names as its source. */
+async function publicOf(ctx: DeliveryContext, afkRepo: ProductRepo, commit: string): Promise<{ publicCommit: string | null; source: string | null }> {
+  const publisher = publisherOf(await listDeliveryTargets(ctx.product.id), afkRepo.name);
+  if (publisher?.spec.kind !== "publish") return { publicCommit: null, source: null };
+  const publicCommit = await publicCommitOf(ctx.product.slug, afkRepo.name, publisher.name, commit);
+  return { publicCommit, source: publisher.spec.to.startsWith("stub://") ? null : `https://github.com/${publisher.spec.to}` };
+}
+
+const commitTags = (j: Judging) => [tag12(j.rel.commit), ...(j.publicCommit ? [tag12(j.publicCommit)] : [])];
+const toOf = (j: Judging, name: string) => `${j.spec.prefix}/${name}`;
+/** An artefact's own tags: both commits, and the chart's version too. */
+const tagsFor = (j: Judging, w: Want) => (w.chart ? [j.chartVersion, ...commitTags(j)] : commitTags(j));
+
+/** The look's process, asked what the hub's Zot holds of each artefact and what the registry holds at each tag. */
+async function look(j: Judging, side: Side, items: LookItem[], tags: string[]): Promise<{ items: Looked[]; held: Held }> {
+  const outside = outsideOf(j.spec, await registryDeps.token(j.spec.token));
+  return child<{ items: Looked[]; held: Held }>({ mode: "look", source: side, outside, items, tags }, j.ctx.log);
+}
+
+/** Every tag the version names that can be named before the hub's Zot is read: each artefact's own, its signature's where its digest is named, and the index's. */
+function knownTags(j: Judging): string[] {
+  const own = j.wants.flatMap((w) => tagsFor(j, w).map((t) => `${toOf(j, w.name)}:${t}`));
+  const sigs = j.wants.flatMap((w) => (w.digest ? [`${toOf(j, w.name)}:${sigTag(w.digest)}`] : []));
+  return [...own, ...sigs, ...commitTags(j).map((t) => `${toOf(j, INDEX_REPO)}:${t}`)];
+}
+
+/** One artefact as the hub's Zot holds it, refused where it carries no signature or another than the release file names. */
+function signedOf(j: Judging, w: Want, l: Looked): { name: string; digest: string; signature: string; chart: boolean } {
+  if (!l.signature) throw new Refusal(`${w.name} at ${l.digest!.slice(0, 19)} carries no signature by afk's release key beside it on ${j.hub.name}'s Zot, and ${j.ctx.target.name} copies only signed releases`);
+  if (w.signature && w.signature !== l.signature) throw new Refusal(`${w.name}'s signature on ${j.hub.name}'s Zot is ${l.signature.slice(0, 19)}, not the ${w.signature.slice(0, 19)} ${j.file} names`);
+  return { name: w.name, digest: l.digest!, signature: l.signature, chart: w.chart };
+}
+
+/** What the version copies: each artefact and its signature with their tags, and the version index. */
+function copyOf(j: Judging, looked: Looked[]): { copy: Copy; digest: string; signed: ReturnType<typeof signedOf>[] } {
+  const missing = looked.filter((l) => l.missing).map((l) => l.missing!);
+  if (missing.length) {
+    throw new Error(`${j.hub.name}'s Zot no longer holds ${missing.join(", ")}, which ${short(j.ctx.version)}'s release names: the hub has since moved past it and its Zot let it go, so it can't be copied from there`);
+  }
+  const got = new Map(looked.map((l) => [l.name, l]));
+  const signed = j.wants.map((w) => signedOf(j, w, got.get(w.name)!));
+  const artefacts: OutArtefact[] = signed.flatMap((a, i) => [
+    { name: a.name, from: j.wants[i].from, digest: a.digest, to: toOf(j, a.name), tags: tagsFor(j, j.wants[i]) },
+    { name: `${a.name}'s signature`, from: j.wants[i].from, digest: a.signature, to: toOf(j, a.name), tags: [sigTag(a.digest)] },
+  ]);
+  const ix = versionIndex({ commit: j.rel.commit, publicCommit: j.publicCommit, prefix: j.spec.prefix, host: j.spec.host, source: j.source, key: j.rel.key ?? null, chartVersion: j.chartVersion, artefacts: signed });
+  const index: OutIndex = { to: toOf(j, INDEX_REPO), tags: commitTags(j), manifest: ix.manifest.toString("base64"), config: ix.config.toString("base64"), layer: ix.layer.toString("base64") };
+  return { copy: { commit: j.rel.commit, publicCommit: j.publicCommit, artefacts, index }, digest: ix.digest, signed };
+}
+
+/** The change set's items: one a repository, with each tag it lacks. */
+function itemsOf(j: Judging, lacking: { to: string; tag: string; digest: string }[]): ChangeItem[] {
+  return [...new Set(lacking.map((t) => t.to))].map((repo) => {
+    const theirs = lacking.filter((t) => t.to === repo);
+    return { adapter: "image", what: `${repo}:${theirs.map((t) => t.tag).join(", ")}`, where: j.spec.host, from: null, to: theirs[0].digest.slice(0, 19), detail: theirs.map((t) => `${t.tag} at ${t.digest}`) };
+  });
+}
+
+/** The scan over the version's images, read from the hub's Zot the copy reads; any finding refuses it. */
+async function refuseFindings(j: Judging, signed: ReturnType<typeof signedOf>[], side: Side): Promise<void> {
+  const images = signed.filter((s) => !s.chart).map((s) => ({ name: s.name, repository: j.wants.find((w) => w.name === s.name)!.from, digest: s.digest }));
+  const found = await scanned(j.ctx, j.afkRepo, images, side);
+  if (found) throw new Refusal(found);
+}
+
+/** Evaluate's reading of the hub's Zot and the registry, and its judgement. */
+async function judgeOn(j: Judging, side: Side): Promise<Evaluation> {
+  const looked = await look(j, side, j.wants.map(({ signature: _s, chart: _c, ...w }) => w), knownTags(j));
+  const { copy, digest, signed } = copyOf(j, looked.items);
+  const tags = tagsOf(copy, digest);
+  // A signature's tag named before its artefact's digest was known is read now.
+  const unread = tags.map((t) => `${t.to}:${t.tag}`).filter((t) => !(t in looked.held));
+  const held: Held = { ...looked.held, ...(unread.length ? (await look(j, side, [], unread)).held : {}) };
+  const moved = tags.find((t) => ![null, undefined, t.digest].includes(held[`${t.to}:${t.tag}`]));
+  if (moved) throw new Refusal(`${j.spec.host}/${moved.to} already holds ${moved.tag} at another digest`);
+  const pins = { afk: j.rel.commit, public: j.publicCommit ?? "", index: digest, copy: JSON.stringify(copy) };
+  const lacking = tags.filter((t) => held[`${t.to}:${t.tag}`] !== t.digest);
+  if (!lacking.length) {
+    j.ctx.log(`${j.spec.host}/${j.spec.prefix} holds every tag of afk ${short(j.rel.commit)} at its digest already: nothing to copy`);
+    return { items: [], pins };
+  }
+  // The confirming call's look at the target reads only where it is: the scan judged this version already.
+  if (!j.recheck) await refuseFindings(j, signed, side);
+  return { items: itemsOf(j, lacking), pins };
+}
+
 export const registryTarget: TargetAdapter = {
   // A copy put again finds what it put held at the same digests, and moves no tag.
   resumable: true,
@@ -249,76 +357,10 @@ export const registryTarget: TargetAdapter = {
     const rel = await releaseAt(git, ctx.version, file);
     const afkRepo = ctx.product.repos.find((r) => r.name === spec.images.repo);
     if (!afkRepo) throw new Error(`${ctx.product.name} has no repo ${spec.images.repo}`);
-    // A registry takes nothing back: an afk commit before the last copied is a rollback.
-    const last = ctx.prior?.pins?.afk;
-    if (last && !(await descends(bareRepoPath(ctx.product.slug, afkRepo.name), last, rel.commit))) {
-      throw new Refusal(`a registry takes nothing back, so ${ctx.target.name} copies only versions after the last it copied: afk ${short(rel.commit)} doesn't descend from afk ${short(last)}`);
-    }
+    await refuseRollback(ctx, afkRepo, rel.commit);
     const { wants, chartVersion } = await wantsOf(git, ctx.version, file, rel);
-    const publisher = publisherOf(await listDeliveryTargets(ctx.product.id), afkRepo.name);
-    const publicCommit = publisher ? await publicCommitOf(ctx.product.slug, afkRepo.name, publisher.name, rel.commit) : null;
-    const source = publisher?.spec.kind === "publish" && !publisher.spec.to.startsWith("stub://") ? `https://github.com/${publisher.spec.to}` : null;
-    const commitTags = [tag12(rel.commit), ...(publicCommit ? [tag12(publicCommit)] : [])];
-    const to = (name: string) => `${spec.prefix}/${name}`;
-    const indexTags = commitTags.map((t) => `${to(INDEX_REPO)}:${t}`);
-    const plainTags = (w: Want) => (w.chart ? [chartVersion, ...commitTags] : commitTags);
-
-    return withHubZot(hub, async (side) => {
-      // What the hub's Zot holds, read first: each artefact's digest and signature, and the tags the registry holds.
-      const guess = wants.flatMap((w) => [...plainTags(w).map((t) => `${to(w.name)}:${t}`), ...(w.digest ? [`${to(w.name)}:${sigTag(w.digest)}`] : [])]);
-      const looked = await child<{ items: Looked[]; held: Held }>(
-        { mode: "look", source: side, outside: outsideOf(spec, await registryDeps.token(spec.token)), items: wants.map(({ signature: _s, chart: _c, ...w }) => w), tags: [...guess, ...indexTags] },
-        ctx.log,
-      );
-      const missing = looked.items.filter((l) => l.missing).map((l) => l.missing!);
-      if (missing.length) {
-        throw new Error(`${hub.name}'s Zot no longer holds ${missing.join(", ")}, which ${short(ctx.version)}'s release names: the hub has since moved past it and its Zot let it go, so it can't be copied from there`);
-      }
-      const got = new Map(looked.items.map((l) => [l.name, l]));
-      const artefacts: OutArtefact[] = [];
-      const signed: { name: string; digest: string; signature: string; chart: boolean }[] = [];
-      for (const w of wants) {
-        const l = got.get(w.name)!;
-        const signature = l.signature;
-        if (!signature) throw new Refusal(`${w.name} at ${l.digest!.slice(0, 19)} carries no signature by afk's release key beside it on ${hub.name}'s Zot, and ${ctx.target.name} copies only signed releases`);
-        if (w.signature && w.signature !== signature) throw new Refusal(`${w.name}'s signature on ${hub.name}'s Zot is ${signature.slice(0, 19)}, not the ${w.signature.slice(0, 19)} ${file} names`);
-        artefacts.push({ name: w.name, from: w.from, digest: l.digest!, to: to(w.name), tags: plainTags(w) });
-        artefacts.push({ name: `${w.name}'s signature`, from: w.from, digest: signature, to: to(w.name), tags: [sigTag(l.digest!)] });
-        signed.push({ name: w.name, digest: l.digest!, signature, chart: w.chart });
-      }
-      const ix = versionIndex({ commit: rel.commit, publicCommit, prefix: spec.prefix, host: spec.host, source, key: rel.key ?? null, chartVersion, artefacts: signed });
-      const copy: Copy = {
-        commit: rel.commit,
-        publicCommit,
-        artefacts,
-        index: { to: to(INDEX_REPO), tags: commitTags, manifest: ix.manifest.toString("base64"), config: ix.config.toString("base64"), layer: ix.layer.toString("base64") },
-      };
-      const tags = tagsOf(copy, ix.digest);
-      // A sig tag read before its artefact's digest was known is read again now.
-      const unread = tags.filter((t) => !(`${t.to}:${t.tag}` in looked.held));
-      const held: Held = unread.length
-        ? { ...looked.held, ...(await child<{ held: Held }>({ mode: "look", source: side, outside: outsideOf(spec, await registryDeps.token(spec.token)), items: [], tags: unread.map((t) => `${t.to}:${t.tag}`) }, ctx.log)).held }
-        : looked.held;
-      const moved = tags.find((t) => held[`${t.to}:${t.tag}`] && held[`${t.to}:${t.tag}`] !== t.digest);
-      if (moved) throw new Refusal(`${spec.host}/${moved.to} already holds ${moved.tag} at another digest`);
-      const pins = { afk: rel.commit, public: publicCommit ?? "", index: ix.digest, copy: JSON.stringify(copy) };
-      const lacking = tags.filter((t) => held[`${t.to}:${t.tag}`] !== t.digest);
-      if (!lacking.length) {
-        ctx.log(`${spec.host}/${spec.prefix} holds every tag of afk ${short(rel.commit)} at its digest already: nothing to copy`);
-        return { items: [], pins };
-      }
-      // The confirming call's look at the target reads only where it is: the scan judged this version already.
-      if (!recheck) {
-        const images = signed.filter((s) => !s.chart).map((s) => ({ name: s.name, repository: wants.find((w) => w.name === s.name)!.from, digest: s.digest }));
-        const found = await scanned(ctx, afkRepo, images, side);
-        if (found) throw new Refusal(found);
-      }
-      const items: ChangeItem[] = [...new Set(lacking.map((t) => t.to))].map((repo) => {
-        const theirs = lacking.filter((t) => t.to === repo);
-        return { adapter: "image", what: `${repo}:${theirs.map((t) => t.tag).join(", ")}`, where: spec.host, from: null, to: theirs[0].digest.slice(0, 19), detail: theirs.map((t) => `${t.tag} at ${t.digest}`) };
-      });
-      return { items, pins };
-    });
+    const j: Judging = { ctx, spec, hub, file, rel, afkRepo, wants, chartVersion, recheck, ...(await publicOf(ctx, afkRepo, rel.commit)) };
+    return withHubZot(hub, (side) => judgeOn(j, side));
   },
 
   async execute(ctx, judged) {

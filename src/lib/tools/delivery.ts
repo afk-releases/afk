@@ -16,7 +16,7 @@ import { run, tool } from "../delivery/exec";
 import { bareRepoPath, prepareBare } from "../git-remote";
 import { confirmDelivery, confirmingNow, evaluateDelivery, withdrawDelivery, type ApproveDelivery, type Requester } from "../delivery/deliver";
 import type { ApproveDeliveryCard, ChainProposal, ChainsProposal, PlacesProposal, TargetProposal, TargetsProposal } from "../session-channels";
-import { alsoReachProblem, describeTarget, placeKeepsApproval, placeLine, placeSchema, registryFromProblem, releaseFromProblem, targetProblem, targetSpecSchema } from "../delivery/targets";
+import { alsoReachProblem, describeTarget, placeKeepsApproval, placeLine, placeSchema, fromProblem, targetProblem, targetSpecSchema } from "../delivery/targets";
 import { hostsOf, hostsProblem } from "../delivery/hosted";
 import { withHeld } from "../stored-card";
 import { defTool, type HarnessTool } from "../harness-tool";
@@ -297,7 +297,7 @@ export function deliveryTools(opts: { productId: string; sessionId: string; appr
       async ({ name, spec }) => {
         const product = await requireProduct();
         const targets = await listDeliveryTargets(product.id);
-        const problem = targetProblem(product, name, spec) ?? releaseFromProblem(name, spec, targets) ?? registryFromProblem(spec, targets) ?? alsoReachProblem(name, spec, targets) ?? (await hostsProblem(product, spec));
+        const problem = targetProblem(product, name, spec) ?? fromProblem(name, spec, targets) ?? alsoReachProblem(name, spec, targets) ?? (await hostsProblem(product, spec));
         if (problem) throw new Error(problem);
         const current = await getDeliveryTarget(product.id, name);
         return await parkTargetWrite(
@@ -355,7 +355,7 @@ export function deliveryTools(opts: { productId: string; sessionId: string; appr
             proposed.push({ action: "remove", name, current: describeTarget(name, current!.spec, before), proposed: null, spec: null });
             continue;
           }
-          const problem = targetProblem(product, name, spec) ?? releaseFromProblem(name, spec, standing) ?? registryFromProblem(spec, standing) ?? alsoReachProblem(name, spec, standing) ?? (await hostsProblem(product, spec));
+          const problem = targetProblem(product, name, spec) ?? fromProblem(name, spec, standing) ?? alsoReachProblem(name, spec, standing) ?? (await hostsProblem(product, spec));
           if (problem) throw new Error(`${name}: ${problem}`);
           asks = true;
           proposed.push({ action: current ? "change" : "declare", name, current: current ? describeTarget(name, current.spec, before) : null, proposed: describeTarget(name, spec, standing), spec });

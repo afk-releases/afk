@@ -9544,6 +9544,30 @@
                               "repo"
                             ],
                             "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "gate": {
+                                "type": "string",
+                                "const": "published"
+                              },
+                              "target": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "gate"
+                            ],
+                            "additionalProperties": false
                           }
                         ]
                       }
@@ -9955,6 +9979,30 @@
                                         "gate",
                                         "check",
                                         "repo"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "gate": {
+                                          "type": "string",
+                                          "const": "published"
+                                        },
+                                        "target": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "gate"
                                       ],
                                       "additionalProperties": false
                                     }
@@ -11886,6 +11934,145 @@
                   "health"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "registry"
+                  },
+                  "place": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "installation": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[^\\n\\r<>`]+$"
+                          },
+                          "rung": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "staging",
+                                  "production",
+                                  "released"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "group": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[^\\n\\r<>`]+$"
+                          },
+                          "url": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 500,
+                                "pattern": "^https?:\\/\\/[^\\s]+$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "installation",
+                          "rung",
+                          "group"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "from": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                  },
+                  "images": {
+                    "type": "object",
+                    "properties": {
+                      "repo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "from": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 500,
+                          "pattern": "^[A-Za-z0-9._/-]+\\.(ya?ml|json)#[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "repo",
+                      "from"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "host": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$"
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(\\/[a-z0-9]+([._-][a-z0-9]+)*)*$"
+                  },
+                  "user": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "kind",
+                  "repo",
+                  "from",
+                  "images",
+                  "host",
+                  "prefix",
+                  "user",
+                  "token"
+                ],
+                "additionalProperties": false
               }
             ]
           }
@@ -13475,6 +13662,145 @@
                             "project",
                             "environment",
                             "health"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "registry"
+                            },
+                            "place": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "installation": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 60,
+                                      "pattern": "^[^\\n\\r<>`]+$"
+                                    },
+                                    "rung": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "staging",
+                                            "production",
+                                            "released"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "group": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 60,
+                                      "pattern": "^[^\\n\\r<>`]+$"
+                                    },
+                                    "url": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 500,
+                                          "pattern": "^https?:\\/\\/[^\\s]+$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "installation",
+                                    "rung",
+                                    "group"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "repo": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "from": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                            },
+                            "images": {
+                              "type": "object",
+                              "properties": {
+                                "repo": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64
+                                },
+                                "from": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "maxLength": 500,
+                                    "pattern": "^[A-Za-z0-9._/-]+\\.(ya?ml|json)#[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "repo",
+                                "from"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "host": {
+                              "type": "string",
+                              "maxLength": 253,
+                              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$"
+                            },
+                            "prefix": {
+                              "type": "string",
+                              "maxLength": 200,
+                              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(\\/[a-z0-9]+([._-][a-z0-9]+)*)*$"
+                            },
+                            "user": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "token": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "repo",
+                            "from",
+                            "images",
+                            "host",
+                            "prefix",
+                            "user",
+                            "token"
                           ],
                           "additionalProperties": false
                         }

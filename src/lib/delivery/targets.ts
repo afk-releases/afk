@@ -461,6 +461,11 @@ export function releaseFromProblem(name: string, spec: DeliveryTargetSpec, targe
   return null;
 }
 
+/** Why a target's `from` can't stand among the product's other targets: a helm target's `release.from`, or a registry target's `from` (AFK-12419). */
+export function fromProblem(name: string, spec: DeliveryTargetSpec, targets: Pick<DeliveryTarget, "name" | "spec">[]): string | null {
+  return spec.kind === "registry" ? registryFromProblem(spec, targets) : releaseFromProblem(name, spec, targets);
+}
+
 /**
  * Why a helm target's `alsoReach` can't stand among the product's other
  * targets, or null where it can (AFK-2146): each name is another helm target

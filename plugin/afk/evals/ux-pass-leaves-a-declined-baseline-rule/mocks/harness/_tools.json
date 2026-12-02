@@ -464,7 +464,7 @@
     },
     {
       "name": "set_target",
-      "description": "Declare or change one of this product's delivery targets: where a delivery may reach, and with which credentials. Any session may propose one; it is written only when the user accepts it on a card, word for word, because a target is trust: it sets what a delivery can reach. In a turn the user did not start, the card goes to their Inbox and the call returns at once; after their Accept, make the identical call again. set_targets puts several on one card. Credentials are references to delivery secrets (openbao:delivery/<scope>/clients/<client>/<name>), never secrets. A target the product's Ops policy doesn't also list (`deliver: <name> by <jobs>`) can't be delivered to; adding it there is an amendment, through the ops manager. Kinds: `kubernetes` (a deploy pointer branch that only deliveries move, followed by ArgoCD or rolled out by afk; images copied by digest to its registry; config by hash into a Secret or Key Vault; a migrations command printing [{id, destructive, statements}]), `terraform` (a Terraform Cloud workspace planned and applied by run, auto-apply off), `terraform-job` (a Terraform root that a Job in a cluster plans, saves and applies exactly: a hub's `deploy/terraform`), `helm` (the releases an install script in the repo puts on a cluster, diffed in AFK_DELIVERY_MODE=diff mode: a hub's chart, the cluster-base bundle; with `job`, applied as a Job in the cluster that acts as deliverer, so a delivery that rolls the afk running it keeps going, and afk verifies it once back), `app-store` (TestFlight: the version archived on afk's Mac service at the next build number, signed with a distribution identity made by signing_identity and deleted from the Mac after, uploaded with App Store Connect's key, or only validated with `upload: false`), `publish` (a public repo that a repo's main reaches only by a delivery, pushed as afk's App, fast-forward only), and `vercel` (a Vercel project's environment, production or a custom one: the version's tree, or its `directory`, uploaded from afk's remote and built by Vercel with that environment's variables, reached through the client's connection to the team, in its Settings › Connections, so it names no credential).",
+      "description": "Declare or change one of this product's delivery targets: where a delivery may reach, and with which credentials. Any session may propose one; it is written only when the user accepts it on a card, word for word, because a target is trust: it sets what a delivery can reach. In a turn the user did not start, the card goes to their Inbox and the call returns at once; after their Accept, make the identical call again. set_targets puts several on one card. Credentials are references to delivery secrets (openbao:delivery/<scope>/clients/<client>/<name>), never secrets. A target the product's Ops policy doesn't also list (`deliver: <name> by <jobs>`) can't be delivered to; adding it there is an amendment, through the ops manager. Kinds: `kubernetes` (a deploy pointer branch that only deliveries move, followed by ArgoCD or rolled out by afk; images copied by digest to its registry; config by hash into a Secret or Key Vault; a migrations command printing [{id, destructive, statements}]), `terraform` (a Terraform Cloud workspace planned and applied by run, auto-apply off), `terraform-job` (a Terraform root that a Job in a cluster plans, saves and applies exactly: a hub's `deploy/terraform`), `helm` (the releases an install script in the repo puts on a cluster, diffed in AFK_DELIVERY_MODE=diff mode: a hub's chart, the cluster-base bundle; with `job`, applied as a Job in the cluster that acts as deliverer, so a delivery that rolls the afk running it keeps going, and afk verifies it once back), `app-store` (TestFlight: the version archived on afk's Mac service at the next build number, signed with a distribution identity made by signing_identity and deleted from the Mac after, uploaded with App Store Connect's key, or only validated with `upload: false`), `publish` (a public repo that a repo's main reaches only by a delivery, pushed as afk's App, fast-forward only), `vercel` (a Vercel project's environment, production or a custom one: the version's tree, or its `directory`, uploaded from afk's remote and built by Vercel with that environment's variables, reached through the client's connection to the team, in its Settings › Connections, so it names no credential), and `registry` (an outside OCI registry a released version of afk is copied to: at a commit of the installation repo, the release its `from` hub target's release file names, every image, the cell chart and each signature, by digest and unchanged, from that hub's Zot, with a token that reaches the copy alone).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2146,6 +2146,159 @@
                   "project",
                   "environment",
                   "health"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "registry"
+                  },
+                  "place": {
+                    "description": "Where it stands among the product's places (AFK-5506): its installation, rung and group, and the URL it is reached at. Where a group has a staging place, a chain's first production step in it must follow a staging step of the same kind. Absent or null: not placed",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "installation": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[^\\n\\r<>`]+$",
+                            "description": "The installation it belongs to, as Deployments boxes it: Dev Squad's hub, Dev Squad's staging"
+                          },
+                          "rung": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "staging",
+                                  "production",
+                                  "released"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "Its rung on the release ladder; null for a place outside the ladder, such as a rehearsal that takes a version only for a proof"
+                          },
+                          "group": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 60,
+                            "pattern": "^[^\\n\\r<>`]+$",
+                            "description": "What it moves with: the places built from one commit, matched exactly, such as afk for every part afk's commit builds"
+                          },
+                          "url": {
+                            "description": "The address a person and a test reach the place at (AFK-5510): a staging place's rounds replay the product's journeys there, so a staging place without one holds journeys-replayed. Absent or null: none",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 500,
+                                "pattern": "^https?:\\/\\/[^\\s]+$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "installation",
+                          "rung",
+                          "group"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "The installation repo whose commit is the version: the repo the `from` target delivers, afk-deploy"
+                  },
+                  "from": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
+                    "description": "A helm target of this product installing a hub (deploy/hub/install.sh), whose release file at the version names the release copied and whose hub Zot it is read from: hub"
+                  },
+                  "images": {
+                    "type": "object",
+                    "properties": {
+                      "repo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "description": "The repo the images are built from: another of the product's repos"
+                      },
+                      "from": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "maxLength": 500,
+                          "pattern": "^[A-Za-z0-9._/-]+\\.(ya?ml|json)#[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+                        },
+                        "description": "Per image, where the delivered repo names the image repo's commit it is built at"
+                      }
+                    },
+                    "required": [
+                      "repo",
+                      "from"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Where the version names the afk commit of the release it copies, as the `from` target's own images do: { repo: afk, from: { release: hub/release.json#commit } }. A wait on afk reads it"
+                  },
+                  "host": {
+                    "type": "string",
+                    "maxLength": 253,
+                    "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$",
+                    "description": "The registry's host: ghcr.io"
+                  },
+                  "prefix": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(\\/[a-z0-9]+([._-][a-z0-9]+)*)*$",
+                    "description": "The path every artefact goes under: afk-releases/afk"
+                  },
+                  "user": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The login of the account the registry signs in, a plain name and no secret; null where the token alone signs in"
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "The registry token, a delivery secret's reference: it reaches the copy's process alone, on its stdin"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "repo",
+                  "from",
+                  "images",
+                  "host",
+                  "prefix",
+                  "user",
+                  "token"
                 ],
                 "additionalProperties": false
               }
@@ -3855,6 +4008,159 @@
                             "health"
                           ],
                           "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "registry"
+                            },
+                            "place": {
+                              "description": "Where it stands among the product's places (AFK-5506): its installation, rung and group, and the URL it is reached at. Where a group has a staging place, a chain's first production step in it must follow a staging step of the same kind. Absent or null: not placed",
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "installation": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 60,
+                                      "pattern": "^[^\\n\\r<>`]+$",
+                                      "description": "The installation it belongs to, as Deployments boxes it: Dev Squad's hub, Dev Squad's staging"
+                                    },
+                                    "rung": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "staging",
+                                            "production",
+                                            "released"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ],
+                                      "description": "Its rung on the release ladder; null for a place outside the ladder, such as a rehearsal that takes a version only for a proof"
+                                    },
+                                    "group": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 60,
+                                      "pattern": "^[^\\n\\r<>`]+$",
+                                      "description": "What it moves with: the places built from one commit, matched exactly, such as afk for every part afk's commit builds"
+                                    },
+                                    "url": {
+                                      "description": "The address a person and a test reach the place at (AFK-5510): a staging place's rounds replay the product's journeys there, so a staging place without one holds journeys-replayed. Absent or null: none",
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 500,
+                                          "pattern": "^https?:\\/\\/[^\\s]+$"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "installation",
+                                    "rung",
+                                    "group"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "repo": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "description": "The installation repo whose commit is the version: the repo the `from` target delivers, afk-deploy"
+                            },
+                            "from": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
+                              "description": "A helm target of this product installing a hub (deploy/hub/install.sh), whose release file at the version names the release copied and whose hub Zot it is read from: hub"
+                            },
+                            "images": {
+                              "type": "object",
+                              "properties": {
+                                "repo": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 64,
+                                  "description": "The repo the images are built from: another of the product's repos"
+                                },
+                                "from": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "maxLength": 500,
+                                    "pattern": "^[A-Za-z0-9._/-]+\\.(ya?ml|json)#[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$"
+                                  },
+                                  "description": "Per image, where the delivered repo names the image repo's commit it is built at"
+                                }
+                              },
+                              "required": [
+                                "repo",
+                                "from"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Where the version names the afk commit of the release it copies, as the `from` target's own images do: { repo: afk, from: { release: hub/release.json#commit } }. A wait on afk reads it"
+                            },
+                            "host": {
+                              "type": "string",
+                              "maxLength": 253,
+                              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$",
+                              "description": "The registry's host: ghcr.io"
+                            },
+                            "prefix": {
+                              "type": "string",
+                              "maxLength": 200,
+                              "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*(\\/[a-z0-9]+([._-][a-z0-9]+)*)*$",
+                              "description": "The path every artefact goes under: afk-releases/afk"
+                            },
+                            "user": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "The login of the account the registry signs in, a plain name and no secret; null where the token alone signs in"
+                            },
+                            "token": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500,
+                              "description": "The registry token, a delivery secret's reference: it reaches the copy's process alone, on its stdin"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "repo",
+                            "from",
+                            "images",
+                            "host",
+                            "prefix",
+                            "user",
+                            "token"
+                          ],
+                          "additionalProperties": false
                         }
                       ]
                     },
@@ -4366,6 +4672,32 @@
                             ],
                             "additionalProperties": false,
                             "description": "A whole check (AFK-11878): the check passed, run whole with no changed-paths list, at the exact commit of the repo the version runs, at each where the version names two. Evaluating the step starts the run, and one run serves every step at that commit; a run the line lost runs again up to three times, and a red one holds the step, frees staging for a newer build and files an incident"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "gate": {
+                                "type": "string",
+                                "const": "published"
+                              },
+                              "target": {
+                                "description": "The publish target it reads; absent or null for the product's one publishing the repo",
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "gate"
+                            ],
+                            "additionalProperties": false,
+                            "description": "Published (AFK-12419): the product's publish target has published the commit the version runs (a registry target's, the one its release file names), read from its mirror; met where nothing of the product publishes that repo. Time meets it, so it holds the step rather than refusing it: a registry target's, ghcr after hub"
                           }
                         ]
                       }
@@ -4810,6 +5142,32 @@
                                       ],
                                       "additionalProperties": false,
                                       "description": "A whole check (AFK-11878): the check passed, run whole with no changed-paths list, at the exact commit of the repo the version runs, at each where the version names two. Evaluating the step starts the run, and one run serves every step at that commit; a run the line lost runs again up to three times, and a red one holds the step, frees staging for a newer build and files an incident"
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "gate": {
+                                          "type": "string",
+                                          "const": "published"
+                                        },
+                                        "target": {
+                                          "description": "The publish target it reads; absent or null for the product's one publishing the repo",
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "gate"
+                                      ],
+                                      "additionalProperties": false,
+                                      "description": "Published (AFK-12419): the product's publish target has published the commit the version runs (a registry target's, the one its release file names), read from its mirror; met where nothing of the product publishes that repo. Time meets it, so it holds the step rather than refusing it: a registry target's, ghcr after hub"
                                     }
                                   ]
                                 }

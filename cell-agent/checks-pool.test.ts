@@ -489,6 +489,26 @@ describe("a check that names its architecture (AFK-6471)", () => {
     expect(r.error).toBe("the check names arch: arm64, and this cell has no arm64 node (its pools are amd64), so it wasn't run elsewhere");
   });
 
+  it("runs one only the environments' pool has nodes of there, taking none of the cell's room, its times saying so (AFK-12688)", async () => {
+    const ENV = { key: "afk.dev-squad.com/environments", value: "sp", spot: true, arch: "arm64" };
+    const withEnv = readConfig({ ...env, CELL_CHECKS_POOL: JSON.stringify(POOL), CELL_ENV_POOL: JSON.stringify(ENV) });
+    const { agent, made } = agentWith(withEnv, () => ENDED);
+    withNodes(agent, [node("amd64"), node("amd64", { "afk.dev-squad.com/checks": "sp" })]);
+    const said: unknown[] = [];
+    agent["call"] = (async (_to: unknown, route: string, body: Record<string, unknown>) => {
+      if (route === "/api/cells/agent/progress" && "pod" in body) said.push(body.pod);
+      return {};
+    }) as never;
+    const r = await agent.check({ ...args, arch: "arm64" }, "task-1");
+    expect(made).toHaveLength(1);
+    expect(made[0].spec.nodeSelector).toEqual({ "afk.dev-squad.com/environments": "sp", "kubernetes.io/arch": "arm64" });
+    expect(said).not.toContain("cell");
+    expect(r.check).toMatchObject({ code: 0 });
+    expect(r.times).toMatchObject({ pool: "environments" });
+    // The hub keeps the pool as said; one from before reads only checks or cell, so this as unknown.
+    expect(checkResultOf(JSON.parse(JSON.stringify(r))).times?.pool).toBe("environments");
+  });
+
   it("fails one on a cell with no checks pool whose pool lacks its architecture, and runs one whose pool has it, pinned", async () => {
     const lacks = agentWith(plain, () => ENDED);
     withNodes(lacks.agent, [node("amd64")]);

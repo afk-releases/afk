@@ -2169,6 +2169,12 @@ function placementArches(nodes: Record<string, any>[], p: Placement): string[] {
   return [...new Set(on.map((n) => String(n.status?.nodeInfo?.architecture ?? "")).filter(Boolean))].sort();
 }
 
+/** The pool a check's pod ran on, as its times name it (AFK-4739, AFK-12688). */
+function checkRanOn(w: Pick<CheckRun, "onPool" | "toEnvironments">): NonNullable<CheckTimes["pool"]> {
+  if (w.onPool) return "checks";
+  return w.toEnvironments ? "environments" : "cell";
+}
+
 /** What a check's kept copy is read for: its pool's architecture, else the one it names (AFK-6471). */
 function keepArch(w: { onPool: ChecksPool | null; args: CheckArgs }): string | null {
   return w.onPool?.arch ?? w.args.arch ?? null;
@@ -6600,8 +6606,9 @@ const base=process.env.BAO;
     // The pod's own deadline, plus room for the pool to scale up from nothing.
     w.until = checkPodUntil(w.pod);
     w.placedAt = Date.now();
-    // Off the checks pool for its architecture, it takes the cell's room from the start, as a fallen-back pod does.
-    if (w.archOff) await this.tellCheckRoom(w, "cell");
+    // Off the checks pool for its architecture, it takes the cell's room from the start, as a fallen-back pod does;
+    // on the environments' pool it takes none of the cell's (AFK-12688), that pool's room counting it as a replay's.
+    if (w.archOff && !w.toEnvironments) await this.tellCheckRoom(w, "cell");
     for (;;) {
       await sleep(CHECK_POLL_MS);
       if ((await this.checkPoll(w)) === "ended") return;
@@ -6877,11 +6884,15 @@ const base=process.env.BAO;
     };
   }
 
-  /** A check's times, with when it took the ask; and where the cell has a checks pool (AFK-4739), where it ran, counted from the first pod's creation. */
+  /**
+   * A check's times, with when it took the ask; and where the cell has a
+   * checks pool (AFK-4739), or put it on the environments' pool (AFK-12688),
+   * where it ran, counted from the first pod's creation.
+   */
   private checkTimes(w: CheckRun, read: CheckTimes | null): CheckTimes | null {
     if (!read) return read;
-    if (!this.cfg.checksPool) return { ...read, takenAt: w.takenAt };
-    return { ...read, takenAt: w.takenAt, podAt: w.firstAt ?? read.podAt, pool: w.onPool ? "checks" : "cell", ...(w.fellBackAt ? { fellBackAt: w.fellBackAt, ...w.fellBackWhy } : {}) };
+    if (!this.cfg.checksPool && !w.toEnvironments) return { ...read, takenAt: w.takenAt };
+    return { ...read, takenAt: w.takenAt, podAt: w.firstAt ?? read.podAt, pool: checkRanOn(w), ...(w.fellBackAt ? { fellBackAt: w.fellBackAt, ...w.fellBackWhy } : {}) };
   }
 
   /** What a check keeps for checks that need it (AFK-4127), as `keep-out` sent it, where it keeps anything. */

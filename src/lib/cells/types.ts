@@ -2121,9 +2121,12 @@ export interface CheckTimes {
    * (AFK-4739): `checks` there, or `cell` where no node of that pool took
    * it in time and it ran on the cell's pool instead, `fellBackAt` saying
    * when. `podAt` is then the first pod's creation, so the wait counts in
-   * its time before its command. Absent in a cell with no such pool.
+   * its time before its command. `environments` where the agent put it on
+   * the environments' pool, the only one with nodes of its architecture
+   * (AFK-12688), which a hub from before reads as unknown. Absent in a cell
+   * with no such pool.
    */
-  pool?: "checks" | "cell";
+  pool?: "checks" | "cell" | "environments";
   fellBackAt?: string;
   /**
    * What ended its wait for the pool, on a pod that fell back (AFK-5380):

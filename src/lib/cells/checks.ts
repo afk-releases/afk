@@ -714,8 +714,8 @@ function timesRead(v: unknown): CheckTimes | undefined {
     if (!e || typeof e.name !== "string" || !startedAt) continue;
     steps.push({ name: e.name.slice(0, 63), startedAt, endedAt: instant(e.endedAt) });
   }
-  // Where its pod ran, in a cell with a checks pool (AFK-4739); absent from any other.
-  const pool = o.pool === "checks" || o.pool === "cell" ? o.pool : undefined;
+  // Where its pod ran, in a cell with a checks pool (AFK-4739) or on the environments' pool (AFK-12688); absent from any other.
+  const pool = POOLS_RAN.has(o.pool as NonNullable<CheckTimes["pool"]>) ? (o.pool as NonNullable<CheckTimes["pool"]>) : undefined;
   const fellBackAt = instant(o.fellBackAt);
   const fellBackOn = o.fellBackOn === "word" || o.fellBackOn === "wait" ? o.fellBackOn : undefined;
   // Why it fell back (AFK-5383): the autoscaler's word, dropped whole where its reason or time doesn't read, and the scheduler's message, both cut again here.
@@ -838,6 +838,9 @@ function adoptedRead(v: unknown): CheckAdopted | undefined {
   if (typeof how !== "string" || !ADOPTED_HOW.has(how as CheckAdopted["how"]) || typeof pod !== "string" || !/^afk-check-[a-z0-9-]{1,40}$/.test(pod)) return undefined;
   return { how: how as CheckAdopted["how"], pod, ...(typeof why === "string" ? { why: why.slice(0, 500) } : {}) };
 }
+
+/** The pools a check's times may say it ran on. */
+const POOLS_RAN = new Set<NonNullable<CheckTimes["pool"]>>(["checks", "cell", "environments"]);
 
 const POD_END_REASONS = new Set<PodEndReason>(["evicted", "oom_killed", "preempted", "node_lost", "deleted"]);
 

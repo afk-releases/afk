@@ -19,6 +19,7 @@ mock_provider "aws" {
 
 variables {
   name = "afk-test-cell"
+  tags = { afk = "test" }
 }
 
 run "caches_each_upstream" {
@@ -47,6 +48,10 @@ run "caches_each_upstream" {
   assert {
     condition     = alltrue([for k, t in aws_ecr_repository_creation_template.this : t.prefix == var.upstreams[k].prefix && t.applied_for == toset(["PULL_THROUGH_CACHE"]) && t.image_tag_mutability == "MUTABLE"])
     error_message = "Each prefix's cached repositories are made with mutable tags, so a cached tag follows its upstream."
+  }
+  assert {
+    condition     = alltrue([for t in aws_ecr_repository_creation_template.this : length(coalesce(t.resource_tags, {})) == 0 && t.custom_role_arn == null])
+    error_message = "No template names resource tags, which ECR applies only through a creation role the module doesn't make, failing every first pull."
   }
   assert {
     condition     = length(aws_codeartifact_domain.this) == 0 && output.codeartifact == null

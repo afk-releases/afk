@@ -50,13 +50,15 @@ resource "aws_ecr_pull_through_cache_rule" "this" {
 
 # How ECR makes each cached repository: tags mutable, so a cached tag
 # follows its upstream, and images expired a while after they were cached.
+# No resource tags: ECR applies a template's tags only through a repository
+# creation role (customRoleArn), and without one it makes no repository, so
+# every first pull through the cache answers "not found" (AFK-2149).
 resource "aws_ecr_repository_creation_template" "this" {
   for_each             = var.upstreams
   prefix               = each.value.prefix
   description          = "Cached from ${each.key} (AFK-2149)"
   applied_for          = ["PULL_THROUGH_CACHE"]
   image_tag_mutability = "MUTABLE"
-  resource_tags        = var.tags
 
   encryption_configuration {
     encryption_type = "AES256"

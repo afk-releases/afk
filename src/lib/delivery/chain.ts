@@ -995,7 +995,7 @@ export async function judgementReads(input: Pick<ChainInput, "product" | "target
   const [deliveries, overrides, ranges] = await Promise.all([
     Promise.all(targets.map(async (t) => [...(await ranOn(product.id, t, version, reads)), ...(await reads.newestDelivered(product.id, t))])),
     reads.overrides(product.id, target.name, version),
-    Promise.all(j.ranges.map((r) => rangeReads(product.id, r.repo, r.shas, r.judged, reads))),
+    Promise.all(j.ranges.map((r) => rangeReads(product.id, r, reads))),
   ]);
   const gates = liveGates(step?.gates ?? []);
   const tools = await Promise.all(gates.filter((g) => g.gate === "tool").map((g) => listToolCalls(product.id, { tool: g.tool, step: g.step ?? target.name, state: "ok", limit: 1 })));

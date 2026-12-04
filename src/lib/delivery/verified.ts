@@ -122,7 +122,7 @@ export async function judgeRange(productId: string, repo: string, git: string, r
  * `reads`, the store's where absent: a kept judgement hands in the chain
  * reads its Releases read shares (AFK-11946).
  */
-export async function rangeReads(productId: string, repo: string, shas: string[], judged: string[], reads: Pick<ChainReads, "landingsLandedAt" | "foreignCommitsAmong" | "verdictsFor"> = STORE): Promise<string> {
+export async function rangeReads(productId: string, { repo, shas, judged }: { repo: string; shas: string[]; judged: string[] }, reads: Pick<ChainReads, "landingsLandedAt" | "foreignCommitsAmong" | "verdictsFor"> = STORE): Promise<string> {
   const [landings, verdicts, foreign] = await Promise.all([reads.landingsLandedAt(productId, repo, shas), reads.verdictsFor(productId, repo, judged), reads.foreignCommitsAmong(productId, repo, shas)]);
   return JSON.stringify([
     landings.map((l) => JSON.stringify([l.id, l.landedSha, l.verificationId, l.sessionId, l.ref, (l.result?.regenerated as Regenerated | undefined)?.sha ?? null, pullOf(l.result)?.landed ?? null])).sort(),

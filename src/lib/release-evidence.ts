@@ -133,12 +133,11 @@ export type RangeReading = { evidence: ReleaseEvidence } | { failed: string };
  */
 async function commitRangeReads(productId: string, chain: string | null, repo: string, evidence: ReleaseEvidence): Promise<string> {
   const commits = evidence.commits;
-  const range = await rangeReads(
-    productId,
+  const range = await rangeReads(productId, {
     repo,
-    commits.map((c) => c.sha),
-    commits.filter((c) => c.how !== "do" && c.how !== "export").map((c) => c.sha),
-  );
+    shas: commits.map((c) => c.sha),
+    judged: commits.filter((c) => c.how !== "do" && c.how !== "export").map((c) => c.sha),
+  });
   const tip = commits[0]?.sha;
   const reviews = tip ? await rangeReviewsTo(productId, repo, tip, chain) : [];
   return JSON.stringify([range, reviews.map((x) => JSON.stringify(x)).sort()]);
@@ -248,12 +247,11 @@ export async function releaseEvidenceReads(evidence: ReleaseEvidence, known?: Pr
   const ctx = await releaseProduct(known);
   if (!ctx) return "";
   const commits = evidence.commits;
-  const range = await rangeReads(
-    ctx.product.id,
-    ctx.repo,
-    commits.map((c) => c.sha),
-    commits.filter((c) => c.how !== "do" && c.how !== "export").map((c) => c.sha),
-  );
+  const range = await rangeReads(ctx.product.id, {
+    repo: ctx.repo,
+    shas: commits.map((c) => c.sha),
+    judged: commits.filter((c) => c.how !== "do" && c.how !== "export").map((c) => c.sha),
+  });
   const tip = commits[0]?.sha;
   const reviews = [...(await rangeReviewsFor(ctx.product.id, INSTALL_NOW_TARGET)), ...(tip ? await rangeReviewsTo(ctx.product.id, ctx.repo, tip, INSTALL_NOW_CHAIN) : [])];
   return JSON.stringify([range, reviews.map((x) => JSON.stringify(x)).sort()]);

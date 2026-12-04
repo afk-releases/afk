@@ -111,6 +111,8 @@ export function readChainReads(held: ReadHeld): ChainReads {
     const f = await factsOf(repo);
     return f && shas.every((s) => f.shas.has(s)) ? { f, asked: new Set(shas) } : null;
   };
+  /** Whether `target` is a step of this product's chains, read while the read is open. */
+  const steppedHere = (productId: string, target: string) => productId === id && held.open() && stepped.has(target);
   return {
     chains: async (productId) => (productId === id && held.open() ? chains() : listDeliveryChains(productId)),
     async ranOn(productId, target, version) {
@@ -118,7 +120,7 @@ export function readChainReads(held: ReadHeld): ChainReads {
       return (await ran()).filter((d) => d.target === target && d.version === version);
     },
     async newestDelivered(productId, target) {
-      if (productId !== id || !held.open() || !stepped.has(target)) return storeChainReads.newestDelivered(productId, target);
+      if (!steppedHere(productId, target)) return storeChainReads.newestDelivered(productId, target);
       return (await newest()).filter((d) => d.target === target);
     },
     async overrides(productId, target, version) {

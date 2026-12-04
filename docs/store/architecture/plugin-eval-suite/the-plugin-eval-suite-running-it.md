@@ -228,6 +228,19 @@ started counts towards that session's todo as well as sitting under *Other*.
 
     [afk] recorded $23.66 — afk · 6 cases, 36 runs · with-without
 
+From the `hub` delivery that carries AFK-12226's change, the wrapper also
+takes the digest of each case once the generator has written the suite and
+before the CLI starts (`caseDigests` in `src/lib/eval-suite/digest.ts`: one
+sha256 over the case's directory, its command-mode twin, `evals/mocks/` and
+`skills/`, each `results/` left out), and writes the digests of the cases the
+report holds into `aggregate-result.json` as `afkCaseDigests` before it posts.
+`run_eval` then writes an `eval_ended` event on the session for a run that
+ends with a report and no error: the run, its repo and commit, its state, and
+each case the report held with its digest. A Verify ask reads those events
+for the eval-cases gate ([ADR 0095](../../adr/0095-a-dos-change-lands-only-on-its-verifys-pass-a-session-of-its-own-that-names-the-todo.md)),
+and the generator's `--cases-read <file>` mode computes the same digests at
+the head the ask reads.
+
 It reaches afk through `AFK_URL` and `AFK_SESSION_ID`, which `sessionEnv()`
 puts in every session's environment; a dev afk hands out its own origin, so an
 eval run from a worktree session posts to that worktree's database and never

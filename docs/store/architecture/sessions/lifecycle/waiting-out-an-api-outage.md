@@ -54,9 +54,9 @@ or a clock:
   true in four hours, so retrying only hides the stall for the afternoon.
   `rate_limit` is not retried either: on a subscription it is the
   account's usage window, which clears at a reset, not within a minute.
-- **From the `hub` delivery that carries AFK-12823's change, a request the
-  provider refused is never retried, whatever its kind.** Until then the hub
-  retries a 4xx labelled `unknown` for four hours. There, `turnFault` reads
+- **From the `hub` delivery that carried AFK-12823's change at 13:47 UTC on 4 Dec 2026, a request the
+  provider refused is never retried, whatever its kind.** Before it the hub
+  retried a 4xx labelled `unknown` for four hours. Since then `turnFault` reads
   the turn's HTTP status once (`failureStatus`: the result's
   `api_error_status`, else the number on the `API Error: NNN` line) and
   carries it on the fault, where `beginApiRetry`'s `retry_scheduled` reads

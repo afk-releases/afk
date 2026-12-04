@@ -17,7 +17,7 @@ is later than its stamp, so a session is woken once, when its last todo
 closes, never once per epic. An epic two sessions filed into is reviewed by
 each on its own closes, and nothing is woken for what a Do filed. The floor is
 two todos, or one where the session has a plan (a document or design it made
-its plan, ADR 0089). From the `hub` delivery that carries AFK-5729's change, a
+its plan, ADR 0089). From the `hub` delivery that carried AFK-5729's change at 13:47 UTC on 4 Dec 2026, a
 todo the platform closed unworked (`closed_by` among `HELD_FINDING_CLOSERS`:
 held below upkeep's filing floor, or let go by upkeep's expiry) counts toward
 neither the floor nor the session's newest close, so a session whose filings

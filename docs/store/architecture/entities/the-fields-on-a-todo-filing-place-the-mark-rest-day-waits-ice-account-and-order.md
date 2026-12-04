@@ -90,7 +90,7 @@ reads as no revive, giving back the room it promised. One on its way out is told
 the sweep revives it once it has ended. Every delivery takes the wait off
 the todo with `claimTodoWait`, which reads and clears it in one statement, so
 of two deliveries of one wait only one is handed it (from the `hub` delivery
-that carries AFK-12863's change, `keepsOwnEnd` leaves an own landing or
+that carried AFK-12863's change at 13:47 UTC on 4 Dec 2026, `keepsOwnEnd` leaves an own landing or
 Verify wait standing: [A parked Do names what wakes it](../sessions/lifecycle/a-parked-do-names-what-wakes-it.md)).
 
 `rest_for` says what the clock rest waits on (AFK-575, migration 84):

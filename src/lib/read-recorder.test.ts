@@ -181,6 +181,69 @@ describe("what the recorder reads of a path and a command line", () => {
     }
   });
 
+  it("reads a wrapper's shell line as a command line, so the paths in it are its child's (AFK-12980)", () => {
+    const root = repo({ "images/shell/sign-in": "#!/bin/sh\n", "deploy/hub/values.yaml": "" });
+    try {
+      const signIn = path.join(root, "images/shell/sign-in");
+      const setsid = { command: "setsid", args: ["-w", "bash", "-c", `${signIn} --tenant t >out 2>err`], options: { cwd: tmpdir() }, optionsAt: 2, shell: false };
+      expect(untracedOf(root, setsid)).toEqual({ command: "setsid", cwd: null, paths: ["images/shell/sign-in"], scriptDirs: [] });
+      const script = { command: "script", args: ["-qec", `cat ${path.join(root, "deploy/hub/values.yaml")}; ${signIn}`, "/dev/null"], options: { cwd: tmpdir() }, optionsAt: 2, shell: false };
+      expect(untracedOf(root, script).paths).toEqual(["deploy/hub/values.yaml", "images/shell/sign-in"]);
+      const timeout = { command: "/usr/bin/timeout", args: ["5", "sh", "-c", `${signIn} once`], options: { cwd: tmpdir() }, optionsAt: 2, shell: false };
+      expect(untracedOf(root, timeout).paths).toEqual(["images/shell/sign-in"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a python -c program as a command line, so a directory it puts on sys.path is its child's (AFK-12980)", () => {
+    const root = repo({ "deploy/hub/openbao/cells.py": "" });
+    try {
+      const program = `import sys, json; sys.path.insert(0, ${JSON.stringify(path.join(root, "deploy/hub/openbao"))}); import cells\nprint(json.dumps(cells.x))`;
+      expect(untracedOf(root, { command: "python3", args: ["-I", "-c", program], options: { cwd: tmpdir() }, optionsAt: 2, shell: false })).toEqual({ command: "python3", cwd: null, paths: ["deploy/hub/openbao"], scriptDirs: [] });
+      expect(untracedOf(root, { command: "python3.12", args: ["-Ic", program], options: { cwd: tmpdir() }, optionsAt: 2, shell: false }).paths).toEqual(["deploy/hub/openbao"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps an argument with a space one word for a program that is neither a shell, a wrapper nor python -c (AFK-12980)", () => {
+    const root = repo({ "deploy/hub/values.yaml": "" });
+    try {
+      const line = `cat ${path.join(root, "deploy/hub/values.yaml")}`;
+      for (const [command, args] of [["git", ["commit", "-m", line]], ["python3", ["-I", "run.py", line]], ["sh", ["run.sh", line]]] as const) {
+        expect(untracedOf(root, { command, args: [...args], options: { cwd: tmpdir() }, optionsAt: 2, shell: false }).paths).toEqual([]);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a script a command line names in the temporary directory for the repo directories it names by absolute path, but not a large or binary one (AFK-12980)", () => {
+    const root = repo({ "deploy/hub/openbao/cells.py": "" });
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-12980-"));
+    try {
+      const scripts = path.join(root, "deploy/hub/openbao");
+      writeFileSync(path.join(dir, "harness.py"), `import sys\nsys.path.insert(0, ${JSON.stringify(scripts)})\nimport cells\n`);
+      writeFileSync(path.join(dir, "large.py"), `sys.path.insert(0, ${JSON.stringify(scripts)})\n${"#".repeat(256 * 1024)}\n`);
+      writeFileSync(path.join(dir, "binary"), `${scripts}\u0000`);
+      // A sandbox's copy of a repo script, whose relative paths name the copy, never the repo.
+      writeFileSync(path.join(dir, "copy.sh"), "cat deploy/hub/openbao/cells.py ../openbao/cells.py\n");
+      const pty = "import os, pty, sys\nsys.exit(os.waitstatus_to_exitcode(pty.spawn(['sh', '-c', sys.argv[1]])))";
+      const under = (file: string) => untracedOf(root, { command: "python3", args: ["-I", "-c", pty, `printf 'k\\n' | python3 -I ${path.join(dir, file)} 8200`], options: { cwd: tmpdir() }, optionsAt: 2, shell: false });
+      expect(under("harness.py")).toEqual({ command: "python3", cwd: null, paths: [], scriptDirs: ["deploy/hub/openbao"] });
+      expect(under("large.py").scriptDirs).toEqual([]);
+      expect(under("binary").scriptDirs).toEqual([]);
+      expect(under("gone.py").scriptDirs).toEqual([]);
+      expect(under("copy.sh").scriptDirs).toEqual([]);
+      // Named as one word to a program that runs no line, the harness isn't read.
+      expect(untracedOf(root, { command: "cat", args: [path.join(dir, "harness.py")], options: { cwd: tmpdir() }, optionsAt: 2, shell: false }).scriptDirs).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("gives a worker thread only its process's loaders, each with its value, since a thread refuses V8's flags", () => {
     expect(loadersOf(["--no-wasm-code-gc", "--require", "/a.cjs", "--import=/b.mjs", "--conditions", "dev", "--max-old-space-size=100"])).toEqual(["--require", "/a.cjs", "--import=/b.mjs", "--conditions", "dev"]);
   });

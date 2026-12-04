@@ -2256,6 +2256,7 @@
   "src/app/api/sessions/[id]/screens/route.test.ts",
   "src/app/api/sessions/[id]/stream/route.test.ts",
   "src/app/api/sessions/room-waits/route.test.ts",
+  "src/app/api/settings/models/route.test.ts",
   "src/app/api/slides/[id]/clip/route.test.ts",
   "src/app/api/status/route.test.ts",
   "src/app/api/terminal/route.no-image.test.ts",
@@ -5185,6 +5186,9 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "cell-agent/release-attestations.test.ts": [
+   "src/lib/gateway/roles-anywhere-ca.test.ts"
   ],
   "cell-agent/release-drop.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
@@ -17093,6 +17097,7 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/hub-zot-forward.test.ts": [
+   "deploy/cell",
    "deploy/hub"
   ],
   "src/lib/delivery/hub-zot-grow.test.ts": [

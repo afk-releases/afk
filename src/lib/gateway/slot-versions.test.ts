@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
@@ -62,7 +63,7 @@ sys.path.insert(0, ${JSON.stringify(CELLS)})
 import cells
 cells.configure("http://127.0.0.1:${port}", "root", "-----BEGIN PUBLIC KEY-----\\nstand-in\\n-----END PUBLIC KEY-----\\n")
 `;
-  const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { cwd: CELLS, encoding: "utf8" });
+  const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { cwd: tmpdir(), encoding: "utf8" });
   return stdout;
 }
 

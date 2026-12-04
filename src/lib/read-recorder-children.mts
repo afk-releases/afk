@@ -1,6 +1,7 @@
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -10,7 +11,10 @@ import { promisify } from "node:util";
  * test file's. Any other child, such as a shell, python, git or helm, can't be
  * traced, so it is recorded as untraced, with the repo paths its command line
  * names, resolved against its working directory, and the directories the
- * scripts among them name.
+ * scripts among them name. Where its arguments are command lines, as a
+ * shell's `-c`, a wrapper's (`setsid -w bash -c <line>`) or a python `-c`
+ * program's are, each is split into words first, and a script a test wrote
+ * in the system's temporary directory counts among its scripts (AFK-12980).
  */
 export type UntracedChild = {
   /** The program, by its base name: `sh`, `git`, `python3`. */
@@ -19,7 +23,7 @@ export type UntracedChild = {
   cwd: string | null;
   /** Each repo path its command line names that exists, `""` for the root itself. */
   paths: string[];
-  /** Each repo directory a script among those paths names. */
+  /** Each repo directory a script among those paths names, or a script in the temporary directory its command lines name. */
   scriptDirs: string[];
 };
 
@@ -39,7 +43,10 @@ const NODE = new Set(["node", "nodejs", "tsx", "npx", "pnpm", "corepack", "vites
  * file's roots. In the whole recorded run of 29 Nov 2026 (AFK-11877) the
  * largest file an untraced child named was 75,323 bytes (.afk/checks.yaml),
  * the largest script 44,835 (deploy/breakglass/hooks/guard.py), so 256 KiB
- * is over three times that.
+ * is over three times that. In a whole run of 4 Dec 2026 that also read the
+ * files a command line names in the temporary directory (AFK-12980), the
+ * largest file read was a test's 214,688-byte pods.json there, and the
+ * largest script a sandbox's 61,617-byte copy of deploy/local/up.sh.
  */
 const SCRIPT_BYTES = 256 * 1024;
 
@@ -87,14 +94,29 @@ function relIn(root: string, abs: string): string | null {
 /** The repo directories a script names: each word that resolves, against the root or the script's own directory, to one, or to a file in one. */
 export function dirsScriptNames(root: string, script: string): string[] {
   const abs = path.join(root, script);
-  const stat = statOf(abs, { throwIfNoEntry: false });
-  if (!stat?.isFile() || stat.size > SCRIPT_BYTES) return [];
-  const text = readText(abs, "utf8");
+  return dirsFileNames(root, abs, [root, path.dirname(abs)]);
+}
+
+/**
+ * The repo directories the script at `abs` names, each word resolved against
+ * the directories in `from`. A file that is gone, can't be read or isn't a
+ * script names none, and never throws out of the child's call, which every
+ * app file's children make.
+ */
+function dirsFileNames(root: string, abs: string, from: string[]): string[] {
+  let text: string;
+  try {
+    const stat = statOf(abs, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size > SCRIPT_BYTES) return [];
+    text = readText(abs, "utf8");
+  } catch {
+    return [];
+  }
   if (text.includes("\u0000")) return [];
   const out = new Set<string>();
   for (const word of new Set(wordsOf(text).filter((w) => w.includes("/") && w !== "/"))) {
-    for (const from of [root, path.dirname(abs)]) {
-      const rel = namedPath(root, from, word.replace(/\$\{?\w+\}?\/?/g, ""));
+    for (const dir of from) {
+      const rel = namedPath(root, dir, word.replace(/\$\{?\w+\}?\/?/g, ""));
       if (rel !== null) out.add(statOf(path.join(root, rel)).isDirectory() ? rel : path.posix.dirname(rel).replace(/^\.$/, ""));
     }
   }
@@ -104,9 +126,38 @@ export function dirsScriptNames(root: string, script: string): string[] {
 /** The shells whose `-c` line is a command line of its own (AFK-11886): `spawn("sh", ["-c", line])`. */
 const SHELLS = new Set(["sh", "bash", "dash", "zsh", "ash"]);
 
-/** Whether a call starts a shell on a `-c` line (`-c`, `-ec`, `-lc`), whose arguments are read as command lines. */
+/**
+ * The programs that run a command their arguments give, often a shell's line
+ * (AFK-12980): `setsid -w bash -c <line>`, `script -qec <line>`,
+ * `timeout 5 sh -c <line>`, `env A=1 sh -c <line>`.
+ */
+const WRAPPERS = new Set(["setsid", "script", "timeout", "nohup", "env", "nice", "ionice", "flock", "stdbuf", "xargs", "time"]);
+
+/** A python, whose `-c` program is read as a command line, so a directory it puts on `sys.path` is named (AFK-12980). */
+const PYTHON = /^python[\d.]*$/;
+
+/**
+ * Whether a call's arguments are read as command lines: a shell's on a `-c`
+ * line (`-c`, `-ec`, `-lc`), a wrapper's, and a python's on a `-c` program
+ * (`-c`, `-Ic`). Any other program's argument stays one word, spaces and all.
+ */
 function runsALine(call: Call): boolean {
-  return SHELLS.has(path.basename(call.command)) && call.args.some((a) => /^-[a-z]*c[a-z]*$/.test(a));
+  const program = path.basename(call.command);
+  if (SHELLS.has(program)) return call.args.some((a) => /^-[a-z]*c[a-z]*$/.test(a));
+  if (PYTHON.test(program)) return call.args.some((a) => /^-[A-Za-z]*c$/.test(a));
+  return WRAPPERS.has(program);
+}
+
+/**
+ * A file a word names in the system's temporary directory, outside the root:
+ * a script a test wrote, such as a python harness. Only the absolute paths in
+ * it count, since its relative ones name what sits beside it, as a sandbox's
+ * copy of a repo script names the copy.
+ */
+function tempFile(root: string, cwd: string, word: string): string | null {
+  if (isFlag(word) || !word.includes("/")) return null;
+  const abs = path.resolve(cwd, word);
+  return relIn(root, abs) === null && relIn(os.tmpdir(), abs) !== null ? abs : null;
 }
 
 /** What an untraced child's call names under the root. */
@@ -116,7 +167,8 @@ export function untracedOf(root: string, call: Call): UntracedChild {
   const lines = call.shell || runsALine(call);
   const words = lines ? [call.command, ...call.args].flatMap(wordsOf) : [call.command, ...call.args.flatMap((a) => [a, ...(a.includes("=") ? [a.slice(a.indexOf("=") + 1)] : [])])];
   const paths = [...new Set(words.map((w) => namedPath(root, cwd, w)).filter((p): p is string => p !== null))].sort();
-  const scriptDirs = [...new Set(paths.flatMap((p) => dirsScriptNames(root, p)))].sort();
+  const temps = lines ? [...new Set(words.map((w) => tempFile(root, cwd, w)).filter((p): p is string => p !== null))] : [];
+  const scriptDirs = [...new Set([...paths.flatMap((p) => dirsScriptNames(root, p)), ...temps.flatMap((t) => dirsFileNames(root, t, [path.dirname(t)]))])].sort();
   return { command: path.basename(call.shell ? wordsOf(call.args[0] ?? "")[0] ?? "sh" : call.command), cwd: relIn(root, cwd), paths, scriptDirs };
 }
 

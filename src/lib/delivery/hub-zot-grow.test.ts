@@ -178,7 +178,7 @@ const grow = (disk: "attached" | "detached" | "blind" | "lingering" | "controlle
     "    sys.stderr.write(f'took {clock[0]}\\n')",
   ].join("\n");
   const run = spawnSync("python3", ["-I", "-c", script], {
-    cwd: HUB,
+    cwd: tmpdir(),
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STAND_IN: dir, DISK: disk, ...env },
     encoding: "utf8",
     timeout: 50_000,

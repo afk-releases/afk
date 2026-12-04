@@ -42,16 +42,25 @@ import { dirname, join, relative, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
-/** Each case's whole catalogue, assembled from the tree's shared one and the case's overlay; the cases written. */
+/**
+ * Each case's whole catalogue, assembled from the tree's shared one and the
+ * case's overlay; the cases written. A whole left in a case with no overlay
+ * now, which git ignores, is a stale assembly the CLI would still read, so it
+ * goes.
+ */
 async function assembleCatalogues(evalsDir: string): Promise<string[]> {
   const { assembleCatalogue, CATALOGUE, OVERLAY } = await import("../src/lib/eval-suite/catalogue-overlay");
   const root = join(ROOT, evalsDir);
   const shared = readFileSync(join(root, CATALOGUE), "utf8");
   const written: string[] = [];
   for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
     const overlay = join(root, entry.name, OVERLAY);
-    if (!entry.isDirectory() || !existsSync(overlay)) continue;
     const target = join(root, entry.name, CATALOGUE);
+    if (!existsSync(overlay)) {
+      rmSync(target, { force: true });
+      continue;
+    }
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, assembleCatalogue(shared, readFileSync(overlay, "utf8")));
     written.push(entry.name);

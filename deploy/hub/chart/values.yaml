@@ -409,6 +409,11 @@ server:
     storageClass: afk-home-nfs
     # The chart's own class for it; false where the cluster already has one.
     createStorageClass: true
+    # In mode `node`, where afk-home's anchor (templates/home-anchor.yaml) may
+    # land: the nodeSelectorTerms of the volume afk-home is bound to, which
+    # deploy/hub/install.sh reads and lays over these values (AFK-13060).
+    # Empty until the claim is bound, and nothing to set by hand.
+    homeNodeAffinity: []
   # The lander's clones and checks' trees (AFK-1066): a cache on each pod's
   # own disk, never the shared one. A leader that takes over clones afresh.
   # Past it the kubelet evicts the server, and the standby takes over. It

@@ -94,6 +94,23 @@ if [ -n "${AFK_FINAL_LSN:-}" ]; then
   printf 'postgres:\n  recovery:\n    finalLsn: "%s"\n' "$AFK_FINAL_LSN" > "$TMP/switch.yaml"
   VALUES+=(-f "$TMP/switch.yaml")
 fi
+# Where afk-home's disk attaches (AFK-13060): the required node affinity of
+# the volume the claim is bound to, laid over the values as
+# server.sharedHome.homeNodeAffinity, so the anchor that two servers on one
+# disk follow (chart/templates/home-anchor.yaml) lands only where the disk can
+# go with them. Read in diff and apply alike, so the change set renders what
+# the upgrade does: the deliverer may get persistentvolumes
+# (cluster-base/hub-deliverer-volumes.yaml, AFK-7984). A claim not yet bound,
+# or not made, sets nothing.
+HOME_VOLUME=$(k -n afk get pvc afk-home -o jsonpath='{.spec.volumeName}' 2>/dev/null || true)
+if [ -n "$HOME_VOLUME" ]; then
+  k get pv "$HOME_VOLUME" -o json | python3 -I -c '
+import json, sys
+spec = json.load(sys.stdin).get("spec") or {}
+terms = ((spec.get("nodeAffinity") or {}).get("required") or {}).get("nodeSelectorTerms") or []
+print(json.dumps({"server": {"sharedHome": {"homeNodeAffinity": terms}}}))' > "$TMP/home-volume.json"
+  VALUES+=(-f "$TMP/home-volume.json")
+fi
 switch_gap() {
   h template afk-hub "$DIR/chart" --namespace afk "${VALUES[@]}" --show-only templates/postgres.yaml \
     | bash "$DIR/switch-gap.sh" "$CTX" "$INST" "$DIR/../.."

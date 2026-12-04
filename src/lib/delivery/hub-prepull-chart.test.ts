@@ -16,10 +16,11 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 describe.skipIf(!helm)("the hub chart through a node move (AFK-5764)", () => {
-  const render = (values: string, ...set: string[]) => {
+  // Each `a=b` is a --set; a pair of words is passed as it is (`--set-json`, `a=[…]`).
+  const render = (values: string, ...set: (string | string[])[]) => {
     const out = execFileSync(
       "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])],
+      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => (typeof s === "string" ? ["--set", s] : s))],
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
@@ -84,6 +85,22 @@ describe.skipIf(!helm)("the hub chart through a node move (AFK-5764)", () => {
     expect(held.automountServiceAccountToken).toBe(false);
     expect(held.containers[0].securityContext).toMatchObject({ allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
     expect(held.priorityClassName).toBe("afk-platform");
+  });
+
+  it("keeps the anchor where afk-home's volume may attach, as install.sh reads it (AFK-13060)", () => {
+    // The terms an Azure disk's volume carries in a zone of a pool across three.
+    const terms = [{ matchExpressions: [{ key: "topology.disk.csi.azure.com/zone", operator: "In", values: ["uksouth-2"] }] }];
+    const docs = render(
+      "examples/azure/hub/values.yaml",
+      "server.replicas=2",
+      "server.sharedHome.mode=node",
+      ["--set-json", `server.sharedHome.homeNodeAffinity=${JSON.stringify(terms)}`],
+    );
+    const held = find(docs, "Deployment", "afk-hub-home").spec.template.spec;
+    expect(held.affinity.nodeAffinity).toEqual({ requiredDuringSchedulingIgnoredDuringExecution: { nodeSelectorTerms: terms } });
+    // Still placed alone beside the servers, and still needing none of them.
+    expect(held.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution).toBeUndefined();
+    expect(held.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution).toHaveLength(1);
   });
 
   it("makes no anchor for one server, for servers on a shared home, or a hub that is down", () => {

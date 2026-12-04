@@ -8,14 +8,21 @@
 # terminate, and once those are deleted nothing tells the scheduler to try
 # again (a deleted pod requeues only pods it held off by anti-affinity), so
 # the servers waited for its five-minute retry. This pod has no required
-# affinity, so its replacement goes to a schedulable node at once, and its
-# arrival is what lets the servers follow.
+# pod affinity, so its replacement goes at once to a schedulable node (in
+# afk-home's zone, below), and its arrival is what lets the servers follow.
 #
 # It mounts nothing: install.sh, import.sh and growing afk-home scale afk-hub
 # to 0 to free the disk, which a mount here would hold. Placed alone (its pod
 # deleted, or the release that adds it), it prefers the servers' node, which
 # is the disk's. It runs the server's own image, which the prepull already
 # holds on every node it may land on, a sleep and nothing else.
+#
+# On a pool across zones it may land only where afk-home's disk attaches
+# (AFK-13060): server.sharedHome.homeNodeAffinity, which install.sh copies
+# from the required node affinity of the volume the claim is bound to, is its
+# required node affinity, the same terms the servers meet through the disk.
+# Empty, before the claim is bound, it goes anywhere, and the disk is made in
+# its zone when the servers that follow it first mount the claim.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -35,6 +42,11 @@ spec:
         {{- include "afk-hub.labels" . | nindent 8 }}
     spec:
       affinity:
+        {{- with .Values.server.sharedHome.homeNodeAffinity }}
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms: {{- toYaml . | nindent 14 }}
+        {{- end }}
         podAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
             - weight: 100

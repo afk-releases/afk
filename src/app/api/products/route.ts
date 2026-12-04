@@ -6,7 +6,7 @@ import { createProductWithWorkspace, type StartingRepo } from "@/lib/product-wor
 import { kickOffArchitect } from "@/lib/architect";
 import { liveSessions } from "@/lib/live-sessions";
 import { liveStatus } from "@/lib/live-status";
-import type { ProductIndexRow } from "@/lib/domain/products";
+import type { Product, ProductIndexRow } from "@/lib/domain/products";
 import type { HarnessSession } from "@/lib/domain/sessions";
 import { readRoute } from "@/lib/read-memo";
 import { refusal } from "@/lib/access";
@@ -15,6 +15,7 @@ import { sightFrom } from "@/lib/sight-header";
 import { checkClientUse, readUseInput, syncExpiries, useConnection } from "@/lib/connections/connect";
 import { ConnectionRefused } from "@/lib/connections/types";
 import { noteSettingWrite } from "@/lib/people";
+import { driverConnectionsRefusal } from "@/lib/person-only";
 import { kickOffWorkingAgreement } from "@/lib/working-agreement-draft";
 import { log } from "@/lib/log";
 
@@ -72,60 +73,14 @@ async function liveSessionRows(): Promise<HarnessSession[]> {
  * lives*: for its code host, which it must have, and its tracker and wiki
  * where the form names them, one of the client's connections and the place
  * inside it (`{ connectionId, kind, place, public? }`). Every one is checked
- * before anything is made, so a refused row makes nothing.
+ * before anything is made, so a refused row makes nothing. A driver sends
+ * none (`driverConnectionsRefusal`, AFK-12989).
  */
 export async function POST(req: Request) {
   const body = await req.json();
-  const name = String(body.name ?? "").trim();
-  const ask = String(body.ask ?? "").trim();
-  const clientId = String(body.clientId ?? "").trim() || "personal";
-  // Who runs it (AFK-2647): afk unless the form says another team does.
-  if (body.managed !== undefined && typeof body.managed !== "boolean") {
-    return NextResponse.json({ error: "managed is true or false" }, { status: 400 });
-  }
-  const managed = body.managed !== false;
-  if (!name) {
-    return NextResponse.json({ error: "name required" }, { status: 400 });
-  }
-  if (name.length > 80) {
-    return NextResponse.json({ error: "name too long" }, { status: 400 });
-  }
-  if (!await getClient(clientId)) {
-    return NextResponse.json({ error: "no such client" }, { status: 400 });
-  }
-  // A new product is its client's Admin's to make (AFK-1039).
-  const refused = refusal(req, "admin", { kind: "client", id: clientId });
-  if (refused) return refused;
-  if ((await listProducts()).some((p) => p.name.toLowerCase() === name.toLowerCase())) {
-    return NextResponse.json(
-      { error: `a product named "${name}" already exists` },
-      { status: 409 },
-    );
-  }
-  let uses: ReturnType<typeof readUseInput>[] = [];
-  if (body.connections !== undefined) {
-    if (managed) return NextResponse.json({ error: "a product afk runs has no connections" }, { status: 400 });
-    if (!Array.isArray(body.connections)) return NextResponse.json({ error: "connections must be a list" }, { status: 400 });
-    uses = body.connections.map(readUseInput);
-  }
-  if (!managed && body.connections !== undefined && !uses.some((u) => u.use.kind === "code")) {
-    return NextResponse.json({ error: "Pick the product's code: afk reads an unmanaged product from its code host." }, { status: 400 });
-  }
-  if (new Set(uses.map((u) => u.use.kind)).size < uses.length) return NextResponse.json({ error: "A product uses one connection of each kind." }, { status: 400 });
-  // Plain HTTP to this machine, for a fixture, is an Admin at All clients' to name (AFK-9786).
-  const fixtures = adminAll(sightFrom(req));
-  try {
-    for (const u of uses) await checkClientUse(clientId, u.connectionId, u.use, fixtures);
-  } catch (e) {
-    if (e instanceof ConnectionRefused) return NextResponse.json({ error: e.message }, { status: 409 });
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
-  }
-  if (body.repos !== undefined && !isRepoList(body.repos)) {
-    return NextResponse.json(
-      { error: "repos must be a list of { name, url? }" },
-      { status: 400 },
-    );
-  }
+  const made = await readNewProduct(req, body);
+  if (made instanceof Response) return made;
+  const { name, ask, clientId, managed, uses, fixtures } = made;
   try {
     const product = await createProductWithWorkspace(name, {
       ask,
@@ -134,17 +89,7 @@ export async function POST(req: Request) {
       managed,
       kickOff: kickOffArchitect,
     });
-    // Each checked above, in this request, and checked again as it is written (AFK-9810).
-    let connectionsError: string | undefined;
-    for (const u of uses) {
-      try {
-        const made = await useConnection(product, u.connectionId, u.use, undefined, fixtures);
-        await noteSettingWrite(req, `product:${product.id}`, "product.connection.use", { use: made.id, connection: made.connectionId, kind: made.kind, place: made.place });
-      } catch (e) {
-        connectionsError = `${product.name} was added, but a connection wasn't used: ${(e as Error).message}. Use it from Settings.`;
-        break;
-      }
-    }
+    const connectionsError = await useEach(req, product, uses, fixtures);
     // A lapsing connection with no use yet serves every product of its client, this one now too.
     if (uses.length === 0) await syncExpiries(clientId, [product.id]).catch((e) => log.warn("products", `the expiry register for ${product.name} wasn't brought up to date: ${(e as Error).message}`));
     // Its ops manager drafts the Working agreement from where it lives, unattended (AFK-2654).
@@ -159,6 +104,83 @@ export async function POST(req: Request) {
     );
   }
 }
+
+type Use = ReturnType<typeof readUseInput>;
+
+/** A new product as the body names it, everything checked before anything is made; or the answer refusing it. */
+async function readNewProduct(req: Request, body: Record<string, unknown>): Promise<Response | { name: string; ask: string; clientId: string; managed: boolean; uses: Use[]; fixtures: boolean }> {
+  const fields = readFields(body);
+  if (fields instanceof Response) return fields;
+  const refused = await makerRefusal(req, fields.name, fields.clientId, body.connections);
+  if (refused) return refused;
+  const uses = readUses(body.connections, fields.managed);
+  if (uses instanceof Response) return uses;
+  // Plain HTTP to this machine, for a fixture, is an Admin at All clients' to name (AFK-9786).
+  const fixtures = adminAll(sightFrom(req));
+  return (await usesRefusal(fields.clientId, uses, fixtures)) ?? reposRefusal(body.repos) ?? { ...fields, uses, fixtures };
+}
+
+/** The product's name, ask, client and who runs it (AFK-2647: afk unless the form says another team does). */
+function readFields(body: Record<string, unknown>): Response | { name: string; ask: string; clientId: string; managed: boolean } {
+  const name = text(body.name);
+  const clientId = text(body.clientId) || "personal";
+  if (body.managed !== undefined && typeof body.managed !== "boolean") return badRequest("managed is true or false");
+  if (!name) return badRequest("name required");
+  if (name.length > 80) return badRequest("name too long");
+  return { name, ask: text(body.ask), clientId, managed: body.managed !== false };
+}
+
+/** Who may make it: its client's Admin (AFK-1039), with no connections from a driver (AFK-12989), under a name no product has. */
+async function makerRefusal(req: Request, name: string, clientId: string, connections: unknown): Promise<Response | null> {
+  if (!await getClient(clientId)) return badRequest("no such client");
+  const refused = refusal(req, "admin", { kind: "client", id: clientId }) ?? driverConnectionsRefusal(req, connections);
+  if (refused) return refused;
+  if ((await listProducts()).some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+    return NextResponse.json({ error: `a product named "${name}" already exists` }, { status: 409 });
+  }
+  return null;
+}
+
+/** An unmanaged product's uses as the body lists them: its code, and one connection of each kind. */
+function readUses(connections: unknown, managed: boolean): Response | Use[] {
+  if (connections === undefined) return [];
+  if (managed) return badRequest("a product afk runs has no connections");
+  if (!Array.isArray(connections)) return badRequest("connections must be a list");
+  const uses = connections.map(readUseInput);
+  if (!uses.some((u) => u.use.kind === "code")) return badRequest("Pick the product's code: afk reads an unmanaged product from its code host.");
+  return new Set(uses.map((u) => u.use.kind)).size < uses.length ? badRequest("A product uses one connection of each kind.") : uses;
+}
+
+/** Each use checked before anything is made, so a refused row makes nothing. */
+async function usesRefusal(clientId: string, uses: Use[], fixtures: boolean): Promise<Response | null> {
+  try {
+    for (const u of uses) await checkClientUse(clientId, u.connectionId, u.use, fixtures);
+    return null;
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: e instanceof ConnectionRefused ? 409 : 500 });
+  }
+}
+
+function reposRefusal(repos: unknown): Response | null {
+  return repos !== undefined && !isRepoList(repos) ? badRequest("repos must be a list of { name, url? }") : null;
+}
+
+/** Each use written to the new product, checked again as it is written (AFK-9810); what stopped one, where one did. */
+async function useEach(req: Request, product: Product, uses: Use[], fixtures: boolean): Promise<string | undefined> {
+  for (const u of uses) {
+    try {
+      const made = await useConnection(product, u.connectionId, u.use, undefined, fixtures);
+      await noteSettingWrite(req, `product:${product.id}`, "product.connection.use", { use: made.id, connection: made.connectionId, kind: made.kind, place: made.place });
+    } catch (e) {
+      return `${product.name} was added, but a connection wasn't used: ${(e as Error).message}. Use it from Settings.`;
+    }
+  }
+  return undefined;
+}
+
+const text = (value: unknown) => String(value ?? "").trim();
+
+const badRequest = (error: string) => NextResponse.json({ error }, { status: 400 });
 
 function isRepoList(value: unknown): value is StartingRepo[] {
   return (

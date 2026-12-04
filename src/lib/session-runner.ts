@@ -1449,8 +1449,7 @@ export class SessionRunner {
       // ended in words that name what holds the disk.
       const disk = this.lostToRunner() ? null : this.diskFullEnd();
       const lost = this.lostToRunner() ?? (disk?.frees ? disk.kind : null);
-      // A runner stopped by a signal (AFK-12911) waits for its cell's word of the move.
-      if (lost) void sessionRevives.reviveDied(this.session, lost, disk?.frees ? disk : null, this.q instanceof RunnerLink && this.q.podGone);
+      if (lost) void sessionRevives.reviveDied(this.session, lost, disk?.frees ? disk : null, this.stoppedBySignal());
       // A Kiro seat whose organization locks afk's briefing, or whose cloud config afk couldn't see, ends the session on a line naming its account, which holds it (AFK-7095, AFK-10730).
       const said = disk && !disk.frees ? diskEndLine(disk.holds, disk.moved, await this.isDo()) : e instanceof Error ? e.message : String(e);
       const why = await this.accounts.noteCloudStop(said).catch(() => said);
@@ -1540,6 +1539,11 @@ export class SessionRunner {
     if (this.session.endedByHand) return null;
     if (this.session.finishing || this.session.leaving) return "ending";
     return this.session.status === "idle" ? "idle" : null;
+  }
+
+  /** Its runner went because its pod went (AFK-12911): a revive waits for its cell's word of the move. */
+  private stoppedBySignal(): boolean {
+    return this.q instanceof RunnerLink && this.q.podGone;
   }
 
   /** Whether a result its runner marked stopped (AFK-9521) leaves the turn in hand: its pod went, and nothing here was ending it. */

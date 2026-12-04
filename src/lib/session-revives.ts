@@ -827,28 +827,11 @@ export class SessionRevives {
       let outcome: "woke" | "left" | "retry";
       try {
         // Read after the first wait, since a runner stopped by a signal says
-        // so before its cell says why its pod went (AFK-2624), and where that
-        // word has yet to come, waited for until `moveHeldMs` after the death
-        // (AFK-12911), ahead of the stall and disk reads below, so they see
-        // a late move as they see an early one. A move is the cell's doing,
-        // not a runner that can't stay up: it is revived however soon after
-        // the last, at what the move asks.
-        if (first && at.podGone && !restarted && !moveNear(sessionId, diedAt) && (await this.awaitedMove(dead, sessionId, diedAt, restarted)) === "stop") return;
+        // so before its cell says why its pod went (AFK-2624). A move is the
+        // cell's doing, not a runner that can't stay up: it is revived
+        // however soon after the last, at what the move asks.
+        if (first && !restarted && (await this.firstTryStops(at))) return;
         const stored = restarted ? await storedPodEnd(sessionId, diedAt) : null;
-        // A runner lost while its pod was stalled for memory (AFK-3602) went
-        // with its frozen pod: revived at the same size, it would freeze
-        // again, so the hub moves it, as its cell would have.
-        const stalled = first && !restarted && !moveNear(sessionId, diedAt) ? stalledAtLoss(sessionId, diedAt) : null;
-        if (stalled) await movePressured(sessionId, stalledWords(stalled, true));
-        // A runner lost with its own disk full (AFK-9717): moved where a new
-        // pod's empty /tmp frees enough; otherwise a revive meets the same
-        // full disk, so it is left down in words that name what holds it.
-        const disk = first && !restarted && !stalled && !moveNear(sessionId, diedAt) ? diskFullAtEnd(sessionId, diedAt) : null;
-        if (disk?.frees) await moveDiskFull(sessionId, diskMoveWords(disk.holds));
-        else if (disk) {
-          await this.endOnFullDisk(sessionId, disk);
-          return;
-        }
         const move = moveNear(sessionId, diedAt) ?? stored;
         // Its last revive, from memory and else the store, read once
         // (AFK-4414), and checked at the try that first reads it.
@@ -905,6 +888,42 @@ export class SessionRevives {
     if (move) return this.reviveDiedTriesOn({ ...at, revivedAt: null, podGone: false });
     const after = Math.round((at.diedAt - revivedAt) / 1000);
     log.warn("session-manager", `session ${at.sessionId}'s runner died again ${after}s after its revive, so it is left as it is`);
+  }
+
+  /**
+   * What the first try of a revive after a runner's death reads before it
+   * revives, in this server's memory alone, so never after a restart: true
+   * where the tries stop there.
+   * A runner stopped by a signal waits for its cell's word of the move until
+   * `moveHeldMs` after the death (AFK-12911), ahead of the stall and disk
+   * reads, so they see a late move as they see an early one.
+   */
+  private async firstTryStops(at: DiedTries): Promise<boolean> {
+    const { sessionId, diedAt } = at;
+    if (await this.signalDeathStops(at)) return true;
+    if (moveNear(sessionId, diedAt)) return false;
+    // A runner lost while its pod was stalled for memory (AFK-3602) went
+    // with its frozen pod: revived at the same size, it would freeze
+    // again, so the hub moves it, as its cell would have.
+    const stalled = stalledAtLoss(sessionId, diedAt);
+    if (stalled) await movePressured(sessionId, stalledWords(stalled, true));
+    // A runner lost with its own disk full (AFK-9717): moved where a new
+    // pod's empty /tmp frees enough; otherwise a revive meets the same
+    // full disk, so it is left down in words that name what holds it.
+    const disk = stalled ? null : diskFullAtEnd(sessionId, diedAt);
+    if (disk?.frees) await moveDiskFull(sessionId, diskMoveWords(disk.holds));
+    else if (disk) await this.endOnFullDisk(sessionId, disk);
+    return disk !== null && !disk.frees;
+  }
+
+  /**
+   * A runner stopped by a signal with no move held yet (AFK-12911): waits
+   * for its cell's word of the move, and true where the wait stopped, so the
+   * tries revive nothing.
+   */
+  private async signalDeathStops(at: DiedTries): Promise<boolean> {
+    if (!at.podGone || moveNear(at.sessionId, at.diedAt)) return false;
+    return (await this.awaitedMove(at.dead, at.sessionId, at.diedAt, at.restarted)) === "stop";
   }
 
   /**

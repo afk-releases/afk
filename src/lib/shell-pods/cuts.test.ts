@@ -16,20 +16,20 @@ let bare: string;
 let commits: string[];
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+  return execFileSync("git", ["-C", cwd, ...args], { cwd: os.tmpdir(), encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
 }
 
 beforeEach(() => {
   root = mkdtempSync(path.join(os.tmpdir(), "afk-cuts-"));
   const work = path.join(root, "work");
-  execFileSync("git", ["init", "-q", "-b", "main", work]);
+  execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: os.tmpdir() });
   commits = [];
   for (const n of ["first", "second", "third"]) {
     git(work, "commit", "-q", "--allow-empty", "-m", n);
     commits.push(git(work, "rev-parse", "HEAD"));
   }
   bare = path.join(root, "app.git");
-  execFileSync("git", ["clone", "-q", "--bare", work, bare]);
+  execFileSync("git", ["clone", "-q", "--bare", work, bare], { cwd: os.tmpdir() });
 });
 
 afterEach(() => {

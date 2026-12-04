@@ -2,6 +2,7 @@ import { BY_PLATFORM } from "./domain/todos";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import type { PlatformText } from "./wakes";
 
@@ -66,7 +67,7 @@ async function aProduct(opts: { accepted?: boolean } = {}) {
   const product = (await db.getProduct(p.id))!;
   // Main is written straight into the mirror on afk's remote, which is what the check reads; the checkout holds no git.
   const bare = bareRepoPath(product.slug, "app");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { cwd: tmpdir() });
   commit(bare, "First", { Dockerfile: "FROM node:22\n" });
   await prepareBare(bare, repo.localPath);
   await db.setProductRole(p.id, "architect", true);

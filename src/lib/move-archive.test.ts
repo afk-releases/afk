@@ -271,8 +271,8 @@ describe("the move archive (AFK-2636)", () => {
   it("checks a tar the system's tar program wrote", async () => {
     const { execFileSync } = await import("node:child_process");
     const root = scratch();
-    execFileSync("sh", ["-c", `mkdir -p "${root}/home/a" && echo hi > "${root}/home/a/b" && ln -s b "${root}/home/a/c"`]);
-    const out = execFileSync("tar", ["-c", "-f", "-", "-C", root, "home"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+    execFileSync("sh", ["-c", `mkdir -p "${root}/home/a" && echo hi > "${root}/home/a/b" && ln -s b "${root}/home/a/c"`], { cwd: root });
+    const out = execFileSync("tar", ["-c", "-f", "-", "-C", root, "home"], { cwd: root, env: { ...process.env, COPYFILE_DISABLE: "1" } });
     await expect(checkPayload(Readable.from([out]))).resolves.toBeGreaterThanOrEqual(3);
   });
 

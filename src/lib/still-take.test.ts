@@ -120,7 +120,7 @@ async function world(criteria = "1. The form is empty.\nStill: the order form, e
   const sha = git(work, "rev-parse", "HEAD");
   const bare = bareRepoPath(product.slug, "app");
   mkdirSync(path.dirname(bare), { recursive: true });
-  execFileSync("git", ["clone", "-q", "--bare", work, bare]);
+  execFileSync("git", ["clone", "-q", "--bare", work, bare], { cwd: tmpdir() });
   const todo = await storeTodoWrites.createTodo(product.id, "The order form, empty", BY_HUMAN);
   await storeProducts.setTodoAcceptance(BY_PLATFORM, todo.id, criteria);
   const land = async () => {

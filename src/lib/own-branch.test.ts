@@ -51,7 +51,7 @@ async function world() {
   const product = (await db.getProduct(p.id))!;
   const bare = await bareOf(product, "app");
   const work = path.join(sandbox.home, `work-${product.slug}`);
-  execFileSync("git", ["clone", "-q", bare, work]);
+  execFileSync("git", ["clone", "-q", bare, work], { cwd: sandbox.home });
   const todo = await db.createTodo(product.id, "Change a", BY_HUMAN);
   const session = await db.createSession("todo", todo.id, "Do", "do");
   writeFileSync(path.join(work, "a.txt"), "a\n");

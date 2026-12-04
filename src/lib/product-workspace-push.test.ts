@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Product, ProductRepo } from "./domain/products";
 import type { HostRoute } from "./git-hosts";
@@ -29,8 +30,8 @@ function checkout(file = "README.md"): { dir: string; bare: string } {
   const bare = path.join(root, "origin.git");
   const dir = path.join(root, "work");
   mkdirSync(root, { recursive: true });
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
-  execFileSync("git", ["clone", "-q", bare, dir], { stdio: "pipe" });
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { cwd: tmpdir() });
+  execFileSync("git", ["clone", "-q", bare, dir], { cwd: tmpdir(), stdio: "pipe" });
   const git = (...args: string[]) => execFileSync("git", ID(...args), { cwd: dir, stdio: "pipe" });
   git("checkout", "-q", "-b", "main");
   git("commit", "-q", "--allow-empty", "-m", "seed");
@@ -439,10 +440,10 @@ describe("cloning a repo a land use names, through its client's connection (AFK-
     const { gitServer } = await import("./git-host-testing");
     const root = path.join(home, "entry-host");
     const work = path.join(home, "entry-work");
-    execFileSync("git", ["init", "-q", "-b", "main", work]);
+    execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: tmpdir() });
     execFileSync("git", ID("commit", "-q", "--allow-empty", "-m", "seed"), { cwd: work });
     mainSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: work, encoding: "utf8" }).trim();
-    execFileSync("git", ["clone", "-q", "--bare", work, path.join(root, "acme", "ledger.git")], { stdio: "pipe" });
+    execFileSync("git", ["clone", "-q", "--bare", work, path.join(root, "acme", "ledger.git")], { cwd: tmpdir(), stdio: "pipe" });
     server = await gitServer(root, TOKEN, { user: "oauth2" });
   });
   afterAll(() => server.close());

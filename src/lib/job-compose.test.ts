@@ -42,7 +42,7 @@ function ran(status: string, opts: { sim?: boolean; page?: boolean; videos?: { p
   const record = path.join(dir, "record");
   mkdirSync(path.join(record, "blob"), { recursive: true });
   writeFileSync(path.join(dir, "report.jsonl"), events(status, [{ title: "Open the till", at: zero + 500 }, { title: "Change the price", at: zero + 1500, ...(status === "failed" ? { error: "expected 3.20" } : {}) }]).map((e) => JSON.stringify(e)).join("\n") + "\n");
-  execFileSync("zip", ["-q", "-j", path.join(record, "blob", "report.zip"), path.join(dir, "report.jsonl")]);
+  execFileSync("zip", ["-q", "-j", path.join(record, "blob", "report.zip"), path.join(dir, "report.jsonl")], { cwd: tmpdir() });
   if (opts.page !== false) {
     writeFileSync(path.join(record, "sources-w0.jsonl"), JSON.stringify({ path: "/x/w0-a.webm", zero: zero + 100, scale: 1, viewport: { width: 1280, height: 800 }, worker: 0 }) + "\n");
     if (opts.videos) copyFileSync(opts.videos.page, path.join(record, "w0-a.webm"));
@@ -150,7 +150,7 @@ function runInKit(kit: string, env: Record<string, string>): string {
 
 function which(cmd: string): string | null {
   try {
-    return execFileSync("/usr/bin/which", [cmd], { encoding: "utf8" }).trim() || null;
+    return execFileSync("/usr/bin/which", [cmd], { cwd: tmpdir(), encoding: "utf8" }).trim() || null;
   } catch {
     return null;
   }
@@ -178,9 +178,9 @@ describe("the kit's compose files, run flat on node (AFK-3651)", () => {
     () => {
       const src = mkdtempSync(path.join(root, "videos-"));
       const page = path.join(src, "page.webm");
-      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=3", page]);
+      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=3", page], { cwd: tmpdir() });
       const sim = path.join(src, "sim.mp4");
-      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=3", "-c:v", "libx264", sim]);
+      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=3", "-c:v", "libx264", sim], { cwd: tmpdir() });
       const r = ran("passed", { videos: { page, sim } });
       const said = runInKit(kitDir(), {
         AFK_COMPOSE_RECORD: r.record,
@@ -197,7 +197,7 @@ describe("the kit's compose files, run flat on node (AFK-3651)", () => {
       const result = recordingResultOf(JSON.parse(readFileSync(path.join(r.composed, "result.json"), "utf8")));
       expect(result).toMatchObject({ kind: "recorded", taps: 1, steps: [{ title: "Open the till" }, { title: "Change the price" }] });
       expect(readdirSync(r.composed).sort()).toEqual(["clip.mp4", "result.json"]);
-      const head = execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", path.join(r.composed, "clip.mp4")]).toString();
+      const head = execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", path.join(r.composed, "clip.mp4")], { cwd: tmpdir() }).toString();
       expect(head).toContain("1920,1080");
     },
     120_000,
@@ -208,12 +208,12 @@ describe("the kit's compose files, run flat on node (AFK-3651)", () => {
     () => {
       const src = mkdtempSync(path.join(root, "videos-"));
       const page = path.join(src, "page.webm");
-      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=3", page]);
+      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=3", page], { cwd: tmpdir() });
       // Blue, red, then green, a second each, its first frame 0.5 s into its own timeline as simctl's are.
       const sim = path.join(src, "sim.mp4");
       execFileSync(ffmpeg!, ["-v", "error", ...["blue", "red", "green"].flatMap((c) => ["-f", "lavfi", "-i", `color=c=${c}:s=200x400:r=25:d=1`]),
-        "-filter_complex", "[0][1][2]concat=n=3:v=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-output_ts_offset", "0.5", sim]);
-      const probe = (args: string[]) => Number(execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", ...args, "-of", "csv=p=0", sim]));
+        "-filter_complex", "[0][1][2]concat=n=3:v=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-output_ts_offset", "0.5", sim], { cwd: tmpdir() });
+      const probe = (args: string[]) => Number(execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", ...args, "-of", "csv=p=0", sim], { cwd: tmpdir() }));
       const start = probe(["-select_streams", "v:0", "-show_entries", "stream=start_time"]);
       const duration = probe(["-show_entries", "format=duration"]);
       expect(start).toBeGreaterThan(0.4);

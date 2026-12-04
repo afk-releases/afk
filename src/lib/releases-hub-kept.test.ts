@@ -3,6 +3,7 @@ import { countOutside } from "./outside-count";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HelmTargetSpec } from "./domain/releases";
 
@@ -195,7 +196,7 @@ describe("the move onto a registry target on afk's release row (AFK-12419)", () 
     });
     await db.putDeliveryTarget(product.id, "public-repo", { kind: "publish", repo: "afk", to: "stub://afk-releases/afk", branch: "main" });
     const work = path.join(process.env.AFK_HOME!, `deploy-${product.slug}`);
-    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work]);
+    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work], { cwd: tmpdir() });
     const first = commit(work, "hub/release.json", JSON.stringify({ commit: running }));
     const second = commit(work, "hub/release.json", JSON.stringify({ commit: built }));
     await prepareBare(bareRepoPath(product.slug, "afk-deploy"), work);
@@ -230,7 +231,7 @@ describe("the move onto a registry target off a hub (AFK-12419)", () => {
       place: { installation: "afk-releases on GitHub", rung: "released", group: "afk" },
     });
     const work = path.join(process.env.AFK_HOME!, `deploy-off-${product.slug}`);
-    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work]);
+    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work], { cwd: tmpdir() });
     const first = commit(work, "hub/release.json", JSON.stringify({ commit: running }));
     const second = commit(work, "hub/release.json", JSON.stringify({ commit: built }));
     await prepareBare(bareRepoPath(product.slug, "afk-deploy"), work);
@@ -252,7 +253,7 @@ describe("the move onto a pinned step off a hub (AFK-12799)", () => {
     delete process.env.AFK_HUB;
     const chains = await import("./store/bound/chains");
     const work = path.join(process.env.AFK_HOME!, `deploy-pin-${product.slug}`);
-    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work]);
+    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work], { cwd: tmpdir() });
     const first = git(work, "rev-parse", "HEAD");
     const second = commit(work, "afk.commit", `${built}\n`);
     await prepareBare(bareRepoPath(product.slug, "afk-deploy"), work);

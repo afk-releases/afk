@@ -28,7 +28,7 @@ function workspace(repos: Record<string, Record<string, string>>): Checkout[] {
 }
 
 function git(at: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", at, "-c", "user.name=t", "-c", "user.email=t@app.localhost", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+  return execFileSync("git", ["-C", at, "-c", "user.name=t", "-c", "user.email=t@app.localhost", "-c", "commit.gpgsign=false", ...args], { cwd: tmpdir(), encoding: "utf8" }).trim();
 }
 
 function write(at: string, file: string, text: string): void {

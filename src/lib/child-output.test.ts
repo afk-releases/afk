@@ -3,6 +3,7 @@ import { constants } from "node:buffer";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { CHILD_OUTPUT_BYTES, PARSED_YAML_BYTES, YAML_HEAP_PER_BYTE, childOutputBytes, isOverrun, namedOverrun, parsedYamlBytes, rethrowNamed } from "./child-output";
 import { parseChecks } from "./checks";
@@ -43,7 +44,7 @@ describe("an overrun's error (AFK-8990)", () => {
   const loud = ["-c", "echo said >&2; printf 'y\\ny\\ny\\ny\\ny\\ny\\n'; exec sleep 5"];
 
   it("says which command's output passed how much, in its message and its stderr", async () => {
-    const err = await exec("sh", loud, { maxBuffer: 10 }).catch((e) => namedOverrun(e, 10)) as { message: string; stderr: string };
+    const err = await exec("sh", loud, { maxBuffer: 10, cwd: tmpdir() }).catch((e) => namedOverrun(e, 10)) as { message: string; stderr: string };
     expect(err.message).toBe("sh -c: its stdout passed the 10 bytes one child's output may take here (child-output.ts)");
     expect(err.stderr.split("\n")[0]).toBe(err.message);
   });
@@ -60,7 +61,7 @@ describe("an overrun's error (AFK-8990)", () => {
   });
 
   it("leaves any other failure as it was", async () => {
-    const err = (await exec("sh", ["-c", "echo no >&2; exit 3"]).catch((e) => namedOverrun(e))) as { message: string; stderr: string; code: number };
+    const err = (await exec("sh", ["-c", "echo no >&2; exit 3"], { cwd: tmpdir() }).catch((e) => namedOverrun(e))) as { message: string; stderr: string; code: number };
     expect(isOverrun(err)).toBe(false);
     expect(err.code).toBe(3);
     expect(err.stderr).toBe("no\n");

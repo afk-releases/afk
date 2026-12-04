@@ -41,7 +41,7 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 /** Whether this git keeps refs in a reftable (2.45 on): the lander's image may be older. */
 const reftable = (() => {
   const probe = path.join(scratch, "reftable-probe");
-  return spawnSync("git", ["init", "-q", "--bare", "--ref-format=reftable", probe]).status === 0;
+  return spawnSync("git", ["init", "-q", "--bare", "--ref-format=reftable", probe], { cwd: tmpdir() }).status === 0;
 })();
 
 function git(cwd: string, ...args: string[]): string {
@@ -87,14 +87,14 @@ describe("splitCgi", () => {
 describe("prepareBare", () => {
   it("creates the bare repo with its hook and mirrors the checkout's branch, as it moves", async () => {
     const checkout = path.join(scratch, "checkout");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     git(checkout, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one");
     const bare = path.join(scratch, "git", "p", "checkout.git");
 
     await prepareBare(bare, checkout);
     expect(git(bare, "rev-parse", "main")).toBe(git(checkout, "rev-parse", "main"));
     expect(git(bare, "symbolic-ref", "HEAD")).toBe("refs/heads/main");
-    expect(spawnSync("test", ["-x", path.join(bare, "hooks", "pre-receive")]).status).toBe(0);
+    expect(spawnSync("test", ["-x", path.join(bare, "hooks", "pre-receive")], { cwd: tmpdir() }).status).toBe(0);
 
     git(checkout, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "two");
     await Promise.all([prepareBare(bare, checkout), prepareBare(bare, checkout)]);
@@ -103,7 +103,7 @@ describe("prepareBare", () => {
 
   it("spawns no fetch where the bare repo already holds the checkout's branch at its tip, packed or loose (AFK-3419)", async () => {
     const checkout = path.join(scratch, "still");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     git(checkout, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one");
     const bare = path.join(scratch, "git", "p", "still.git");
     const fetchHead = path.join(bare, "FETCH_HEAD");
@@ -121,7 +121,7 @@ describe("prepareBare", () => {
 
     rmSync(path.join(bare, "hooks", "pre-receive"));
     await prepareBare(bare, checkout);
-    expect(spawnSync("test", ["-x", path.join(bare, "hooks", "pre-receive")]).status).toBe(0);
+    expect(spawnSync("test", ["-x", path.join(bare, "hooks", "pre-receive")], { cwd: tmpdir() }).status).toBe(0);
     expect(existsSync(fetchHead)).toBe(false);
 
     // A checkout off main moves nothing, and fetches nothing while its main stands (AFK-9926).
@@ -136,7 +136,7 @@ describe("prepareBare", () => {
     it(`keeps ${main} as main where the checkout is left on another branch, and says so once a departure (AFK-9926)`, async () => {
       const checkout = path.join(scratch, `off-${main}`);
       const as = ["-c", "user.email=a@b", "-c", "user.name=a"];
-      execFileSync("git", ["init", "-q", "-b", main, checkout]);
+      execFileSync("git", ["init", "-q", "-b", main, checkout], { cwd: tmpdir() });
       git(checkout, ...as, "commit", "-q", "--allow-empty", "-m", "one");
       const bare = path.join(scratch, "git", "p", `off-${main}.git`);
       await prepareBare(bare, checkout);
@@ -184,7 +184,7 @@ describe("prepareBare", () => {
   for (const branch of ["master", "side"]) {
     it(`gives a new bare repo the checkout's branch, ${branch}, as its HEAD (AFK-9926)`, async () => {
       const checkout = path.join(scratch, `new-${branch}`);
-      execFileSync("git", ["init", "-q", "-b", branch, checkout]);
+      execFileSync("git", ["init", "-q", "-b", branch, checkout], { cwd: tmpdir() });
       git(checkout, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one");
       const bare = path.join(scratch, "git", "p", `new-${branch}.git`);
       await prepareBare(bare, checkout);
@@ -196,10 +196,10 @@ describe("prepareBare", () => {
   it.skipIf(!reftable)("asks git where a reftable bare repo's files say nothing, and keeps its main (AFK-9926)", async () => {
     const checkout = path.join(scratch, "reftable");
     const as = ["-c", "user.email=a@b", "-c", "user.name=a"];
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     git(checkout, ...as, "commit", "-q", "--allow-empty", "-m", "one");
     const bare = path.join(scratch, "git", "p", "reftable.git");
-    execFileSync("git", ["init", "-q", "--bare", "--ref-format=reftable", "-b", "main", bare]);
+    execFileSync("git", ["init", "-q", "--bare", "--ref-format=reftable", "-b", "main", bare], { cwd: tmpdir() });
     git(checkout, "push", "-q", bare, "main");
     expect(readFileSync(path.join(bare, "HEAD"), "utf8")).toContain("refs/heads/.invalid");
 
@@ -217,7 +217,7 @@ describe("prepareBare", () => {
 
   it("serves a checkout whose main is unborn rather than throwing, and mirrors it once born (AFK-1208)", async () => {
     const checkout = path.join(scratch, "unborn");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     const bare = path.join(scratch, "git", "p", "unborn.git");
 
     await prepareBare(bare, checkout);
@@ -239,9 +239,9 @@ describe("prepareBare", () => {
 function fragmented(name: string, commits: number): { checkout: string; bare: string; git: string } {
   const root = mkdtempSync(path.join(scratch, `${name}-`));
   const checkout = path.join(root, "checkout");
-  execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+  execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
   const bare = path.join(root, "git", "p", `${name}.git`);
-  execFileSync("git", ["init", "-q", "--bare", bare]);
+  execFileSync("git", ["init", "-q", "--bare", bare], { cwd: tmpdir() });
   git(bare, "config", "transfer.unpackLimit", "1");
   git(bare, "config", "gc.auto", "0");
   for (let i = 0; i < commits; i++) {
@@ -257,7 +257,7 @@ function fragmented(name: string, commits: number): { checkout: string; bare: st
 describe("a bare repo's pinned attributes (AFK-6753)", () => {
   it("holds a merge in the bare to git's own conflict marker, whatever size a pushed branch's .gitattributes asks for", async () => {
     const checkout = path.join(scratch, "pinned");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     const as = ["-c", "user.email=a@b", "-c", "user.name=a"];
     writeFileSync(path.join(checkout, "f"), "a\nb\nc\n");
     git(checkout, "add", "f");
@@ -312,7 +312,7 @@ describe("a bare repo's bounds (AFK-4244)", () => {
 
   it("writes the bounded config into a bare repo once", async () => {
     const checkout = path.join(scratch, "bounded");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     const bare = path.join(scratch, "git", "p", "bounded.git");
     await prepareBare(bare, checkout);
     for (const [key, value] of BARE_CONFIG) expect(git(bare, "config", "--get", key)).toBe(value);
@@ -324,9 +324,9 @@ describe("a bare repo's bounds (AFK-4244)", () => {
 
   it("writes the bounded config in one write where the config holds none of it, and by git config where it holds some (AFK-4701)", async () => {
     const fresh = path.join(scratch, "git", "p", "bounded-fresh.git");
-    execFileSync("git", ["init", "-q", "--bare", fresh]);
+    execFileSync("git", ["init", "-q", "--bare", fresh], { cwd: tmpdir() });
     const held = path.join(scratch, "git", "p", "bounded-held.git");
-    execFileSync("git", ["init", "-q", "--bare", held]);
+    execFileSync("git", ["init", "-q", "--bare", held], { cwd: tmpdir() });
     git(held, "config", "Pack.Threads", "4");
     for (const bare of [fresh, held]) {
       await boundConfig(bare);
@@ -593,7 +593,7 @@ describe("httpBackend's queue (AFK-4244)", () => {
     const { bare } = fragmented("served", 1);
     const served = bareRepoPath("p", "served");
     rmSync(served, { recursive: true, force: true });
-    execFileSync("git", ["clone", "-q", "--bare", bare, served]);
+    execFileSync("git", ["clone", "-q", "--bare", bare, served], { cwd: tmpdir() });
     const slots = new Slots(1);
     const held = await slots.take(0);
 
@@ -619,7 +619,7 @@ describe("httpBackend's queue (AFK-4244)", () => {
     const { bare } = fragmented("given", 1);
     const served = bareRepoPath("p", "given");
     rmSync(served, { recursive: true, force: true });
-    execFileSync("git", ["clone", "-q", "--bare", bare, served]);
+    execFileSync("git", ["clone", "-q", "--bare", bare, served], { cwd: tmpdir() });
     const slots = new Slots(1);
     const res = await httpBackend(
       new Request("http://afk/git/p/given.git/git-upload-pack", { method: "POST", body: "0000", headers: { "content-type": "application/x-git-upload-pack-request" } }),
@@ -636,13 +636,13 @@ describe("httpBackend cut off mid-answer (AFK-4557)", () => {
   // A pack far past BODY_BUFFER_BYTES and the pipe's buffer, of random bytes so it won't compress.
   const big = (() => {
     const checkout = path.join(scratch, "big-checkout");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: tmpdir() });
     writeFileSync(path.join(checkout, "blob"), randomBytes(12 << 20));
     git(checkout, "add", ".");
     git(checkout, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "big");
     const served = bareRepoPath("p", "big");
     rmSync(served, { recursive: true, force: true });
-    execFileSync("git", ["clone", "-q", "--bare", checkout, served]);
+    execFileSync("git", ["clone", "-q", "--bare", checkout, served], { cwd: tmpdir() });
     return { sha: git(checkout, "rev-parse", "main") };
   })();
   const want = () => {

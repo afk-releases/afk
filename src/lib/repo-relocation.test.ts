@@ -266,7 +266,7 @@ describe("the bare repo on afk's remote", () => {
     const p = await product("Rowonly");
     await db.createProductRepo(p.id, "ghost");
     const old = bareRepoPath(p.slug, "ghost");
-    execFileSync("git", ["init", "-q", "--bare", old]);
+    execFileSync("git", ["init", "-q", "--bare", old], { cwd: tmpdir() });
 
     await relocateRepo(p.id, "ghost", { name: "spirit" }, { liveSessions: async () => [] });
 
@@ -279,7 +279,7 @@ describe("the bare repo on afk's remote", () => {
     const repo = await checkout(p.id, "api");
     const old = await served(p.slug, repo);
     const stale = bareRepoPath(p.slug, "core");
-    execFileSync("git", ["init", "-q", "--bare", stale]);
+    execFileSync("git", ["init", "-q", "--bare", stale], { cwd: tmpdir() });
 
     await expect(
       relocateRepo(p.id, "api", { name: "core" }, { liveSessions: async () => [] }),

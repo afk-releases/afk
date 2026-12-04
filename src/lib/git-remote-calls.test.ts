@@ -28,7 +28,7 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 
 function mirrored(name: string): { bare: string; checkout: string } {
   const checkout = path.join(scratch, name);
-  execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+  execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: scratch });
   git(checkout, "commit", "-q", "--allow-empty", "-m", "one");
   return { bare: path.join(scratch, "git", "p", `${name}.git`), checkout };
 }

@@ -13,7 +13,7 @@ import { planCountWords, terraformOutput } from "./click-op";
  * says of itself.
  */
 
-const hasJq = spawnSync("jq", ["--version"]).status === 0;
+const hasJq = spawnSync("jq", ["--version"], { cwd: tmpdir() }).status === 0;
 const CHECK = readFileSync(path.join(process.cwd(), "deploy/terraform/job/expected-changes.sh"), "utf8");
 
 const change = (address: string, actions: string[]) => ({ address, type: address.split(".").at(-2), change: { actions, before: {}, after: {}, after_unknown: {} } });
@@ -44,7 +44,7 @@ function runScript(changes: unknown[], pinned: string, o: { verifyExit?: number 
   writeFileSync(path.join(root, "main.tf"), 'resource "terraform_data" "setting" {}\n');
   writeFileSync(path.join(root, "expected-changes"), pinned);
   const tgz = path.join(dir, "root.tgz");
-  expect(spawnSync("tar", ["-czf", tgz, "-C", path.join(dir, "src"), "roots/stand-in"]).status).toBe(0);
+  expect(spawnSync("tar", ["-czf", tgz, "-C", path.join(dir, "src"), "roots/stand-in"], { cwd: dir }).status).toBe(0);
   const bin = path.join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "terraform"), STUB);
@@ -55,6 +55,7 @@ function runScript(changes: unknown[], pinned: string, o: { verifyExit?: number 
   const log = path.join(dir, "calls");
   writeFileSync(log, "");
   const r = spawnSync("sh", [script], {
+    cwd: dir,
     encoding: "utf8",
     env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOG: log, PLAN_JSON: path.join(dir, "plan.json"), VERIFY_EXIT: String(o.verifyExit ?? 0), TMPDIR: dir },
   });

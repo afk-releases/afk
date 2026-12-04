@@ -1,5 +1,6 @@
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { stillsBrowsers } from "./design-render";
 
@@ -30,7 +31,7 @@ afterEach(() => {
 
 /** Every pid beneath `root`, read now from `ps`. */
 function descendants(root: number): number[] {
-  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" })
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", cwd: tmpdir() })
     .split("\n")
     .map((l) => l.trim().split(/\s+/).map(Number))
     .filter(([pid, ppid]) => pid > 0 && ppid >= 0);

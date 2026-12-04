@@ -28,7 +28,7 @@ describe("a checkout off main, across bundles", () => {
     expect(lander.prepareBare).not.toBe(route.prepareBare);
 
     const checkout = path.join(scratch, "checkout");
-    execFileSync("git", ["init", "-q", "-b", "main", checkout]);
+    execFileSync("git", ["init", "-q", "-b", "main", checkout], { cwd: scratch });
     git(checkout, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one");
     const bare = path.join(scratch, "git", "p", "checkout.git");
     await route.prepareBare(bare, checkout);

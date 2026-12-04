@@ -106,7 +106,7 @@ describe("upstreamFromFiles", () => {
     const origin = repo();
     origin.commit();
     const dir = mkdtempSync(path.join(os.tmpdir(), "afk-git-head-clone-"));
-    execFileSync("git", ["clone", "-q", origin.dir, dir]);
+    execFileSync("git", ["clone", "-q", origin.dir, dir], { cwd: os.tmpdir() });
     const tracked = () => git(dir, "rev-parse", "@{u}");
     const read = await countOutside(() => upstreamFromFiles(dir));
     expect(read.value).toBe(tracked());

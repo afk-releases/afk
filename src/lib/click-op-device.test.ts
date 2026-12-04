@@ -169,7 +169,7 @@ function runIn(dir: string, account: string, approved: string, signInOk = true):
   writeFileSync(path.join(dir, "entrypoint.sh"), entry);
   writeFileSync(path.join(dir, "script"), `#!/bin/sh\ntouch ${dir}/ran\necho the-script-said-this\necho 'afk-run: exit 0' >&2\nprintf 'no newline'\nexit 4\n`);
   chmodSync(path.join(dir, "script"), 0o755);
-  const r = spawnSync("sh", [path.join(dir, "entrypoint.sh")], { env: { NODE_ENV: "test", PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, AFK_ACCOUNT: approved }, encoding: "utf8" });
+  const r = spawnSync("sh", [path.join(dir, "entrypoint.sh")], { cwd: dir, env: { NODE_ENV: "test", PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, AFK_ACCOUNT: approved }, encoding: "utf8" });
   const log = `${r.stdout}${r.stderr}`;
   const code = r.status ?? -1;
   return { log, ran: existsSync(path.join(dir, "ran")), code };
@@ -252,6 +252,7 @@ describe("an AWS run's sign-in (AFK-10227, criteria 3 and 4)", () => {
       writeFileSync(path.join(dir, "script"), `#!/bin/sh\necho "profile $AWS_PROFILE"\n`);
       chmodSync(path.join(dir, "script"), 0o755);
       const r = spawnSync("sh", [path.join(dir, "entrypoint.sh")], {
+        cwd: dir,
         env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, HOME: dir, AFK_ACCOUNT: "Fixture-Admin", ...awsEnv(AWS) },
         encoding: "utf8",
       });
@@ -381,7 +382,7 @@ describe("a Google run's sign-in (AFK-11666)", () => {
       const bin = gcloudIn(dir);
       const code = `4/0Ab${"q".repeat(60)}`;
       writeFileSync(path.join(dir, "code", "code"), code);
-      const r = spawnSync("sh", [entry(dir, google)], { env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, HOME: dir, AFK_ACCOUNT: "Fixture-Admin@example.test" }, encoding: "utf8" });
+      const r = spawnSync("sh", [entry(dir, google)], { cwd: dir, env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, HOME: dir, AFK_ACCOUNT: "Fixture-Admin@example.test" }, encoding: "utf8" });
       const log = `${r.stdout}${r.stderr}`;
       const gcloud = { args: readFileSync(path.join(dir, "login-args"), "utf8").trim(), read: readFileSync(path.join(dir, "code-read"), "utf8") };
       expect(gcloud).toEqual({ args: "auth login --no-launch-browser --brief", read: code });
@@ -392,7 +393,7 @@ describe("a Google run's sign-in (AFK-11666)", () => {
   it("fails the sign-in, running nothing, where no code comes within its wait", () =>
     inTmp((dir) => {
       const bin = gcloudIn(dir);
-      const r = spawnSync("sh", [entry(dir, google, 1)], { env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, HOME: dir, AFK_ACCOUNT: "fixture-admin@example.test" }, encoding: "utf8" });
+      const r = spawnSync("sh", [entry(dir, google, 1)], { cwd: dir, env: { NODE_ENV: "test", PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`, HOME: dir, AFK_ACCOUNT: "fixture-admin@example.test" }, encoding: "utf8" });
       expect(r.status).toBe(2);
       expect(readRun(`${r.stdout}${r.stderr}`, google)).toMatchObject({ signInFailed: true, signedIn: false, exit: null });
     }));

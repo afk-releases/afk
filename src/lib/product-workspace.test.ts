@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import type { OpsSettled, OpsTell } from "./ops-tell";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /* These write real directories, so the whole platform root moves to a
@@ -42,7 +43,7 @@ beforeAll(() => {
   git("init", "-q");
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "seed");
   origin = path.join(home, "origin.git");
-  execFileSync("git", ["clone", "-q", "--bare", seed, origin], { stdio: "pipe" });
+  execFileSync("git", ["clone", "-q", "--bare", seed, origin], { cwd: tmpdir(), stdio: "pipe" });
 });
 
 afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -127,7 +128,7 @@ describe("createProductWithWorkspace (AFK-17)", () => {
     // recording whether it was allowed to prompt; everything else is git's own.
     const bin = path.join(home, "fake-git");
     mkdirSync(bin, { recursive: true });
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const real = execFileSync("sh", ["-c", "command -v git"], { cwd: tmpdir(), encoding: "utf8" }).trim();
     writeFileSync(
       path.join(bin, "git"),
       `#!/bin/sh\ncase "$1" in clone) echo "$GIT_TERMINAL_PROMPT" >> "${bin}/prompt"; echo "fatal: could not read Username" >&2; exit 128;; esac\nexec "${real}" "$@"\n`,
@@ -156,7 +157,7 @@ describe("createProductWithWorkspace (AFK-17)", () => {
     // Clones fail, as a private repo's do on a hub with no login.
     const bin = path.join(home, `fake-git-${owner}`);
     mkdirSync(bin, { recursive: true });
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const real = execFileSync("sh", ["-c", "command -v git"], { cwd: tmpdir(), encoding: "utf8" }).trim();
     writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$1" in clone) echo "fatal: could not read Username" >&2; exit 128;; esac\nexec "${real}" "$@"\n`);
     chmodSync(path.join(bin, "git"), 0o755);
     const saved = process.env.PATH;
@@ -177,7 +178,7 @@ describe("createProductWithWorkspace (AFK-17)", () => {
     const product = await createProductWithWorkspace(unique("Taken up"), { repos: [{ name: "app" }] });
     const bin = path.join(home, `fake-git-early-${owner}`);
     mkdirSync(bin, { recursive: true });
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const real = execFileSync("sh", ["-c", "command -v git"], { cwd: tmpdir(), encoding: "utf8" }).trim();
     writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$1" in clone) echo "fatal: could not read Username" >&2; exit 128;; esac\nexec "${real}" "$@"\n`);
     chmodSync(path.join(bin, "git"), 0o755);
     const saved = process.env.PATH;
@@ -218,7 +219,7 @@ describe("a repo born with no url (AFK-1208)", () => {
     const product = await createProductWithWorkspace(unique("Left unborn"), { repos: [] });
     const dir = path.join(product.workspacePath, "api");
     mkdirSync(dir, { recursive: true });
-    execFileSync("git", ["init", "-q", "-b", "main", dir]);
+    execFileSync("git", ["init", "-q", "-b", "main", dir], { cwd: tmpdir() });
     const repo = await addProductRepo(product.id, "api");
     expect(repo.cloned).toBe(true);
     expect(out(dir, "rev-list", "--count", "HEAD")).toBe("1");
@@ -698,9 +699,9 @@ describe("a repo with no checkout gets one from afk's remote (AFK-3943)", () => 
 
   /** A bare repo on afk's remote whose main, named `branch`, is `from`'s plus one landing the git of record lacks, as a held push leaves it. */
   function bareWithHeldLanding(bare: string, from = origin, branch = "main"): string {
-    execFileSync("git", ["clone", "-q", "--bare", from, bare], { stdio: "pipe" });
+    execFileSync("git", ["clone", "-q", "--bare", from, bare], { cwd: tmpdir(), stdio: "pipe" });
     const work = `${bare}-work`;
-    execFileSync("git", ["clone", "-q", bare, work], { stdio: "pipe" });
+    execFileSync("git", ["clone", "-q", bare, work], { cwd: tmpdir(), stdio: "pipe" });
     commitIn(work, "landed, not pushed");
     sh(work, "push", "-q", "origin", "HEAD:refs/heads/s/AFK-1/work");
     sh(work, "push", "-q", "origin", `HEAD:${branch}`);
@@ -712,7 +713,7 @@ describe("a repo with no checkout gets one from afk's remote (AFK-3943)", () => 
 
   /** The git of record: the seed, its main named `branch`. */
   function makeRecord(record: string, branch = "main"): void {
-    execFileSync("git", ["clone", "-q", "--bare", origin, record], { stdio: "pipe" });
+    execFileSync("git", ["clone", "-q", "--bare", origin, record], { cwd: tmpdir(), stdio: "pipe" });
     sh(record, "update-ref", `refs/heads/${branch}`, "HEAD");
   }
 
@@ -821,7 +822,7 @@ describe("a repo with no checkout gets one from afk's remote (AFK-3943)", () => 
   it("refuses a bare repo whose main shares no history with the record's, and tells the ops manager once", async () => {
     const { product, repo, record, bare } = await uncheckedOut("Stale");
     const other = path.join(home, `other-${n}`);
-    execFileSync("git", ["init", "-q", "-b", "main", other], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q", "-b", "main", other], { cwd: tmpdir(), stdio: "pipe" });
     commitIn(other, "another repo's root");
     bareWithHeldLanding(bare, other);
     makeRecord(record);
@@ -835,7 +836,7 @@ describe("a repo with no checkout gets one from afk's remote (AFK-3943)", () => 
 
   it("tells once where the bare repo has no main, again for a new reason, and clears once a checkout stands", async () => {
     const { product, repo, bare } = await uncheckedOut("Unborn");
-    execFileSync("git", ["init", "-q", "--bare", bare], { stdio: "pipe" });
+    execFileSync("git", ["init", "-q", "--bare", bare], { cwd: tmpdir(), stdio: "pipe" });
     let reply: OpsSettled = { refused: "paused" };
     const told: string[] = [];
     const raiseLive = door((_productId, reason) => told.push(reason), () => reply);

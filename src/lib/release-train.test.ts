@@ -321,10 +321,10 @@ describe("a release committed into the installation's repo (AFK-2039)", () => {
     const { repo, git } = installation();
     const bare = `${repo}.git`;
     try {
-      execFileSync("git", ["clone", "--quiet", "--bare", repo, bare], { env: { ...process.env, ...env } });
+      execFileSync("git", ["clone", "--quiet", "--bare", repo, bare], { cwd: tmpdir(), env: { ...process.env, ...env } });
       writePushHook(bare);
       const clone = `${repo}-clone`;
-      execFileSync("git", ["clone", "--quiet", bare, clone], { env: { ...process.env, ...env } });
+      execFileSync("git", ["clone", "--quiet", bare, clone], { cwd: tmpdir(), env: { ...process.env, ...env } });
       try {
         await commitRelease(clone, "hub", release("0.1.26"), "devsquad", env, vet);
         const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: clone }).toString().trim();

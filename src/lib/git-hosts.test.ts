@@ -101,7 +101,7 @@ function world() {
   const root = tmp("host");
   const bare = path.join(root, "acme", "x.git");
   mkdirSync(path.dirname(bare), { recursive: true });
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { cwd: tmpdir() });
   const checkout = tmp("checkout");
   git(checkout, "init", "-q", "-b", "main");
   git(checkout, "config", "user.email", "afk@afk.invalid");
@@ -289,7 +289,7 @@ describe("pushing main to another host over HTTPS with a token", { timeout: 30_0
 
   it("never forces: a host whose main moved refuses, and its main stays as it was", async () => {
     const other = tmp("other");
-    execFileSync("git", ["clone", "-q", w.bare, other]);
+    execFileSync("git", ["clone", "-q", w.bare, other], { cwd: tmpdir() });
     writeFileSync(path.join(other, "stray.txt"), "stray\n");
     git(other, "-c", "user.email=s@x.invalid", "-c", "user.name=s", "commit", "-qam", "x", "--allow-empty");
     git(other, "push", "-q", "origin", "HEAD:main");
@@ -352,7 +352,7 @@ describe("the host's key, over SSH", () => {
     const dir = tmp("keygen");
     const line = ED_LINE;
     writeFileSync(path.join(dir, "kh"), `${line}\n`);
-    const printed = execFileSync("ssh-keygen", ["-l", "-E", "sha256", "-f", path.join(dir, "kh")], { encoding: "utf8" });
+    const printed = execFileSync("ssh-keygen", ["-l", "-E", "sha256", "-f", path.join(dir, "kh")], { encoding: "utf8", cwd: dir });
     expect(printed).toContain(keyOfLine(line)!.fingerprint);
   });
 

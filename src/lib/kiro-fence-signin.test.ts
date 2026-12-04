@@ -385,7 +385,7 @@ describe("a call's CA", () => {
     }
     const verify = (host: string) => {
       try {
-        execFileSync("openssl", ["verify", "-x509_strict", "-CAfile", path.join(dir, "ca.pem"), path.join(dir, `${host}.pem`)], { stdio: "pipe" });
+        execFileSync("openssl", ["verify", "-x509_strict", "-CAfile", path.join(dir, "ca.pem"), path.join(dir, `${host}.pem`)], { cwd: dir, stdio: "pipe" });
         return "OK";
       } catch (e) {
         const out = e as { stdout?: Buffer; stderr?: Buffer };

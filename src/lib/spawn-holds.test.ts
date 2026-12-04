@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pruneServerReadings, spawnReadingsSince, writeSpawnReading } from "@/lib/store/bound/server-readings";
 import { behindRequest, withRequestNote, type RequestNote } from "./request-note";
@@ -7,7 +8,7 @@ import { relayingExecFile, relayStatus, startRelay, stopRelay } from "./exec-rel
 import { commandOf, countSpawnHolds, SPAWN_HOLD_MS, spawnCaller, spawnsAs, spawnsWithin, takeSpawnTallies, tallyRelayed, tallySpawn } from "./spawn-holds";
 
 /** Run a real process and wait for it to end, its failure included. */
-const run = (file: string, args: string[] = []) => new Promise<void>((resolve) => execFile(file, args, () => resolve()));
+const run = (file: string, args: string[] = []) => new Promise<void>((resolve) => execFile(file, args, { cwd: tmpdir() }, () => resolve()));
 
 const note = (): RequestNote => ({ statements: 0 }) as RequestNote;
 

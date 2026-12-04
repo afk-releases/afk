@@ -234,7 +234,7 @@ describe("what a slow run left in its directory, which the product's own code wr
   const event = { method: "onEnd" };
   const zipOf = (dir: string, name: string) => {
     writeFileSync(path.join(dir, "report.jsonl"), JSON.stringify(event) + "\n");
-    execFileSync("zip", ["-q", "-j", path.join(dir, name), path.join(dir, "report.jsonl")]);
+    execFileSync("zip", ["-q", "-j", path.join(dir, name), path.join(dir, "report.jsonl")], { cwd: tmpdir() });
     rmSync(path.join(dir, "report.jsonl"));
   };
   const run = { workerIndex: 0, startTime: 1000, duration: 5000 };
@@ -264,7 +264,7 @@ describe("what a slow run left in its directory, which the product's own code wr
     const { out, host } = dirs();
     writeFileSync(path.join(host, "sources-1.jsonl"), source("w0-a.webm"));
     symlinkSync(path.join(host, "sources-1.jsonl"), path.join(out, "sources-1.jsonl"));
-    execFileSync("mkfifo", [path.join(out, "sources-2.jsonl")]);
+    execFileSync("mkfifo", [path.join(out, "sources-2.jsonl")], { cwd: tmpdir() });
     expect(await readPlainFile(path.join(out, "sources-1.jsonl"))).toBeNull();
     expect(await readPlainFile(path.join(out, "sources-2.jsonl"))).toBeNull();
     writeFileSync(path.join(out, "sources-3.jsonl"), source("w0-b.webm") + source("w0-c.webm"));

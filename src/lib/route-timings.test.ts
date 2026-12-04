@@ -3,6 +3,7 @@ import http from "node:http";
 import { promisify } from "node:util";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
 import type { RouteFlag, RouteReading } from "./domain/delivery-chains";
 import type { Product } from "./domain/products";
 import { forgetKept, keep } from "./releases-kept";
@@ -374,9 +375,9 @@ describe("the processes a request forks (AFK-2271)", () => {
   it("reads two a request for a GET whose path forks two, and none for one that forks none", async () => {
     const get = await listen(async (req) => {
       if (req.url?.startsWith("/api/products/")) {
-        await run("git", ["--version"]);
+        await run("git", ["--version"], { cwd: tmpdir() });
         // Callback-style as well as promisified: each spawn is one.
-        await new Promise<void>((r) => execFile("true", () => r()));
+        await new Promise<void>((r) => execFile("true", [], { cwd: tmpdir() }, () => r()));
       }
     });
     await get("/api/products/p1/releases");
@@ -388,7 +389,7 @@ describe("the processes a request forks (AFK-2271)", () => {
     expect(summarise(tallies.filter((t) => t.route === "/api/products/[id]/releases"))[0].processes).toEqual({ mean: 2, max: 2, behind: 0 });
     expect(summarise(tallies.filter((t) => t.route === "/api/version"))[0].processes).toEqual({ mean: 0, max: 0, behind: 0 });
     // Outside any request, a fork is nobody's.
-    await run("true", []);
+    await run("true", [], { cwd: tmpdir() });
     expect(takeTallies()).toEqual([]);
   });
 
@@ -401,7 +402,7 @@ describe("the processes a request forks (AFK-2271)", () => {
       read: async () => {
         // Outlives the look's wait, as a slow git read does, and forks after the look has answered.
         await new Promise((r) => setTimeout(r, 60));
-        await run("git", ["--version"]);
+        await run("git", ["--version"], { cwd: tmpdir() });
         finish();
         return "read";
       },

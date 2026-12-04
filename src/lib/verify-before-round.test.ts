@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { commitFiles, initRepo } from "./git-objects-testing";
 
@@ -141,7 +142,7 @@ async function world(files: Record<string, string> = {}, repoName = "app") {
   const product = (await db.getProduct(p.id))!;
   const bare = await bareOf(product, repoName);
   const work = path.join(sandbox.home, `work-${product.slug}`);
-  execFileSync("git", ["clone", "-q", bare, work]);
+  execFileSync("git", ["clone", "-q", bare, work], { cwd: tmpdir() });
   const todo = await db.createTodo(product.id, "Change a", BY_HUMAN);
   const doSession = await db.createSession("todo", todo.id, "Do", "do");
   return { product, bare, work, todo, doSession, repoName };

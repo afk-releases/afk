@@ -24,7 +24,7 @@ describe("kubeGuardEnv (AFK-1084)", () => {
     const file = kubeGuardFile(dir);
     expect(statSync(file).mode & 0o777).toBe(0o444);
     expect(readFileSync(file, "utf8")).toContain(`current-context: ${NO_DEFAULT_CONTEXT}`);
-    execFileSync("chmod", ["644", file]);
+    execFileSync("chmod", ["644", file], { cwd: tmpdir() });
     writeFileSync(file, "current-context: afk-devsquad\n");
     kubeGuardFile(dir);
     expect(readFileSync(file, "utf8")).toContain(`current-context: ${NO_DEFAULT_CONTEXT}`);

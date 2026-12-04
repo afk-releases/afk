@@ -7,6 +7,7 @@
  */
 import * as real from "node:child_process";
 import { promisify } from "node:util";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { relayStatus } from "./exec-relay";
 import { execFileStandIn } from "./exec-relay-testing";
@@ -41,7 +42,7 @@ function endedSync(call: () => unknown): { returned?: unknown; threw?: Record<st
 }
 
 function sameSync(name: "execFileSync" | "spawnSync", file: string, args: string[], options: Record<string, unknown> = {}) {
-  const call = (cp: typeof real) => (cp[name] as (...a: unknown[]) => unknown)(file, args, options);
+  const call = (cp: typeof real) => (cp[name] as (...a: unknown[]) => unknown)(file, args, { cwd: tmpdir(), ...options });
   const theirs = endedSync(() => call(real));
   const ours = endedSync(() => call(relay));
   expect(ours).toEqual(theirs);
@@ -94,7 +95,7 @@ describe("the sync exec relay, against the real execFileSync and spawnSync (AFK-
   });
 
   it("throws a call whose relay process died under it, and runs the next call on a new one", () => {
-    expect(() => relay.execFileSync("sh", ["-c", "kill -9 $PPID; sleep 5"])).toThrow(/^the sync exec relay exited \(SIGKILL\) during the call/);
-    expect(relay.execFileSync("sh", ["-c", "echo again"], { encoding: "utf8" })).toBe("again\n");
+    expect(() => relay.execFileSync("sh", ["-c", "kill -9 $PPID; sleep 5"], { cwd: tmpdir() })).toThrow(/^the sync exec relay exited \(SIGKILL\) during the call/);
+    expect(relay.execFileSync("sh", ["-c", "echo again"], { cwd: tmpdir(), encoding: "utf8" })).toBe("again\n");
   });
 });

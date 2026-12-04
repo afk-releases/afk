@@ -16,7 +16,7 @@ const HELPER = path.join(ROOT, "images/shell/afk-kube-signin");
 const TENANT = "00000000-0000-0000-0000-000000000000";
 const SERVER = "11111111-1111-1111-1111-111111111111";
 
-const has = (tool: string) => spawnSync("sh", ["-c", `command -v ${tool}`]).status === 0;
+const has = (tool: string) => spawnSync("sh", ["-c", `command -v ${tool}`], { cwd: tmpdir() }).status === 0;
 const tools = has("script") && has("flock") && has("setsid") && has("bash");
 
 const AZ = `#!/bin/bash
@@ -79,7 +79,7 @@ describe.skipIf(!tools)("the shell image's sign-in helper (AFK-4805)", () => {
 
   it("asks for no sign-in where az already holds one for the tenant", () => {
     const w = world(true);
-    const out = execFileSync("setsid", ["-w", "bash", "-c", w.call], { env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = execFileSync("setsid", ["-w", "bash", "-c", w.call], { cwd: tmpdir(), env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     expect(out).toContain('"token":"tok"');
     expect(w.logins()).toEqual([]);
   });
@@ -97,7 +97,7 @@ describe.skipIf(!tools)("the shell image's sign-in helper (AFK-4805)", () => {
   it("fails at once, in one line naming the sign-in, with no terminal", () => {
     const w = world();
     const started = Date.now();
-    const r = spawnSync("setsid", ["-w", "bash", "-c", w.call], { env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 });
+    const r = spawnSync("setsid", ["-w", "bash", "-c", w.call], { cwd: tmpdir(), env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");

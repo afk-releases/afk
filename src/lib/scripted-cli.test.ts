@@ -169,7 +169,7 @@ describe("the shell step (AFK-4351)", () => {
   });
 
   it("runs a command under sh to its exit, with its output and code", async () => {
-    expect(await runShell('echo "$X"; echo err >&2; exit 3', { PATH: process.env.PATH, X: "out" })).toEqual({ code: 3, stdout: "out\n", stderr: "err\n" });
+    expect(await runShell('echo "$X"; echo err >&2; exit 3', { PATH: process.env.PATH, X: "out" }, tmpdir())).toEqual({ code: 3, stdout: "out\n", stderr: "err\n" });
     expect(findScript('```afk-script\n[{ "shell": "git status" }]\n```')).toEqual([[{ shell: "git status" }]]);
   });
 });

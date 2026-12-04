@@ -120,7 +120,7 @@ describe("writeGitTokenConfig", () => {
     const env = { ...process.env, ...gitIncludeEnv(gitConfig, {}), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
     const header = (url: string) => {
       try {
-        return execFileSync("git", ["config", "--get-urlmatch", "http.extraHeader", url], { env, encoding: "utf8" }).trim();
+        return execFileSync("git", ["config", "--get-urlmatch", "http.extraHeader", url], { env, encoding: "utf8", cwd: tmpdir() }).trim();
       } catch {
         return null;
       }

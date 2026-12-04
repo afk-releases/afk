@@ -36,6 +36,7 @@ import { recordSessionStatus, sessionsDiedUnrevived } from "@/lib/store/bound/se
 import { liveTodoSessions } from "@/lib/ready";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { tmpdir } from "node:os";
 import { hashToken, RUNNER_WATCH, RunnerLink } from "./runner-link";
 import { RUNNER_PROTOCOL, RUNNER_STOPPED_LINE } from "./runner-protocol";
 import { movedLine as movedLineOf } from "./cells/moves";
@@ -357,7 +358,7 @@ describe("reviving a session whose process was lost", () => {
  */
 const runnerProcesses = new Set<ReturnType<typeof spawn>>();
 function aRunnerProcess() {
-  const child = spawn("sleep", ["600"], { stdio: "ignore" });
+  const child = spawn("sleep", ["600"], { cwd: tmpdir(), stdio: "ignore" });
   runnerProcesses.add(child);
   return {
     pid: child.pid!,

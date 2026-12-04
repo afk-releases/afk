@@ -38,7 +38,7 @@ function pod(status: string, steps: { title: string; at: number; error?: string 
   const composed = path.join(root, "composed");
   for (const d of [record, composed, path.join(record, "blob")]) mkdirSync(d, { recursive: true });
   writeFileSync(path.join(root, "report.jsonl"), events(status, steps).map((e) => JSON.stringify(e)).join("\n") + "\n");
-  execFileSync("zip", ["-q", "-j", path.join(record, "blob", "report.zip"), path.join(root, "report.jsonl")]);
+  execFileSync("zip", ["-q", "-j", path.join(record, "blob", "report.zip"), path.join(root, "report.jsonl")], { cwd: tmpdir() });
   rmSync(path.join(root, "report.jsonl"));
   writeFileSync(path.join(record, "sources-w0.jsonl"), JSON.stringify({ path: "/afk-record/w0-a.webm", zero: 1100, scale: 1, viewport: { width: 1280, height: 800 }, worker: 0 }) + "\n");
   writeFileSync(path.join(record, "w0-a.webm"), "video");
@@ -105,7 +105,7 @@ describe("a record pod's compose container (AFK-3519)", () => {
     const p = pod("passed", [{ title: "Order", at: 1500 }], "0");
     rmSync(path.join(p.record, "blob", "report.zip"));
     // A sparse file past the cap: its size is all the reading looks at.
-    execFileSync("truncate", ["-s", String(OUT_FILE_MAX + 1), path.join(p.record, "blob", "report.zip")]);
+    execFileSync("truncate", ["-s", String(OUT_FILE_MAX + 1), path.join(p.record, "blob", "report.zip")], { cwd: tmpdir() });
     const r = await composeInPod(p.env, async () => {
       throw new Error("never composed");
     });
@@ -250,8 +250,8 @@ describe("a zip read in memory (AFK-3519)", () => {
     const root = mkdtempSync(path.join(tmpdir(), "afk-zip-"));
     writeFileSync(path.join(root, "a.jsonl"), "x".repeat(10_000));
     writeFileSync(path.join(root, "b.txt"), "b");
-    execFileSync("zip", ["-q", "-j", path.join(root, "d.zip"), path.join(root, "a.jsonl"), path.join(root, "b.txt")]);
-    execFileSync("zip", ["-q", "-0", "-j", path.join(root, "s.zip"), path.join(root, "a.jsonl")]);
+    execFileSync("zip", ["-q", "-j", path.join(root, "d.zip"), path.join(root, "a.jsonl"), path.join(root, "b.txt")], { cwd: tmpdir() });
+    execFileSync("zip", ["-q", "-0", "-j", path.join(root, "s.zip"), path.join(root, "a.jsonl")], { cwd: tmpdir() });
     const deflated = zipEntries(readFileSync(path.join(root, "d.zip")), (n) => n.endsWith(".jsonl"));
     expect(deflated.map((e) => [e.name, e.data.length])).toEqual([["a.jsonl", 10_000]]);
     expect(zipEntries(readFileSync(path.join(root, "s.zip")), () => true).map((e) => e.data.toString())).toEqual(["x".repeat(10_000)]);

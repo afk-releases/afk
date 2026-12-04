@@ -76,7 +76,7 @@ describe("landingsByPath", () => {
     commit("a.ts", 1, "by hand");
     const bare = path.join(repo, "..", `${path.basename(repo)}.git`);
     dirs.push(bare);
-    execFileSync("git", ["clone", "-q", "--bare", repo, bare]);
+    execFileSync("git", ["clone", "-q", "--bare", repo, bare], { cwd: tmpdir() });
     const sha = git({}, "rev-parse", "HEAD");
     expect(Object.fromEntries((await landingsByPath(bare, sha, at)) as Map<string, number>)).toEqual({ "a.ts": 2, "b.ts": 1 });
     expect(await landingsByPath(bare, "0".repeat(40), at)).toMatchObject({ failed: expect.stringMatching(/^git log over the last 28 days exited 128: /) });

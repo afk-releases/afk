@@ -60,7 +60,7 @@ async function world(main = "main") {
   const land = async (repo: string, files: string[], ref = todo.ref): Promise<string> => {
     for (const f of files) {
       mkdirSync(path.dirname(path.join(work[repo], f)), { recursive: true });
-      execFileSync("sh", ["-c", `echo ${Math.random()} >> "$1"`, "sh", path.join(work[repo], f)]);
+      execFileSync("sh", ["-c", `echo ${Math.random()} >> "$1"`, "sh", path.join(work[repo], f)], { cwd: work[repo] });
     }
     git(work[repo], "add", "-A");
     git(work[repo], "commit", "-q", "-m", `Change ${files.join(", ")}`, "-m", `Afk-Todo: ${ref}`);

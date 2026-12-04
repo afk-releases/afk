@@ -245,6 +245,7 @@ describe("the claimed working directory", () => {
     const sessionId = randomUUID();
     const { AFK_SCRATCH } = scratchEnv(sessionId);
     const shell = spawn("/bin/sh", ["-c", 'cd "$AFK_SCRATCH" && sleep 300 >/dev/null 2>&1 & echo $!'], {
+      cwd: tmpdir(),
       env: { ...process.env, AFK_SCRATCH },
       detached: true,
       stdio: ["ignore", "pipe", "ignore"],

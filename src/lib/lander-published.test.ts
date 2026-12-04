@@ -11,6 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as storeAlertPoll from "./store/bound/alert-poll";
 import * as storeClients from "./store/bound/clients";
@@ -63,7 +64,7 @@ describe("a change to what afk-cell ships (AFK-2563)", () => {
     const before = await at();
     const base = git(w.repo.localPath, "rev-parse", "HEAD");
     const other = path.join(sandbox.home, `work2-${w.product.slug}`);
-    execFileSync("git", ["clone", "-q", w.bare, other]);
+    execFileSync("git", ["clone", "-q", w.bare, other], { cwd: tmpdir() });
     commit(w.work, "cell-agent/templates.mts", "a\nb\nmine\n", "Change what the cell runs");
     push(w.bare, w.work, "AFK-70", "chart");
     commit(other, "cell-agent/agent.mts", "theirs\n", "Change the agent too");

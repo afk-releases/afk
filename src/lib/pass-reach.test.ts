@@ -128,7 +128,7 @@ describe("reach.mjs, the pass's Change reach figures (AFK-3337)", () => {
   it("resolves relative imports, a tsconfig's paths and a .js written for a .ts, among the files scanned", () => {
     const dir = path.join(root, "scan");
     const write = (file: string, text: string) => {
-      execFileSync("mkdir", ["-p", path.dirname(path.join(dir, file))]);
+      execFileSync("mkdir", ["-p", path.dirname(path.join(dir, file))], { cwd: root });
       writeFileSync(path.join(dir, file), text);
     };
     write("tsconfig.json", '{ // a comment\n "compilerOptions": { "paths": { "~/*": ["./src/*"], }, }, }');
@@ -169,8 +169,8 @@ describe("reach.mjs, the pass's Change reach figures (AFK-3337)", () => {
 
   it("reads landings from a repo's history by its Afk-Session trailers when run as a command", () => {
     const repo = path.join(root, "repo");
-    const git = (...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" });
-    execFileSync("git", ["init", "-q", "-b", "main", repo]);
+    const git = (...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, encoding: "utf8" });
+    execFileSync("git", ["init", "-q", "-b", "main", repo], { cwd: root });
     const commit = (file: string, message: string) => {
       writeFileSync(path.join(repo, file), `${message}\n`);
       git("add", file);
@@ -185,7 +185,7 @@ describe("reach.mjs, the pass's Change reach figures (AFK-3337)", () => {
     const timesFile = path.join(root, "times.json");
     writeFileSync(graphFile, JSON.stringify({ "store.ts": [], "view.ts": [], "store.test.ts": ["store.ts"], "view.test.ts": ["view.ts"] }));
     writeFileSync(timesFile, JSON.stringify({ "store.test.ts": 75, "view.test.ts": 25 }));
-    const out = JSON.parse(execFileSync(process.execPath, [scriptPath, "--graph", graphFile, "--tests", timesFile, "--git", repo, "--since", since], { encoding: "utf8" }));
+    const out = JSON.parse(execFileSync(process.execPath, [scriptPath, "--graph", graphFile, "--tests", timesFile, "--git", repo, "--since", since], { cwd: root, encoding: "utf8" }));
     // Landing s1 changed both (1.0), s2 view.ts alone (0.25).
     expect(out.suiteReach).toEqual({ landings: 2, median: 0.25, p90: 1, suiteMs: 100, timedNotInGraph: 0 });
     expect(out.modules).toBe(2);

@@ -2314,7 +2314,7 @@ describe("afk's signing key", () => {
     expect(statSync(key).mode & 0o777).toBe(0o600);
     // One key and its public half, and nothing of the loser's left beside them.
     expect(readdirSync(dir).sort()).toEqual(["signing_ed25519", "signing_ed25519.pub"]);
-    const pub = execFileSync("ssh-keygen", ["-y", "-f", key], { encoding: "utf8" }).trim();
+    const pub = execFileSync("ssh-keygen", ["-y", "-f", key], { cwd: tmpdir(), encoding: "utf8" }).trim();
     expect(readFileSync(`${key}.pub`, "utf8").startsWith(pub)).toBe(true);
   });
 });
@@ -2544,7 +2544,7 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
     expect((await storeLandings.getLanding(r.landing))!.state).toBe("landed");
     // Landed signed by afk's own key once it signed again, never past the refusal unsigned or by another key.
     const signers = path.join(mkdtempSync(path.join(tmpdir(), "afk-signers-")), "allowed_signers");
-    writeFileSync(signers, `* namespaces="git" ${execFileSync("ssh-keygen", ["-y", "-f", SIGNING_KEY_PATH], { encoding: "utf8" }).trim()}\n`);
+    writeFileSync(signers, `* namespaces="git" ${execFileSync("ssh-keygen", ["-y", "-f", SIGNING_KEY_PATH], { cwd: tmpdir(), encoding: "utf8" }).trim()}\n`);
     git(w.repo.localPath, "-c", `gpg.ssh.allowedSignersFile=${signers}`, "verify-commit", "HEAD");
   });
 

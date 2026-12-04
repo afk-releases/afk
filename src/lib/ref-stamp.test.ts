@@ -32,9 +32,9 @@ function git(cwd: string, ...args: string[]): string {
 /** A clone of a bare origin with one pushed commit, so `@{u}` resolves. */
 function checkout(): string {
   const origin = path.join(root, `origin-${++n}.git`);
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { cwd: tmpdir() });
   const dir = path.join(root, `checkout-${n}`);
-  execFileSync("git", ["clone", "-q", origin, dir], { stdio: "pipe" });
+  execFileSync("git", ["clone", "-q", origin, dir], { cwd: tmpdir(), stdio: "pipe" });
   git(dir, "checkout", "-q", "-b", "main");
   git(dir, "commit", "-q", "--allow-empty", "-m", "AFK-1: the first");
   git(dir, "push", "-q", "-u", "origin", "main");
@@ -222,10 +222,10 @@ describe("a failed ask stands a minute (AFK-2349)", () => {
   function brokenPath(): string {
     const bin = path.join(root, `bin-${++n}`);
     mkdirSync(bin);
-    const real = execFileSync("sh", ["-c", "command -v git"]).toString().trim();
+    const real = execFileSync("sh", ["-c", "command -v git"], { cwd: tmpdir() }).toString().trim();
     writeFileSync(path.join(bin, "git"), `#!/bin/sh\nif [ "$1" = log ]; then exit 1; fi\nexec "${real}" "$@"\n`);
     chmodSync(path.join(bin, "git"), 0o755);
-    symlinkSync(execFileSync("sh", ["-c", "command -v sh"]).toString().trim(), path.join(bin, "sh"));
+    symlinkSync(execFileSync("sh", ["-c", "command -v sh"], { cwd: tmpdir() }).toString().trim(), path.join(bin, "sh"));
     return bin;
   }
 

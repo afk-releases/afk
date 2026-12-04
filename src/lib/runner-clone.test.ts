@@ -8,7 +8,7 @@ import { makeReadOnlyClone } from "./runner-start";
 /** A command to its end, as the runner's own `ranInSessionEnv` runs one. */
 function ran(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: "ignore" });
+    const child = spawn(command, args, { cwd: tmpdir(), stdio: "ignore" });
     child.on("error", reject);
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${command} exited ${code}`))));
   });
@@ -31,7 +31,7 @@ describe("the go-ahead check's read-only clone", () => {
       git("init", "-q", "-b", "main");
       git("add", ".");
       git("commit", "-q", "-m", "one");
-      execFileSync("git", ["clone", "-q", "--bare", work, path.join(dir, "git", "fixture", "afk.git")], { stdio: "ignore" });
+      execFileSync("git", ["clone", "-q", "--bare", work, path.join(dir, "git", "fixture", "afk.git")], { cwd: tmpdir(), stdio: "ignore" });
       const clone = { path: "/git/fixture/afk.git", dir: path.join(dir, "scratch", "go-ahead-clone", "afk") };
       await makeReadOnlyClone(`file://${dir}/`, clone, ran);
       expect(statSync(path.join(clone.dir, "src", "a.ts")).isFile()).toBe(true);
@@ -42,7 +42,7 @@ describe("the go-ahead check's read-only clone", () => {
         throw new Error("ran again");
       });
     } finally {
-      execFileSync("chmod", ["-R", "u+w", dir]);
+      execFileSync("chmod", ["-R", "u+w", dir], { cwd: tmpdir() });
       rmSync(dir, { recursive: true, force: true });
     }
   });

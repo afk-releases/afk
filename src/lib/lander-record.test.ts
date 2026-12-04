@@ -237,7 +237,7 @@ describe("the git of record", () => {
       noRequeue();
       const { w } = await faulted();
       const record = mkdtempSync(path.join(tmpdir(), "afk-record-"));
-      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record]);
+      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record], { cwd: tmpdir() });
       push(w.bare, w.work, "AFK-4946", "taken");
       const app = viaApp(w, { record, faults: [FAULT, FAULT, FAULT, FAULT], takenDespite: [4] });
       const done = await land(w.product.id, "AFK-4946", "taken");
@@ -303,7 +303,7 @@ describe("the git of record", () => {
       const root = mkdtempSync(path.join(tmpdir(), "afk-lander-host-"));
       const record = path.join(root, "acme", "x.git");
       mkdirSync(path.dirname(record), { recursive: true });
-      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record]);
+      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record], { cwd: tmpdir() });
       const server = await gitServer(root, TOKEN);
       onTestFinished(() => void server.close());
       await storeProducts.updateProductRepo(w.product.id, "app", { remoteUrl: server.url("acme/x") });
@@ -348,7 +348,7 @@ describe("the git of record", () => {
       const w = await world();
       const record = await onHost(w);
       const other = mkdtempSync(path.join(tmpdir(), "afk-lander-host-other-"));
-      execFileSync("git", ["clone", "-q", record, other]);
+      execFileSync("git", ["clone", "-q", record, other], { cwd: tmpdir() });
       const stray = commit(other, "bot.txt", "bot\n", "chore: bot");
       git(other, "push", "-q", "origin", "HEAD:main");
       commit(w.work, "s.txt", "s\n", "S");
@@ -376,7 +376,7 @@ describe("the git of record", () => {
 
       // A commit on the record's main is the client's own, and stops no landing.
       const other = mkdtempSync(path.join(tmpdir(), "afk-lander-host-other-"));
-      execFileSync("git", ["clone", "-q", record, other]);
+      execFileSync("git", ["clone", "-q", record, other], { cwd: tmpdir() });
       const theirs = commit(other, "ci.txt", "ci\n", "chore: their CI");
       git(other, "push", "-q", "origin", "HEAD:main");
       commit(w.work, "q.txt", "q\n", "Q");
@@ -483,11 +483,11 @@ describe("a stray write to the git of record (AFK-737)", () => {
   /** A git of record (a local bare standing in for GitHub) the checkout pushes to, and a clone someone else writes it from. */
   async function recorded(w: Awaited<ReturnType<typeof world>>) {
     const record = path.join(sandbox.home, `record-${w.product.slug}.git`);
-    execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record]);
+    execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record], { cwd: tmpdir() });
     git(w.repo.localPath, "remote", "add", "origin", record);
     await storeProducts.updateProductRepo(w.product.id, "app", { remoteUrl: "https://github.com/acme/x" });
     const other = path.join(sandbox.home, `other-${w.product.slug}`);
-    execFileSync("git", ["clone", "-q", record, other]);
+    execFileSync("git", ["clone", "-q", record, other], { cwd: tmpdir() });
     const write = (file: string, message: string) => {
       const sha = commit(other, file, `${file}\n`, message);
       git(other, "push", "-q", "origin", "HEAD:main");
@@ -768,7 +768,7 @@ describe("a stray write to the git of record (AFK-737)", () => {
     // A person's approved release merges into the record's main with a merge
     // commit afk's main never holds: that is no stray write.
     const merger = path.join(sandbox.home, `merger-${w.product.slug}`);
-    execFileSync("git", ["clone", "-q", r.record, merger]);
+    execFileSync("git", ["clone", "-q", r.record, merger], { cwd: tmpdir() });
     git(merger, ...AUTHOR, "merge", "--no-ff", "-q", "-m", "Merge pull request #1", "origin/afk/line");
     git(merger, "push", "-q", "origin", "HEAD:main");
     commit(w.work, "g.txt", "g\n", "G");

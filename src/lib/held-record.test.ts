@@ -20,11 +20,11 @@ function record(): { bare: string; repo: ProductRepo; product: Product } {
   dirs.push(root);
   const bare = path.join(root, "record.git");
   const work = path.join(root, "work");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
-  execFileSync("git", ["init", "-q", "-b", "main", work]);
-  execFileSync("git", ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "release"]);
-  execFileSync("git", ["-C", work, "remote", "add", "origin", bare]);
-  execFileSync("git", ["-C", work, "push", "-q", "origin", "main"]);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare], { cwd: os.tmpdir() });
+  execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: os.tmpdir() });
+  execFileSync("git", ["-C", work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "release"], { cwd: os.tmpdir() });
+  execFileSync("git", ["-C", work, "remote", "add", "origin", bare], { cwd: os.tmpdir() });
+  execFileSync("git", ["-C", work, "push", "-q", "origin", "main"], { cwd: os.tmpdir() });
   const repo = { name: "site", localPath: work, remoteUrl: bare, autoPush: false } as unknown as ProductRepo;
   return { bare, repo, product: { name: "Acme", clientId: "acme", repos: [repo] } as unknown as Product };
 }
@@ -34,10 +34,10 @@ describe("heldRecordHead", () => {
     const { bare, repo, product } = record();
     // A person's push by hand moved the record; the checkout's origin/main never heard.
     const other = path.join(path.dirname(bare), "other");
-    execFileSync("git", ["clone", "-q", bare, other]);
-    execFileSync("git", ["-C", other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "by hand"]);
-    execFileSync("git", ["-C", other, "push", "-q", "origin", "main"]);
-    const sha = execFileSync("git", ["-C", bare, "rev-parse", "main"], { encoding: "utf8" }).trim();
+    execFileSync("git", ["clone", "-q", bare, other], { cwd: os.tmpdir() });
+    execFileSync("git", ["-C", other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "by hand"], { cwd: os.tmpdir() });
+    execFileSync("git", ["-C", other, "push", "-q", "origin", "main"], { cwd: os.tmpdir() });
+    const sha = execFileSync("git", ["-C", bare, "rev-parse", "main"], { cwd: os.tmpdir(), encoding: "utf8" }).trim();
     expect(await heldRecordHead(product, repo, "main", none)).toBe(sha);
   });
 
@@ -48,7 +48,7 @@ describe("heldRecordHead", () => {
 
   it("throws where the record can't be read", async () => {
     const { repo, product } = record();
-    execFileSync("git", ["-C", repo.localPath, "remote", "set-url", "origin", path.join(os.tmpdir(), "afk-no-such-record.git")]);
+    execFileSync("git", ["-C", repo.localPath, "remote", "set-url", "origin", path.join(os.tmpdir(), "afk-no-such-record.git")], { cwd: os.tmpdir() });
     await expect(heldRecordHead(product, repo, "main", none)).rejects.toThrow();
   });
 

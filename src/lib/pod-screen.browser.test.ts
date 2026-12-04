@@ -43,7 +43,7 @@ describe.skipIf(!browser)("a pod's browser, piped through its runner (AFK-963)",
     profile = mkdtempSync(path.join(os.tmpdir(), "afk-pod-screen-"));
     // Chrome binds port 0 and writes the port it took to DevToolsActivePort in its profile, as ChromeDriver reads it,
     // so no other process can take it first (AFK-10378).
-    chrome = spawn(browser!, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--window-size=800,600", "data:text/html,<title>Pod page</title><input id=i autofocus>"], { stdio: "ignore" });
+    chrome = spawn(browser!, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--window-size=800,600", "data:text/html,<title>Pod page</title><input id=i autofocus>"], { cwd: profile, stdio: "ignore" });
     const active = path.join(profile, "DevToolsActivePort");
     for (let i = 0; i < 100 && !existsSync(active); i++) await new Promise((r) => setTimeout(r, 100));
     if (!existsSync(active)) throw new Error(`Chrome wrote no ${active} in 10 s`);

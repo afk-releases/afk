@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as storeClients from "./store/bound/clients";
 import * as storeDocs from "./store/bound/docs";
@@ -221,12 +222,12 @@ describe("lander work that only reads main runs beside a landing that never ends
     const w = await heldWorld({}, async (w) => {
       await storeProducts.updateProductRepo(w.product.id, "app", { remoteUrl: "https://github.com/acme/x" });
       record = path.join(path.dirname(w.work), `record-${w.product.slug}.git`);
-      execFileSync("git", ["clone", "-q", "--bare", w.bare, record]);
+      execFileSync("git", ["clone", "-q", "--bare", w.bare, record], { cwd: tmpdir() });
       viaApp(w, { record });
     });
     // Something other than afk writes the record's main while the landing is held.
     const elsewhere = path.join(path.dirname(w.work), `elsewhere-${w.product.slug}`);
-    execFileSync("git", ["clone", "-q", record, elsewhere]);
+    execFileSync("git", ["clone", "-q", record, elsewhere], { cwd: tmpdir() });
     commit(elsewhere, "z.txt", "z\n", "Z");
     git(elsewhere, "push", "-q", "origin", "HEAD:main");
     const drift = await within(driftOf((await storeProducts.getProduct(w.product.id))!, (await storeProducts.getProduct(w.product.id))!.repos[0]), 20_000, "the drift read");

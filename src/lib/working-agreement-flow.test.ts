@@ -127,7 +127,7 @@ describe("drafted when the product is added", () => {
 
   it("wakes the drafter only once the code connection's repo has its row and a fetched mirror", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-agreement-upstream-"));
-    execFileSync("git", ["init", "-q", "-b", "main", dir]);
+    execFileSync("git", ["init", "-q", "-b", "main", dir], { cwd: tmpdir() });
     execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one"], { cwd: dir });
     const repo = `example-org-${tag()}/payments-api`;
     playRepo("github", repo, dir);

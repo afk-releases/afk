@@ -314,7 +314,7 @@ describe("a Git over HTTPS connection", () => {
     // git gets the token through the header file alone: never its argv, its environment or a URL.
     const bin = mkdtempSync(path.join(tmpdir(), "afk-git-https-bin-"));
     const seen = path.join(bin, "seen");
-    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8", cwd: bin }).trim();
     writeFileSync(path.join(bin, "git"), `#!/bin/sh\n{ printf '%s\\n' "$@"; env; } >> "${seen}"\nexec "${real}" "$@"\n`);
     chmodSync(path.join(bin, "git"), 0o755);
     const saved = process.env.PATH;

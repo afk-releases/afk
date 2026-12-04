@@ -65,11 +65,11 @@ function recordWorld(opts: { pushApproved?: boolean } = {}) {
   mkdirSync(line);
   git(line, "init", "-q", "-b", "main");
   commit(line, "README.md", "init");
-  execFileSync("git", ["clone", "-q", "--bare", line, record]);
+  execFileSync("git", ["clone", "-q", "--bare", line, record], { cwd: tmpdir() });
   git(line, "remote", "add", "record", record);
   // The lander's clone, where the loop reads and pushes from.
   const clone = path.join(dir, "clone");
-  execFileSync("git", ["clone", "-q", line, clone]);
+  execFileSync("git", ["clone", "-q", line, clone], { cwd: tmpdir() });
   const pulls: Pull[] = [];
   const head = (branch: string) => {
     try {
@@ -122,7 +122,7 @@ function recordWorld(opts: { pushApproved?: boolean } = {}) {
       const p = pulls[n - 1];
       if (!approvedHead(sha)) return { ok: false, error: "405 not mergeable" };
       const work = mkdtempSync(path.join(dir, "merge-"));
-      execFileSync("git", ["clone", "-q", record, work]);
+      execFileSync("git", ["clone", "-q", record, work], { cwd: tmpdir() });
       git(work, ...AUTHOR, "merge", "--no-ff", "-q", "-m", `Merge pull request #${n}`, `origin/${p.head}`);
       git(work, "push", "-q", "origin", "HEAD:main");
       const merged = git(work, "rev-parse", "HEAD");
@@ -438,7 +438,7 @@ describe("turning a release branch on", () => {
 describe("a push branch (AFK-10294)", () => {
   it("takes a release branch's name rules, the repo's own main among them, and is refused beside a release branch", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-push-branch-"));
-    execFileSync("git", ["init", "-q", "-b", "trunk", dir]);
+    execFileSync("git", ["init", "-q", "-b", "trunk", dir], { cwd: tmpdir() });
     const repo = { name: "app", localPath: dir, releaseBranch: null };
     for (const taken of ["main", "master", "trunk", "afk-release/abc", "s/AFK-1/x", "landing/1"]) {
       expect(await pushBranchRefusal(repo, taken)).toMatch(/already uses for something else/);

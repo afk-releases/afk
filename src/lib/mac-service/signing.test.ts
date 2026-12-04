@@ -49,7 +49,7 @@ function issue(key: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-issue-"));
   try {
     writeFileSync(path.join(dir, "key.pem"), key, { mode: 0o600 });
-    const pem = execFileSync("openssl", ["req", "-new", "-x509", "-key", path.join(dir, "key.pem"), "-subj", "/CN=Apple Distribution: Test (TEAM123456)", "-days", "2"]).toString();
+    const pem = execFileSync("openssl", ["req", "-new", "-x509", "-key", path.join(dir, "key.pem"), "-subj", "/CN=Apple Distribution: Test (TEAM123456)", "-days", "2"], { cwd: dir }).toString();
     return pem.replace(/-----[A-Z ]+-----|\s+/g, "");
   } finally {
     rmSync(dir, { recursive: true, force: true });

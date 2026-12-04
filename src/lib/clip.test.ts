@@ -229,7 +229,7 @@ describe("sweepClips", () => {
 
 function hasFfmpeg(): boolean {
   try {
-    execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
+    execFileSync("ffmpeg", ["-version"], { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -245,9 +245,9 @@ describe("composeClip, with the machine's ffmpeg", () => {
       // A 3 s moving landscape surface, then 9 s still; and a portrait one, held still throughout.
       const web = path.join(dir, "web.webm");
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=3", "-f", "lavfi",
-        "-i", "color=c=gray:s=320x200:r=25:d=9", "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", web]);
+        "-i", "color=c=gray:s=320x200:r=25:d=9", "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]", web], { cwd: tmpdir() });
       const sim = path.join(dir, "sim.mp4");
-      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=12", "-c:v", "libx264", sim]);
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=12", "-c:v", "libx264", sim], { cwd: tmpdir() });
       const out = path.join(dir, "clip.mp4");
       const result = await composeClip({
         video: [
@@ -264,7 +264,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       expect(result.marks[0]).toEqual({ step: 1, offsetMs: 500 });
       expect(result.marks[1].offsetMs).toBeLessThan(9500);
       expect(result.size).toEqual([1920, 1080]);
-      const head = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out]).toString();
+      const head = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out], { cwd: tmpdir() }).toString();
       expect(head).toContain("1920,1080");
       expect(head).toContain("h264");
       expect(head).toContain("aac");
@@ -278,7 +278,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const dir = mkdtempSync(path.join(tmpdir(), "afk-clip-taps-"));
       const zero = 1_800_000_000_000;
       const sim = path.join(dir, "sim.mp4");
-      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=12", "-c:v", "libx264", "-pix_fmt", "yuv420p", sim]);
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=12", "-c:v", "libx264", "-pix_fmt", "yuv420p", sim], { cwd: tmpdir() });
       const out = path.join(dir, "clip.mp4");
       const result = await composeClip({
         video: [{ path: sim, label: "Till · iPhone 17", zero, scale: 2, taps: [{ at: zero + 1000, x: 50, y: 100 }, { at: zero + 2000, x: 25, y: 50 }] }],
@@ -289,7 +289,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       // 100×200 pt at 2×: 200×400 px, centred, its label above: at (860, 360). A tap at (50, 100) pt is (960, 560).
       const pixel = (t: number, x: number, y: number) => {
         const [r, g, b] = execFileSync("ffmpeg", ["-v", "error", "-ss", t.toFixed(3), "-i", out, "-frames:v", "1",
-          "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+          "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { cwd: tmpdir() });
         return b > 180 && r < 80 && g < 80 ? "blue" : r > 180 ? "marker" : `${r},${g},${b}`;
       };
       const at = (s: number) => remap(s, result.cuts);
@@ -314,7 +314,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const web = path.join(dir, "web.webm");
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=1", "-f", "lavfi", "-i", "color=c=gray:s=320x200:r=25:d=10",
         "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=1", "-f", "lavfi", "-i", "color=c=gray:s=320x200:r=25:d=8",
-        "-filter_complex", "[0:v][1:v][2:v][3:v]concat=n=4:v=1[v]", "-map", "[v]", web]);
+        "-filter_complex", "[0:v][1:v][2:v][3:v]concat=n=4:v=1[v]", "-map", "[v]", web], { cwd: tmpdir() });
       const result = await composeClip({
         video: [{ path: web, label: "Desk", zero, scale: 2 }],
         audio: [],
@@ -343,12 +343,12 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const dir = mkdtempSync(path.join(tmpdir(), "afk-clip-cuts-"));
       const src = path.join(dir, "src.mkv");
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x48:r=25:d=300", "-c:v", "libx264",
-        "-preset", "ultrafast", src]);
+        "-preset", "ultrafast", src], { cwd: tmpdir() });
       // 250 cuts of 0.6 s, one a second: over twice what ffmpeg parses in one expression.
       const cuts = Array.from({ length: 250 }, (_, i) => [i + 0.2, i + 0.8] as [number, number]);
       const out = path.join(dir, "cut.mkv");
-      execFileSync("ffmpeg", ["-v", "error", "-i", src, "-vf", `${cutFilter("select", cuts)},setpts=N/25/TB`, out]);
-      const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]));
+      execFileSync("ffmpeg", ["-v", "error", "-i", src, "-vf", `${cutFilter("select", cuts)},setpts=N/25/TB`, out], { cwd: tmpdir() });
+      const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out], { cwd: tmpdir() }));
       // Each cut drops 15 or 16 frames of 25, as its ends round onto frames.
       expect(duration).toBeGreaterThanOrEqual(300 - 250 * 0.64);
       expect(duration).toBeLessThanOrEqual(300 - 250 * 0.6);
@@ -365,7 +365,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const sim = path.join(dir, "sim.mp4");
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=200x200:r=25:d=12", "-f", "lavfi",
         "-i", "color=c=blue:s=200x200:r=25:d=12", "-filter_complex", "[0:v][1:v]vstack[v]", "-map", "[v]",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", sim]);
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", sim], { cwd: tmpdir() });
       const out = path.join(dir, "clip.mp4");
       const result = await composeClip({
         video: [{
@@ -380,7 +380,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const box = { x: 760, y: 360 };
       const pixel = (t: number, x: number, y: number) => {
         const [r, g, b] = execFileSync("ffmpeg", ["-v", "error", "-ss", t.toFixed(3), "-i", out, "-frames:v", "1",
-          "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+          "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { cwd: tmpdir() });
         return r > 180 && g < 80 && b < 80 ? "red" : b > 180 && r < 80 && g < 80 ? "blue" : r < 60 && g < 60 && b < 60 ? "ground" : `${r},${g},${b}`;
       };
       // Upright, 1 s in (the window opens 0.5 s before step 1): red above blue, ground at the box's sides.
@@ -406,7 +406,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const sim = path.join(dir, "sim.mp4");
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=200x400:r=25:d=8", "-f", "lavfi",
         "-i", "color=c=red:s=200x400:r=25:d=12", "-filter_complex", "[0:v][1:v]concat=n=2:v=1[v]", "-map", "[v]",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", sim]);
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", sim], { cwd: tmpdir() });
       const out = path.join(dir, "clip.mp4");
       // simctl said it started 3 s late, as a VM's did; it was stopped at the file's end.
       const result = await composeClip({
@@ -419,7 +419,7 @@ describe("composeClip, with the machine's ffmpeg", () => {
       expect(result.cuts.some(([s, e]) => s < 7 && e > 3)).toBe(true);
       const pixel = (t: number, x: number, y: number) => {
         const [r, g, b] = execFileSync("ffmpeg", ["-v", "error", "-ss", t.toFixed(3), "-i", out, "-frames:v", "1",
-          "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+          "-vf", `format=rgb24,crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { cwd: tmpdir() });
         return b > 180 && r < 80 && g < 80 ? "blue" : r > 180 && g < 80 && b < 80 ? "red" : `${r},${g},${b}`;
       };
       // The tap, through the cuts: blue just before it and red just after, away from the marker.
@@ -440,9 +440,9 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const zero = 1_800_000_000_000;
       const sim = path.join(dir, "sim.mp4");
       // 10 s whose first frame is at 2 s into its own timeline.
-      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=25:d=10", "-c:v", "libx264", "-output_ts_offset", "2", sim]);
-      const start = Number(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time", "-of", "csv=p=0", sim]));
-      const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", sim]));
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x64:r=25:d=10", "-c:v", "libx264", "-output_ts_offset", "2", sim], { cwd: tmpdir() });
+      const start = Number(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time", "-of", "csv=p=0", sim], { cwd: tmpdir() }));
+      const duration = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", sim], { cwd: tmpdir() }));
       expect(start).toBeGreaterThan(1.9);
       expect(await firstFrameAt({ path: sim, zero })).toBe(zero);
       const stopped = zero + 15_000;

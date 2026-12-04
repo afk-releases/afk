@@ -32,7 +32,7 @@ function tool(tools: HarnessTool[], name: string): HarnessTool {
 /** A checkout's root: a directory with a `.git` in it, and a stale file under docs/store. */
 function aCheckout(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-export-"));
-  execFileSync("git", ["init", "-q", dir]);
+  execFileSync("git", ["init", "-q", dir], { cwd: tmpdir() });
   mkdirSync(path.join(dir, "docs", "store"), { recursive: true });
   writeFileSync(path.join(dir, "docs", "store", "gone.md"), "a document since deleted\n");
   return dir;

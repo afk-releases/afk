@@ -34,7 +34,7 @@ import type { RepoInstructions } from "./runner-protocol";
  * check container has neither.
  */
 const KIRO = process.env.AFK_KIRO_CLI ?? "/opt/afk/bin/kiro-cli";
-const runnable = existsSync(KIRO) && spawnSync("openssl", ["version"], { stdio: "ignore" }).status === 0;
+const runnable = existsSync(KIRO) && spawnSync("openssl", ["version"], { cwd: tmpdir(), stdio: "ignore" }).status === 0;
 const HOSTS = ["app.kiro.dev", "management.eu-central-1.kiro.dev", "runtime.eu-central-1.kiro.dev"];
 
 let dir = "";
@@ -336,9 +336,9 @@ describe.skipIf(!runnable)("kiro-cli's own engine and a repo's own instructions 
     // Read from each checkout's commit, main as landed (AFK-9193).
     for (const name of ["app", "site"]) {
       const at = path.join(hub, name);
-      execFileSync("git", ["init", "-q", at]);
-      execFileSync("git", ["-C", at, "add", "-A"]);
-      execFileSync("git", ["-C", at, "-c", "user.name=t", "-c", "user.email=t@app.localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "rules"]);
+      execFileSync("git", ["init", "-q", at], { cwd: tmpdir() });
+      execFileSync("git", ["-C", at, "add", "-A"], { cwd: tmpdir() });
+      execFileSync("git", ["-C", at, "-c", "user.name=t", "-c", "user.email=t@app.localhost", "-c", "commit.gpgsign=false", "commit", "-qm", "rules"], { cwd: tmpdir() });
     }
     const instructions = await repoInstructions(["app", "site"].map((name) => ({ name, localPath: path.join(hub, name), cloned: true })));
     const { error, calls } = await session(undefined, instructions);

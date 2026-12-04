@@ -30,7 +30,7 @@ async function aDo(criteria: string | null = "1. The form is empty.\nStill: the 
   git("commit", "-q", "-m", "Checks");
   const product = (await getProduct(p.id))!;
   mkdirSync(path.dirname(bareRepoPath(product.slug, "app")), { recursive: true });
-  execFileSync("git", ["clone", "-q", "--bare", work, bareRepoPath(product.slug, "app")]);
+  execFileSync("git", ["clone", "-q", "--bare", work, bareRepoPath(product.slug, "app")], { cwd: tmpdir() });
   const todo = await createTodo(product.id, "The order form, empty", BY_HUMAN);
   if (criteria) await setTodoAcceptance(BY_PLATFORM, todo.id, criteria);
   const session = await createSession("todo", todo.id, "Do", "do");

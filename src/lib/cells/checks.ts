@@ -918,7 +918,10 @@ const deadlineLine = (args: Pick<CheckArgs, "setup" | "timeoutMs">, inSetup = fa
  * (`carryScript`): under `timeout` where the image has it, KILLed
  * {@link CARRY_KILL_GRACE_S} after its TERM. Where `timeout` ended it at the
  * bound, it prints {@link ownTimeoutLine} last and exits 124, whatever the
- * TERM or the KILL left, so a 137 there never reads as a memory kill. Nothing
+ * TERM or the KILL left, so a 137 there never reads as a memory kill. That
+ * reads 143 too: busybox's `timeout`, alpine's, keeps the program in its own
+ * process and TERMs it from a watcher, so the program's 143 is its exit
+ * rather than coreutils' 124. Nothing
  * reads its output through a pipe, so a `timeout` that kills only its child
  * still ends the container at the bound.
  */
@@ -927,7 +930,7 @@ export function ownBoundRun(run: string, timeoutMs: number): string {
   return [
     `if command -v timeout >/dev/null 2>&1; then`,
     `  t0=$(date +%s); timeout -k ${CARRY_KILL_GRACE_S} ${secs} sh -c ${shWord(run)}; c=$?`,
-    `  if { [ "$c" = 124 ] || [ "$c" = 137 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then echo ${shWord(ownTimeoutLine(timeoutMs))}; exit 124; fi`,
+    `  if { [ "$c" = 124 ] || [ "$c" = 137 ] || [ "$c" = 143 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then echo ${shWord(ownTimeoutLine(timeoutMs))}; exit 124; fi`,
     `  exit $c`,
     `fi`,
     `echo ${shWord(NO_TIMEOUT_LINE)}`,

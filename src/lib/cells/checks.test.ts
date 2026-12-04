@@ -1,6 +1,6 @@
 import { gzipSync } from "node:zlib";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -95,6 +95,21 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
     expect(o.killed).toBeUndefined();
     expect(o.output).not.toContain("memory");
   }, 30_000);
+
+  it("ends a command past its bound timed out under busybox's timeout, which TERMs the program in its own process", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-busybox-timeout-"));
+    dirs.push(bin);
+    // As alpine's busybox does it: the program keeps this process, and a watcher TERMs it, then KILLs it.
+    writeFileSync(path.join(bin, "timeout"), '#!/bin/sh\nif [ "$1" = -k ]; then k=$2; shift 2; fi\ns=$1; shift\nme=$$\n( sleep "$s"; kill -TERM "$me"; sleep "$k"; kill -KILL "$me" ) </dev/null >/dev/null 2>&1 &\nexec "$@"\n', { mode: 0o755 });
+    // `exec`, so no orphaned sleep holds the test's pipe: busybox TERMs the program alone, and the pod's end takes its children.
+    const r = runLone("echo started; exec sleep 30", { PATH: `${bin}:${process.env.PATH}` });
+    expect(r.code).toBe(124);
+    expect(r.ms).toBeLessThan(10_000);
+    const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
+    expect(o.state).toBe("timed_out");
+    expect(o.output.startsWith("started\n")).toBe(true);
+    expect(o.output.split("\n")).toContain("[afk] timed out after 1s, its own timeout:");
+  }, 20_000);
 
   it("passes a command under its bound as it ends", () => {
     const r = runLone("echo fine");

@@ -67,6 +67,49 @@ export function transcriptForHub(cwd: string, cliSessionId: string, rules: Rules
   return file ? redactJsonl(readFileSync(/*turbopackIgnore: true*/ file, "utf8"), rules).text : null;
 }
 
+/** What a picture a kept transcript lost becomes, so the API takes the line (AFK-12822). */
+export const LOST_PICTURE = "[afk lost this picture when the conversation was kept]";
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/**
+ * A kept transcript mended before the CLI resumes from it (AFK-12822): each
+ * base64 source whose data holds a character outside the base64 alphabet,
+ * which redaction used to put there by cutting into a picture, becomes a
+ * text block saying so. The API refuses such data on every call, so the
+ * conversation could never go on. A line with none is kept byte for byte,
+ * and one that is not JSON too.
+ */
+export function mendPictures(text: string): { text: string; count: number } {
+  let count = 0;
+  const walk = (v: unknown): unknown => {
+    if (!v || typeof v !== "object") return v;
+    if (Array.isArray(v)) return v.map(walk);
+    const o = v as Record<string, unknown>;
+    const src = o.source as { type?: unknown; data?: unknown } | undefined;
+    if (src?.type === "base64" && typeof src.data === "string" && !BASE64.test(src.data)) {
+      count++;
+      return { type: "text", text: LOST_PICTURE };
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(o)) out[k] = walk(x);
+    return out;
+  };
+  const lines = text.split("\n").map((line) => {
+    if (!line.includes('"base64"')) return line;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return line;
+    }
+    const before = count;
+    const mended = walk(parsed);
+    return count === before ? line : JSON.stringify(mended);
+  });
+  return { text: lines.join("\n"), count };
+}
+
 /** Where the CLI keeps a session's transcript, if it is anywhere to be found. */
 export function transcriptPath(cwd: string, cliSessionId: string): string | null {
   const root = path.join(/*turbopackIgnore: true*/ process.env.CLAUDE_CONFIG_DIR ?? path.join(/*turbopackIgnore: true*/ homedir(), ".claude"), "projects");

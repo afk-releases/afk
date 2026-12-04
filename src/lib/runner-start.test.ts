@@ -16,6 +16,7 @@ vi.mock("node:child_process", async (orig) => {
 });
 const child = await import("node:child_process");
 const { beforeCli } = await import("./runner-start");
+const { LOST_PICTURE } = await import("./cli-transcript");
 
 const RUNNER = path.resolve(__dirname, "../../runner/runner.mts");
 
@@ -82,6 +83,33 @@ describe("a runner before its CLI starts (AFK-4626)", () => {
       rmSync(path.join(dir, "afk-disk"), { recursive: true, force: true });
       await start("cli-1");
       expect(statSync(scratch).mode & 0o777).toBe(0o700);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("mends a kept transcript whose picture an older redaction cut into before the CLI resumes from it, and logs how many (AFK-12822)", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-before-cli-"));
+    try {
+      const picture = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+      const kept = [
+        JSON.stringify({ type: "user", uuid: "u-1", message: { content: [{ type: "tool_result", tool_use_id: "toolu_01", content: [picture("iVBORw0KGgoAAAA[redacted: Identity Center access token …QmCC]")] }] } }),
+        JSON.stringify({ type: "user", uuid: "u-2", message: { content: [picture("iVBORw0KGgoAAAAElFTkSuQmCC")] } }),
+      ];
+      const channel = { until: async () => ({ files: [], names: [], version: "v1" }), request: async () => ({ status: 200, body: `${kept.join("\n")}\n` }) };
+      const logged: string[] = [];
+      const cwd = path.join(dir, "workspace");
+      await beforeCli({
+        options: { cwd, resume: "cli-1", settings: { autoMemoryDirectory: path.join(dir, "memory") } },
+        channel: channel as never,
+        keepsTranscript: true,
+        configDir: path.join(dir, "config"),
+        log: (...args) => logged.push(args.join(" ")),
+      });
+      const lines = readFileSync(path.join(dir, "config", "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), "cli-1.jsonl"), "utf8").trimEnd().split("\n");
+      expect(JSON.parse(lines[0]).message.content[0].content).toEqual([{ type: "text", text: LOST_PICTURE }]);
+      expect(lines[1]).toBe(kept[1]);
+      expect(logged).toContain("1 picture in it cut by an older redaction became a line saying afk lost it");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

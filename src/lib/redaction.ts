@@ -19,6 +19,14 @@
  * next read and nothing stored is rewritten. `version` names the rules, so a
  * fold made under older ones is made again.
  *
+ * Encoded bytes are left whole (AFK-12822): the `data` of a base64 source,
+ * as the API takes a picture or a document, the same in the shape Kiro's
+ * store keeps, and a packed Kiro file's `base64`. Patterns are written for
+ * text, and a match inside encoded bytes is only chance, which would cut
+ * the data and break every later call that sends it; a secret a picture
+ * shows is in its pixels, where no pattern reads it. Every other string
+ * beside them is redacted as ever.
+ *
  * Run by the runner under node's type stripping, so only erasable TypeScript
  * here, and imports carry their `.ts`.
  */
@@ -156,6 +164,25 @@ export interface Rules {
 /** The shortest value taken as a secret: below this, an exact match takes words out. */
 const MIN_SECRET = 8;
 
+/**
+ * How the walks below treat encoded bytes, a part of the rules' version: a
+ * fold made while patterns still read a picture's data is made again.
+ */
+const WALK = "encoded bytes whole (AFK-12822)";
+
+/**
+ * Whether `o[k]` is encoded bytes (AFK-12822): a base64 source's `data`
+ * (`{ type: "base64", media_type, data }`), a picture or a blob as Kiro
+ * keeps one (`{ type: "image", mimeType, data }`, `{ mimeType, blob }`), or
+ * a packed Kiro file's `base64` (`kiro-store.ts`).
+ */
+function encodedBytes(o: Record<string, unknown>, k: string): boolean {
+  if (typeof o[k] !== "string") return false;
+  if (k === "data") return o.type === "base64" || (o.type === "image" && typeof o.mimeType === "string");
+  if (k === "blob") return typeof o.mimeType === "string";
+  return k === "base64" && typeof o.kiro_file === "string";
+}
+
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -180,7 +207,7 @@ export function makeRules(exact: ExactSecret[], patterns: PatternRule[] = PATTER
   const keys = [...map.keys()].sort((a, b) => b.length - a.length);
   const matcher = keys.length > 0 ? new RegExp(keys.map(escape).join("|"), "g") : null;
   const version = sha(
-    [...patterns.map((p) => `${p.id}:${p.re.source}/${p.re.flags}:${p.group ?? 0}`), ...keys.map(sha).sort()].join("\n"),
+    [WALK, ...patterns.map((p) => `${p.id}:${p.re.source}/${p.re.flags}:${p.group ?? 0}`), ...keys.map(sha).sort()].join("\n"),
   ).slice(0, 16);
   return { version, patterns, exact: map, matcher };
 }
@@ -241,7 +268,7 @@ export function redactValue<T>(value: T, rules: Rules, opts: { patterns?: boolea
     let changed = false;
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
-      const y = walk(x);
+      const y = encodedBytes(v as Record<string, unknown>, k) ? x : walk(x);
       if (y !== x) changed = true;
       out[k] = y;
     }
@@ -283,7 +310,10 @@ export function secretsInFile(content: string): string[] {
  * sealed data. A thinking
  * block that held a secret can't keep its signature once its text changes,
  * so it becomes a text block of the redacted thinking, which the API takes
- * in an earlier turn.
+ * in an earlier turn. Encoded bytes stay whole (AFK-12822, above): a cut in
+ * a picture's data would fail every call the revive makes. A packed Kiro
+ * file (`kiro-store.ts`) whose name ends `.jsonl` is walked line by line
+ * the same way, so a picture in Kiro's store stays whole too.
  */
 export function redactJsonl(text: string, rules: Rules): { text: string; count: number } {
   let count = 0;
@@ -320,6 +350,11 @@ function redactCliValue(value: unknown, rules: Rules): { value: unknown; count: 
     if (Array.isArray(v)) return v.map(walk);
     const o = v as Record<string, unknown>;
     if (o.type === "redacted_thinking") return o;
+    if (typeof o.kiro_file === "string" && o.kiro_file.endsWith(".jsonl") && typeof o.text === "string") {
+      const r = redactJsonl(o.text, rules);
+      count += r.count;
+      return { ...o, text: r.text };
+    }
     if (o.type === "thinking" && typeof o.thinking === "string") {
       const r = redactText(o.thinking, rules);
       if (r.count === 0) return o;
@@ -327,7 +362,7 @@ function redactCliValue(value: unknown, rules: Rules): { value: unknown; count: 
       return { type: "text", text: r.text };
     }
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(o)) out[k] = CLI_KEYS_KEPT.has(k) ? x : walk(x);
+    for (const [k, x] of Object.entries(o)) out[k] = CLI_KEYS_KEPT.has(k) || encodedBytes(o, k) ? x : walk(x);
     return out;
   };
   return { value: walk(value), count };

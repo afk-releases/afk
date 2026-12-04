@@ -3,7 +3,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { cliWaker, peerFromEnqueue, peerWaker, senderAt, staleAddressSender, transcriptForHub, wakeFromEnqueue } from "./cli-transcript";
+import { cliWaker, LOST_PICTURE, mendPictures, peerFromEnqueue, peerWaker, senderAt, staleAddressSender, transcriptForHub, wakeFromEnqueue } from "./cli-transcript";
 import { makeRules } from "./redaction";
 
 /** An AWS access key's shape, built so a secret scan of the tree doesn't read it as one. */
@@ -199,5 +199,28 @@ describe("who wrote from an address", () => {
     expect(await staleAddressSender(`uds:${gone}`, undefined)).toBeNull();
     expect(await staleAddressSender("afk/do/AFK-3", file)).toBeNull();
     expect(await staleAddressSender(`uds:${path.join(dir, "3.sock")}`, file)).toBeNull();
+  });
+});
+
+describe("mendPictures (AFK-12822)", () => {
+  const cut = "iVBORw0KGgoAAAANSUhEUgAA[redacted: Identity Center access token …QmCC]";
+  const whole = "iVBORw0KGgoAAAANSUhEUgAAAAAAElFTkSuQmCC";
+  const picture = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+  const line = (data: string) =>
+    JSON.stringify({ type: "user", uuid: "u-1", message: { content: [{ type: "tool_result", tool_use_id: "toolu_01", content: [picture(data), { type: "text", text: "shot" }] }] } });
+
+  it("swaps a picture an older redaction cut into for a line saying afk lost it", () => {
+    const out = mendPictures(`${line(cut)}\n`);
+    const parsed = JSON.parse(out.text.trimEnd());
+    expect(parsed.uuid).toBe("u-1");
+    expect(parsed.message.content[0].tool_use_id).toBe("toolu_01");
+    expect(parsed.message.content[0].content).toEqual([{ type: "text", text: LOST_PICTURE }, { type: "text", text: "shot" }]);
+    expect(out.count).toBe(1);
+    expect(out.text.endsWith("\n")).toBe(true);
+  });
+
+  it("keeps a whole picture, and a line that is not JSON, byte for byte", () => {
+    const text = `${line(whole)}\n{"cut": "base64`;
+    expect(mendPictures(text)).toEqual({ text, count: 0 });
   });
 });

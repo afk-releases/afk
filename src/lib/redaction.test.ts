@@ -395,3 +395,78 @@ describe("redactJsonl (AFK-1064)", () => {
     expect(redactJsonl(`{"uuid":"x"}\n{"cut": "${FAKE_AWS_KEY}`, rules).text).toBe(`{"uuid":"x"}\n{"cut": "[redacted: AWS access key …4567]`);
   });
 });
+
+describe("encoded bytes stay whole (AFK-12822)", () => {
+  const issued = "afk-issued-0123456789abcdef";
+  const rules = makeRules([[issued, "afk session token"]]);
+  // Base64 a screenshot's could hold, each meeting a pattern by chance: an Identity Center token's `/aoa…`, and a Google sign-in code's `+4/0…`.
+  const identity = `iVBORw0KGgoAAAANSUhEUgAA/aoa${"Qk1Y".repeat(8)}AAAAAElFTkSuQmCC`;
+  const google = `iVBORw0KGgoAAAANSUhEUgAA+4/0${"abcd".repeat(5)}AAAAAElFTkSuQmCC`;
+  const picture = (data: string) => ({ type: "image", source: { type: "base64", media_type: "image/png", data } });
+  const line = (data: string) => ({
+    type: "user",
+    uuid: "u-1",
+    parentUuid: "a-1",
+    sessionId: "s-1",
+    message: {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "toolu_01", content: [picture(data), { type: "text", text: `shot taken, ${FAKE_AWS_KEY} in the log` }] },
+        { type: "document", source: { type: "base64", media_type: "application/pdf", data } },
+        { type: "text", text: `and ${issued}` },
+      ],
+    },
+  });
+
+  it("meets a pattern in each picture's data, as main's walk did", () => {
+    for (const data of [identity, google]) expect(redactText(data, none).count).toBe(1);
+  });
+
+  for (const [name, data] of [["/aoa", identity], ["+4/0", google]] as const) {
+    it(`leaves a tool result's picture and a document whole where their data holds ${name}, and takes out the secrets beside them`, () => {
+      const out = redactJsonl(`${JSON.stringify(line(data))}\n`, rules);
+      const parsed = JSON.parse(out.text.trimEnd());
+      const [result, doc, text] = parsed.message.content;
+      expect(result.content[0].source.data).toBe(data);
+      expect(doc.source.data).toBe(data);
+      expect(result.content[1].text).toBe("shot taken, [redacted: AWS access key …4567] in the log");
+      expect(text.text).toBe("and [redacted: afk session token …cdef]");
+      expect(out.count).toBe(2);
+    });
+
+    it(`leaves the same picture whole in an event or a read of history where its data holds ${name} (redactValue)`, () => {
+      const event = { type: "user", message: line(data).message };
+      const { value, count } = redactValue(event as unknown, rules);
+      const [result, doc] = (value as typeof event & { message: { content: [{ content: [{ source: { data: string } }, { text: string }] }, { source: { data: string } }] } }).message.content;
+      expect(result.content[0].source.data).toBe(data);
+      expect(doc.source.data).toBe(data);
+      expect(result.content[1].text).toBe("shot taken, [redacted: AWS access key …4567] in the log");
+      expect(count).toBe(2);
+    });
+  }
+
+  it("redacts a string named data where it is not a base64 source", () => {
+    const { value } = redactValue({ type: "text", data: `key ${FAKE_AWS_KEY}` }, rules);
+    expect(value.data).toBe("key [redacted: AWS access key …4567]");
+  });
+
+  it("leaves a packed Kiro store's pictures and binary files whole, and redacts its text", () => {
+    const messages = [
+      JSON.stringify({ role: "user", content: [{ type: "image", mimeType: "image/png", data: identity }, { type: "text", text: `see ${FAKE_AWS_KEY}` }] }),
+      JSON.stringify({ role: "user", content: [{ type: "resource", resource: { uri: "file:///a.pdf", mimeType: "application/pdf", blob: google } }] }),
+    ].join("\n");
+    const packed = [
+      { kiro_file: "abc/sess_1/messages.jsonl", text: `${messages}\n` },
+      { kiro_file: "abc/sess_1/blob.bin", base64: google },
+      { kiro_file: "abc/sess_1/notes.txt", text: `kept ${FAKE_AWS_KEY}` },
+    ];
+    const out = redactJsonl(packed.map((l) => JSON.stringify(l)).join("\n"), rules);
+    const [store, bin, notes] = out.text.split("\n").map((l) => JSON.parse(l));
+    const [first, second] = store.text.trimEnd().split("\n").map((l: string) => JSON.parse(l));
+    expect(first.content[0].data).toBe(identity);
+    expect(first.content[1].text).toBe("see [redacted: AWS access key …4567]");
+    expect(second.content[0].resource.blob).toBe(google);
+    expect(bin.base64).toBe(google);
+    expect(notes.text).toBe("kept [redacted: AWS access key …4567]");
+  });
+});

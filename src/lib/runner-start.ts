@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { transcriptPath } from "./cli-transcript.ts";
+import { mendPictures, transcriptPath } from "./cli-transcript.ts";
 import { StoreAway, withMemorySync, type MemorySync, type MemoryTrouble } from "./memory-sync.ts";
 import { away, GaveUp, type ServerChannel } from "./runner-channel.ts";
 import type { MemoryReply } from "./runner-protocol.ts";
@@ -31,7 +31,9 @@ import type { MemoryReply } from "./runner-protocol.ts";
  *   agent's upgrade gap (AFK-8564).
  * - **Its transcript**, where the pod's disk doesn't have it, which is a
  *   revive in another cell: the hub's copy, put where the CLI resumes from
- *   (AFK-639).
+ *   (AFK-639), each picture an older redaction cut into swapped for a line
+ *   saying afk lost it (`mendPictures`, AFK-12822), since the API refuses
+ *   the whole conversation while one is in it.
  */
 /** How long one memory exchange waits for a server that is away before it is given up on (AFK-3937). */
 export const MEMORY_EXCHANGE_MS = 30_000;
@@ -73,8 +75,10 @@ export async function beforeCli<O extends Options>(opts: {
     if (reply?.status === 200) {
       const file = path.join(/*turbopackIgnore: true*/ opts.configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${resume}.jsonl`);
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, reply.body, { mode: 0o600 });
+      const mended = mendPictures(reply.body);
+      await writeFile(file, mended.text, { mode: 0o600 });
       log(`its transcript came from the hub (${reply.body.length} bytes)`);
+      if (mended.count) log(`${mended.count} picture${mended.count === 1 ? "" : "s"} in it cut by an older redaction became a line saying afk lost it`);
     }
   }
   return memory;

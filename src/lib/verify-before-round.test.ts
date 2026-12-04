@@ -147,6 +147,7 @@ const { BY_HUMAN } = await import("./domain/todos");
 const { askVerify, briefOf, SCAN_BEFORE_ROUND_MS } = await import("./verify");
 const { codeHealthOfBranch, secretsOfBranch } = await import("./lander");
 const { bareOf } = await import("./delivery/verdicts");
+const { NAMES_SEARCHED, NOTICE_LINES } = await import("./removed-names");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -571,6 +572,19 @@ describe("documents naming what the branch removes, before the round (AFK-12959)
     const asked = await opened(w);
     expect(asked.notice).toContain(`- *Images* (doc ${root.id}) names \`Dockerfile\`: "The Dockerfile builds the image."`);
     expect(asked.notice).not.toContain("Dev container");
+  });
+
+  it("searches only the first NAMES_SEARCHED names, and lists the rest, past NOTICE_LINES as a count", async () => {
+    const gone = Array.from({ length: NAMES_SEARCHED + NOTICE_LINES + 2 }, (_, i) => `gone/gone-${String(i).padStart(2, "0")}.ts`);
+    const w = await world({ ...MAIN, ...Object.fromEntries(gone.map((f) => [f, "x\n"])) });
+    const first = await docs.createDoc({ productId: w.product.id }, "First", `The first lives in ${gone[0]}.\n`, "");
+    await docs.createDoc({ productId: w.product.id }, "Late", `The late one lives in ${gone[NAMES_SEARCHED]}.\n`, "");
+    pushRemoval(w, "The gone files are gone", gone);
+    const asked = await opened(w);
+    expect(asked.notice).toContain(`- *First* (doc ${first.id}) names \`gone-00.ts\``);
+    expect(asked.notice).not.toContain("*Late*");
+    const unsearched = gone.slice(NAMES_SEARCHED).map((f) => path.basename(f));
+    expect(asked.notice).toContain(`Your branch removes ${unsearched.length} more names than afk searches the store for (${NAMES_SEARCHED}): search_docs each yourself: ${unsearched.slice(0, NOTICE_LINES).map((n) => `\`${n}\``).join(", ")} and 2 more.`);
   });
 
   it("gives no notice where the branch removes nothing a document names, nor for a longer name holding a removed one", async () => {

@@ -60,8 +60,9 @@ describe("a rewrite of the Ops policy (AFK-6983)", () => {
 
     const item = (await readInbox()).items.find((i) => i.key === `amendment:${pending.id}`)!;
     expect(item).toMatchObject({ kind: "amendment", subject: "Ops policy, rewrite", ref: trust.ref, snippet: "A shorter Ops policy" });
-    expect(leanInboxItem(item).amendment).toEqual({ id: pending.id, document: "ops_manager", rewrite: true });
-    expect(itemPhrase(item)).toBe(`${product.name}'s Ops policy, rewrite`);
+    // It names no earlier decision, so it reads as a new one (AFK-13045).
+    expect(leanInboxItem(item).amendment).toEqual({ id: pending.id, document: "ops_manager", rewrite: true, newDecision: true });
+    expect(itemPhrase(item)).toBe(`${product.name}'s Ops policy, rewrite (a new decision)`);
     expect(amendmentGate(pending, product.name, trust).what).toBe(`${product.name}'s Ops policy, rewrite: A shorter Ops policy`);
     // The hold line and the ref's badge name the document alone, as a first draft's do.
     expect(holdLine(trust, "ops_manager")).toBe("Trust · waiting on an Ops policy amendment");

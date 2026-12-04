@@ -237,6 +237,7 @@ function TrustAmendment({ pane, productName, onActed }: { pane: TodoPane; produc
         onActed={onActed}
         why={false}
         settled={settled}
+        onPage
       />
       {amendment.pending && <ApprovalLines gateKey={`amendment:${amendment.id}`} verb="acceptance" />}
     </section>

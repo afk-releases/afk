@@ -6,12 +6,13 @@ import { agreementCheckFor } from "./working-agreement-places";
 import { type AmendedDocument, writesAgreement } from "./domain/amendments";
 import { type DemoSlide } from "./domain/demo-deck";
 import { type Actor } from "./domain/jobs";
-import { type PolicyAmendment, type StaleEditCheck } from "./domain/policy-amendments";
+import { type AmendmentDecision, type PolicyAmendment, type StaleEditCheck } from "./domain/policy-amendments";
 import { signedDocTitle, type RelationshipWrite } from "./domain/sessions";
 import { type Todo } from "./domain/todos";
 import { lineLabelRefusal } from "./line-labels";
 import { registerShapeRefusal } from "./register-shape";
 import { applyEdit } from "./apply-edit";
+import { andList } from "./pace-words";
 import { classifyLater } from "./todo-kind";
 import type { Gate } from "./approvals-types";
 
@@ -29,6 +30,9 @@ import type { Gate } from "./approvals-types";
  * Store-only, so the ops manager's tools can draft without reaching the
  * session manager.
  */
+
+/** The set and decision a draft names (AFK-13045); each left out keeps what its trust todo's newest amendment named. */
+export type SetNamed = { with?: string[]; decision?: AmendmentDecision | null };
 
 /** An exact edit of the Ops policy, in Edit's contract. */
 export interface AmendmentEdit {
@@ -160,7 +164,7 @@ function rewriteOver(
  * agreement's against the connections as they stand at the Accept
  * (AFK-2654), read before the accept's transaction.
  */
-function writeOf(
+export function writeOf(
   policy: { id: string; content: string; acceptedAt: string | null; acceptedVersion?: number | null } | null,
   a: AmendmentEdit & { creates?: boolean; rewrites?: number | null },
   document: AmendedDocument,
@@ -188,18 +192,21 @@ export function amendmentGate(
   trust: Pick<Todo, "ref" | "title"> | null,
   /** Whether the product is managed: an unmanaged one's ops manager signs a Working agreement (AFK-2654). */
   managed = true,
+  /** The refs of the other trust todos in its set (AFK-13045), named before the title: "with AFK-12 and AFK-14". */
+  together: readonly string[] = [],
 ): Gate {
   const whose = `${productName ?? "this product"}'s ${documentName(amendment.document, managed)}`;
+  const withWords = together.length ? `, with ${andList(together)}` : "";
   return {
     key: `amendment:${amendment.id}`,
     group: "policy",
     scope: { kind: "product", id: amendment.productId },
     // A first draft names its document, never an amendment of one (AFK-3547).
     what: amendment.creates
-      ? `${whose}, first draft`
+      ? `${whose}, first draft${withWords}`
       : amendment.rewrites != null
-      ? `${whose}, rewrite${trust ? `: ${trust.title}` : ""}`
-      : `${whose} amendment${trust ? `: ${trust.title}` : ""}`,
+      ? `${whose}, rewrite${withWords}${trust ? `: ${trust.title}` : ""}`
+      : `${whose} amendment${withWords}${trust ? `: ${trust.title}` : ""}`,
     on: trust?.ref ?? null,
     policy: amendment.document,
   };
@@ -223,6 +230,8 @@ export async function draftOnTrust(
   document: AmendedDocument = "ops_manager",
   /** An Architecture change's relationship writes (AFK-2428), checked by the caller against the text it would leave. */
   relationships: RelationshipWrite[] = [],
+  /** The set and decision it names (AFK-13045), checked by the caller (`namedSet`); what the trust todo named where left out. */
+  set: SetNamed = {},
 ): Promise<PolicyAmendment> {
   if (trust.productId !== productId || trust.hold !== "trust") throw new Error(`${trust.ref} is not a trust todo on this product`);
   if (trust.state !== "open") throw new Error(`${trust.ref} is closed — file a new trust todo with file_trust`);
@@ -232,7 +241,7 @@ export async function draftOnTrust(
   const applied = await applyAmendment(productId, edit, document);
   if ("error" in applied) throw new Error(applied.error);
   if (relationships.length > 0 && document !== "architect") throw new Error(`only an Architecture change records relationships, not the ${documentName(document)}`);
-  return await draftAmendment({ productId, trustTodoId: trust.id, sessionId, ...edit, document, relationships });
+  return await draftAmendment({ productId, trustTodoId: trust.id, sessionId, ...edit, document, relationships, ...set });
 }
 
 /**
@@ -271,6 +280,8 @@ export async function draftRewriteOnTrust(
   sessionId: string | null,
   content: string,
   document: AmendedDocument = "ops_manager",
+  /** The set and decision it names (AFK-13045), as `draftOnTrust` takes them. */
+  set: SetNamed = {},
 ): Promise<PolicyAmendment> {
   if (trust.productId !== productId || trust.hold !== "trust") throw new Error(`${trust.ref} is not a trust todo on this product`);
   if (trust.state !== "open") throw new Error(`${trust.ref} is closed — file a new trust todo with file_trust`);
@@ -279,7 +290,7 @@ export async function draftRewriteOnTrust(
   if (was && was !== document) throw new Error(`${trust.ref} carries an amendment to the ${documentName(was)}, not the ${documentName(document)}`);
   if (pending?.creates) throw new Error(`${trust.ref} carries a first draft — redraw it with content`);
   const version = await rewriteVersion(productId, content, document);
-  const drafted = await draftAmendment({ productId, trustTodoId: trust.id, sessionId, oldString: "", newString: content, replaceAll: false, document, rewrites: version });
+  const drafted = await draftAmendment({ productId, trustTodoId: trust.id, sessionId, oldString: "", newString: content, replaceAll: false, document, rewrites: version, ...set });
   // An Accept that landed between the version's read and the insert leaves it stale: settled here at once, as any other is.
   const meta = await signedDocFor(productId, document);
   if (meta && (await settleMovedRewrites(meta.id)).includes(drafted.id)) {
@@ -353,6 +364,8 @@ export async function redraftFirstOnTrust(
   sessionId: string | null,
   content: string,
   document: AmendedDocument,
+  /** The set and decision it names (AFK-13045), as `draftOnTrust` takes them. */
+  set: SetNamed = {},
 ): Promise<PolicyAmendment> {
   if (trust.productId !== productId || trust.hold !== "trust") throw new Error(`${trust.ref} is not a trust todo on this product`);
   if (trust.state !== "open") throw new Error(`${trust.ref} is closed`);
@@ -364,7 +377,7 @@ export async function redraftFirstOnTrust(
   if (meta?.acceptedAt) throw new Error(`this product's ${documentName(document)} was accepted since — close ${trust.ref} and change it with file_trust`);
   const shape = shapeRefusal(document, null, content) ?? (await agreementCheckFor(productId, document))(content);
   if (shape) throw new Error(shape);
-  return await draftAmendment({ productId, trustTodoId: trust.id, sessionId, oldString: "", newString: content, replaceAll: false, document, creates: true });
+  return await draftAmendment({ productId, trustTodoId: trust.id, sessionId, oldString: "", newString: content, replaceAll: false, document, creates: true, ...set });
 }
 
 /**

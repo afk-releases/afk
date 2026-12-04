@@ -14,6 +14,9 @@ export const AMENDMENT_SUBJECT: Record<AmendedDocument, string> = {
   architect: "Architecture change",
 };
 
+/** The chip on an amendment, or a set, that names no earlier decision (AFK-13045): its row, its pane's head and its push. */
+export const NEW_DECISION = "New decision";
+
 /** The ops manager's amendment on an unmanaged product, whose document is its Working agreement. */
 export const AGREEMENT_SUBJECT = "Working agreement amendment";
 

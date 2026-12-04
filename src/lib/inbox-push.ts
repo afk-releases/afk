@@ -5,6 +5,7 @@ import { INBOX_BOARD_READER, INBOX_RETURN_MS, INBOX_SETTLED_MS, INBOX_STUCK_COOL
 import { fromLine } from "./inbox-format";
 import { CLICK_OP_LABEL } from "./click-op";
 import { NOT_SET_UP } from "./by-eye-words";
+import { NEW_DECISION } from "./domain/amendments";
 import { onNudge } from "./live";
 import { closeInboxNotification, inboxWithheld, notifyInbox } from "./push";
 import { hereNow } from "./here-now";
@@ -253,8 +254,27 @@ export function itemPush(item: InboxItem): { title: string; body: string } {
   if (setUp === "not_set_up") return { title: fromLine(item), body: NOT_SET_UP };
   const snippet = item.snippet.replace(/\s+/g, " ").trim();
   // A click op says so, as its row does (AFK-10219).
-  const subject = item.kind === "ask" && item.ask?.todo.clickOp ? `${CLICK_OP_LABEL} · ${item.subject}` : item.subject;
+  const subject =
+    item.kind === "ask" && item.ask?.todo.clickOp
+      ? `${CLICK_OP_LABEL} · ${item.subject}`
+      : // An amendment that names no earlier decision says so, as a click op does (AFK-13045).
+        item.kind === "amendment" && item.amendment?.newDecision
+        ? `${NEW_DECISION} · ${item.subject}`
+        : item.subject;
   return { title: fromLine(item), body: clip(snippet && snippet !== item.subject ? `${subject}: ${snippet}` : subject) };
+}
+
+/**
+ * An amendment as a coalesced push names it: its subject names its document,
+ * and a first draft or a rewrite says so (AFK-3547, AFK-6983): "Architecture,
+ * first draft". A set reads its subject on the product (AFK-13045), led by
+ * its count where its members share one document.
+ */
+function amendmentPhrase(item: InboxItem): string {
+  const product = item.product?.name ?? "afk";
+  const set = item.amendment?.set;
+  if (set && set.length > 1) return `${new Set(set.map((m) => m.document)).size === 1 ? `${set.length} ` : ""}${item.subject} on ${product}`;
+  return item.amendment?.creates || item.amendment?.rewrite ? `${product}'s ${item.subject}` : `${aOrAn(item.subject)} on ${product}`;
 }
 
 /** One item as a phrase in a coalesced push's list. */
@@ -266,8 +286,7 @@ export function itemPhrase(item: InboxItem): string {
     case "ask":
       return item.ask?.todo.clickOp ? `a click op: ${item.title} (${item.ref})` : `${item.title} (${item.ref})`;
     case "amendment":
-      // Its subject names its document, and a first draft or a rewrite says so (AFK-3547, AFK-6983): "Architecture, first draft".
-      return item.amendment?.creates || item.amendment?.rewrite ? `${item.product?.name ?? "afk"}'s ${item.subject}` : `${aOrAn(item.subject)} on ${item.product?.name ?? "afk"}`;
+      return `${amendmentPhrase(item)}${item.amendment?.newDecision ? " (a new decision)" : ""}`;
     case "stuck":
       return `${fromLine(item)} ${STUCK_VERB[item.stuck!.why]}`;
     case "demo":

@@ -13,6 +13,7 @@ import { voiceOf, withTitleNote } from "./voice";
 import { fileNarrowing } from "../notices";
 import { requireRewordOn } from "../trust-titles";
 import { trustTitleDescription, trustTitleNote } from "../trust-title-rule";
+import { namedSet, renameSet, SET_DECISION_WORDS, SET_WITH_WORDS, type SetNames } from "../amendment-sets";
 
 /** What a refused Reword title leaves, by the tool that refused it (AFK-11188). */
 export const NOTHING_FILED = "nothing was filed";
@@ -43,6 +44,29 @@ export const relationshipWritesSchema = z
     }),
   )
   .max(20);
+
+/**
+ * The other amendments an amendment is accepted with, and the decision it
+ * carries (AFK-13045): taken by every role's `file_trust` and
+ * `draft_amendment`.
+ */
+export const SET_NAMES = {
+  with: z.array(z.string().min(1).max(40)).max(10).optional().describe(SET_WITH_WORDS),
+  decision: z
+    .object({
+      plan: z.string().min(1).max(200).optional().describe("A plan's document id"),
+      answer: z.string().min(1).max(200).optional().describe("A stored question's whole id, answered by a person"),
+    })
+    .nullable()
+    .optional()
+    .describe(SET_DECISION_WORDS),
+};
+
+/** Whether a `draft_amendment` call names only a set or a decision, and no text (AFK-13045). */
+export function namesOnly(args: SetNames & { old_string?: string; new_string?: string; replace_all?: boolean; content?: string; rewrite?: string }): boolean {
+  const text = args.old_string !== undefined || args.new_string !== undefined || args.replace_all !== undefined || args.content !== undefined || args.rewrite !== undefined;
+  return !text && (args.with !== undefined || args.decision !== undefined);
+}
 
 /**
  * A first draft's redraw (AFK-3547): the whole text, in place of an edit,
@@ -181,6 +205,8 @@ export function signedDocAmendmentTools(
     if (rewriteOf(raw) !== undefined || (raw as { relationships?: unknown[] }).relationships?.length) {
       throw new Error("a narrowing is one old_string → new_string edit: pass it without rewrite");
     }
+    // A notice is written at once and never waits, so nothing can be accepted with it (AFK-13045).
+    if ((raw as SetNames).with?.length) throw new Error("a narrowing is written at once as a notice, so it is accepted with nothing: file it without with, or without narrowing");
     const args = { ...raw, ...editOnly(raw) };
     await requireRewordOn({ productId, sessionId, title: args.title, document, change: { oldString: args.old_string, newString: args.new_string }, unchanged: NOTHING_FILED });
     const filed = await fileNarrowing({ productId, sessionId, title: args.title, body: args.body, forTodos: args.for ?? [], edit: asEdit(args) });
@@ -208,6 +234,7 @@ export function signedDocAmendmentTools(
         ...rewrite,
         ...relationships,
         ...narrowing,
+        ...SET_NAMES,
       },
       async (raw) => {
         if (narrowingOf(raw)) return await fileNarrowed(raw);
@@ -216,6 +243,7 @@ export function signedDocAmendmentTools(
           const text = rewriteOnly({ ...raw, rewrite: rewriteOf(raw) });
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a rewrite records no relationships");
           await rewriteVersion(productId, text, document);
+          const set = await namedSet(productId, null, raw, document, "rewrite");
           await requireRewordOn({ productId, sessionId, title: raw.title, document, change: { rewrite: text }, unchanged: NOTHING_FILED });
           const { hold, work } = await fileHold({
             productId,
@@ -227,7 +255,7 @@ export function signedDocAmendmentTools(
             filedBy: { creator: "agent", sessionId },
             forTodos: raw.for ?? [],
           });
-          const drafted = await draftRewriteOnTrust(productId, hold, sessionId, text, document);
+          const drafted = await draftRewriteOnTrust(productId, hold, sessionId, text, document, set);
           return JSON.stringify({
             ref: hold.ref,
             amendment: drafted.id,
@@ -240,6 +268,7 @@ export function signedDocAmendmentTools(
         const amendment = asEdit(args);
         const applies = await applyAmendment(productId, amendment, document);
         if ("error" in applies) throw new Error(applies.error);
+        const set = await namedSet(productId, null, args, document, "edit");
         await requireRewordOn({ productId, sessionId, title: args.title, document, change: amendment, unchanged: NOTHING_FILED });
         const writes = await checkedRelationships(amendment, (args as { relationships?: RelationshipWriteInput[] }).relationships);
         // Its relationships reach the user only once the other side's roles have answered (AFK-2429).
@@ -254,7 +283,7 @@ export function signedDocAmendmentTools(
           filedBy: { creator: "agent", sessionId },
           forTodos: args.for ?? [],
         });
-        const drafted = await draftOnTrust(productId, hold, sessionId, amendment, document, writes);
+        const drafted = await draftOnTrust(productId, hold, sessionId, amendment, document, writes, set);
         await bindToAmendment(consulted, drafted.id);
         return JSON.stringify({
           ref: hold.ref,
@@ -268,7 +297,7 @@ export function signedDocAmendmentTools(
     ),
     defTool(
       "draft_amendment",
-      `Redraft the ${name} amendment a trust todo of this product contains — after the user declined it or asked for a change, or the ${name} moved under it. It replaces the one the trust todo contained. ${route} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref.`,
+      `Redraft the ${name} amendment a trust todo of this product contains — after the user declined it or asked for a change, or the ${name} moved under it. It replaces the one the trust todo contained. ${route} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.`,
       {
         trust: z.string().min(1).describe("The trust todo's ref"),
         ...edit,
@@ -277,30 +306,39 @@ export function signedDocAmendmentTools(
         content: FIRST_DRAFT_CONTENT,
         ...rewrite,
         ...relationships,
+        ...SET_NAMES,
       },
       async (raw) => {
         const trust = await getTodo(raw.trust);
         if (!trust || trust.productId !== productId) throw new Error(`no todo ${raw.trust} on this product`);
+        // Only the set or the decision named again, its text as it is (AFK-13045).
+        if (namesOnly({ ...raw, rewrite: rewriteOf(raw) }) && !(raw as { relationships?: unknown[] }).relationships) {
+          const marked = await renameSet(productId, trust, raw);
+          return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision });
+        }
         if (rewriteOf(raw) !== undefined) {
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a rewrite records no relationships");
           const text = rewriteOnly({ ...raw, rewrite: rewriteOf(raw) });
+          const set = await namedSet(productId, trust, raw, document, "rewrite");
           await requireRewordOn({ productId, sessionId, title: trust.title, document, change: { rewrite: text }, unchanged: PENDING_STAYS });
-          const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text, document);
+          const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text, document, set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, rewrites: drafted.rewrites, ...voiceOf([{ text }], "amendment") });
         }
         // A first draft is redrawn whole (AFK-3547), and carries no relationships.
         if (raw.content !== undefined) {
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a first draft records no relationships: propose them once it is accepted");
-          const drafted = await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(raw), document);
+          const set = await namedSet(productId, trust, raw, document, "first");
+          const drafted = await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(raw), document, set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, ...voiceOf([{ text: raw.content }], "amendment") });
         }
         const args = { ...raw, ...editOnly(raw) };
         const named = (args as { relationships?: RelationshipWriteInput[] }).relationships;
         const inputs = named ?? (relates ? carried((await pendingAmendmentFor(trust.id))?.relationships ?? []) : undefined);
         const writes = await checkedRelationships(asEdit(args), inputs);
+        const set = await namedSet(productId, trust, args, document, "edit");
         await requireRewordOn({ productId, sessionId, title: trust.title, document, change: asEdit(args), unchanged: PENDING_STAYS });
         const consulted = await requireConsulted(productId, writes);
-        const drafted = await draftOnTrust(productId, trust, sessionId, asEdit(args), document, writes);
+        const drafted = await draftOnTrust(productId, trust, sessionId, asEdit(args), document, writes, set);
         await bindToAmendment(consulted, drafted.id);
         return JSON.stringify({
           trust: trust.ref,

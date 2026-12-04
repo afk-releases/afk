@@ -11977,6 +11977,42 @@
             "description": "A rewrite: the whole new text of the accepted Ops policy, in place of old_string and new_string, for a change too wide for an exact edit. It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Ops policy is accepted first, it settles at once as not written and you are told.",
             "type": "string",
             "minLength": 1
+          },
+          "with": {
+            "description": "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. Name them whenever a body would otherwise say \"accept both or neither\". A redraft that leaves it out keeps what the trust todo named. Never beside a rewrite on the same document.",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          },
+          "decision": {
+            "description": "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. The Inbox item leads with it as a link, so the person accepting checks the words against it. Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. Every amendment in one set names the same decision, or none. null clears it; a redraft that leaves it out keeps what the trust todo named.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "description": "A plan's document id",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "answer": {
+                    "description": "A stored question's whole id, answered by a person",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11989,7 +12025,7 @@
     },
     {
       "name": "draft_amendment",
-      "description": "Redraft the Ops policy amendment on a trust todo of this product — after the user declined it or asked for a change, or the policy moved under it so Accept wrote nothing. It replaces the earlier amendment. The amendment is an exact edit of the accepted Ops policy (old_string → new_string, edit_doc's contract), checked against the policy as it stands, or a rewrite, the policy's whole new text. The trust todo shows it word for word in the user's Inbox, and the user's Accept there writes the policy edit and stamps it accepted. You are then handed the answer. That is the only way the policy changes when the user is not in your conversation: edit_doc and update_doc on it are refused. Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref.",
+      "description": "Redraft the Ops policy amendment on a trust todo of this product — after the user declined it or asked for a change, or the policy moved under it so Accept wrote nothing. It replaces the earlier amendment. The amendment is an exact edit of the accepted Ops policy (old_string → new_string, edit_doc's contract), checked against the policy as it stands, or a rewrite, the policy's whole new text. The trust todo shows it word for word in the user's Inbox, and the user's Accept there writes the policy edit and stamps it accepted. You are then handed the answer. That is the only way the policy changes when the user is not in your conversation: edit_doc and update_doc on it are refused. Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -12021,6 +12057,42 @@
             "description": "A rewrite: the whole new text of the accepted Ops policy, in place of old_string and new_string, for a change too wide for an exact edit. It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Ops policy is accepted first, it settles at once as not written and you are told.",
             "type": "string",
             "minLength": 1
+          },
+          "with": {
+            "description": "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. Name them whenever a body would otherwise say \"accept both or neither\". A redraft that leaves it out keeps what the trust todo named. Never beside a rewrite on the same document.",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          },
+          "decision": {
+            "description": "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. The Inbox item leads with it as a link, so the person accepting checks the words against it. Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. Every amendment in one set names the same decision, or none. null clears it; a redraft that leaves it out keeps what the trust todo named.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "description": "A plan's document id",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "answer": {
+                    "description": "A stored question's whole id, answered by a person",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

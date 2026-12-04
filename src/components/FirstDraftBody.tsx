@@ -237,7 +237,20 @@ function ReadVersion({ docId, version }: { docId: string; version: number }) {
  * first draft's are. Never the old text in red: that would be the whole
  * document. `why` is false on the trust todo's page, whose body it is.
  */
-export function RewriteBody({ item, a, onActed, why = true }: { item: Pick<LeanInboxItem, "product">; a: AmendmentDetail; onActed: () => void; why?: boolean }) {
+export function RewriteBody({
+  item,
+  a,
+  onActed,
+  why = true,
+  answers = true,
+}: {
+  item: Pick<LeanInboxItem, "product">;
+  a: AmendmentDetail;
+  onActed: () => void;
+  why?: boolean;
+  /** Its answers, left to its set where it is answered with others (AFK-13045). */
+  answers?: boolean;
+}) {
   const product = item.product!;
   const name = SIGNED_ROLE_DOCS[a.document] ?? "document";
   const version = a.rewrites?.version;
@@ -268,10 +281,12 @@ export function RewriteBody({ item, a, onActed, why = true }: { item: Pick<LeanI
           Accept makes this text {product.name}&apos;s {name}
           {version !== undefined ? ` in place of version ${version}` : ""}, signed by you: {ACCEPT_MAKES[name] ?? "what it is held to"}, until you accept a change.
         </p>
-        <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:border-t max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:py-3">
-          {/* Its answers are a first draft's, pinned at the foot on a phone. */}
-          <AmendmentAnswers productId={product.id} productName={product.name} amendmentId={a.id} document={a.document} firstDraft onActed={onActed} />
-        </div>
+        {answers && (
+          <div className="max-sm:sticky max-sm:bottom-0 max-sm:-mx-4 max-sm:border-t max-sm:border-border max-sm:bg-background max-sm:px-4 max-sm:py-3">
+            {/* Its answers are a first draft's, pinned at the foot on a phone. */}
+            <AmendmentAnswers productId={product.id} productName={product.name} amendmentId={a.id} document={a.document} firstDraft onActed={onActed} />
+          </div>
+        )}
       </div>
     </>
   );

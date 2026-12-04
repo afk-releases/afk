@@ -70,6 +70,15 @@ export const MILESTONE_GUIDANCE = "Every milestone of the Roadmap is an outcome 
 /** How afk's UX manager and its UX pass walk staging's board (AFK-10329), dropped where the seat isn't served `staging_reads`. */
 const UX_STAGING_WALK = " " + stagingWalkRule("you and your UX pass");
 
+/**
+ * What the ops manager and the Security lead name when they file an
+ * amendment (AFK-13045): the decision it carries, and the amendments it is
+ * accepted with, so the Inbox shows a set as one item and a new decision
+ * apart from the transcriptions around it.
+ */
+export const AMENDMENT_SET_RULE =
+  "When you file an amendment, name in `decision` the plan or the person's answer it writes down, leaving it out only where it is itself a new decision, which the Inbox marks so; and name in `with` each trust todo it holds only together with, never \"accept both or neither\" in prose. The Inbox shows a set as one item, and one Accept writes all or none.";
+
 export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
   product_manager: {
     self: "product manager",
@@ -137,6 +146,8 @@ export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
         "brought as a write that parks on the user's card",
       ) +
       " " +
+      AMENDMENT_SET_RULE +
+      " " +
       trustTitleRule("security_lead", "Security standard"),
   },
   delivery_lead: {
@@ -177,6 +188,8 @@ export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
       "A command another session hands over in a turn the user did not start reaches you before the user's Inbox (AFK-7220), and you answer it, source what it lacks, hand it back as the asker's own, or place it for the user. " +
       PROOF_SESSION_ITEMS +
       COMMAND_RULES +
+      " " +
+      AMENDMENT_SET_RULE +
       " " +
       trustTitleRule("ops_manager", "Ops policy"),
   },

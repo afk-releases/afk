@@ -9,8 +9,9 @@ import { recentOpsWakes, recordRehearsal } from "../store/bound/ops";
 import { sentBackView } from "../ask-send-back";
 import { addNeedOnOpenAsk, asksFiledSince, getProduct, getTodo, listOpenHolds, listOpenHoldsIn, listProductsForClient, setAskCheck, setAskSteps, setAskWorking, setClickOp, raiseAsk } from "../store/bound/products";
 import { fileHold } from "../store/bound/todo-writes";
-import { applyAmendment, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit } from "../amendments";
-import { editOnly, FIRST_DRAFT_CONTENT, firstDraftOnly, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema } from "./signed-amendments";
+import { applyAmendment, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit, type SetNamed } from "../amendments";
+import { namedSet, renameSet } from "../amendment-sets";
+import { editOnly, FIRST_DRAFT_CONTENT, firstDraftOnly, namesOnly, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema, SET_NAMES } from "./signed-amendments";
 import { requireRewordOn, type RewordChange } from "../trust-titles";
 import { trustTitleDescription, trustTitleNote } from "../trust-title-rule";
 import { CREDENTIAL_JOBS } from "../domain/credentials";
@@ -98,9 +99,9 @@ function changeOf(edit: AmendmentEdit | null, text: string | null): RewordChange
 }
 
 /** A redraft of the Ops policy edit on a trust todo, judged first where its title opens with Reword (AFK-11188). */
-async function redraftEdit(productId: string, sessionId: string, trust: Todo, edit: AmendmentEdit) {
+async function redraftEdit(productId: string, sessionId: string, trust: Todo, edit: AmendmentEdit, set: SetNamed) {
   await requireRewordOn({ productId, sessionId, title: trust.title, document: "ops_manager", change: edit, unchanged: PENDING_STAYS });
-  return await draftOnTrust(productId, trust, sessionId, edit);
+  return await draftOnTrust(productId, trust, sessionId, edit, "ops_manager", [], set);
 }
 
 function amendmentEdit(args: { old_string: string; new_string: string; replace_all?: boolean }): AmendmentEdit {
@@ -1236,6 +1237,7 @@ export function opsManagerTools(
         old_string: AMENDMENT.old_string.optional(),
         new_string: AMENDMENT.new_string.optional(),
         rewrite: rewriteSchema("Ops policy"),
+        ...SET_NAMES,
       },
       async (raw) => {
         await requireProduct();
@@ -1250,6 +1252,7 @@ export function opsManagerTools(
           const applies = await applyAmendment(productId, edit);
           if ("error" in applies) throw new Error(applies.error);
         }
+        const set = await namedSet(productId, null, raw, "ops_manager", text !== null ? "rewrite" : "edit");
         await requireRewordOn({ productId, sessionId, title: raw.title, document: "ops_manager", change: changeOf(edit, text), unchanged: NOTHING_FILED });
         const { hold, work } = await fileHold({
           productId,
@@ -1261,8 +1264,8 @@ export function opsManagerTools(
           filedBy,
           forTodos: await ownWork(raw.for),
         });
-        if (edit) await draftOnTrust(productId, hold, sessionId, edit);
-        else await draftRewriteOnTrust(productId, hold, sessionId, text!);
+        if (edit) await draftOnTrust(productId, hold, sessionId, edit, "ops_manager", [], set);
+        else await draftRewriteOnTrust(productId, hold, sessionId, text!, "ops_manager", set);
         return JSON.stringify({
           ...(await holdView(hold, work.map((t) => t.ref))),
           ...withTitleNote(voiceOf([{ text: raw.title }, { text: raw.body }, edit ? { text: edit.newString, before: edit.oldString } : { text: text! }], "trust"), trustTitleNote(raw.title, "ops_manager")),
@@ -1271,7 +1274,7 @@ export function opsManagerTools(
     ),
     defTool(
       "draft_amendment",
-      `Redraft the Ops policy amendment on a trust todo of this product — after the user declined it or asked for a change, or the policy moved under it so Accept wrote nothing. It replaces the earlier amendment. ${AMENDMENT_ROUTE} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref.`,
+      `Redraft the Ops policy amendment on a trust todo of this product — after the user declined it or asked for a change, or the policy moved under it so Accept wrote nothing. It replaces the earlier amendment. ${AMENDMENT_ROUTE} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.`,
       {
         trust: z.string().min(1).describe("The trust todo's ref"),
         ...AMENDMENT,
@@ -1279,19 +1282,27 @@ export function opsManagerTools(
         new_string: AMENDMENT.new_string.optional(),
         content: FIRST_DRAFT_CONTENT,
         rewrite: rewriteSchema("Ops policy"),
+        ...SET_NAMES,
       },
       async (args) => {
         const trust = await getTodo(args.trust);
         if (!trust || trust.productId !== productId) throw new Error(`no todo ${args.trust} on this product`);
+        // Only the set or the decision named again, its text as it is (AFK-13045).
+        if (namesOnly(args)) {
+          const marked = await renameSet(productId, trust, args);
+          return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision });
+        }
         if (args.rewrite !== undefined) {
           const text = rewriteOnly(args);
+          const set = await namedSet(productId, trust, args, "ops_manager", "rewrite");
           await requireRewordOn({ productId, sessionId, title: trust.title, document: "ops_manager", change: { rewrite: text }, unchanged: PENDING_STAYS });
-          const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text);
+          const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text, "ops_manager", set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, rewrites: drafted.rewrites, ...voiceOf([{ text: args.rewrite }], "amendment") });
         }
+        const set = await namedSet(productId, trust, args, "ops_manager", args.content !== undefined ? "first" : "edit");
         const drafted = args.content !== undefined
-          ? await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(args), "ops_manager")
-          : await redraftEdit(productId, sessionId, trust, amendmentEdit(editOnly(args)));
+          ? await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(args), "ops_manager", set)
+          : await redraftEdit(productId, sessionId, trust, amendmentEdit(editOnly(args)), set);
         return JSON.stringify({ trust: trust.ref, amendment: drafted.id, ...voiceOf([{ text: args.content ?? args.new_string, before: args.content === undefined ? args.old_string : undefined }], "amendment") });
       },
     ),

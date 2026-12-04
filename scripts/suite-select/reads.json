@@ -1830,6 +1830,7 @@
   "src/lib/tool-list-news.test.ts",
   "src/lib/toolchain-env.test.ts",
   "src/lib/tools/alert-sources.test.ts",
+  "src/lib/tools/amendment-sets.test.ts",
   "src/lib/tools/assets.test.ts",
   "src/lib/tools/catalogue.test.ts",
   "src/lib/tools/cell-read.test.ts",
@@ -3960,6 +3961,7 @@
   "src/lib/tool-list-news.test.ts",
   "src/lib/toolchain-env.test.ts",
   "src/lib/tools/alert-sources.test.ts",
+  "src/lib/tools/amendment-sets.test.ts",
   "src/lib/tools/assets.test.ts",
   "src/lib/tools/catalogue.test.ts",
   "src/lib/tools/cell-read.test.ts",
@@ -15937,6 +15939,7 @@
    "src/lib/tool-callers.test.ts",
    "src/lib/toolchain-env.test.ts",
    "src/lib/tools/alert-sources.test.ts",
+   "src/lib/tools/amendment-sets.test.ts",
    "src/lib/tools/assets.test.ts",
    "src/lib/tools/catalogue.test.ts",
    "src/lib/tools/cell-read.test.ts",
@@ -16053,6 +16056,9 @@
   ],
   "src/lib/tools/__snapshots__/alert-sources.test.ts.snap": [
    "src/lib/tools/alert-sources.test.ts"
+  ],
+  "src/lib/tools/__snapshots__/amendment-sets.test.ts.snap": [
+   "src/lib/tools/amendment-sets.test.ts"
   ],
   "src/lib/tools/__snapshots__/assets.test.ts.snap": [
    "src/lib/tools/assets.test.ts"
@@ -17538,6 +17544,7 @@
   "src/lib/test-times.test.ts": [],
   "src/lib/todo-account.test.ts": [],
   "src/lib/todo-journey.test.ts": [],
+  "src/lib/tools/amendment-sets.test.ts": [],
   "src/lib/tools/delivery-chains.test.ts": [],
   "src/lib/tools/delivery-confirming.test.ts": [],
   "src/lib/tools/delivery-received.test.ts": [],

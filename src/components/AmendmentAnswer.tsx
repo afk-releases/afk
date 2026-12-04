@@ -42,6 +42,7 @@ export function AmendmentAnswers({
   firstDraft = false,
   review,
   noAccept = false,
+  set,
   onActed,
 }: {
   productId: string;
@@ -52,6 +53,8 @@ export function AmendmentAnswers({
   review?: { href: string } | { href: null; failure: string | null };
   /** Draw Decline and Change it alone (AFK-10265): a change that no longer applies has nothing to accept. */
   noAccept?: boolean;
+  /** Every amendment answered with it, by id, as its pane showed them (AFK-13045): the answer settles exactly these, or is refused. */
+  set?: string[];
   onActed: () => void;
 }) {
   // Answering a policy change is an Admin's of its product (AFK-1267), as the route manifest says.
@@ -71,7 +74,7 @@ export function AmendmentAnswers({
     setPeople(null);
     // Unlocked however it ends, a request that never reached afk included.
     const res = await send<{ error?: string; people?: string; waiting?: string; amendment?: { outcome: string; note: string | null } }>({
-      body: { outcome, ...(outcome === "accepted" ? {} : { note }) },
+      body: { outcome, ...(outcome === "accepted" ? {} : { note }), ...(set ? { set } : {}) },
     }).finally(() => setBusy(false));
     if (!res.ok) {
       setSaid(res.line);

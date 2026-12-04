@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { PROOF_SESSION_NAME, pressedByFrom } from "@/lib/proof-session";
 import { getAmendment } from "@/lib/store/bound/amendments";
 import { getDoc } from "@/lib/store/bound/docs";
-import { getProduct, getTodo } from "@/lib/store/bound/products";
+import { getProduct, getTodo, todosByIds } from "@/lib/store/bound/products";
 import { countLine, voteOnGate, voteRefusal } from "@/lib/approvals";
 import { amendmentGate, applyAmendment, settlePendingAmendment, type AmendmentAnswer } from "@/lib/amendments";
 import { actorFrom } from "@/lib/actor";
@@ -10,6 +10,7 @@ import { tellOwnerOfAmendments } from "@/lib/sitting";
 import { settleWidenings } from "@/lib/guardrails/hold";
 import { settleVerdictWidenings } from "@/lib/delivery/verdict-holds";
 import { amendmentDetail } from "@/lib/inbox/amendments";
+import { settlePendingSet, waitingSetOf } from "@/lib/amendment-sets";
 import { undoNoticeBy } from "@/lib/notices";
 import { readRoute } from "@/lib/read-memo";
 import { notAPersonRefusal } from "@/lib/person-only";
@@ -78,7 +79,7 @@ export async function POST(req: Request, { params }: Params) {
   const refused = notAPersonRefusal(req, "Answering a signed document's amendment");
   if (refused) return refused;
   const { id, amendmentId } = await params;
-  const body = (await req.json().catch(() => null)) as { outcome?: unknown; note?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { outcome?: unknown; note?: unknown; set?: unknown } | null;
   // A notice's Undo (AFK-7227): a person's alone, with their reason, which the Security lead hears.
   if (body?.outcome === "undone") {
     // Proof session answers an Amendment's Accept, Decline or Change it alone (AFK-9601), never a notice's Undo.
@@ -98,20 +99,30 @@ export async function POST(req: Request, { params }: Params) {
     return NextResponse.json({ error: "no such amendment on this product" }, { status: 404 });
   }
   if (amendment.outcome !== null) return NextResponse.json({ error: "that amendment is no longer waiting for an answer" }, { status: 409 });
+  // The set it is answered in (AFK-13045), held to the amendments the pane showed, so the answer is to exactly what was read.
+  const set = await waitingSetOf(amendment);
+  const shown = Array.isArray(body?.set) ? body.set.filter((x): x is string => typeof x === "string") : [amendmentId];
+  if (!sameIds(shown, set.map((a) => a.id))) {
+    return NextResponse.json({ error: "the amendments answered together have changed since this was opened: open it again" }, { status: 409 });
+  }
   const actor = await actorFrom(req);
-  const [product, trust] = await Promise.all([getProduct(id), getTodo(amendment.trustTodoId)]);
-  const verdict = await voteOnGate(
-    amendmentGate(amendment, product?.name ?? null, trust, product?.managed !== false),
-    actor,
-    outcome === "accepted" ? "approve" : "decline",
-    { kind: "acceptance", note },
+  const [product, trusts] = await Promise.all([getProduct(id), todosByIds(set.map((a) => a.trustTodoId))]);
+  const gates = set.map((a) =>
+    amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, product?.managed !== false, set.filter((b) => b !== a).map((b) => trusts.get(b.trustTodoId)?.ref ?? "")),
   );
-  if (verdict.kind === "refused") return NextResponse.json({ error: verdict.reason, ...(verdict.people ? { people: verdict.people } : {}) }, { status: 403 });
-  if (verdict.kind === "waiting") return NextResponse.json({ ok: true, waiting: countLine(verdict.state), gate: verdict.state }, { status: 202 });
-  const settled = await settlePendingAmendment(amendmentId, outcome, note, actor);
-  if (!settled) return NextResponse.json({ error: "that amendment is no longer waiting for an answer" }, { status: 409 });
+  let waiting: Extract<Awaited<ReturnType<typeof voteOnGate>>, { kind: "waiting" }> | null = null;
+  // One group answers every member's gate, so a refusal comes at the first, with no vote recorded.
+  for (const gate of gates) {
+    const verdict = await voteOnGate(gate, actor, outcome === "accepted" ? "approve" : "decline", { kind: "acceptance", note });
+    if (verdict.kind === "refused") return NextResponse.json({ error: verdict.reason, ...(verdict.people ? { people: verdict.people } : {}) }, { status: 403 });
+    if (verdict.kind === "waiting") waiting = verdict;
+  }
+  if (waiting) return NextResponse.json({ ok: true, waiting: countLine(waiting.state), gate: waiting.state }, { status: 202 });
+  const all = set.length === 1 ? [await settlePendingAmendment(amendmentId, outcome, note, actor)].filter((a) => a !== null) : await settlePendingSet(set, outcome, note, actor);
+  const settled = all?.find((a) => a.id === amendmentId) ?? all?.[0] ?? null;
+  if (!all || !settled) return NextResponse.json({ error: "that amendment is no longer waiting for an answer" }, { status: 409 });
   // An accepted Working agreement switches its roles (AFK-2654), and the architect switched on draws the product.
-  if (settled.outcome === "accepted" && writesAgreement(product, settled.document)) {
+  if (all.some((a) => a.outcome === "accepted" && writesAgreement(product, a.document))) {
     const on = await applyAgreementRoles(id);
     if (on.includes("architect")) {
       void kickOffArchitect(id, new Date()).catch((e) => log.error("amendments", `the architect's kick-off on ${id} failed: ${e instanceof Error ? e.message : String(e)}`));
@@ -123,8 +134,15 @@ export async function POST(req: Request, { params }: Params) {
   // Outside the person's request, so its statements are the server's own.
   // An answer never told stays untold for the amendment retry sweep, and a
   // widening never settled for the guardrail sweep.
-  outsideRequest(() => void tellAndSettle(id, settled));
-  return NextResponse.json({ ok: true, amendment: settled });
+  outsideRequest(() => void (async () => {
+    for (const a of all) await tellAndSettle(id, a);
+  })());
+  return NextResponse.json({ ok: true, amendment: settled, ...(all.length > 1 ? { amendments: all } : {}) });
+}
+
+/** Whether two lists name the same amendments, in any order. */
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && [...a].sort().join(",") === [...b].sort().join(",");
 }
 
 /**

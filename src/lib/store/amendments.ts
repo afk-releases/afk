@@ -2,7 +2,7 @@ import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import { type AmendedDocument } from "../domain/amendments";
 import { type Actor } from "../domain/jobs";
-import { type AmendmentNotice, type AmendmentOutcome, type PolicyAmendment, type StaleEditCheck } from "../domain/policy-amendments";
+import { type AmendmentDecision, type AmendmentNotice, type AmendmentOutcome, type PolicyAmendment, type StaleEditCheck } from "../domain/policy-amendments";
 import { signedDocTitle, type RelationshipWrite } from "../domain/sessions";
 import type { makeRelationships } from "./relationships";
 import { versionedCreate, versionedUpdate } from "./doc-versions";
@@ -56,6 +56,10 @@ interface AmendmentRow {
   undone_by_person_name?: string | null;
   undone_note?: string | null;
   undone_version?: number | null;
+  /** Absent on a row read before the set columns' step ran in a test's hand-made store (AFK-13045). */
+  accept_with?: string;
+  decision?: string | null;
+  answered_with?: string | null;
 }
 
 function amendmentOf(r: AmendmentRow): PolicyAmendment {
@@ -80,6 +84,9 @@ function amendmentOf(r: AmendmentRow): PolicyAmendment {
     rewrites: r.rewrites_version ?? null,
     wrote: r.wrote_version ?? null,
     notice: noticeOf(r),
+    with: JSON.parse(r.accept_with ?? "[]") as string[],
+    decision: r.decision ? (JSON.parse(r.decision) as AmendmentDecision) : null,
+    answeredWith: r.answered_with ? (JSON.parse(r.answered_with) as string[]) : [],
   };
 }
 
@@ -130,11 +137,19 @@ export type PolicyEdit = { content: string } | { error: string };
 
 const NOW = "statement_timestamp()";
 
+/** A decision as its column holds it: JSON, or null where it names none (AFK-13045). */
+function decisionColumn(decision: AmendmentDecision | null): string | null {
+  return decision ? JSON.stringify(decision) : null;
+}
+
 /** Why a rewrite settled unwritten once its document moved (AFK-6983): the role is told this line. */
 const movedNote = "another change to the document was accepted first, so the version it rewrites is no longer the accepted one";
 
 /** Why a waiting edit settled unwritten once its document moved under it (AFK-10265), before the reason it no longer applies. */
 export const STALE_EDIT_NOTE = "another change to the document was written first, so the edit no longer applies";
+
+/** A set member's write refused (AFK-13045): thrown to roll the set's writes back. */
+class SetRefused extends Error {}
 
 export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof makeRelationships>, "applyRelationshipWrites" | "relationshipWritesRefusal">) {
   const getStmt = db.prepare("SELECT * FROM policy_amendments WHERE id = ?");
@@ -153,6 +168,12 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     `SELECT * FROM policy_amendments WHERE trust_todo_id = ? AND outcome IS NOT NULL AND outcome != 'superseded'
       ORDER BY answered_at DESC, rowid DESC LIMIT 1`,
   );
+  // The newest amendment drafted on this trust todo, whatever its answer: the set and decision a redraft keeps (AFK-13045).
+  const newestForTrustStmt = db.prepare("SELECT * FROM policy_amendments WHERE trust_todo_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1");
+  // A waiting amendment's set and decision named again, its text left as it is (AFK-13045).
+  const markSetStmt = db.prepare("UPDATE policy_amendments SET accept_with = ?, decision = ? WHERE id = ? AND outcome IS NULL");
+  // The other amendments a set's answer settled with this one (AFK-13045): its History row names the set.
+  const answeredWithStmt = db.prepare("UPDATE policy_amendments SET answered_with = ? WHERE id = ?");
   // Every amendment drafted on this trust todo, newest first (AFK-3452).
   const idsForTrustStmt = db.prepare("SELECT id FROM policy_amendments WHERE trust_todo_id = ? ORDER BY created_at DESC, rowid DESC");
   const pendingStmt = db.prepare(
@@ -164,8 +185,8 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
       ORDER BY answered_at, rowid`,
   );
   const insertStmt = db.prepare(
-    `INSERT INTO policy_amendments (id, product_id, trust_todo_id, session_id, old_string, new_string, replace_all, document_role, relationship_writes, creates, rewrites_version)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO policy_amendments (id, product_id, trust_todo_id, session_id, old_string, new_string, replace_all, document_role, relationship_writes, creates, rewrites_version, accept_with, decision)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const settleStmt = db.prepare(
     `UPDATE policy_amendments SET outcome = ?, note = ?, answered_by_person_id = ?, answered_by_person_name = ?, answered_at = ${NOW} WHERE id = ? AND outcome IS NULL`,
@@ -362,10 +383,17 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     creates?: boolean;
     /** A rewrite (AFK-6983): the accepted version its whole new text replaces; an edit where omitted. */
     rewrites?: number | null;
+    /** The trust todos it is accepted with (AFK-13045); where omitted, those the trust todo's newest amendment named. */
+    with?: string[];
+    /** The decision it carries (AFK-13045); where omitted, the one the trust todo's newest amendment named. */
+    decision?: AmendmentDecision | null;
   }): Promise<PolicyAmendment> {
     const id = randomUUID();
     await db.transaction(async () => {
       const before = (await pendingForTrustStmt.get(args.trustTodoId)) as AmendmentRow | undefined;
+      // A redraft keeps the set and the decision its trust todo named, on every path (AFK-13045).
+      const newest = args.with === undefined || args.decision === undefined ? ((await newestForTrustStmt.get(args.trustTodoId)) as AmendmentRow | undefined) : undefined;
+      const kept = newest ? amendmentOf(newest) : null;
       if (before) await supersede(before, "redrafted");
       await insertStmt.run(
         id,
@@ -379,9 +407,21 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
         JSON.stringify(args.relationships ?? []),
         args.creates ? 1 : 0,
         args.rewrites ?? null,
+        JSON.stringify(args.with ?? kept?.with ?? []),
+        decisionColumn(args.decision !== undefined ? args.decision : (kept?.decision ?? null)),
       );
     })();
     return (await getAmendment(id))!;
+  }
+
+  /**
+   * Name a waiting amendment's set and decision again, its text as it is
+   * (AFK-13045): so the first of two can name the second once it is filed.
+   * Null where it no longer waits.
+   */
+  async function markAmendmentSet(id: string, withTrusts: string[], decision: AmendmentDecision | null): Promise<PolicyAmendment | null> {
+    if ((await markSetStmt.run(JSON.stringify(withTrusts), decisionColumn(decision), id)).changes === 0) return null;
+    return await getAmendment(id);
   }
 
   /** The newest first draft of this signed document on an open trust todo, pending or answered (AFK-3547), if one is. */
@@ -522,43 +562,140 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     return db.transaction(async () => {
       const row = (await getStmt.get(id)) as AmendmentRow | undefined;
       if (!row || row.outcome !== null) return null;
-      // The ops manager's document is its Working agreement on an unmanaged product (AFK-2654).
-      const managed = ((await db.prepare("SELECT managed FROM products WHERE id = ?").get(row.product_id)) as { managed: boolean | null } | undefined)?.managed !== false;
-      const title = signedDocTitle(row.document_role as AmendedDocument, managed)!;
-      const policy = (await policyStmt.get(row.product_id, row.document_role, title)) as
-        | { id: string; content: string; accepted_at: string | null; accepted_version: number | null }
-        | undefined;
-      const edited = edit(policy ? { id: policy.id, content: policy.content, acceptedAt: policy.accepted_at, acceptedVersion: policy.accepted_version } : null, amendmentOf(row));
-      if ("error" in edited) return await settleAmendment(id, "refused", edited.error, by);
-      // An Architecture change's relationships are accepted with its text (AFK-2428), or neither is:
-      // who may record each is decided again here, since a provider's architect may have come on since.
-      const writes = amendmentOf(row).relationships;
-      const refusal = writes.length > 0 ? await relationships.relationshipWritesRefusal(writes, row.product_id) : null;
-      if (refusal) return await settleAmendment(id, "refused", refusal, by);
-      if (!policy) {
-        // A first draft's document, made by its Accept (AFK-3547): `edit` lets one through only where it creates.
-        const create = policyCreate(row.product_id, row.document_role, title, edited.content, row.session_id, by);
-        await db.prepare(create.sql).get(create.params);
-        await wroteStmt.run(1, id);
-        return await settleAmendment(id, "accepted", note, by);
-      }
-      // The write lands only on the text the edit was made from: a write
-      // outside a transaction that moved it since the read fails the accept,
-      // and the transaction writes nothing, rather than overwrite what moved.
-      const write = policyWrite(policy.id, policy.content, edited.content, row.session_id, by);
-      const written = (await db.prepare(write.sql).get(write.params)) as { accepted_version: number | null } | undefined;
-      if (!written) {
-        throw new Error("the document changed while the amendment was accepted, so nothing was written: answer it again");
-      }
-      if (writes.length > 0) await relationships.applyRelationshipWrites(writes, row.product_id, id, by);
-      await wroteStmt.run(written.accepted_version, id);
+      const wrote = await writeAccepted(row, edit, by);
+      if ("error" in wrote) return await settleAmendment(id, "refused", wrote.error, by);
       const accepted = await settleAmendment(id, "accepted", note, by);
       // Any rewrite waiting on the version this replaced can no longer be written (AFK-6983),
       // nor any edit of the text this rewrote (AFK-10265).
-      await settleMovedRewrites(policy.id);
-      if (stale) await settleStaleEdits(policy.id, stale);
+      if (wrote.docId) await settleAfterWrite(wrote.docId, stale);
       return accepted;
     })();
+  }
+
+  /**
+   * A set's Accept (AFK-13045): every member written in the order given, each
+   * on the text the one before left and each under its own guard, in one
+   * transaction, or none. Where any member's write is refused, every write is
+   * rolled back and each member settles `refused` with `refusedNote`'s words. The rewrites and edits left stale are
+   * settled once, after the last write, and never a member of the set. Null
+   * where any member no longer waits, with nothing written.
+   */
+  async function acceptAmendmentSet(
+    ids: readonly string[],
+    note: string | null,
+    edit: (policy: PolicyForAccept | null, amendment: PolicyAmendment) => PolicyEdit,
+    by: Actor | null,
+    /** Whether each other edit waiting on a document still applies once the set is written, by the document (AFK-10265). */
+    stale: (document: AmendedDocument) => StaleEditCheck | null,
+    /** Each member's note where one was refused: the refused member's own reason, and the others' words naming it. */
+    refusedNote: (member: PolicyAmendment, refused: PolicyAmendment, why: string) => string,
+  ): Promise<PolicyAmendment[] | null> {
+    return db.transaction(async () => {
+      const rows = (await Promise.all(ids.map(async (id) => (await getStmt.get(id)) as AmendmentRow | undefined))).filter((r) => r !== undefined);
+      if (rows.length !== ids.length || rows.some((r) => r.outcome !== null)) return null;
+      let refused: { row: AmendmentRow; why: string } | null = null;
+      const docs = new Map<string, AmendedDocument>();
+      try {
+        // A savepoint, so one member's refusal takes back every write before it.
+        await db.transaction(async () => {
+          for (const row of rows) {
+            const wrote = await writeAccepted(row, edit, by);
+            if ("error" in wrote) {
+              refused = { row, why: wrote.error };
+              throw new SetRefused();
+            }
+            if (wrote.docId) docs.set(wrote.docId, amendedDocumentOf(row.document_role));
+            await settleAmendment(row.id, "accepted", note, by);
+          }
+        })();
+      } catch (e) {
+        if (!(e instanceof SetRefused)) throw e;
+      }
+      if (refused) {
+        const { row, why } = refused as { row: AmendmentRow; why: string };
+        for (const r of rows) await settleAmendment(r.id, "refused", refusedNote(amendmentOf(r), amendmentOf(row), why), by);
+      } else {
+        for (const [doc, document] of docs) await settleAfterWrite(doc, stale(document));
+      }
+      await markAnsweredTogether(ids);
+      return (await Promise.all(ids.map(getAmendment))).filter((a) => a !== null);
+    })();
+  }
+
+  /**
+   * A set's Decline or Change it… (AFK-13045): every member settled with the
+   * person's line, in one transaction, or none where any no longer waits.
+   */
+  async function settleAmendmentSet(ids: readonly string[], outcome: "rejected" | "redirected", note: string | null, by: Actor | null): Promise<PolicyAmendment[] | null> {
+    return db.transaction(async () => {
+      const settled: PolicyAmendment[] = [];
+      for (const id of ids) {
+        const s = await settleAmendment(id, outcome, note, by);
+        if (!s) throw new SetRefused();
+        settled.push(s);
+      }
+      await markAnsweredTogether(ids);
+      return (await Promise.all(ids.map(getAmendment))).filter((a) => a !== null);
+    })().catch((e) => {
+      if (e instanceof SetRefused) return null;
+      throw e;
+    });
+  }
+
+  /** Each member of a set just answered names the others (AFK-13045). */
+  async function markAnsweredTogether(ids: readonly string[]): Promise<void> {
+    if (ids.length < 2) return;
+    for (const id of ids) await answeredWithStmt.run(JSON.stringify(ids.filter((other) => other !== id)), id);
+  }
+
+  /** What a signed document's new version leaves unwritable (AFK-6983, AFK-10265): the rewrites drafted on the version before, and the edits that no longer apply. */
+  async function settleAfterWrite(docId: string, stale: StaleEditCheck | null): Promise<void> {
+    await settleMovedRewrites(docId);
+    if (stale) await settleStaleEdits(docId, stale);
+  }
+
+  /**
+   * One waiting amendment's write, inside its Accept's transaction (AFK-654):
+   * the document read, edited and written, and its relationships recorded,
+   * or why not. Settles nothing: its caller does. The document it wrote, or
+   * null where a first draft made it.
+   */
+  async function writeAccepted(
+    row: AmendmentRow,
+    edit: (policy: PolicyForAccept | null, amendment: PolicyAmendment) => PolicyEdit,
+    by: Actor | null,
+  ): Promise<{ docId: string | null } | { error: string }> {
+    // The ops manager's document is its Working agreement on an unmanaged product (AFK-2654).
+    const managed = ((await db.prepare("SELECT managed FROM products WHERE id = ?").get(row.product_id)) as { managed: boolean | null } | undefined)?.managed !== false;
+    const title = signedDocTitle(row.document_role as AmendedDocument, managed)!;
+    const policy = (await policyStmt.get(row.product_id, row.document_role, title)) as
+      | { id: string; content: string; accepted_at: string | null; accepted_version: number | null }
+      | undefined;
+    const edited = edit(policy ? { id: policy.id, content: policy.content, acceptedAt: policy.accepted_at, acceptedVersion: policy.accepted_version } : null, amendmentOf(row));
+    if ("error" in edited) return edited;
+    // An Architecture change's relationships are accepted with its text (AFK-2428), or neither is:
+    // who may record each is decided again here, since a provider's architect may have come on since.
+    const writes = amendmentOf(row).relationships;
+    const refusal = writes.length > 0 ? await relationships.relationshipWritesRefusal(writes, row.product_id) : null;
+    if (refusal) return { error: refusal };
+    if (!policy) {
+      // A first draft's document, made by its Accept (AFK-3547): `edit` lets one through only where it creates.
+      const create = policyCreate(row.product_id, row.document_role, title, edited.content, row.session_id, by);
+      await db.prepare(create.sql).get(create.params);
+      await wroteStmt.run(1, row.id);
+      return { docId: null };
+    }
+    // The write lands only on the text the edit was made from: a write
+    // outside a transaction that moved it since the read fails the accept,
+    // and the transaction writes nothing, rather than overwrite what moved.
+    const write = policyWrite(policy.id, policy.content, edited.content, row.session_id, by);
+    const written = (await db.prepare(write.sql).get(write.params)) as { accepted_version: number | null } | undefined;
+    if (!written) {
+      throw new Error("the document changed while the amendment was accepted, so nothing was written: answer it again");
+    }
+    if (writes.length > 0) await relationships.applyRelationshipWrites(writes, row.product_id, row.id, by);
+    await wroteStmt.run(written.accepted_version, row.id);
+    return { docId: policy.id };
   }
 
   /**
@@ -714,6 +851,9 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     claimUntoldAmendments,
     unclaimAmendmentsTold,
     acceptAmendment,
+    acceptAmendmentSet,
+    settleAmendmentSet,
+    markAmendmentSet,
     settleMovedRewrites,
     settleStaleEdits,
     acceptedVersionOf,

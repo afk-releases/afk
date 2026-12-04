@@ -71,6 +71,62 @@ export interface PolicyAmendment {
    * `outcome` `accepted` and `answeredBy` null. Null on every other amendment.
    */
   notice: AmendmentNotice | null;
+  /**
+   * The other trust todos, by id, whose waiting amendments this one is
+   * accepted with (AFK-13045): every waiting amendment linked to another
+   * this way, whichever side named it, is one set, answered once. A redraft
+   * keeps them. Empty on an amendment that names none.
+   */
+  with: string[];
+  /** The earlier decision it carries (AFK-13045), or null where it names none: a new decision. */
+  decision: AmendmentDecision | null;
+  /** The other amendments answered with it, by id, once its set was answered (AFK-13045); empty where it was answered alone, or not yet. */
+  answeredWith: string[];
+}
+
+/** A decision an amendment carries (AFK-13045): an exploration's plan, by its document id, or a person's answer, by its stored question's id. */
+export type AmendmentDecision = { kind: "plan"; id: string } | { kind: "answer"; id: string };
+
+/**
+ * Waiting amendments grouped into the sets they are accepted in
+ * (AFK-13045): two are in one set where either names the other's trust todo
+ * in `with`, and a set holds everything linked to it so. Each set is in
+ * filing order, and the sets in the order of their oldest member. One that
+ * names nothing, and nothing names, is a set of one.
+ */
+export function amendmentSets<A extends Pick<PolicyAmendment, "id" | "trustTodoId" | "createdAt" | "with">>(waiting: readonly A[]): A[][] {
+  const ordered = [...waiting].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const byTrust = new Map(ordered.map((a) => [a.trustTodoId, a]));
+  const root = new Map(ordered.map((a) => [a.id, a.id]));
+  const find = (id: string): string => {
+    let r = id;
+    while (root.get(r) !== r) r = root.get(r)!;
+    root.set(id, r);
+    return r;
+  };
+  for (const a of ordered) {
+    for (const trust of a.with) {
+      const b = byTrust.get(trust);
+      if (!b) continue;
+      root.set(find(a.id), find(b.id));
+    }
+  }
+  // Read in filing order, so each set's first member, and the sets' order, follow the oldest.
+  const sets = new Map<string, A[]>();
+  for (const a of ordered) {
+    const r = find(a.id);
+    if (!sets.has(r)) sets.set(r, []);
+    sets.get(r)!.push(a);
+  }
+  return [...sets.values()];
+}
+
+/** How a member's note opens where another member's refusal kept its set unwritten (AFK-13045): the refused member's note is its own reason. */
+export const SET_REFUSED = "nothing in its set was written:";
+
+/** The one decision a set carries (AFK-13045): the first its members name, since filing refuses a set naming two. */
+export function setDecision(set: readonly Pick<PolicyAmendment, "decision">[]): AmendmentDecision | null {
+  return set.find((a) => a.decision)?.decision ?? null;
 }
 
 /** How a notice was written, and whether a person undid it (AFK-7227). */

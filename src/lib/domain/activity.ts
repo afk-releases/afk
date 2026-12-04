@@ -795,7 +795,24 @@ export interface AmendmentHead {
   rewrite?: true;
   /** It edits an unmanaged product's Working agreement (AFK-2654), the ops manager's document there; absent elsewhere. */
   agreement?: true;
+  /**
+   * Every amendment answered with it, itself first, in filing order, where
+   * it is answered with others (AFK-13045): what one Accept writes, and the
+   * ids that Accept is held to. Absent on an amendment answered alone.
+   */
+  set?: { id: string; document: AmendedDocument }[];
+  /** It, or its set, names no earlier decision (AFK-13045): the New decision chip. Absent where one is named. */
+  newDecision?: true;
 }
+
+/**
+ * The earlier decision an amendment carries, as its pane links it
+ * (AFK-13045): a plan by its title, or a person's answer by their first name
+ * and the question's header.
+ */
+export type AmendmentDecisionView =
+  | { kind: "plan"; title: string; href: string }
+  | { kind: "answer"; by: string; header: string; href: string | null };
 
 /**
  * A Working agreement's amendment or first draft as its card draws it
@@ -853,6 +870,12 @@ export interface AmendmentDetail extends AmendmentHead {
   agreementCard?: AgreementCard;
   /** A notice's record (AFK-7227), on the pane's own read; absent on every other amendment. */
   notice?: NoticeDetail;
+  /** Its trust todo's ref and title (AFK-13045), on the pane's own read: what a set's member is drawn under. */
+  trust?: { ref: string; title: string };
+  /** The earlier decision it, or its set, carries (AFK-13045), on the pane's own read; null where none is named, and absent where it couldn't be read. */
+  decision?: AmendmentDecisionView | null;
+  /** Each member of its set, itself included, in filing order (AFK-13045), on the pane's own read; absent where it is answered alone. */
+  members?: AmendmentDetail[];
 }
 
 /** A notice as its pane draws it (AFK-7227): when it was written, the judge's line, and whether Undo still stands. */
@@ -917,7 +940,7 @@ export function leanInboxItem<T extends Pick<InboxItem, "ask" | "amendment">>(it
   return {
     ...rest,
     ...(ask ? { ask: { raisedAt: ask.todo.askRaisedAt, ...(ask.todo.clickOp ? { clickOp: true as const } : {}), ...tickedOf(ask.todo) } } : {}),
-    ...(amendment ? { amendment: { id: amendment.id, document: amendment.document, ...(amendment.creates ? { creates: true as const } : {}), ...(amendment.rewrite ? { rewrite: true as const } : {}), ...(amendment.agreement ? { agreement: true as const } : {}) } } : {}),
+    ...(amendment ? { amendment: { id: amendment.id, document: amendment.document, ...(amendment.creates ? { creates: true as const } : {}), ...(amendment.rewrite ? { rewrite: true as const } : {}), ...(amendment.agreement ? { agreement: true as const } : {}), ...(amendment.set ? { set: amendment.set } : {}), ...(amendment.newDecision ? { newDecision: true as const } : {}) } } : {}),
   };
 }
 

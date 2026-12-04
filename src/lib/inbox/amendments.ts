@@ -1,4 +1,4 @@
-import { listPendingAmendmentsIn, getAmendment } from "../store/bound/amendments";
+import { amendmentsByIds, listPendingAmendmentsIn, getAmendment } from "../store/bound/amendments";
 import { consultationsForAmendments } from "../store/bound/consultations";
 import { listProducts, todosByIds } from "../store/bound/products";
 import { openProposalsCarrying } from "../store/bound/proposals";
@@ -11,19 +11,26 @@ import { getProduct } from "../store/bound/products";
 import { applyEdit } from "../apply-edit";
 import { agreementPlacesFor } from "../working-agreement-places";
 import { agreementSections, INTRO_SECTION, parseAgreement, SWITCHED_ROLES, termsInWords, TERMS_HEADING, type AgreementPlaces, type AgreementTerms } from "../working-agreement";
-import type { AgreementCard, AmendmentDetail, InboxItem, InboxSettled } from "../domain/activity";
+import type { AgreementCard, AmendmentDecisionView, AmendmentDetail, InboxFrom, InboxItem, InboxSettled } from "../domain/activity";
 import { AGREEMENT_SUBJECT, AMENDMENT_SUBJECT, type AmendedDocument, writesAgreement } from "../domain/amendments";
 import type { Actor } from "../domain/jobs";
-import type { PolicyAmendment } from "../domain/policy-amendments";
+import type { AmendmentDecision, PolicyAmendment } from "../domain/policy-amendments";
 import type { Product } from "../domain/products";
 import type { Consultation } from "../domain/sessions";
 import type { Todo } from "../domain/todos";
 import { fresh, standingFor, roleFrom, type InboxReader } from "./shared";
+import { amendmentSets, SET_REFUSED, setDecision } from "../domain/policy-amendments";
+import { JOB_PROFILE } from "../job-profiles";
+import { andList } from "../pace-words";
 import { noticeDetail } from "../notices";
+import { waitingSetOf } from "../amendment-sets";
+import { getDeferredQuestion } from "../store/bound/deferred-questions";
 
 /**
  * Pending Ops policy amendments on an open trust todo, titled as the trust
  * todo is: every one but an Architecture change an open proposal carries.
+ * Amendments named to be accepted together are one item (AFK-13045), titled
+ * as its oldest member's trust todo is and counted in its chip.
  */
 async function amendmentItems(products: Product[]): Promise<InboxItem[]> {
   const pending = await listPendingAmendmentsIn(products.map((p) => p.id));
@@ -31,28 +38,54 @@ async function amendmentItems(products: Product[]): Promise<InboxItem[]> {
   const details = await amendmentDetails(pending, trusts);
   // An Architecture change an open proposal carries is answered there, with it (AFK-2432).
   const carried = await openProposalsCarrying(pending.filter((a) => a.document === "architect").map((a) => a.trustTodoId));
+  const shown = pending.filter((a) => trusts.get(a.trustTodoId)?.state === "open" && !(a.document === "architect" && carried.has(a.trustTodoId)));
   const items: InboxItem[] = [];
-  for (const a of pending) {
-    const p = products.find((product) => product.id === a.productId)!;
-    const trust = trusts.get(a.trustTodoId);
-    if (!trust || trust.state !== "open") continue;
-    if (a.document === "architect" && carried.has(trust.id)) continue;
-    items.push(standingFor({
-      ...fresh(),
-      key: `amendment:${a.id}`,
-      kind: "amendment",
-      ref: trust.ref,
-      title: trust.title,
-      product: { id: p.id, name: p.name },
-      client: null,
-      from: roleFrom(p.name, a.document),
-      subject: amendmentSubject(a, p.managed),
-      snippet: trust.title,
-      at: a.createdAt,
-      amendment: { ...details.get(a.id)!, ...(writesAgreement(p, a.document) ? { agreement: true as const } : {}) },
-    }, trust.id));
+  for (const p of products) {
+    for (const set of amendmentSets(shown.filter((a) => a.productId === p.id))) {
+      const a = set[0];
+      const trust = trusts.get(a.trustTodoId)!;
+      items.push(standingFor({
+        ...fresh(),
+        key: `amendment:${a.id}`,
+        kind: "amendment",
+        ref: trust.ref,
+        title: trust.title,
+        product: { id: p.id, name: p.name },
+        client: null,
+        from: setFrom(p.name, set),
+        subject: setSubject(set, p.managed),
+        snippet: trust.title,
+        count: set.length,
+        // A member joining the set brings it to the top, as a new question does its asker's.
+        at: set.reduce((at, m) => (m.createdAt > at ? m.createdAt : at), a.createdAt),
+        amendment: {
+          ...details.get(a.id)!,
+          ...(writesAgreement(p, a.document) ? { agreement: true as const } : {}),
+          ...(set.length > 1 ? { set: set.map((m) => ({ id: m.id, document: m.document })) } : {}),
+          ...(setDecision(set) ? {} : { newDecision: true as const }),
+        },
+      }, trust.id));
+    }
   }
-  return items;
+  return items.sort((x, y) => x.at.localeCompare(y.at));
+}
+
+/**
+ * A set's subject (AFK-13045): each document once, in filing order, then
+ * "amendments", or "changes" where any member is a first draft, a rewrite
+ * or an Architecture change. One member reads as `amendmentSubject` says.
+ */
+export function setSubject(set: readonly (Pick<PolicyAmendment, "document" | "creates"> & { rewrites?: number | null })[], managed = true): string {
+  if (set.length === 1) return amendmentSubject(set[0], managed);
+  const names = [...new Set(set.map((a) => signedDocTitle(a.document, managed)!))];
+  const changes = set.some((a) => a.creates || a.rewrites != null || a.document === "architect");
+  return `${andList(names)} ${changes ? "changes" : "amendments"}`;
+}
+
+/** Who a set is from (AFK-13045): each role that filed a member, once, in filing order. */
+function setFrom(place: string, set: readonly Pick<PolicyAmendment, "document">[]): InboxFrom {
+  const roles = [...new Set(set.map((a) => JOB_PROFILE[a.document].noun))];
+  return { lead: `${place} ${andList(roles)}`.trim(), trail: null };
 }
 
 /**
@@ -61,6 +94,39 @@ async function amendmentItems(products: Product[]): Promise<InboxItem[]> {
  * the entries they change.
  */
 export async function amendmentDetail(a: PolicyAmendment): Promise<AmendmentDetail> {
+  // The set it is answered in (AFK-13045): while it waits, as the Inbox draws it; once answered, as it was answered.
+  const set = a.outcome === null ? await waitingSetOf(a) : [a, ...(await amendmentsByIds(a.answeredWith).then((m) => a.answeredWith.flatMap((id) => (m.has(id) ? [m.get(id)!] : []))))];
+  const [detail, ...others] = await Promise.all([memberDetail(a), ...set.filter((m) => m.id !== a.id).map(memberDetail)]);
+  const decision = setDecision(set);
+  return {
+    ...detail,
+    ...(set.length > 1 ? { members: set.map((m) => (m.id === a.id ? detail : others.find((o) => o.id === m.id)!)) } : {}),
+    ...(decision ? await decisionView(decision).then((view) => (view ? { decision: view } : {})) : { decision: null }),
+  };
+}
+
+/**
+ * The earlier decision as the pane links it (AFK-13045): a plan by its
+ * title, an answer by the first name of the person who gave it and the
+ * question's header. Null where it can no longer be read.
+ */
+async function decisionView(decision: AmendmentDecision): Promise<AmendmentDecisionView | null> {
+  if (decision.kind === "plan") {
+    const doc = await getDoc(decision.id).catch(() => null);
+    return doc ? { kind: "plan", title: doc.title, href: `/docs/${encodeURIComponent(doc.id)}` } : null;
+  }
+  const question = await getDeferredQuestion(decision.id).catch(() => null);
+  if (!question?.answeredBy) return null;
+  return {
+    kind: "answer",
+    by: question.answeredBy.name.split(" ")[0] || question.answeredBy.name,
+    header: question.header ?? question.question,
+    href: `/sessions/${encodeURIComponent(question.sessionId)}`,
+  };
+}
+
+/** One amendment's own detail, as its pane draws it alone. */
+async function memberDetail(a: PolicyAmendment): Promise<AmendmentDetail> {
   const detail = (await amendmentDetails([a], await todosByIds([a.trustTodoId]), { relationships: true })).get(a.id)!;
   // A notice's record and whether its Undo stands (AFK-7227), read against the standard as it is now.
   const notice = await noticeDetail(a);
@@ -143,6 +209,7 @@ async function amendmentDetails(
   return new Map(amendments.map((a) => [a.id, {
     ...(related.has(a.id) ? { relationships: related.get(a.id)! } : {}),
     ...(consulted.get(a.id)?.asks.length ? { consulted: consulted.get(a.id)!.asks } : {}),
+    ...(opts.relationships && trusts.get(a.trustTodoId) ? { trust: { ref: trusts.get(a.trustTodoId)!.ref, title: trusts.get(a.trustTodoId)!.title } } : {}),
     id: a.id,
     oldString: a.oldString,
     newString: a.newString,
@@ -244,7 +311,12 @@ export const amendmentReader: InboxReader = {
     row: async (_row, id, base, ctx) => {
       const a = await getAmendment(id);
       const product = a ? ctx.productOf.get(a.productId) : undefined;
-      if (!a || !product) return null;
+      // One still waiting left its own row only to stand in a set's (AFK-13045): that row is its record.
+      if (!a || !product || a.outcome === null) return null;
+      // A set answered at once is one row (AFK-13045), named by its subject and counted in its chip.
+      const set = [a, ...(await amendmentsByIds(a.answeredWith).then((m) => a.answeredWith.flatMap((other) => (m.has(other) ? [m.get(other)!] : []))))];
+      // Its oldest member's row stands for it, so a member once listed alone adds no second row.
+      if (set.some((m) => m.createdAt < a.createdAt)) return null;
       const trust = (await todosByIds([a.trustTodoId])).get(a.trustTodoId);
       return {
         ...base,
@@ -253,11 +325,24 @@ export const amendmentReader: InboxReader = {
         title: trust?.title ?? amendmentSubject(a, product.managed),
         product: { id: product.id, name: product.name },
         client: null,
-        from: roleFrom(product.name, a.document),
-        subject: amendmentSubject(a, product.managed),
+        from: set.length > 1 ? setFrom(product.name, set) : roleFrom(product.name, a.document),
+        subject: setSubject(set, product.managed),
         snippet: trust?.title ?? "",
-        settled: amendmentSettled(a.outcome, a.answeredAt, a.answeredBy, signedDocTitle(a.document, product.managed !== false) ?? undefined),
+        count: set.length,
+        settled: set.length > 1 ? setSettled(set, product.managed !== false) : amendmentSettled(a.outcome, a.answeredAt, a.answeredBy, signedDocTitle(a.document, product.managed !== false) ?? undefined),
       };
     },
   },
 };
+
+/**
+ * How a set was settled (AFK-13045): as one amendment's line, but a refusal
+ * reads "Neither written", or "None written" past two, naming the document
+ * of the member that moved, whose note is its own reason.
+ */
+function setSettled(set: readonly PolicyAmendment[], managed: boolean): InboxSettled {
+  const a = set[0];
+  if (a.outcome !== "refused") return amendmentSettled(a.outcome, a.answeredAt, a.answeredBy);
+  const moved = set.find((m) => !m.note?.startsWith(SET_REFUSED)) ?? a;
+  return { how: set.length === 2 ? "Neither written" : "None written", at: a.answeredAt, then: `: the ${signedDocTitle(moved.document, managed)} had moved since they were drafted` };
+}

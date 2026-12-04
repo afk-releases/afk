@@ -96,10 +96,13 @@ const get = async (productId: string, amendmentId: string) =>
 
 describe("GET /api/products/[id]/amendments/[amendmentId] (AFK-2116)", () => {
   it("answers the edit and its trust todo's why, and no entry writes (AFK-1010)", async () => {
-    const { product, amendment } = await board();
+    const { product, trust, amendment } = await board();
     const res = await get(product.id, amendment.id);
     expect(res.status).toBe(200);
     expect((await res.json()) as AmendmentDetail).toEqual({
+      // Its trust todo, and that it names no earlier decision (AFK-13045).
+      trust: { ref: trust.ref, title: "Read events on stg" },
+      decision: null,
       id: amendment.id,
       document: "ops_manager",
       oldString: "kubectl logs and get.",
@@ -322,12 +325,54 @@ describe("POST /api/products/[id]/amendments/[amendmentId] replies inside the do
   });
 });
 
-function answer(productId: string, amendmentId: string, who: string | null, outcome = "accepted", note?: string) {
+/* AFK-13045: amendments named together are answered once, held to the ids the pane showed. */
+describe("answering a set of amendments", () => {
+  async function set() {
+    const { product, trust, amendment } = await board();
+    const standard = await createDoc({ productId: product.id, roleJob: "security_lead" }, SECURITY_STANDARD_TITLE, "## The fence\n\nSessions read stg's logs.\n");
+    await setDocAccepted(standard.id, true);
+    const security = await createSession("product", product.id, "Security", "security_lead");
+    const other = await createTodo(product.id, "Fence stg's events", BY_HUMAN);
+    const fenced = await draftAmendment({
+      productId: product.id,
+      trustTodoId: other.id,
+      sessionId: security.id,
+      oldString: "read stg's logs.",
+      newString: "read stg's logs and events.",
+      replaceAll: false,
+      document: "security_lead",
+      with: [trust.id],
+    });
+    return { product, amendment, fenced, standard };
+  }
+
+  it("refuses an answer to fewer amendments than the set holds, recording nothing", async () => {
+    const { product, amendment, fenced } = await set();
+    const res = await answer(product.id, amendment.id, "loopback");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "the amendments answered together have changed since this was opened: open it again" });
+    expect((await getAmendment(fenced.id))!.outcome).toBeNull();
+    expect((await listDecisions({ productId: product.id })).filter((d) => d.gate?.startsWith("amendment:"))).toEqual([]);
+  });
+
+  it("writes every member on one Accept, and tells each document's role", async () => {
+    const { product, amendment, fenced, standard } = await set();
+    const res = await answer(product.id, amendment.id, "loopback", "accepted", undefined, [fenced.id, amendment.id]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { amendment: { id: string; outcome: string }; amendments: { id: string; outcome: string }[] };
+    expect(body.amendment).toMatchObject({ id: amendment.id, outcome: "accepted" });
+    expect(body.amendments.map((a) => a.outcome)).toEqual(["accepted", "accepted"]);
+    expect((await getDoc(standard.id))!.content).toBe("## The fence\n\nSessions read stg's logs and events.\n");
+    await vi.waitFor(() => expect(told.map((t) => t.whose).sort()).toEqual(["ops_manager", "security_lead"]));
+  });
+});
+
+function answer(productId: string, amendmentId: string, who: string | null, outcome = "accepted", note?: string, set?: string[]) {
   return POST(
     new Request(`http://x/api/products/${productId}/amendments/${amendmentId}`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(who ? { [PERSON_HEADER]: who } : {}) },
-      body: JSON.stringify({ outcome, ...(note ? { note } : {}) }),
+      body: JSON.stringify({ outcome, ...(note ? { note } : {}), ...(set ? { set } : {}) }),
     }),
     { params: Promise.resolve({ id: productId, amendmentId }) },
   );

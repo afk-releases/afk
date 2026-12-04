@@ -7,7 +7,7 @@ import { FirstDraftBody, RewriteBody, RewriteSettled } from "./FirstDraftBody";
 import { AgreementTerms } from "./AgreementCard";
 import { TextDiff } from "./TextDiff";
 import { NoticePane } from "./NoticePane";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns/format";
@@ -43,8 +43,10 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { beingSetUp, newestFirstItems, type ByEyeItem, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type AmendmentDetail, type LeanInboxItem, type InboxSettled, type ParkedWhy, type ParkedAhead, type ParkedError } from "@/lib/domain/activity";
-import { type AmendedDocument } from "@/lib/domain/amendments";
+import { beingSetUp, newestFirstItems, type ByEyeItem, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type AmendmentDecisionView, type AmendmentDetail, type LeanInboxItem, type InboxSettled, type ParkedWhy, type ParkedAhead, type ParkedError } from "@/lib/domain/activity";
+import { NEW_DECISION, type AmendedDocument } from "@/lib/domain/amendments";
+import { SIGNED_ROLE_DOCS, WORKING_AGREEMENT_TITLE } from "@/lib/domain/sessions";
+import { andList } from "@/lib/pace-words";
 import { accountAnchor, credentialNoun, refuserOf } from "@/lib/domain/clients";
 import { credentialName } from "@/lib/account-stop";
 import { ROLE_OR_GROUP_LABEL, type InboxKind } from "@/lib/domain/delivery-chains";
@@ -762,8 +764,12 @@ function Chips({ item }: { item: LeanInboxItem }) {
         </span>
       )}
       {item.count > 1 && (
-        <span className="shrink-0 rounded-full bg-primary-soft px-[7px] py-px text-[11px] text-primary">{item.count} questions</span>
+        <span className="shrink-0 rounded-full bg-primary-soft px-[7px] py-px text-[11px] text-primary">
+          {item.count} {item.kind === "amendment" ? "amendments" : "questions"}
+        </span>
       )}
+      {/* An amendment that names no earlier decision (AFK-13045), on an opaque ground a selected row's tint can't wash out. */}
+      {item.amendment?.newDecision && <NewDecisionChip />}
       {item.unblocks.length > 0 && (
         <span className="shrink-0 rounded-full bg-card px-[7px] py-px text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
           unblocks {item.unblocks.length}
@@ -782,6 +788,11 @@ function Chips({ item }: { item: LeanInboxItem }) {
       )}
     </>
   );
+}
+
+/** The New decision chip (AFK-13045): on a row and in a pane's head, beside the subject. */
+function NewDecisionChip() {
+  return <span className="shrink-0 rounded-full bg-warning-badge px-[7px] py-px text-[11px] font-medium text-warning">{NEW_DECISION}</span>;
 }
 
 /**
@@ -831,7 +842,7 @@ function Row({ item, selected, onOpen }: { item: LeanInboxItem; selected: boolea
         href={href}
         onOpen={onOpen}
         aria-current={selected ? "true" : undefined}
-        name={`${fromLine(item)}: ${item.subject}${item.unread ? ", unread" : ""}`}
+        name={`${fromLine(item)}: ${item.subject}${item.amendment?.newDecision ? ", a new decision" : ""}${item.unread ? ", unread" : ""}`}
       />
       <span className="pointer-events-none flex w-full min-w-0">
         {/* Desktop, in a list at least 25rem wide: two lines. */}
@@ -1100,7 +1111,7 @@ function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; 
           <article className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 pt-3 pb-4">
             <PaneHead item={item} />
             {!left && item.amendment && <AmendmentBody item={item} onActed={onActed} />}
-            {!left && item.amendment && <ApprovalLines gateKey={`amendment:${item.amendment.id}`} verb="acceptance" />}
+            {!left && item.amendment && (item.amendment.set ?? [item.amendment]).map((m) => <ApprovalLines key={m.id} gateKey={`amendment:${m.id}`} verb="acceptance" />)}
             {!left && item.held && <HeldBody item={item} onActed={onActed} />}
             {!left && item.guardrail && <RoleOffBody item={item} onActed={onActed} />}
             {!left && item.stuck && <StuckBody item={item} onActed={onActed} />}
@@ -1709,6 +1720,7 @@ function PaneHead({ item }: { item: LeanInboxItem }) {
             the chip doesn't repeat it (AFK-1836). */}
         {item.ref && <RefChip refId={item.ref} icon={item.kind !== "ask" && item.kind !== "amendment"} />}
         <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">{chip}</span>
+        {item.amendment?.newDecision && <NewDecisionChip />}
         {item.why && !item.settled && <WhyChip why={item.why} />}
       </div>
       <h2 className="text-[15px] font-medium leading-snug"><RefText text={item.question?.question ?? item.title} /></h2>
@@ -1735,6 +1747,8 @@ function byline(item: LeanInboxItem): string {
     return item.question.forwardedBy && !placedCommand(item.question) ? `${by} · ${item.question.forwardedBy} passed it on` : by;
   }
   // A first draft is drawn or drafted by its role (AFK-3547); a change is brought.
+  // A set is brought by each role that filed a member, once each (AFK-13045).
+  if (item.amendment?.set) return `brought by ${andList([...new Set(item.amendment.set.map((m) => `the ${AMENDMENT_ROLE[m.document]}`))])} · ${when}`;
   if (item.amendment) return `${item.amendment.creates ? (item.amendment.document === "architect" ? "drawn" : "drafted") : "brought"} by the ${AMENDMENT_ROLE[item.amendment.document]} · ${when}`;
   if (item.stuck) {
     if (item.stuck.why === "parked") {
@@ -1817,6 +1831,7 @@ export function AmendmentRead({
   onActed,
   why = true,
   settled,
+  onPage = false,
 }: {
   product: { id: string; name: string };
   amendmentId: string;
@@ -1824,12 +1839,124 @@ export function AmendmentRead({
   why?: boolean;
   /** How it settled, where it no longer waits for an answer: no Accept is drawn. */
   settled?: string;
+  /** Drawn on its trust todo's page (AFK-13045), which names the rest of its set first. */
+  onPage?: boolean;
 }) {
   const { data, failure } = useDetail<AmendmentDetail>(
     `/api/products/${encodeURIComponent(product.id)}/amendments/${encodeURIComponent(amendmentId)}`,
   );
   if (data?.id !== amendmentId) return <Loading failure={failure} name="This amendment" className="border-t border-border pt-3 text-sm text-muted-foreground" />;
-  return <AmendmentLoaded item={{ product }} a={data} onActed={onActed} why={why} settled={settled} />;
+  const others = (data.members ?? []).filter((m) => m.id !== data.id && m.trust);
+  return (
+    <>
+      {/* A trust todo's page names the rest of its set (AFK-13045), true whether it waits or not. */}
+      {onPage && others.length > 0 && (
+        <p className="text-sm">
+          Together with{" "}
+          {others.map((m, i) => (
+            <Fragment key={m.id}>
+              {i > 0 && (i === others.length - 1 ? " and " : ", ")}
+              <RefChip refId={m.trust!.ref} />
+            </Fragment>
+          ))}
+        </p>
+      )}
+      {/* The decision leads the body (AFK-13045); a settled one is drawn only where it named one. */}
+      {data.decision !== undefined && (settled === undefined || data.decision) && <DecisionLead decision={data.decision} />}
+      {data.members ? (
+        <AmendmentSetLoaded item={{ product }} a={data} onActed={onActed} why={why} settled={settled} />
+      ) : (
+        <AmendmentLoaded item={{ product }} a={data} onActed={onActed} why={why} settled={settled} />
+      )}
+    </>
+  );
+}
+
+/**
+ * The earlier decision an amendment carries (AFK-13045), under The
+ * decision: the plan by its title, or a person's answer, each a link ending
+ * in an arrow; or, where none is named, that Accept is the decision.
+ */
+function DecisionLead({ decision }: { decision: AmendmentDecisionView | null }) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-border pt-3">
+      <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">The decision</h3>
+      {decision === null ? (
+        <p className="text-sm">No plan or answer decided this before, so Accept is the decision.</p>
+      ) : decision.href ? (
+        <Link href={decision.href} className="text-sm text-primary underline-offset-2 hover:underline">
+          {decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`} →
+        </Link>
+      ) : (
+        <p className="text-sm">{decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`}</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Amendments answered together (AFK-13045): each member under its
+ * document's name, its ref and its own trust title, drawn as its own pane
+ * would draw it but for the answers, then the set's line and one set of
+ * answers, held to these members.
+ */
+function AmendmentSetLoaded({
+  item,
+  a,
+  onActed,
+  why,
+  settled,
+}: {
+  item: Pick<LeanInboxItem, "product">;
+  a: AmendmentDetail;
+  onActed: () => void;
+  why: boolean;
+  settled?: string;
+}) {
+  const members = a.members!;
+  const n = members.length;
+  return (
+    <>
+      {members.map((m) => (
+        <section key={m.id} aria-label={`${documentTitle(m)}, ${m.trust?.ref ?? "a change"}`} className="flex flex-col gap-3 border-t border-border pt-3">
+          <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium">
+            <span>{documentTitle(m)}</span>
+            {m.trust && <RefChip refId={m.trust.ref} />}
+            {m.trust && <span className="font-normal text-muted-foreground">{m.trust.title}</span>}
+          </h3>
+          {m.rewrite && settled === undefined ? (
+            <RewriteBody item={item} a={m} onActed={onActed} why={why || m.id !== a.id} answers={false} />
+          ) : (
+            <AmendmentLoaded item={item} a={m} onActed={onActed} why={why || m.id !== a.id} settled={settled} answers={false} />
+          )}
+        </section>
+      ))}
+      {settled !== undefined ? (
+        <p className="text-xs text-muted-foreground">{settled}. It no longer waits for an answer.</p>
+      ) : (
+        <div className="flex flex-col gap-3 border-t border-border pt-3">
+          <p className="text-xs leading-normal text-muted-foreground">
+            {n === 2
+              ? "Accept writes both changes, or neither if a document has moved since they were drafted. Decline and Change it… answer both."
+              : `Accept writes all ${n} changes, or none if a document has moved since they were drafted. Decline and Change it… answer all ${n}.`}
+          </p>
+          <AmendmentAnswers
+            productId={item.product!.id}
+            productName={item.product?.name}
+            amendmentId={a.id}
+            document={a.document}
+            set={members.map((m) => m.id)}
+            onActed={onActed}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A member's document by name: its Working agreement on an unmanaged product (AFK-2654). */
+function documentTitle(a: AmendmentDetail): string {
+  return a.agreement ? WORKING_AGREEMENT_TITLE : (SIGNED_ROLE_DOCS[a.document] ?? "Document");
 }
 
 /**
@@ -1926,12 +2053,15 @@ function AmendmentLoaded({
   onActed,
   why = true,
   settled,
+  answers = true,
 }: {
   item: Pick<LeanInboxItem, "product">;
   a: AmendmentDetail;
   onActed: () => void;
   why?: boolean;
   settled?: string;
+  /** Its own answers and settled line, left to its set where it is answered with others (AFK-13045). */
+  answers?: boolean;
 }) {
   // A first draft is its own pane (AFK-3547): the whole text, or an Architecture's views small.
   if (a.creates && settled === undefined) return <FirstDraftBody item={item} a={a} onActed={onActed} />;
@@ -2020,7 +2150,7 @@ function AmendmentLoaded({
           <Markdown>{a.why}</Markdown>
         </div>
       )}
-      {settled !== undefined ? (
+      {!answers ? null : settled !== undefined ? (
         <p className="text-xs text-muted-foreground">{settled}. It no longer waits for an answer.</p>
       ) : (
         <AmendmentAnswers

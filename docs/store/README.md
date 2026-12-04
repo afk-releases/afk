@@ -351,7 +351,7 @@ installation, are left out.
 - [Settings, which are not entities](architecture/entities/settings-which-are-not-entities.md)
 - [Stills: a todo's screenshot, taken before it lands and accepted in the Inbox](architecture/entities/stills-a-todos-screenshot-taken-before-it-lands-and-accepted-in-the-inbox.md)
 - [The fields on a todo, part 2: incident and milestone marks, needs and history](architecture/entities/the-fields-on-a-todo-part-2-incident-and-milestone-marks-needs-and-history.md)
-- [The fields on a todo: filing place, marks, rest, day, waits, ice, order and needs](architecture/entities/the-fields-on-a-todo-filing-place-marks-rest-day-waits-ice-order-and-needs.md)
+- [The fields on a todo: filing place, the mark, rest, day, waits, ice, account and order](architecture/entities/the-fields-on-a-todo-filing-place-the-mark-rest-day-waits-ice-account-and-order.md)
 - [The four nouns, and what hangs off them](architecture/entities/the-four-nouns-and-what-hangs-off-them.md)
 - [The spend ledger and limit readings](architecture/entities/the-spend-ledger-and-limit-readings.md)
 - [What is deliberately absent from the entity model](architecture/entities/what-is-deliberately-absent-from-the-entity-model.md)

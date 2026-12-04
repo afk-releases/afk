@@ -2,7 +2,7 @@
 
 # The fields on a todo, part 2: incident and milestone marks, needs and history
 
-Part 2 of [The fields on a todo](the-fields-on-a-todo-filing-place-marks-rest-day-waits-ice-order-and-needs.md), which holds a todo's filing
+Part 2 of [The fields on a todo](the-fields-on-a-todo-filing-place-the-mark-rest-day-waits-ice-account-and-order.md), which holds a todo's filing
 place, the one mark, the rest, the day, what a todo waits on, the ice, the
 account it runs on and where it sits in the product's order. This part holds the
 incident and milestone marks, the needs between todos and a todo's history.
@@ -51,7 +51,7 @@ a person's stop as `stopped` (at, by) and a failed start's backoff as
 `milestone_at` is a nullable timestamp, when the todo was marked (AFK-2676,
 AFK-3599). Set, the todo is a **milestone**: a todo for a final act, whose
 needs are what must close first. Like the incident mark above and the marks
-in [part 1](the-fields-on-a-todo-filing-place-marks-rest-day-waits-ice-order-and-needs.md), it is not a status.
+in [part 1](the-fields-on-a-todo-filing-place-the-mark-rest-day-waits-ice-account-and-order.md), it is not a status.
 Every read of the mark reads it (`isMilestone` in `order.ts`, the list row's
 `milestoneAt`). Until AFK-3599 the mark was `milestone_position`, a nullable
 real. Since AFK-3599's second landing nothing reads or writes it: the answer
@@ -205,7 +205,7 @@ what that todo's product reaches. Where that filer can't be woken
 Delivery lead judges the loop itself, so it is cut by that product's reach
 alone (AFK-2330).
 
-Like the mark and the day in [part 1](the-fields-on-a-todo-filing-place-marks-rest-day-waits-ice-order-and-needs.md), it is not a status. Nothing
+Like the mark and the day in [part 1](the-fields-on-a-todo-filing-place-the-mark-rest-day-waits-ice-account-and-order.md), it is not a status. Nothing
 is stored on
 either todo, and whether a need is **met** is read off the todo it names at
 every read — `isMet` in `src/lib/needs.ts` — and only `done` meets it. A need

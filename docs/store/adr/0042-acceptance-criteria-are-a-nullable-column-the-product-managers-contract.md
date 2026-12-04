@@ -18,7 +18,7 @@ Part of reshaping the product manager (AFK-372): once it readies its own backlog
 
 **Written only through `set_acceptance`, gated exactly as `ready_todo` is** (`place_epic` since AFK-1190) (`job === "product_manager"` and the product's `rolesOn`; and since AFK-3634 a product exploration's while the product manager is off, below) — `src/lib/tools/product-manager.ts`. It reaches only its own product's todos and epics, takes either by ref or id, and clears on empty text. No human-facing write path exists or is planned: a human can still ready a todo with none, and the Do that picks it up grills as it always has ([ADR 0029](0029-a-ready-mark-on-todos-queues-them-for-the-sweep.md)). afk itself also writes the criteria of the fix todos it files, outside the tool: the journey recorder's since AFK-7101 and the still taker's since AFK-5043, and, from the `hub` delivery that carried AFK-5443's change at 22:24 UTC on 26 Nov 2026, the stills sweep's on an older open fix todo of a failed still that has none.
 
-**Not a status.** Like every other mark on a todo (see the [Entity model](../architecture/entities/the-fields-on-a-todo-filing-place-marks-rest-day-waits-ice-order-and-needs.md)), it gates nothing: it does not hold back Ready, Start or closing, and a todo carrying none behaves exactly as it did before this column existed.
+**Not a status.** Like every other mark on a todo (see the [Entity model](../architecture/entities/the-fields-on-a-todo-filing-place-the-mark-rest-day-waits-ice-account-and-order.md)), it gates nothing: it does not hold back Ready, Start or closing, and a todo carrying none behaves exactly as it did before this column existed.
 
 ## What it touches
 

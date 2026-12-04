@@ -86,7 +86,7 @@ The ops manager files both with `file_ask` (on any product with an ops
 manager) and `file_trust` (on every product too, since AFK-687), which add
 the need edge from each work todo in the same transaction (`fileHold` in
 `store/needs.ts`). So the work is held by
-the ordinary needs rule ([The needs between todos](the-fields-on-a-todo-filing-place-marks-rest-day-waits-ice-order-and-needs.md)), and the ready sweep starts it when the hold
+the ordinary needs rule ([The needs between todos](the-fields-on-a-todo-part-2-incident-and-milestone-marks-needs-and-history.md)), and the ready sweep starts it when the hold
 closes done. A hold itself is never Do work: `startable` is false, Start
 refuses it with a 409 whatever `despiteNeeds` says, it is in no Roadmap
 row and never in an order, and Place's closure stops at it, counting it

@@ -18,6 +18,7 @@
     "src/lib/**/*.test.ts",
     "src/lib/**/*.test.tsx",
     "src/lib/**/*.test.mts",
+    "src/lib/**/*.guard.ts",
     "src/lib/session-manager-testing.ts",
     "src/lib/action-budgets/**/*.ts"
   ]

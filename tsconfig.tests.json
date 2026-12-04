@@ -16,6 +16,7 @@
     "**/*.test.ts",
     "**/*.test.tsx",
     "**/*.test.mts",
+    "**/*.guard.ts",
     "e2e/**/*.spec.ts",
     "src/lib/session-manager-testing.ts",
     "src/lib/action-budgets/**/*.ts"
@@ -27,6 +28,7 @@
     "src/lib/*.test.ts",
     "src/lib/*.test.tsx",
     "src/lib/*.test.mts",
+    "src/lib/*.guard.ts",
     "src/lib/mac-service/forwards.test.ts",
     "src/lib/mac-service/mac-refusal-words.test.ts",
     "src/lib/check-place/mac-record.test.ts",

@@ -2,7 +2,7 @@
  * Screen copy as afk's count of "its" reads it (AFK-7188's plan, Decided 6
  * and 8): the files that hold it, the files left alone, and the strings in
  * each file. `scripts/possessive-count.mts --strings` takes its figures from
- * here (AFK-7215), and `screen-its.test.ts` holds each file's "its" to
+ * here (AFK-7215), and `screen-its.guard.ts` holds each file's "its" to
  * `screen-its.json` (AFK-12321), so the figures and the guard read one text.
  */
 import ts from "typescript";
@@ -52,9 +52,9 @@ export const APPLIES_SINCE = [
 /** The files the guard reads beside `SCREEN_COPY`'s paths. */
 export const BESIDE_PATHS = [...REWORDED_OUTSIDE, ...APPLIES_SINCE];
 
-/** A non-test `.ts` or `.tsx` file under `SCREEN_COPY`'s paths. */
+/** A `.ts` or `.tsx` file under `SCREEN_COPY`'s paths, but a test or a guard's (`.guard.ts`). */
 export const inScreenPaths = (path: string) =>
-  /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path) && !path.endsWith(".d.ts") && SCREEN_COPY.some((r) => r.test(path));
+  /\.tsx?$/.test(path) && !/\.(test|guard)\.tsx?$/.test(path) && !path.endsWith(".d.ts") && SCREEN_COPY.some((r) => r.test(path));
 
 /** What the rewording leaves alone (Decided 8): guardrail files, as `.afk/guardrails.yaml`'s patterns decide them, and the roles' briefings. */
 export const LEFT_ALONE = (path: string, guarded: string[]) =>
@@ -85,8 +85,7 @@ function notCopy(node: ts.Node): boolean {
 }
 
 /** Each string in one file, with the lines it spans. */
-export function fileStrings(path: string, text: string): FileString[] {
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+export function fileStrings(path: string, text: string, source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)): FileString[] {
   const out: FileString[] = [];
   const lineOf = (pos: number) => source.getLineAndCharacterOfPosition(pos).line + 1;
   const visit = (node: ts.Node) => {

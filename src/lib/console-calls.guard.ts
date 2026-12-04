@@ -2,6 +2,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { onTree, walkTree } from "./tree-walk.guard";
+
+// A plain copy of the compiler's exports, as module-state.test.ts reads them: through the module runner's import, each `ts.isX` a walk calls costs about four times as much.
+const TS: typeof ts = { ...ts };
 
 /**
  * No server code calls `console` but the logger (AFK-2224).
@@ -43,32 +47,35 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 /** Whether a file is held: server code, not a test, a page or the logger. */
 function held(rel: string, text: string): boolean {
   if (rel === LOGGER || rel in KEPT) return false;
-  if (/\.(test|fixture)\.|(^|\/)test-[^/]+$|(^|\/)test-setup/.test(rel)) return false;
+  if (/\.(test|fixture|guard)\.|(^|\/)test-[^/]+$|(^|\/)test-setup/.test(rel)) return false;
   if (rel.startsWith("src/components/") || /^src\/app\/.*\/(page|layout|not-found|error|loading)\.tsx$/.test(rel)) return false;
   return !/^\s*["']use client["']/.test(text);
 }
 
 /** Every reference to `console` in a file's code, by line: a call, or the function handed on. */
-export function consoleUses(file: string, text: string): number[] {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+export function consoleUses(file: string, text: string, sf = TS.createSourceFile(file, text, TS.ScriptTarget.Latest, true)): number[] {
   const lines: number[] = [];
   const visit = (n: ts.Node) => {
-    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "console")
+    if (TS.isPropertyAccessExpression(n) && TS.isIdentifier(n.expression) && n.expression.text === "console")
       lines.push(sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1);
-    ts.forEachChild(n, visit);
+    TS.forEachChild(n, visit);
   };
   visit(sf);
   return lines;
 }
 
+const offenders: string[] = [];
+onTree({
+  files: () => SCANNED.flatMap((dir) => sourceFiles(path.join(ROOT, dir))),
+  read: (file, text, source) => {
+    const rel = path.relative(ROOT, file);
+    if (held(rel, text)) offenders.push(...consoleUses(file, text, source()).map((line) => `${rel}:${line}`));
+  },
+});
+
 describe("console calls (AFK-2224)", () => {
   it("are left in no server code but the logger", () => {
-    const offenders = SCANNED.flatMap((dir) => sourceFiles(path.join(ROOT, dir))).flatMap((file) => {
-      const rel = path.relative(ROOT, file);
-      const text = readFileSync(file, "utf8");
-      if (!held(rel, text)) return [];
-      return consoleUses(file, text).map((line) => `${rel}:${line}`);
-    });
+    walkTree();
     expect(offenders, "write with log.info / log.warn / log.error from src/lib/log.ts").toEqual([]);
   });
 

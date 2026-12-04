@@ -68,7 +68,7 @@ const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
 function treeFiles(): { path: string; text: string }[] {
   return ["src", "runner", "cell-agent", "shell-agent", "mac-agent", "scripts"]
     .flatMap((dir) => (readdirSync(path.join(ROOT, dir), { recursive: true }) as string[]).map((f) => `${dir}/${f}`))
-    .filter((f) => /\.(ts|tsx|mts|mjs|js)$/.test(f) && !/\.test\.|node_modules\/|^src\/lib\/guardrails\//.test(f) && statSync(path.join(ROOT, f)).isFile())
+    .filter((f) => /\.(ts|tsx|mts|mjs|js)$/.test(f) && !/\.(test|guard)\.|node_modules\/|^src\/lib\/guardrails\//.test(f) && statSync(path.join(ROOT, f)).isFile())
     .map((f) => ({ path: f, text: read(f) }));
 }
 

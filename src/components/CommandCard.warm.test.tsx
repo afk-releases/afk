@@ -164,7 +164,7 @@ describe("a command card warms its terminal (AFK-4625)", () => {
       for (const e of readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
         if (e.isDirectory()) walk(p);
-        else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
+        else if (/\.tsx?$/.test(e.name) && !/\.(test|guard)\.tsx?$/.test(e.name)) {
           const text = readFileSync(p, "utf8");
           if (/from "@\/lib\/cloud-warm"|from "\.\/CommandCard"/.test(text)) users.push(path.relative(dir, p));
         }

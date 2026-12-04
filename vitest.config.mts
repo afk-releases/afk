@@ -38,13 +38,10 @@ const MAC_TESTS = ["mac-agent/**/*.test.ts", "src/lib/mac-service/forwards.test.
 // listed path, src/lib/guardrails/vitest.config.mts, which the `guardrails`
 // check runs whole (AFK-9262), and `app` leaves out its GUARDRAIL_GUARDS.
 const GUARD_TESTS = [
-  "src/lib/store/async-surface.test.ts",
   "src/lib/client-imports.test.ts",
   "src/lib/history/grants.test.ts",
   "src/lib/store/connection.test.ts",
   "src/lib/agent-prose.test.ts",
-  // "its" in each screen file holds to the count screen-its.json gives the file (AFK-12321).
-  "src/lib/screen-its.test.ts",
   "src/lib/seed-tier.test.ts",
   "src/components/a11y-coverage.test.ts",
   "src/components/write-imports.test.ts",
@@ -60,7 +57,10 @@ const GUARD_TESTS = [
   "src/lib/import-structure.test.ts",
   // The layer check on fixture graphs.
   "src/lib/import-layers.test.ts",
-  "src/lib/thread-hold.test.ts",
+  // Six guards that read every file's syntax, in one walk that parses each file once
+  // between them (AFK-12880): computed-loads, console-calls, dates-locale, screen-its,
+  // async-surface and thread-hold, each in its own .guard.ts.
+  "src/lib/tree-guards.test.ts",
   // No server code names a repo's main but its decider, main-ref.ts (AFK-2617).
   "src/lib/main-ref-sites.test.ts",
   // No server module keeps state once per bundle unlisted, or a globalThis key no test loads twice (AFK-3100).
@@ -71,10 +71,6 @@ const GUARD_TESTS = [
   "src/lib/statement-budget.test.ts",
   "src/lib/statement-budget-products.test.ts",
   "src/lib/date-fns-imports.test.ts",
-  // No date afk draws is worded by the browser's locale (AFK-1991).
-  "src/lib/dates-locale.test.ts",
-  // No server code calls `console` but the logger (AFK-2224).
-  "src/lib/console-calls.test.ts",
   "src/lib/store/contractions.test.ts",
   "src/lib/board-headers.test.ts",
   // A by-list dockerignore admits every file its image copies (AFK-4057).
@@ -91,8 +87,6 @@ const GUARD_TESTS = [
   "src/lib/mac-tsconfig.test.ts",
   // No script under pipefail pipes into a reader that stops before its input ends (AFK-4661).
   "src/lib/pipefail-readers.test.ts",
-  // Every computed import or file worker an app test reaches is in the suite's selection edges (AFK-11886).
-  "src/lib/computed-loads.test.ts",
 ];
 
 // The generated copies' guards (AFK-2564): the eval suite's byte check and

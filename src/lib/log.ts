@@ -6,7 +6,7 @@ import { requestNote } from "./request-note.ts";
 /**
  * afk's server log (AFK-2224): every line the server writes, through
  * `log.info`, `log.warn` and `log.error`, each naming the module it comes
- * from. No server code calls `console` but this (`console-calls.test.ts`).
+ * from. No server code calls `console` but this (`console-calls.guard.ts`).
  *
  * - **JSON where a cluster reads it.** With `AFK_LOG_FORMAT=json`, which the
  *   hub and cell charts set, each line is one JSON object: `time`, `level`,

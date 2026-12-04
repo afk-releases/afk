@@ -23,7 +23,7 @@ export type ReadMap = { reads: Record<string, string[]>; untraced: Record<string
  * each file's own, `setup`, a module's that the test setup loads for it, and
  * `modules`, what a module loads by a computed import or as a worker
  * thread's script (AFK-11886), kept by hand and held by
- * `src/lib/computed-loads.test.ts`.
+ * `src/lib/computed-loads.guard.ts`.
  */
 export type Edges = { tests: Record<string, string[]>; setup: Record<string, string[]>; modules?: Record<string, string[]> };
 

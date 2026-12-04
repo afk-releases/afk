@@ -1,9 +1,13 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { openStore } from "./index";
-import { TEST_DB } from "./test-store";
+import { openStore } from "./store/index";
+import { TEST_DB } from "./store/test-store";
+import { onTree, walkTree } from "./tree-walk.guard";
+
+// A plain copy of the compiler's exports, as module-state.test.ts reads them: through the module runner's import, each `ts.isX` a walk calls costs about four times as much.
+const TS: typeof ts = { ...ts };
 
 /**
  * Nothing calls the store synchronously (AFK-655, P9 of AFK-634's plan).
@@ -21,7 +25,7 @@ import { TEST_DB } from "./test-store";
  * call one another's synchronous internals, which are not the surface.
  */
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(__dirname, "../..");
 const SCANNED = ["src", "scripts", "runner"];
 const STORE_DIR = path.join(ROOT, "src/lib/store") + path.sep;
 
@@ -48,10 +52,10 @@ function asyncNames(): Set<string> {
 function storeImports(source: ts.SourceFile): Set<string> {
   const names = new Set<string>();
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (!TS.isImportDeclaration(statement) || !TS.isStringLiteral(statement.moduleSpecifier)) continue;
     if (!/(^|\/)store(\/.+)?$/.test(statement.moduleSpecifier.text)) continue;
     const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamedImports(bindings)) {
+    if (bindings && TS.isNamedImports(bindings)) {
       for (const element of bindings.elements) names.add(element.name.text);
     }
   }
@@ -66,9 +70,9 @@ function storeImports(source: ts.SourceFile): Set<string> {
  */
 function calleeName(call: ts.CallExpression, imported: Set<string>): string | undefined {
   let callee: ts.Expression = call.expression;
-  while (ts.isNonNullExpression(callee) || ts.isParenthesizedExpression(callee)) callee = callee.expression;
-  if (ts.isIdentifier(callee)) return imported.has(callee.text) ? callee.text : undefined;
-  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  while (TS.isNonNullExpression(callee) || TS.isParenthesizedExpression(callee)) callee = callee.expression;
+  if (TS.isIdentifier(callee)) return imported.has(callee.text) ? callee.text : undefined;
+  if (TS.isPropertyAccessExpression(callee)) return callee.name.text;
   return undefined;
 }
 
@@ -76,47 +80,50 @@ function consumed(call: ts.CallExpression): boolean {
   let node: ts.Node = call;
   // A branch of a conditional is consumed where the conditional is.
   while (
-    ts.isParenthesizedExpression(node.parent) ||
-    ts.isAsExpression(node.parent) ||
-    (ts.isConditionalExpression(node.parent) && node.parent.condition !== node)
+    TS.isParenthesizedExpression(node.parent) ||
+    TS.isAsExpression(node.parent) ||
+    (TS.isConditionalExpression(node.parent) && node.parent.condition !== node)
   ) {
     node = node.parent;
   }
   const parent = node.parent;
-  if (ts.isAwaitExpression(parent) || ts.isReturnStatement(parent)) return true;
-  if (ts.isArrowFunction(parent) && parent.body === node) return true;
-  if (ts.isPropertyAccessExpression(parent) && /^(then|catch|finally)$/.test(parent.name.text)) return true;
-  const list = ts.isArrayLiteralExpression(parent) ? parent.parent : parent;
+  if (TS.isAwaitExpression(parent) || TS.isReturnStatement(parent)) return true;
+  if (TS.isArrowFunction(parent) && parent.body === node) return true;
+  if (TS.isPropertyAccessExpression(parent) && /^(then|catch|finally)$/.test(parent.name.text)) return true;
+  const list = TS.isArrayLiteralExpression(parent) ? parent.parent : parent;
   return (
-    ts.isCallExpression(list) &&
-    ts.isPropertyAccessExpression(list.expression) &&
+    TS.isCallExpression(list) &&
+    TS.isPropertyAccessExpression(list.expression) &&
     list.expression.expression.getText() === "Promise"
   );
 }
 
-function droppedCalls(names: Set<string>): string[] {
+/** Each call in one file to a store function in `names` whose promise is dropped, as `file:line name`. */
+function droppedCalls(file: string, source: ts.SourceFile, names: Set<string>): string[] {
   const dropped: string[] = [];
-  for (const dir of SCANNED) {
-    for (const file of sourceFiles(path.join(ROOT, dir))) {
-      if (file.startsWith(STORE_DIR)) continue;
-      const text = readFileSync(file, "utf8");
-      const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-      const imported = storeImports(source);
-      const visit = (node: ts.Node) => {
-        if (ts.isCallExpression(node)) {
-          const name = calleeName(node, imported);
-          if (name && names.has(name) && !consumed(node)) {
-            const { line } = source.getLineAndCharacterOfPosition(node.getStart());
-            dropped.push(`${path.relative(ROOT, file)}:${line + 1} ${name}`);
-          }
-        }
-        ts.forEachChild(node, visit);
-      };
-      visit(source);
+  const imported = storeImports(source);
+  const visit = (node: ts.Node) => {
+    if (TS.isCallExpression(node)) {
+      const name = calleeName(node, imported);
+      if (name && names.has(name) && !consumed(node)) {
+        const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+        dropped.push(`${path.relative(ROOT, file)}:${line + 1} ${name}`);
+      }
     }
-  }
+    TS.forEachChild(node, visit);
+  };
+  visit(source);
   return dropped;
 }
+
+// The store's names are read as the walk starts, after the suite's setup.
+let names: Set<string> | undefined;
+const dropped: string[] = [];
+onTree({
+  // This file's own first case calls the store unawaited on purpose, as it did inside src/lib/store.
+  files: () => SCANNED.flatMap((dir) => sourceFiles(path.join(ROOT, dir))).filter((file) => !file.startsWith(STORE_DIR) && file !== __filename),
+  read: (file, _text, source) => dropped.push(...droppedCalls(file, source(), (names ??= asyncNames()))),
+});
 
 describe("the store's asynchronous surface", () => {
   it("hands out functions that return promises", async () => {
@@ -127,6 +134,7 @@ describe("the store's asynchronous surface", () => {
   });
 
   it("is never called without its promise being awaited", () => {
-    expect(droppedCalls(asyncNames())).toEqual([]);
+    walkTree();
+    expect(dropped).toEqual([]);
   });
 });

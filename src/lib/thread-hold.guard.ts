@@ -1,7 +1,11 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { onTree, walkTree } from "./tree-walk.guard";
+
+// A plain copy of the compiler's exports, as module-state.test.ts reads them: through the module runner's import, each `ts.isX` a walk calls costs about four times as much.
+const TS: typeof ts = { ...ts };
 
 /**
  * Nothing in server code deletes or copies a tree on the server's thread, or
@@ -42,18 +46,18 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
     if (name === "node_modules" || name.startsWith(".")) continue;
     const full = path.join(dir, name);
     if (statSync(full).isDirectory()) sourceFiles(full, out);
-    else if (/\.(ts|tsx|mts)$/.test(name) && !name.endsWith(".d.ts") && !/\.test\.(ts|tsx|mts)$/.test(name)) out.push(full);
+    else if (/\.(ts|tsx|mts)$/.test(name) && !name.endsWith(".d.ts") && !/\.(test|guard)\.(ts|tsx|mts)$/.test(name)) out.push(full);
   }
   return out;
 }
 
 const moduleOf = (node: ts.Expression): string | null => {
   let e = node;
-  while (ts.isAwaitExpression(e) || ts.isParenthesizedExpression(e)) e = ts.isAwaitExpression(e) ? e.expression : e.expression;
-  if (ts.isCallExpression(e) && e.expression.kind === ts.SyntaxKind.ImportKeyword && e.arguments[0] && ts.isStringLiteral(e.arguments[0])) {
+  while (TS.isAwaitExpression(e) || TS.isParenthesizedExpression(e)) e = TS.isAwaitExpression(e) ? e.expression : e.expression;
+  if (TS.isCallExpression(e) && e.expression.kind === TS.SyntaxKind.ImportKeyword && e.arguments[0] && TS.isStringLiteral(e.arguments[0])) {
     return FS_MODULES.has(e.arguments[0].text) ? e.arguments[0].text : null;
   }
-  if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === "require" && e.arguments[0] && ts.isStringLiteral(e.arguments[0])) {
+  if (TS.isCallExpression(e) && TS.isIdentifier(e.expression) && e.expression.text === "require" && e.arguments[0] && TS.isStringLiteral(e.arguments[0])) {
     return FS_MODULES.has(e.arguments[0].text) ? e.arguments[0].text : null;
   }
   return null;
@@ -63,12 +67,12 @@ const moduleOf = (node: ts.Expression): string | null => {
 function recursive(call: ts.CallExpression): boolean {
   // rm(path, options, callback) and rm(path, callback): the options are the second argument where it is an object.
   const options = call.arguments[1];
-  if (!options || ts.isArrowFunction(options) || ts.isFunctionExpression(options)) return false;
-  if (!ts.isObjectLiteralExpression(options)) return true;
+  if (!options || TS.isArrowFunction(options) || TS.isFunctionExpression(options)) return false;
+  if (!TS.isObjectLiteralExpression(options)) return true;
   for (const p of options.properties) {
-    if (ts.isSpreadAssignment(p)) return true;
-    if (p.name && ts.isIdentifier(p.name) && p.name.text === "recursive") {
-      if (ts.isPropertyAssignment(p)) return p.initializer.kind !== ts.SyntaxKind.FalseKeyword;
+    if (TS.isSpreadAssignment(p)) return true;
+    if (p.name && TS.isIdentifier(p.name) && p.name.text === "recursive") {
+      if (TS.isPropertyAssignment(p)) return p.initializer.kind !== TS.SyntaxKind.FalseKeyword;
       return true;
     }
   }
@@ -76,27 +80,26 @@ function recursive(call: ts.CallExpression): boolean {
 }
 
 /** Each call in `text` that holds the thread or the pool for a tree, as `line name`. */
-function treeCalls(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+function treeCalls(file: string, text: string, source = TS.createSourceFile(file, text, TS.ScriptTarget.Latest, true)): string[] {
   const named = new Map<string, string>(); // local name → fs function
   const namespaces = new Set<string>(); // a local bound to an fs module, or its `promises`
   const bindPattern = (pattern: ts.ObjectBindingPattern) => {
     for (const el of pattern.elements) {
-      const imported = el.propertyName && ts.isIdentifier(el.propertyName) ? el.propertyName.text : ts.isIdentifier(el.name) ? el.name.text : null;
+      const imported = el.propertyName && TS.isIdentifier(el.propertyName) ? el.propertyName.text : TS.isIdentifier(el.name) ? el.name.text : null;
       if (!imported) continue;
-      if (ts.isIdentifier(el.name)) {
+      if (TS.isIdentifier(el.name)) {
         if (imported === "promises") namespaces.add(el.name.text);
         else named.set(el.name.text, imported);
-      } else if (imported === "promises" && ts.isObjectBindingPattern(el.name)) bindPattern(el.name);
+      } else if (imported === "promises" && TS.isObjectBindingPattern(el.name)) bindPattern(el.name);
     }
   };
   const collect = (node: ts.Node) => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && FS_MODULES.has(node.moduleSpecifier.text) && node.importClause) {
+    if (TS.isImportDeclaration(node) && TS.isStringLiteral(node.moduleSpecifier) && FS_MODULES.has(node.moduleSpecifier.text) && node.importClause) {
       const clause = node.importClause;
       if (clause.name) namespaces.add(clause.name.text);
       const b = clause.namedBindings;
-      if (b && ts.isNamespaceImport(b)) namespaces.add(b.name.text);
-      if (b && ts.isNamedImports(b)) {
+      if (b && TS.isNamespaceImport(b)) namespaces.add(b.name.text);
+      if (b && TS.isNamedImports(b)) {
         for (const el of b.elements) {
           const imported = (el.propertyName ?? el.name).text;
           if (imported === "promises") namespaces.add(el.name.text);
@@ -104,46 +107,52 @@ function treeCalls(file: string, text: string): string[] {
         }
       }
     }
-    if (ts.isVariableDeclaration(node) && node.initializer) {
+    if (TS.isVariableDeclaration(node) && node.initializer) {
       const fromFs = moduleOf(node.initializer);
       const fromNs =
-        ts.isPropertyAccessExpression(node.initializer) &&
+        TS.isPropertyAccessExpression(node.initializer) &&
         node.initializer.name.text === "promises" &&
-        ts.isIdentifier(node.initializer.expression) &&
+        TS.isIdentifier(node.initializer.expression) &&
         namespaces.has(node.initializer.expression.text);
       if (fromFs || fromNs) {
-        if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
-        else if (ts.isObjectBindingPattern(node.name)) bindPattern(node.name);
+        if (TS.isIdentifier(node.name)) namespaces.add(node.name.text);
+        else if (TS.isObjectBindingPattern(node.name)) bindPattern(node.name);
       }
     }
-    ts.forEachChild(node, collect);
+    TS.forEachChild(node, collect);
   };
   collect(source);
 
   const calleeName = (callee: ts.Expression): string | null => {
-    while (ts.isNonNullExpression(callee) || ts.isParenthesizedExpression(callee)) callee = callee.expression;
-    if (ts.isIdentifier(callee)) return named.get(callee.text) ?? null;
-    if (!ts.isPropertyAccessExpression(callee)) return null;
+    while (TS.isNonNullExpression(callee) || TS.isParenthesizedExpression(callee)) callee = callee.expression;
+    if (TS.isIdentifier(callee)) return named.get(callee.text) ?? null;
+    if (!TS.isPropertyAccessExpression(callee)) return null;
     let owner: ts.Expression = callee.expression;
-    if (ts.isPropertyAccessExpression(owner) && owner.name.text === "promises") owner = owner.expression;
-    if (ts.isIdentifier(owner) && namespaces.has(owner.text)) return callee.name.text;
+    if (TS.isPropertyAccessExpression(owner) && owner.name.text === "promises") owner = owner.expression;
+    if (TS.isIdentifier(owner) && namespaces.has(owner.text)) return callee.name.text;
     if (moduleOf(owner)) return callee.name.text;
     return null;
   };
 
   const found: string[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
+    if (TS.isCallExpression(node)) {
       const name = calleeName(node.expression);
       if (name && (COPIES.has(name) || (RECURSIVE_ONLY.has(name) && recursive(node)))) {
         found.push(`${source.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${name}`);
       }
     }
-    ts.forEachChild(node, visit);
+    TS.forEachChild(node, visit);
   };
   visit(source);
   return found;
 }
+
+const held: string[] = [];
+onTree({
+  files: () => SCANNED.flatMap((dir) => sourceFiles(path.join(ROOT, dir))).filter((file) => !ALLOWED.has(path.relative(ROOT, file))),
+  read: (file, text, source) => held.push(...treeCalls(file, text, source()).map((call) => `${path.relative(ROOT, file)}:${call}`)),
+});
 
 describe("nothing holds the server's thread for a tree (rule 2.20)", () => {
   it("finds every way of naming a tree delete or copy", () => {
@@ -175,14 +184,7 @@ describe("nothing holds the server's thread for a tree (rule 2.20)", () => {
   });
 
   it("refuses one in server code, but for the files it allows", () => {
-    const held: string[] = [];
-    for (const dir of SCANNED) {
-      for (const file of sourceFiles(path.join(ROOT, dir))) {
-        const rel = path.relative(ROOT, file);
-        if (ALLOWED.has(rel)) continue;
-        for (const call of treeCalls(file, readFileSync(file, "utf8"))) held.push(`${rel}:${call}`);
-      }
-    }
+    walkTree();
     expect(held, "delete a tree with removeTree (remove-tree.ts), never on the server's thread or libuv's pool").toEqual([]);
   });
 

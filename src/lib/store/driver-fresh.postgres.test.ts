@@ -49,7 +49,7 @@ describe.runIf(realPostgres)("a fresh schema on a real Postgres", () => {
     const { dropFreshSchemas, postgresDriver } = await import("./driver");
     const admin = postgres(at("public"), { max: 1, onnotice: () => {} });
     try {
-      // async-surface.test.ts opens a store it never reads, and its file
+      // async-surface.guard.ts opens a store it never reads, and its file
       // ended with that store's CREATE SCHEMA still to come, after the drop.
       const opening = postgresDriver(at("suite_*"));
       const { dropped } = await dropFreshSchemas();

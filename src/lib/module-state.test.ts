@@ -67,7 +67,7 @@ const READS = new Set([
 ]);
 
 /**
- * Server code, as console-calls.test.ts holds it, without its logger's and
+ * Server code, as console-calls.guard.ts holds it, without its logger's and
  * kept files' exceptions: not a test, fixture or test helper, a component, a
  * page or a "use client" module. A module that imports vitest no bundle loads.
  */
@@ -77,7 +77,7 @@ export function held(rel: string, text: string): boolean {
 
 /** Whether a file's path alone leaves it out: a test, fixture or helper, a component or a page. */
 function heldPath(rel: string): boolean {
-  if (/\.(test|fixture)\.|(^|\/)test-[^/]+$|(^|\/)test-setup/.test(rel)) return false;
+  if (/\.(test|fixture|guard)\.|(^|\/)test-[^/]+$|(^|\/)test-setup/.test(rel)) return false;
   return !(rel.startsWith("src/components/") || /^src\/app\/.*\/(page|layout|not-found|error|global-error|loading)\.tsx$/.test(rel));
 }
 

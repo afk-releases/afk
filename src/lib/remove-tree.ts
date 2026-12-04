@@ -17,7 +17,7 @@ import { clamped } from "./work-class.ts";
  * libuv's four-thread pool, where Next gzips its answers and fs calls and
  * `dns.lookup` wait: on the M5 a stat beside it waited up to 895 ms. A child
  * `rm -rf` holds neither, so every tree delete in server code is one, here.
- * `thread-hold.test.ts` refuses any other.
+ * `thread-hold.guard.ts` refuses any other.
  */
 
 const exec = promisify(execFile);

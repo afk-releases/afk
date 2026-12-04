@@ -14,7 +14,7 @@ describe("clock-skew's choice of files (AFK-3207)", () => {
   });
 
   it("takes a fixture, a -testing or -stub module and a test- module as helpers, and nothing of the product", () => {
-    for (const f of ["cell-agent/kube-api.fixture.ts", "src/lib/lander-testing.ts", "src/lib/kiro-stub.ts", "src/lib/store/test-store.ts", "src/test-global-pglite.ts"]) expect(isHelper(f), f).toBe(true);
+    for (const f of ["cell-agent/kube-api.fixture.ts", "src/lib/lander-testing.ts", "src/lib/kiro-stub.ts", "src/lib/store/test-store.ts", "src/test-global-pglite.ts", "src/lib/thread-hold.guard.ts"]) expect(isHelper(f), f).toBe(true);
     for (const f of ["src/lib/lander.ts", "src/lib/lander.test.ts", "src/lib/test-report.test.ts", "src/test-shard-times.json", "docs/test-notes.md"]) expect(isHelper(f), f).toBe(false);
   });
 

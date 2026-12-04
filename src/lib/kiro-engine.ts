@@ -331,7 +331,7 @@ export function installNoToolsAgent(home: string, name: string): void {
   writeFileSync(path.join(/*turbopackIgnore: true*/ dir, `${name}.md`), body, { mode: 0o600 });
 }
 
-// A skill is a handful of small files, walked one at a time: no tree call (rule 2.20's thread-hold.test.ts).
+// A skill is a handful of small files, walked one at a time: no tree call (rule 2.20's thread-hold.guard.ts).
 function emptyDir(dir: string): void {
   for (const entry of readdirSync(dir)) {
     const full = path.join(/*turbopackIgnore: true*/ dir, entry);

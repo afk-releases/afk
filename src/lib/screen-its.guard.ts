@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { onTree, walkTree } from "./tree-walk.guard";
 import { parseGuardrails } from "@/lib/guardrails/manifest";
 import { possessiveCounts } from "@/lib/possessive-chains";
 import { ITS_ADVICE, fileStrings, itsBreaches, itsGuarded, type ItsEntry, type ItsRead } from "@/lib/screen-strings";
@@ -17,17 +18,25 @@ import { ITS_ADVICE, fileStrings, itsBreaches, itsGuarded, type ItsEntry, type I
 
 const ROOT = join(import.meta.dirname, "../..");
 
-/** Each file the guard reads, from the repo root, with the "its" it holds and the strings that hold them. */
+/** Each file the guard reads, from the repo root, with the "its" it holds and the strings that hold them, once the walk has run. */
+const screens = new Map<string, ItsRead>();
+onTree({
+  files: () => {
+    const guarded = parseGuardrails(readFileSync(join(ROOT, ".afk/guardrails.yaml"), "utf8"));
+    return readdirSync(join(ROOT, "src"), { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile() && itsGuarded(relative(ROOT, join(entry.parentPath, entry.name)), guarded))
+      .map((entry) => join(entry.parentPath, entry.name));
+  },
+  read: (full, text, source) => {
+    const file = relative(ROOT, full);
+    const strings = fileStrings(file, text, source()).map((s) => s.text).filter((s) => possessiveCounts(s).its);
+    screens.set(file, { its: strings.reduce((n, s) => n + possessiveCounts(s).its, 0), strings });
+  },
+});
+
 function readScreens(): Map<string, ItsRead> {
-  const guarded = parseGuardrails(readFileSync(join(ROOT, ".afk/guardrails.yaml"), "utf8"));
-  const read = new Map<string, ItsRead>();
-  for (const entry of readdirSync(join(ROOT, "src"), { withFileTypes: true, recursive: true })) {
-    const file = relative(ROOT, join(entry.parentPath, entry.name));
-    if (!entry.isFile() || !itsGuarded(file, guarded)) continue;
-    const strings = fileStrings(file, readFileSync(join(ROOT, file), "utf8")).map((s) => s.text).filter((s) => possessiveCounts(s).its);
-    read.set(file, { its: strings.reduce((n, s) => n + possessiveCounts(s).its, 0), strings });
-  }
-  return read;
+  walkTree();
+  return screens;
 }
 
 describe("\"its\" in screen copy", () => {

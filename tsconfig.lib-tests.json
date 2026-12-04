@@ -15,7 +15,8 @@
     "next-env.d.ts",
     "src/lib/*.test.ts",
     "src/lib/*.test.tsx",
-    "src/lib/*.test.mts"
+    "src/lib/*.test.mts",
+    "src/lib/*.guard.ts"
   ],
   "exclude": []
 }

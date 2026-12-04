@@ -175,14 +175,15 @@ export function isTestFile(file: string): boolean {
 }
 
 /**
- * A module that only tests import, by its name: `*.fixture.*`, `*-testing.*`,
- * `*-stub.*` or `test-*.*`. A changed one brings the test files that import
- * it, directly or through another helper.
+ * A module that only tests import, by its name: `*.fixture.*`, a guard's
+ * `*.guard.*` (AFK-12880), `*-testing.*`, `*-stub.*` or `test-*.*`. A changed
+ * one brings the test files that import it, directly or through another
+ * helper.
  */
 export function isHelper(file: string): boolean {
   if (isTestFile(file) || !MODULE.test(file)) return false;
   const base = path.posix.basename(file);
-  return /\.fixture\.[mc]?[jt]sx?$/.test(base) || /-(testing|stub)\.[mc]?[jt]sx?$/.test(base) || /^test-[^/]*\.[mc]?[jt]sx?$/.test(base);
+  return /\.(fixture|guard)\.[mc]?[jt]sx?$/.test(base) || /-(testing|stub)\.[mc]?[jt]sx?$/.test(base) || /^test-[^/]*\.[mc]?[jt]sx?$/.test(base);
 }
 
 /** The paths the list names, one a line, as the lander writes it. */

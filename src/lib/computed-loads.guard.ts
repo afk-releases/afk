@@ -2,8 +2,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { onTree, walkTree } from "./tree-walk.guard";
 import { treeGraph } from "../../scripts/suite-select/graph.mts";
 import { closure, type Edges } from "../../scripts/suite-select/select.mts";
+
+// A plain copy of the compiler's exports, as module-state.test.ts reads them: through the module runner's import, each `ts.isX` a walk calls costs about four times as much.
+const TS: typeof ts = { ...ts };
 
 /**
  * Every computed load the suite's selection follows is in its edges
@@ -25,23 +29,36 @@ const ROOT = path.resolve(import.meta.dirname, "../..");
 const TEST = /\.test\.(ts|tsx|mts)$/;
 
 /** Each computed load in a module's text, in words: an `import()` of anything but a literal, or a worker thread from a file. */
-function computedLoads(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+function computedLoads(file: string, text: string, source = TS.createSourceFile(file, text, TS.ScriptTarget.Latest, true)): string[] {
   const out: string[] = [];
-  const literal = (n: ts.Node | undefined) => n !== undefined && (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n));
-  const isEval = (n: ts.Node | undefined) => n !== undefined && ts.isObjectLiteralExpression(n) && n.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === "eval" && p.initializer.kind === ts.SyntaxKind.TrueKeyword);
-  const named = (e: ts.Expression) => (ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : "");
+  const literal = (n: ts.Node | undefined) => n !== undefined && (TS.isStringLiteral(n) || TS.isNoSubstitutionTemplateLiteral(n));
+  const isEval = (n: ts.Node | undefined) => n !== undefined && TS.isObjectLiteralExpression(n) && n.properties.some((p) => TS.isPropertyAssignment(p) && p.name.getText() === "eval" && p.initializer.kind === TS.SyntaxKind.TrueKeyword);
+  const named = (e: ts.Expression) => (TS.isIdentifier(e) ? e.text : TS.isPropertyAccessExpression(e) ? e.name.text : "");
   const line = (n: ts.Node) => source.getLineAndCharacterOfPosition(n.getStart()).line + 1;
-  const isImport = (n: ts.Node): n is ts.CallExpression => ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword;
-  const isWorker = (n: ts.Node): n is ts.NewExpression => ts.isNewExpression(n) && named(n.expression) === "Worker";
+  const isImport = (n: ts.Node): n is ts.CallExpression => TS.isCallExpression(n) && n.expression.kind === TS.SyntaxKind.ImportKeyword;
+  const isWorker = (n: ts.Node): n is ts.NewExpression => TS.isNewExpression(n) && named(n.expression) === "Worker";
   const visit = (n: ts.Node): void => {
     if (isImport(n) && !literal(n.arguments[0])) out.push(`${file}:${line(n)} imports a computed path`);
     if (isWorker(n) && !isEval(n.arguments?.[1])) out.push(`${file}:${line(n)} starts a worker thread from a file`);
-    ts.forEachChild(n, visit);
+    TS.forEachChild(n, visit);
   };
   visit(source);
   return out;
 }
+
+// What each module an app test file reaches and its edges don't name loads, read in the walk.
+const unnamed: string[] = [];
+onTree({
+  files: () => {
+    const edges = JSON.parse(readFileSync(path.join(ROOT, "scripts/suite-select/edges.json"), "utf8")) as Edges;
+    const readings = treeGraph(ROOT);
+    const tests = [...readings.run.keys()].filter((f) => TEST.test(f) && !f.startsWith("mac-agent/"));
+    const reached = closure(readings.run, tests);
+    const named = (f: string) => (edges.modules !== undefined && f in edges.modules) || (TEST.test(f) && (edges.tests[f]?.length ?? 0) > 0);
+    return [...reached].filter((f) => !named(f)).map((f) => path.join(ROOT, f));
+  },
+  read: (file, text, source) => unnamed.push(...computedLoads(path.relative(ROOT, file), text, source())),
+});
 
 describe("computed loads and the suite's edges", () => {
   it("finds an import() of a computed path and a file worker, and leaves literals and eval workers alone", () => {
@@ -50,12 +67,7 @@ describe("computed loads and the suite's edges", () => {
   });
 
   it("names what each module an app test file reaches loads by a computed path or as a worker's script", () => {
-    const edges = JSON.parse(readFileSync(path.join(ROOT, "scripts/suite-select/edges.json"), "utf8")) as Edges;
-    const readings = treeGraph(ROOT);
-    const tests = [...readings.run.keys()].filter((f) => TEST.test(f) && !f.startsWith("mac-agent/"));
-    const reached = closure(readings.run, tests);
-    const named = (f: string) => (edges.modules !== undefined && f in edges.modules) || (TEST.test(f) && (edges.tests[f]?.length ?? 0) > 0);
-    const unnamed = [...reached].filter((f) => !named(f)).flatMap((f) => computedLoads(f, readFileSync(path.join(ROOT, f), "utf8")));
+    walkTree();
     expect(unnamed, "name what each loads in scripts/suite-select/edges.json: a test file's under `tests` (a recorded run writes them), any other module's under `modules`").toEqual([]);
   });
 });

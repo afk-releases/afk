@@ -46,7 +46,7 @@
  * AFK-7188's plan counted them as words, so its rates ran a little low: 3.24
  * and 4.79 "its" per 1,000 words at e53cb49 and 290bd84, where this mode
  * reads 3.47 and 5.14. The paths, the exclusions and the string walk are
- * `src/lib/screen-strings.ts`'s, which `screen-its.test.ts` reads too
+ * `src/lib/screen-strings.ts`'s, which `screen-its.guard.ts` reads too
  * (AFK-12321). The last row adds the files the guard reads beside the
  * paths, those b84fe0b reworded and those the UX standard's `Applies to:`
  * line has named since 290bd84; the rows above leave them out.

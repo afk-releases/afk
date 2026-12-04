@@ -55,7 +55,7 @@
 #   - .afk: environment.yaml (environments/spec, hub), guardrails.yaml
 #     (guardrails/manifest, imports), checks.yaml (check-reach);
 #   - cell-agent, runner, shell-agent, scripts, images: their own tests, and
-#     runner-imports, date-fns-imports, store/async-surface and
+#     runner-imports, date-fns-imports, async-surface and
 #     guardrails/imports read their sources;
 #   - deploy: the cell chart and its scripts (cell-agent's tests, cells/release),
 #     the hub chart (delivery/hub-zot-chart), terraform/job/entrypoint.sh

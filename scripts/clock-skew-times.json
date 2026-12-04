@@ -43,9 +43,7 @@
   "src/lib/board-headers.test.ts": 0,
   "src/lib/chart-tests.test.ts": 0.1,
   "src/lib/client-imports.test.ts": 0.7,
-  "src/lib/console-calls.test.ts": 2.2,
   "src/lib/date-fns-imports.test.ts": 0.1,
-  "src/lib/dates-locale.test.ts": 2.4,
   "src/lib/delivery/chart-tools.test.ts": 0,
   "src/lib/delivery/deliverer-minter.test.ts": 1.1,
   "src/lib/delivery/fence-rollback.test.ts": 1.7,
@@ -111,11 +109,10 @@
   "src/lib/seed-tier.test.ts": 27.1,
   "src/lib/statement-budget-products.test.ts": 3.9,
   "src/lib/statement-budget.test.ts": 4.4,
-  "src/lib/store/async-surface.test.ts": 5.1,
   "src/lib/store/connection.test.ts": 8.2,
   "src/lib/store/contractions.test.ts": 12.4,
   "src/lib/stream-door-chart.test.ts": 0.4,
-  "src/lib/thread-hold.test.ts": 3.2,
-  "src/lib/tools/schema-compat.test.ts": 1.3
+  "src/lib/tools/schema-compat.test.ts": 1.3,
+  "src/lib/tree-guards.test.ts": 9.1
  }
 }

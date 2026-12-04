@@ -34,7 +34,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
     if (name === "node_modules" || name.startsWith(".")) continue;
     const full = path.join(dir, name);
     if (statSync(full).isDirectory()) sourceFiles(full, out);
-    else if (/\.(ts|tsx)$/.test(name) && !name.endsWith(".d.ts") && !/\.test\.tsx?$/.test(name)) out.push(full);
+    else if (/\.(ts|tsx)$/.test(name) && !name.endsWith(".d.ts") && !/\.(test|guard)\.tsx?$/.test(name)) out.push(full);
   }
   return out;
 }

@@ -283,7 +283,7 @@ describe("one possessive to a phrase", () => {
       for (const entry of readdirSync(d, { withFileTypes: true })) {
         const path = join(d, entry.name);
         if (entry.isDirectory()) walk(path);
-        else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && keep(rel(path))) {
+        else if (/\.tsx?$/.test(entry.name) && !/\.(test|guard)\.tsx?$/.test(entry.name) && keep(rel(path))) {
           const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true,
             entry.name.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
           const visit = (node: ts.Node) => {

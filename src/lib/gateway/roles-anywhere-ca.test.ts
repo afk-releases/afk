@@ -99,7 +99,7 @@ describe("the installation's CA, as cells.py makes it (AFK-2634)", () => {
       for (const n of readdirSync(d)) {
         const f = path.join(d, n);
         if (statSync(f).isDirectory()) walk(f);
-        else if (/\.(ts|tsx|mts|mjs)$/.test(n) && !/\.test\./.test(n)) files.push(f);
+        else if (/\.(ts|tsx|mts|mjs)$/.test(n) && !/\.(test|guard)\./.test(n)) files.push(f);
       }
     };
     for (const d of ["src", "cell-agent", "runner"]) walk(path.join(ROOT, d));

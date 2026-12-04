@@ -117,6 +117,8 @@ const dispatch = (sessionId: string, more: { person?: boolean; ended?: AbortSign
     repoRoot: "/r",
   } as never);
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+// Until the start has asked its cell for its nth pod, where a fixed tick raced the start's awaits on a loaded runner (AFK-13047).
+const podAsked = (n = 1) => vi.waitFor(() => expect(askedArgs.length).toBeGreaterThanOrEqual(n), { interval: 50, timeout: 10_000 });
 
 beforeEach(() => {
   order.length = 0;
@@ -132,7 +134,7 @@ describe("a session's start in a cell whose gateway reports what it serves (AFK-
 
   it("asks the cell for its pod at admission, without waiting for its route", async () => {
     const started = dispatch("s1");
-    await tick();
+    await podAsked();
     expect(order).toEqual(["credentials", "route wait", "ask session"]);
     routeOpen(40_000);
     hello();
@@ -141,7 +143,7 @@ describe("a session's start in a cell whose gateway reports what it serves (AFK-
 
   it("holds its runner's boot, and so its hello and its prompt, until its route is carried", async () => {
     const started = dispatch("s2");
-    await tick();
+    await podAsked();
     expect(await tradeBootTicket(asked[0]!, "afkcell.gw1", 20)).toMatchObject({ held: expect.any(String) });
     expect(order).not.toContain("prompt");
     const traded = tradeBootTicket(asked[0]!, "afkcell.gw1", 5_000);
@@ -154,7 +156,7 @@ describe("a session's start in a cell whose gateway reports what it serves (AFK-
 
   it("starts as today once the wait gives up at its cap", async () => {
     const started = dispatch("s3");
-    await tick();
+    await podAsked();
     // The wait at its cap ends, saying so on the session, as AFK-2972's did.
     routeOpen(5 * 60_000);
     expect(await tradeBootTicket(asked[0]!, "afkcell.gw1", 5_000)).toHaveProperty("boot");
@@ -168,7 +170,7 @@ describe("a session's start in a cell whose gateway reports what it serves (AFK-
     now.mockImplementation(() => t);
     try {
       const started = dispatch("s4");
-      await tick();
+      await podAsked();
       t += 30_000;
       void tradeBootTicket(asked[0]!, "afkcell.gw1", 60_000);
       await tick();
@@ -209,7 +211,8 @@ describe("a click op driver's start, on its own variant's route (AFK-12604)", ()
     ordersSent("gw1", before, Date.now() - 1_000);
     ordersReported("gw1", { applied: ordersDigest(before), served: { digest: ordersDigest(before), pending: [] } as never });
     const started = dispatch("drv-1");
-    await vi.advanceTimersByTimeAsync(20);
+    // On fake time, each of its checks moves the clock on by its 50 ms interval.
+    await podAsked();
     ordersSent("gw1", orders);
     // The cell agent reports the stand-in's host pending on the session's own variant, as gateway.mts keys it.
     serve([{ host: "afk.localhost", product: "p1", job: "@drv-1" }]);
@@ -230,7 +233,7 @@ describe("a session's start in a cell whose agent doesn't say what its gateway s
     vi.mocked((await import("../store/bound/clients")).getClient).mockResolvedValue({ id: "client", name: "Dev Squad", cellId: "plain" } as never);
     reportSessions("plain", { budget, server: "", sandboxes: [] } as never);
     const started = dispatch("s5");
-    await tick();
+    await podAsked();
     expect(routeWaits).toBe(0);
     const at = Date.now();
     expect(await tradeBootTicket(asked[0]!, "afkcell.plain", 5_000)).toHaveProperty("boot");
@@ -249,7 +252,7 @@ describe("whether a person waits on a start, as its cell is told (AFK-4497)", ()
 
   it("says so where the hub's start says a person waits", async () => {
     const started = dispatch("s6", { person: true });
-    await tick();
+    await podAsked();
     expect(askedArgs[0]).toMatchObject({ job: "explore", person: true });
     hello();
     await started;
@@ -259,7 +262,7 @@ describe("whether a person waits on a start, as its cell is told (AFK-4497)", ()
     for (const [id, more] of [["s7", {}], ["s8", { person: false }]] as const) {
       askedArgs.length = 0;
       const started = dispatch(id, more);
-      await tick();
+      await podAsked();
       expect(askedArgs[0]).toMatchObject({ job: "explore" });
       expect(askedArgs[0]).not.toHaveProperty("person");
       hello();
@@ -284,7 +287,7 @@ describe("a Do back for its change Verify's verdict, as its cell is told (AFK-60
     kubeCell("kube");
     await promiseDoRoom("p1", "t1", "verdict");
     const started = dispatch("do-1");
-    await tick();
+    await podAsked();
     expect(askedArgs[0]).toMatchObject({ job: "do", verdict: true });
     hello();
     await started;
@@ -298,7 +301,7 @@ describe("a Do back for its change Verify's verdict, as its cell is told (AFK-60
     vi.mocked(products.getTodo).mockImplementation(async (id: string) => (id === "t1" ? ({ id, productId: "p1", incidentAt: "2026-11-15T23:01:00.000Z", startFailures: 0 } as never) : null));
     try {
       const started = dispatch("do-4");
-      await tick();
+      await podAsked();
       // The incident class where its cell's agent reads it, the verdict class from an agent before it.
       expect(askedArgs[0]).toMatchObject({ job: "do", verdict: true, incident: true });
       hello();
@@ -314,7 +317,7 @@ describe("a Do back for its change Verify's verdict, as its cell is told (AFK-60
     await promiseDoRoom("p1", "t1");
     reportSessions("kube2", { budget, server: "", queueDepth: 2, sandboxes: [] } as never);
     const started = dispatch("do-2");
-    await tick();
+    await podAsked();
     expect(askedArgs[0]).toMatchObject({ job: "do" });
     expect(askedArgs[0]).not.toHaveProperty("verdict");
     hello();
@@ -334,7 +337,7 @@ describe("a Do preempted before, as its cell is told (AFK-7449)", () => {
     vi.mocked(clients!.getClient).mockResolvedValue({ id: "client", name: "Dev Squad", cellId: "kube-p" } as never);
     reportSessions("kube-p", { budget, server: "", queueDepth: 2, sandboxes: [] } as never);
     const back = dispatch("do-p2");
-    await tick();
+    await podAsked();
     expect(askedArgs[0]).toMatchObject({ job: "do", preempted: 2 });
     hello();
     await back;
@@ -342,7 +345,7 @@ describe("a Do preempted before, as its cell is told (AFK-7449)", () => {
 
     askedArgs.length = 0;
     const fresh = dispatch("do-p0");
-    await tick();
+    await podAsked();
     expect(askedArgs[0]).toMatchObject({ job: "do" });
     expect(askedArgs[0]).not.toHaveProperty("preempted");
     hello();
@@ -363,11 +366,11 @@ describe("a start whose pod is preempted before its runner says hello (AFK-9367)
     vi.mocked(store.sessionPreemptions).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
     const lines: string[] = [];
     const started = dispatch("do-pb", { note: (line) => void lines.push(line) });
-    await tick();
+    await podAsked();
     expect(askedArgs).toHaveLength(1);
     expect(askedArgs[0]).not.toHaveProperty("preempted");
     await recordPodEnds("kube-pb", [{ key: `pod-${Math.random()}/preempted`, session: "do-pb", reason: "preempted", at: new Date(Date.now() + 1_000).toISOString(), limitBytes: null, message: null }]);
-    await tick(200);
+    await podAsked(2);
     expect(askedArgs).toHaveLength(2);
     expect(askedArgs[1]).toMatchObject({ job: "do", preempted: 1 });
     expect(asked[1]).not.toBe(asked[0]);
@@ -392,7 +395,7 @@ describe("a start whose session ends while it waits in its cell (AFK-7395)", () 
     kube("kube-end", []);
     const end = new AbortController();
     const started = dispatch("do-end", { ended: end.signal });
-    await tick();
+    await podAsked();
     expect(askedArgs[0]).toMatchObject({ job: "do" });
     // Its pod Pending for room: each report renews its boot, so the poll keeps it running.
     kube("kube-end", [waiting("do-end")]);
@@ -439,7 +442,7 @@ describe("a start dispatched before its cell first reports to this process (AFK-
     await tick();
     expect(askedArgs).toEqual([]);
     reportSessions("late1", { budget, server: "", queueDepth: 1, sandboxes: [] } as never);
-    await tick();
+    await podAsked();
     // Its limit is the room its cell reported, never its job's default 4,608 MiB.
     const limit = 64 * 1024;
     expect(askedArgs[0]).toMatchObject({ job: "do", resources: { limits: { memory: `${limit}Mi` } } });

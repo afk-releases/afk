@@ -98,21 +98,25 @@ export function dirsScriptNames(root: string, script: string): string[] {
 }
 
 /**
- * The repo directories the script at `abs` names, each word resolved against
- * the directories in `from`. A file that is gone, can't be read or isn't a
- * script names none, and never throws out of the child's call, which every
- * app file's children make.
+ * The text of the script at `abs`, or null where it is gone, can't be read,
+ * or is no script: past SCRIPT_BYTES or binary. It never throws out of the
+ * child's call, which every app file's children make.
  */
-function dirsFileNames(root: string, abs: string, from: string[]): string[] {
-  let text: string;
+function scriptText(abs: string): string | null {
   try {
     const stat = statOf(abs, { throwIfNoEntry: false });
-    if (!stat?.isFile() || stat.size > SCRIPT_BYTES) return [];
-    text = readText(abs, "utf8");
+    if (!stat?.isFile() || stat.size > SCRIPT_BYTES) return null;
+    const text = readText(abs, "utf8");
+    return text.includes("\u0000") ? null : text;
   } catch {
-    return [];
+    return null;
   }
-  if (text.includes("\u0000")) return [];
+}
+
+/** The repo directories the script at `abs` names, each word resolved against the directories in `from`. */
+function dirsFileNames(root: string, abs: string, from: string[]): string[] {
+  const text = scriptText(abs);
+  if (text === null) return [];
   const out = new Set<string>();
   for (const word of new Set(wordsOf(text).filter((w) => w.includes("/") && w !== "/"))) {
     for (const dir of from) {

@@ -16,8 +16,9 @@ import type { Cell, CellAgentEnd, CellAgentPod } from "./types";
  * restarts reads the cell again. A self-upgrade or a fence delivery makes a
  * fresh pod, whose count starts at 0, so neither counts. The hub keeps the
  * last record per cell in this process, which each hub install wipes, and
- * the agent starts it heard only for the details, and an `agent_restarts`
- * source on the hub's own product reads them into one alert group per cell.
+ * the agent starts it heard for the details and for the outages a start's
+ * refusals fall in (AFK-12358), and an `agent_restarts` source on the hub's
+ * own product reads them into one alert group per cell.
  *
  * Each record that changes from the last the store holds for the cell is
  * kept there too, a week (`keepAgentPod`, AFK-12928), so the restarts read
@@ -85,8 +86,8 @@ export function readAgentPod(v: unknown): CellAgentPod | undefined {
 interface Kept {
   record: CellAgentPod;
   at: number;
-  /** The agent starts this process heard, newest last: details only. */
-  heard: string[];
+  /** The agent starts this process heard, newest last, each with when it was first heard: the details, and the outages a start's refusals fall in (AFK-12358). */
+  heard: { startedAt: string; at: number }[];
 }
 
 const g = globalThis as unknown as { __afkCellAgentPods?: Map<string, Kept> };
@@ -95,8 +96,24 @@ const cells: Map<string, Kept> = (g.__afkCellAgentPods ??= new Map());
 /** What a cell's agent says of its own pod, at a hello. */
 export function agentPodReported(cellId: string, record: CellAgentPod, at = Date.now()): void {
   const heard = [...(cells.get(cellId)?.heard ?? [])];
-  if (!heard.includes(record.startedAt)) heard.push(record.startedAt);
+  if (!heard.some((h) => h.startedAt === record.startedAt)) heard.push({ startedAt: record.startedAt, at });
   cells.set(cellId, { record, at, heard: heard.slice(-STARTS_KEPT) });
+}
+
+/**
+ * Which of a cell's agents a refusal dated `at` (the cell's clock, ms) came
+ * under (AFK-12358): the start of the newest agent this process had heard
+ * say hello before it, so two refusals with the same answer fall in one
+ * outage of the agent's, however the controller's retries moved their dates,
+ * and one after an agent came back and went again falls in another. A
+ * refusal its cell reports only once the next agent has said hello still
+ * falls under the agent before. Null where none was heard before it.
+ */
+export function agentOutageOf(cellId: string, at: number): string | null {
+  const heard = cells.get(cellId)?.heard ?? [];
+  let under: string | null = null;
+  for (const h of heard) if (h.at <= at) under = h.startedAt;
+  return under;
 }
 
 /** What a cell's agent last said of its own pod, and when; null where this process hasn't heard it (AFK-12618). */
@@ -146,7 +163,7 @@ export function agentRestartsReadings(cellList: Cell[], now = Date.now()): Alert
       startedAt: record.startedAt,
       lastEnd: end,
       limit: record.limitBytes === null ? null : mib(record.limitBytes),
-      startsHeard: k.heard,
+      startsHeard: k.heard.map((h) => h.startedAt),
       threshold: AGENT_RESTARTS_BAD,
       windowMinutes: RESTART_WINDOW_MS / 60_000,
       readAt: new Date(k.at).toISOString(),

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessions, podBootModule, sessionState, admit, reportSessions, sizeFor, GiB, budget } from "./sessions.fixture";
 import { NoWaitStood } from "../first-turn";
 import type { Placement } from "./sessions";
+import * as agentRestarts from "./agent-restarts";
 
 /**
  * Sessions in cells (AFK-639), off-cluster: a start across its cell agent's
@@ -161,7 +162,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
   it("passes over the same webhook refusal reported again after its ask again, and goes through on the next hello (AFK-5206)", async () => {
     const webhook = 'failed calling webhook "verify.acme.cells.afk.dev-squad.com": failed to call webhook: Post "https://afk-cell-agent.afk-cell-acme.svc:8443/verify?timeout=15s": connect: connection refused';
     const report = (refused: string) => reportSessions("c1", { budget, server: "", sandboxes: [{ session: "r-9", job: "do", mode: "Running", memoryBytes: GiB, refused, refusedAt: Date.now() }] } as never);
-    const lost = new Set<string>();
+    const lost = new Map<string, Set<string | null>>();
     let r = sessions.podRefusal("r-9", "c1", "Dev Squad's cell", Date.now(), lost);
     let current = link(false);
     let hello!: () => void;
@@ -197,7 +198,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
 
   it("still ends a fresh wait at a refusal other than the webhook already read as lost (AFK-5206)", async () => {
     const { isLostTask } = await import("../dial-out/mailbox");
-    const lost = new Set(["verify.acme.cells.afk.dev-squad.com"]);
+    const lost = new Map([["verify.acme.cells.afk.dev-squad.com", new Set([null])]]);
     const report = (refused: string) => reportSessions("c1", { budget, server: "", sandboxes: [{ session: "r-10", job: "do", mode: "Running", memoryBytes: GiB, refused, refusedAt: Date.now() }] } as never);
     const place = sessions.podRefusal("r-10", "c1", "Dev Squad's cell", Date.now(), lost);
     report('failed calling webhook "verify.acme.cells.afk.dev-squad.com": connection refused');
@@ -207,6 +208,112 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
     report("exceeded quota: afk-cell, requested: limits.memory=6Gi");
     await expect(quota.failed).rejects.toThrow(/was refused: exceeded quota/);
     expect(quota.refused()).toBe(true);
+  });
+
+  describe("a second restart under one start (AFK-12358)", () => {
+    const webhook = 'failed calling webhook "verify.acme.cells.afk.dev-squad.com": failed to call webhook: Post "https://afk-cell-agent.afk-cell-acme.svc:8443/verify?timeout=15s": connect: connection refused';
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const agent = (name: string, startedAt: number, heardAt: number) =>
+      agentRestarts.agentPodReported("c1", { pod: name, startedAt: iso(startedAt), restarts: 0, lastEnd: null, limitBytes: null }, heardAt);
+    // A start waiting on its hello, its refusal wait made afresh at each ask again, as dispatchToCell makes it.
+    const start = (session: string) => {
+      const report = (refusedAt: number) => reportSessions("c1", { budget, server: "", sandboxes: [{ session, job: "do", mode: "Running", memoryBytes: GiB, refused: webhook, refusedAt }] } as never);
+      const lost = new Map<string, Set<string | null>>();
+      let r = sessions.podRefusal(session, "c1", "Dev Squad's cell", Date.now(), lost);
+      let hello!: () => void;
+      let current = link(false);
+      const seen = { asked: 0, timedOut: 0 };
+      const waiting = sessions.untilHello({
+        sessionId: session,
+        cellName: "Dev Squad's cell",
+        link: () => current,
+        waitMs: 60_000,
+        refused: () => r.failed,
+        timedOut: () => void seen.timedOut++,
+        again: async () => {
+          seen.asked++;
+          r.done();
+          r = sessions.podRefusal(session, "c1", "Dev Squad's cell", Date.now(), lost);
+          current = { helloed: new Promise<void>((res) => (hello = res)) } as never;
+        },
+      });
+      return { report, waiting, seen, hello: () => hello(), done: () => r.done() };
+    };
+    const settle = () => new Promise((res) => setTimeout(res, 5));
+    afterEach(() => agentRestarts.forgetAgentPods("c1"));
+
+    it("asks again for a pod the second outage loses, its refusal reported by the agent after that one, and never for an echo", async () => {
+      const t = Date.now();
+      agent("afk-cell-agent-a1", t - 600_000, t - 600_000);
+      const s = start("r-21");
+      // The first outage, as the agent upgrades itself: lost, and asked again.
+      s.report(t);
+      await settle();
+      expect(s.seen.asked).toBe(1);
+      // An echo of it, its date moved by the controller's retry before the agent came back: passed over.
+      s.report(t + 5);
+      await settle();
+      expect(s.seen.asked).toBe(1);
+      // The agent comes back, then a fence delivery replaces it: the refusal of that second outage reaches the hub
+      // only once the third agent has said hello, dated before it, and its echo after that is passed over.
+      agent("afk-cell-agent-a2", t + 8, t + 10);
+      agent("afk-cell-agent-a3", t + 25, t + 30);
+      s.report(t + 20);
+      await settle();
+      expect(s.seen.asked).toBe(2);
+      s.report(t + 22);
+      s.report(t + 5);
+      await settle();
+      expect(s.seen.asked).toBe(2);
+      s.hello();
+      await s.waiting;
+      expect(s.seen).toEqual({ asked: 2, timedOut: 0 });
+      s.done();
+    });
+
+    it("fails at once, saying how often, where a third outage loses it past its asks again", async () => {
+      const t = Date.now();
+      agent("afk-cell-agent-a1", t - 600_000, t - 600_000);
+      const s = start("r-22");
+      const failed = s.waiting.catch((e: Error) => e);
+      s.report(t);
+      await settle();
+      agent("afk-cell-agent-a2", t + 8, t + 10);
+      s.report(t + 20);
+      await settle();
+      agent("afk-cell-agent-a3", t + 25, t + 30);
+      s.report(t + 40);
+      expect(String(await failed)).toMatch(/its pod in Dev Squad's cell was lost 3 times as the cell's agent restarted/);
+      expect(s.seen).toEqual({ asked: sessions.ASKED_AGAIN, timedOut: 1 });
+      s.done();
+    });
+
+    it("keeps passing over the webhook it lost where the hub heard no agent, as before", async () => {
+      const t = Date.now();
+      const s = start("r-23");
+      s.report(t);
+      await settle();
+      s.report(t + 20);
+      s.report(t + 40);
+      await settle();
+      expect(s.seen.asked).toBe(1);
+      s.hello();
+      await s.waiting;
+      s.done();
+    });
+
+    it("counts a loss read while an ask again waits on its cell against the same bound", async () => {
+      const { LostTaskError } = await import("../dial-out/mailbox");
+      const failed: string[] = [];
+      const losses = { n: sessions.ASKED_AGAIN };
+      const asked = sessions.askAgainOnRestart(async () => Promise.reject(new LostTaskError("restarted")), async () => {}, (e) => void failed.push(e.message), { losses, cellName: "Dev Squad's cell" });
+      await expect(asked).rejects.toThrow("its pod in Dev Squad's cell was lost 3 times as the cell's agent restarted");
+      expect(failed).toEqual(["its pod in Dev Squad's cell was lost 3 times as the cell's agent restarted"]);
+      const once = { n: 1 };
+      let n = 0;
+      expect(await sessions.askAgainOnRestart(async () => (++n === 1 ? Promise.reject(new LostTaskError("restarted")) : "made"), async () => {}, () => {}, { losses: once, cellName: "Dev Squad's cell" })).toBe("made");
+      expect(once.n).toBe(2);
+    });
   });
 
   it("reads each webhook its cell's chart serves from its agent as the agent's (AFK-5206)", async () => {

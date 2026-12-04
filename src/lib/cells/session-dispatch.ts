@@ -22,6 +22,7 @@ import { issueBootTicket, keepBootTicket, kiroEngineOf, onTicketRetraded, POD, p
 import { isLostTask, LostTaskError } from "../dial-out/mailbox";
 import type { CellPodEnd, SessionArgs, SessionSize, SidecarArgs } from "./types";
 import { moveReason } from "./moves";
+import { agentOutageOf } from "./agent-restarts";
 import { cellBuilderImage, cellToolchain, sidecarsFor, toolchainBuild, type CellToolchain } from "./toolchains";
 import { log } from "../log";
 import { type Placement, booting, cellGateway, onBootLoss, reportedHere, startedAt, state, unbound, warmHeld } from "./session-state";
@@ -162,19 +163,23 @@ function agentWebhookOf(why: string): string | null {
  * now, and is passed over. `done` ends the wait.
  *
  * `lost` holds the cell's own webhooks whose refusals this start has already
- * read as lost to its agent's restart (AFK-5206). The refusal's event stays
- * on the Sandbox, its time moved by each retry of the Sandbox's controller,
- * so a fresh wait after an ask again would read the same refusal again and
- * spend the start's asks within seconds. A refusal by one of them is passed
- * over: the controller's next retry makes its pod, and a cell whose agent
- * never comes back still fails at the hello's wait.
+ * read as lost to its agent's restart (AFK-5206), each with the outages of
+ * the agent's it was read in (`agentOutageOf`, AFK-12358). The refusal's
+ * event stays on the Sandbox, its time moved by each retry of the Sandbox's
+ * controller, so a fresh wait after an ask again would read the same
+ * refusal again and spend the start's asks within seconds. A refusal by one
+ * of them in an outage already read is passed over: the controller's next
+ * retry makes its pod, and a cell whose agent never comes back still fails
+ * at the hello's wait. One dated in a later outage, after an agent came
+ * back and went again, is lost again. With no agent heard, every refusal by
+ * one of them falls in the same outage, so it is passed over.
  */
 export function podRefusal(
   sessionId: string,
   cellId: string,
   cellName: string,
   now = Date.now(),
-  lost: Set<string> = new Set(),
+  lost: Map<string, Set<string | null>> = new Map(),
 ): { failed: Promise<never>; refused: () => boolean; disk: () => boolean; done: () => void } {
   const from = now - REFUSAL_SKEW_MS;
   let refused = false;
@@ -183,11 +188,12 @@ export function podRefusal(
     if (at !== null && at < from) return;
     const disk = of === "disk";
     const webhook = of === "pod" ? agentWebhookOf(why) : null;
-    if (webhook !== null && lost.has(webhook)) return;
+    const outage = webhook !== null ? agentOutageOf(cellId, at ?? Date.now()) : null;
+    if (webhook !== null && lost.get(webhook)?.has(outage)) return;
     state.refusals!.delete(sessionId);
     // Its own cell's webhook not answering, its agent being restarted (AFK-4382): lost, and asked again.
     if (webhook !== null) {
-      lost.add(webhook);
+      lost.set(webhook, (lost.get(webhook) ?? new Set()).add(outage));
       return reject(new LostTaskError(`the cell's agent in ${cellName} was restarting and couldn't admit its pod: ${why}`));
     }
     refused = true;
@@ -335,7 +341,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
     // Its pod refused, by the quota most often (AFK-4374): the start fails at
     // the poll that says so, rather than at the hello's wait, and its room goes.
     // The cell's own webhooks whose refusals this start read as lost, which its fresh waits pass over (AFK-5206).
-    const lostTo = new Set<string>();
+    const lostTo = new Map<string, Set<string | null>>();
     let refused = (refusal = podRefusal(d.sessionId, p.cellId, p.cellName, Date.now(), lostTo));
     // Its time waiting for room, across its asks again (AFK-5797), so an ask again gets no fresh room wait.
     const room = new RoomClock();
@@ -426,16 +432,19 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
         throw e;
       }
     };
+    // Its pods the agent's restarts lost, however each was read, counted against one bound (AFK-12358).
+    const losses = { n: 0 };
     // Its pod asked again where the cell's agent restarted and lost the task (AFK-4382).
     const ask = (start: "warm" | "cold") =>
       askAgainOnRestart(
         () => launch(start),
         async () => {
-          await note(`the cell's agent in ${p.cellName} restarted and lost this session's pod, so it is asked for again`);
+          await note(`the cell's agent in ${p.cellName} restarted and lost this session's pod${againWords(losses.n)}, so it is asked for again`);
           await link?.retire();
           rewait();
         },
         (e) => startFailed(p.cellId, p.cellName, d.sessionId, "pod", e.message),
+        { losses, cellName: p.cellName },
       );
     let applied = await ask(start);
     // Its warm claim bound no Sandbox in the agent's wait (AFK-3956): released
@@ -469,6 +478,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
         // Its session ended first (AFK-7395): the wait ends as a refusal does, and its pod's boot with it.
         refused: () => Promise.race([refused.failed, ended]),
         timedOut: (kind) => startFailed(p.cellId, p.cellName, d.sessionId, kind),
+        losses,
         podLost: (told) => onBootLoss(d.sessionId, p.cellId, () => answeredAt, told),
         // Its runner lost its boot, or its pod went unadmitted, as the agent restarted (AFK-4382);
         // or its pod went before its runner said hello (AFK-9367), a preempted Do's next one a do-back tier higher (AFK-7449).
@@ -483,7 +493,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
               const preempted = await sessionPreemptions(d.sessionId);
               if (preempted > 0) p.preempted = preempted;
             }
-          } else await note(`its pod in ${p.cellName} was lost as the cell's agent restarted, so the cell is asked for it again`);
+          } else await note(`its pod in ${p.cellName} was lost${againWords(losses.n)} as the cell's agent restarted, so the cell is asked for it again`);
           await link?.retire();
           rewait();
           applied = await ask(start);
@@ -573,23 +583,44 @@ export function onPodWaits(sessionId: string, cellId: string, tell: (waiting: "n
   state.nodeWaits.set(sessionId, { cellId, tell });
 }
 
+/** Its start's pod lost `n` times as the cell's agent restarted, said past the first (AFK-12358). */
+function againWords(n: number): string {
+  return n > 1 ? ` again (${n} times)` : "";
+}
+
+/** A start that has asked again as often as it may, its pod lost once more (AFK-12358). */
+function lostPastWords(cellName: string, n: number): string {
+  return `its pod in ${cellName} was lost ${n} times as the cell's agent restarted`;
+}
+
 /**
  * Ask a cell for a session's pod, again where its agent restarted and lost
  * the task (AFK-4382): AFK-1273's held list fails such a task at once, and
  * the agent that comes back makes the pod, or resumes the Sandbox the lost
  * one made, with the fresh ticket a new ask carries. Up to ASKED_AGAIN
- * times; any other failure, or the last, is the start's (`failed`).
+ * times; any other failure, or the last, is the start's (`failed`). A
+ * start's `losses` count every loss its waits read, the hello's too
+ * (AFK-12358), and past the bound it fails saying how often, in its cell's
+ * name.
  */
-export async function askAgainOnRestart<T>(ask: () => Promise<T>, lost: () => Promise<void>, failed: (e: Error) => void): Promise<T> {
-  for (let again = 0; ; again++) {
+export async function askAgainOnRestart<T>(
+  ask: () => Promise<T>,
+  lost: () => Promise<void>,
+  failed: (e: Error) => void,
+  o: { losses: { n: number }; cellName: string } | null = null,
+): Promise<T> {
+  const losses = o?.losses ?? { n: 0 };
+  for (;;) {
     try {
       return await ask();
     } catch (e) {
       if (!isLostTask(e)) throw e;
-      if (again >= ASKED_AGAIN) {
-        failed(e as Error);
-        throw e;
+      if (losses.n >= ASKED_AGAIN) {
+        const past = o ? new Error(lostPastWords(o.cellName, losses.n + 1)) : (e as Error);
+        failed(past);
+        throw past;
       }
+      losses.n++;
       await lost();
     }
   }
@@ -635,11 +666,13 @@ export async function untilHello(o: {
   timedOut: (kind: "hello" | "admission") => void;
   /** Asks its cell for its pod again: `lost` is the end that went before the hello, absent where the agent's restart lost it. */
   again: (lost?: CellPodEnd) => Promise<void>;
+  /** Its start's pods the agent's restarts lost so far, its asks' own among them (AFK-12358). */
+  losses?: { n: number };
 }): Promise<void> {
   const cap = o.roomCapMs ?? Infinity;
   const room = () => Math.min(o.room?.() ?? 0, cap);
   // Its asks again for a pod the agent's restart lost, and its pods that ended before the hello, each counted apart.
-  let asked = 0;
+  const asked = o.losses ?? { n: 0 };
   let lost = 0;
   let lastLost: CellPodEnd | null = null;
   for (;;) {
@@ -697,11 +730,11 @@ export async function untilHello(o: {
       await o.again(outcome.lost);
       continue;
     }
-    if (asked >= ASKED_AGAIN) {
+    if (asked.n >= ASKED_AGAIN) {
       o.timedOut("hello");
-      throw new Error(`its pod in ${o.cellName} was lost ${asked + 1} times as the cell's agent restarted`);
+      throw new Error(lostPastWords(o.cellName, asked.n + 1));
     }
-    asked++;
+    asked.n++;
     await o.again();
   }
 }

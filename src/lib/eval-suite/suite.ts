@@ -37,6 +37,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { PASS_NOUN, servesWikiTools } from "../job-profiles";
+// The migrations read their files from process.cwd() as they load, and the store loads them only at its first open
+// (AFK-12241), which generateSuite's seed makes from its scratch directory: loaded here, they read the repo's root.
+import "../store/migrations";
 import { createClient } from "../store/bound/clients";
 import { seedConnection } from "../store/bound/connections";
 import { PURPOSE_OF_KIND } from "../store/connections";

@@ -14,7 +14,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/delivery/cell-release-key.test.ts` | 0.240 | edge (process); clock (two cases wait out a 2 s bound, kept) | *when touched* |
 | `src/lib/lander-checks.test.ts` | 0.716 | edge (store, git) | *when touched* |
 | `src/lib/lander-published.test.ts` | 0.672 | edge (store, git); clock (one case, past `holdLanding`'s 5 s poll, kept) | *when touched* |
-| `src/lib/lander-record.test.ts` | 0.571 | edge (store, git); calls (1) | *when touched* |
+| `src/lib/lander-record.test.ts` | 0.571 | edge (store, git); calls (2) | *when touched* |
 | `deploy/local/up.test.ts` | 0.508 | edge (process) | *when touched* |
 | `src/lib/lander-accepts.test.ts` | 0.396 | edge (store, git) | *when touched* |
 | `src/lib/delivery/hub-zot-forward.test.ts` | 0.393 | clock (two cases, a 2 s window each, kept) | *when touched* |
@@ -257,7 +257,6 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/cells/cells-view-reads-hub.test.ts` | 0.018 | edge (store); loads (ready-sweep) | *when touched* |
 | `src/lib/takeover.test.ts` | 0.018 | edge (store) | *when touched* |
 | `src/app/api/todos/[id]/journey/route.test.ts` | 0.018 | edge (store); loads (ready-sweep) | *when touched* |
-| `src/lib/cells/dispatch.test.ts` | 0.018 | calls (1) | *when touched* |
 | `src/lib/filing-floor.test.ts` | 0.018 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
 | `src/lib/register-shape.test.ts` | 0.018 | calls (3) | *when touched* |
 | `src/lib/cells/release.test.ts` | 0.018 | calls (18) | *when touched* |

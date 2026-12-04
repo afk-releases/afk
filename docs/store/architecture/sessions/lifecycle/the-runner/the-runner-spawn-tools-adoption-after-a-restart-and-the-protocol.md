@@ -338,8 +338,8 @@ waits for the answers.
   for the move every `firstMs` (5 s), and a move found revives the session as
   a move. The wait stops at once, leaving the session as it stands, where a
   person ended it, it lives again or a later death of it has tries of its
-  own (`runnerDeaths`). From the `hub` delivery that carries AFK-12911's
-  change, that wait is `awaitedMove`, and a runner stopped by a signal
+  own (`runnerDeaths`). From the `hub` delivery that carried AFK-12911's
+  change at 18:25 UTC on 4 Dec 2026, that wait is `awaitedMove`, and a runner stopped by a signal
   (the link's `podGone`, passed to `reviveDied`) with no move held at its
   first try waits the same way before that try, ahead of its stall and
   full-disk reads: a move found revives it as the move, at what the move

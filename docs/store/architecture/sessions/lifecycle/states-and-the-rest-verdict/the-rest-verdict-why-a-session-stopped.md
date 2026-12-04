@@ -409,6 +409,27 @@ read-only, cannot write a row by driving the same function.
   the next turn a tell started read `needs_you` again, and on the hub one
   exploration was nudged five times. The `rest` record carries
   `answered`.
+- **A rest that only points at the Inbox or Releases reads `waiting`**
+  (`guardInFront`, AFK-13025), from the `hub` delivery that carries
+  AFK-13025's change, after `guardAnswered`, answered nudge or not. A
+  `needs_you` from a role's or a product-altitude exploration's turn nobody
+  typed into moves to `waiting`, `said` keeping `needs_you`, where its final
+  message has a sentence placing an item in the Inbox or on Releases now
+  (`IN_FRONT`: a state word such as "is", "still", "back" or "waits" before
+  "in your Inbox", "in Sam's Inbox" or "on Releases"; never one about an
+  item to come or not there, `NOT_YET`, nor one opening on an act's verb,
+  `OPENS_ON_ACT`), and the rest of the message, short quotations taken out,
+  puts no act to the person (`STILL_ASKS`, or `PUTS_AN_ACT`: a sentence
+  opening on an act's verb, "let me know", "your call", a wait on the person
+  such as "needs your Accept" or "waits on Sam's yes", "you should", or a
+  design link). Narration to the person ("You accepted AFK-12547") doesn't
+  keep it asking, as `ADDRESSES` does in `guardAnswered`. A moved rest is no
+  `needs_you`, so it also leaves an answered nudge answered. Replayed over
+  the 179 `needs_you` rests of roles and explorations from 25 Nov to 2 Dec
+  2026 that name the Inbox or Releases, it moves 34, none putting a new act
+  to the person, and of the 46 a person replied to, one, whose questions
+  were already in the Inbox. A Do, a demotion and a live human-watcher are
+  left alone.
 - **A parked Do reads `waiting`, not `stalled`, while its todo holds
   the wake** (`guardParked`, AFK-10518), the verdict's last guard, after
   `guardAnswered`. The rubric lets a Do wait only on a listed task, and a
@@ -418,7 +439,7 @@ read-only, cannot write a row by driving the same function.
   `stalled` moves to `waiting`, `said` keeping `stalled`. A Do's
   `needs_you` stays, since one parked on its stored questions waits on a
   person, and so does a stall beside a live human-watcher.
-- **Every guard but the last four falls towards `needs_you`**, which is what every turn-end reads
+- **Every guard but the last four (five from the `hub` delivery that carries AFK-13025's change, with `guardInFront`) falls towards `needs_you`**, which is what every turn-end reads
   as today, so nothing that fails here costs anything new: `waiting` is
   believed only when a real task is live — or the session's todo holds a
   `rest_until` or `wait_for` (`namedWake`, AFK-508: a Do parked on `wait_for`

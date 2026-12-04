@@ -109,6 +109,15 @@ describe("a check's pod on the environments' pool (AFK-12688)", () => {
     ]);
   });
 
+  it("is where a journey's record run goes, selecting that pool's nodes by its taint's label (AFK-12776)", () => {
+    const pod = checkPod(shared, client, { ...args, record: "r".repeat(32), compose: { image: "afk/runner:689cdc740d75" } } as CheckArgs, {});
+    expect(pod.spec.nodeSelector).toEqual({ "pools.example.test/environments": "fixture", "kubernetes.io/arch": "arm64" });
+    expect(pod.spec.tolerations).toEqual([
+      { key: "pools.example.test/environments", operator: "Equal", value: "fixture", effect: "NoSchedule" },
+      { key: "kubernetes.azure.com/scalesetpriority", operator: "Equal", value: "spot", effect: "NoSchedule" },
+    ]);
+  });
+
   it("is where the agent places a held pod its cell's x86 pool can't run", async () => {
     const a = new Agent(named, { list: async (p: string) => (p === "/api/v1/nodes" ? [work, builds] : []) } as unknown as Kube);
     const placed = await (a as unknown as { checkPlace: (args: CheckArgs) => Promise<Record<string, unknown>> }).checkPlace({ ...args, hold: true });

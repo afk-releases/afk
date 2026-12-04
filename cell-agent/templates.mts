@@ -2803,9 +2803,9 @@ function checkPodNet(p: CheckParts): Record<string, any> {
 function checkPlacement(p: CheckParts): Record<string, any> {
   if (p.evals) return placementSpec(p.evals.pool);
   if (p.onPool) return checksPoolSpec(p.onPool);
-  // Moved to the environments' pool for its architecture (AFK-12688): its taint's label selected, as the fence places a pod there, so that pool's room counts it while it waits.
-  if (p.toEnvironments && p.cfg.environmentsPool) return archPinned(placementSpec(labelled(p.cfg.environmentsPool)), p.args.arch);
-  return archPinned(placementSpec(recordPool(p.cfg, p.args)), p.args.arch);
+  // Moved to the environments' pool for its architecture (AFK-12688), or a journey's record run sent there (AFK-12776): its taint's label selected, as the fence places a pod there, so that pool's room counts it while it waits.
+  const pool = p.toEnvironments && p.cfg.environmentsPool ? p.cfg.environmentsPool : recordPool(p.cfg, p.args);
+  return archPinned(placementSpec(pool === p.cfg.environmentsPool ? labelled(pool) : pool), p.args.arch);
 }
 
 /** A pool's placement selecting its nodes by its taint's key and value where it names no labels of its own. */

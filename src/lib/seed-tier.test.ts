@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -61,6 +61,7 @@ function seed(env: Record<string, string> = {}): string {
   });
 }
 
+let seededFirst: string;
 let kept: string;
 let survivedRestart: boolean;
 let survivedReseed: boolean;
@@ -156,7 +157,15 @@ let order: ReturnType<typeof readOrder>;
 
 beforeAll(async () => {
   home = mkdtempSync(path.join(tmpdir(), "afk-tier-"));
-  seed();
+  // The board starts as initdb leaves a directory, from the one initdb the
+  // suite's global setup ran (AFK-12880): the first seed then opens a made
+  // directory, about a second sooner than a new one, and seeds it as the
+  // tier's first seed does, since every seed drops and remakes its schema.
+  if (process.env.AFK_PGLITE_DATADIR) {
+    mkdirSync(boardDir());
+    execFileSync("tar", ["-xf", process.env.AFK_PGLITE_DATADIR, "-C", boardDir()], { stdio: "pipe" });
+  }
+  seededFirst = seed();
   // A restart keeps the board, and what was made on it since (AFK-905).
   const opened = await openBoard();
   const before = opened.store;
@@ -202,6 +211,7 @@ afterAll(() => {
 
 describe("seed-tier", () => {
   it("keeps the board across a restart unless asked to seed it again", () => {
+    expect(seededFirst).toContain("afresh: it holds no finished seed");
     expect(kept).toContain("keeping the board");
     expect(survivedRestart).toBe(true);
     expect(survivedReseed).toBe(false);

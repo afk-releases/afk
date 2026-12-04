@@ -39,80 +39,91 @@ function call(conv: KiroConverter, id: string, title: string, kind: string, rawI
   conv.update({ sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", title, rawInput, rawOutput });
 }
 
-describe("a Kiro session's tool rows", () => {
-  const rows: [string, (c: KiroConverter) => void, { name: string; input: Record<string, unknown>; title: string; secondary: string }][] = [
-    [
-      "run_command draws as Bash, its description or command",
-      (c) => call(c, "run_command_toolu_1", "Print a test message", "execute", { command: "echo hi", description: "Print a test message", run_in_background: false }, { output: "hi\n", exitCode: 0 }),
-      { name: "Bash", input: { command: "echo hi", description: "Print a test message" }, title: "Bash", secondary: "Print a test message" },
-    ],
-    [
-      "Read File draws as Read, the file name",
-      (c) => call(c, "toolu_2", "Read File", "read", { path: "/w/src/sum.js", offset: null, limit: null }),
-      { name: "Read", input: { file_path: "/w/src/sum.js" }, title: "Read", secondary: "sum.js" },
-    ],
-    [
-      "Write File draws as Write, the file name",
-      (c) => call(c, "toolu_3", "Write File", "edit", { path: "/w/created.txt", text: "x" }),
-      { name: "Write", input: { file_path: "/w/created.txt", content: "x" }, title: "Write", secondary: "created.txt" },
-    ],
-    [
-      "Append to File draws as Write",
-      (c) => call(c, "toolu_4", "Append to File", "edit", { path: "/w/log.txt", text: "more" }),
-      { name: "Write", input: { file_path: "/w/log.txt", content: "more" }, title: "Write", secondary: "log.txt" },
-    ],
-    [
-      "Replace in File draws as Edit, with its old and new strings for the diff",
-      (c) => {
-        // Its first frame comes with half its input; the whole of it comes after.
-        c.update({ sessionUpdate: "tool_call", toolCallId: "call-replace", title: "Replace in File", kind: "edit", status: "pending", rawInput: { path: "/w/sum.js" } });
-        c.update({ sessionUpdate: "tool_call_update", toolCallId: "call-replace", rawInput: { path: "/w/sum.js", oldStr: "i = 1", newStr: "i = 0", replace_all: false } });
-        c.update({ sessionUpdate: "tool_call_update", toolCallId: "call-replace", status: "completed", title: "Replace in File", rawInput: { path: "/w/sum.js", oldStr: "i = 1", newStr: "i = 0", replace_all: false } });
-      },
-      { name: "Edit", input: { file_path: "/w/sum.js", old_string: "i = 1", new_string: "i = 0" }, title: "Edit", secondary: "sum.js" },
-    ],
-    [
-      "Grep Search draws as Grep, the pattern",
-      (c) => call(c, "toolu_5", "Grep Search", "search", { query: "hello" }),
-      { name: "Grep", input: { pattern: "hello" }, title: "Grep", secondary: "hello" },
-    ],
-    [
-      "File Search draws as Glob, the pattern",
-      (c) => call(c, "toolu_6", "File Search", "search", { query: "*.ts" }),
-      { name: "Glob", input: { pattern: "*.ts" }, title: "Glob", secondary: "*.ts" },
-    ],
-    [
-      "web_fetch draws as WebFetch, the url",
-      (c) => call(c, "toolu_7", "Fetching web content", "fetch", { url: "https://example.com", mode: "truncated" }),
-      { name: "WebFetch", input: { url: "https://example.com" }, title: "WebFetch", secondary: "https://example.com" },
-    ],
-    [
-      "remote_web_search draws as WebSearch, the query",
-      (c) => call(c, "toolu_8", "Searching the web", "search", { query: "agent client protocol" }),
-      { name: "WebSearch", input: { query: "agent client protocol" }, title: "WebSearch", secondary: "agent client protocol" },
-    ],
-    [
-      "invoke_sub_agent draws as Agent, its description",
-      (c) => {
-        c.update({ sessionUpdate: "tool_call", toolCallId: "toolu_9", title: "Spawning agent crew", kind: "other", status: "pending", rawInput: { __tool_use_purpose: "Look around", task: "Read the code." } });
-        c.permission({ toolCallId: "toolu_9" }, "invoke_sub_agent");
-        c.update({ sessionUpdate: "tool_call_update", toolCallId: "toolu_9", status: "completed", rawOutput: { message: "done" } });
-      },
-      { name: "Agent", input: { description: "Look around", prompt: "Read the code." }, title: "Agent", secondary: "Look around" },
-    ],
-    [
-      "an MCP call draws as mcp__<server>__<tool>, its arguments",
-      (c) => call(c, "toolu_10", "@harness/read_todo", "other", { tool_id: "harness::read_todo", arguments: { todo_id: "AFK-1" } }),
-      { name: "mcp__harness__read_todo", input: { todo_id: "AFK-1" }, title: "read_todo", secondary: "" },
-    ],
-    [
-      "any other built-in keeps its id, as the generic call",
-      (c) => call(c, "toolu_11", "List Directory", "search", { path: "/w" }),
-      { name: "list_directory", input: { path: "/w" }, title: "list_directory", secondary: "" },
-    ],
-  ];
+/** One row of the Kiro plan's tool table each: the call as KAS sends it, and the row it draws. */
+const ROWS: [string, (c: KiroConverter) => void, { name: string; input: Record<string, unknown>; title: string; secondary: string }][] = [
+  [
+    "run_command draws as Bash, its description or command",
+    (c) => call(c, "run_command_toolu_1", "Print a test message", "execute", { command: "echo hi", description: "Print a test message", run_in_background: false }, { output: "hi\n", exitCode: 0 }),
+    { name: "Bash", input: { command: "echo hi", description: "Print a test message" }, title: "Bash", secondary: "Print a test message" },
+  ],
+  [
+    "Read File draws as Read, the file name",
+    (c) => call(c, "toolu_2", "Read File", "read", { path: "/w/src/sum.js", offset: null, limit: null }),
+    { name: "Read", input: { file_path: "/w/src/sum.js" }, title: "Read", secondary: "sum.js" },
+  ],
+  [
+    "Write File draws as Write, the file name",
+    (c) => call(c, "toolu_3", "Write File", "edit", { path: "/w/created.txt", text: "x" }),
+    { name: "Write", input: { file_path: "/w/created.txt", content: "x" }, title: "Write", secondary: "created.txt" },
+  ],
+  [
+    "Append to File draws as Write",
+    (c) => call(c, "toolu_4", "Append to File", "edit", { path: "/w/log.txt", text: "more" }),
+    { name: "Write", input: { file_path: "/w/log.txt", content: "more" }, title: "Write", secondary: "log.txt" },
+  ],
+  [
+    "Replace in File draws as Edit, with its old and new strings for the diff",
+    (c) => {
+      // Its first frame comes with half its input; the whole of it comes after.
+      c.update({ sessionUpdate: "tool_call", toolCallId: "call-replace", title: "Replace in File", kind: "edit", status: "pending", rawInput: { path: "/w/sum.js" } });
+      c.update({ sessionUpdate: "tool_call_update", toolCallId: "call-replace", rawInput: { path: "/w/sum.js", oldStr: "i = 1", newStr: "i = 0", replace_all: false } });
+      c.update({ sessionUpdate: "tool_call_update", toolCallId: "call-replace", status: "completed", title: "Replace in File", rawInput: { path: "/w/sum.js", oldStr: "i = 1", newStr: "i = 0", replace_all: false } });
+    },
+    { name: "Edit", input: { file_path: "/w/sum.js", old_string: "i = 1", new_string: "i = 0" }, title: "Edit", secondary: "sum.js" },
+  ],
+  [
+    "Grep Search draws as Grep, the pattern",
+    (c) => call(c, "toolu_5", "Grep Search", "search", { query: "hello" }),
+    { name: "Grep", input: { pattern: "hello" }, title: "Grep", secondary: "hello" },
+  ],
+  [
+    "File Search draws as Glob, the pattern",
+    (c) => call(c, "toolu_6", "File Search", "search", { query: "*.ts" }),
+    { name: "Glob", input: { pattern: "*.ts" }, title: "Glob", secondary: "*.ts" },
+  ],
+  [
+    "web_fetch draws as WebFetch, the url",
+    (c) => call(c, "toolu_7", "Fetching web content", "fetch", { url: "https://example.com", mode: "truncated" }),
+    { name: "WebFetch", input: { url: "https://example.com" }, title: "WebFetch", secondary: "https://example.com" },
+  ],
+  [
+    "remote_web_search draws as WebSearch, the query",
+    (c) => call(c, "toolu_8", "Searching the web", "search", { query: "agent client protocol" }),
+    { name: "WebSearch", input: { query: "agent client protocol" }, title: "WebSearch", secondary: "agent client protocol" },
+  ],
+  [
+    "invoke_sub_agent draws as Agent, its description",
+    (c) => {
+      c.update({ sessionUpdate: "tool_call", toolCallId: "toolu_9", title: "Spawning agent crew", kind: "other", status: "pending", rawInput: { __tool_use_purpose: "Look around", task: "Read the code." } });
+      c.permission({ toolCallId: "toolu_9" }, "invoke_sub_agent");
+      c.update({ sessionUpdate: "tool_call_update", toolCallId: "toolu_9", status: "completed", rawOutput: { message: "done" } });
+    },
+    { name: "Agent", input: { description: "Look around", prompt: "Read the code." }, title: "Agent", secondary: "Look around" },
+  ],
+  [
+    "an MCP call draws as mcp__<server>__<tool>, its arguments",
+    (c) => call(c, "toolu_10", "@harness/read_todo", "other", { tool_id: "harness::read_todo", arguments: { todo_id: "AFK-1" } }),
+    { name: "mcp__harness__read_todo", input: { todo_id: "AFK-1" }, title: "read_todo", secondary: "" },
+  ],
+  [
+    "an MCP call whose arguments KAS reports bare draws with them (AFK-12861)",
+    (c) => call(c, "toolu_12", "@harness/read_todo", "other", { todo_id: "AFK-1" }),
+    { name: "mcp__harness__read_todo", input: { todo_id: "AFK-1" }, title: "read_todo", secondary: "" },
+  ],
+  [
+    "an MCP call's bare arguments are kept whole, an arguments field of its own included",
+    (c) => call(c, "toolu_13", "@fixture/run", "other", { arguments: ["--all"], tool_id: "run" }),
+    { name: "mcp__fixture__run", input: { arguments: ["--all"], tool_id: "run" }, title: "run", secondary: "" },
+  ],
+  [
+    "any other built-in keeps its id, as the generic call",
+    (c) => call(c, "toolu_11", "List Directory", "search", { path: "/w" }),
+    { name: "list_directory", input: { path: "/w" }, title: "list_directory", secondary: "" },
+  ],
+];
 
-  for (const [what, act, want] of rows) {
+describe("a Kiro session's tool rows", () => {
+  for (const [what, act, want] of ROWS) {
     it(what, () => {
       const { conv, fold } = session();
       conv.beginTurn();

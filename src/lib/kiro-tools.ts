@@ -24,7 +24,7 @@
  * | `remote_web_search` (`query`) | `WebSearch` (`query`) |
  * | `invoke_sub_agent` | `Agent` (`description`, `prompt`) |
  * | `run_command` running `afk-tool <tool>` with a heredoc (`guardrails/afk-tool-harness.ts`) | `mcp__harness__<tool>` (`mcp__playwright__<tool>` for a `browser_<tool>`, AFK-10252), the heredoc's JSON, `via: "afk-tool"` |
- * | `@<server>/<tool>` (`tool_id`, `arguments`) | `mcp__<server>__<tool>`, its arguments |
+ * | `@<server>/<tool>` (its arguments, bare) | `mcp__<server>__<tool>`, its arguments |
  * | anything else | its id (or its title in snake case), `rawInput` as it came |
  *
  * Only erasable TypeScript here: the runner loads it under node's type
@@ -98,6 +98,22 @@ export function kiroToolId(call: KiroCall): string | null {
   return title ? snake(title) : null;
 }
 
+/** The `<server>::<tool>` a wrapped MCP call names, or undefined where `rawInput` is the bare arguments. */
+function wrappedTool(raw: ToolInput): string | undefined {
+  return typeof raw.tool_id === "string" && raw.tool_id.includes("::") ? raw.tool_id : undefined;
+}
+
+/**
+ * An MCP call's arguments (AFK-12861). KAS reports them bare as the call's
+ * `rawInput` (its `reportedToolInput` unwraps the model's `tool_call`), so
+ * the input is `rawInput` whole. Only the wrapper `{tool_id: "<server>::<tool>",
+ * arguments}` is unwrapped, never an input because it has an `arguments` key.
+ */
+function mcpArguments(raw: ToolInput): ToolInput {
+  if (wrappedTool(raw) === undefined) return raw;
+  return raw.arguments && typeof raw.arguments === "object" && !Array.isArray(raw.arguments) ? (raw.arguments as ToolInput) : {};
+}
+
 /** A KAS call under the name and fields afk's readers know (the table above). */
 export function mapKiroTool(call: KiroCall): MappedTool {
   const raw = (call.rawInput && typeof call.rawInput === "object" && !Array.isArray(call.rawInput) ? call.rawInput : {}) as ToolInput;
@@ -105,10 +121,9 @@ export function mapKiroTool(call: KiroCall): MappedTool {
   const path = str(raw.path) ?? str(raw.file_path) ?? str(raw.targetFile);
   switch (id) {
     case "mcp": {
-      const named = str(raw.tool_id)?.split("::") ?? /^@([^/\s]+)\/(\S+)$/.exec(call.title ?? "")?.slice(1) ?? /^@?([^/\s]+)\/(\S+)$/.exec(call.toolId ?? "")?.slice(1) ?? [];
+      const named = wrappedTool(raw)?.split("::") ?? /^@([^/\s]+)\/(\S+)$/.exec(call.title ?? "")?.slice(1) ?? /^@?([^/\s]+)\/(\S+)$/.exec(call.toolId ?? "")?.slice(1) ?? [];
       const [server, tool] = named;
-      const args = raw.arguments && typeof raw.arguments === "object" ? (raw.arguments as ToolInput) : {};
-      return server && tool ? { name: `mcp__${server}__${tool}`, input: args } : { name: "mcp", input: raw };
+      return server && tool ? { name: `mcp__${server}__${tool}`, input: mcpArguments(raw) } : { name: "mcp", input: raw };
     }
     case "run_command":
     case "execute_bash": {

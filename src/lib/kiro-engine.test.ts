@@ -205,6 +205,48 @@ describe("a Kiro session over ACP", () => {
     expect(of(messages, "result")[0].modelUsage).toEqual({ auto: { costUSD: expect.closeTo(0.04, 6), provider: "kiro" } });
   });
 
+  it("keeps an MCP call's arguments, as Kiro reports them bare, in its tool_use and in what canUseTool is asked (AFK-12861)", async () => {
+    const { home, cwd } = place();
+    const harness = http.createServer((req, res) => {
+      let text = "";
+      req.on("data", (c: Buffer) => (text += c.toString("utf8")));
+      req.on("end", () => {
+        const body = JSON.parse(text) as { id?: number; method: string; params: { protocolVersion?: string } };
+        if (body.id === undefined) return void res.writeHead(202).end();
+        const result =
+          body.method === "initialize"
+            ? { protocolVersion: body.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "harness", version: "1" } }
+            : { content: [{ type: "text", text: "Find the receipt" }] };
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }));
+      });
+    });
+    await new Promise<void>((r) => harness.listen(0, "127.0.0.1", r));
+    try {
+      const input = { todo_id: "FIX-16", criteria: [{ n: 1, proof: "a test" }] };
+      const asked: { name: string; input: Record<string, unknown> }[] = [];
+      const { messages, error } = await drive({
+        options: {
+          cwd,
+          env: { HOME: home, PATH: process.env.PATH ?? "" },
+          mcpServers: { harness: { type: "http", url: `http://127.0.0.1:${(harness.address() as AddressInfo).port}/mcp/harness` } },
+          systemPrompt: script([[{ tool: "read_todo", server: "harness", input }, { say: "done" }]]),
+          canUseTool: async (name, toolInput) => {
+            asked.push({ name, input: toolInput });
+            return { behavior: "allow" };
+          },
+        },
+        turns: ["go"],
+      });
+      expect(error).toBeNull();
+      const blocks = of(messages, "assistant").flatMap((m) => ((m.message as Msg).content as Msg[]).filter((b) => b.type === "tool_use"));
+      expect(blocks).toEqual([expect.objectContaining({ name: "mcp__harness__read_todo", input })]);
+      expect(asked).toEqual([{ name: "mcp__harness__read_todo", input }]);
+    } finally {
+      harness.close();
+    }
+  });
+
   it("runs a harness step through afk-tool as a run_command call where it is handed no harness server (AFK-7502)", async () => {
     const { home, cwd, root } = place();
     // The runner's loopback, as afk-tool reaches it: a tools/call answered as an event stream.

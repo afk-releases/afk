@@ -507,7 +507,8 @@ export async function main(): Promise<void> {
           await call(`run_command_${id}`, "Run Command", "execute", { command, run_in_background: false }, "run_command", true, () => shell(command));
           continue;
         }
-        await call(id, `@${server}/${step.tool}`, "other", { tool_id: `${server}::${step.tool}`, arguments: input }, `${server}/${step.tool}`, true, () => mcp(server, step.tool as string, input));
+        // Its rawInput is the bare arguments, as KAS reports an MCP call's (AFK-12861).
+        await call(id, `@${server}/${step.tool}`, "other", input, `${server}/${step.tool}`, true, () => mcp(server, step.tool as string, input));
       }
     }
     cancelled = null;

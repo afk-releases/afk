@@ -118,10 +118,6 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
   const afkFailed = new Set<string>();
   /** Staging fences whose candidate rendered a chart their hub no longer names, scripted: `candidates.test.ts` proves what `staleStagingFences` finds (AFK-11285). */
   const restage: StaleStagingFence[] = [];
-  /** What each stg-hub candidate's soak reads through `soakFree`, by version, scripted: `staging-targets.test.ts` proves what it reads (AFK-12803). */
-  const soaked = new Map<string, SoakFreeRead>();
-  /** Each `soakFree` read the frees made: the candidate's version and the instant it was read at. */
-  const soakReads: { version: string; at: string }[] = [];
   const world: OpsWakeSweepWorld = {
     opsPolicyFor: store.opsPolicyFor,
     getDoc: store.getDoc,
@@ -156,19 +152,8 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
       (await store.listDeliveryProposals(p.id)).filter((x) => !x.wokenAt && !busy.has(x.target)).map((x) => (staging.has(x.target) ? { ...x, staging: true as const, ...(release.has(x.target) ? { release: true as const } : {}) } : x)),
     mainTip: async (_p, target) => (staging.has(target) ? "f00dfeed0123456789" : null),
     promotions: async () => climbs,
-    // `stagingFrees` over the store's deliveries on stg-hub, before hub, with each candidate's soak scripted.
-    stagingFrees: async (p, now) =>
-      await stagingFrees(p, now, {
-        steps: async () => [FREE_STEP],
-        deliveries: async (productId, target, limit) => await store.listDeliveries(productId, { target, state: ["running", "delivered"], limit }),
-        lastTaken: async (productId, target) => (await store.listDeliveries(productId, { target, state: "delivered", limit: 1 }))[0] ?? null,
-        taken: async (prod, step, version) => (await store.listDeliveries(prod.id, { target: step.next!, state: "delivered", version, limit: 1 })).length > 0,
-        soakFree: async (q) => {
-          soakReads.push({ version: q.candidate.version, at: q.at.toISOString() });
-          return soaked.get(q.candidate.version) ?? { free: null, soak: null };
-        },
-        told: async (productId, subject) => await store.opsWokenFor(productId, "stalled", subject),
-      }),
+    // No staging frees but where a case reads them (`withFrees`, AFK-12803).
+    stagingFrees: async () => [],
     afkStopped: async (_p, target) => afkStopped.has(target),
     restageDue: async () => restage,
     // afk's own failed tries as the store keeps them, as the platform reads them.
@@ -239,7 +224,31 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
     health[STG] = build;
     await store.noteStgCommit(product.id, build, new Date().toISOString());
   };
-  return { store, product: (await store.getProduct(product.id))!, world, wakes, heard, door, turnEnds, health, onStg, breached, ready, busy, preparable, stageable, staging, climbs, confirming, delivering, preparing, heldCalls, releaseHold, release, installFailed, afkStopped, afkFailed, restage, soaked, soakReads };
+  return { store, product: (await store.getProduct(product.id))!, world, wakes, heard, door, turnEnds, health, onStg, breached, ready, busy, preparable, stageable, staging, climbs, confirming, delivering, preparing, heldCalls, releaseHold, release, installFailed, afkStopped, afkFailed, restage };
+}
+
+/**
+ * A scratch whose sweep reads staging's frees (AFK-12803): `stagingFrees` over the store's deliveries on stg-hub,
+ * before hub, with each candidate's soak scripted by version in `soaked` (`staging-targets.test.ts` proves what it
+ * reads), and each read it made, the version and the instant, in `soakReads`.
+ */
+async function withFrees(opts: Parameters<typeof scratch>[0] = {}) {
+  const s = await scratch(opts);
+  const soaked = new Map<string, SoakFreeRead>();
+  const soakReads: { version: string; at: string }[] = [];
+  s.world.stagingFrees = async (p, now) =>
+    await stagingFrees(p, now, {
+      steps: async () => [FREE_STEP],
+      deliveries: async (productId, target, limit) => await store.listDeliveries(productId, { target, state: ["running", "delivered"], limit }),
+      lastTaken: async (productId, target) => (await store.listDeliveries(productId, { target, state: "delivered", limit: 1 }))[0] ?? null,
+      taken: async (prod, step, version) => (await store.listDeliveries(prod.id, { target: step.next!, state: "delivered", version, limit: 1 })).length > 0,
+      soakFree: async (q) => {
+        soakReads.push({ version: q.candidate.version, at: q.at.toISOString() });
+        return soaked.get(q.candidate.version) ?? { free: null, soak: null };
+      },
+      told: async (productId, subject) => await store.opsWokenFor(productId, "stalled", subject),
+    });
+  return { ...s, soaked, soakReads };
 }
 
 /** The staging step the frees are read on (AFK-12803): stg-hub, before hub. */
@@ -1310,7 +1319,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
 
   it("wakes once for a free on each of the four lines, naming the place, the version, the hold's why, what it reported and the build afk staged in its place", async () => {
     for (const [line, read] of Object.entries(FREES)) {
-      const { world, wakes, store: s, product, soaked } = await scratch();
+      const { world, wakes, store: s, product, soaked } = await withFrees();
       await staged(product.id, "stg-hub", v("a"));
       await staged(product.id, "stg-hub", v("b"));
       soaked.set(v("a"), read);
@@ -1335,7 +1344,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
   });
 
   it("reads a replaced candidate at the instant the build in its place started, and the one staging holds at the tick", async () => {
-    const { world, product, soakReads } = await scratch();
+    const { world, product, soakReads } = await withFrees();
     await staged(product.id, "stg-hub", v("a"));
     const b = await staged(product.id, "stg-hub", v("b"), { state: "running" });
     const at = later(MIN);
@@ -1351,7 +1360,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
   });
 
   it("wakes for none while staging still holds its candidate, and none for a failed release proof, whose proof files its own fix todo", async () => {
-    const { world, wakes, product, soaked } = await scratch();
+    const { world, wakes, product, soaked } = await withFrees();
     await staged(product.id, "stg-hub", v("a"));
     await sweepOpsWakes(later(0), world);
     expect(wakes).toEqual([]);
@@ -1361,7 +1370,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
   });
 
   it("tells at once where nothing is staged in the candidate's place yet, and not again once a build is", async () => {
-    const { world, wakes, product, soaked } = await scratch();
+    const { world, wakes, product, soaked } = await withFrees();
     await staged(product.id, "stg-hub", v("a"));
     soaked.set(v("a"), FREES["soak:crashes"]);
     await sweepOpsWakes(later(0), world);
@@ -1372,7 +1381,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
   });
 
   it("names both candidates freed on memory in a row in the second wake, the first by its stamp where its targets no longer read, and only since hub last took a version", async () => {
-    const { world, wakes, product, soaked, soakReads } = await scratch();
+    const { world, wakes, product, soaked, soakReads } = await withFrees();
     // hub took z, so z and what staging ran before it are outside the run.
     await staged(product.id, "stg-hub", v("y"));
     await staged(product.id, "stg-hub", v("z"));
@@ -1398,7 +1407,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
   });
 
   it("names each version once where staging ran it more than once, and never a failed try as the build in its place", async () => {
-    const { world, wakes, product, soaked } = await scratch();
+    const { world, wakes, product, soaked } = await withFrees();
     await staged(product.id, "stg-hub", v("a"));
     await staged(product.id, "stg-hub", v("a"));
     await staged(product.id, "stg-hub", v("d"), { state: "failed" });
@@ -1411,7 +1420,7 @@ describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
   });
 
   it("tells again after a restart takes the woken session before its first turn", async () => {
-    const { world, wakes, heard, store: s, product, soaked } = await scratch();
+    const { world, wakes, heard, store: s, product, soaked } = await withFrees();
     await staged(product.id, "stg-hub", v("a"));
     await staged(product.id, "stg-hub", v("b"));
     soaked.set(v("a"), FREES["soak:stalls"]);

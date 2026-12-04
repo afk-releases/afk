@@ -458,11 +458,9 @@ async function dueWakeFor(
   }
   // A step after staging whose gates are all met, once per candidate and step (AFK-5516).
   const climbs = await world.promotions(product, now);
-  const promote = await promoteWake(product, world, byAfk, climbs.due);
-  if (promote) return promote;
-  // A candidate staging freed on a soak reading, once per candidate and line (AFK-12803): afk stages a newer build by itself, so nothing else tells of it.
-  const freed = await freedWake(product, world, now);
-  if (freed) return freed;
+  // Then a candidate staging freed on a soak reading, once per candidate and line (AFK-12803): afk stages a newer build by itself, so nothing else tells of it.
+  const climbed = (await promoteWake(product, world, byAfk, climbs.due)) ?? (await freedWake(product, world, now));
+  if (climbed) return climbed;
   // Where afk prepares and stages the hub's releases itself (AFK-9441), these two wakes come only once afk's own try fails.
   const afkPrepares = await world.afkPrepares(product, byAfk);
   const read = await world.prepareDue(product);

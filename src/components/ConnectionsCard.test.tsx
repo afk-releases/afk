@@ -275,7 +275,8 @@ describe("a product's Settings › Connections", () => {
     });
     expect(sent[0]).toMatchObject({ method: "DELETE", url: "/api/products/p1/connections/u-tracker" });
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Stopping…" }).getAttribute("aria-disabled")).toBe("true");
+    const held = screen.getByRole("button", { name: "Stopping…" });
+    expect(held.getAttribute("aria-disabled")).toBe("true");
     expect(screen.queryByRole("button", { name: "Stop using" })).toBeNull();
     await act(async () => land());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -294,7 +295,8 @@ describe("a product's Settings › Connections", () => {
     });
     expect(sent[0]).toMatchObject({ method: "POST", url: "/api/products/p1/connections" });
     expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Checking…" }).getAttribute("aria-disabled")).toBe("true");
+    const held = screen.getByRole("button", { name: "Checking…" });
+    expect(held.getAttribute("aria-disabled")).toBe("true");
     expect(screen.queryByRole("button", { name: "Check and use" })).toBeNull();
     await act(async () => land());
     expect(screen.queryByRole("dialog")).toBeNull();

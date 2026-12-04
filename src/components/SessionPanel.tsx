@@ -1922,6 +1922,21 @@ function answererName(item: Extract<Item, { kind: "origin_answer" }>): string {
   return item.check ? GO_AHEAD_CHECK_LABEL : item.origin;
 }
 
+/** The origin's answer, struck through once overridden, beside the override. */
+function AnswerOverridden({ answer, overridden }: { answer: string; overridden: string | null }) {
+  return (
+    <>
+      <span className={overridden ? "line-through" : "text-foreground"}>{answer}</span>
+      {overridden && (
+        <>
+          {" "}
+          · you overrode it → <span className="text-foreground">{overridden}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 /**
  * An answer the todo's origin gave this session (AFK-178): who, the question,
  * what it picked and why — and, while the session is live, Override, which
@@ -1977,13 +1992,7 @@ function OriginAnswerRow({
       <p className="break-words">
         <span className="font-bold text-foreground">{answererName(item)}</span> answered ·{" "}
         <span>{q.header ?? q.question}</span> →{" "}
-        <span className={overridden ? "line-through" : "text-foreground"}>{item.answer}</span>
-        {overridden && (
-          <>
-            {" "}
-            · you overrode it → <span className="text-foreground">{overridden}</span>
-          </>
-        )}
+        <AnswerOverridden answer={item.answer} overridden={overridden} />
         {live && override && !overridden && !open && (
           <>
             {" "}

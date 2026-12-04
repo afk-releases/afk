@@ -127,6 +127,25 @@ function setUrl(next: string) {
   search = next;
 }
 
+/** Fixture's kick-off, ready in the Inbox and open in its pane. */
+function showKickOff() {
+  inbox = {
+    items: [
+      item({
+        key: "demo:p1",
+        kind: "demo",
+        ref: null,
+        title: "Fixture's kick-off is ready: 3 slides",
+        from: { lead: "Fixture product manager", trail: null },
+        subject: "Kick-off ready",
+        count: 1,
+        demo: { slides: 3 } as InboxItem["demo"],
+      }),
+    ],
+  };
+  search = "item=demo:p1";
+}
+
 let compact = false;
 
 beforeEach(() => {
@@ -1899,21 +1918,7 @@ describe("a press's refusal in the Inbox pane (AFK-11246)", () => {
 
   it("says Start the kick-off's refusal under it", async () => {
     const browserAlert = vi.spyOn(window, "alert").mockImplementation(() => {});
-    inbox = {
-      items: [
-        item({
-          key: "demo:p1",
-          kind: "demo",
-          ref: null,
-          title: "Fixture's kick-off is ready: 3 slides",
-          from: { lead: "Fixture product manager", trail: null },
-          subject: "Kick-off ready",
-          count: 1,
-          demo: { slides: 3 } as InboxItem["demo"],
-        }),
-      ],
-    };
-    search = "item=demo:p1";
+    showKickOff();
     render(<InboxView scope={ALL_SCOPE} />);
     unreachable();
     fireEvent.click(screen.getByRole("button", { name: "Start the kick-off" }));
@@ -2075,8 +2080,10 @@ describe("a press's word after afk answers it (AFK-11892)", () => {
   function answerAtOnceHoldRead() {
     const sent: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
       // The pane's own seen mark is not the press's write.
-      if (init?.method && init.method !== "GET" && !String(url).startsWith("/api/inbox/")) sent.push(`${init.method} ${String(url)}`);
+      const seen = String(url).startsWith("/api/inbox/");
+      if (method !== "GET" && !seen) sent.push(`${method} ${String(url)}`);
       return new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } });
     }));
     inboxRead = () => new Promise<void>((resolve) => (land = resolve));
@@ -2164,27 +2171,12 @@ describe("a press's word after afk answers it (AFK-11892)", () => {
   it("keeps Starting… on Start the kick-off once afk starts it, and opens its stage", async () => {
     const sent = answerAtOnceHoldRead();
     pushed.length = 0;
-    inbox = {
-      items: [
-        item({
-          key: "demo:p1",
-          kind: "demo",
-          ref: null,
-          title: "Fixture's kick-off is ready: 3 slides",
-          from: { lead: "Fixture product manager", trail: null },
-          subject: "Kick-off ready",
-          count: 1,
-          demo: { slides: 3 } as InboxItem["demo"],
-        }),
-      ],
-    };
-    search = "item=demo:p1";
+    showKickOff();
     render(<InboxView scope={ALL_SCOPE} />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start the kick-off" })));
-    await waitFor(() => expect(pushed).toHaveLength(1));
+    await waitFor(() => expect(pushed).toEqual([expect.stringContaining("/products/p1")]));
     await act(async () => {});
     expect(sent).toEqual(["POST /api/products/p1/sittings"]);
-    expect(pushed[0]).toContain("/products/p1");
     expect(screen.getByRole("button", { name: "Starting…" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start the kick-off" })).toBeNull();
   });

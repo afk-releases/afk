@@ -68,14 +68,18 @@ export function ApprovalsNeededCard({ scopeKey, name }: { scopeKey: string; name
     setBusy({ act, group });
     setSaid(null);
     const res = await send<{ error?: string; held?: unknown }>({ body: { scope: scopeKey, group, value } });
-    // The act's word stands until the count it changed is read back; a failure lifts it at once.
-    if (res.ok) await refresh();
-    setBusy(null);
-    setLowering(null);
     if (!res.ok) {
+      setBusy(null);
+      setLowering(null);
       setSaid(res.line);
       refresh();
-    } else if (res.data.held) setSaid(`Asked. It stays as it is until another Guardrail approver approves it in their Inbox.`);
+      return;
+    }
+    // The act's word stands until the count it changed is read back; a failure lifted it at once, above.
+    await refresh();
+    setBusy(null);
+    setLowering(null);
+    if (res.data.held) setSaid(`Asked. It stays as it is until another Guardrail approver approves it in their Inbox.`);
   }
 
   return (

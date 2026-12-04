@@ -57,9 +57,9 @@ const GUARD_TESTS = [
   "src/lib/import-structure.test.ts",
   // The layer check on fixture graphs.
   "src/lib/import-layers.test.ts",
-  // Six guards that read every file's syntax, in one walk that parses each file once
+  // Seven guards that read every file's syntax, in one walk that parses each file once
   // between them (AFK-12880): computed-loads, console-calls, dates-locale, screen-its,
-  // async-surface and thread-hold, each in its own .guard.ts.
+  // async-surface, thread-hold and guard-files (AFK-12968), each in its own .guard.ts.
   "src/lib/tree-guards.test.ts",
   // No server code names a repo's main but its decider, main-ref.ts (AFK-2617).
   "src/lib/main-ref-sites.test.ts",

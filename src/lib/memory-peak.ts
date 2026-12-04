@@ -33,11 +33,12 @@ const HELD_NOW = `afk_h=0; while read -r afk_k afk_v; do case $afk_k in anon|fil
  * Shell that starts the sampler {@link SAY_PEAK} stops, its pid in
  * `afk_held`, where the container has cgroup v2's `memory.stat`: a
  * subshell that keeps the most it reads and says it on {@link HELD_MARK}
- * as it is stopped. It sleeps in a child it waits on, so the stop is heard
+ * as it is stopped, reading once more first, so a stop before its first
+ * read says what is held then rather than nothing (AFK-12872). It sleeps in a child it waits on, so the stop is heard
  * within the second, and its trap ends that child, whose output goes
  * nowhere, so nothing it leaves holds the script's output open.
  */
-export const START_HELD = `afk_held=; if [ -r /sys/fs/cgroup/memory.stat ]; then ( q=0; s=; trap '[ -n "$s" ] && kill $s 2>/dev/null; echo "${HELD_MARK} $q"; exit 0' TERM; while :; do ${HELD_NOW}; [ $afk_h -gt $q ] && q=$afk_h; sleep 1 >/dev/null 2>&1 & s=$!; wait $s; done ) & afk_held=$!; fi`;
+export const START_HELD = `afk_held=; if [ -r /sys/fs/cgroup/memory.stat ]; then ( q=0; s=; trap '[ -n "$s" ] && kill $s 2>/dev/null; ${HELD_NOW} 2>/dev/null; [ $afk_h -gt $q ] && q=$afk_h; echo "${HELD_MARK} $q"; exit 0' TERM; while :; do ${HELD_NOW}; [ $afk_h -gt $q ] && q=$afk_h; sleep 1 >/dev/null 2>&1 & s=$!; wait $s; done ) & afk_held=$!; fi`;
 
 /** The highest peak a pod said, in bytes, or null where it said none (AFK-4230). */
 export function peakOf(output: string): number | null {
@@ -75,9 +76,14 @@ export function quantityBytes(q: string | undefined): number | null {
  * of {@link PEAK_FILES} it can read, and nothing where none is; first, where
  * {@link START_HELD} started a sampler, it stops it, which says the held peak.
  * A sampler stopped before its trap was set ends on the TERM itself, saying
- * nothing, so then this reads the held memory once and says that.
+ * nothing, so then this reads the held memory once and says that. A TERM
+ * that reaches the sampler while it is still being forked, with the
+ * shell's own trap in place, is lost (AFK-12872), so a resender whose
+ * output goes nowhere sends it again each tenth of a second (each second,
+ * where `sleep` takes no fraction) until the sampler is gone, and is
+ * stopped once the wait returns.
  */
-export const SAY_PEAK = `if [ -n "\${afk_held:-}" ]; then kill -TERM $afk_held 2>/dev/null; wait $afk_held 2>/dev/null || { ${HELD_NOW} 2>/dev/null; echo "${HELD_MARK} $afk_h"; }; fi; for f in ${PEAK_FILES.map((f) => `'${f}'`).join(" ")}; do if [ -r "$f" ]; then echo "${PEAK_MARK} $(cat "$f")"; break; fi; done`;
+export const SAY_PEAK = `if [ -n "\${afk_held:-}" ]; then kill -TERM $afk_held 2>/dev/null; ( while sleep 0.1 || sleep 1; do kill -TERM $afk_held 2>/dev/null || exit 0; done ) >/dev/null 2>&1 & afk_r=$!; wait $afk_held 2>/dev/null || { ${HELD_NOW} 2>/dev/null; echo "${HELD_MARK} $afk_h"; }; kill $afk_r 2>/dev/null; fi; for f in ${PEAK_FILES.map((f) => `'${f}'`).join(" ")}; do if [ -r "$f" ]; then echo "${PEAK_MARK} $(cat "$f")"; break; fi; done`;
 
 /**
  * A shell script run so that it says its container's peak as it ends

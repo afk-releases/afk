@@ -1,6 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -265,9 +265,13 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     expect(r.code).toBe(3);
     expect(r.out).toBe(`ran\n${HELD_MARK} 1023\n${PEAK_MARK} 123456789\n`);
     // A TERM to the shell, as a Job's deadline sends one, reaches the command, which traps it.
+    // The command's sleep outlives the TERM, as one does where the TERM reaches its subshell before the exec and is lost
+    // there, so its output goes nowhere: on stdout it would hold the output open past the shell's end (AFK-12872).
+    const sleeper = path.join(dir, "sleeper");
+    const start = Date.now();
     const termed = await new Promise<{ code: number | null; out: string }>((resolve) => {
-      // The trap ends its own sleep, which would hold stdout open past the shell's end.
-      const p = spawn(shell, [c, local, "trap 'kill $!; echo termed; exit 7' TERM; echo started; sleep 5 & wait"]);
+      const child = `trap 'echo termed; exit 7' TERM; (trap '' TERM; exec sleep 30) >/dev/null 2>&1 & echo $! > '${sleeper}'; echo started; wait`;
+      const p = spawn(shell, [c, local, child]);
       let out = "";
       let sent = false;
       // One TERM, as a deadline sends: a second, on the chunk saying "termed", runs a loaded child's trap again (AFK-10533).
@@ -280,6 +284,8 @@ describe("a delivery Job's memory (AFK-8998)", () => {
       });
       p.on("close", (code) => resolve({ code, out }));
     });
+    process.kill(Number(readFileSync(sleeper, "utf8")), "SIGKILL");
+    expect(Date.now() - start).toBeLessThan(5_000);
     expect(termed).toEqual({ code: 7, out: `started\ntermed\n${HELD_MARK} 1023\n${PEAK_MARK} 123456789\n` });
   });
 
@@ -305,20 +311,60 @@ describe("a delivery Job's memory (AFK-8998)", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-held-"));
     const statFile = path.join(dir, "memory.stat");
     writeFileSync(statFile, "anon 100\n");
-    // A sleep that runs 30 s: one the sampler left behind would hold the pipe open that long.
+    // The sampler's sleep runs 30 s: one it left behind would hold the pipe open that long.
     writeFileSync(path.join(dir, "sleep"), "#!/bin/sh\nexec /bin/sleep 30\n");
     chmodSync(path.join(dir, "sleep"), 0o755);
     const [shell, c, outer] = meteredScript("/bin/sh", "");
-    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile);
+    expect(outer).toContain("sleep 1 >");
+    const local = outer.replaceAll("/sys/fs/cgroup/memory.stat", statFile).replace("sleep 1 >", `'${path.join(dir, "sleep")}' 1 >`);
     const started = Date.now();
     const out = await new Promise<string>((resolve) => {
-      const p = spawn(shell, [c, local, "echo ran"], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+      const p = spawn(shell, [c, local, "echo ran"]);
       let said = "";
       p.stdout.on("data", (d: Buffer) => (said += d));
       p.on("close", () => resolve(said));
     });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(out).toContain(`ran\n${HELD_MARK} 100\n`);
+  });
+
+  it("stops a sampler that missed its first TERM, as one still being forked does (AFK-12872)", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-held-"));
+    const statFile = path.join(dir, "memory.stat");
+    writeFileSync(statFile, "anon 300\n");
+    const termed = path.join(dir, "termed");
+    const [shell, c, outer] = meteredScript("/bin/sh", "");
+    // The sampler ignores TERM until the first one has been sent, so that one is lost, and the resender's next stops it.
+    expect(outer).toContain("( q=0;");
+    expect(outer).toContain("then kill -TERM $afk_held 2>/dev/null;");
+    const local = outer
+      .replaceAll("/sys/fs/cgroup/memory.stat", statFile)
+      .replace("( q=0;", `( trap '' TERM; until [ -e '${termed}' ]; do :; done; q=0;`)
+      .replace("then kill -TERM $afk_held 2>/dev/null;", `then kill -TERM $afk_held 2>/dev/null; : > '${termed}';`);
+    const started = Date.now();
+    const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(r.status).toBe(0);
+    // Stopped by the resender's TERM after its first read, the sampler says what it read.
+    expect(heldOf(r.stdout)).toBe(300);
+  });
+
+  it("says what is held where the sampler is stopped after its trap is set and before its first read (AFK-12872)", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-held-"));
+    const statFile = path.join(dir, "memory.stat");
+    writeFileSync(statFile, "anon 400\nshmem 4\n");
+    const ready = path.join(dir, "ready");
+    const [shell, c, outer] = meteredScript("/bin/sh", "");
+    // The sampler, its trap set, says it is ready and reads nothing until it is stopped; the stop waits for it.
+    expect(outer).toContain("while :; do");
+    expect(outer).toContain("then kill -TERM $afk_held");
+    const local = outer
+      .replaceAll("/sys/fs/cgroup/memory.stat", statFile)
+      .replace("while :; do", `: > '${ready}'; until [ -e '${path.join(dir, "never")}' ]; do :; done; while :; do`)
+      .replace("then kill -TERM $afk_held", `then until [ -e '${ready}' ]; do :; done; kill -TERM $afk_held`);
+    const r = spawnSync(shell, [c, local, ""], { encoding: "utf8", timeout: 10_000 });
+    expect(r.stdout).toContain(`${HELD_MARK} 404\n`);
+    expect(r.stderr).toBe("");
   });
 
   it("says a held peak where the sampler is stopped before it is ready to say one (AFK-9922)", () => {

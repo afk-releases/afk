@@ -562,7 +562,7 @@ describe("an epic readied from its pane", () => {
     expect(await row()).toMatchObject({ state: "placed", place: 1 });
   });
 
-  it("refuses the press behind an iced need, and leaves an iced member out of it", async () => {
+  it("leaves an iced member out of the press, and lists an iced need as one the press leaves as it is", async () => {
     const { members } = await epicOf(3);
     const [iced, blocked, plain] = members;
     await setTodoIced(BY_PLATFORM, iced.id, true);

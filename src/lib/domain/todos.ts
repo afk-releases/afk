@@ -1718,6 +1718,12 @@ export interface ExplorationYield {
   placing: YieldPlacing;
 }
 
+/** What the needs a press of Place leaves as they are wait on (AFK-12976): a person's act, a scheduled need's day, or both. */
+export interface PlaceWaits {
+  decision: boolean;
+  day: boolean;
+}
+
 /**
  * A yield row's placing (AFK-1773): a list's, with what its Place button
  * draws before it is used. The closure Place meets is a todo's whole chain of
@@ -1725,10 +1731,12 @@ export interface ExplorationYield {
  * chain; this counts it instead.
  */
 export interface YieldPlacing extends ListedPlacing {
-  /** How many needs the closure holds, placed along or waiting on a decision: the button's `+N`. */
+  /** How many needs the closure holds, placed along or left as they are: the button's `+N`. */
   comes: number;
-  /** A need in the closure takes a decision: a press places the row, and it waits on that need (AFK-12885). */
+  /** A press leaves a need in the closure as it is, and the row waits on that need (AFK-12885). */
   blocked: boolean;
+  /** What those needs wait on, which Place's title says before its caret reads the closure (AFK-12976). */
+  waitsOn: PlaceWaits;
   /** Where its row is stalled: the refs of its own needs in the closure, which its needs mark names first. */
   stalledOn?: string[];
 }

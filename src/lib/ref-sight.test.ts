@@ -195,7 +195,7 @@ describe("an epic's members, an exploration's yield, and the Inbox", () => {
     line: null,
     live: false,
     needs: [],
-    placing: { row: null, queued: false, stopped: false, stalled: false, comes: 0, blocked: false },
+    placing: { row: null, queued: false, stopped: false, stalled: false, comes: 0, blocked: false, waitsOn: { decision: false, day: false } },
   });
   const NO_PLACE = { count: 0, steps: [], extra: [], blockedBy: [] };
 

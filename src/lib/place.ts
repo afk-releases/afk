@@ -20,21 +20,22 @@ import { liveTodoIds } from "./todo-maps";
  * put the todo's row in its product's hand order — or, for upkeep, the
  * todo in upkeep's order — and the rows of the needs it brings along just
  * ahead of it, each on its own product. Refused where the todo itself can't
- * be in the order. A need that takes a person's decision is left as it is,
- * and the placed work waits on it (AFK-12885).
+ * be in the order. A need that waits on a person's decision, or on the day
+ * set for it, is left as it is, and the placed work waits on it (AFK-12885;
+ * AFK-12976).
  */
 export interface PlaceResult {
   /** The refs whose rows (or upkeep places) this press put in the order, the root first. */
   placed: string[];
   /** The refs whose rows were in the order already and moved where `at` said. */
   moved: string[];
-  /** The needs left waiting on a decision, each with its word, oldest filed first. */
+  /** The needs left as they are, each with its word, oldest filed first. */
   waiting: WaitingNeed[];
 }
 
 /**
- * A need a placing left as it is because it takes a person's decision
- * (AFK-12885): the placed work waits on it. `productId` lets an answer cut
+ * A need a placing left as it is because it waits on a person's decision,
+ * or on the day set for it (AFK-12885; AFK-12976): the placed work waits on it. `productId` lets an answer cut
  * it for a reader who can't see that product (AFK-1131).
  */
 export interface WaitingNeed {
@@ -252,7 +253,7 @@ export interface PlaceEpicResult {
   back: boolean;
   /** The refs whose rows (or upkeep places) came along as needs, ahead of it. */
   needs: string[];
-  /** The needs left waiting on a decision, which its work waits on (AFK-12885). */
+  /** The needs left as they are, which its work waits on (AFK-12885). */
   waiting: WaitingNeed[];
   /** The keys of rows a person moved last that it landed ahead of, moving them back. */
   pushed: RowKey[];
@@ -262,8 +263,8 @@ export interface PlaceEpicResult {
  * The product manager's placing (AFK-1190, P10 of epic AFK-1179's plan):
  * an epic's row on this product's Roadmap, the epic homed here or on
  * another product with members here. Its members' needs' rows come along
- * just ahead of it, as Place's do, and a need that takes a person's decision
- * is left as it is, the epic's work waiting on it. A move that puts a placed epic later, or out to *Not placed
+ * just ahead of it, as Place's do, and a need that waits on a person's
+ * decision or on its day is left as it is, the epic's work waiting on it. A move that puts a placed epic later, or out to *Not placed
  * yet*, is moving it back, and is refused without `why`; the row keeps the
  * why until anyone moves it again. So is landing ahead of a row a person
  * moved last, which moves that row back: it keeps the why too. Icing stays a person's alone.
@@ -381,7 +382,8 @@ async function placeByManager(
 /**
  * Put a row at `target`, with the rows of its todos' needs outside the order
  * just ahead of it (AFK-1190's placing, shared with `placeItem` since
- * AFK-3594). A need that takes a person's decision is left as it is, and
+ * AFK-3594). A need that waits on a person's decision or on its day is left
+ * as it is, and
  * the row's work waits on it (AFK-12885). The row is recorded as `self`'s
  * move and each need's as `needBy`'s. Returns the refs whose rows (or
  * upkeep places) came along, and the needs left waiting.
@@ -443,7 +445,7 @@ export interface PlaceItemResult {
   moved: boolean;
   /** The refs whose rows (or upkeep places) came along as needs, ahead of it. */
   needs: string[];
-  /** The needs left waiting on a decision, which its work waits on (AFK-12885). */
+  /** The needs left as they are, which its work waits on (AFK-12885). */
   waiting: WaitingNeed[];
   /** Into a milestone: the refs the milestone needs now that it didn't before. */
   added: string[];
@@ -493,7 +495,7 @@ function spotTarget(spot: Exclude<ItemSpot, { milestone: string }>, key: RowKey,
  * journey is placed as its row; `todo:<id>` makes a todo in no epic and no
  * milestone an item of its own. The rows of its todos' needs outside the
  * order come along just ahead of it, as `placeEpic`'s do, and a need that
- * takes a person's decision is left as it is, the item's work waiting on it
+ * waits on a person's decision or on its day is left as it is, the item's work waiting on it
  * (AFK-12885). *Into a milestone* places nothing:
  * the milestone needs each of the item's open todos from then on, so they
  * start with it wherever it stands. An iced item is refused: thawing is a

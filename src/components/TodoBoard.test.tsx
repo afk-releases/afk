@@ -763,6 +763,30 @@ describe("a todo with needs", () => {
     );
   });
 
+  /* AFK-12976: until then a scheduled need read as one a person decides. */
+  it("says a scheduled need comes back on its day, and names a person's decision only beside a need that takes one", async () => {
+    const menuFor = async (...words: [string, TodoPlacing["blockedBy"][number]["why"]][]) => {
+      cleanup();
+      const blockedBy = words.map(([ref, why]) => ({ ...need(ref), why }));
+      render(board({ todoNeeds: needing(...words.map(([ref]) => need(ref))), todoPlacing: { "TODO-1": placing({ blockedBy }) } }));
+      fireEvent.click(screen.getByRole("button", { name: `Place +${words.length}, TODO-1 and the ${words.length} it needs` }));
+      await waitFor(() => expect(screen.getByText("scheduled")).toBeTruthy());
+    };
+
+    await menuFor(["TODO-8", "scheduled"]);
+    expect(screen.getByText("Comes back on the day set")).toBeTruthy();
+    expect(
+      screen.getByText("Placed, it starts once each need marked here comes back on the day set for it, or a person surfaces it sooner; placing leaves them as they are."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/decide/)).toBeNull();
+
+    await menuFor(["TODO-8", "scheduled"], ["TODO-9", "iced"]);
+    expect(screen.getByText("Needs a person's decision, or a set day")).toBeTruthy();
+    expect(
+      screen.getByText("Placed, it starts once a person decides each need marked here, and each scheduled one's day comes; placing leaves them as they are."),
+    ).toBeTruthy();
+  });
+
   /* Only done meets a need, and a met one stays listed until it is cut. */
   it("is not held back by a need that closed as done, which stays in the pane", () => {
     render(board({ todos: [parkedNeeding], todoNeeds: needing(need("TODO-9", "closed", "done")) }));

@@ -52,7 +52,7 @@ function Table() {
     line: null,
     live: false,
     needs: [],
-    placing: { row: null, queued: false, stopped: false, stalled: false, comes: 0, blocked: false },
+    placing: { row: null, queued: false, stopped: false, stalled: false, comes: 0, blocked: false, waitsOn: { decision: false, day: false } },
   };
   return <YieldTable rows={[row]} showProduct={() => false} actions={actions} placing />;
 }

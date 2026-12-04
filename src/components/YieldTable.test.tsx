@@ -192,6 +192,33 @@ describe("a yield row whose todo needs another done first", () => {
     expect(screen.queryAllByLabelText("Needs")).toHaveLength(2);
   });
 
+  /* AFK-12976: until then the title said a person decides a scheduled need. */
+  it("titles a row behind a scheduled need by its day before its caret is read, and names a decision only beside one that takes it", async () => {
+    const scheduled = { ...need("AFK-11", "open"), why: "scheduled" as const };
+    const iced = { ...need("AFK-12", "open"), why: "iced" as const };
+    render(
+      <Table
+        rows={[
+          row(todo("AFK-13", "Behind its day"), [need("AFK-11", "open")], { blockedBy: [scheduled] }),
+          row(todo("AFK-14", "Behind both"), [need("AFK-11", "open"), need("AFK-12", "open")], { blockedBy: [scheduled, iced] }),
+        ]}
+      />,
+    );
+    expect(readyIn("Behind its day").title).toBe(
+      "Place. It starts once each need marked under the caret comes back on the day set for it, or a person surfaces it sooner; placing leaves them as they are.",
+    );
+    expect(readyIn("Behind both").title).toBe(
+      "Place. It starts once a person decides each need marked under the caret, and each scheduled one's day comes; placing leaves them as they are.",
+    );
+
+    const caret = screen.getAllByRole("button", { name: "What comes with it" })[0];
+    fireEvent.pointerDown(caret);
+    fireEvent.click(caret);
+    expect(
+      await screen.findByText("Placed, it starts once each need marked here comes back on the day set for it, or a person surfaces it sooner; placing leaves them as they are."),
+    ).toBeTruthy();
+  });
+
   it("marks a stalled queued row's needs in peach", () => {
     const stalled = row(todo("AFK-9", "Ready, but stuck"), [need("AFK-1", "open")], {
       queued: true,

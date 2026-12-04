@@ -189,7 +189,7 @@ describe("readyBlock on a parked need", () => {
     expect(readyBlock(met, NONE, parks({ held: new Set(["n"]), chains: new Map([["n", ask]]) }))).toBe("parked");
   });
 
-  // AFK-1988's row of AFK-2011: a need a person stopped waits for a person's Start, so it refuses Place and stalls.
+  // AFK-1988's row of AFK-2011: a need a person stopped waits for a person's Start, so Place leaves it as it is and it stalls.
   it("reads stopped from readyBlock for a need a person stopped, placed or not", () => {
     const need = {
       id: "n", state: "open" as const, outcome: null, icedAt: null, surfacesOn: null, onActivityAt: null, stoppedAt: "x", hold: null, awaits: null,

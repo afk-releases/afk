@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { ChevronDown, ListPlus } from "lucide-react";
-import type { Todo, ListedTodo, TodoNeed, TodoPlacing, YieldPlacing } from "@/lib/domain/todos";
+import type { Todo, ListedTodo, PlaceWaits, TodoNeed, TodoPlacing, YieldPlacing } from "@/lib/domain/todos";
 import { cachedTodoPane, readTodoPane } from "@/lib/todo-pane-client";
 import { formatDay } from "@/lib/scheduled";
 import { placeRefusal } from "@/lib/standing";
+import { placeWaits } from "@/lib/place-waits";
 import { hiddenLine } from "@/lib/hidden-line";
 import { stoppedTitle } from "@/lib/stop-words";
 import RefChip from "./RefChip";
@@ -29,15 +30,19 @@ export interface PlaceOffer {
   comes: (TodoNeed & { why?: TodoPlacing["blockedBy"][number]["why"] })[];
   /** The refs the press sends as `with`. */
   marks: string[];
-  /** A need takes a decision: the press leaves it as it is, and the placed work waits on it (AFK-12885). */
+  /** The press leaves a need as it is, and the placed work waits on it (AFK-12885). */
   blocked: boolean;
+  /** What those needs wait on: a person's act, a scheduled need's day, or both (AFK-12976). */
+  waitsOn: PlaceWaits;
 }
 
 export function placeOffer(marks: TodoNeed[], blockedBy: TodoPlacing["blockedBy"]): PlaceOffer {
+  const waitsOn = placeWaits(blockedBy.map((need) => need.why));
   return {
     comes: [...marks, ...blockedBy],
     marks: marks.filter((m) => !m.hidden).map((m) => m.ref),
-    blocked: blockedBy.length > 0,
+    blocked: waitsOn.decision || waitsOn.day,
+    waitsOn,
   };
 }
 
@@ -72,8 +77,20 @@ export function placeUnavailable(todo: ListedTodo): string | null {
   }
 }
 
-/** What a press does where a need takes a decision (AFK-12885): it places, and the work waits on that need. */
-const WAITS_LINE = "Placed, it starts once a person decides each need marked here; placing leaves them as they are";
+/**
+ * What Place says over the needs a press leaves as they are (AFK-12885), by
+ * what they wait on (AFK-12976): words saying a person decides only where a
+ * need takes a person's act, and a scheduled need's day where one is listed.
+ * `where` points at the list: "here" under it, "under the caret" in a title.
+ */
+function waitingWords(waitsOn: PlaceWaits, where: string): { label: string; starts: string } {
+  if (!waitsOn.decision) {
+    return { label: "Comes back on the day set", starts: `it starts once each need marked ${where} comes back on the day set for it, or a person surfaces it sooner` };
+  }
+  const starts = `it starts once a person decides each need marked ${where}`;
+  if (!waitsOn.day) return { label: "Needs a person's decision", starts };
+  return { label: "Needs a person's decision, or a set day", starts: `${starts}, and each scheduled one's day comes` };
+}
 
 /** What a press of Place does to this todo's row, in words (AFK-1184). */
 function placeTitle(placing: Pick<TodoPlacing, "row">): string {
@@ -97,7 +114,7 @@ export function onTitle(placing: Pick<TodoPlacing, "row" | "stopped">, todo: Pic
 /**
  * The needs whose rows a press of Place brings along (AFK-254; AFK-1184), as
  * its caret, its confirm and a drop on *In your order* all list them: ref,
- * title, and the one word of a need that refuses the press.
+ * title, and the word of a need the press leaves as it is.
  */
 export function PlaceNeedsList({ comes }: { comes: PlaceOffer["comes"] }) {
   return (
@@ -131,6 +148,7 @@ export function PlaceNeedsList({ comes }: { comes: PlaceOffer["comes"] }) {
 export function PlaceComesGroups({ comes }: { comes: PlaceOffer["comes"] }) {
   const along = placedAlong(comes);
   const waits = waitedOn(comes);
+  const waitsOn = placeWaits(waits.map((need) => need.why!));
   return (
     <>
       {along.length > 0 && (
@@ -146,19 +164,21 @@ export function PlaceComesGroups({ comes }: { comes: PlaceOffer["comes"] }) {
         <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Needs a person's decision</DropdownMenuLabel>
+            <DropdownMenuLabel>{waitingWords(waitsOn, "here").label}</DropdownMenuLabel>
             <PlaceNeedsList comes={waits} />
           </DropdownMenuGroup>
-          <PlaceWaitsInfo />
+          <PlaceWaitsInfo waitsOn={waitsOn} />
         </>
       )}
     </>
   );
 }
 
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
 /** The one line a press whose work will wait says under its list. */
-export function PlaceWaitsInfo() {
-  return <DropdownMenuInfo className="text-pretty">{WAITS_LINE}.</DropdownMenuInfo>;
+export function PlaceWaitsInfo({ waitsOn }: { waitsOn: PlaceWaits }) {
+  return <DropdownMenuInfo className="text-pretty">{`Placed, ${waitingWords(waitsOn, "here").starts}; placing leaves them as they are.`}</DropdownMenuInfo>;
 }
 
 /**
@@ -169,10 +189,11 @@ export function PlaceWaitsInfo() {
  * *Place* puts the todo's row on Plan at the end of its product's order — a
  * whole epic, an exploration's loose todos, or a todo filed by hand — or a
  * todo in upkeep at the end of upkeep's order. *Place +N* also places the
- * rows of N needs, a split button whose caret lists them. A need that takes
- * a decision — iced, scheduled, stopped, parked, won't do — is in the same
- * list with its word: the press places the row all the same, leaves that
- * need as it is, and the row waits on it (AFK-12885). Pressed once the row is in the
+ * rows of N needs, a split button whose caret lists them. A need that waits
+ * on a person's act — iced, stopped, parked, won't do — or on its own day —
+ * scheduled — is in the same list with its word: the press places the row
+ * all the same, leaves that need as it is, and the row waits on it
+ * (AFK-12885; AFK-12976). Pressed once the row is in the
  * order, and pressing again takes the row out. An iced row reads *Thaw row*.
  *
  * Nothing here computes a closure: `reading` is the server's, and the press
@@ -216,7 +237,7 @@ export default function PlaceButton({
   const iced = reading.row?.state === "iced";
   const unavailable = on ? null : placeUnavailable(todo) ?? (iced && !onThaw ? "The row is iced — thaw it first (Thaw row is in ⋯)" : null);
   const offer = whole ? placeOffer(whole.marks, whole.blockedBy) : null;
-  const blocked = counted ? reading.blocked : offer!.blocked;
+  const { blocked, waitsOn } = counted ? reading : offer!;
   const n = on ? 0 : counted ? reading.comes : offer!.comes.length;
   const disabled = pressing || unavailable !== null;
 
@@ -257,7 +278,7 @@ export default function PlaceButton({
       : iced
         ? "The row is iced — thaw it, and it is back where it was"
         : blocked
-          ? `${placeTitle(reading)}. It starts once a person decides each need marked under the caret; placing leaves them as they are.`
+          ? `${placeTitle(reading)}. ${capital(waitingWords(waitsOn, "under the caret").starts)}; placing leaves them as they are.`
           : n > 0
             ? `${placeTitle(reading)}. It places the rows of the ${n} ${n === 1 ? "need" : "needs"} under the caret too.`
             : placeTitle(reading));
@@ -278,7 +299,7 @@ export default function PlaceButton({
       ) : (
         <DropdownMenuInfo>Reading what comes with it…</DropdownMenuInfo>
       )}
-      {blocked && <PlaceWaitsInfo />}
+      {blocked && <PlaceWaitsInfo waitsOn={waitsOn} />}
     </DropdownMenuContent>
   );
 

@@ -2,6 +2,7 @@ import type { TodoReading } from "./domain/activity";
 import type { DocMeta } from "./domain/documents";
 import type { NeedLeaf, ProductTodoMaps } from "./domain/route-contracts";
 import type { ListedPlacing, YieldPlacing, TodoFiledBySession, TodoNeed, TodoNeeds, TodoPlacing } from "./domain/todos";
+import { placeWaits } from "./place-waits";
 
 /** A todo with no needs edges either way. */
 export const NO_NEEDS: TodoNeeds = { needs: [], neededBy: [] };
@@ -25,10 +26,12 @@ export function listedPlacing({ marks: _marks, blockedBy: _blockedBy, ...placing
 export function yieldPlacing(placing: TodoPlacing, own: { ref: string }[]): YieldPlacing {
   const closure = new Set([...placing.marks, ...placing.blockedBy].map((n) => n.ref));
   const stalledOn = placing.queued && placing.stalled ? own.filter((n) => closure.has(n.ref)).map((n) => n.ref) : [];
+  const waitsOn = placeWaits(placing.blockedBy.map((n) => n.why));
   return {
     ...listedPlacing(placing),
     comes: placing.marks.length + placing.blockedBy.length,
-    blocked: placing.blockedBy.length > 0,
+    blocked: waitsOn.decision || waitsOn.day,
+    waitsOn,
     ...(stalledOn.length ? { stalledOn } : {}),
   };
 }

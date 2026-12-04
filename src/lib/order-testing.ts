@@ -73,7 +73,7 @@ export function rowKeyOf(todo: { id: string }): string {
   return key;
 }
 
-/** The five ways a need takes a person's decision, as `readyBlock` words them (AFK-12885). */
+/** The five words of a need Place leaves as it is, as `readyBlock` words them (AFK-12885): four wait on a person's decision, `scheduled` on its day. */
 export const DECISION_WORDS = ["parked", "iced", "stopped", "scheduled", "won't do"] as const satisfies readonly ReadyBlock[];
 
 /**

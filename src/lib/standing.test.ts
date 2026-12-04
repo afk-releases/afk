@@ -183,7 +183,7 @@ describe("where an open todo stands: the defects AFK-2011 fixed", () => {
     expect(verifyStep([sent])!.words).toBe(sentBackLine({ state: "open", waitOn: null }, verify("sent_back", 2)));
   });
 
-  it("6. a need a person stopped refuses Place and stalls what needs it (AFK-1988's row)", () => {
+  it("6. a need a person stopped waits on a person's Start, so it reads stopped and stalls what needs it (AFK-1988's row)", () => {
     const need = todo({ id: "n", stoppedAt: at(-1) });
     expect(standingOf(need, facts({ queued: true }))).toEqual({ kind: "waiting", on: "stopped" });
     expect(readyBlock(need, new Set())).toBe("stopped");

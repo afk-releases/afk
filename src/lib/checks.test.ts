@@ -339,7 +339,7 @@ describe("a check's test report (AFK-3086)", () => {
     const checks = parseChecks(readFileSync(".afk/checks.yaml", "utf8")).checks;
     const suite = checks.find((c) => c.name === "suite")!;
     const types = checks.find((c) => c.name === "types")!;
-    // One check in one pod, at AFK-5534's shape at AFK-10696's CPUs, AFK-11239's ten workers and AFK-11606's memory, with the app's paths (Verification standard 1.2.11, AFK-4130):
+    // One check in one pod, at AFK-5534's shape at AFK-10696's CPUs, AFK-11239's ten workers and AFK-12866's memory, with the app's paths (Verification standard 1.2.11, AFK-4130):
     // in no lane, nor e2e, so all start at once and the cell's quota decides how many run (AFK-4126).
     expect(checks.filter((c) => /^suite-/.test(c.name))).toEqual([]);
     expect(suite.shards).toBeNull();
@@ -349,7 +349,7 @@ describe("a check's test report (AFK-3086)", () => {
     expect(suite.run).toContain(`--outputFile.json=${suite.report}`);
     expect(suite.run).not.toContain("--shard");
     expect(suite.paths).toEqual(types.paths);
-    expect([suite.memoryBytes, suite.cpuMillis]).toEqual([12.5 * 1024 ** 3, 11000]);
+    expect([suite.memoryBytes, suite.cpuMillis]).toEqual([Math.round(13.4 * 1024 ** 3), 11000]);
     expect(suite.run).toContain("--maxWorkers=10");
     // It makes its own pool: a need would cost each a pod's start on the landing's longest path (AFK-4130).
     expect(suite.needs).toEqual([]);

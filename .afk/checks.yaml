@@ -137,11 +137,11 @@
 # runs a gateway, as Dev Squad's does, every check pod also carries a forwarder
 # asking 10m and 64Mi (`runForwarderContainer`, AFK-9774), which the sums below
 # count, one to a pod (AFK-10149). A landing that touches
-# the app's paths asks about 25.6 GiB and 15.0 CPUs: the suite 12.6 GiB and
+# the app's paths asks about 26.5 GiB and 15.0 CPUs: the suite 13.5 GiB and
 # 11.06, pod `quick` 6.4 GiB and 1.31, `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB
 # and 1.06 (AFK-7448), `diagrams` 320Mi and 0.26, and no `e2e`, which runs on a
 # schedule since AFK-5518 (6.1 GiB and 1.31 more before it);
-# 27.2 GiB and 16.31 CPUs with `terraform` and its report container (AFK-4943,
+# 28.1 GiB and 16.31 CPUs with `terraform` and its report container (AFK-4943,
 # AFK-5391), more than while `terraform-providers` runs before it on a key
 # miss (1000m and its 50m keep-out container, against `terraform`'s 1250m
 # and its report container's 50m). `kube-bins`, before `kube`
@@ -161,9 +161,9 @@
 # (wkdevsquad's F16as_v7, 15.74 CPUs and 57.8 GiB allocatable each, less
 # about 0.5 CPUs AKS's daemonsets take) a landing's 15.0 CPUs fit on one
 # node with about 0.2 beside it (at 16.31, with `terraform`, a pod spills onto
-# another), and its 27.2 GiB at most within the node's 57.8, so two landings
-# at once take two of the pool's nodes, 54.4 GiB of the
-# quota's 100Gi (AFK-8638, AFK-3207, AFK-11606). With `terraform` and two rounds beside it a landing asks about
+# another), and its 28.1 GiB at most within the node's 57.8, so two landings
+# at once take two of the pool's nodes, 56.2 GiB of the
+# quota's 100Gi (AFK-8638, AFK-3207, AFK-11606, AFK-12866). With `terraform` and two rounds beside it a landing asks about
 # 19.9 CPUs, and with two copy replays
 # about 22.4, under the quota's 32 (AFK-5534, AFK-6039, AFK-7448, AFK-8390).
 # Two app landings at once ask 30.0 CPUs where both run `kube` (27.9 where
@@ -433,7 +433,7 @@ checks:
   # until AFK-11239 vitest.config.mts's workersFor held every run to ten
   # (libuv reads the quota as 11 CPUs, and workersFor takes one off), so the
   # runs read below as eleven's ran ten; an eleventh worker, about 0.94 GiB,
-  # would pass 12.5g's fifth of room, and raising the count is a measured
+  # would pass 13.4g's fifth of room, and raising the count is a measured
   # change of its own. Ten ran at 10000m before it (AFK-10149), nine at 9000m before it (AFK-5534). It ran as seven shards of two workers at 2000m (AFK-4130),
   # then three of three at 3000m, one to a 4-vCPU F4as_v7 node of the checks
   # pool chkdevsquad (AFK-5293), until that pool gave way to wkdevsquad, 0 to
@@ -499,6 +499,19 @@ checks:
   # the week's highest of each to 23:15 UTC that day, none killed. So 12.5g,
   # 28% over that anon peak and 25% over that held one, which keeps a fifth
   # of room until an anon peak passes 10.42 GiB (AFK-11606).
+  # Since the suite ran only the files a change reaches (AFK-11886, 1 Dec),
+  # selected runs passed that: AFK-9922's landing run (check run 3eea6409,
+  # ended 15:20 UTC on 2 Dec) peaked at 10.59 GiB anon and held 10.65, the
+  # week's highest of each to 10:12 UTC on 4 Dec, none killed. So 13.4g, 25%
+  # over that held peak, which keeps a fifth of room until a peak passes
+  # 10.72 GiB (AFK-12866). The selector is not the cause: in a Do's pod at
+  # three workers, run.mts held 0.12 GiB anon at most while it chose 646 of
+  # 1,973 files, and 0.03 while vitest ran, and a selected run and a whole
+  # one peaked within 0.02 GiB of each other (3.64 and 3.66 GiB summed over
+  # the run's processes; vitest's own process 0.78 and 0.90, a worker 1.11
+  # and 1.13). What a selected run adds at ten workers is which files share
+  # them: run longest first, the heaviest third of a selection, the lander's
+  # files and those spawning ffmpeg and git among them, start side by side.
   # From afk f60f472 (AFK-6655) it declared 9.5g, 33%
   # over 7.16 GiB on 11 Nov; from afk 960c9fe0 (AFK-5534) 8.5g, a fifth
   # over 6.85 GiB; from 35fdf9f until then 13g, a ceiling a fifth
@@ -546,7 +559,7 @@ checks:
       cpu: 2000m
     report: test-results/vitest.json
     timeout: 15m
-    memory: 12.5g
+    memory: 13.4g
     cpu: 11000m
     paths: *app
   # The Mac agent's: 9 s and 1 GB on the M5, as measured on 24 Oct, and 1.04

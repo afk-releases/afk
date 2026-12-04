@@ -455,8 +455,11 @@ export const SOURCE_DECLARATIONS: [string, string[]][] = [
   ["src/lib/code-health/repo.ts", ["codeHealthOf"]],
   // What a Verify's brief carries of the code-health reading, built outside `wakes.ts`, which only interpolates it (AFK-10365): a recorded run's words, and the notice an ask opens a round with; and the refusal an ask meets before its round (AFK-10366).
   ["src/lib/code-health/record.ts", ["endedWords", "recordedWords", "readingOutcome", "unexplainedRefusal"]],
-  ["src/lib/verify-findings.ts", ["healthWords", "askedHealth"]],
-  ["src/lib/verify.ts", ["healthBefore"]],
+  ["src/lib/verify-findings.ts", ["healthWords", "askedHealth", "askedEvalCases"]],
+  ["src/lib/verify.ts", ["healthBefore", "casesBefore", "casesAnswer"]],
+  // The eval-cases gate's refusal before a round, and the brief's words of its record (AFK-12226).
+  ["src/lib/eval-cases.ts", ["evalCasesRefusal", "evalCasesWords", "NO_CASE_CHANGED"]],
+  ["src/lib/eval-cases-run.ts", ["unreadWords"]],
   // What await_sign_in answers a click op driver whose browser isn't up yet, from a hop outside `src/lib/tools/` (AFK-12824).
   ["src/lib/click-op-words.ts", ["noBrowserYet"]],
 ];

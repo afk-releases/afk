@@ -1921,9 +1921,9 @@ export interface VerifyTaskOptions {
   name?: string;
 }
 
-/** The lander's findings, and the shape gate's, journeys' and Test shape (AFK-11532) lines where they have one. */
+/** The lander's findings, and the shape gate's, journeys', Test shape (AFK-11532) and eval cases' (AFK-12226) lines where they have one. */
 function changeFindingsLines(findings: ChangeFindings): string[] {
-  return [changeFindingsLine(findings), ...[findings.shapeGate, findings.journeys, findings.testShape].filter((l): l is string => !!l)];
+  return [changeFindingsLine(findings), ...[findings.shapeGate, findings.journeys, findings.testShape, findings.evalCases].filter((l): l is string => !!l)];
 }
 
 /** Each earlier round, passed or sent back, and how to fetch its head. */

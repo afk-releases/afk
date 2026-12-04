@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { evalArgs, evalCommand, evalSetup, evalSize, EVAL_TOP_CONCURRENCY } from "./evals";
 
@@ -59,6 +60,9 @@ const world = vi.hoisted(() => ({
   // Where the cell says the pod stands before the run ends (AFK-10847), and how long a call waits.
   rooms: [] as string[],
   hold: null as number | null,
+  // The report the cell hands back, and the events written on the session (AFK-12226).
+  report: { missing: "none" } as Record<string, unknown>,
+  events: [] as [string, string, unknown][],
 }));
 vi.mock("../call-via", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../call-via")>()),
@@ -77,6 +81,11 @@ vi.mock("../store/bound/sessions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../store/bound/sessions")>()),
   getSession: async () => world.session,
   sessionSpawnAccount: async () => "acct-1",
+  appendSessionEvent: async (session: string, type: string, payload: unknown) => void world.events.push([session, type, payload]),
+}));
+vi.mock("../eval-spend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../eval-spend")>()),
+  recordEvalSpend: async () => ({ spend: {} }),
 }));
 vi.mock("../push-scope", () => ({ sessionPushScope: async () => world.scope }));
 vi.mock("../environments/place", () => ({ placeOfClientNow: async () => world.place }));
@@ -99,7 +108,7 @@ vi.mock("../cells/coordinator", () => ({
     world.asked.push(args);
     for (const room of world.rooms) onPod?.(room);
     if (world.gate) await world.gate;
-    return { setup: { code: 0, reason: null, output: "" }, check: { code: 0, reason: null, output: "scores" }, error: null, report: { missing: "none" } };
+    return { setup: { code: 0, reason: null, output: "" }, check: { code: 0, reason: null, output: "scores" }, error: null, report: world.report };
   },
 }));
 vi.mock("../runner-link", () => ({ liveLink: () => world.link }));
@@ -262,5 +271,31 @@ describe("a run whose pod waits", () => {
     expect(world.minted).toEqual([]);
     expect(world.asked).toEqual([]);
     expect(JSON.parse(await runEval({ branch: "evals", max_cost_usd: 2, concurrency: EVAL_TOP_CONCURRENCY })).state).toBe("passed");
+  });
+});
+
+/*
+ * AFK-12226: a run that ends with a report is recorded on its session, with
+ * the commit it ran and each case the report holds at the digest
+ * `scripts/eval.ts` wrote, for the eval-cases gate before a Verify round.
+ */
+describe("an ended run's record", () => {
+  beforeEach(() => {
+    Object.assign(world, { session: { id: "s1", altitude: "todo", job: "do" }, scope: { productId: "p1", ref: "AFK-1" }, place: { kind: "cell", cellId: "cell1" }, evals: "kata-vm-isolation", reported: true, offered: [], minted: [], asked: [], link: { died: false }, gate: null, issued: [], ended: [], rooms: [], hold: null, report: { missing: "none" }, events: [] });
+  });
+  const handed = (report: unknown) => ({ gzip: gzipSync(Buffer.from(JSON.stringify(report))).toString("base64") });
+
+  it("records the commit and each case at its digest, a case the report holds with none as null", async () => {
+    world.report = handed({ costUsd: 1, startedAt: new Date().toISOString(), cases: [{ name: "ops-files" }, { name: "do-lands" }], afkCaseDigests: { "ops-files": "d-ops" } });
+    const r = JSON.parse(await runEval({ branch: "evals", max_cost_usd: 2, case: "ops-files" }));
+    expect(world.events).toEqual([["s1", "eval_ended", { run: expect.stringMatching(/^[a-z0-9]{12}$/), repo: "afk", commit: "a".repeat(40), state: "passed", cases: { "ops-files": "d-ops", "do-lands": null } }]]);
+    expect(r.state).toBe("passed");
+  });
+
+  it("records nothing for a run with no report, or a report that holds no case", async () => {
+    expect(JSON.parse(await runEval({ branch: "evals", max_cost_usd: 2 })).state).toBe("passed");
+    world.report = handed({ costUsd: 0, startedAt: new Date().toISOString(), cases: [] });
+    expect(JSON.parse(await runEval({ branch: "evals", max_cost_usd: 2 })).state).toBe("passed");
+    expect(world.events).toEqual([]);
   });
 });

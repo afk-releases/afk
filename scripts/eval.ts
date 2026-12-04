@@ -34,6 +34,11 @@
  * lander's to commit. Like the account below, this changes what a run reads,
  * and on purpose.
  *
+ * Each case's digest of that suite (AFK-12226, `eval-suite/digest.ts`) is
+ * read before the CLI starts, and written after the run into its report as
+ * `afkCaseDigests`, for each case the report holds: `run_eval` records them,
+ * so a Verify ask counts the run for any head whose suite reads the same.
+ *
  * **And the account it runs on** (AFK-3195). The CLI starts only on a Claude
  * credential the run names, `--claude-token NAME`, NAME a variable naming a
  * file that holds a setup-token; with none it is refused before anything is
@@ -77,6 +82,7 @@ import path from "node:path";
 import { BY_COMMAND_EVAL_DIR, byCommandRun } from "../src/lib/eval-suite/by-command";
 import { prepareAfkTool } from "./eval-afk-tool.mjs";
 import { readEvalReport } from "../src/lib/eval-report";
+import { caseDigests, casesAt, withDigests } from "../src/lib/eval-suite/digest";
 import { evalLaunch, generatedFirst, REFUSED_EXIT, SANDBOX_EXIT, sandboxGate, withoutOwnAblation } from "../src/lib/eval-token";
 
 /** Today's flags, moved here verbatim from the two package.json scripts. */
@@ -171,6 +177,8 @@ async function evaluate(
     ...passed,
   ];
 
+  // The suite as the generator just wrote it, before the CLI runs anything in the tree.
+  const digests = caseDigests(process.cwd(), casesAt(process.cwd()));
   const startedAt = new Date();
   if (gate.scoresVoid) console.error(`[afk] ${VOID}`);
   const code = await run("claude", args, env);
@@ -179,6 +187,7 @@ async function evaluate(
     writeFileSync(path.join(outputDir, "SCORES-VOID.txt"), `${VOID}\n`);
     console.error(`[afk] ${VOID}`);
   }
+  stampDigests(path.join(outputDir, "aggregate-result.json"), digests);
   await record(path.join(outputDir, "aggregate-result.json"), startedAt, launch.credential, launch.cell, gate.scoresVoid);
   return code;
 }
@@ -226,6 +235,21 @@ function run(command: string, args: string[], env: Record<string, string | undef
     });
     child.on("exit", (code, signal) => resolve(code ?? (signal ? 1 : 1)));
   });
+}
+
+/**
+ * The digest of each case the report holds, written into it as
+ * `afkCaseDigests` (AFK-12226). Never throws: a report it can't read or
+ * write keeps none, and the run's code and cost are as they were.
+ */
+function stampDigests(reportPath: string, digests: Record<string, string>): void {
+  try {
+    const stamped = withDigests(readFileSync(reportPath, "utf8"), digests);
+    if (stamped === null) throw new Error("the report is not JSON");
+    writeFileSync(reportPath, stamped);
+  } catch (e) {
+    console.log(`[afk] the cases' digests weren't written into the report (${e instanceof Error ? e.message : String(e)})`);
+  }
 }
 
 /**

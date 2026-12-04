@@ -33,9 +33,10 @@
  */
 
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { BY_COMMAND_DIR } from "../eval-suite-dirs";
 
-/** Where the twins live, relative to the repo root: an eval directory under the plugin, as `--eval-dir` names it. */
-export const BY_COMMAND_DIR = "plugin/afk/evals-by-command";
+/** Where the twins live, relative to the repo root, named in the leaf the eval-cases gate reads too. */
+export { BY_COMMAND_DIR } from "../eval-suite-dirs";
 
 /** The eval directory's own name, which `--eval-dir` takes. */
 export const BY_COMMAND_EVAL_DIR = "evals-by-command";

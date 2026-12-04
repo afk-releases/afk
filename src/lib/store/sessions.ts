@@ -2606,6 +2606,25 @@ export function makeSessions(db: PgDb, identity: Identity) {
   }
 
   /**
+   * The payload of every event of `type` on the sessions on this todo, its
+   * earlier sessions included, oldest first by session and then by `seq`
+   * (AFK-12226: the eval runs a Verify ask counts). Each session's events
+   * are a seek on `idx_events_session_type` from its birth, as
+   * `todoHasEventOf` reads them, so only that type's rows are read.
+   */
+  async function todoEventsOf(todoId: string, type: string): Promise<unknown[]> {
+    const rows = (await db
+      .prepare(
+        `SELECT e.payload FROM sessions s
+           JOIN session_events e ON e.session_id = s.id AND e.type = ? AND e.${BORN}
+          WHERE s.altitude = 'todo' AND s.attach_id = ?
+          ORDER BY s.created_at, s.id, e.seq`,
+      )
+      .all(type, todoId)) as { payload: unknown }[];
+    return rows.map((r) => (typeof r.payload === "string" ? JSON.parse(r.payload) : r.payload));
+  }
+
+  /**
    * The room waits still open at `until` of the sessions made from `since`
    * to `until` (AFK-8193), what a staging place answers a round's replay
    * with: each session's newest wait for room or a node before `until`, as
@@ -3943,6 +3962,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
     sessionsAfterRowid,
     lastEventAtBySession,
     todoHasEventOf,
+    todoEventsOf,
     lastCellStartBySession,
     openRoomWaits,
     parkedEndsBySession,

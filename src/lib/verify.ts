@@ -26,7 +26,7 @@ import type { RulingAsk, Verification, VerifyCriterion, VerifyDispute, VerifyFin
 import type { Product, ProductRepo } from "./domain/products";
 import type { UnexplainedCounts, VerifyAskOutcome, VerifyGate } from "./domain/verify-asks";
 import { type Todo, type TodoWait, type VerificationOutcome } from "./domain/todos";
-import { askedHealth, askedTestTimes, branchFindings, type ChangeFindings } from "./verify-findings";
+import { askedEvalCases, askedHealth, askedTestTimes, branchFindings, type ChangeFindings } from "./verify-findings";
 import { slowTestsRefusal, testTimesNotes, unexplainedTests, type TestTimesRun, type TestTimesScan } from "./test-times";
 import { endedWords, unexplainedRefusal } from "./code-health/record";
 import { adoptsCodeHealth } from "./code-health/policies";
@@ -46,6 +46,8 @@ import { removedNamesBefore } from "./removed-names";
 import { listedTouches, TEST_SHAPE_LIST_TITLE, testShapeLine, testShapeRefusal } from "./test-shape-gate";
 import { run as runCommand } from "./run-command";
 import { docAnchorsBefore } from "./doc-anchors/gate";
+import { evalCasesRefusal, type UncoveredCase } from "./eval-cases";
+import { evalCasesOfBranch, type EvalCasesAsk, type EvalCasesRun } from "./eval-cases-run";
 export type { VerifyVerdict } from "./verify-types";
 
 /**
@@ -95,7 +97,7 @@ export async function askVerify(
   product: Product,
   todo: Todo,
   doSessionId: string,
-  input: { repo: string; branch: string; proof: string; criteria?: VerifyCriterion[]; disputes?: VerifyDispute[]; rulings?: RulingAsk[] },
+  input: { repo: string; branch: string; proof: string; criteria?: VerifyCriterion[]; uncovered?: UncoveredCase[]; disputes?: VerifyDispute[]; rulings?: RulingAsk[] },
   scan: BranchScan,
   health: BranchScan,
   tests?: TestTimesScan,
@@ -113,7 +115,7 @@ export async function askVerify(
   if (typeof change === "string") return change;
   // The gates that ask for a change to what a Verify judges sit before its
   // round, not after (AFK-2202's plan): a fix after a pass needs a new round.
-  const before = await beforeTheRound(product, todo, repo, at.git, at.head, change.base, { scan, health, tests }, input.criteria);
+  const before = await beforeTheRound(product, todo, repo, at.git, at.head, change.base, { scan, health, tests }, input);
   if ("refused" in before) {
     await noteAsk({ ...noted, outcome: "refused", refusedBy: before.refusedBy, unexplained: before.unexplained });
     return before.refused;
@@ -222,16 +224,27 @@ async function withNotice<T extends object>(product: Product, v: Verification, e
  * scans and stopped once another gate refuses, since its refusal then
  * changes nothing. Beside them, a notice naming each store document that
  * still names a path or an identifier the branch removes (AFK-12959), which
- * never refuses.
+ * never refuses. And the eval-cases gate (AFK-12226): each eval case whose
+ * briefing the branch changes, run through `run_eval` at the same text or
+ * named in `uncovered`.
  */
-async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, git: string, head: string, base: string, runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan }, criteria?: VerifyCriterion[]): Promise<Refused | { notice?: string }> {
+async function beforeTheRound(
+  product: Product,
+  todo: Todo,
+  repo: ProductRepo,
+  git: string,
+  head: string,
+  base: string,
+  runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan },
+  asked: { branch: string; criteria?: VerifyCriterion[]; uncovered?: UncoveredCase[] },
+): Promise<Refused | { notice?: string }> {
   const { scan, health } = runs;
   const ref = todo.ref;
   const main = await mainRefOf(git);
   if (!main) return refusedBy([{ gate: "main_unread", words: MAIN_UNREAD }]);
   const why: Refusal[] = [];
   const refuse = (gate: VerifyGate, words: string) => why.push({ gate, words });
-  const unmapped = criteriaMapRefusal(ref, (await criteriaOfTodos([ref])).get(ref) ?? null, criteria);
+  const unmapped = criteriaMapRefusal(ref, (await criteriaOfTodos([ref])).get(ref) ?? null, asked.criteria);
   if (unmapped) refuse("criteria", unmapped);
   const scanned = scanBefore(product, repo, head, scan);
   const ahead = docsAhead(product, todo, repo, git, base, head);
@@ -239,6 +252,7 @@ async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, g
   const listed = testShapeBefore(product, git, base, head);
   const anchors = docAnchorsBefore({ git, main, base, head });
   const named = removedNamed(product, todo, { git, base, head });
+  const cases = casesBefore({ product, repo, head, todoId: todo.id, uncovered: asked.uncovered }, asked.branch);
   const stop = new AbortController();
   const timed = testsBefore({ product, repo, head }, runs.tests, stop);
   const long = await longSubjects(git, base, head);
@@ -258,14 +272,14 @@ async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, g
   }
   const found = await ahead;
   if (found.length > 0) refuse("documents_ahead", docHubAheadRefusal(found));
-  const [secrets, reading, shape, anchored] = await Promise.all([scanned, read, listed, anchors]);
+  const [secrets, reading, shape, anchored, evals] = await Promise.all([scanned, read, listed, anchors, cases]);
   if ("refused" in secrets) refuse("secrets", secrets.refused);
   if ("refused" in reading) why.push({ gate: "code_health", words: reading.refused, unexplained: reading.unexplained });
-  const listedOrAnchored = [["test_shape", shape], ["doc_anchors", anchored]] as const;
-  listedOrAnchored.forEach(([gate, r]) => "refused" in r && refuse(gate, r.refused));
+  const refusing = [["test_shape", shape], ["doc_anchors", anchored], ["eval_cases", evals]] as const;
+  refusing.forEach(([gate, r]) => "refused" in r && refuse(gate, r.refused));
   const times = await testsAfter(why, timed, stop);
   if (why.length > 0) return refusedBy(why);
-  const notice = [...[secrets, reading, shape, anchored, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
+  const notice = [...[secrets, reading, shape, anchored, evals, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
   return notice ? { notice } : {};
 }
 
@@ -343,11 +357,11 @@ async function scanBefore(product: Product, repo: ProductRepo, head: string, sca
   return { notice: `gitleaks over your branch ${how}, so this round opened unscanned. The lander scans your landing all the same, and a secret it finds there needs a new round.` };
 }
 
-/** What `run` gave within `SCAN_BEFORE_ROUND_MS`: its outcome, the error it threw, or "bound" where it outlasted it. */
-async function withinBound(run: Promise<CheckOutcome | null>): Promise<CheckOutcome | null | Error | "bound"> {
+/** What `run` gave within `ms`, `SCAN_BEFORE_ROUND_MS` unless named: its outcome, the error it threw, or "bound" where it outlasted it. */
+async function withinBound<T>(run: Promise<T>, ms = SCAN_BEFORE_ROUND_MS): Promise<T | Error | "bound"> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const bound = new Promise<"bound">((resolve) => {
-    timer = setTimeout(() => resolve("bound"), SCAN_BEFORE_ROUND_MS);
+    timer = setTimeout(() => resolve("bound"), ms);
   });
   return await Promise.race([run.catch((e: unknown) => e as Error), bound]).finally(() => clearTimeout(timer));
 }
@@ -429,6 +443,43 @@ async function testsAfter(why: Refusal[], timed: Promise<{ refused: string } | {
   if (!("refused" in times)) return times;
   why.push({ gate: "test_times", words: times.refused });
   return {};
+}
+
+/**
+ * How long a round's ask waits on the eval-cases gate's pod (AFK-12226),
+ * as long as on the test-time run's, for the same pod's wait and setup;
+ * past it the round opens with a notice and the pod is stopped.
+ */
+export const EVAL_CASES_BEFORE_ROUND_MS = TESTS_BEFORE_ROUND_MS;
+
+/**
+ * The eval-cases gate (AFK-12226), before the round, within its bound: a
+ * case whose briefing the branch changes, with no run at the same text and
+ * no reason in `uncovered`, refuses the ask, naming the `run_eval` call.
+ * One that gave no answer in time, or couldn't run, opens the round with a
+ * notice, and its record tells the Verify's brief so. A dev server, and a
+ * repo with no eval suite, runs nothing.
+ */
+async function casesBefore(asked: Omit<EvalCasesAsk, "uncovered"> & { uncovered?: UncoveredCase[] }, branch: string): Promise<{ refused: string } | { notice?: string }> {
+  if (placeFor(asked.product).where === "none") return {};
+  const stop = new AbortController();
+  const out = await withinBound(evalCasesOfBranch({ ...asked, uncovered: asked.uncovered ?? [] }, stop.signal), EVAL_CASES_BEFORE_ROUND_MS);
+  if (out === "bound") {
+    // Its pod is stopped, so it holds no room after the notice, and its record says the cases went unread.
+    stop.abort("past its bound before the round");
+    return { notice: `afk's regeneration of the eval suite at your head gave no answer within ${EVAL_CASES_BEFORE_ROUND_MS / 60_000} minutes, so this round opened with no eval case read and its pod was stopped. Give your Verify each \`run_eval\` run of a case whose briefing your change touches (rule 1.2.1).` };
+  }
+  return casesAnswer(out, branch);
+}
+
+/** What the gate's run answered within its bound comes to: nothing, a refusal, or a notice where it couldn't judge. */
+function casesAnswer(out: EvalCasesRun | Error, branch: string): { refused: string } | { notice?: string } {
+  if (out === null) return {};
+  if (out instanceof Error || "failed" in out) {
+    const why = out instanceof Error ? out.message : out.failed;
+    return { notice: `afk couldn't regenerate the eval suite at your head (${why.slice(0, 500)}), so this round opened with no eval case read. Give your Verify each \`run_eval\` run of a case whose briefing your change touches (rule 1.2.1).` };
+  }
+  return out.judged.missing.length > 0 ? { refused: evalCasesRefusal(out.judged.missing, branch) } : {};
 }
 
 /**
@@ -720,6 +771,9 @@ export async function briefOf(
   // The slow new tests its test-time run named (AFK-11679), where one ran.
   const times = await askedTestTimes(product.id, v.repoName, v.headSha).catch((e: Error) => `couldn't be read: ${e.message.slice(0, 300)}`);
   if (times !== null) findings.testTimes = times;
+  // The eval cases whose briefing it rewrites, each with its run or the Do's reason (AFK-12226).
+  const cases = await askedEvalCases(product.id, v.repoName, v.headSha).catch((e: Error) => `- The eval-cases gate's record couldn't be read (${e.message.slice(0, 300)}): read rule 1.2.1 against the change by hand.`);
+  if (cases !== null) findings.evalCases = cases;
   // The rules the change meets, quoted from the store as the round starts (AFK-3345).
   const rules = verifyRulesBlock(policies, v.repoName, findings.paths ?? null, findings.unread);
   return { product, todo, earlier, findings, rules };

@@ -9,6 +9,7 @@ import { carriesCommit } from "../place-carries";
 import { deliveryWaitFor } from "../delivery-wait";
 import { askVerify, PROOF_MAX } from "../verify";
 import { CRITERIA_MAX, CRITERION_FIELD_MAX } from "../criteria-map";
+import { UNCOVERED_MAX, UNCOVERED_WHY_MAX } from "../eval-cases";
 import { codeHealthOfBranch, secretsOfBranch } from "../lander";
 import { testTimesOfBranch } from "../test-times-run";
 import { ownBranch, OWN_BRANCH_FIELD } from "../own-branch";
@@ -250,6 +251,16 @@ export const WAIT_INPUTS = {
           .max(CRITERIA_MAX)
           .optional()
           .describe("Your criteria map: one entry for each numbered line of the todo's acceptance criteria (or the epic's, where it has none), so you have checked, before the round, that a case shows each and fails at the base; it goes here, never pasted into the proof. Leave it out where the criteria have no numbered line"),
+        uncovered: z
+          .array(
+            z.object({
+              case: z.string().min(1).max(200).describe("The eval case, by name"),
+              why: z.string().min(1).max(UNCOVERED_WHY_MAX).describe("Why it doesn't cover what your change does"),
+            }),
+          )
+          .max(UNCOVERED_MAX)
+          .optional()
+          .describe("Each eval case whose briefing your branch rewrites that you didn't run through run_eval, because its scenario never reaches what your change does: your Verify reads each reason against rule 1.2.1"),
         disputes: z
           .array(z.object({ finding: z.string().min(1).max(10).describe("The finding's id, e.g. F2"), why: z.string().min(1).max(2000) }))
           .max(30)
@@ -280,7 +291,7 @@ export const WAIT_INPUTS = {
       .optional()
       .describe("Your change's Verify: revived with the verdict"),
     clause:
-      "`verify` — your change's Verify, which `land` needs before it lets a Do's branch through: push first, and it reads the branch's head. It is refused, with no round opened, where a commit's subject runs past 72 characters, where main's .afk/commits.yaml declares `subject_ref: end` and a subject doesn't end with the todo's ref in brackets, where it declares `subject_form: statement` and a model reads a subject as a command, where a public repo's branch adds another client's name in the diff or the commit messages, where the todo's acceptance criteria are numbered and `criteria` has no entry for one, names a number they lack or gives one twice, where the product's Verification standard has a Code health section and afk's code-health reading finds a function, file or duplicated block past a Code health limit that no commit message on the branch explains (a function by its file and name and the name of each limit it is past, in one paragraph or list item, a file by its path and the limit's name, a duplicated block by a path in its group and \"duplicated lines\"), where a check of main's .afk/checks.yaml declares `tests:` and a test your branch adds runs past afk's bound in its run with no commit message naming the test file's path, the test's own title and \"test time\" in one paragraph or list item, where a branch " + CALLS_RISE + ", or, on afk's own repo on a hub, where a model reads a line your sessions added to a document under the todo as stating what your change makes afk do, with no clause naming the `hub` delivery it holds from: reword or fix, push again and ask again. Where the product's architect gates the change's shape and the branch adds or removes a key its accepted Architecture doesn't account for, or touches a relationship no consultation has settled, the answer carries a `notice` naming each and the round still opens: ask your architect (ask_questions, kind architecture) in the same turn. Once a round opens, you are revived with the verdict, a pass to land on or findings to fix or dispute, and on the next ask you pass `disputes` by finding id and any `rulings` the questions chain gave on a finding argued twice, each as the finding and the question you asked on it, whose recorded answer applies to the next round",
+      "`verify` — your change's Verify, which `land` needs before it lets a Do's branch through: push first, and it reads the branch's head. It is refused, with no round opened, where a commit's subject runs past 72 characters, where main's .afk/commits.yaml declares `subject_ref: end` and a subject doesn't end with the todo's ref in brackets, where it declares `subject_form: statement` and a model reads a subject as a command, where a public repo's branch adds another client's name in the diff or the commit messages, where the todo's acceptance criteria are numbered and `criteria` has no entry for one, names a number they lack or gives one twice, where the product's Verification standard has a Code health section and afk's code-health reading finds a function, file or duplicated block past a Code health limit that no commit message on the branch explains (a function by its file and name and the name of each limit it is past, in one paragraph or list item, a file by its path and the limit's name, a duplicated block by a path in its group and \"duplicated lines\"), where a check of main's .afk/checks.yaml declares `tests:` and a test your branch adds runs past afk's bound in its run with no commit message naming the test file's path, the test's own title and \"test time\" in one paragraph or list item, where a branch " + CALLS_RISE + ", where the plugin eval suite, regenerated at your head, rewrites a case's briefing that no run_eval run recorded on this todo ran at the same text and `uncovered` doesn't name, or, on afk's own repo on a hub, where a model reads a line your sessions added to a document under the todo as stating what your change makes afk do, with no clause naming the `hub` delivery it holds from: reword or fix, push again and ask again. Where the product's architect gates the change's shape and the branch adds or removes a key its accepted Architecture doesn't account for, or touches a relationship no consultation has settled, the answer carries a `notice` naming each and the round still opens: ask your architect (ask_questions, kind architecture) in the same turn. Once a round opens, you are revived with the verdict, a pass to land on or findings to fix or dispute, and on the next ask you pass `disputes` by finding id and any `rulings` the questions chain gave on a finding argued twice, each as the finding and the question you asked on it, whose recorded answer applies to the next round",
     writes: ["verify"],
     recheck: false,
     met: true,

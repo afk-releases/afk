@@ -86,8 +86,8 @@ async function runTests(at: TestsRunAt, judge: TestsJudge): Promise<{ judged: Re
   return found ? { judged: found } : { failed: why };
 }
 
-/** Where a branch in `clone` leaves main, and main's checks file, as a landing reads its checks; why not, where either can't be read. */
-async function branchAt(clone: string, bare: string, head: string): Promise<{ mainSha: string; base: string; file: ChecksFile | null } | { failed: string }> {
+/** Where a branch in `clone` leaves main, and main's checks file, as a landing reads its checks; why not, where either can't be read. The eval-cases gate reads it too (AFK-12226). */
+export async function branchAt(clone: string, bare: string, head: string): Promise<{ mainSha: string; base: string; file: ChecksFile | null } | { failed: string }> {
   const main = (await git(bare, ["symbolic-ref", "--quiet", "HEAD"]))?.trim().replace(/^refs\/heads\//, "") ?? "";
   const mainSha = (await git(clone, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${main}^{commit}`]))?.trim();
   if (!mainSha) return { failed: "the repo has no main to read its checks from" };

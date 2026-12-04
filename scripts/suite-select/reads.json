@@ -996,6 +996,7 @@
   "src/lib/eval-spend.test.ts",
   "src/lib/eval-suite-stand-ins.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
+  "src/lib/eval-suite/digest.test.ts",
   "src/lib/eval-suite/kick-off-journeys.test.ts",
   "src/lib/eval-suite/trace-graders.test.ts",
   "src/lib/eval-summary.test.ts",
@@ -1926,6 +1927,7 @@
   "src/lib/verify-before-round.test.ts",
   "src/lib/verify-closed.test.ts",
   "src/lib/verify-criteria-map.test.ts",
+  "src/lib/verify-eval-cases.test.ts",
   "src/lib/verify-findings.test.ts",
   "src/lib/verify-journeys.test.ts",
   "src/lib/verify-kinds.test.ts",
@@ -3089,6 +3091,7 @@
   "src/lib/eval-suite.test.ts",
   "src/lib/eval-suite/by-command.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
+  "src/lib/eval-suite/digest.test.ts",
   "src/lib/eval-suite/kick-off-journeys.test.ts",
   "src/lib/eval-suite/trace-graders.test.ts",
   "src/lib/eval-summary.test.ts",
@@ -4055,6 +4058,7 @@
   "src/lib/verify-before-round.test.ts",
   "src/lib/verify-closed.test.ts",
   "src/lib/verify-criteria-map.test.ts",
+  "src/lib/verify-eval-cases.test.ts",
   "src/lib/verify-findings.test.ts",
   "src/lib/verify-journeys.test.ts",
   "src/lib/verify-kinds.test.ts",
@@ -12934,6 +12938,9 @@
   "src/lib/__snapshots__/verify-criteria-map.test.ts.snap": [
    "src/lib/verify-criteria-map.test.ts"
   ],
+  "src/lib/__snapshots__/verify-eval-cases.test.ts.snap": [
+   "src/lib/verify-eval-cases.test.ts"
+  ],
   "src/lib/__snapshots__/verify-findings.test.ts.snap": [
    "src/lib/verify-findings.test.ts"
   ],
@@ -13482,6 +13489,7 @@
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-record.test.ts",
    "src/lib/verify-before-round.test.ts",
+   "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
   ],
   "src/lib/command-outcome.ts": [
@@ -14147,6 +14155,9 @@
   ],
   "src/lib/eval-suite/__snapshots__/code-health-cases.test.ts.snap": [
    "src/lib/eval-suite/code-health-cases.test.ts"
+  ],
+  "src/lib/eval-suite/__snapshots__/digest.test.ts.snap": [
+   "src/lib/eval-suite/digest.test.ts"
   ],
   "src/lib/eval-suite/__snapshots__/kick-off-journeys.test.ts.snap": [
    "src/lib/eval-suite/kick-off-journeys.test.ts"
@@ -15998,6 +16009,7 @@
    "src/lib/verify-before-round.test.ts",
    "src/lib/verify-closed.test.ts",
    "src/lib/verify-criteria-map.test.ts",
+   "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-findings.test.ts",
    "src/lib/verify-journeys.test.ts",
    "src/lib/verify-kinds.test.ts",
@@ -16522,6 +16534,7 @@
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-record.test.ts",
    "src/lib/verify-before-round.test.ts",
+   "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
   ],
   "vendor/code-health/pygments-2.21.0-py3-none-any.whl": [
@@ -16545,6 +16558,7 @@
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-record.test.ts",
    "src/lib/verify-before-round.test.ts",
+   "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
   ]
  },
@@ -17531,6 +17545,7 @@
   "src/lib/upstream/upstream.test.ts": [],
   "src/lib/verify-before-round.test.ts": [],
   "src/lib/verify-criteria-map.test.ts": [],
+  "src/lib/verify-eval-cases.test.ts": [],
   "src/lib/verify-findings.test.ts": [],
   "src/lib/verify-journeys.test.ts": [],
   "src/lib/verify-match.test.ts": [],

@@ -117,6 +117,7 @@ export const {
   sessionsAfterRowid,
   lastEventAtBySession,
   todoHasEventOf,
+  todoEventsOf,
   lastCellStartBySession,
   openRoomWaits,
   parkedEndsBySession,

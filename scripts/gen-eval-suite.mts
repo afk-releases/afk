@@ -12,6 +12,10 @@
  *       # write only each case's whole tool catalogue, from the shared one and
  *       # the case's committed tools-overlay.json, for a `claude plugin eval`
  *       # run without `npm run eval` (AFK-12919)
+ *   npx tsx scripts/gen-eval-suite.mts --cases-read <file>
+ *       # write the suite as eval:gen does, then into <file> the cases whose
+ *       # case.yaml it rewrote and every case's digest, for the eval-cases
+ *       # gate before a Verify round (AFK-12226, `src/lib/eval-cases.ts`)
  *
  * A case's whole catalogue, `<case>/mocks/harness/_tools.json`, is never
  * committed and git ignores it: the generator's default run writes it after
@@ -69,6 +73,12 @@ const { generatedLine, handedBackLines } = await import("../src/lib/eval-token")
 
 const check = process.argv.includes("--check");
 const handBackAt = process.argv.indexOf("--hand-back");
+const casesReadAt = process.argv.indexOf("--cases-read");
+const casesRead = casesReadAt >= 0 ? process.argv[casesReadAt + 1] : null;
+if (casesReadAt >= 0 && !casesRead) {
+  console.error("--cases-read names the file to write");
+  process.exit(2);
+}
 const handBack = handBackAt >= 0 ? process.argv[handBackAt + 1] : null;
 if (handBackAt >= 0 && !handBack) {
   console.error("--hand-back names the directory to write into");
@@ -163,6 +173,14 @@ for (const { dir, wanted, stale, orphaned } of roots) {
 }
 // Each case's whole catalogue, which the run reads and git ignores (AFK-12919).
 await assembleCatalogues(EVALS_DIR);
+
+if (casesRead) {
+  // Each case whose briefing the tree held otherwise, in the suite or its twin, and every case's digest as now written.
+  const { caseDigests, casesAt, changedCases } = await import("../src/lib/eval-suite/digest");
+  const changed = changedCases(roots);
+  writeFileSync(resolve(casesRead), JSON.stringify({ changed, digests: caseDigests(ROOT, casesAt(ROOT)) }));
+  console.log(`[afk] eval-cases: ${changed.length ? changed.join(", ") : "no case's briefing"} rewritten at this tree`);
+}
 
 // The seeded store leaves a settle timer per todo behind it (see the note
 // above), and nothing else is waiting on the event loop.

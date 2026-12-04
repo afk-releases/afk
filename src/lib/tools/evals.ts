@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { getCell } from "../store/bound/cells";
 import { getProduct, getTodo } from "../store/bound/products";
-import { getSession, sessionSpawnAccount } from "../store/bound/sessions";
+import { appendSessionEvent, getSession, sessionSpawnAccount } from "../store/bound/sessions";
+import { EVAL_ENDED_EVENT, type EvalEnded } from "../eval-cases";
 import { sessionPushScope } from "../push-scope";
 import { parseChecks } from "../checks";
 import { checkEnv } from "../check-place/shared";
@@ -27,6 +28,7 @@ import { liveLink, type RunnerLink } from "../runner-link";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { MAIN_UNREAD, MAIN_WORD, mainRefOf } from "../main-ref";
 import { podNote } from "../landing-words";
+import { log } from "../log";
 
 const run = promisify(execFile);
 
@@ -66,6 +68,7 @@ const GLOB = /^[A-Za-z0-9*?._\-[\]{}/]{1,100}$/;
 interface EvalRun {
   id: string;
   sessionId: string;
+  repo: string;
   commit: string;
   startedAt: string;
   output: string;
@@ -179,7 +182,7 @@ export function evalTools(opts: { productId: string; sessionId: string }): Harne
   return [
     defTool(
       "run_eval",
-      "Run this product's plugin eval suite (`scripts/eval.ts`, as `npm run eval` does) at your pushed branch or main, in an eval pod of your own on your cell's eval pool (a Do's only): the pod runs under Kata, so each case's shell starts inside the eval's bubblewrap sandbox, which a session's pod can't (AFK-4320). It installs the repo's `.afk/checks.yaml` setup, bubblewrap and the Claude Code CLI at the version the repo's Agent SDK names, then runs the wrapper with your arguments, on your own session's account through the gateway, so its cost is this session's. Push first (`git push origin HEAD:s/<ref>/<branch>`) and name the branch without the prefix, or `main`. The call waits up to 20 minutes, then hands back `running` with the run's id, and until the eval prints, `pod`: where its pod stands (waiting for a node the pool is adding, or for room no node of the pool can make) and since when. Call again with `run` to keep waiting. One eval at a time per session, and it runs on while your session is suspended or preempted: a run that ended while no call of yours waited on it comes back to your next call, before any new run starts. Returns the run's state, the wrapper's exit code, the tail of what it printed (the scores, and the pod's memory peak), the cost recorded, and `aggregate-result.json`, whole up to 200,000 characters and past that a summary that still parses: every case, arm and run with its graders' results, and the run's harness calls by tool and input (their outputs, and long strings in the inputs, cut as far as it takes to fit). A cell with no eval pool refuses it.",
+      "Run this product's plugin eval suite (`scripts/eval.ts`, as `npm run eval` does) at your pushed branch or main, in an eval pod of your own on your cell's eval pool (a Do's only): the pod runs under Kata, so each case's shell starts inside the eval's bubblewrap sandbox, which a session's pod can't (AFK-4320). It installs the repo's `.afk/checks.yaml` setup, bubblewrap and the Claude Code CLI at the version the repo's Agent SDK names, then runs the wrapper with your arguments, on your own session's account through the gateway, so its cost is this session's. Push first (`git push origin HEAD:s/<ref>/<branch>`) and name the branch without the prefix, or `main`. The call waits up to 20 minutes, then hands back `running` with the run's id, and until the eval prints, `pod`: where its pod stands (waiting for a node the pool is adding, or for room no node of the pool can make) and since when. Call again with `run` to keep waiting. One eval at a time per session, and it runs on while your session is suspended or preempted: a run that ended while no call of yours waited on it comes back to your next call, before any new run starts. Returns the run's state, the wrapper's exit code, the tail of what it printed (the scores, and the pod's memory peak), the cost recorded, and `aggregate-result.json`, whole up to 200,000 characters and past that a summary that still parses: every case, arm and run with its graders' results, and the run's harness calls by tool and input (their outputs, and long strings in the inputs, cut as far as it takes to fit). Each run that ends with a report is recorded on your session with the commit and each case's digest, so `wait_for`'s verify counts it for the cases whose briefing your branch changes, at any head whose text of the case is the same (AFK-12226). A cell with no eval pool refuses it.",
       {
         branch: z.string().min(1).max(200).optional().describe("Your branch under s/<ref>/ on afk's remote, without the prefix, or main"),
         repo: z.string().min(1).max(64).optional().describe("The repo whose suite runs, by name: the product's first unless named"),
@@ -262,7 +265,7 @@ export function evalTools(opts: { productId: string; sessionId: string }): Harne
           report: REPORT,
           eval: true,
         };
-        const entry: EvalRun = { id, sessionId: opts.sessionId, commit, startedAt: new Date().toISOString(), output: "", pod: null, result: null, read: false, done: null as unknown as Promise<Record<string, unknown>> };
+        const entry: EvalRun = { id, sessionId: opts.sessionId, repo: repo.name, commit, startedAt: new Date().toISOString(), output: "", pod: null, result: null, read: false, done: null as unknown as Promise<Record<string, unknown>> };
         // The run is its own work, never the call's (AFK-7504): only the wait for it is.
         // Its token goes at its end, stamped at its own issue (AFK-7672).
         // The no-eval gate reads it while it runs (AFK-9442), so a fence's apply never restarts the agent under it.
@@ -309,6 +312,7 @@ async function runEval(cellId: string, args: CheckArgs, lifeMs: number, entry: E
     if ("missing" in read) out.report = { missing: read.missing };
     else {
       out.report = fitEvalReport(read.text, REPORT_MAX_CHARS);
+      await noteEnded(entry, out.state as string, read.text);
       const spend = readEvalReport(read.text, new Date(entry.startedAt));
       if ("error" in spend) out.spend = { recorded: false, why: spend.error };
       else {
@@ -325,6 +329,28 @@ async function runEval(cellId: string, args: CheckArgs, lifeMs: number, entry: E
   } catch (e) {
     entry.result = { state: "error", error: (e as Error).message, tail: entry.output ? entry.output.slice(-8_000) : (entry.pod?.line ?? "") };
     return entry.result;
+  }
+}
+
+/**
+ * An ended run's record on its session (AFK-12226): the commit it ran and
+ * each case its report held, with the digest `scripts/eval.ts` wrote for it,
+ * which the eval-cases gate before a Verify round counts. A run in error, or
+ * a report with no cases, records nothing; one that isn't JSON, or a write that fails, is
+ * logged and leaves the run's answer as it was.
+ */
+async function noteEnded(entry: EvalRun, state: string, text: string): Promise<void> {
+  if (state === "error") return;
+  try {
+    const report = JSON.parse(text) as { cases?: { name?: unknown }[]; afkCaseDigests?: Record<string, unknown> };
+    const digests = report.afkCaseDigests ?? {};
+    const names = (report.cases ?? []).map((c) => c.name).filter((n): n is string => typeof n === "string");
+    if (names.length === 0) return;
+    const cases = Object.fromEntries(names.map((n) => [n, typeof digests[n] === "string" ? (digests[n] as string) : null]));
+    const ended: EvalEnded = { run: entry.id, repo: entry.repo, commit: entry.commit, state, cases };
+    await appendSessionEvent(entry.sessionId, EVAL_ENDED_EVENT, ended);
+  } catch (e) {
+    log.warn("run_eval", `eval ${entry.id}'s end wasn't recorded for the eval-cases gate (${e instanceof Error ? e.message : String(e)})`);
   }
 }
 

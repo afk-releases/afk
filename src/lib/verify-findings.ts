@@ -1,5 +1,6 @@
 import { branchCheckRunAt, checkRunsOfLandings, landingsLandedAt } from "./store/bound/landings";
 import { TEST_TIMES_CHECK } from "./test-times";
+import { EVAL_CASES_CHECK, NO_CASE_CHANGED } from "./eval-cases";
 import { CODE_HEALTH_CHECK, endedWords } from "./code-health/record";
 import type { CheckRun } from "./domain/chrome-status";
 import { getProduct } from "./store/bound/products";
@@ -53,6 +54,8 @@ export interface ChangeFindings {
   testShape?: string;
   /** The slow new tests its ask's test-time run named (AFK-11679), where one ran. */
   testTimes?: string;
+  /** The brief's eval-cases line (AFK-12226): each eval case whose briefing the change rewrites, with its run or the Do's reason quoted. */
+  evalCases?: string;
 }
 
 const failed = (e: unknown) => `couldn't be worked out: ${(e as Error).message.slice(0, 300)}`;
@@ -178,6 +181,19 @@ export async function askedTestTimes(productId: string, repo: string, head: stri
   if (!run) return null;
   if (run.state === "passed") return run.output ?? "";
   return `the run gave no times (it ended ${run.state.replace("_", " ")}), so ask the Do for the times of the tests it added`;
+}
+
+/** Whether the gate's run read the head and found no case's briefing changed there. */
+const noCaseChanged = (run: { state: string; output: string | null }): boolean => run.state === "passed" && run.output === NO_CASE_CHANGED;
+
+/**
+ * The eval-cases gate's record at `head` (AFK-12226), as the brief's line,
+ * or null where none was recorded or no case's briefing changes there.
+ */
+export async function askedEvalCases(productId: string, repo: string, head: string): Promise<string | null> {
+  const run = await branchCheckRunAt(productId, repo, EVAL_CASES_CHECK, head);
+  if (!run || noCaseChanged(run)) return null;
+  return `- The eval cases whose briefing this change rewrites (rule 1.2.1: each runs through \`run_eval\` before it lands, or the Do says why it doesn't cover the change), as afk's gate at the Do's ask read them: ${run.output ?? `the gate's run ended ${run.state.replace("_", " ")} with nothing said`}`;
 }
 
 /** Each of a release Verify's ranges' recorded findings, by repo; a range that can't be read is left out, and logged. */

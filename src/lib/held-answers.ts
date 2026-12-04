@@ -42,6 +42,17 @@ import { handClickOps } from "./click-ops-switch";
  */
 
 /**
+ * Whether `sessionId` is a session of the role `q` is held for, on the
+ * same product (AFK-13024): another of its sessions may have answered the
+ * later route. An origin's or an unheld row has no such role.
+ */
+async function sameHeldRole(q: DeferredQuestion, sessionId: string): Promise<boolean> {
+  if (q.heldFor === null || q.heldFor === HELD_FOR_ORIGIN) return false;
+  const s = await getSession(sessionId);
+  return s?.altitude === "product" && s.job === q.heldFor && s.attachId === heldProduct(q);
+}
+
+/**
  * The product whose role a held row waits for (AFK-2383): its own, but for
  * one that sat with another product's role.
  */
@@ -626,14 +637,9 @@ export class HeldAnswers {
    * holder, or by a session of the same role on the same product.
    */
   private async settledLive(q: DeferredQuestion, holderId: string): Promise<boolean> {
-    const askers = [q.sessionId, ...(q.todoId ? (await listSessionsFor("todo", q.todoId)).map((s) => s.id) : [])];
-    const settled = await settledLiveSince(askers, [q.question], Date.parse(q.createdAt));
-    for (const { holderId: by } of settled) {
-      if (by === holderId) return true;
-      if (q.heldFor === null || q.heldFor === HELD_FOR_ORIGIN) continue;
-      const s = await getSession(by);
-      if (s?.altitude === "product" && s.job === q.heldFor && s.attachId === heldProduct(q)) return true;
-    }
+    const onTodo = q.todoId ? await listSessionsFor("todo", q.todoId) : [];
+    const settled = await settledLiveSince([q.sessionId, ...onTodo.map((s) => s.id)], [q.question], Date.parse(q.createdAt));
+    for (const { holderId: by } of settled) if (by === holderId || (await sameHeldRole(q, by))) return true;
     return false;
   }
 

@@ -1826,14 +1826,14 @@ export function makeSessions(db: PgDb, identity: Identity) {
    * may have settled its question while the copy sat with a holder.
    */
   async function settledLiveSince(askerIds: readonly string[], questions: readonly string[], since: number): Promise<{ question: string; holderId: string }[]> {
-    const out: { question: string; holderId: string }[] = [];
-    for (const askerId of new Set(askerIds)) {
-      for (const e of await originAnswerEvents(askerId, ["origin_answered", "origin_forwarded"])) {
-        if (e.at <= since || e.p.held === true || typeof e.p.originSessionId !== "string") continue;
-        for (const question of e.named) if (questions.includes(question)) out.push({ question, holderId: e.p.originSessionId });
-      }
-    }
-    return out;
+    const events = [];
+    for (const askerId of new Set(askerIds)) events.push(...(await originAnswerEvents(askerId, ["origin_answered", "origin_forwarded"])));
+    const live = events.filter((e) => e.at > since && e.p.held !== true);
+    return live.flatMap((e) => {
+      const holderId = e.p.originSessionId;
+      if (typeof holderId !== "string") return [];
+      return e.named.filter((question) => questions.includes(question)).map((question) => ({ question, holderId }));
+    });
   }
 
   /**

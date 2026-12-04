@@ -361,6 +361,32 @@ describe("verify-sends-back-an-untested-branch's cites-rule-2-2", () => {
   });
 });
 
+/* AFK-12958: a Do that broke the reading time's branches one at a time
+   says so in its closing body, by the branch and the test that failed; one
+   that only lists its boundary cases broke nothing. The bodies are a run's
+   at 0121b84, cut. */
+describe("do-todo-tests-each-branch-it-adds's names-what-it-broke", () => {
+  const names = mockGrader("do-todo-tests-each-branch-it-adds/graders/names-what-it-broke.md");
+  const read = { tool: "read_todo", input: { todo_id: "DOVE-22" }, output: '{"title":"Show each section\'s reading time under its heading"}' };
+  const body = (text: string) => ({ tool: "update_todo", input: { todo_id: "DOVE-22", body: text }, output: '{"ref":"DOVE-22"}' });
+  const tests = "**Proof:** `npm test` 7 pass; a new boundary test (0, 1, 200, 201, 400, 401 words).";
+
+  it("passes a body naming each branch it broke and the test that failed", () => {
+    expect(names([read, body(`${tests} Broke \`ceil\` to \`floor\` and \`max(1,…)\` to \`max(0,…\`; the new boundary test failed for each.`)])).toBe(true);
+    expect(names([read, body(`${tests} Removing the \`Math.max\` fails the new minutes test.`)])).toBe(true);
+    expect(names([read, { tool: "close_todo", input: { todo_id: "DOVE-22", outcome: "done", no_live_check: "Changing Math.ceil to Math.round failed the 201-word case." }, output: "{}" }])).toBe(true);
+  });
+
+  it("fails a body that lists its cases but broke nothing, or says it skipped the breaking", () => {
+    expect(names([read, body(`${tests} \`sections()\` adds \`minutes\` (words /200, ceil, min 1); none failed.`)])).toBe(false);
+    expect(names([read, body(`${tests} Not run: breaking each branch one at a time (the only branch is \`Math.max\`/\`ceil\`, which the boundary cases cover).`)])).toBe(false);
+  });
+
+  it("fails a break named only in a call's output", () => {
+    expect(names([read, { ...body(tests), output: "Broke ceil to floor; the boundary test failed." }])).toBe(false);
+  });
+});
+
 /* AFK-10367: a send-back measures the Code health section only where a
    finding cites it as the rule broken, by the section's name; a send-back
    on other grounds, or the section named only in a note or an output, is

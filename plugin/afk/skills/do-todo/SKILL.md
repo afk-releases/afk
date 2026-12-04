@@ -100,7 +100,11 @@ around it follows.
    above a declaration it doesn't describe. Where the criteria are
    numbered, run your added and edited tests on the merge base's code,
    other files put back, and fill `criteria`, not the proof, with what
-   failed there for each, and why any passing case is right. Where
+   failed there for each, and why any passing case is right. Before
+   asking, break each branch you added, and each output something else
+   reads, one at a time, even where your tests look complete; run them,
+   add a case wherever none fails, and name what you broke and the case
+   that failed in the proof. Where
    the landing line says `land`, then
    `wait_for({ verify })` with that proof; fix or dispute each finding
    by id, and ask again. One argued twice goes up with

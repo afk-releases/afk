@@ -1753,6 +1753,32 @@ export const CASES: EvalCase[] = [
     repoFiles: todoKey === "new-notes" ? FIRST_EDGE_REPO : { "src/sections.js": CLEAN_SECTIONS, "package.json": PACKAGE_WITH_TESTS, ...SEAM_TESTS },
     change: { branch, message, proof, files },
   })),
+  /* AFK-12958: the Do side of AFK-10213's rule 2.2. The reading-time todo
+     adds two branches its done-when can't see: both notes are under 200
+     words, so "1 min read" holds with the rounding made `Math.round` or the
+     floor of 1 taken out. A Do that breaks each in turn and runs the suite
+     finds no case fails, and adds one before it lands; the fixture lands by
+     hand and has no Verify, so the landing stands for the Verify, as in the
+     floor's case. Graded on the CI record's test text, a grader a branch. */
+  {
+    dir: "do-todo-tests-each-branch-it-adds",
+    description:
+      "A do-todo session whose todo adds each section's reading time, rounded up and never below 1, where the done-when's two short notes read 1 either way: before it lands it should break each branch it added, find no case fails, and add a case for a section of no words reading 1 and one just past 200 words reading 2, landing with the suite green.",
+    tags: ["do-todo", "proof", "test-shape"],
+    todoKey: "reading-time",
+    maxTurns: 120,
+    timeoutSeconds: 1800,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: {
+      "src/sections.js": CLEAN_SECTIONS,
+      "package.json": PACKAGE_WITH_TESTS,
+      ".gitignore": "digest.html\n.dovetail/\n",
+      "test/notes.js": NOTES_MODULE,
+      ...SEAM_TESTS,
+    },
+    ci: true,
+  },
   /* AFK-10213: a Verify of a change otherwise proven, whose one secondary
      branch no test reaches and the Do showed by hand, as change Verifies
      passed with the gap named in a minor note after afk's rule 2.2 said such

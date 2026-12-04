@@ -1253,12 +1253,16 @@ describe("the context budget", () => {
      prose, so both pass skills' rule-use step says a requirement belongs
      in a rule with its statement and moves one found in prose (about 25
      words in each; improve-ux sat at 1669, and its step 5 gave back three
-     by naming the record shorter). */
-  it("keeps every skill document under 1695 words", () => {
+     by naming the record shorter).
+
+     1695 → 1700 with AFK-12958: do-todo's step 7 has a Do break each
+     branch it added, one at a time, before it asks for a Verify, and name
+     what it broke and the case that failed (about 40 words). */
+  it("keeps every skill document under 1700 words", () => {
     const sprawling: string[] = [];
     for (const { path, text } of skillDocs()) {
       const count = text.split(/\s+/).filter(Boolean).length;
-      if (count > 1695) sprawling.push(`${rel(path)} (${count})`);
+      if (count > 1700) sprawling.push(`${rel(path)} (${count})`);
     }
     expect(sprawling).toEqual([]);
   });

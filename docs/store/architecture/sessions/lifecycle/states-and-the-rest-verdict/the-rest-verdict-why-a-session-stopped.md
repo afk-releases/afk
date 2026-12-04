@@ -410,8 +410,8 @@ read-only, cannot write a row by driving the same function.
   exploration was nudged five times. The `rest` record carries
   `answered`.
 - **A rest that only points at the Inbox or Releases reads `waiting`**
-  (`guardInFront`, AFK-13025), from the `hub` delivery that carries
-  AFK-13025's change, after `guardAnswered`, answered nudge or not. A
+  (`guardInFront`, AFK-13025), from the `hub` delivery that carried
+  AFK-13025's change at 22:58 UTC on 4 Dec 2026, after `guardAnswered`, answered nudge or not. A
   `needs_you` from a role's or a product-altitude exploration's turn nobody
   typed into moves to `waiting`, `said` keeping `needs_you`, where its final
   message has a sentence placing an item in the Inbox or on Releases now
@@ -422,7 +422,7 @@ read-only, cannot write a row by driving the same function.
   puts no act to the person (`STILL_ASKS`, or `PUTS_AN_ACT`: a sentence
   opening on an act's verb, "let me know", "your call", a wait on the person
   such as "needs your Accept" or "waits on Sam's yes", "you should", or a
-  design link). From the `hub` delivery that carries AFK-13078's change,
+  design link). From the `hub` delivery that carried AFK-13078's change at 22:58 UTC on 4 Dec 2026,
   `PUTS_AN_ACT` also reads "I need" or "I also need", "by you", "once you"
   before an act the Inbox or Releases doesn't already carry ("once you
   merge", never "once you accept"), and a sentence opening on a leading
@@ -447,7 +447,7 @@ read-only, cannot write a row by driving the same function.
   `stalled` moves to `waiting`, `said` keeping `stalled`. A Do's
   `needs_you` stays, since one parked on its stored questions waits on a
   person, and so does a stall beside a live human-watcher.
-- **Every guard but the last four (five from the `hub` delivery that carries AFK-13025's change, with `guardInFront`) falls towards `needs_you`**, which is what every turn-end reads
+- **Every guard but the last five (four until the `hub` delivery that carried AFK-13025's change at 22:58 UTC on 4 Dec 2026, which added `guardInFront`) falls towards `needs_you`**, which is what every turn-end reads
   as today, so nothing that fails here costs anything new: `waiting` is
   believed only when a real task is live — or the session's todo holds a
   `rest_until` or `wait_for` (`namedWake`, AFK-508: a Do parked on `wait_for`

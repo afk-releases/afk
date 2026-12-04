@@ -131,7 +131,8 @@ function nodePtyBinaries(): string[] {
 // a whole-repo trace carried everything (AFK-1242), and the first session a
 // release starts then dies on ERR_MODULE_NOT_FOUND. The wiki attachment
 // worker (AFK-10338) runs the same way, from
-// process.cwd()/src/lib/wiki-attachments/worker.mts, so it is walked too.
+// process.cwd()/src/lib/wiki-attachments/worker.mts, so it is walked too, as
+// is the doc anchors worker (AFK-12957), from src/lib/doc-anchors/worker.mts.
 function runnerImports(): string[] {
   const seen = new Set<string>();
   const walk = (file: string) => {
@@ -148,6 +149,7 @@ function runnerImports(): string[] {
     walk(path.join(import.meta.dirname, "runner", entry));
   }
   walk(path.join(import.meta.dirname, "src", "lib", "wiki-attachments", "worker.mts"));
+  walk(path.join(import.meta.dirname, "src", "lib", "doc-anchors", "worker.mts"));
   return [...seen]
     .map((file) => `./${path.relative(import.meta.dirname, file)}`)
     .filter((rel) => rel.startsWith("./src/"));
@@ -162,7 +164,7 @@ function packageDir(pkg: string, files?: string[]): string[] {
   const dir = path.join(import.meta.dirname, "node_modules", pkg);
   for (const file of files ?? ["package.json"]) {
     if (!existsSync(path.join(dir, file))) {
-      throw new Error(`${pkg} is not installed beside the app — the deployed wiki attachment worker could not start. Reinstall (pnpm install) and build again.`);
+      throw new Error(`${pkg} is not installed beside the app — a deployed worker that imports it could not start. Reinstall (pnpm install) and build again.`);
     }
   }
   const rel = `./${path.relative(import.meta.dirname, dir)}`;
@@ -255,6 +257,9 @@ const nextConfig: NextConfig = {
       // pdf.js, which the worker imports for a PDF (AFK-10339): its Node
       // build, and the module it loads as its own worker, beside it.
       ...packageDir("pdfjs-dist", ["package.json", "legacy/build/pdf.mjs", "legacy/build/pdf.worker.mjs"]),
+      // TypeScript's parser, which the doc anchors worker imports (AFK-12957):
+      // its one module, which needs no other of its files to parse.
+      ...packageDir("typescript", ["package.json", "lib/typescript.js"]),
       // The files the test adapter serves as a page's attachments on a copy
       // (AFK-10338), read by name at run time.
       "./src/lib/connections/wiki-fixtures/**",

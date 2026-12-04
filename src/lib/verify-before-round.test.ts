@@ -116,6 +116,19 @@ vi.mock("./main-ref", async (orig) => {
   return { ...real, mainRefOf: async (git: string) => (unread.main ? null : real.mainRefOf(git)) };
 });
 
+/**
+ * The doc anchors check's bound and worker (AFK-12957): its own unless a case
+ * sets a shorter bound, or a stand-in worker that throws or never answers.
+ */
+const anchorsRun = vi.hoisted(() => ({ bound: null as number | null, worker: null as string | null }));
+vi.mock("./doc-anchors/gate", async (orig) => {
+  const real = await orig<typeof import("./doc-anchors/gate")>();
+  return {
+    ...real,
+    docAnchorsBefore: (at: import("./doc-anchors/gate").AnchorsChange) => real.docAnchorsBefore(at, { bound: anchorsRun.bound ?? undefined, worker: anchorsRun.worker ?? undefined }),
+  };
+});
+
 // The subject's git, which `askVerify` and the lander's scan run with `execFile`, starts from a small process of the
 // file's own (AFK-6046), as a fork of a worker holding PGlite costs several times one from a bare node (AFK-9667).
 // The fixtures' `execFileSync` calls stay forks.
@@ -804,5 +817,73 @@ describe("the record of how each ask ended before its round (AFK-11277)", () => 
     const w = await world();
     expect(await ask(w)).toMatch(/there is no branch/);
     expect(await ended(w)).toEqual([]);
+  });
+});
+
+describe("the doc anchors check, before the round (AFK-12957)", () => {
+  /** Main's two functions, each under the comment that describes it, beside a stand-in for the script that turns the check on. */
+  const MAIN = {
+    "scripts/doc-anchors.mts": "// The doc anchors check stands here.\n",
+    "src/count.ts": "/** Adds one. */\nexport function inc(n: number) {\n  return n + 1;\n}\n\n/** Doubles it. */\nexport function dbl(n: number) {\n  return n * 2;\n}\n",
+  };
+  /** A constant put between `inc` and its comment: the comment moved. */
+  const MOVED = "/** Adds one. */\nexport const ZERO = 0;\nexport function inc(n: number) {\n  return n + 1;\n}\n\n/** Doubles it. */\nexport function dbl(n: number) {\n  return n * 2;\n}\n";
+  /** A second comment put on `dbl`: two stacked. */
+  const STACKED = "/** Adds one. */\nexport function inc(n: number) {\n  return n + 1;\n}\n\n/** Doubles it. */\n/** Twice n. */\nexport function dbl(n: number) {\n  return n * 2;\n}\n";
+  /** The constant with a comment of its own, below `inc`: every comment where it was. */
+  const CLEAN = "/** Adds one. */\nexport function inc(n: number) {\n  return n + 1;\n}\n\n/** Nothing. */\nexport const ZERO = 0;\n\n/** Doubles it. */\nexport function dbl(n: number) {\n  return n * 2;\n}\n";
+
+  it("refuses a branch that leaves a comment above a declaration it doesn't describe, naming the fault, and opens the round once it's put right", async () => {
+    const w = await world(MAIN);
+    pushFiles(w, "The count has a zero", { "src/count.ts": MOVED });
+    const refused = await ask(w);
+    expect(typeof refused).toBe("string");
+    expect(refused).toMatch(/^The doc anchors check \(`scripts\/doc-anchors\.mts`, which main holds, so the hub ran its own copy of the reading\) lists a doc comment your branch left above a declaration it doesn't describe/);
+    expect(refused).toContain("No Verify was asked for.");
+    expect(refused).toContain('moved: src/count.ts:1: the comment that described `inc` at the base ("Adds one. */") sits above `ZERO` (line 2), and `inc` is still here');
+    expect(refused).toContain("1 to put right");
+    expect(await rounds(w)).toBe(0);
+
+    pushFiles(w, "The count's doubling has a second comment", { "src/count.ts": STACKED });
+    expect(await ask(w)).toContain("stacked: src/count.ts:6: two doc comments sit above `dbl` (line 8), at lines 6 and 7");
+    expect(await rounds(w)).toBe(0);
+
+    pushFiles(w, "The count's comments sit where they were", { "src/count.ts": CLEAN });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice ?? "").not.toMatch(/doc anchors/);
+    expect(await ended(w)).toEqual(["refused: doc_anchors", "refused: doc_anchors", "opened"]);
+  });
+
+  it("reads nothing where main lacks the script, whatever the branch leaves", async () => {
+    const w = await world({ "src/count.ts": MAIN["src/count.ts"] });
+    pushFiles(w, "The count has a zero", { "src/count.ts": MOVED, "scripts/doc-anchors.mts": MAIN["scripts/doc-anchors.mts"] });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    expect(asked.notice ?? "").not.toMatch(/doc anchors/);
+  });
+
+  it("opens the round with a notice where its worker fails or outlasts its bound", async () => {
+    const dir = path.join(sandbox.home, "anchor-workers");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "throws.mjs"), 'throw new Error("the parser broke");\n');
+    writeFileSync(path.join(dir, "hangs.mjs"), "setInterval(() => {}, 1000);\n");
+    onTestFinished(() => void Object.assign(anchorsRun, { bound: null, worker: null }));
+
+    anchorsRun.worker = path.join(dir, "throws.mjs");
+    const failed = await world(MAIN);
+    pushFiles(failed, "The count has a zero", { "src/count.ts": MOVED });
+    const broke = await ask(failed);
+    if (typeof broke === "string") throw new Error(broke);
+    expect(broke.notice).toContain("The doc anchors check (`scripts/doc-anchors.mts`) couldn't run: the parser broke. This round opened unread");
+
+    Object.assign(anchorsRun, { worker: path.join(dir, "hangs.mjs"), bound: 300 });
+    const hung = await world(MAIN);
+    pushFiles(hung, "The count has a zero", { "src/count.ts": MOVED });
+    const late = await ask(hung);
+    if (typeof late === "string") throw new Error(late);
+    expect(late.notice).toContain("The doc anchors check (`scripts/doc-anchors.mts`) gave no answer within 0.3 s, so this round opened unread");
   });
 });

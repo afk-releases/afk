@@ -16,6 +16,7 @@ export type VerifyGate =
   | "code_health"
   | "test_shape"
   | "test_times"
+  | "doc_anchors"
   | "main_unread";
 
 /**

@@ -44,6 +44,7 @@ import type { VerifyVerdict } from "./verify-types";
 import { goneNote } from "./verify-idle";
 import { listedTouches, TEST_SHAPE_LIST_TITLE, testShapeLine, testShapeRefusal } from "./test-shape-gate";
 import { run as runCommand } from "./run-command";
+import { docAnchorsBefore } from "./doc-anchors/gate";
 export type { VerifyVerdict } from "./verify-types";
 
 /**
@@ -213,7 +214,9 @@ async function withNotice<T extends object>(product: Product, v: Verification, e
  * answer in time opens the round with a notice.
  * And the Do's criteria map against the todo's numbered criteria
  * (AFK-10641), and a rise in the calls a file on the Test shape files list
- * asserts that no commit message explains (AFK-11532). Last, the test-time
+ * asserts that no commit message explains (AFK-11532), and, where main
+ * holds `scripts/doc-anchors.mts`, a doc comment the branch left above a
+ * declaration it doesn't describe (AFK-12957). Last, the test-time
  * run over the test files the branch changes (AFK-11679), started beside the
  * scans and stopped once another gate refuses, since its refusal then
  * changes nothing.
@@ -231,6 +234,7 @@ async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, g
   const ahead = docsAhead(product, todo, repo, git, base, head);
   const read = healthBefore(product, repo, head, health);
   const listed = testShapeBefore(product, git, base, head);
+  const anchors = docAnchorsBefore({ git, main, base, head });
   const stop = new AbortController();
   const timed = testsBefore({ product, repo, head }, runs.tests, stop);
   const long = await longSubjects(git, base, head);
@@ -250,13 +254,14 @@ async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, g
   }
   const found = await ahead;
   if (found.length > 0) refuse("documents_ahead", docHubAheadRefusal(found));
-  const [secrets, reading, shape] = await Promise.all([scanned, read, listed]);
+  const [secrets, reading, shape, anchored] = await Promise.all([scanned, read, listed, anchors]);
   if ("refused" in secrets) refuse("secrets", secrets.refused);
   if ("refused" in reading) why.push({ gate: "code_health", words: reading.refused, unexplained: reading.unexplained });
-  if ("refused" in shape) refuse("test_shape", shape.refused);
+  const listedOrAnchored = [["test_shape", shape], ["doc_anchors", anchored]] as const;
+  listedOrAnchored.forEach(([gate, r]) => "refused" in r && refuse(gate, r.refused));
   const times = await testsAfter(why, timed, stop);
   if (why.length > 0) return refusedBy(why);
-  const notice = [secrets, reading, shape, times].map((r) => ("notice" in r ? r.notice : undefined)).filter(Boolean).join("\n\n");
+  const notice = [secrets, reading, shape, anchored, times].map((r) => ("notice" in r ? r.notice : undefined)).filter(Boolean).join("\n\n");
   return notice ? { notice } : {};
 }
 

@@ -13985,6 +13985,9 @@
   "src/lib/do-first-prompt.ts": [
    "src/lib/a11y-check.browser.test.ts"
   ],
+  "src/lib/doc-anchors/*": [
+   "scripts/check-reach.test.ts"
+  ],
   "src/lib/domain/__snapshots__/check-selection.test.ts.snap": [
    "src/lib/domain/check-selection.test.ts"
   ],

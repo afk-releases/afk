@@ -1220,6 +1220,9 @@
    "src/app/api/vercel/integration/route.ts"
   ],
   "src/lib/design-origin.browser.test.ts": [],
+  "src/lib/doc-anchors/gate.ts": [
+   "src/lib/doc-anchors/worker.mts"
+  ],
   "src/lib/exec-relay-testing.ts": [
    "src/lib/exec-relay-thread-testing.mjs"
   ],

@@ -87,7 +87,7 @@ describe("the certificate request", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-cell-csr-"));
     try {
       writeFileSync(path.join(dir, "r.csr"), certificateRequest(newKey(), "afk-cell:1234"));
-      const out = execFileSync("openssl", ["req", "-in", path.join(dir, "r.csr"), "-noout", "-verify", "-subject"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      const out = execFileSync("openssl", ["req", "-in", path.join(dir, "r.csr"), "-noout", "-verify", "-subject"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
       expect(out).toMatch(/CN\s*=\s*afk-cell:1234/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -199,7 +199,7 @@ describe("the forwarders", () => {
 
   it("joins a pod's simulator pipe to the hub, with the cell's token added, both ways (AFK-965)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-pipe-"));
-    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { stdio: "ignore" });
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { cwd: dir, stdio: "ignore" });
     const seen: Record<string, string | undefined>[] = [];
     const hub = createHttpsServer({ key: readFileSync(path.join(dir, "k")), cert: readFileSync(path.join(dir, "c")) });
     const wss = new WebSocketServer({ noServer: true });
@@ -1510,8 +1510,8 @@ describe("a cell's wildcard from its hub (AFK-813)", () => {
   function selfSigned(cn: string): { certificate: string; key: string } {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-wildcard-"));
     try {
-      execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", `/CN=${cn}`, "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { stdio: "ignore" });
-      return { certificate: execFileSync("cat", [path.join(dir, "c")], { encoding: "utf8" }), key: execFileSync("cat", [path.join(dir, "k")], { encoding: "utf8" }) };
+      execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", `/CN=${cn}`, "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { cwd: dir, stdio: "ignore" });
+      return { certificate: execFileSync("cat", [path.join(dir, "c")], { cwd: dir, encoding: "utf8" }), key: execFileSync("cat", [path.join(dir, "k")], { cwd: dir, encoding: "utf8" }) };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

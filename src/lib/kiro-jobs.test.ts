@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { endedPrompt, jobsOf, KiroJobs, readProcs, tasksMessage, type CallWindow, type ProcRow } from "./kiro-jobs";
 import { isAmbient, taskOf } from "./rest-verdict";
@@ -89,7 +90,7 @@ describe("a Kiro session's jobs (AFK-10255)", () => {
     jobs.observe({ type: "assistant", message: { content: [{ type: "tool_use", id: "run_command_real", name: "Bash", input: { command: "sleep 30 > /dev/null 2>&1 &", description: "Sleep in the background" } }] } });
     // KAS's `bash -c`, in a process group of its own, returning once its output closes.
     const background = async () => {
-      const shell = spawn("bash", ["-c", "sleep 30 > /dev/null 2>&1 & echo $!"], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+      const shell = spawn("bash", ["-c", "sleep 30 > /dev/null 2>&1 & echo $!"], { cwd: tmpdir(), detached: true, stdio: ["ignore", "pipe", "ignore"] });
       let out = "";
       shell.stdout.on("data", (d) => (out += d));
       await new Promise((resolve) => shell.on("close", resolve));
@@ -109,7 +110,7 @@ describe("a Kiro session's jobs (AFK-10255)", () => {
     await background();
     jobs.observe({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run_command_real", content: [] }] } });
     // A foreground call still running is beneath the reader, so it is no job.
-    const foreground = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+    const foreground = spawn("sleep", ["30"], { cwd: tmpdir(), detached: true, stdio: "ignore" });
     ours.add(foreground.pid!);
     onTestFinished(() => void foreground.kill("SIGKILL"));
     const running = jobs.poll();

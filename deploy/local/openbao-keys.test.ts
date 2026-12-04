@@ -59,7 +59,7 @@ print("root:", cells.generate_root("http://127.0.0.1:${port}", cells.recovery_ke
   const piped = `printf 'key-one\\nkey-two\\n' | python3 -I ${harness} ${port} ${args.join(" ")}`;
   const pty = "import os, pty, sys\nsys.exit(os.waitstatus_to_exitcode(pty.spawn(['sh', '-c', sys.argv[1]])))";
   return new Promise((resolve) => {
-    const child = spawn("python3", ["-I", "-c", pty, piped], { stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn("python3", ["-I", "-c", pty, piped], { cwd: SCRIPTS, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let out = "";
     const kill = () => process.kill(-child.pid!, "SIGKILL");
     const timer = setTimeout(kill, 20_000);

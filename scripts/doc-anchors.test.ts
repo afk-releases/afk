@@ -100,7 +100,7 @@ afterEach(() => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const git = (root: string, ...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+const git = (root: string, ...args: string[]) => execFileSync("git", ["-C", root, ...args], { cwd: root, encoding: "utf8" });
 
 function write(root: string, files: Record<string, string | null>) {
   for (const [name, text] of Object.entries(files)) {

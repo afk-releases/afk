@@ -96,6 +96,7 @@ function direct(o: { runs?: boolean; secret?: boolean; file?: boolean; applyFail
   const builder = path.join(root, "state/zot-builder");
   mkdirSync(path.dirname(builder));
   const r = spawnSync("bash", [path.join(deploy, "cell/install.sh"), cellDir], {
+    cwd: root,
     encoding: "utf8",
     env: {
       ...process.env,

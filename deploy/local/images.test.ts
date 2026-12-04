@@ -48,6 +48,7 @@ esac`);
 function run(sb: { dir: string; local: string }, args: string[] = [], env: Record<string, string> = {}) {
   // No AFK_PROXY and no AFK_CA_BUNDLE: the default, a machine on no company's proxy.
   const r = spawnSync("bash", [path.join(sb.local, "images.sh"), ...args], {
+    cwd: sb.dir,
     encoding: "utf8",
     timeout: 60_000,
     env: { HOME: sb.dir, PATH: `${path.join(sb.dir, "bin")}:${process.env.PATH}`, NODE_ENV: "test", ...env },

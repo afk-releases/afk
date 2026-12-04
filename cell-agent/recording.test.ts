@@ -174,7 +174,7 @@ describe("a recording, carried from the pod to the hub (AFK-3519)", () => {
   const cellId = "cell-fixture";
   beforeAll(async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-hubtls-"));
-    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { stdio: "ignore" });
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { cwd: dir, stdio: "ignore" });
     // The hub's route, as /api/cells/agent/recording/[token] runs it for an agent of `cellId`.
     hub = createHttpsServer({ key: readFileSync(path.join(dir, "k")), cert: readFileSync(path.join(dir, "c")) }, (req, res) => {
       const token = (req.url ?? "").split("/").at(-1)!;

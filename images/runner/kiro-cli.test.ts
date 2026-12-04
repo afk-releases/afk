@@ -37,7 +37,7 @@ function tree() {
 function run(root: string, env: Record<string, string> = {}, args: string[] = ["acp"]) {
   const base: NodeJS.ProcessEnv = { ...process.env };
   for (const k of Object.keys(base)) if (/^(KIRO_|TOKIO_|RAYON_|AFK_SCRATCH$)/.test(k)) delete base[k];
-  const out = execFileSync(path.join(root, "bin/kiro-cli"), args, { env: { ...base, ...env }, encoding: "utf8" });
+  const out = execFileSync(path.join(root, "bin/kiro-cli"), args, { cwd: root, env: { ...base, ...env }, encoding: "utf8" });
   return Object.fromEntries(out.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 }
 
@@ -88,7 +88,7 @@ describe.skipIf(process.platform !== "linux")("bin/kiro-cli", () => {
     expect(env.RAYON_NUM_THREADS).toBe(env.TOKIO_WORKER_THREADS);
     expect(env.KIRO_CHAT_LOG_FILE).toMatch(new RegExp(`^${scratch}/kiro-cli/chat-\\d+\\.log$`));
     expect(env.KIRO_CLI_CLIENT_APPLICATION).toBe("afk");
-    expect(execFileSync("ls", [path.join(scratch, "kiro-cli")]).toString()).toBe("");
+    expect(execFileSync("ls", [path.join(scratch, "kiro-cli")], { cwd: scratch }).toString()).toBe("");
   });
 
   it("keeps a value the environment already sets", () => {

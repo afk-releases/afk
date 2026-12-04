@@ -50,18 +50,18 @@ describe.each([
     const file = path.join(dir, "keep.tar");
     writeFileSync(file, "what setup made");
     const at = Date.now();
-    const { stdout } = await sh("node", ["-e", KEEP_STAGE_SCRIPT], { env: { ...process.env, KEEP_FILE: file, KEEP_URL: url() }, timeout: 10_000 });
+    const { stdout } = await sh("node", ["-e", KEEP_STAGE_SCRIPT], { cwd: dir, env: { ...process.env, KEEP_FILE: file, KEEP_URL: url() }, timeout: 10_000 });
     expect(stdout.trim()).toMatch(stageSays);
     expect(Date.now() - at).toBeLessThan(5_000);
   });
 
   it("keep-out says nothing was sent, once, and ends", async () => {
     const root = path.join(dir, `out${route.split("/")[1]}`) + "/";
-    for (const d of ["work/dist", "state", "scratch"]) await sh("mkdir", ["-p", root + d]);
+    for (const d of ["work/dist", "state", "scratch"]) await sh("mkdir", ["-p", root + d], { cwd: dir });
     writeFileSync(`${root}work/dist/a.js`, "built");
     writeFileSync(`${root}state/code`, "0\n");
     const at = Date.now();
-    const { stdout } = await sh("node", ["-e", KEEP_OUT_SCRIPT], { env: { ...process.env, KEEP_CODE: `${root}state/code`, KEEP_PATHS: JSON.stringify(["work/dist"]), KEEP_FILE: `${root}scratch/out.tar`, KEEP_URL: url(), KEEP_ROOT: root }, timeout: 10_000 });
+    const { stdout } = await sh("node", ["-e", KEEP_OUT_SCRIPT], { cwd: root, env: { ...process.env, KEEP_CODE: `${root}state/code`, KEEP_PATHS: JSON.stringify(["work/dist"]), KEEP_FILE: `${root}scratch/out.tar`, KEEP_URL: url(), KEEP_ROOT: root }, timeout: 10_000 });
     expect(stdout.trim()).toMatch(outSays);
     expect(Date.now() - at).toBeLessThan(5_000);
   });

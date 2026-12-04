@@ -24,9 +24,9 @@ let after: "cut" | "stall" = "cut";
 let head: Buffer;
 
 beforeAll(async () => {
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { cwd: dir, stdio: "ignore" });
   writeFileSync(path.join(dir, "big"), Buffer.alloc(4 << 20, 1));
-  head = execFileSync("tar", ["-c", "-C", dir, "big"], { maxBuffer: 8 << 20 }).subarray(0, 1 << 20);
+  head = execFileSync("tar", ["-c", "-C", dir, "big"], { cwd: dir, maxBuffer: 8 << 20 }).subarray(0, 1 << 20);
   hub = createHttpsServer({ key: readFileSync(path.join(dir, "k")), cert: readFileSync(path.join(dir, "c")) }, (req, res) => {
     res.writeHead(200, { "content-type": "application/x-tar" });
     res.write(head);

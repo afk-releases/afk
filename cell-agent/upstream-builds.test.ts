@@ -259,7 +259,7 @@ describe("a delivery's buildctl behind the installation's proxy and CA", () => {
       .split("mkdir -p /work/.afk-meta")[0]
       .replace(/for f in [^;]*;/, `for f in /nowhere/bundle.pem ${system};`)
       .replaceAll(DELIVERY_BUILD_CA.bundle, path.join(dir, "bundle.crt"));
-    execFileSync("sh", ["-c", script], { env: { ...process.env, AFK_UPSTREAM_CA: CA } });
+    execFileSync("sh", ["-c", script], { cwd: tmpdir(), env: { ...process.env, AFK_UPSTREAM_CA: CA } });
     expect(readFileSync(path.join(dir, "bundle.crt"), "utf8")).toBe(`-----BEGIN CERTIFICATE-----\nMIIBpublic\n-----END CERTIFICATE-----\n${CA}\n`);
   });
 });

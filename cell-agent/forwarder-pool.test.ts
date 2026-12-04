@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function selfSigned(name: string): { cert: string; key: string } {
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", `/CN=${name}`, "-keyout", path.join(dir, `${name}.k`), "-out", path.join(dir, `${name}.c`)], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", `/CN=${name}`, "-keyout", path.join(dir, `${name}.k`), "-out", path.join(dir, `${name}.c`)], { cwd: dir, stdio: "ignore" });
   return { cert: readFileSync(path.join(dir, `${name}.c`), "utf8"), key: readFileSync(path.join(dir, `${name}.k`), "utf8") };
 }
 

@@ -12,10 +12,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
  * that logs each fetch and runs the real git.
  */
 const root = mkdtempSync(path.join(tmpdir(), "afk-place-carries-"));
-const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+const realGit = execFileSync("sh", ["-c", "command -v git"], { cwd: tmpdir(), encoding: "utf8" }).trim();
 const shimDir = path.join(root, "bin");
 const fetchLog = path.join(root, "fetches.log");
-execFileSync("mkdir", ["-p", shimDir]);
+execFileSync("mkdir", ["-p", shimDir], { cwd: tmpdir() });
 writeFileSync(path.join(shimDir, "git"), `#!/bin/sh\ncase " $* " in *" fetch "*) echo "$*" >> "${fetchLog}";; esac\nexec "${realGit}" "$@"\n`);
 chmodSync(path.join(shimDir, "git"), 0o755);
 const savedPath = process.env.PATH;

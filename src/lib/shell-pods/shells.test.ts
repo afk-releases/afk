@@ -126,7 +126,7 @@ function kubeMakingPod(): Kube & { made: number } {
 }
 
 function git(cwd: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+  return execFileSync("git", ["-C", cwd, ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
 }
 
 /** Each branch name's world, made once for the file and copied into each case that asks for it (AFK-9479). */
@@ -142,10 +142,10 @@ function remoteWithMain(branch = "main"): string {
     world = mkdtempSync(path.join(os.tmpdir(), "afk-shell-world-"));
     const work = path.join(world, "work");
     const bare = path.join(world, "fx", "app.git");
-    execFileSync("git", ["init", "-q", "-b", branch, work]);
+    execFileSync("git", ["init", "-q", "-b", branch, work], { cwd: os.tmpdir() });
     git(work, "commit", "-q", "--allow-empty", "-m", "first");
     // A bare of its own rather than a clone, so no copy names the template's directory as its origin.
-    execFileSync("git", ["init", "-q", "--bare", "-b", branch, bare]);
+    execFileSync("git", ["init", "-q", "--bare", "-b", branch, bare], { cwd: os.tmpdir() });
     git(work, "push", "-q", bare, branch);
     worlds.set(branch, world);
   }
@@ -403,11 +403,11 @@ describe("a person's terminal on a hub", () => {
     /** A second repo of product `fx`, `big`, whose main carries `bytes` of noise. */
     function bigRemote(bytes: number): void {
       const work = path.join(bareRoot.dir, "big-work");
-      execFileSync("git", ["init", "-q", "-b", "main", work]);
+      execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: os.tmpdir() });
       execFileSync("sh", ["-c", `head -c ${bytes} /dev/urandom > noise.bin`], { cwd: work });
       git(work, "add", "noise.bin");
       git(work, "commit", "-q", "-m", "noise");
-      execFileSync("git", ["clone", "-q", "--bare", work, path.join(bareRoot.dir, "fx", "big.git")]);
+      execFileSync("git", ["clone", "-q", "--bare", work, path.join(bareRoot.dir, "fx", "big.git")], { cwd: os.tmpdir() });
     }
 
     it("leaves out a repo whose bundle won't fit the pod's room, sends none of it, and still opens, saying which and why", async () => {
@@ -524,9 +524,9 @@ describe("a person's terminal on a hub", () => {
     function deployPinning(pin: string): void {
       const work = path.join(bareRoot.dir, "deploy-work");
       if (!existsSync(work)) {
-        execFileSync("git", ["init", "-q", "-b", "main", work]);
+        execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: os.tmpdir() });
         git(work, "commit", "-q", "--allow-empty", "-m", "deploy");
-        execFileSync("git", ["clone", "-q", "--bare", work, path.join(bareRoot.dir, "fx", "deploy.git")]);
+        execFileSync("git", ["clone", "-q", "--bare", work, path.join(bareRoot.dir, "fx", "deploy.git")], { cwd: os.tmpdir() });
       }
       execFileSync("sh", ["-c", `echo ${pin} > app.commit`], { cwd: work });
       git(work, "add", "app.commit");
@@ -538,7 +538,7 @@ describe("a person's terminal on a hub", () => {
     function afkSh(source: string, pin: string): string {
       const dir = mkdtempSync(path.join(os.tmpdir(), "afk-deploy-afk-"));
       try {
-        execFileSync("git", ["clone", "-q", "--no-checkout", source, path.join(dir, "afk")]);
+        execFileSync("git", ["clone", "-q", "--no-checkout", source, path.join(dir, "afk")], { cwd: os.tmpdir() });
         git(path.join(dir, "afk"), "remote", "set-url", "origin", source);
         git(path.join(dir, "afk"), "fetch", "-q", "origin", "main");
         git(path.join(dir, "afk"), "merge-base", "--is-ancestor", pin, "origin/main");
@@ -700,7 +700,7 @@ describe("a person's terminal on a hub", () => {
       /** The git of record, holding main as it stood at `work`'s HEAD: what a person last pushed. */
       function recordAt(work: string): string {
         const record = path.join(bareRoot.dir, "record.git");
-        execFileSync("git", ["clone", "-q", "--bare", work, record]);
+        execFileSync("git", ["clone", "-q", "--bare", work, record], { cwd: os.tmpdir() });
         return record;
       }
       const pushTo = (checkout: string, record: string) => git(checkout, "push", "-q", record, "HEAD:refs/heads/main");
@@ -831,7 +831,7 @@ describe("a person's terminal on a hub", () => {
       const bare = path.join(bareRoot.dir, "fx", "app.git");
       git(bare, "repack", "-adbq");
       const fresh = git(bare, "rev-parse", "main:f.txt");
-      expect(execFileSync("git", ["-C", bare, "cat-file", "--batch-check=%(deltabase)"], { input: `${fresh}\n`, encoding: "utf8" }).trim()).toBe(git(bare, "rev-parse", `${old}:f.txt`));
+      expect(execFileSync("git", ["-C", bare, "cat-file", "--batch-check=%(deltabase)"], { cwd: os.tmpdir(), input: `${fresh}\n`, encoding: "utf8" }).trim()).toBe(git(bare, "rev-parse", `${old}:f.txt`));
       const sent = recordCheckouts();
       const info = vi.spyOn(log, "info");
       const again = await openTerminal("person-1", app, { label: "app" });
@@ -909,7 +909,7 @@ describe("a person's terminal on a hub", () => {
     it("still checks out its own repos where another open's differ", async () => {
       setKubeForTests(kubeMakingPod());
       remoteWithMain();
-      execFileSync("git", ["clone", "-q", "--bare", path.join(bareRoot.dir, "work"), path.join(bareRoot.dir, "fx", "web.git")]);
+      execFileSync("git", ["clone", "-q", "--bare", path.join(bareRoot.dir, "work"), path.join(bareRoot.dir, "fx", "web.git")], { cwd: os.tmpdir() });
       await Promise.all([
         openTerminal("person-1", { kind: "product", slug: "fx", repos: ["app"], repo: "app" }, { label: "app" }),
         openTerminal("person-1", { kind: "product", slug: "fx", repos: ["web"], repo: "web" }, { label: "web" }),

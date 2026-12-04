@@ -171,7 +171,7 @@ describe("keep-out and keep-in, run for real against the agent's store (AFK-4127
     return root;
   };
   const keepOut = (root: string, token: string, archived: string[]) =>
-    sh("node", ["-e", KEEP_OUT_SCRIPT], { env: { ...process.env, KEEP_CODE: `${root}state/code`, KEEP_PATHS: JSON.stringify(archived), KEEP_FILE: `${root}scratch/out.tar`, KEEP_URL: `http://127.0.0.1:${port}/keeps/${token}`, KEEP_ROOT: root } });
+    sh("node", ["-e", KEEP_OUT_SCRIPT], { cwd: root, env: { ...process.env, KEEP_CODE: `${root}state/code`, KEEP_PATHS: JSON.stringify(archived), KEEP_FILE: `${root}scratch/out.tar`, KEEP_URL: `http://127.0.0.1:${port}/keeps/${token}`, KEEP_ROOT: root } });
   const ARCHIVED = ["work/.next/standalone", "cache/pool"];
 
   it("sends what a passed check made, and a needing pod finds it at the same paths", async () => {
@@ -190,7 +190,7 @@ describe("keep-out and keep-in, run for real against the agent's store (AFK-4127
 
     const needer = podRoot("needer");
     const read = keeps.mintOutputRead(file)!;
-    const got = await sh("sh", ["-c", outputsInScript([{ check: "build", url: `http://127.0.0.1:${port}/keeps/${read}`, archived: ARCHIVED }], needer)]);
+    const got = await sh("sh", ["-c", outputsInScript([{ check: "build", url: `http://127.0.0.1:${port}/keeps/${read}`, archived: ARCHIVED }], needer)], { cwd: needer });
     expect(got.stdout).toContain("[afk] unpacked what build keeps");
     expect(readFileSync(`${needer}work/.next/standalone/server.js`, "utf8")).toBe("serve()\n");
     expect(readFileSync(`${needer}cache/pool/data`, "utf8")).toBe("migrated\n");
@@ -209,7 +209,7 @@ describe("keep-out and keep-in, run for real against the agent's store (AFK-4127
 
   it("ends the needing pod before its check where a need's paths don't arrive whole", async () => {
     const root = podRoot("missing");
-    const r = await sh("sh", ["-c", outputsInScript([{ check: "build", url: `http://127.0.0.1:${port}/keeps/${"z".repeat(32)}`, archived: ARCHIVED }], root)]).catch((e) => e);
+    const r = await sh("sh", ["-c", outputsInScript([{ check: "build", url: `http://127.0.0.1:${port}/keeps/${"z".repeat(32)}`, archived: ARCHIVED }], root)], { cwd: root }).catch((e) => e);
     expect(r.code).toBe(1);
     expect(r.stdout).toContain("what build keeps didn't arrive whole, so the check doesn't run");
   });

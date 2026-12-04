@@ -8,7 +8,7 @@ import { findScript, replayTargets, type ReplaySample } from "../../runner/scrip
 // session and what it reads from its ticks, run in python3 against figures
 // made here, and the fixture of profiles it plays. Nothing reaches a sample.
 const py = (code: string) => {
-  const r = spawnSync("python3", ["-I", "-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(__dirname)}); import replay\n${code}`], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-I", "-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(__dirname)}); import replay\n${code}`], { cwd: __dirname, encoding: "utf8" });
   expect(r.status, r.stderr).toBe(0);
   return JSON.parse(r.stdout);
 };

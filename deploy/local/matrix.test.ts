@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // pressure proof that read what came of a Do, run in python3 against
 // samples and transcript lines made here. Nothing reaches a sample.
 const py = (code: string) => {
-  const r = spawnSync("python3", ["-I", "-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(__dirname)}); import matrix\n${code}`], { encoding: "utf8" });
+  const r = spawnSync("python3", ["-I", "-c", `import sys, json; sys.path.insert(0, ${JSON.stringify(__dirname)}); import matrix\n${code}`], { cwd: __dirname, encoding: "utf8" });
   expect(r.status, r.stderr).toBe(0);
   return JSON.parse(r.stdout);
 };

@@ -227,7 +227,7 @@ exit 0`);
   const chart = path.join(dir, "chart", "crd.projectcalico.org.v1", "templates", "calico");
   mkdirSync(chart, { recursive: true });
   writeFileSync(path.join(chart, "crd.projectcalico.org_ippools.yaml"), "kind: CustomResourceDefinition\n");
-  spawnSync("tar", ["-czf", path.join(dir, "calico-crds.tgz"), "-C", path.join(dir, "chart"), "crd.projectcalico.org.v1"]);
+  spawnSync("tar", ["-czf", path.join(dir, "calico-crds.tgz"), "-C", path.join(dir, "chart"), "crd.projectcalico.org.v1"], { cwd: dir });
   exe(path.join(dir, "bin", "shasum"), `case "$*" in
   *crds.tgz) echo "$(cat "${dir}/crds-sum" 2>/dev/null || echo ${CALICO_CRDS_SHA256})  $3" ;;
   *) exec sha256sum "\${@:3}" ;;
@@ -258,12 +258,13 @@ function ca(sb: { dir: string; state: string }, days: number) {
   const r = spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
     "-keyout", path.join(sb.dir, "ca.key"), "-subj", "/CN=afk local sample CA", "-days", String(days),
     "-addext", "basicConstraints=critical,CA:true,pathlen:0", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
-    "-addext", "nameConstraints=critical,permitted;DNS:afk.localhost", "-out", path.join(sb.state, "ca.crt")], { encoding: "utf8" });
+    "-addext", "nameConstraints=critical,permitted;DNS:afk.localhost", "-out", path.join(sb.state, "ca.crt")], { cwd: tmpdir(), encoding: "utf8" });
   expect(r.status, r.stderr).toBe(0);
 }
 
 function run(sb: { dir: string; local: string }, script: string, args: string[] = [], env: Record<string, string> = {}) {
   const r = spawnSync("bash", [path.join(sb.local, script), ...args], {
+    cwd: sb.dir,
     encoding: "utf8",
     timeout: 60_000,
     env: { HOME: sb.dir, PATH: `${path.join(sb.dir, "bin")}:${process.env.PATH}`, NODE_ENV: "test", ...env },
@@ -275,6 +276,7 @@ function run(sb: { dir: string; local: string }, script: string, args: string[] 
 function runTty(sb: { dir: string; local: string }, script: string, args: string[] = [], env: Record<string, string> = {}) {
   const pty = `import os, pty, sys\nsys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))`;
   const r = spawnSync("python3", ["-I", "-c", pty, "bash", path.join(sb.local, script), ...args], {
+    cwd: sb.dir,
     encoding: "utf8",
     timeout: 60_000,
     stdio: ["ignore", "pipe", "pipe"],
@@ -287,7 +289,7 @@ function runTty(sb: { dir: string; local: string }, script: string, args: string
 const CALICO_CRDS_SHA256 = readFileSync(path.join(LOCAL, "up.sh"), "utf8").match(/^CALICO_CRDS_SHA256=([0-9a-f]{64})$/m)![1];
 
 const calls = (sb: { calls: string }) => (existsSync(sb.calls) ? readFileSync(sb.calls, "utf8").trim().split("\n") : []);
-const openssl = (...args: string[]) => spawnSync("openssl", args, { encoding: "utf8" }).stdout.trim();
+const openssl = (...args: string[]) => spawnSync("openssl", args, { cwd: tmpdir(), encoding: "utf8" }).stdout.trim();
 const pubkey = (cert: string) => openssl("x509", "-in", cert, "-noout", "-pubkey");
 // A certificate's days from its start to its end, as openssl signed it with the real clock,
 // never against the test's own, which the clock-skew check moves (AFK-3207).
@@ -709,6 +711,7 @@ describe("deploy/local", () => {
     // A pseudo-terminal of its own, as a person's: getpass would read it and wait there, not the pipe.
     const pty = `import os, pty, sys\nsys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))`;
     const r = spawnSync("python3", ["-I", "-c", pty, "bash", path.join(sb.local, "up.sh")], {
+      cwd: sb.dir,
       encoding: "utf8",
       timeout: 60_000,
       stdio: ["ignore", "pipe", "pipe"],
@@ -1024,7 +1027,7 @@ describe("deploy/local", () => {
     const publicOf = (privateLine: string) => {
       const kind = "PRIVATE KEY";
       const pem = `-----BEGIN ${kind}-----\n${privateLine.match(/.{1,64}/g)!.join("\n")}\n-----END ${kind}-----\n`;
-      return spawnSync("openssl", ["pkey", "-pubout", "-outform", "DER"], { input: pem }).stdout.toString("base64");
+      return spawnSync("openssl", ["pkey", "-pubout", "-outform", "DER"], { cwd: tmpdir(), input: pem }).stdout.toString("base64");
     };
     // Every file under the sandbox, .state and the backups folder among them.
     const files = (root: string): string[] =>
@@ -1174,6 +1177,7 @@ describe("deploy/local", () => {
     it("keeps the private half out of bash -x's trace", () => {
       const sb = up();
       const r = spawnSync("python3", ["-I", "-c", `import os, pty, sys\nsys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))`, "bash", "-x", path.join(sb.local, "up.sh")], {
+        cwd: sb.dir,
         encoding: "utf8",
         timeout: 60_000,
         stdio: ["ignore", "pipe", "pipe"],
@@ -1676,7 +1680,7 @@ describe("deploy/local, the terminal behind the installation's proxy", () => {
     // A CA of the installation's own, which isn't the sample's.
     const corpKey = path.join(sb.dir, "corp.key");
     const corpPem = path.join(sb.dir, "corp.crt");
-    spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", corpKey, "-out", corpPem, "-days", "30", "-subj", "/CN=corp fixture CA"]);
+    spawnSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", corpKey, "-out", corpPem, "-days", "30", "-subj", "/CN=corp fixture CA"], { cwd: tmpdir() });
     const corpCert = readFileSync(corpPem, "utf8").trim();
     const corp = path.join(sb.dir, "corp-ca.pem");
     writeFileSync(corp, `Bag Attributes: exported\n${corpCert}\n`);

@@ -56,6 +56,7 @@ exit 0
 
 function run(sb: ReturnType<typeof sandbox>, phase: "base" | "rest", env: Record<string, string> = {}) {
   const r = spawnSync("bash", [path.join(sb.copy, "kind.sh")], {
+    cwd: sb.dir,
     encoding: "utf8",
     timeout: 60_000,
     env: { PATH: `${path.join(sb.dir, "bin")}:${process.env.PATH}`, HOME: sb.dir, NODE_ENV: "test", AFK_COPY_PHASE: phase, AFK_COPY_IMAGES: IMAGES, AFK_COPY_SHA: SHA, AFK_COPY_SOURCES: sb.src, ...env },
@@ -80,7 +81,7 @@ describe("a kind copy's install (AFK-6948)", () => {
     expect(r.calls).toContain("kubectl --context copy -n kind wait --for=condition=Ready pod/kind-0 --timeout=15m");
     expect(readFileSync(path.join(sb.dir, "work", "bin", "kind"), "utf8")).toBe("#!/bin/sh\necho kind v0.33.0\n");
     expect(readFileSync(path.join(sb.dir, "work", "charts", "chart-1.tgz"), "utf8")).toBe("a chart");
-    const shasum = spawnSync(path.join(sb.dir, "work", "bin", "shasum"), ["-a", "256", path.join(sb.dir, "work", "charts", "chart-1.tgz")], { encoding: "utf8" });
+    const shasum = spawnSync(path.join(sb.dir, "work", "bin", "shasum"), ["-a", "256", path.join(sb.dir, "work", "charts", "chart-1.tgz")], { cwd: sb.dir, encoding: "utf8" });
     expect(shasum.stdout).toMatch(new RegExp(`^${createHash("sha256").update("a chart").digest("hex")} `));
     expect(r.out).toContain("✓ kind/kind-0, its Docker at 22 GiB and 8 CPUs: 29.0.0");
   });

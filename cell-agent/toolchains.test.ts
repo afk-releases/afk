@@ -250,7 +250,7 @@ describe("a Do's toolchain in its Sandbox", () => {
     const script = String(meterProbe("svc-db").exec.command[2]).replaceAll("/sys/fs/cgroup", cg).replaceAll("/afk-meter", meter);
     const probe = (current: string) => {
       writeFileSync(path.join(cg, "memory.current"), `${current}\n`);
-      execFileSync("sh", ["-c", script]);
+      execFileSync("sh", ["-c", script], { cwd: os.tmpdir() });
       return readFileSync(path.join(meter, "svc-db"), "utf8").trim();
     };
     // Before 5.19: the highest memory.current, never a lower one after it.

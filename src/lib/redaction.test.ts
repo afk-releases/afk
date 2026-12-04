@@ -450,6 +450,15 @@ describe("encoded bytes stay whole (AFK-12822)", () => {
     expect(value.data).toBe("key [redacted: AWS access key …4567]");
   });
 
+  it("redacts a base64 source's data or a blob that is not base64 throughout", () => {
+    const { value } = redactValue(
+      { source: { type: "base64", media_type: "image/png", data: `key ${FAKE_AWS_KEY}` }, resource: { mimeType: "application/pdf", blob: `key ${FAKE_AWS_KEY}` } },
+      rules,
+    );
+    expect(value.source.data).toBe("key [redacted: AWS access key …4567]");
+    expect(value.resource.blob).toBe("key [redacted: AWS access key …4567]");
+  });
+
   it("leaves a packed Kiro store's pictures and binary files whole, and redacts its text", () => {
     const messages = [
       JSON.stringify({ role: "user", content: [{ type: "image", mimeType: "image/png", data: identity }, { type: "text", text: `see ${FAKE_AWS_KEY}` }] }),

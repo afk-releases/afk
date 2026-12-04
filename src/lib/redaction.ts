@@ -174,10 +174,14 @@ const WALK = "encoded bytes whole (AFK-12822)";
  * Whether `o[k]` is encoded bytes (AFK-12822): a base64 source's `data`
  * (`{ type: "base64", media_type, data }`), a picture or a blob as Kiro
  * keeps one (`{ type: "image", mimeType, data }`, `{ mimeType, blob }`), or
- * a packed Kiro file's `base64` (`kiro-store.ts`).
+ * a packed Kiro file's `base64` (`kiro-store.ts`), and only where the value
+ * is base64 throughout, so a string in that shape holding anything else is
+ * redacted as ever.
  */
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 function encodedBytes(o: Record<string, unknown>, k: string): boolean {
-  if (typeof o[k] !== "string") return false;
+  const v = o[k];
+  if (typeof v !== "string" || !BASE64.test(v)) return false;
   if (k === "data") return o.type === "base64" || (o.type === "image" && typeof o.mimeType === "string");
   if (k === "blob") return typeof o.mimeType === "string";
   return k === "base64" && typeof o.kiro_file === "string";

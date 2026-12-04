@@ -44,7 +44,7 @@ async function board() {
   await setDocAccepted(standard.id, true);
   const ops = await createSession("product", product.id, "Ops", "ops_manager");
   const security = await createSession("product", product.id, "Security", "security_lead");
-  const explorer = await createSession("product", product.id, "Events on stg", "explore");
+  const explorer = await createSession("product", product.id, "Events on stg");
   const plan = await createDoc({ sessionId: explorer.id, plan: true }, "Plan: events on stg", "## Decided\n\nSessions read stg's events.");
   // The ops manager's trust todo holds the work it is for.
   const work = await createTodo(product.id, "Read stg's events", BY_HUMAN);
@@ -228,7 +228,7 @@ describe("answering a set (AFK-13045)", () => {
 describe("the briefs (AFK-13045)", () => {
   it("tell the ops manager and the Security lead to name the set and the decision", () => {
     for (const role of ["ops_manager", "security_lead"] as const) {
-      expect([role, ROLE_COPY[role].docShape.includes(AMENDMENT_SET_RULE)]).toEqual([role, true]);
+      expect([role, ROLE_COPY[role].docShape?.includes(AMENDMENT_SET_RULE)]).toEqual([role, true]);
     }
     expect(AMENDMENT_SET_RULE).toMatch(/`decision`/);
     expect(AMENDMENT_SET_RULE).toMatch(/`with`/);

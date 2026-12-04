@@ -539,7 +539,7 @@ describe("whoIs, on a hub behind its front door", () => {
         // The pages themselves stay open: each is SettingsScreen's shell, every datum from a card's call above.
         for (const page of ["/c/acme/settings", "/c/acme/settings/all", "/p/afk/settings", "/p/afk/settings/client", "/p/afk/settings/all"]) expect([page, steps(page)]).toEqual([page, true]);
         // The routes AFK-9140 found missing, each named.
-        for (const [m, p] of [["GET", "/api/approvals-needed"], ["GET", "/api/todos/x/account"], ["PATCH", "/api/todos/x/account"], ["GET", "/api/todos/x/tools"], ["PATCH", "/api/todos/x/tools"], ["POST", "/api/products/x/repos/push"], ["PATCH", "/api/products/x/repos"]]) {
+        for (const [m, p] of [["GET", "/api/approvals-needed"], ["GET", "/api/todos/x/account"], ["PATCH", "/api/todos/x/account"], ["GET", "/api/todos/x/tools"], ["PATCH", "/api/todos/x/tools"], ["POST", "/api/products/x/repos/push"]]) {
           expect([m, p, steps(p, m)]).toEqual([m, p, false]);
         }
       });
@@ -549,7 +549,8 @@ describe("whoIs, on a hub behind its front door", () => {
         expect(forge).toEqual(expect.arrayContaining(["/api/products/[id]/repos/push", "/api/products/[id]/repos", "/api/clients/[id]/connections/[connectionId]/host-key", "/api/clients/[id]/connections/github"]));
         expect(forge.filter((r) => !(r in API_ROUTES))).toEqual([]);
         const reached = forge.flatMap((r) => Object.keys(API_ROUTES[r]).filter((m) => steps(concrete(r), m)).map((m) => `${m} ${r}`));
-        expect(reached).toEqual([]);
+        // A repo's settings, which the route refuses the steps but its toolchain (AFK-12862, `stepsRepoRefusal`).
+        expect(reached).toEqual(["PATCH /api/products/[id]/repos"]);
       });
 
       it("is refused everywhere but a staging hub", () => {

@@ -64,3 +64,17 @@ export function stepsTextRefusal(req: Request, text: { title: string; body: stri
 function criteriaRefusal(acceptance: string | undefined): NextResponse | null {
   return acceptance ? NextResponse.json({ error: "a todo's criteria are filed here only as copy_for_replay sealed them, through a proof's steps" }, { status: 403 }) : null;
 }
+
+/**
+ * A proof's steps' refusal of a repo's settings (AFK-12862, on the
+ * Security lead's answer): on staging's fixture board they switch a fixture
+ * repo's toolchain, so a replay product's sessions run on its devcontainer,
+ * and nothing else of it. Its push, lander, public, DCO, branches and pull
+ * requests stay a person's (AFK-9217). Anyone else is answered as before.
+ */
+export function stepsRepoRefusal(req: Request, body: Record<string, unknown>): NextResponse | null {
+  if (!personFrom(req)?.startsWith(STEPS_DRIVER)) return null;
+  const others = Object.keys(body ?? {}).filter((k) => k !== "name" && k !== "toolchain");
+  if (others.length === 0) return null;
+  return NextResponse.json({ error: `a proof's steps set a repo's toolchain alone, never its ${others.join(", ")}` }, { status: 403 });
+}

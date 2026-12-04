@@ -381,8 +381,10 @@ const PROOF_READS: readonly RegExp[] = [
  *
  * - everything {@link STAGING_DRIVER_NEVER} holds from the replay driver
  *   but {@link STEPS_READS_ALONE}'s reads and {@link STEPS_SETTINGS_PAGES}
- *   (AFK-9140), a push from a product's repos, and a repo's push, lander
- *   and public settings (AFK-9217).
+ *   (AFK-9140), and a push from a product's repos. A repo's settings route
+ *   is reached, and refuses the steps every setting but its toolchain
+ *   itself (`stepsRepoRefusal`, AFK-12862): push, lander, public and the
+ *   rest stay refused (AFK-9217).
  *
  * sign-in.test.ts walks the route manifest so a route added under these
  * names is held too, and the Settings cards and the routes that reach a
@@ -403,8 +405,6 @@ const STEPS_NEVER: readonly RegExp[] = [
   /^\/api\/products\/[^/]+\/(credentials|connections|egress|tools|spend-ceiling|sittings|kick-offs|amendments|let-throughs)(\/|$)/,
   // A push over afk's App or another host (AFK-9140): a git host's reach.
   /^\/api\/products\/[^/]+\/repos\/push$/,
-  // A repo's push, lander and public settings (AFK-9217): whether it pushes over afk's App, lands, and how the lander reads it.
-  /^\/api\/products\/[^/]+\/repos$/,
   /^\/api\/products\/[^/]+\/(place-next|proposals)\/[^/]+\/(answer|messages)$/,
   /^\/api\/products\/[^/]+\/(journeys|stills)\/[^/]+\/(accept|redirect|retire)$/,
   /^\/api\/products\/[^/]+\/deliveries\/[^/]+\/override$/,

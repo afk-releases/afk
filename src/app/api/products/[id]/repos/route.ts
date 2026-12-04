@@ -8,6 +8,7 @@ import { noteSettingWrite } from "@/lib/people";
 import { switchOnLanderRoles } from "@/lib/lander-roles";
 import { kickOffArchitect } from "@/lib/architect";
 import { refreshWorkspaceCounts } from "@/lib/product-workspace";
+import { stepsRepoRefusal } from "@/lib/person-only";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,9 @@ type Params = { params: Promise<{ id: string }> };
  * store refuses to gate a repo with no remote and the switch is disabled in
  * that case, so that only fires against a stale page.
  *
+ * A proof's steps on staging's fixture board reach it for the toolchain
+ * alone (`stepsRepoRefusal`, AFK-12862).
+ *
  * Switching a product's first lander on switches its lander roles on too
  * (`switchOnLanderRoles`, AFK-3330): the tech lead, which owns what a
  * landing is held to.
@@ -35,6 +39,9 @@ export async function PATCH(req: Request, { params }: Params) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
   const body = await req.json();
+  // A proof's steps switch the toolchain alone (AFK-12862).
+  const steps = stepsRepoRefusal(req, body);
+  if (steps) return steps;
   const autoPush = typeof body.autoPush === "boolean" ? body.autoPush : undefined;
   const lander = typeof body.lander === "boolean" ? body.lander : undefined;
   const toolchain = typeof body.toolchain === "boolean" ? body.toolchain : undefined;

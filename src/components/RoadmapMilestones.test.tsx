@@ -2,7 +2,7 @@
 //
 // AFK-12522: the roadmap's list of milestones draws each state a row can
 // show, with Plan's bar or "No work in it yet" and its journeys, and reads as
-// accessible to axe.
+// accessible to axe. AFK-12811: the title's line holds 44pt below lg.
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,6 +42,19 @@ describe("the roadmap's list of milestones", () => {
     const links = within(rowOf("FIX-2")).getAllByRole("link");
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/todos/FIX-2", "/todos/FIX-2"]);
     screen.getByRole("link", { name: "Fixture bookings" });
+  });
+
+  it("holds the title's line and link to 44pt below lg, as at desk from lg", () => {
+    render(<RoadmapMilestones milestones={milestones} />);
+    const title = screen.getByRole("link", { name: "Fixture bookings" });
+    const line = title.parentElement!;
+    // AFK-12811: jsdom lays nothing out, so the classes stand for the boxes.
+    expect(title.className.split(" ")).toEqual(
+      expect.arrayContaining(["flex", "min-h-11", "min-w-11", "items-center", "lg:block", "lg:min-h-0", "lg:min-w-0"]),
+    );
+    expect(line.className.split(" ")).toEqual(
+      expect.arrayContaining(["flex", "min-h-11", "items-center", "lg:min-h-0", "lg:items-baseline"]),
+    );
   });
 
   it("reads as accessible", async () => {

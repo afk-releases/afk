@@ -15,7 +15,9 @@ import RefChip from "./RefChip";
  * Flag, its ref and title opening it, where it stands, Plan's bar of its
  * todos and its journeys. The Roadmap card shows it, and What to place
  * next's roadmap section too (AFK-12526). Below `lg` where it stands moves
- * under its title.
+ * under its title, and the title's line is 44pt tall, so the title is a
+ * control at its floor however short, and the ref's grown box stays inside
+ * that line (AFK-12811).
  */
 export default function RoadmapMilestones({ milestones }: { milestones: readonly RoadmapMilestone[] }) {
   return (
@@ -52,9 +54,12 @@ function MilestoneRow({ milestone: m }: { milestone: RoadmapMilestone }) {
       <Flag aria-hidden className={`mt-0.5 size-3.5 shrink-0 ${reached ? "text-success" : "text-muted-foreground"}`} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-baseline lg:gap-3">
-          <span className="flex min-w-0 items-baseline gap-2">
+          <span className="flex min-h-11 min-w-0 items-center gap-2 lg:min-h-0 lg:items-baseline">
             <RefChip refId={m.ref} href={href} icon={false} />
-            <Link href={href} className="min-w-0 font-medium hover:underline">
+            <Link
+              href={href}
+              className="flex min-h-11 min-w-11 items-center font-medium hover:underline lg:block lg:min-h-0 lg:min-w-0"
+            >
               {m.title}
             </Link>
           </span>

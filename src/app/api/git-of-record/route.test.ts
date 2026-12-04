@@ -18,20 +18,35 @@ const app: GitHubAppSecret = {
   slug: "afk-test",
   name: "afk-test",
   htmlUrl: "https://github.com/apps/afk-test",
-  clientId: null,
+  clientId: "Iv1.fixture",
+  clientSecret: "fixture-secret",
   owner: "fixture-owner",
   pem: privateKey.export({ type: "pkcs1", format: "pem" }).toString(),
   createdAt: "2026-10-09T00:00:00.000Z",
 };
 
-vi.mock("@/lib/git-of-record", async (actual) => ({ ...(await actual<typeof import("@/lib/git-of-record")>()), readAppReady: async () => app }));
+/** The App as the server reads it where a test names one: none, or the one the created route wrote (AFK-12686); the fixture's otherwise. */
+const world = vi.hoisted(() => ({ app: undefined as GitHubAppSecret | null | undefined }));
+vi.mock("@/lib/git-of-record", async (actual) => ({
+  ...(await actual<typeof import("@/lib/git-of-record")>()),
+  readAppReady: async () => (world.app === undefined ? app : world.app),
+  writeApp: async (written: GitHubAppSecret) => void (world.app = written),
+}));
 
 const { GET } = await import("./route");
 const { forgetInstallations, READING_HOLD_MS } = await import("@/lib/git-of-record");
 const { appInstallsMoved } = await import("@/lib/connections/app-move");
+const { POST: give } = await import("./github/give/route");
+const { connectClient } = await import("@/lib/connections/connect");
+const { startBinding, completeBinding } = await import("@/lib/connections/github-binding");
+const { createClient } = await import("@/lib/store/bound/clients");
 
-/** GitHub with each listing of installations held until `release()`, reaching these repos; `calls` counts the listings. */
-function heldGitHub(repos: string[], status = 200) {
+/**
+ * GitHub with each listing of installations held until `release()`, reaching
+ * these repos, and listing `more` installations beside the first; `calls`
+ * counts the listings.
+ */
+function heldGitHub(repos: string[], status = 200, more: { id: number; login: string }[] = []) {
   let release!: () => void;
   const held = new Promise<void>((r) => (release = r));
   let calls = 0;
@@ -41,9 +56,9 @@ function heldGitHub(repos: string[], status = 200) {
       calls++;
       await held;
       if (status !== 200) return Response.json({ message: "Bad credentials" }, { status });
-      return Response.json([{ id: 1, account: { login: "fixture-owner" }, repository_selection: "selected" }]);
+      return Response.json([{ id: 1, login: "fixture-owner" }, ...more].map((i) => ({ id: i.id, account: { login: i.login }, repository_selection: "selected" })));
     }
-    if (url.startsWith("/app/installations/1/access_tokens")) {
+    if (/^\/app\/installations\/\d+\/access_tokens/.test(url)) {
       return Response.json({ token: "ghs_one", expires_at: new Date(Date.now() + 3_600_000).toISOString() }, { status: 201 });
     }
     if (url.startsWith("/installation/repositories")) return Response.json({ repositories: repos.map((name) => ({ name })) });
@@ -78,6 +93,7 @@ beforeAll(async () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  world.app = undefined;
   forgetInstallations();
 });
 
@@ -179,5 +195,121 @@ describe("GET /api/git-of-record", () => {
     await createProductRepo(product.id, "shop", { remoteUrl: "git@github.com:later-owner/shop.git" });
     const owners = (await look()).owners.filter((o: { owner: string }) => o.owner === "later-owner");
     expect(owners).toEqual([{ owner: "later-owner", installed: false }]);
+  });
+});
+
+/**
+ * A write that changes what a reading finds (AFK-12686): a give, a claim and
+ * the App's creation each leave the reading held for the card's next look,
+ * which answers while GitHub is still held, and the fresh reading lands off
+ * it.
+ */
+describe("the look after a write (AFK-12686)", () => {
+  const givePress = async (installationId: number, clientId: string) =>
+    give(new Request("http://x/api/git-of-record/github/give", { method: "POST", body: JSON.stringify({ installationId, clientId }) }));
+  const ownerRow = (body: { owners: { owner: string }[] }, owner: string) => body.owners.find((o) => o.owner === owner);
+
+  it("gives an installation the reading held lists, asking GitHub nothing, and the next look answers while GitHub is held", async () => {
+    const acme = await createClient("Acme gives");
+    const product = await createProduct("Given owner's", { clientId: acme.id });
+    await createProductRepo(product.id, "shop", { remoteUrl: "git@github.com:given-owner/shop.git" });
+    heldGitHub(["line", "shop"], 200, [{ id: 5, login: "given-owner" }]).release();
+    expect(ownerRow(await look(), "given-owner")).toMatchObject({ installed: true, id: 5, client: null });
+    // GitHub held from here: a give or a look that waited on it would never answer.
+    const gh = heldGitHub(["line", "shop", "stall"], 200, [{ id: 5, login: "given-owner" }]);
+    const res = await givePress(5, acme.id);
+    expect(res.status).toBe(200);
+    expect((await listAllConnections()).find((c) => c.installationId === 5)).toMatchObject({ clientId: acme.id, reach: "given-owner" });
+    const after = await look();
+    expect(after.refreshing).toBe(true);
+    expect(ownerRow(after, "given-owner")).toMatchObject({ id: 5, names: ["given-owner/line", "given-owner/shop"], client: { id: acme.id, name: "Acme gives" } });
+    expect(gh.calls()).toBe(1);
+    gh.release();
+    const landed = await lookUntil((body) => expect(body.refreshing).toBe(false));
+    expect(ownerRow(landed, "given-owner")).toMatchObject({ names: ["given-owner/line", "given-owner/shop", "given-owner/stall"] });
+  });
+
+  it("gives an installation the reading held lists on an owner no product names, asking GitHub nothing", async () => {
+    const acme = await createClient("Acme gives elsewhere");
+    heldGitHub(["line"], 200, [{ id: 6, login: "unnamed-owner" }]).release();
+    await look();
+    const gh = heldGitHub(["line"], 200, [{ id: 6, login: "unnamed-owner" }]);
+    expect((await givePress(6, acme.id)).status).toBe(200);
+    expect((await listAllConnections()).find((c) => c.installationId === 6)).toMatchObject({ clientId: acme.id, reach: "unnamed-owner" });
+    const after = await look();
+    expect(after.refreshing).toBe(true);
+    // Its row stays, as the reading listed it, while the fresh reading lists its repos.
+    expect(ownerRow(after, "unnamed-owner")).toEqual({ owner: "unnamed-owner", installed: true, id: 6, selection: "selected", named: false, client: { id: acme.id, name: "Acme gives elsewhere" } });
+    gh.release();
+    const landed = await lookUntil((body) => expect(body.refreshing).toBe(false));
+    expect(ownerRow(landed, "unnamed-owner")).toMatchObject({ installed: true, id: 6, names: ["unnamed-owner/line"], client: { id: acme.id } });
+  });
+
+  it("reads GitHub where the reading held doesn't list the installation, and refuses one GitHub no longer lists", async () => {
+    const acme = await createClient("Acme gives late");
+    heldGitHub(["line"]).release();
+    await look();
+    const gh = heldGitHub(["line"]);
+    let answered = false;
+    const res = givePress(9, acme.id).then((r) => ((answered = true), r));
+    await settle();
+    expect(answered).toBe(false);
+    gh.release();
+    expect((await res).status).toBe(409);
+    expect((await (await res).json()).error).toMatch(/^GitHub no longer lists that installation/);
+    expect(gh.calls()).toBe(1);
+  });
+
+  it("answers the look after a claim through GitHub's checked flow while GitHub is held", async () => {
+    const acme = await createClient("Acme claims");
+    const product = await createProduct("Claimed owner's", { clientId: acme.id });
+    await createProductRepo(product.id, "shop", { remoteUrl: "git@github.com:claimed-owner/shop.git" });
+    heldGitHub(["line", "shop"], 200, [{ id: 7, login: "claimed-owner" }]).release();
+    await look();
+    const gh = heldGitHub(["line", "shop"], 200, [{ id: 7, login: "claimed-owner" }]);
+    const listing = globalThis.fetch;
+    // The person's side of the flow, then GitHub's answer on the installation, as the claim checks it.
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/login/oauth/access_token") return Response.json({ access_token: "ghu_fixture" });
+      if (url.pathname === "/user/installations") return Response.json({ installations: [{ id: 7, account: { login: "claimed-owner" } }] });
+      if (url.pathname === "/user/installations/7/repositories") return Response.json({ repositories: [{ full_name: "claimed-owner/shop" }] });
+      if (url.pathname === "/app/installations/7") return Response.json({ id: 7, account: { login: "claimed-owner" } });
+      return (listing as (i: string, init?: RequestInit) => Promise<Response>)(String(input), init);
+    });
+    const start = await startBinding({ clientId: acme.id, personId: null, place: "claimed-owner", app: "landing" });
+    await completeBinding({ state: start.state, code: "c", installationId: "7", personId: null, app: "landing" });
+    const row = await connectClient(acme.id, { tool: "github-app", reach: "claimed-owner", credential: { binding: start.state }, lapsesAt: null }, { personId: null });
+    expect(row).toMatchObject({ clientId: acme.id, installationId: 7 });
+    const after = await look();
+    expect(after.refreshing).toBe(true);
+    expect(ownerRow(after, "claimed-owner")).toMatchObject({ id: 7, client: { id: acme.id, name: "Acme claims" } });
+    gh.release();
+    await lookUntil((body) => expect(body.refreshing).toBe(false));
+  });
+
+  it("answers the look after the App's creation from an empty reading while GitHub is held, and lists its installations once the reading lands", async () => {
+    heldGitHub(["line"]).release();
+    await look();
+    // A board that never made an App, until GitHub sends the browser back.
+    world.app = null;
+    const { GET: created } = await import("./github/created/route");
+    const { newManifestState } = await import("@/lib/git-of-record");
+    const gh = heldGitHub(["line"]);
+    const listing = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const url = String(input).replace("https://api.github.com", "");
+      if (url.startsWith("/app-manifests/")) return Response.json({ id: 43, slug: "afk-new", name: "afk-new", html_url: "https://github.com/apps/afk-new", pem: app.pem }, { status: 201 });
+      return (listing as (i: string, init?: RequestInit) => Promise<Response>)(String(input), init);
+    });
+    const res = await created(new Request(`http://x/api/git-of-record/github/created?state=${newManifestState()}&code=one-time`));
+    expect(res.status).toBe(303);
+    expect(world.app).toMatchObject({ appId: 43, slug: "afk-new" });
+    const after = await look();
+    expect(after).toMatchObject({ refreshing: true, error: null });
+    expect(ownerRow(after, "fixture-owner")).toEqual({ owner: "fixture-owner", installed: false });
+    gh.release();
+    const landed = await lookUntil((body) => expect(body.refreshing).toBe(false));
+    expect(ownerRow(landed, "fixture-owner")).toMatchObject({ installed: true, id: 1 });
   });
 });

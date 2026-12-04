@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Product } from "../domain/products";
 import { anotherClientNames } from "../fence";
-import { forgetInstallations, githubRepoOf, installations, installationsElsewhere, readAppReady, type Installation } from "../git-of-record";
+import { githubRepoOf, installations, installationsElsewhere, installationsHeld, readAppReady, rereadInstallations, type Installation } from "../git-of-record";
 import { getClient } from "../store/bound/clients";
 import { getConnection, listAllConnections, listClientConnections, listLandUses, listUses, putUse, deleteUse } from "../store/bound/connections";
 import { getProduct, listProducts, listProductsForClient } from "../store/bound/products";
@@ -139,21 +139,13 @@ export async function giveInstallation(installationId: number, clientId: string)
   if (!(await getClient(clientId))) throw new ConnectionRefused("Choose a client.");
   const held = (await listAllConnections()).find((c) => c.tool === "github-app" && c.installationId === installationId);
   if (held) throw new ConnectionRefused("That installation is a client's already, so nothing was changed.");
-  const reading = await installations({ app, fresh: true });
-  const inst = reading.find((i) => i.id === installationId);
-  const owner = inst?.owner;
-  if (!owner) {
-    // An installation on an owner no product names yet is listed without its repos (AFK-8605).
-    const elsewhere = installationsElsewhere().find((e) => e.id === installationId);
-    if (!elsewhere) throw new ConnectionRefused("GitHub no longer lists that installation of afk's GitHub App.");
-    return given(await connectAppInstallation(clientId, { installationId, owner: elsewhere.owner }, app.slug));
-  }
-  return given(await connectAppInstallation(clientId, { installationId, owner }, app.slug));
-}
-
-/** The owner is one afk reads repos on from now, so the next look reads GitHub again rather than a reading that listed it elsewhere. */
-function given(row: ClientConnectionRow): ClientConnectionRow {
-  forgetInstallations();
+  // The owner as the server's reading lists it, of any age (AFK-12686), GitHub's own where that reading doesn't; an installation on an owner no product names yet is listed without its repos (AFK-8605).
+  const listed = (installs: Installation[]) => installs.find((i) => i.id === installationId)?.owner ?? installationsElsewhere().find((e) => e.id === installationId)?.owner;
+  const owner = listed(installationsHeld()) ?? listed(await installations({ app, fresh: true }));
+  if (!owner) throw new ConnectionRefused("GitHub no longer lists that installation of afk's GitHub App.");
+  const row = await connectAppInstallation(clientId, { installationId, owner }, app.slug);
+  // The owner is one afk reads repos on from now: a look answers from the reading held, stale, while a fresh one lists its repos.
+  rereadInstallations({ app });
   return row;
 }
 

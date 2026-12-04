@@ -15,6 +15,8 @@ import { afkOwnReady, afkOwnSecret, holdsAfkOwn, writeAfkOwn } from "./openbao";
 import { parseRepoUrl, SECRETS_DIR } from "./repo-path";
 import { log } from "./log";
 import { nudge } from "./live";
+import { outsideRequest } from "./request-note";
+import { outsideCount } from "./store/connection";
 import { API, appJwt } from "./github-app-jwt";
 import { githubStubbed, stubApp, stubFetch, stubGitConfig, stubStandIn } from "./github-stub";
 
@@ -203,7 +205,8 @@ export function appManifest(origin: string, name = "afk-laurence79") {
 // globalThis so a dev reload between the two keeps it.
 const g = globalThis as unknown as {
   __afkManifestStates?: Map<string, number>;
-  __afkGitHubCoverage?: { at: number; installs: Installation[]; elsewhere?: InstalledElsewhere[] } | null;
+  /** The installations as last read; `stale` once a write has changed what a reading would find, until the next reading lands (AFK-12686). */
+  __afkGitHubCoverage?: { at: number; installs: Installation[]; elsewhere?: InstalledElsewhere[]; stale?: boolean } | null;
   /** The last reading that failed, kept beside the reading before it (AFK-5336). */
   __afkGitHubCoverageError?: { at: number; message: string } | null;
   /** The reading in flight, which every caller for the same owners shares, and the generation it started under. */
@@ -442,7 +445,7 @@ export async function installations(
   const app = opts.app === undefined ? await readAppReady() : opts.app;
   if (!app) return [];
   const cache = g.__afkGitHubCoverage;
-  if (!opts.fresh && cache && Date.now() - cache.at < READING_HOLD_MS) return cache.installs;
+  if (!opts.fresh && cache && !lapsed(cache)) return cache.installs;
   const gen = g.__afkGitHubGen ?? 0;
   const owners = opts.owners?.join("\n") ?? "";
   const inFlight = g.__afkGitHubReading;
@@ -492,7 +495,7 @@ async function readInstallations(app: GitHubAppSecret, doFetch: Fetch, ownersGiv
       }
       out.push({ id: inst.id, owner, selection: inst.repository_selection, repos, permissions: inst.permissions ?? {} });
     }
-    // A reading that began before forgetInstallations writes nothing after it.
+    // A reading that began before forgetInstallations or rereadInstallations writes nothing after it.
     if ((g.__afkGitHubGen ?? 0) === gen) {
       const before = g.__afkGitHubCoverage;
       g.__afkGitHubCoverage = { at: Date.now(), installs: out, elsewhere };
@@ -510,12 +513,39 @@ async function readInstallations(app: GitHubAppSecret, doFetch: Fetch, ownersGiv
   }
 }
 
-/** Forget the cached installations, and any reading in flight, so the next look asks GitHub again. */
+/** Forget the cached installations, and any reading in flight, so the next look waits on GitHub again: where a test starts from. A write that changes what a reading finds calls {@link rereadInstallations}. */
 export function forgetInstallations(): void {
   g.__afkGitHubGen = (g.__afkGitHubGen ?? 0) + 1;
   g.__afkGitHubCoverage = null;
   g.__afkGitHubCoverageError = null;
   g.__afkGitHubReading = null;
+}
+
+/**
+ * After a write that changes what a reading finds (a give, a claim, the
+ * App's creation: AFK-12686): a reading begun before it writes nothing
+ * after it, the held reading stays for a look but is stale, so a caller
+ * that acts on it reads GitHub again, and a fresh reading starts off the
+ * caller. `none` holds an empty reading in its place, for a new App, which
+ * has no installation yet and none of an older App's.
+ */
+export function rereadInstallations(opts: { app?: GitHubAppSecret | null; doFetch?: Fetch; owners?: string[]; none?: boolean } = {}): void {
+  g.__afkGitHubGen = (g.__afkGitHubGen ?? 0) + 1;
+  g.__afkGitHubCoverageError = null;
+  g.__afkGitHubReading = null;
+  const held = opts.none ? { at: Date.now(), installs: [], elsewhere: [] } : g.__afkGitHubCoverage;
+  g.__afkGitHubCoverage = held ? { ...held, stale: true } : null;
+  refreshInstallations({ app: opts.app, doFetch: opts.doFetch, owners: opts.owners });
+}
+
+/** Whether a held reading wants reading again: past {@link READING_HOLD_MS}, or stale since a write (AFK-12686). */
+function lapsed(cache: { at: number; stale?: boolean }): boolean {
+  return cache.stale === true || Date.now() - cache.at >= READING_HOLD_MS;
+}
+
+/** The installations the server's held reading lists, of any age, or none where it holds no reading. */
+export function installationsHeld(): Installation[] {
+  return g.__afkGitHubCoverage?.installs ?? [];
 }
 
 /** When the server last read the installations, or null where it holds no reading. */
@@ -553,17 +583,20 @@ function kept(): KeptInstallations {
 }
 
 /**
- * Start a fresh reading off the caller, sharing one in flight. A failure is
- * logged and kept beside the reading before it, which stays.
+ * Start a fresh reading off the caller, sharing one in flight, outside the
+ * caller's request and count, which never wait on it. A failure is logged
+ * and kept beside the reading before it, which stays.
  */
 export function refreshInstallations(opts: { app?: GitHubAppSecret | null; doFetch?: Fetch; owners?: string[] } = {}): void {
-  void installations({ ...opts, fresh: true }).catch((e: Error) => log.warn("git-of-record", `the App's installations weren't read again: ${e.message}`));
+  outsideRequest(() =>
+    outsideCount(() => void installations({ ...opts, fresh: true }).catch((e: Error) => log.warn("git-of-record", `the App's installations weren't read again: ${e.message}`))),
+  );
 }
 
 /**
  * The installations for a look a person waits on (AFK-5336): the reading
  * this server holds, of any age, with a fresh one started off the look
- * where it is past {@link READING_HOLD_MS} or `refresh` asks; it waits on
+ * where it is past {@link READING_HOLD_MS}, stale, or `refresh` asks; it waits on
  * GitHub only where the server holds no reading yet. Only looks take a
  * reading of any age: callers that act on it, the lander and a clone among
  * them, keep {@link installations}' five-minute hold.
@@ -578,21 +611,21 @@ export async function keptInstallations(
     const installs = await installations({ app, doFetch: opts.doFetch, owners: opts.owners });
     return { ...kept(), installs };
   }
-  if (opts.refresh || Date.now() - cache.at >= READING_HOLD_MS) refreshInstallations({ app, doFetch: opts.doFetch, owners: opts.owners });
+  if (opts.refresh || lapsed(cache)) refreshInstallations({ app, doFetch: opts.doFetch, owners: opts.owners });
   return kept();
 }
 
 /**
  * The installations as this server last read them, for a look that must not
  * wait on GitHub (a client's Connections, AFK-9812): empty where it holds no
- * reading, with a fresh one started off the look where it holds none or one
- * past {@link READING_HOLD_MS}.
+ * reading, with a fresh one started off the look where it holds none, a
+ * stale one or one past {@link READING_HOLD_MS}.
  */
 export async function heldInstallations(): Promise<Installation[]> {
   const app = await readAppReady().catch(() => null);
   if (!app) return [];
   const cache = g.__afkGitHubCoverage;
-  if (!cache || Date.now() - cache.at >= READING_HOLD_MS) refreshInstallations({ app });
+  if (!cache || lapsed(cache)) refreshInstallations({ app });
   return cache?.installs ?? [];
 }
 

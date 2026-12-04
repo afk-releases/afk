@@ -37,7 +37,7 @@ import { connectionLabel, githubOwnerOf, placeRepos, reachOf, refuseFenced, tool
 import { heldInstallation, type Folded } from "./same-installation";
 import { confirmedKey, isDeployKey, pinState, readDeployKey } from "./deploy-key";
 import { LOOPBACK_HOST } from "../git-upstream";
-import { forgetInstallations } from "../git-of-record";
+import { readAppReady, rereadInstallations } from "../git-of-record";
 import { checkRouteHost, keyOfLine, reachHostOf, remoteOf, scopeUrlOf, unreachable, type HostKey, type HostRoute } from "../git-hosts";
 import { ConnectionRefused, TOOLS, type ConnectionKind, type ConnectionTool, type Connecting, type Identity } from "./types";
 
@@ -508,8 +508,8 @@ export async function connectClient(clientId: string, input: ReachInput, connect
   const row = await writeConnection(clientId, input.tool, checked.place, held.checked, credential, held.row, hostKey, fixture);
   // A Vercel team or an installation of afk's GitHub App serves the targets that name it from here (AFK-9817, AFK-12418).
   await writeDeliverUses(clientId);
-  // An installation of afk's GitHub App puts its owner among those afk reads repos on (AFK-9812): the next look reads GitHub again.
-  if (row.tool === "github-app") forgetInstallations();
+  // An installation of afk's GitHub App puts its owner among those afk reads repos on (AFK-9812): a look answers from the reading held, stale, while a fresh one lists its repos (AFK-12686).
+  if (row.tool === "github-app") rereadInstallations({ app: await readAppReady() });
   return Object.assign(row, held.folded);
 }
 

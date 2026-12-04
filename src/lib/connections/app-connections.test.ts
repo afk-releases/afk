@@ -17,7 +17,7 @@ vi.hoisted(() => {
 
 type Installation = import("../git-of-record").Installation;
 /** GitHub as the tests stand it in: the App, and its installations as a fresh reading lists them. */
-const world = vi.hoisted(() => ({ app: true, secret: false, installs: [] as Installation[], elsewhere: [] as { id: number; owner: string; selection: "all" | "selected" }[] }));
+const world = vi.hoisted(() => ({ app: true, secret: false, installs: [] as Installation[], elsewhere: [] as { id: number; owner: string; selection: "all" | "selected" }[], held: [] as Installation[] }));
 vi.mock("../git-of-record", async (actual) => ({
   ...(await actual<typeof import("../git-of-record")>()),
   readAppReady: async () =>
@@ -26,6 +26,8 @@ vi.mock("../git-of-record", async (actual) => ({
       : null,
   installations: async () => world.installs,
   installationsElsewhere: () => world.elsewhere,
+  installationsHeld: () => world.held,
+  rereadInstallations: () => {},
 }));
 
 const db = { ...(await import("../store/bound/clients")), ...(await import("../store/bound/products")), ...(await import("../store/bound/connections")), ...(await import("../store/bound/settings")) };
@@ -68,6 +70,7 @@ beforeEach(async () => {
   world.secret = false;
   world.installs = [];
   world.elsewhere = [];
+  world.held = [];
   await db.deleteSetting(MARK).catch(() => {});
   await db.deleteSetting(OPT_IN_SETTING).catch(() => {});
   resetAppMoveForTests();
@@ -297,6 +300,14 @@ describe("Give to a client… and Land through it (AFK-9812, criteria 6 and 7)",
     world.elsewhere = [{ id: 7006, owner, selection: "all" }];
     await db.setSetting(MARK, "{}");
     expect(await giveInstallation(7006, acme.id)).toMatchObject({ reach: owner, installationId: 7006 });
+  });
+
+  it("gives an installation on the owner the server's reading lists, where a fresh reading wouldn't list it (AFK-12686)", async () => {
+    const acme = await db.createClient(`Acme ${tag()}`);
+    const owner = `held-${tag()}`;
+    world.held = [{ id: 7031, owner, selection: "selected", repos: ["app"] }];
+    await db.setSetting(MARK, "{}");
+    expect(await giveInstallation(7031, acme.id)).toMatchObject({ clientId: acme.id, reach: owner, installationId: 7031 });
   });
 
   it("refuses another client's connection, another client's product and a repo outside the owner, naming no other client (AFK-9808)", async () => {

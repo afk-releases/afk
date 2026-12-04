@@ -17,6 +17,7 @@ import {
   installationsReadAt,
   keptInstallations,
   landReachOf,
+  rereadInstallations,
   newManifestState,
   READING_DEADLINE_MS,
   READING_HOLD_MS,
@@ -37,6 +38,8 @@ import {
   type Installation,
 } from "./git-of-record";
 import { landingLine } from "./context";
+import { requestNote, withRequestNote } from "./request-note";
+import { countStatements, inCountedCall } from "./store/connection";
 import { CALLS_ASSERTED, CALLS_RISE } from "./test-shape-gate";
 
 // A secrets directory of this file's own, since a test here writes the App where afk reads it (AFK-8984).
@@ -381,6 +384,79 @@ describe("the reading a look takes (AFK-5336)", () => {
     await settle();
     expect(installationsReadAt()).toBeNull();
     expect(gh.calls()).toBe(1);
+  });
+
+  it("answers the look after a write from the reading held, refreshing, and the next look once the fresh reading lands (AFK-12686)", async () => {
+    await readOnce(["afk"]);
+    const gh = heldGitHub(["afk", "afk-deploy"]);
+    rereadInstallations({ app, doFetch: gh.doFetch, owners });
+    const look = await keptInstallations({ app, doFetch: gh.doFetch, owners });
+    expect(look).toMatchObject({ installs: [{ repos: ["afk"] }], error: null, refreshing: true });
+    // A caller that acts on the reading waits for the fresh one rather than take the stale one.
+    let acted: Installation[] | null = null;
+    const acting = installations({ app, doFetch: gh.doFetch, owners }).then((i) => (acted = i));
+    await settle();
+    expect(acted).toBeNull();
+    gh.release();
+    await acting;
+    expect(acted![0].repos).toEqual(["afk", "afk-deploy"]);
+    expect(await keptInstallations({ app, doFetch: gh.doFetch, owners })).toMatchObject({ installs: [{ repos: ["afk", "afk-deploy"] }], refreshing: false });
+    expect(gh.calls()).toBe(1);
+  });
+
+  it("writes nothing from a reading begun before the write, after it (AFK-12686)", async () => {
+    await readOnce(["afk"]);
+    const before = heldGitHub(["before"]);
+    const reading = installations({ app, doFetch: before.doFetch, owners, fresh: true });
+    const after = heldGitHub(["after"]);
+    rereadInstallations({ app, doFetch: after.doFetch, owners });
+    before.release();
+    await reading;
+    expect(await keptInstallations({ app, owners })).toMatchObject({ installs: [{ repos: ["afk"] }], refreshing: true });
+    after.release();
+    await settle();
+    expect((await keptInstallations({ app, owners })).installs[0].repos).toEqual(["after"]);
+  });
+
+  it("holds an empty reading in place of the last one for a new App, while the fresh one lands (AFK-12686)", async () => {
+    await readOnce(["afk"]);
+    const gh = heldGitHub(["afk-deploy"]);
+    rereadInstallations({ app, doFetch: gh.doFetch, owners, none: true });
+    const look = await keptInstallations({ app, owners });
+    expect(look).toMatchObject({ installs: [], elsewhere: [], error: null, refreshing: true });
+    expect(look.at).not.toBeNull();
+    gh.release();
+    await settle();
+    expect((await keptInstallations({ app, owners })).installs[0].repos).toEqual(["afk-deploy"]);
+  });
+
+  it("starts another reading at the next look where the one a write started failed (AFK-12686)", async () => {
+    await readOnce(["afk"]);
+    const refused = heldGitHub([], 401);
+    refused.release();
+    rereadInstallations({ app, doFetch: refused.doFetch, owners });
+    await settle();
+    // The failed reading is in flight no more; the look starts the next one, beside the refusal.
+    const gh = heldGitHub(["afk", "afk-deploy"]);
+    const look = await keptInstallations({ app, doFetch: gh.doFetch, owners });
+    expect(look).toMatchObject({ installs: [{ repos: ["afk"] }], refreshing: true });
+    expect(look.error).toMatch(/GitHub said 401 Bad credentials/);
+    expect(gh.calls()).toBe(1);
+    gh.release();
+    await settle();
+    expect((await keptInstallations({ app, owners })).installs[0].repos).toEqual(["afk", "afk-deploy"]);
+  });
+
+  it("reads none of the write's request or count while it reads GitHub again (AFK-12686)", async () => {
+    await readOnce(["afk"]);
+    const seen: { note: boolean; counted: boolean }[] = [];
+    const gh = heldGitHub(["afk"]);
+    const doFetch = ((input: string, init?: RequestInit) => (seen.push({ note: requestNote() !== undefined, counted: inCountedCall() }), gh.doFetch(input, init))) as Fetch;
+    await withRequestNote({ statements: 0, bytes: null }, () => countStatements(async () => rereadInstallations({ app, doFetch, owners })));
+    gh.release();
+    await settle();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => !s.note && !s.counted)).toBe(true);
   });
 
   it("drops a reading in flight when the installations are forgotten", async () => {

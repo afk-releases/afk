@@ -1,4 +1,4 @@
-import { convertManifest, forgetInstallations, readAppReady, takeManifestState, writeApp } from "@/lib/git-of-record";
+import { convertManifest, readAppReady, rereadInstallations, takeManifestState, writeApp, type GitHubAppSecret } from "@/lib/git-of-record";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +18,15 @@ export async function GET(req: Request) {
   }
   const code = url.searchParams.get("code");
   if (!code) return text(400, "GitHub sent no code back.");
+  let app: GitHubAppSecret;
   try {
-    await writeApp(await convertManifest(code));
+    app = await convertManifest(code);
+    await writeApp(app);
   } catch (e) {
     return text(502, (e as Error).message);
   }
-  forgetInstallations();
+  // A new App has no installation yet, and none of an older App's: the card answers from an empty reading while a fresh one lands (AFK-12686).
+  rereadInstallations({ app, none: true });
   return back("#apps-and-integrations");
 }
 

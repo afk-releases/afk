@@ -120,9 +120,10 @@ export const GET = readRoute(async (req: Request) => {
     owners: [
       ...named.map((owner) => {
         const inst = installs.find((i) => i.owner === owner);
-        return inst
-          ? { owner, installed: true, id: inst.id, selection: inst.selection, repos: inst.repos.length, names: inst.repos.map((r) => `${inst.owner}/${r}`).sort(), client: client(inst.id) }
-          : { owner, installed: false };
+        if (inst) return { owner, installed: true, id: inst.id, selection: inst.selection, repos: inst.repos.length, names: inst.repos.map((r) => `${inst.owner}/${r}`).sort(), client: client(inst.id) };
+        // An installation given since the reading listed it elsewhere (AFK-12686) stays on its row as listed there until a fresh reading lists its repos.
+        const given = elsewhere.find((e) => e.owner.toLowerCase() === owner.toLowerCase() && client(e.id));
+        return given ? { owner, installed: true, id: given.id, selection: given.selection, named: false, client: client(given.id) } : { owner, installed: false };
       }),
       // Where the App is installed but no product names the owner (AFK-8605):
       // no count, since afk mints no token there.

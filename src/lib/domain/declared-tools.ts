@@ -51,6 +51,7 @@ export const AFK_TOOLS = [
   "dns-check",
   "rollout-restart",
   "terraform-throwaway",
+  "take-base-backup",
 ] as const;
 export type AfkToolName = (typeof AFK_TOOLS)[number];
 

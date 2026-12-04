@@ -1,0 +1,104 @@
+# afk-pg's backup taker (AFK-12382): the identity afk's declared
+# take-base-backup tool runs as on the hub, to take a base of afk-pg on the
+# day a nightly fails. Applied only where hub.env says
+# AFK_PG_BACKUP_TAKER=true, with AFK_DELIVERERS_MINTED=true, and only once the
+# hub's namespace afk is there.
+#
+# - afk-pg-backup-taker may only create, get and list Backups
+#   (postgresql.cnpg.io) in namespace afk: get and list so the tool can refuse
+#   while a base runs, create to make one. Nothing else: no update, patch or
+#   delete, no Cluster, ScheduledBackup, pod, Secret or exec, no other
+#   namespace, nothing cluster-wide.
+# - It has no token Secret. Its only tokens are the hour's ones afk's server
+#   mints for each call as afk-hub (the minter Role install.sh renders from
+#   deliverer-minter.yaml beside this file), so the tool's step names
+#   minted:afk-pg-backup-taker/afk-pg-backup-taker.
+# - A Role can't say which Backup, so the policy afk-pg-backup-taker below
+#   admits only the one the tool makes: named afk-pg-taken-<UTC
+#   YYYYMMDDHH>, so two takes in an hour meet AlreadyExists, and never a name
+#   CloudNativePG's schedule would take as its own slot's; for Cluster afk-pg
+#   by the barman-cloud plugin on the primary with no parameters, as
+#   ScheduledBackup afk-pg-nightly takes it (deploy/hub/chart/templates/
+#   postgres.yaml); labelled cnpg.io/scheduled-backup: afk-pg-nightly alone,
+#   so the backup reader counts it and the schedule waits for it; and with no
+#   annotations, owners or finalizers.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-pg-backup-taker
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-pg-backup-taker
+  namespace: afk-pg-backup-taker
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-pg-backup-taker
+  namespace: afk
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [backups]
+    verbs: [create, get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-pg-backup-taker
+  namespace: afk
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-pg-backup-taker }
+subjects:
+  - { kind: ServiceAccount, name: afk-pg-backup-taker, namespace: afk-pg-backup-taker }
+---
+# What the taker may make. Matched on its own username, so no other writer
+# (the operator's schedule, a person) is held by it. The Backup CRD prunes
+# fields it doesn't name, so a spec with none of the fields it does name but
+# these four is exactly the one below.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-pg-backup-taker
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [postgresql.cnpg.io]
+        apiVersions: ["*"]
+        resources: [backups, backups/*]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+  matchConditions:
+    - name: the-taker
+      expression: request.userInfo.username == "system:serviceaccount:afk-pg-backup-taker:afk-pg-backup-taker"
+  validations:
+    - expression: >-
+        request.operation == "CREATE" && request.namespace == "afk"
+        && (has(request.subResource) ? request.subResource : "") == ""
+        && object.metadata.name.matches("^afk-pg-taken-[0-9]{10}$")
+        && !has(object.metadata.generateName)
+        && has(object.metadata.labels) && object.metadata.labels.size() == 1
+        && "cnpg.io/scheduled-backup" in object.metadata.labels
+        && object.metadata.labels["cnpg.io/scheduled-backup"] == "afk-pg-nightly"
+        && !has(object.metadata.annotations)
+        && !has(object.metadata.ownerReferences)
+        && !has(object.metadata.finalizers)
+        && has(object.spec.cluster) && object.spec.cluster.name == "afk-pg"
+        && has(object.spec.method) && object.spec.method == "plugin"
+        && has(object.spec.pluginConfiguration)
+        && object.spec.pluginConfiguration.name == "barman-cloud.cloudnative-pg.io"
+        && !has(object.spec.pluginConfiguration.parameters)
+        && has(object.spec.target) && object.spec.target == "primary"
+        && !has(object.spec.online) && !has(object.spec.onlineConfiguration)
+      message: afk-pg's backup taker may only create afk-pg-taken-<UTC YYYYMMDDHH>, a base of afk-pg by the barman-cloud plugin on the primary as afk-pg-nightly takes it, and nothing else
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-pg-backup-taker
+spec:
+  policyName: afk-pg-backup-taker
+  validationActions: [Deny]

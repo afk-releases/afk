@@ -96,6 +96,10 @@
 #                     (staging-reader.yaml, AFK-7223), and the soak's
 #                     restarter, which may restart afk-hub alone
 #                     (staging-restarter.yaml, AFK-5517)
+#   afk-pg's backup   where hub.env says AFK_PG_BACKUP_TAKER=true: the
+#   taker             identity afk's take-base-backup tool makes afk-pg's
+#                     Backups as, with its minter and its admission policy
+#                     (pg-backup-taker.yaml, AFK-12382)
 #   afk-home's        on AKS, the VolumeSnapshotClass afk-home-snapshots the hub
 #   snapshot class    chart's afk-home snapshots name (home-snapshot-class.yaml,
 #                     AFK-4954)
@@ -154,7 +158,9 @@ h() { helm --kube-context "$CTX" "$@"; }
 # namespaces and that the deliverer has no Job in each namespace the judged
 # delivery's sweep took its Role from (terraform-deliverer-check.sh,
 # AFK-7826), and, where hub.env says AFK_STAGING_READER=true, what the soak's
-# restarter may do (staging-restarter-check.sh, AFK-5517). Every answer goes
+# restarter may do (staging-restarter-check.sh, AFK-5517), and, where it
+# says AFK_PG_BACKUP_TAKER=true, what afk-pg's backup taker may do
+# (pg-backup-taker-check.sh, AFK-12382). Every answer goes
 # in the delivery's output, and a wrong one fails the delivery.
 if checking; then
   swept=()
@@ -174,6 +180,14 @@ if checking; then
       "$DIR/staging-restarter-check.sh" "$CTX"
     else
       echo "· no namespace afk yet, so the soak's restarter has no Role to read"
+    fi
+  fi
+  if [ "${AFK_PG_BACKUP_TAKER:-}" = true ]; then
+    hub_ns=$(k get namespace afk --ignore-not-found -o name)
+    if [ -n "$hub_ns" ]; then
+      "$DIR/pg-backup-taker-check.sh" "$CTX"
+    else
+      echo "· no namespace afk yet, so afk-pg's backup taker has no Role to read"
     fi
   fi
   exit 0
@@ -485,6 +499,26 @@ if [ "${AFK_STAGING_READER:-}" = true ]; then
   else
     manifest < "$DIR/staging-restarter.yaml"
     echo "✓ the soak's restarter, afk-stg-restarter, which may restart afk-hub alone"
+  fi
+fi
+
+# afk-pg's backup taker (AFK-12382), where hub.env says
+# AFK_PG_BACKUP_TAKER=true: the identity afk's take-base-backup tool runs as,
+# whose tokens only the hub's server mints, so never without
+# AFK_DELIVERERS_MINTED=true. Its Role is in the hub's namespace, as the
+# soak's restarter's is.
+case "${AFK_PG_BACKUP_TAKER:-}" in ""|true|false) ;; *) echo "hub.env: AFK_PG_BACKUP_TAKER is true or false, not $AFK_PG_BACKUP_TAKER" >&2; exit 2 ;; esac
+if [ "${AFK_PG_BACKUP_TAKER:-}" = true ]; then
+  if [ "${AFK_DELIVERERS_MINTED:-}" != true ]; then
+    echo "hub.env: AFK_PG_BACKUP_TAKER=true needs AFK_DELIVERERS_MINTED=true, since the taker has no token but the hour's ones the hub's server mints" >&2
+    exit 2
+  fi
+  if applying && ! k get namespace afk >/dev/null 2>&1; then
+    echo "· no namespace afk yet, so afk-pg's backup taker waits for the next delivery after the hub's install"
+  else
+    manifest < "$DIR/pg-backup-taker.yaml"
+    sed -e "s/{{namespace}}/afk-pg-backup-taker/g" -e "s/{{account}}/afk-pg-backup-taker/g" "$DIR/deliverer-minter.yaml" | manifest
+    echo "✓ afk-pg's backup taker, afk-pg-backup-taker, which may make afk-pg-taken-<hour> alone"
   fi
 fi
 

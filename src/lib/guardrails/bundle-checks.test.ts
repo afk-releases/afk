@@ -6,10 +6,11 @@ import { ROOT } from "./imports";
 /**
  * The cluster-base bundle still runs its RBAC checks (AFK-10812).
  *
- * `terraform-deliverer-check.sh` and `staging-restarter-check.sh` read what
- * the terraform deliverer, the hub's server and the soak's restarter reach on
+ * `terraform-deliverer-check.sh`, `staging-restarter-check.sh` and
+ * `pg-backup-taker-check.sh` (AFK-12382) read what the terraform deliverer,
+ * the hub's server, the soak's restarter and afk-pg's backup taker reach on
  * the bundle's cluster, and fail a `hub-bundle` delivery where one reaches
- * more. Both are listed, but `deploy/cluster-base/install.sh`, which runs
+ * more. All three are listed, but `deploy/cluster-base/install.sh`, which runs
  * them, holds the whole bundle, so listing it would hold every bundle change.
  * So this guard holds the calls instead: install.sh's check mode
  * (AFK-10839), the block under `if checking; then` before the script renders
@@ -48,6 +49,14 @@ export const CHECK_BLOCK = `if checking; then
       "$DIR/staging-restarter-check.sh" "$CTX"
     else
       echo "· no namespace afk yet, so the soak's restarter has no Role to read"
+    fi
+  fi
+  if [ "\${AFK_PG_BACKUP_TAKER:-}" = true ]; then
+    hub_ns=$(k get namespace afk --ignore-not-found -o name)
+    if [ -n "$hub_ns" ]; then
+      "$DIR/pg-backup-taker-check.sh" "$CTX"
+    else
+      echo "· no namespace afk yet, so afk-pg's backup taker has no Role to read"
     fi
   fi
   exit 0
@@ -122,7 +131,7 @@ describe("the cluster-base bundle still runs its RBAC checks (AFK-10812)", () =>
   const install = readFileSync(path.join(ROOT, INSTALL), "utf8");
   const delivery = readFileSync(path.join(ROOT, DELIVERY), "utf8");
 
-  it("runs both checks in its check mode, before anything else, and says it has one", () => {
+  it("runs every check in its check mode, before anything else, and says it has one", () => {
     expect(checkFaults(install, delivery)).toEqual([]);
   });
 
@@ -135,6 +144,7 @@ describe("the cluster-base bundle still runs its RBAC checks (AFK-10812)", () =>
     ["the deliverer's check is dropped", (s: string) => s.replace(/^\s*"\$DIR\/terraform-deliverer-check\.sh".*\n/m, "")],
     ["the restarter's check is commented out", (s: string) => s.replace(/^(\s*)("\$DIR\/staging-restarter-check\.sh")/m, "$1# $2")],
     ["a check's failure is ignored", (s: string) => s.replace(/("\$DIR\/staging-restarter-check\.sh" "\$CTX")/, "$1 || true")],
+    ["the backup taker's check is dropped (AFK-12382)", (s: string) => s.replace(/^\s*"\$DIR\/pg-backup-taker-check\.sh".*\n/m, "")],
     ["a check runs only on a namespace never named", (s: string) => s.replace('if [ -n "$hub_ns" ]; then', 'if [ -z "$hub_ns" ]; then')],
     ["the block returns before its checks", (s: string) => s.replace(/^(if checking; then\n)/m, "$1  exit 0\n")],
   ])("fails where %s", (_why, change) => {

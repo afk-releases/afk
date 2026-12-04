@@ -1,4 +1,5 @@
 import { mintArgocdToken } from "./argocd-token";
+import { takeBaseBackup } from "./base-backup";
 import type { AfkToolName, AfkToolSpec, DeclaredToolArg, DeclaredToolStep } from "../domain/declared-tools";
 import type { DeliveryTarget } from "../domain/releases";
 import { dbQuery } from "./db-query";
@@ -30,6 +31,7 @@ export const AFK_TOOL_IMPLS: Record<AfkToolName, AfkTool<never>> = {
   "dns-check": dnsCheck,
   "rollout-restart": rolloutRestart,
   "terraform-throwaway": terraformThrowaway,
+  "take-base-backup": takeBaseBackup,
 } as unknown as Record<AfkToolName, AfkTool<never>>;
 
 export function afkTool(name: AfkToolName): AfkTool<unknown> {

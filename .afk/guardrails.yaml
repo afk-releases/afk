@@ -229,6 +229,12 @@ paths:
   # and AFK-7900).
   - deploy/cluster-base/staging-restarter.yaml
   - deploy/cluster-base/staging-restarter-check.sh
+  # What afk-pg's backup taker may do on the hub's cluster: create, get and
+  # list Backups in namespace afk, minted by afk-hub alone, its creates held
+  # by its admission policy to afk-pg-taken-<hour> as afk-pg-nightly takes
+  # it, and the can-i readings after each apply (AFK-12382, rule AFK-12999).
+  - deploy/cluster-base/pg-backup-taker.yaml
+  - deploy/cluster-base/pg-backup-taker-check.sh
   # afk's Terraform deliverer (AFK-7826): terraform-deliverer.yaml makes its
   # namespace, account and token Secret; terraform-deliverer-role.yaml is its
   # Role in each job namespace, where it may create Jobs that mount any Secret

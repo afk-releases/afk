@@ -84,6 +84,13 @@ describe("afk-pg's nightly base backup (AFK-5072)", () => {
     expect(String(r.details?.runbook)).toMatch(/status\.error/);
   });
 
+  it("names the route that takes a base the day a nightly fails, and no kubectl a session can't run (AFK-12382)", () => {
+    const runbook = String(judgePgBackups(pg([backup("b1", "completed", 20), backup("b2", "failed", 7)]), NOW).details?.runbook);
+    expect(runbook).toMatch(/on the day one failed: afk's declared tool take-base-backup on the hub's step, which the ops manager alone calls/);
+    expect(runbook).toMatch(/refuses while a base of afk-pg runs or where one was taken that hour\. The installation's Ops policy says when it may be called/);
+    expect(runbook).not.toMatch(/kubectl cnpg backup/);
+  });
+
   it("judges by the newest finished one, so tonight's run under way leaves last night's standing", () => {
     expect(judgePgBackups(pg([backup("b2", "running", 0.5), backup("b1", "completed", 24.5)]), NOW).bad).toBe(false);
   });

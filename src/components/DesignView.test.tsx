@@ -7,16 +7,16 @@
 // hostile page, but only where browsers are installed, so the lander's
 // container pins them here: a change that loosens a frame fails the suite.
 
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesignPageData } from "@/lib/design-page";
 import { sharePage } from "@/lib/design-pages";
-import DesignBoardAlone from "./DesignBoardAlone";
 import DesignView from "./DesignView";
 import { stubViewport } from "./test-viewport";
 import { expectAccessible } from "./test-a11y";
+import { usePathnameOfLocation, watchHistory } from "./test-location";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => usePathnameOfLocation() }));
 vi.mock("./PageHeader", () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 const data: DesignPageData = {
@@ -121,10 +121,12 @@ describe("afk's frames for a design", () => {
       ["#desk.html", "1Desk1280 × 800"],
       ["#screens/phone.html", "2Phone390 × 844"],
     ]);
-    // Each board's notes under its frame, and its title still opening it alone.
+    // Each board's notes under its frame, its title plain, and Full screen in its heading row.
     const desk = sections[0];
     expect(desk.querySelector("iframe")!.compareDocumentPosition(desk.querySelector(".design-note")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(desk.querySelector("h2 a")!.getAttribute("href")).toBe("/designs/d1/boards/desk.html?v=2");
+    expect(desk.querySelector("h2")!.textContent).toBe("Desk");
+    expect(desk.querySelector("h2 a")).toBeNull();
+    expect(desk.querySelector("button[aria-label='Full screen: Desk']")).toBeTruthy();
   });
 
   it("stands each fitted board at its final height from the first render, never past its real size", () => {
@@ -134,14 +136,6 @@ describe("afk's frames for a design", () => {
       ["1280 / 800", "1280px"],
       ["390 / 844", "390px"],
     ]);
-  });
-
-  it("puts a board alone in a locked-down frame at its real size", () => {
-    const { container } = render(<DesignBoardAlone data={data} board={data.manifest.boards[0]} />);
-    const frames = [...container.querySelectorAll("iframe")];
-    expectLockedDown(frames);
-    expect(frames[0].width).toBe("1280");
-    expect(listeners).not.toContain("message");
   });
 
   it("frames the share page's boards the same way, and the page runs no inline script", () => {
@@ -157,5 +151,36 @@ describe("afk's frames for a design", () => {
       expect(f.getAttribute("src")).toMatch(/^\/d\/TOKEN\//);
     }
     expect([...doc.querySelectorAll("script")].map((s) => s.getAttribute("src"))).toEqual(["/share.js"]);
+  });
+});
+
+// AFK-11930: the frame in a board full screen is locked down too. The view's
+// own behaviour is BoardFullScreen.test.tsx's.
+describe("a board full screen's frame", () => {
+  let unwatch: () => void;
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/designs/d1?v=2");
+    unwatch = watchHistory();
+  });
+  afterEach(() => {
+    unwatch();
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("puts the board in a locked-down frame, and listens for no message", () => {
+    stubViewport();
+    const listeners: string[] = [];
+    const add = window.addEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((type: string, ...rest: unknown[]) => {
+      listeners.push(type);
+      return (add as (t: string, ...r: unknown[]) => void)(type, ...rest);
+    });
+    render(<DesignView data={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Full screen: Desk" }));
+    const frames = [...screen.getByRole("dialog").querySelectorAll("iframe")];
+    expect(frames.map((f) => f.src)).toEqual([`${data.base}desk.html`]);
+    expectLockedDown(frames);
+    expect(listeners).not.toContain("message");
   });
 });

@@ -17,6 +17,7 @@ const ALL: A11yThings = {
   todo: "AFK-1",
   session: "s-1",
   design: "d-1",
+  designBoard: "screens/desk.html",
   landing: "l-1",
   doc: "doc-1",
   epic: "AFK-2",
@@ -125,11 +126,12 @@ describe("the accessibility check", () => {
       await checkAccessibility(w, NOW);
       expect(w.checks.get("tier-b")!.undrawn).toEqual([
         { name: "a design's page", page: null, why: "afk holds no design, on itself or one of its todos" },
+        { name: "a design's board full screen", page: null, why: "afk holds no design, on itself or one of its todos" },
         { name: "a document in afk's Docs", page: null, why: "afk holds no document of its own" },
         { name: "a document's History in afk's Docs", page: null, why: "afk holds no document of its own" },
         drew,
       ]);
-      expect(logged).toHaveBeenCalledWith("a11y-check", expect.stringContaining("; 4 place(s) not drawn: a design's page (afk holds no design, on itself or one of its todos), a document in afk's Docs"));
+      expect(logged).toHaveBeenCalledWith("a11y-check", expect.stringContaining("; 5 place(s) not drawn: a design's page (afk holds no design, on itself or one of its todos), a design's board full screen (afk holds no design, on itself or one of its todos), a document in afk's Docs"));
     } finally {
       logged.mockRestore();
     }
@@ -283,7 +285,7 @@ describe("the accessibility check", () => {
       const c = w.checks.get("tier-b")!;
       expect(c).toMatchObject({ outcome: "read", left: [], unsettled: [{ ...slow, failed: why }] });
       expect(placesLeft(c.unsettled)).toEqual({ unsettled: [], cut: [], failed: [{ ...slow, failed: why }] });
-      expect(logged).toHaveBeenLastCalledWith("a11y-check", `accessibility check of tier-b: 0 finding(s), every page and width settled; 1 place(s) it couldn't read, first Audit at 1280 (${why}); 3 place(s) not drawn: a design's page (afk holds no design, on itself or one of its todos), a document in afk's Docs (afk holds no document of its own), a document's History in afk's Docs (afk holds no document of its own)`);
+      expect(logged).toHaveBeenLastCalledWith("a11y-check", `accessibility check of tier-b: 0 finding(s), every page and width settled; 1 place(s) it couldn't read, first Audit at 1280 (${why}); 4 place(s) not drawn: a design's page (afk holds no design, on itself or one of its todos), a design's board full screen (afk holds no design, on itself or one of its todos), a document in afk's Docs (afk holds no document of its own), a document's History in afk's Docs (afk holds no document of its own)`);
       // The next install calls nothing new where this one couldn't read.
       expect(newSince([c], [finding("target-size", "/audit", 1280)])).toEqual([]);
     } finally {

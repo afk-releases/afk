@@ -251,7 +251,8 @@ export const A11Y_PLACES: A11yPlaceSpec[] = [
   { route: "/sessions/[id]", read: "/sessions/{session}", name: "a session's page" },
   { route: "/designs/[id]", read: "/designs/{design}", name: "a design's page" },
   { route: "/landings/[id]", read: "/landings/{landing}", name: "a landing's page" },
-  { route: "/designs/[id]/boards/[...file]", why: "one board of a design alone: a session's drawing, not afk's own UI" },
+  // A board's own address draws the design page with that board full screen (AFK-11930).
+  { route: "/designs/[id]/boards/[...file]", read: "/designs/{design}/boards/{designBoard}", name: "a design's board full screen" },
   { route: "/p/[product]/[page]", at: "docs", from: "DocsView.tsx", list: "doc", read: "/p/{slug}/docs?doc={doc}", name: "a document in {slug}'s Docs" },
   // A document's History tab (AFK-1974), its newest version picked; another version, a comparison or a version read is the same tab's.
   { route: "/p/[product]/[page]", at: "docs", from: "DocHistory.tsx", list: "history", read: "/p/{slug}/docs?doc={doc}&history=all", name: "a document's History in {slug}'s Docs" },
@@ -312,6 +313,7 @@ const NO_THINGS: A11yThings = {
   todo: null,
   session: null,
   design: null,
+  designBoard: null,
   landing: null,
   doc: null,
   epic: null,
@@ -339,6 +341,7 @@ const NONE_OF: Record<Exclude<keyof A11yThings, "inbox">, string> = {
   todo: "{slug} holds no todo",
   session: "no Do has run on any of {slug}'s todos",
   design: "{slug} holds no design, on itself or one of its todos",
+  designBoard: "{slug} holds no design with a board, on itself or one of its todos",
   landing: "{slug} has never landed",
   doc: "{slug} holds no document of its own",
   epic: "{slug} holds no epic",
@@ -372,7 +375,8 @@ function placesOf(slug: string, things: A11yThings): ({ url: string } | A11yUndr
     const url = p.read.replace(/\{([\w.]+)\}/g, (_, k: string) => {
       const v = k === "slug" ? slug : thingOf(things, k as Thing);
       if (!v) missing ??= k as Thing;
-      return encodeURIComponent(v ?? "");
+      // A board's file is a path, encoded a segment at a time as `boardHref` does.
+      return k === "designBoard" ? (v ?? "").split("/").map(encodeURIComponent).join("/") : encodeURIComponent(v ?? "");
     });
     if (!missing) return [{ url }];
     const said = (words: string) => words.replace(/\{slug\}/g, slug).replace(/\{client\}/g, things.client ?? "its client");
@@ -1233,7 +1237,9 @@ function matchPlace(page: string): { spec: Extract<A11yPlaceSpec, { read: string
       keys.push(k);
       // An Inbox item's key starts with its kind's, so each kind is a place of its own.
       const kind = k.startsWith("inbox.") ? (k.slice("inbox.".length) as InboxKind | InboxLead) : null;
-      return kind ? `(${encodeURIComponent(inboxKeyPrefix(kind))}[^/?&]*)` : "([^/?&]+)";
+      if (kind) return `(${encodeURIComponent(inboxKeyPrefix(kind))}[^/?&]*)`;
+      // A board's file is a path of its own, slashes and all.
+      return k === "designBoard" ? "([^?&]+)" : "([^/?&]+)";
     });
     const m = new RegExp(`^${source.join("")}$`).exec(page);
     if (!m) continue;

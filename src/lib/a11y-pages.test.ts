@@ -9,7 +9,7 @@ import { REF_SECTIONS } from "./ref-sections";
 
 import { MANAGER_PAGES, SCOPED_PAGES } from "./scope";
 
-const NO_THINGS: A11yThings = { client: null, todo: null, session: null, design: null, landing: null, doc: null, epic: null, card: null, attached: null, attachedTo: null, journey: null, exploration: null, kept: null, keptBy: null, unmanaged: null, inbox: {} };
+const NO_THINGS: A11yThings = { client: null, todo: null, session: null, design: null, designBoard: null, landing: null, doc: null, epic: null, card: null, attached: null, attachedTo: null, journey: null, exploration: null, kept: null, keptBy: null, unmanaged: null, inbox: {} };
 
 /**
  * The accessibility check reads every place afk draws, or says why not
@@ -229,6 +229,7 @@ describe("what the accessibility check reads", () => {
       todo: "AFK-1",
       session: "s-1",
       design: "d-1",
+      designBoard: "screens/desk one.html",
       landing: "l-1",
       doc: "doc-1",
       epic: "AFK-2",
@@ -246,11 +247,17 @@ describe("what the accessibility check reads", () => {
       if (!("read" in p)) continue;
       const url = p.read
         .replace("{slug}", "afk")
-        .replace(/\{([\w.]+)\}/g, (_, k: string) => encodeURIComponent(k.startsWith("inbox.") ? inbox[k.slice(6)] : things[k as keyof typeof things]));
+        .replace(/\{([\w.]+)\}/g, (_, k: string) =>
+          k === "designBoard"
+            ? things.designBoard.split("/").map(encodeURIComponent).join("/")
+            : encodeURIComponent(k.startsWith("inbox.") ? inbox[k.slice(6)] : things[k as keyof typeof things]),
+        );
       expect(pages).toContain(url);
       expect(pageName(url)).toBe(p.name.replace("{slug}", "afk").replace("{client}", "dev-squad"));
     }
     expect(new Set(pages).size).toBe(pages.length);
+    // A board's file is a path: its address keeps the slash and encodes each segment (AFK-11930).
+    expect(pages).toContain("/designs/d-1/boards/screens/desk%20one.html");
   });
 
   it("reads a ref's section pages below lg only, each named as one place whatever the ref (AFK-3454)", () => {

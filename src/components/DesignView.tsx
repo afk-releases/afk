@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Maximize2 } from "lucide-react";
 import type { DesignPageData } from "@/lib/design-page";
 import type { Board } from "@/lib/designs";
-import { boardFragment } from "@/lib/design-ref";
+import { boardFragment, designPagePath } from "@/lib/design-ref";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { roleScopeOf } from "./SightProvider";
@@ -15,62 +16,12 @@ import DesignShareDialog from "./DesignShareDialog";
 import PageHeader from "./PageHeader";
 import Markdown from "./Markdown";
 import RefText from "./RefText";
-import { BoardLayer, BoardZoomTools, useBoardZoom, type BoardZoom } from "./BoardZoom";
+import { goingUp } from "@/lib/back";
+import { BoardZoomTools, useBoardZoom } from "./BoardZoom";
+import { BoardFrame, boardHref, boardSrc } from "./DesignBoardFrame";
+import BoardFullScreen from "./BoardFullScreen";
 
-/** A board's file as a path under the design origin's `/d/<token>/`. */
-export function boardSrc(base: string, file: string): string {
-  return base + file.split("/").map(encodeURIComponent).join("/");
-}
-
-export function boardHref(id: string, file: string, version: number): string {
-  return `/designs/${encodeURIComponent(id)}/boards/${file.split("/").map(encodeURIComponent).join("/")}?v=${version}`;
-}
-
-/**
- * One board in its sandboxed frame. The frame is the design origin's and runs
- * on an opaque origin; afk listens for nothing from it (AFK-845). With a
- * `zoom`, the board is fitted to the width it is given and never past its
- * real size, and zooms and moves inside its frame under afk's own layer
- * (AFK-11928); without one, it is drawn at its real size. Fitted, the stage
- * takes its height from the board's proportions in CSS, so every board stands
- * at its final height from the first render and a `#<file>` lands on its
- * board before any is measured (AFK-11927); only the frame's scale waits for
- * the measure. Each frame loads lazily, so a long design on a phone doesn't
- * load every board at once.
- */
-export function BoardFrame({ board, src, zoom }: { board: Board; src: string; zoom?: BoardZoom }) {
-  const view = zoom?.view ?? { scale: 1, x: 0, y: 0 };
-  const stage = (
-    <div
-      ref={zoom?.stage}
-      className="relative w-full overflow-hidden rounded-sm bg-background"
-      style={zoom ? { aspectRatio: `${board.w} / ${board.h}`, maxWidth: board.w } : { height: board.h, maxWidth: board.w }}
-    >
-      <iframe
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        loading="lazy"
-        src={src}
-        title={board.title}
-        width={board.w}
-        height={board.h}
-        className="absolute top-0 left-0 block border-0 bg-white"
-        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: "0 0" }}
-      />
-      {zoom && <BoardLayer zoom={zoom} title={board.title} />}
-    </div>
-  );
-  if (!zoom) return stage;
-  // The frame's rule, tinted toward the brand while the board is zoomed in.
-  return (
-    <div
-      className={`w-full rounded-md border p-px ${zoom.zoomed ? "border-primary/60" : "border-border"}`}
-      style={{ maxWidth: board.w + 4 }}
-    >
-      {stage}
-    </div>
-  );
-}
+export { boardHref };
 
 /** Who the design is on and who drew it, its version, and Version, Download PDF and Share…. */
 function DesignHeader({ data, shares, onShare }: { data: DesignPageData; shares: boolean; onShare: () => void }) {
@@ -162,30 +113,35 @@ function BoardsList({ boards }: { boards: Board[] }) {
 }
 
 /** One board's section, its id the board's file: its heading row, the board, and its notes under it. */
-function BoardSection({ data, board, n, base }: { data: DesignPageData; board: Board; n: number; base: string }) {
+function BoardSection({ data, board, n, base, onFullScreen, opener }: {
+  data: DesignPageData;
+  board: Board;
+  n: number;
+  base: string;
+  onFullScreen: () => void;
+  opener: (el: HTMLButtonElement | null) => void;
+}) {
   const notes = data.manifest.notes.filter((note) => note.board === board.file);
   const zoom = useBoardZoom(board);
   return (
     <section id={board.file} aria-labelledby={`board-${n}`} className="flex min-w-0 flex-col gap-3">
       {/* The heading row: number, title and size, with the board's
-          zoom at its end (AFK-11928). Until a board
-          opens full screen on this page, its title opens it alone. */}
+          zoom (AFK-11928) and Full screen (AFK-11930) at its end. */}
       <div className="flex items-start gap-3">
         <span className="pt-0.5 text-sm text-muted-foreground tabular-nums lg:pt-0">{n}</span>
         <div className="flex min-w-0 flex-1 flex-col lg:flex-row lg:items-baseline lg:gap-3">
           <h2 id={`board-${n}`} className="text-base font-semibold wrap-anywhere">
-            <Link
-              href={boardHref(data.id, board.file, data.version)}
-              className="-my-3 inline-flex min-h-11 items-center hover:underline lg:my-0 lg:inline lg:min-h-0"
-            >
-              {board.title}
-            </Link>
+            {board.title}
           </h2>
           <span className="text-xs text-muted-foreground tabular-nums">
             {board.w} × {board.h}
           </span>
         </div>
         <BoardZoomTools zoom={zoom} />
+        <Button ref={opener} variant="outline" size="sm" className="max-lg:size-11 max-lg:px-0" aria-label={`Full screen: ${board.title}`} onClick={onFullScreen}>
+          <Maximize2 aria-hidden />
+          <span className="max-lg:hidden">Full screen</span>
+        </Button>
       </div>
       <BoardFrame board={board} src={boardSrc(base, board.file)} zoom={zoom} />
       {notes.map((note, j) => (
@@ -197,6 +153,64 @@ function BoardSection({ data, board, n, base }: { data: DesignPageData; board: B
   );
 }
 
+/** The board a path opens full screen: its file where the path is `/designs/<id>/boards/<file>`, else null. */
+export function boardOfPath(pathname: string | null, id: string): string | null {
+  const m = /^\/designs\/([^/]+)\/boards\/(.+)$/.exec(pathname ?? "");
+  if (!m) return null;
+  try {
+    if (decodeURIComponent(m[1]) !== id) return null;
+    return m[2].split("/").map(decodeURIComponent).join("/");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which board is open full screen, read from the address (AFK-11930), and
+ * the moves that change it. Full screen pushes the board's own address, so
+ * the browser's back leaves it; Previous and Next replace it in place. Esc
+ * and Close step back where this page pushed it, and otherwise, the address
+ * opened cold, go up to the page at that board with a push marked going up,
+ * so the page offers no back down to the board (the UX standard's *Going up
+ * never offers a way back down*). Leaving puts the page at that board.
+ */
+function useOpenBoard(data: DesignPageData) {
+  const file = boardOfPath(usePathname(), data.id);
+  const open = data.manifest.boards.find((b) => b.file === file) ?? null;
+  const pushed = useRef(false);
+  const openers = useRef(new Map<string, HTMLButtonElement>());
+  const was = useRef<string | null>(null);
+  // The last board open, whose Full screen control takes focus once the dialog has gone.
+  const last = useRef<string | null>(null);
+  if (open) last.current = open.file;
+  useEffect(() => {
+    if (open) {
+      was.current = open.file;
+      return;
+    }
+    pushed.current = false;
+    const left = was.current;
+    was.current = null;
+    if (left) document.getElementById(left)?.scrollIntoView?.({ block: "start" });
+  }, [open]);
+  return {
+    open,
+    show: (to: string) => {
+      pushed.current = true;
+      window.history.pushState(null, "", boardHref(data.id, to, data.version));
+    },
+    go: (to: string) => window.history.replaceState(null, "", boardHref(data.id, to, data.version)),
+    close: () => {
+      if (!open) return;
+      if (pushed.current) return window.history.back();
+      goingUp();
+      window.history.pushState(null, "", designPagePath(data.id, data.version, open.file));
+    },
+    opener: (f: string) => (el: HTMLButtonElement | null) => void (el ? openers.current.set(f, el) : openers.current.delete(f)),
+    finalFocus: () => (last.current ? (openers.current.get(last.current) ?? null) : null),
+  };
+}
+
 /**
  * Boards, then each board's section. The list leads to the sections, so it
  * goes where the design origin isn't listening and none is drawn.
@@ -204,11 +218,15 @@ function BoardSection({ data, board, n, base }: { data: DesignPageData; board: B
 function DesignBoards({ data }: { data: DesignPageData }) {
   const boards = data.manifest.boards;
   const base = data.base;
+  const full = useOpenBoard(data);
   if (!base) return <p className="text-sm text-muted-foreground">The design origin is not listening yet, so the boards cannot load.</p>;
   return (
     <>
       {boards.length > 0 && <BoardsList boards={boards} />}
-      {boards.map((b, i) => <BoardSection key={b.file} data={data} board={b} n={i + 1} base={base} />)}
+      {boards.map((b, i) => (
+        <BoardSection key={b.file} data={data} board={b} n={i + 1} base={base} onFullScreen={() => full.show(b.file)} opener={full.opener(b.file)} />
+      ))}
+      <BoardFullScreen data={data} base={base} open={full.open} onGo={full.go} onClose={full.close} finalFocus={full.finalFocus} />
     </>
   );
 }

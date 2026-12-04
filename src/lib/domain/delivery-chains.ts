@@ -720,6 +720,8 @@ export interface A11yThings {
    * check finds there, samples of its markup among it, is kept as afk's.
    */
   design: string | null;
+  /** The first board of `design`'s latest version, by its file, for a board's own address (AFK-11930). */
+  designBoard: string | null;
   /** A landing on afk, for its own page (AFK-4952). */
   landing: string | null;
   /** A document of afk's own. */

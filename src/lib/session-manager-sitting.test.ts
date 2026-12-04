@@ -1574,7 +1574,7 @@ describe("a Do's question on a sitting product", () => {
         },
         pruneA11yChecks: async () => {},
         afkProduct: async () => product,
-        thingsOf: async () => ({ client: null, todo: null, session: null, design: null, landing: null, doc: null, epic: null, card: null, attached: null, attachedTo: null, journey: null, exploration: null, kept: null, keptBy: null, unmanaged: null, inbox: {} }),
+        thingsOf: async () => ({ client: null, todo: null, session: null, design: null, designBoard: null, landing: null, doc: null, epic: null, card: null, attached: null, attachedTo: null, journey: null, exploration: null, kept: null, keptBy: null, unmanaged: null, inbox: {} }),
         tell: findingTell(roleWakes, "a11y"),
         words: a11yWords,
       };

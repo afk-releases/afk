@@ -63,6 +63,10 @@ export function makeA11yChecks(db: PgDb) {
          WHERE t.product_id = @product AND s.mode = 'do' ORDER BY s.rowid LIMIT 1) AS session,
        (SELECT d.id FROM designs d LEFT JOIN todos t ON t.id = d.todo_id
          WHERE d.product_id = @product OR t.product_id = @product ORDER BY d.created_at, d.id LIMIT 1) AS design,
+       (SELECT v.manifest::jsonb -> 'boards' -> 0 ->> 'file' FROM designs d
+          JOIN design_versions v ON v.design_id = d.id AND v.version = d.latest
+          LEFT JOIN todos t ON t.id = d.todo_id
+         WHERE d.product_id = @product OR t.product_id = @product ORDER BY d.created_at, d.id LIMIT 1) AS design_board,
        (SELECT id FROM landings WHERE product_id = @product ORDER BY created_at, id LIMIT 1) AS landing,
        (SELECT id FROM documents WHERE product_id = @product AND role_job IS NULL ORDER BY created_at, id LIMIT 1) AS doc,
        (SELECT ref FROM epics WHERE product_id = @product ORDER BY created_at, rowid LIMIT 1) AS epic,
@@ -114,6 +118,7 @@ export function makeA11yChecks(db: PgDb) {
         todo: row.todo,
         session: row.session,
         design: row.design,
+        designBoard: row.design_board,
         landing: row.landing,
         doc: row.doc,
         epic: row.epic,

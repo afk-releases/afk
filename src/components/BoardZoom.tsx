@@ -47,12 +47,32 @@ export function heldView(v: FrameView, fitted: number, box: Size | null, board: 
   return clampView({ ...v, scale }, box, board, 0);
 }
 
-export function useBoardZoom(board: Board): BoardZoom {
+/** `v` with each axis the board doesn't fill centred in its box. */
+export function centred(v: FrameView, box: Size | null, board: Size): FrameView {
+  if (!box) return v;
+  const axis = (at: number, room: number, drawn: number) => (drawn < room ? (room - drawn) / 2 : at);
+  return { scale: v.scale, x: axis(v.x, box.w, board.w * v.scale), y: axis(v.y, box.h, board.h * v.scale) };
+}
+
+/** The least a board zooms to: its width's share of its box, or with `fill` the smaller of its width's and its height's. */
+export function fittedScale(box: Size | null, board: Size, fill: boolean): number {
+  if (!box) return 1;
+  const wide = Math.max(box.w, 1) / board.w;
+  return Math.min(1, fill ? Math.min(wide, Math.max(box.h, 1) / board.h) : wide);
+}
+
+/**
+ * A board's zoom in its stage. On the page the stage takes the board's
+ * proportions and the board fits its width; with `fill`, as in a board full
+ * screen (AFK-11930), the stage is whatever room it is given, so the board
+ * fits both ways and sits centred on any axis it doesn't fill.
+ */
+export function useBoardZoom(board: Board, fill = false): BoardZoom {
   const stage = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size | null>(null);
   const [zoomedView, setZoomedView] = useState<FrameView | null>(null);
   const size = { w: board.w, h: board.h };
-  const fitted = box ? Math.min(1, Math.max(box.w, 1) / board.w) : 1;
+  const fitted = fittedScale(box, size, fill);
 
   // The stage's size, as it is laid out: a rotated phone or a folded sidebar moves the fitted size.
   useEffect(() => {
@@ -66,13 +86,22 @@ export function useBoardZoom(board: Board): BoardZoom {
     return () => watch.disconnect();
   }, []);
 
+  const hold = useCallback(
+    (v: FrameView) => {
+      const held = heldView(v, fitted, box, { w: board.w, h: board.h });
+      return held && fill ? centred(held, box, { w: board.w, h: board.h }) : held;
+    },
+    [fitted, box, board.w, board.h, fill],
+  );
+
   // A zoomed board is held again against a frame that changed size, keeping its percentage where it still can.
   useEffect(() => {
-    setZoomedView((v) => v && heldView(v, fitted, box, { w: board.w, h: board.h }));
-  }, [fitted, box, board.w, board.h]);
+    setZoomedView((v) => v && hold(v));
+  }, [hold]);
 
-  const view = zoomedView ?? { scale: fitted, x: 0, y: 0 };
-  const set = useCallback((v: FrameView) => setZoomedView(heldView(v, fitted, box, { w: board.w, h: board.h })), [fitted, box, board.w, board.h]);
+  const fit = { scale: fitted, x: 0, y: 0 };
+  const view = zoomedView ?? (fill ? centred(fit, box, size) : fit);
+  const set = useCallback((v: FrameView) => setZoomedView(hold(v)), [hold]);
   const zoomBy = (factor: number) => {
     const at = box ?? { w: size.w * fitted, h: size.h * fitted };
     set(zoomAt(view, view.scale * factor, { x: at.w / 2, y: at.h / 2 }, { min: fitted, max: MOST }));

@@ -10,9 +10,10 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesignPageData } from "@/lib/design-page";
 import DesignView from "./DesignView";
+import { centred, fittedScale } from "./BoardZoom";
 import { expectAccessible } from "./test-a11y";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/designs/d1" }));
 vi.mock("./PageHeader", () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 const data: DesignPageData = {
@@ -229,5 +230,29 @@ describe("a board's zoom on the design page", () => {
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByRole("group", { name: "Desk" })).toBeNull();
     expect(document.body.textContent).toContain("The design origin is not listening yet");
+  });
+});
+
+// AFK-11930: full screen gives a board the room it has, so the board fits it
+// both ways and sits centred on any axis it doesn't fill; the page fits by width.
+describe("a board's fit in the room full screen gives it", () => {
+  const box = { w: 1000, h: 500 };
+  it("fits a wide board by its width and a tall one by its height, never past its real size", () => {
+    expect(fittedScale(box, { w: 1440, h: 400 }, true)).toBeCloseTo(1000 / 1440);
+    expect(fittedScale(box, { w: 390, h: 844 }, true)).toBeCloseTo(500 / 844);
+    expect(fittedScale(box, { w: 200, h: 100 }, true)).toBe(1);
+    // On the page, the width alone, however tall the board.
+    expect(fittedScale(box, { w: 390, h: 844 }, false)).toBe(1);
+    expect(fittedScale(null, { w: 390, h: 844 }, true)).toBe(1);
+  });
+
+  it("centres the board on each axis it doesn't fill, and leaves an axis it fills where it is", () => {
+    const tall = { w: 390, h: 844 };
+    const s = 500 / 844;
+    expect(centred({ scale: s, x: 0, y: 0 }, box, tall)).toEqual({ scale: s, x: (1000 - 390 * s) / 2, y: 0 });
+    expect(centred({ scale: 3, x: -40, y: -300 }, box, tall)).toEqual({ scale: 3, x: -40, y: -300 });
+    expect(centred({ scale: 2, x: -40, y: -300 }, box, tall)).toEqual({ scale: 2, x: 110, y: -300 });
+    expect(centred({ scale: 1, x: 0, y: 0 }, box, { w: 1000, h: 300 })).toEqual({ scale: 1, x: 0, y: 100 });
+    expect(centred({ scale: 1, x: 7, y: 7 }, null, tall)).toEqual({ scale: 1, x: 7, y: 7 });
   });
 });

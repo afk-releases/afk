@@ -27,6 +27,7 @@ describe("the things the accessibility check reads at", () => {
       todo: null,
       session: null,
       design: null,
+      designBoard: null,
       landing: null,
       doc: null,
       epic: null,
@@ -69,7 +70,7 @@ describe("the things the accessibility check reads at", () => {
     await tick();
     await land(product.id, second.ref);
 
-    expect(await store.a11yThingsOf(product.id)).toMatchObject({ todo: first.ref, session: doSession.id, design: design.id, doc: doc.id, journey: journey.ref, landing: landing.id });
+    expect(await store.a11yThingsOf(product.id)).toMatchObject({ todo: first.ref, session: doSession.id, design: design.id, designBoard: "a.html", doc: doc.id, journey: journey.ref, landing: landing.id });
   });
 
   it("reads an unmanaged product's Overview at the oldest on the product's client, never another client's (AFK-2658)", async () => {

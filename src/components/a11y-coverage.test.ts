@@ -34,6 +34,7 @@ const DRAWN_BY: Record<string, string> = {
   // The hosts by kind (AFK-11817), drawn whole in every declared platform's row.
   ClickOpHosts: "ClickOpPlatformsCard",
   IssueThread: "TodoNeeds",
+  DesignBoardFrame: "DesignView",
   DocByline: "DocsView",
   EpicBar: "EpicAlone",
   DocTree: "DocsView",

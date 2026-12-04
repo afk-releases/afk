@@ -248,10 +248,10 @@ export function makeOps(db: PgDb) {
             WHERE y.session_id = s.id AND y.at >= @since) n
         WHERE s.altitude = 'product' AND s.attach_id = @product AND s.mode = 'ops_manager'
           AND s.created_at >= @since::timestamptz - make_interval(days => @life::int)
-        ORDER BY n.at DESC LIMIT @limit)
+        ORDER BY n.at DESC, n.seq DESC LIMIT @limit)
      SELECT r.session_id, r.title, e.payload, r.at AS created_at
        FROM r JOIN session_events e ON e.seq = r.seq AND e.created_at = r.at
-      ORDER BY r.at DESC`,
+      ORDER BY r.at DESC, r.seq DESC`,
   );
 
   /** Record a wake that went out. `at` defaults to now; the sweep hands in its own tick's time. */

@@ -9533,7 +9533,10 @@
           "- terraform-throwaway: Plans, applies or destroys a throwaway of a root in the step's repo, in the sandbox subscription, as the sandbox runner, from a commit on main or the calling Do's own branch: one tagged resource group per todo and name, gone within its life, by its Do or the sweep. ",
           "On a terraform or terraform-job step; credential: a scoped credential (a kubeconfig; a Terraform Cloud token of the product's own), null only where the step runs on afk's own access. ",
           "Config: namespace; serviceAccount; subscription; location; stateAccount; stateContainer; keep; prefix; lifeHours; ceiling; currency; proxy; mirror; roots; vars; slots. ",
-          "Arguments: action, root, version, afk, name, expected_changes."
+          "Arguments: action, root, version, afk, name, expected_changes.\n",
+          "- take-base-backup: Takes one base backup of afk-pg now, as ScheduledBackup afk-pg-nightly takes it (the barman-cloud plugin, on the primary), named afk-pg-taken-<UTC hour>; refused while any base of afk-pg runs, or where one was taken this hour. ",
+          "On a kubernetes step, reached as a command tool's is, or a helm step whose declaration names the namespace and a credential of its own, never the one it is delivered with; credential: a scoped credential (a kubeconfig; a Terraform Cloud token of the product's own), null only where the step runs on afk's own access. ",
+          "Config: none."
         ],
         "$.name": [
           "The tool's name: shop-e2e, close-venue, backup…"

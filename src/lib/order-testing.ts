@@ -1,7 +1,8 @@
 import { createEpic, setTodoEpic } from "./store/bound/epics";
-import { getTodo, listOpenWork } from "./store/bound/products";
+import { getTodo, listOpenWork, setTodoIced, setTodoOnActivity, setTodoSurfacesOn, setTodoWait } from "./store/bound/products";
 import { listPlacements, placeRow, setRowIced, setUpkeepPosition, unplaceRow } from "./store/bound/roadmap";
-import { createTodo } from "./store/bound/todo-writes";
+import { createTodo, setTodoState } from "./store/bound/todo-writes";
+import type { ReadyBlock } from "./ready";
 import { BY_HUMAN, type Todo, BY_PLATFORM } from "./domain/todos";
 import { epicKey, UPKEEP } from "./order";
 import { readOrders } from "./order-read";
@@ -70,4 +71,47 @@ export function rowKeyOf(todo: { id: string }): string {
   const key = aloneKeys.get(todo.id);
   if (!key) throw new Error(`${todo.id} was not made by alone()`);
   return key;
+}
+
+/** The five ways a need takes a person's decision, as `readyBlock` words them (AFK-12885). */
+export const DECISION_WORDS = ["parked", "iced", "stopped", "scheduled", "won't do"] as const satisfies readonly ReadyBlock[];
+
+/**
+ * A todo `alone` makes, in the state its word names, as a need that takes a
+ * person's decision: on Activity with its Do parked on a question in the
+ * Inbox, iced, stopped by a person, scheduled, or closed as won't do.
+ */
+export async function needTakingDecision(productId: string, why: ReadyBlock): Promise<Todo> {
+  const t = await alone(productId, `a need, ${why}`);
+  if (why === "parked") {
+    await setTodoOnActivity(BY_PLATFORM, t.id, true);
+    await setTodoWait(BY_PLATFORM, t.id, { on: { kind: "card" }, why: "your answer" });
+  } else if (why === "iced") await setTodoIced(BY_PLATFORM, t.id, true);
+  else if (why === "stopped") {
+    // Taken off Activity by a person's hand: stopped until they lift it.
+    await setTodoOnActivity(BY_PLATFORM, t.id, true);
+    await setTodoOnActivity(BY_PLATFORM, t.id, false);
+  } else if (why === "scheduled") await setTodoSurfacesOn(BY_PLATFORM, t.id, "2099-01-01");
+  else await setTodoState(BY_PLATFORM, t.id, "closed", "wont_do");
+  return (await getTodo(t.id))!;
+}
+
+/**
+ * What a placing must leave as it was on a need `needTakingDecision` made
+ * (AFK-12885): its state, its marks, and whether its own row is placed.
+ */
+export async function decisionStanding(id: string) {
+  const t = (await getTodo(id))!;
+  const placed = (await listPlacements([t.productId])).some((p) => p.key === rowKeyOf(t) && p.position !== null);
+  return {
+    state: t.state,
+    outcome: t.outcome,
+    icedAt: t.icedAt,
+    surfacesOn: t.surfacesOn,
+    stoppedAt: t.stoppedAt,
+    onActivityAt: t.onActivityAt,
+    waitOn: t.waitOn,
+    upkeepPosition: t.upkeepPosition,
+    placed,
+  };
 }

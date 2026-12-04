@@ -25,11 +25,11 @@ import PlaceMenu from "./PlaceMenu";
 
 /** What a press of Place meets, as the button and its list say it. */
 export interface PlaceOffer {
-  /** Everything the list names: the needs whose rows the press also places, then the ones that refuse it. */
+  /** Everything the list names: the needs whose rows the press also places, then the ones its work waits on. */
   comes: (TodoNeed & { why?: TodoPlacing["blockedBy"][number]["why"] })[];
   /** The refs the press sends as `with`. */
   marks: string[];
-  /** Why the press is refused, where it is: a need that takes a decision. */
+  /** A need takes a decision: the press leaves it as it is, and the placed work waits on it (AFK-12885). */
   blocked: boolean;
 }
 
@@ -39,6 +39,15 @@ export function placeOffer(marks: TodoNeed[], blockedBy: TodoPlacing["blockedBy"
     marks: marks.filter((m) => !m.hidden).map((m) => m.ref),
     blocked: blockedBy.length > 0,
   };
+}
+
+/** What a press places along, apart from what its work waits on: the menu lists the two under their own labels. */
+function placedAlong(comes: PlaceOffer["comes"]): PlaceOffer["comes"] {
+  return comes.filter((need) => !need.why);
+}
+
+function waitedOn(comes: PlaceOffer["comes"]): PlaceOffer["comes"] {
+  return comes.filter((need) => need.why);
 }
 
 /** Why the todo itself cannot be placed, where that is so, said for a human: `placeRefusal`'s reason (AFK-2011). */
@@ -63,8 +72,8 @@ export function placeUnavailable(todo: ListedTodo): string | null {
   }
 }
 
-const BLOCKED_TITLE =
-  "A need takes a decision first — thaw it, surface it, lift its stop, cut the need, or Start anyway from ⋯";
+/** What a press does where a need takes a decision (AFK-12885): it places, and the work waits on that need. */
+const WAITS_LINE = "Placed, it waits on each need marked here: placing leaves them as they are";
 
 /** What a press of Place does to this todo's row, in words (AFK-1184). */
 function placeTitle(placing: Pick<TodoPlacing, "row">): string {
@@ -114,93 +123,42 @@ export function PlaceNeedsList({ comes }: { comes: PlaceOffer["comes"] }) {
   );
 }
 
-/** The one line a refused press says under its list. */
-export function PlaceBlockedInfo() {
-  return <DropdownMenuInfo className="text-pretty">{BLOCKED_TITLE}.</DropdownMenuInfo>;
-}
-
-/** Place or take out several todos' rows at once: an epic's members. */
-export interface BlockPlace {
-  /** The todos are in the order, and the press takes their rows out. */
-  on: boolean;
-  offer: PlaceOffer;
-  onPress: () => void;
-}
-
-/** What Place or Take out on a block reads: `Place 3`, `Place 3 +2`, `Take out 3`. */
-export function blockPlaceLabel(count: number, ready: BlockPlace): string {
-  if (ready.on) return `Take out ${count}`;
-  const n = ready.offer.comes.length;
-  return `Place ${count}${n > 0 ? ` +${n}` : ""}`;
-}
-
 /**
- * Place on a block (AFK-254, AFK-256; AFK-1184): the row button's shape for many todos,
- * a caret listing what comes with them where anything does, disabled while a
- * need takes a decision: the epic pane's one filled button.
+ * What Place's menu lists under its places (AFK-3594): the needs whose rows
+ * come with it, then the ones its work will wait on, each with its word and
+ * the line saying the press leaves them as they are (AFK-12885).
  */
-export function BlockPlaceButton({
-  count,
-  ready,
-  pressing = false,
-}: {
-  count: number;
-  ready: BlockPlace;
-  /** A press is on its way: the button holds still until it lands. */
-  pressing?: boolean;
-}) {
-  const { offer } = ready;
-  const n = ready.on ? 0 : offer.comes.length;
-  const blocked = !ready.on && offer.blocked;
-  const disabled = pressing || blocked;
-  const label = blockPlaceLabel(count, ready);
-  const title = ready.on
-    ? "Take their rows out of your order — rows they need, added along with them, stay"
-    : blocked
-      ? BLOCKED_TITLE
-      : "Place their rows at the end of your order — the sweep starts them when their turn and a slot come";
-  const main = (
-    <Button
-      size="sm"
-      disabled={disabled}
-      onClick={ready.onPress}
-      title={disabled ? undefined : title}
-      className={`gap-1.5 ${n > 0 ? "rounded-r-none" : ""}`}
-    >
-      <ListPlus className={pressing ? "animate-pulse" : ""} />
-      {label}
-    </Button>
-  );
-  // A disabled button takes no pointer, so the reason rides the wrapper.
-  const wrapped = (
-    <span className="flex" title={blocked ? title : undefined}>
-      {main}
-    </span>
-  );
-  if (n === 0) return wrapped;
+export function PlaceComesGroups({ comes }: { comes: PlaceOffer["comes"] }) {
+  const along = placedAlong(comes);
+  const waits = waitedOn(comes);
   return (
-    <span className="flex">
-      {wrapped}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              size="icon-sm"
-              aria-label="What comes with them"
-              title="What comes with them"
-              className="rounded-l-none shadow-[inset_1px_0_0_color-mix(in_oklch,var(--primary-foreground)_25%,transparent)]"
-            />
-          }
-        >
-          <ChevronDown />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-[min(22rem,var(--available-width))]">
-          <PlaceNeedsList comes={offer.comes} />
-          {offer.blocked && <PlaceBlockedInfo />}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
+    <>
+      {along.length > 0 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Comes with it</DropdownMenuLabel>
+            <PlaceNeedsList comes={along} />
+          </DropdownMenuGroup>
+        </>
+      )}
+      {waits.length > 0 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Waits on a decision</DropdownMenuLabel>
+            <PlaceNeedsList comes={waits} />
+          </DropdownMenuGroup>
+          <PlaceWaitsInfo />
+        </>
+      )}
+    </>
   );
+}
+
+/** The one line a press whose work will wait says under its list. */
+export function PlaceWaitsInfo() {
+  return <DropdownMenuInfo className="text-pretty">{WAITS_LINE}.</DropdownMenuInfo>;
 }
 
 /**
@@ -212,8 +170,9 @@ export function BlockPlaceButton({
  * whole epic, an exploration's loose todos, or a todo filed by hand — or a
  * todo in upkeep at the end of upkeep's order. *Place +N* also places the
  * rows of N needs, a split button whose caret lists them. A need that takes
- * a decision — iced, scheduled, parked, won't do — is in the same list with
- * its word, and the button is disabled. Pressed once the row is in the
+ * a decision — iced, scheduled, stopped, parked, won't do — is in the same
+ * list with its word: the press places the row all the same, leaves that
+ * need as it is, and the row waits on it (AFK-12885). Pressed once the row is in the
  * order, and pressing again takes the row out. An iced row reads *Thaw row*.
  *
  * Nothing here computes a closure: `reading` is the server's, and the press
@@ -259,7 +218,7 @@ export default function PlaceButton({
   const offer = whole ? placeOffer(whole.marks, whole.blockedBy) : null;
   const blocked = counted ? reading.blocked : offer!.blocked;
   const n = on ? 0 : counted ? reading.comes : offer!.comes.length;
-  const disabled = pressing || unavailable !== null || (!on && blocked);
+  const disabled = pressing || unavailable !== null;
 
   /** The closure as the press acts on it: the reading's, or the pane's read now. */
   async function closure(): Promise<PlaceOffer | null> {
@@ -281,7 +240,7 @@ export default function PlaceButton({
       else {
         const now = await closure();
         // Moved under it: the read redraws the button with what it says now.
-        if (!now || now.blocked) return;
+        if (!now) return;
         await onReady(true, now.marks);
       }
     } catch {
@@ -298,7 +257,7 @@ export default function PlaceButton({
       : iced
         ? "The row is iced — thaw it, and it is back where it was"
         : blocked
-          ? BLOCKED_TITLE
+          ? `${placeTitle(reading)}. Its work waits on the needs marked under the caret: placing leaves them as they are.`
           : n > 0
             ? `${placeTitle(reading)}. It places the rows of the ${n} ${n === 1 ? "need" : "needs"} under the caret too.`
             : placeTitle(reading));
@@ -319,7 +278,7 @@ export default function PlaceButton({
       ) : (
         <DropdownMenuInfo>Reading what comes with it…</DropdownMenuInfo>
       )}
-      {blocked && <PlaceBlockedInfo />}
+      {blocked && <PlaceWaitsInfo />}
     </DropdownMenuContent>
   );
 
@@ -364,15 +323,7 @@ export default function PlaceButton({
           </Button>
         }
       >
-        {!on && n > 0 && offer && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Comes with it</DropdownMenuLabel>
-              <PlaceNeedsList comes={offer.comes} />
-            </DropdownMenuGroup>
-          </>
-        )}
+        {!on && n > 0 && offer && <PlaceComesGroups comes={offer.comes} />}
         {on && (
           <>
             <DropdownMenuSeparator />

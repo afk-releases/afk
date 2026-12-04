@@ -8,10 +8,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import AttachedDocs from "./AttachedDocs";
@@ -26,7 +23,7 @@ import { EpicLabelEditor } from "./EpicPill";
 import { YieldTable } from "./YieldTable";
 import { useSteers } from "./SightProvider";
 import { useStatusRefresh } from "./StatusProvider";
-import { BlockPlaceButton, PlaceNeedsList, placeOffer } from "./PlaceButton";
+import { PlaceComesGroups, placeOffer } from "./PlaceButton";
 import PlaceMenu from "./PlaceMenu";
 import { useWrite } from "./useWrite";
 import { usePressFailure } from "./usePressFailure";
@@ -111,8 +108,9 @@ function EpicMore({ epicRef, outlined }: { epicRef: string; outlined: boolean })
  *
  * An epic is a group, not a run (AFK-256, ADR 0029). The header's one filled
  * button readies its unready open members — `Ready N`, or `Ready N +M` where
- * M needs outside the epic come along, listed under the caret and refusing
- * the press where one takes a decision, as a row's Ready does. It is absent
+ * M needs outside the epic come along, listed under the caret, beside any
+ * need that takes a decision, which the press leaves as it is and the
+ * members wait on (AFK-12885), as a row's Place does. It is absent
  * once there is nothing to ready. The mark is each member's own: one filed
  * after the press is simply not Ready, and taking one off is its row's.
  */
@@ -147,10 +145,8 @@ export default function EpicPane({
   const progress = epicProgressParts(epic.progress);
   const refreshStatus = useStatusRefresh();
   const [readying, setReadying] = useState(false);
-  // A refused Place reads under the row its menu sits in (AFK-11246), and the
-  // members' Place says its refused step there too, as well as on the row.
+  // A refused Place reads under the row its menu sits in (AFK-11246).
   const { failure, saying } = usePressFailure();
-  const [membersFailure, setMembersFailure] = useState<string | null>(null);
   // The server reads the members' closures once, into one plan (AFK-1773).
   const plan = epic.place;
   // Its open work on this product: what Place's menu places as the epic's item here (AFK-3594).
@@ -169,35 +165,12 @@ export default function EpicPane({
       setReadying(false);
     }
   }
-  async function readyMembers() {
-    setReadying(true);
-    try {
-      const member = new Map(epic.todos.map((r) => [r.todo.ref, r.todo]));
-      const steps = plan.steps.flatMap((s) => {
-        const todo = member.get(s.ref);
-        return todo ? [{ todo, with: s.with }] : [];
-      });
-      setMembersFailure(await actions.readyMany(steps, true));
-      refreshStatus();
-    } finally {
-      setReadying(false);
-    }
-  }
-
   // What the epic is and what you can do about it (AFK-228): Place, and a
   // `⋯` that holds only Copy link for now. The pane's top row holds them,
   // and the page's header (AFK-3453).
   const acts = (
     <>
-      {placing && steers && plan.count > 0 && plan.blockedBy.length > 0 ? (
-        /* A need takes a decision first: the button says so, disabled, with what it would bring. */
-        <BlockPlaceButton
-          count={plan.count}
-          pressing={readying}
-          ready={{ on: false, offer: placeOffer(plan.extra, plan.blockedBy), onPress: () => void readyMembers() }}
-        />
-      ) : (
-        placing &&
+      {placing &&
         steers &&
         sendPlace &&
         openHere && (
@@ -219,22 +192,13 @@ export default function EpicPane({
               </Button>
             }
           >
-            {plan.count > 0 && plan.extra.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>Comes with it</DropdownMenuLabel>
-                  <PlaceNeedsList comes={placeOffer(plan.extra, []).comes} />
-                </DropdownMenuGroup>
-              </>
-            )}
+            {plan.count > 0 && <PlaceComesGroups comes={placeOffer(plan.extra, plan.blockedBy).comes} />}
           </PlaceMenu>
-        )
-      )}
+        )}
       <EpicMore epicRef={epic.ref} outlined={!!page} />
     </>
   );
-  const refusals = <Refusals lines={[failure, membersFailure]} />;
+  const refusals = <Refusals lines={[failure]} />;
 
   const pill = (
     <EpicLabelEditor

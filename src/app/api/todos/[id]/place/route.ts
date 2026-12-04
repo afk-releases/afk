@@ -3,11 +3,11 @@ import { actorFrom } from "@/lib/actor";
 import { NextResponse } from "next/server";
 import { refusal, sightFrom } from "@/lib/access";
 import { getTodo } from "@/lib/store/bound/products";
-import { iceRowOf, placeTodo, PlaceRefused, unplaceTodo } from "@/lib/place";
+import { iceRowOf, placeTodo, PlaceRefused, unplaceTodo, type WaitingNeed } from "@/lib/place";
 import { nudgeTick } from "@/lib/ready-sweep";
 import { placingOfTodo } from "@/lib/todo-maps";
 import { readOrders } from "@/lib/order-read";
-import { placingFor } from "@/lib/ref-sight";
+import { placingFor, waitingFor } from "@/lib/ref-sight";
 import { seesProduct } from "@/lib/sight";
 import type { ListedTodo } from "@/lib/domain/todos";
 import { writtenAt } from "@/lib/written-at";
@@ -26,9 +26,10 @@ type Params = { params: Promise<{ id: string }> };
  * and the rows of the needs the press named just ahead of it. The server
  * recomputes what comes with it — unmet needs, transitively, open, outside
  * the order and not started — and refuses with 409 when it differs from
- * `with`, or when any need in it is iced, scheduled, parked or won't do.
- * The refusal carries the fresh reading, so the button redraws with what a
- * press would now place. A placing ticks the sweep at once, so a free slot
+ * `with`. The refusal carries the fresh reading, so the button redraws with
+ * what a press would now place. A need that takes a decision — iced,
+ * scheduled, stopped, parked or won't do — is left as it is, and the
+ * answer's `waiting` names each with its word (AFK-12885). A placing ticks the sweep at once, so a free slot
  * takes it, and answers without waiting for it (AFK-1597): the live channel
  * says when the sweep starts something.
  *
@@ -43,6 +44,7 @@ export async function POST(req: Request, { params }: Params) {
   const todo = await getTodo(id);
   if (!todo) return NextResponse.json({ error: "not found" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
+  let waiting: WaitingNeed[] = [];
   try {
     if (body.ice !== undefined) {
       if (typeof body.ice !== "boolean") return NextResponse.json({ error: "ice is true or false" }, { status: 400 });
@@ -70,7 +72,7 @@ export async function POST(req: Request, { params }: Params) {
         if (refused) return refused;
       }
       const refs = await Promise.all((named as string[]).map(async (r) => (await getTodo(r))?.ref ?? r));
-      await placeTodo(byPersonIf(await actorFrom(req)), todo, { withRefs: refs });
+      ({ waiting } = await placeTodo(byPersonIf(await actorFrom(req)), todo, { withRefs: refs }));
     }
   } catch (e) {
     if (e instanceof PlaceRefused) {
@@ -82,7 +84,7 @@ export async function POST(req: Request, { params }: Params) {
   const placing = await placingSeen(req, now);
   // The sweep once the answer is worked out, so the two never race for the store (AFK-3676).
   nudgeTick();
-  return NextResponse.json({ todo: now, placing, writtenAt: writtenAt() });
+  return NextResponse.json({ todo: now, placing, waiting: waitingFor(waiting, sightFrom(req)), writtenAt: writtenAt() });
 }
 
 /** Its placing as the reader may see it (AFK-1131). */

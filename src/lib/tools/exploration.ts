@@ -9,7 +9,7 @@ import { getSession, setSessionTitle } from "../store/bound/sessions";
 import { normalizeRef } from "../refs";
 import { retitleOnExplorations, retitleOnPlan } from "../title-cut";
 import { voiceOf } from "./voice";
-import { itemOfRef, personAnswerRefusal, placeItem, PlaceRefused, type ItemSpot } from "../place";
+import { itemOfRef, personAnswerRefusal, placeItem, PlaceRefused, waitingField, type ItemSpot } from "../place";
 import { nudgeTick } from "../ready-sweep";
 import { JOURNEY_ROLE_MAX, JOURNEY_ROLES_MAX, JOURNEY_WHY_MAX, type Journey } from "../domain/journeys";
 import { isRoleJob } from "../domain/sessions";
@@ -134,6 +134,8 @@ export function placeItemTool(sessionId: string, productId: string): HarnessTool
             ? { intoMilestone: normalizeRef((at as { milestone: string }).milestone), added: result.added }
             : { placed: result.placed, moved: result.moved }),
           ...(result.needs.length > 0 ? { needsBroughtAlong: result.needs } : {}),
+          // Left as they are, the item's work waiting on each (AFK-12885).
+          ...waitingField(result.waiting),
         });
       } catch (e) {
         if (e instanceof PlaceRefused) throw new Error(`nothing was placed: ${e.message}`);

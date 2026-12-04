@@ -10,8 +10,8 @@ import { type WaitChain } from "./domain/route-contracts";
 
 /**
  * A todo's needs, read for the order (AFK-253; AFK-1184, ADR 0084): what a
- * press of Place brings along, what refuses it, and whether a todo in the
- * order is stalled. All derived at read from todo state, the needs edges,
+ * press of Place brings along, what its work waits on, and whether a todo
+ * in the order is stalled. All derived at read from todo state, the needs edges,
  * the order and the manager's live map.
  *
  * The closure of a todo is its unmet needs, transitively. The walk goes
@@ -26,7 +26,7 @@ import { type WaitChain } from "./domain/route-contracts";
  * the work alone, and the work is not stalled while it waits.
  */
 
-/** Why a need in the closure refuses Place, in its one word. */
+/** Why a need in the closure takes a decision, in its one word: Place leaves it as it is, and the placed work waits on it (AFK-12885). */
 export type ReadyBlock = "iced" | "scheduled" | "stopped" | "parked" | "won't do";
 
 /**
@@ -37,13 +37,13 @@ export type ReadyBlock = "iced" | "scheduled" | "stopped" | "parked" | "won't do
  * for one that will, or can be marked.
  *
  * A stopped need (AFK-1184) waits for a person's Start whatever its row's
- * place, so it refuses Place and stalls what needs it (AFK-1988's row of
- * AFK-2011), as `stuckChains` already read it.
+ * place, so it stalls what needs it (AFK-1988's row of AFK-2011), as
+ * `stuckChains` already read it, and Place leaves it as it is.
  *
  * A Do parked on a wait that lifts without a person — its own Verify or
  * landing, a clock, a role's or a session's answer, a delivery whose chain
- * ends at work — is not a decision, so it neither refuses Place nor stalls
- * what needs it. One parked on a person's act — a card, the sitting, an
+ * ends at work — is not a decision, so it neither waits on a person nor
+ * stalls what needs it. One parked on a person's act — a card, the sitting, an
  * Accept, an install, a widening, a chain that ends at one, or nothing that
  * will wake it — reads `parked`. `parks` is the board's reading of each
  * (`readParks`); a need missing from it reads as Activity reads a card
@@ -94,7 +94,7 @@ async function readParks(needs: Iterable<ListedTodo>, liveOn: ReadonlySet<string
 export interface ReadyClosure {
   /** The open needs, neither in the order nor started, whose rows the press places too — oldest filed first. */
   marks: ListedTodo[];
-  /** The needs that refuse the press, each with its word — oldest filed first. */
+  /** The needs that take a decision, which the press leaves as they are and its work waits on, each with its word — oldest filed first. */
   blockedBy: { todo: ListedTodo; why: ReadyBlock }[];
 }
 

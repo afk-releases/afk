@@ -8,7 +8,7 @@ import { readOrders, type Orders } from "@/lib/order-read";
 import { placeItem, PlaceRefused, type ItemSpot } from "@/lib/place";
 import { nudgeTick } from "@/lib/ready-sweep";
 import { sightFrom } from "@/lib/access";
-import { placeMenuItemFor, unhiddenKey } from "@/lib/ref-sight";
+import { placeMenuItemFor, unhiddenKey, waitingFor } from "@/lib/ref-sight";
 import { isHiddenKey } from "@/lib/hidden-key";
 import type { Sight } from "@/lib/sight";
 import { writtenAt } from "@/lib/written-at";
@@ -46,8 +46,10 @@ function named(r: Pick<OrderRow, "key" | "kind" | "epicId" | "todoId" | "journey
  * `end`, `{ after: key }` or `{ milestone: todo id }`, as `placeItem` takes
  * them. An item is placed with the rows of its todos' outside needs just
  * ahead of it; *Into a milestone* makes its open todos the milestone's
- * needs, recorded as the person's (AFK-2904). Refused with 409 and the
- * reason where the order says no. A press ticks the sweep once answered,
+ * needs, recorded as the person's (AFK-2904). A need that takes a decision
+ * is left as it is, and the answer's `waiting` names each with its word, cut
+ * for the reader (AFK-12885). Refused with 409 and the reason where the
+ * order says no. A press ticks the sweep once answered,
  * so a free slot takes what was placed. An item or an `after` the reader
  * was sent by an opaque key, being homed where they can't see, is read back
  * to its row (`unhiddenKey`, AFK-3785).
@@ -108,7 +110,7 @@ export async function POST(req: Request, { params }: Params) {
   try {
     const result = await placeItem(id, item, spot, { move: { by: "person" }, actor: byPersonIf(person) });
     nudgeTick();
-    return NextResponse.json({ ...result, writtenAt: writtenAt() });
+    return NextResponse.json({ ...result, waiting: waitingFor(result.waiting, sightFrom(req)), writtenAt: writtenAt() });
   } catch (e) {
     if (e instanceof PlaceRefused) return NextResponse.json({ error: e.message }, { status: 409 });
     throw e;

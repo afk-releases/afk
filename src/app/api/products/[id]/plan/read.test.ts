@@ -1094,3 +1094,39 @@ describe("Plan's rows, their todos fetched as they unfold (AFK-4525)", () => {
     expect((await rowGET("no-such-product", "row=upkeep")).status).toBe(404);
   });
 });
+
+/* AFK-12885: Place goes ahead where a need waits on a person, and the placed row says so. */
+describe("a milestone placed while a need waits on a person", () => {
+  it("is placed, reads Needs you naming the parked todo, and keeps the other in line", async () => {
+    const p = await createProduct(`Waits ${Math.random().toString(36).slice(2)}`);
+    const epic = await createEpic({ productId: p.id, title: "Checkout" });
+    const parked = await createTodo(p.id, "Take a card payment", BY_HUMAN);
+    const other = await createTodo(p.id, "Send a receipt", BY_HUMAN);
+    for (const t of [parked, other]) await setTodoEpic(BY_PLATFORM, t.id, epic.id);
+    const milestone = await createTodo(p.id, "Milestone: first sale", BY_HUMAN);
+    await setMilestone(BY_PLATFORM, milestone.id, true);
+    for (const t of [parked, other]) await addTodoNeed(BY_PLATFORM, milestone.id, t.id);
+    // Its Do parked on a question stored in the person's Inbox.
+    await setTodoOnActivity(BY_PLATFORM, parked.id, true);
+    await setTodoWait(BY_PLATFORM, parked.id, { on: { kind: "card" }, why: "asks which provider to take cards with" });
+
+    const res = await placePost(
+      new Request(`http://x/api/products/${p.id}/place`, { method: "POST", body: JSON.stringify({ item: `milestone:${milestone.id}`, at: "end" }) }),
+      { params: Promise.resolve({ id: p.id }) },
+    );
+    expect({ status: res.status, waiting: (await res.json()).waiting, placed: await placedKeys(p.id) }).toEqual({
+      status: 200,
+      waiting: [{ ref: parked.ref, productId: p.id, why: "parked" }],
+      placed: [`milestone:${milestone.id}`],
+    });
+
+    const row = (await read(p.id)).rows.find((r) => r.key === `milestone:${milestone.id}`)!;
+    expect({ state: row.state, needsYou: row.needsYou, todos: row.todos.map((t) => [t.ref, t.state.kind]) }).toMatchObject({
+      state: "placed",
+      needsYou: [parked.ref],
+      todos: expect.arrayContaining([[parked.ref, "you"], [other.ref, expect.any(String)]]),
+    });
+    // The parked need is left as it was: still on Activity, still waiting on the person.
+    expect(await getTodo(parked.id)).toMatchObject({ onActivityAt: expect.any(String), waitOn: { kind: "card" } });
+  });
+});

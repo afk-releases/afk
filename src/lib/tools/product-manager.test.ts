@@ -24,9 +24,9 @@ describe("placeTodo", () => {
     await addTodoNeed(BY_PLATFORM, root.id, already.id);
     await queue([already.id]);
 
-    expect(await placeTodo(BY_PLATFORM, (await getTodo(root.id))!)).toEqual({ placed: [root.ref, need.ref], moved: [] });
+    expect(await placeTodo(BY_PLATFORM, (await getTodo(root.id))!)).toEqual({ placed: [root.ref, need.ref], moved: [], waiting: [] });
     // Named again with `at`, a root already placed moves and places nothing.
-    expect(await placeTodo(BY_PLATFORM, (await getTodo(root.id))!, { at: "front" })).toEqual({ placed: [], moved: [root.ref] });
+    expect(await placeTodo(BY_PLATFORM, (await getTodo(root.id))!, { at: "front" })).toEqual({ placed: [], moved: [root.ref], waiting: [] });
   });
 
   it("refuses a root that was started", async () => {
@@ -64,7 +64,7 @@ describe("placeEpic", () => {
     const need = await alone(product.id, "B's need");
     await addTodoNeed(BY_PLATFORM, member.id, need.id);
 
-    expect(await placeEpic(BY_PLATFORM, product.id, b.id, "front")).toEqual({ placed: true, moved: false, back: false, needs: [need.ref], pushed: [] });
+    expect(await placeEpic(BY_PLATFORM, product.id, b.id, "front")).toEqual({ placed: true, moved: false, back: false, needs: [need.ref], waiting: [], pushed: [] });
     expect(await placed()).toEqual([rowKeyOf(need), `epic:${b.id}`, `epic:${a.id}`]);
   });
 

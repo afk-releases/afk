@@ -10,7 +10,7 @@ import { epicKey, isMilestone, itemKeyOfTodo, journeyKey, milestoneKey, parseRow
 
 export type { ItemSpot } from "./order";
 import { readOrders, type Orders } from "./order-read";
-import { readyClosure, readyClosures, readySelfBlock } from "./ready";
+import { readyClosure, readyClosures, readySelfBlock, type ReadyBlock, type ReadyClosure } from "./ready";
 import { may, type Sight } from "./sight";
 import { liveTodoIds } from "./todo-maps";
 
@@ -20,13 +20,39 @@ import { liveTodoIds } from "./todo-maps";
  * put the todo's row in its product's hand order — or, for upkeep, the
  * todo in upkeep's order — and the rows of the needs it brings along just
  * ahead of it, each on its own product. Refused where the todo itself can't
- * be in the order, or a need takes a person's decision first.
+ * be in the order. A need that takes a person's decision is left as it is,
+ * and the placed work waits on it (AFK-12885).
  */
 export interface PlaceResult {
   /** The refs whose rows (or upkeep places) this press put in the order, the root first. */
   placed: string[];
   /** The refs whose rows were in the order already and moved where `at` said. */
   moved: string[];
+  /** The needs left waiting on a decision, each with its word, oldest filed first. */
+  waiting: WaitingNeed[];
+}
+
+/**
+ * A need a placing left as it is because it takes a person's decision
+ * (AFK-12885): the placed work waits on it. `productId` lets an answer cut
+ * it for a reader who can't see that product (AFK-1131).
+ */
+export interface WaitingNeed {
+  ref: string;
+  productId: string;
+  why: ReadyBlock;
+}
+
+/** The needs in these closures that take a decision, once each, oldest filed first as the closures list them. */
+function waitingIn(closures: Iterable<ReadyClosure>): WaitingNeed[] {
+  const out = new Map<string, WaitingNeed>();
+  for (const c of closures) for (const b of c.blockedBy) out.set(b.todo.id, { ref: b.todo.ref, productId: b.todo.productId, why: b.why });
+  return [...out.values()];
+}
+
+/** A tool's answer's field naming the needs left waiting, `AFK-1 (parked)`, or nothing where none was. */
+export function waitingField(waiting: readonly WaitingNeed[]): { waitingOnADecision?: string[] } {
+  return waiting.length > 0 ? { waitingOnADecision: waiting.map((w) => `${w.ref} (${w.why})`) } : {};
 }
 
 /** Why nothing was placed: the words a route or a tool answers with. */
@@ -77,11 +103,7 @@ export async function placeTodo(
   const inOrder = new Set(orders.orders.flatMap((o) => [...o.inOrder]));
   // A need its Do is working is on Activity and live, not parked, as the pane reads it (AFK-2776).
   const closure = await readyClosure(todo.id, await liveTodoIds(), inOrder);
-  if (closure.blockedBy.length > 0) {
-    throw new PlaceRefused(
-      `needs that take a decision first: ${closure.blockedBy.map((b) => `${b.todo.ref} (${b.why})`).join(", ")}`,
-    );
-  }
+  // A need that takes a decision refuses nothing: it is left as it is, and the todo waits on it (AFK-12885).
   if (withRefs && [...closure.marks.map((m) => m.ref)].sort().join(",") !== [...withRefs].sort().join(",")) {
     throw new PlaceRefused("the needs that come with it have changed");
   }
@@ -107,7 +129,7 @@ export async function placeTodo(
   // (AFK-548), as the Ready mark's press did.
   await clearStartFailure(todo.id);
   // The root first: what was pressed, then what it brought.
-  return { placed: placed.sort((a, b) => Number(b === todo.ref) - Number(a === todo.ref)), moved };
+  return { placed: placed.sort((a, b) => Number(b === todo.ref) - Number(a === todo.ref)), moved, waiting: waitingIn([closure]) };
 }
 
 /**
@@ -230,6 +252,8 @@ export interface PlaceEpicResult {
   back: boolean;
   /** The refs whose rows (or upkeep places) came along as needs, ahead of it. */
   needs: string[];
+  /** The needs left waiting on a decision, which its work waits on (AFK-12885). */
+  waiting: WaitingNeed[];
   /** The keys of rows a person moved last that it landed ahead of, moving them back. */
   pushed: RowKey[];
 }
@@ -239,7 +263,7 @@ export interface PlaceEpicResult {
  * an epic's row on this product's Roadmap, the epic homed here or on
  * another product with members here. Its members' needs' rows come along
  * just ahead of it, as Place's do, and a need that takes a person's decision
- * refuses it. A move that puts a placed epic later, or out to *Not placed
+ * is left as it is, the epic's work waiting on it. A move that puts a placed epic later, or out to *Not placed
  * yet*, is moving it back, and is refused without `why`; the row keeps the
  * why until anyone moves it again. So is landing ahead of a row a person
  * moved last, which moves that row back: it keeps the why too. Icing stays a person's alone.
@@ -319,7 +343,7 @@ async function placeByManager(
     if (row.state !== "placed") throw new PlaceRefused("it is not in the order, so there is nothing to take out");
     if (!reason) throw new PlaceRefused("taking an epic out of the order moves it back, so say why");
     await unplaceRow(by, productId, key, { by: "product_manager", why: reason });
-    return { placed: false, moved: true, back: true, needs: [], pushed: [] };
+    return { placed: false, moved: true, back: true, needs: [], waiting: [], pushed: [] };
   }
 
   const target: RowSpot = spot === "end" || spot === "front" ? spot : { before: spot.before };
@@ -330,7 +354,7 @@ async function placeByManager(
   // Where it lands among the rows already placed, itself left out.
   const others = placedKeys.filter((k) => k !== key);
   const lands = target === "end" ? others.length : target === "front" ? 0 : others.indexOf(target.before);
-  if (was !== -1 && lands === was) return { placed: false, moved: false, back: false, needs: [], pushed: [] };
+  if (was !== -1 && lands === was) return { placed: false, moved: false, back: false, needs: [], waiting: [], pushed: [] };
   const back = was !== -1 && lands > was;
   if (back && !reason) throw new PlaceRefused("that puts it later in the order than it was, which moves it back, so say why");
   // Landing ahead of a row a person moved last moves that row back too
@@ -348,18 +372,19 @@ async function placeByManager(
   }
 
   const self = { by: "product_manager" as const, why: back ? reason : null };
-  const needs = await placeWithNeeds(by, orders, productId, key, row.todos, target, self, PRODUCT_MANAGER);
+  const { needs, waiting } = await placeWithNeeds(by, orders, productId, key, row.todos, target, self, PRODUCT_MANAGER);
   // The person's rows it moved back keep the why, as a row it moved itself does.
   for (const k of pushed) await markRowMovedBack(productId, k, reason!);
-  return { placed: was === -1, moved: was !== -1, back, needs, pushed };
+  return { placed: was === -1, moved: was !== -1, back, needs, waiting, pushed };
 }
 
 /**
  * Put a row at `target`, with the rows of its todos' needs outside the order
  * just ahead of it (AFK-1190's placing, shared with `placeItem` since
- * AFK-3594). A need that takes a person's decision refuses it. The row is
- * recorded as `self`'s move and each need's as `needBy`'s. Returns the refs
- * whose rows (or upkeep places) came along.
+ * AFK-3594). A need that takes a person's decision is left as it is, and
+ * the row's work waits on it (AFK-12885). The row is recorded as `self`'s
+ * move and each need's as `needBy`'s. Returns the refs whose rows (or
+ * upkeep places) came along, and the needs left waiting.
  */
 async function placeWithNeeds(
   by: TodoActor | null,
@@ -370,16 +395,11 @@ async function placeWithNeeds(
   target: RowSpot,
   self: RowMove,
   needBy: RowMove,
-): Promise<string[]> {
+): Promise<{ needs: string[]; waiting: WaitingNeed[] }> {
   const inOrder = new Set([...orders.orders.flatMap((o) => [...o.inOrder]), ...rowTodos.map((t) => t.id)]);
   const closures = await readyClosures(rowTodos.map((t) => t.id), await liveTodoIds(), inOrder, [...orders.todos.values()]);
-  const blocked = new Map<string, string>();
   const marks = new Map<string, ListedTodo>();
-  for (const c of closures.values()) {
-    for (const b of c.blockedBy) blocked.set(b.todo.ref, `${b.todo.ref} (${b.why})`);
-    for (const m of c.marks) marks.set(m.id, m);
-  }
-  if (blocked.size > 0) throw new PlaceRefused(`its work needs todos that take a decision first: ${[...blocked.values()].join(", ")}`);
+  for (const c of closures.values()) for (const m of c.marks) marks.set(m.id, m);
   const needs: string[] = [];
   const done = new Set<string>([`${productId} ${key}`]);
   const placeNeed = async (t: ListedTodo) => {
@@ -403,7 +423,7 @@ async function placeWithNeeds(
     await placeRow(by, productId, key, target, self);
   }
   for (const t of rowTodos) await clearStartFailure(t.id);
-  return needs;
+  return { needs, waiting: waitingIn(closures.values()) };
 }
 
 
@@ -423,6 +443,8 @@ export interface PlaceItemResult {
   moved: boolean;
   /** The refs whose rows (or upkeep places) came along as needs, ahead of it. */
   needs: string[];
+  /** The needs left waiting on a decision, which its work waits on (AFK-12885). */
+  waiting: WaitingNeed[];
   /** Into a milestone: the refs the milestone needs now that it didn't before. */
   added: string[];
 }
@@ -471,7 +493,8 @@ function spotTarget(spot: Exclude<ItemSpot, { milestone: string }>, key: RowKey,
  * journey is placed as its row; `todo:<id>` makes a todo in no epic and no
  * milestone an item of its own. The rows of its todos' needs outside the
  * order come along just ahead of it, as `placeEpic`'s do, and a need that
- * takes a person's decision refuses it. *Into a milestone* places nothing:
+ * takes a person's decision is left as it is, the item's work waiting on it
+ * (AFK-12885). *Into a milestone* places nothing:
  * the milestone needs each of the item's open todos from then on, so they
  * start with it wherever it stands. An iced item is refused: thawing is a
  * person's, and a separate press. Unlike `placeEpic`, nothing asks why: a
@@ -498,9 +521,9 @@ export async function placeItem(productId: string, key: RowKey, spot: ItemSpot, 
   const others = placedKeys.filter((k) => k !== key);
   const target = spotTarget(spot as Exclude<ItemSpot, { milestone: string }>, key, others);
   const lands = target === "end" ? others.length : target === "front" ? 0 : others.indexOf(target.before);
-  if (was !== -1 && lands === was) return { key, placed: false, moved: false, needs: [], added: [] };
-  const needs = await placeWithNeeds(hand.actor, orders, productId, key, row.todos, target, hand.move, hand.move);
-  return { key, placed: was === -1, moved: was !== -1, needs, added: [] };
+  if (was !== -1 && lands === was) return { key, placed: false, moved: false, needs: [], waiting: [], added: [] };
+  const { needs, waiting } = await placeWithNeeds(hand.actor, orders, productId, key, row.todos, target, hand.move, hand.move);
+  return { key, placed: was === -1, moved: was !== -1, needs, waiting, added: [] };
 }
 
 /**
@@ -528,7 +551,7 @@ async function intoMilestone(
   // The milestone holds the epic from now on, so a todo joining the epic later joins it too (AFK-12521).
   if (item.kind === "epic") await setEpicMilestone(item.epicId!, milestone.id);
   for (const t of wanted) await clearStartFailure(t.id);
-  return { key, placed: false, moved: false, needs: [], added: wanted.filter((t) => !before.has(t.id)).map((t) => t.ref) };
+  return { key, placed: false, moved: false, needs: [], waiting: [], added: wanted.filter((t) => !before.has(t.id)).map((t) => t.ref) };
 }
 
 /** The todos a milestone needs already, by id. */

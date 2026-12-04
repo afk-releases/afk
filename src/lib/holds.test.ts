@@ -21,6 +21,19 @@ import { handBack, handedBackLine, type HandBackWorld } from "./ask-hand-back";
 import { heldBy, startable } from "./needs";
 import { isStalled, readyClosure, readySelfBlock } from "./ready";
 import { queue } from "./order-testing";
+
+/** A place that fails after a hand-back's press, where `fail` says why: the only way left to fail it (AFK-12885). */
+const placing = vi.hoisted(() => ({ fail: null as string | null }));
+vi.mock("./place", async (actual) => {
+  const real = await actual<typeof import("./place")>();
+  return {
+    ...real,
+    placeTodo: async (...args: Parameters<typeof real.placeTodo>) => {
+      if (placing.fail) throw new Error(placing.fail);
+      return await real.placeTodo(...args);
+    },
+  };
+});
 import { readOrders } from "./order-read";
 
 /** In its product's order (AFK-1184). */
@@ -570,25 +583,48 @@ describe("handing an ask back", () => {
     expect(await inOrder(back)).toBe(true);
   });
 
-  it("logs a place refused after the press, and still tells the ops manager", async () => {
+  /* AFK-12885: until then a need closed as won't do refused this place, which was logged and the hold left out of the order. */
+  it("places a hold whose own need is closed as won't do, leaving that need as it was, and tells the ops manager", async () => {
     const { product, todo } = await work();
     await setProductRole(product.id, "ops_manager", true);
     const hold = await ask(product.id, [todo.ref]);
-    // The hold itself needs a todo closed as won't do, a need that takes a decision first, so Place refuses it.
     const dropped = await createTodo(product.id, "dropped", BY_HUMAN);
     await addTodoNeed(BY_PLATFORM, hold.id, dropped.ref);
     await setTodoState(BY_PLATFORM, dropped.id, "closed", "wont_do");
     await queue([todo.id]);
+    const { world, told } = opsWorld();
+    const { readied, refused, opsTold, todo: back } = await handBackAll(hold.ref, "user", "an agent can", { world });
+    expect({ hold: back.hold, readied, refused, opsTold, told: told.length, inOrder: await inOrder(back) }).toEqual({
+      hold: null,
+      readied: true,
+      refused: undefined,
+      opsTold: "message",
+      told: 1,
+      inOrder: true,
+    });
+    expect(await getTodo(dropped.id)).toMatchObject({ state: "closed", outcome: "wont_do" });
+  });
+
+  it("logs a place that failed after the press, and still tells the ops manager", async () => {
+    const { product, todo } = await work();
+    await setProductRole(product.id, "ops_manager", true);
+    const hold = await ask(product.id, [todo.ref]);
+    await queue([todo.id]);
     const errors = vi.spyOn(log, "error").mockImplementation(() => {});
     const { world, told } = opsWorld();
+    placing.fail = "the store went away";
     try {
-      const { readied, opsTold, todo: back } = await handBackAll(hold.ref, "user", "an agent can", { world });
-      expect(back.hold).toBeNull();
-      expect(readied).toBe(false);
-      expect(opsTold).toBe("message");
-      expect(told).toHaveLength(1);
-      expect(errors.mock.calls.filter(([from]) => from === "hand-back").map(([, line]) => line)).toEqual([expect.stringMatching(new RegExp(`^${hold.ref} was handed back but not placed: .*needs that take a decision first`))]);
+      const { readied, refused, opsTold, todo: back } = await handBackAll(hold.ref, "user", "an agent can", { world });
+      expect({ hold: back.hold, readied, refused, opsTold, told: told.length }).toEqual({
+        hold: null,
+        readied: false,
+        refused: "the store went away",
+        opsTold: "message",
+        told: 1,
+      });
+      expect(errors.mock.calls.filter(([from]) => from === "hand-back").map(([, line]) => line)).toEqual([`${hold.ref} was handed back but not placed: the store went away`]);
     } finally {
+      placing.fail = null;
       errors.mockRestore();
     }
   });

@@ -41,7 +41,7 @@ import { clientDocsTools, docsTools } from "./tools/surfaces";
 import type { HarnessTool, TextTool } from "./harness-tool";
 import type { DeclaredToolSpec } from "./domain/declared-tools";
 import { productTools as toolsView } from "./tool-call-view";
-import { alone, queue, rowKeyOf } from "./order-testing";
+import { alone, decisionStanding, DECISION_WORDS, needTakingDecision, queue, rowKeyOf } from "./order-testing";
 import { ADMIN_KEY_NOTE } from "./tools/ops-manager";
 import {
   HEADER_MAX,
@@ -2671,7 +2671,7 @@ describe("place_epic", () => {
     expect(await placed(home.id)).toEqual([]);
   });
 
-  it("refuses a todo, an epic with no work here, an iced epic, and a need that takes a decision first", async () => {
+  it("refuses a todo, an epic with no work here, and an iced epic", async () => {
     const { product, tools, epicWith } = await world();
     const go = (args: object) => placeTool(tools)!.run(args as never);
     const loose = await createTodo(product.id, "no epic", BY_HUMAN);
@@ -2685,13 +2685,40 @@ describe("place_epic", () => {
     const iced = await epicWith("Iced");
     await setRowIced(BY_PLATFORM, product.id, `epic:${iced.epic.id}`, true);
     await expect(async () => go({ epic: iced.epic.ref })).rejects.toThrow(/thawing it is theirs/);
-
-    const { epic, todo } = await epicWith("Gated");
-    const need = await createTodo(product.id, "an iced need", BY_HUMAN);
-    await setTodoIced(BY_PLATFORM, need.id, true);
-    await addTodoNeed(BY_PLATFORM, todo.ref, need.ref);
-    await expect(async () => go({ epic: epic.ref })).rejects.toThrow(/iced/);
     expect(await placed(product.id)).toEqual([]);
+  });
+
+  /*
+   * AFK-12885: a need that takes a decision no longer refuses the placing,
+   * which until then refused here with that need's word: the row is placed,
+   * the need left as it was, and the answer names it.
+   */
+  describe("a need that takes a decision", () => {
+    it.each(DECISION_WORDS)("places an epic, a milestone and a lone todo where the need is %s, and names it waiting", async (why) => {
+      const { product, run, epicWith } = await world();
+      const plain = await alone(product.id, "a plain need");
+      const need = await needTakingDecision(product.id, why);
+      const before = await decisionStanding(need.id);
+      const waiting = [`${need.ref} (${why})`];
+
+      const { epic, todo } = await epicWith("Gated");
+      await addTodoNeed(BY_PLATFORM, todo.ref, plain.ref);
+      await addTodoNeed(BY_PLATFORM, todo.ref, need.ref);
+      expect(await run({ epic: epic.ref })).toMatchObject({ placed: true, alsoPlaced: [plain.ref], waitingOnADecision: waiting });
+
+      const milestone = await createTodo(product.id, "Milestone: shipped", BY_HUMAN);
+      await setMilestone(BY_PLATFORM, milestone.id, true);
+      await addTodoNeed(BY_PLATFORM, milestone.ref, need.ref);
+      expect(await run({ epic: milestone.ref })).toMatchObject({ placed: true, waitingOnADecision: waiting });
+
+      const explorer = await createSession("product", product.id, "Explore");
+      const lone = await createTodo(product.id, "the exploration's lone fix", { creator: "agent", sessionId: explorer.id });
+      await addTodoNeed(BY_PLATFORM, lone.ref, need.ref);
+      expect(await run({ epic: lone.ref })).toMatchObject({ placed: true, waitingOnADecision: waiting });
+
+      expect(await placed(product.id)).toEqual([rowKeyOf(plain), `epic:${epic.id}`, `milestone:${milestone.id}`, `todo:${lone.id}`]);
+      expect(await decisionStanding(need.id)).toEqual(before);
+    });
   });
 
   /* AFK-10210: where the product manager is on, an exploration no longer places what it files, so the product manager places its lone todo. */

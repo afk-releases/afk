@@ -13,6 +13,19 @@ import { PERSON_HEADER } from "@/lib/sign-in";
 import { requestNote, withRequestNote, type RequestNote } from "@/lib/request-note";
 import { POST } from "./route";
 
+/** A place that fails after the press, where `fail` says why: the only way left to fail it (AFK-12885). */
+const placing = vi.hoisted(() => ({ fail: null as string | null }));
+vi.mock("@/lib/place", async (actual) => {
+  const real = await actual<typeof import("@/lib/place")>();
+  return {
+    ...real,
+    placeTodo: async (...args: Parameters<typeof real.placeTodo>) => {
+      if (placing.fail) throw new Error(placing.fail);
+      return await real.placeTodo(...args);
+    },
+  };
+});
+
 /**
  * A person's hand-back answers once its own writes land (AFK-8908): the
  * place, where its work is moving, and the ops manager's words run once the
@@ -81,21 +94,38 @@ describe("a hand-back press replies before it places and tells", () => {
     expect(await inOrder(hold)).toBe(true);
   });
 
-  it("answers, logs the refused place and still tells the ops manager", async () => {
+  /* AFK-12885: until then a need closed as won't do refused this place, and the hold stayed out of the order. */
+  it("places a hold whose own need is closed as won't do, and tells the ops manager", async () => {
     const heard = listen();
-    const errors = vi.spyOn(log, "error").mockImplementation(() => {});
     const { product, hold } = await anAsk();
-    // A need closed as won't do takes a decision first, so Place refuses the hold.
     const dropped = await createTodo(product.id, "dropped", BY_HUMAN);
     await addTodoNeed(BY_PLATFORM, hold.id, dropped.ref);
     await setTodoState(BY_PLATFORM, dropped.id, "closed", "wont_do");
     const res = await press(hold.id);
     expect(res.status).toBe(200);
-    expect((await getTodo(hold.id))!.hold).toBeNull();
     await vi.waitFor(() => expect(heard).toHaveLength(1));
     expect(heard[0]).toMatchObject({ type: "ask_handed_back", note: undefined });
-    expect(await inOrder(hold)).toBe(false);
-    expect(errors.mock.calls.filter(([from]) => from === "hand-back").map(([, line]) => line)).toEqual([expect.stringMatching(new RegExp(`^${hold.ref} was handed back but not placed: `))]);
+    await vi.waitFor(async () => expect(await inOrder(hold)).toBe(true));
+    expect(await getTodo(dropped.id)).toMatchObject({ state: "closed", outcome: "wont_do" });
+  });
+
+  it("answers, logs a place that failed and still tells the ops manager", async () => {
+    const heard = listen();
+    const errors = vi.spyOn(log, "error").mockImplementation(() => {});
+    const { hold } = await anAsk();
+    placing.fail = "the store went away";
+    try {
+      const res = await press(hold.id);
+      expect(res.status).toBe(200);
+      expect((await getTodo(hold.id))!.hold).toBeNull();
+      await vi.waitFor(() => expect(heard).toHaveLength(1));
+      expect(heard[0]).toMatchObject({ type: "ask_handed_back", note: undefined });
+      expect(await inOrder(hold)).toBe(false);
+      expect(errors.mock.calls.filter(([from]) => from === "hand-back").map(([, line]) => line)).toEqual([`${hold.ref} was handed back but not placed: the store went away`]);
+    } finally {
+      placing.fail = null;
+      errors.mockRestore();
+    }
   });
 
   it("leaves the words owed where the press's rest never runs, for the owed words sweep to say", async () => {

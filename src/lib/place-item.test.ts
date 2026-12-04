@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { answerDeferredQuestion, deferQuestion } from "./store/bound/deferred-questions";
 import { createEpic, milestoneOfEpic, setTodoEpic } from "./store/bound/epics";
 import { connection } from "./store/bound/connection";
@@ -11,6 +11,10 @@ import { BY_HUMAN, byPerson, bySession, BY_PLATFORM } from "./domain/todos";
 import { epicKey, itemKeyOfTodo, milestoneKey, todoKey, UPKEEP } from "./order";
 import { readOrders } from "./order-read";
 import { itemOfRef, personAnswerRefusal, placeItem, PlaceRefused, type ItemHand } from "./place";
+import { decisionStanding, DECISION_WORDS, needTakingDecision, rowKeyOf, alone } from "./order-testing";
+import { placeItemTool } from "./tools/exploration";
+
+vi.mock("./ready-sweep", async (actual) => ({ ...(await actual<typeof import("./ready-sweep")>()), nudgeTick: () => {} }));
 
 /**
  * Placing an item (AFK-3594, P4 of AFK-3553's plan): Place's menu on a pane
@@ -246,5 +250,45 @@ describe("personAnswerRefusal", () => {
     expect(await personAnswerRefusal(other.id, answered.id)).toMatch(/no question this session asked/);
     expect(await personAnswerRefusal(exploration.id, open.id)).toMatch(/not answered yet/);
     expect(await personAnswerRefusal(exploration.id, "not-an-id")).toMatch(/no question/);
+  });
+});
+
+/* AFK-12885: a need that takes a decision refuses no placing; it is left as it was, and the answer names it. */
+describe("placing an item whose need takes a decision", () => {
+  it.each(DECISION_WORDS)("placeItem places it where the need is %s, brings the plain need, and leaves that one as it was", async (why) => {
+    const { product, placed } = await world();
+    const item = await alone(product.id, "needs both");
+    const plain = await alone(product.id, "a plain need");
+    const need = await needTakingDecision(product.id, why);
+    await addTodoNeed(BY_PLATFORM, item.id, plain.id);
+    await addTodoNeed(BY_PLATFORM, item.id, need.id);
+    const before = await decisionStanding(need.id);
+
+    expect(await placeItem(product.id, rowKeyOf(item), "top", PERSON)).toEqual({
+      key: rowKeyOf(item),
+      placed: true,
+      moved: false,
+      needs: [plain.ref],
+      waiting: [{ ref: need.ref, productId: product.id, why }],
+      added: [],
+    });
+    expect((await placed()).map((p) => p.key)).toEqual([rowKeyOf(plain), rowKeyOf(item)]);
+    expect(await decisionStanding(need.id)).toEqual(before);
+  });
+
+  it.each(DECISION_WORDS)("place_item places it where the need is %s, and its answer names the need with its word", async (why) => {
+    const { product, placed } = await world();
+    const exploration = await createSession("product", product.id, "Explore");
+    const asked = await deferQuestion({ productId: product.id, todoId: null, sessionId: exploration.id, question: "Where?", options: [{ label: "End" }] });
+    await answerDeferredQuestion(asked.id, ["End"], null, "person:p1", { id: "p1", name: "Laurence" });
+    const item = await alone(product.id, "filed by the exploration");
+    const need = await needTakingDecision(product.id, why);
+    await addTodoNeed(BY_PLATFORM, item.id, need.id);
+    const before = await decisionStanding(need.id);
+
+    const answer = JSON.parse((await placeItemTool(exploration.id, product.id).run({ item: item.ref, at: "end", answer: asked.id } as never)) as string);
+    expect(answer).toMatchObject({ placed: true, moved: false, waitingOnADecision: [`${need.ref} (${why})`] });
+    expect((await placed()).map((p) => p.key)).toEqual([rowKeyOf(item)]);
+    expect(await decisionStanding(need.id)).toEqual(before);
   });
 });

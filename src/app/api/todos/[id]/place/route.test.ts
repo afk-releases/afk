@@ -7,7 +7,7 @@ import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { epicKey } from "@/lib/order";
-import { alone, rowKeyOf } from "@/lib/order-testing";
+import { alone, decisionStanding, DECISION_WORDS, needTakingDecision, rowKeyOf } from "@/lib/order-testing";
 import { readOrders } from "@/lib/order-read";
 import { SIGHT_HEADER } from "@/lib/access";
 import { placingOfTodo } from "@/lib/todo-maps";
@@ -156,8 +156,8 @@ describe("POST /api/todos/[id]/place", () => {
     const working = await createSession("todo", need.id, "Do", "do");
     const root = await alone(mine.id, "needs it");
     await addTodoNeed(BY_PLATFORM, root.id, need.id);
-    // Not live, the need on Activity reads parked, and Place refuses it.
-    expect((await press(root.ref, { with: [] })).status).toBe(409);
+    // Not live, the need on Activity reads parked: a decision, which Place would leave as it is and wait on (AFK-12885).
+    expect(await placingOfTodo((await getTodo(root.id))!)).toMatchObject({ blockedBy: [{ ref: need.ref, why: "parked" }] });
 
     const listLive = vi
       .spyOn(liveSessions, "listLive")
@@ -175,7 +175,8 @@ describe("POST /api/todos/[id]/place", () => {
   });
 
   // AFK-10663: a need whose Do waits on what lifts without a person is no decision; one on a person's answer still is.
-  it("places a todo whose need's Do is parked on its Verify, and refuses one parked on the user's answer", async () => {
+  // Since AFK-12885 Place places the todo either way, and only the one on a person's answer stalls it.
+  it("places a todo whose need's Do is parked on the user's answer, stalled on it, and not once the Do waits on its Verify", async () => {
     const p = await product();
     const need = await alone(p.id, "parked");
     await setTodoOnActivity(BY_PLATFORM, need.id, true);
@@ -183,19 +184,50 @@ describe("POST /api/todos/[id]/place", () => {
     await addTodoNeed(BY_PLATFORM, root.id, need.id);
 
     await setTodoWait(BY_PLATFORM, need.id, { on: { kind: "card" }, why: "your answer" });
-    const refused = await press(root.ref, { with: [] });
-    expect(refused.status).toBe(409);
-    expect(refused.data.error).toContain(`${need.ref} (parked)`);
+    const waits = await press(root.ref, { with: [] });
+    expect({ ...waits, keys: await keys(p.id) }).toMatchObject({
+      status: 200,
+      data: { waiting: [{ ref: need.ref, productId: p.id, why: "parked" }], placing: { queued: true, stalled: true } },
+      keys: [rowKeyOf(root)],
+    });
 
     await setTodoWait(BY_PLATFORM, need.id, {
       on: { kind: "verify", verificationId: "v", repo: "app", branch: "b", round: 2 },
       why: "the Verify",
     });
-    expect(await placingOfTodo((await getTodo(root.id))!)).toMatchObject({ marks: [], blockedBy: [] });
-    const { status, data } = await press(root.ref, { with: [] });
-    expect(status).toBe(200);
-    expect(data.placing).toMatchObject({ queued: true, marks: [], stalled: false });
-    expect(await keys(p.id)).toEqual([rowKeyOf(root)]);
+    expect(await placingOfTodo((await getTodo(root.id))!)).toMatchObject({ marks: [], blockedBy: [], queued: true, stalled: false });
+  });
+
+  /* AFK-12885: Place goes ahead where a need takes a decision, leaving the need as it was. */
+  describe("a need that takes a decision", () => {
+    it.each(DECISION_WORDS)("places the todo and the plain need, where the other need is %s, and leaves that one as it was", async (why) => {
+      const p = await product();
+      const root = await alone(p.id, "needs both");
+      const plain = await alone(p.id, "a plain need");
+      const need = await needTakingDecision(p.id, why);
+      await addTodoNeed(BY_PLATFORM, root.id, plain.id);
+      await addTodoNeed(BY_PLATFORM, root.id, need.id);
+      const before = await decisionStanding(need.id);
+
+      const pressed = await press(root.ref, { with: [plain.ref] });
+      expect({ ...pressed, keys: await keys(p.id) }).toMatchObject({
+        status: 200,
+        data: { waiting: [{ ref: need.ref, productId: p.id, why }], placing: { queued: true, stalled: true, blockedBy: [{ ref: need.ref, why }] } },
+        keys: [rowKeyOf(plain), rowKeyOf(root)],
+      });
+      expect(await decisionStanding(need.id)).toEqual(before);
+    });
+
+    it("still refuses where that need is on a product the reader can't see, naming none of it (AFK-1131)", async () => {
+      const [mine, theirs] = [await product(), await product()];
+      const root = await alone(mine.id, "needs it");
+      const need = await needTakingDecision(theirs.id, "iced");
+      await addTodoNeed(BY_PLATFORM, root.id, need.id);
+      const member = { [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products: { [mine.id]: "member" } }) };
+      const refused = await press(root.ref, { with: [] }, member);
+      expect({ ...refused, keys: await keys(mine.id) }).toMatchObject({ status: 409, data: { error: expect.stringMatching(/product you can't see/) }, keys: [] });
+      expect(JSON.stringify(refused.data)).not.toContain(need.ref);
+    });
   });
 
   it("takes the row out again with DELETE, and ices and thaws it", async () => {

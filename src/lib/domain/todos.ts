@@ -1147,7 +1147,7 @@ export interface EpicPlace {
   steps: { ref: string; with: string[] }[];
   /** The needs outside the epic the press places too: the `+M`. */
   extra: TodoNeed[];
-  /** The needs that take a decision first, which refuse the press. */
+  /** The needs that take a decision, which the press leaves as they are and the members wait on (AFK-12885). */
   blockedBy: TodoPlacing["blockedBy"];
 }
 
@@ -1246,7 +1246,8 @@ export type PlacingState = "placed" | "held" | "iced" | "upkeep" | "upkeep_unord
  * Where an open todo stands in its product's order, and what a press of
  * Place on it meets (AFK-1184, ADR 0084), derived at every read. Place puts
  * the todo's row in the hand order, or the todo in upkeep's, and the rows of
- * the needs in `marks` with it; a non-empty `blockedBy` refuses the press.
+ * the needs in `marks` with it; the needs in `blockedBy` it leaves as they
+ * are, and the placed todo waits on them (AFK-12885).
  */
 export interface TodoPlacing {
   /**
@@ -1715,9 +1716,9 @@ export interface ExplorationYield {
  * chain; this counts it instead.
  */
 export interface YieldPlacing extends ListedPlacing {
-  /** How many needs the closure holds, placed along or refusing: the button's `+N`. */
+  /** How many needs the closure holds, placed along or waiting on a decision: the button's `+N`. */
   comes: number;
-  /** A need in the closure takes a decision first, so a press is refused. */
+  /** A need in the closure takes a decision: a press places the row, and it waits on that need (AFK-12885). */
   blocked: boolean;
   /** Where its row is stalled: the refs of its own needs in the closure, which its needs mark names first. */
   stalledOn?: string[];

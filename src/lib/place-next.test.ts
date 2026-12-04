@@ -12,7 +12,8 @@ import { PERSON_HEADER } from "@/lib/sign-in";
 import { readOrders } from "@/lib/order-read";
 import { epicKey, milestoneKey } from "@/lib/order";
 import { addJourney, journeysOnProduct } from "@/lib/store/bound/journeys";
-import { needsOf } from "@/lib/store/bound/needs";
+import { addTodoNeed, needsOf } from "@/lib/store/bound/needs";
+import { decisionStanding, DECISION_WORDS, needTakingDecision } from "@/lib/order-testing";
 import { roadmapPositions, setMilestone } from "@/lib/store/bound/roadmap";
 import { connection } from "@/lib/store/bound/connection";
 import { placeEpic } from "@/lib/place";
@@ -504,5 +505,44 @@ describe("Place in this order with the milestones it adds or changes (AFK-12526)
     expect((await answer(req({ outcome: "placed" }, "runner:s1"), params(p.id, open.id))).status).toBe(403);
     expect(await milestoneOf(p.id, ADDED.title)).toBeUndefined();
     expect((await getPlaceNext(open.id))!.state).toBe("open");
+  });
+});
+
+/* AFK-12885: Place in this order and a proposal's Accept place behind a need that takes a decision, as every Place does. */
+describe("Place in this order and a proposal's Accept behind a need that takes a decision", () => {
+  async function gatedEpic(productId: string, title: string, needId: string) {
+    const e = await createEpic({ productId, title });
+    const t = await createTodo(productId, `${title} work`, BY_HUMAN);
+    await setTodoEpic(BY_PLATFORM, t.id, e.id);
+    await addTodoNeed(BY_PLATFORM, t.id, needId);
+    return e;
+  }
+
+  it.each(DECISION_WORDS)("places each epic whose work needs a todo that is %s, and leaves that need as it was", async (why) => {
+    listen();
+    let gated = { id: "", ref: "" };
+    let need = { id: "", ref: "" };
+    let waiting = "";
+    const { p, first, open } = await prepared(async (id) => {
+      need = await needTakingDecision(id, why);
+      gated = await gatedEpic(id, "Gated", need.id);
+      waiting = (await proposal(id, "Account")).id;
+      return [
+        { epicId: gated.id, proposalId: null, milestone: "M1", line: "Gated." },
+        { epicId: null, proposalId: waiting, milestone: "M2", line: "The account page." },
+      ];
+    });
+    const before = await decisionStanding(need.id);
+
+    expect((await answer(req({ outcome: "placed" }, "loopback"), params(p.id, open.id))).status).toBe(200);
+    expect((await getPlaceNext(open.id))!).toMatchObject({ state: "placed", placed: [gated.ref] });
+    const placedKeys = async () => (await readOrders()).byProduct.get(p.id)!.rows.filter((r) => r.state === "placed").map((r) => r.key);
+    expect(await placedKeys()).toEqual([epicKey(first.id), epicKey(gated.id)]);
+
+    expect((await answerProposal(req({ outcome: "accepted" }, "loopback"), { params: Promise.resolve({ id: p.id, proposalId: waiting }) })).status).toBe(200);
+    const account = await gatedEpic(p.id, "Account", need.id);
+    expect(await recordProposalEpic((await getProposal(waiting))!, account.ref)).toMatchObject({ placed: true });
+    expect(await placedKeys()).toEqual([epicKey(first.id), epicKey(gated.id), epicKey(account.id)]);
+    expect(await decisionStanding(need.id)).toEqual(before);
   });
 });

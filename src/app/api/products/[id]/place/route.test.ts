@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { createEpic, setTodoEpic } from "@/lib/store/bound/epics";
-import { needsOf } from "@/lib/store/bound/needs";
+import { addTodoNeed, needsOf } from "@/lib/store/bound/needs";
 import { createProduct } from "@/lib/store/bound/products";
 import { listPlacements, placeRow, setMilestone, setRowIced } from "@/lib/store/bound/roadmap";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { epicKey, todoKey, type PlaceMenu } from "@/lib/order";
+import { alone, decisionStanding, DECISION_WORDS, needTakingDecision, rowKeyOf } from "@/lib/order-testing";
 import { SIGHT_HEADER } from "@/lib/access";
 import { signInPerson } from "@/lib/store/bound/people";
 import { createSession } from "@/lib/store/bound/sessions";
@@ -158,5 +159,44 @@ describe("/api/products/[id]/place", () => {
     expect((await iced.json()).error).toMatch(/iced/);
     expect((await press("nonsense", "top")).status).toBe(400);
     expect((await press(epicKey(a.id), "middle")).status).toBe(400);
+  });
+
+  /* AFK-12885: Place goes ahead where a need takes a decision, leaving the need as it was and naming it waiting. */
+  it.each(DECISION_WORDS)("places an item whose need is %s, with its plain need ahead, and leaves that need as it was", async (why) => {
+    const { product, press, order } = await world();
+    const item = await alone(product.id, "needs both");
+    const plain = await alone(product.id, "a plain need");
+    const need = await needTakingDecision(product.id, why);
+    await addTodoNeed(BY_PLATFORM, item.id, plain.id);
+    await addTodoNeed(BY_PLATFORM, item.id, need.id);
+    const before = await decisionStanding(need.id);
+
+    const res = await press(rowKeyOf(item), "end");
+    expect({ status: res.status, body: await res.json(), order: await order() }).toMatchObject({
+      status: 200,
+      body: { placed: true, needs: [plain.ref], waiting: [{ ref: need.ref, productId: product.id, why }] },
+      order: [rowKeyOf(plain), rowKeyOf(item)],
+    });
+    expect(await decisionStanding(need.id)).toEqual(before);
+  });
+
+  it("names a waiting need on a product the reader can't see by its word alone (AFK-1131)", async () => {
+    const { product, press, order } = await world();
+    const elsewhere = await createProduct(`Elsewhere ${Math.random().toString(36).slice(2)}`);
+    const item = await alone(product.id, "needs their work");
+    const need = await needTakingDecision(elsewhere.id, "iced");
+    await addTodoNeed(BY_PLATFORM, item.id, need.id);
+    const member = { [SIGHT_HEADER]: JSON.stringify({ all: null, clients: {}, products: { [product.id]: "member" } }) };
+    const res = await POST(
+      new Request(`http://x/api/products/${product.id}/place`, { method: "POST", body: JSON.stringify({ item: rowKeyOf(item), at: "end" }), headers: member }),
+      { params: Promise.resolve({ id: product.id }) },
+    );
+    const body = await res.json();
+    expect({ status: res.status, waiting: body.waiting, order: await order() }).toEqual({
+      status: 200,
+      waiting: [{ ref: "", productId: "", why: "iced", hidden: true }],
+      order: [rowKeyOf(item)],
+    });
+    expect(JSON.stringify(body)).not.toContain(need.ref);
   });
 });

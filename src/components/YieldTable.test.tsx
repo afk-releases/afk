@@ -177,13 +177,14 @@ describe("a yield row whose todo needs another done first", () => {
     expect(readyIn("Nothing holds it").getAttribute("aria-label")).toBe("Place AFK-3");
   });
 
-  it("is refused by a need closed as won't do, and free of one done", () => {
+  /* AFK-12885: until then a need closed as won't do disabled the row's Place. */
+  it("can be placed behind a need closed as won't do, as one whose need is done can", () => {
     const abandoned = row(todo("AFK-4", "Needs abandoned work"), [need("AFK-1", "closed", "wont_do")], {
       blockedBy: [{ ...need("AFK-1", "closed", "wont_do"), why: "won't do" }],
     });
     render(<Table rows={[abandoned, row(todo("AFK-5", "Its need landed"), [need("AFK-1", "closed", "done")])]} />);
 
-    expect(readyIn("Needs abandoned work").disabled).toBe(true);
+    expect(readyIn("Needs abandoned work").disabled).toBe(false);
     expect(screen.getAllByTitle("Needs AFK-1 (won't do) done first").length).toBeGreaterThan(0);
 
     const free = readyIn("Its need landed");

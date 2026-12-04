@@ -74,7 +74,7 @@ const managerWorld: HandBackWorld = {
 /** What a hand-back does after its own writes: the place where its work is moving, then the ops manager's words. */
 export interface HandBackRest {
   readied: boolean;
-  /** Why the place was refused, where it was: a need that takes a decision first, said as Place says it. */
+  /** Why the place was refused, where it was: the todo itself can't be placed, said as Place says it. */
   refused?: string;
   opsTold: "readiness" | "message" | "wake" | null;
 }

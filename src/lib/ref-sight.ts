@@ -87,6 +87,15 @@ export function placingFor(placing: TodoPlacing, sight: Sight): TodoPlacing {
   return { ...placing, marks: needList(placing.marks, sight), blockedBy: needList(placing.blockedBy, sight) };
 }
 
+/**
+ * The needs a placing left waiting on a decision (AFK-12885), as the reader
+ * may see them: one on a product they can't see keeps its word and is
+ * named by nothing else (AFK-1131).
+ */
+export function waitingFor<W extends { ref: string; productId: string }>(waiting: W[], sight: Sight): (W & { hidden?: true })[] {
+  return waiting.map((w) => (seesProduct(sight, w.productId) ? w : { ...w, ref: "", productId: "", hidden: true as const }));
+}
+
 /** What a Place row says in place of the epic or milestone it is named by, where the reader can't see it, as the Roadmap says it. */
 export const HIDDEN_EPIC_ROW = "An epic on a product you can't see";
 export const HIDDEN_MILESTONE_ROW = "A milestone on a product you can't see";

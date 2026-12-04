@@ -19,7 +19,8 @@ export interface ReadyStep {
  * Place on several todos at once (AFK-254; AFK-1184): a selection, or a
  * drop of rows on *In your order*. Read from each row's own placing,
  * never a closure of its own: `extra` is what comes along that is not one
- * of the rows — the `+M` — and `blockedBy` every need that refuses the press.
+ * of the rows — the `+M` — and `blockedBy` every need that takes a decision,
+ * which the press leaves as it is and the rows wait on (AFK-12885).
  *
  * `steps` is one `POST /place` per row not already in the order, oldest
  * filed first, each naming only what no earlier step has placed: the server
@@ -53,8 +54,8 @@ export function readyPlan(
  * What an epic pane's `Place N +M` presses (AFK-256; AFK-1184): `readyPlan`
  * over the members a row's own Place would take — open, not started,
  * nothing live, not already in the order — leaving out an iced or scheduled
- * member, which is a human's "not now". One that another member needs still
- * refuses the press, through that member's placing. `extra` is then only
+ * member, which is a human's "not now". One that another member needs is
+ * left as it is, that member waiting on it, through its placing. `extra` is then only
  * needs outside the epic, and `count` is the N: every member the press puts
  * in the order.
  */

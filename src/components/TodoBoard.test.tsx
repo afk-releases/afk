@@ -717,7 +717,7 @@ describe("a todo with needs", () => {
   });
 
   /* AFK-254: the press names what comes with it, and a need that takes a
-     decision refuses it with its word. */
+     decision is listed with its word, the press placing all the same (AFK-12885). */
   it("offers Place +N, lists the needs under its caret, and places them with it", async () => {
     render(
       board({
@@ -740,7 +740,8 @@ describe("a todo with needs", () => {
     );
   });
 
-  it("disables Place +N while a need is iced, and says the word in its list", async () => {
+  /* AFK-12885: until then the button was disabled while a need was iced. */
+  it("places with Place +N while a need is iced, listing it apart with its word and what the press leaves it", async () => {
     render(
       board({
         todoNeeds: needing(need("TODO-9")),
@@ -750,9 +751,16 @@ describe("a todo with needs", () => {
       }),
     );
     const ready = screen.getByRole("button", { name: "Place +1, TODO-1 and the 1 it needs" }) as HTMLButtonElement;
-    expect(ready.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "What comes with it" }));
+    expect(ready.disabled).toBe(false);
+    fireEvent.click(ready);
     await waitFor(() => expect(screen.getByText("iced")).toBeTruthy());
+    expect(screen.getByText("Waits on a decision")).toBeTruthy();
+    expect(screen.queryByText("Comes with it")).toBeNull();
+    expect(screen.getByText("Placed, it waits on each need marked here: placing leaves them as they are.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "At the end" }));
+    await waitFor(() =>
+      expect(posted()).toContainEqual({ url: "/api/products/p1/place", method: "POST", body: { item: "todo:id-TODO-1", at: "end" } }),
+    );
   });
 
   /* Only done meets a need, and a met one stays listed until it is cut. */
@@ -1411,7 +1419,11 @@ describe("an epic in the Todos pane", () => {
     );
   });
 
-  it("refuses the header's press behind a need that takes a decision", async () => {
+  /* AFK-12885: until then the header's Place was disabled behind such a need. */
+  it("places from the header's menu behind a need that takes a decision, listing it with its word", async () => {
+    const fetchMock = vi.fn(epicAware(async () => ({ ok: true, json: async () => ({}) })));
+    const calls = () => fetchMock.mock.calls as unknown as [string, RequestInit][];
+    vi.stubGlobal("fetch", fetchMock);
     const iced: TodoNeed & { why: "iced" } = {
       ref: "TODO-9",
       id: "id-TODO-9",
@@ -1440,7 +1452,17 @@ describe("an epic in the Todos pane", () => {
       ),
     );
     fireEvent.click(container().firstElementChild!.querySelector("p")!);
-    expect(((await screen.findByRole("button", { name: "Place 1 +1" })) as HTMLButtonElement).disabled).toBe(true);
+    const place = (await screen.findByRole("button", { name: "Place" })) as HTMLButtonElement;
+    expect(place.disabled).toBe(false);
+    fireEvent.click(place);
+    expect(await screen.findByText("Waits on a decision")).toBeTruthy();
+    expect(screen.getByText("iced")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "At the end" }));
+    await waitFor(() =>
+      expect(calls().filter((c) => c[1]?.method === "POST" && c[0].includes("/place")).map((c) => [c[0], JSON.parse(String(c[1].body))])).toEqual([
+        [expect.stringMatching(/^\/api\/products\/[^/]+\/place$/), { item: expect.stringMatching(/^epic:/), at: "end" }],
+      ]),
+    );
   });
 
   it("lands a pasted epic ref on its container, whatever half the link named", () => {

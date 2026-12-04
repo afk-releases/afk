@@ -4870,7 +4870,7 @@
           "The Plan is not the Roadmap, your own document. ",
           "epic is an epic's ref: this product's own, or another product's epic with open work here, placed as one item in this Plan; it places the whole item, every open todo of the epic on this product. ",
           "It also takes the ref of a todo an exploration filed outside any epic, placed as an item of its own; any other todo outside an epic a person places, and the Delivery lead orders upkeep. ",
-          "Also places, just ahead of it, the rows of any needs of its todos that are outside the order and take no further decision (a need on another product at the end of that product's order); refuses, with the reason, where a need still takes one — thaw it, surface it, or cut the need first. ",
+          "Also places, just ahead of it, the rows of any needs of its todos that are outside the order and take no further decision (a need on another product at the end of that product's order); a need that still takes one (parked, iced, stopped, scheduled or won't do) is left as it is, the row's work waits on it, and the answer's waitingOnADecision names each. ",
           "Refuses on a product where the roadmap has not reached the user yet (AFK-380, AFK-532): no sitting held, no attended sitting whose end the user has reached, and no What to place next the user placed from (AFK-1952) — the roadmap has to reach the user once before anything is placed against it. ",
           "Refuses an epic the user iced: thawing is theirs. ",
           "at is end (the default), front, or out, which takes it out of the order back to Not placed yet; before, the ref of an epic or milestone in this product's order, puts it just ahead of that item instead. ",

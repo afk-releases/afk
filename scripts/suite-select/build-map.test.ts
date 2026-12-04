@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Recorded } from "../../src/lib/read-recorder.mts";
-import { COLLAPSE, compacted, edgesOf, mergedMaps, readMapOf, rootsOf, SETUP_EDGES, testsOfReport, TREES } from "./build-map.mts";
+import { COLLAPSE, compacted, edgesOf, mergedMaps, readMapOf, rootsOf, SETUP_EDGES, testsOfReport, TREES, withoutFiles } from "./build-map.mts";
 
 const record = (over: Partial<Recorded>): Recorded => ({ file: "src/a.test.ts", pid: 1, child: false, reads: [], lists: [], modules: [], evaluated: [], untraced: [], ...over });
 const dirs = new Set(["deploy", "deploy/hub", "k8s"]);
@@ -46,6 +46,15 @@ describe("the read map from a run's records", () => {
     expect(mergedMaps(was, fresh)).toEqual({
       reads: { "k8s/a.yaml": ["src/a.test.ts", "src/b.test.ts"], "public/x.png": ["src/b.test.ts"] },
       untraced: { "src/a.test.ts": ["deploy", "k8s"], "src/b.test.ts": [] },
+    });
+  });
+
+  it("replaces a re-recorded file's entries, so a read or a root it lost leaves the map and every other file's stay (AFK-12764)", () => {
+    const was = { reads: { "k8s/a.yaml": ["src/a.test.ts", "src/b.test.ts"], "deploy/x.sh": ["src/a.test.ts"] }, untraced: { "src/a.test.ts": [""], "src/b.test.ts": [""] } };
+    const fresh = { reads: { "k8s/a.yaml": ["src/a.test.ts"] }, untraced: { "src/a.test.ts": [] } };
+    expect(mergedMaps(withoutFiles(was, new Set(["src/a.test.ts"])), fresh)).toEqual({
+      reads: { "k8s/a.yaml": ["src/a.test.ts", "src/b.test.ts"] },
+      untraced: { "src/a.test.ts": [], "src/b.test.ts": [""] },
     });
   });
 });

@@ -9,8 +9,12 @@
  * or, for test files recorded on their own, which a run's read recorder
  * fails where the map misses a read or a child of theirs (AFK-11886),
  * `build-map.mts --merge <dir>`, which adds their entries to the map and
- * their run-time loads to the edges and takes nothing away. The edges'
- * `modules`, kept by hand, are kept as they are either way.
+ * their run-time loads to the edges and takes nothing away; or, for test
+ * files recorded again after a change takes a read or a root away from them,
+ * `build-map.mts --replace <dir>`, which puts their fresh entries in place of
+ * what the map and the edges held for them and leaves every other file's as
+ * it was (AFK-12764). The edges' `modules`, kept by hand, are kept as they
+ * are every way.
  *
  * It writes `reads.json`, each path read to the test files that read it
  * (`compacted`, a read under one of {@link TREES} as that tree) and each test
@@ -167,22 +171,54 @@ export function mergedMaps(a: ReadMap, b: ReadMap): ReadMap {
   return { reads: union(a.reads, b.reads), untraced: union(a.untraced, b.untraced) };
 }
 
+/** A map with nothing of `files` in it: each key's test files without them, a key left with none dropped, and none of their roots. */
+export function withoutFiles(map: ReadMap, files: Set<string>): ReadMap {
+  const reads = Object.entries(map.reads).map(([k, v]): [string, string[]] => [k, v.filter((f) => !files.has(f))]).filter(([, v]) => v.length > 0);
+  return { reads: Object.fromEntries(reads), untraced: Object.fromEntries(Object.entries(map.untraced).filter(([f]) => !files.has(f))) };
+}
+
 /** A record directory's records. */
 function recordsOf(dir: string): Recorded[] {
   return readdirSync(dir).map((f) => JSON.parse(readFileSync(path.join(dir, f), "utf8")) as Recorded);
 }
 
-function main(argv: string[]): void {
-  const merge = argv[0] === "--merge";
-  const [dir, reportPath] = merge ? argv.slice(1) : argv;
-  const given = merge ? Boolean(dir) : Boolean(dir && reportPath);
-  if (!given) {
-    process.stderr.write("usage: build-map.mts <record dir> <vitest json report>\n       build-map.mts --merge <record dir>\n");
+type Mode = "build" | "merge" | "replace";
+
+/** The command line read: how to write the map, the record directory, and the run's report for a whole build. */
+function argsOf(argv: string[]): { mode: Mode; dir: string; reportPath?: string } {
+  const mode: Mode = argv[0] === "--merge" ? "merge" : argv[0] === "--replace" ? "replace" : "build";
+  const [dir, reportPath] = mode === "build" ? argv : argv.slice(1);
+  const needed = mode === "build" ? [dir, reportPath] : [dir];
+  if (needed.some((a) => !a)) {
+    process.stderr.write("usage: build-map.mts <record dir> <vitest json report>\n       build-map.mts --merge <record dir>\n       build-map.mts --replace <record dir>\n");
     process.exit(2);
   }
+  return { mode, dir, reportPath };
+}
+
+/**
+ * The recorded files' fresh entries written into the map and the edges as
+ * they stand. A merge only adds: what a test file reads now joins what the
+ * map held, so it never takes a test off a landing. A replace first takes out
+ * what the map and the edges held for the recorded files, so a read or a root
+ * they lost leaves them.
+ */
+function writeRecorded(recorded: { tests: Set<string>; fresh: ReadMap; loaded: Edges["tests"] }, kept: Edges, known: string[], replace: boolean): void {
+  const { tests, fresh, loaded } = recorded;
+  const was = JSON.parse(readFileSync(path.join(HERE, "reads.json"), "utf8")) as ReadMap & { commit: string; tests: string[]; known: string[] };
+  const base = replace ? withoutFiles(was, tests) : was;
+  const map = { ...was, tests: [...new Set([...was.tests, ...tests])].sort(), known, ...mergedMaps(base, fresh) };
+  writeFileSync(path.join(HERE, "reads.json"), `${JSON.stringify(map, null, 1)}\n`);
+  const keptLoads = replace ? Object.fromEntries(Object.entries(kept.tests).filter(([f]) => !tests.has(f))) : kept.tests;
+  const loads = mergedMaps({ reads: keptLoads, untraced: {} }, { reads: loaded, untraced: {} }).reads;
+  writeFileSync(path.join(HERE, "edges.json"), `${JSON.stringify({ ...kept, tests: loads }, null, 1)}\n`);
+}
+
+function main(argv: string[]): void {
+  const { mode, dir, reportPath } = argsOf(argv);
   const root = path.resolve(HERE, "../..");
   const records = recordsOf(dir);
-  const tests = merge ? new Set(records.map((r) => r.file)) : testsOfReport(root, JSON.parse(readFileSync(reportPath!, "utf8")));
+  const tests = mode === "build" ? testsOfReport(root, JSON.parse(readFileSync(reportPath!, "utf8"))) : new Set(records.map((r) => r.file));
   const fallback = JSON.parse(readFileSync(path.join(HERE, "fallback.json"), "utf8")) as Fallback;
   const kept = JSON.parse(readFileSync(path.join(HERE, "edges.json"), "utf8")) as Edges;
   const dirs = new Set(records.flatMap((r) => r.lists.map((l) => l.replace(/\/?\*\*?$/, ""))));
@@ -192,14 +228,9 @@ function main(argv: string[]): void {
   const read = readMapOf(records, tests, isDir, (p) => dirsScriptNames(root, p));
   const fresh = { reads: compacted(read.reads, fallback), untraced: read.untraced };
   const edges = edgesOf(records, tests, readings, fallback);
-  if (merge) {
-    // A merge only adds: what a test file reads now joins what the map held, so it never takes a test off a landing.
-    const was = JSON.parse(readFileSync(path.join(HERE, "reads.json"), "utf8")) as ReadMap & { commit: string; tests: string[]; known: string[] };
-    const map = { ...was, tests: [...new Set([...was.tests, ...tests])].sort(), known, ...mergedMaps(was, fresh) };
-    writeFileSync(path.join(HERE, "reads.json"), `${JSON.stringify(map, null, 1)}\n`);
-    const loads = mergedMaps({ reads: kept.tests, untraced: {} }, { reads: edges.tests, untraced: {} }).reads;
-    writeFileSync(path.join(HERE, "edges.json"), `${JSON.stringify({ ...kept, tests: loads }, null, 1)}\n`);
-    process.stdout.write(`build-map: merged ${records.length} records of ${tests.size} test files\n`);
+  if (mode !== "build") {
+    writeRecorded({ tests, fresh, loaded: edges.tests }, kept, known, mode === "replace");
+    process.stdout.write(`build-map: ${mode === "replace" ? "replaced" : "merged"} ${records.length} records of ${tests.size} test files\n`);
     return;
   }
   const map = { commit: commitOf(root), tests: [...tests].sort(), known, ...fresh };

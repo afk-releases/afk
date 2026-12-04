@@ -78,6 +78,15 @@ export interface PassedOver {
   credits?: true;
 }
 
+/**
+ * A passed-over member as `/api/pools` serves it, and as the held-account
+ * still stands in for that answer (AFK-11326): `credits` only where the
+ * pick sets it (AFK-10848).
+ */
+export function passedShown(p: PassedOver) {
+  return { kind: p.kind, why: p.why, until: p.until, ...(p.credits ? { credits: true as const } : {}) };
+}
+
 /** A pick, from a pool or from a todo's pinned account alone (`pinned`, AFK-7264). */
 export type AccountPick =
   | { account: Account; passed: PassedOver[]; pinned?: true }

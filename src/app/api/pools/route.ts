@@ -9,7 +9,7 @@ import { readPools, type PoolWorld } from "@/lib/pool-read";
 import type { PoolLevel } from "@/lib/domain/clients";
 import { parseScopeKey } from "@/lib/roles";
 import { nudgeTick } from "@/lib/ready-sweep";
-import { pickFrom, ruleOrder, weekNow, type PoolMember } from "@/lib/account-pick";
+import { passedShown, pickFrom, ruleOrder, weekNow, type PoolMember } from "@/lib/account-pick";
 import { monthStart } from "@/lib/limit-share";
 import { holdingNow, roomAsk } from "@/lib/room-reading";
 
@@ -77,7 +77,7 @@ export async function GET(req: Request) {
         provider: m.account.provider,
         stopAt: isPaidProvider(m.account.provider) ? null : (m.stopAt ?? 100),
         week: week ? { percent: week.utilization * 100, resetsAt: week.resetsAt, ...(m.week?.monthly ? { startsAt: monthStart(week.resetsAt) } : {}) } : null,
-        passed: p ? { kind: p.kind, why: p.why, until: p.until, ...(p.credits ? { credits: true as const } : {}) } : null,
+        passed: p ? passedShown(p) : null,
         ...(running.has(m.account.id) ? { running: running.get(m.account.id)! } : {}),
       };
     }),

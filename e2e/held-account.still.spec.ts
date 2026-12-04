@@ -8,10 +8,12 @@
  * seat whose month of credits reads 98%, then the same seat with its
  * usage-limit stamp set. `account-pick.ts`, the pick the sweep runs, reads
  * it, and the reads the status bar and the pool card fetch are answered
- * with the flag and the member the sweep and the pool route build from it.
+ * with the flag and the member the sweep and the pool route build from it:
+ * the member's `passed` from `passedShown`, the pool route's own builder,
+ * so it carries `credits` where the pick sets it (AFK-10848, AFK-11326).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { heldLimit, pickFrom, type PoolMember } from "../src/lib/account-pick";
+import { heldLimit, passedShown, pickFrom, type PoolMember } from "../src/lib/account-pick";
 
 // Their handlers fetch, so they come off before the page closes (AFK-4988).
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
@@ -48,7 +50,7 @@ function seat(usageLimit: { at: string; until: string } | null): PoolMember {
   };
 }
 
-/** The pool of one as the sweep flags it and the pool route serves it. */
+/** The pool of one as the sweep flags it and the pool route serves it, its passed from the route's own `passedShown`. */
 function held(member: PoolMember) {
   const pick = pickFrom([member], { now: NOW });
   if (pick.account) throw new Error("the seat should hold the pool");
@@ -68,7 +70,7 @@ function held(member: PoolMember) {
         provider: "kiro",
         stopAt: 98,
         week: { percent: 98, resetsAt: RESETS, startsAt: iso(-21 * DAY) },
-        passed: { kind: first.kind, why: first.why, until: first.until },
+        passed: passedShown(first),
       },
     ],
     pick: { accountId: null, name: null, backAt: pick.backAt },

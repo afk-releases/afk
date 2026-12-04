@@ -36,7 +36,7 @@ describe("the lines a todo's sessions added", () => {
     const got = await addedLines(todo.id);
     expect(got.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
       { documentId: doc.id, title: "Guide", lines: ["The Do's first line.", "The revived Do's line."], contexts: ["Old line.\n\nKept line.", "Old line.\n\nKept line."] },
-      { documentId: made.id, title: "New", lines: ["# New", "A new page's line."], contexts: ["", ""] },
+      { documentId: made.id, title: "New", lines: ["# New", "A new page's line."], contexts: ["", "# New"] },
     ]);
     expect(await addedLines(other.id)).toEqual([{ documentId: doc.id, title: "Guide", lines: ["A stranger's line."], contexts: ["Old line.\n\nKept line."] }]);
   });
@@ -66,6 +66,42 @@ describe("the lines a todo's sessions added", () => {
     expect(prompt).toContain("<context>\n## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item.\n</context>\n<added>\n3. A route never closes a loop.\n</added>\n<context>\n## Routes");
     // Context is never refused: a quote of it refuses nothing.
     expect(readAhead("1: Each route is told once.", [{ documentId: "d", title: "Guide", lines: got.map((p) => p.text), contexts: got.map((p) => p.context) }])).toEqual([]);
+  });
+
+  it("shows a heading, section opening or lead the versions added as context to the passages under it too (AFK-13102)", () => {
+    const was = "# Guide\n\nOld opening.\n\n## Old\n\nUntouched.\n";
+    const now = "# Guide\n\nOld opening.\n\n## Old\n\nUntouched.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n- It keeps a code.\n\n**A lead from that delivery.** It goes on\nonto a wrapped line.\nStill the lead's paragraph.\n";
+    // Version 2 added the section, and a stranger's version 3 wrapped the lead onto a line of its own, so the lead's paragraph is two passages.
+    const v2 = now.replace("onto a wrapped line.\n", "");
+    const got = passagesAdded([2], (v) => (v === 1 ? was : v2), now);
+    expect(got).toEqual([
+      { text: "## Runs", context: "Old opening.\n\n## Old\n\nUntouched." },
+      { text: "From the hub delivery that carries AFK-1's change, a run is its own.", context: "Old opening.\n\n## Runs" },
+      { text: "- It keeps a code.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own." },
+      { text: "**A lead from that delivery.** It goes on", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own." },
+      { text: "Still the lead's paragraph.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n**A lead from that delivery.** It goes on" },
+    ]);
+  });
+
+  it("shows a new document's opening to every passage under a later heading, once, and never to itself", () => {
+    const now = "**From the hub delivery that carries AFK-1's change**, a tool lists\nwhat a sweep works through.\n\n## What it lists\n\nFor one product, oldest first:\n\n- Each landing.\n";
+    const got = passagesAdded([1], (v) => (v === 1 ? now : ""), now);
+    const one = (text: string) => got.find((p) => p.text === text)?.context;
+    // A new document is one passage per paragraph, each read on its own.
+    expect(got.map((p) => p.text)).toEqual(["**From the hub delivery that carries AFK-1's change**, a tool lists\nwhat a sweep works through.", "## What it lists", "For one product, oldest first:", "- Each landing."]);
+    // The opening is no context of its own passage.
+    expect(one("**From the hub delivery that carries AFK-1's change**, a tool lists\nwhat a sweep works through.")).toBe("");
+    const opening = "**From the hub delivery that carries AFK-1's change**, a tool lists\nwhat a sweep works through.";
+    expect(one("## What it lists")).toBe(opening);
+    expect(one("For one product, oldest first:")).toBe(`${opening}\n\n## What it lists`);
+    expect(one("- Each landing.")).toBe(`${opening}\n\n## What it lists\n\nFor one product, oldest first:`);
+    // Under a lone title the opening is the title's section's too, and shown once; a passage starting inside it sees only the lines before it.
+    const titled = "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists\nwhat a sweep reads.\n\nA second paragraph.\n";
+    const inside = passagesAdded([2], (v) => (v === 1 ? titled.replace("what a sweep reads.\n", "").replace("A second paragraph.\n", "") : titled), titled);
+    expect(inside).toEqual([
+      { text: "what a sweep reads.", context: "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists" },
+      { text: "A second paragraph.", context: "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists\nwhat a sweep reads." },
+    ]);
   });
 });
 
@@ -122,10 +158,12 @@ describe("reading the lines", () => {
 
 describe("the reading's labelled rounds (`doc-hub-ahead.cases.json`)", () => {
   const fold = (t: string) => t.replace(/\s+/g, " ").trim();
-  it("hold each sighting as two rounds, at the ask and as the sweep left it, every passage labelled once", () => {
-    const refs = new Set(CASES.map((c) => c.ref));
-    expect(CASES.length).toBe(refs.size * 2);
-    for (const ref of refs) expect(CASES.filter((c) => c.ref === ref).map((c) => c.kind).sort(), ref).toEqual(["as the sweep left it", "at the ask"]);
+  it("hold each sighting as two rounds, at the ask and as the sweep left it, or a refusal it shouldn't have made at the ask alone, every passage labelled once", () => {
+    const byRef = Map.groupBy(CASES, (c) => c.ref);
+    const [alone, paired] = [[...byRef.values()].filter((r) => r.length === 1), [...byRef.values()].filter((r) => r.length > 1)];
+    // A passing ask round stands alone (AFK-13102): a sweep round would only pass it again.
+    for (const [c] of alone) expect([c.kind, c.label], c.ref).toEqual(["at the ask", "pass"]);
+    for (const rounds of paired) expect(rounds.map((c) => c.kind).sort(), rounds[0].ref).toEqual(["as the sweep left it", "at the ask"]);
     for (const c of CASES) {
       const keys = c.labels.map((l) => `${l.doc}/${l.passage}`);
       expect(new Set(keys).size, c.name).toBe(keys.length);

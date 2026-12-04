@@ -67,7 +67,7 @@ Refuse a sentence only where all three hold:
 2. What it states is what this change adds or changes, as the change's commit messages and changed paths show. Where they don't show that the change adds or changes it, pass the sentence: a refusal stops the session's work, so it needs the change's own words behind it.
 3. Nothing ties it to the delivery that carries this change. A clause ties a sentence where it names the delivery that carries this change, by the change's ref or a commit of its branch, to the place that runs what the sentence states: \`hub\` for the hub, or \`stg-hub\` where a staging hub alone runs it ("From the \`hub\` delivery that carries AFK-123's change, ...", "... once a \`hub\` delivery carries AFK-123", "until the \`hub\` delivery that carries it, the hub ..."). The clause may sit on the sentence itself, on an earlier sentence or the bold lead of its paragraph, or in the passage's context, and a bold lead takes it from the sentence that follows it. A clause naming another change's delivery ties nothing this change adds. The change's own ref or commit alone, as in "(AFK-123)" or "Since AFK-123 it ...", ties nothing to the hub: it says when main changed, not when the hub runs it.
 
-Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. Before a passage may come its context between <context> markers: the heading over it, the paragraph that opens its section, and the opening line of the paragraph it was added to, as they stand in the document. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
+Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. Before a passage may come its context between <context> markers: the paragraph that opens the document, the heading over it, the paragraph that opens its section, and the opening line of the paragraph it was added to, as they stand in the document, whether or not the session added them. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
 
 A clause on any sentence of a paragraph, its bold lead among them, ties every later sentence of that paragraph that goes on describing what the clause opened, and a clause in the context ties every sentence that goes on describing the same thing. A clause on the sentence right after a bold lead ties the lead as well. Outside the context, a clause ties only the sentences of its own paragraph, and a sentence that turns to something else the change adds needs a clause of its own.
 
@@ -96,7 +96,7 @@ export interface AddedLines {
   documentId: string;
   title: string;
   lines: string[];
-  /** What a reader sees tie each passage of `lines`, by index: the heading over it and the lines that open what it describes, never refused; "" where there is none. */
+  /** What a reader sees tie each passage of `lines`, by index: the document's opening, the heading over it and the lines that open what it describes, added or not, never refused; "" where there is none. */
   contexts?: string[];
 }
 
@@ -166,7 +166,8 @@ export async function addedLines(todoId: string): Promise<AddedLines[]> {
  * `addedLines` reads them: `textAt` gives a version's text, and "" before the
  * first. Lines added next to each other in `now` read as one passage, so a
  * sentence a hard wrap splits stands whole in it, and each comes with its
- * context (`passageContext`).
+ * context (`passageContext`), which shows a heading or opening the versions
+ * added as well as one that stood before them.
  */
 export function passagesAdded(mine: readonly number[], textAt: (version: number) => string, now: string): Passage[] {
   const ordered = [...mine].sort((a, b) => a - b);
@@ -190,7 +191,7 @@ export function passagesAdded(mine: readonly number[], textAt: (version: number)
       if (from < 0) from = i;
       continue;
     }
-    if (from >= 0) passages.push({ text: lines.slice(from, i).join("\n"), context: passageContext(lines, from, (l) => added.has(l)) });
+    if (from >= 0) passages.push({ text: lines.slice(from, i).join("\n"), context: passageContext(lines, from) });
     from = -1;
   }
   return passages;
@@ -202,39 +203,62 @@ export function passagesAdded(mine: readonly number[], textAt: (version: number)
  * bold lead or an opening sentence, so the first 1,200 characters, about
  * the first four sentences of afk's documents, hold it; a whole opening
  * paragraph of several thousand, shown again before every passage under
- * it, would crowd the passages out of ADDED_CAP.
+ * it, would crowd the passages out of ADDED_CAP. A context holds four
+ * pieces at most, the heading uncut, so under 4,000 characters beside a
+ * heading, and the prompt shows it only where it differs from the last
+ * passage's: a document's passages under one section share one.
  */
 const CONTEXT_CAP = 1_200;
 
 /**
  * What a reader sees tie the passage that starts at line `from` of `lines`:
- * the heading over it, the paragraph that opens its section, and the first
- * line of the paragraph it was added to where it starts inside one, each
- * left out where it is a passage of its own or the passage itself.
+ * the paragraph that opens the document, the heading over the passage, the
+ * paragraph that opens its section, and the first line of the paragraph it
+ * was added to where it starts inside one. Each is shown whether or not the
+ * todo's sessions added it, since a clause a Do wrote on a new section's
+ * heading or opening ties the passages under it (AFK-13102), and an added
+ * one still reads as a passage of its own too. A piece is left out where it
+ * is the passage itself or the passage starts inside it, and the document's
+ * opening where it is also the section's.
  */
-function passageContext(lines: readonly string[], from: number, isAdded: (line: string) => boolean): string {
+function passageContext(lines: readonly string[], from: number): string {
   const isHeading = (l: string) => /^#{1,6}\s/.test(l);
   const cap = (s: string) => (s.length > CONTEXT_CAP ? `${s.slice(0, CONTEXT_CAP)} …` : s);
+  // The paragraph from line `at` up to a blank line or a heading, cut at `until`.
+  const inParagraph = (l: string) => l.trim() !== "" && !isHeading(l);
+  const paragraph = (at: number, until: number) => {
+    let end = at;
+    while (end < until && inParagraph(lines[end])) end++;
+    return lines.slice(at, end).join("\n");
+  };
+  const skipBlank = (at: number) => {
+    while (at < from && !lines[at].trim()) at++;
+    return at;
+  };
+  // The document's opening paragraph: its first lines, under a lone `# ` title where it has one.
+  let first = skipBlank(0);
+  if (first < from && /^#\s/.test(lines[first])) first = skipBlank(first + 1);
+  let docOpening = "";
+  if (first < from) {
+    const para = paragraph(first, lines.length);
+    if (first + para.split("\n").length <= from) docOpening = para;
+  }
   let heading = -1;
   for (let i = from - 1; i >= 0; i--) if (isHeading(lines[i])) {
     heading = i;
     break;
   }
   const pieces: string[] = [];
-  if (heading >= 0 && !isAdded(lines[heading])) pieces.push(lines[heading]);
-  // The section's opening paragraph: the first lines under the heading, up to a blank line.
-  let open = heading + 1;
-  while (open < from && !lines[open].trim()) open++;
-  if (open < from) {
-    let end = open;
-    while (end < from && lines[end].trim() && !isHeading(lines[end])) end++;
-    const para = lines.slice(open, end);
-    if (para.length > 0 && !para.some(isAdded)) pieces.push(cap(para.join("\n")));
-  }
+  // The section's opening paragraph: the first lines under the heading, up to a blank line, cut where the passage starts inside it.
+  const open = skipBlank(heading + 1);
+  const opening = open < from ? paragraph(open, from) : "";
+  if (docOpening && docOpening !== opening) pieces.push(cap(docOpening));
+  if (heading >= 0) pieces.push(lines[heading]);
+  if (opening) pieces.push(cap(opening));
   // The paragraph the passage was added into, by its first line, where that line comes after the opening paragraph.
   let start = from;
   while (start > 0 && lines[start - 1].trim() && !isHeading(lines[start - 1])) start--;
-  if (start < from && start > open && !isAdded(lines[start])) pieces.push(cap(lines[start]));
+  if (start < from && start > open) pieces.push(cap(lines[start]));
   return pieces.join("\n\n");
 }
 

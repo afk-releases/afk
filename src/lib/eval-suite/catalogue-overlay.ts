@@ -11,8 +11,11 @@
  * `npx tsx scripts/gen-eval-suite.mts --assemble`. The whole is never
  * committed, and git ignores it.
  *
- * Pure: nothing here reads the store or the disk.
+ * Nothing here reads the store, and only `assembleCatalogues` the disk.
  */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** Where the suite's shared catalogue sits, and a case's whole one under its own directory. */
 export const CATALOGUE = "mocks/harness/_tools.json";
@@ -71,4 +74,29 @@ export function withOverlays(files: Map<string, string>): { suite: Map<string, s
     out.set(`${dir}/${OVERLAY}`, overlayOf(shared!, whole, dir));
   }
   return { suite: out, catalogues: wholes };
+}
+
+/**
+ * Each case's whole catalogue under the suite's root `root`, assembled from
+ * the shared one and the case's overlay as the tree holds them; the cases
+ * written. A whole left in a case with no overlay now, which git ignores, is
+ * a stale assembly the CLI would still read, so it goes. The shared
+ * catalogue sits in no case directory and is never touched.
+ */
+export function assembleCatalogues(root: string): string[] {
+  const shared = readFileSync(join(root, CATALOGUE), "utf8");
+  const written: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const overlay = join(root, entry.name, OVERLAY);
+    const target = join(root, entry.name, CATALOGUE);
+    if (!existsSync(overlay)) {
+      rmSync(target, { force: true });
+      continue;
+    }
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, assembleCatalogue(shared, readFileSync(overlay, "utf8")));
+    written.push(entry.name);
+  }
+  return written;
 }

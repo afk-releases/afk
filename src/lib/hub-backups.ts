@@ -26,7 +26,7 @@ import { makeRules, redactText } from "./redaction";
  *   or the Cluster's ContinuousArchiving or LastBackupSucceeded isn't True.
  *   CloudNativePG sets LastBackupSucceeded False, reason `BackupStarted`, as
  *   each backup starts, so while the newest Backup is unfinished that reads
- *   ok (AFK-5954); a run unfinished past {@link HUB_BACKUPS_RUN_MS} reads bad.
+ *   ok (AFK-5954); a run unfinished past its bound ({@link runBound}) reads bad.
  * - **openbao** reads bad where the CronJob's lastSuccessfulTime is older than
  *   the window. It runs at 02:30 UTC, so a failed night reads bad about two
  *   hours after its run.
@@ -51,11 +51,23 @@ export const HUB_BACKUPS_SILENT_MS = 30 * 60_000;
 /** How old the newest good backup or snapshot may be: a night and two hours' grace. */
 export const HUB_BACKUPS_WINDOW_MS = 26 * 3_600_000;
 /**
- * How long a nightly base backup may run before it reads bad (AFK-5954). Runs
- * took 63 min on 1 Nov 2026 and 89 min on 8 Nov, about 3 min longer each
- * day; a normal run reaching this wants a new approach, not a higher bound.
+ * The least a nightly base backup may run before it reads bad (AFK-5954): a
+ * run that stalls within this reads bad at it, whatever the last run took.
+ * Four hours, as the bound stood alone until AFK-12278: hours past any base
+ * the hub has taken (63 min on 1 Nov 2026, 2 h 47 min at its longest on 28
+ * Nov), and still hours ahead of the window.
  */
 export const HUB_BACKUPS_RUN_MS = 4 * 3_600_000;
+/**
+ * How many times the newest completed base's own length a run may take
+ * before it reads bad, where that is past {@link HUB_BACKUPS_RUN_MS}
+ * (AFK-12278). A base's length follows the store's size, which grows a few
+ * percent a night at most, so twice the last one is never reached on pace,
+ * and a run that has stalled reads bad by the next morning. One long base
+ * raises the next night's bound; the window, {@link HUB_BACKUPS_WINDOW_MS},
+ * still reads bad where none completes within it.
+ */
+export const HUB_BACKUPS_RUN_FACTOR = 2;
 /** How old the export's last success may be (AFK-10245): a night, and half a day's grace for a machine that slept through it. */
 export const HUB_EXPORT_WINDOW_MS = 36 * 3_600_000;
 /** The reason CloudNativePG gives LastBackupSucceeded, False, as a backup starts. */
@@ -273,6 +285,36 @@ const hoursAgo = (iso: string, now: Date) => `${Math.floor((now.getTime() - Date
 
 const FAILED_PHASES = new Set(["failed", "walArchivingFailing"]);
 
+/** A length in hours and minutes: "4 h", "5 h 26 min", "45 min". */
+const lengthWords = (span: number) => {
+  const minutes = Math.round(span / 60_000);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+};
+
+/**
+ * How long tonight's base may run before it reads bad (AFK-12278): {@link
+ * HUB_BACKUPS_RUN_FACTOR} times the newest completed base's length, never
+ * under {@link HUB_BACKUPS_RUN_MS}; the floor alone where that base has no
+ * start and stop to measure. `from` names the base the bound came from.
+ */
+export function runBound(completed: PgBackup | null): { ms: number; from: { name: string; ms: number } | null } {
+  const took = completed ? ms(completed.stoppedAt) - ms(completed.startedAt) : NaN;
+  // NaN, where a time is missing, is never past the floor.
+  return completed && took * HUB_BACKUPS_RUN_FACTOR > HUB_BACKUPS_RUN_MS
+    ? { ms: took * HUB_BACKUPS_RUN_FACTOR, from: { name: completed.name, ms: took } }
+    : { ms: HUB_BACKUPS_RUN_MS, from: null };
+}
+
+/** Why tonight's run reads bad once it is past its bound: how long it has run, and the bound and where it came from. */
+function overdueSaid(running: PgBackup, runningSaid: string, bound: ReturnType<typeof runBound>, now: Date): string {
+  const since = running.startedAt ?? running.createdAt;
+  if (!since) return `${runningSaid} reads ${running.phase || "no phase"} with no time it started or was made`;
+  const from = bound.from ? `, twice the ${lengthWords(bound.from.ms)} ${bound.from.name} took` : "";
+  return `${runningSaid} is still ${running.phase || "unfinished"} after ${Math.floor((now.getTime() - ms(since)) / 3_600_000)} h, past the ${lengthWords(bound.ms)} a run may take${from}`;
+}
+
 /** afk-pg's judgement: one reading, bad for each reason the nightly base backup or the archive gives. */
 export function judgePgBackups(r: PgBackupsReading, now: Date): Omit<AlertReading, "groupKey"> {
   const byStart = (b: PgBackup) => ms(b.startedAt ?? b.createdAt);
@@ -289,7 +331,8 @@ export function judgePgBackups(r: PgBackupsReading, now: Date): Omit<AlertReadin
   const latest = [...r.backups].sort((a, b) => byStart(b) - byStart(a))[0] ?? null;
   const running = latest && latest.phase !== "completed" && !FAILED_PHASES.has(latest.phase) ? latest : null;
   const runningSince = running ? (running.startedAt ?? running.createdAt) : null;
-  const overdue = running !== null && !(runningSince !== null && now.getTime() - ms(runningSince) <= HUB_BACKUPS_RUN_MS);
+  const bound = runBound(completed);
+  const overdue = running !== null && !(runningSince !== null && now.getTime() - ms(runningSince) <= bound.ms);
   const runningSaid = running
     ? `afk-pg's nightly base backup ${running.name}${runningSince ? `, ${running.startedAt ? "started" : "made"} at ${utc(runningSince)},` : ""}`
     : "";
@@ -308,13 +351,7 @@ export function judgePgBackups(r: PgBackupsReading, now: Date): Omit<AlertReadin
   if (archiving ? archiving.status !== "True" : !young) {
     reasons.push(archiving ? `afk-pg's WAL archiving reads ${archiving.reason ?? archiving.status}` : "afk-pg reads no ContinuousArchiving condition");
   }
-  if (running && overdue) {
-    reasons.push(
-      runningSince
-        ? `${runningSaid} is still ${running.phase || "unfinished"} after ${Math.floor((now.getTime() - ms(runningSince)) / 3_600_000)} h, past the ${HUB_BACKUPS_RUN_MS / 3_600_000} h a run may take`
-        : `${runningSaid} reads ${running.phase || "no phase"} with no time it started or was made`,
-    );
-  }
+  if (running && overdue) reasons.push(overdueSaid(running, runningSaid, bound, now));
   const underWay = running !== null && lastBackup?.reason === BACKUP_STARTED;
   if (lastBackup && lastBackup.status !== "True" && !underWay) {
     reasons.push(`afk-pg's LastBackupSucceeded reads ${lastBackup.reason ?? lastBackup.status}`);
@@ -332,7 +369,8 @@ export function judgePgBackups(r: PgBackupsReading, now: Date): Omit<AlertReadin
       newest: newest ? { name: newest.name, phase: newest.phase, startedAt: newest.startedAt, stoppedAt: newest.stoppedAt, error: newest.error } : null,
       lastCompleted: completed ? { name: completed.name, stoppedAt: completedAt } : null,
       running: running ? { name: running.name, phase: running.phase, createdAt: running.createdAt, startedAt: running.startedAt } : null,
-      runHours: HUB_BACKUPS_RUN_MS / 3_600_000,
+      runBound: lengthWords(bound.ms),
+      runBoundFrom: bound.from?.name ?? null,
       windowHours: HUB_BACKUPS_WINDOW_MS / 3_600_000,
       continuousArchiving: archiving,
       lastBackupSucceeded: lastBackup,

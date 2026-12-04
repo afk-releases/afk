@@ -936,6 +936,7 @@
   "src/lib/dial-out/mailbox.test.ts",
   "src/lib/disk-growth.test.ts",
   "src/lib/do-awaits.test.ts",
+  "src/lib/do-disallowed-tools.test.ts",
   "src/lib/doc-delta.test.ts",
   "src/lib/doc-diff.test.ts",
   "src/lib/doc-fold.test.ts",
@@ -3016,6 +3017,7 @@
   "src/lib/dial-out/mailbox.test.ts",
   "src/lib/disk-growth.test.ts",
   "src/lib/do-awaits.test.ts",
+  "src/lib/do-disallowed-tools.test.ts",
   "src/lib/doc-delta.test.ts",
   "src/lib/doc-diff.test.ts",
   "src/lib/doc-fold.test.ts",
@@ -4114,6 +4116,7 @@
    "src/lib/click-ops-briefing.test.ts",
    "src/lib/delivery/registry-copy.test.ts",
    "src/lib/delivery/release-copy.test.ts",
+   "src/lib/do-disallowed-tools.test.ts",
    "src/lib/kiro-fence-crash.test.ts",
    "src/lib/mcp-mend.test.ts",
    "src/lib/one-turn-claude.test.ts",
@@ -10912,6 +10915,9 @@
   "src/lib/__snapshots__/do-awaits.test.ts.snap": [
    "src/lib/do-awaits.test.ts"
   ],
+  "src/lib/__snapshots__/do-disallowed-tools.test.ts.snap": [
+   "src/lib/do-disallowed-tools.test.ts"
+  ],
   "src/lib/__snapshots__/doc-delta.test.ts.snap": [
    "src/lib/doc-delta.test.ts"
   ],
@@ -15347,6 +15353,7 @@
    "src/lib/design-stills.browser.test.ts",
    "src/lib/design-stills.test.ts",
    "src/lib/do-awaits.test.ts",
+   "src/lib/do-disallowed-tools.test.ts",
    "src/lib/doc-hub-ahead.test.ts",
    "src/lib/early-reset.test.ts",
    "src/lib/environment-report.test.ts",

@@ -1308,6 +1308,16 @@ export const SCHEDULED_PASS_DISALLOWED_TOOLS: readonly string[] = ["Agent", "Tas
  */
 export const SESSION_DISALLOWED_TOOLS: readonly string[] = ["AskUserQuestion"];
 
+/**
+ * The tools a Do is spawned without, beside every session's (AFK-12951).
+ * Claude Code holds a `ScheduleWakeup` while a background task runs and its
+ * input stays open, as afk keeps it: the wake fires only once the task ends,
+ * whose own notice wakes the session anyway. So beside a job a Do's fallback
+ * never fires, and with none running `rest_until` does the same and gives the
+ * Do slot back. Every other seat keeps it, having no `rest_until`.
+ */
+export const DO_DISALLOWED_TOOLS: readonly string[] = ["ScheduleWakeup"];
+
 /** How long a CRITICAL finding waits for the security lead's triage before the platform puts it in the user's Inbox itself (AFK-992). */
 export const VULN_CRITICAL_FALLBACK_MS = 4 * 3_600_000;
 

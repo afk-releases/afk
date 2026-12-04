@@ -17,6 +17,7 @@ import { type RoleJob, type RoleScope, type SessionJob, SUBJECT_ASKER_JOBS } fro
 import type { Product } from "./domain/products";
 import type { ClickOpPlatform } from "./click-op-platforms";
 import type { AltitudeJob, HarnessSession, TodoSessionMode } from "./domain/sessions";
+import { DO_DISALLOWED_TOOLS } from "./domain/sessions";
 import type { NeedEnd, Todo, TodoWait } from "./domain/todos";
 import type { ClickOp } from "./domain/click-ops";
 import { AFK_HOME as WORKSPACE_DIR } from "./repo-path";
@@ -851,6 +852,7 @@ async function todoSpec(todoId: string, sessionId: string): Promise<SessionSpec>
   const spec = await productSpec(todo.productId, sessionId, "do", todo.ref, harness);
   return {
     ...spec,
+    disallowedTools: [...(spec.disallowedTools ?? []), ...DO_DISALLOWED_TOOLS],
     // Its questions go to the session that filed the todo first (AFK-178),
     // then a role (AFK-339), and its loose ends to the product manager
     // (AFK-343): the seat, read once here, and the transports.

@@ -96,7 +96,8 @@
  * its machine's load may already have passed (AFK-7784).
  * `{ "wake": { "seconds": N } }` has the CLI start its next turn by itself N
  * seconds after this one ends (AFK-7135), as a real CLI does on a
- * `ScheduleWakeup` or a background task's end: an `init` with no message
+ * `ScheduleWakeup` with no background task running (AFK-12951) or a
+ * background task's end: an `init` with no message
  * before it, so afk judges a turn nobody started, as it judges a role's turn
  * the platform woke. A message that arrives first takes that turn instead.
  * `{ "context": { "tokens": N } }` reports N tokens of context on every

@@ -224,7 +224,7 @@ describe("answering a set (AFK-13045)", () => {
     expect(settled?.map((m) => m.outcome)).toEqual(["refused", "refused"]);
     expect((await getDoc(b.policy.id))!.content).toBe(POLICY);
     const [noteA, noteC] = [(await getAmendment(a.id))!.note, (await getAmendment(c.id))!.note];
-    expect({ noteA, moved: /does not apply/.test(noteC ?? "") }).toEqual({ noteA: `nothing in its set was written: ${second.ref} could not be, as ${noteC}`, moved: true });
+    expect({ noteA, moved: /does not apply/.test(noteC ?? "") }).toEqual({ noteA: `nothing in the set was written: ${second.ref} could not be, as ${noteC}`, moved: true });
   });
 
   it("writes two members on one document in filing order, each on the text the one before left", async () => {

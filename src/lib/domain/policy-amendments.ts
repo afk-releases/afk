@@ -118,7 +118,7 @@ export function amendmentSets<A extends Pick<PolicyAmendment, "id" | "trustTodoI
 }
 
 /** How a member's note opens where another member's refusal kept its set unwritten (AFK-13045): the refused member's note is its own reason. */
-export const SET_REFUSED = "nothing in its set was written:";
+export const SET_REFUSED = "nothing in the set was written:";
 
 /** The one decision a set carries (AFK-13045): the first its members name, since filing refuses a set naming two. */
 export function setDecision(set: readonly Pick<PolicyAmendment, "decision">[]): AmendmentDecision | null {

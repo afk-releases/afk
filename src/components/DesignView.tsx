@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { DesignPageData } from "@/lib/design-page";
 import type { Board } from "@/lib/designs";
 import { boardFragment } from "@/lib/design-ref";
@@ -15,6 +15,7 @@ import DesignShareDialog from "./DesignShareDialog";
 import PageHeader from "./PageHeader";
 import Markdown from "./Markdown";
 import RefText from "./RefText";
+import { BoardLayer, BoardZoomTools, useBoardZoom, type BoardZoom } from "./BoardZoom";
 
 /** A board's file as a path under the design origin's `/d/<token>/`. */
 export function boardSrc(base: string, file: string): string {
@@ -26,32 +27,24 @@ export function boardHref(id: string, file: string, version: number): string {
 }
 
 /**
- * One board in its sandboxed frame, scaled to the width it is given and never
- * past its real size. The frame is the design origin's and runs on an opaque
- * origin; afk listens for nothing from it (AFK-845). Fitted, the stage takes
- * its height from the board's proportions in CSS, so every board stands at
- * its final height from the first render and a `#<file>` lands on its board
- * before any is measured (AFK-11927); only the frame's scale waits for the
- * measure. Each frame loads lazily, so a long design on a phone doesn't load
- * every board at once.
+ * One board in its sandboxed frame. The frame is the design origin's and runs
+ * on an opaque origin; afk listens for nothing from it (AFK-845). With a
+ * `zoom`, the board is fitted to the width it is given and never past its
+ * real size, and zooms and moves inside its frame under afk's own layer
+ * (AFK-11928); without one, it is drawn at its real size. Fitted, the stage
+ * takes its height from the board's proportions in CSS, so every board stands
+ * at its final height from the first render and a `#<file>` lands on its
+ * board before any is measured (AFK-11927); only the frame's scale waits for
+ * the measure. Each frame loads lazily, so a long design on a phone doesn't
+ * load every board at once.
  */
-export function BoardFrame({ board, src, fit = true }: { board: Board; src: string; fit?: boolean }) {
-  const stage = useRef<HTMLDivElement>(null);
-  const [k, setK] = useState(1);
-  useEffect(() => {
-    if (!fit || !stage.current) return;
-    const el = stage.current;
-    const measure = () => setK(Math.min(1, Math.max(el.clientWidth, 1) / board.w));
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [board.w, fit]);
-  return (
+export function BoardFrame({ board, src, zoom }: { board: Board; src: string; zoom?: BoardZoom }) {
+  const view = zoom?.view ?? { scale: 1, x: 0, y: 0 };
+  const stage = (
     <div
-      ref={stage}
+      ref={zoom?.stage}
       className="relative w-full overflow-hidden rounded-sm bg-background"
-      style={fit ? { aspectRatio: `${board.w} / ${board.h}`, maxWidth: board.w } : { height: board.h, maxWidth: board.w }}
+      style={zoom ? { aspectRatio: `${board.w} / ${board.h}`, maxWidth: board.w } : { height: board.h, maxWidth: board.w }}
     >
       <iframe
         sandbox="allow-scripts"
@@ -62,8 +55,19 @@ export function BoardFrame({ board, src, fit = true }: { board: Board; src: stri
         width={board.w}
         height={board.h}
         className="absolute top-0 left-0 block border-0 bg-white"
-        style={{ transform: `scale(${k})`, transformOrigin: "0 0" }}
+        style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: "0 0" }}
       />
+      {zoom && <BoardLayer zoom={zoom} title={board.title} />}
+    </div>
+  );
+  if (!zoom) return stage;
+  // The frame's rule, tinted toward the brand while the board is zoomed in.
+  return (
+    <div
+      className={`w-full rounded-md border p-px ${zoom.zoomed ? "border-primary/60" : "border-border"}`}
+      style={{ maxWidth: board.w + 4 }}
+    >
+      {stage}
     </div>
   );
 }
@@ -160,10 +164,11 @@ function BoardsList({ boards }: { boards: Board[] }) {
 /** One board's section, its id the board's file: its heading row, the board, and its notes under it. */
 function BoardSection({ data, board, n, base }: { data: DesignPageData; board: Board; n: number; base: string }) {
   const notes = data.manifest.notes.filter((note) => note.board === board.file);
+  const zoom = useBoardZoom(board);
   return (
     <section id={board.file} aria-labelledby={`board-${n}`} className="flex min-w-0 flex-col gap-3">
-      {/* The heading row: number, title and size, with room at its
-          end for the controls a board takes later. Until a board
+      {/* The heading row: number, title and size, with the board's
+          zoom at its end (AFK-11928). Until a board
           opens full screen on this page, its title opens it alone. */}
       <div className="flex items-start gap-3">
         <span className="pt-0.5 text-sm text-muted-foreground tabular-nums lg:pt-0">{n}</span>
@@ -180,8 +185,9 @@ function BoardSection({ data, board, n, base }: { data: DesignPageData; board: B
             {board.w} × {board.h}
           </span>
         </div>
+        <BoardZoomTools zoom={zoom} />
       </div>
-      <BoardFrame board={board} src={boardSrc(base, board.file)} />
+      <BoardFrame board={board} src={boardSrc(base, board.file)} zoom={zoom} />
       {notes.map((note, j) => (
         <div key={j} className="design-note max-w-[72ch] text-sm text-muted-foreground">
           <Markdown>{note.text}</Markdown>
@@ -191,13 +197,28 @@ function BoardSection({ data, board, n, base }: { data: DesignPageData; board: B
   );
 }
 
+/**
+ * Boards, then each board's section. The list leads to the sections, so it
+ * goes where the design origin isn't listening and none is drawn.
+ */
+function DesignBoards({ data }: { data: DesignPageData }) {
+  const boards = data.manifest.boards;
+  const base = data.base;
+  if (!base) return <p className="text-sm text-muted-foreground">The design origin is not listening yet, so the boards cannot load.</p>;
+  return (
+    <>
+      {boards.length > 0 && <BoardsList boards={boards} />}
+      {boards.map((b, i) => <BoardSection key={b.file} data={data} board={b} n={i + 1} base={base} />)}
+    </>
+  );
+}
+
 export default function DesignView({ data }: { data: DesignPageData }) {
   const [sharing, setSharing] = useState(false);
   // Sharing is a Member's of the design's owner (AFK-1267): a Viewer reads it.
   const at = data.scope ? roleScopeOf(data.scope) : ({ kind: "all" } as const);
   const shares = useWrite("POST", `/api/designs/${encodeURIComponent(data.id)}/shares`, at) !== null;
   const general = data.manifest.notes.filter((n) => !n.board);
-  const boards = data.manifest.boards;
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -225,12 +246,7 @@ export default function DesignView({ data }: { data: DesignPageData }) {
             ))}
           </ul>
         )}
-        {boards.length > 0 && <BoardsList boards={boards} />}
-        {!data.base ? (
-          <p className="text-sm text-muted-foreground">The design origin is not listening yet, so the boards cannot load.</p>
-        ) : (
-          boards.map((b, i) => <BoardSection key={b.file} data={data} board={b} n={i + 1} base={data.base!} />)
-        )}
+        <DesignBoards data={data} />
       </article>
       </div>
       {sharing && shares && <DesignShareDialog designId={data.id} scope={at} version={data.version} onClose={() => setSharing(false)} />}

@@ -5,6 +5,9 @@ import { Maximize, Maximize2, Minimize, Minus, MoveHorizontal, Plus, X } from "l
 import Markdown, { MermaidDiagram } from "./Markdown";
 import { Button } from "@/components/ui/button";
 import { useBelowLg } from "@/hooks/use-below-lg";
+import { NUDGE, STEP, clampScale as clampWithin, clampView, zoomAt as zoomWithin, type FrameView, type ScaleBounds } from "@/lib/frame-view";
+
+export type { FrameView };
 
 /**
  * A C4 view in a frame of its own (AFK-3548, P2 of AFK-3531's plan, boards 3
@@ -17,13 +20,6 @@ import { useBelowLg } from "@/hooks/use-below-lg";
  * Where it is, `FrameView`, is the caller's, so a change's Before and After
  * share one.
  */
-
-/** Where the drawing sits in its frame: its zoom, and its top-left corner in the frame's pixels. */
-export interface FrameView {
-  scale: number;
-  x: number;
-  y: number;
-}
 
 /** What a chosen part shows: its row in the parts, and the lines the view draws from it. */
 export interface C4PartInfo {
@@ -42,33 +38,16 @@ export interface C4PartInfo {
 
 export const MIN_SCALE = 0.1;
 export const MAX_SCALE = 4;
-const STEP = 1.25;
-/** How far an arrow key moves the drawing, in the frame's pixels. */
-const NUDGE = 48;
+/** A C4 view's own bounds, which `@/lib/frame-view` holds it to. */
+export const C4_BOUNDS: ScaleBounds = { min: MIN_SCALE, max: MAX_SCALE };
 
-const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
+const clampScale = (s: number) => clampWithin(s, C4_BOUNDS);
+const zoomAt = (v: FrameView, scale: number, px: number, py: number) => zoomWithin(v, scale, { x: px, y: py }, C4_BOUNDS);
 
 /** The zoom a view opens at: 80% on a phone; on a desk the frame's width, never below 80% nor past 100%. */
 export function openScale(frameWidth: number, width: number, phone: boolean): number {
   if (phone) return 0.8;
   return Math.min(1, Math.max(0.8, frameWidth / width));
-}
-
-/** Zoomed to `scale` about a point in the frame, so what is under it stays there. */
-export function zoomAt(v: FrameView, scale: number, px: number, py: number): FrameView {
-  const s = clampScale(scale);
-  return { scale: s, x: px - ((px - v.x) * s) / v.scale, y: py - ((py - v.y) * s) / v.scale };
-}
-
-/** Kept in reach: the drawing may move until half the frame is empty, and no further. */
-export function clampView(v: FrameView, frame: { w: number; h: number } | null, size: { w: number; h: number } | null): FrameView {
-  if (!frame || !size) return v;
-  const axis = (at: number, room: number, drawn: number) => {
-    const lo = Math.min(0, room - drawn) - room / 2;
-    const hi = Math.max(0, room - drawn) + room / 2;
-    return Math.min(hi, Math.max(lo, at));
-  };
-  return { scale: v.scale, x: axis(v.x, frame.w, size.w * v.scale), y: axis(v.y, frame.h, size.h * v.scale) };
 }
 
 /** The C4 renderer's hardcoded greys, lifted for the overview as `globals.css` lifts them on the page. */

@@ -36,7 +36,7 @@ export default function DesignBoardAlone({ data, board }: { data: DesignPageData
       <div className="mt-2 min-h-0 flex-1 overflow-auto overscroll-contain">
         {data.base ? (
           <div style={{ width: board.w }}>
-            <BoardFrame board={board} src={boardSrc(data.base, board.file)} fit={false} />
+            <BoardFrame board={board} src={boardSrc(data.base, board.file)} />
           </div>
         ) : (
           <p className="px-4 text-sm text-muted-foreground">The design origin is not listening yet, so this board cannot load.</p>

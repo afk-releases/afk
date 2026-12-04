@@ -30,7 +30,7 @@ vi.mock("./Markdown", () => ({
   },
 }));
 
-const { C4Frame, clampView, openScale, zoomAt } = await import("./C4Frame");
+const { C4Frame, openScale } = await import("./C4Frame");
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1100 });
@@ -57,19 +57,12 @@ function Framed({ onRow }: { onRow?: (alias: string) => void }) {
 
 const layer = () => screen.getByRole("region", { name: "Diagram" }).firstElementChild as HTMLElement;
 
-describe("where a view opens and how it zooms", () => {
+describe("where a view opens", () => {
   it("opens at the frame's width on a desk, never below 80% nor past 100%, and at 80% on a phone", () => {
     expect(openScale(1100, 1188, false)).toBeCloseTo(0.926, 3);
     expect(openScale(1100, 400, false)).toBe(1);
     expect(openScale(600, 1904, false)).toBe(0.8);
     expect(openScale(358, 1188, true)).toBe(0.8);
-  });
-
-  it("zooms about a point, keeping what is under it there, and keeps the drawing within reach", () => {
-    const z = zoomAt({ scale: 1, x: 0, y: 0 }, 2, 100, 50);
-    expect(z).toEqual({ scale: 2, x: -100, y: -50 });
-    expect(zoomAt({ scale: 1, x: 0, y: 0 }, 99, 0, 0).scale).toBe(4);
-    expect(clampView({ scale: 1, x: -5000, y: 400 }, { w: 1000, h: 600 }, { w: 2000, h: 800 })).toEqual({ scale: 1, x: -1500, y: 300 });
   });
 });
 
@@ -89,12 +82,15 @@ describe("a C4 view in its frame", () => {
     expect(layer().style.transform).not.toBe(before);
     fireEvent.keyDown(screen.getByRole("region", { name: "Diagram" }), { key: "+" });
     expect(zoom.textContent).toBe("69%");
+    // Its own bounds, through the arithmetic it shares with a design's board (AFK-11928): + stops at 400%.
+    for (let i = 0; i < 12; i++) fireEvent.click(screen.getAllByRole("button", { name: "Zoom in" })[0]);
+    expect(zoom.textContent).toBe("400%");
     await expectAccessible(document.body, "C4Frame");
   });
 
   it("makes each part a button whose popover says its row and links to it, and Escape puts it away", async () => {
-    const onRow = vi.fn();
-    render(<Framed onRow={onRow} />);
+    const rows: string[] = [];
+    render(<Framed onRow={(alias) => rows.push(alias)} />);
     const part = screen.getByRole("button", { name: "Server" });
     act(() => part.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     const popover = screen.getByRole("dialog", { name: "Server" });
@@ -103,7 +99,7 @@ describe("a C4 view in its frame", () => {
     expect(part.classList.contains("c4-chosen")).toBe(true);
     await expectAccessible(document.body, "C4Frame chosen");
     fireEvent.click(screen.getByRole("button", { name: "Row in the parts" }));
-    expect(onRow).toHaveBeenCalledWith("web");
+    expect(rows).toEqual(["web"]);
     expect(screen.queryByRole("dialog", { name: "Server" })).toBeNull();
     act(() => part.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(screen.getByRole("dialog", { name: "Server" })).toBeTruthy();

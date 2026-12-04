@@ -182,6 +182,16 @@ function keep(entry: Entry): void {
 }
 
 /**
+ * Drop what is kept for one URL with no reader, so its next reader waits on a
+ * fetch of its own rather than drawing what the last read left: a press that
+ * asks again for a read that failed draws *Loading…*, never the old failure
+ * at once (AFK-11914). A URL something still reads keeps its entry.
+ */
+export function forget(url: string): void {
+  drop(url);
+}
+
+/**
  * Drop every answer kept with no reader. After a write of the person's own
  * (`mutate`), so going back to a page never shows it as it was before the
  * write, which would read as the write undone; and when the person signed in

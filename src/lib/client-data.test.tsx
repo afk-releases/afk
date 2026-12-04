@@ -12,6 +12,7 @@ import {
   ATTEMPT_DEADLINE_MS,
   failureLine,
   FIRST_GAP_MS,
+  forget,
   forgetKept,
   KEEP_MAX,
   KEEP_MS,
@@ -343,6 +344,29 @@ describe("the keep", () => {
     pending.at(-1)?.answer(200, {});
     await act(async () => void (await written));
     expect(result.current.data).toEqual({ n: 1 });
+  });
+
+  it("forgets one URL's failed read, so its next reader asks again with nothing drawn meanwhile (AFK-11914)", async () => {
+    const first = renderHook(() => useDetail<unknown>("/api/wider"));
+    await answer(0, 504, "upstream request timeout");
+    await waitFor(() => expect(first.result.current.failure).not.toBeNull());
+    first.unmount();
+    forget("/api/wider");
+    const { result } = renderHook(() => useDetail<{ n: number }>("/api/wider"));
+    expect(result.current).toMatchObject({ data: null, failure: null });
+    expect(pending).toHaveLength(2);
+    await answer(1, 200, { n: 1 });
+    expect(result.current.data).toEqual({ n: 1 });
+  });
+
+  it("leaves a URL something still reads where it is forgotten", async () => {
+    const { result } = renderHook(() => useDetail<{ n: number }>("/api/shown"));
+    await answer(0, 200, { n: 1 });
+    forget("/api/shown");
+    expect(result.current.data).toEqual({ n: 1 });
+    act(() => void result.current.refresh());
+    await answer(1, 200, { n: 2 });
+    expect(result.current.data).toEqual({ n: 2 });
   });
 
   it("empties when the person signed in changes, and not when the same person draws again", async () => {

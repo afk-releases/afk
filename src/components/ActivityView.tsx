@@ -7,7 +7,7 @@ import type { AppStatus } from "@/lib/domain/chrome-status";
 import { ACTIVITY_COLUMN_CAP, activityUrl, type ActivityAsk, type ActivityBoard, type ActivityColumnCount, type ActivityBoardOnWire, type ActivityCard as Card, type ActivityCardOnWire, type ScheduleAge, type UpNext, type UpNextCard as UpCard } from "@/lib/domain/route-contracts";
 import type { ActivityColumn } from "@/lib/domain/todos";
 import { cardFromWire } from "@/lib/activity-wire";
-import { isCompactViewport, useCompactViewport, useDelayed, useDetail, useDropWhenGone, useUrlState } from "@/lib/client-data";
+import { forget, isCompactViewport, useCompactViewport, useDelayed, useDetail, useDropWhenGone, useUrlState } from "@/lib/client-data";
 import Loading, { ReadFailed } from "./Loading";
 import PageHeader from "./PageHeader";
 import { DrillInRow, useHrefWithout } from "./BackControl";
@@ -158,7 +158,8 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
   // Each column a person widened past the cap (AFK-11914): asked on every poll after, with the scope and the
   // selected card, so a refetch never shrinks a column back nor loses a card `?todo=` names past it.
   const [limits, setLimits] = useState<ActivityAsk["limits"]>({});
-  const { data, failure, refresh } = useDetail<ActivityBoardOnWire>(activityUrl({ products: scope.productIds, limits, todo: selectedRef }));
+  const urlOf = (asked: ActivityAsk["limits"]) => activityUrl({ products: scope.productIds, limits: asked, todo: selectedRef });
+  const { data, failure, refresh } = useDetail<ActivityBoardOnWire>(urlOf(limits));
   // The chrome's status poll carries the ready queue, account holds included.
   const status = useAppStatus();
   const [openSession, setOpenSession] = useSessionUrlState();
@@ -175,7 +176,7 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
   const cards = chosen === null ? all : all.filter((c) => chosen.includes(c.product.id));
   // Each column's whole count and its queued at the scope, as the server counts them before the cap (AFK-11914).
   const figures = useMemo(() => board?.columns ?? columnCounts(cards), [board, cards]);
-  const widen = useWiden(cards, figures, failure, limits, setLimits);
+  const widen = useWiden(cards, figures, failure, limits, setLimits, urlOf);
   const selected = cards.find((c) => c.todo.ref === selectedRef) ?? null;
   // Up next (AFK-3593): the head of the order at this scope, which a card on the board never is.
   const upNext = board?.upNext ? upNextAt(board.upNext, chosen) : [];
@@ -558,6 +559,7 @@ function useWiden(
   failure: string | null,
   limits: ActivityAsk["limits"],
   setLimits: (next: (was: ActivityAsk["limits"]) => ActivityAsk["limits"]) => void,
+  urlOf: (limits: ActivityAsk["limits"]) => string,
 ): ColumnWidening {
   const [reading, setReading] = useState<{ column: ActivityColumn; before: number; prior: number | undefined } | null>(null);
   const [failed, setFailed] = useState<ColumnWidening["failed"]>(null);
@@ -579,8 +581,11 @@ function useWiden(
     if (reading) return;
     const sent = cards.filter((c) => c.column === column).length;
     setFailed(null);
+    const next = { ...limits, [column]: sent + ACTIVITY_COLUMN_CAP };
+    // A press after a failed read asks afk again, never the keep's failure.
+    forget(urlOf(next));
     setReading({ column, before: sent, prior: limits[column] });
-    setLimits((was) => ({ ...was, [column]: sent + ACTIVITY_COLUMN_CAP }));
+    setLimits(() => next);
   };
   return { figures, reading: reading?.column ?? null, failed, focusAt, focused: () => setFocusAt(null), widen };
 }

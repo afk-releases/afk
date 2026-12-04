@@ -31,8 +31,13 @@ function activityAnswer(endpoint: string): ActivityBoard | null {
   return answerFor ? answerFor(endpoint) : board;
 }
 
+/** Each failed Activity URL's failure as `useDetail`'s keep holds it, until `forget` drops it. */
+const keptFailures = new Map<string, string>();
+
 function activityFailure(endpoint: string): string | null {
-  return failFor?.(endpoint) ?? null;
+  const failure = keptFailures.get(endpoint) ?? failFor?.(endpoint) ?? null;
+  if (failure !== null) keptFailures.set(endpoint, failure);
+  return failure;
 }
 
 /** Each write to the URL a test's page made: the key, its value, and replace or push. */
@@ -64,6 +69,7 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
     failure: endpoint.startsWith(ACTIVITY_URL) ? activityFailure(endpoint) : null,
     refresh: () => {},
   }),
+  forget: (url: string) => keptFailures.delete(url),
   useUrlState: (key: string, fallback: string | null) => {
     const [value, set] = useState(key === "todo" ? selected : key === "session" ? sessionParam : fallback);
     const write = useCallback((next: string | null, mode?: string) => {
@@ -140,6 +146,7 @@ afterEach(() => {
   asked = [];
   answerFor = null;
   failFor = null;
+  keptFailures.clear();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -928,6 +935,22 @@ describe("a column past the cap (AFK-11914)", () => {
     expect(screen.getByText("The next cards in Blocked couldn't be read. afk couldn't be reached.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "1,203 more in Blocked" })).toBeTruthy();
     expect(widenedUrl(asked.at(-1)!)).toBe(false);
+  });
+
+  it("asks afk again on a later press, saying Loading… rather than the last failure", () => {
+    failFor = (u) => (widenedUrl(u) ? "afk couldn't be reached." : null);
+    answerFor = () => capped;
+    const { rerender } = render(<ActivityView scope={ALL_SCOPE} />);
+    fireEvent.click(screen.getByRole("button", { name: "1,203 more in Blocked" }));
+    expect(screen.getByText("The next cards in Blocked couldn't be read. afk couldn't be reached.")).toBeTruthy();
+    failFor = null;
+    fireEvent.click(screen.getByRole("button", { name: "1,203 more in Blocked" }));
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeTruthy();
+    expect(screen.queryByText(/couldn't be read/)).toBeNull();
+    answerFor = (u) => (widenedUrl(u) ? wider : capped);
+    rerender(<ActivityView scope={ALL_SCOPE} />);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("FIX-3 Fixture todo 3");
+    expect(screen.getByRole("button", { name: "1,201 more in Blocked" })).toBeTruthy();
   });
 
   it("asks with the scope's products and the card ?todo= names", () => {

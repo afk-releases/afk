@@ -448,9 +448,11 @@ function RetireDialog({
     setBusy(true);
     setError(null);
     const res = await send<{ error?: string }>();
-    if (res.ok) return onRetired();
-    setBusy(false);
-    setError(res.line);
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.line);
+    }
+    await onRetired();
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

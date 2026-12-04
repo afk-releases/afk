@@ -97,7 +97,8 @@ const lands: ConnectionView[] = [
   },
 ];
 
-const refresh = vi.fn();
+// The card's read, which a press awaits before its word lifts (AFK-11892): it lands at once unless a case holds it.
+const refresh = vi.fn(() => Promise.resolve());
 const detail = { connections: uses, held: false, failure: null as string | null };
 vi.mock("@/lib/client-data", () => ({
   useDetail: () => ({
@@ -132,6 +133,13 @@ afterEach(() => {
   sent.length = 0;
   refresh.mockClear();
 });
+
+/** A read that lands only when the case says so. */
+function heldRead() {
+  let land!: () => void;
+  const read = new Promise<void>((resolve) => (land = resolve));
+  return { read, land };
+}
 
 const unmanaged = { id: "p1", name: "Fixture API", managed: false } as Product;
 const managed = {
@@ -249,5 +257,47 @@ describe("a product's Settings › Connections", () => {
     detail.failure = "afk couldn't be reached.";
     render(card(unmanaged));
     expect(screen.getByRole("status").textContent).toBe("Connections couldn't be read. afk couldn't be reached.");
+  });
+
+  // AFK-11892: Stopping… stands after afk answers the stop, and the dialog closes only once the connections are read back.
+  it("keeps Stopping… and the dialog open until the connections are read back after the stop", async () => {
+    render(card(unmanaged));
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "More for Tracker" })[0]);
+    });
+    await act(async () => {
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Stop using…" }));
+    });
+    const { read, land } = heldRead();
+    refresh.mockReturnValueOnce(read);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop using" }));
+    });
+    expect(sent[0]).toMatchObject({ method: "DELETE", url: "/api/products/p1/connections/u-tracker" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stopping…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Stop using" })).toBeNull();
+    await act(async () => land());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Stopping…")).toBeNull();
+  });
+
+  // AFK-11892: Checking… stands after afk answers the use, and the dialog closes only once the connections are read back.
+  it("keeps Checking… and the dialog open until the connections are read back after a use", async () => {
+    render(card(unmanaged));
+    fireEvent.click(screen.getByRole("button", { name: "+ Use a connection" }));
+    fireEvent.change(screen.getByLabelText("Space"), { target: { value: "FIX" } });
+    const { read, land } = heldRead();
+    refresh.mockReturnValueOnce(read);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Check and use" }));
+    });
+    expect(sent[0]).toMatchObject({ method: "POST", url: "/api/products/p1/connections" });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Checking…" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Check and use" })).toBeNull();
+    await act(async () => land());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("Checking…")).toBeNull();
   });
 });

@@ -40,7 +40,7 @@ vi.mock("@/lib/client-data", () => ({
   useDetail: (endpoint: string) => {
     const path = endpoint.split("?")[0];
     const failure = failures[path] ?? null;
-    return { data: failure === null ? (payloads[path] ?? null) : null, failure, missing: false, setData: () => {}, refresh: () => {} };
+    return { data: failure === null ? (payloads[path] ?? null) : null, failure, missing: false, setData: () => {}, refresh: () => reading() };
   },
   useDelayed: () => true,
   mutate: async () => {
@@ -51,6 +51,8 @@ vi.mock("@/lib/client-data", () => ({
 
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { ApprovalsNeededCard, SignInCard } = await import("./ApprovalsCards");
 
@@ -58,6 +60,7 @@ afterEach(() => {
   cleanup();
   for (const key of Object.keys(failures)) delete failures[key];
   held = null;
+  reading = () => {};
 });
 
 describe("the approvals cards", () => {
@@ -178,4 +181,28 @@ describe("the approvals cards while a write is out (AFK-10591)", () => {
       payloads["/api/sign-in-lock"] = lock;
     }
   });
+});
+
+// AFK-11892. Raising… stands past the write's answer until the count is read back.
+it("keeps Raising… until the read after the write lands, then shows the raised count (AFK-11892)", async () => {
+  const needed = payloads["/api/approvals-needed"] as { rows: NeededRow[] };
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  try {
+    render(<ApprovalsNeededCard scopeKey="product:fixture" name="Fixture product" />);
+    await actOn(async () => fireEvent.click(screen.getByRole("button", { name: "Raise Production approvals" })));
+    // The write has answered; its read is out.
+    const button = screen.getByRole("button", { name: "Raising Production approvals…" });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("group", { name: "Production approvals" }).textContent).toBe("2");
+    await actOn(async () => {
+      payloads["/api/approvals-needed"] = { ...needed, rows: [{ ...rows[0], needed: 3 }, ...rows.slice(1)] };
+      land();
+    });
+    expect(screen.queryByRole("button", { name: "Raising Production approvals…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Raise Production approvals" }).getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.getByRole("group", { name: "Production approvals" }).textContent).toBe("3");
+  } finally {
+    payloads["/api/approvals-needed"] = needed;
+  }
 });

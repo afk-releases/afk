@@ -28,7 +28,10 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
     data: press.models && url.startsWith("/api/models") ? { models: [], default: null, defaultEffort: null } : null,
     failure: null,
     missing: false,
-    refresh: async () => {},
+    // The stage's read after a sitting's message waits on `press.stageRead` where a test sets it (AFK-11892).
+    refresh: async () => {
+      if (url.endsWith("/decks")) await press.stageRead;
+    },
     setData: () => {},
   }),
   useDelayed: () => true,
@@ -39,8 +42,8 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
 }));
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
-/** `refuse`: every write is refused as unreachable; `models`: the composer's models read has answered. */
-const press = { refuse: false, models: false };
+/** `refuse`: every write is refused as unreachable; `models`: the composer's models read has answered; `stageRead`: the stage's reread waits on it. */
+const press: { refuse: boolean; models: boolean; stageRead: Promise<void> | null } = { refuse: false, models: false, stageRead: null };
 vi.mock("@/lib/screens-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/screens-client")>()),
   useScreens: () => [],
@@ -189,6 +192,7 @@ afterEach(() => {
   held = null;
   press.refuse = false;
   press.models = false;
+  press.stageRead = null;
   streamed.length = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -459,6 +463,24 @@ describe("the sitting's message box while its write is out (AFK-10591)", () => {
     await expectAccessible(document.body, "SittingComposer Sending…");
     await act(async () => answer());
     expect(box.readOnly).toBe(false);
+  });
+
+  // AFK-11892: Sending… holds past the message's answer until the stage's read after it lands.
+  it("holds Sending… until the stage's read after the message lands, then clears the box (AFK-11892)", async () => {
+    let land = () => {};
+    press.stageRead = new Promise((resolve) => (land = resolve));
+    render(<StageSession sessionId={null} productId="p1" chatClassName="flex" header={() => null} onRevived={() => {}} />);
+    const box = screen.getAllByRole("textbox", { name: "Message the product manager" })[0] as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Show me the refund path" } });
+    await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
+    // The message's write has answered ok; the stage's read is still out.
+    expect(screen.getByRole("status").textContent).toBe("Sending…");
+    expect(box.readOnly).toBe(true);
+    expect(box.value).toBe("Show me the refund path");
+    await act(async () => land());
+    await waitFor(() => expect(screen.queryByText("Sending…")).toBeNull());
+    expect(box.readOnly).toBe(false);
+    expect(box.value).toBe("");
   });
 });
 

@@ -481,7 +481,8 @@ function ReaderInstall({ id, which, owner, send, onBinding }: { id: string; whic
  */
 function VercelInstall({ id, send }: { id: string; send: Sender | null }) {
   const [busy, setBusy] = useState(false);
-  const [started, setStarted] = useState(false);
+  // The link afk issued, once Vercel is open on it.
+  const [started, setStarted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   async function open() {
     if (!send) return;
@@ -490,12 +491,14 @@ function VercelInstall({ id, send }: { id: string; send: Sender | null }) {
     setBusy(true);
     setError(null);
     const res = await send<{ installUrl?: string; error?: string }>({ body: {} });
-    setBusy(false);
     if (!res.ok || !res.data.installUrl) {
+      setBusy(false);
       tab?.close();
       return setError(res.ok ? "afk didn't answer with a link to Vercel. Press Install again." : res.line);
     }
-    setStarted(true);
+    // Opening Vercel… gives way, in the same render, to the line saying Vercel is open, drawn from afk's answer.
+    setStarted(res.data.installUrl);
+    setBusy(false);
     // On the tier the stand-in's install is afk's own callback, a path: made whole here, against this page.
     const url = new URL(res.data.installUrl, window.location.href).href;
     if (tab) {

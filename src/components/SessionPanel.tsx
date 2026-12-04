@@ -1946,6 +1946,9 @@ function OriginAnswerRow({
   const [sel, setSel] = useState<string[]>([]);
   const [other, setOther] = useState("");
   const [sending, setSending] = useState(false);
+  // The override as afk's answer words it, drawn until the stream's event carries it.
+  const [overrode, setOverrode] = useState<string | null>(null);
+  const overridden = item.overridden ?? overrode;
   // A refused override reads under its press, in the open box (AFK-11246).
   const { failure, saying } = usePressFailure();
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -1960,9 +1963,13 @@ function OriginAnswerRow({
   async function send() {
     if (!complete || sending || !override) return;
     setSending(true);
-    const res = await saying("Override failed", override({ body: { question: q.question, labels: sel, otherText: other } }));
+    const res = await saying("Override failed", override<{ answer: string }>({ body: { question: q.question, labels: sel, otherText: other } }));
+    // Sending… gives way, in one render, to the row naming the override afk recorded.
     setSending(false);
-    if (res.ok) setOpen(false);
+    if (res.ok) {
+      setOverrode(res.data.answer);
+      setOpen(false);
+    }
   }
 
   return (
@@ -1970,14 +1977,14 @@ function OriginAnswerRow({
       <p className="break-words">
         <span className="font-bold text-foreground">{answererName(item)}</span> answered ·{" "}
         <span>{q.header ?? q.question}</span> →{" "}
-        <span className={item.overridden ? "line-through" : "text-foreground"}>{item.answer}</span>
-        {item.overridden && (
+        <span className={overridden ? "line-through" : "text-foreground"}>{item.answer}</span>
+        {overridden && (
           <>
             {" "}
-            · you overrode it → <span className="text-foreground">{item.overridden}</span>
+            · you overrode it → <span className="text-foreground">{overridden}</span>
           </>
         )}
-        {live && override && !item.overridden && !open && (
+        {live && override && !overridden && !open && (
           <>
             {" "}
             <button

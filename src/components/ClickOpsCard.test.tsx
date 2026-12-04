@@ -6,7 +6,7 @@
 // second row (AFK-11816, criterion 11, row S1) turns declared platforms on
 // and off, only while click ops are on.
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible } from "./test-a11y";
 
@@ -16,7 +16,7 @@ const sent: unknown[] = [];
 const answer = { current: { ok: true, status: 200, data: {}, line: "" } as { ok: boolean; status: number; data: object; line: string } };
 
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: failure.current === null ? payload.current : null, failure: failure.current, missing: false, setData: () => {}, refresh: () => {} }),
+  useDetail: () => ({ data: failure.current === null ? payload.current : null, failure: failure.current, missing: false, setData: () => {}, refresh: () => reading() }),
   useDelayed: () => true,
   mutate: async (_method: string, _url: string, body: unknown) => {
     sent.push(body);
@@ -31,6 +31,9 @@ vi.mock("./useWrite", () => ({
   },
 }));
 
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
+
 const { ClickOpsCard } = await import("./ClickOpsCard");
 
 afterEach(() => {
@@ -39,6 +42,7 @@ afterEach(() => {
   failure.current = null;
   sent.length = 0;
   answer.current = { ok: true, status: 200, data: {}, line: "" };
+  reading = () => {};
 });
 
 describe("the Click ops card (AFK-10220)", () => {
@@ -98,4 +102,26 @@ describe("the Click ops card (AFK-10220)", () => {
     await waitFor(() => expect(sent).toEqual([{ declared: true }]));
     await expectAccessible(document.body, "ClickOpsCard declared");
   });
+});
+
+// AFK-11892. Turning click ops on… stands past the write's answer until the setting is read back.
+it("keeps Turning click ops on… until the read after the write lands, then draws the switch on (AFK-11892)", async () => {
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  const { container } = render(<ClickOpsCard />);
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name: /^Click ops/ })));
+  // The write has answered; its read is out.
+  const toggle = screen.getByRole("switch", { name: /^Click ops/ });
+  expect(sent).toEqual([{ on: true }]);
+  expect(container.textContent).toContain("Turning click ops on…");
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.hasAttribute("disabled") || toggle.getAttribute("aria-disabled") === "true" || toggle.hasAttribute("data-disabled")).toBe(true);
+  await act(async () => {
+    payload.current = { on: true, declared: false, canEdit: true };
+    land();
+  });
+  const after = screen.getByRole("switch", { name: /^Click ops/ });
+  expect(container.textContent).not.toContain("Turning click ops on…");
+  expect(after.getAttribute("aria-checked")).toBe("true");
+  expect(after.hasAttribute("data-disabled")).toBe(false);
 });

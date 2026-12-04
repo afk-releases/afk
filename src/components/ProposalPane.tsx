@@ -169,13 +169,15 @@ export function ProposalPane({ item, readOnly, onActed, back }: { item: Pick<Inb
     setSaid(null);
     setCounted(null);
     const res = await message<{ error?: string }>({ body: { body: box.trim() } });
-    setBusy(false);
     if (!res.ok) {
+      setBusy(false);
       setSaid(res.line);
       return;
     }
-    setBox("");
+    // The press stands until the conversation is read back with the message in it.
     await refresh();
+    setBusy(false);
+    setBox("");
   }
 
   const designId = p.designId;

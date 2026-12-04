@@ -122,8 +122,10 @@ const scan = { pinned: "changed" as "none" | "matches" | "changed" };
 const SHOWN = { type: "ssh-ed25519", fingerprint: "SHA256:shownFixtureKey", line: "git.example.dev ssh-ed25519 AAAAshown" };
 
 const refresh = vi.fn();
+/** Connections a case adds to the list for itself (AFK-11892), read on each render. */
+const extra: ClientConnectionView[] = [];
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: { connections, githubInstall: false }, setData: vi.fn(), missing: false, failure: null, refresh }),
+  useDetail: () => ({ data: { connections: [...connections, ...extra], githubInstall: false }, setData: vi.fn(), missing: false, failure: null, refresh }),
   useDelayed: () => true,
 }));
 const sent: { url: string; method: string; body?: unknown }[] = [];
@@ -155,8 +157,16 @@ const { default: ClientConnectionsCard } = await import("./ClientConnectionsCard
 afterEach(() => {
   cleanup();
   sent.length = 0;
-  refresh.mockClear();
+  extra.length = 0;
+  refresh.mockReset();
 });
+
+/** A read that lands only when the case says so. */
+function heldRead() {
+  let land!: () => void;
+  const read = new Promise<void>((resolve) => (land = resolve));
+  return { read, land };
+}
 
 const card = () => <ClientConnectionsCard client={{ id: "c1", name: "Example Ltd" }} />;
 
@@ -263,5 +273,59 @@ describe("a client's Settings › Connections", () => {
     } finally {
       scan.pinned = "changed";
     }
+  });
+
+  // AFK-11892: Confirming… stands after afk answers the pin, until the connection is read back.
+  it("keeps Confirming… on a host key until the connections are read back after the pin", async () => {
+    render(card());
+    await menu("git.example.dev");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Check" }));
+    });
+    await screen.findByText(/Host key changed: it shows/);
+    const { read, land } = heldRead();
+    refresh.mockReturnValue(read);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm the new key" }));
+    });
+    expect(sent.at(-1)).toEqual({ method: "POST", url: "/api/clients/c1/connections/k-key/host-key", body: { line: SHOWN.line } });
+    expect(refresh).toHaveBeenCalled();
+    const press = screen.getByRole("button", { name: "Confirming…" });
+    expect((press as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/confirmed: afk fetches and pushes through it now/)).toBeNull();
+    await act(async () => land());
+    expect(screen.queryByRole("button", { name: "Confirming…" })).toBeNull();
+    expect(screen.queryByText(/Host key changed: it shows/)).toBeNull();
+    expect(screen.getByText("Host key ed25519 SHA256:shownFixtureKey confirmed: afk fetches and pushes through it now.")).toBeTruthy();
+  });
+
+  // AFK-11892: Landing through it… stands after afk answers the land, until the connections are read back without the repo.
+  it("keeps Landing through it… until the connections are read back after the land", async () => {
+    const app: ClientConnectionView = {
+      ...connections[0],
+      id: "k-app",
+      tool: "github-app",
+      toolName: "afk's GitHub App",
+      name: "example through afk's GitHub App",
+      uses: [],
+      inUse: null,
+      landable: [{ productId: "p1", productName: "Fixture API", productSlug: "fixture-api", repo: "api", github: "example/fixture-api" }],
+    };
+    extra.push(app);
+    render(card());
+    const { read, land } = heldRead();
+    refresh.mockReturnValue(read);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Land example/fixture-api through it" }));
+    });
+    expect(sent.at(-1)).toEqual({ method: "POST", url: "/api/clients/c1/connections/k-app/land", body: { productId: "p1", repo: "api" } });
+    expect(refresh).toHaveBeenCalled();
+    const press = screen.getByRole("button", { name: "Landing through it… example/fixture-api" });
+    expect(press.textContent).toBe("Landing through it…");
+    expect(press.getAttribute("aria-disabled")).toBe("true");
+    // The read lands, and the word lifts (this mock's list never drops the repo, so its press stands again).
+    await act(async () => land());
+    expect(screen.queryByText("Landing through it…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Land example/fixture-api through it" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 });

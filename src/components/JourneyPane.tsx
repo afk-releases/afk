@@ -203,13 +203,15 @@ export function JourneyPane({
     setBusy(true);
     setSaid(null);
     const res = await accept<{ error?: string }>({ body: { recording: recording!.id } });
-    setBusy(false);
     if (!res.ok) {
+      setBusy(false);
       setSaid(res.line);
       await refresh();
       return;
     }
+    // Sending… stands until the journey is read back accepted.
     await refresh();
+    setBusy(false);
     onActed();
   }
 

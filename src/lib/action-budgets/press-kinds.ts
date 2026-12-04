@@ -331,41 +331,11 @@ export type Owed = Record<string, { todo: string; breaks: Break[] }>;
 /** Presses afk only records that lock, pass `errorAlert` or draw a failure with no role: none since AFK-11245. */
 export const OWED_RECORDED: Owed = {};
 
-/** Presses of the other kind whose word lifts before the region shows the result (AFK-11750); none draws a failure with no role since AFK-11246, and `errorAlert` is gone from `mutate`. */
-export const OWED_SAYS: Owed = {
-  "src/components/AllowListCard.tsx AllowListCard POST /api/products/[id]/egress": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ApprovalsCards.tsx ApprovalsNeededCard POST /api/approvals-needed": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/CellsCard.tsx AccountShares PUT /api/accounts/shares": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ClickOpsCard.tsx ClickOpsCard POST /api/click-ops": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ClientConnectionsCard.tsx ConnectionRow POST /api/clients/[id]/connections/[connectionId]/host-key": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ClientConnectionsCard.tsx LandThrough POST /api/clients/[id]/connections/[connectionId]/land": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ConnectionDialog.tsx VercelInstall send": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ConnectionsCard.tsx LandDialog send": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ConnectionsCard.tsx StopDialog send": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ConnectionsCard.tsx UseDialog send": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/DocPurgeCard.tsx DocPurgeCard POST /api/doc-purge": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/Explorations.tsx SittingComposer POST /api/products/[id]/sittings/message": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/GuardrailCard.tsx GuardrailCard PATCH /api/products/[id]/guardrails": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/InboxView.tsx HeldBody DELETE /api/held-settings/[id]": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/InboxView.tsx ReadyPress POST /api/products/[id]/sittings": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/InboxView.tsx RoleOffBody PATCH /api/products/[id]/roles": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/JourneyPane.tsx JourneyPane POST /api/products/[id]/journeys/[ref]/accept": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/JourneyView.tsx RetireDialog send": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/KillSwitchCard.tsx KillSwitchCard POST /api/kill-switch": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/MetricsExportCard.tsx MetricsExportCard POST /api/metrics-export": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/PacePopover.tsx PacePopover PUT /api/products/[id]/pace": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ProposalPane.tsx ProposalPane POST /api/products/[id]/proposals/[proposalId]/messages": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/RecordRetentionCard.tsx RecordRetentionCard POST /api/record-retention": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/ReviveHoldCard.tsx ReviveHoldCard POST /api/revive-hold": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/RoleTab.tsx useKickOffPresses POST /api/products/[id]/sittings": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/SessionPanel.tsx OriginAnswerRow POST /api/sessions/[id]/override": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/SiemExportCard.tsx SiemExportCard POST /api/clients/[id]/siem-export": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/SiemExportCard.tsx SiemExportCard POST /api/siem-export": { todo: "AFK-11892", breaks: ["word"] },
-  "src/components/Stage.tsx OutcomeControls POST /api/products/[id]/sittings/answer": { todo: "AFK-11892", breaks: ["word"] },
-};
+/** Presses of the other kind whose word lifts before the region shows the result (AFK-11750): none since AFK-11892, none draws a failure with no role since AFK-11246, and `errorAlert` is gone from `mutate`. */
+export const OWED_SAYS: Owed = {};
 
 /** Each call of the browser's `alert()` in a component, by `file function`: none since AFK-11246. */
 export const OWED_ALERTS: Record<string, string> = {};
 
 /** The breaks each owed list may hold, and the calls of `alert()`: each only shrinks. */
-export const OWED_PRESS_CEILING = { recorded: 0, says: 29, alerts: 0 };
+export const OWED_PRESS_CEILING = { recorded: 0, says: 0, alerts: 0 };

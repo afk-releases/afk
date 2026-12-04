@@ -57,7 +57,8 @@ const ADMIN_ALL: Sight = { all: "admin", clients: {}, products: {} };
 const card = (sight: Sight, onChanged = () => {}) =>
   render(
     <SightProvider sight={sight}>
-      <AccountShares view={view} onChanged={onChanged} />
+      {/* The card's read after a press never lands here, so what a press draws stands. */}
+      <AccountShares view={view} onChanged={() => (onChanged(), new Promise<void>(() => {}))} />
     </SightProvider>,
   );
 const group = (name: string) => screen.getByText(name, { exact: false }).closest("div.flex-col") as HTMLElement;
@@ -99,6 +100,28 @@ describe("the Shares card's account half (AFK-7488)", () => {
     expect(items.map((i) => i.textContent)).toEqual(["Globex Ltd", "Initech"]);
     await act(async () => fireEvent.click(items[0]));
     expect(mutated).toEqual([["/api/accounts/shares", expect.objectContaining({ method: "PUT", body: { accountId: "a-kiro", clientId: "c-globex", weight: 1 } })]]);
+  });
+
+  // AFK-11892: Sharing… stands after afk answers the share, until the shares are read back.
+  it("keeps Sharing… on Share with a client until the shares' read after it lands", async () => {
+    let land = () => {};
+    const onChanged = vi.fn(() => new Promise<void>((resolve) => (land = resolve)));
+    render(
+      <SightProvider sight={ADMIN_ALL}>
+        <AccountShares view={view} onChanged={onChanged} />
+      </SightProvider>,
+    );
+    await act(async () => fireEvent.click(within(group("Fixture Kiro")).getByRole("button", { name: "Share with a client" })));
+    const [globexItem] = await screen.findAllByRole("menuitem");
+    await act(async () => fireEvent.click(globexItem));
+    expect(mutated).toEqual([["/api/accounts/shares", expect.objectContaining({ method: "PUT", body: { accountId: "a-kiro", clientId: "c-globex", weight: 1 } })]]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    const press = within(group("Fixture Kiro")).getByRole("button", { name: "Sharing…" });
+    expect(press.getAttribute("aria-disabled") === "true" || (press as HTMLButtonElement).disabled).toBe(true);
+    expect(within(group("Fixture Kiro")).queryByRole("button", { name: "Share with a client" })).toBeNull();
+    await act(async () => land());
+    expect(within(group("Fixture Kiro")).queryByText("Sharing…")).toBeNull();
+    expect(within(group("Fixture Kiro")).getByRole("button", { name: "Share with a client" })).toBeTruthy();
   });
 
   it("offers no Share with a client where every client is listed", () => {

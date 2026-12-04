@@ -1035,10 +1035,9 @@ function ReadyPress({ item }: { item: LeanInboxItem }) {
           setBusy(true);
           // The Kick-off card's own Start, then its stage (AFK-446, AFK-521).
           const res = await saying("Could not start the kick-off", start());
-          setBusy(false);
-          if (res.ok) {
-            router.push(stage);
-          }
+          // Starting… stands on success while the stage opens; a refusal lifts it for the line under the press.
+          if (!res.ok) setBusy(false);
+          else router.push(stage);
         }}
       >
         {busy ? "Starting…" : "Start the kick-off"}
@@ -1056,8 +1055,10 @@ function ReadyPress({ item }: { item: LeanInboxItem }) {
  * An item's pane. A question's or a stuck item's is its session (AFK-763);
  * the rest keep their own, scrolling inside the pane. `back` is the
  * phone's way back to the list, leading the pane's own header (AFK-986).
+ * `onActed` reads the Inbox again, resolving once its read lands: a press
+ * awaits it before its word lifts (AFK-11892).
  */
-function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; left?: boolean; onActed: () => void; back?: ReactNode }) {
+function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; left?: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
   if (item.session && (item.kind === "question" || item.kind === "stuck")) {
     return <SessionItemPane item={item} session={item.session} left={left} onActed={onActed} back={back} />;
   }
@@ -1239,7 +1240,7 @@ function rowWhy(item: LeanInboxItem): string {
  * it changes and from what, who asked, the approvals so far, and Approve or
  * Decline. Its asker sees Withdraw instead.
  */
-function HeldBody({ item, onActed }: { item: LeanInboxItem; onActed: () => void }) {
+function HeldBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Promise<unknown> }) {
   const h = item.held!;
   const you = useYou();
   const [declining, setDeclining] = useState(false);
@@ -1260,19 +1261,27 @@ function HeldBody({ item, onActed }: { item: LeanInboxItem; onActed: () => void 
     const res = await decide<{ error?: string; waiting?: string }>({
       body: { approve, ...(approve ? {} : { note }) },
     });
+    if (!res.ok) {
+      setBusy(null);
+      return setSaid(res.line);
+    }
+    // Approving… or Declining… stands until the Inbox is read back with the setting settled.
+    if (!res.data.waiting) await onActed();
     setBusy(null);
-    if (!res.ok) return setSaid(res.line);
-    if (res.data.waiting) return setSaid(`Recorded: ${res.data.waiting}.`);
-    onActed();
+    if (res.data.waiting) setSaid(`Recorded: ${res.data.waiting}.`);
   }
 
   async function withdraw() {
     if (!withdrawSend) return;
     setBusy("withdraw");
     const res = await withdrawSend<{ error?: string }>();
+    if (!res.ok) {
+      setBusy(null);
+      return setSaid(res.line);
+    }
+    // Withdrawing… stands until the Inbox is read back without the ask.
+    await onActed();
     setBusy(null);
-    if (!res.ok) return setSaid(res.line);
-    onActed();
   }
 
   const others = h.state.approvers.filter((a) => a.id !== h.askedBy?.id);
@@ -1604,7 +1613,7 @@ function ByEyeBody({ item, live, onActed }: { item: LeanInboxItem; live: boolean
  * the one press that switches the role on, after which the role judges it.
  * No person answers the change itself.
  */
-function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => void }) {
+function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Promise<unknown> }) {
   const g = item.guardrail!;
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
@@ -1619,9 +1628,13 @@ function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => vo
     const res = await send<{ error?: string }>({
       body: { role: "security_lead", on: true },
     });
+    if (!res.ok) {
+      setBusy(false);
+      return setSaid(res.line);
+    }
+    // Switching on… stands until the Inbox is read back with the role on.
+    await onActed();
     setBusy(false);
-    if (!res.ok) return setSaid(res.line);
-    onActed();
   }
 
   return (

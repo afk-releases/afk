@@ -61,6 +61,8 @@ let held = false;
 let failed: string | null = null;
 /** Where set, a write waits on it, so a test reads the press while the write is out (AFK-10591). */
 let pending: Promise<void> | null = null;
+/** The pace's read after a write: where set, refresh() waits on it (AFK-11892). */
+let reading: () => unknown = () => {};
 // Where set, a press goes through the real sender, to a fetch that rejects (AFK-4706).
 const through = { unreached: false };
 vi.mock("@/lib/client-data", async (importOriginal) => ({
@@ -74,7 +76,7 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
   useDelayed: () => true,
   useDetail: (endpoint: string) => {
     const tried = /try=([\d.]+)/.exec(endpoint);
-    return { data: held ? null : view(tried ? Number(tried[1]) : null), failure: held ? failed : null, refresh: () => {} };
+    return { data: held ? null : view(tried ? Number(tried[1]) : null), failure: held ? failed : null, refresh: () => reading() };
   },
 }));
 
@@ -87,6 +89,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   held = false;
   pending = null;
+  reading = () => {};
   unchosen = false;
   pace = 30;
   account = { name: "Acme", kind: "subscription", usedPercent: 42, throughPercent: 50 };
@@ -358,4 +361,25 @@ describe("a PacePopover press while its write is out (AFK-10591)", () => {
     await opened();
     await press("Use $30 a day", "Using…");
   });
+});
+
+// AFK-11892. Using… stands past the write's answer until the pace is read back.
+it("keeps Using… until the read after the write lands, then closes on the new pace (AFK-11892)", async () => {
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  await opened();
+  fireEvent.click(screen.getByRole("button", { name: "Raise by $1.00" }));
+  const use = await screen.findByRole("button", { name: "Use $31 a day" });
+  await act(async () => fireEvent.click(use));
+  // The write has answered; its read is out.
+  expect(use.textContent).toBe("Using…");
+  expect(use.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("dialog", { name: "Pace" })).toBeTruthy();
+  await act(async () => {
+    pace = 31;
+    land();
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Pace" })).toBeNull());
+  expect(screen.queryByRole("button", { name: "Using…" })).toBeNull();
+  expect(screen.getByRole("button", { name: /a day/ }).textContent).toContain("$31 a day");
 });

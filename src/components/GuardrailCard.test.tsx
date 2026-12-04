@@ -18,7 +18,7 @@ const view = {
   widenings: [{ id: "w1", ref: "FIX-14", title: "Let the fixture reach a new registry", trust: { ref: "FIX-15", title: "Registries named exactly are accepted" } }],
 };
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: view, refresh: () => {} }),
+  useDetail: () => ({ data: view, refresh: () => reading() }),
   mutate: async () => {
     await held;
     return { ok: true, status: 200, data: {} };
@@ -27,12 +27,16 @@ vi.mock("@/lib/client-data", () => ({
 
 /** Where set, a write waits on it, so a test reads the switch while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { default: GuardrailCard } = await import("./GuardrailCard");
 
 afterEach(() => {
   cleanup();
   held = null;
+  reading = () => {};
+  view.hold = true;
 });
 
 describe("the Guardrail changes card", () => {
@@ -66,4 +70,24 @@ describe("the hold switch while its write is out (AFK-10591)", () => {
     await expectAccessible(document.body, "GuardrailCard Saving…");
     await actOn(async () => answer());
   });
+});
+
+// AFK-11892. Saving… stands past the write's answer until the hold is read back.
+it("keeps Saving… until the read after the write lands, then draws the hold off (AFK-11892)", async () => {
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  render(<GuardrailCard productId="fixture-product" />);
+  const sw = screen.getByRole("switch", { name: "Hold guardrail changes" });
+  await actOn(async () => fireEvent.click(sw));
+  // The write has answered; its read is out.
+  expect(screen.getByRole("status").textContent).toBe("Saving…");
+  expect(sw.getAttribute("aria-readonly")).toBe("true");
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  await actOn(async () => {
+    view.hold = false;
+    land();
+  });
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(sw.getAttribute("aria-readonly")).not.toBe("true");
+  expect(sw.getAttribute("aria-checked")).toBe("false");
 });

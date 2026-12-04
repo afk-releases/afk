@@ -19,7 +19,7 @@ const view = {
   },
 };
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: view.data, refresh: () => {} }),
+  useDetail: () => ({ data: view.data, refresh: () => reading() }),
   mutate: async () => {
     await held;
     return { ok: true, status: 200, data: {} };
@@ -28,12 +28,15 @@ vi.mock("@/lib/client-data", () => ({
 
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { RecordRetentionCard } = await import("./RecordRetentionCard");
 
 afterEach(() => {
   cleanup();
   held = null;
+  reading = () => {};
 });
 
 describe("the Record retention card", () => {
@@ -125,4 +128,34 @@ describe("the Record retention card while its write is out (AFK-10591)", () => {
     await expectAccessible(document.body, "RecordRetentionCard Asking…");
     await act(async () => answer());
   });
+});
+
+// AFK-11892. Saving… stands past the write's answer until the retention is read back.
+it("keeps Saving… until the read after the write lands, then shows the new retention (AFK-11892)", async () => {
+  view.data = { ...view.data, months: 24, held: null };
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  render(<RecordRetentionCard />);
+  await act(async () => {
+    fireEvent.click(screen.getByRole("combobox", { name: "Keep the record for" }));
+  });
+  const option = await screen.findByRole("option", { name: "10 years" });
+  await act(async () => {
+    fireEvent.pointerDown(option, { pointerType: "mouse" });
+    fireEvent.mouseDown(option);
+    fireEvent.pointerUp(option, { pointerType: "mouse" });
+    fireEvent.mouseUp(option);
+    fireEvent.click(option);
+  });
+  // The write has answered; its read is out.
+  const trigger = screen.getByRole("combobox", { name: "Keep the record for" });
+  expect(screen.getByRole("status").textContent).toBe("Saving…");
+  expect(trigger.getAttribute("aria-readonly")).toBe("true");
+  await act(async () => {
+    view.data = { ...view.data, months: 120 };
+    land();
+  });
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(trigger.getAttribute("aria-readonly")).not.toBe("true");
+  expect(trigger.textContent).toContain("10 years");
 });

@@ -475,15 +475,20 @@ describe("Stage, a press's refusal and the read after it (AFK-11246)", () => {
     expect(screen.queryByRole("button", { name: "Sending…" })).toBeNull();
   });
 
-  it("lets Accepting… go at afk's answer, the stage's read still out", async () => {
+  // AFK-11892: the stage's read carries the slide's outcome, so Accepting… stands past afk's answer until it lands.
+  it("holds Accepting… past afk's answer until the stage's read lands, then moves on", async () => {
     let answer = () => {};
     held = new Promise((resolve) => (answer = resolve));
-    page.read = new Promise(() => {});
+    let land = () => {};
+    page.read = new Promise((resolve) => (land = resolve));
     page.payload = payload(deck([journey, slide({ id: "slide-3", position: 3, title: "The receipt" })], { currentSlideId: "slide-2" }));
     render(<Stage productId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
     expect(screen.getByRole("button", { name: "Accepting…" })).toBeTruthy();
     await actOn(async () => answer());
+    expect(screen.getByRole("button", { name: "Accepting…" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "The receipt" })).toBeNull();
+    await actOn(async () => land());
     expect(await screen.findByRole("heading", { name: "The receipt" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accepting…" })).toBeNull();
   });

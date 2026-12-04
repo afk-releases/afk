@@ -47,11 +47,14 @@ export function RecordRetentionCard() {
     setBusy(from);
     setNote(null);
     const res = await send<{ error?: string; held?: unknown }>({ body: { months } });
+    // The act's word stands until the retention is read back; a failure lifts it at once.
+    if (res.ok) await refresh();
     setBusy(null);
     setShortening(null);
-    if (!res.ok) setNote(res.line);
-    else if (res.data.held) setNote("Asked. Nothing in the record changes until another Guardrail approver approves it in their Inbox.");
-    refresh();
+    if (!res.ok) {
+      setNote(res.line);
+      refresh();
+    } else if (res.data.held) setNote("Asked. Nothing in the record changes until another Guardrail approver approves it in their Inbox.");
   }
 
   function choose(v: string) {

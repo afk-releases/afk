@@ -131,7 +131,8 @@ function ConnectionRow({
   install: ReturnType<typeof useWrite>;
   appInstall: ReturnType<typeof useWrite>;
   appMode: "checked" | "give" | null;
-  onChanged: () => void;
+  /** A read of the connections, which a press awaits before its word lifts. */
+  onChanged: () => Promise<unknown>;
 }) {
   const url = `/api/clients/${encodeURIComponent(clientId)}/connections/${encodeURIComponent(c.id)}`;
   const scope = { kind: "client" as const, id: clientId };
@@ -168,11 +169,15 @@ function ConnectionRow({
     setPinning(true);
     setSaid(null);
     const res = await pin<{ error?: string }>({ body: { line: key.line } });
+    if (!res.ok) {
+      setPinning(false);
+      return setSaid({ error: res.line });
+    }
+    // Confirming… stands until the connection is read back with the key pinned.
+    await onChanged();
     setPinning(false);
-    if (!res.ok) return setSaid({ error: res.line });
     setKeys(null);
     setSaid({ line: `Host key ${keyLabel(key)} confirmed: afk fetches and pushes through it now.` });
-    onChanged();
   }
 
   const changing: Changing = { id: c.id, tool: c.tool, reach: c.reach, name: c.name, identityKind: c.identity.kind };
@@ -289,7 +294,7 @@ function ConnectionRow({
  * that writes the product's land use, so its next landing pushes main as
  * the App. Drawn only for whom the route lets press it.
  */
-function LandThrough({ clientId, connection: c, onChanged }: { clientId: string; connection: ClientConnectionView; onChanged: () => void }) {
+function LandThrough({ clientId, connection: c, onChanged }: { clientId: string; connection: ClientConnectionView; onChanged: () => Promise<unknown> }) {
   const send = useWrite("POST", `/api/clients/${encodeURIComponent(clientId)}/connections/${encodeURIComponent(c.id)}/land`, { kind: "client", id: clientId });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -301,9 +306,13 @@ function LandThrough({ clientId, connection: c, onChanged }: { clientId: string;
     setBusy(r.github);
     setError(null);
     const res = await send<{ error?: string }>({ body: { productId: r.productId, repo: r.repo } });
+    if (!res.ok) {
+      setBusy(null);
+      return setError(res.line);
+    }
+    // Landing through it… stands until the connections are read back without the repo.
+    await onChanged();
     setBusy(null);
-    if (!res.ok) return setError(res.line);
-    onChanged();
   }
   return (
     <div className="mt-1 flex flex-col">

@@ -10,17 +10,18 @@
 // AFK-2434: the architect's own proposal, a split or a merge, has no design:
 // it is from the architect, shows the figures, then its Architecture alone.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { InboxItem, Proposal, ProposalArchitecture } from "@/lib/domain/activity";
 import { NOTE_MAX, tooLongWords } from "@/lib/typed-bounds";
 import { expectAccessible } from "./test-a11y";
 import { expectNewTab } from "./test-link-marks";
 
-const state = vi.hoisted(() => ({ compact: false, detail: null as unknown, sent: [] as { url: string; body: unknown }[], reply: {} as unknown, refused: null as unknown }));
+const state = vi.hoisted(() => ({ compact: false, detail: null as unknown, sent: [] as { url: string; body: unknown }[], reply: {} as unknown, refused: null as unknown, reread: null as Promise<void> | null }));
 
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: state.detail, missing: false, refresh: async () => {} }),
+  // The pane's own read waits on `state.reread` where a test sets it (AFK-11892).
+  useDetail: () => ({ data: state.detail, missing: false, refresh: async () => void (await state.reread) }),
   useCompactViewport: () => state.compact,
 }));
 vi.mock("./useWrite", () => ({
@@ -38,6 +39,7 @@ afterEach(() => {
   state.compact = false;
   state.reply = {};
   state.refused = null;
+  state.reread = null;
 });
 
 const at = "2026-10-25T09:40:00.000Z";
@@ -134,6 +136,23 @@ describe("a proposal's pane", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Say why you rejected it" }), { target: { value: "Too costly for now." } });
     fireEvent.click(screen.getByRole("button", { name: "Send to the product manager" }));
     await waitFor(() => expect(state.sent).toEqual([{ url: "/api/products/prod-1/proposals/prop-1/messages", body: { body: "Too costly for now." } }]));
+  });
+
+  // AFK-11892: the ask stands, locked with its words in the box, until the conversation is read back.
+  it("holds the box and its send locked, words kept, until the read after the message lands (AFK-11892)", async () => {
+    let land = () => {};
+    state.reread = new Promise((resolve) => (land = resolve));
+    show(proposal());
+    const box = screen.getByRole("textbox", { name: "Ask the product manager about this" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Is the card first?" } });
+    const ask = screen.getByRole("button", { name: "Send to the product manager" }) as HTMLButtonElement;
+    fireEvent.click(ask);
+    await waitFor(() => expect(state.sent).toEqual([{ url: "/api/products/prod-1/proposals/prop-1/messages", body: { body: "Is the card first?" } }]));
+    await act(async () => {});
+    expect({ box: box.value, boxLocked: box.disabled, askLocked: ask.disabled }).toEqual({ box: "Is the card first?", boxLocked: true, askLocked: true });
+    await act(async () => land());
+    await waitFor(() => expect(box.value).toBe(""));
+    expect(box.disabled).toBe(false);
   });
 
   it("says at the box and in each sheet when the words run past their most, and sends nothing until they don't (AFK-8984)", async () => {

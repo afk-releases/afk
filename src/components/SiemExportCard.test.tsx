@@ -33,7 +33,7 @@ const payload = () => ({
 });
 const view = { data: payload() };
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: view.data, refresh: () => {} }),
+  useDetail: () => ({ data: view.data, refresh: () => reading() }),
   mutate: async () => {
     await held;
     return { ok: true, status: 200, data: {} };
@@ -42,12 +42,15 @@ vi.mock("@/lib/client-data", () => ({
 
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { SiemExportCard } = await import("./SiemExportCard");
 
 afterEach(() => {
   cleanup();
   held = null;
+  reading = () => {};
 });
 
 describe("the SIEM export card", () => {
@@ -126,4 +129,26 @@ describe("the SIEM export card while its write is out (AFK-10591)", () => {
     const dialog = await screen.findByRole("dialog");
     await press(within(dialog).getByRole("button", { name: "Turn off" }), "Turning off…");
   });
+});
+
+// AFK-11892. Turning off… stands past the write's answer until the setting is read back.
+it("keeps Turning off… until the read after the write lands, then draws the export off (AFK-11892)", async () => {
+  view.data = { ...payload(), hub: false };
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  render(<SiemExportCard url="/api/siem-export" name="All clients" scopeLabel="the record at All clients" />);
+  fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+  const dialog = await screen.findByRole("dialog");
+  await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" })));
+  // The write has answered; its read is out.
+  expect(within(dialog).getByRole("button", { name: "Turning off…" }).getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("button", { name: "Turn off", hidden: true })).toHaveProperty("disabled", true);
+  await act(async () => {
+    view.data = { ...view.data, on: false, endpoint: null as unknown as string, behind: false, waiting: 0 };
+    land();
+  });
+  expect(screen.queryByRole("button", { name: "Turning off…" })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Turn off" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Turn on" })).toBeTruthy();
 });

@@ -34,9 +34,13 @@ export function ClickOpsCard() {
     setBusy(which);
     setSaid(null);
     const res = await send<{ error?: string }>({ body: { [which]: on } });
+    // The switch's word stands until the setting is read back; a failure lifts it at once.
+    if (res.ok) await refresh();
     setBusy(null);
-    if (!res.ok) setSaid(res.line);
-    refresh();
+    if (!res.ok) {
+      setSaid(res.line);
+      refresh();
+    }
   }
   const locked = !send || !data.canEdit || busy !== null;
 

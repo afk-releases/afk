@@ -835,11 +835,14 @@ function OutcomeControls({
   const { failure, saying } = usePressFailure();
   const said = line.trim();
   const answer = useWrite("POST", `/api/products/${encodeURIComponent(productId)}/sittings/answer`, productId);
+  // The stage's own read, which carries the slide's outcome: the answer's word holds until it lands.
+  const { refresh } = useDetail<StagePayload>(`/api/products/${encodeURIComponent(productId)}/decks`, { pollMs: null });
 
   async function send(outcome: SlideAnswer) {
     if (!answer) return;
     setSending(outcome);
     const res = await saying("Couldn't record that", answer({ body: { slide: slideId, outcome, note: said || null } }));
+    if (res.ok) await refresh();
     setSending(null);
     if (res.ok) onAnswered();
   }

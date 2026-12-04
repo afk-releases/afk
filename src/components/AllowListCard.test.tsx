@@ -48,7 +48,7 @@ let clientView: ClientAllowListView = { entries: view.client.entries.map(({ own:
 // Each write the card sends, its URL and body (AFK-8984).
 const sent: { url: string; body: unknown }[] = [];
 vi.mock("@/lib/client-data", () => ({
-  useDetail: (url: string) => ({ data: url.startsWith("/api/clients/") ? clientView : view, refresh: () => {} }),
+  useDetail: (url: string) => ({ data: url.startsWith("/api/clients/") ? clientView : view, refresh: () => reading() }),
   mutate: async (url: string, opts: { body?: unknown }) => {
     sent.push({ url, body: opts?.body });
     await held;
@@ -58,12 +58,15 @@ vi.mock("@/lib/client-data", () => ({
 
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { default: AllowListCard, ClientAllowListCard } = await import("./AllowListCard");
 
 afterEach(() => {
   cleanup();
   held = null;
+  reading = () => {};
 });
 
 const product = { id: "fixture-product", name: "Fixture product" } as Product;
@@ -270,4 +273,28 @@ describe("the client's allow-list", () => {
       clientView = was;
     }
   });
+});
+
+// AFK-11892. Saving… stands past the write's answer until the list is read back.
+it("keeps Saving… beside Reading CI until the read after the write lands, then draws it off (AFK-11892)", async () => {
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  try {
+    render(<AllowListCard product={product} clientHref={clientHref} />);
+    const sw = screen.getByRole("switch", { name: "Reading CI" });
+    await actOn(async () => fireEvent.click(sw));
+    // The write has answered; its read is out.
+    expect(screen.getByRole("status").textContent).toBe("Saving…");
+    expect(sw.getAttribute("aria-readonly")).toBe("true");
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    await actOn(async () => {
+      view.readingCi = false;
+      land();
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(sw.getAttribute("aria-readonly")).not.toBe("true");
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+  } finally {
+    view.readingCi = true;
+  }
 });

@@ -68,14 +68,17 @@ export function MetricsExportCard() {
       ? { endpoint: null }
       : { endpoint, installation, header: header || null, ...(credential ? { credential } : header ? {} : { credential: null }) };
     const res = await send<{ error?: string; held?: unknown }>({ body });
+    // The act's word stands until the setting is read back; a failure lifts it at once.
+    if (res.ok) await refresh();
     setBusy(null);
     setConfirm(null);
-    if (!res.ok) setNote(res.line);
-    else {
+    if (!res.ok) {
+      setNote(res.line);
+      refresh();
+    } else {
       setCredential("");
       if (res.data.held) setNote("Asked. Nothing changes until another Guardrail approver approves it in their Inbox.");
     }
-    refresh();
   }
 
   function save() {

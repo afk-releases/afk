@@ -12,7 +12,8 @@ import { type EffortLevel } from "@/lib/domain/effort";
 import { explorationNeedsYou, isLiveStatus, isRoleJob, REST_WORD, type Exploration, type ExplorationPlace, type RestState, type SessionStatus } from "@/lib/domain/sessions";
 import { promptBeneath } from "@/lib/wakes";
 import type { AttachmentUpload } from "@/lib/attachments";
-import { isCompactViewport, useUrlState, type UrlHistoryMode } from "@/lib/client-data";
+import { isCompactViewport, useDetail, useUrlState, type UrlHistoryMode } from "@/lib/client-data";
+import type { StagePayload } from "@/lib/domain/demo-deck";
 import Loading from "./Loading";
 import LoadMoreRow from "./LoadMoreRow";
 import { useMinuteTick, useStableCallback, useStartMargin } from "./windowed";
@@ -1081,6 +1082,8 @@ export function StageSession({
 function SittingComposer({ productId }: { productId: string }) {
   // A Member's of the product, as the route's need says.
   const message = useWrite("POST", `/api/products/${encodeURIComponent(productId)}/sittings/message`, productId);
+  // The stage's own read, which names the product manager the words wake: once it lands, its transcript takes this place.
+  const { refresh: rereadStage } = useDetail<StagePayload>(`/api/products/${encodeURIComponent(productId)}/decks`);
   const steers = message !== null;
   const [text, setText] = useState("");
   // Set while the words' write is out: the box locks, keeping focus, with Sending… beneath it until afk answers (AFK-10591).
@@ -1096,6 +1099,8 @@ function SittingComposer({ productId }: { productId: string }) {
     if (!said || sending || !message) return;
     setSending(true);
     const res = await saying("Couldn't send that", message({ body: { text: said } }));
+    // Sending… stands until the stage is read back naming the session the words woke.
+    if (res.ok) await rereadStage();
     setSending(false);
     if (res.ok) {
       clearDraft(draftKey, said);

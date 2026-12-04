@@ -272,6 +272,23 @@ describe("+ Connection's dialog", () => {
         open.mockRestore();
       }
     });
+
+    // AFK-11892: Opening Vercel… gives way, in the render afk's answer lands in, to the line saying Vercel is open.
+    it("swaps Opening Vercel… for the Vercel-is-open line in one render, from afk's installUrl (AFK-11892)", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(opened as unknown as Window);
+      try {
+        render(<ConnectionDialog clientName="Example Ltd" check={sender("check") as never} connect={sender("connect") as never} install={null} vercelInstall={held as never} onClose={() => {}} onDone={onDone} />);
+        fireEvent.click(screen.getByRole("radio", { name: "Vercel" }));
+        const button = await press(/Install afk’s Vercel integration/, "Opening Vercel…", "ConnectionDialog opening Vercel, held");
+        expect(screen.queryByText(/Vercel is open in another tab/)).toBeNull();
+        await act(async () => answer({ ok: true, status: 200, data: { installUrl: "https://app.localhost/vercel/install" } }));
+        expect(screen.getByText(/Vercel is open in another tab/)).toBeTruthy();
+        expect(button.textContent?.trim()).toBe("Install afk’s Vercel integration");
+        expect(opened.location.href).toBe("https://app.localhost/vercel/install");
+      } finally {
+        open.mockRestore();
+      }
+    });
   });
 
   it("adds a deploy key on another git host: Check shows the host's key not trusted yet, and Connect pins the one confirmed (AFK-9811)", async () => {

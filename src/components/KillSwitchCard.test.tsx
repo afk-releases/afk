@@ -35,7 +35,7 @@ const view: {
 } = { engaged: null, rested: [], history: [], statedMs: 60_000, canEdit: true };
 
 vi.mock("@/lib/client-data", () => ({
-  useDetail: () => ({ data: view, refresh: () => {} }),
+  useDetail: () => ({ data: view, refresh: () => reading() }),
   mutate: async () => {
     await held;
     return { ok: true, status: 200, data: {} };
@@ -44,12 +44,15 @@ vi.mock("@/lib/client-data", () => ({
 
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { KillSwitchCard } = await import("./KillSwitchCard");
 
 afterEach(() => {
   cleanup();
   held = null;
+  reading = () => {};
 });
 
 describe("the Kill switch card", () => {
@@ -133,4 +136,29 @@ describe("a press while its write is out (AFK-10591)", () => {
     fireEvent.change(screen.getByLabelText("Why"), { target: { value: "All clear" } });
     await press("Release", "Releasing…");
   });
+});
+
+// AFK-11892. Engaging… stands past the write's answer until the switch is read back.
+it("keeps Engaging… until the read after the write lands, then draws the engaged switch (AFK-11892)", async () => {
+  view.engaged = null;
+  view.rested = [];
+  view.history = [];
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  render(<KillSwitchCard />);
+  fireEvent.click(screen.getByRole("button", { name: "Engage…" }));
+  await screen.findByRole("dialog");
+  fireEvent.change(screen.getByLabelText("Why"), { target: { value: "A fixture leak" } });
+  await actOn(async () => fireEvent.click(screen.getByRole("button", { name: "Engage" })));
+  // The write has answered; its read is out.
+  expect(screen.getByRole("button", { name: "Engaging…" }).getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("button", { name: "Engage…", hidden: true })).toHaveProperty("disabled", true);
+  await actOn(async () => {
+    view.engaged = act({ id: "act-9" });
+    view.history = [view.engaged];
+    land();
+  });
+  expect(screen.queryByRole("button", { name: "Engaging…" })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.body.textContent).toContain("Engaged · the line is stopped");
 });

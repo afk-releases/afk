@@ -72,7 +72,7 @@ export default function PacePopover({
     [],
   );
   const base = `/api/products/${encodeURIComponent(productId)}/pace`;
-  const { data: view, failure } = useDetail<PaceView>(asked !== null ? `${base}?try=${asked}` : base);
+  const { data: view, failure, refresh } = useDetail<PaceView>(asked !== null ? `${base}?try=${asked}` : base);
   // The press whose write is out: it reads Running unpaced… or Using… and locks, keeping focus, until afk answers (AFK-10591).
   const [saving, setSaving] = useState<Saving>(null);
   // An Admin's of the product, as the route's need says: anyone else tries a pace and sets none.
@@ -92,6 +92,8 @@ export default function PacePopover({
     if (!send) return;
     setSaving(perDay === null ? "unpaced" : "use");
     const res = await saying("Couldn't set the pace", send({ body: { usdPerDay: perDay } }));
+    // Using… or Running unpaced… stands until the pace is read back, so the popover closes on the new pace, never the old.
+    if (res.ok) await refresh();
     setSaving(null);
     if (res.ok) close();
   };

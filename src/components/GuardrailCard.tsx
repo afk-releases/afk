@@ -44,10 +44,14 @@ export default function GuardrailCard({ productId }: { productId: string }) {
     setBusy(true);
     setSaid(null);
     const res = await patch<{ error?: string; held?: unknown }>({ body: { which: "hold", on } });
+    if (!res.ok) {
+      setBusy(false);
+      return setSaid(res.line);
+    }
+    // The act's word stands until the hold is read back.
+    await refresh();
     setBusy(false);
-    if (!res.ok) return setSaid(res.line);
     if (res.status === 202) setSaid("That needs another Guardrail approver in the Inbox.");
-    refresh();
   }
 
   return (

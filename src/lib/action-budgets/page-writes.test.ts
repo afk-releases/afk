@@ -756,6 +756,9 @@ describe("what counts as a press's word lifting before its result shows (AFK-117
     ["the answer drawn in the clear's own render", 'setBusy(true); const res = await mutate("/api/a"); setBusy(false); if (res.ok) onChanged(res.data);', []],
     ["the answer handed straight on", 'setBusy(true); onChanged(await mutate("/api/a")); setBusy(false);', []],
     ["a clear only on the failure's path", 'setBusy(true); const res = await mutate("/api/a"); if (!res.ok) { setBusy(false); return; } refresh();', []],
+    // The else of a failure's test is the success path (AFK-11892): the answer drawn there holds the word.
+    ["the answer drawn in the else of a failure's test", 'setBusy(true); const res = await mutate("/api/a"); if (!res.ok) setError(res.line); else onChanged(res.data); setBusy(false);', []],
+    ["a clear in the else of a failure's test, nothing read", 'setBusy(true); const res = await mutate("/api/a"); if (!res.ok) setError(res.line); else { setBusy(false); } refresh();', ["busy"]],
     ["a clear only in catch", 'setBusy(true); try { await mutate("/api/a"); } catch { setBusy(false); }', []],
     ["a word never cleared, its region closing", 'setBusy(true); await mutate("/api/a"); onClose();', []],
   ] as const)("%s", (_, body, states) => {

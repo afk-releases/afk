@@ -68,12 +68,15 @@ export function KillSwitchCard() {
     setBusy(act);
     setNote(null);
     const res = await send<{ error?: string; act?: KillSwitchAct }>({ body: { act, why } });
+    // Engaging…, Releasing… or Drilling… stands until the switch is read back; a failure lifts it at once.
+    if (res.ok) await refresh();
     setBusy(null);
     setAsking(null);
     setWhy("");
-    if (!res.ok) setNote(res.line);
-    else if (act === "drill") setNote("The drill engaged and released the switch. The timings are in the record below.");
-    refresh();
+    if (!res.ok) {
+      setNote(res.line);
+      refresh();
+    } else if (act === "drill") setNote("The drill engaged and released the switch. The timings are in the record below.");
   }
 
   const stated = data ? Math.round(data.statedMs / 1000) : 60;

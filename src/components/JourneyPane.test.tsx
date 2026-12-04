@@ -5,7 +5,7 @@
 // accepted, the todos that changed it, Open journey, and Accept or Redirect at
 // a step along the foot. It reads as accessible to axe (Q8).
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JourneyPagePayload } from "@/lib/domain/journeys";
 import { expectAccessible } from "./test-a11y";
@@ -66,12 +66,14 @@ const UNREACHED = { ok: false, status: 0, data: {}, line: "afk couldn't be reach
 let answer: { ok: boolean; status: number; data: object; line?: string } = { ok: true, status: 200, data: {} };
 
 const read: string[] = [];
+/** Where set, the pane's own read waits on it, so a test reads the press while the read is out (AFK-11892). */
+let reread: Promise<void> | null = null;
 
 vi.mock("@/lib/client-data", async (actual) => ({
   ...(await actual<typeof import("@/lib/client-data")>()),
   useDetail: (url: string) => {
     read.push(url);
-    return { data: shown, missing: false, refresh: () => Promise.resolve() };
+    return { data: shown, missing: false, refresh: () => reread ?? Promise.resolve() };
   },
   useCompactViewport: () => compact,
 }));
@@ -94,6 +96,7 @@ afterEach(() => {
   compact = false;
   sent.length = 0;
   read.length = 0;
+  reread = null;
   answer = { ok: true, status: 200, data: {} };
 });
 
@@ -150,6 +153,23 @@ describe("a changed journey's pane", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept" }));
     await vi.waitFor(() => expect(acted).toBe(true));
     expect(sent).toEqual([{ url: "/api/products/p1/journeys/FIX-12/accept", body: { recording: "r1" } }]);
+  });
+
+  // AFK-11892: Sending… stands past Accept's answer until the journey is read back.
+  it("holds Sending… on Accept until the journey's read after it lands (AFK-11892)", async () => {
+    let land = () => {};
+    reread = new Promise((resolve) => (land = resolve));
+    let acted = false;
+    render(<JourneyPane item={item} readOnly={false} onActed={() => (acted = true)} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    await act(async () => {});
+    const press = screen.getByRole("button", { name: "Sending…" }) as HTMLButtonElement;
+    expect({ disabled: press.disabled, acted }).toEqual({ disabled: true, acted: false });
+    await act(async () => land());
+    await vi.waitFor(() => expect(acted).toBe(true));
+    expect(screen.queryByRole("button", { name: "Sending…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
   });
 
   it("reads a refused Accept in the pane above its foot as an alert, never the browser's, and stays (AFK-11246)", async () => {

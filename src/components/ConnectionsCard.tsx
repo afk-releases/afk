@@ -98,7 +98,7 @@ export default function ConnectionsCard({ product, clientName, clientHref }: { p
         </div>
       )}
       {adding && use && !unmanaged && (
-        <LandDialog product={product} clientName={clientName} choices={data?.choices ?? []} send={use} onClose={() => setAdding(false)} onDone={() => (setAdding(false), refresh())} />
+        <LandDialog product={product} clientName={clientName} choices={data?.choices ?? []} send={use} onClose={() => setAdding(false)} onDone={() => refresh().then(() => setAdding(false))} />
       )}
       {adding && use && unmanaged && (
         <UseDialog
@@ -108,7 +108,7 @@ export default function ConnectionsCard({ product, clientName, clientHref }: { p
           used={connections ?? []}
           send={use}
           onClose={() => setAdding(false)}
-          onDone={() => (setAdding(false), refresh())}
+          onDone={() => refresh().then(() => setAdding(false))}
         />
       )}
     </Card>
@@ -128,7 +128,7 @@ function UseRow({
   choices: ConnectionChoice[];
   clientName: string;
   clientHref: string;
-  onChanged: () => void;
+  onChanged: () => Promise<unknown>;
 }) {
   const url = `/api/products/${encodeURIComponent(product.id)}/connections/${encodeURIComponent(c.id)}`;
   const lands = c.purpose === "land" || c.purpose === "import";
@@ -174,10 +174,10 @@ function UseRow({
           send={change}
           changing={c}
           onClose={() => setOpen(null)}
-          onDone={() => (setOpen(null), onChanged())}
+          onDone={() => onChanged().then(() => setOpen(null))}
         />
       )}
-      {open === "stop" && remove && <StopDialog product={product} connection={c} send={remove} onClose={() => setOpen(null)} onDone={() => (setOpen(null), onChanged())} />}
+      {open === "stop" && remove && <StopDialog product={product} connection={c} send={remove} onClose={() => setOpen(null)} onDone={() => onChanged().then(() => setOpen(null))} />}
     </div>
   );
 }
@@ -279,7 +279,8 @@ function UseDialog({
   send: Sender;
   changing?: ConnectionView;
   onClose: () => void;
-  onDone: () => void;
+  /** A read of the connections, then the dialog's close: the press's word stands until it resolves. */
+  onDone: () => Promise<unknown>;
 }) {
   const free = CONNECTION_KINDS.filter((k) => !used.some((u) => u.kind === k));
   const [kind, setKind] = useState<ConnectionKind>(changing?.kind ?? free[0] ?? "code");
@@ -302,9 +303,12 @@ function UseDialog({
     setError(null);
     const body = changing ? { place: wholePlace(choice, place), public: isPublic } : { connectionId, kind, place: wholePlace(choice, place), public: isPublic };
     const res = await send<{ error?: string }>({ body });
-    setBusy(false);
-    if (!res.ok) return setError(res.line);
-    onDone();
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.line);
+    }
+    // Checking… stands until the connections are read back, and the dialog closes on them.
+    await onDone();
   }
   const id = changing ? `use-${changing.id}` : "use-new";
   const items = Object.fromEntries(fits.map((c) => [c.id, choiceLabel(c)]));
@@ -372,15 +376,18 @@ function UseDialog({
   );
 }
 
-function StopDialog({ product, connection: c, send, onClose, onDone }: { product: Product; connection: ConnectionView; send: Sender; onClose: () => void; onDone: () => void }) {
+function StopDialog({ product, connection: c, send, onClose, onDone }: { product: Product; connection: ConnectionView; send: Sender; onClose: () => void; onDone: () => Promise<unknown> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function go() {
     setBusy(true);
     const res = await send<{ error?: string }>();
-    setBusy(false);
-    if (!res.ok) return setError(res.line);
-    onDone();
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.line);
+    }
+    // Stopping… stands until the connections are read back, and the dialog closes on them.
+    await onDone();
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -429,7 +436,7 @@ function remoteHost(url: string | null): string | null {
  * only to import them. The repos offered are those whose remotes are on the
  * connection's host. The server checks each one before it saves.
  */
-function LandDialog({ product, clientName, choices, send, onClose, onDone }: { product: Product; clientName: string; choices: ConnectionChoice[]; send: Sender; onClose: () => void; onDone: () => void }) {
+function LandDialog({ product, clientName, choices, send, onClose, onDone }: { product: Product; clientName: string; choices: ConnectionChoice[]; send: Sender; onClose: () => void; onDone: () => Promise<unknown> }) {
   const fits = choices.filter((c) => c.lands);
   const [picked, setPicked] = useState<string>("");
   const connectionId = fits.some((c) => c.id === picked) ? picked : (fits[0]?.id ?? "");
@@ -445,9 +452,12 @@ function LandDialog({ product, clientName, choices, send, onClose, onDone }: { p
     setBusy(true);
     setError(null);
     const res = await send<{ error?: string }>({ body: { connectionId, purpose, repos: chosen } });
-    setBusy(false);
-    if (!res.ok) return setError(res.line);
-    onDone();
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.line);
+    }
+    // Checking… stands until the connections are read back, and the dialog closes on them.
+    await onDone();
   }
   const items = Object.fromEntries(fits.map((c) => [c.id, choiceLabel(c)]));
   return (

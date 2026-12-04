@@ -42,11 +42,15 @@ export function ReviveHoldCard() {
     setBusy(true);
     setNote(null);
     const res = await send<{ error?: string }>({ body: { act: "release", why } });
+    // Releasing… stands until the hold is read back; a failure lifts it at once.
+    if (res.ok) await refresh();
     setBusy(false);
     setAsking(false);
     setWhy("");
-    if (!res.ok) setNote(res.line);
-    refresh();
+    if (!res.ok) {
+      setNote(res.line);
+      refresh();
+    }
   }
 
   // Drawn only while revives are held; a first read that failed says so where the card goes (AFK-9161).

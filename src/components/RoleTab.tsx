@@ -1275,10 +1275,11 @@ function useKickOffPresses(productId: string, onOpenSession: (id: string) => voi
     if (busy || !sit) return;
     setBusy("start");
     const res = await saying("Could not start the kick-off", sit<{ id: string | null }>());
-    setBusy(null);
+    // Starting… stands on success while the stage opens in the card's place; a refusal lifts it for the line under the card.
     // The stage follows the live product manager, whoever it turns out to
     // be: Start wakes nobody (AFK-521), so there may be none yet.
-    if (res.ok) onOpenSession(SITTING_STAGE);
+    if (!res.ok) setBusy(null);
+    else onOpenSession(SITTING_STAGE);
   }
 
   async function prepare() {

@@ -19,7 +19,7 @@ vi.mock("@/lib/client-data", () => ({
     failure: read.failure,
     missing: false,
     setData: () => {},
-    refresh: () => {},
+    refresh: () => reading(),
   }),
   useDelayed: () => true,
 }));
@@ -31,12 +31,15 @@ vi.mock("./useWrite", () => ({
 }));
 /** Where set, a write waits on it, so a test reads the press while the write is out. */
 let held: Promise<void> | null = null;
+/** The card's read of its own URL: where set, refresh() waits on it. */
+let reading: () => unknown = () => {};
 
 const { ReviveHoldCard } = await import("./ReviveHoldCard");
 
 afterEach(() => {
   cleanup();
   held = null;
+  reading = () => {};
   read.held = false;
   read.failure = null;
 });
@@ -129,4 +132,25 @@ describe("the Revives held card's press while its write is out (AFK-10591)", () 
     await expectAccessible(document.body, "ReviveHoldCard Releasing…");
     await act(async () => answer());
   });
+});
+
+// AFK-11892. Releasing… stands past the write's answer until the hold is read back.
+it("keeps Releasing… until the read after the write lands, then draws nothing once the hold is gone (AFK-11892)", async () => {
+  view.hold = { since: "2026-10-28T09:00:00.000Z", why: "a fixture restore", pending: true, uncarried: [], titles: {} };
+  let land = () => {};
+  reading = () => new Promise<void>((resolve) => (land = resolve));
+  const { container } = render(<ReviveHoldCard />);
+  fireEvent.click(screen.getByRole("button", { name: "Release…" }));
+  await screen.findByRole("dialog");
+  fireEvent.change(screen.getByLabelText("Why"), { target: { value: "The carry is done by hand" } });
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Release" })));
+  // The write has answered; its read is out.
+  expect(screen.getByRole("button", { name: "Releasing…" }).getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("button", { name: "Release…", hidden: true })).toHaveProperty("disabled", true);
+  await act(async () => {
+    view.hold = null;
+    land();
+  });
+  expect(screen.queryByRole("button", { name: "Releasing…" })).toBeNull();
+  expect(container.innerHTML).toBe("");
 });

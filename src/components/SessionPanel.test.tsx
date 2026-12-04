@@ -1309,6 +1309,27 @@ describe("an answer the todo's origin gave (AFK-178)", () => {
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Sending…" })).toBeNull());
     expect(screen.queryByRole("button", { name: /Keep AFK-182/ })).toBeNull();
   });
+
+  // AFK-11892: Sending… gives way to the override afk's answer words, before any transcript event brings it.
+  it("draws the override from afk's answer when Sending… lifts, with no transcript event yet (AFK-11892)", async () => {
+    answered();
+    let answer = () => {};
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).endsWith("/override")) {
+        await new Promise<void>((r) => (answer = r));
+        return { ok: true, status: 200, json: async () => ({ ok: true, answer: "80" }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    overrideTo80();
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Sending…" })).toBeTruthy();
+    await act(async () => answer());
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Sending…" })).toBeNull());
+    expect(screen.getByText(/you overrode it/).textContent).toMatch(/you overrode it → 80/);
+    expect(screen.queryByRole("button", { name: "Override AFK-182's answer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Override" })).toBeNull();
+  });
 });
 
 describe("a person's answers as their bubbles (AFK-1323)", () => {

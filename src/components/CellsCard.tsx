@@ -685,7 +685,7 @@ type AccountSharesView = {
  * it to their pools, but it splits none of the money: its weight is left out
  * of the pool holders' percentages, and taking it to 0 withdraws the grant.
  */
-export function AccountShares({ view, onChanged }: { view: AccountSharesView; onChanged: () => unknown }) {
+export function AccountShares({ view, onChanged }: { view: AccountSharesView; onChanged: () => Promise<unknown> }) {
   const send = useWrite("PUT", "/api/accounts/shares", { kind: "all" });
   // While a share is being written, its account's Share with a client reads Sharing… and locks.
   const [sharing, setSharing] = useState<string | null>(null);
@@ -700,10 +700,11 @@ export function AccountShares({ view, onChanged }: { view: AccountSharesView; on
     try {
       const res = await put(accountId, clientId, 1);
       if (!res.ok) setRefused({ accountId, line: pressFailure("Couldn't share the account", res) });
+      // Sharing… stands until the shares are read back with the client in them.
+      else await onChanged();
     } finally {
       setSharing(null);
     }
-    onChanged();
   }
   return (
     <>

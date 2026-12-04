@@ -88,13 +88,15 @@ export default function AllowListCard({ product, clientHref }: { product: Produc
     setBusy(which);
     setSaid(null);
     const res = await send<{ error?: string }>({ body });
-    setBusy(null);
     if (!res.ok) {
+      setBusy(null);
       setSaid(res.line);
       return false;
     }
+    // The act's word stands until the list it changed is read back.
+    await refresh();
+    setBusy(null);
     if (res.status === 202) setSaid("Another Guardrail approver must approve that in the Inbox.");
-    refresh();
     return true;
   }
 

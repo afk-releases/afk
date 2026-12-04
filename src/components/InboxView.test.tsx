@@ -44,8 +44,10 @@ let search = "";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/inbox",
   useSearchParams: () => new URLSearchParams(search),
-  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: (href: string) => pushed.push(href), back: vi.fn() }),
 }));
+// Where a press sends the reader on, in a recorder the tests own (AFK-11892).
+const pushed: string[] = [];
 
 // As the provider answers: null until the first read, with `failure` once that read failed (AFK-8506).
 let inbox: InboxPayload | null = { items: [] };
@@ -2059,5 +2061,131 @@ describe("a device check's pane and row (AFK-11897, design 1028bc4a)", () => {
     show({ setUp: { state: "not_set_up", at: new Date(PINNED.getTime() - 60_000).toISOString() } });
     expect(await screen.findByText("Not set up: the UX manager didn't finish setting it up. Set it up again, or follow the steps yourself.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Set it up again" })).toBeTruthy();
+  });
+});
+
+// AFK-11892. A press keeps its act's word after afk answers the write, until
+// the Inbox's read after it lands; Start the kick-off keeps Starting… while
+// its stage opens.
+describe("a press's word after afk answers it (AFK-11892)", () => {
+  const YOU = { id: "p-approver", name: "Example Approver", signIn: "approver@acme.test", signOut: null };
+  const ASKER = { id: "p-asker", name: "Example Asker" };
+  let land = () => {};
+  /** Answers every write at once, and holds the Inbox's read after it until `land`. */
+  function answerAtOnceHoldRead() {
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      // The pane's own seen mark is not the press's write.
+      if (init?.method && init.method !== "GET" && !String(url).startsWith("/api/inbox/")) sent.push(`${init.method} ${String(url)}`);
+      return new Response(JSON.stringify({}), { headers: { "content-type": "application/json" } });
+    }));
+    inboxRead = () => new Promise<void>((resolve) => (land = resolve));
+    return sent;
+  }
+  const showHeld = (askedBy: { id: string; name: string }) => {
+    inbox = {
+      items: [
+        {
+          ...item({ key: "held:h1", kind: "held", ref: null, title: "Allow-list addition", subject: "Allow-list addition", count: 1 }),
+          held: {
+            id: "h1",
+            what: "egress_add",
+            group: null,
+            value: "",
+            was: "",
+            scope: "Fixture",
+            askedBy: { kind: "person", ...askedBy },
+            askedByName: askedBy.name,
+            state: { needed: 1, approvals: [], approvers: [{ id: YOU.id, name: YOU.name }, ASKER] },
+            egress: { host: "api.example.com", port: 443, lines: ["Reads the example API"], why: "" },
+          },
+        } as unknown as InboxItem,
+      ],
+    };
+    search = "item=held:h1";
+    render(
+      <YouProvider you={YOU}>
+        <InboxView scope={ALL_SCOPE} />
+      </YouProvider>,
+    );
+  };
+
+  // AFK-11892: Approving… stands after afk answers the approval, until the Inbox is read back.
+  it("keeps Approving… on a held setting's Approve until the Inbox's read after it lands", async () => {
+    const sent = answerAtOnceHoldRead();
+    showHeld(ASKER);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Approve" })));
+    await waitFor(() => expect(sent).toEqual(["POST /api/held-settings/h1"]));
+    await act(async () => {});
+    const press = screen.getByRole("button", { name: "Approving…" });
+    expect(press.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    await act(async () => land());
+    expect(screen.queryByText("Approving…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" }).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  // AFK-11892: Withdrawing… stands after afk answers the withdrawal, until the Inbox is read back.
+  it("keeps Withdrawing… on a held setting's Withdraw until the Inbox's read after it lands", async () => {
+    const sent = answerAtOnceHoldRead();
+    showHeld({ id: YOU.id, name: YOU.name });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Withdraw" })));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Withdrawing…" }).getAttribute("aria-disabled")).toBe("true");
+    await act(async () => land());
+    expect(screen.queryByText("Withdrawing…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  // AFK-11892: Switching on… stands after afk answers the switch, until the Inbox is read back.
+  it("keeps Switching on… on a role-off change's Switch on until the Inbox's read after it lands", async () => {
+    const sent = answerAtOnceHoldRead();
+    inbox = {
+      items: [
+        {
+          ...item({ key: "guardrail:g1", kind: "guardrail", ref: "AFK-7", title: "A held change", subject: "A held change", count: 1 }),
+          guardrail: { id: "g1", productId: "p1", change: "Adds api.example.com:443 to the allow-list" },
+        } as unknown as InboxItem,
+      ],
+    };
+    search = "item=guardrail:g1";
+    render(<InboxView scope={ALL_SCOPE} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Switch on" })));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Switching on…" }).getAttribute("aria-disabled")).toBe("true");
+    await act(async () => land());
+    expect(screen.queryByText("Switching on…")).toBeNull();
+    expect(screen.getByRole("button", { name: "Switch on" })).toBeTruthy();
+  });
+
+  // AFK-11892: Starting… stands after afk starts the kick-off, while its stage opens.
+  it("keeps Starting… on Start the kick-off once afk starts it, and opens its stage", async () => {
+    const sent = answerAtOnceHoldRead();
+    pushed.length = 0;
+    inbox = {
+      items: [
+        item({
+          key: "demo:p1",
+          kind: "demo",
+          ref: null,
+          title: "Fixture's kick-off is ready: 3 slides",
+          from: { lead: "Fixture product manager", trail: null },
+          subject: "Kick-off ready",
+          count: 1,
+          demo: { slides: 3 } as InboxItem["demo"],
+        }),
+      ],
+    };
+    search = "item=demo:p1";
+    render(<InboxView scope={ALL_SCOPE} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Start the kick-off" })));
+    await waitFor(() => expect(pushed).toHaveLength(1));
+    await act(async () => {});
+    expect(sent).toEqual(["POST /api/products/p1/sittings"]);
+    expect(pushed[0]).toContain("/products/p1");
+    expect(screen.getByRole("button", { name: "Starting…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start the kick-off" })).toBeNull();
   });
 });

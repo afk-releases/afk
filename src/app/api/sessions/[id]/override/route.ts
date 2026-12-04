@@ -3,6 +3,7 @@ import { actorFrom } from "@/lib/actor";
 import { answerGate } from "@/lib/owners";
 import { recordAnswer } from "@/lib/approvals";
 import { liveSessions } from "@/lib/live-sessions";
+import { answerText } from "@/lib/grill";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -18,6 +19,9 @@ type Params = { params: Promise<{ id: string }> };
  * Overriding is answering (AFK-1041): only who may answer the session's
  * questions may, its owner or anyone who steers while it is unowned, and
  * it is recorded as their answer.
+ *
+ * It answers the override as the transcript records it, so the row draws
+ * it before the session's stream brings the event (AFK-11892).
  */
 export async function POST(req: Request, { params }: Params) {
   const { id } = await params;
@@ -41,5 +45,5 @@ export async function POST(req: Request, { params }: Params) {
     );
   }
   await recordAnswer(id, actor, gate.owner, body.question, [...labels, ...(otherText ? [otherText] : [])]);
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, answer: answerText(labels, otherText) });
 }

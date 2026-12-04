@@ -40,7 +40,7 @@ function failedBoth(e: ts.BinaryExpression): boolean {
 const EQUALS = new Set([ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken]);
 
 /** A test that holds where the answer is ok (`res.ok`, `ok`). */
-const succeeded = (e: ts.Expression): boolean => (ts.isParenthesizedExpression(e) ? succeeded(e.expression) : /(^|\.)ok$/.test(e.getText()));
+const succeeded = (e: ts.Expression): boolean => (ts.isParenthesizedExpression(e) ? succeeded(e.expression) : (ts.isIdentifier(e) || ts.isPropertyAccessExpression(e)) && /(^|\.)ok$/.test(e.getText()));
 
 /** Whether a call between the write and the clear hands afk's answer on: its arguments name the value the write's answer is bound to. */
 export function drawsAnswer(c: ts.CallExpression, send: ts.CallExpression): boolean {

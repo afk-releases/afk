@@ -646,7 +646,8 @@ describe("the product manager's kick-off when the decks' read fails (AFK-9161)",
 // AFK-11246. A press's refusal reads in its card, beside the control, as
 // `role="alert"`, never the browser's alert(); a press whose result is a read
 // it starts holds its word until that read lands, and Start the kick-off,
-// whose result is the stage it opens, lets its go at afk's answer.
+// whose result is the stage it opens in the card's place, keeps its word
+// there (AFK-11892).
 describe("a press's refusal and the read after it (AFK-11246)", () => {
   const never = (current: unknown) => ({ ...decks, current, past: [], kickOffHeld: false }) as unknown as StagePayload;
   const held = () => ({ ...decks, current: { ...decks.current!, heldAt: at } }) as unknown as StagePayload;
@@ -721,7 +722,8 @@ describe("a press's refusal and the read after it (AFK-11246)", () => {
     expect(await screen.findByRole("button", { name: "Start" })).toBeTruthy();
   });
 
-  it("lets Start the kick-off's Starting… go at afk's answer, opening the stage", async () => {
+  // AFK-11892: the stage takes the card's place, so Starting… stands at afk's answer rather than unlocking the card first.
+  it("keeps Start the kick-off's Starting… at afk's answer, opening the stage in the card's place", async () => {
     stage = never(decks.current);
     let answer = () => {};
     press.held = new Promise((resolve) => (answer = resolve));
@@ -729,8 +731,10 @@ describe("a press's refusal and the read after it (AFK-11246)", () => {
     view("product_manager");
     fireEvent.click(screen.getByRole("button", { name: "Start the kick-off" }));
     expect(await screen.findByRole("button", { name: "Starting…" })).toBeTruthy();
+    expect(press.opened).toEqual([]);
     await act(async () => answer());
-    expect(await screen.findByRole("button", { name: "Start the kick-off" })).toBeTruthy();
     expect(press.opened).toEqual(["sitting"]);
+    expect(screen.getByRole("button", { name: "Starting…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start the kick-off" })).toBeNull();
   });
 });

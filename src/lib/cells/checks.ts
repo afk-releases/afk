@@ -998,34 +998,46 @@ export function setupTook(result: Pick<CheckResult, "setupMs" | "keep">): string
   return `[afk] ${ran}${how}`;
 }
 
-export function cellOutcome(
-  result: Pick<CheckResult, "setup" | "check" | "error" | "setupMs" | "keep">,
-  args: Pick<CheckArgs, "memoryBytes" | "setupMemoryBytes" | "timeoutMs" | "setup">,
-): { state: CellOutcomeState; output: string; code: number | null; setupFailed: boolean; killed?: string } {
+type CellOutcome = { state: CellOutcomeState; output: string; code: number | null; setupFailed: boolean; killed?: string };
+type OutcomeArgs = Pick<CheckArgs, "memoryBytes" | "setupMemoryBytes" | "timeoutMs" | "setup">;
+
+export function cellOutcome(result: Pick<CheckResult, "setup" | "check" | "error" | "setupMs" | "keep">, args: OutcomeArgs): CellOutcome {
   const parts: string[] = [];
   if (result.setup) parts.push(`[afk] setup:\n${result.setup.output}${killedNote(result.setup, args.setupMemoryBytes, result.error)}`);
   const took = setupTook(result);
   if (took) parts.push(took);
-  if (result.setup && stateOf(result.setup) !== "passed") {
-    const state = stateOf(result.setup);
-    if (state === "timed_out") parts.push(deadlineLine(args, true));
-    if (result.error) parts.push(`[afk] ${result.error}`);
-    const killed = killedAtLimit(result.setup, args.setupMemoryBytes, result.error);
-    return { state, output: parts.join("\n"), code: result.setup.code, setupFailed: true, ...(killed ? { killed } : {}) };
-  }
-  if (!result.check) {
-    parts.push(`[afk] ${result.error ?? "the check's pod ended before the check ran"}`);
-    // Only the pod's own deadline times it out: a pull's gRPC DeadlineExceeded is its registry's (AFK-6315).
-    const late = !!result.error?.includes("pod passed its deadline");
-    if (late) parts.push(deadlineLine(args));
-    return { state: late ? "timed_out" : "error", output: parts.join("\n"), code: null, setupFailed: false };
-  }
+  if (result.setup && stateOf(result.setup) !== "passed") return setupEnded(result.setup, result.error, args, parts);
+  if (!result.check) return endedBeforeCheck(result.error, args, parts);
+  return checkEnded(result.check, result, args, parts);
+}
+
+/** A setup that didn't pass, as the check's failure, with its words after `parts`. */
+function setupEnded(setup: CheckStep, error: string | null, args: OutcomeArgs, parts: string[]): CellOutcome {
+  const state = stateOf(setup);
+  if (state === "timed_out") parts.push(deadlineLine(args, true));
+  if (error) parts.push(`[afk] ${error}`);
+  const killed = killedAtLimit(setup, args.setupMemoryBytes, error);
+  return { state, output: parts.join("\n"), code: setup.code, setupFailed: true, ...(killed ? { killed } : {}) };
+}
+
+/** A pod that ended before its check ran. */
+function endedBeforeCheck(error: string | null, args: OutcomeArgs, parts: string[]): CellOutcome {
+  parts.push(`[afk] ${error ?? "the check's pod ended before the check ran"}`);
+  // Only the pod's own deadline times it out: a pull's gRPC DeadlineExceeded is its registry's (AFK-6315).
+  const late = !!error?.includes("pod passed its deadline");
+  if (late) parts.push(deadlineLine(args));
+  return { state: late ? "timed_out" : "error", output: parts.join("\n"), code: null, setupFailed: false };
+}
+
+/** The check's own step, ended at its own `timeout:`, its pod's deadline, or by itself. */
+function checkEnded(check: CheckStep, result: Pick<CheckResult, "setup" | "error">, args: OutcomeArgs, parts: string[]): CellOutcome {
+  const error = result.error;
   // Its own `timeout:` ended it (AFK-12211): its command's last line already says so.
-  const own = ownTimedOut(result.check, args.timeoutMs);
-  const state = own ? "timed_out" : stateOf(result.check);
-  parts.push(`${result.setup ? "[afk] check:\n" : ""}${result.check.output}${killedNote(result.check, args.memoryBytes, result.error)}`);
+  const own = ownTimedOut(check, args.timeoutMs);
+  const state = own ? "timed_out" : stateOf(check);
+  parts.push(`${result.setup ? "[afk] check:\n" : ""}${check.output}${killedNote(check, args.memoryBytes, error)}`);
   if (state === "timed_out" && !own) parts.push(deadlineLine(args));
-  if (result.error && state !== "passed") parts.push(`[afk] ${result.error}`);
-  const killed = killedAtLimit(result.check, args.memoryBytes, result.error);
-  return { state, output: parts.join("\n"), code: result.check.code, setupFailed: false, ...(killed ? { killed } : {}) };
+  if (error && state !== "passed") parts.push(`[afk] ${error}`);
+  const killed = killedAtLimit(check, args.memoryBytes, error);
+  return { state, output: parts.join("\n"), code: check.code, setupFailed: false, ...(killed ? { killed } : {}) };
 }

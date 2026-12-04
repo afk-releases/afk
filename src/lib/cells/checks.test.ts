@@ -72,12 +72,9 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
 
   it("ends a command past its own timeout timed out, naming that bound once", () => {
     const r = runLone("echo started; sleep 30");
-    expect(r.code).toBe(124);
-    expect(r.ms).toBeLessThan(10_000);
+    expect({ code: r.code, inGrace: r.ms < 10_000 }).toEqual({ code: 124, inGrace: true });
     const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
-    expect(o.state).toBe("timed_out");
-    expect(o.output).toBe("started\n[afk] timed out after 1s, its own timeout:");
-    expect(o.output).not.toContain("deadline");
+    expect(o).toMatchObject({ state: "timed_out", output: "started\n[afk] timed out after 1s, its own timeout:" });
   }, 20_000);
 
   it("leaves a command that exits 124 by itself under its bound failed", () => {
@@ -90,10 +87,8 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
     const r = runLone("trap '' TERM; sleep 30");
     expect(r.code).toBe(124);
     const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
-    expect(o.state).toBe("timed_out");
-    expect(o.output).toContain("[afk] timed out after 1s, its own timeout:");
-    expect(o.killed).toBeUndefined();
-    expect(o.output).not.toContain("memory");
+    expect(o).toMatchObject({ state: "timed_out", output: expect.stringContaining("[afk] timed out after 1s, its own timeout:") });
+    expect({ killed: o.killed, memory: o.output.includes("memory") }).toEqual({ killed: undefined, memory: false });
   }, 30_000);
 
   it("ends a command past its bound timed out under busybox's timeout, which TERMs the program in its own process", () => {
@@ -103,11 +98,9 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
     writeFileSync(path.join(bin, "timeout"), '#!/bin/sh\nif [ "$1" = -k ]; then k=$2; shift 2; fi\ns=$1; shift\nme=$$\n( sleep "$s"; kill -TERM "$me"; sleep "$k"; kill -KILL "$me" ) </dev/null >/dev/null 2>&1 &\nexec "$@"\n', { mode: 0o755 });
     // `exec`, so no orphaned sleep holds the test's pipe: busybox TERMs the program alone, and the pod's end takes its children.
     const r = runLone("echo started; exec sleep 30", { PATH: `${bin}:${process.env.PATH}` });
-    expect(r.code).toBe(124);
-    expect(r.ms).toBeLessThan(10_000);
+    expect({ code: r.code, inGrace: r.ms < 10_000 }).toEqual({ code: 124, inGrace: true });
     const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
-    expect(o.state).toBe("timed_out");
-    expect(o.output.startsWith("started\n")).toBe(true);
+    expect(o).toMatchObject({ state: "timed_out", output: expect.stringMatching(/^started\n/) });
     expect(o.output.split("\n")).toContain("[afk] timed out after 1s, its own timeout:");
   }, 20_000);
 
@@ -125,17 +118,20 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
   });
 
   it("keeps the command of a pod's checks, a carried check and a record run as it is", () => {
-    expect(cellRunOf("pnpm test", { pod: "quick", timeoutMs: 1000 }, { carried: false, record: false })).toBe("pnpm test");
-    expect(cellRunOf("pnpm test", lone, { carried: true, record: false })).toBe("pnpm test");
-    expect(cellRunOf("pnpm test", lone, { carried: false, record: true })).toBe("pnpm test");
+    const kept = [
+      cellRunOf("pnpm test", { pod: "quick", timeoutMs: 1000 }, { carried: false, record: false }),
+      cellRunOf("pnpm test", lone, { carried: true, record: false }),
+      cellRunOf("pnpm test", lone, { carried: false, record: true }),
+    ];
+    expect(kept).toEqual(["pnpm test", "pnpm test", "pnpm test"]);
     expect(cellRunOf("pnpm test", lone, { carried: false, record: false })).not.toBe("pnpm test");
   });
 
   it("names its pod's deadline where that ended it, in setup or in the check", () => {
     const withSetup = { ...args, setup: "pnpm install" };
-    expect(podDeadlineS(args)).toBe(720);
-    expect(podDeadlineS(withSetup)).toBe(840);
-    expect(cellOutcome({ setup: null, check: { code: null, reason: "DeadlineExceeded", output: "slow" }, error: null }, args).output).toBe(
+    expect([podDeadlineS(args), podDeadlineS(withSetup)]).toEqual([720, 840]);
+    const inCheck = cellOutcome({ setup: null, check: { code: null, reason: "DeadlineExceeded", output: "slow" }, error: null }, args).output;
+    expect(inCheck).toBe(
       "slow\n[afk] timed out at its pod's deadline, 720s after it started: the check's 120s timeout and 600s for its pulls",
     );
     expect(cellOutcome({ setup: { code: null, reason: "DeadlineExceeded", output: "installing" }, check: null, error: null }, withSetup)).toMatchObject({

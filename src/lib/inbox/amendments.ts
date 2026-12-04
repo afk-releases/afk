@@ -133,7 +133,8 @@ async function decisionView(decision: AmendmentDecision): Promise<AmendmentDecis
 
 /** One amendment's own detail, as its pane draws it alone. */
 async function memberDetail(a: PolicyAmendment): Promise<AmendmentDetail> {
-  const detail = (await amendmentDetails([a], await todosByIds([a.trustTodoId]), { relationships: true })).get(a.id)!;
+  const trusts = await todosByIds([a.trustTodoId]);
+  const detail = { ...(await amendmentDetails([a], trusts, { relationships: true })).get(a.id)!, ...trustOf(trusts.get(a.trustTodoId)) };
   // A notice's record and whether its Undo stands (AFK-7227), read against the standard as it is now.
   const notice = await noticeDetail(a);
   if (notice) detail.notice = notice;
@@ -215,7 +216,6 @@ async function amendmentDetails(
   return new Map(amendments.map((a) => [a.id, {
     ...(related.has(a.id) ? { relationships: related.get(a.id)! } : {}),
     ...(consulted.get(a.id)?.asks.length ? { consulted: consulted.get(a.id)!.asks } : {}),
-    ...(opts.relationships ? trustOf(trusts.get(a.trustTodoId)) : {}),
     id: a.id,
     oldString: a.oldString,
     newString: a.newString,
@@ -337,15 +337,23 @@ export const amendmentReader: InboxReader = {
         title: trust?.title ?? amendmentSubject(a, product.managed),
         product: { id: product.id, name: product.name },
         client: null,
-        from: set.length > 1 ? setFrom(product.name, set) : roleFrom(product.name, a.document),
-        subject: setSubject(set, product.managed),
         snippet: trust?.title ?? "",
-        count: set.length,
-        settled: set.length > 1 ? setSettled(set, product.managed !== false) : amendmentSettled(a.outcome, a.answeredAt, a.answeredBy, signedDocTitle(a.document, product.managed !== false) ?? undefined),
+        ...settledWords(set, product),
       };
     },
   },
 };
+
+/** A settled row's From, subject, count and line: an amendment's own, or its set's (AFK-13045). */
+function settledWords(set: PolicyAmendment[], product: { name: string; managed?: boolean }): Pick<InboxItem, "from" | "subject" | "count" | "settled"> {
+  const a = set[0];
+  const managed = product.managed !== false;
+  if (set.length === 1) {
+    const settled = amendmentSettled(a.outcome, a.answeredAt, a.answeredBy, signedDocTitle(a.document, managed) ?? undefined);
+    return { from: roleFrom(product.name, a.document), subject: amendmentSubject(a, product.managed), count: 1, settled };
+  }
+  return { from: setFrom(product.name, set), subject: setSubject(set, product.managed), count: set.length, settled: setSettled(set, managed) };
+}
 
 /**
  * How a set was settled (AFK-13045): as one amendment's line, but a refusal

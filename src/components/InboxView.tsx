@@ -1870,7 +1870,9 @@ export function AmendmentRead({
  * in an arrow; or, where none is named, that Accept is the decision.
  */
 function DecisionLead({ decision, settled }: { decision: AmendmentDecisionView | null | undefined; settled: boolean }) {
-  if (decision === undefined || (settled && !decision)) return null;
+  // Not read, or a settled one that named none: nothing to lead with.
+  if (decision === undefined) return null;
+  if (settled && !decision) return null;
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3">
       <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">The decision</h3>

@@ -62,10 +62,28 @@ export const SET_NAMES = {
     .describe(SET_DECISION_WORDS),
 };
 
+/** A `draft_amendment` call as `namesOnly` reads it: its text, if any, beside the set and decision it names. */
+type DraftCall = SetNames & { trust: string; old_string?: string; new_string?: string; replace_all?: boolean; content?: string; rewrite?: string; relationships?: unknown };
+
 /** Whether a `draft_amendment` call names only a set or a decision, and no text (AFK-13045). */
-export function namesOnly(args: SetNames & { old_string?: string; new_string?: string; replace_all?: boolean; content?: string; rewrite?: string }): boolean {
-  const text = args.old_string !== undefined || args.new_string !== undefined || args.replace_all !== undefined || args.content !== undefined || args.rewrite !== undefined;
+export function namesOnly(args: DraftCall): boolean {
+  const text = [args.old_string, args.new_string, args.replace_all, args.content, args.rewrite, args.relationships].some((v) => v !== undefined);
   return !text && (args.with !== undefined || args.decision !== undefined);
+}
+
+/**
+ * `draft_amendment`'s run, with a call that names only a set or a decision
+ * taken first (AFK-13045): that names them again on the waiting amendment,
+ * its text left as it is, and `run` takes every other call.
+ */
+export function renamingFirst<A extends DraftCall>(productId: string, run: (args: A) => Promise<string>): (args: A) => Promise<string> {
+  return async (args) => {
+    if (!namesOnly(args)) return await run(args);
+    const trust = await getTodo(args.trust);
+    if (!trust || trust.productId !== productId) throw new Error(`no todo ${args.trust} on this product`);
+    const marked = await renameSet(productId, trust, args);
+    return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision });
+  };
 }
 
 /**
@@ -308,14 +326,10 @@ export function signedDocAmendmentTools(
         ...relationships,
         ...SET_NAMES,
       },
-      async (raw) => {
+      // Only the set or the decision named again, its text as it is (AFK-13045), is taken first.
+      renamingFirst(productId, async (raw) => {
         const trust = await getTodo(raw.trust);
         if (!trust || trust.productId !== productId) throw new Error(`no todo ${raw.trust} on this product`);
-        // Only the set or the decision named again, its text as it is (AFK-13045).
-        if (namesOnly({ ...raw, rewrite: rewriteOf(raw) }) && !(raw as { relationships?: unknown[] }).relationships) {
-          const marked = await renameSet(productId, trust, raw);
-          return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision });
-        }
         if (rewriteOf(raw) !== undefined) {
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a rewrite records no relationships");
           const text = rewriteOnly({ ...raw, rewrite: rewriteOf(raw) });
@@ -347,7 +361,7 @@ export function signedDocAmendmentTools(
           ...(consulted ? { consultation: consulted.id } : {}),
           ...voiceOf([{ text: args.new_string, before: args.old_string }], "amendment"),
         });
-      },
+      }),
     ),
   ];
 }

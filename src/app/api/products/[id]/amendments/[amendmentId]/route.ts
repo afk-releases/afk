@@ -22,6 +22,8 @@ import type { PolicyAmendment } from "@/lib/domain/policy-amendments";
 import type { Product } from "@/lib/domain/products";
 import type { Actor } from "@/lib/domain/jobs";
 import type { GateState } from "@/lib/approvals";
+import type { Gate } from "@/lib/approvals-types";
+import type { Todo } from "@/lib/domain/todos";
 import { writesAgreement } from "@/lib/domain/amendments";
 
 export const dynamic = "force-dynamic";
@@ -109,9 +111,10 @@ export async function POST(req: Request, { params }: Params) {
   }
   const actor = await actorFrom(req);
   const product = await getProduct(id);
-  const voted = await voteOnSet(set, product, actor, outcome, note);
+  const answer = { outcome, note, actor };
+  const voted = await voteOnSet(setGates(set, product, await todosByIds(set.map((a) => a.trustTodoId))), answer);
   if (voted) return voted;
-  const all = await settleSet(set, amendmentId, outcome, note, actor);
+  const all = await settleSet(set, amendmentId, answer);
   const settled = all?.find((a) => a.id === amendmentId) ?? null;
   if (!all || !settled) return NextResponse.json({ error: "that amendment is no longer waiting for an answer" }, { status: 409 });
   // An accepted Working agreement switches its roles (AFK-2654), and the architect switched on draws the product.
@@ -138,19 +141,26 @@ function shownIds(raw: unknown, amendmentId: string): string[] {
   return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [amendmentId];
 }
 
+/** A person's answer to an amendment or a set: what they answered, their line, and who they are. */
+type Answer = { outcome: AmendmentAnswer; note: string | null; actor: Actor | null };
+
+/** Each member's Policy approvers gate (AFK-1041), its Audit line naming the set's other members (AFK-13045). */
+function setGates(set: PolicyAmendment[], product: Product | null, trusts: Map<string, Todo>): Gate[] {
+  return set.map((a) => {
+    const others = set.filter((b) => b !== a).map((b) => trusts.get(b.trustTodoId)?.ref ?? "");
+    return amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, product?.managed !== false, others);
+  });
+}
+
 /**
- * The person's vote on every member's Policy approvers gate (AFK-1041,
- * AFK-13045), each naming the others in Audit's line: a 403 where they may
+ * The person's vote on every member's gate (AFK-13045): a 403 where they may
  * not vote, which comes at the first gate since one group answers them all,
  * a 202 where an Accept leaves any short of its approvals, or null where the
  * set may be settled.
  */
-async function voteOnSet(set: PolicyAmendment[], product: Product | null, actor: Actor | null, outcome: AmendmentAnswer, note: string | null): Promise<Response | null> {
-  const trusts = await todosByIds(set.map((a) => a.trustTodoId));
+async function voteOnSet(gates: Gate[], { outcome, note, actor }: Answer): Promise<Response | null> {
   let waiting: GateState | null = null;
-  for (const a of set) {
-    const others = set.filter((b) => b !== a).map((b) => trusts.get(b.trustTodoId)?.ref ?? "");
-    const gate = amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, product?.managed !== false, others);
+  for (const gate of gates) {
     const verdict = await voteOnGate(gate, actor, outcome === "accepted" ? "approve" : "decline", { kind: "acceptance", note });
     if (verdict.kind === "refused") return NextResponse.json({ error: verdict.reason, ...(verdict.people ? { people: verdict.people } : {}) }, { status: 403 });
     if (verdict.kind === "waiting") waiting = verdict.state;
@@ -159,7 +169,7 @@ async function voteOnSet(set: PolicyAmendment[], product: Product | null, actor:
 }
 
 /** The answer settled on the set (AFK-13045), one amendment as `settlePendingAmendment` settles it; null where any no longer waits. */
-async function settleSet(set: PolicyAmendment[], amendmentId: string, outcome: AmendmentAnswer, note: string | null, actor: Actor | null): Promise<PolicyAmendment[] | null> {
+async function settleSet(set: PolicyAmendment[], amendmentId: string, { outcome, note, actor }: Answer): Promise<PolicyAmendment[] | null> {
   if (set.length > 1) return await settlePendingSet(set, outcome, note, actor);
   const one = await settlePendingAmendment(amendmentId, outcome, note, actor);
   return one ? [one] : null;

@@ -10,8 +10,8 @@ import { sentBackView } from "../ask-send-back";
 import { addNeedOnOpenAsk, asksFiledSince, getProduct, getTodo, listOpenHolds, listOpenHoldsIn, listProductsForClient, setAskCheck, setAskSteps, setAskWorking, setClickOp, raiseAsk } from "../store/bound/products";
 import { fileHold } from "../store/bound/todo-writes";
 import { applyAmendment, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit, type SetNamed } from "../amendments";
-import { namedSet, renameSet } from "../amendment-sets";
-import { editOnly, FIRST_DRAFT_CONTENT, firstDraftOnly, namesOnly, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema, SET_NAMES } from "./signed-amendments";
+import { namedSet, type AmendmentShape } from "../amendment-sets";
+import { editOnly, FIRST_DRAFT_CONTENT, firstDraftOnly, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema, renamingFirst, SET_NAMES } from "./signed-amendments";
 import { requireRewordOn, type RewordChange } from "../trust-titles";
 import { trustTitleDescription, trustTitleNote } from "../trust-title-rule";
 import { CREDENTIAL_JOBS } from "../domain/credentials";
@@ -92,6 +92,16 @@ const AMENDMENT = {
   new_string: z.string().describe("What replaces it, word for word as the policy will read"),
   replace_all: z.boolean().optional().describe("Replace every occurrence of old_string (default false)"),
 };
+
+/** What `file_trust` files (AFK-13045): a rewrite where it carries the whole text, else an edit. */
+function filingShape(text: string | null): AmendmentShape {
+  return text !== null ? "rewrite" : "edit";
+}
+
+/** What `draft_amendment` redraws past a rewrite (AFK-13045): a first draft where it carries content, else an edit. */
+function redraftShape(args: { content?: string }): AmendmentShape {
+  return args.content !== undefined ? "first" : "edit";
+}
 
 /** What the Reword judge reads of a filed change (AFK-11188): its edit, or else the rewrite's whole text. */
 function changeOf(edit: AmendmentEdit | null, text: string | null): RewordChange {
@@ -1252,7 +1262,7 @@ export function opsManagerTools(
           const applies = await applyAmendment(productId, edit);
           if ("error" in applies) throw new Error(applies.error);
         }
-        const set = await namedSet({ productId, trust: null, names: raw, document: "ops_manager", shape: text !== null ? "rewrite" : "edit" });
+        const set = await namedSet({ productId, trust: null, names: raw, document: "ops_manager", shape: filingShape(text) });
         await requireRewordOn({ productId, sessionId, title: raw.title, document: "ops_manager", change: changeOf(edit, text), unchanged: NOTHING_FILED });
         const { hold, work } = await fileHold({
           productId,
@@ -1284,14 +1294,10 @@ export function opsManagerTools(
         rewrite: rewriteSchema("Ops policy"),
         ...SET_NAMES,
       },
-      async (args) => {
+      // Only the set or the decision named again, its text as it is (AFK-13045), is taken first.
+      renamingFirst(productId, async (args) => {
         const trust = await getTodo(args.trust);
         if (!trust || trust.productId !== productId) throw new Error(`no todo ${args.trust} on this product`);
-        // Only the set or the decision named again, its text as it is (AFK-13045).
-        if (namesOnly(args)) {
-          const marked = await renameSet(productId, trust, args);
-          return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision });
-        }
         if (args.rewrite !== undefined) {
           const text = rewriteOnly(args);
           const set = await namedSet({ productId, trust, names: args, document: "ops_manager", shape: "rewrite" });
@@ -1299,12 +1305,12 @@ export function opsManagerTools(
           const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text, "ops_manager", set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, rewrites: drafted.rewrites, ...voiceOf([{ text: args.rewrite }], "amendment") });
         }
-        const set = await namedSet({ productId, trust, names: args, document: "ops_manager", shape: args.content !== undefined ? "first" : "edit" });
+        const set = await namedSet({ productId, trust, names: args, document: "ops_manager", shape: redraftShape(args) });
         const drafted = args.content !== undefined
           ? await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(args), "ops_manager", set)
           : await redraftEdit(productId, sessionId, trust, amendmentEdit(editOnly(args)), set);
         return JSON.stringify({ trust: trust.ref, amendment: drafted.id, ...voiceOf([{ text: args.content ?? args.new_string, before: args.content === undefined ? args.old_string : undefined }], "amendment") });
-      },
+      }),
     ),
     defTool(
       "read_asks",

@@ -603,10 +603,9 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
    */
   async function acceptAmendmentSet(
     ids: readonly string[],
-    note: string | null,
     edit: (policy: PolicyForAccept | null, amendment: PolicyAmendment) => PolicyEdit,
-    /** Who answered, and whether each other edit waiting on a document still applies once the set is written, by the document (AFK-10265). */
-    { by, stale }: { by: Actor | null; stale: (document: AmendedDocument) => StaleEditCheck | null },
+    /** The person's line, who answered, and whether each other edit waiting on a document still applies once the set is written, by the document (AFK-10265). */
+    { note, by, stale }: { note: string | null; by: Actor | null; stale: (document: AmendedDocument) => StaleEditCheck | null },
     /** Each member's note where one was refused: the refused member's own reason, and the others' words naming it. */
     refusedNote: (member: PolicyAmendment, refused: PolicyAmendment, why: string) => string,
   ): Promise<PolicyAmendment[] | null> {

@@ -1,8 +1,6 @@
 import { amendmentIdsFor, getAmendment, listPendingAmendments, markAmendmentSet, pendingAmendmentFor } from "./store/bound/amendments";
-import { getDeferredQuestion } from "./store/bound/deferred-questions";
-import { getDoc } from "./store/bound/docs";
-import { getProduct, getTodo, todosByIds } from "./store/bound/products";
-import { getSession } from "./store/bound/sessions";
+import { getTodo, todosByIds } from "./store/bound/products";
+import { decisionRefusal } from "./amendment-decisions";
 import { documentName } from "./amendments";
 import { amendmentSets, type AmendmentDecision, type PolicyAmendment } from "./domain/policy-amendments";
 import { type AmendedDocument } from "./domain/amendments";
@@ -36,55 +34,13 @@ export function decisionOf(raw: SetNames["decision"]): AmendmentDecision | null 
   throw new Error("decision names a plan, by its document id, or an answer, by the id of the stored question");
 }
 
-/**
- * Why a decision can't be carried by an amendment on this product, or null:
- * a plan is a document marked as a plan, drawn on this product or another of
- * its client; an answer is a stored question of this product or another of
- * its client that a person answered.
- */
-export async function decisionRefusal(productId: string, decision: AmendmentDecision): Promise<string | null> {
-  return decision.kind === "plan" ? await planRefusal(productId, decision.id) : await answerRefusal(productId, decision.id);
-}
-
-async function planRefusal(productId: string, id: string): Promise<string | null> {
-  const doc = await getDoc(id).catch(() => null);
-  if (!doc?.plan) return `${id} is no plan: name a plan by its document id, as read_todo lists a filer's plans`;
-  const drawnOn = doc.productId ?? (doc.sessionId ? await sessionProduct(doc.sessionId) : null);
-  return (await sameClient(productId, drawnOn)) ? null : `the plan ${id} was drawn on a product outside this one's client`;
-}
-
-async function answerRefusal(productId: string, id: string): Promise<string | null> {
-  const question = await getDeferredQuestion(id).catch(() => null);
-  if (!question) return `${id} is no stored question: name an answer by the whole id of the stored question`;
-  if (!question.answeredBy) {
-    return question.answeredAt ? `the question ${id} was answered by no person, so it carries no decision` : `the question ${id} is not answered yet`;
-  }
-  return (await sameClient(productId, question.productId)) ? null : `the question ${id} was asked on a product outside this one's client`;
-}
-
-/** Whether another product is this one, or another of its client. */
-async function sameClient(productId: string, other: string | null): Promise<boolean> {
-  if (!other) return false;
-  if (other === productId) return true;
-  const [mine, theirs] = await Promise.all([getProduct(productId), getProduct(other)]);
-  return !!mine && theirs?.clientId === mine.clientId;
-}
-
-/** The product a session works on: its own, or its todo's; null for a client session's. */
-async function sessionProduct(sessionId: string): Promise<string | null> {
-  const session = await getSession(sessionId);
-  if (session?.altitude === "product") return session.attachId;
-  if (session?.altitude === "todo") return (await getTodo(session.attachId))?.productId ?? null;
-  return null;
-}
-
 /** `with`'s refs as trust todo ids, each an open trust todo of this product holding a waiting amendment, never `self`. */
 export async function withTrusts(productId: string, refs: readonly string[], self: string | null): Promise<string[]> {
   const waiting = new Set((await listPendingAmendments(productId)).map((a) => a.trustTodoId));
   const ids: string[] = [];
   for (const ref of refs) {
     const todo = await getTodo(ref.trim());
-    const refusal = withRefusal(ref, todo, productId, self, waiting);
+    const refusal = withRefusal(ref, todo, { productId, self, waiting });
     if (refusal) throw new Error(`with names ${refusal}`);
     if (!ids.includes(todo!.id)) ids.push(todo!.id);
   }
@@ -92,7 +48,7 @@ export async function withTrusts(productId: string, refs: readonly string[], sel
 }
 
 /** Why `with` can't name this todo, after "with names ", or null. */
-function withRefusal(ref: string, todo: Todo | null, productId: string, self: string | null, waiting: Set<string>): string | null {
+function withRefusal(ref: string, todo: Todo | null, { productId, self, waiting }: { productId: string; self: string | null; waiting: Set<string> }): string | null {
   if (!todo || todo.productId !== productId) return `${ref}, which is no todo on this product`;
   if (todo.hold !== "trust") return `${todo.ref}, which is no trust todo`;
   if (todo.state !== "open") return `${todo.ref}, which is closed`;

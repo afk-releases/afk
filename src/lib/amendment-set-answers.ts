@@ -40,9 +40,8 @@ export async function settlePendingSet(set: readonly PolicyAmendment[], outcome:
   const trusts = await todosByIds(set.map((a) => a.trustTodoId));
   return await acceptAmendmentSet(
     set.map((a) => a.id),
-    note,
     (policy, pending) => writeOf(policy, pending, pending.document, managed, checks.get(pending.document)!),
-    { by, stale: (document) => stales.get(document) ?? null },
+    { note, by, stale: (document) => stales.get(document) ?? null },
     (member, refused, why) => (member.id === refused.id ? why : `${SET_REFUSED} ${trusts.get(refused.trustTodoId)?.ref ?? "another member"} could not be, as ${why}`),
   );
 }

@@ -1,7 +1,7 @@
 import { COMMAND_RULES } from "./walls";
 import { describe, expect, it } from "vitest";
 import { ROLE_COPY } from "./role-copy";
-import { goAheadClause } from "./preambles";
+import { clickOpPreamble, goAheadClause } from "./preambles";
 import { passedOnNote } from "./go-ahead-check";
 import {
   planVerifyPreamble,
@@ -2170,5 +2170,15 @@ describe("the workspace, as a cell gives it", () => {
       expect(verify).toContain("afk clears only that directory. You ");
       expect(verify).not.toContain(MISE);
     }
+  });
+});
+
+/* AFK-12824: await_sign_in opens the sign-in page itself, so the driver's brief no longer asks it to open the page first. */
+describe("clickOpPreamble", () => {
+  it("has the driver call await_sign_in, which opens the sign-in page, and navigate only where it says the browser isn't open", () => {
+    const brief = clickOpPreamble({ ref: "AFK-1", platform: "Stand-in", signIn: "https://fixture.example.test/sign-in", screen: true });
+    expect(brief).not.toContain("First open");
+    expect(brief).toContain("Call `await_sign_in` to sign in: afk opens https://fixture.example.test/sign-in in your browser");
+    expect(brief).toContain("Where it answers that your browser isn't open yet, open the page it names with browser_navigate and call it again.");
   });
 });

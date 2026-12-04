@@ -68,6 +68,8 @@ class Browser {
   /** Each mask afk laid over the password fields, and took off, around a still. */
   masks: ("on" | "off")[] = [];
   gone = false;
+  /** Each page afk opened. */
+  opened: string[] = [];
   cdp(): PageCdp | null {
     if (this.gone) return null;
     const listeners: { method: string; fn: (p: Record<string, unknown>) => void }[] = [];
@@ -114,6 +116,7 @@ class Browser {
           return {} as T;
         }
         if (method === "Page.navigate") {
+          this.opened.push(String(params.url));
           this.url = String(params.url);
           return {} as T;
         }
@@ -390,6 +393,75 @@ describe("await_sign_in (AFK-10220)", () => {
     await awaitSignIn(session, { world: w });
     expect(JSON.parse(await awaitSignIn(session, { world: w }))).toMatchObject({ signedInAs: "fixture-admin" });
     expect((await getClickOpRun(run.id))!.presses.map((p) => p.kind)).toEqual(["signed_in", "signed_in"]);
+  });
+});
+
+describe("await_sign_in opens the sign-in page itself (AFK-12824)", () => {
+  const SIGN_IN = `${ORIGIN}/stand-in/sign-in`;
+  const NO_BROWSER = `Your browser isn't open yet, so afk can't open Stand-in's sign-in page for you. Call browser_navigate with the url ${SIGN_IN} now, then call await_sign_in again.`;
+
+  it("opens the platform's sign-in page before the run reads signing in, for a driver whose first call is await_sign_in", async () => {
+    const { browser, w, run, session } = await started();
+    browser.account = "fixture-admin";
+    const seen: { url: string; state?: string }[] = [];
+    const said = await awaitSignIn(session, { world: { ...w, withhold: async (id, on) => (seen.push({ url: browser.url, state: (await getClickOpRun(run.id))!.state }), await w.withhold(id, on)) } });
+    expect(JSON.parse(said)).toMatchObject({ signedInAs: "fixture-admin" });
+    expect(seen[0]).toEqual({ url: SIGN_IN, state: "starting" });
+    expect(browser.opened).toEqual([SIGN_IN, `${ORIGIN}/stand-in/account`]);
+  });
+
+  it("leaves a page already on the sign-in host where it is", async () => {
+    const { browser, w, session } = await started();
+    browser.url = `${ORIGIN}/stand-in/sign-in?next=settings`;
+    browser.account = "fixture-admin";
+    await awaitSignIn(session, { world: w });
+    expect(browser.opened).toEqual([`${ORIGIN}/stand-in/account`]);
+  });
+
+  it("never navigates a sign-in check mid-act", async () => {
+    const { browser, w, session } = await started();
+    browser.account = "fixture-admin";
+    await awaitSignIn(session, { world: w });
+    browser.url = `${ORIGIN}/stand-in/settings`;
+    browser.opened = [];
+    expect(JSON.parse(await awaitSignIn(session, { world: w }))).toMatchObject({ signedInAs: "fixture-admin" });
+    expect(browser.opened).toEqual([`${ORIGIN}/stand-in/account`]);
+  });
+
+  it("tells a driver with no browser up to open the page and call again, marking nothing, and goes on once it has", async () => {
+    const { browser, w, asked, run, session } = await started();
+    browser.gone = true;
+    expect(await awaitSignIn(session, { world: w })).toBe(NO_BROWSER);
+    expect(await getClickOpRun(run.id)).toMatchObject({ state: "starting", signInUntil: null });
+    expect(asked.withheld).toEqual([]);
+    // The driver's own navigate starts its browser on the sign-in page.
+    browser.gone = false;
+    browser.url = SIGN_IN;
+    browser.account = "fixture-admin";
+    expect(JSON.parse(await awaitSignIn(session, { world: w }))).toMatchObject({ signedInAs: "fixture-admin" });
+    expect(browser.opened).toEqual([`${ORIGIN}/stand-in/account`]);
+  });
+
+  it("ends the run refused, naming the platform, on a second call with still no browser", async () => {
+    const { browser, w, asked, run, session } = await started();
+    browser.gone = true;
+    await awaitSignIn(session, { world: w });
+    expect(await awaitSignIn(session, { world: w })).toBe("afk couldn't open Stand-in's sign-in page, so it stopped this run. Stop now.");
+    expect(await getClickOpRun(run.id)).toMatchObject({ state: "refused", why: "afk couldn't open Stand-in's sign-in page in the driver's browser, so it stopped before you signed in", signInUntil: null });
+    expect(asked.byAfk).toEqual([{ session, mark: DRIVER_AFK_END }]);
+    expect(asked.withheld).toEqual([]);
+  });
+
+  it("ends the run refused at once where the browser can't open the sign-in page", async () => {
+    const { browser, w, asked, run, session } = await started();
+    // The browser answers the navigate with Chrome's own failure, as for a host it can't resolve.
+    const cdp = async (): Promise<PageCdp | null> => {
+      const page = browser.cdp()!;
+      return { ...page, call: async <T,>(method: string, params?: Record<string, unknown>) => (method === "Page.navigate" ? ({ errorText: "net::ERR_NAME_NOT_RESOLVED" } as T) : await page.call<T>(method, params)) };
+    };
+    expect(await awaitSignIn(session, { world: { ...w, cdp } })).toBe("afk couldn't open Stand-in's sign-in page, so it stopped this run. Stop now.");
+    expect(await getClickOpRun(run.id)).toMatchObject({ state: "refused", why: "afk couldn't open Stand-in's sign-in page in the driver's browser, so it stopped before you signed in" });
+    expect(asked.byAfk).toEqual([{ session, mark: DRIVER_AFK_END }]);
   });
 });
 

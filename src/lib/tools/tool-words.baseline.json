@@ -874,7 +874,9 @@
       ],
       "words": {
         "": [
-          "Wait for the approver to sign in on your browser: call it once the platform's sign-in page is open, and again whenever the platform asks the person to confirm it's them (a sudo prompt, an MFA check). ",
+          "Wait for the approver to sign in on your browser: call it to sign in, and afk opens the platform's sign-in page in your browser. ",
+          "Where it answers that your browser isn't open yet, open the page it names and call it again. ",
+          "Call it again whenever the platform asks the person to confirm it's them (a sudo prompt, an MFA check). ",
           "It holds your turn until they hand the screen back, or 15 minutes pass. ",
           "Then afk reads which account the platform shows: where it is the approved account you go on with the steps from the page afk left open; anything else, or nobody signing in, ends this run, and you stop."
         ]

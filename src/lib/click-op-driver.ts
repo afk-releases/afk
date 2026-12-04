@@ -50,9 +50,9 @@ import {
   updateClickOpRun,
 } from "./store/bound/click-op-runs";
 import { getProduct, getTodo } from "./store/bound/products";
-import { olderAgentWhy } from "./click-op-words";
+import { noBrowserYet, olderAgentWhy, signInUnopenedWhy } from "./click-op-words";
 import { DRIVER_AFK_END } from "./driver-idle";
-import { driverOf, readAccount, signOut, signOutRun, type IdleWorld } from "./click-op-end";
+import { driverOf, openSignIn, readAccount, signOut, signOutRun, type IdleWorld } from "./click-op-end";
 
 /**
  * A click op's driver (AFK-10220, part 2 of the click ops plan, the
@@ -407,6 +407,11 @@ export async function awaitSignIn(sessionId: string, opts: { world?: DriverWorld
   const of = await driverOf(sessionId);
   if (!of) throw new Error("await_sign_in is a click op driver's alone");
   const { run, todo, plan } = of;
+  // A run's first sign-in opens the platform's own page (AFK-12824); a check mid-act stays on the page it met.
+  if (run.state === "starting") {
+    const unopened = await openSignInPage(sessionId, run, plan.platform, world);
+    if (unopened) return unopened;
+  }
   const until = new Date(world.now().getTime() + (opts.waitMs ?? SIGN_IN_WAIT_MS));
   // The mark first, so no browser answer the driver gets from here on shows the sign-in (criterion 6).
   if (!(await world.withhold(sessionId, true))) {
@@ -463,6 +468,36 @@ export async function awaitSignIn(sessionId: string, opts: { world?: DriverWorld
   // The account is the approved one: the driver's browser answers again, unless the approver has taken the screen once more.
   await syncWithhold(sessionId, world);
   return JSON.stringify({ signedInAs: found, next: say.next(found) });
+}
+
+/** The runs whose driver was told its browser isn't open yet, so a second call with still none ends the run. */
+const gt = globalThis as unknown as { __afkToldToOpen?: Set<string> };
+const toldToOpen = (gt.__afkToldToOpen ??= new Set<string>());
+
+/**
+ * Open the platform's sign-in page in the driver's browser before a run's
+ * first sign-in (AFK-12824): null once it shows there, otherwise what
+ * `await_sign_in` answers. A driver's Chrome starts on its first browser
+ * call, so one that calls `await_sign_in` first has none: it is told once to
+ * open the page itself, and a second call with still none, or a page afk
+ * can't open, ends the run refused, naming the platform.
+ */
+async function openSignInPage(sessionId: string, run: ClickOpRun, platform: ClickOpPlatform, world: DriverWorld): Promise<string | null> {
+  const cdp = await world.cdp(sessionId).catch(() => null);
+  if (!cdp && !toldToOpen.has(run.id)) {
+    toldToOpen.add(run.id);
+    return noBrowserYet(platform.name, platform.signIn);
+  }
+  toldToOpen.delete(run.id);
+  let opened = false;
+  try {
+    opened = cdp ? await openSignIn(cdp, platform) : false;
+  } finally {
+    cdp?.close();
+  }
+  if (opened) return null;
+  await endRun(sessionId, run, platform, { state: "refused", why: signInUnopenedWhy(platform.name) }, world, AFK);
+  return `afk couldn't open ${platform.name}'s sign-in page, so it stopped this run. Stop now.`;
 }
 
 /** What a wait for the approver says, for a sign-in or for a check mid-act from `check`'s host (AFK-11816): its end unmet, the line it adds, and the driver's next step. */

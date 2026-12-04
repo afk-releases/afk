@@ -40,3 +40,17 @@ export function runWaitEndWhy(on: "room" | "unanswered", ms: number): string {
     ? `the cell had no room for the run's pod for ${runMinutes(ms)}, so no code showed. Your approval stands`
     : `the cell didn't admit the run's pod for ${runMinutes(ms)}, so no code showed. Your approval stands`;
 }
+
+/**
+ * What `await_sign_in` answers a driver whose browser isn't up yet
+ * (AFK-12824): its Chrome starts on its first browser call, so afk can't
+ * open the sign-in page until the driver has made one.
+ */
+export function noBrowserYet(platform: string, signIn: string): string {
+  return `Your browser isn't open yet, so afk can't open ${platform}'s sign-in page for you. Call browser_navigate with the url ${signIn} now, then call await_sign_in again.`;
+}
+
+/** Why a run stops where afk can't open the platform's sign-in page in the driver's browser (AFK-12824), as its pane shows it. */
+export function signInUnopenedWhy(platform: string): string {
+  return `afk couldn't open ${platform}'s sign-in page in the driver's browser, so it stopped before you signed in`;
+}

@@ -2,10 +2,10 @@
  * The click op journey AFK-10217 approves (AFK-10221): one click op on the
  * board's own stand-in platform (`src/app/stand-in/`, served by a board
  * with AFK_TIER=1), holding a todo of its own, whose driver, on the board's
- * scripted account, opens the stand-in's sign-in, waits for the approver's
- * sign-in on its screen, turns nightly builds on and finishes. Click ops
- * ship off: the journey's test turns them on as an Admin would, at All
- * clients' Settings, before it approves.
+ * scripted account, is told to open the stand-in's sign-in, opens it, waits
+ * for the approver's sign-in on its screen, turns nightly builds on and
+ * finishes. Click ops ship off: the journey's test turns them on as an Admin
+ * would, at All clients' Settings, before it approves.
  */
 import type { Product } from "../src/lib/domain/products";
 import type { Store } from "../src/lib/store";
@@ -15,10 +15,16 @@ export const CLICK_OP_TITLE = "Turn nightly builds on for the stand-in's fixture
 
 type SeedStore = Pick<Store, "createTodo" | "fileHold">;
 
-/** The driver's steps, as its scripted account runs them: every press by a role selector, as afk's judge names it. */
+/**
+ * The driver's steps, as its scripted account runs them: every press by a
+ * role selector, as afk's judge names it. It calls `await_sign_in` before
+ * its browser is up, as a model may (AFK-12824), so afk tells it to open the
+ * sign-in page, and it does and calls again.
+ */
 function driverScript(origin: string): unknown[] {
   const browse = (tool: string, input: Record<string, unknown>) => ({ tool, server: "playwright", input });
   return [
+    { tool: "await_sign_in", input: {} },
     browse("browser_navigate", { url: `${origin}/stand-in/sign-in` }),
     { tool: "await_sign_in", input: {} },
     browse("browser_navigate", { url: `${origin}/stand-in/settings` }),

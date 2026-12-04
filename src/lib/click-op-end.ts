@@ -49,6 +49,34 @@ async function open(cdp: PageCdp, url: string): Promise<void> {
   await settle(cdp);
 }
 
+/**
+ * Open the platform's own sign-in page in the driver's browser (AFK-12824),
+ * unless the page already sits on its host: true where it shows there,
+ * false where the browser couldn't open it.
+ */
+export async function openSignIn(cdp: PageCdp, platform: ClickOpPlatform): Promise<boolean> {
+  const host = (url: string) => {
+    try {
+      return new URL(url).hostname.toLowerCase();
+    } catch {
+      return null;
+    }
+  };
+  if (host(cdp.page.url) === host(platform.signIn)) return true;
+  try {
+    const r = await cdp.call<{ errorText?: string }>("Page.navigate", { url: platform.signIn });
+    if (r.errorText) {
+      log.warn("click-ops", `couldn't open ${platform.name}'s sign-in page: ${r.errorText}`);
+      return false;
+    }
+    await settle(cdp);
+    return true;
+  } catch (e) {
+    log.warn("click-ops", `couldn't open ${platform.name}'s sign-in page: ${(e as Error).message}`);
+    return false;
+  }
+}
+
 /** The expression afk's code reads an account with: never the driver's, and returning only a string or null. */
 export function accountExpression(read: AccountReading): string {
   switch (read.kind) {

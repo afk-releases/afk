@@ -447,6 +447,8 @@ export const SOURCE_DECLARATIONS: [string, string[]][] = [
   ["src/lib/code-health/record.ts", ["endedWords", "recordedWords", "readingOutcome", "unexplainedRefusal"]],
   ["src/lib/verify-findings.ts", ["healthWords", "askedHealth"]],
   ["src/lib/verify.ts", ["healthBefore"]],
+  // What await_sign_in answers a click op driver whose browser isn't up yet, from a hop outside `src/lib/tools/` (AFK-12824).
+  ["src/lib/click-op-words.ts", ["noBrowserYet"]],
 ];
 
 export const TOOLS_DIR = "src/lib/tools";

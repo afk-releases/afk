@@ -63,6 +63,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
     let timedOut = 0;
     const waiting = sessions.untilHello({
       sessionId: "r-2",
+      losses: { n: 0 },
       cellName: "Dev Squad's cell",
       link: () => current,
       waitMs: 60_000,
@@ -94,6 +95,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
     let timedOut = 0;
     const waiting = sessions.untilHello({
       sessionId: "r-3",
+      losses: { n: 0 },
       cellName: "Dev Squad's cell",
       link: () => link(false),
       waitMs: 60_000,
@@ -118,7 +120,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
   it("ends the wait at once where its cell says its pod was refused (AFK-4374)", async () => {
     let refuse!: (e: Error) => void;
     const refused = new Promise<never>((_, r) => (refuse = r));
-    const waiting = sessions.untilHello({ sessionId: "r-6", cellName: "Dev Squad's cell", link: () => link(false), waitMs: 60_000, refused: () => refused, timedOut: () => {}, again: async () => {} });
+    const waiting = sessions.untilHello({ sessionId: "r-6", losses: { n: 0 }, cellName: "Dev Squad's cell", link: () => link(false), waitMs: 60_000, refused: () => refused, timedOut: () => {}, again: async () => {} });
     refuse(new Error("its pod in Dev Squad's cell was refused: exceeded quota"));
     await expect(waiting).rejects.toThrow(/was refused: exceeded quota/);
   });
@@ -134,6 +136,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
     let asked = 0;
     await sessions.untilHello({
       sessionId: "r-7",
+      losses: { n: 0 },
       cellName: "Dev Squad's cell",
       link: () => current,
       waitMs: 60_000,
@@ -170,6 +173,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
     let timedOut = 0;
     const waiting = sessions.untilHello({
       sessionId: "r-9",
+      losses: { n: 0 },
       cellName: "Dev Squad's cell",
       link: () => current,
       waitMs: 60_000,
@@ -225,6 +229,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
       const seen = { asked: 0, timedOut: 0 };
       const waiting = sessions.untilHello({
         sessionId: session,
+        losses: { n: 0 },
         cellName: "Dev Squad's cell",
         link: () => current,
         waitMs: 60_000,
@@ -328,7 +333,7 @@ describe("a start across its cell agent's restart (AFK-4382)", () => {
 
   it("still fails a runner that never says hello at its wait", async () => {
     await expect(
-      sessions.untilHello({ sessionId: "r-4", cellName: "Dev Squad's cell", link: () => link(false), waitMs: 20, timedOut: () => {}, again: async () => {} }),
+      sessions.untilHello({ sessionId: "r-4", losses: { n: 0 }, cellName: "Dev Squad's cell", link: () => link(false), waitMs: 20, timedOut: () => {}, again: async () => {} }),
     ).rejects.toThrow(/did not say hello within/);
   });
 
@@ -385,6 +390,7 @@ describe("a start whose pod ends before its runner says hello (AFK-9367)", () =>
     let ticket = issueBootTicket({ sessionId: session, token: "afkrun.tok" } as never, "c1", 60_000);
     const waiting = sessions.untilHello({
       sessionId: session,
+      losses: { n: 0 },
       cellName: "Dev Squad's cell",
       link: () => current,
       waitMs,
@@ -554,7 +560,7 @@ describe("a start whose pod waits for room past its hello's wait (AFK-5797)", ()
     const poll = setInterval(() => report("c1", session, wait), 10);
     let failed: Error | null = null;
     const waiting = sessions
-      .untilHello({ sessionId: session, cellName: "Dev Squad's cell", link: () => link(helloed), waitMs: 40, room: () => room.held(), standing: () => room.standing(), roomCapMs, timedOut: (k) => void kinds.push(k), again: async () => {} })
+      .untilHello({ sessionId: session, losses: { n: 0 }, cellName: "Dev Squad's cell", link: () => link(helloed), waitMs: 40, room: () => room.held(), standing: () => room.standing(), roomCapMs, timedOut: (k) => void kinds.push(k), again: async () => {} })
       .then(
         () => "hello",
         (e: Error) => ((failed = e), e.message),
@@ -606,7 +612,7 @@ describe("a start whose pod waits for room past its hello's wait (AFK-5797)", ()
     const room = new sessions.RoomClock();
     sessions.onPodWaits("rm-5", "c1", sessions.podWaits("rm-5", issueBootTicket(boot("rm-5"), "c1", 40), room, () => {}));
     report("c1", "rm-5", "room");
-    const waiting = sessions.untilHello({ sessionId: "rm-5", cellName: "Dev Squad's cell", link: () => link(new Promise(() => {})), waitMs: 40, room: () => room.held(), standing: () => room.standing(), roomCapMs: 60_000, timedOut: () => {}, again: async () => {} });
+    const waiting = sessions.untilHello({ sessionId: "rm-5", losses: { n: 0 }, cellName: "Dev Squad's cell", link: () => link(new Promise(() => {})), waitMs: 40, room: () => room.held(), standing: () => room.standing(), roomCapMs: 60_000, timedOut: () => {}, again: async () => {} });
     const failed = waiting.then(() => new Error("it said hello"), (e: Error) => e);
     await sleep(50);
     const e = await failed;

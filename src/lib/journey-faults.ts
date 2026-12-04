@@ -27,7 +27,14 @@ export const CLONE_FAILED = "afk couldn't clone ";
 /** What `recordOne` says where no recording came back from where it ran, before the place's state. */
 export const NOT_BACK = "its recording didn't come back from where it ran (it ";
 
-/** The longest a place's last word on a run runs where it introduces a log (AFK-12358). */
+/**
+ * The longest a place's last word on a run runs where it introduces a log
+ * (AFK-12358). It keeps a todo's wait line and its Inbox line one readable
+ * line, while still holding the longest head the cell agent writes (a
+ * service's exit or failed health check, its words and the instance's
+ * name) and the ended instance's newest log line after it: twice the 300 a
+ * line with no log keeps, on tech lead AFK-12974's terms on AFK-12358.
+ */
 export const LAST_WORD_CHARS = 600;
 
 /**

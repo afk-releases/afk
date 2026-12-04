@@ -109,7 +109,7 @@ function changeOf(edit: AmendmentEdit | null, text: string | null): RewordChange
 }
 
 /** A redraft of the Ops policy edit on a trust todo, judged first where its title opens with Reword (AFK-11188). */
-async function redraftEdit(productId: string, sessionId: string, trust: Todo, edit: AmendmentEdit, set: SetNamed) {
+async function redraftEdit(productId: string, sessionId: string, trust: Todo, { edit, set }: { edit: AmendmentEdit; set: SetNamed }) {
   await requireRewordOn({ productId, sessionId, title: trust.title, document: "ops_manager", change: edit, unchanged: PENDING_STAYS });
   return await draftOnTrust(productId, trust, sessionId, edit, "ops_manager", [], set);
 }
@@ -1308,7 +1308,7 @@ export function opsManagerTools(
         const set = await namedSet({ productId, trust, names: args, document: "ops_manager", shape: redraftShape(args) });
         const drafted = args.content !== undefined
           ? await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(args), "ops_manager", set)
-          : await redraftEdit(productId, sessionId, trust, amendmentEdit(editOnly(args)), set);
+          : await redraftEdit(productId, sessionId, trust, { edit: amendmentEdit(editOnly(args)), set });
         return JSON.stringify({ trust: trust.ref, amendment: drafted.id, ...voiceOf([{ text: args.content ?? args.new_string, before: args.content === undefined ? args.old_string : undefined }], "amendment") });
       }),
     ),

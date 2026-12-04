@@ -1878,6 +1878,9 @@ function DecisionLead({ decision, settled }: { decision: AmendmentDecisionView |
       <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">The decision</h3>
       {decision === null ? (
         <p className="text-sm">No plan or answer decided this before, so Accept is the decision.</p>
+      ) : "hidden" in decision ? (
+        // One at a scope the reader can't see says where it sits, and nothing of it (AFK-13045).
+        <p className="text-sm">{`${decision.kind === "plan" ? "A plan" : "An answer"} ${decision.hidden === "client" ? "at the client" : "on another product"}`}</p>
       ) : decision.href ? (
         <Link href={decision.href} className="text-sm text-primary underline-offset-2 hover:underline">
           {decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`} →

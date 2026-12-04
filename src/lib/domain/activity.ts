@@ -811,8 +811,10 @@ export interface AmendmentHead {
  * and the question's header.
  */
 export type AmendmentDecisionView =
-  | { kind: "plan"; title: string; href: string }
-  | { kind: "answer"; by: string; header: string; href: string | null };
+  | { kind: "plan"; title: string; href: string; scope: RoleScope | null }
+  | { kind: "answer"; by: string; header: string; href: string | null; scope: RoleScope | null }
+  /** One at a scope the reader can't see (AFK-13045): which kind it is and where it sits, with no title, name, header or link. */
+  | { kind: "plan" | "answer"; hidden: "product" | "client" };
 
 /**
  * A Working agreement's amendment or first draft as its card draws it

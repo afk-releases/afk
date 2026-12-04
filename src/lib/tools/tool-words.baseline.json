@@ -2256,7 +2256,8 @@
           "You are then told the answer: close the trust todo once it is accepted; redraft or close it as won't do where it was declined. ",
           "That is the only way the Quality register changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
-          "trust is the trust todo's ref."
+          "trust is the trust todo's ref. ",
+          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2276,6 +2277,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Quality register, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Quality register is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -2292,7 +2313,8 @@
           "You are then handed the answer. ",
           "That is the only way the policy changes when the user is not in your conversation: edit_doc and update_doc on it are refused. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
-          "trust is the trust todo's ref."
+          "trust is the trust todo's ref. ",
+          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2312,6 +2334,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Ops policy, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Ops policy is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -2328,7 +2370,8 @@
           "You are then told the answer: close the trust todo once it is accepted; redraft or close it as won't do where it was declined. ",
           "That is the only way the Security standard changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
-          "trust is the trust todo's ref."
+          "trust is the trust todo's ref. ",
+          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2348,6 +2391,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Security standard, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Security standard is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -2364,7 +2427,8 @@
           "You are then told the answer: close the trust todo once it is accepted; redraft or close it as won't do where it was declined. ",
           "That is the only way the Balance standard changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
-          "trust is the trust todo's ref."
+          "trust is the trust todo's ref. ",
+          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2384,6 +2448,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Balance standard, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Balance standard is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -2400,7 +2484,8 @@
           "You are then told the answer: close the trust todo once it is accepted; redraft or close it as won't do where it was declined. ",
           "That is the only way the Architecture changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
-          "trust is the trust todo's ref."
+          "trust is the trust todo's ref. ",
+          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2462,6 +2547,26 @@
         ],
         "$.relationships[].pin": [
           "The release the consumer is on now (a tag, or with main a commit hash): required with a new or changed release ref"
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     }
@@ -3014,6 +3119,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Quality register, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Quality register is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -3055,6 +3180,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Ops policy, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Ops policy is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -3105,6 +3250,26 @@
           "Where one change narrows and also rewrites, file the narrowing alone with this mark and the rest as an ordinary amendment without it. ",
           "A correction that renames, re-homes or rewords a rule is not narrowing unless the new words allow nothing the old ones didn't: a new kind of data, a wider set of hosts or a new reading of an image allows more. ",
           "Three more shapes are never narrowing, so file each without this mark: a rule that says when it may later be relaxed (\"accepted only where…\") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -3145,6 +3310,26 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Balance standard, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Balance standard is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     },
@@ -3227,6 +3412,26 @@
         ],
         "$.relationships[].pin": [
           "The release the consumer is on now (a tag, or with main a commit hash): required with a new or changed release ref"
+        ],
+        "$.with": [
+          "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",
+          "The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. ",
+          "Name them whenever a body would otherwise say \"accept both or neither\". ",
+          "A redraft that leaves it out keeps what the trust todo named. ",
+          "Never beside a rewrite on the same document."
+        ],
+        "$.decision": [
+          "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. ",
+          "The Inbox item leads with it as a link, so the person accepting checks the words against it. ",
+          "Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. ",
+          "Every amendment in one set names the same decision, or none. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo named."
+        ],
+        "$.decision|0.plan": [
+          "A plan's document id"
+        ],
+        "$.decision|0.answer": [
+          "A stored question's whole id, answered by a person"
         ]
       }
     }

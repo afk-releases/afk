@@ -10,7 +10,8 @@ import { leanInboxItem } from "@/lib/domain/activity";
 import { SECURITY_STANDARD_TITLE } from "@/lib/domain/sessions";
 import { amendmentGate } from "@/lib/amendments";
 import { settlePendingSet, waitingSetOf } from "@/lib/amendment-set-answers";
-import { amendmentDetail } from "@/lib/inbox/amendments";
+import { amendmentDetail, decisionSeenBy } from "@/lib/inbox/amendments";
+import type { Sight } from "@/lib/sight";
 import { itemPhrase, itemPush } from "@/lib/inbox-push";
 import { readInbox } from "@/lib/inbox";
 import { AMENDMENT_SET_RULE, ROLE_COPY } from "@/lib/role-copy";
@@ -115,7 +116,22 @@ describe("naming a set and its decision (AFK-13045)", () => {
     const filed = await run(b.opsTools, "file_trust", { title: "Let sessions read stg's events", body: "why", old_string: "read logs on stg", new_string: "read logs and events on stg", decision: { answer: asked.id } });
     const a = (await pendingAmendmentFor((await getTodo(filed.ref))!.id))!;
     expect(a.decision).toEqual({ kind: "answer", id: asked.id });
-    expect((await amendmentDetail(a)).decision).toEqual({ kind: "answer", by: "Laurence", header: "Events on stg", href: `/sessions/${b.explorer.id}` });
+    expect((await amendmentDetail(a)).decision).toEqual({ kind: "answer", by: "Laurence", header: "Events on stg", href: `/sessions/${b.explorer.id}`, scope: { kind: "product", id: b.product.id } });
+  });
+
+  it("takes a client exploration's plan, and shows it only to a reader who sees the client", async () => {
+    const b = await board();
+    const clientExplorer = await createSession("client", b.product.clientId, "Events across the client");
+    const plan = await createDoc({ sessionId: clientExplorer.id, plan: true }, "Plan: events everywhere", "## Decided");
+    const filed = await run(b.opsTools, "file_trust", { title: "Let sessions read stg's events", body: "why", old_string: "read logs on stg", new_string: "read logs and events on stg", decision: { plan: plan.id } });
+    const detail = await amendmentDetail((await pendingAmendmentFor((await getTodo(filed.ref))!.id))!);
+    const client = { kind: "client", id: b.product.clientId };
+    const atProduct: Sight = { all: null, clients: {}, products: { [b.product.id]: "viewer" } };
+    const atClient: Sight = { all: null, clients: { [b.product.clientId]: "viewer" }, products: {} };
+    expect({ productOnly: decisionSeenBy(detail, atProduct).decision, client: decisionSeenBy(detail, atClient).decision }).toEqual({
+      productOnly: { kind: "plan", hidden: "client" },
+      client: { kind: "plan", title: "Plan: events everywhere", href: `/docs/${plan.id}`, scope: client },
+    });
   });
 
   it("refuses a set that would carry two decisions, a rewrite beside another change to its document, and with on a narrowing", async () => {
@@ -152,7 +168,7 @@ describe("a set in the Inbox (AFK-13045)", () => {
       lean: leanInboxItem(item).amendment,
       phrase: itemPhrase(item),
       push: itemPush(item).body,
-      audit: amendmentGate(a, b.product.name, (await getTodo(first.ref))!, true, [second.ref]).what,
+      audit: amendmentGate(a, b.product.name, (await getTodo(first.ref))!, { together: [second.ref] }).what,
     }).toEqual({
       lean: { id: a.id, document: "ops_manager", set: [{ id: a.id, document: "ops_manager" }, { id: c.id, document: "security_lead" }] },
       phrase: `Ops policy and Security standard amendments on ${b.product.name}`,
@@ -161,7 +177,7 @@ describe("a set in the Inbox (AFK-13045)", () => {
     });
 
     const detail = await amendmentDetail(a);
-    expect(detail.decision).toEqual({ kind: "plan", title: "Plan: events on stg", href: `/docs/${b.plan.id}` });
+    expect(detail.decision).toEqual({ kind: "plan", title: "Plan: events on stg", href: `/docs/${b.plan.id}`, scope: { kind: "product", id: b.product.id } });
     expect(detail.members?.map((m) => [m.document, m.trust?.ref, m.newString])).toEqual([
       ["ops_manager", first.ref, "read logs and events on stg"],
       ["security_lead", second.ref, "read stg's logs and events"],

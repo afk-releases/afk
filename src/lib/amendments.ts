@@ -190,10 +190,15 @@ export function amendmentGate(
   amendment: Pick<PolicyAmendment, "id" | "productId" | "document"> & { creates?: boolean; rewrites?: number | null },
   productName: string | null,
   trust: Pick<Todo, "ref" | "title"> | null,
-  /** Whether the product is managed: an unmanaged one's ops manager signs a Working agreement (AFK-2654). */
-  managed = true,
-  /** The refs of the other trust todos in its set (AFK-13045), named before the title: "with AFK-12 and AFK-14". */
-  together: readonly string[] = [],
+  {
+    managed = true,
+    together = [],
+  }: {
+    /** Whether the product is managed: an unmanaged one's ops manager signs a Working agreement (AFK-2654). */
+    managed?: boolean;
+    /** The refs of the other trust todos in its set (AFK-13045), named before the title: "with AFK-12 and AFK-14". */
+    together?: readonly string[];
+  } = {},
 ): Gate {
   const whose = `${productName ?? "this product"}'s ${documentName(amendment.document, managed)}`;
   const withWords = together.length ? `, with ${andList(together)}` : "";

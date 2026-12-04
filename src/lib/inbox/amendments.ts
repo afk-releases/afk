@@ -24,6 +24,8 @@ import { JOB_PROFILE } from "../job-profiles";
 import { andList } from "../pace-words";
 import { noticeDetail } from "../notices";
 import { waitingSetOf } from "../amendment-set-answers";
+import { decisionScope } from "../amendment-decisions";
+import { seesOwner, type Sight } from "../sight";
 import { getDeferredQuestion } from "../store/bound/deferred-questions";
 
 /**
@@ -117,18 +119,26 @@ async function answeredSetOf(a: PolicyAmendment): Promise<PolicyAmendment[]> {
  * question's header. Null where it can no longer be read.
  */
 async function decisionView(decision: AmendmentDecision): Promise<AmendmentDecisionView | null> {
+  const scope = await decisionScope(decision);
   if (decision.kind === "plan") {
     const doc = await getDoc(decision.id).catch(() => null);
-    return doc ? { kind: "plan", title: doc.title, href: `/docs/${encodeURIComponent(doc.id)}` } : null;
+    return doc ? { kind: "plan", title: doc.title, href: `/docs/${encodeURIComponent(doc.id)}`, scope } : null;
   }
   const question = await getDeferredQuestion(decision.id).catch(() => null);
   if (!question?.answeredBy) return null;
-  return {
-    kind: "answer",
-    by: question.answeredBy.name.split(" ")[0] || question.answeredBy.name,
-    header: question.header ?? question.question,
-    href: `/sessions/${encodeURIComponent(question.sessionId)}`,
-  };
+  const by = question.answeredBy.name.split(" ")[0] || question.answeredBy.name;
+  return { kind: "answer", by, header: question.header ?? question.question, href: `/sessions/${encodeURIComponent(question.sessionId)}`, scope };
+}
+
+/**
+ * An amendment's detail as one reader may see it (AFK-13045): a decision at
+ * a scope they can't see keeps only its kind and where it sits, with no
+ * title, name, header or link. The pane's route cuts every read by it.
+ */
+export function decisionSeenBy(detail: AmendmentDetail, sight: Sight): AmendmentDetail {
+  const d = detail.decision;
+  if (!d || "hidden" in d || seesOwner(sight, d.scope)) return detail;
+  return { ...detail, decision: { kind: d.kind, hidden: d.scope?.kind === "client" ? "client" : "product" } };
 }
 
 /** One amendment's own detail, as its pane draws it alone. */

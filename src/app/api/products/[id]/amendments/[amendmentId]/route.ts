@@ -9,7 +9,8 @@ import { actorFrom } from "@/lib/actor";
 import { tellOwnerOfAmendments } from "@/lib/sitting";
 import { settleWidenings } from "@/lib/guardrails/hold";
 import { settleVerdictWidenings } from "@/lib/delivery/verdict-holds";
-import { amendmentDetail } from "@/lib/inbox/amendments";
+import { amendmentDetail, decisionSeenBy } from "@/lib/inbox/amendments";
+import type { AmendmentDetail } from "@/lib/domain/activity";
 import { settlePendingSet, waitingSetOf } from "@/lib/amendment-set-answers";
 import { undoNoticeBy } from "@/lib/notices";
 import { readRoute } from "@/lib/read-memo";
@@ -59,7 +60,11 @@ export const GET = readRoute(async (_req: Request, { params }: Params) => {
     else if ("error" in after && amendment.outcome === null) detail.stale = after.error;
   }
   return NextResponse.json(detail);
-}, { memo: true });
+}, {
+  memo: true,
+  // A decision at a scope the reader can't see keeps only its kind and where it sits (AFK-13045).
+  sight: (body: AmendmentDetail, sight) => decisionSeenBy(body, sight),
+});
 
 /**
  * An Ops policy or Security standard amendment answered in the Inbox (AFK-685, AFK-1004), or a notice
@@ -148,7 +153,7 @@ type Answer = { outcome: AmendmentAnswer; note: string | null; actor: Actor | nu
 function setGates(set: PolicyAmendment[], product: Product | null, trusts: Map<string, Todo>): Gate[] {
   return set.map((a) => {
     const others = set.filter((b) => b !== a).map((b) => trusts.get(b.trustTodoId)?.ref ?? "");
-    return amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, product?.managed !== false, others);
+    return amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, { managed: product?.managed !== false, together: others });
   });
 }
 
@@ -199,7 +204,7 @@ async function undo(req: Request, productId: string, amendmentId: string, rawNot
   if (!amendment?.notice || amendment.productId !== productId) return NextResponse.json({ error: "no such notice on this product" }, { status: 404 });
   const actor = await actorFrom(req);
   const [product, trust] = await Promise.all([getProduct(productId), getTodo(amendment.trustTodoId)]);
-  const gate = amendmentGate(amendment, product?.name ?? null, trust, product?.managed !== false);
+  const gate = amendmentGate(amendment, product?.name ?? null, trust, { managed: product?.managed !== false });
   const refusal = await voteRefusal(gate, actor);
   if (refusal) return NextResponse.json({ error: refusal }, { status: 403 });
   const undone = await undoNoticeBy(amendmentId, actor, note);

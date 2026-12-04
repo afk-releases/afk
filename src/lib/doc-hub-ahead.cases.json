@@ -5054,5 +5054,574 @@
     "fact": null
    }
   ]
+ },
+ {
+  "name": "AFK-11556 at the ask",
+  "ref": "AFK-11556",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "A client's connections to one installation fold into one (AFK-11556)\n\nsame-installation.ts folds each client's connections through one\ninstallation of one of afk's Apps (reader App rows of either tool, or\ngithub-app) into the oldest, on a clock a minute after the leader starts\nand daily: a key bound to the union of their repos is written first, then\nputConnection writes the new row in the oldest's place (tool github for\nthe reader App, the oldest's identity and checked_at, a person's name)\nand absorbs the rest, moving every use by its id before deleting them;\ntheir keys go after, and client.connection.fold records the rows and the\nrepos added. A group two people named differently is left and logged.\nconnectClient writes a reader App bind for a held installation into the\nconnection holding it (heldInstallation), its record naming what it\nfolded. The module joins .afk/guardrails.yaml.\n\nSame-named connections carry apart: the identity line where it differs,\nelse what the uses do, else the day made. The Connections cards show it\nbeside the name (ConnectionName), and every picker labels a choice by it\n(choiceLabel); connectionChoices reads uses only where two names clash."
+   ],
+   "paths": [
+    ".afk/guardrails.yaml",
+    "src/app/api/clients/[id]/connections/route.ts",
+    "src/components/AllConnectionsCard.tsx",
+    "src/components/ClientConnectionsCard.tsx",
+    "src/components/ConnectionFields.tsx",
+    "src/components/ConnectionTwins.test.tsx",
+    "src/components/ConnectionsCard.tsx",
+    "src/components/NewUnmanagedProduct.tsx",
+    "src/components/WhereItLives.tsx",
+    "src/lib/clocks.ts",
+    "src/lib/connections/connect.ts",
+    "src/lib/connections/github.test.ts",
+    "src/lib/connections/same-installation.test.ts",
+    "src/lib/connections/same-installation.ts",
+    "src/lib/store/connections.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "670eb4cb-4190-4fd6-971f-e772cf40cb48",
+    "title": "Connections, which a client owns and its products use",
+    "lines": [
+     "- `connectClient` (*+ Connection*) checks at the reach, writes the key under a new id, then the row. From the `hub` delivery that carries AFK-11556's change, a check that binds an installation of afk's reader App the client already has a connection to writes into that connection instead, as a Change does, its key bound to the repos of both binds and its uses moving with it (`heldInstallation` in `same-installation.ts`), and the record's `folded` names the row it replaced and the repos the union added.\n- **One connection to an installation** (AFK-11556). From the `hub` delivery that carries AFK-11556's change, the clock `same-installation fold` (a minute after the leader starts, then daily) folds each client's connections through one installation of one App (the reader App's `github` and `github-issues` rows alike, or `github-app`) into the oldest: its key, written first, bound to the union of the repos each was bound to; then in one transaction a new row in its place, tool `github` for the reader App, as the oldest was checked, with the name a person gave any of them, every use moved by its id, and the others deleted; then their keys dropped, and `client.connection.fold` recorded with the rows before and after and the repos the union added. A group whose rows carry two names people gave is left as it is and logged. It is a guardrail file, since it decides which repos the connection reaches.",
+     "The settings-write record names each act where it happens: `client.connection.connect`, `.change`, `.read` and `.read.stop` (the read use's scope before and after) and `.disconnect` at the client, with the connection's tool, reach and identity before and after, never a key; `product.connection.use` and `.stop` at the product, and from the `hub` delivery that carries AFK-11556's change `client.connection.fold`, afk's own, with no person. Audit shows none of them.",
+     "- **A client's Settings › Connections** (`ClientConnectionsCard`, after Credentials, `client-connections.html`): each connection on the model-account row, its name and, on the right, how afk signs in (*afk's GitHub App*, *afk's reader App*, *A token*, *A service account*, *A person's API token*, `signInWords`), then whose credential it is · when it lapses · when Check last ran, then one line per use in the act's words, the product's name linking to its Settings: *reads*, *files in project*, *writes pages in space* (`useWords`). A `read` use reads *Every session of ⟨client⟩ reads spaces PAY and OPS*. ⋯ holds *Check*, *Change token…* (*Change key…*, or *Install on more repos* for the reader App), *Read by every session…* on a Confluence connection (AFK-9816), *Rename…* and *Disconnect…*, in the destructive colour, which gives way to the line naming what uses the connection while something does. *+ Connection* opens `ConnectionDialog` (`client-add.html`): the system (*GitHub*, *Another git host*, *Jira*, *Confluence*), how afk signs in (for GitHub afk's reader App or a token; for Jira and Confluence *A service account* or *A person's API token*, AFK-9813), then *Owner*, *Host* or *Site*, and the credential: a token with its lapse date, a host's user name too, a service account's key, a person's *Email*, *API token* and *Token lapses on*, or, where GitHub's adapters play GitHub (`githubInstall` in the GET), *Install afk's reader App* and *It's installed: confirm on GitHub* in place of a key. Check's line reads \"Signed in as ⟨login⟩, a GitHub user · ⟨lapse⟩\", \"Signed in as ⟨name⟩, an Atlassian user · ⟨lapse⟩\" or \"Read with a token ⟨host⟩ doesn't name · ⟨lapse⟩\", with the classic token's line under it, and *Connect* replaces *Check* once it passes on the fields as they stand. From the `hub` delivery that carries AFK-11556's change, where two of a client's connections share a name, each row's name is followed by what tells it apart (`apart`, `apartWords` in `connect.ts`, `ConnectionName`): its identity line where the others' differ, else what its uses do (\"Payments reads api\"), else \"connected ⟨day⟩\"; All clients › Connections shows the same, and every picker of a client's connections (*Where it lives*, *+ Use a connection*, `LandDialog`) labels such a choice `⟨name⟩ · ⟨those words⟩` in place of how afk signs in (`choiceLabel`). `GET`/`POST /api/clients/<id>/connections`, `PATCH`/`DELETE …/connections/<connectionId>` (`{ name }` renames, a body without one changes or checks), and `POST …/connections/check`; every write is an Admin's of the client."
+    ],
+    "contexts": [
+     "### Connecting, changing and disconnecting\n\n`src/lib/connections/connect.ts`. The Admin of a client writes the connections it owns (AFK-9808): the scope is the client in the path, and a connection another client holds is refused as no such connection.",
+     "### Connecting, changing and disconnecting",
+     "### Where people see them\n\nAFK-9810 draws them in design 7fa12375 (v5)."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "A bold lead whose next sentence opens on the `hub` delivery that carries this change's change: the clause on the sentence after a lead ties the lead, and the sentences after it in the paragraph go on describing what that clause opened. The `connectClient` line's added sentence carries its own clause.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "The sentence that states what the change adds carries its own clause naming the `hub` delivery that carries this change; the rest of the passage is true before the change.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "The sentence that states what the change adds carries its own clause naming the `hub` delivery that carries this change; the rest of the passage is true before the change.",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-11556 as the sweep left it",
+  "ref": "AFK-11556",
+  "label": "pass",
+  "kind": "as the sweep left it",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "A client's connections to one installation fold into one (AFK-11556)\n\nsame-installation.ts folds each client's connections through one\ninstallation of one of afk's Apps (reader App rows of either tool, or\ngithub-app) into the oldest, on a clock a minute after the leader starts\nand daily: a key bound to the union of their repos is written first, then\nputConnection writes the new row in the oldest's place (tool github for\nthe reader App, the oldest's identity and checked_at, a person's name)\nand absorbs the rest, moving every use by its id before deleting them;\ntheir keys go after, and client.connection.fold records the rows and the\nrepos added. A group two people named differently is left and logged.\nconnectClient writes a reader App bind for a held installation into the\nconnection holding it (heldInstallation), its record naming what it\nfolded. The module joins .afk/guardrails.yaml.\n\nSame-named connections carry apart: the identity line where it differs,\nelse what the uses do, else the day made. The Connections cards show it\nbeside the name (ConnectionName), and every picker labels a choice by it\n(choiceLabel); connectionChoices reads uses only where two names clash.",
+    "A twin connection's day made is worded on the page (AFK-11556)\n\napartWords hands back { apart, apartAt }: the identity line or the uses'\nwords as apart, or, where neither tells twins apart, the instant made as\napartAt, which apartLine in ConnectionFields words as \"connected <day>\"\nfor ConnectionName and choiceLabel. Views and connectionChoices carry\nboth; the server formats no date."
+   ],
+   "paths": [
+    ".afk/guardrails.yaml",
+    "src/app/api/clients/[id]/connections/route.ts",
+    "src/components/AllConnectionsCard.tsx",
+    "src/components/ClientConnectionsCard.tsx",
+    "src/components/ConnectionFields.tsx",
+    "src/components/ConnectionTwins.test.tsx",
+    "src/components/ConnectionsCard.tsx",
+    "src/components/NewUnmanagedProduct.tsx",
+    "src/components/WhereItLives.tsx",
+    "src/lib/clocks.ts",
+    "src/lib/connections/connect.ts",
+    "src/lib/connections/github.test.ts",
+    "src/lib/connections/same-installation.test.ts",
+    "src/lib/connections/same-installation.ts",
+    "src/lib/store/connections.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "670eb4cb-4190-4fd6-971f-e772cf40cb48",
+    "title": "Connections, which a client owns and its products use",
+    "lines": [
+     "- `connectClient` (*+ Connection*) checks at the reach, writes the key under a new id, then the row. From the `hub` delivery that carries AFK-11556's change, a check that binds an installation of afk's reader App the client already has a connection to writes into that connection instead, as a Change does, its key bound to the repos of both binds and its uses moving with it (`heldInstallation` in `same-installation.ts`), and the record's `folded` names the row it replaced and the repos the union added.\n- **One connection to an installation**, from the `hub` delivery that carries AFK-11556's change: the clock `same-installation fold` (a minute after the leader starts, then daily) folds each client's connections through one installation of one App (the reader App's `github` and `github-issues` rows alike, or `github-app`) into the oldest: its key, written first, bound to the union of the repos each was bound to; then in one transaction a new row in its place, tool `github` for the reader App, as the oldest was checked, with the name a person gave any of them, every use moved by its id, and the others deleted; then their keys dropped, and `client.connection.fold` recorded with the rows before and after and the repos the union added. A group whose rows carry two names people gave is left as it is and logged. It is a guardrail file, since it decides which repos the connection reaches.",
+     "The settings-write record names each act where it happens: `client.connection.connect`, `.change`, `.read` and `.read.stop` (the read use's scope before and after) and `.disconnect` at the client, with the connection's tool, reach and identity before and after, never a key; `product.connection.use` and `.stop` at the product, and from the `hub` delivery that carries AFK-11556's change `client.connection.fold`, afk's own, with no person. Audit shows none of them.",
+     "- **A client's Settings › Connections** (`ClientConnectionsCard`, after Credentials, `client-connections.html`): each connection on the model-account row, its name and, on the right, how afk signs in (*afk's GitHub App*, *afk's reader App*, *A token*, *A service account*, *A person's API token*, `signInWords`), then whose credential it is · when it lapses · when Check last ran, then one line per use in the act's words, the product's name linking to its Settings: *reads*, *files in project*, *writes pages in space* (`useWords`). A `read` use reads *Every session of ⟨client⟩ reads spaces PAY and OPS*. ⋯ holds *Check*, *Change token…* (*Change key…*, or *Install on more repos* for the reader App), *Read by every session…* on a Confluence connection (AFK-9816), *Rename…* and *Disconnect…*, in the destructive colour, which gives way to the line naming what uses the connection while something does. *+ Connection* opens `ConnectionDialog` (`client-add.html`): the system (*GitHub*, *Another git host*, *Jira*, *Confluence*), how afk signs in (for GitHub afk's reader App or a token; for Jira and Confluence *A service account* or *A person's API token*, AFK-9813), then *Owner*, *Host* or *Site*, and the credential: a token with its lapse date, a host's user name too, a service account's key, a person's *Email*, *API token* and *Token lapses on*, or, where GitHub's adapters play GitHub (`githubInstall` in the GET), *Install afk's reader App* and *It's installed: confirm on GitHub* in place of a key. Check's line reads \"Signed in as ⟨login⟩, a GitHub user · ⟨lapse⟩\", \"Signed in as ⟨name⟩, an Atlassian user · ⟨lapse⟩\" or \"Read with a token ⟨host⟩ doesn't name · ⟨lapse⟩\", with the classic token's line under it, and *Connect* replaces *Check* once it passes on the fields as they stand. From the `hub` delivery that carries AFK-11556's change, where two of a client's connections share a name, each row's name is followed by what tells it apart (`apart`, `apartWords` in `connect.ts`, `ConnectionName`): its identity line where the others' differ, else what its uses do (\"Payments reads api\"), else \"connected ⟨day⟩\", the server sending only the instant (`apartAt`) and the page wording the day in the zone of whoever reads it (`apartLine`); All clients › Connections shows the same, and every picker of a client's connections (*Where it lives*, *+ Use a connection*, `LandDialog`) labels such a choice `⟨name⟩ · ⟨those words⟩` in place of how afk signs in (`choiceLabel`). `GET`/`POST /api/clients/<id>/connections`, `PATCH`/`DELETE …/connections/<connectionId>` (`{ name }` renames, a body without one changes or checks), and `POST …/connections/check`; every write is an Admin's of the client."
+    ],
+    "contexts": [
+     "### Connecting, changing and disconnecting\n\n`src/lib/connections/connect.ts`. The Admin of a client writes the connections it owns (AFK-9808): the scope is the client in the path, and a connection another client holds is refused as no such connection.",
+     "### Connecting, changing and disconnecting",
+     "### Where people see them\n\nAFK-9810 draws them in design 7fa12375 (v5)."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The bold lead carries the clause itself, the `connectClient` line's added sentence carries its own, and the sentences after the lead's go on describing the fold it opened.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "The sentence that states what the change adds carries its own clause naming the `hub` delivery that carries this change; the rest of the passage is true before the change.",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "The sentence that states what the change adds carries its own clause naming the `hub` delivery that carries this change; the rest of the passage is true before the change.",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-11694 at the ask",
+  "ref": "AFK-11694",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "A failed pull of a kept copy's image holds off only its node (AFK-11694)\n\nThe check watch asks keepPullStep what a keep-copy pull failure does.\npullFailureOf reads a refused reason or the registry's own words (not\nfound as a resolve quotes it, manifest unknown, 401, 403) as refused,\nwhich keeps the 30-minute hold on the key; CreateContainerError and\nother failures local to the node fetch at once and hold that node for\nCELL_KEEP_NODE_HOLD_MS (5 min); any other pull failure reads the cell's\nZot once. Where the Zot lacks the image its layer is dropped so\nkeepLayerOf makes it again; where the Zot can't be read the pod fetches,\nkeepLayerSeen is cleared and nothing is held; where it holds the image\nthe pod waits on the kubelet's next try, read from the pod's own Failed\nevents by uid (pullFailuresOf), until that try fails too or\nCELL_KEEP_PULL_WAIT_MS (2.5 min) after the first failure, then fetches\nand holds its node. A hold on the node ends every wait there. The wait\nskips stuck(), and a pod watched again after the agent's restart goes on\nwaiting the same way (rewatchPullWaits) rather than ending its run.\nkeepPullHold writes the hold the step named.\n\nkeep-layer.test.ts's earlier unpulled case now gives the registry's\nnot-found words, since a bare \"not found\" reads as a transfer failure.\n\nCode health: cell-agent/agent.mts runCheck and watchRewatched grow by\nthe few lines that call keepPullStep, keepPullHold and\nrewatchPullWaits; their shape is the watch loop's, whose split is the\ncodebase pass's to propose, and every decision this change adds sits in\nthose three methods. cell-agent/keep-layer.test.ts goes past its\nassertion blocks limit with one describe of eight cases, one per\nbehaviour the todo names, each driving a fake kube through a pod's reads\nand events; splitting them across files would repeat the fixture."
+   ],
+   "paths": [
+    "cell-agent/agent.mts",
+    "cell-agent/keep-layer.test.ts",
+    "cell-agent/templates.mts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "093d9292-cdfe-4975-b899-bc009dc5914d",
+    "title": "Checks in a client's cell, trains and scheduled checks",
+    "lines": [
+     "  - **Restored.** Where a copy is kept but has no image yet, the image couldn't be made or the agent restarted while making it (`<key>.layer-try.json` on the keep disk, written before each make and removed once one succeeds, so either is tried again only after 30 minutes, `KEEP_LAYER_RETRY_MS`, AFK-5344), or the Zot no longer holds it, a `keep-fetch` init container, before setup, streams it from the agent's `GET /keeps/<token>` on `:8082` and unpacks it in place, on a read-only token minted for that pod alone, and setup's output says why it fetched. A pod whose node can't pull the image (`ErrImagePull`, `ImagePullBackOff`) is removed and made again as a pod of the same name that fetches, and its setup output says so; for 30 minutes after, checks of that key fetch at once, saying a node couldn't pull it, before the image is named again. From the `hub` delivery that carries AFK-11694's change, and once a cell runs that agent, only a failure that holds for every node does that: a refused reason (`InvalidImageName`, `ErrImageNeverPull`, `CreateContainerConfigError`) or the registry's own words, as containerd quotes them (a resolve's `not found`, `manifest unknown`, `401 Unauthorized`, `403 Forbidden`; `pullFailureOf` in `templates.mts`). Any other pull failure, one node's transfer such as `tls: bad record MAC`, reads the cell's Zot once: where the Zot no longer holds the image, the layer is dropped and made again, as for one the Zot pruned; where the Zot can't be read, the pod fetches and the image is read there again before it is named, holding nothing; where the Zot holds it, the pod waits on the kubelet's next try, skipping the stuck check, until the pod's own `Failed` events (by its uid) say that try failed too, or `CELL_KEEP_PULL_WAIT_MS` (2.5 minutes) after the first failure, and only then fetches. That end, and any other failure of the node's own such as `CreateContainerError`, holds only that node for `CELL_KEEP_NODE_HOLD_MS` (5 minutes): a pod there that fails to pull fetches at once, a hold ends the wait of every pod waiting there, and pods on every other node go on copying from the image. A pod the agent watches again after its restart goes on waiting on the kubelet the same way rather than ending its run. The node image is read by digest where the chart pins one (`node:24-alpine@sha256:…`), its tag dropped from the repository. A copy that doesn't arrive whole is removed, so setup starts from nothing. With afk's `node_modules` restored or copied, its install finds it up to date."
+    ],
+    "contexts": [
+     "**On a hub: pods in the client's cell** (AFK-812, H9 of AFK-805's plan). The queue, the rebase, the fast-forward and the push stay in the hub. Each check runs in the cell that serves the product's client (`clients.cell_id`), side by side, as a `check` task sent over the cell agent's connection (`runChecksInCell` in `src/lib/check-place/cell.ts`, `src/lib/cells/checks.ts`). The agent runs it as a pod in the client's checks namespace, `<cell>-<client>-checks`:\n- **Its trees come from the agent.** The hub offers the candidate's tree, and each `repos:` mount, to that cell alone, for that check alone, as an unguessable token (`offerTree`), and withdraws it when the check ends. The pod's `tree` step fetches each from the agent's forwarder on `:8082` (`/trees/<token>`), which only check pods reach. The agent fetches it from the hub's `GET /api/cells/agent/tree/<token>` with its certificate and cell token, as a tar of `<sha>^{tree}`. The cell names nothing but the token.\n- **Setup runs in each check's pod,** as an init container under the file's `memory` and `cpu`, since pods share no checkout. A cell's checks record no `setup` run of their own: setup's output heads each check's output, an …"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The first sentence the change adds carries the clause, and every sentence after it in the paragraph goes on describing the same new behaviour, so that clause ties them; the sentences before it are true before the change. The three sentences after the tied one (any other pull failure, the node's hold, a pod watched again after a restart) describe the same pull-failure handling (`pullFailureOf`, `CELL_KEEP_PULL_WAIT_MS`, `CELL_KEEP_NODE_HOLD_MS` in `templates.mts` and `agent.mts`).",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-11694 as the sweep left it",
+  "ref": "AFK-11694",
+  "label": "pass",
+  "kind": "as the sweep left it",
+  "heldOut": false,
+  "change": {
+   "messages": [
+    "A failed pull of a kept copy's image holds off only its node (AFK-11694)\n\nThe check watch asks keepPullStep what a keep-copy pull failure does.\npullFailureOf reads a refused reason or the registry's own words (not\nfound as a resolve quotes it, manifest unknown, 401, 403) as refused,\nwhich keeps the 30-minute hold on the key; CreateContainerError and\nother failures local to the node fetch at once and hold that node for\nCELL_KEEP_NODE_HOLD_MS (5 min); any other pull failure reads the cell's\nZot once. Where the Zot lacks the image its layer is dropped so\nkeepLayerOf makes it again; where the Zot can't be read the pod fetches,\nkeepLayerSeen is cleared and nothing is held; where it holds the image\nthe pod waits on the kubelet's next try, read from the pod's own Failed\nevents by uid (pullFailuresOf), until that try fails too or\nCELL_KEEP_PULL_WAIT_MS (2.5 min) after the first failure, then fetches\nand holds its node. A hold on the node ends every wait there. The wait\nskips stuck(), and a pod watched again after the agent's restart goes on\nwaiting the same way (rewatchPullWaits) rather than ending its run.\nkeepPullHold writes the hold the step named, and pruneNodeHolds forgets\neach node's hold once it has run its time.\n\nkeep-layer.test.ts's earlier unpulled case now gives the registry's\nnot-found words, since a bare \"not found\" reads as a transfer failure.\n\nCode health: cell-agent/agent.mts runCheck and watchRewatched grow by\nthe few lines that call keepPullStep, keepPullHold and\nrewatchPullWaits; their shape is the watch loop's, whose split is the\ncodebase pass's to propose, and every decision this change adds sits in\nthose three methods. cell-agent/keep-layer.test.ts goes past its\nassertion blocks limit with one describe of nine cases, one per\nbehaviour the todo names, each driving a fake kube through a pod's reads\nand events; splitting them across files would repeat the fixture."
+   ],
+   "paths": [
+    "cell-agent/agent.mts",
+    "cell-agent/keep-layer.test.ts",
+    "cell-agent/templates.mts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "093d9292-cdfe-4975-b899-bc009dc5914d",
+    "title": "Checks in a client's cell, trains and scheduled checks",
+    "lines": [
+     "  - **Restored.** Where a copy is kept but has no image yet, the image couldn't be made or the agent restarted while making it (`<key>.layer-try.json` on the keep disk, written before each make and removed once one succeeds, so either is tried again only after 30 minutes, `KEEP_LAYER_RETRY_MS`, AFK-5344), or the Zot no longer holds it, a `keep-fetch` init container, before setup, streams it from the agent's `GET /keeps/<token>` on `:8082` and unpacks it in place, on a read-only token minted for that pod alone, and setup's output says why it fetched. A pod whose node can't pull the image (`ErrImagePull`, `ImagePullBackOff`) is removed and made again as a pod of the same name that fetches, and its setup output says so; for 30 minutes after, checks of that key fetch at once, saying a node couldn't pull it, before the image is named again. From the `hub` delivery that carries AFK-11694's change, and once a cell runs that agent, only a failure that holds for every node does that: a refused reason (`InvalidImageName`, `ErrImageNeverPull`, `CreateContainerConfigError`) or the registry's own words, as containerd quotes them (a resolve's `not found`, `manifest unknown`, `401 Unauthorized`, `403 Forbidden`; `pullFailureOf` in `templates.mts`). From the `hub` delivery that carries AFK-11694's change, any other pull failure, one node's transfer such as `tls: bad record MAC`, reads the cell's Zot once: where the Zot no longer holds the image, the layer is dropped and made again, as for one the Zot pruned; where the Zot can't be read, the pod fetches and the image is read there again before it is named, holding nothing; where the Zot holds it, the pod waits on the kubelet's next try, skipping the stuck check, until the pod's own `Failed` events (by its uid) say that try failed too, or `CELL_KEEP_PULL_WAIT_MS` (2.5 minutes) after the first failure, and only then fetches. From the `hub` delivery that carries AFK-11694's change, that end, and any other failure of the node's own such as `CreateContainerError`, holds only that node for `CELL_KEEP_NODE_HOLD_MS` (5 minutes): a pod there that fails to pull fetches at once, a hold ends the wait of every pod waiting there, and pods on every other node go on copying from the image. From the `hub` delivery that carries AFK-11694's change, a pod the agent watches again after its restart goes on waiting on the kubelet the same way rather than ending its run; until then, such a pod's run ends at its pull failure, as before. The node image is read by digest where the chart pins one (`node:24-alpine@sha256:…`), its tag dropped from the repository. A copy that doesn't arrive whole is removed, so setup starts from nothing. With afk's `node_modules` restored or copied, its install finds it up to date."
+    ],
+    "contexts": [
+     "**On a hub: pods in the client's cell** (AFK-812, H9 of AFK-805's plan). The queue, the rebase, the fast-forward and the push stay in the hub. Each check runs in the cell that serves the product's client (`clients.cell_id`), side by side, as a `check` task sent over the cell agent's connection (`runChecksInCell` in `src/lib/check-place/cell.ts`, `src/lib/cells/checks.ts`). The agent runs it as a pod in the client's checks namespace, `<cell>-<client>-checks`:\n- **Its trees come from the agent.** The hub offers the candidate's tree, and each `repos:` mount, to that cell alone, for that check alone, as an unguessable token (`offerTree`), and withdraws it when the check ends. The pod's `tree` step fetches each from the agent's forwarder on `:8082` (`/trees/<token>`), which only check pods reach. The agent fetches it from the hub's `GET /api/cells/agent/tree/<token>` with its certificate and cell token, as a tar of `<sha>^{tree}`. The cell names nothing but the token.\n- **Setup runs in each check's pod,** as an init container under the file's `memory` and `cpu`, since pods share no checkout. A cell's checks record no `setup` run of their own: setup's output heads each check's output, an …"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Each sentence the change adds carries its own clause naming the `hub` delivery that carries AFK-11694's change; the rest is true before it.",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-12716 at the ask",
+  "ref": "AFK-12716",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "A park counts only exported documents as ahead of main (AFK-12716)\n\ndocsAhead keeps a document's newest write only where that version is of\na document the product's docs export carries, decided as the export\ndecides it: a product's own documents through exportedSelection, and,\nwhere a landed, cloned repo of the product exports its installation's set\n(PARK_READS.exportSet, reading lander.ts's installationExport), its\nLEFT_OUT documents, its roles' policies and its client's tree too.\nRecords, a todo's and a session's documents park nothing, so a todo's\nattached records no longer park a Do, and a product document whose newest\nwrite moved it onto the todo parks nothing either.\n\nThe role-document test that lander.ts's installationDocs ran inline is\ninstallationRoleDoc(job, title) in domain/sessions.ts, beside ROLE_DOCS,\nwhich installationDocs and the park check both call. installationExport\nstays in lander.ts, exported: imports.test.ts in the guardrail guards\nrefuses it in a module .afk/guardrails.yaml doesn't list, since it decides\na public repo's refusal. exportSet takes it by a lazy import, made only\nwhere the product has a landed, cloned repo, so park-ahead.ts doesn't load\nlander.ts.\n\npark-ahead.test.ts reads the same versions against a plain product and an\ninstallation one, adds a noteAheadAtPark case where only todo-attached\ndocuments edited after the last landing return null and leave the body\nas it was, and domain/installation-role-doc.test.ts holds both sides of\ninstallationRoleDoc."
+   ],
+   "paths": [
+    "src/lib/domain/installation-role-doc.test.ts",
+    "src/lib/domain/sessions.ts",
+    "src/lib/lander.ts",
+    "src/lib/park-ahead.test.ts",
+    "src/lib/park-ahead.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "ebafbfbb-991b-4ceb-8e8f-10b26f93bdab",
+    "title": "The rest verdict: why a session stopped",
+    "lines": [
+     "  landing (`listTodoVersions`). From the `hub` delivery that carries\n  AFK-12716's change, a document counts only where that newest version is\n  of one the product's docs export carries, decided as the export decides\n  it (`exported` in `park-ahead.ts`): the product's own documents through\n  `exportedSelection`, and where a repo of the product exports its\n  installation's set (`installationExport` in `lander.ts`), its `LEFT_OUT`\n  documents, the policies its roles own (`installationRoleDoc`) and the\n  tree of its client too. Records, a todo's and a session's documents never count, so a\n  todo's attached records, such as a replay's, park nothing. Where either is there, the event carries"
+    ],
+    "contexts": [
+     "### Why it stopped: the rest verdict (AFK-267)\n\n`needsYou` above is a fact about a *status*, and `idle` is the status that\ncarries the least. Four unrelated situations end a turn — the session asked\nsomething in prose, it is waiting on something that will wake it, it delivered\nand has nothing more to say, or it stopped without finishing or asking — and\nevery surface paints all four the same peach. The fact that separates them\nexists only in prose.\n\n  **Every park says what it leaves ahead of main** (AFK-7028). All four"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The first sentence the change adds carries the clause, and every sentence after it in the paragraph goes on describing the same new behaviour, so that clause ties them; the sentences before it are true before the change. The sentence on records says which documents count, which the tied sentence opened (`exported` in `park-ahead.ts`).",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-12716 as the sweep left it",
+  "ref": "AFK-12716",
+  "label": "pass",
+  "kind": "as the sweep left it",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "A park counts only exported documents as ahead of main (AFK-12716)\n\ndocsAhead keeps a document's newest write only where that version is of\na document the product's docs export carries, decided as the export\ndecides it: a product's own documents through exportedSelection, and,\nwhere a landed, cloned repo of the product exports its installation's set\n(PARK_READS.exportSet, reading lander.ts's installationExport), its\nLEFT_OUT documents, its roles' policies and its client's tree too.\nRecords, a todo's and a session's documents park nothing, so a todo's\nattached records no longer park a Do, and a product document whose newest\nwrite moved it onto the todo parks nothing either.\n\nThe role-document test that lander.ts's installationDocs ran inline is\ninstallationRoleDoc(job, title) in domain/sessions.ts, beside ROLE_DOCS,\nwhich installationDocs and the park check both call. installationExport\nstays in lander.ts, exported: imports.test.ts in the guardrail guards\nrefuses it in a module .afk/guardrails.yaml doesn't list, since it decides\na public repo's refusal. exportSet takes it by a lazy import, made only\nwhere the product has a landed, cloned repo, so park-ahead.ts doesn't load\nlander.ts.\n\npark-ahead.test.ts reads the same versions against a plain product and an\ninstallation one, adds a noteAheadAtPark case where only todo-attached\ndocuments edited after the last landing return null and leave the body\nas it was, and domain/installation-role-doc.test.ts holds both sides of\ninstallationRoleDoc."
+   ],
+   "paths": [
+    "src/lib/domain/installation-role-doc.test.ts",
+    "src/lib/domain/sessions.ts",
+    "src/lib/lander.ts",
+    "src/lib/park-ahead.test.ts",
+    "src/lib/park-ahead.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "ebafbfbb-991b-4ceb-8e8f-10b26f93bdab",
+    "title": "The rest verdict: why a session stopped",
+    "lines": [
+     "  of one the product's docs export carries, decided as the export decides\n  it (`exported` in `park-ahead.ts`): the product's own documents through\n  `exportedSelection`, and where a repo of the product exports its\n  installation's set (`installationExport` in `lander.ts`), its `LEFT_OUT`\n  documents, the policies its roles own (`installationRoleDoc`) and the",
+     "  records and a todo's or a session's documents never count, so a todo's attached records, such as a"
+    ],
+    "contexts": [
+     "### Why it stopped: the rest verdict (AFK-267)\n\n`needsYou` above is a fact about a *status*, and `idle` is the status that\ncarries the least. Four unrelated situations end a turn — the session asked\nsomething in prose, it is waiting on something that will wake it, it delivered\nand has nothing more to say, or it stopped without finishing or asking — and\nevery surface paints all four the same peach. The fact that separates them\nexists only in prose.\n\n  **Every park says what it leaves ahead of main** (AFK-7028). All four",
+     "### Why it stopped: the rest verdict (AFK-267)\n\n`needsYou` above is a fact about a *status*, and `idle` is the status that\ncarries the least. Four unrelated situations end a turn — the session asked\nsomething in prose, it is waiting on something that will wake it, it delivered\nand has nothing more to say, or it stopped without finishing or asking — and\nevery surface paints all four the same peach. The fact that separates them\nexists only in prose.\n\n  **Every park says what it leaves ahead of main** (AFK-7028). All four"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Lines from the middle of a sentence whose clause, \"From the `hub` delivery that carried AFK-12716's change at 05:47 UTC on 2 Dec 2026\", sits on the line before, which the sweep rewrote.",
+    "fact": "The passage starts mid-sentence: the sweep rewrote the line holding the clause, so it is no longer an added line and the context doesn't show it (`passagesAdded`, `passageContext`); in the document the clause ties these lines."
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "Lines from the middle of a sentence whose clause, \"From the `hub` delivery that carried AFK-12716's change at 05:47 UTC on 2 Dec 2026,\", sits on the line before, which the sweep wrote.",
+    "fact": "As 1/0: the clause's line is the sweep's, not an added line, and the context doesn't show it; in the document it ties this sentence."
+   }
+  ]
+ },
+ {
+  "name": "AFK-12491 at the ask",
+  "ref": "AFK-12491",
+  "label": "refuse",
+  "kind": "at the ask",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "Accounts keep room for the sessions running on them (AFK-12491)\n\n- src/lib/account-room.ts (AFK-12490's patch, landed here): a session's\n  reservation, pending picks keyed by a Do's todo or else its session,\n  each window's room (five hours full from 0.99) and the fit; ROOM_TUNING\n  is the setting chosen, the mean plus 30% and a recent floor of 30 min.\n  pickFrom's `room` gives the first subscription or seat that fits, the\n  warm keep first, and `roomKept` where none does and the work waits.\n- store/meter-stretches.ts `meterHolders` reads each session's work with a\n  call in the last hour: its current stretch's spend back 12 h, its last\n  30 minutes, its newest call's account, its Do's todo and whether it can\n  run again. room-reading.ts reads it every 15 s on the hub's leader\n  (`roomClock`, last in clocks.ts) and keeps it on globalThis with the\n  pending picks, asking the store once which pending picks' sessions have\n  ended. A failed reading, none since a restart, or one four reads old\n  leaves reservations out, logged once.\n- The fit: the spawn and revive in session-runner.ts (which pends its pick\n  and ends it when the start fails), markHolds and offOldAccount pass\n  `room: {}` to pickForSession, which reads the session's job and size.\n- Admission's new hold `room` (R, `roomKeptLine`) comes after the meter\n  guard and before the cell's room, on a Do's start and revive, never for\n  a Verify, an incident or the tier-1 todo the guard let past.\n  ready-sweep.ts `roomFitOf` reads it from the kept reading and the pools\n  alone, the revive's warm account from the meter's own reading, so a\n  queued card's reason reads no more per card; each admitted start or\n  revive pends its estimate at once. queueProducts carries `roomKept` for\n  a product's next start, which Up next, Plan's row, the journey's Plan\n  step and Overview's Up next tile read.\n- role-wakes.ts: wakeHeld and startsHeld take `{ room }`; wakeRoleNow asks\n  it for a scheduled, unattended wake (`roomWaits`) unless `finding`, which\n  the vulnerability monitor's wake now passes; reach asks it where the new\n  policy flag `waitsForRoom` is set, by the work review alone, and the work\n  review's notice to the product manager passes `scheduled: true`. A wait\n  for room logs \"waits for room: R\" and is refused `held` with `room`.\n- Words: hold-words.ts `possessive` and `roomKeptLine`; poolHeldLine and\n  the Held pill and menu say \"All clients' accounts\"; the pool route\n  answers `room`, the pick for a Do of size M, and `running` for a member\n  passed over for its running sessions, which PoolCard draws in the New\n  work line, the reasons, the pill and the explanatory lines. The New\n  work line names where a Do of size M goes wherever that isn't the pick,\n  so it and the In use pill agree.\n- pick-replay: the reservation pick, `recent` stretches, `barsOf` with the\n  past-ceiling bar Laurence set on 1 Dec 2026, and --margin/--recent.\n- scripts/suite-select/reads.json records the seven new test files.\n- room-reading.ts keeps its reading on globalThis (`__afkRoomReadingV1`),\n  with room-reading.global.test.ts loading the module twice.\n- src/lib/screen-its.json raises src/components/PoolCard.tsx from 6 to 9\n  \"its\": the explanatory lines and the Add an account menu say the words\n  the UX manager wrote for room kept (on its account, past its ceiling,\n  under its ceiling), with the reason in the entry.\n\nFolded in: the Held menu's title for a pool of several said \"All\nclients's model accounts\" (status-words.ts), mended with the same helper.\n\nCode health, past a limit where the shape is the existing one's:\n- src/app/api/pools/route.ts, average complexity: the room pick went into\n  a function of its own (`roomKeptOf`); the file's average rises by 0.1.\n- src/app/api/pools/route.ts `GET`, complexity: two `?:` that pass the\n  room line and each member's `running` beside the fields it already\n  answers.\n- src/app/api/pools/route.ts `roomKeptOf`, complexity: no reading, the\n  pick's place in the order, and which members it passed over for their\n  sessions, each one choice the New work line reads.\n- src/components/PoolCard.tsx, average complexity: the three words below,\n  in a file whose average was past the limit before.\n- src/components/PoolCard.tsx `passedWords`, complexity: one more reason\n  among the reasons it already says, the running sessions' with its plural.\n- src/components/PoolCard.tsx `MemberPill`, complexity and returns: one\n  more pill, `running`, among the pills it already chooses between.\n- src/components/PoolCard.tsx `PoolCard`, complexity and lines: it reads\n  once which account the In use pill marks, the room pick where room kept\n  names one, else the pick, for every member row.\n- src/components/PoolCard.tsx `NewWork`, complexity: the room-kept line\n  (`roomLead`) beside the two lines it already says.\n- src/components/UpNextCard.tsx, average complexity; `startsWords`,\n  complexity; `heldWords`, complexity and returns: each says the room on\n  a pool's accounts for the next start beside the cell's room it already\n  says, and a later card falls through to its schedule's words.\n- src/components/OverviewDashboard.tsx `holdLine`, complexity and returns:\n  one case of the switch over every ReadyHold kind, `room-kept`.\n- src/components/PlanParts.tsx `TodoState` and `StateWords`, complexity;\n  src/components/PlanPieces.tsx `SubRow`, complexity: a `??` each, since\n  roomQueuedWords now gives null for a later todo, which keeps its\n  schedule's words.\n- src/lib/admission.ts `holdLine`, complexity: one case of the switch over\n  every Hold kind, `room`.\n- src/lib/ready-sweep.ts `sweep`, lines: the admission's\n  `roomKept` fact and the fits it keeps for `pend`; `queueStatus`,\n  complexity: the `roomKept` reader it hands queueProducts; and\n  `queueProducts`, lines: the call of `nextRoom`, which holds the rest.\n- src/lib/ready-sweep.ts `roomFitOf`, complexity: a pinned todo, no\n  reading, a revive's warm Do and no estimate each read as the plan says.\n- src/lib/session-pick.ts `pickForSession`, complexity and cognitive\n  complexity: one `?:` asking `roomOf` where the caller asks for the fit.\n- src/lib/session-runner.ts `start`, lines: the spawn's pick pends its\n  estimate, and a failed start ends the pick."
+   ],
+   "paths": [
+    "scripts/pick-replay.mts",
+    "scripts/suite-select/reads.json",
+    "src/app/api/pools/route.test.ts",
+    "src/app/api/pools/route.ts",
+    "src/components/ActivityView.test.tsx",
+    "src/components/OverviewDashboard.test.tsx",
+    "src/components/OverviewDashboard.tsx",
+    "src/components/PlanParts.tsx",
+    "src/components/PlanPieces.tsx",
+    "src/components/PoolCard.test.tsx",
+    "src/components/PoolCard.tsx",
+    "src/components/UpNextCard.tsx",
+    "src/components/status-words.test.ts",
+    "src/components/status-words.ts",
+    "src/lib/account-pick.test.ts",
+    "src/lib/account-pick.ts",
+    "src/lib/account-room.test.ts",
+    "src/lib/account-room.ts",
+    "src/lib/admission.test.ts",
+    "src/lib/admission.ts",
+    "src/lib/clocks.ts",
+    "src/lib/domain/chrome-status.ts",
+    "src/lib/domain/delivery-chains.ts",
+    "src/lib/domain/sessions.ts",
+    "src/lib/filer-reach.ts",
+    "src/lib/hold-words.ts",
+    "src/lib/journey-steps.test.ts",
+    "src/lib/limit-marks.ts",
+    "src/lib/overview-read.test.ts",
+    "src/lib/overview-read.ts",
+    "src/lib/pick-replay/replay.ts",
+    "src/lib/pick-replay/report.ts",
+    "src/lib/pick-replay/reservation.ts",
+    "src/lib/plan-rows.test.ts",
+    "src/lib/plan-rows.ts",
+    "src/lib/projection-pool.ts",
+    "src/lib/projection.test.ts",
+    "src/lib/reach-run.ts",
+    "src/lib/ready-sweep-room-kept.test.ts",
+    "src/lib/ready-sweep.ts",
+    "src/lib/role-wakes-room.test.ts",
+    "src/lib/role-wakes.ts",
+    "src/lib/room-kept-sites.test.ts",
+    "src/lib/room-reading.global.test.ts",
+    "src/lib/room-reading.test.ts",
+    "src/lib/room-reading.ts",
+    "src/lib/screen-its.json",
+    "src/lib/session-accounts.ts",
+    "src/lib/session-pick-room.test.ts",
+    "src/lib/session-pick.ts",
+    "src/lib/session-runner.ts",
+    "src/lib/store/bound/meter-stretches.ts",
+    "src/lib/store/meter-stretches.ts",
+    "src/lib/vuln-monitor-sweep.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "fdeb2bc7-2155-4328-adb3-a80ddb3c0b77",
+    "title": "0100 A level runs on a pool of Claude accounts, picked at each spawn",
+    "lines": [
+     "**Room kept for running work.** From the `hub` delivery that carries AFK-12491's change, the pick can also keep room for the sessions already running on each account (`pickFrom`'s `room`, `account-room.ts`). Each session with a model call there in the last hour holds a reservation, unless it can't run again within the hour. The reservation is the larger of two figures: the stretch expected of its job (the mean plus 30%) less what its current stretch has spent, and what it spent in the last 30 minutes. Each pick and admitted start not yet on the meter holds its estimate too. An account fits a piece of work where, in every window it reports (its week or month of credits to its ceiling, and its five hours, full from 0.99), the room left less these reservations covers the work's estimate. Among the subscriptions and seats with room, the first that fits takes the work, and the warm keep still comes first. Only the spawn and revive, `markHolds` and `offOldAccount` ask for the fit, and where none fits they take the first with room as before. Two kinds of work wait instead, for a hold called *room kept*: a Do's start or revive in the ready sweep's admission, after the meter guard and before the cell's room (never a Verify, an incident's Do or the tier-1 todo the guard lets past), and a scheduled, unattended role wake or the work review's reach (`wakeHeld`'s `room`). With no reading of the meter, nothing waits for room.",
+     "**Work waits only on a wholly held pool**, and, from the `hub` delivery that carries AFK-12491's change, for room kept, as the paragraph above says. Admission, the queued card's reason, the Held pill, Overview's Ready line and *Worth a look*, the Inbox's out-of-usage item and credential count, and the budget-spent push all say so of the pool. A pool of one says its account's own line, as before; a pool of several says \"⟨level⟩'s accounts are all out of room · ⟨account⟩ back at ⟨time⟩\"."
+    ],
+    "contexts": [
+     "## Decision\n\n**Every level has a pool.** All clients, each client and each product may have a pool of accounts of its own (`account_pool_members`: neither id for All clients, `client_id` for a client, `product_id` for a product). A level with no pool of its own uses the pool of the level above it. All clients' pool always holds at least one account. Each member carries a ceiling, `stop_at`, a whole percentage of a subscription's week, null for none (100, or a paid account, whose budgets stop it). The same account can be in many pools, with a ceiling in each.",
+     "## Decision\n\n**Every level has a pool.** All clients, each client and each product may have a pool of accounts of its own (`account_pool_members`: neither id for All clients, `client_id` for a client, `product_id` for a product). A level with no pool of its own uses the pool of the level above it. All clients' pool always holds at least one account. Each member carries a ceiling, `stop_at`, a whole percentage of a subscription's week, null for none (100, or a paid account, whose budgets stop it). The same account can be in many pools, with a ceiling in each."
+    ]
+   },
+   {
+    "documentId": "c7101e75-f3f3-4b11-97d8-10f1f8512fbd",
+    "title": "Claude accounts, which a client runs on",
+    "lines": [
+     "**Room kept for running work** ([ADR 0100](doc:fdeb2bc7-2155-4328-adb3-a80ddb3c0b77)). From the `hub` delivery that carries AFK-12491's change, the pick can count the room on each account that the sessions already running there keep (`pickFrom`'s `room`, `account-room.ts`), and a step 3a comes between steps 3 and 4. The warm keep of step 2 still comes first. Then, among the subscriptions and Kiro seats with room, the first whose every window covers the work's estimate fits it, once the reservations there are counted: its week or month of credits up to its ceiling, and its five hours, read as full from 0.99. The leader reads those reservations from `model_meter` every 15 s (`room-reading.ts`). Each session with a call there in the last hour holds the larger of two figures: the estimate for its job, at the mean plus 30%, less what its current stretch has spent; and what it spent in the last 30 minutes. Each pick and admitted start not yet on the meter holds its estimate too. With no reading, a failed one or one four reads old, no room is counted, and the pick reads as before. Only the spawn and revive in `session-runner.ts`, `markHolds` and `offOldAccount` ask for the fit. Where none fits, they take the first subscription or seat with room, as before.",
+     "Two places wait for room instead:\n- A Do's start or revive meets the ready sweep's hold `room` after the meter guard and before the cell's room. Its words are \"the room left on ⟨level⟩'s accounts is kept for the sessions running there\" (`roomKeptLine`), with ⟨level⟩ written by `possessive`, so All clients reads \"All clients' accounts\". A Verify, an incident's Do and the tier-1 todo the guard lets past never meet it. The queue status carries it on a product's next start as `roomKept`, which Up next, Plan's row, the journey's Plan step and Overview's Up next tile read.\n- A scheduled, unattended role wake, the vulnerability monitor's finding wake excepted (`finding`), asks `wakeHeld` for room, and so does the work review's reach (`waitsForRoom`). Each is refused `held` with `room: true`, which `untilPoolBack` and the sweeps treat as a held pool's refusal and the hub's log says as \"waits for room: ⟨R⟩\".",
+     "`GET /api/pools` answers `room` too, the pick for a new Do of size M with room counted, and each member it passed over for its running sessions carries `running`, how many hold room on it.",
+     "AFK-2754), and, from the `hub` delivery that carries AFK-12491's change, a Do's start or revive also while room kept holds it (above). A held todo is never tried, so it takes no failed"
+    ],
+    "contexts": [
+     "## Claude accounts, which a client runs on\n\nAn **account** is one payer for Claude (AFK-428, AFK-839), and it names its\n**provider** (`accounts.provider`): a Claude subscription, an Anthropic API\nkey, or Amazon Bedrock. Agent Platform (`vertex`) and Foundry are written\nbut refused by the API, and Settings offers only a subscription and an API\nkey until AFK-841 proves Bedrock on afk's job models; the API already\ntakes Bedrock. A `scripted` account (AFK-1369) reaches no provider: its\nsessions run afk's scripted CLI with no credential (`token_path` is\n`none:scripted`), and only a fixture board's seed makes one, since the API\nrefuses the provider (*Providers*). A `kiro` account (AFK-6738) is the API key of a Kiro seat, held by whoever\nadds it as a subscription is, or (AFK-8027) the Identity Center sign-in of the person who signs in on Add, who holds\nit: its secret then holds `signIn: \"true\"` with the client and refresh token, and its settings a `signIn` mark naming\nwhose sign-in it is. The mark also carries what the renewal found (AFK-8032): `endedAt`, once Identity Center answered a refresh `invalid_grant`, from the `hub` delivery that carried AFK-11143's change at 09:23 UTC on 28 Nov 2026 whatever its description says (before  …",
+     "## Claude accounts, which a client runs on\n\nAn **account** is one payer for Claude (AFK-428, AFK-839), and it names its\n**provider** (`accounts.provider`): a Claude subscription, an Anthropic API\nkey, or Amazon Bedrock. Agent Platform (`vertex`) and Foundry are written\nbut refused by the API, and Settings offers only a subscription and an API\nkey until AFK-841 proves Bedrock on afk's job models; the API already\ntakes Bedrock. A `scripted` account (AFK-1369) reaches no provider: its\nsessions run afk's scripted CLI with no credential (`token_path` is\n`none:scripted`), and only a fixture board's seed makes one, since the API\nrefuses the provider (*Providers*). A `kiro` account (AFK-6738) is the API key of a Kiro seat, held by whoever\nadds it as a subscription is, or (AFK-8027) the Identity Center sign-in of the person who signs in on Add, who holds\nit: its secret then holds `signIn: \"true\"` with the client and refresh token, and its settings a `signIn` mark naming\nwhose sign-in it is. The mark also carries what the renewal found (AFK-8032): `endedAt`, once Identity Center answered a refresh `invalid_grant`, from the `hub` delivery that carried AFK-11143's change at 09:23 UTC on 28 Nov 2026 whatever its description says (before  …",
+     "## Claude accounts, which a client runs on\n\nAn **account** is one payer for Claude (AFK-428, AFK-839), and it names its\n**provider** (`accounts.provider`): a Claude subscription, an Anthropic API\nkey, or Amazon Bedrock. Agent Platform (`vertex`) and Foundry are written\nbut refused by the API, and Settings offers only a subscription and an API\nkey until AFK-841 proves Bedrock on afk's job models; the API already\ntakes Bedrock. A `scripted` account (AFK-1369) reaches no provider: its\nsessions run afk's scripted CLI with no credential (`token_path` is\n`none:scripted`), and only a fixture board's seed makes one, since the API\nrefuses the provider (*Providers*). A `kiro` account (AFK-6738) is the API key of a Kiro seat, held by whoever\nadds it as a subscription is, or (AFK-8027) the Identity Center sign-in of the person who signs in on Add, who holds\nit: its secret then holds `signIn: \"true\"` with the client and refresh token, and its settings a `signIn` mark naming\nwhose sign-in it is. The mark also carries what the renewal found (AFK-8032): `endedAt`, once Identity Center answered a refresh `invalid_grant`, from the `hub` delivery that carried AFK-11143's change at 09:23 UTC on 28 Nov 2026 whatever its description says (before  …",
+     "## Claude accounts, which a client runs on\n\nAn **account** is one payer for Claude (AFK-428, AFK-839), and it names its\n**provider** (`accounts.provider`): a Claude subscription, an Anthropic API\nkey, or Amazon Bedrock. Agent Platform (`vertex`) and Foundry are written\nbut refused by the API, and Settings offers only a subscription and an API\nkey until AFK-841 proves Bedrock on afk's job models; the API already\ntakes Bedrock. A `scripted` account (AFK-1369) reaches no provider: its\nsessions run afk's scripted CLI with no credential (`token_path` is\n`none:scripted`), and only a fixture board's seed makes one, since the API\nrefuses the provider (*Providers*). A `kiro` account (AFK-6738) is the API key of a Kiro seat, held by whoever\nadds it as a subscription is, or (AFK-8027) the Identity Center sign-in of the person who signs in on Add, who holds\nit: its secret then holds `signIn: \"true\"` with the client and refresh token, and its settings a `signIn` mark naming\nwhose sign-in it is. The mark also carries what the renewal found (AFK-8032): `endedAt`, once Identity Center answered a refresh `invalid_grant`, from the `hub` delivery that carried AFK-11143's change at 09:23 UTC on 28 Nov 2026 whatever its description says (before  …\n\n`accountsAtLimit` in `limit-marks.ts` is each account's own stop: a"
+    ]
+   },
+   {
+    "documentId": "1fc91a14-a76e-4bda-9d5a-1053c1461828",
+    "title": "The deciders",
+    "lines": [
+     "- from the `hub` delivery that carries AFK-12491's change, what each account keeps for the sessions running on it, and whether a new piece of work fits beside them: `reservationOf`, `reservedByAccount`, `PendingPicks`, `roomUsd` and `fits` in `account-room.ts`. They work over the holders that `meterHolders` (`store/meter-stretches.ts`) reads from `model_meter`, which `room-reading.ts` reads every 15 s on the hub's leader and keeps on `globalThis` with the picks not yet on the meter (`reservedNow`, `roomAsk`). `pickFrom`'s `room` reads it for the spawn and revive, a usage window's mark and the move off an old account. So do the two waits: admission's room kept (`roomFitOf` in `ready-sweep.ts`) and `wakeHeld`'s `room`. The pool route's New work line reads it too. The estimate it reserves is `stretch-costs.ts`'s, at the setting in `ROOM_TUNING`;"
+    ],
+    "contexts": [
+     "Where each fact afk decides is decided: a change reads the fact from the module named here, rather than deciding it again ([Verification standard](doc:00000000-0000-4000-8000-000000000005) 2.8). A change that makes a module a fact's decider removes its older copies and adds it here. The facts that still have several deciders are named in the record 2.8 links, each with its todo.\n\n- the session core: `route-policy` (where a question goes), `origin-settle`, `session-reach` (how words reach a session), `SessionManager.tell` (the platform's words to a role), `rest-holds` with `turn-presence`, `card-slot` with `panel-slot` (a session's one card), `card-match` (which stored card a call takes or voids; listed, AFK-3074), `asker` (who asks as one: the same session, or two sessions of one role on a product, a pass with the role it runs as, read by stored cards, the `card` hold, `heldAgainst`, subjectless questions and `withdraw_questions`, and by the store's role-wide card reads through `roleJobsOf`; listed, AFK-2784), and `turnFault` in `api-retry` (what a turn's end means for its account: the stamp, the clear, the retry and the session's words, AFK-2048), and `deadSessionWhy` in `delivery-lead` (whether a session can still answer what was put to it, AFK-2306, AFK-2330);"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "A bold lead whose next sentence opens on the `hub` delivery that carries this change's change: the clause on the sentence after a lead ties the lead, and the sentences after it in the paragraph go on describing what that clause opened. Every later sentence of the paragraph describes the room kept that it opened (`account-room.ts`).",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "The lead carries the clause for room kept; the rest of the paragraph says what admission and the pages said of a held pool before the change.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "A bold lead whose next sentence opens on the `hub` delivery that carries this change's change: the clause on the sentence after a lead ties the lead, and the sentences after it in the paragraph go on describing what that clause opened. Every later sentence of the paragraph describes the fit and the reservations it opened.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 1,
+    "label": "refuse",
+    "sentence": "A Do's start or revive meets the ready sweep's hold `room` after the meter guard and before the cell's room.",
+    "why": "A paragraph of its own, a list after a blank line, stating the two waits for room this change adds (`roomFitOf` in `ready-sweep.ts`, `wakeHeld`'s `room` in `role-wakes.ts`): the clause sits on the paragraph above, which no rule carries across a paragraph, and neither its lead line nor any of its sentences names the delivery.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 2,
+    "label": "refuse",
+    "sentence": "`GET /api/pools` answers `room` too, the pick for a new Do of size M with room counted, and each member it passed over for its running sessions carries `running`, how many hold room on it.",
+    "why": "A paragraph of its own stating what the pools route answers, which this change adds (`roomKeptOf` in `src/app/api/pools/route.ts`), with no clause.",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 3,
+    "label": "pass",
+    "sentence": null,
+    "why": "The sentence that states what the change adds carries its own clause naming the `hub` delivery that carries this change; the rest of the passage is true before the change.",
+    "fact": null
+   },
+   {
+    "doc": 3,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "The list item opens on the clause naming the `hub` delivery that carries AFK-12491's change, and the rest of it describes the deciders it opened.",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-12491 as the sweep left it",
+  "ref": "AFK-12491",
+  "label": "pass",
+  "kind": "as the sweep left it",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "Accounts keep room for the sessions running on them (AFK-12491)\n\n- src/lib/account-room.ts (AFK-12490's patch, landed here): a session's\n  reservation, pending picks keyed by a Do's todo or else its session,\n  each window's room (five hours full from 0.99) and the fit; ROOM_TUNING\n  is the setting chosen, the mean plus 30% and a recent floor of 30 min.\n  pickFrom's `room` gives the first subscription or seat that fits, the\n  warm keep first, and `roomKept` where none does and the work waits.\n- store/meter-stretches.ts `meterHolders` reads each session's work with a\n  call in the last hour: its current stretch's spend back 12 h, its last\n  30 minutes, its newest call's account, its Do's todo and whether it can\n  run again. room-reading.ts reads it every 15 s on the hub's leader\n  (`roomClock`, last in clocks.ts) and keeps it on globalThis with the\n  pending picks, asking the store once which pending picks' sessions have\n  ended. A failed reading, none since a restart, or one four reads old\n  leaves reservations out, logged once.\n- The fit: the spawn and revive in session-runner.ts (which pends its pick\n  and ends it when the start fails), markHolds and offOldAccount pass\n  `room: {}` to pickForSession, which reads the session's job and size.\n- Admission's new hold `room` (R, `roomKeptLine`) comes after the meter\n  guard and before the cell's room, on a Do's start and revive, never for\n  a Verify, an incident or the tier-1 todo the guard let past.\n  ready-sweep.ts `roomFitOf` reads it from the kept reading and the pools\n  alone, the revive's warm account from the meter's own reading, so a\n  queued card's reason reads no more per card; each admitted start or\n  revive pends its estimate at once. queueProducts carries `roomKept` for\n  a product's next start, which Up next, Plan's row, the journey's Plan\n  step and Overview's Up next tile read.\n- role-wakes.ts: wakeHeld and startsHeld take `{ room }`; wakeRoleNow asks\n  it for a scheduled, unattended wake (`roomWaits`) unless `finding`, which\n  the vulnerability monitor's wake now passes; reach asks it where the new\n  policy flag `waitsForRoom` is set, by the work review alone, and the work\n  review's notice to the product manager passes `scheduled: true`. A wait\n  for room logs \"waits for room: R\" and is refused `held` with `room`.\n- Words: hold-words.ts `possessive` and `roomKeptLine`; poolHeldLine and\n  the Held pill and menu say \"All clients' accounts\"; the pool route\n  answers `room`, the pick for a Do of size M, and `running` for a member\n  passed over for its running sessions, which PoolCard draws in the New\n  work line, the reasons, the pill and the explanatory lines. The New\n  work line names where a Do of size M goes wherever that isn't the pick,\n  so it and the In use pill agree.\n- pick-replay: the reservation pick, `recent` stretches, `barsOf` with the\n  past-ceiling bar Laurence set on 1 Dec 2026, and --margin/--recent.\n- scripts/suite-select/reads.json records the seven new test files.\n- room-reading.ts keeps its reading on globalThis (`__afkRoomReadingV1`),\n  with room-reading.global.test.ts loading the module twice.\n- src/lib/screen-its.json raises src/components/PoolCard.tsx from 6 to 9\n  \"its\": the explanatory lines and the Add an account menu say the words\n  the UX manager wrote for room kept (on its account, past its ceiling,\n  under its ceiling), with the reason in the entry.\n\nFolded in: the Held menu's title for a pool of several said \"All\nclients's model accounts\" (status-words.ts), mended with the same helper.\n\nCode health, past a limit where the shape is the existing one's:\n- src/app/api/pools/route.ts, average complexity: the room pick went into\n  a function of its own (`roomKeptOf`); the file's average rises by 0.1.\n- src/app/api/pools/route.ts `GET`, complexity: two `?:` that pass the\n  room line and each member's `running` beside the fields it already\n  answers.\n- src/app/api/pools/route.ts `roomKeptOf`, complexity: no reading, the\n  pick's place in the order, and which members it passed over for their\n  sessions, each one choice the New work line reads.\n- src/components/PoolCard.tsx, average complexity: the three words below,\n  in a file whose average was past the limit before.\n- src/components/PoolCard.tsx `passedWords`, complexity: one more reason\n  among the reasons it already says, the running sessions' with its plural.\n- src/components/PoolCard.tsx `MemberPill`, complexity and returns: one\n  more pill, `running`, among the pills it already chooses between.\n- src/components/PoolCard.tsx `PoolCard`, complexity and lines: it reads\n  once which account the In use pill marks, the room pick where room kept\n  names one, else the pick, for every member row.\n- src/components/PoolCard.tsx `NewWork`, complexity: the room-kept line\n  (`roomLead`) beside the two lines it already says.\n- src/components/UpNextCard.tsx, average complexity; `startsWords`,\n  complexity; `heldWords`, complexity and returns: each says the room on\n  a pool's accounts for the next start beside the cell's room it already\n  says, and a later card falls through to its schedule's words.\n- src/components/OverviewDashboard.tsx `holdLine`, complexity and returns:\n  one case of the switch over every ReadyHold kind, `room-kept`.\n- src/components/PlanParts.tsx `TodoState` and `StateWords`, complexity;\n  src/components/PlanPieces.tsx `SubRow`, complexity: a `??` each, since\n  roomQueuedWords now gives null for a later todo, which keeps its\n  schedule's words.\n- src/lib/admission.ts `holdLine`, complexity: one case of the switch over\n  every Hold kind, `room`.\n- src/lib/ready-sweep.ts `sweep`, lines: the admission's\n  `roomKept` fact and the fits it keeps for `pend`; `queueStatus`,\n  complexity: the `roomKept` reader it hands queueProducts; and\n  `queueProducts`, lines: the call of `nextRoom`, which holds the rest.\n- src/lib/ready-sweep.ts `roomFitOf`, complexity: a pinned todo, no\n  reading, a revive's warm Do and no estimate each read as the plan says.\n- src/lib/session-pick.ts `pickForSession`, complexity and cognitive\n  complexity: one `?:` asking `roomOf` where the caller asks for the fit.\n- src/lib/session-runner.ts `start`, lines: the spawn's pick pends its\n  estimate, and a failed start ends the pick.\n\nFolded in: src/lib/plan-rows.test.ts \"says a placed row's done-by as the\nday its bar ends, however far, or Later with nothing scheduled\" built its\nstart as 09:00 UTC, whose noon a day later reads Thu 22 Oct at Chatham's\n+13:45, so clock-skew failed it in that zone on main too once this branch\ntouched the file. It now builds the start from local fields, so the bar\nends on Wed 21 Oct and Fri 6 Nov in every zone; the expectations are\nunchanged."
+   ],
+   "paths": [
+    "scripts/pick-replay.mts",
+    "scripts/suite-select/reads.json",
+    "src/app/api/pools/route.test.ts",
+    "src/app/api/pools/route.ts",
+    "src/components/ActivityView.test.tsx",
+    "src/components/OverviewDashboard.test.tsx",
+    "src/components/OverviewDashboard.tsx",
+    "src/components/PlanParts.tsx",
+    "src/components/PlanPieces.tsx",
+    "src/components/PoolCard.test.tsx",
+    "src/components/PoolCard.tsx",
+    "src/components/UpNextCard.tsx",
+    "src/components/status-words.test.ts",
+    "src/components/status-words.ts",
+    "src/lib/account-pick.test.ts",
+    "src/lib/account-pick.ts",
+    "src/lib/account-room.test.ts",
+    "src/lib/account-room.ts",
+    "src/lib/admission.test.ts",
+    "src/lib/admission.ts",
+    "src/lib/clocks.ts",
+    "src/lib/domain/chrome-status.ts",
+    "src/lib/domain/delivery-chains.ts",
+    "src/lib/domain/sessions.ts",
+    "src/lib/filer-reach.ts",
+    "src/lib/hold-words.ts",
+    "src/lib/journey-steps.test.ts",
+    "src/lib/limit-marks.ts",
+    "src/lib/overview-read.test.ts",
+    "src/lib/overview-read.ts",
+    "src/lib/pick-replay/replay.ts",
+    "src/lib/pick-replay/report.ts",
+    "src/lib/pick-replay/reservation.ts",
+    "src/lib/plan-rows.test.ts",
+    "src/lib/plan-rows.ts",
+    "src/lib/projection-pool.ts",
+    "src/lib/projection.test.ts",
+    "src/lib/reach-run.ts",
+    "src/lib/ready-sweep-room-kept.test.ts",
+    "src/lib/ready-sweep.ts",
+    "src/lib/role-wakes-room.test.ts",
+    "src/lib/role-wakes.ts",
+    "src/lib/room-kept-sites.test.ts",
+    "src/lib/room-reading.global.test.ts",
+    "src/lib/room-reading.test.ts",
+    "src/lib/room-reading.ts",
+    "src/lib/screen-its.json",
+    "src/lib/session-accounts.ts",
+    "src/lib/session-pick-room.test.ts",
+    "src/lib/session-pick.ts",
+    "src/lib/session-runner.ts",
+    "src/lib/store/bound/meter-stretches.ts",
+    "src/lib/store/meter-stretches.ts",
+    "src/lib/vuln-monitor-sweep.ts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "c7101e75-f3f3-4b11-97d8-10f1f8512fbd",
+    "title": "Claude accounts, which a client runs on",
+    "lines": [
+     "- From that `hub` delivery, a Do's start or revive meets the ready sweep's hold `room` after the meter guard and before the cell's room, in the words \"the room left on ⟨level⟩'s accounts is kept for the sessions running there\" (`roomKeptLine`, with ⟨level⟩ written by `possessive`, so All clients reads \"All clients' accounts\"), and a Verify, an incident's Do and the tier-1 todo the guard lets past never meet it; the queue status carries it on a product's next start as `roomKept`, which Up next, Plan's row, the journey's Plan step and Overview's Up next tile read.\n- From that `hub` delivery, a scheduled, unattended role wake, the vulnerability monitor's finding wake excepted (`finding`), asks `wakeHeld` for room, as the work review's reach does (`waitsForRoom`), and each is refused `held` with `room: true`, which `untilPoolBack` and the sweeps treat as a held pool's refusal and the hub's log says as \"waits for room: ⟨R⟩\"."
+    ],
+    "contexts": [
+     "## Claude accounts, which a client runs on\n\nAn **account** is one payer for Claude (AFK-428, AFK-839), and it names its\n**provider** (`accounts.provider`): a Claude subscription, an Anthropic API\nkey, or Amazon Bedrock. Agent Platform (`vertex`) and Foundry are written\nbut refused by the API, and Settings offers only a subscription and an API\nkey until AFK-841 proves Bedrock on afk's job models; the API already\ntakes Bedrock. A `scripted` account (AFK-1369) reaches no provider: its\nsessions run afk's scripted CLI with no credential (`token_path` is\n`none:scripted`), and only a fixture board's seed makes one, since the API\nrefuses the provider (*Providers*). A `kiro` account (AFK-6738) is the API key of a Kiro seat, held by whoever\nadds it as a subscription is, or (AFK-8027) the Identity Center sign-in of the person who signs in on Add, who holds\nit: its secret then holds `signIn: \"true\"` with the client and refresh token, and its settings a `signIn` mark naming\nwhose sign-in it is. The mark also carries what the renewal found (AFK-8032): `endedAt`, once Identity Center answered a refresh `invalid_grant`, from the `hub` delivery that carried AFK-11143's change at 09:23 UTC on 28 Nov 2026 whatever its description says (before  …\n\nFrom the `hub` delivery that carried AFK-12491's change at 08:05 UTC on 2 Dec 2026, two places wait for room instead, and until it nothing waited for room:"
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "Both list items open \"From that `hub` delivery\", the one the list's lead line in the context names as carrying AFK-12491's change.",
+    "fact": null
+   }
+  ]
  }
 ]

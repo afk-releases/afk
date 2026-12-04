@@ -170,6 +170,15 @@ function builtPlatform(b: Record<string, any>, opts: { olderAgent?: boolean }): 
 /** The line of `file` that first holds `mark`, from 1, as gitleaks names a finding's. */
 const lineOf = (file: string, mark: string) => readFileSync(/*turbopackIgnore: true*/ file, "utf8").split("\n").findIndex((l) => l.includes(mark)) + 1;
 
+/** A check's own command out of the wrapper ownBoundRun sends a lone check in (AFK-12211), or the run as it is. */
+export function ownCommandOf(run: string): string {
+  const word = /timeout -k \d+ \d+ sh -c '((?:[^']|'\\'')*)'; c=\$\?/.exec(run)?.[1];
+  return word === undefined ? run : word.replaceAll(`'\\''`, "'");
+}
+
+/** A check's args as the cell was sent them, with `run` its own command and `sent` what was sent. */
+const ownArgsOf = (sent: Record<string, any>): Record<string, any> => ({ ...sent, run: ownCommandOf(sent.run), sent: sent.run });
+
 /**
  * A cell, stood in for in the hub's own process: it takes each check from
  * its polls, reads the tree it was offered as the agent would, and answers
@@ -261,7 +270,8 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
           continue;
         }
         if (cmd.action !== "check") continue;
-        const args = cmd.args as unknown as Record<string, any>;
+        // A lone check's command comes wrapped (AFK-12211): answer by its own, keeping what was sent as `sent`.
+        const args = ownArgsOf(cmd.args as unknown as Record<string, any>);
         const listed = args.changed ? offeredTree(cellId, args.changed) : null;
         if (listed && "paths" in listed) changed.set(args.name, execFileSync("tar", ["-xOf", "-", "paths"], { cwd: tmpdir(), input: changedPathsTar(listed.paths), encoding: "utf8" }));
         const tree = offeredTree(cellId, args.tree);

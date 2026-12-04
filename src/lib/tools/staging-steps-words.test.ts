@@ -32,3 +32,20 @@ describe("staging_reads' and staging_steps' words about an end", () => {
     });
   }
 });
+
+/** AFK-11149: `staging_steps` tells a Do that a run on staging's Kiro seat on the Ops policy's terms needs no question, and what it reads before each Start. */
+describe("staging_steps' words about a run on staging's Kiro seat", () => {
+  const steps = stagingReadsTools({ productId: "p", sessionId: "s" }).find((t) => t.name === "staging_steps")!.description;
+
+  it("says such a run needs no question, and where its terms are", () => {
+    expect(steps).toContain("A run on staging's Kiro seat, taken as steps of the proof on your own todo, needs no question to the ops manager where it keeps the terms the Ops policy sets under *Delivery* › *Staging* › *Its Kiro account*");
+  });
+
+  it("names what the Do reads before each Start, how the run counts and what stays a question", () => {
+    expect(steps).toContain("`GET /api/pools?scope=<a fixture product whose pool holds it>`");
+    expect(steps).toContain("`GET /api/accounts` (`uses.sessions`, its sessions not yet ended, whatever product they run on): none but your run's own may be live");
+    expect(steps).toContain("to the first reading 15 minutes after your last session ends");
+    expect(steps).toContain("You end your run's fixture Dos and their Verifies there yourself (`POST /api/sessions/<id>/end`), and no other session");
+    expect(steps).toContain("A held or signed-out seat, a run past the policy's cap, a run that needs staging's hub held and a run cut a second time are still questions to the ops manager first");
+  });
+});

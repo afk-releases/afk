@@ -42,7 +42,13 @@ milliseconds apart, in that order.
 **But not every turn is started by `send`.** A peer's `SendMessage`, a
 `ScheduleWakeup`, a background task finishing: the CLI wakes itself, the
 platform never touches the input queue, and `init` is the only thing that says
-so. Left alone, the status stays at `idle` from the turn before for the whole
+so. A `ScheduleWakeup` wakes it only while no background task runs: Claude Code
+2.1.296 holds the wake until the task ends or the CLI's input closes, and afk
+keeps a live session's input open, so the task's own end wakes it first
+(AFK-12951's probe, 4 Dec 2026). From the `hub` delivery that carries
+AFK-12951's change, a Do is spawned without `ScheduleWakeup`
+(`DO_DISALLOWED_TOOLS` in `domain/sessions.ts`) and waits on a clock with
+`rest_until`, while every other seat keeps it. Left alone, the status stays at `idle` from the turn before for the whole
 of such a turn, and two readers acted on that lie before the fix (AFK-131):
 
 - **`needsYou` counts `idle`**, so the bell rang, the tab badged and a phone

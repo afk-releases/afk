@@ -263,6 +263,9 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     return readDocsRefusal(await storeSettings.getSetting(docsRefusedKey(w.product.id, "app")));
   };
 
+  /** Long enough for a hold to reach its wait, or, woken past its hour, to act on its landing, as 2 Nov's shape did within it. */
+  const POLLED_MS = 500;
+
   it("remembers a refusal however long its export waited in the queue, keeping its branch until it ends (AFK-4469)", async () => {
     const { syncDocsStore } = await import("./lander");
     const w = await refusedWorld();
@@ -273,7 +276,13 @@ describe("docs/store kept in step with the store (AFK-1463)", () => {
     // 2 Nov's shape: still queued an hour and more after it was staged.
     vi.setSystemTime(Date.now() + 61 * 60_000);
     onTestFinished(() => void vi.useRealTimers());
-    await new Promise((r) => setTimeout(r, 6_000));
+    // What holdLanding's 5 s poll (lander.ts:1083) would do once the hour had passed, rather than
+    // wait 6 s for it: let a hold still reading reach its wait, then wake it, as settled() does.
+    await new Promise((r) => setTimeout(r, POLLED_MS));
+    const lander = (globalThis as { __afkLander?: { waiters: Map<string, Set<() => void>> } }).__afkLander!;
+    for (const wake of lander.waiters.get(id) ?? []) wake();
+    lander.waiters.delete(id);
+    await new Promise((r) => setTimeout(r, POLLED_MS));
     expect((await storeLandings.getLanding(id))?.state).toBe("queued");
     expect(docsBranch(w)).not.toBe("");
     expect(await refusalOf(w)).toBeNull();

@@ -100,6 +100,7 @@ async function board() {
     partLandings: logged("partLandings"),
     installWindows: logged("installWindows"),
     productsByIds: logged("productsByIds"),
+    landingRunsFrom: logged("landingRunsFrom"),
   };
   return { store, sql, product, done, check, reads, asked, todosAsked };
 }
@@ -289,6 +290,49 @@ describe("Speed reads only today live (AFK-8511)", () => {
     expect(split.checks[0].days[3]).toBe(3 * M);
     forgetMetricsKept();
     expect(await speedOf(b, now)).toEqual(split);
+  });
+
+  it("keeps no hour a running landing's run can still be written into, as a shared pod's member is once the pod ends (AFK-12250)", async () => {
+    const b = await speedBoard();
+    // A landing's pod starts at 15:50; its first member ends at 15:56:59, and its row is written only once the pod ends, at 16:04.
+    const pod = await b.done(at(22, 16.5), 30 * M, "running");
+    const run = randomUUID();
+    await b.sql(
+      `INSERT INTO check_runs (id, product_id, repo_name, landing_id, name, kind, sha, state, output, started_at)
+       VALUES (?, ?, 'app', ?, 'suite', 'land', 'abc', 'running', '', ?)`,
+      run, b.product.id, pod.landingId, iso(at(22, 15 + 50 / 60)),
+    );
+    await speedOf(b, at(22, 15).getTime());
+    // A look at 16:02 keeps no hour from 15:00, where the run started, and reads from there live.
+    b.asked.length = 0;
+    await speedOf(b, at(22, 16).getTime() + 2 * M);
+    expect(b.asked.filter((a) => a.read === "checkRunWindows").map((a) => a.windows)).toEqual([[`${iso(at(22, 14))}/${iso(at(22, 15))}`], [`${iso(at(22, 15))}/infinity`]]);
+    await b.sql("UPDATE check_runs SET state = 'passed', output = 'Test Files  556 passed (556)', ended_at = ? WHERE id = ?", new Date(at(22, 16).getTime() - 3 * M - 1_000).toISOString(), run);
+    await b.sql("UPDATE landings SET state = 'landed' WHERE id = ?", pod.landingId);
+    // Once the landing has ended, a look at 16:10 counts the run, as an uncached read does.
+    const now = at(22, 16).getTime() + 10 * M;
+    const split = await speedOf(b, now);
+    expect(split.checks[0].days[3]).toBe(6 * M + 59_000);
+    forgetMetricsKept();
+    expect(await speedOf(b, now)).toEqual(split);
+  });
+
+  it("reads the part before today afresh while a run a landing still runs started before midnight (AFK-12250)", async () => {
+    const b = await speedBoard();
+    await speedOf(b, at(22, 0).getTime() + 2 * M);
+    const pod = await b.done(at(22, 1), 30 * M, "running");
+    const run = randomUUID();
+    await b.sql(
+      `INSERT INTO check_runs (id, product_id, repo_name, landing_id, name, kind, sha, state, output, started_at, ended_at)
+       VALUES (?, ?, 'app', ?, 'suite', 'land', 'abc', 'passed', 'Test Files  556 passed (556)', ?, ?)`,
+      run, b.product.id, pod.landingId, iso(new Date(at(22, 0).getTime() - 10 * M)), iso(new Date(at(22, 0).getTime() - 2 * M)),
+    );
+    // Written at 00:05 with an end at 23:58, after a look at 00:02 that would have kept the day before.
+    const now = at(22, 0).getTime() + 6 * M;
+    const split = await speedOf(b, now);
+    forgetMetricsKept();
+    expect(await speedOf(b, now)).toEqual(split);
+    await b.sql("UPDATE landings SET state = 'landed' WHERE id = ?", pod.landingId);
   });
 
   it("keeps today's todos' parts by todo, reading only a todo closed since the last look", async () => {

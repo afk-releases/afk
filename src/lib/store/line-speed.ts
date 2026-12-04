@@ -918,6 +918,11 @@ export function makeLineSpeed(db: PgDb) {
     FROM judged
   `);
 
+  // A running landing's runs, through idx_landings_state and idx_check_runs_landing (AFK-12250).
+  const landingRunsFromStmt = db.prepare(`
+    SELECT min(c.started_at) AS at FROM landings l JOIN check_runs c ON c.landing_id = l.id WHERE l.state = 'running'
+  `);
+
   // A scheduled run's own memory reading (AFK-9587): passing runs of kind
   // `schedule`, with no landing, in the windows @memory names, only those
   // that printed a memory line, and only the check's own line, read as
@@ -1515,6 +1520,19 @@ export function makeLineSpeed(db: PgDb) {
         landingMs: num(r.landingMs),
         restartMs: num(r.restartMs),
       }));
+    },
+
+    /**
+     * When the oldest check run of a landing still running started, or null
+     * (AFK-12250): until its landing ends, a run's row can still be written
+     * with an end before now, as a shared pod's member's is once the pod
+     * ends (AFK-5293), and a passing run's test times are written once the
+     * landing's checks have all ended (`recordReports`). So `checkRunsStmt`'s
+     * rows that end after this can still change, and none before it can.
+     */
+    async landingRunsFrom(): Promise<string | null> {
+      const [r] = (await landingRunsFromStmt.all()) as Record<string, unknown>[];
+      return isoOrNull(r?.at);
     },
 
     /** The versions first booted in each window, oldest first. Installs are the platform's, so no scope narrows them. */

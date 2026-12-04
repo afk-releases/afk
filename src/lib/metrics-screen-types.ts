@@ -67,4 +67,4 @@ export type MetricsScreenDeps = Pick<
  * the running week keeps each todo's parts for the days already finished
  * and reads only today's todos, then takes its medians over both.
  */
-export type SpeedReads = LineSpeedReads & PartsReads & Pick<Store, "installWindows" | "productsByIds">;
+export type SpeedReads = LineSpeedReads & PartsReads & Pick<Store, "installWindows" | "productsByIds" | "landingRunsFrom">;

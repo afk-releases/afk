@@ -24,4 +24,5 @@ export const {
   landedShas,
   landerRows,
   installWindows,
+  landingRunsFrom,
 } = lineSpeedArea;

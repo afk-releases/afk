@@ -1,7 +1,7 @@
 import { addDays, addWeeks, dayKey, dayStart } from "./board-calendar";
 import { SPEED_PARTS, type Speed, type SpeedCheck, type SpeedDay, type SpeedFigures, type SpeedPart, type SpeedWeek } from "./domain/chrome-status";
 import { installsIn, lineSpeed, partFigures, partsOfTodos, PARTS_OF_TODOS_STATEMENTS, type Install, type LineSpeedWindow, type Part, type Window } from "./line-speed";
-import { hourAfter, kept, keptByItem, keptHours, WEEKS_KEEP_MS } from "./metrics-kept";
+import { HOUR_GRACE_MS, hourAfter, kept, keptByItem, keptHours, WEEKS_KEEP_MS } from "./metrics-kept";
 import type { CheckRunRow, PartTodoRow } from "./store/line-speed";
 import { countClocked } from "./store/connection";
 import type { SpeedReads } from "./metrics-screen-types";
@@ -9,25 +9,26 @@ export type { SpeedReads } from "./metrics-screen-types";
 
 const DAYS = 7;
 
-/** Where a window stands at `now`: ended, still running, or yet to begin. */
-const standing = (w: Window, now: number) =>
-  new Date(w.to).getTime() <= now ? "finished" : new Date(w.from).getTime() <= now ? "live" : "future";
+/** Where a window stands at `now`: ended by `settled`, still running, or yet to begin. */
+const standing = (w: Window, now: number, settled = now) =>
+  new Date(w.to).getTime() <= settled ? "finished" : new Date(w.from).getTime() <= now ? "live" : "future";
 
 const keyOf = (windows: readonly Window[]) => windows.map((w) => `${new Date(w.from).toISOString()}/${new Date(w.to).toISOString()}`).join(" ");
 
 /**
  * `read` over `windows`, in their order: the finished ones from the keep,
  * one batch for them all, and the running ones read now (`live` set). A
- * future window gets `empty`.
+ * future window gets `empty`. A window is finished only once it ended by
+ * `settled`, before which nothing it reads can still be written.
  */
 async function byStanding<T>(
   name: string,
   windows: readonly Window[],
-  now: number,
+  { now, settled = now }: { now: number; settled?: number },
   read: (ws: Window[], live: boolean) => Promise<T[]>,
   empty: () => T,
 ): Promise<T[]> {
-  const at = windows.map((w) => standing(w, now));
+  const at = windows.map((w) => standing(w, now, settled));
   const finished = windows.filter((_, i) => at[i] === "finished");
   const live = windows.filter((_, i) => at[i] === "live");
   const [k, l] = await Promise.all([
@@ -43,26 +44,37 @@ async function byStanding<T>(
  * `read` for the windows still running, with what ended before today kept
  * (AFK-8511): each window's runs that ended before today's midnight come
  * from one kept part from its start, judged once and standing a day, since
- * a run's judgement never moves once it ends. Today's runs that ended in a
- * finished hour come from a kept part an hour each (`keptHours`), and only
- * the hour now running is judged on each look (AFK-12250), one read for
- * every window. The parts are read for every product and cut to the scope
- * here, so one keep serves All and every product and client. A read that
- * asks the breakdown or memory, or one repo, reads straight through.
+ * a run's judgement never moves once its landing ends. Today's runs that
+ * ended in a finished hour come from a kept part an hour each (`keptHours`),
+ * and only the hours since the oldest run of a landing still running are
+ * judged on each look (AFK-12250), one read for every window: until its
+ * landing ends, a run's row and test times can still be written with an end
+ * in an hour already over (`landingRunsFrom`). A part before today is read
+ * afresh, never kept, while such a run started before midnight. The parts
+ * are read for every product and cut to the scope here, so one keep serves
+ * All and every product and client. A read that asks the breakdown or
+ * memory, or one repo, reads straight through.
  */
-function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: number): SpeedReads["checkRunWindows"] {
+function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: number, runsFrom: string | null): SpeedReads["checkRunWindows"] {
   const t = today.toISOString();
-  const hour = hourAfter(t, now);
   let live: Promise<CheckRunRow[]> | null = null;
   const all = (from: string, to: string) => read([{ from, to }], { productIds: null });
-  const sinceMidnight = async () => [...(await keptHours("speed check runs", t, hour, all)), ...(await all(hour, "infinity"))];
+  // The hour that run started in, from `HOUR_GRACE_MS` before it, and never past the hour now is in.
+  const cut = [hourAfter(t, now), ...(runsFrom === null ? [] : [hourAfter(t, Date.parse(runsFrom))])].sort()[0];
+  const sinceMidnight = async () => {
+    return [...(await keptHours("speed check runs", t, cut, all)), ...(await all(cut, "infinity"))];
+  };
+  const beforeToday = async (from: string, to: string) => {
+    if (runsFrom !== null && runsFrom < to) return await all(from, to);
+    // The running week has a part before today but on a Monday, so the week's turn sets it, and a count is told so (AFK-12786).
+    return await kept(`speed check runs ${from} ${to}`, () => (countClocked(), all(from, to)), now, WEEKS_KEEP_MS);
+  };
   return async (windows, scope, o = {}) => {
     if (o.loading || o.memory?.length || scope.repo) return await read(windows, scope, o);
     const inScope = (r: CheckRunRow) => !scope.productIds || scope.productIds.includes(r.productId);
     const rows = await Promise.all(
       windows.map(async (w, i) => {
-        // The running week has a part before today but on a Monday, so the week's turn sets it, and a count is told so (AFK-12786).
-        const before = w.from < t ? kept(`speed check runs ${w.from} ${w.to < t ? w.to : t}`, () => (countClocked(), all(w.from, w.to < t ? w.to : t)), now, WEEKS_KEEP_MS) : Promise.resolve([]);
+        const before = w.from < t ? beforeToday(w.from, w.to < t ? w.to : t) : Promise.resolve([]);
         const after = w.to > t ? (live ??= sinceMidnight()) : Promise.resolve([]);
         const [k, l] = await Promise.all([before, after]);
         return [...k, ...l.filter((r) => r.endedAt >= w.from && r.endedAt < w.to)].filter(inScope).map((r) => ({ ...r, i }));
@@ -118,12 +130,15 @@ export async function buildSpeed(
 
   // The six weeks and the seven days, kept or read by where each stands.
   const windows = [...weekWindows, ...dayWindows];
-  const liveReads = { ...reads, checkRunWindows: judgedToday(reads.checkRunWindows, today, now) };
+  // A running landing can still write a run ending before now (`landingRunsFrom`), so a window ending after that run began is read live.
+  const runsFrom = await reads.landingRunsFrom();
+  const settled = runsFrom === null ? now : Math.min(now, Date.parse(runsFrom) - HOUR_GRACE_MS);
+  const liveReads = { ...reads, checkRunWindows: judgedToday(reads.checkRunWindows, today, now, runsFrom) };
   const [figures, installs, parts] = await Promise.all([
-    byStanding(`figures ${scopeKey}`, windows, now, (ws, live) => lineSpeed(live ? liveReads : reads, ws, scope), () => EMPTY_WINDOW),
+    byStanding(`figures ${scopeKey}`, windows, { now, settled }, (ws, live) => lineSpeed(live ? liveReads : reads, ws, scope), () => EMPTY_WINDOW),
     // Installs are the platform's, so no scope narrows them.
     // The week's finished days are none on a Monday, so their read is the week's turn's (AFK-12786).
-    byStanding("installs", dayWindows, now, (ws, live) => (live || countClocked(), installsIn(reads, ws)), () => [] as Install[]),
+    byStanding("installs", dayWindows, { now }, (ws, live) => (live || countClocked(), installsIn(reads, ws)), () => [] as Install[]),
     weekParts(reads, weekWindows[weekWindows.length - 1], today, now, scopeKey, scope),
   ]);
   const recorded = (i: number) => figures[i].landings !== null || figures[i].checks !== null;

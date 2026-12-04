@@ -4,7 +4,7 @@ import { keptBefore, METRICS_KEEP_MS } from "./metrics-kept";
 import { buildMetricsScreen } from "./metrics-screen";
 import { timePart } from "./request-note";
 import { todoHref } from "./session-where";
-import { landingWindows, firstTimeWindows, checkRunWindows, startToCloseWindows, landedWindow, partTodoWindows, partVerifications, partLandings, installWindows } from "./store/bound/line-speed";
+import { landingWindows, firstTimeWindows, checkRunWindows, startToCloseWindows, landedWindow, partTodoWindows, partVerifications, partLandings, installWindows, landingRunsFrom } from "./store/bound/line-speed";
 import { doEndsBetween, doEndsOfDay, doEndsSince, doEventsBetween, doEventsOfDay, liveDoSessionIds, doEventsOfTodos, doneTodosBetween, filedTodosBetween, firstDoAt, firstDoAtFor, handEventsBetween, openTodoCount, wontDoTodosBetween } from "./store/bound/measures";
 import { asksBetween, todoClosers, productsByIds, todosByIds } from "./store/bound/products";
 import { sessionsByIds } from "./store/bound/sessions";
@@ -73,6 +73,7 @@ export function readMetrics(opts: Parameters<typeof buildMetricsScreen>[1] = {})
         partVerifications,
         partLandings,
         installWindows,
+        landingRunsFrom,
         codeHealthLandedBetween,
         verifyAsksBetween,
         mainReadingsBetween,

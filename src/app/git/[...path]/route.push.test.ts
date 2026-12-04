@@ -64,7 +64,7 @@ async function repoAndSession(asDo = false) {
 /** Run apart from this process, whose event loop serves the push. */
 function push(url: string, token: string | null, refspec: string): Promise<{ status: number; stderr: string }> {
   const work = mkdtempSync(path.join(scratch, "work-"));
-  execFileSync("git", ["init", "-q", "-b", "main", work]);
+  execFileSync("git", ["init", "-q", "-b", "main", work], { cwd: tmpdir() });
   execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "one"], { cwd: work });
   const auth = token ? ["-c", `http.extraHeader=Authorization: Bearer ${token}`] : [];
   const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };

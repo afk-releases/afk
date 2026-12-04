@@ -223,7 +223,7 @@ describe("each repo's own instructions at a pod's launch (AFK-9193)", () => {
     try {
       mkdirSync(app, { recursive: true });
       writeFileSync(`${app}/AGENTS.md`, "SHOP-RULE: run make check before you land.\n");
-      const git = (...args: string[]) => execFileSync("git", ["-C", app, "-c", "user.name=t", "-c", "user.email=t@app.localhost", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+      const git = (...args: string[]) => execFileSync("git", ["-C", app, "-c", "user.name=t", "-c", "user.email=t@app.localhost", "-c", "commit.gpgsign=false", ...args], { cwd: app, encoding: "utf8" }).trim();
       git("init", "-q");
       git("add", "-A");
       git("commit", "-qm", "rules");

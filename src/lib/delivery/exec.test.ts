@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { tmpdir } from "node:os";
 
 vi.mock("../shell-env", () => ({
   shellEnv: async () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }),
@@ -15,7 +16,7 @@ describe("running a command with input", () => {
     const onError = (e: unknown) => raised.push(e);
     process.on("uncaughtException", onError);
     try {
-      const r = await run("sh", ["-c", "exit 3"], { input: "x".repeat(8 * 1024 * 1024) });
+      const r = await run("sh", ["-c", "exit 3"], { cwd: tmpdir(), input: "x".repeat(8 * 1024 * 1024) });
       expect(r).toMatchObject({ ok: false, code: 3 });
       await new Promise((r) => setTimeout(r, 50));
       expect(raised).toEqual([]);

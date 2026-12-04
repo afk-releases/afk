@@ -99,7 +99,7 @@ describe("a cell session's /tmp (AFK-8992)", () => {
       mkdirSync(`${disk}/scratch`);
       writeFileSync(`${disk}/scratch/kept`, "x");
       const script = sandbox().spec.podTemplate.spec.initContainers[0].command[2].replaceAll("/mnt/disk", disk);
-      execFileSync("sh", ["-c", script]);
+      execFileSync("sh", ["-c", script], { cwd: disk });
       expect(readdirSync(`${disk}/tmp`)).toEqual([]);
       // Sticky and open to all, as a /tmp is; the setgid bit an fsGroup disk gives its directories may sit beside it.
       expect((statSync(`${disk}/tmp`).mode & 0o1777).toString(8)).toBe("1777");

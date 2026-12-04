@@ -24,7 +24,7 @@ const { hubBuildFailureReadings } = await import("./hub-build-failures");
 const { buildInCell, toolchainBuild, toolchainDay, cellImageName, coversArchitectures, cellSetupOf, cellToolchain, cellToolchainsInFlight, filesOf, lifecycleOf, sidecarsFor, SIDECAR_FLOOR, SIDECAR_MEMORY, toolchainPaths } = await import("./toolchains");
 
 function git(dir: string, ...args: string[]): string {
-  return execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+  return execFileSync("git", ["-C", dir, ...args], { cwd: dir, encoding: "utf8" }).trim();
 }
 
 const FILES: Record<string, string> = {

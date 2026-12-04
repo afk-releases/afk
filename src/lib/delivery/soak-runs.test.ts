@@ -33,7 +33,7 @@ vi.mock("../check-place", async (orig) => ({
       }
       const { execFile, execFileSync: x } = await import("node:child_process");
       const { tail } = await import("../check-place/shared");
-      x("git", ["-C", ctx.clone, "checkout", "-q", ctx.sha]);
+      x("git", ["-C", ctx.clone, "checkout", "-q", ctx.sha], { cwd: ctx.clone });
       const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/_proxy$/i.test(k)));
       const r = await new Promise<{ code: number; out: string }>((done) =>
         execFile("sh", ["-c", check.run], { cwd: ctx.clone, env: env as NodeJS.ProcessEnv, encoding: "utf8", maxBuffer: 1 << 24 }, (e, stdout, stderr) =>

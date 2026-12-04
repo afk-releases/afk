@@ -51,7 +51,7 @@ import cells
 cells.drop_app("http://127.0.0.1:${port}", ${JSON.stringify(ROOT_TOKEN)})
 `;
   try {
-    const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { encoding: "utf8" });
+    const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { cwd: SCRIPTS, encoding: "utf8" });
     return { code: 0, out: stdout };
   } catch (e) {
     const err = e as { code: number; stdout: string; stderr: string };

@@ -1161,6 +1161,7 @@ function opensslCert(cn: string): string {
     const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     writeFileSync(path.join(dir, "k.pem"), privateKey.export({ type: "pkcs8", format: "pem" }));
     execFileSync("openssl", ["req", "-x509", "-new", "-key", path.join(dir, "k.pem"), "-subj", `/CN=${cn}`, "-days", "2", "-out", path.join(dir, "c.pem")], {
+      cwd: dir,
       stdio: "ignore",
     });
     return readFileSync(path.join(dir, "c.pem"), "utf8");

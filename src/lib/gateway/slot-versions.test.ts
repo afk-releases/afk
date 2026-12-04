@@ -62,7 +62,7 @@ sys.path.insert(0, ${JSON.stringify(CELLS)})
 import cells
 cells.configure("http://127.0.0.1:${port}", "root", "-----BEGIN PUBLIC KEY-----\\nstand-in\\n-----END PUBLIC KEY-----\\n")
 `;
-  const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { encoding: "utf8" });
+  const { stdout } = await promisify(execFile)("python3", ["-I", "-c", harness], { cwd: CELLS, encoding: "utf8" });
   return stdout;
 }
 

@@ -93,7 +93,7 @@ function restore(after: object, { before = SEALED as object, refused = 2, deadli
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STAND_IN_STATE: state },
   });
   const lines = `${r.stdout}${r.stderr}`.trim().split("\n");
-  return { status: r.status, last: lines.at(-1)!, out: r.stdout, state: JSON.parse(spawnSync("cat", [state], { encoding: "utf8" }).stdout) };
+  return { status: r.status, last: lines.at(-1)!, out: r.stdout, state: JSON.parse(spawnSync("cat", [state], { cwd: tmpdir(), encoding: "utf8" }).stdout) };
 }
 
 describe("restore.py keeps its port-forward across openbao-0's restart (AFK-3430)", () => {

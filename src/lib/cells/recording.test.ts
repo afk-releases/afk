@@ -122,10 +122,10 @@ describe("afk's kit, offered to a record run's pod (AFK-3519)", () => {
     const tar = await kitArchive(kit);
     expect(tar.length % 512).toBe(0);
     writeFileSync(path.join(root, "kit.tar"), tar);
-    expect(execFileSync("tar", ["-tvf", path.join(root, "kit.tar")], { encoding: "utf8" })).toMatch(/^-r--r--r-- .*pace\.cjs\n-r--r--r-- .*preload\.cjs\n$/);
+    expect(execFileSync("tar", ["-tvf", path.join(root, "kit.tar")], { cwd: root, encoding: "utf8" })).toMatch(/^-r--r--r-- .*pace\.cjs\n-r--r--r-- .*preload\.cjs\n$/);
     const into = path.join(root, "into");
     mkdirSync(into);
-    execFileSync("tar", ["-xf", path.join(root, "kit.tar"), "-C", into]);
+    execFileSync("tar", ["-xf", path.join(root, "kit.tar"), "-C", into], { cwd: root });
     expect(readdirSync(into).sort()).toEqual(["pace.cjs", "preload.cjs"]);
     expect(readFileSync(path.join(into, "pace.cjs"), "utf8")).toBe("x".repeat(1000));
     expect(existsSync(path.join(into, "sub"))).toBe(false);

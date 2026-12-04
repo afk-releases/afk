@@ -257,7 +257,7 @@ describe("the pins a round reads (AFK-10747)", () => {
     writeFileSync(path.join(work, "rehearsal-hub", "release.json"), JSON.stringify({ commit: hex(2) }));
     git(work, "add", ".");
     git(work, "commit", "-qm", "pin");
-    execFileSync("git", ["clone", "-q", "--bare", work, bare]);
+    execFileSync("git", ["clone", "-q", "--bare", work, bare], { cwd: tmpdir() });
     const targets = [helm("rehearsal", "deploy/hub/install.sh rehearsal-hub"), helm("gone", "deploy/hub/install.sh gone-hub"), { ...helm("elsewhere", "deploy/hub/install.sh x-hub"), spec: { ...helm("e", "x").spec, repo: "not-here", script: "deploy/hub/install.sh x-hub" } } as never];
     const got = await pinnedRead(p, { targets: async () => targets, read: atMain });
     expect(got).toEqual({ shas: [hex(2)], unread: ["elsewhere"] });

@@ -89,6 +89,7 @@ async function run(approved: string, login: string, provider: (origin: string) =
   writeFileSync(path.join(dir, "run", "script"), at(NIGHTLY));
   chmodSync(path.join(dir, "run", "script"), 0o755);
   const child = spawn("sh", [path.join(dir, "run", "entrypoint.sh")], {
+    cwd: dir,
     env: { NODE_ENV: "test", PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: path.join(dir, "home"), AFK_ACCOUNT: approved, AFK_STAND_IN: origin },
   });
   let log = "";

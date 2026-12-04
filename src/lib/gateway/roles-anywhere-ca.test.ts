@@ -50,7 +50,7 @@ import cells
 cells.configure("http://127.0.0.1:${port}", "root", "-----BEGIN PUBLIC KEY-----\\nstand-in\\n-----END PUBLIC KEY-----\\n")
 `;
   // Asynchronously, so the stand-in in this process can answer it.
-  await promisify(execFile)("python3", ["-I", "-c", harness], { encoding: "utf8" });
+  await promisify(execFile)("python3", ["-I", "-c", harness], { cwd: CELLS, encoding: "utf8" });
 });
 
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));

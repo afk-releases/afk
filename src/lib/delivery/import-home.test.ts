@@ -38,7 +38,7 @@ describe("import.sh's home volume step", () => {
     utimesSync(home, OLD, OLD);
     writeFileSync(path.join(data, "stale"), "the fresh hub's\n");
     const script = homeStep().replaceAll("/work/stage/home", home).replaceAll("/data", data);
-    const r = spawnSync("sh", ["-ec", script], { encoding: "utf8" });
+    const r = spawnSync("sh", ["-ec", script], { cwd: tmpdir(), encoding: "utf8" });
     return { r, home, data };
   };
 

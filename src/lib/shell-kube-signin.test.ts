@@ -79,7 +79,7 @@ describe.skipIf(!tools)("the shell image's sign-in helper (AFK-4805)", () => {
 
   it("asks for no sign-in where az already holds one for the tenant", () => {
     const w = world(true);
-    const out = execFileSync("setsid", ["-w", "bash", "-c", w.call], { cwd: tmpdir(), env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = execFileSync("setsid", ["-w", "bash", "-c", w.call], { cwd: path.dirname(HELPER), env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     expect(out).toContain('"token":"tok"');
     expect(w.logins()).toEqual([]);
   });
@@ -97,7 +97,7 @@ describe.skipIf(!tools)("the shell image's sign-in helper (AFK-4805)", () => {
   it("fails at once, in one line naming the sign-in, with no terminal", () => {
     const w = world();
     const started = Date.now();
-    const r = spawnSync("setsid", ["-w", "bash", "-c", w.call], { cwd: tmpdir(), env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 });
+    const r = spawnSync("setsid", ["-w", "bash", "-c", w.call], { cwd: path.dirname(HELPER), env: w.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");

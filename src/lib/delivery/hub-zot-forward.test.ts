@@ -85,6 +85,7 @@ const standIn = (lines: string[], env: Record<string, string>, args: string[] = 
   ].join("\n");
   const started = Date.now();
   const run = spawnSync("python3", ["-I", "-c", script, ...args], {
+    cwd: HUB,
     env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STAND_IN: dir, ANSWERS_FROM: "1", ...env },
     encoding: "utf8",
     timeout: 60_000,

@@ -21,7 +21,7 @@ afterEach(() => {
 
 async function cutting(): Promise<{ port: number; ca: string }> {
   dir = mkdtempSync(path.join(tmpdir(), "afk-staging-mint-"));
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", path.join(dir, "k"), "-out", path.join(dir, "c")], { cwd: dir, stdio: "ignore" });
   const ca = readFileSync(path.join(dir, "c"), "utf8");
   server = createServer({ cert: ca, key: readFileSync(path.join(dir, "k"), "utf8") }, (req, res) => {
     req.resume();

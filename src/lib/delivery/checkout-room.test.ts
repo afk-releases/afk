@@ -47,7 +47,7 @@ afterEach(() => {
 
 /** Every file under `dir`, with its size. */
 function files(dir: string): { file: string; size: number }[] {
-  const out = execFileSync("find", [dir, "-type", "f", "-printf", "%s %p\\n"], { encoding: "utf8" }).trim();
+  const out = execFileSync("find", [dir, "-type", "f", "-printf", "%s %p\\n"], { cwd: dir, encoding: "utf8" }).trim();
   return out ? out.split("\n").map((l) => ({ size: Number(l.split(" ")[0]), file: l.slice(l.indexOf(" ") + 1) })) : [];
 }
 

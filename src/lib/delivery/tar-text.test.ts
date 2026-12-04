@@ -24,7 +24,7 @@ function tarOf(format: "gnu" | "pax" | "ustar"): Buffer {
     put(LONG, "long\n");
     names.push("deep");
   }
-  return execFileSync("tar", ["-c", `--format=${format}`, "-C", dir, "--sort=name", ...names]);
+  return execFileSync("tar", ["-c", `--format=${format}`, "-C", dir, "--sort=name", ...names], { cwd: dir });
 }
 
 /** `tar` fed to a reader `size` bytes at a time. */

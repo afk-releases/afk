@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { tmpdir } from "node:os";
 import { LiveSession } from "@/lib/live-session";
 import { liveSessions } from "@/lib/live-sessions";
 import { sessionManager } from "@/lib/session-manager";
@@ -74,7 +75,7 @@ describe("a runner adopted through the hello route's bundle", () => {
       await setSessionCliId(row.id, `cli-${row.id}`);
       await setSessionStatus(row.id, "running");
       await setSessionRunner(row.id, hashToken("tok"));
-      runner = spawn("sleep", ["600"], { stdio: "ignore" });
+      runner = spawn("sleep", ["600"], { cwd: tmpdir(), stdio: "ignore" });
 
       const post = (body: unknown) =>
         new Request(`http://x/api/runner/${row.id}`, {

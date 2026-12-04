@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { createProduct } from "@/lib/store/bound/products";
 import { signingIdentityTools } from "../tools/signing-identity";
@@ -24,7 +25,7 @@ async function tool() {
 
 /** The raw public key as the bundler's trusted-keys.json takes it, from openssl itself. */
 function opensslRaw(pem: string): string {
-  const der = execFileSync("openssl", ["pkey", "-pubout", "-outform", "DER"], { input: pem });
+  const der = execFileSync("openssl", ["pkey", "-pubout", "-outform", "DER"], { cwd: tmpdir(), input: pem });
   return der.subarray(-32).toString("base64");
 }
 

@@ -66,7 +66,7 @@ const { checkReuse, settleKeeps } = await import("../cells/keeps");
 
 const repo = mkdtempSync(path.join(tmpdir(), "afk-reuse-repo-"));
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
-const g = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" }).trim();
+const g = (...a: string[]) => execFileSync("git", ["-C", repo, ...a], { cwd: repo, encoding: "utf8" }).trim();
 g("init", "-q", "-b", "main");
 g("config", "user.email", "t@example.test");
 g("config", "user.name", "t");

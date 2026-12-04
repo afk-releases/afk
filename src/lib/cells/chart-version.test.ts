@@ -44,7 +44,7 @@ function repo(commits: Record<string, string>[]): { dir: string; shas: string[] 
 }
 
 /** What deploy/cell/version.sh prints at a commit of `dir`. */
-const byShell = (dir: string, sha: string) => execFileSync("bash", [path.join(dir, "deploy/cell/version.sh"), sha], { encoding: "utf8" }).trim();
+const byShell = (dir: string, sha: string) => execFileSync("bash", [path.join(dir, "deploy/cell/version.sh"), sha], { cwd: dir, encoding: "utf8" }).trim();
 
 describe("afk-cell's version in the tree", () => {
   it("is the placeholder, in Chart.yaml and the values, which sorts below every real version", () => {
@@ -140,7 +140,7 @@ describe("the stamped version", () => {
     dirs.push(shallow);
     git(shallow, "clone", "-q", "--depth", "1", `file://${dir}`, ".");
     await expect(stampedVersion(shallow, "HEAD")).rejects.toThrow(/shallow/);
-    expect(() => execFileSync("bash", [path.join(shallow, "deploy/cell/version.sh")], { stdio: "pipe" })).toThrow();
+    expect(() => execFileSync("bash", [path.join(shallow, "deploy/cell/version.sh")], { cwd: shallow, stdio: "pipe" })).toThrow();
   });
 });
 
@@ -158,7 +158,7 @@ describe("the tree a release build packages", () => {
     expect(chartVersionOf(stamped)).toBe("0.3.2");
     expect(stamped.replace(/^version:.*$/m, "")).toBe(chartYaml.trim().replace(/^version:.*$/m, ""));
     // git archive takes it as it takes <sha>^{tree}, which is how a cell is offered it.
-    expect(execFileSync("git", ["-C", bare, "archive", "--format=tar", `${t.tree}^{tree}`]).length).toBeGreaterThan(0);
+    expect(execFileSync("git", ["-C", bare, "archive", "--format=tar", `${t.tree}^{tree}`], { cwd: tmpdir() }).length).toBeGreaterThan(0);
     return { bare, sha: shas[0], t };
   };
 

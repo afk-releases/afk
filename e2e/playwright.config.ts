@@ -36,7 +36,8 @@ export default defineConfig({
   // A relay to a pod's gateway, where the copy is reached through one (e2e/proxy.ts).
   globalSetup: path.join(__dirname, "proxy-relay.ts"),
   // The stills' images stay out of the JSON report, which a cell hands back gzipped up to 8 MiB (e2e/report-bodies.ts, AFK-8213).
-  reporter: [["list"], [path.join(__dirname, "report-bodies.ts")], ["json", { outputFile: path.join(root, "test-results", "e2e.json") }]],
+  // The build's own memory peak line goes last, past the list's summary (e2e/build-peak.ts, AFK-13041).
+  reporter: [["list"], [path.join(__dirname, "report-bodies.ts")], ["json", { outputFile: path.join(root, "test-results", "e2e.json") }], [path.join(__dirname, "build-peak.ts")]],
   outputDir: path.join(root, "test-results", "e2e"),
   use: {
     baseURL: given ?? `http://127.0.0.1:${port}`,

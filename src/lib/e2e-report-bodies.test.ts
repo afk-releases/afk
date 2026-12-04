@@ -1,6 +1,9 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import path from "node:path";
 import type { TestCase, TestResult } from "@playwright/test/reporter";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import BuildPeak from "../../e2e/build-peak";
 import ReportBodies from "../../e2e/report-bodies";
 
 /**
@@ -33,6 +36,28 @@ describe("e2e's reporters", () => {
     expect(bodies, `report-bodies in ${names.join(", ")}`).toBeGreaterThanOrEqual(0);
     expect(json, `json in ${names.join(", ")}`).toBeGreaterThanOrEqual(0);
     expect(bodies).toBeLessThan(json);
+  });
+});
+
+describe("build-peak (AFK-13041)", () => {
+  it("is the last reporter, so its line ends the output", async () => {
+    const names = await reporters();
+    expect(names.at(-1)!.endsWith("build-peak.ts"), names.join(", ")).toBe(true);
+  });
+
+  it("prints the build's peak line from E2E_HOME as the run exits, and nothing where no build wrote one", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "afk-build-peak-"));
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.stubEnv("E2E_HOME", home);
+    await new BuildPeak().onExit();
+    expect(write.mock.calls.length).toBe(0);
+    writeFileSync(path.join(home, "build-memory-peak"), "afk build memory peak: build 5.15 GiB at 1m17s (compiling)\n");
+    await new BuildPeak().onExit();
+    expect(write.mock.calls).toEqual([["afk build memory peak: build 5.15 GiB at 1m17s (compiling)\n"]]);
+    vi.stubEnv("E2E_HOME", "");
+    await new BuildPeak().onExit();
+    expect(write.mock.calls.length).toBe(1);
+    write.mockRestore();
   });
 });
 

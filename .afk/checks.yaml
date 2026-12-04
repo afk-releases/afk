@@ -150,8 +150,8 @@
 # the app's paths asks about 31.5 GiB and 15.0 CPUs: the suite 13.5 GiB and
 # 9.76, pod `quick` 5.1 GiB and 1.31, pod `charts-skew` 6.4 GiB and 1.31,
 # `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB and 1.06 (AFK-7448), `diagrams`
-# 320Mi and 0.26, and no `e2e`, which runs on a schedule since AFK-5518 (6.1
-# GiB and 1.31 more before it). Pod `charts-skew`'s 1.31 CPUs came off the
+# 320Mi and 0.26, and no `e2e`, which runs on a schedule since AFK-5518 (8.1
+# GiB and 1.31 more before it, AFK-13041). Pod `charts-skew`'s 1.31 CPUs came off the
 # suite's 11.06 (AFK-11527), so the landing still fits one node and two
 # within the quota; 5.1 GiB more is its memory. It is
 # 33.1 GiB and 16.32 CPUs with `terraform` and its report container (AFK-4943,
@@ -160,8 +160,8 @@
 # and its report container's 50m). `kube-bins`, before `kube`
 # on a key miss, asks 320Mi and 0.56 with its keep-out container, less than
 # `kube` after it. A journey's replay beside it is a round on staging for afk,
-# since `stg-hub` went first in the `hub` chain (AFK-5514): it asks about 7.12 GiB
-# and 1.81 CPUs more for its whole life (`e2e`'s 6g and 1250m, its recording's
+# since `stg-hub` went first in the `hub` chain (AFK-5514): it asks about 9.12 GiB
+# and 1.81 CPUs more for its whole life (`e2e`'s 8g and 1250m, its recording's
 # 50m hand-back and 1Gi, 500m compose containers, and its forwarder). A copy replay, where a chain
 # gates `journeys-replayed` with no staging step before it, or a round's attempt
 # at a journey marked `replay: copy` (AFK-10217's in .afk/journeys.yaml,
@@ -1359,23 +1359,25 @@ checks:
   # a scheduled check, with no report: for a landing to read. One retry
   # (playwright.config.ts), so a test that passes on it reads as flaky
   # rather than failed. Its memory is the webpack build's
-  # (e2e/serve.sh). By the `[afk] memory:` lines of the 51 runs that ran to
-  # their end on the checks pool's x86_64 nodes from 10:46 UTC on 6 Nov to
-  # 08:11 UTC on 7 Nov, its anonymous memory peaked at 4.10 to 4.76 GiB
-  # (median 4.48), with `memory.peak` at the 5g limit each time; AFK-4889's
-  # runs on arm64 nodes on 4 Nov peaked at 4.31 to 4.69. At 5g it was killed
-  # in its build three times on 5 and 6 Nov, so 6g, a fifth over 4.76 GiB
-  # with 0.29 GiB to spare (AFK-5268): an anon peak past 5.0 GiB leaves less
-  # than a fifth, and moves it again. The build prints its own peak, the
-  # phase it peaked in and memory.max (`afk build memory peak:`, from
-  # images/hub/build-memory.mjs) just before `e2e: built in`, about 4,800
-  # characters from the end of the output on 7 Nov, inside the 16,000 the
-  # hub keeps of it.
+  # (e2e/serve.sh). At 5g it was killed in its build three times on 5 and 6
+  # Nov, so 6g, a fifth over the 4.76 GiB anon peak of 7 Nov (AFK-5268). The
+  # build grew with the code: by the scheduled runs' `[afk] memory:` lines its
+  # anon peaked at 4.52 to 4.55 GiB on 23 and 24 Nov, 4.91 to 5.19 from 27 to
+  # 30 Nov and 5.03 to 5.12 from 1 to 4 Dec, past the 5.0 GiB 6g holds with a
+  # fifth spare, about 0.07 GiB a day. So 8g, which holds a fifth spare up to
+  # 6.67 GiB, about three weeks of that growth (AFK-13041): an anon peak past
+  # 6.67 GiB moves it again. The checks pool's nodes give 57.8 GiB, and the
+  # quota's 100Gi holds two landings (66.2 GiB) with a round (9.12) and a
+  # copy replay (9.12) beside them. The build prints its own peak, the phase
+  # it peaked in and memory.max (`afk build memory peak:`, from
+  # images/hub/build-memory.mjs) before the first test, and e2e/build-peak.ts
+  # prints that line again as the run ends, inside the 16,000 characters the
+  # hub keeps, so a reading can tell the build's peak from the run's.
   e2e:
     image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
     run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm e2e'
     on: schedule
     every: 24h
     timeout: 15m
-    memory: 6g
+    memory: 8g
     cpu: 1250m

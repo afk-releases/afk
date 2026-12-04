@@ -6,6 +6,9 @@
 // leaves its peak. AFK_BUILD_MEMORY_SAMPLE_SECONDS reads it more often than
 // it prints, for the peak line alone (afk's e2e build samples each second
 // and prints every 30 s, AFK-5268); unset, it reads as often as it prints.
+// AFK_BUILD_MEMORY_PEAK_FILE names a file it also writes the peak line to,
+// so a run whose output outlasts the build can print it again at its end
+// (e2e/serve.sh and e2e/build-peak.ts, AFK-13041); a failed write is let go.
 // Each reading has:
 // - the cgroup the step sees, memory.current and anon from memory.stat. Under
 //   BuildKit run rootless with no process sandbox that is the BuildKit
@@ -34,7 +37,7 @@
 // The hub's code and the cell agent keep the peak lines ahead of every tail
 // they cut a build's log to (src/lib/build-memory.ts).
 import { spawn } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const MARK = "afk build memory";
@@ -212,9 +215,21 @@ function main() {
     if (limit !== null) parts.push(`memory.max ${gib(limit)}`);
     parts.push(`at most ${seen.leftOut} left out in a reading holding a parent's memory, with layout unread ${seen.unread} in the build and ${seen.unreadBeside} beside it`);
     parts.push(`randomize_va_space ${read("/proc/sys/kernel/randomize_va_space")?.trim() ?? "unread"}`);
-    console.log(`${MARK} peak: ${parts.join("; ")}`);
+    const line = `${MARK} peak: ${parts.join("; ")}`;
+    console.log(line);
+    keepPeakLine(line, process.env.AFK_BUILD_MEMORY_PEAK_FILE);
     process.exit(code ?? 1);
   });
+}
+
+/** Writes the peak line to `file` too, where one is named; the line is in the output already, so a failed write is let go. */
+function keepPeakLine(line, file) {
+  if (!file) return;
+  try {
+    writeFileSync(file, `${line}\n`);
+  } catch {
+    // The build's exit stays its own.
+  }
 }
 
 // Run as the step's wrapper; imported, only the counting above (its test).

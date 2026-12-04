@@ -63,6 +63,15 @@ describe("e2e/serve.sh", () => {
     expect(gone(path.join(d, "lock"))).toBe(true);
   });
 
+  it("has the build write its memory peak line under E2E_HOME, for e2e/build-peak.ts (AFK-13041)", async () => {
+    const d = tree(`[ "$1" = next ] && mkdir -p .next/standalone/.next .next/static; exit 0`, `case "$*" in *seed.mts*) exit 4 ;; esac; exit 0`);
+    const r = await serve(d);
+    expect(r.code).toBe(4);
+    const line = r.out.split("\n").find((l) => l.startsWith("afk build memory peak: "));
+    expect(line).toBeDefined();
+    expect(readFileSync(path.join(d, "home", "build-memory-peak"), "utf8")).toBe(`${line}\n`);
+  });
+
   it("reads a copy that doesn't answer, and past E2E_SERVE_WITHIN stops it and what it started, repeating its readings (AFK-4890)", async () => {
     // A build that never ends, with a process under it.
     const d = tree(`[ "$1" = next ] || exit 0; sleep 60 & echo $! > "$HOME/worker"; wait`);

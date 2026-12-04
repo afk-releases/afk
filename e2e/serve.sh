@@ -74,8 +74,12 @@ if [ -z "${E2E_REUSE_BUILD:-}" ] || [ ! -f "$BUILD/server.js" ]; then
   # then one `afk build memory peak:` line with the build's anon at most, the
   # phase it peaked in and the container's memory.max, so the lander's
   # output shows the build's own room beside `[afk] memory:`'s whole run.
+  # It writes that line to $E2E_HOME/build-memory-peak too, which
+  # e2e/build-peak.ts prints again as the run ends, since the hub keeps only
+  # the output's last 16,000 characters (AFK-13041).
   in_background env -u PORT -u NODE_ENV HARNESS_DB="pglite:" AFK_BUILD_VERSION="e2e" AFK_BUILD_SKIP_TYPES=1 NEXT_TELEMETRY_DISABLED=1 \
     AFK_BUILD_CPUS="${AFK_BUILD_CPUS:-1}" AFK_BUILD_MEMORY_SECONDS=30 AFK_BUILD_MEMORY_SAMPLE_SECONDS=1 \
+    AFK_BUILD_MEMORY_PEAK_FILE="$E2E_HOME/build-memory-peak" \
     NODE_OPTIONS="--max-old-space-size=3072" node images/hub/build-memory.mjs $carries npx next build $bundler
   release_build_lock
   trap 'stop_child; exit 1' INT TERM

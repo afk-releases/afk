@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -129,6 +129,29 @@ describe("images/hub/build-memory.mjs", () => {
     })();
     if (max && /^\d+$/.test(max)) expect(peak).toContain(`; memory.max ${(Number(max) / 2 ** 30).toFixed(2)} GiB;`);
     else expect(peak).not.toContain("memory.max ");
+  });
+
+  it("writes its peak line to AFK_BUILD_MEMORY_PEAK_FILE too where that is set, and nowhere where it isn't (AFK-13041)", async () => {
+    const d = mkdtempSync(path.join(tmpdir(), "afk-build-peak-"));
+    const file = path.join(d, "peak");
+    const { stdout } = await sh("node", [WRAPPER, process.execPath, "-e", ""], { env: { ...process.env, AFK_BUILD_MEMORY_PEAK_FILE: file } });
+    const peak = stdout.trim().split("\n").at(-1)!;
+    expect(peak.startsWith(BUILD_PEAK_MARK)).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(`${peak}\n`);
+    const env = { ...process.env };
+    delete env.AFK_BUILD_MEMORY_PEAK_FILE;
+    await sh("node", [WRAPPER, process.execPath, "-e", ""], { env, cwd: d });
+    expect(readdirSync(d)).toEqual(["peak"]);
+    rmSync(d, { recursive: true, force: true });
+  });
+
+  it("exits as the command does where the peak file can't be written (AFK-13041)", async () => {
+    const env = { ...process.env, AFK_BUILD_MEMORY_PEAK_FILE: path.join(tmpdir(), "afk-no-such-dir", "x", "peak") };
+    const failed = await sh("node", [WRAPPER, process.execPath, "-e", "process.exit(3)"], { env }).catch((e) => e);
+    expect(failed.code).toBe(3);
+    expect(String(failed.stdout).trim().split("\n").at(-1)).toMatch(new RegExp(`^${BUILD_PEAK_MARK}.*exited 3 after`));
+    const passed = await sh("node", [WRAPPER, process.execPath, "-e", ""], { env });
+    expect(passed.stdout.trim().split("\n").at(-1)).toMatch(new RegExp(`^${BUILD_PEAK_MARK}.*exited 0 after`));
   });
 
   it("exits as the command does, a failure leaving its peak line", async () => {

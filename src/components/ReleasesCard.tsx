@@ -100,10 +100,14 @@ function Dot({ tone }: { tone: string }) {
   );
 }
 
-/** The version a row's line opens on Releases: the one on its way, else the furthest a place holds, where either is a commit. */
+/**
+ * The version a row's line opens on Releases: the one on its way, as the
+ * commit it runs where that is another repo's (`runs`, AFK-12799), else the
+ * furthest a place holds, where either is a commit.
+ */
 export function lineVersion(row: ReleaseRow): string | null {
-  const moving = row.moves.find((m) => m.version && m.commit && !m.unasked)?.version ?? null;
-  if (moving) return moving;
+  const move = row.moves.find((m) => m.version && m.commit && !m.unasked);
+  if (move) return move.runs ?? move.version;
   const held = [...row.cells].reverse().find((c) => c.version && c.commit);
   return held?.version ?? null;
 }

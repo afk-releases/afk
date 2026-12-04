@@ -245,3 +245,24 @@ describe("the move onto a registry target off a hub (AFK-12419)", () => {
     expect(row.moves[0].runs).toBeUndefined();
   });
 });
+
+describe("the move onto a pinned step off a hub (AFK-12799)", () => {
+  it("names on chain hub's row the afk commit the installation commit's pin names, so the release finds it", async () => {
+    const { product, running, built } = await anAfk();
+    delete process.env.AFK_HUB;
+    const chains = await import("./store/bound/chains");
+    const work = path.join(process.env.AFK_HOME!, `deploy-pin-${product.slug}`);
+    execFileSync("git", ["clone", "-q", bareRepoPath(product.slug, "afk-deploy"), work]);
+    const first = git(work, "rev-parse", "HEAD");
+    const second = commit(work, "afk.commit", `${built}\n`);
+    await prepareBare(bareRepoPath(product.slug, "afk-deploy"), work);
+    await chains.putDeliveryChain(product.id, "hub", { artefact: "the hub", steps: [{ target: "hub", gates: [] }] }, "afk-deploy", first);
+    const delivered = await db.recordEvaluation({ productId: product.id, target: "hub", version: first, changes: [], changeText: "", pins: {}, sessionId: null, job: "ops_manager", evidence: [] });
+    await db.updateDelivery(delivered.id, { state: "delivered", finishedAt: new Date().toISOString() });
+    await db.recordEvaluation({ productId: product.id, target: "hub", version: second, changes: [], changeText: "", pins: {}, sessionId: null, job: "ops_manager", evidence: [] });
+    await settle(product.id);
+    const row = (await look(product.id)).payload.groups.flatMap((g) => g.rows).find((r) => r.chain === "hub")!;
+    expect(row.moves[0]).toMatchObject({ version: second, runs: built });
+    expect(row.moves[0].runs).not.toBe(running);
+  });
+});

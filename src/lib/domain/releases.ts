@@ -149,8 +149,9 @@ export interface ReleaseMove {
   /**
    * The commit of the code its version runs, where that is another repo's
    * than `version`'s: a registry target's afk commit, which its release file
-   * names at the installation commit it moves (AFK-12419), so a release of
-   * afk finds the move that waits on it. Absent elsewhere.
+   * names at the installation commit it moves (AFK-12419), or the commit a
+   * pinned step's `source.pin` names there (AFK-12799), so a release of afk
+   * finds the move that waits on it. Absent elsewhere.
    */
   runs?: string;
 }

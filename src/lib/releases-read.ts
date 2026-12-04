@@ -28,6 +28,7 @@ import { span } from "./delivery/span";
 import { onSaleBuild } from "./delivery/app-store-api";
 import { targetWhere } from "./delivery/targets";
 import { bareRepoPath } from "./git-remote";
+import { pinAt, targetSource } from "./delivery/source";
 import { readHealthCommit } from "./health-wait";
 import { reposTaken, rowPlace, placeCarries } from "./place-carries";
 import { warmReleases } from "./carries-kept";
@@ -768,9 +769,19 @@ async function pathRow(ctx: Ctx, p: Path): Promise<ReleaseRow> {
   return finish({ key: p.key, name: p.name, line: p.line, repo: p.repo, chain: p.chain?.name ?? null, takes, places, cells, moves });
 }
 
-/** A move onto a registry target, with the afk commit its version runs, so the release of afk it carries finds it (AFK-12419). */
+/**
+ * A move with the commit of another repo its version runs, so the release it
+ * carries finds it: a registry target's afk commit, its release file's
+ * (AFK-12419), or the commit a pinned step's pin names, read on the step's
+ * own repo as Releases' versions are keyed (AFK-12799).
+ */
 async function withRuns(ctx: Ctx, target: DeliveryTarget, move: MoveIn): Promise<MoveIn> {
-  const runs = move.version && target.spec.kind === "registry" ? await copiedCommitOf(ctx.product, target, move.version) : null;
+  if (!move.version) return move;
+  const version = move.version;
+  const source = targetSource(target);
+  const pinned = source && source.repo !== targetRepo(target) ? source : null;
+  // Its git waits for a judgement's slot, as the move's gates do (rule 2.14).
+  const runs = target.spec.kind === "registry" ? await copiedCommitOf(ctx.product, target, version) : pinned ? await judging(() => pinAt(bareRepoPath(ctx.product.slug, targetRepo(target)), pinned, version)).catch(() => null) : null;
   return runs ? { ...move, runs } : move;
 }
 

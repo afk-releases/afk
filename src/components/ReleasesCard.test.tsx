@@ -141,6 +141,20 @@ describe("Overview's Releases card", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("links a move to the release it runs where that is another repo's commit, else to its own version (AFK-12799)", () => {
+    const hub: ReleaseRow = {
+      ...quiet("chain:hub", "hub"),
+      chain: "hub",
+      cells: [cell("5e1a90caaaa"), cell("9425fe5aaaa")],
+      moves: [{ version: "5e1a90caaaa", commit: true, gates: [], quiet: null, reason: null, deliveryId: "d2", runs: "a4f0c11bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }],
+      onTheWay: true,
+    };
+    page.payload = { ...payload, groups: [{ ...payload.groups[1], rows: [payload.groups[1].rows[0], hub] }] };
+    render(<ReleasesCard scope={{ kind: "product", id: "afk", slug: "afk", name: "afk" } as never} productId="afk" />);
+    expect(screen.getByRole("link", { name: "hub" }).getAttribute("href")).toBe("/p/afk/releases?v=a4f0c11bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    expect(screen.getByRole("link", { name: payload.groups[1].rows[0].name }).getAttribute("href")).toBe("/p/afk/releases?v=d317b20aaaa");
+  });
+
   it("shows a quiet group's first row before folding the rest", () => {
     page.payload = { ...payload, groups: [{ ...payload.groups[1], rows: payload.groups[1].rows.slice(1).concat(quiet("web", "web")) }] };
     render(<ReleasesCard scope={{ kind: "product", id: "afk", slug: "afk", name: "afk" } as never} productId="afk" />);

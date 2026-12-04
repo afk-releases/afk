@@ -123,38 +123,35 @@ export interface RestTodo {
  */
 export function restCompacts(job: string | null | undefined, contextTokens: number, cause: RestCause, now: number): boolean {
   if (job !== "do" || contextTokens < REST_COMPACT_CONTEXT) return false;
-  switch (cause.kind) {
-    case "sitting":
-    case "held":
-      return true;
-    case "park":
-      return cause.why === "stalled" || cause.why === "asking";
-    case "other":
-      return false;
-    case "todo": {
-      const { todo } = cause;
-      if (todo.state !== "open" || todo.waitMetAt) return false;
-      if (todo.waitOn) {
-        switch (todo.waitOn.kind) {
-          case "verify":
-            return false;
-          case "landing":
-            return todo.landingsAhead != null && (todo.landingsAhead >= REST_COMPACT_LANDINGS_AHEAD || (landingWaitMs(todo) ?? 0) >= REST_COMPACT_LANDING_WAIT_MS);
-          case "copy":
-            return todo.waitOn.state === "queued";
-          case "guardrail":
-            return !!todo.waitOn.amendment || !!todo.waitOn.draft || !!todo.unjudged;
-          case "room":
-            return (todo.roomAhead ?? 0) >= REST_COMPACT_ROOM_AHEAD;
-          default:
-            return true;
-        }
-      }
-      if (!todo.restAt) return false;
-      return Date.parse(todo.restAt) - now >= REST_COMPACT_AHEAD_MS;
-    }
-  }
+  return (CAUSE_COMPACTS[cause.kind] as (cause: RestCause, now: number) => boolean)(cause, now);
 }
+
+/** Whether each cause compacts, past the job and the context (AFK-5687). */
+const CAUSE_COMPACTS: { [K in RestCause["kind"]]: (cause: Extract<RestCause, { kind: K }>, now: number) => boolean } = {
+  sitting: () => true,
+  held: () => true,
+  park: (cause) => cause.why === "stalled" || cause.why === "asking",
+  other: () => false,
+  todo: (cause, now) => todoCompacts(cause.todo, now),
+};
+
+/** A rest or wait its todo holds: a wait by its kind, a rest by how far ahead it ends. */
+function todoCompacts(todo: RestTodo, now: number): boolean {
+  if (todo.state !== "open" || todo.waitMetAt) return false;
+  if (todo.waitOn) return (WAIT_COMPACTS[todo.waitOn.kind] ?? (() => true))(todo);
+  if (!todo.restAt) return false;
+  return Date.parse(todo.restAt) - now >= REST_COMPACT_AHEAD_MS;
+}
+
+/** The kinds of wait that compact only where something predicts a long one; every other kind compacts. */
+const WAIT_COMPACTS: Record<string, (todo: RestTodo) => boolean> = {
+  verify: () => false,
+  landing: (todo) =>
+    todo.landingsAhead != null && (todo.landingsAhead >= REST_COMPACT_LANDINGS_AHEAD || (landingWaitMs(todo) ?? 0) >= REST_COMPACT_LANDING_WAIT_MS),
+  copy: (todo) => todo.waitOn?.state === "queued",
+  guardrail: (todo) => !!todo.waitOn?.amendment || !!todo.waitOn?.draft || !!todo.unjudged,
+  room: (todo) => (todo.roomAhead ?? 0) >= REST_COMPACT_ROOM_AHEAD,
+};
 
 /**
  * How long a wait on its own queued landing is estimated to last

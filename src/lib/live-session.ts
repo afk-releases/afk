@@ -37,8 +37,7 @@ import { compactAssembler, dischargesFinding, SessionTurnEnds, wokenPayload } fr
 import { SessionViewers } from "./session-viewers";
 import { assembledAwaitingCompact } from "./store/bound/decks";
 import { macJobsOfSession } from "./store/bound/macs";
-import { getLanding, landingsAhead } from "./store/bound/landings";
-import { landingPaceOf } from "./landing-pace";
+import { landingRest } from "./landing-pace";
 import { aheadOf } from "./environments/room-line";
 import { getProduct, getTodo, setTodoRest } from "./store/bound/products";
 import { appendRunnerDelivery, appendSessionEvent, getSession, recordSessionStatus, sessionWarmth, setSessionPresence } from "./store/bound/sessions";
@@ -1101,13 +1100,7 @@ export class LiveSession implements LiveSessionFace {
     const waitOn = todo.waitOn ?? null;
     const rest: RestTodo = { state: todo.state, restAt: todo.restAt, waitOn, waitMetAt: todo.waitMetAt ?? null };
     if (waitOn?.kind === "landing") {
-      const landing = await getLanding(waitOn.landingId);
-      rest.landingsAhead = landing?.state === "queued" ? await landingsAhead(landing) : null;
-      if (landing && rest.landingsAhead !== null) {
-        const pace = await landingPaceOf(landing.productId, landing.repoName);
-        rest.landingPaceMs = pace.paceMs;
-        rest.landingRunMs = pace.runMs;
-      }
+      Object.assign(rest, await landingRest(waitOn.landingId));
     } else if (waitOn?.kind === "guardrail") {
       rest.unjudged = !(await getProduct(todo.productId))?.rolesOn.includes("security_lead");
     } else if (waitOn?.kind === "room") {

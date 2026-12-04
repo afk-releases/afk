@@ -192,25 +192,17 @@ export function ensureAgentRestartsSource(slug = process.env.AFK_CELL_DISK_PRODU
  * week leaves that read open for days after the delivery.
  */
 export const AGENT_PODS_KEPT_MS = 7 * 24 * 3_600_000;
-/** How often a hello's write prunes them: a row kept an hour past the week costs nothing. */
+/** How often a hello prunes them: a row kept an hour past the week costs nothing. */
 const PRUNE_EVERY_MS = 3_600_000;
 
 /** What this process last kept per cell, as a key of the fields compared, and when it last pruned. */
 const kg = globalThis as unknown as { __afkCellAgentPodsKept?: { last: Map<string, string>; prunedAt: number } };
 const kept = (kg.__afkCellAgentPodsKept ??= { last: new Map(), prunedAt: 0 });
 
-/**
- * Keep a cell's pod record in the store where its pod, restart count or last
- * end differs from the cell's newest row there (AFK-12928). A record with no
- * restart count says nothing, as the alert poll reads it, and writes
- * nothing. A record this process already kept sends no statement; it is
- * noted only once its write resolves, so a failed write is tried again at
- * the next hello. Throws where the store does: the hello catches it.
- */
-export async function keepAgentPod(cellId: string, record: CellAgentPod, at = Date.now()): Promise<void> {
-  if (record.restarts === null) return;
+/** A pod record as the store keeps it, heard at `at`. */
+function podRow(cellId: string, record: CellAgentPod & { restarts: number }, at: number) {
   const end = record.lastEnd;
-  const row = {
+  return {
     cellId,
     pod: record.pod,
     startedAt: record.startedAt,
@@ -221,12 +213,31 @@ export async function keepAgentPod(cellId: string, record: CellAgentPod, at = Da
     lastFinishedAt: end?.finishedAt ?? null,
     heardAt: new Date(at).toISOString(),
   };
+}
+
+/**
+ * Keep a cell's pod record in the store where its pod, restart count or last
+ * end differs from the cell's newest row there (AFK-12928). A record with no
+ * restart count says nothing, as the alert poll reads it, and writes
+ * nothing. A record this process already kept sends no statement; it is
+ * noted only once its write resolves, so a failed write is tried again at
+ * the next hello. Any hello prunes once an hour is up, changed or not, so
+ * a hub that runs long beside an unchanging agent still drops rows past the
+ * week. Throws where the store does: the hello catches it.
+ */
+export async function keepAgentPod(cellId: string, record: CellAgentPod, at = Date.now()): Promise<void> {
+  if (record.restarts === null) return;
+  const row = podRow(cellId, { ...record, restarts: record.restarts }, at);
   const key = JSON.stringify([row.pod, row.restarts, row.lastReason, row.lastExitCode, row.lastStartedAt, row.lastFinishedAt]);
-  if (kept.last.get(cellId) === key) return;
+  const changed = kept.last.get(cellId) !== key;
+  const due = at - kept.prunedAt >= PRUNE_EVERY_MS;
+  if (!changed && !due) return;
   const { keepCellAgentPod, pruneCellAgentPods } = await import("../store/bound/cell-agent-pods");
-  await keepCellAgentPod(row);
-  kept.last.set(cellId, key);
-  if (at - kept.prunedAt < PRUNE_EVERY_MS) return;
+  if (changed) {
+    await keepCellAgentPod(row);
+    kept.last.set(cellId, key);
+  }
+  if (!due) return;
   await pruneCellAgentPods(new Date(at - AGENT_PODS_KEPT_MS).toISOString());
   kept.prunedAt = at;
 }

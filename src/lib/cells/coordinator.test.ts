@@ -30,7 +30,7 @@ import type { CellOrders, CellReport } from "./types";
 import { SERVED_CHART } from "./release";
 import { log } from "../log";
 import { askAgainOnRestart } from "./sessions";
-import { forgetAgentPods } from "./agent-restarts";
+import { forgetAgentPods, keepAgentPod } from "./agent-restarts";
 import { connection } from "../store/bound/connection";
 import { Agent, HubAnswered, hubRefused, readConfig, ReportHold, type Kube as AgentKube } from "../../../cell-agent/agent.mts";
 import { gatewayRevocations } from "../gateway/revocations";
@@ -1316,5 +1316,17 @@ describe("a cell agent's pod record, kept in the store at its hello (AFK-12928)"
     expect(await kept(a.cellId)).toEqual([]);
     await hello(a.cellId, { ...report({ name: "Unkept pods" }), agentPod: pod(2) });
     expect(await kept(a.cellId)).toEqual(["afk-cell-agent-7c9f-x2:2"]);
+  });
+
+  it("prunes a superseded row past the week at a hello whose record hasn't changed", async () => {
+    const c = "cell-prune-unchanged";
+    const t0 = Date.parse("2026-12-04T09:00:00.000Z");
+    const day = 24 * 3_600_000;
+    await keepAgentPod(c, pod(0), t0 - 10 * day);
+    await keepAgentPod(c, pod(1), t0 - day);
+    expect(await kept(c)).toEqual(["afk-cell-agent-7c9f-x2:0", "afk-cell-agent-7c9f-x2:1"]);
+    // A week on, the agent still says the same record: no row, but the first row goes.
+    await keepAgentPod(c, pod(1), t0 + 7 * day);
+    expect(await kept(c)).toEqual(["afk-cell-agent-7c9f-x2:1"]);
   });
 });

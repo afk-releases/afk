@@ -40,6 +40,7 @@ import { RunnerLink, spawnRunner, splitOptions } from "./runner-link";
 import { cliProcessOf, stoppedBy } from "./runner-protocol";
 import { outsideCall } from "./call-via";
 import { outsideRequest } from "./request-note";
+import { apartFromStarter } from "./apart-from-starter";
 import { closeScreen, holdForControl, noteBrowserCall, openScreen, reopenScreen, showsBrowser } from "./screens";
 import type { SessionAccount } from "./session-accounts";
 import type { SessionAsking } from "./session-asking";
@@ -610,7 +611,7 @@ export class SessionRunner {
     const held = this.session.heldBehindFirst ?? [];
     this.session.heldBehindFirst = null;
     for (const message of held) this.session.inputQueue.push(message);
-    this.pumped = this.pump();
+    this.pumped = this.startPump();
 
     // Nothing was ever said to this one, so it is not working — it is waiting
     // on a human, which is what `idle` means everywhere else and what puts it
@@ -759,7 +760,7 @@ export class SessionRunner {
       return;
     }
     this.session.settleStart({ up: true });
-    this.pumped = this.pump();
+    this.pumped = this.startPump();
     // A runner whose input had ended (AFK-2366): its session asked to finish
     // on the last server, which armed the finish grace in its own memory, so
     // the CLI still up has outlived its finish. It is taken now, as the
@@ -1215,6 +1216,10 @@ export class SessionRunner {
         },
       },
     });
+  }
+
+  private startPump(): Promise<void> {
+    return apartFromStarter(this.session.known?.job ?? null, () => this.pump());
   }
 
   private async pump() {

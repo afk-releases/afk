@@ -24,7 +24,13 @@
  * `other resumes` for none of them. A memo read inside a clock's tick is
  * the read's; a tick inside another (`carryingActs`) is the innermost
  * clock's; work a tick started and left behind is no clock's once the tick
- * has settled, so the request it serves, if any, or `other resumes`. Each
+ * has settled, so the request it serves, if any, or `other resumes`. Work
+ * that outlives whatever started it runs under a holder of its own
+ * (`asHolder`), such as a session's pump (`session <job>`, AFK-12766), which
+ * a runner's hello, a person's press or a clock's tick starts: a resume's
+ * context is the one its `await` was written in, so without one the pump's
+ * every resume was the starter's. A holder is inner to a clock and a route,
+ * and a memo read inside it is the read's. Each
  * name's time is summed as it comes, with no list kept, bar the resumes of
  * `SPAN_MS` or more, at most `MAX_SPANS`, which collections are taken out
  * of. At the end it writes one `[afk] thread-share:` line:
@@ -57,6 +63,7 @@
  * State on `globalThis`, as the clocks' hook is (Verification standard
  * 2.15): route timings run in instrumentation's bundle and in a route's.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { promiseHooks } from "node:v8";
 import { tickingNow } from "./clock";
@@ -116,16 +123,24 @@ interface State {
   window: Window | null;
 }
 
-const g = globalThis as unknown as { __afkThreadShareV1?: State };
+const g = globalThis as unknown as { __afkThreadShareV1?: State; __afkThreadHolderV1?: AsyncLocalStorage<string> };
 const state = (): State => (g.__afkThreadShareV1 ??= { looks: [], openedAt: null, window: null });
+const holders = (g.__afkThreadHolderV1 ??= new AsyncLocalStorage<string>());
+
+/** Run `fn` under a holder named `name`, which every resume of the work it starts is timed to, whatever started it, bar a memoised read inside it (AFK-12766). */
+export function asHolder<T>(name: string, fn: () => T): T {
+  return holders.run(name, fn);
+}
 
 /** The wall clock in ms, to a fraction, on `Date.now()`'s clock: what collections are kept on. */
 const wallNow = () => performance.timeOrigin + performance.now();
 
-/** Who the code resuming now is for, innermost first: a memoised read, a clock's tick, a request's route and the tool it calls. */
+/** Who the code resuming now is for, innermost first: a memoised read, a holder of its own, a clock's tick, a request's route and the tool it calls. */
 export function holderNow(): string {
   const read = markNote()?.read;
   if (read) return `read ${read}`;
+  const holder = holders.getStore();
+  if (holder) return holder;
   const tick = tickingNow();
   if (tick) return `clock ${tick.clock}`;
   const note = requestNote();

@@ -5,7 +5,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
-import { markTool, sharedRead, withRequestNote } from "./request-note";
+import { apartFromStarter } from "./apart-from-starter";
+import { calledByCommand, viaCommand } from "./call-via";
+import { markTool, requestNote, sharedRead, withRequestNote } from "./request-note";
+import { countStatements, inCountedCall } from "./store/connection";
 import { busyHold } from "./stall-log";
 import { startGcWatch } from "./stall-gc";
 import { forgetClocks, startClock } from "./clock";
@@ -226,6 +229,86 @@ describe("a clock's tick in the window", () => {
     const share = await closeWindow();
     // A collection inside the tick's hold is taken out of the clock's name, as in the window's test above.
     expect(new Map(share!.names.map((n) => [n.name, n.ms])).get("clock a sweep")! + share!.gcMs).toBeGreaterThanOrEqual(35);
+  });
+});
+
+// AFK-12766. A resume's context is the one its await was written in, so a
+// session's pump read as the runner's hello that adopted it, the press that
+// started it or the clock whose tick did, for as long as it ran.
+describe("a session's pump in the window", () => {
+  /** A pump-like loop: each message handed in wakes it, as a runner's delivery wakes `SessionRunner.pump`. */
+  function pumpLike() {
+    const seen: { name: string; note: boolean; counted: boolean; called: boolean }[] = [];
+    let wake!: (more: boolean) => void;
+    const next = () => new Promise<boolean>((r) => (wake = r));
+    let woken = next();
+    const loop = async () => {
+      while (await woken) {
+        woken = next();
+        busyHold(30);
+        seen.push({ name: holderNow(), note: requestNote() !== undefined, counted: inCountedCall(), called: calledByCommand() });
+      }
+    };
+    return { seen, loop, hand: (more = true) => wake(more) };
+  }
+
+  const hello = () => ({ source: "line" as const, route: "POST /api/runner/[id]/hello", statements: 0, bytes: null });
+  const events = () => ({ source: "line" as const, route: "POST /api/runner/[id]/events", statements: 0, bytes: null });
+
+  it("is named for its session, never the hello that adopted it, and runs outside the hello's note, count and call", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    const pump = pumpLike();
+    let pumped!: Promise<void>;
+    // The hello adopts the session, counted and marked as a call, and answers.
+    await viaCommand(() => countStatements(() => withRequestNote(hello(), async () => {
+      pumped = apartFromStarter("do", pump.loop);
+    })));
+    // The runner's events, a request of their own, wake it.
+    await withRequestNote(events(), async () => pump.hand());
+    await new Promise((r) => setTimeout(r, 0));
+    await withRequestNote(events(), async () => pump.hand(false));
+    await pumped;
+    expect(pump.seen).toEqual([{ name: "session do", note: false, counted: false, called: false }]);
+    const byName = new Map((await closeWindow())!.names.map((n) => [n.name, n.ms]));
+    expect(byName.get("POST /api/runner/[id]/hello") ?? 0).toBeLessThan(10);
+    expect(byName.get("session do")).toBeGreaterThan(0);
+  });
+
+  it("is named for its session while the tick that started it is live, and a read inside it for the read", async () => {
+    const pump = pumpLike();
+    let pumped!: Promise<void>;
+    let read!: string;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const ticked = new Promise<void>((done) =>
+      startClock({
+        name: "the ready sweep",
+        everyMs: 3_600_000,
+        first: "now",
+        tick: async () => {
+          pumped = apartFromStarter(null, async () => {
+            await pump.loop();
+            await sharedRead(async () => {
+              await Promise.resolve();
+              read = holderNow();
+            }, "inbox").done;
+          });
+          pump.hand();
+          await Promise.resolve();
+          await new Promise((r) => setTimeout(r, 0));
+          pump.hand(false);
+          await held;
+          done();
+        },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    await pumped;
+    release();
+    await ticked;
+    expect(pump.seen.map((s) => s.name)).toEqual(["session pump"]);
+    expect(read).toBe("read inbox");
   });
 });
 

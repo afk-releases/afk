@@ -790,10 +790,11 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
   });
   // Each admitted Do's fit, so its start reserves its estimate on that account at once (AFK-12491).
   const fits = new Map<string, Extract<RoomFit, { accountId: string }>>();
-  // A revive's session is the warm Do its fit read, where it read one.
+  // A revive's session, given none, is the warm Do its fit read, where it
+  // read one; a retried start's is null, since its spawn makes a new one (AFK-12794).
   const pend = (todo: ListedTodo, sessionId?: string | null): void => {
     const fit = fits.get(todo.id);
-    if (fit) pendPick({ key: todo.id, sessionId: sessionId ?? fit.sessionId, accountId: fit.accountId, usd: fit.usd }, now, { keepAccount: true });
+    if (fit) pendPick({ key: todo.id, sessionId: sessionId === undefined ? fit.sessionId : sessionId, accountId: fit.accountId, usd: fit.usd }, now, { keepAccount: true });
   };
   const isIncident = (t: Pick<Todo, "incidentAt">) => t.incidentAt !== null;
   // Due rests, longest-due first (AFK-407): a resting card is work already
@@ -878,7 +879,7 @@ export async function sweep(world: SweepWorld = managerWorld, now = Date.now()):
     }
     started.push(todo.id);
     admit.take(todo, "revive");
-    pend(todo);
+    pend(todo, null);
   };
   // Each queued Verify (AFK-1746), oldest first: it takes the slot its Do
   // gave back by parking, ahead of due revives and new work (AFK-4723),

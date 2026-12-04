@@ -1,6 +1,6 @@
 /* AFK-12491: room kept on a pool's accounts for the sessions running there holds a Do's start or revive in the ready sweep's admission. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createProduct, getTodo, setTodoOnActivity, setTodoRest } from "@/lib/store/bound/products";
+import { createProduct, getTodo, recordStartFailure, setTodoOnActivity, setTodoRest } from "@/lib/store/bound/products";
 import { connection } from "@/lib/store/bound/connection";
 import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
@@ -9,8 +9,9 @@ import { LOCAL_CELL_ID, resumeCell, setLocalCeiling } from "./capacity";
 import { roomKeptLine } from "./hold-words";
 import { clearOrders, queue } from "./order-testing";
 import { queuedReasonFor, queueStatus, retryHolds, sweep, type RoomFit, type SweepWorld } from "./ready-sweep";
-import { forgetRoom, readRoom, reservedNow } from "./room-reading";
+import { forgetRoom, pendPick, readRoom, reservedNow } from "./room-reading";
 import { preparedBoard } from "./store/prepared-state";
+import type { MeterHolder } from "./store/meter-stretches";
 
 const R = roomKeptLine("Acme");
 
@@ -119,5 +120,41 @@ describe("room kept in the ready sweep (AFK-12491)", () => {
 
     await sweep(world(new Set(), 4).w);
     expect(reservedNow(Date.now())?.get("a")).toBe(12);
+  });
+
+  it("keys a retried start's pick by its todo with no session, so its old warm Do on the meter or ended leaves it, until the spawn names one (AFK-12794)", async () => {
+    const product = await createProduct(`Room kept ${Math.random()}`);
+    const todo = await createTodo(product.id, "died on Start", BY_HUMAN);
+    await setTodoOnActivity(BY_PLATFORM, todo.id, true);
+    await recordStartFailure(todo.id, "didn't start · its runner died");
+    const t = Date.parse((await getTodo(todo.id))!.startFailedAt!) + 60_001;
+    // The meter shows a session on account "b", so what it holds there never hides the pick's on "a".
+    const on = (sessionId: string): MeterHolder => ({ sessionId, job: "do", size: null, todoId: todo.id, accountId: "b", lastCallAt: t, stretchUsd: 1, recentUsd: 1, canRunAgain: true });
+    const none = async () => new Set<string>();
+    // The fit reads the todo's old warm Do on the revive path, as roomFitOf does.
+    const retried = (spawned: string | null) => {
+      const { w } = world(new Set());
+      w.roomFor = async (_todo, path) => ({ accountId: "a", usd: 4, sessionId: path === "revive" ? "old" : null });
+      w.startFailed = async () => [(await getTodo(todo.id))!];
+      w.freshStartNeverUp = async () => true;
+      w.retryStart = async () => {
+        if (spawned) pendPick({ key: todo.id, sessionId: spawned, accountId: "a", usd: 4 }, t);
+      };
+      return w;
+    };
+
+    await sweep(retried(null), t);
+    await readRoom(t, { holders: async () => [on("old")], ended: none });
+    expect(reservedNow(t)?.get("a")).toBe(4);
+    await readRoom(t, { holders: async () => [], ended: async () => new Set(["old"]) });
+    expect(reservedNow(t)?.get("a")).toBe(4);
+
+    // Its spawn names the new session: the old one's reading leaves it, the new one's ends it.
+    forgetRoom();
+    await sweep(retried("new"), t);
+    await readRoom(t, { holders: async () => [on("old")], ended: none });
+    expect(reservedNow(t)?.get("a")).toBe(4);
+    await readRoom(t, { holders: async () => [on("new")], ended: none });
+    expect(reservedNow(t)?.get("a")).toBeUndefined();
   });
 });

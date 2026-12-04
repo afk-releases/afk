@@ -48,8 +48,8 @@ describe("GET /api/inbox?items=lean (AFK-2116)", () => {
 
     const lean = await read<LeanInboxPayload>("?items=lean");
     const [s, b] = [small, big].map((a) => lean.items.find((i) => i.key === `amendment:${a.id}`)!);
-    expect(s.amendment).toEqual({ id: small.id, document: "ops_manager" });
-    expect(b.amendment).toEqual({ id: big.id, document: "ops_manager" });
+    expect(s.amendment).toEqual({ id: small.id, document: "ops_manager", newDecision: true });
+    expect(b.amendment).toEqual({ id: big.id, document: "ops_manager", newDecision: true });
     expect(Math.abs(bytes(b) - bytes(s))).toBeLessThanOrEqual(Math.abs(words(b) - words(s)) + bytes(big.id) - bytes(small.id));
 
     // The release before's tab, asking without it, reads the whole edit.

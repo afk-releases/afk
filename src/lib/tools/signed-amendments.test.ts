@@ -177,7 +177,7 @@ describe("a first draft (AFK-3547)", () => {
     const item = (await readInbox()).items.find((i) => i.key === `amendment:${filed.amendment}`)!;
     expect(item).toMatchObject({ kind: "amendment", subject: "Architecture, first draft", title: "The shop as it stands", snippet: "The shop as it stands", ref: filed.firstDraft });
     expect(item.amendment).toMatchObject({ document: "architect", creates: true, newString: "C4Context\n", why: "Read both repos." });
-    expect(leanInboxItem(item).amendment).toEqual({ id: filed.amendment, document: "architect", creates: true });
+    expect(leanInboxItem(item).amendment).toEqual({ id: filed.amendment, document: "architect", creates: true, newDecision: true });
     expect(amendmentGate({ id: filed.amendment, productId: product.id, document: "architect", creates: true }, product.name, null).what).toBe(`${product.name}'s Architecture, first draft`);
   });
 

@@ -141,7 +141,7 @@ shows the ground through the `bg-clip-padding` fill as a gap. Do not put
 `data-slot="button-group"` on the wrapper: `in-data-[slot=button-group]:rounded-lg`
 in `button.tsx` puts every corner back. The caret opens a `DropdownMenu`
 holding `PlaceNeedsList` (`ReadyNeedsList` until AFK-12885's landing), which
-gives each need its ref, its title and, on a need that takes a decision, its
+gives each need its ref, its title and, on a need the press leaves as it is, its
 word in `text-warning`. Such a need also adds a `DropdownMenuInfo` line
 (`PlaceWaitsInfo`).
 

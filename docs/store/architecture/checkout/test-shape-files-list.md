@@ -107,14 +107,14 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/releases-move-wait.test.ts` | 0.054 | edge (store, git); loads (lander); calls (3) | *when touched* |
 | `src/lib/delivery/hub-zot-grow.test.ts` | 0.054 | clock (one case, the rollout watch killed at 0.25 + 0.25 s) | *when touched* |
 | `src/components/SessionPanel.test.tsx` | 0.053 | calls (8) | *when touched* |
-| `src/lib/release-evidence.test.ts` | 0.053 | edge (store, git) | *when touched* |
+| `src/lib/release-evidence.test.ts` | 0.053 | edge (store, git); calls (1) | *when touched* |
 | `src/lib/architect-proposals.test.ts` | 0.053 | edge (store, git); loads (ready-sweep); calls (1) | *when touched* |
 | `src/lib/delivery/hosted.test.ts` | 0.052 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/session-manager-lifecycle.test.ts` | 0.058 | loads (all four) | *when touched* |
 | `src/lib/delivery/helm-job.test.ts` | 0.052 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/read-memo.test.ts` | 0.052 | loads (ready-sweep); calls (2) | *when touched* |
 | `src/lib/close-on-main.test.ts` | 0.051 | edge (store, git); loads (lander, harness-mcp, ready-sweep); calls (2) | *when touched* |
-| `src/lib/upstream/follow.test.ts` | 0.076 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
+| `src/lib/upstream/follow.test.ts` | 0.102 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
 | `src/lib/up-next.test.ts` | 0.051 | edge (store) | *when touched* |
 | `src/lib/delivery/empty-check.test.ts` | 0.050 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/delivery/source.test.ts` | 0.049 | edge (store, git); loads (lander) | *when touched* |

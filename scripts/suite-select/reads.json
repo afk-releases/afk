@@ -120,7 +120,6 @@
   "images/runner/kiro-cli.test.ts",
   "images/runner/lockfile.test.ts",
   "images/runner/sealed.test.ts",
-  "plugin/kiro-ide/mailbox.test.ts",
   "runner/runner-census.test.ts",
   "scripts/build-carries.test.ts",
   "scripts/build-lock.test.ts",
@@ -2140,7 +2139,6 @@
   "mac-agent/vm.test.ts",
   "mac-agent/wda.test.ts",
   "mac-agent/wire.test.ts",
-  "plugin/kiro-ide/mailbox.test.ts",
   "runner/runner-census.test.ts",
   "scripts/build-carries.test.ts",
   "scripts/build-lock.test.ts",
@@ -8228,123 +8226,6 @@
   ],
   "plugin/afk/skills/verify/SKILL.md": [
    "src/lib/job-profiles.test.ts"
-  ],
-  "plugin/kiro-ide": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/__snapshots__/mailbox.test.ts.snap": [
-   "plugin/kiro-ide/mailbox.test.ts"
-  ],
-  "plugin/kiro-ide/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/bin": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/bin/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/bin/mailbox": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/mailbox.test.ts": [
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/answer": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/answer/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/answer/SKILL.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/design": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/design/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/design/SKILL.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/explore": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/explore/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/explore/SKILL.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/implement": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/implement/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/implement/SKILL.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/land": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/land/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/land/LICENSE": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/land/SKILL.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/verify": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/skills/verify/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/skills/verify/SKILL.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/steering": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/steering/*": [
-   "scripts/check-reach.test.ts",
-   "scripts/github-stand-in/no-image.test.ts",
-   "src/test-shards.test.ts"
-  ],
-  "plugin/kiro-ide/steering/glossary.md": [
-   "scripts/github-stand-in/no-image.test.ts"
-  ],
-  "plugin/kiro-ide/steering/knowledge.md": [
-   "scripts/github-stand-in/no-image.test.ts"
   ],
   "postcss.config.cjs": [
    "src/test-shards.test.ts"
@@ -16754,10 +16635,6 @@
    "",
    "images/runner",
    "runner"
-  ],
-  "plugin/kiro-ide/mailbox.test.ts": [
-   "",
-   "plugin/kiro-ide/bin"
   ],
   "runner/runner-census.test.ts": [
    "",

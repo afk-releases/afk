@@ -222,7 +222,9 @@ export function makeClickOpRuns(db: PgDb) {
     /**
      * Write a run's patch, only while it stands in one of `from` (a live
      * state, by default): so a Stop and the driver's own finish never both
-     * end it, and an ended run is never reopened. Null where it wrote nothing.
+     * end it, and an ended run is never reopened. A run ends once: a later
+     * `ended` keeps the time it first ended (AFK-12264). Null where it wrote
+     * nothing.
      */
     async updateClickOpRun(runId: string, patch: ClickOpRunPatch, from: readonly ClickOpRunState[] = CLICK_OP_LIVE_STATES): Promise<ClickOpRun | null> {
       const sets: string[] = [];
@@ -244,7 +246,7 @@ export function makeClickOpRuns(db: PgDb) {
         sets.push("plan = ?::jsonb");
         args.push(JSON.stringify(patch.plan));
       }
-      if (patch.ended) sets.push("ended_at = statement_timestamp()");
+      if (patch.ended) sets.push("ended_at = COALESCE(ended_at, statement_timestamp())");
       if (sets.length === 0) return read(runId);
       const states = from.map(() => "?").join(", ");
       const done = await db.prepare(`UPDATE click_op_runs SET ${sets.join(", ")} WHERE id = ? AND state IN (${states})`).run(...args, runId, ...from);

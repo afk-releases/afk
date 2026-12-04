@@ -32,6 +32,7 @@ import { approveClickOp, createProduct, getTodo } from "@/lib/store/bound/produc
 import { createSession } from "@/lib/store/bound/sessions";
 import { fileHold, createTodo } from "@/lib/store/bound/todo-writes";
 import { getClickOpRun, listClickOpRuns, setClickOpRunSession, startClickOpRun, updateClickOpRun } from "@/lib/store/bound/click-op-runs";
+import { requestNote, withRequestNote } from "@/lib/request-note";
 
 /*
  * AFK-10220: a click op's driver, from its start to its end, against a
@@ -144,6 +145,17 @@ class Browser {
       close: () => {},
     };
   }
+}
+
+/** `w` over a page that never loads (AFK-12264): every navigation hangs, as the sign-out's would. */
+function hanging(w: DriverWorld): DriverWorld {
+  return {
+    ...w,
+    cdp: async (sessionId) => {
+      const cdp = await w.cdp(sessionId);
+      return cdp && { ...cdp, call: <T,>(method: string, params?: Record<string, unknown>) => (method === "Page.navigate" ? new Promise<T>(() => {}) : cdp.call<T>(method, params)) };
+    },
+  };
 }
 
 /** The world, scripted: the browser above, a hand back that comes or not, and what each act asked for. */
@@ -536,9 +548,11 @@ describe("Stop (AFK-10220)", () => {
     await awaitSignIn(session, { world: w });
     await notePress(session, "mcp__playwright__browser_click", {}, "await page.getByRole('link', { name: 'Settings' }).click();", w);
     const stopped = await stopDriver(todo.ref, jo, { world: w, checkGroup: false });
-    expect(stopped).toMatchObject({ ok: true, run: { state: "stopped", stopped: "you", stoppedBy: { id: "p-jo", name: "Jo Park" }, signedOut: true } });
+    expect(stopped).toMatchObject({ ok: true, run: { state: "stopped", stopped: "you", stoppedBy: { id: "p-jo", name: "Jo Park" }, endedAt: expect.any(String) } });
+    // The sign-out and the session's end run behind the reply (AFK-12264).
+    await vi.waitFor(() => expect(asked.ended).toEqual([session]));
+    expect(await getClickOpRun(run.id)).toMatchObject({ signedOut: true });
     expect(asked.interrupted).toEqual([session]);
-    expect(asked.ended).toEqual([session]);
     expect((await getClickOpRun(run.id))!.presses.map((p) => p.line)).toEqual(["fixture-admin", "Pressed Settings"]);
     expect(await finishClickOp(session, "Done.", true, w)).toBe("This run has ended: stop now.");
     expect(await stopDriver(todo.ref, jo, { world: w, checkGroup: false })).toMatchObject({ ok: false, status: 409 });
@@ -548,19 +562,45 @@ describe("Stop (AFK-10220)", () => {
   });
 
   it("works while Click ops are off", async () => {
-    const { todo, w } = await started();
+    const { todo, w, asked } = await started();
     await setClickOps(false);
     try {
       expect(await stopDriver(todo.ref, jo, { world: w, checkGroup: false })).toMatchObject({ ok: true, run: { state: "stopped" } });
+      await vi.waitFor(() => expect(asked.ended).toHaveLength(1));
     } finally {
       await setClickOps(true);
     }
   });
 
   it("says it couldn't sign out where the browser had already gone", async () => {
-    const { todo, browser, w } = await started();
+    const { todo, browser, w, run } = await started();
     browser.gone = true;
-    expect(await stopDriver(todo.ref, jo, { world: w, checkGroup: false })).toMatchObject({ ok: true, run: { state: "stopped", signedOut: false } });
+    expect(await stopDriver(todo.ref, jo, { world: w, checkGroup: false })).toMatchObject({ ok: true, run: { state: "stopped" } });
+    await vi.waitFor(async () => expect(await getClickOpRun(run.id)).toMatchObject({ state: "stopped", signedOut: false }));
+  });
+
+  it("answers at once, its time written, while the page it signs out on never loads (AFK-12264)", async () => {
+    const { todo, w: plain, asked, run, session } = await started();
+    const w = hanging(plain);
+    // Well inside the door's 15 s cut: a press still held at 2 s reads "held".
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopped = await Promise.race([stopDriver(todo.ref, jo, { world: w, checkGroup: false }), new Promise<"held">((r) => (timer = setTimeout(() => r("held"), 2_000)))]);
+    clearTimeout(timer);
+    expect(stopped).toMatchObject({ ok: true, run: { state: "stopped", stopped: "you", endedAt: expect.any(String) } });
+    await vi.waitFor(() => expect(asked.interrupted).toEqual([session]));
+    const endedAt = stopped !== "held" && stopped.ok ? stopped.run.endedAt : null;
+    expect(await getClickOpRun(run.id)).toMatchObject({ state: "stopped", endedAt, signedOut: null });
+    expect(asked.ended).toEqual([]);
+  });
+
+  it("interrupts, signs out and ends the driver outside the request of the press (Verification standard 2.44, AFK-12264)", async () => {
+    const { todo, w } = await started();
+    const notes: unknown[] = [];
+    const watched: DriverWorld = { ...w, interrupt: async () => void notes.push(requestNote()), endSession: async () => void notes.push(requestNote()) };
+    const note = { id: "door-0123456789", statements: 0, bytes: null };
+    expect(await withRequestNote(note, () => stopDriver(todo.ref, jo, { world: watched, checkGroup: false }))).toMatchObject({ ok: true, run: { state: "stopped" } });
+    await vi.waitFor(() => expect(notes).toHaveLength(2));
+    expect(notes).toEqual([undefined, undefined]);
   });
 });
 
@@ -754,6 +794,14 @@ describe("afk's press judge on a driver (AFK-10222)", () => {
     expect(browser.masks).toEqual(["on", "off"]);
     // Nothing runs after it.
     expect(await judgeCall(session, click, { target: "e8" }, "tu-3", w)).toMatchObject({ allow: false });
+  });
+
+  it("writes a refused press's stop time at once, while the page it signs out on never loads (AFK-12264)", async () => {
+    const { w: plain, asked, run, session } = await signedIn({ verdict: () => "Deleting the account is outside the approved effect.\nVERDICT: REFUSE" });
+    const w = hanging(plain);
+    expect(await judgeCall(session, click, { target: "e9" }, "tu-h", w)).toMatchObject({ allow: false });
+    expect(await getClickOpRun(run.id)).toMatchObject({ state: "stopped", stopped: "press", endedAt: expect.any(String), signedOut: null });
+    expect(asked.byAfk).toEqual([]);
   });
 
   it("refuses a press it can't name from what the driver was shown, without stopping the run", async () => {

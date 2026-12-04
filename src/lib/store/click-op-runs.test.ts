@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { openStore } from "./index";
+import { openConnection, openStore, storeOver } from "./index";
 import { TEST_DB } from "./test-store";
 import { BY_HUMAN } from "../domain/todos";
 
@@ -51,6 +51,16 @@ describe("click op runs (AFK-10220)", () => {
     // The driver's own finish, arriving after the Stop, writes nothing.
     expect(await store.updateClickOpRun(run.id, { state: "done", result: "done" })).toBeNull();
     expect((await store.getClickOpRun(run.id))?.state).toBe("stopped");
+  });
+
+  it("keeps the time a run first ended where a later write ends it again (AFK-12264)", async () => {
+    const conn = openConnection(TEST_DB);
+    const store = storeOver(conn);
+    const todo = await store.createTodo((await store.createProduct("shop")).id, "Make the fixture App", BY_HUMAN);
+    const run = (await store.startClickOpRun(todo.id, sam))!;
+    await store.updateClickOpRun(run.id, { state: "stopped", stopped: "you", stoppedBy: sam, ended: true });
+    await conn.db.prepare("UPDATE click_op_runs SET ended_at = ? WHERE id = ?").run("2026-11-29T20:12:00.000Z", run.id);
+    expect(await store.updateClickOpRun(run.id, { signedOut: true, ended: true }, ["stopped"])).toMatchObject({ signedOut: true, endedAt: "2026-11-29T20:12:00.000Z" });
   });
 
   it("keeps a device-code run's output, null until written, and an ended run's as it ended (AFK-10227)", async () => {

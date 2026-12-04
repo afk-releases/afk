@@ -36,6 +36,8 @@ import type { Todo } from "./domain/todos";
 import { CLICK_OP_LIVE_STATES, CLICK_OP_SIGN_INS_TAKEN, signInTaken, type ClickOp, type ClickOpPress, type ClickOpRun } from "./domain/click-ops";
 import type { AskKeyPaste } from "./domain/credentials";
 import { log } from "./log";
+import { outsideRequest } from "./request-note";
+import { outsideCount } from "./store/connection";
 export { controlRefusal, screenRefusal } from "./click-op-screen";
 import type { RunWorld } from "./click-op-run";
 import { pressBoundMs } from "./press-bound";
@@ -803,7 +805,7 @@ async function handBackForCheck(at: PressAt, host: string, reason: string): Prom
 
 /** A refused press ends its run (criterion 2): its line with a still of the page, the run stopped, then afk signs out and ends the driver. */
 async function stopForPress(sessionId: string, run: ClickOpRun, ref: string, platform: ClickOpPlatform, press: Press, page: Partial<PageSeen>, reason: string, world: DriverWorld): Promise<void> {
-  const marked = await updateClickOpRun(run.id, { state: "stopped", stopped: "press", why: reason });
+  const marked = await updateClickOpRun(run.id, { state: "stopped", stopped: "press", why: reason, ended: true });
   if (!marked) return;
   let still: string | null = null;
   if (!world.heldByPerson(sessionId)) {
@@ -1013,9 +1015,11 @@ async function liveRunFor(ref: string, person: Actor | null, checkGroup: boolean
 }
 
 /**
- * Stop (criterion 12): end the act at once. The driver's turn is
- * interrupted first, then afk signs out and ends it; nothing done before is
- * undone. Anyone in the click op's group may press it, whatever the switch.
+ * Stop (criterion 12): end the act at once. The run is marked stopped and
+ * ended as the press arrives; behind the reply, the driver's turn is
+ * interrupted, then afk signs out and ends it (AFK-12264), so a page that
+ * hangs never holds the press. Nothing done before is undone. Anyone in the
+ * click op's group may press it, whatever the switch.
  */
 export async function stopDriver(ref: string, person: Actor | null, opts: { world?: DriverWorld; run?: RunWorld; checkGroup?: boolean } = {}): Promise<DriverStart> {
   const live = await liveRunFor(ref, person, opts.checkGroup !== false);
@@ -1032,12 +1036,21 @@ export async function stopDriver(ref: string, person: Actor | null, opts: { worl
     const ended = await updateClickOpRun(run.id, { state: "stopped", stopped: "you", stoppedBy: { id: person?.id ?? null, name }, ended: true });
     return { ok: true, run: ended ?? run };
   }
-  await w.interrupt(run.sessionId).catch(() => undefined);
-  // Mark it stopped before signing out, so a press under way records nothing more.
-  const marked = await updateClickOpRun(run.id, { state: "stopped", stopped: "you", stoppedBy: { id: person?.id ?? null, name } });
+  // Mark it stopped and ended before anything else, so a press under way records nothing more and the band has its time.
+  const marked = await updateClickOpRun(run.id, { state: "stopped", stopped: "you", stoppedBy: { id: person?.id ?? null, name }, ended: true });
   if (!marked) return { ok: true, run: (await getClickOpRun(run.id)) ?? run };
-  const ended = await endRun(run.sessionId, marked, plan.platform, {}, w, { by: person }, ["stopped"]);
-  return { ok: true, run: ended ?? marked };
+  const sessionId = run.sessionId;
+  outsideRequest(() =>
+    outsideCount(
+      () =>
+        void w
+          .interrupt(sessionId)
+          .catch(() => undefined)
+          .then(() => endRun(sessionId, marked, plan.platform, {}, w, { by: person }, ["stopped"]))
+          .catch((e) => log.error("click-ops", `couldn't end driver ${sessionId} after its Stop`, e)),
+    ),
+  );
+  return { ok: true, run: marked };
 }
 
 /**

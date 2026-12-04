@@ -401,11 +401,12 @@ export function makeConnections(db: PgDb) {
    * connection must still stand too. A tracker use pointed at another place
    * leaves each of its linked todos at the place it leaves, that has no
    * `seenAt`, the use's seen time from before, so the sweep reads that place
-   * from where it last looked (AFK-13015).
+   * from where it last looked (AFK-13015); one kept at its place keeps its
+   * seen time, whichever connection it moves to (`seenKept`, AFK-13039).
    */
   async function putUse(write: UseWrite, replacing?: string): Promise<{ row: UseRow; replaced: UseRow | null } | null> {
     return db.transaction(async () => {
-      const conn = await db.prepare(`SELECT id FROM connections WHERE id = ? FOR SHARE`).get(write.connectionId);
+      const conn = (await db.prepare(`SELECT id, tool FROM connections WHERE id = ? FOR SHARE`).get(write.connectionId)) as { tool: string } | undefined;
       if (!conn) return null;
       let before: RawUse | undefined;
       if (replacing !== undefined) {
@@ -423,13 +424,25 @@ export function makeConnections(db: PgDb) {
           `INSERT INTO connection_uses (id, connection_id, product_id, purpose, scope, public, issues_seen_at)
            VALUES (@id, @connectionId, @productId, @purpose, @scope, @public, @seen) RETURNING *`,
         )
-        .get({
-          ...write,
-          // A tracker's look carries over a Change that keeps its connection and place; one that moves it starts afresh, its todos at the place it left keeping the look above.
-          seen: before && before.connection_id === write.connectionId && before.scope === write.scope ? before.issues_seen_at : null,
-        })) as RawUse;
+        .get({ ...write, seen: await seenKept(before, write, conn.tool) })) as RawUse;
       return { row: toUse(row), replaced: before ? toUse(before) : null };
     })();
+  }
+
+  /**
+   * The seen time a use written in place of `before` starts from: a
+   * tracker's look carries over a write that keeps its place, whichever of
+   * the client's connections it moves to, since what moved there since the
+   * look is still unread (AFK-13039). The place is the tool and the scope, as
+   * `linkedTodosAt` matches it: a connection of another tool at the same scope
+   * is another tracker, and one pointed at another place starts afresh, its
+   * todos at the place it left keeping the look (`keepOldPlaceSeen`).
+   */
+  async function seenKept(before: RawUse | undefined, write: UseWrite, tool: string): Promise<string | Date | null> {
+    if (!before || before.scope !== write.scope) return null;
+    if (before.connection_id === write.connectionId) return before.issues_seen_at;
+    const was = (await db.prepare(`SELECT tool FROM connections WHERE id = ?`).get(before.connection_id)) as { tool: string } | undefined;
+    return was?.tool === tool ? before.issues_seen_at : null;
   }
 
   /**

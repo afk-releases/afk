@@ -100,3 +100,26 @@ describe.runIf(realPostgres)("a Disconnect and a use at once, on a real Postgres
     expect((await driver.query("SELECT id FROM connections WHERE id = $1", [connection.id])).rows).toHaveLength(1);
   });
 });
+
+describe("a tracker use written in place of another (AFK-13039)", () => {
+  /** A second connection of the client's, of the tool named, and a use of it in place of the first at the scope named. */
+  async function moveTo(store: ReturnType<typeof open>, w: Awaited<ReturnType<typeof world>>, tool: "jira" | "github", scope: string) {
+    const id = crypto.randomUUID();
+    await store.connections.putConnection({ id, clientId: w.product.clientId, tool, reach: tool === "jira" ? "acme.atlassian.net" : "https://github.com/acme", identity: { kind: "service", name: "afk-other" }, credentialRef: "none", lapsesAt: null });
+    return (await store.connections.putUse({ ...w.use, id: crypto.randomUUID(), connectionId: id, scope }))!;
+  }
+
+  it("keeps the seen time at the same place, whichever connection of the tool it moves to, and starts afresh at another tool or place", async () => {
+    const store = open();
+    const seen = "2026-12-04T10:00:00.000Z";
+    const at = async (tool: "jira" | "github", scope: string) => {
+      const w = await world(store);
+      await store.connections.putUse(w.use);
+      await store.connections.setIssuesSeenAt(w.use.id, seen);
+      return (await moveTo(store, w, tool, scope)).row.issuesSeenAt;
+    };
+    expect(await at("jira", "acme.atlassian.net/PAY")).toBe(seen);
+    expect(await at("github", "acme.atlassian.net/PAY")).toBeNull();
+    expect(await at("jira", "acme.atlassian.net/OPS")).toBeNull();
+  });
+});

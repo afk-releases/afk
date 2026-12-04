@@ -514,6 +514,21 @@ describe("a tracker moved to another connection (AFK-12404)", () => {
     expect((await getTodo(b.linked.id))!).toMatchObject({ state: "closed", outcome: "done" });
   });
 
+  it("keeps a reply posted at the place after a sweep and before the move (AFK-13039)", async () => {
+    const b = await filed();
+    const swept = minutes(-10);
+    await sweep(b, swept);
+    const replied = minutes(-5);
+    playTeam("jira", JIRA, "TEST-1", { reply: "Posted just before the move.", author: "Dana Whitfield" }, replied.toISOString());
+    await moved(b);
+    const now = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    // The reply came before the moved use's own row, so that row's time alone would miss it.
+    expect(replied.getTime()).toBeLessThan(Date.parse(now.createdAt));
+    expect(now.issuesSeenAt).toBe(swept.toISOString());
+    expect((await sweep(b, minutes(1))).replies).toBe(1);
+    expect(((await issueRepliesFor([b.linked.id])).get(b.linked.id) ?? []).map((r) => r.body)).toEqual(["Posted just before the move."]);
+  });
+
   it("looks the issue up by its key each hour, and marks a deletion gone", async () => {
     const b = await filed();
     await moved(b);

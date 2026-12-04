@@ -34,14 +34,16 @@ type Params = { params: Promise<{ id: string }> };
  * landing is held to.
  */
 export async function PATCH(req: Request, { params }: Params) {
-  const { id } = await params;
+  const body = await req.json();
+  // A proof's steps switch the toolchain alone (AFK-12862).
+  return stepsRepoRefusal(req, body) ?? patchRepo(req, (await params).id, body);
+}
+
+/** The repo's settings as the request names them, by anyone but a proof's steps sending more than its toolchain. */
+async function patchRepo(req: Request, id: string, body: Record<string, unknown>) {
   if (!await getProduct(id)) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  const body = await req.json();
-  // A proof's steps switch the toolchain alone (AFK-12862).
-  const steps = stepsRepoRefusal(req, body);
-  if (steps) return steps;
   const autoPush = typeof body.autoPush === "boolean" ? body.autoPush : undefined;
   const lander = typeof body.lander === "boolean" ? body.lander : undefined;
   const toolchain = typeof body.toolchain === "boolean" ? body.toolchain : undefined;

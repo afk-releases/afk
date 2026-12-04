@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { byEyeTodos, DESIGN_SHELL, ensureByEyeTodos, LONG_ROWS, SCREEN_MINUTES } from "./hub-seed-by-eye";
+import { byEyeTodos, DESIGN_SHELL, ensureByEyeTodos, INBOX_QUESTION, LONG_ROWS, SCREEN_MINUTES } from "./hub-seed-by-eye";
 import { SEED_STAMP_KEY } from "./hub-seed-keep";
 import { BY_HUMAN } from "./domain/todos";
 import { findScript } from "../../runner/scripted-cli.mts";
@@ -24,6 +24,7 @@ describe("the by-eye todos a hub's fixture board keeps (AFK-4868)", () => {
         expect.objectContaining({ say: expect.any(String) }),
         { tool: "close_todo", input: { todo_id: "FIX-9", outcome: "done" } },
       ],
+      [{ again: {} }],
     ]);
     // Long in rows, a paragraph each, never one long message.
     expect(long[0].filter((s) => "say" in s)).toHaveLength(LONG_ROWS + 1);
@@ -34,12 +35,17 @@ describe("the by-eye todos a hub's fixture board keeps (AFK-4868)", () => {
       { tool: "publish_design", input: { dir: "{{step:0:stdout}}", note: expect.any(String), todo_id: "FIX-9" } },
       { tool: "read_design", input: { design: "{{step:1:design}}" } },
     ]);
-    // Says it has started first, then asked twice, the second storing the card, then parked until the person answers.
-    expect(inbox[0][1]).toEqual({ shell: "sleep 60" });
-    expect(inbox[0][2]).toMatchObject({ tool: "ask_questions", input: { questions: [{ header: "Device check", for_user: true }] } });
-    expect(inbox[0][3]).toEqual(inbox[0][2]);
-    expect(inbox[0][4]).toMatchObject({ tool: "wait_for", input: { sitting: true } });
+    // Says it has started first, takes back an earlier try's Question, then asks twice, the second storing the card, then parks until the person answers.
+    expect(inbox[0][1]).toEqual({ tool: "withdraw_questions", input: { questions: [INBOX_QUESTION], reason: expect.any(String) } });
+    expect(inbox[0][2]).toEqual({ shell: "sleep 60" });
+    expect(inbox[0][3]).toMatchObject({ tool: "ask_questions", input: { questions: [{ header: "Device check", question: INBOX_QUESTION, for_user: true }] } });
+    expect(inbox[0][4]).toEqual(inbox[0][3]);
+    expect(inbox[0][5]).toMatchObject({ tool: "wait_for", input: { sitting: true } });
+    // Closed only by the answer's revival, which quotes the Question; any other runs the first turn again (AFK-12414).
+    expect(inbox[1][0]).toEqual({ again: { unless: INBOX_QUESTION } });
     expect(inbox[1].at(-1)).toEqual({ tool: "close_todo", input: { todo_id: "FIX-9", outcome: "done" } });
+    // Every other item's revival sets its state up again.
+    for (const other of [screen, long, design, due]) expect(other.at(-1)).toEqual([{ again: {} }]);
     // Tomorrow on the board's calendar, worked out as the Do runs.
     expect(due[0][0]).toEqual({ shell: 'printf %s "$(TZ=Europe/London date -d tomorrow +%F)"' });
     expect(due[0][1]).toMatchObject({ tool: "add_todo", input: { surfaces_on: "{{step:0:stdout}}" } });

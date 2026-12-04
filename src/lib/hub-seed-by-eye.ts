@@ -15,7 +15,10 @@ import type { Product } from "./domain/products";
  * Each was titled *By eye: …* until AFK-11897, and is found under that
  * title too and renamed in place, so it keeps its ref. Each Do ends what it
  * makes with a message of its own saying it has started or is ready, and
- * what the person does next.
+ * what the person does next. A person's Revive on one whose Do still waits,
+ * or was ended part way, makes the state afresh (AFK-12414): each script's
+ * last turn is an `again` step, which runs the turn before it again unless
+ * the revival carries what it waited on.
  */
 
 /** The fixture product they are kept on, by slug, as the tier's seed makes it. */
@@ -43,6 +46,9 @@ function body(what: string, turns: Step[][]): string {
 }
 
 const close = (ref: string): Step => ({ tool: "close_todo", input: { todo_id: ref, outcome: "done" } });
+
+/** A last turn a revival reaches only where a person revived the Do part way: the set-up runs again (AFK-12414). */
+const AGAIN: Step[] = [{ again: {} }];
 
 /** Item 1's page: fields to focus and type into once a person takes control. */
 const SCREEN_PAGE =
@@ -90,6 +96,10 @@ export const DESIGN_SHELL =
 /** How long item 1's turn stays open, so its screen does, for a person to take control within. */
 export const SCREEN_MINUTES = 15;
 
+/** Item 4's question, which the answer's revival quotes (`sittingAnswerLines` in `wakes.ts`) and a person's Revive never does. */
+export const INBOX_QUESTION =
+  "This is the device check of an Inbox item that arrives while the phone is locked (AFK-686). The push is what is checked: once you have seen it, answer here to settle the item, and this Do closes its todo.";
+
 /** Item 4's question, which reaches the Inbox as a stored card. */
 const ask: Step = {
   tool: "ask_questions",
@@ -97,8 +107,7 @@ const ask: Step = {
     questions: [
       {
         header: "Device check",
-        question:
-          "This is the device check of an Inbox item that arrives while the phone is locked (AFK-686). The push is what is checked: once you have seen it, answer here to settle the item, and this Do closes its todo.",
+        question: INBOX_QUESTION,
         options: [
           { label: "Settled", description: "The push arrived, and this item opened from it", recommended: true },
           { label: "No push came", description: "The item is here, but no push arrived" },
@@ -151,6 +160,7 @@ export function byEyeTodos(zone: string): ByEyeTodo[] {
             { say: "Time is up: closing." },
             close(ref),
           ],
+          AGAIN,
         ]),
     },
     {
@@ -160,7 +170,7 @@ export function byEyeTodos(zone: string): ByEyeTodo[] {
       body: (ref) =>
         body(
           `Item 2 of Not yet checked on a real device (AFK-1823): a session whose transcript runs to ${LONG_ROWS} rows, to scroll up through.`,
-          [[...Array.from({ length: LONG_ROWS }, (_, i) => ({ say: paragraph(i + 1) })), { say: `Ready: scroll up through these ${LONG_ROWS} rows now.` }, close(ref)]],
+          [[...Array.from({ length: LONG_ROWS }, (_, i) => ({ say: paragraph(i + 1) })), { say: `Ready: scroll up through these ${LONG_ROWS} rows now.` }, close(ref)], AGAIN],
         ),
     },
     {
@@ -177,6 +187,7 @@ export function byEyeTodos(zone: string): ByEyeTodo[] {
             { say: "Ready: scroll up to the design's pictures, in the result above." },
             close(ref),
           ],
+          AGAIN,
         ]),
     },
     {
@@ -187,6 +198,8 @@ export function byEyeTodos(zone: string): ByEyeTodo[] {
         body("Item 4 of Not yet checked on a real device (AFK-686): a Do that waits a minute, then puts a question in your Inbox, so it arrives while the phone is locked.", [
           [
             { say: "Started: lock your phone now. A Question arrives in your Inbox in about a minute." },
+            // An earlier try's Question, unanswered, leaves the Inbox first (AFK-12414); on a first try none is out.
+            { tool: "withdraw_questions", input: { questions: [INBOX_QUESTION], reason: "A new try at the device check asks again" } },
             { shell: "sleep 60" },
             // Asked twice: the first call hands the batch back unstored, the second stores it as a card in the Inbox.
             // Only the person can say whether the push came, so it is for_user, past the product's own roles.
@@ -194,8 +207,8 @@ export function byEyeTodos(zone: string): ByEyeTodo[] {
             ask,
             { tool: "wait_for", input: { why: "the person's answer to the device check", sitting: true } },
           ],
-          // The answer revives the Do here.
-          [{ say: "Thanks: closing." }, close(ref)],
+          // The answer revives the Do here; a person's Revive with no answer runs the first turn again (AFK-12414).
+          [{ again: { unless: INBOX_QUESTION } }, { say: "Thanks: closing." }, close(ref)],
         ]),
     },
     {
@@ -215,6 +228,7 @@ export function byEyeTodos(zone: string): ByEyeTodo[] {
               { say: "Ready: a todo surfacing tomorrow is filed. Keep your phone to hand at midnight on the board's calendar: its push goes out within five minutes of it." },
               close(ref),
             ],
+            AGAIN,
           ],
         ),
     },

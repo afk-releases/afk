@@ -118,7 +118,14 @@
  * back as it does a real one. On `--resume` it starts at the turn after
  * those (AFK-1612), so a Do revived after a park carries on where it left
  * off rather than running its first turn again. A turn refused on a usage
- * limit is not one it ran: the revive after the reset runs it again. A
+ * limit is not one it ran: the revive after the reset runs it again. Nor
+ * is a turn opening with `{ "again": { "unless": "<words>" } }` (AFK-12414)
+ * where the message that started it lacks those words: the turn before it
+ * runs again in its place, and the next message starts at the `again` turn
+ * once more, so a Do revived without what it waited on, such as a person's
+ * Revive rather than the answer to its question, sets up what it waits on
+ * afresh. Without `unless` it always runs the turn before again; `unless` is
+ * read in the message alone, since the briefing quotes the script. A
  * script that came in a user message rather than the system prompt, as a
  * replayed exploration's does, is kept there too as the turn begins, and a
  * resumed process whose briefing and message carry none takes it
@@ -171,6 +178,7 @@ export type Step =
   | { rest: { state: string; line?: string } }
   | { send: { to: string; message: string } }
   | { wake: { seconds: number } }
+  | { again: { unless?: string } }
   | { context: { tokens: number; compactTo?: number; compactHangs?: boolean; compactFails?: boolean } };
 
 /** An allocation's pieces, each written through so it is resident, not merely reserved. */
@@ -477,6 +485,16 @@ export function defaultScript(text: string): Step[][] {
 export function pastLastTurn(text: string): Step[] {
   const said: Step = { say: "Scripted session: the script has no more turns." };
   return doTodoRef(text) ? [said] : [said, NOTHING_LEFT];
+}
+
+/**
+ * Whether a turn opening with an `again` step runs the turn before it in its
+ * place (AFK-12414): always, or, given `unless`, where the message that
+ * started the turn lacks those words. The message alone, never the system
+ * prompt, whose briefing quotes the script and so every word in it.
+ */
+export function runsAgain(again: { unless?: string }, userText: string): boolean {
+  return !again.unless || !userText.includes(again.unless);
 }
 
 /** A transcript line recording one turn the scripted CLI ran. */
@@ -875,6 +893,8 @@ export async function main() {
     let steps: Step[];
     let error: string | null = null;
     const index = turnIndex;
+    // A turn an `again` step opened, which runs the turn before it in its place (AFK-12414).
+    let rerun = false;
     try {
       // A message a `contains:` key matches runs that script's first turn,
       // however many turns came before it, resumed ones included (AFK-7220).
@@ -882,6 +902,13 @@ export async function main() {
       turnScript ??= sessionScript(systemText, userText, { transcript, sessionId, resumed: Boolean(resumed) });
       steps = contained ? contained[0] : (turnScript[turnIndex] ?? pastLastTurn(`${systemText}\n${userText}`));
       turnIndex++;
+      const opening = contained ? undefined : steps[0];
+      if (opening && "again" in opening) {
+        rerun = index > 0 && runsAgain(opening.again, userText);
+        steps = rerun ? turnScript[index - 1] : steps.slice(1);
+        // Not a turn it ran: the next message starts at this turn again.
+        if (rerun) turnIndex = index;
+      }
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       steps = [{ say: `Scripted session: its afk-script could not be read: ${error}` }];
@@ -960,6 +987,8 @@ export async function main() {
         rest = step.rest;
         continue;
       }
+      // Only a turn's opening step means anything (AFK-12414).
+      if ("again" in step) continue;
       if ("wake" in step) {
         wakeIn = Math.max(0, Number(step.wake.seconds) || 0);
         continue;
@@ -1071,7 +1100,7 @@ export async function main() {
     }
     if (refused !== null) {
       turnIndex = index;
-    } else {
+    } else if (!rerun) {
       try {
         mkdirSync(path.dirname(transcript), { recursive: true });
         appendFileSync(transcript, `${JSON.stringify({ type: TURN_LINE, turn: index + 1, sessionId, timestamp: new Date().toISOString() })}\n`, { mode: 0o600 });

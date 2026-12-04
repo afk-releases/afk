@@ -13,7 +13,9 @@ import { hookMatches } from "./guardrails/acp-hooks";
 import { withHarnessCalls } from "./guardrails/afk-tool-harness";
 import { McpMend, mendable, type McpMendAttempt } from "./mcp-mend";
 import { STORED_LINE } from "./stored-line";
-import { allocate, containedScript, replay, replayTargets, defaultScript, doTodoRef, findScript, fromResults, blocksOf, keyedScript, pastLastTurn, runShell, selfRef, toolCommand, type ReplayResult } from "../../runner/scripted-cli.mts";
+import { byEyeTodos, INBOX_QUESTION } from "./hub-seed-by-eye";
+import { sittingAnswersMessage, startRevivalMessage } from "./wakes";
+import { allocate, containedScript, replay, replayTargets, defaultScript, doTodoRef, findScript, fromResults, blocksOf, keyedScript, pastLastTurn, runShell, runsAgain, selfRef, toolCommand, type ReplayResult } from "../../runner/scripted-cli.mts";
 
 const CLI = path.resolve(__dirname, "../../runner/claude-scripted.mjs");
 const AFK_TOOL = path.resolve(__dirname, "../../runner/afk-tool.mjs");
@@ -189,6 +191,14 @@ describe("the hook matcher the scripted CLI reads, acp-hooks.ts's (AFK-10489)", 
   });
 });
 
+describe("runsAgain (AFK-12414)", () => {
+  it("runs the turn before again always, or only where the message lacks the words", () => {
+    expect(runsAgain({}, "anything")).toBe(true);
+    expect(runsAgain({ unless: "the answer" }, "A person pressed Revive")).toBe(true);
+    expect(runsAgain({ unless: "the answer" }, "Q: the answer → Settled")).toBe(false);
+  });
+});
+
 describe("blocksOf (AFK-4868)", () => {
   it("takes an MCP result's text and image blocks as the CLI's, in their order, and nothing else", () => {
     expect(
@@ -282,6 +292,8 @@ describe("the scripted CLI under the Agent SDK", () => {
                 ? { content: [{ type: "text", text: JSON.stringify({ ref: "FIX-16", title: "Find the receipt" }) }] }
                 : name === "read_design"
                   ? { content: [{ type: "text", text: "Fixture design" }, { type: "text", text: "index.html:" }, { type: "image", data: "aW1n", mimeType: "image/png" }] }
+                : name === "withdraw_questions"
+                  ? { content: [{ type: "text", text: JSON.stringify({ withdrawn: 1, outcomes: [] }) }] }
                 : name === "ask_questions"
                   ? // Stored, as the hub answers a call through afk-tool (AFK-7504).
                     { content: [{ type: "text", text: STORED_LINE }, { type: "text", text: JSON.stringify({ answers: [], deferred: ["Keep the old export?"] }) }] }
@@ -823,4 +835,29 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(again.at(-1)).toMatchObject({ type: "result", is_error: true });
     expect(JSON.stringify(again)).not.toContain('"second"');
   }, 30_000);
+
+  it("asks a device check's Question again on a person's Revive, and closes only on its answer (AFK-12414)", async () => {
+    // Item 4 as a hub's fixture board writes it, its minute's wait cut out.
+    const body = byEyeTodos("Europe/London").find((t) => t.item === 4)!.body("FIX-16").replace('"sleep 60"', '"true"');
+    const system = `You were started to do exactly one todo — FIX-16: Device check: an Inbox item while the phone is locked.\n${body}`;
+    const sessionId = randomUUID();
+    const life = async (message: string, session: { sessionId?: string; resume?: string }) => {
+      const from = calls.length;
+      const out = await run(system, [message], session);
+      return { said: JSON.stringify(out), tools: calls.slice(from).filter((c) => c.method === "tools/call").map((c) => (c.params as { name: string }).name) };
+    };
+    const asked = ["withdraw_questions", "ask_questions", "ask_questions", "wait_for"];
+    expect((await life("Use the afk:do-todo skill to do FIX-16.", { sessionId })).tools).toEqual(asked);
+    // A person's Revive brings no answer: the earlier Question is taken back and a new one put, and nothing closes.
+    const parked = { ref: "FIX-16", restAt: null, restWhy: "the person's answer to the device check", waitOn: { kind: "card" } } as const;
+    const revived = await life(startRevivalMessage(parked, "Jo"), { resume: sessionId });
+    expect(revived.tools).toEqual(asked);
+    expect(revived.said).not.toContain("Thanks: closing.");
+    // So does a second, since the re-run counts as no turn ran.
+    expect((await life(startRevivalMessage(parked, null), { resume: sessionId })).tools).toEqual(asked);
+    // The answer's revival quotes the Question: the closing turn runs.
+    const answered = await life(sittingAnswersMessage("FIX-16", [{ question: INBOX_QUESTION, labels: ["Settled"], typed: null }], 0), { resume: sessionId });
+    expect(answered.tools).toEqual(["close_todo"]);
+    expect(answered.said).toContain("Thanks: closing.");
+  }, 60_000);
 });

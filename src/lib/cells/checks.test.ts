@@ -10,7 +10,7 @@ import { REPORT_PACKED_MAX_BYTES as AGENT_PACKED_MAX, REPORT_MAX_BYTES as AGENT_
 import { SCALE_WORD_MESSAGE_MAX as AGENT_SCALE_WORD_MAX } from "../../../cell-agent/agent.mts";
 import { MACHINE_BODY_MAX } from "../capped-body";
 import { HAND_BACK_MAX_UNPACKED_BYTES as AGENT_UNPACKED_MAX } from "../../../cell-agent/templates.mts";
-import { cellOutcome, cellRunOf, checkArgs, checkResultOf, literalEnv, NO_TIMEOUT_LINE, podDeadlineS, CHECK_PAYLOAD_BYTES, CHECK_RESULT_RESERVE_BYTES, HAND_BACK_MAX_FILE_BYTES, HAND_BACK_MAX_POSTED_BYTES, HAND_BACK_MAX_UNPACKED_BYTES, HAND_BACK_TOO_LARGE, holdArgs, notInCells, offeredTree, offerTree, REPORT_PACKED_MAX_BYTES, reportFromCell, SCALE_WORD_MESSAGE_MAX, withdrawTree } from "./checks";
+import { cellOutcome, cellRunOf, checkArgs, ownBoundRun, checkResultOf, literalEnv, NO_TIMEOUT_LINE, podDeadlineS, CHECK_PAYLOAD_BYTES, CHECK_RESULT_RESERVE_BYTES, HAND_BACK_MAX_FILE_BYTES, HAND_BACK_MAX_POSTED_BYTES, HAND_BACK_MAX_UNPACKED_BYTES, HAND_BACK_TOO_LARGE, holdArgs, notInCells, offeredTree, offerTree, REPORT_PACKED_MAX_BYTES, reportFromCell, SCALE_WORD_MESSAGE_MAX, withdrawTree } from "./checks";
 
 /** The lander's checks in cells (AFK-812): what a hub sends a cell, and how it reads the answer. */
 
@@ -64,9 +64,10 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
   });
 
   /** The command as runPodCheck builds it for a lone check, run under this machine's `sh`, as its pod's container runs it. */
-  function runLone(run: string, env: Record<string, string> = {}): { code: number | null; output: string; ms: number } {
+  function runLone(run: string, env: Record<string, string> = {}, killGraceS?: number): { code: number | null; output: string; ms: number } {
     const t0 = Date.now();
-    const r = spawnSync("sh", ["-c", cellRunOf(run, lone, { carried: false, record: false })], { encoding: "utf8", env: { ...process.env, ...env } });
+    const cmd = killGraceS === undefined ? cellRunOf(run, lone, { carried: false, record: false }) : ownBoundRun(run, lone.timeoutMs, killGraceS);
+    const r = spawnSync("sh", ["-c", cmd], { encoding: "utf8", env: { ...process.env, ...env } });
     return { code: r.status, output: `${r.stdout}${r.stderr}`.replace(/\n$/, ""), ms: Date.now() - t0 };
   }
 
@@ -84,12 +85,13 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
   });
 
   it("reads a command that ignores the TERM, KILLed after its grace, as timed out and never a memory kill", () => {
-    const r = runLone("trap '' TERM; sleep 30");
+    // A 1 s grace rather than the cell's 10 s, so the KILL comes after 2 s.
+    const r = runLone("trap '' TERM; sleep 30", {}, 1);
     expect(r.code).toBe(124);
     const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
     expect(o).toMatchObject({ state: "timed_out", output: expect.stringContaining("[afk] timed out after 1s, its own timeout:") });
     expect({ killed: o.killed, memory: o.output.includes("memory") }).toEqual({ killed: undefined, memory: false });
-  }, 30_000);
+  }, 10_000);
 
   it("ends a command past its bound timed out under busybox's timeout, which TERMs the program in its own process", () => {
     const bin = mkdtempSync(path.join(tmpdir(), "afk-busybox-timeout-"));

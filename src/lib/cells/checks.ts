@@ -916,7 +916,7 @@ const deadlineLine = (args: Pick<CheckArgs, "setup" | "timeoutMs">, inSetup = fa
  * A lone check's command in a cell (AFK-12211), held to its own `timeout:`
  * as a pod's member is (`podScript`) and a carried check is
  * (`carryScript`): under `timeout` where the image has it, KILLed
- * {@link CARRY_KILL_GRACE_S} after its TERM. Where `timeout` ended it at the
+ * `killGraceS` after its TERM ({@link CARRY_KILL_GRACE_S} in a cell). Where `timeout` ended it at the
  * bound, it prints {@link ownTimeoutLine} last and exits 124, whatever the
  * TERM or the KILL left, so a 137 there never reads as a memory kill. That
  * reads 143 too: busybox's `timeout`, alpine's, keeps the program in its own
@@ -925,11 +925,11 @@ const deadlineLine = (args: Pick<CheckArgs, "setup" | "timeoutMs">, inSetup = fa
  * reads its output through a pipe, so a `timeout` that kills only its child
  * still ends the container at the bound.
  */
-export function ownBoundRun(run: string, timeoutMs: number): string {
+export function ownBoundRun(run: string, timeoutMs: number, killGraceS = CARRY_KILL_GRACE_S): string {
   const secs = ownSeconds(timeoutMs);
   return [
     `if command -v timeout >/dev/null 2>&1; then`,
-    `  t0=$(date +%s); timeout -k ${CARRY_KILL_GRACE_S} ${secs} sh -c ${shWord(run)}; c=$?`,
+    `  t0=$(date +%s); timeout -k ${killGraceS} ${secs} sh -c ${shWord(run)}; c=$?`,
     `  if { [ "$c" = 124 ] || [ "$c" = 137 ] || [ "$c" = 143 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then echo ${shWord(ownTimeoutLine(timeoutMs))}; exit 124; fi`,
     `  exit $c`,
     `fi`,

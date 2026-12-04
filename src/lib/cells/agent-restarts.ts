@@ -11,14 +11,18 @@ import type { Cell, CellAgentEnd, CellAgentPod } from "./types";
  *
  * The cell's agent reads its own pod at every hello and says it
  * (`agentPod`): how often the kubelet has restarted its container, how the
- * instance before this one ended, and its memory limit. The verdict comes
+ * instance before this one ended, and its memory limit. A group turns bad
  * from that pod record alone, never from a history: one hello after the hub
  * restarts reads the cell again. A self-upgrade or a fence delivery makes a
- * fresh pod, whose count starts at 0, so neither counts. The hub keeps the
+ * fresh pod, whose count starts at 0, so neither turns a group bad. Once bad,
+ * the group's stored state holds it bad until the newest agent start is past
+ * the window (AFK-12621), in whatever pod: an eviction or a delivery that
+ * replaces the pod mid-loop resets the count, not the loop. The hub keeps the
  * last record per cell in this process, which each hub install wipes, and
- * the agent starts it heard for the details and for the outages a start's
- * refusals fall in (AFK-12358), and an `agent_restarts` source on the hub's
- * own product reads them into one alert group per cell.
+ * the agent starts it heard for the details, for the newest start that holds
+ * a bad group bad and for the outages a start's refusals fall in
+ * (AFK-12358), and an `agent_restarts` source on the hub's own product reads
+ * them into one alert group per cell.
  *
  * Each record that changes from the last the store holds for the cell is
  * kept there too, a week (`keepAgentPod`, AFK-12928), so the restarts read
@@ -29,7 +33,7 @@ import type { Cell, CellAgentEnd, CellAgentPod } from "./types";
 
 /** Restarts of the agent's container, with the instance before this one started within {@link RESTART_WINDOW_MS}, that read bad. */
 export const AGENT_RESTARTS_BAD = 2;
-/** The window the instance before this one must have started in. */
+/** The window the instance before this one must have started in, and the newest start must fall in to hold a bad group bad. */
 export const RESTART_WINDOW_MS = 30 * 60_000;
 /**
  * A record older than this says nothing. An agent says hello at least every
@@ -86,7 +90,7 @@ export function readAgentPod(v: unknown): CellAgentPod | undefined {
 interface Kept {
   record: CellAgentPod;
   at: number;
-  /** The agent starts this process heard, newest last, each with when it was first heard: the details, and the outages a start's refusals fall in (AFK-12358). */
+  /** The agent starts this process heard, newest last, each with when it was first heard: the details, the newest start that holds a bad group bad (AFK-12621), and the outages a start's refusals fall in (AFK-12358). */
   heard: { startedAt: string; at: number }[];
 }
 
@@ -132,7 +136,24 @@ const mib = (bytes: number) => `${Math.round(bytes / 2 ** 20)} MiB`;
 const hhmm = (iso: string) => `${new Date(Date.parse(iso)).toISOString().slice(11, 16)} UTC`;
 
 const RUNBOOK =
-  "The cell's agent (Deployment afk-cell-agent in the cell's namespace) runs every session's pod, check, build and delivery in the cell, and each restart loses the checks and starts it held: a landing then fails as \"its cell's agent restarted while it ran\", and its Do tries again, which can kill the agent again. Read why with `read_cell`: `agent-log` for what it was doing before each end (from an agent carrying AFK-12618's change, the container before the newest restart too, its lines marked `(previous)`), and `pods` for its restarts and last state. An OOM kill (OOMKilled, exit 137) means its container's memory limit, the chart's `agent.memory.limit` value (1Gi in afk's `deploy/cell/chart/values.yaml`): a cell's own values in afk-deploy's cells/<cell>/values.yaml can raise it for that cell alone, delivered by a `<cell>-cell-fence` delivery, and an afk change to the default reaches every cell by the agent's self-upgrade at the first `hub` install that carries it. The way out on 5 Nov 2026 (AFK-5344) was the cell's own values in afk-deploy's cells/<cell>/values.yaml, switching off the feature whose work killed it (keeps then), delivered by a `<cell>-cell-fence` delivery, which replaces the agent's pod. Read every check a feature serves before turning it off by values. Where the restarts began at a `hub` install that moved the afk-cell chart, and each falls in a release build (`release_builds` ending interrupted or failed since the agent's self-upgrade), the release train can't build a fix in that cell, since it builds with the agent it would replace: the way out is a `hub` rollback to the release before, which takes the cell's agent back with it, by the Ops policy's Runbook where it has an entry for it, else on the user's yes. A fresh pod's count starts at 0, so this reads ok once the loop has stopped for 30 minutes or the pod is replaced.";
+  "The cell's agent (Deployment afk-cell-agent in the cell's namespace) runs every session's pod, check, build and delivery in the cell, and each restart loses the checks and starts it held: a landing then fails as \"its cell's agent restarted while it ran\", and its Do tries again, which can kill the agent again. Read why with `read_cell`: `agent-log` for what it was doing before each end (from an agent carrying AFK-12618's change, the container before the newest restart too, its lines marked `(previous)`), and `pods` for its restarts and last state. An OOM kill (OOMKilled, exit 137) means its container's memory limit, the chart's `agent.memory.limit` value (1Gi in afk's `deploy/cell/chart/values.yaml`): a cell's own values in afk-deploy's cells/<cell>/values.yaml can raise it for that cell alone, delivered by a `<cell>-cell-fence` delivery, and an afk change to the default reaches every cell by the agent's self-upgrade at the first `hub` install that carries it. The way out on 5 Nov 2026 (AFK-5344) was the cell's own values in afk-deploy's cells/<cell>/values.yaml, switching off the feature whose work killed it (keeps then), delivered by a `<cell>-cell-fence` delivery, which replaces the agent's pod. Read every check a feature serves before turning it off by values. Where the restarts began at a `hub` install that moved the afk-cell chart, and each falls in a release build (`release_builds` ending interrupted or failed since the agent's self-upgrade), the release train can't build a fix in that cell, since it builds with the agent it would replace: the way out is a `hub` rollback to the release before, which takes the cell's agent back with it, by the Ops policy's Runbook where it has an entry for it, else on the user's yes. Once bad, this reads ok again only once no start of the agent, in any pod, has fallen in the last 30 minutes: a pod replaced by an eviction, a fence delivery or a `hub` install while it reads bad is a start like a restart, so a fix delivered mid-loop reads ok 30 minutes after its pod started.";
+
+/** A looping agent's label after its cell's name: its restarts, how and when it last ended, and its limit. */
+function loopWords(record: Kept["record"]): string {
+  const end = record.lastEnd;
+  const why = [end?.reason, end?.exitCode !== null && end?.exitCode !== undefined ? `exit ${end.exitCode}` : null].filter(Boolean).join(", ");
+  const words = [
+    `restarted ${record.restarts} times`,
+    `its last end ${why ? `${why} ` : ""}at ${end?.finishedAt ? hhmm(end.finishedAt) : "an unread time"}`,
+    ...(record.limitBytes !== null ? [`limit ${mib(record.limitBytes)}`] : []),
+  ];
+  return words.join("; ");
+}
+
+/** The newest start of the agent this process knows of, in any pod: the record's own, or one it heard (AFK-12621). */
+function newestStartOf(k: Kept): number {
+  return Math.max(Date.parse(k.record.startedAt), ...k.heard.map((h) => Date.parse(h.startedAt)));
+}
 
 /**
  * The alert poll's readings: one group per cell whose agent's last hello read
@@ -142,11 +163,15 @@ const RUNBOOK =
  *   {@link AGENT_RESTARTS_BAD} times or more, and the instance before this
  *   one started within {@link RESTART_WINDOW_MS}, so it was itself a restart
  *   and two fell inside the window.
+ * - **Held bad** (AFK-12621): the group's last reading was bad (`wasBad`, the
+ *   alert store's state, so a hub restart keeps it) and the newest agent
+ *   start, heard by this process or in the record, falls within the window,
+ *   whatever pod it was in and however few restarts that pod counts.
  * - **Ok** otherwise.
  * - No reading where the agent couldn't read its pod, sent no record (an
  *   agent from before AFK-5351), or last said hello past the window.
  */
-export function agentRestartsReadings(cellList: Cell[], now = Date.now()): AlertReading[] {
+export function agentRestartsReadings(cellList: Cell[], wasBad: (groupKey: string) => boolean, now = Date.now()): AlertReading[] {
   const out: AlertReading[] = [];
   for (const cell of cellList) {
     const k = cells.get(cell.id);
@@ -156,6 +181,9 @@ export function agentRestartsReadings(cellList: Cell[], now = Date.now()): Alert
     const end = record.lastEnd;
     const prevStart = end?.startedAt ? Date.parse(end.startedAt) : NaN;
     const looping = restarts >= AGENT_RESTARTS_BAD && now - prevStart <= RESTART_WINDOW_MS;
+    const groupKey = agentRestartsGroupKey(cell.id);
+    const newestStart = newestStartOf(k);
+    const held = !looping && wasBad(groupKey) && now - newestStart <= RESTART_WINDOW_MS;
     const details = {
       cell: cell.name,
       pod: record.pod,
@@ -169,16 +197,15 @@ export function agentRestartsReadings(cellList: Cell[], now = Date.now()): Alert
       readAt: new Date(k.at).toISOString(),
     };
     if (looping) {
-      const why = [end?.reason, end?.exitCode !== null && end?.exitCode !== undefined ? `exit ${end.exitCode}` : null].filter(Boolean).join(", ");
-      const words = [
-        `restarted ${restarts} times`,
-        `its last end ${why ? `${why} ` : ""}at ${end?.finishedAt ? hhmm(end.finishedAt) : "an unread time"}`,
-        ...(record.limitBytes !== null ? [`limit ${mib(record.limitBytes)}`] : []),
-      ];
-      out.push({ groupKey: agentRestartsGroupKey(cell.id), label: `${cell.name}'s agent ${words.join("; ")}`, bad: true, details: { ...details, runbook: RUNBOOK } });
+      out.push({ groupKey, label: `${cell.name}'s agent ${loopWords(record)}`, bad: true, details: { ...details, runbook: RUNBOOK } });
       continue;
     }
-    out.push({ groupKey: agentRestartsGroupKey(cell.id), label: `${cell.name}'s agent: ${restarts} restart${restarts === 1 ? "" : "s"} in its pod, not ${AGENT_RESTARTS_BAD} within 30 minutes`, bad: false, details });
+    if (held) {
+      const label = `${cell.name}'s agent started again at ${hhmm(new Date(newestStart).toISOString())}, within 30 minutes of its last loop of restarts`;
+      out.push({ groupKey, label, bad: true, details: { ...details, newestStart: new Date(newestStart).toISOString(), runbook: RUNBOOK } });
+      continue;
+    }
+    out.push({ groupKey, label: `${cell.name}'s agent: ${restarts} restart${restarts === 1 ? "" : "s"} in its pod, not ${AGENT_RESTARTS_BAD} within 30 minutes`, bad: false, details });
   }
   return out;
 }

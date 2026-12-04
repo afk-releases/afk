@@ -17,7 +17,9 @@ import { SESSION_CREDENTIAL_JOBS } from "./domain/credentials";
 import { type RoleWakeResult } from "./domain/sessions";
 import { productTools } from "./harness-mcp";
 import type { TextTool } from "./harness-tool";
+import { agentPodReported, agentRestartsGroupKey, forgetAgentPods } from "./cells/agent-restarts";
 import { gatewayConfigGroupKey, gatewayConfigReadings } from "./cells/gateway-config";
+import { addCell } from "@/lib/store/bound/cells";
 import type { Cell } from "./cells/types";
 import { UNCLEAN_GROUP_KEY } from "./server-readings";
 
@@ -847,6 +849,24 @@ describe("collectFromCredentials", () => {
       ["__no_checks__", false, "Hub checks: checks the place"],
     ]);
     expect(await collectFromCredentials(unplaced, fetchImpl)).toEqual([]);
+  });
+
+  it("holds a cell's agent restarts group bad from its stored state while a start sits in its window, after a pod replaced mid-loop (AFK-12621)", async () => {
+    const product = await createProduct(`Alert ${Math.random()}`);
+    const source = await upsertAlertSource({ productId: product.id, kind: "agent_restarts", label: "Cells' agents' restarts" });
+    const cell = await addCell(`cell-${Math.random().toString(36).slice(2)}`, `restarts-${Math.random().toString(36).slice(2, 8)}`);
+    const groupKey = agentRestartsGroupKey(cell.id);
+    const now = Date.now();
+    // A fresh pod, started two minutes ago: no restart of its own.
+    agentPodReported(cell.id, { pod: "afk-cell-agent-8d1e-q4", startedAt: new Date(now - 2 * 60_000).toISOString(), restarts: 0, lastEnd: null, limitBytes: null }, now);
+    const read = async () => (await collectFromCredentials(source))?.find((r) => r.groupKey === groupKey)?.bad;
+    try {
+      expect(await read()).toBe(false);
+      await recordAlertReading(source.id, { groupKey, label: "looping", bad: true });
+      expect(await read()).toBe(true);
+    } finally {
+      forgetAgentPods(cell.id);
+    }
   });
 
   it("reads a key ticked for afk's alert poll alone, ahead of the ops manager's, and hands it to no session (AFK-1934)", async () => {

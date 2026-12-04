@@ -182,10 +182,11 @@ async function collectForSource(
       return readings.length > 0 ? readings : null;
     }
     case "agent_restarts": {
-      // Each cell's agent's restarts as its last hello read its own pod (AFK-5351); null while none has.
+      // Each cell's agent's restarts as its last hello read its own pod (AFK-5351), a bad group held bad while a start sits in its window (AFK-12621); null while none has.
       const { listCells } = await import("./store/bound/cells");
       const { agentRestartsReadings } = await import("./cells/agent-restarts");
-      const readings = agentRestartsReadings(await listCells());
+      const bad = new Set((await listAlertGroupStates(source.productId)).filter((g) => g.sourceId === source.id && g.state === "bad").map((g) => g.groupKey));
+      const readings = agentRestartsReadings(await listCells(), (key) => bad.has(key));
       return readings.length > 0 ? readings : null;
     }
     case "webhook_path": {

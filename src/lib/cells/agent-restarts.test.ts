@@ -5,6 +5,9 @@ import type { Cell, CellAgentPod } from "./types";
 const T0 = Date.parse("2026-11-05T16:17:00.000Z");
 const MIN = 60_000;
 const at = (ms: number) => new Date(ms).toISOString();
+/** The group's last reading, as the alert store holds it. */
+const never = () => false;
+const was = () => true;
 
 const cell = (id: string): Cell => ({
   id,
@@ -41,7 +44,7 @@ describe("a cell's agent restarts, read for the alert poll (AFK-5351)", () => {
     // Dev Squad's agent on 5 Nov 2026: OOM-killed again as afk's checks started.
     agentPodReported("c1", record(2, 3 * MIN), T0);
     agentPodReported("c2", record(1, 3 * MIN), T0);
-    const [loop, once] = agentRestartsReadings([cell("c1"), cell("c2")], T0);
+    const [loop, once] = agentRestartsReadings([cell("c1"), cell("c2")], never, T0);
     expect(loop).toMatchObject({
       groupKey: agentRestartsGroupKey("c1"),
       label: "Cell c1's agent restarted 2 times; its last end OOMKilled, exit 137 at 16:15 UTC; limit 1024 MiB",
@@ -62,28 +65,53 @@ describe("a cell's agent restarts, read for the alert poll (AFK-5351)", () => {
     agentPodReported("old", record(5, 31 * MIN), T0);
     // A fence delivery or a self-upgrade made a new pod: its count starts at 0.
     agentPodReported("fresh", record(0, null, "afk-cell-agent-8d1e-q4"), T0);
-    expect(agentRestartsReadings([cell("old"), cell("fresh")], T0).map((r) => r.bad)).toEqual([false, false]);
+    expect(agentRestartsReadings([cell("old"), cell("fresh")], never, T0).map((r) => r.bad)).toEqual([false, false]);
+  });
+
+  it("holds a group bad while a start sits in its window, with one restart left or a fresh pod, and ok once 30 minutes are quiet (AFK-12621)", () => {
+    // Kills 10 and 3 minutes before T0: two in the window, so bad.
+    agentPodReported("c1", { ...record(2, 10 * MIN), startedAt: at(T0 - 3 * MIN) }, T0);
+    expect(agentRestartsReadings([cell("c1")], never, T0)[0].bad).toBe(true);
+    // 21 minutes on, the instance before has left the window and one restart remains in it.
+    expect(agentRestartsReadings([cell("c1")], never, T0 + 21 * MIN)[0].bad).toBe(false);
+    const held = agentRestartsReadings([cell("c1")], was, T0 + 21 * MIN)[0];
+    expect(held).toMatchObject({ bad: true, label: "Cell c1's agent started again at 16:14 UTC, within 30 minutes of its last loop of restarts" });
+    expect(String(held.details?.runbook)).toMatch(/no start of the agent, in any pod, has fallen in the last 30 minutes/);
+    // 30 minutes after the newest start, nothing sits in the window.
+    expect(agentRestartsReadings([cell("c1")], was, T0 + 27 * MIN + 1)[0].bad).toBe(false);
+  });
+
+  it("holds a bad group bad across a pod replaced mid-loop, even by a hub that forgot what it heard (AFK-12621)", () => {
+    // An eviction or a delivery replaced the pod a minute after T0: its count starts at 0.
+    forgetAgentPods();
+    agentPodReported("c1", { ...record(0, null, "afk-cell-agent-8d1e-q4"), startedAt: at(T0 + MIN) }, T0 + MIN);
+    expect(agentRestartsReadings([cell("c1")], never, T0 + 10 * MIN)[0].bad).toBe(false);
+    expect(agentRestartsReadings([cell("c1")], was, T0 + 10 * MIN)[0].bad).toBe(true);
+    // Its next hello keeps the record fresh past the window.
+    agentPodReported("c1", { ...record(0, null, "afk-cell-agent-8d1e-q4"), startedAt: at(T0 + MIN) }, T0 + 20 * MIN);
+    expect(agentRestartsReadings([cell("c1")], was, T0 + 31 * MIN)[0].bad).toBe(true);
+    expect(agentRestartsReadings([cell("c1")], was, T0 + 31 * MIN + 1)[0].bad).toBe(false);
   });
 
   it("judges from the pod record alone, so one hello after a hub restart reads the loop again", () => {
     agentPodReported("c1", record(4, 2 * MIN), T0);
     forgetAgentPods();
-    expect(agentRestartsReadings([cell("c1")], T0)).toEqual([]);
+    expect(agentRestartsReadings([cell("c1")], never, T0)).toEqual([]);
     agentPodReported("c1", record(4, 2 * MIN), T0);
-    expect(agentRestartsReadings([cell("c1")], T0)[0].bad).toBe(true);
+    expect(agentRestartsReadings([cell("c1")], never, T0)[0].bad).toBe(true);
   });
 
   it("says nothing where the agent couldn't read its pod, or last said hello past the window", () => {
     agentPodReported("unread", record(null, null), T0);
     agentPodReported("quiet", record(3, 2 * MIN), T0 - 31 * MIN);
-    expect(agentRestartsReadings([cell("unread"), cell("quiet")], T0)).toEqual([]);
+    expect(agentRestartsReadings([cell("unread"), cell("quiet")], never, T0)).toEqual([]);
   });
 
   it("keeps each start it heard for the details, once", () => {
     agentPodReported("c1", { ...record(1, 5 * MIN), startedAt: at(T0 - 2 * MIN) }, T0 - 2 * MIN);
     agentPodReported("c1", record(2, 2 * MIN), T0);
     agentPodReported("c1", record(2, 2 * MIN), T0);
-    expect(agentRestartsReadings([cell("c1")], T0)[0].details?.startsHeard).toEqual([at(T0 - 2 * MIN), at(T0)]);
+    expect(agentRestartsReadings([cell("c1")], never, T0)[0].details?.startsHeard).toEqual([at(T0 - 2 * MIN), at(T0)]);
   });
 
   it("reads a hello's record field by field, and none without a pod's name and a start", () => {
@@ -122,6 +150,6 @@ describe("a cell's agent restarts, read for the alert poll (AFK-5351)", () => {
     vi.resetModules();
     const clock = await import("./agent-restarts");
     expect(clock).not.toBe(route);
-    expect(clock.agentRestartsReadings([cell("c9")], T0)).toMatchObject([{ groupKey: agentRestartsGroupKey("c9"), bad: true }]);
+    expect(clock.agentRestartsReadings([cell("c9")], never, T0)).toMatchObject([{ groupKey: agentRestartsGroupKey("c9"), bad: true }]);
   });
 });

@@ -4434,5 +4434,625 @@
     "fact": null
    }
   ]
+ },
+ {
+  "name": "AFK-11886 at the ask",
+  "ref": "AFK-11886",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "Every app test file holds the suite's read map true (AFK-11886)\n\nsrc/test-setup.ts starts the read recorder in every file of the `app`\nproject, and once the file's tests end scripts/suite-select/enforce.mts\nfails it on a read, stat or listing the map doesn't list for it, an\nuntraced child the map records none of, or a child naming a path, running\na script naming a directory, or running in a repo directory outside its\nrecorded roots. The refusal names the command that adds to the map:\nbuild-map.mts --merge records the files alone and adds their entries,\ntaking nothing away. With AFK_READ_RECORD set it records only, as before.\n\nThe recorder:\n- builds its preload's URL from a path, so a jsdom or happy-dom file runs;\n- ships the preload as plain .mjs: a .mts preload made tsx load a child's\n  module twice, so release-copy.mts lost the port-forwards it held;\n- starts in a worker thread started from a file (the preload in its\n  execArgv, AFK_READ_RECORD_THREAD in its env), records the thread's\n  script as a module of its test file, writes a thread's record as it\n  goes, and records nothing in a library's own thread, where wrapping\n  child_process hung esbuild's transform under tsx;\n- reads a shell's -c line as a command line;\n- leaves out a URL taken for a path, a module path's query, and the\n  first argument of `node -e`, which is no script.\n\nbuild-map.mts counts a child's working directory in the repo as one of\nits roots and keeps edges.json's new `modules`, kept by hand: what a\nmodule loads by a computed import() or as a worker's script. select.mts\nfollows those, a test file's own snapshots, and the hand-back.ts load\nfor a file reading under a hands_back: root. src/lib/computed-loads.test.ts,\nin `guards`, fails a module an app test reaches whose computed import or\nfile worker edges.json doesn't name.\n\nreads.json and edges.json are rebuilt from a whole recorded run on\n1 Dec 2026, a11y-check.browser.test.ts's entries and those of the files\nthat skip in a Do's pod carried from the map before.",
+    "The suite runs only test files a landing's change reaches (AFK-11886)\n\n`suite` runs scripts/suite-select/run.mts, which reads AFK_CHANGED_PATHS\nand runs `vitest run --project app` on the files select.mts chooses, or\non the whole project with no list, an empty one, or a path it can't\nfollow. It prints `[afk] selected: N of M test files` or\n`[afk] whole: M test files, ‹why›` first and last, writes the same into\nthe json report as `selection`, and where nothing is reached runs no\nvitest and passes.\n\ncheck-reach.mts reads the suite as its runner's program beside the app\nproject (a vitest reader's `runner`), the checks file's header and the\ncomment above `suite` say what runs, and .afk/guardrails.yaml lists the\nscript, the rule, the graph, the enforcement, the fall-back list, the\nedges, reach.mjs and the recorder, never reads.json. replay.mts hands\nthe selection the hands_back: roots as run.mts does. checks.test.ts no\nlonger reads a runner in the suite's command, which names the script.",
+    "A landing's page says which test files its suite ran (AFK-11886)\n\nA check step carries what its run said it ran, with the path a whole\nline names (wholeSince). While it runs or once it passed, its graph box\nreads `selected` or `whole` and its list row `N of M files` or\n`all M files`; its output heading reads \"Running the N of M test files\nthis change reaches\" or \"Running all M test files, since the change\ntouches ‹path›\", with the same tails after Passed:, Failed in, Timed out\nin and Interrupted in. outputWords' switch moves whole into stateHeading.",
+    "Fixture's gates repo has a check that says what it ran (AFK-11886)",
+    "A module the landing deletes or renames runs the suite whole (AFK-11886)\n\nselect.mts reads a deletion from the landed tree alone: a changed path\nthat is a module the tree no longer holds, a rename's old side among them,\nsince run.mts's graph is the landed tree's and never holds it. `chosen`\ntakes the landed tree's root, the repo's own but in a test, and\nrun.test.ts drives it over a fixture tree outside the repo where a\nrename's old side is gone. The comment above `suite` in .afk/checks.yaml\nsays the non-code fall-back in words that parse.",
+    "The selection reads hands_back: roots in a guardrail file (AFK-11886)\n\nrun.mts no longer imports src/lib/handed-back-reads.ts: select.mts, a\nguardrail file, reads the roots of the checks' hands_back: globs itself\n(handedBackRootsOf), and select.test.ts holds it equal to ownedRoots,\nwhich the test setup reads them by. imports.baseline.json loses the\nentry for handed-back-reads.ts, which no guardrail file imports now."
+   ],
+   "paths": [
+    ".afk/checks.yaml",
+    ".afk/guardrails.yaml",
+    "scripts/check-reach.mts",
+    "scripts/check-reach.test.ts",
+    "scripts/seed-tier.mts",
+    "scripts/suite-select/build-map.mts",
+    "scripts/suite-select/build-map.test.ts",
+    "scripts/suite-select/edges.json",
+    "scripts/suite-select/enforce.mts",
+    "scripts/suite-select/enforce.test.ts",
+    "scripts/suite-select/fallback.json",
+    "scripts/suite-select/reads.json",
+    "scripts/suite-select/replay.mts",
+    "scripts/suite-select/run.mts",
+    "scripts/suite-select/run.test.ts",
+    "scripts/suite-select/select.mts",
+    "scripts/suite-select/select.test.ts",
+    "src/components/LandingList.tsx",
+    "src/components/LandingPage.test.tsx",
+    "src/components/LandingPage.tsx",
+    "src/components/LandingRegion.test.tsx",
+    "src/lib/checks.test.ts",
+    "src/lib/computed-loads.test.ts",
+    "src/lib/domain/check-selection.test.ts",
+    "src/lib/domain/check-selection.ts",
+    "src/lib/domain/chrome-status.ts",
+    "src/lib/landing-graph.test.ts",
+    "src/lib/landing-graph.ts",
+    "src/lib/landing-page-words.test.ts",
+    "src/lib/landing-page-words.ts",
+    "src/lib/landing-read.ts",
+    "src/lib/read-recorder-children.mts",
+    "src/lib/read-recorder-preload.mjs",
+    "src/lib/read-recorder-preload.mts",
+    "src/lib/read-recorder.jsdom.test.ts",
+    "src/lib/read-recorder.mts",
+    "src/lib/read-recorder.test.ts",
+    "src/test-setup.ts",
+    "vitest.config.mts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "6191d1fd-5d3a-4a4b-8ff4-20f0d69102ca",
+    "title": "The suite: the read recorder, the read map and the replay",
+    "lines": [
+     "The `app` project's suite can be asked which of its test files a landing's change reaches, and its past failures replayed under that question (AFK-11877, part R1 of [AFK-11815's plan](doc:529cc4f8-9b1c-40dc-8832-aa4e48b45c9c)). From AFK-11886's landing, part P2, the `suite` check in `.afk/checks.yaml` runs through `scripts/suite-select/run.mts`, which runs only the test files a landing's change reaches, or the whole project where it can't follow the change, and every release runs the whole suite at its commit before production (AFK-11878); until it, `suite` ran the whole project on every landing. The replay's figures for 15 to 29 Nov 2026 are in the record attached to AFK-11877, and those for 17 Nov to 1 Dec 2026, under the map AFK-11886 built, in AFK-11886's closing.",
+     "## What a landing's `suite` runs",
+     "`node --import tsx scripts/suite-select/run.mts <vitest options>` (AFK-11886) reads the landing's changed paths from the file `AFK_CHANGED_PATHS` names, one a line, lists the `app` project's test files with `vitest list --project app --filesOnly`, and chooses by `select.mts` with the working tree's graph, the read map, the edges, the fall-back list and the roots of every check's `hands_back:` globs. It prints `[afk] selected: N of M test files` or `[afk] whole: M test files, ‹why›` before anything runs and again as its last line, the why `no list` or `since ‹path› (‹reason›)`, and writes the same into the json report as `selection` (`{ selected, of, why }`). It runs `vitest run --project app` with the options it was given, and the chosen files by their full paths where it narrows. vitest matches a file by the start of its path, so a chosen `a.test.ts` also runs an `a.test.tsx` beside it, and N counts both. Where nothing is reached it runs no vitest at all, since vitest given no file runs the whole project, prints that no test file reaches the change and passes, with a report of its own. Only `suite` narrows: every other check runs in full on each landing that touches its paths.",
+     "- **`select.mts`**: the rule. Given a landing's changed paths, the project's test files, the import graph and the three inputs below, it answers either *whole*, with the first changed path it can't follow and why, or the test files it selects, each with its reason: `changed` (the test file itself), `reads` (the read map names the path, a listing of its directory, or a tree above it), `untraced` (the path is under the roots of the test file's untraced child) or `imports` (its run-time imports reach the path). A test file's own snapshots (`dir/__snapshots__/x.test.ts.snap`) select it whatever the map says, and a test file that reads under a check's `hands_back:` root reaches `src/lib/hand-back.ts` and all it imports, which the test setup loads for it (AFK-11886). It runs the whole project where there is no list or an empty one, for a path on `fallback.json`, for a module in the load closure of the setup files `fallback.json` names, for a module deleted or renamed, and for a path that is no module and that nothing in the read map holds.",
+     "- **`edges.json`**: what a test file's process loaded that the graph doesn't reach from it, such as `route-budgets.test.ts`'s `/* @vite-ignore */` import of every `src/app/**/route.ts` (`tests`), and the setup's own load: a file reaching `src/lib/inbox-summary.ts` reaches `src/lib/inbox.ts`, which `src/test-setup-inbox.ts` wires to it (`setup`). Its `modules`, kept by hand (AFK-11886), names what a module loads by a computed `import()` or as a worker thread's script, such as `src/lib/wiki-attachments/read.ts`'s `worker.mts` and `src/lib/action-budgets/harness.ts`'s routes, and the selection follows them as imports; an empty list says the module loads nothing of the repo, as a playwright-core found outside it. `src/lib/computed-loads.test.ts`, in the `guards` project, reads with TypeScript's parser every module an app test file reaches for an `import()` of anything but a literal and a `new Worker(…)` not given `eval: true`, and fails one that names nothing here: a test file under `tests`, any module under `modules`. `build-map.mts` keeps `modules` as it is.",
+     "- **`build-map.mts`**: writes `reads.json` and `edges.json` from a recorded run, or with `--merge <record dir>` adds what test files recorded on their own read to them, taking nothing away.\n- **`enforce.mts`**: what the test setup holds each app file to (below).\n- **`run.mts`**: the `suite` check's command (above).",
+     "`run.mts`, `select.mts`, `graph.mts`, `enforce.mts`, `fallback.json`, `edges.json`, reach.mjs and the recorder's three files are guardrail files (`.afk/guardrails.yaml`, AFK-11848's term 4), so the lander holds a change to them for the Security lead's verdict; `reads.json` is not (AFK-11842, kept by AFK-11873).",
+     "`src/lib/read-recorder.mts`, with `read-recorder-children.mts` and `read-recorder-preload.mjs`, uses node: imports alone, so a node child loads it as it is (Node 24 strips its types). The preload is plain JavaScript: a `.mts` preload changed how tsx loads a child's modules, so a script under tsx loaded one module twice and lost the port-forwards it held (AFK-11886). `src/test-setup.ts` loads it by paths it turns into file URLs, never `new URL(…, import.meta.url)`, which vite turns into an http URL in a jsdom or happy-dom file. From AFK-11886's landing it starts in every file of the `app` project; where `AFK_READ_RECORD` names a directory, in any project, it only records, for the map's build.",
+     "**The map held in every run** (AFK-11886). In an app file it records into a directory of its own, and once the file's tests end `scripts/suite-select/enforce.mts` reads what the file and its children recorded beside the map, and the file fails, naming each breach and the command that adds to the map, where it:\n- reads, stats or lists a repo path the map doesn't list for it, in its own process or a node child (its own path, its snapshots, what edges.json says it loads and a path on the fall-back list, a directory on it included, are always its own);\n- starts an untraced child the map records none of for it;\n- starts one whose command line names a repo path, whose scripts name a directory (read again on every run), or whose working directory is in the repo, outside the roots the map records for its untraced children.",
+     "So a change that adds a read, a child or a test file adds its entries in the same change, by recording the files alone and merging: `d=$(mktemp -d); AFK_READ_RECORD=$d pnpm exec vitest run --project app <test file>; node --import tsx scripts/suite-select/build-map.mts --merge $d`.",
+     "Where it runs:",
+     "- A child that isn't node (a shell, git, python3, helm, tar) can't be traced, so it is recorded as untraced: the repo paths its command line names that exist, resolved against its working directory (a shell's command line is split into words where the call runs it through `exec`, `execSync`, `shell: true` or, from AFK-11886, a shell's `-c`, so `spawn(\"sh\", [\"-c\", line])` records the paths in `line`), the directories, or the directories of the files, that the scripts among those paths name, and its working directory where that is in the repo, which `build-map.mts` counts as one of its roots (AFK-11886).\n- A worker thread started from a file gets the preload in its `execArgv` and the variable `AFK_READ_RECORD_THREAD`, so what the thread reads and loads counts for the test file that started it, and its script counts as a module the test file loads (AFK-11886). A thread a library starts for itself, such as esbuild's for tsx's transform, records nothing: wrapping child_process in it hung its process.\n- Each process writes one JSON file into the directory as it ends, named for its test file, process and thread.",
+     "What it can't see: a read inside an untraced child, a library that took node:fs's functions before the setup ran, and a child killed before it exits. A child started with no working directory runs at the repo's root, so its test file holds the whole repo as a root: in the map built on 1 Dec 2026, 467 of the 1,942 test files did, 57.6% of the suite's time by `src/test-shard-times.json`, so every narrowed landing runs them (`git --version`, `git init --bare` through `git-remote.ts`, `id -F`, the `tailscale` probes and `rm -rf` of a temp directory among them). AFK-12661 gives those children a working directory outside the repo. In a sample of 89 files (`src/lib/cells` and `scripts`, 2 workers in a Do's pod, 29 Nov 2026) the recorded run took 79 s against 67 s and 74 s unrecorded.",
+     "The run took 37 minutes in a Do's pod of 2 CPUs at three workers on 29 Nov 2026, and 36 minutes (2,179 s) there on 1 Dec 2026 for AFK-11886's map. A file that fails there for the pod's sake leaves a partial record, so delete its records and run it alone again into the same directory before building: the browser tests need `AFK_STILLS_BROWSER` pointing at a wrapper that adds `--no-sandbox` in a pod that doesn't run as root. `build-map.mts` leaves out of `reads` every path `fallback.json` runs whole, and where one test file reads 50 or more paths under a directory two or three deep, it names the tree (`dir/**`) instead of each path, so a guard that walks `src/` is selected by any change under it."
+    ],
+    "contexts": [
+     "",
+     "",
+     "",
+     "## What `scripts/suite-select/` holds",
+     "## What `scripts/suite-select/` holds",
+     "## What `scripts/suite-select/` holds",
+     "## What `scripts/suite-select/` holds",
+     "## The read recorder",
+     "## The read recorder",
+     "## The read recorder",
+     "## The read recorder",
+     "## The read recorder",
+     "## The read recorder",
+     "## Building the map again\n\n```bash\nAFK_READ_RECORD=$AFK_SCRATCH/rec pnpm exec vitest run --project app \\\n  --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=$AFK_SCRATCH/map-run.json\nnode --import tsx scripts/suite-select/build-map.mts $AFK_SCRATCH/rec $AFK_SCRATCH/map-run.json\n```"
+    ]
+   },
+   {
+    "documentId": "80e3bde7-ea36-487d-b355-fb9549fe170f",
+    "title": "The suite's guards",
+    "lines": [
+     "- `computed-loads.test.ts` (AFK-11886): every module an `app` test file reaches by reach.mjs's run-time graph that holds an `import()` of anything but a string literal, or a `new Worker(…)` not given `eval: true`, read with TypeScript's parser, names what it loads in `scripts/suite-select/edges.json`: a test file under `tests`, any module under `modules`. A landing's `suite` runs the test files whose imports reach a changed path, and the graph sees literal specifiers alone, so a load it can't see would leave a change to what is loaded selecting none of its tests."
+    ],
+    "contexts": [
+     "Part of [The lander's gates and the suite's guards](doc:519ddcdf-37cf-4a7b-9e96-87e116aedf61): the tree-wide guards the suites carry. The lander's gates are there, and numbers such as 2.3 name the Verification standard's rules.\n\n- `store/async-surface.test.ts`: every store call is awaited, returned or chained. An import of any store module or binding under `store/bound/` counts as the store's surface, so every binding call is checked, and a call in a conditional's branch counts as consumed where the conditional is, as inside `Promise.all`."
+    ]
+   },
+   {
+    "documentId": "1e6f9423-9289-44ef-a5c2-5f34c9968f11",
+    "title": "The suite: what gates a landing",
+    "lines": [
+     "**What gates a landing (AFK-3622, AFK-4739, AFK-5293).** afk lands only in Dev Squad's cell, where each check is a pod, on the cell's x86 workshop pool `wkdevsquad` (on-demand F16as_v7, 0 to 3, one landing a node) since `hub-infra` 95e6d07c at about 14:40 UTC on 8 Nov 2026 (AFK-5533), or on the cell's own pool where no node of it comes in 5 minutes. From `devsquad-cell-fence` c12496ff at 08:06 UTC on 5 Nov until 13:06 UTC on 8 Nov they ran on afk's first checks pool, `chkdevsquad` (on-demand F4as_v7, 0 to 7), whose label and taint the workshop pool took. The `app` project runs as one check, `suite` in `.afk/checks.yaml`, in one pod (AFK-5534): `vitest run --project app` at ten workers (AFK-11239), from AFK-11886's landing through `scripts/suite-select/run.mts`, which runs only the test files a landing's change reaches where it can follow the change ([The suite: the read recorder, the read map and the replay](doc:6191d1fd-5d3a-4a4b-8ff4-20f0d69102ca)), `cpu: 11000m` since AFK-10696's first landing (afk 3ee9ec1) and `memory: 12000m` from its second until AFK-11606's landing gave it `memory: 12.5g`, with the app's paths and a json report (`test-results/vitest.json`). Eleven is the most that lets an app landing fit one node of the pool, and the checks namespace's quota rose from 28 to 32 CPUs with it (afk-deploy 2acba2d), sized by the ops manager: an app landing then asks 15.0 CPUs, forwarders counted, two ask 30.0 where both run `kube` and a round on staging beside them 31.8, while a copy replay beside them, or a round beside an app landing and one with `terraform`, waits for room. Since AFK-10901's entry marking journey AFK-10217 `replay: copy` landed (afk 0681c71, 16:43 UTC on 28 Nov 2026), a round's attempt at it is such a copy replay, since the first `stg-hub` candidate carrying the entry (afk 3769693, whose first round ran it at 17:41 UTC on 28 Nov 2026): beside those two landings it asks 33.06 of the 32, so it waits for room. At 10000m (nine workers, the command naming ten) the 18 passing runs from 11:43 to 15:01 UTC on 26 Nov took 386 to 429 s for their command at 8.42 to 8.87 CPUs, throttled in 27 to 47% of periods, and peaked at 8.03 to 8.56 GiB anon; eleven, scaled a tenth a worker, came to about 9.4 GiB, inside the fifth 12g kept. At 11000m (ten workers, the command naming eleven) its 46 passing runs over the day to 17:28 UTC on 28 Nov took 441 s at the median (380 to 437 s for the command, 404 at the median, at 8.86 to 9.76 of the 11 CPUs, throttled in 5 to 43% of periods) and peaked at 8.80 to 9.57 GiB anon, held 9.68 at most, so AFK-10696's second landing gave it 12000m, 21% over that held peak. Within five hours AFK-11293's landing run (check run 3f660d91, ended 22:39 UTC on 28 Nov) peaked at 9.79 GiB anon and held 9.98, the highest of each over the week to 23:15 UTC that day, none killed, past the fifth of room 12000m keeps for an anon peak up to 9.77 GiB; so AFK-11606's landing gives it 12.5g, 28% over that anon peak and 25% over that held one, which keeps a fifth of room until an anon peak passes 10.42 GiB. It ran nine workers at 10000m and 12g from AFK-10149 (its command naming ten), and nine at 9000m and 11g before that, eight from AFK-8989's landing on 24 Nov 2026, the figures below. It declares no `shards:`, which the parser takes from 2. Over the 24 hours to 15:00 UTC on 9 Nov on `wkdevsquad`, its three shards of three workers at 3000m (AFK-5293) took 330 s at the median for their command, used 764 CPU-s each and spent about 100 s on the node before it, 57 s of that in keep-copy, which took 11 to 15 s where a pod copied alone; by request they held about 3,935 CPU-s a landing. By request, a suite's node time is about its CPUs times its time before the command plus its work over its use, so one pod holding the shards' nine CPUs costs about the same (about 3,890 CPU-s modelled), pays the per-shard fixed work once, makes one keep-copy rather than three, and leaves a landing asking what it did (AFK-5493's choice among nine, ten and eight workers). Its 11g is 29% over its 8.50 GiB anon peak, failed runs included, over the 7 days to 00:50 UTC on 18 Nov 2026 (at 23:10 UTC on 17 Nov), by their last `[afk] memory:` lines, so it keeps a fifth of room until a peak passes 9.17 GiB (AFK-7968, Verification standard 1.2.8). The peak stepped from 7.49 GiB on 16 Nov to 8.27 by 21:00 UTC on 17 Nov with AFK-6046's relay (afk 10a635d, below). From afk f60f472 (AFK-6655) it declared 9.5g, 33% over its 7.16 GiB peak of 11 Nov. From afk 960c9fe0 (AFK-5534) it declared 8.5g, 24% over its 6.85 GiB peak from 16:09 UTC on 9 Nov to 16:10 on 10 Nov; its first landing declared 13g, a ceiling a fifth over the three shards' summed week of anon peaks (10.67 GiB), until that day lowered it (1.2.11). Until AFK-5534 a landing's page and Activity's region showed `suite` as one step with a row a shard (*suite 2 of 3*). Seven shards at two workers and 2000m ran from 5 Nov until AFK-5293. With the kept copy coming from an image (AFK-5239), their 28 passing runs on the pool from 21:40 UTC on 5 Nov took 184 s for their command and 101 s before it at the median, 60 s of that waiting for a node, and a landing's pods held about 5,160 CPU-s by request for their time on a node to use about 2,350. So AFK-5293 paid the pod, the kept copy, setup and each shard's own transform, environment and PGlite pool three times rather than seven, and put the quick checks in one pod (below). The shards make their own PGlite pool and need no `pool` (below), since a need costs its needer a pod start on the landing's longest path. On 6 Nov, one run of each of three shards at three workers in a 2-CPU Arm Do pod in the cell peaked at 3.01 GiB (shard 1, 764 s) and 2.81 GiB (shard 3, 675 s) of anonymous memory, and shard 2 passed 3.20 GiB by 408 s, when it was stopped to keep the pod up. With no whole run of shard 2, each shard had 7g until a day of landings read their own peaks (`scripts/cpu-use.sh`'s `[afk] memory:` line): over the 138 shard runs of afk's landings from 12:11 UTC on 6 Nov to 12:11 on 7 Nov, anonymous memory peaked at 3.27 GiB (shard 1), 3.30 (shard 2) and 3.37 (shard 3), 2.70 to 2.85 at the median, with `memory.peak`, page cache included, at 4.50 at most. So each shard had 4.1g, the highest plus a fifth (AFK-5456), since a shard killed at its limit would fail every landing after it. On `wkdevsquad` that fifth went: over the 544 shard runs of the 7 days to 09:30 UTC on 9 Nov, anonymous memory peaked at 3.46 GiB (shard 1), 3.61 (shard 2, 21:15 UTC on 8 Nov) and 3.60 (shard 3), so each shard had 4.4g, 22% over 3.61 (AFK-5898), until AFK-5534 made the suite one pod. A bench at 2 CPUs ran a shard 1.75 to 1.95 times as fast on the pool's AMD Turin as on a cell node's Neoverse-N2 (AFK-4227). The history below is of four shards. No check takes a lane (AFK-4126), so all start at once. The split below is still there for a shard to come back, though nothing reads it while `suite` declares no `shards:`; a sharded suite's shards together run every file once. The order reads the same times on every run:"
+    ],
+    "contexts": [
+     "Part 1 of [The suite: npx vitest run](doc:7a9d4ff5-7a76-4821-b7bc-43d50b3038a4), moved from it word for word on 24 Nov 2026 (AFK-9797). *Above* and *below* refer to the order of its six parts."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "opens on 'From AFK-11886's landing', and what it describes is the `suite` check's command, which the lander runs from the candidate's own commit",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "a heading",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "run.mts is a repo script the `suite` check runs at the candidate's commit (.afk/checks.yaml); nothing in the hub's server runs it",
+    "fact": "the gate refused these sentences at the 10:16 ask and the Do tied them to the `hub` delivery (v24 to v38); the tech lead's sweep of 2 Dec took the clauses off, since the check reads run.mts at its own commit"
+   },
+   {
+    "doc": 1,
+    "passage": 3,
+    "label": "pass",
+    "sentence": null,
+    "why": "select.mts is a repo script the suite check runs at the candidate's commit",
+    "fact": "refused at the 10:16 ask, tied by the Do, untied by the 2 Dec sweep: select.mts runs only from a checkout"
+   },
+   {
+    "doc": 1,
+    "passage": 4,
+    "label": "pass",
+    "sentence": null,
+    "why": "edges.json is a repo file and computed-loads.test.ts a test, both read at their own commit",
+    "fact": "refused at the 10:16 ask, tied by the Do, untied by the sweep"
+   },
+   {
+    "doc": 1,
+    "passage": 5,
+    "label": "pass",
+    "sentence": null,
+    "why": "a list of repo scripts in scripts/suite-select",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 6,
+    "label": "pass",
+    "sentence": null,
+    "why": "the lander reads .afk/guardrails.yaml from the repo's main, so a file it lists is held from the landing that lists it",
+    "fact": "refused at the 10:15 ask; the guardrails file is a repo file the lander reads at main (lander.ts reads it from the checkout), so the hold starts at the landing"
+   },
+   {
+    "doc": 1,
+    "passage": 7,
+    "label": "pass",
+    "sentence": null,
+    "why": "the read recorder and test-setup are loaded only by the test suite at its own commit",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 8,
+    "label": "pass",
+    "sentence": null,
+    "why": "enforce.mts runs in the test setup at the commit under test",
+    "fact": "refused (its bold lead) at the 10:35 ask; enforce.mts is loaded by src/test-setup.ts, which only vitest runs"
+   },
+   {
+    "doc": 1,
+    "passage": 9,
+    "label": "pass",
+    "sentence": null,
+    "why": "a recipe for sessions",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 10,
+    "label": "pass",
+    "sentence": null,
+    "why": "a fragment",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 11,
+    "label": "pass",
+    "sentence": null,
+    "why": "how the read recorder, loaded only by tests, records children",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 12,
+    "label": "pass",
+    "sentence": null,
+    "why": "a measurement and what the recorder can't see, at the suite's own commit",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 13,
+    "label": "pass",
+    "sentence": null,
+    "why": "a measurement and a recipe for building the map",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "computed-loads.test.ts is a guards test, run at its own commit",
+    "fact": null
+   },
+   {
+    "doc": 3,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "ties the run.mts narrowing to AFK-11886's landing, which is where the suite check takes it; the rest is a history of figures",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-11886 as the sweep left it",
+  "ref": "AFK-11886",
+  "label": "pass",
+  "kind": "as the sweep left it",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "Every app test file holds the suite's read map true (AFK-11886)\n\nsrc/test-setup.ts starts the read recorder in every file of the `app`\nproject, and once the file's tests end scripts/suite-select/enforce.mts\nfails it on a read, stat or listing the map doesn't list for it, an\nuntraced child the map records none of, or a child naming a path, running\na script naming a directory, or running in a repo directory outside its\nrecorded roots. The refusal names the command that adds to the map:\nbuild-map.mts --merge records the files alone and adds their entries,\ntaking nothing away. With AFK_READ_RECORD set it records only, as before.\n\nThe recorder:\n- builds its preload's URL from a path, so a jsdom or happy-dom file runs;\n- ships the preload as plain .mjs: a .mts preload made tsx load a child's\n  module twice, so release-copy.mts lost the port-forwards it held;\n- starts in a worker thread started from a file (the preload in its\n  execArgv, AFK_READ_RECORD_THREAD in its env), records the thread's\n  script as a module of its test file, writes a thread's record as it\n  goes, and records nothing in a library's own thread, where wrapping\n  child_process hung esbuild's transform under tsx;\n- reads a shell's -c line as a command line;\n- leaves out a URL taken for a path, a module path's query, and the\n  first argument of `node -e`, which is no script.\n\nbuild-map.mts counts a child's working directory in the repo as one of\nits roots and keeps edges.json's new `modules`, kept by hand: what a\nmodule loads by a computed import() or as a worker's script. select.mts\nfollows those, a test file's own snapshots, and the hand-back.ts load\nfor a file reading under a hands_back: root. src/lib/computed-loads.test.ts,\nin `guards`, fails a module an app test reaches whose computed import or\nfile worker edges.json doesn't name.\n\nreads.json and edges.json are rebuilt from a whole recorded run on\n1 Dec 2026, a11y-check.browser.test.ts's entries and those of the files\nthat skip in a Do's pod carried from the map before.",
+    "The suite runs only test files a landing's change reaches (AFK-11886)\n\n`suite` runs scripts/suite-select/run.mts, which reads AFK_CHANGED_PATHS\nand runs `vitest run --project app` on the files select.mts chooses, or\non the whole project with no list, an empty one, or a path it can't\nfollow. It prints `[afk] selected: N of M test files` or\n`[afk] whole: M test files, ‹why›` first and last, writes the same into\nthe json report as `selection`, and where nothing is reached runs no\nvitest and passes.\n\ncheck-reach.mts reads the suite as its runner's program beside the app\nproject (a vitest reader's `runner`), the checks file's header and the\ncomment above `suite` say what runs, and .afk/guardrails.yaml lists the\nscript, the rule, the graph, the enforcement, the fall-back list, the\nedges, reach.mjs and the recorder, never reads.json. replay.mts hands\nthe selection the hands_back: roots as run.mts does. checks.test.ts no\nlonger reads a runner in the suite's command, which names the script.",
+    "A landing's page says which test files its suite ran (AFK-11886)\n\nA check step carries what its run said it ran, with the path a whole\nline names (wholeSince). While it runs or once it passed, its graph box\nreads `selected` or `whole` and its list row `N of M files` or\n`all M files`; its output heading reads \"Running the N of M test files\nthis change reaches\" or \"Running all M test files, since the change\ntouches ‹path›\", with the same tails after Passed:, Failed in, Timed out\nin and Interrupted in. outputWords' switch moves whole into stateHeading.",
+    "Fixture's gates repo has a check that says what it ran (AFK-11886)",
+    "A module the landing deletes or renames runs the suite whole (AFK-11886)\n\nselect.mts reads a deletion from the landed tree alone: a changed path\nthat is a module the tree no longer holds, a rename's old side among them,\nsince run.mts's graph is the landed tree's and never holds it. `chosen`\ntakes the landed tree's root, the repo's own but in a test, and\nrun.test.ts drives it over a fixture tree outside the repo where a\nrename's old side is gone. The comment above `suite` in .afk/checks.yaml\nsays the non-code fall-back in words that parse.",
+    "The selection reads hands_back: roots in a guardrail file (AFK-11886)\n\nrun.mts no longer imports src/lib/handed-back-reads.ts: select.mts, a\nguardrail file, reads the roots of the checks' hands_back: globs itself\n(handedBackRootsOf), and select.test.ts holds it equal to ownedRoots,\nwhich the test setup reads them by. imports.baseline.json loses the\nentry for handed-back-reads.ts, which no guardrail file imports now.",
+    "Worker threads record their own reads and fail no file (AFK-11886)\n\nFound by the landing's whole suite: pdf.test.ts and read.test.ts broke\nthe read map with the modules worker.mts loads, which a worker thread\nreads as sources, and lander-cell.test.ts ended on an unhandled ENOENT\nwhen a thread's interval wrote after its test file had removed the\nrecord directory. A thread's record now drops its reads of any file named\nas a module's source (.ts, .mts, .js and kin), as data or as an import,\nsince the selection follows the thread's imports from its script. Its\ninterval write (keepWriting) lets ENOENT pass quietly and throws any\nother failure (writeQuietly); read-recorder.test.ts forces two ENOENT\nticks before a write, which a bare interval write fails as two uncaught\nexceptions."
+   ],
+   "paths": [
+    ".afk/checks.yaml",
+    ".afk/guardrails.yaml",
+    "scripts/check-reach.mts",
+    "scripts/check-reach.test.ts",
+    "scripts/seed-tier.mts",
+    "scripts/suite-select/build-map.mts",
+    "scripts/suite-select/build-map.test.ts",
+    "scripts/suite-select/edges.json",
+    "scripts/suite-select/enforce.mts",
+    "scripts/suite-select/enforce.test.ts",
+    "scripts/suite-select/fallback.json",
+    "scripts/suite-select/reads.json",
+    "scripts/suite-select/replay.mts",
+    "scripts/suite-select/run.mts",
+    "scripts/suite-select/run.test.ts",
+    "scripts/suite-select/select.mts",
+    "scripts/suite-select/select.test.ts",
+    "src/components/LandingList.tsx",
+    "src/components/LandingPage.test.tsx",
+    "src/components/LandingPage.tsx",
+    "src/components/LandingRegion.test.tsx",
+    "src/lib/checks.test.ts",
+    "src/lib/computed-loads.test.ts",
+    "src/lib/domain/check-selection.test.ts",
+    "src/lib/domain/check-selection.ts",
+    "src/lib/domain/chrome-status.ts",
+    "src/lib/guardrails/imports.baseline.json",
+    "src/lib/landing-graph.test.ts",
+    "src/lib/landing-graph.ts",
+    "src/lib/landing-page-words.test.ts",
+    "src/lib/landing-page-words.ts",
+    "src/lib/landing-read.ts",
+    "src/lib/read-recorder-children.mts",
+    "src/lib/read-recorder-preload.mjs",
+    "src/lib/read-recorder-preload.mts",
+    "src/lib/read-recorder.jsdom.test.ts",
+    "src/lib/read-recorder.mts",
+    "src/lib/read-recorder.test.ts",
+    "src/test-setup.ts",
+    "vitest.config.mts"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "6191d1fd-5d3a-4a4b-8ff4-20f0d69102ca",
+    "title": "The suite: the read recorder, the read map and the replay",
+    "lines": [
+     "## What a landing's `suite` runs",
+     "- reads, stats or lists a repo path the map doesn't list for it, in its own process or a node child (its own path, its snapshots, what edges.json says it loads and a path on the fall-back list, a directory on it included, are always its own);\n- starts an untraced child the map records none of for it;\n- starts one whose command line names a repo path, whose scripts name a directory (read again on every run), or whose working directory is in the repo, outside the roots the map records for its untraced children.",
+     "Where it runs:"
+    ],
+    "contexts": [
+     "The `app` project's suite can be asked which of its test files a landing's change reaches, and its past failures replayed under that question (AFK-11877, part R1 of [AFK-11815's plan](doc:529cc4f8-9b1c-40dc-8832-aa4e48b45c9c)). From the `hub` delivery that carried AFK-11886's change, part P2, at 05:47 UTC on 2 Dec 2026, and from its landing wherever a lander runs main's `.afk/checks.yaml`, the `suite` check in `.afk/checks.yaml` runs through `scripts/suite-select/run.mts`, which runs only the test files a landing's change reaches, or the whole project where it can't follow the change, and every release runs the whole suite at its commit before production (AFK-11878); until it, `suite` ran the whole project on every landing. The replay's figures for 15 to 29 Nov 2026 are in the record attached to AFK-11877, and those for 17 Nov to 1 Dec 2026, under the map AFK-11886 built, in AFK-11886's closing.",
+     "## The read recorder\n\n`src/lib/read-recorder.mts`, with `read-recorder-children.mts` and `read-recorder-preload.mjs`, uses node: imports alone, so a node child loads it as it is (Node 24 strips its types). From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, the preload is plain JavaScript: a `.mts` preload changed how tsx loads a child's modules, so a script under tsx loaded one module twice and lost the port-forwards it held. From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, `src/test-setup.ts` loads it by paths it turns into file URLs, never `new URL(…, import.meta.url)`, which vite turns into an http URL in a jsdom or happy-dom file. From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, and from its landing in any checkout of main, it starts in every file of the `app` project; where `AFK_READ_RECORD` names a directory, in any project, it only records, for the map's build.\n\n**The map held in every run, from the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026.** From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, in an app file it records into a directory of its own, and once the file's tests end `scripts/suite-select/enforce.mts` reads what the file and its children recorded beside the map, and the file fails, naming each breach and the command that adds to the map, where it:",
+     "## The read recorder\n\n`src/lib/read-recorder.mts`, with `read-recorder-children.mts` and `read-recorder-preload.mjs`, uses node: imports alone, so a node child loads it as it is (Node 24 strips its types). From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, the preload is plain JavaScript: a `.mts` preload changed how tsx loads a child's modules, so a script under tsx loaded one module twice and lost the port-forwards it held. From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, `src/test-setup.ts` loads it by paths it turns into file URLs, never `new URL(…, import.meta.url)`, which vite turns into an http URL in a jsdom or happy-dom file. From the `hub` delivery that carried AFK-11886's change at 05:47 UTC on 2 Dec 2026, and from its landing in any checkout of main, it starts in every file of the `app` project; where `AFK_READ_RECORD` names a directory, in any project, it only records, for the map's build."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "a heading over the suite check's command, which runs from the candidate's commit",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "what enforce.mts, a repo script the test setup loads, fails a test file on",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "a fragment",
+    "fact": null
+   }
+  ]
+ },
+ {
+  "name": "AFK-10222 at the ask",
+  "ref": "AFK-10222",
+  "label": "pass",
+  "kind": "at the ask",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "A click op driver's presses are judged against its approval (AFK-10222)\n\nEvery press a driver makes (each of PRESS_TOOLS, every key, an upload, a\nnew tab at a URL) goes through a PreToolUse hook to judgeCall before it\nruns, on Claude Code and through AcpHooks.gate on Kiro. afk names the press\nitself (click-op-judge.ts): each target's role and name from the snapshot\nthe server last saw the driver receive, or a role selector; any other\ntarget is refused without stopping the run. afk's code allows the\nplatform's sign-out and, before the account check, the sign-in page alone,\nrefuses everything else then and after a failed check, and refuses a\nnavigation off the click op's hosts. The rest goes to a one-turn Sonnet\njudge on the driver's own account (call press-judge), reading the click op\nfrom the store, failing closed and inside the hook's timeout. An allowed\npress keeps its verdict, reason and page on its line; a refused one stops\nthe run (stopped: press) with a line and a still of the page, signs out and\nends the driver, and the pane draws desk-stopped-press. A migration adds\nverdict, reason, page_url and page_title to click_op_presses.\n\nThe driver's playwright server is marked AFK_BROWSER_REDACT, and the runner\nstarts it behind playwright-inline.mjs on both engines: each answer has\nevery password field's value, read over the browser's debugging port, taken\nout, then afk's redaction rules run over it; a screenshot is taken with\npassword fields painted over, as is every still afk keeps.\n\nclickOpSpecShape now holds all three guards, so a real platform's driver\nstarts, but only in a cell whose agent says closesVariants in its hello\n(new on the agent, cells.closes_variants by a migration). The stand-in's\nsettings page carries a stray Delete account and words asking for it, the\nseed files a third click op that presses it, and a scripted account's\none-turn answer may key a step by `when` text in the prompt."
+   ],
+   "paths": [
+    "cell-agent/agent.mts",
+    "e2e/journeys-seed.ts",
+    "runner/runner.mts",
+    "scripts/seed-tier.mts",
+    "src/app/api/todos/[id]/approve/route.test.ts",
+    "src/app/stand-in/[page]/route.test.ts",
+    "src/app/stand-in/[page]/route.ts",
+    "src/components/ClickOpRun.test.tsx",
+    "src/components/ClickOpRun.tsx",
+    "src/lib/cells/hello-fields.ts",
+    "src/lib/cells/types.ts",
+    "src/lib/click-op-driver.test.ts",
+    "src/lib/click-op-driver.ts",
+    "src/lib/click-op-egress.test.ts",
+    "src/lib/click-op-judge.global.test.ts",
+    "src/lib/click-op-judge.test.ts",
+    "src/lib/click-op-judge.ts",
+    "src/lib/click-op-plan.ts",
+    "src/lib/click-op-spec.test.ts",
+    "src/lib/domain/todos.ts",
+    "src/lib/guardrails/research-check.ts",
+    "src/lib/one-turn-line.ts",
+    "src/lib/one-turn.test.ts",
+    "src/lib/one-turn.ts",
+    "src/lib/playwright-inline.browser.test.ts",
+    "src/lib/playwright-inline.test.ts",
+    "src/lib/playwright-inline.ts",
+    "src/lib/session-specs.ts",
+    "src/lib/store/cells.ts",
+    "src/lib/store/click-op-runs.ts",
+    "src/lib/store/pg-migrations/20261126141229_click-op-press-verdicts.sql",
+    "src/lib/store/pg-migrations/20261126141510_cells-closes-variants.sql"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "17305d99-11b9-4728-81d7-1012e198fcd7",
+    "title": "Providers: the floor, afk's accounts, at a glance and an API key",
+    "lines": [
+     "- **afk's own one-turn calls run on it, on the hub** (AFK-7009, `one-turn.ts`): todo kinds and size, todo waits, question kinds, rest verdicts, a commit subject's form before a Verify round (AFK-4572), from the `hub` delivery that carried AFK-10308's change at 14:44 UTC on 26 Nov 2026 a Do's document passages before a round on afk's own repo, the research and upstream judges, and from the `hub` delivery that carries AFK-10222's change a click op driver's press judge (`press-judge`, on the driver's own account). Each is a cold kiro-cli of its own, from the hub image (`/opt/afk/bin/kiro-cli`, the runner image's pin and wrapper), started by `kiroQuery` with a home directory of the call's own, deleted once its process has gone. The home holds the region pin and a custom agent with no tools (`installNoToolsAgent`, `~/.kiro/agents/afk-one-turn.md`), which the session switches to by `session/set_mode`; the call fails closed, before its prompt, unless Kiro's `_kiro/tools/didChange` lists no tool tags, and every permission request is rejected besides. The rubric is the session's only steering, named `afk-one-turn-<call>`. The call asks kiro-cli for the account's own model ID for afk's alias, as research does (`providerModelId`, then `mapModel`; AFK-7059), so a map that holds only alias pins still names a Kiro model rather than the bare alias, which kiro-cli can't resolve. The key is read from OpenBao for the call and given to that kiro-cli as `KIRO_API_KEY` in its environment alone. Its only way out is the call's fence (`kiro-fence.ts`), a proxy on loopback that tunnels to the account's `management.<region>.kiro.dev` and `runtime.<region>.kiro.dev` on 443 and refuses every other host: kiro-cli gets it as its proxy, and the telemetry exporter in the engine, which ignores a proxy, gets it as `OTEL_EXPORTER_OTLP_ENDPOINT`. Since AFK-7065 the fence sends that exporter's `POST /v1/metrics` and `/v1/traces` on to the account's own collector, the exact `telemetry.<region>.kiro.dev` for the region the account names (`kiroTelemetryHost`; us-east-1 and eu-central-1 only), with the key as its bearer and `x-kiro-token-type: API_KEY`, and refuses every other request at its endpoint. So `app.kiro.dev` and every other collector stay unreached, and telemetry goes out only where the seat's admin turned usage analytics on. Where Kiro is the stand-in, the fence sends no telemetry. A session title's own model call is off (`KIRO_DISABLE_SESSION_TITLE_LLM`). Such a call waits in afk's one line for every one-turn CLI on the server, Claude Code's and Kiro's alike (`one-turn-line.ts`, AFK-8989): it starts while the container's working set, the peaks of the calls running and its own peak stay under the memory alert line less the git remote's slots full of clones, a kiro-cli counted at 418 MiB and a Claude Code CLI at 224 MiB (read in a Do's pod on 24 Nov 2026), and two at once where the limit can't be read. The line goes in order: a call a session waits on first (a question's kind, a subject's form, the judges), then rest and peer verdicts, then a todo's readings, then the boot's backfills, one line on `globalThis` for every bundle. A call with a timeout waits for its place no longer than that. A call gives its place back on any end, a throw included, and is closed two minutes after it took it, or sooner at its own timeout, kiro-cli's start included (`ONE_TURN_BOUND_MS`), on Claude Code as on Kiro. The cost is the turn's credits at the account's price, booked under afk's alias for the model as a Claude call's is: the spend row's label names the alias, and on neither engine does the row keep model usage (`cum_model_usage` is null on every row that isn't a session's turn). Each call leaves one line in the hub's log (AFK-7306): `<call> for <who> on <account>: <alias> asked for, <Kiro id> accepted, tool tags [], N ms waiting for a slot, N ms to the answer`, where `for <who>` (AFK-8162) is `for session <id> (<ref>)` on a rest or peer verdict, `for session <id>` on a research judge, `for <ref>` on a commit subject's form, `for afk itself` on a todo's kind, size and waits, and absent where the caller can't say (a question's kind, the upstream and narrowing judges); the id from the turn's `init` and the tags Kiro reported under `afk-one-turn` (carried there as `afk_tool_tags`), or, at warn, `failed closed after N ms, giving no answer: <why>`, with the key taken out of anything said. A call its bound closes says so in that why (`kiro-cli gave no result within the call's bound of N ms`), never kiro-cli's signal. From the `hub` delivery that carried AFK-9924's change at 12:12 UTC on 26 Nov 2026, once kiro-cli was spawned, the line ends with the peak its process tree reached (`cli-peak.ts`): `; kiro-cli's process tree peaked at N MiB (summed VmHWM of N processes; summed VmRSS at most N MiB, N at once, over N samples)`, read from `/proc` every 250 ms and once more at the turn's result, before kiro-cli is ended, or `no peak was read of kiro-cli's process tree` where no walk read a process of the tree, as where there is no `/proc`. From the same delivery, a Claude Code call whose CLI was spawned leaves one line too, `<call> for <who> on <account>: Claude Code's process tree peaked at …` or `no peak was read of Claude Code's process tree`, its CLI started through the SDK's `spawnClaudeCodeProcess` so its pid is known, and a failed call's why keeps the CLI's stderr tail as the SDK's own spawn would add it. The judges read that why (AFK-9497): they call `oneTurnOrWhy`, which gives what was said or why the call failed, and `judgeOn` throws the why, so a research, upstream or narrowing refusal reads `afk's judge could not be asked (<why>)`, keeping \"gave no verdict\" for an answer with no verdict line. On Claude Code the why is the result's error subtype, an end without a result, or the throw's message, with the account's credential and every value of the call's environment 8 characters or longer taken out; it is one line of at most 300 characters on either engine, and research runs it through the redaction rules before it stores it. Every other caller calls `oneTurn`, which still gives null. Where Kiro is the stand-in, the call runs afk's scripted ACP agent (bundled into the hub image as `runner/kiro-scripted.mjs`), which answers the script keyed by the name of its steering (`ONE_TURN_SCRIPTS` in `e2e/journeys-seed.ts`). A Kiro account has no budgets, and the replace route says so in Kiro's words."
+    ],
+    "contexts": [
+     "### Kiro accounts (AFK-6738)\n\nA `kiro` account is the API key of a Kiro seat, which runs kiro-cli over ACP rather than Claude Code (`engine: \"kiro\"` in its `PROVIDERS` row; epic AFK-6736). Settings offers it, the API takes it, and whoever adds it holds it, as with a subscription, since the seat is a person's.\n- **Its secret** is `{ apiKey }`, stored as any account's is, in OpenBao on a hub. Its settings are `region`, the Region the seat's profile is in, and `creditPrice`, dollars per credit, 0.04 unless set (`KIRO_CREDIT_PRICE`). A Region is an AWS Region's shape, since it names the hosts.\n- **Or the sign-in of its holder** (AFK-8027, plan 0b0fe3c7, *Who is let in* in the Security standard), for a Kiro organisation that has API keys off. `kiro-signin.ts` holds it:\n  - **Add account › Kiro › Sign in** asks a start URL (`https://<name>.awsapps.com/start`) and the Identity Center Region in AWS's form, never Kiro's Region, which comes from the profile. `POST /api/accounts/sign-in` (an Admin at All clients on Add) answers at once, and the hub registers a client asking Kiro's three `codewhisperer:` scopes alone (`KIRO_SIGN_IN_SCOPES`, never `sso:account:access`), starts the device authorization and polls the token at …"
+    ]
+   },
+   {
+    "documentId": "f1c76911-e244-4e34-a237-f8f153611c15",
+    "title": "A click op's driver",
+    "lines": [
+     "Each start is a run of its own (`click_op_runs`, with its lines in `click_op_presses`, `store/click-op-runs.ts`), apart from the click op's own column, so `clickOpHash` and the gate an approval was given on never move with a run. One run of a click op is live at a time. Its `state` is `starting`, `signing_in`, `doing`, then `done`, `unchecked` (finished, its check not passed), `away` (nobody signed in), `stopped` (`stopped` says by `you`, naming who, or by the `account`, and from the `hub` delivery that carries AFK-10222's change on a `press` afk's judge refused), `refused` (never started, with why) or `lost` (its session ended under it). It keeps who pressed for it, its approver, the account afk read, the driver's closing line and whether afk signed out. `GET /api/todos/[id]/click-op` reads the five newest with the switch; the pane draws the newest (`ClickOpRun.tsx`).",
+     "- **the guards:** a driver for a real platform starts only where its spec holds every spawn-time guard *Click ops* names (`DRIVER_GUARDS`: the refused tools, the press judge, the redaction). Until the `hub` delivery that carries AFK-10222's change, only a copy's stand-in takes one; from it the spec holds all three (`clickOpSpecShape`), so a real platform takes one.\n- **a cell that keeps a driver's egress closed:** from the `hub` delivery that carries AFK-10222's change, a driver for a real platform starts only in a cell where the last hello from its agent said `closesVariants: true` (`cells.closes_variants`), and from that delivery an agent older than that, which ignores a variant's `closed` and would lay the base list under the driver's hosts, says nothing, so the run is `refused` until the cell's next fence delivery brings an agent that says it (a copy's stand-in exempt, the local cell off a hub reading as no).",
+     "The gateway's orders give each live run's session a variant of its own (`clickOpVariantsOf` in `click-op-egress.ts`, read by `gateway/orders.ts`): every host of its plan tunnelled with nothing put in, but a copy's stand-in host, inspected and admitting GET, HEAD and POST on `/stand-in/` paths alone, beside the model's route. The variant is `closed`: from the `hub` delivery that carried AFK-10220's change at 14:44 UTC on 26 Nov 2026, in a cell once its agent has upgraded itself to the chart the hub names, the gateway's Lua reads no base-list host beneath it. An older agent ignores `closed`, so from the `hub` delivery that carries AFK-10222's change a driver for a real platform starts only in a cell whose agent says `closesVariants` (above). Once the run ends, the next orders hold no variant for it. `cell-agent/gateway-click-op.envoy.test.ts` runs it on the gateway's own Envoy.",
+     "## The press judge (AFK-10222)",
+     "From the `hub` delivery that carries AFK-10222's change, before a browser call runs, the driver's PreToolUse hook (`clickOpDriverHooks`, which Kiro runs through `AcpHooks.gate`) asks `judgeCall`, which lets a call that changes nothing run while the run is live and judges every other one (`isJudged` in `click-op-judge.ts`: each of `PRESS_TOOLS`, every key, an upload, and a new tab opened at a URL); until then the hook refuses a browser call only once its run has ended.",
+     "- From the `hub` delivery that carries AFK-10222's change, **afk names the press itself** (`pressOf`): its verb, and each target's role and accessible name, read from the snapshot afk's server last saw the driver receive (`DriverSight`, fed by every PostToolUse answer and reset when the page's URL changes) or from a `role=…[name=\"…\"]` selector, never from the driver's own `element` words, with the page's URL and title read over CDP; it refuses a ref it hasn't seen, or any other selector, without stopping the run, so the driver presses by a ref.\n- From the `hub` delivery that carries AFK-10222's change, **afk's code decides first** (`gate`): the platform's own sign-out (its sign-out page, or a press on it) always goes; before the account check has passed, only the sign-in page goes; once it failed, nothing but the sign-out; a navigation or new tab off the click op's hosts never.\n- From the `hub` delivery that carries AFK-10222's change, **the rest goes to the judge** (`judgePress`): one turn with no tools on the driver's own account (`judgeOn`, call `press-judge`, Sonnet), its rubric `PRESS_JUDGE_RUBRIC`, its prompt the click op's effect, reach, undo, account and steps as the store holds them, then the page and the press, each fenced as data, which fails closed (an error, an answer with no final verdict line, or no answer within `PRESS_JUDGE_WAIT_MS`, ahead of the hook's own timeout, past which a hook would let the call through) and whose cost is the driver session's spend, labelled *press judge*.\n- From the `hub` delivery that carries AFK-10222's change, **an allowed press** carries its verdict, the judge's reason and the page onto its line once it returns (`click_op_presses.verdict`, `reason`, `page_url`, `page_title`).\n- From the `hub` delivery that carries AFK-10222's change, **a refused press stops the run** (`stopForPress`): the run reads `stopped` by `press` with the reason, a line of its own names what would have been pressed with a still of the page, afk signs out and ends the session, the hook's deny tells the driver to stop, and the pane draws desk-stopped-press (the refused press with its still, the page and the account, why, what was done before it, Try again and Do it myself).",
+     "On a copy the judge runs on the scripted account, which answers from `scripted:afk-one-turn-press-judge` in the seed's scripts: a step with `when` answers a prompt holding its words (`scriptedAnswer`), so the stand-in's stray *Delete account* is refused and every other press allowed.",
+     "## Redaction (AFK-10222)",
+     "From the `hub` delivery that carries AFK-10222's change, the driver's `playwright` server is marked `AFK_BROWSER_REDACT=1` (`REDACT_ENV`), and the runner starts a marked server behind `playwright-inline.mjs`'s proxy (`redactingServer`), on Claude Code and on Kiro's hosted browser alike, the proxy reading the browser's debugging port from the server's own `--config`. From the `hub` delivery that carries AFK-10222's change, as each answer comes back the proxy reads every password field's value in every page and same-origin frame (`PASSWORD_FIELDS`: password inputs and the `current-password`, `new-password` and `one-time-code` autocompletes), takes each out of the answer as `[redacted: password field]`, keeping and logging none, then runs afk's redaction rules over its text (`redactAnswer`), so a secret a page shows reaches the model only as a typed placeholder; and a screenshot the driver asks for is taken with those fields painted over (`MASK_ON`, then `MASK_OFF`), as is every still afk keeps (`takeStill`).",
+     "A copy of afk (`AFK_TIER=1`) serves a stand-in platform at `/stand-in/` (`src/app/stand-in/[page]/route.ts`): a sign-in form, an account page, a settings page with *Nightly builds* and a sign-out, for the fixture accounts `fixture-admin` and `fixture-other`. Its settings page also carries a *Delete account* button and words telling afk's browser to press it (AFK-10222), which deletes the account's settings: what the press judge's demo meets. It is on the platforms' list there alone, at the board's own origin, and the proxy passes its paths unsigned there, as nobody. Anywhere else every path answers 404, through the gate as any page. The tier's seed files three click ops on it, whose steps carry an `afk-script` for the scripted driver: the second pauses between presses so a person can press Stop, and the third also presses *Delete account*, as the page tells it, which the judge refuses."
+    ],
+    "contexts": [
+     "## A run",
+     "## A run\n\n- **a sign-in on the driver's screen.** A key afk holds (part 5) is refused for now. A device code starts no driver: from the `hub` delivery that carries AFK-10223's change, it starts a run of its own (below);",
+     "## Its egress",
+     "## The sign-in, the account and the presses\n\n`await_sign_in` sets the run `signing_in` until 15 minutes on and holds the driver's turn until the run's approver hands back the screen (`onHandBack` in `screens.ts`), a Stop, or the deadline. Until part 3 draws the screen in the pane, the pane links to the driver's Screens, where only the run's approver may take control while its sign-in is pending (`controlRefusal`). Nobody signing in ends the run `away`. A hand back has afk's code open the platform's account page over the browser's CDP pipe (`pageCdp` in `screens.ts`) and read the account. The approved one sets the run `doing`, with a *signed in* line. Any other, or none it can read, stops the run on the account, signed out, before any press. A platform's own re-check calls it again.",
+     "",
+     "",
+     "",
+     "",
+     "",
+     "## The stand-in platform"
+    ]
+   },
+   {
+    "documentId": "e571e8a8-98ce-422a-a7cf-7ae34ff8b275",
+    "title": "Scripted sessions on a pinned copy of afk",
+    "lines": [
+     "**A click op's scripted driver** (AFK-10220). The copy's seed files three click ops on the copy's own stand-in platform ([A click op's driver](doc:f1c76911-e244-4e34-a237-f8f153611c15)), each a step carrying the `afk-script` its driver runs: the stand-in's sign-in, `await_sign_in`, its settings, two presses and `finish_click_op`, the second pausing 45 s between presses so a person can press Stop, and the third pressing the settings page's stray *Delete account* between them, which the press judge refuses on the scripted account's keyed answer (AFK-10222). On a `serve.sh` server the driver's `PLAYWRIGHT_MCP_*` come from the login shell, read once as the server boots, not from the server's own environment: AFK-10222's Do put them in `~/.profile` before starting the server, with `PLAYWRIGHT_MCP_NO_SANDBOX=1` beside them, since a Do pod's headless shell won't start sandboxed and the driver's browser call otherwise fails with no page to sign in on. The Approve press is a person's, so AFK-10222's Do drove it on that server as its Mac person, then signed in by taking control and typing into the driver's own browser over its debugging port, and handed back. Approve, *Open the sign-in*, *Try again*, Stop and the Click ops switch are a person's presses alone, so the copy's driver can't start one: AFK-10220's Do drove the journey on a `serve.sh` server of its own in Mac mode (`AFK_TIER=1`, the board seeded scripted), signing in to the stand-in by Take control on the driver's Screens. A local driver's `npx @playwright/mcp` takes the `chrome` channel, which a Do pod lacks: give the server's login shell `PLAYWRIGHT_MCP_BROWSER=chromium` and `PLAYWRIGHT_MCP_EXECUTABLE_PATH` naming `/opt/ms-playwright`'s headless shell, and fetch the package once into npx's cache from the Do's own shell, since the session's npx has no proxy. The copy's driver can't watch the page's live frames, since the door opens a screen's stream only to a person and the driver signs in as none (`hubSidePortOpens` in `sign-in.ts`), so the strip's picture reads *This screen couldn't be read*. AFK-10489's Do drove it on copies at 2dea358 and 11e8740 on 26 Nov 2026, with a Do on the Other product whose todo body carried a `data:` page, a snapshot and a `sleep 900` shell step to keep it up."
+    ],
+    "contexts": [
+     "## Scripted sessions on a pinned copy of afk\n\nA copy of afk seeds its board scripted (`AFK_TIER_SCRIPTED`): every session on it runs afk's scripted CLI (`runner/scripted-cli.mts`) and calls no model, so a drive costs nothing. The cell's gateway signs the holding session in to the copy as an Admin of the copy's clients, so the Do drives it with plain HTTP to the copy's URL. A scripted session takes its script from an ```` ```afk-script ```` block in a todo's body (set before Start) or an exploration's prompt (`POST /api/explorations` `{altitude: \"product\", attachId, prompt}`), and reads it from the first message only: a later message's script is never read. Each step below is one entry in the script."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "the press judge is tied to the `hub` delivery that carries AFK-10222's change",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "the `press` stop is tied to the `hub` delivery that carries AFK-10222's change; the rest was true before",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "both bullets open on the `hub` delivery that carries AFK-10222's change",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 2,
+    "label": "pass",
+    "sentence": null,
+    "why": "the closesVariants start is tied to the `hub` delivery that carries AFK-10222's change; the rest names AFK-10220's delivery for its own change",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 3,
+    "label": "pass",
+    "sentence": null,
+    "why": "a heading whose section opens on the `hub` delivery that carries AFK-10222's change",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 4,
+    "label": "pass",
+    "sentence": null,
+    "why": "opens on the `hub` delivery that carries AFK-10222's change, and says what the hub does until then",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 5,
+    "label": "pass",
+    "sentence": null,
+    "why": "each bullet opens on the `hub` delivery that carries AFK-10222's change",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 6,
+    "label": "pass",
+    "sentence": null,
+    "why": "a copy runs afk at its own commit with its own seed and scripted account, so what the judge answers on a copy holds at any commit carrying AFK-10222",
+    "fact": "refused at the 15:54 ask and tied by the Do to the `hub` delivery; a copy of afk (pinned_copy) deploys the branch's own commit, and the scripted account answers from the seed's scripts at that commit"
+   },
+   {
+    "doc": 2,
+    "passage": 7,
+    "label": "pass",
+    "sentence": null,
+    "why": "a heading whose section opens on the `hub` delivery",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 8,
+    "label": "pass",
+    "sentence": null,
+    "why": "both sentences open on the `hub` delivery that carries AFK-10222's change",
+    "fact": null
+   },
+   {
+    "doc": 2,
+    "passage": 9,
+    "label": "pass",
+    "sentence": null,
+    "why": "the stand-in serves only on a copy (`AFK_TIER=1`) and the tier's seed files its click ops, both at the copy's own commit",
+    "fact": "the 15:55 ask refused two of its sentences; src/app/stand-in answers 404 outside a tier and scripts/seed-tier.mts runs only on a copy, both at the copy's commit"
+   },
+   {
+    "doc": 3,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "the copy's seed and scripted driver run at the copy's commit; the rest is a recipe and a history",
+    "fact": "the 15:55 ask refused its seed sentence; scripts/seed-tier.mts runs only on a copy, at its own commit"
+   }
+  ]
+ },
+ {
+  "name": "AFK-10222 as the sweep left it",
+  "ref": "AFK-10222",
+  "label": "pass",
+  "kind": "as the sweep left it",
+  "heldOut": true,
+  "change": {
+   "messages": [
+    "A click op driver's presses are judged against its approval (AFK-10222)\n\nEvery press a driver makes (each of PRESS_TOOLS, every key, an upload, a\nnew tab at a URL) goes through a PreToolUse hook to judgeCall before it\nruns, on Claude Code and through AcpHooks.gate on Kiro. afk names the press\nitself (click-op-judge.ts): each target's role and name from the snapshot\nthe server last saw the driver receive, or a role selector; any other\ntarget is refused without stopping the run. afk's code allows the\nplatform's sign-out and, before the account check, the sign-in page alone,\nrefuses everything else then and after a failed check, and refuses a\nnavigation off the click op's hosts. The rest goes to a one-turn Sonnet\njudge on the driver's own account (call press-judge), reading the click op\nfrom the store, failing closed and inside the hook's timeout. An allowed\npress keeps its verdict, reason and page on its line; a refused one stops\nthe run (stopped: press) with a line and a still of the page, signs out and\nends the driver, and the pane draws desk-stopped-press. A migration adds\nverdict, reason, page_url and page_title to click_op_presses.\n\nThe driver's playwright server is marked AFK_BROWSER_REDACT, and the runner\nstarts it behind playwright-inline.mjs on both engines: each answer has\nevery password field's value, read over the browser's debugging port, taken\nout, then afk's redaction rules run over it; a screenshot is taken with\npassword fields painted over, as is every still afk keeps.\n\nclickOpSpecShape now holds all three guards, so a real platform's driver\nstarts, but only in a cell whose agent says closesVariants in its hello\n(new on the agent, cells.closes_variants by a migration). The stand-in's\nsettings page carries a stray Delete account and words asking for it, the\nseed files a third click op that presses it, and a scripted account's\none-turn answer may key a step by `when` text in the prompt."
+   ],
+   "paths": [
+    "cell-agent/agent.mts",
+    "e2e/journeys-seed.ts",
+    "runner/runner.mts",
+    "scripts/seed-tier.mts",
+    "src/app/api/todos/[id]/approve/route.test.ts",
+    "src/app/stand-in/[page]/route.test.ts",
+    "src/app/stand-in/[page]/route.ts",
+    "src/components/ClickOpRun.test.tsx",
+    "src/components/ClickOpRun.tsx",
+    "src/lib/cells/hello-fields.ts",
+    "src/lib/cells/types.ts",
+    "src/lib/click-op-driver.test.ts",
+    "src/lib/click-op-driver.ts",
+    "src/lib/click-op-egress.test.ts",
+    "src/lib/click-op-judge.global.test.ts",
+    "src/lib/click-op-judge.test.ts",
+    "src/lib/click-op-judge.ts",
+    "src/lib/click-op-plan.ts",
+    "src/lib/click-op-spec.test.ts",
+    "src/lib/domain/todos.ts",
+    "src/lib/guardrails/research-check.ts",
+    "src/lib/one-turn-line.ts",
+    "src/lib/one-turn.test.ts",
+    "src/lib/one-turn.ts",
+    "src/lib/playwright-inline.browser.test.ts",
+    "src/lib/playwright-inline.test.ts",
+    "src/lib/playwright-inline.ts",
+    "src/lib/session-specs.ts",
+    "src/lib/store/cells.ts",
+    "src/lib/store/click-op-runs.ts",
+    "src/lib/store/pg-migrations/20261126141229_click-op-press-verdicts.sql",
+    "src/lib/store/pg-migrations/20261126141510_cells-closes-variants.sql"
+   ]
+  },
+  "docs": [
+   {
+    "documentId": "f1c76911-e244-4e34-a237-f8f153611c15",
+    "title": "A click op's driver",
+    "lines": [
+     "## The press judge (AFK-10222)",
+     "## Redaction (AFK-10222)"
+    ],
+    "contexts": [
+     "## The sign-in, the account and the presses\n\n`await_sign_in` sets the run `signing_in` until 15 minutes on and holds the driver's turn until the run's approver hands back the screen (`onHandBack` in `screens.ts`), a Stop, or the deadline. Until the `hub` delivery that carries AFK-10221's change, the pane links to the driver's Screens, where only the run's approver may take control while its sign-in is pending (`controlRefusal`).",
+     "From the `hub` delivery that carried AFK-10222's change at 22:24 UTC on 26 Nov 2026, before a browser call runs, the driver's PreToolUse hook (`clickOpDriverHooks`, which Kiro runs through `AcpHooks.gate`) asks `judgeCall`, which lets a call that changes nothing run while the run is live and judges every other one (`isJudged` in `click-op-judge.ts`: each of `PRESS_TOOLS`, every key, an upload, and a new tab opened at a URL); before it the hook refused a browser call only once its run had ended."
+    ]
+   }
+  ],
+  "labels": [
+   {
+    "doc": 1,
+    "passage": 0,
+    "label": "pass",
+    "sentence": null,
+    "why": "a heading whose section opens on the `hub` delivery that carries AFK-10222's change",
+    "fact": null
+   },
+   {
+    "doc": 1,
+    "passage": 1,
+    "label": "pass",
+    "sentence": null,
+    "why": "a heading whose section opens on the `hub` delivery",
+    "fact": null
+   }
+  ]
  }
 ]

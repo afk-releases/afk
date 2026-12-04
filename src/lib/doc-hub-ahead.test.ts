@@ -116,6 +116,7 @@ describe("reading the lines", () => {
     const words = docHubAheadRefusal([{ documentId: "d2", title: "Routes", sentence: "A route never closes a loop." }]);
     expect(words).toMatch(/^A sentence your sessions added to afk's documents under this todo states .*in \*Routes\* \(doc d2\): "A route never closes a loop\."\. No Verify was asked for\./);
     expect(words).toContain("From the `hub` delivery that carries <your ref>'s change");
+    expect(words).toMatch(/Where a sentence states what runs from a commit rather than in the hub's server \(.*a copy of afk\), it holds from the landing: tie it "at a commit carrying <your ref>" instead\.$/);
   });
 });
 

@@ -136,6 +136,7 @@ describe("the landing line on afk's own repo on a hub", () => {
   it("names the gate on afk's repo of the platform product on a hub, and nowhere else", async () => {
     const onHub = await linesOn(true, (s) => s);
     expect(onHub.afk).toContain("Documents ahead of the hub: on this repo `wait_for`'s `verify` also reads");
+    expect(onHub.afk).toContain('holds from the landing, and is tied "at a commit carrying <your ref>" instead.');
     expect(onHub.api).not.toContain("Documents ahead of the hub");
     expect((await linesOn(false, (s) => s)).afk).not.toContain("Documents ahead of the hub");
     expect((await linesOn(true, () => "another-product")).afk).not.toContain("Documents ahead of the hub");

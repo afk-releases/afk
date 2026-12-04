@@ -175,7 +175,7 @@ export function landingLine(
     }
     // afk's own repo on a hub, whose documents a session reads as what the hub runs (AFK-10308).
     if (repo.hubAhead) {
-      line += " Documents ahead of the hub: on this repo `wait_for`'s `verify` also reads, before any round, the lines your sessions added under the todo to the documents of this product and of its client, and refuses a sentence a model reads as stating what your change makes afk do as present behaviour, with no clause naming the `hub` delivery it holds from, as \"From the `hub` delivery that carries <your ref>'s change, …\".";
+      line += " Documents ahead of the hub: on this repo `wait_for`'s `verify` also reads, before any round, the lines your sessions added under the todo to the documents of this product and of its client, and refuses a sentence a model reads as stating what your change makes afk do as present behaviour, with no clause naming the `hub` delivery it holds from, as \"From the `hub` delivery that carries <your ref>'s change, …\". A sentence about what runs from a commit rather than in the hub's server (a repo file a check or the suite reads, a test, a script run from a checkout, a copy of afk) holds from the landing, and is tied \"at a commit carrying <your ref>\" instead.";
     }
     // A repo whose code reaches people outside its client (AFK-1050).
     if (repo.public) {

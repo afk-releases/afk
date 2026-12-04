@@ -74,7 +74,9 @@ A bold lead or a heading counts as a sentence where it names, as present fact, s
 Pass every other sentence, among them:
 - one true of afk before this change too: behaviour the change doesn't touch, older code, a history with a date ("Until AFK-12 ..."), a measurement ("on 3 Nov it took 40 s");
 - one that names the \`hub\` delivery or release it holds from, or says what the hub runs until then;
-- one about code that runs from the repo's own commit rather than in the hub's server: a test, the suite, a script a person runs, a check the lander runs as \`.afk/checks.yaml\` declares it;
+- one about what runs from a commit of the repo rather than in the hub's server, which holds from the landing, at any commit carrying the change: a repo file that a check, the suite or the lander reads at the commit it runs from (\`.afk/checks.yaml\`, \`.afk/guardrails.yaml\`, a check's script, a test's cases), a test or a function only tests call, a script a person runs from a checkout, and a copy of afk, which runs the branch's own commit with its own stand-in platforms, seed, scripted accounts and scripted CLI;
+- one tied "at a commit carrying" the change or "from the landing", where what it states runs from a commit as above;
+- a rule of a policy or standard, where a sentence beside it says where the hub breaks it until a delivery or what the hub does until then;
 - advice or a recipe for sessions, rather than a claim about what afk's code does;
 - a heading, a link, a table's header or a fragment that claims nothing about what this change adds.
 
@@ -350,5 +352,5 @@ export async function sentencesAhead(change: ChangeRead, docs: readonly AddedLin
 export function docHubAheadRefusal(found: readonly AheadSentence[]): string {
   const one = found.length === 1;
   const list = found.map((f) => `in *${f.title}* (doc ${f.documentId}): "${f.sentence}"`).join("; ");
-  return `${one ? "A sentence" : `${found.length} sentences`} your sessions added to afk's documents under this todo ${one ? "states" : "state"} what your change makes afk do as what afk does now, with no clause naming the \`hub\` delivery ${one ? "it holds" : "they hold"} from (Verification standard 2.11): ${list}. No Verify was asked for. The hub runs a release behind main, and a session reads a document as true of what runs, so it would act on ${one ? "this" : "these"} before the hub does. Reword each with edit_doc to hold from the delivery, as "From the \`hub\` delivery that carries <your ref>'s change, …", saying what the hub does until then where that matters, and ask for your Verify again.`;
+  return `${one ? "A sentence" : `${found.length} sentences`} your sessions added to afk's documents under this todo ${one ? "states" : "state"} what your change makes afk do as what afk does now, with no clause naming the \`hub\` delivery ${one ? "it holds" : "they hold"} from (Verification standard 2.11): ${list}. No Verify was asked for. The hub runs a release behind main, and a session reads a document as true of what runs, so it would act on ${one ? "this" : "these"} before the hub does. Reword each with edit_doc to hold from the delivery, as "From the \`hub\` delivery that carries <your ref>'s change, …", saying what the hub does until then where that matters, and ask for your Verify again. Where a sentence states what runs from a commit rather than in the hub's server (a repo file a check or the suite reads, a test, a script run from a checkout, a copy of afk), it holds from the landing: tie it "at a commit carrying <your ref>" instead.`;
 }

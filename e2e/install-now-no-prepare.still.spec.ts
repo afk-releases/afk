@@ -13,6 +13,7 @@ import { expect, test, type Page } from "@playwright/test";
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 
 const RUNNING = "c964c59";
+const HELD_HEADER = "x-e2e-held";
 const PREPARED = "49b4c69" + "a".repeat(33);
 const NEWER = "e70d02a" + "b".repeat(33);
 const DEPLOY = "d24c01f" + "c".repeat(33);
@@ -65,8 +66,15 @@ const HOLD = {
   setBy: "s-ops",
 };
 
-async function board(page: Page, over: Record<string, unknown> = {}) {
+/** A refetch the test holds open in its route until it lets it go, as the chrome's own clock can leave one at a look's end. */
+type Held = { started: () => void; hold: Promise<void> };
+
+async function board(page: Page, over: Record<string, unknown> = {}, held?: Held) {
   await page.route(/\/api\/status(\?.*)?$/, async (route) => {
+    if (held && route.request().headers()[HELD_HEADER]) {
+      held.started();
+      await held.hold;
+    }
     // Asked afresh, never as a 304 the browser would answer from its own unrewritten copy.
     const { "if-none-match": _etag, "if-modified-since": _since, ...headers } = route.request().headers();
     const res = await route.fetch({ headers });
@@ -105,7 +113,10 @@ test("Settings' Version card on a hub at phone widths, prepared and not, with no
       // A context of its own for each state, so nothing the last look kept answers this one.
       const context = await browser.newContext({ ...testInfo.project.use, viewport: { width, height: 844 } });
       const page = await context.newPage();
-      await board(page, st.over);
+      let started!: () => void;
+      let release!: () => void;
+      const inRoute = new Promise<void>((resolve) => (started = resolve));
+      await board(page, st.over, { started, hold: new Promise<void>((resolve) => (release = resolve)) });
       await page.goto("/settings#version");
       const card = page.locator("#version");
       await expect(card.getByText(st.shows)).toBeVisible({ timeout: 30_000 });
@@ -125,7 +136,11 @@ test("Settings' Version card on a hub at phone widths, prepared and not, with no
       await card.scrollIntoViewIfNeeded();
       await testInfo.attach(`version-card-${st.name}-${width}`, { body: await page.screenshot(), contentType: "image/png" });
       // The chrome refetches /api/status on its own clock, so a route can still be fetching as the look ends: let it finish
-      // before its context closes, or its route.fetch throws into the next state's newContext (AFK-12919).
+      // before its context closes, or its route.fetch throws into the next state's newContext (AFK-12919). A refetch held
+      // in its route until the close has begun forces that race on every run.
+      void page.evaluate((header) => fetch("/api/status", { headers: { [header]: "1" } }).catch(() => undefined), HELD_HEADER).catch(() => undefined);
+      await inRoute;
+      setTimeout(release, 250);
       await page.unrouteAll({ behavior: "wait" });
       await context.close();
     }

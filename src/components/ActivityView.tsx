@@ -155,11 +155,7 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
   // Which todo, in `?todo=` — the same key the product board names its
   // selection by, so a card and a row are the same kind of link.
   const [selectedRef, setSelectedRef] = useUrlState("todo", null);
-  // Each column a person widened past the cap (AFK-11914): asked on every poll after, with the scope and the
-  // selected card, so a refetch never shrinks a column back nor loses a card `?todo=` names past it.
-  const [limits, setLimits] = useState<ActivityAsk["limits"]>({});
-  const urlOf = (asked: ActivityAsk["limits"]) => activityUrl({ products: scope.productIds, limits: asked, todo: selectedRef });
-  const { data, failure, refresh } = useDetail<ActivityBoardOnWire>(urlOf(limits));
+  const { board, all, cards, failure, refresh, figures, widen } = useActivityBoard(scope, selectedRef);
   // The chrome's status poll carries the ready queue, account holds included.
   const status = useAppStatus();
   const [openSession, setOpenSession] = useSessionUrlState();
@@ -169,14 +165,8 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
   // navigation Back can undo. Beside the board it is only a selection.
   const listHref = useHrefWithout("todo", "session");
 
-  const board = useMemo(() => data && boardFromWire(data), [data]);
   // The scope's products (AFK-829), which the path names, as `?product=` did.
   const chosen = scope.productIds;
-  const all = board?.cards ?? [];
-  const cards = chosen === null ? all : all.filter((c) => chosen.includes(c.product.id));
-  // Each column's whole count and its queued at the scope, as the server counts them before the cap (AFK-11914).
-  const figures = useMemo(() => board?.columns ?? columnCounts(cards), [board, cards]);
-  const widen = useWiden(cards, figures, failure, limits, setLimits, urlOf);
   const selected = cards.find((c) => c.todo.ref === selectedRef) ?? null;
   // Up next (AFK-3593): the head of the order at this scope, which a card on the board never is.
   const upNext = board?.upNext ? upNextAt(board.upNext, chosen) : [];
@@ -533,6 +523,27 @@ function ColumnCount({ figure }: { figure: ActivityColumnCount }) {
   );
 }
 
+/**
+ * Activity's board at the page's scope, as one capped look asks for it
+ * (AFK-11914): the cards the scope's products hold, each column's whole
+ * figures, and the widening a column's *N more* asks.
+ */
+function useActivityBoard(scope: PageScope, selectedRef: string | null) {
+  // Each column a person widened past the cap: asked on every poll after, with the scope and the
+  // selected card, so a refetch never shrinks a column back nor loses a card `?todo=` names past it.
+  const [limits, setLimits] = useState<ActivityAsk["limits"]>({});
+  const urlOf = (asked: ActivityAsk["limits"]) => activityUrl({ products: scope.productIds, limits: asked, todo: selectedRef });
+  const { data, failure, refresh } = useDetail<ActivityBoardOnWire>(urlOf(limits));
+  const board = useMemo(() => data && boardFromWire(data), [data]);
+  const chosen = scope.productIds;
+  const all = board?.cards ?? [];
+  const cards = chosen === null ? all : all.filter((c) => chosen.includes(c.product.id));
+  // Each column's whole count and its queued at the scope, as the server counts them before the cap.
+  const figures = useMemo(() => board?.columns ?? columnCounts(cards), [board, cards]);
+  const widen = useWiden({ cards, figures, failure, limits, setLimits, urlOf });
+  return { board, all, cards, failure, refresh, figures, widen };
+}
+
 /** What the columns know of the cap (AFK-11914): each column's whole figures, and its widening, as `useWiden` keeps them. */
 interface ColumnWidening {
   figures: Record<ActivityColumn, ActivityColumnCount>;
@@ -553,14 +564,14 @@ interface ColumnWidening {
  * column holds more cards than before, focus goes to the first the press
  * drew; where the read fails, the limit goes back and the column says why.
  */
-function useWiden(
-  cards: Card[],
-  figures: Record<ActivityColumn, ActivityColumnCount>,
-  failure: string | null,
-  limits: ActivityAsk["limits"],
-  setLimits: (next: (was: ActivityAsk["limits"]) => ActivityAsk["limits"]) => void,
-  urlOf: (limits: ActivityAsk["limits"]) => string,
-): ColumnWidening {
+function useWiden({ cards, figures, failure, limits, setLimits, urlOf }: {
+  cards: Card[];
+  figures: Record<ActivityColumn, ActivityColumnCount>;
+  failure: string | null;
+  limits: ActivityAsk["limits"];
+  setLimits: (next: (was: ActivityAsk["limits"]) => ActivityAsk["limits"]) => void;
+  urlOf: (limits: ActivityAsk["limits"]) => string;
+}): ColumnWidening {
   const [reading, setReading] = useState<{ column: ActivityColumn; before: number; prior: number | undefined } | null>(null);
   const [failed, setFailed] = useState<ColumnWidening["failed"]>(null);
   const [focusAt, setFocusAt] = useState<ColumnWidening["focusAt"]>(null);

@@ -67,13 +67,18 @@ export function askOf(url: URL): ActivityAsk | null {
   const products = url.searchParams.get("products");
   const limits: ActivityAsk["limits"] = {};
   for (const part of (url.searchParams.get("limits") ?? "").split(",")) {
-    const [column, n] = part.split(":");
-    const limit = Number(n);
-    if ((ACTIVITY_COLUMNS as readonly string[]).includes(column) && Number.isSafeInteger(limit) && limit > ACTIVITY_COLUMN_CAP) {
-      limits[column as ActivityColumn] = limit;
-    }
+    const asked = limitOf(part);
+    if (asked) limits[asked.column] = asked.limit;
   }
   return { products: products ? products.split(",").filter(Boolean) : null, limits, todo: url.searchParams.get("todo") || null };
+}
+
+/** One `column:n` of a look's `limits`, or null where it names no column or asks no more than the cap. */
+function limitOf(part: string): { column: ActivityColumn; limit: number } | null {
+  const [column, n] = part.split(":");
+  const limit = Number(n);
+  if (!(ACTIVITY_COLUMNS as readonly string[]).includes(column)) return null;
+  return Number.isSafeInteger(limit) && limit > ACTIVITY_COLUMN_CAP ? { column: column as ActivityColumn, limit } : null;
 }
 
 /**

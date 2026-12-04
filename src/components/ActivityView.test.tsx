@@ -40,6 +40,19 @@ function activityFailure(endpoint: string): string | null {
   return failure;
 }
 
+/** What `useDetail` gives the page for an Activity URL, which the test notes it asked. */
+function activityRead(endpoint: string) {
+  asked.push(endpoint);
+  return { data: activityAnswer(endpoint), missing: false, failure: activityFailure(endpoint), refresh: () => {} };
+}
+
+/** What `useDetail` gives the page for Plan's reads, and null for any other URL. */
+function planRead(endpoint: string) {
+  if (endpoint === "/api/products/p1/plan?rows=folded&reading=say") return planWaiting ?? (plan && foldPlan(plan));
+  if (endpoint.startsWith("/api/products/p1/plan/todos?row=")) return rowsRead && plan && { todos: rowTodos(plan, decodeURIComponent(endpoint.split("row=")[1])) };
+  return null;
+}
+
 /** Each write to the URL a test's page made: the key, its value, and replace or push. */
 let urlWrites: [string, string | null, string | undefined][] = [];
 let plan: PlanPayload | null = null;
@@ -56,19 +69,7 @@ function rowTodos(p: PlanPayload, key: string): PlanTodo[] {
 
 vi.mock("@/lib/client-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/client-data")>()),
-  useDetail: (endpoint: string) => ({
-    data:
-      endpoint.startsWith(ACTIVITY_URL) && (asked.push(endpoint), true)
-        ? activityAnswer(endpoint)
-        : endpoint === "/api/products/p1/plan?rows=folded&reading=say"
-          ? (planWaiting ?? (plan && foldPlan(plan)))
-          : endpoint.startsWith("/api/products/p1/plan/todos?row=")
-            ? rowsRead && plan && { todos: rowTodos(plan, decodeURIComponent(endpoint.split("row=")[1])) }
-            : null,
-    missing: false,
-    failure: endpoint.startsWith(ACTIVITY_URL) ? activityFailure(endpoint) : null,
-    refresh: () => {},
-  }),
+  useDetail: (endpoint: string) => (endpoint.startsWith(ACTIVITY_URL) ? activityRead(endpoint) : { data: planRead(endpoint), missing: false, failure: null, refresh: () => {} }),
   forget: (url: string) => keptFailures.delete(url),
   useUrlState: (key: string, fallback: string | null) => {
     const [value, set] = useState(key === "todo" ? selected : key === "session" ? sessionParam : fallback);

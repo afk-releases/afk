@@ -6,6 +6,7 @@ import type { DeliveryChainSpec } from "../domain/delivery-chains";
 import type { DocMeta } from "../domain/documents";
 import type { AppStoreTargetSpec, HelmTargetSpec, TerraformTargetSpec } from "../domain/releases";
 import { utcWords } from "../moment-words";
+import { commitFiles, initRepo } from "../git-objects-testing";
 
 /**
  * Delivery chains (AFK-1002) end to end, on two Terraform Cloud targets that
@@ -35,6 +36,7 @@ vi.mock("../shell-env", () => ({
 
 const db = { ...(await import("../store/bound/tools")), ...(await import("../store/bound/landings")), ...(await import("../store/bound/release-runs")), ...(await import("../store/bound/chains")), ...(await import("../store/bound/deliveries")), ...(await import("../store/bound/products")), ...(await import("../store/bound/journeys")), ...(await import("../store/bound/journey-replays")), ...(await import("../store/bound/journey-runs")) };
 const { bareRepoPath, prepareBare } = await import("../git-remote");
+const { mirror } = await import("./delivery-testing");
 const { confirmDelivery, contextFor, evaluateDelivery, refreshCheckLines } = await import("./deliver");
 const { chainProblem, chainSpecSchema, describeChain, judgeChain } = await import("./chain");
 const { setRangeReviewStarter } = await import("../range-review");
@@ -73,12 +75,13 @@ async function world(gates: DeliveryChainSpec["steps"][number]["gates"] = [{ gat
   const p = await db.createProduct(`chain ${Math.random().toString(36).slice(2)}`);
   const repo = await db.createProductRepo(p.id, "infra");
   mkdirSync(repo.localPath, { recursive: true });
-  git(repo.localPath, "init", "-q", "-b", "main");
-  const baseline = commit(repo.localPath, "aws/main.tf", TF("before-the-chain"), "Before the chain");
+  // Its commits written in process, and afk's remote reading the checkout's objects (AFK-12664).
+  initRepo(repo.localPath);
+  const baseline = commitFiles(repo.localPath, { "aws/main.tf": TF("before-the-chain") }, "Before the chain");
   await db.setProductRole(p.id, "tech_lead", true);
   const product = (await db.getProduct(p.id))!;
   const bare = bareRepoPath(product.slug, "infra");
-  await prepareBare(bare, repo.localPath);
+  await mirror(bare, repo.localPath);
   // The app another chain carries: its build on sale is what a floor gate reads (AFK-1142).
   const till: AppStoreTargetSpec = { kind: "app-store", api: "stub://asc", bundleId: "com.example.till", repo: "infra", project: "Till.xcodeproj", workspace: null, scheme: "Till", configuration: "Release", steps: [], xcode: null, identity: token, apiKey: token, files: null, upload: false };
   await db.putDeliveryTarget(product.id, "till", till);
@@ -90,8 +93,8 @@ async function world(gates: DeliveryChainSpec["steps"][number]["gates"] = [{ gat
   expect(chainProblem("infra", spec, await db.listDeliveryTargets(product.id), [])).toBeNull();
   await db.putDeliveryChain(product.id, "infra", spec, "infra", baseline);
   const land = (text: string, message = "Change the bucket", file = "aws/main.tf") => {
-    const sha = commit(repo.localPath, file, text, message);
-    git(bare, "fetch", "-q", repo.localPath, "+main:main");
+    const sha = commitFiles(repo.localPath, { [file]: text }, message);
+    writeFileSync(path.join(bare, "refs", "heads", "main"), `${sha}\n`);
     return sha;
   };
   return { product, bare, baseline, land };

@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { TerraformTargetSpec } from "./domain/releases";
+import { commitFiles, initRepo } from "./git-objects-testing";
 
 /**
  * Releases by version, read from the store and git (AFK-5513): a product's
@@ -29,19 +29,14 @@ const db = {
   ...(await import("./store/bound/journeys")),
   ...(await import("./store/bound/todo-writes")),
 };
-const { bareRepoPath, prepareBare } = await import("./git-remote");
+const { bareRepoPath } = await import("./git-remote");
+const { mirror } = await import("./delivery/delivery-testing");
 const { heldRelease, readNextHold, readVersions, releaseTodosNow, resolveCommit, versionsOpenedNow, versionsSeenBy } = await import("./versions-read");
 const chains = await import("./store/bound/chains");
 const builds = await import("./store/bound/release-builds");
 const { putReleaseHold } = await import("./release-hold");
 const { forgetKept } = await import("./releases-kept");
 
-const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
-/** git, its commits dated by the test's own clock, so a clock moved ahead (scripts/clock-skew.mts) moves them too, and the read's window finds them. */
-const git = (cwd: string, ...args: string[]) => {
-  const at = new Date().toISOString();
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } }).trim();
-};
 const token = path.join(sandbox.home, "tfc-token");
 writeFileSync(token, "a-tfc-token-for-the-stub");
 const BY_HUMAN = { creator: "human" as const };
@@ -50,17 +45,16 @@ async function aProduct() {
   const p = await db.createProduct(`versions ${Math.random().toString(36).slice(2)}`);
   const repo = await db.createProductRepo(p.id, "infra");
   mkdirSync(repo.localPath, { recursive: true });
-  git(repo.localPath, "init", "-q", "-b", "main");
+  // Its commits written in process, dated by the test's own clock, so a clock
+  // moved ahead (scripts/clock-skew.mts) moves them too and the read's window
+  // finds them; afk's remote reads the checkout's objects (AFK-12664).
+  initRepo(repo.localPath);
   const product = (await db.getProduct(p.id))!;
   const bare = bareRepoPath(product.slug, "infra");
   const land = async (file: string, message: string, ref: string | null) => {
-    mkdirSync(path.dirname(path.join(repo.localPath, file)), { recursive: true });
-    writeFileSync(path.join(repo.localPath, file), `${message}\n`);
-    git(repo.localPath, "add", file);
-    git(repo.localPath, ...AUTHOR, "commit", "-qm", message);
-    const sha = git(repo.localPath, "rev-parse", "HEAD");
-    await prepareBare(bare, repo.localPath);
-    git(bare, "fetch", "-q", repo.localPath, "+main:main");
+    const sha = commitFiles(repo.localPath, { [file]: `${message}\n` }, message);
+    if (existsSync(bare)) writeFileSync(path.join(bare, "refs", "heads", "main"), `${sha}\n`);
+    else await mirror(bare, repo.localPath);
     if (ref) {
       const l = await db.createLanding({ productId: p.id, repoName: "infra", sessionId: null, ref, branch: "b", headSha: sha });
       await db.updateLanding(l.id, { state: "landed", landedSha: sha });

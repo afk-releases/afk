@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChangeItem } from "../domain/declared-tools";
 import type { DocMeta } from "../domain/documents";
 import type { VercelTargetSpec } from "../domain/releases";
+import { commitFiles, initRepo } from "../git-objects-testing";
 
 /**
  * A `vercel` target (AFK-6274) end to end against the tier's stand-in for
@@ -27,25 +27,13 @@ vi.mock("../shell-env", () => ({
 }));
 
 const db = { ...(await import("../store/bound/deliveries")), ...(await import("../store/bound/products")) };
-const { bareRepoPath, prepareBare } = await import("../git-remote");
+const { bareRepoPath } = await import("../git-remote");
+const { mirror } = await import("./delivery-testing");
 const { confirmDelivery, evaluateDelivery } = await import("./deliver");
 const { productionDangers } = await import("./gate");
 const { describeTarget, targetProblem, targetSpecSchema, targetWhere } = await import("./targets");
 const { setVercelForTests, vercelConfigDiff, vercelTarget } = await import("./vercel");
 const { setVercelStubForTests, vercelStubWorld } = await import("./vercel-stub");
-
-const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-
-function commit(cwd: string, files: Record<string, string>, message: string): string {
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
-    writeFileSync(path.join(cwd, file), text);
-    git(cwd, "add", file);
-  }
-  git(cwd, ...AUTHOR, "commit", "-qm", message);
-  return git(cwd, "rev-parse", "HEAD");
-}
 
 const POLICY = {
   opsPolicyFor: async () => ({ id: "policy", acceptedAt: "2026-11-10T00:00:00.000Z" }) as unknown as DocMeta,
@@ -65,11 +53,12 @@ async function world() {
   const p = await db.createProduct(`vercel ${Math.random().toString(36).slice(2)}`);
   const repo = await db.createProductRepo(p.id, "site");
   mkdirSync(repo.localPath, { recursive: true });
-  git(repo.localPath, "init", "-q", "-b", "main");
-  const first = commit(repo.localPath, APP, "The app");
+  // Its commits written in process, and afk's remote reading the checkout's objects (AFK-12664).
+  initRepo(repo.localPath);
+  const first = commitFiles(repo.localPath, APP, "The app");
   const product = (await db.getProduct(p.id))!;
   const bare = bareRepoPath(product.slug, "site");
-  await prepareBare(bare, repo.localPath);
+  await mirror(bare, repo.localPath);
   const token = path.join(sandbox.home, `vercel-token-${product.slug}`);
   writeFileSync(token, "fixture-vercel-token", { mode: 0o600 });
   const stub = vercelStubWorld("acme", "acme-web", ["staging"]);
@@ -81,8 +70,8 @@ async function world() {
   await db.putDeliveryTarget(product.id, "web-stg", stg);
   await db.putDeliveryTarget(product.id, "web-prd", prd);
   const land = (files: Record<string, string>, message = "A change") => {
-    const sha = commit(repo.localPath, files, message);
-    git(bare, "fetch", "-q", repo.localPath, "+main:main");
+    const sha = commitFiles(repo.localPath, files, message);
+    writeFileSync(path.join(bare, "refs", "heads", "main"), `${sha}\n`);
     return sha;
   };
   return { product, first, land, stub, project: stub.teams.acme.projects["acme-web"], stg, prd };

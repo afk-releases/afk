@@ -398,7 +398,10 @@ export function makeConnections(db: PgDb) {
    * Write a use, replacing the product's use of the same purpose where it
    * has one (a product reads one code host, tracker and wiki), or the use
    * `replacing` names (a Change), which must still stand: null then. The
-   * connection must still stand too.
+   * connection must still stand too. A tracker use pointed at another place
+   * leaves each of its linked todos at the place it leaves, that has no
+   * `seenAt`, the use's seen time from before, so the sweep reads that place
+   * from where it last looked (AFK-13015).
    */
   async function putUse(write: UseWrite, replacing?: string): Promise<{ row: UseRow; replaced: UseRow | null } | null> {
     return db.transaction(async () => {
@@ -411,7 +414,10 @@ export function makeConnections(db: PgDb) {
       } else if (write.productId !== null && KIND_OF_PURPOSE[write.purpose]) {
         before = (await db.prepare(`SELECT * FROM connection_uses WHERE product_id = ? AND purpose = ? FOR UPDATE`).get(write.productId, write.purpose)) as RawUse | undefined;
       }
-      if (before) await db.prepare(`DELETE FROM connection_uses WHERE id = ?`).run(before.id);
+      if (before) {
+        await db.prepare(`DELETE FROM connection_uses WHERE id = ?`).run(before.id);
+        await keepOldPlaceSeen(before, write);
+      }
       const row = (await db
         .prepare(
           `INSERT INTO connection_uses (id, connection_id, product_id, purpose, scope, public, issues_seen_at)
@@ -419,11 +425,26 @@ export function makeConnections(db: PgDb) {
         )
         .get({
           ...write,
-          // A tracker's look carries over a Change that keeps its connection and place.
+          // A tracker's look carries over a Change that keeps its connection and place; one that moves it starts afresh, its todos at the place it left keeping the look above.
           seen: before && before.connection_id === write.connectionId && before.scope === write.scope ? before.issues_seen_at : null,
         })) as RawUse;
       return { row: toUse(row), replaced: before ? toUse(before) : null };
     })();
+  }
+
+  /**
+   * A tracker use a Change points at another place gives each of its linked
+   * todos at the place it leaves, that has no `seenAt`, the use's seen time,
+   * or its own row's time where it was never swept (AFK-13015).
+   */
+  async function keepOldPlaceSeen(before: RawUse, write: UseWrite): Promise<void> {
+    if (before.purpose !== "tracker" || before.scope === write.scope) return;
+    await db
+      .prepare(
+        `UPDATE todos SET issue = issue || jsonb_build_object('seenAt', ?::text)
+          WHERE product_id = ? AND hold = 'issue' AND issue->>'connectionId' = ? AND issue->>'place' = ? AND issue->>'seenAt' IS NULL`,
+      )
+      .run(isoOrNull(before.issues_seen_at) ?? iso(before.created_at), write.productId, before.id, before.scope);
   }
 
   /** A connection and one use of it, as a seed writes them where no adapter runs: the use's id is what a linked issue names. */

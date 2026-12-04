@@ -83,6 +83,7 @@ const { todoNeedsFor } = await import("../todo-maps");
 const { BY_HUMAN } = await import("../domain/todos");
 const { followConnection } = await import("./follow");
 const { getProduct } = await import("../store/bound/products");
+const { connection } = await import("../store/bound/connection");
 import type { HarnessTool, TextTool } from "../harness-tool";
 import type { PlatformText } from "../platform-text";
 
@@ -625,10 +626,40 @@ describe("a use Change where… pointed at another project (AFK-12462)", () => {
     expect(await oldSeenAt(b.linked.id)).toBe(back.toISOString());
   });
 
-  it("reads an old project's issue that has no seen time of its own from the use's, and keeps that time while the project is down (AFK-12986)", async () => {
+  it("a Change stamps each issue at the project it leaves with the use's seen time from before it, or the use's own row's time where it was never swept (AFK-13015)", async () => {
+    const b = await filed();
+    const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    expect(use.issuesSeenAt).toBeNull();
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    // Undefined before AFK-13015: the issue was read from the changed row's time, after whatever moved before the Change.
+    expect(await oldSeenAt(b.linked.id)).toBe(use.createdAt);
+    // A Change back and away again keeps the time the sweep has since written.
+    const swept = minutes(2);
+    await sweep(b, swept);
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: JIRA });
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    expect(await oldSeenAt(b.linked.id)).toBe(swept.toISOString());
+  });
+
+  it("keeps a reply posted at the old project after a sweep and before the Change (AFK-13015)", async () => {
+    const b = await filed();
+    const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    await sweep(b, minutes(-10));
+    const replied = minutes(-5);
+    playTeam("jira", JIRA, "TEST-1", { reply: "Posted just before the move.", author: "Dana Whitfield" }, replied.toISOString());
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    const changed = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    // The reply came before the changed row's own time, so that time alone would miss it.
+    expect(replied.getTime()).toBeLessThan(Date.parse(changed.createdAt));
+    expect((await sweep(b, minutes(1))).replies).toBe(1);
+    expect(await repliesOf(b.linked.id)).toEqual(["Posted just before the move."]);
+  });
+
+  it("reads an old project's issue that a Change before AFK-13015 left with no seen time from the use's, and keeps that time while the project is down (AFK-12986)", async () => {
     const b = await filed();
     const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
     await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    await connection.db.prepare(`UPDATE todos SET issue = issue - 'seenAt' WHERE id = ?`).run(b.linked.id);
     expect(await oldSeenAt(b.linked.id)).toBeUndefined();
     // Change where… starts the use's look afresh, from its own row's time.
     const changed = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;

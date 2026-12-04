@@ -845,10 +845,11 @@ export interface LinkedIssue {
   /**
    * Where *Change where…* has pointed the use that filed it away from its
    * place, the time from which the issue sweep next asks that place what
-   * moved (AFK-12986): stamped each time the place answers, and, where it
-   * can't be asked, left at the use's seen time then. Absent until the
-   * use first points away; at the use's own place it is never read, since
-   * the use's `issues_seen_at` covers it.
+   * moved (AFK-12986): stamped at the Change with the use's seen time from
+   * before it (AFK-13015), each time the place answers, and, where it can't
+   * be asked and a Change before AFK-13015 left none, with the use's seen
+   * time then. Absent until the use first points away; at the use's own
+   * place it is never read, since the use's `issues_seen_at` covers it.
    */
   seenAt?: string;
   /** When afk commented once, after the agreement's days without a reply. */

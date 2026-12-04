@@ -178,10 +178,12 @@ interface PlaceRead {
 
 /**
  * A place *Change where…* pointed the use away from, read from its own seen
- * time: the earliest of its todos' `seenAt`, or the use's for one that has
- * none. Asked, each todo's is stamped with this sweep's time; where it can't
- * be asked, each that has none keeps the use's, so what moved there
- * meanwhile is read once it can be (AFK-12462, AFK-12986).
+ * time: the earliest of its todos' `seenAt`, which the Change stamps with the
+ * use's seen time from before it (AFK-13015), or the use's for one a Change
+ * before that left without one. Asked, each todo's is stamped with this
+ * sweep's time; where it can't be asked, each that has none keeps the use's,
+ * so what moved there meanwhile is read once it can be (AFK-12462,
+ * AFK-12986).
  */
 async function followOldPlace(p: AskedPlace, r: PlaceRead): Promise<void> {
   const since = p.todos.map((t) => t.issue?.seenAt ?? r.since).reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));

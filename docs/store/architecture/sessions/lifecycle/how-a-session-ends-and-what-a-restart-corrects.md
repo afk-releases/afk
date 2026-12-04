@@ -132,7 +132,11 @@ session nor its round. The marks live in `revives-in-flight.ts`, a leaf on
 
 **What reaches a Do while its revive after a loss waits is told after the
 loss** (AFK-9330). `reviveDied` waits `RUNNER_REVIVE.firstMs`, 5 s, for the
-cell to say why the pod went, with the session marked reviving. A peer's
+cell to say why the pod went, with the session marked reviving. From the
+`hub` delivery that carries AFK-12911's change, a runner stopped by a signal
+with no move held then waits on, up to `RUNNER_REVIVE.moveHeldMs` from the
+death, for the cell's word of a move, still marked reviving; a reach waits
+for it at most `LOST_REVIVE_WAIT` (30 s) before reviving the session itself. A peer's
 message, an answer or the platform's word that reaches the Do meanwhile is
 saved and stamps the todo due as for any parked Do, but the ready sweep's due
 list passes over a todo whose newest Do is marked (`revivingDo`), keeping the

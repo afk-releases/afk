@@ -338,7 +338,12 @@ waits for the answers.
   for the move every `firstMs` (5 s), and a move found revives the session as
   a move. The wait stops at once, leaving the session as it stands, where a
   person ended it, it lives again or a later death of it has tries of its
-  own (`runnerDeaths`). Meanwhile its row reads `error`, so the Inbox's stuck
+  own (`runnerDeaths`). From the `hub` delivery that carries AFK-12911's
+  change, that wait is `awaitedMove`, and a runner stopped by a signal
+  (the link's `podGone`, passed to `reviveDied`) with no move held at its
+  first try waits the same way before that try, ahead of its stall and
+  full-disk reads: a move found revives it as the move, at what the move
+  asks, a window with none as a plain death, and a stop revives nothing. Meanwhile its row reads `error`, so the Inbox's stuck
   item says it died again after its revive for up to those 2 minutes. An End, a rest, a take or a replace never reaches it: each sets the
   session's state before the runner goes.
 - **A store outage** (afk-pg failing over, Colima's VM gone). A runner

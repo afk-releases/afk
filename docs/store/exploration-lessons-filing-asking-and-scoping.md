@@ -1,0 +1,38 @@
+<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "Exploration lessons: filing, asking and scoping" (9b7ba598-93f5-4f62-ba3b-d613f9f1ed4b); change it there. -->
+
+# Exploration lessons: filing, asking and scoping
+
+Rules an exploration on afk works by. Each one came from Laurence or a Do catching an exploration out, and the ref in brackets is where it was learnt. Read this before filing, and again before answering a Do's question.
+
+## Filing
+
+- **Doing X means filing it** (AFK-755). An exploration never edits code. Once the user agrees, it calls `add_todo`.
+- **Open-ended follow-on work is an exploration prompt, not a todo** (AFK-820, AFK-823).
+- **A too-large exploration splits by chapter** (AFK-1311, doc 15f92ba9). A parent keeps the frame, and a child per chapter files and answers.
+- **Never name a ref you haven't been handed back.** File first, read the ref, then answer (AFK-6967, AFK-6989). File every sibling before writing Seams (AFK-7959).
+- **Never mint a journey for one todo's demo** (AFK-7454). A prose `Journey:` line is the demo.
+- **Leftovers of work the user asked for by name go in one todo that quotes the ask** (AFK-2282, AFK-6409).
+- **When the user signs a rule, apply it to every instance that breaks it.** Never leave a "borderline" one to the drafter (AFK-4476, AFK-5131).
+- **A briefing fix doesn't reach drafts already in the Inbox, nor act before an install carries it.** Settle what was drafted under the old text with the user (AFK-4476).
+
+## Asking
+
+- **While the user is exploring concepts, ask them no Questions to decide** (AFK-870). Explain, define terms, and wait until they say they're ready.
+- **A pasted prompt holds the words of whoever wrote it** (AFK-10209). Quote it, and say whose it is.
+- **Settle the facts of the person's own case before filing on a guess** (AFK-10870, 29 Nov 2026). Asked "are we charging the wrong rate?", find out which rate applies to their account first, by asking them or reading the one account to hand. AFK-10870 filed four todos on a guess that 1,000 credits meant Kiro Pro at $0.02, though its notes said the plan was unknown. The seat was a $0.04 credit pool, and Laurence stopped the two big todos.
+
+## Answering a Do
+
+- **Read the governing standard's section before answering a Do's wording or UX question** (AFK-4090). A Do never rewords a standard.
+
+## Scoping and criteria
+
+- **Before naming a proof's venue in a criterion,** run the checks in the tech lead's document on the shapes a plan must name (part 5).
+- **Before naming a sample or a machine as a venue, check whether a person has made it production** (AFK-10216). Seven Setup lines had to be re-aimed after Laurence made the client's Mac production. `deploy/local/**` proves in a kind copy.
+- **An incident whose fix acts only once delivered makes the hub delivery a criterion** (AFK-7973, AFK-8011), but only where the hub is where the incident shows. Where it shows elsewhere, such as the client's sample, the Do closes at landing and a criterion files a live check waiting on the hub delivery, since a Do's briefing (`roleProductClause`) never waits on a platform release otherwise (AFK-12655, 1 Dec 2026).
+- **Before listing a tool, route or behaviour for removal, read every caller and what else it does** (AFK-2282).
+- **Retiring a target: list every declaration that names it. Fencing a context: read everything it reaches** (AFK-11257).
+- **Sign-in's address moves, never its issuer** (AFK-8589, AFK-8628).
+- **Weigh a tool change's effect on sessions first** (AFK-10209). Keep the defaults and the words, add fields, give new reads to explorations and roles only, and let no Do see its spend (AFK-1030).
+- **A rewording pass needs a guard beside it** (AFK-7188, 15 Nov to 1 Dec 2026). AFK-7215's pass took "its" in screen copy from 4.83 to 2.33 per 1,000 words, and review alone let it climb back to 4.11 within 14 days on the same model. A per-file count test (AFK-12321) then held it. Where a plan rewords text to a rule a script can count, offer the guard with the pass, landing first. On a question that offers review instead, say that review alone has decayed before.
+- **Re-weigh a stopgap when its blocker lifts** (AFK-8205, 18 Nov to 4 Dec 2026). AFK-8205 argued for the Kiro IDE skills partly because the client's consent to afk on its Kiro seat might never come. When Laurence said the consent had come, it kept the bridge anyway, let it grow from five skills to six plus a mailbox (an XL Do, AFK-8217), and placed it at the top of Plan. afk was running on the client's Mac within days (AFK-2674), and AFK-8218 removed the pack on 4 Dec with no record that it was ever used. When the reason for a stopgap goes away mid-conversation, say how long the real route now has left, and scope the stopgap to that. Give a bridge's first use a recorded check, such as a question to the person once it lands, or nobody can tell whether it did its job.

@@ -9,6 +9,7 @@ installation, are left out.
 ## General
 
 - [DESIGN](DESIGN.md)
+- [Exploration lessons: filing, asking and scoping](exploration-lessons-filing-asking-and-scoping.md)
 - [Overview](overview.md)
 - [UX standard](ux-standard.md)
 

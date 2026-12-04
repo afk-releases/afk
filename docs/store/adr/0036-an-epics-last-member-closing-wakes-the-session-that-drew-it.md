@@ -2,7 +2,7 @@
 
 # 0036 An epic's last member closing wakes the session that drew it
 
-Status: accepted, and amended three times — read the last section first: the unit of review is the whole of what one session filed, and the epic plays no part in when (AFK-1319), after AFK-305 moved it off the epic and onto the session that filed the work. Landed as AFK-289. Extends [0025](0025-epics-group-todos-and-take-a-ref-from-the-shared-counter.md), which said nothing about an epic's lifecycle is stored. It is the second thing to revive an origin, after [0022](0022-a-dos-questions-go-to-the-session-that-filed-its-todo-first.md)'s route.
+Status: accepted, and amended four times — read the last two sections first: the unit of review is the whole of what one session filed, and the epic plays no part in when (AFK-1319), and a finding the platform held unworked counts for nothing (AFK-5729), after AFK-305 moved it off the epic and onto the session that filed the work. Landed as AFK-289. Extends [0025](0025-epics-group-todos-and-take-a-ref-from-the-shared-counter.md), which said nothing about an epic's lifecycle is stored. It is the second thing to revive an origin, after [0022](0022-a-dos-questions-go-to-the-session-that-filed-its-todo-first.md)'s route.
 
 ## Why
 
@@ -87,3 +87,14 @@ P5 of AFK-1314's plan, Decided 8. Since [0089](0089-an-exploration-owns-what-it-
 - **The `work_review` event's payload is `{ revived }`.** Older events also carry the group's `epic`; each is still one wake.
 - **`read_todo`'s `reviews` on an epic is gone.** An epic is not a unit any more. `workReviews: {woken, produced}` on an exploration stays, each wake's window running to the next, and `member` now counts a todo the session filed anywhere inside the window.
 - **The product manager is told once per yield** (AFK-343), and only where the whole yield is on one product.
+
+## Amended: a finding the platform held unworked counts for nothing (AFK-5729)
+
+From the `hub` delivery that carries AFK-5729's change, the outcome-blind count above leaves out one kind of close. A todo whose `closed_by` is one of `HELD_FINDING_CLOSERS` (`filing-floor.ts`) was closed by the platform without anyone working it. That covers a finding held below upkeep's filing floor at filing or on the Delivery lead's score, and one let go by upkeep's expiry. Such a todo says nothing about whether the aim was met.
+
+- **It counts toward neither the floor nor the newest close.** So a session whose filings are all held is never due, plan or not, and a held filing after a review brings no new one. `listWorkToReview` takes the closers as an argument, which the sweep passes in, since `filing-floor.ts` sits above the store in the import layers.
+- **The current close is the one that counts.** A reopen clears `closed_by`, so a reopened finding that a Do has since closed counts again, and one held again after a reopen counts for nothing. A close with a null `closed_by`, as most closes leave it, is a worked close.
+- **An open todo still holds its session back**, reopened or not, as before.
+- **The message is unchanged.** A review that fires on worked todos still lists every todo the session filed, held ones included.
+
+Why: three tech lead passes had each filed only tier 6 and 7 findings when the floor closed them, and the review then woke each for nothing (7 and 15 Nov 2026). By 29 Nov at least 18 such wakes had come, about 1.3 a day.

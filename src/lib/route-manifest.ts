@@ -290,7 +290,7 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/people/grants/[id]": { DELETE: r("admin", BODY) },
   "/api/products": { GET: r("read", CUT, "cut"), POST: r("admin", BODY) },
   "/api/products/[id]": { GET: r("read", product(), "scope"), PATCH: r("admin", product()) },
-  "/api/products/[id]/amendments/[amendmentId]": { GET: r("read", product(), "scope"), POST: r("admin", product()) },
+  "/api/products/[id]/amendments/[amendmentId]": { GET: r("read", product(), "cut"), POST: r("admin", product()) },
   // An unmanaged product's Overview (AFK-2658): cut to the products the reader sees.
   "/api/products/[id]/asked": { GET: r("read", product(), "cut") },
   // A product's uses of its client's connections (AFK-2649, AFK-9810): never a key, only where each reaches and through which connection; the client's connections to pick from cut to an Admin of the product.

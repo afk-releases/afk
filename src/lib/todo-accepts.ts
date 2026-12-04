@@ -12,6 +12,7 @@ import { answerOf, queueStill, stillsOfTodos } from "./store/bound/stills";
 import { AFK_TODO_FORMAT, todoOfTrailer } from "./commit-todo";
 import { declarationsAt, declaredIn, journeyChanges, rangeChanges, reasonLine, type JourneyReason } from "./journey-changes";
 import { JOURNEYS_PATH } from "./journeys-spec";
+import { lastWord } from "./journey-faults";
 import { journeysNamed, stillLineOf } from "./journey-lines";
 import type { JourneyDeclaration } from "./journeys-spec";
 import type { LetThrough } from "./store/journey-answers";
@@ -120,13 +121,14 @@ const short = (sha: string | null) => (sha ? sha.slice(0, 7) : "?");
 
 /**
  * What a failed recording or still came to, in a line: the last line afk
- * wrote of its tail (`[afk] …`) where it has one, since a run that passed
- * and failed to compose leads with where it ran, else its first line.
+ * wrote of its tail (`[afk] …`) where it has one, with the log it
+ * introduces (`lastWord`, AFK-12358), since a run that passed and failed to
+ * compose leads with where it ran, else its first line.
  */
 export function failureCause(error: string | null): string {
-  const lines = (error ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-  const afk = lines.filter((l) => l.startsWith("[afk]")).at(-1);
-  return (afk ? afk.replace(/^\[afk\]\s*/, "") : (lines[0] ?? "")).slice(0, 300);
+  const said = lastWord(error ?? "");
+  if (said !== null) return said;
+  return ((error ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? "").slice(0, 300);
 }
 
 /** A failed recording's line, as land, the revival and the Inbox word it. */

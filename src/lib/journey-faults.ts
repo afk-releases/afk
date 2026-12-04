@@ -27,6 +27,37 @@ export const CLONE_FAILED = "afk couldn't clone ";
 /** What `recordOne` says where no recording came back from where it ran, before the place's state. */
 export const NOT_BACK = "its recording didn't come back from where it ran (it ";
 
+/** The longest a place's last word on a run runs where it introduces a log (AFK-12358). */
+export const LAST_WORD_CHARS = 600;
+
+/**
+ * A place's last word on a run, in one line: its last `[afk]` line, cut to
+ * 300 characters, or null where it has none. Where that line introduces a
+ * log with a closing colon, as a check service's "the last lines the
+ * instance that ended logged:" does (AFK-12358), the log's lines after it
+ * follow, joined by " · ", and past {@link LAST_WORD_CHARS} the log's oldest
+ * characters go behind "…", so its newest line, the error most often, stays;
+ * the head is cut only where it alone passes the bound.
+ */
+export function lastWord(output: string): string | null {
+  const lines = output.split("\n").map((l) => l.trim());
+  let at = lines.length - 1;
+  while (at >= 0 && !lines[at].startsWith("[afk]")) at--;
+  if (at < 0) return null;
+  const head = lines[at].replace(/^\[afk\]\s*/, "");
+  if (!head.endsWith(":")) return head.slice(0, 300);
+  const log = lines.slice(at + 1).filter(Boolean).join(" · ");
+  const room = LAST_WORD_CHARS - head.length - 1;
+  if (!log || room < 2) return head.slice(0, LAST_WORD_CHARS);
+  return `${head} ${log.length <= room ? log : `…${log.slice(-(room - 1))}`}`;
+}
+
+/** The first line of a run no recording came back from (`recordOne`): the place's state, then its last word with the log it introduces, and one colon before the tail (AFK-12358). */
+export function notBackLine(ended: string, output: string): string {
+  const said = lastWord(output);
+  return `${NOT_BACK}${ended})${said ? `: ${said}` : ""}${said?.endsWith(":") ? "" : ":"}`;
+}
+
 export function afkFaultOf(error: string | null | undefined): AfkFault | null {
   const e = error ?? "";
   if (e.startsWith(RECORDER_FAILED)) return "exception";

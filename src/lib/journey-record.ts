@@ -31,7 +31,7 @@ import type { JourneyRecording, JourneyRecordingStep } from "./store/journey-rec
 import { plainText, readTerminal, retime, type TerminalRun } from "./terminal-cast";
 import { acceptsMoved } from "./accepts-wait";
 import { closeRecordingFix, keepMainFailure, markAfkFaults } from "./journey-fix-todos";
-import { afkFaultOf, CLONE_FAILED, NOT_BACK, RECORDER_FAILED } from "./journey-faults";
+import { afkFaultOf, CLONE_FAILED, notBackLine, RECORDER_FAILED } from "./journey-faults";
 import { PLACE_CHANGED, placeChanged, placeStamp } from "./journey-place";
 import { log } from "./log";
 import { recordingsKept } from "./journey-keep";
@@ -322,9 +322,8 @@ async function recordOne(product: Product, repo: ProductRepo, rec: JourneyRecord
       const ended = outcome.state.replace("_", " ");
       const tail = outcome.output.slice(-2000);
       const result = outcome.result;
-      // Its cause is the place's last word on it, which the todo's dated line shows from the first line alone.
-      const said = outcome.output.split("\n").filter((l) => l.startsWith("[afk]")).at(-1)?.slice("[afk] ".length);
-      if (!result) return await fail(null, `${NOT_BACK}${ended})${said ? `: ${said}` : ""}:\n${tail}`);
+      // Its cause is the place's last word on it, with the log it introduces (AFK-12358), which the todo's dated line shows from the first line alone.
+      if (!result) return await fail(null, `${notBackLine(ended, outcome.output)}\n${tail}`);
       if (result.kind === "no-run") return await fail(null, result.why ? `its slow run couldn't be read: ${result.why} (it ${ended}):\n${tail}` : `its slow run never ran the test ${decl.test.name} (it ${ended}):\n${tail}`);
       if (result.kind === "failed") return await fail(result.failedStep, result.error ?? `its slow run ${ended}:\n${tail}`, result.steps);
       if (result.kind === "no-pages") return await fail(null, "its slow run recorded no page: the kit didn't load into its Playwright run");

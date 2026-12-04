@@ -30,6 +30,8 @@ import type { CellOrders, CellReport } from "./types";
 import { SERVED_CHART } from "./release";
 import { log } from "../log";
 import { askAgainOnRestart } from "./sessions";
+import { forgetAgentPods } from "./agent-restarts";
+import { connection } from "../store/bound/connection";
 import { Agent, HubAnswered, hubRefused, readConfig, ReportHold, type Kube as AgentKube } from "../../../cell-agent/agent.mts";
 import { gatewayRevocations } from "../gateway/revocations";
 import { POLL_ANSWER_MS } from "./poll-answer";
@@ -59,6 +61,16 @@ vi.mock("../store/bound/egress", async (importOriginal) => {
     return await real.listEgressEntries(...a);
   };
   return { ...real, listEgressEntries };
+});
+/** How many writes of a cell agent's pod record fail next, as a store that can't be reached fails them (AFK-12928). */
+const keepFails = vi.hoisted(() => ({ next: 0 }));
+vi.mock("../store/bound/cell-agent-pods", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../store/bound/cell-agent-pods")>();
+  const keepCellAgentPod = async (...a: Parameters<typeof real.keepCellAgentPod>) => {
+    if (keepFails.next > 0 && keepFails.next--) throw new Error("the store can't be reached");
+    return await real.keepCellAgentPod(...a);
+  };
+  return { ...real, keepCellAgentPod };
 });
 vi.mock("../store/bound/sessions", async (importOriginal) => {
   const real = await importOriginal<typeof import("../store/bound/sessions")>();
@@ -1263,5 +1275,46 @@ describe("a cell's wildcard by domain alone (AFK-7716)", () => {
     await addCell("pinned-a", "Pinned");
     expect(await cellWildcard("pinned-a")).toEqual({ certificate: "BY-ID", key: "KEY" });
     expect(asked).toEqual(["/api/v1/namespaces/afk/secrets/cell-wildcard-pinned-a"]);
+  });
+});
+
+describe("a cell agent's pod record, kept in the store at its hello (AFK-12928)", () => {
+  const pod = (restarts: number | null, name = "afk-cell-agent-7c9f-x2") => ({
+    pod: name,
+    startedAt: "2026-12-04T08:00:00.000Z",
+    restarts,
+    lastEnd: restarts ? { reason: "OOMKilled", exitCode: 137, startedAt: "2026-12-04T07:58:00.000Z", finishedAt: "2026-12-04T07:59:00.000Z" } : null,
+    limitBytes: 2 ** 30,
+  });
+  const kept = async (cellId: string) =>
+    ((await connection.db.prepare("SELECT pod, restarts FROM cell_agent_pods WHERE cell_id = ? ORDER BY heard_at, seq").all(cellId)) as { pod: string; restarts: number }[]).map(
+      (r) => `${r.pod}:${Number(r.restarts)}`,
+    );
+  afterEach(() => {
+    keepFails.next = 0;
+    forgetAgentPods();
+  });
+
+  it("keeps a changed record once, none across a hub install, and none without a restart count", async () => {
+    const a = await joinedCell("Kept pods");
+    await hello(a.cellId, { ...report({ name: "Kept pods" }), agentPod: pod(null) });
+    expect(await kept(a.cellId)).toEqual([]);
+    await hello(a.cellId, { ...report({ name: "Kept pods" }), agentPod: pod(0) });
+    await hello(a.cellId, { ...report({ name: "Kept pods" }), agentPod: pod(0) });
+    // A hub install wipes the process's record; the same record said again adds no row.
+    forgetAgentPods();
+    await hello(a.cellId, { ...report({ name: "Kept pods" }), agentPod: pod(0) });
+    await hello(a.cellId, { ...report({ name: "Kept pods" }), agentPod: pod(1) });
+    expect(await kept(a.cellId)).toEqual(["afk-cell-agent-7c9f-x2:0", "afk-cell-agent-7c9f-x2:1"]);
+  });
+
+  it("answers a hello whose write fails, and writes the record at the next hello", async () => {
+    const a = await joinedCell("Unkept pods");
+    keepFails.next = 1;
+    const said = await hello(a.cellId, { ...report({ name: "Unkept pods" }), agentPod: pod(2) });
+    expect(said.cellId).toBe(a.cellId);
+    expect(await kept(a.cellId)).toEqual([]);
+    await hello(a.cellId, { ...report({ name: "Unkept pods" }), agentPod: pod(2) });
+    expect(await kept(a.cellId)).toEqual(["afk-cell-agent-7c9f-x2:2"]);
   });
 });

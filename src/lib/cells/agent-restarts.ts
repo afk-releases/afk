@@ -12,13 +12,18 @@ import type { Cell, CellAgentEnd, CellAgentPod } from "./types";
  * The cell's agent reads its own pod at every hello and says it
  * (`agentPod`): how often the kubelet has restarted its container, how the
  * instance before this one ended, and its memory limit. The verdict comes
- * from that pod record alone, never from a history the hub holds, which each
- * hub install wipes: one hello after the hub restarts reads the cell again.
- * A self-upgrade or a fence delivery makes a fresh pod, whose count starts at
- * 0, so neither counts. The hub keeps the last record per cell in this
- * process, and the agent starts it heard only for the details, and an
- * `agent_restarts` source on the hub's own product reads them into one alert
- * group per cell.
+ * from that pod record alone, never from a history: one hello after the hub
+ * restarts reads the cell again. A self-upgrade or a fence delivery makes a
+ * fresh pod, whose count starts at 0, so neither counts. The hub keeps the
+ * last record per cell in this process, which each hub install wipes, and
+ * the agent starts it heard only for the details, and an `agent_restarts`
+ * source on the hub's own product reads them into one alert group per cell.
+ *
+ * Each record that changes from the last the store holds for the cell is
+ * kept there too, a week (`keepAgentPod`, AFK-12928), so the restarts read
+ * across a hub install and the pod's replacement: what the Ops policy's
+ * Runbook asks of the 24 hours before a `hub` delivery, read with
+ * `query_history` over `cell_agent_pods`.
  */
 
 /** Restarts of the agent's container, with the instance before this one started within {@link RESTART_WINDOW_MS}, that read bad. */
@@ -181,8 +186,59 @@ export function ensureAgentRestartsSource(slug = process.env.AFK_CELL_DISK_PRODU
   return p;
 }
 
-/** Forget a cell's record: for tests, and a forgotten cell. */
+/**
+ * How long the store keeps a pod record once a newer one superseded it
+ * (AFK-12928): the Runbook reads the 24 hours before a `hub` delivery, and a
+ * week leaves that read open for days after the delivery.
+ */
+export const AGENT_PODS_KEPT_MS = 7 * 24 * 3_600_000;
+/** How often a hello's write prunes them: a row kept an hour past the week costs nothing. */
+const PRUNE_EVERY_MS = 3_600_000;
+
+/** What this process last kept per cell, as a key of the fields compared, and when it last pruned. */
+const kg = globalThis as unknown as { __afkCellAgentPodsKept?: { last: Map<string, string>; prunedAt: number } };
+const kept = (kg.__afkCellAgentPodsKept ??= { last: new Map(), prunedAt: 0 });
+
+/**
+ * Keep a cell's pod record in the store where its pod, restart count or last
+ * end differs from the cell's newest row there (AFK-12928). A record with no
+ * restart count says nothing, as the alert poll reads it, and writes
+ * nothing. A record this process already kept sends no statement; it is
+ * noted only once its write resolves, so a failed write is tried again at
+ * the next hello. Throws where the store does: the hello catches it.
+ */
+export async function keepAgentPod(cellId: string, record: CellAgentPod, at = Date.now()): Promise<void> {
+  if (record.restarts === null) return;
+  const end = record.lastEnd;
+  const row = {
+    cellId,
+    pod: record.pod,
+    startedAt: record.startedAt,
+    restarts: record.restarts,
+    lastReason: end?.reason ?? null,
+    lastExitCode: end?.exitCode ?? null,
+    lastStartedAt: end?.startedAt ?? null,
+    lastFinishedAt: end?.finishedAt ?? null,
+    heardAt: new Date(at).toISOString(),
+  };
+  const key = JSON.stringify([row.pod, row.restarts, row.lastReason, row.lastExitCode, row.lastStartedAt, row.lastFinishedAt]);
+  if (kept.last.get(cellId) === key) return;
+  const { keepCellAgentPod, pruneCellAgentPods } = await import("../store/bound/cell-agent-pods");
+  await keepCellAgentPod(row);
+  kept.last.set(cellId, key);
+  if (at - kept.prunedAt < PRUNE_EVERY_MS) return;
+  await pruneCellAgentPods(new Date(at - AGENT_PODS_KEPT_MS).toISOString());
+  kept.prunedAt = at;
+}
+
+/** Forget a cell's record, and what this process kept of it: for tests, and a forgotten cell. */
 export function forgetAgentPods(cellId?: string): void {
-  if (cellId) cells.delete(cellId);
-  else cells.clear();
+  if (cellId) {
+    cells.delete(cellId);
+    kept.last.delete(cellId);
+  } else {
+    cells.clear();
+    kept.last.clear();
+    kept.prunedAt = 0;
+  }
 }

@@ -25,6 +25,7 @@ import { makeHandOns } from "./hand-ons";
 import { makeSweepReads } from "./sweep-reads";
 import { makeFindingStamps } from "./findings";
 import { makeServerReadings } from "./server-readings";
+import { makeCellAgentPods } from "./cell-agent-pods";
 import { makeA11yChecks } from "./a11y-checks";
 import { makeByEye } from "./by-eye";
 import { makeBoardFlags } from "./board-flags";
@@ -156,6 +157,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const sweepReads = makeSweepReads(db);
   const findingStamps = makeFindingStamps(db);
   const serverReadings = makeServerReadings(db);
+  const cellAgentPods = makeCellAgentPods(db);
   const a11yChecks = makeA11yChecks(db);
   const byEye = makeByEye(db);
   const boardFlags = makeBoardFlags(db);
@@ -279,6 +281,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...sweepReads,
     ...findingStamps,
     ...serverReadings,
+    ...cellAgentPods,
     ...a11yChecks,
     ...byEye,
     ...boardFlags,

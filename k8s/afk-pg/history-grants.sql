@@ -70,6 +70,7 @@ DECLARE
     'by_eye_checks',
     'by_eye_sweeps',
     'call_tells',
+    'cell_agent_pods',
     'cell_releases',
     'cell_shares',
     'cell_wildcard_domains',

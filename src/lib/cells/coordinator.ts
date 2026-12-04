@@ -16,7 +16,7 @@ import { clusterLine, keptRoom } from "./cluster";
 import { cellFenceShort, cellPoolsOf, cellGateway, gatewayCells, noteCellCluster, recordCellOomKills, recordResized, reportSessions, resizeOrders, judgeSandboxes, sessionsRunningIn, cellQueue, waitingSessionsIn, warmOrders } from "./sessions";
 import { ensureCellDiskSource } from "./registry-disk";
 import { ensureGatewayMemorySource, forgetGatewayMemory, gatewayMemoryReported } from "./gateway-memory";
-import { agentPodReported, ensureAgentRestartsSource, forgetAgentPods } from "./agent-restarts";
+import { agentPodReported, ensureAgentRestartsSource, forgetAgentPods, keepAgentPod } from "./agent-restarts";
 import { forgetWebhookPaths, webhookPathHeard } from "./webhook-path";
 import { ensureBuildFailuresSource } from "./build-failures";
 import { stillJoined } from "../dial-out/identity";
@@ -233,6 +233,8 @@ export async function hello(cellId: string, report: Omit<CellHello, "tasks">, he
   // Its agent's own pod (AFK-5351), whose restarts an alert source of its own watches from the first one read.
   if (report.agentPod) {
     agentPodReported(cellId, report.agentPod);
+    // Kept in the store where it changed (AFK-12928); a failed write never holds the hello up.
+    await keepAgentPod(cellId, report.agentPod, began).catch((e) => log.warn("cells", `${cellId}: its agent's pod record wasn't kept: ${(e as Error).message}`));
     if (report.agentPod.restarts !== null) void ensureAgentRestartsSource().catch((e) => log.warn("cells", `the cells' agent restarts alert source: ${(e as Error).message}`));
   }
   // Its webhook path (AFK-10973), which an alert source of its own watches from the first verdict read.

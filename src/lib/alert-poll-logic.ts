@@ -73,6 +73,18 @@ export function toldOfRecoveredBad(row: AlertGroupStateRow): string | null {
 }
 
 /**
+ * Whether the session told of an episode's bad worked all of it (AFK-11509):
+ * no end's last write came within `writeMs` before the session started or
+ * after, since an end falls up to one write after the last row it wrote.
+ * `endsLastAt` are the last writes of the ends found since `startedAt` less
+ * `writeMs`, so an end after the start is always among them.
+ */
+export function episodeWorked(startedAt: string, endsLastAt: string[], writeMs: number): boolean {
+  const start = Date.parse(startedAt);
+  return endsLastAt.every((at) => Date.parse(at) + writeMs <= start);
+}
+
+/**
  * What a wake marks a group as having been sent. A lost wake for `bad` is
  * sent again as `bad` however the group reads now, so the ops manager hears
  * that it went bad (state ok beside `lastWokenState` bad), and the next tick

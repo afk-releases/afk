@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALERT_PERSISTENCE_MS, isPersistentBad, needsWake, recoveryHearer, wakeLost, wakeState } from "./alert-poll-logic";
+import { ALERT_PERSISTENCE_MS, episodeWorked, isPersistentBad, needsWake, recoveryHearer, wakeLost, wakeState } from "./alert-poll-logic";
 import type { AlertGroupStateRow } from "./store/alert-poll";
 
 const NOW = new Date("2026-09-22T12:00:00.000Z");
@@ -122,5 +122,20 @@ describe("recoveryHearer (AFK-8902)", () => {
     expect(recoveryHearer(row({ state: "bad", consecutiveBadReads: 2, lastWokenState: "ok", toldSessionId: "live" }), false, ended)).toBeNull();
     expect(recoveryHearer(row({ state: "ok", lastWokenState: "ok", toldSessionId: "live" }), false, ended)).toBeNull();
     expect(recoveryHearer(row({ state: "ok", lastWokenState: "bad" }), false, ended)).toBeNull();
+  });
+});
+
+describe("episodeWorked (AFK-11509)", () => {
+  const start = "2026-11-28T08:41:21.000Z";
+
+  it("is true where every end's last write came a write or more before the start, or there were none", () => {
+    expect(episodeWorked(start, ["2026-11-28T08:35:36.427Z", "2026-11-28T08:36:55.452Z"], 60_000)).toBe(true);
+    expect(episodeWorked(start, ["2026-11-28T08:40:21.000Z"], 60_000)).toBe(true);
+    expect(episodeWorked(start, [], 60_000)).toBe(true);
+  });
+
+  it("is false where an end's last write came within a write of the start, or after it", () => {
+    expect(episodeWorked(start, ["2026-11-28T08:36:55.452Z", "2026-11-28T08:40:21.001Z"], 60_000)).toBe(false);
+    expect(episodeWorked(start, ["2026-11-28T08:45:00.000Z"], 60_000)).toBe(false);
   });
 });

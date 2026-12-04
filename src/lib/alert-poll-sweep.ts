@@ -3,6 +3,7 @@ import { listAlertGroupStates, listAlertSources, markAlertGroupWoken, recordAler
 import { credentialsForProductJob } from "./store/bound/credentials";
 import { getProduct, listProducts } from "./store/bound/products";
 import { getSession } from "./store/bound/sessions";
+import { uncleanServerEnds } from "./store/bound/server-readings";
 import { collectGrafanaAlerts, readGrafanaCredentials } from "./alert-collectors/grafana";
 import { collectHealthchecksState, readHealthchecksCredentials } from "./alert-collectors/healthchecks";
 import { collectUptimeRobotState, readUptimeRobotCredentials } from "./alert-collectors/uptimerobot";
@@ -14,7 +15,8 @@ import { tellOpsManager as tellOps, type OpsSaid, type OpsTold } from "./ops-tel
 import { type Product } from "./domain/products";
 import { isLiveStatus } from "./domain/sessions";
 import { alertWords } from "./wakes";
-import { needsWake, recoveryHearer, toldOfRecoveredBad, wakeLost, wakeState } from "./alert-poll-logic";
+import { episodeWorked, needsWake, recoveryHearer, toldOfRecoveredBad, wakeLost, wakeState } from "./alert-poll-logic";
+import { UNCLEAN_GROUP_KEY, WRITE_MS } from "./server-readings";
 import type { ClockSpec } from "./clock";
 import { buildkitDiskReadings, cellDiskReadings, hubZotDiskReadings } from "./cells/registry-disk";
 import { hubBuildFailureReadings } from "./cells/hub-build-failures";
@@ -272,6 +274,10 @@ export interface AlertPollWorld {
   markAlertGroupWoken: (id: number, state: AlertGroupStateRow["state"], at: string, sessionId: string | null) => void | Promise<void>;
   /** Whether a session a wake started is no longer live: ended, errored, or gone from the store (AFK-4468). Absent, none ever ends. */
   sessionEnded?: (sessionId: string) => Promise<boolean>;
+  /** When a session started; null where the store no longer holds it (AFK-11509). Absent, no start is read. */
+  sessionStarted?: (sessionId: string) => Promise<string | null>;
+  /** The last write of each unclean end of the hub's server found at or after `sinceIso` (AFK-11509). Absent, none is read. */
+  uncleanEndsSince?: (sinceIso: string) => Promise<string[]>;
   /** Null means "no credential configured for this source" — skip it, silently, this tick. Throws mean the source itself is unreachable. */
   collect: (source: AlertSourceRow) => Promise<AlertReading[] | null>;
   /**
@@ -319,6 +325,8 @@ const managerWorld: AlertPollWorld = {
     const session = await getSession(sessionId);
     return !session || !isLiveStatus(session.status);
   },
+  sessionStarted: async (sessionId) => (await getSession(sessionId))?.createdAt ?? null,
+  uncleanEndsSince: async (sinceIso) => (await uncleanServerEnds(sinceIso)).flatMap((r) => (r.unclean ? [r.unclean.lastAt] : [])),
   collect: async (source) => await collectFromCredentials(source),
   tell: tellOpsManager,
   openBaoOut: () => openBaoOut(),
@@ -394,9 +402,13 @@ async function pollSource(
 
 /**
  * One tick: poll every enabled source on every product with the ops manager
- * on, then tell the ops manager once per product of every group that needs
- * it — one word per product per tick, however many of its groups changed,
- * since it reads the whole of its current state (`read_alerts`). Since
+ * on, then tell the ops manager of every group that needs it, however many
+ * of its groups changed, since it reads the whole of its current state
+ * (`read_alerts`): one word for each live session told of a bad that has
+ * recovered, and one for the rest (AFK-8902). A recovery of the hub's
+ * unclean end whose bad's session has ended, having started after the
+ * episode's last unclean end, goes untold and is marked heard, since that
+ * session worked all of it (`workedRecoveries`, AFK-11509). Since
  * AFK-4671 the word goes through the one door (`tellProduct`): a live
  * session of the role is told, the first the door finds where several are,
  * and hears at its next tool round; a finishing one hears at its turn end;
@@ -441,10 +453,23 @@ export async function sweepAlertPoll(
       }
     }
 
-    // One word for each session told of a bad that has recovered, and one for the rest (AFK-8902).
-    const hearers = new Set((await dueGroups(product.id, world, now)).map((d) => d.hearer));
-    for (const hearer of hearers) await tellProduct(product, world, log, { now, hearer });
+    await tellDue(product, world, log, now);
   }
+}
+
+/**
+ * Tell the product's due groups: one word for each session told of a bad
+ * that has recovered, and one for the rest (AFK-8902). A recovery an ended
+ * session already worked is marked heard first, with no word (AFK-11509),
+ * so a run held for a turn end re-reads it as told.
+ */
+async function tellDue(product: Product, world: AlertPollWorld, log: (msg: string) => void, now: Date): Promise<void> {
+  const due = await dueGroups(product.id, world, now);
+  const worked = await workedRecoveries(due, world);
+  for (const d of worked) await world.markAlertGroupWoken(d.row.id, "ok", now.toISOString(), null);
+  if (worked.length > 0) log(`alert poll: ${product.name}'s unclean-end recovery goes untold, since the ended session told of its bad started after its last unclean end`);
+  const hearers = new Set(due.filter((d) => !worked.includes(d)).map((d) => d.hearer));
+  for (const hearer of hearers) await tellProduct(product, world, log, { now, hearer });
 }
 
 /** A group the poll owes the ops manager, and the state it tells: needing a wake, or sent again after a lost one. */
@@ -473,6 +498,39 @@ async function dueGroups(productId: string, world: AlertPollWorld, now: Date): P
   // The session told of each recovered bad, read only where that recovery is due.
   await readEnded(world, due.map(({ row }) => toldOfRecoveredBad(row)), ended);
   return due.map(({ row, lost }) => ({ row, lost, state: wakeState(row, now, lost), hearer: recoveryHearer(row, lost, (id) => ended.has(id)) }));
+}
+
+/**
+ * The due recoveries of the hub's unclean end the session told of the bad
+ * already worked (AFK-11509): not sent again after a lost wake, told to a
+ * session that has since ended (no `hearer` where `recoveryHearer` found one
+ * told), and that session started after the episode's last unclean end
+ * (`episodeWorked`). A start the store no longer holds is never worked.
+ */
+async function workedRecoveries(due: DueGroup[], world: AlertPollWorld): Promise<DueGroup[]> {
+  const worked: DueGroup[] = [];
+  for (const d of due) if (await workedBy(d, world)) worked.push(d);
+  return worked;
+}
+
+/** Whether the ended session told of this recovery's bad started after every unclean end since (`episodeWorked`). */
+async function workedBy(d: DueGroup, world: AlertPollWorld): Promise<boolean> {
+  const told = endedTeller(d);
+  if (!told) return false;
+  const started = await world.sessionStarted?.(told);
+  if (!started) return false;
+  if (!world.uncleanEndsSince) return false;
+  const since = new Date(Date.parse(started) - WRITE_MS).toISOString();
+  return episodeWorked(started, await world.uncleanEndsSince(since), WRITE_MS);
+}
+
+/** The session told of a due recovery of the hub's unclean end, where its wake was not lost and the session has ended; null otherwise. */
+function endedTeller(d: DueGroup): string | null {
+  if (d.row.groupKey !== UNCLEAN_GROUP_KEY) return null;
+  if (d.lost) return null;
+  // A recovery whose bad's session is still live has that session as its hearer.
+  if (d.hearer !== null) return null;
+  return toldOfRecoveredBad(d.row);
 }
 
 /** Adds to `ended` each of `ids` not read yet whose session has ended. */

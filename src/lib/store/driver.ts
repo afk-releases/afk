@@ -37,7 +37,9 @@ export type { Driver } from "./driver-types";
  * Marks this process as having loaded the store (AFK-2344), which is how
  * `test-setup.ts` knows a test file reaches it: only then does it warm PGlite
  * and drop each test's stores. Set at evaluation, so a file that imports the
- * store only inside a test is marked from that test on.
+ * store only inside a test is marked from that test on. `open.ts` sets it
+ * too, since a binding loads this module only at its connection's first
+ * open (AFK-12241).
  */
 (globalThis as { __afkStoreLoaded?: boolean }).__afkStoreLoaded = true;
 

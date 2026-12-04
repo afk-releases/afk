@@ -324,6 +324,7 @@
   "src/lib/store/driver.ts shared": "the PGlite instance is started only by the driver of the one connection kept on globalThis (bound/connection.ts), or by the suite; other bundles reuse that connection and never call pgliteDriver",
   "src/lib/store/driver.ts stores": "a counter naming in-memory PGlite schemas, reached only by the bundle that opens the one globalThis connection, and by the suite; other bundles reuse that connection",
   "src/lib/store/driver.ts unCheckpointed": "counts stores dropped between checkpoints, written only by dropPgliteStoresAfter, which only test-setup.ts calls",
+  "src/lib/store/open.ts __afkStoreLoaded": "a mark every copy sets to true as it loads and nothing clears, read only by test-setup.ts to warm PGlite; a second copy writes the same value",
   "src/lib/store/prepared-state.ts __afkConnection": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/store/reads.ts __afkReads": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/stored-rewrite.ts __afkStoredRewrite": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",

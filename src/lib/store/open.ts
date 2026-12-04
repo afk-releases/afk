@@ -1,14 +1,17 @@
 import { openPgDb, type PgDb } from "./connection";
-import { pgliteDriver, postgresDriver } from "./driver";
 import type { Driver } from "./driver-types";
-import { runPgMigrations } from "./migrations";
 import { scanGuard } from "./scan-guard";
 import { ClosedRates } from "../spend-pricing";
 import { log } from "../log";
 
 // Opening the store's connection, apart from the surface built over it
 // (`storeOver` in index.ts), so the platform's bindings (`bound/`) open it
-// without loading every store area (AFK-5228).
+// without loading every store area (AFK-5228). The drivers and the
+// migrations load at the connection's first open, not with this module, so
+// a file that imports a binding and sends it nothing loads neither
+// (AFK-12241); this module marks the process as having loaded the store, as
+// `driver.ts` does, so the suite still warms PGlite for that file.
+(globalThis as { __afkStoreLoaded?: boolean }).__afkStoreLoaded = true;
 
 /**
  * Injection slots for the store's few reaches outside the database. Three: a
@@ -99,9 +102,14 @@ export function openConnection(where: string, deps: StoreDeps = {}): Connection 
   const { driver } = deps;
   const kept = where.startsWith("pglite:") ? where.slice("pglite:".length) || undefined : undefined;
   const db = openPgDb(
-    () => (driver ? Promise.resolve(driver) : where.startsWith("pglite:") ? pgliteDriver(kept, { pooled: true, keep: deps.keep }) : postgresDriver(where)),
+    () =>
+      driver
+        ? Promise.resolve(driver)
+        : import("./driver").then(({ pgliteDriver, postgresDriver }) =>
+            where.startsWith("pglite:") ? pgliteDriver(kept, { pooled: true, keep: deps.keep }) : postgresDriver(where),
+          ),
     {
-      migrate: runPgMigrations,
+      migrate: (d) => import("./migrations").then((m) => m.runPgMigrations(d)),
       // Off in production: the suite and a dev server are where a scanning
       // statement is caught, and the deployed server pays nothing.
       guard: process.env.NODE_ENV !== "production" ? scanGuard : undefined,

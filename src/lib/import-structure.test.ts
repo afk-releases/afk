@@ -187,6 +187,16 @@ describe("afk's import structure (AFK-5213)", () => {
     expect(tools).toEqual([]);
   });
 
+  it("keeps the migrations and the drivers out of what a store binding loads (AFK-12241)", () => {
+    // At load: about 8,000 modules over 500 test files that import a binding and may send it nothing.
+    // The connection loads both at its first open.
+    const load = edgesOf(graph, "load");
+    const seen = new Set(["src/lib/store/bound/connection.ts"]);
+    for (const m of seen) for (const t of load.get(m) ?? []) seen.add(t);
+    expect(seen.has("src/lib/store/open.ts")).toBe(true);
+    expect([...seen].filter((m) => m === "src/lib/store/migrations.ts" || m === "src/lib/store/driver.ts")).toEqual([]);
+  });
+
   it("prints the groups' sizes and propagation cost, holding none of them", () => {
     const f = structureFigures(graph);
     const split = (files: string[]) =>

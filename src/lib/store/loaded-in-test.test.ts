@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * A file that reaches the store only inside a test (AFK-2344). `test-setup.ts`
- * warms PGlite only where `driver.ts` has loaded, so here nothing is warmed
+ * warms PGlite only where `driver.ts` or `open.ts` has loaded, so here nothing is warmed
  * and the first test pays PGlite's cold start itself. Nothing in this file
  * may import the store at its top, or it proves nothing.
  */

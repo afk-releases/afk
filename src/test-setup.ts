@@ -58,10 +58,12 @@ if (recordDir || inApp) {
 }
 
 /**
- * Whether this file has loaded the store, which `driver.ts` marks when it is
- * evaluated (AFK-2344). Of the suite's files, about half never reach the
- * store, and there starting PGlite cost more than their tests did. Each file
- * runs in a process of its own, so the mark never carries to the next.
+ * Whether this file has loaded the store, which `driver.ts` and `open.ts`
+ * mark when they are evaluated (AFK-2344, AFK-12241): a binding loads
+ * `open.ts`, and the driver only at its first statement. Of the suite's
+ * files, about half never reach the store, and there starting PGlite cost
+ * more than their tests did. Each file runs in a process of its own, so the
+ * mark never carries to the next.
  */
 const storeLoaded = () => (globalThis as { __afkStoreLoaded?: boolean }).__afkStoreLoaded === true;
 

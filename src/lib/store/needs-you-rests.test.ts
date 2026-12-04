@@ -15,7 +15,7 @@ describe("needs_you_rests (AFK-13014)", () => {
         .all(session.id)) as { seq: number | string; at: string }[];
     const createdAt = async (seq: number) =>
       ((await conn.db.prepare("SELECT created_at FROM session_events WHERE seq = ?").get(seq)) as { created_at: string }).created_at;
-    return { conn, store, session, rests, createdAt };
+    return { conn, store, product, session, rests, createdAt };
   }
 
   it("writes a row beside each needs_you rest, at the event's own time, and none for any other rest or event", async () => {
@@ -44,5 +44,19 @@ describe("needs_you_rests (AFK-13014)", () => {
     await backfillNeedsYouRests(await b.conn.db.driver);
     await backfillNeedsYouRests(await b.conn.db.driver);
     expect((await b.rests()).map((r) => [Number(r.seq), r.at])).toEqual([[recent.seq, await b.createdAt(recent.seq)]]);
+  });
+
+  it("reads two needs_you rests of one millisecond back newest-written first, in the pick and in the answer", async () => {
+    const b = await board();
+    const first = await b.store.appendSessionEvent(b.session.id, "rest", { state: "needs_you", line: "First" });
+    const second = await b.store.appendSessionEvent(b.session.id, "rest", { state: "needs_you", line: "Second" });
+    const at = new Date(Date.now() - 60_000).toISOString();
+    for (const seq of [first.seq, second.seq]) {
+      await b.conn.db.prepare("UPDATE session_events SET created_at = ? WHERE seq = ?").run(at, seq);
+      await b.conn.db.prepare("UPDATE needs_you_rests SET at = ? WHERE seq = ?").run(at, seq);
+    }
+    const since = new Date(Date.now() - 3_600_000).toISOString();
+    expect((await b.store.opsManagerNeedsYou(b.product.id, since)).map((r) => r.line)).toEqual(["Second", "First"]);
+    expect((await b.store.opsManagerNeedsYou(b.product.id, since, 1)).map((r) => r.line)).toEqual(["Second"]);
   });
 });

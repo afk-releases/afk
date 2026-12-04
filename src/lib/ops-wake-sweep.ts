@@ -27,6 +27,7 @@ import {
   stalledCandidateTask,
   heldPromotionTask,
   restageStoppedTask,
+  stagingFreedTask,
   type PlatformText,
 } from "./wakes";
 import { platformTargetsWorld, targetsBreachesDue, targetsBreachesRead } from "./delivery/targets-gate";
@@ -34,6 +35,7 @@ import { expirySubject, platformOpsWorld, readExpiries, UNMANAGED_EXPIRY_SCHEDUL
 import type { OpsPolicyReading } from "./ops-wakes-types";
 import type { RollbackAct } from "./delivery/rollback";
 import { promoteSince, promotionSubject, stalledSubject, type Promotion, type StaleStagingFence } from "./delivery/candidates";
+import { FREES_BACK, freedSubject, type StepFrees } from "./delivery/staging-frees";
 import { AFK_PROMOTION_JOB, afkLines, FAILED_TRY, promoteTry, PROMOTE_TRIES } from "./afk-jobs";
 import type { ConfirmUnderWay, DueProposal, HeldCall, LiveAsking } from "./proposed-deliveries";
 import { incidentSubject, type PastHold, type ReleaseHold, type ReleaseHoldLift } from "./release-hold-words";
@@ -59,7 +61,8 @@ import { log } from "./log";
  * landing changed, once per landing, then a staging step free for a new
  * candidate, its proposals at main's tip (AFK-5516), then a step after
  * staging whose gates are met, once per candidate and step and again after a
- * held call on its evaluation, then on a hub a
+ * held call on its evaluation, then a staging candidate freed on a soak
+ * reading, once per candidate and line (AFK-12803), then on a hub a
  * built release a waiting todo needs, once per build, or, where its chain
  * has a staging step, the newest built release once staging is free; then
  * on a hub a prepared release whose staging hasn't run its afk-deploy
@@ -120,6 +123,8 @@ export interface OpsWakeSweepWorld extends OpsWorld {
   restageDue: (product: Product) => Promise<StaleStagingFence[]>;
   /** afk's own failed tries at a step at a version, newest first, at most `PROMOTE_TRIES`: what `afkStopped` counts, named in the wake for a restage afk stopped trying (AFK-11802). */
   afkFailedTries: (product: Product, target: string, at: { version: string }) => Promise<Delivery[]>;
+  /** Each staging step's candidates freed on a soak reading since the step after it last took a version (`stagingFrees`, AFK-12803). */
+  stagingFrees: (product: Product, now: Date) => Promise<StepFrees[]>;
   /** The steps after a staging step a candidate climbs to next: `promotions` (AFK-5516). */
   promotions: (product: Product, now: Date) => Promise<{ due: Promotion[]; stalled: Promotion[] }>;
   /**
@@ -289,6 +294,10 @@ const managerWorld: OpsWakeSweepWorld = {
     );
     return { ...climbs, stalled };
   },
+  stagingFrees: async (product, now) => {
+    const { stagingFrees, storeStagingFreesWorld } = await import("./delivery/staging-frees");
+    return await stagingFrees(product, now, await storeStagingFreesWorld());
+  },
   confirmHeld: async (product, deliveryId) => {
     const { confirmHeld } = await import("./proposed-deliveries");
     return await confirmHeld(product, deliveryId, await confirmUnderWay(), { midTurn: await evaluatorMidTurn(), asking: await liveAsking() });
@@ -449,22 +458,11 @@ async function dueWakeFor(
   }
   // A step after staging whose gates are all met, once per candidate and step (AFK-5516).
   const climbs = await world.promotions(product, now);
-  const promote: Promotion[] = [];
-  for (const p of climbs.due) {
-    // A step the ops manager already evaluated, as its prepare of a hub's release does, stays its own to confirm; afk's prepare (AFK-9441) is afk's evaluation.
-    if (byAfk.has(p.target) && !p.evaluated && !(await world.afkStopped(product, p.target, { version: p.version }))) continue;
-    // An evaluation being confirmed, or with the user, is never named again meanwhile (AFK-4844).
-    if (p.evaluated && (await world.confirmHeld(product, p.evaluated))) continue;
-    // Nor, unevaluated, while the session whose delivery of the step before made it due is mid-turn within its grace (AFK-9220).
-    if (!p.evaluated && (await world.delivererHeld(p))) continue;
-    // Once more for each confirming call on it that came back held (AFK-8400), and after each hold on it ends (AFK-7776).
-    const since = promoteSince(p, p.evaluated ? ((await world.heldCallOf(product, p.evaluated))?.at ?? null) : null);
-    if (!(await world.opsWokenFor(product.id, "promote", promotionSubject(p), since))) promote.push(p);
-  }
-  if (promote.length > 0) {
-    const held = await heldCalls(product, world, promote.flatMap((p) => (p.evaluated ? [p.evaluated] : [])));
-    return { kind: "promote", label: "Promote", task: heldCallsTask(promoteTask({ productName: product.name, promotions: promote }), held), subjects: promote.map(promotionSubject) };
-  }
+  const promote = await promoteWake(product, world, byAfk, climbs.due);
+  if (promote) return promote;
+  // A candidate staging freed on a soak reading, once per candidate and line (AFK-12803): afk stages a newer build by itself, so nothing else tells of it.
+  const freed = await freedWake(product, world, now);
+  if (freed) return freed;
   // Where afk prepares and stages the hub's releases itself (AFK-9441), these two wakes come only once afk's own try fails.
   const afkPrepares = await world.afkPrepares(product, byAfk);
   const read = await world.prepareDue(product);
@@ -515,6 +513,38 @@ async function stalledWake(product: Product, world: OpsWakeSweepWorld, line: { n
   const stalled: Promotion[] = [];
   for (const p of line.stalled) if (!(await world.opsWokenFor(product.id, "stalled", stalledSubject(p)))) stalled.push(p);
   return stalled.length > 0 ? { kind: "stalled", label: "Candidate held", task: stalledCandidateTask({ productName: product.name, stalled }), subjects: stalled.map(stalledSubject) } : null;
+}
+
+/** The Promote wake for each step after staging whose gates are all met (AFK-5516), once per candidate and step, or null. */
+async function promoteWake(product: Product, world: OpsWakeSweepWorld, byAfk: ReadonlyMap<string, unknown>, due: Promotion[]): Promise<DueWake | null> {
+  const promote: Promotion[] = [];
+  for (const p of due) {
+    // A step the ops manager already evaluated, as its prepare of a hub's release does, stays its own to confirm; afk's prepare (AFK-9441) is afk's evaluation.
+    if (byAfk.has(p.target) && !p.evaluated && !(await world.afkStopped(product, p.target, { version: p.version }))) continue;
+    // An evaluation being confirmed, or with the user, is never named again meanwhile (AFK-4844).
+    if (p.evaluated && (await world.confirmHeld(product, p.evaluated))) continue;
+    // Nor, unevaluated, while the session whose delivery of the step before made it due is mid-turn within its grace (AFK-9220).
+    if (!p.evaluated && (await world.delivererHeld(p))) continue;
+    // Once more for each confirming call on it that came back held (AFK-8400), and after each hold on it ends (AFK-7776).
+    const since = promoteSince(p, p.evaluated ? ((await world.heldCallOf(product, p.evaluated))?.at ?? null) : null);
+    if (!(await world.opsWokenFor(product.id, "promote", promotionSubject(p), since))) promote.push(p);
+  }
+  if (promote.length === 0) return null;
+  const held = await heldCalls(product, world, promote.flatMap((p) => (p.evaluated ? [p.evaluated] : [])));
+  return { kind: "promote", label: "Promote", task: heldCallsTask(promoteTask({ productName: product.name, promotions: promote }), held), subjects: promote.map(promotionSubject) };
+}
+
+/**
+ * The wake for each candidate staging freed on a soak reading not yet told
+ * (AFK-12803), with the run of frees on its line since the step after staging
+ * last took a version. Under kind `stalled`, by `freedSubject`, so a candidate
+ * replaced within the day is told once per line, never as *Candidate held*.
+ */
+async function freedWake(product: Product, world: OpsWakeSweepWorld, now: Date): Promise<DueWake | null> {
+  const steps = (await world.stagingFrees(product, now)).map((s) => ({ ...s, fresh: s.frees.filter((f) => f.why !== null), cap: s.capped ? FREES_BACK : null }));
+  const fresh = steps.flatMap((s) => s.fresh);
+  if (fresh.length === 0) return null;
+  return { kind: "stalled", label: "Staging freed", task: stagingFreedTask({ productName: product.name, steps: steps.filter((s) => s.fresh.length > 0) }), subjects: fresh.map(freedSubject) };
 }
 
 /** A restage afk stopped trying's subject on `ops_wakes`, under kind `stalled` (AFK-11802): once per fence and main's tip, apart from a stalled candidate's `<target>@<version>`. */

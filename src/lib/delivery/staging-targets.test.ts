@@ -142,7 +142,11 @@ describe("a crossed soak soaked again once before it frees staging (AFK-12235)",
     const readings = [...hours(Date.parse("2026-11-29T15:00:00.000Z")), reading(BLIP + 2 * H, 57, 9)];
     const crossedAgain = once({ resoaks: [RESOAK], readings });
     const why = "stg-hub's soak of 18f91fc crossed the register's targets again after afk soaked it again: 1 route over Q1 1 s, Q2 2 s and Q5 0.1%";
-    expect(await soakFree({ product, step, candidate, at: new Date(BLIP + 3 * H) }, crossedAgain)).toEqual({ free: why, soak: { state: "crossed-again", from: RESOAK.startedAt } });
+    expect(await soakFree({ product, step, candidate, at: new Date(BLIP + 3 * H) }, crossedAgain)).toEqual({
+      free: why,
+      soak: { state: "crossed-again", from: RESOAK.startedAt },
+      line: { key: "soak:targets", detail: [`GET ${URL}: 9 of 171 requests failed with a 5xx or no answer (5.3%), over Q5's 0.1%, the newest in the hour from 2026-11-29 14:00 UTC`] },
+    });
     expect(await soakTargetsCrossed({ product, step, candidate, at: new Date(BLIP + 2 * H + 30 * 60_000) }, crossedAgain)).toBeNull();
     expect(await soakTargetsCrossed({ product, step, candidate, at: new Date(BLIP + 3 * H) }, once({ resoaks: [RESOAK], readings, overrides: [{ gate: "soak:targets" }] }))).toBeNull();
   });
@@ -200,7 +204,7 @@ describe("a staging candidate's soak reading that can no longer be met (AFK-1278
   const memoryWhy = "stg-hub's soak of 18f91fc can't meet its soak:memory line: memory: rising on stg-hub, 636 MiB to 804 MiB over 6 runs in the 2h from its warm run, more than 25% over the warm run's";
 
   it("frees staging once memory reads rising and its window has ended, unless an override of soak:memory stands on the next step", async () => {
-    expect(await read(series(RISING))).toEqual({ free: memoryWhy, soak: null });
+    expect(await read(series(RISING))).toEqual({ free: memoryWhy, soak: null, line: { key: "soak:memory", detail: [] } });
     expect((await read(series(RISING), { overrides: [{ gate: "soak:memory" }] })).free).toBeNull();
     expect((await read(series(RISING), { overrides: [{ gate: "soak:proof" }] })).free).toBe(memoryWhy);
   });
@@ -230,10 +234,19 @@ describe("a staging candidate's soak reading that can no longer be met (AFK-1278
     const inside = new Date(DELIVERED + 100 * M);
     const crashed = series(STEADY).map((e, i) => (i === 2 ? { ...e, crashes: 1 } : e));
     expect((await read(crashed, {}, inside)).free).toBe("stg-hub's soak of 18f91fc can't meet its soak:crashes line: crashes: 1 on stg-hub");
+    // The line that freed it, and what each run reported, for the ops manager's *Staging freed* wake (AFK-12803).
+    expect((await read(crashed, {}, inside)).line).toEqual({ key: "soak:crashes", detail: ["after round 3: 1"] });
     expect((await read(crashed, { overrides: [{ gate: "soak:crashes" }] }, inside)).free).toBeNull();
     const stalled = series(STEADY).map((e, i) => (i === 4 ? { ...e, stalls: 3 } : e));
     expect((await read(stalled, {}, inside)).free).toBe("stg-hub's soak of 18f91fc can't meet its soak:stalls line: stalls: 3 on stg-hub");
+    expect((await read(stalled, {}, inside)).line).toEqual({ key: "soak:stalls", detail: ["after round 5: 3"] });
     expect((await read(stalled, { overrides: [{ gate: "soak:stalls" }] }, inside)).free).toBeNull();
+  });
+
+  it("names the line that freed staging, its proof's included, which files its own fix todo (AFK-12803)", async () => {
+    const proved = series(STEADY).map((e, i) => (i === 6 ? { ...e, proof: { state: "failed" as const, todo: "AFK-1", cause: null } } : e));
+    expect(await read(proved)).toEqual({ free: "stg-hub's release proof of 18f91fc failed (AFK-1)", soak: null, line: { key: "soak:proof", detail: [] } });
+    expect((await read(series(STEADY))).line).toBeUndefined();
   });
 
   it("reads each line once its window has ended exactly as the soak's own lines do", async () => {

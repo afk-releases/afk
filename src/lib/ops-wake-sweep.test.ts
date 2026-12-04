@@ -31,6 +31,9 @@ import type { HeldCall } from "./proposed-deliveries";
 import { incidentSubject, type PastHold, type ReleaseHold, type ReleaseHoldLift } from "./release-hold-words";
 import type { InstallFailure } from "./release-train";
 import { ROLE_COPY } from "./role-copy";
+import { stagingFrees } from "./delivery/staging-frees";
+import type { SoakFreeRead } from "./delivery/staging-targets";
+import type { StagingStep } from "./delivery/staging";
 
 const DAY = 86_400_000;
 
@@ -115,6 +118,10 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
   const afkFailed = new Set<string>();
   /** Staging fences whose candidate rendered a chart their hub no longer names, scripted: `candidates.test.ts` proves what `staleStagingFences` finds (AFK-11285). */
   const restage: StaleStagingFence[] = [];
+  /** What each stg-hub candidate's soak reads through `soakFree`, by version, scripted: `staging-targets.test.ts` proves what it reads (AFK-12803). */
+  const soaked = new Map<string, SoakFreeRead>();
+  /** Each `soakFree` read the frees made: the candidate's version and the instant it was read at. */
+  const soakReads: { version: string; at: string }[] = [];
   const world: OpsWakeSweepWorld = {
     opsPolicyFor: store.opsPolicyFor,
     getDoc: store.getDoc,
@@ -149,6 +156,19 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
       (await store.listDeliveryProposals(p.id)).filter((x) => !x.wokenAt && !busy.has(x.target)).map((x) => (staging.has(x.target) ? { ...x, staging: true as const, ...(release.has(x.target) ? { release: true as const } : {}) } : x)),
     mainTip: async (_p, target) => (staging.has(target) ? "f00dfeed0123456789" : null),
     promotions: async () => climbs,
+    // `stagingFrees` over the store's deliveries on stg-hub, before hub, with each candidate's soak scripted.
+    stagingFrees: async (p, now) =>
+      await stagingFrees(p, now, {
+        steps: async () => [FREE_STEP],
+        deliveries: async (productId, target, limit) => await store.listDeliveries(productId, { target, state: ["running", "delivered"], limit }),
+        lastTaken: async (productId, target) => (await store.listDeliveries(productId, { target, state: "delivered", limit: 1 }))[0] ?? null,
+        taken: async (prod, step, version) => (await store.listDeliveries(prod.id, { target: step.next!, state: "delivered", version, limit: 1 })).length > 0,
+        soakFree: async (q) => {
+          soakReads.push({ version: q.candidate.version, at: q.at.toISOString() });
+          return soaked.get(q.candidate.version) ?? { free: null, soak: null };
+        },
+        told: async (productId, subject) => await store.opsWokenFor(productId, "stalled", subject),
+      }),
     afkStopped: async (_p, target) => afkStopped.has(target),
     restageDue: async () => restage,
     // afk's own failed tries as the store keeps them, as the platform reads them.
@@ -219,8 +239,11 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
     health[STG] = build;
     await store.noteStgCommit(product.id, build, new Date().toISOString());
   };
-  return { store, product: (await store.getProduct(product.id))!, world, wakes, heard, door, turnEnds, health, onStg, breached, ready, busy, preparable, stageable, staging, climbs, confirming, delivering, preparing, heldCalls, releaseHold, release, installFailed, afkStopped, afkFailed, restage };
+  return { store, product: (await store.getProduct(product.id))!, world, wakes, heard, door, turnEnds, health, onStg, breached, ready, busy, preparable, stageable, staging, climbs, confirming, delivering, preparing, heldCalls, releaseHold, release, installFailed, afkStopped, afkFailed, restage, soaked, soakReads };
 }
+
+/** The staging step the frees are read on (AFK-12803): stg-hub, before hub. */
+const FREE_STEP = { chain: { name: "hub", repo: "afk", spec: { artefact: "hub", steps: [{ target: "stg-hub", gates: [] }, { target: "hub", gates: [{ gate: "soak" }] }] } }, staging: { name: "stg-hub" }, next: "hub" } as unknown as StagingStep;
 
 const later = (ms: number) => new Date(Date.now() + ms);
 
@@ -1263,6 +1286,147 @@ describe("one wake per product per tick", () => {
 });
 
 /* AFK-4905: the sweep says its wakes through the one door, so a live session of the role is told rather than the wake refused until every session has ended. */
+/**
+ * A candidate staging freed on a soak reading (AFK-12803): since AFK-12789
+ * staging frees once memory reads rising past its window or any crash or
+ * stall is reported, as after a crossing of the register's targets past its
+ * re-soaks, and afk stages the newest build in its place by itself.
+ */
+describe("a staging candidate freed on a soak reading (AFK-12803)", () => {
+  const MIN = 60_000;
+  const v = (c: string) => c.repeat(40);
+  /** A delivery to `target` at `version`, delivered unless said otherwise, by afk's promotion unless said otherwise. */
+  async function staged(productId: string, target: string, version: string, o: { state?: "delivered" | "running" | "failed"; job?: string | null } = {}): Promise<Delivery> {
+    const d = await store.recordEvaluation({ productId, target, version, changes: [], changeText: "", pins: {}, sessionId: null, job: o.job === undefined ? AFK_PROMOTION_JOB : o.job });
+    return (await store.updateDelivery(d.id, { state: o.state ?? "delivered", ...(o.state === "running" ? {} : { finishedAt: new Date().toISOString() }) }))!;
+  }
+  /** Each line's free as `soakFree` renders it on stg-hub, with what its reading reported. */
+  const FREES: Record<string, SoakFreeRead> = {
+    "soak:memory": { free: "stg-hub's soak of aaaaaaa can't meet its soak:memory line: memory: rising on stg-hub, 636 MiB to 804 MiB over 6 runs in the 2h from its warm run, more than 25% over the warm run's", soak: null, line: { key: "soak:memory", detail: [] } },
+    "soak:crashes": { free: "stg-hub's soak of aaaaaaa can't meet its soak:crashes line: crashes: 7 on stg-hub", soak: null, line: { key: "soak:crashes", detail: ["after round 6: 1", "after round 7: 2", "after round 8: 2", "after round 9: 2"] } },
+    "soak:stalls": { free: "stg-hub's soak of aaaaaaa can't meet its soak:stalls line: stalls: 3 on stg-hub", soak: null, line: { key: "soak:stalls", detail: ["after round 4: 3"] } },
+    "soak:targets": { free: "stg-hub's soak of aaaaaaa crossed the register's targets again after afk soaked it again: 1 route over Q1 1 s, Q2 2 s and Q5 0.1%", soak: { state: "crossed-again", from: "2026-11-29T13:00:00.000Z" }, line: { key: "soak:targets", detail: ["GET /api/x: 9 of 1,254 requests failed"] } },
+  };
+
+  it("wakes once for a free on each of the four lines, naming the place, the version, the hold's why, what it reported and the build afk staged in its place", async () => {
+    for (const [line, read] of Object.entries(FREES)) {
+      const { world, wakes, store: s, product, soaked } = await scratch();
+      await staged(product.id, "stg-hub", v("a"));
+      await staged(product.id, "stg-hub", v("b"));
+      soaked.set(v("a"), read);
+      await sweepOpsWakes(later(0), world);
+      expect(wakes.map((w) => w.label)).toEqual(["Staging freed"]);
+      const said = [
+        `stg-hub freed ${v("a").slice(0, 12)} at `,
+        `: ${read.free}. In its place: ${v("b").slice(0, 12)}, delivered, staged by afk.`,
+        ...read.line!.detail.map((d) => `  - ${d}`),
+        `Frees on stg-hub's ${line} line while hub has never taken one, oldest first: ${v("a").slice(0, 12)} (`,
+        "the store keeps the candidate's load runs in its soak events table, by place and version, which query_history reads",
+        "in the staging place's own store, which the hub's server readings don't hold",
+        "or add a dated Seen again line where a todo already holds it",
+        "hub takes no release: staging frees each newer build in turn until the cause is fixed on main, or a Production approver overrides that line on hub",
+      ];
+      expect(said.filter((w) => !wakes[0].task.includes(w))).toEqual([]);
+      expect(await s.recentOpsWakes(product.id)).toMatchObject([{ kind: "stalled", subject: `freed:stg-hub@${v("a")}#${line}` }]);
+      // A second read of the same free draws none.
+      await sweepOpsWakes(later(MIN), world);
+      expect(wakes).toHaveLength(1);
+    }
+  });
+
+  it("reads a replaced candidate at the instant the build in its place started, and the one staging holds at the tick", async () => {
+    const { world, product, soakReads } = await scratch();
+    await staged(product.id, "stg-hub", v("a"));
+    const b = await staged(product.id, "stg-hub", v("b"), { state: "running" });
+    const at = later(MIN);
+    await sweepOpsWakes(at, world);
+    expect(soakReads).toEqual([{ version: v("a"), at: b.createdAt }]);
+    await store.updateDelivery(b.id, { state: "delivered", finishedAt: new Date().toISOString() });
+    soakReads.length = 0;
+    await sweepOpsWakes(at, world);
+    expect(soakReads).toEqual([
+      { version: v("b"), at: at.toISOString() },
+      { version: v("a"), at: b.createdAt },
+    ]);
+  });
+
+  it("wakes for none while staging still holds its candidate, and none for a failed release proof, whose proof files its own fix todo", async () => {
+    const { world, wakes, product, soaked } = await scratch();
+    await staged(product.id, "stg-hub", v("a"));
+    await sweepOpsWakes(later(0), world);
+    expect(wakes).toEqual([]);
+    soaked.set(v("a"), { free: "stg-hub's release proof of aaaaaaa failed (AFK-1)", soak: null, line: { key: "soak:proof", detail: [] } });
+    await sweepOpsWakes(later(MIN), world);
+    expect(wakes).toEqual([]);
+  });
+
+  it("tells at once where nothing is staged in the candidate's place yet, and not again once a build is", async () => {
+    const { world, wakes, product, soaked } = await scratch();
+    await staged(product.id, "stg-hub", v("a"));
+    soaked.set(v("a"), FREES["soak:crashes"]);
+    await sweepOpsWakes(later(0), world);
+    expect(wakes[0].task).toContain(`: ${FREES["soak:crashes"].free}. Nothing is staged in its place yet.`);
+    await staged(product.id, "stg-hub", v("b"));
+    await sweepOpsWakes(later(MIN), world);
+    expect(wakes).toHaveLength(1);
+  });
+
+  it("names both candidates freed on memory in a row in the second wake, the first by its stamp where its targets no longer read, and only since hub last took a version", async () => {
+    const { world, wakes, product, soaked, soakReads } = await scratch();
+    // hub took z, so z and what staging ran before it are outside the run.
+    await staged(product.id, "stg-hub", v("y"));
+    await staged(product.id, "stg-hub", v("z"));
+    const took = await staged(product.id, "hub", v("z"), { job: "ops_manager" });
+    soaked.set(v("y"), FREES["soak:memory"]);
+    await staged(product.id, "stg-hub", v("a"));
+    await staged(product.id, "stg-hub", v("b"));
+    soaked.set(v("a"), FREES["soak:memory"]);
+    await sweepOpsWakes(later(0), world);
+    expect(wakes.map((w) => w.label)).toEqual(["Staging freed"]);
+    expect(wakes[0].task).not.toContain(v("y").slice(0, 12));
+    // b frees on memory too, and a's free now reads null at a fresh read, as a probe failing now holds a targets verdict.
+    await staged(product.id, "stg-hub", v("c"));
+    soaked.set(v("b"), { ...FREES["soak:memory"], free: FREES["soak:memory"].free!.replace("aaaaaaa", "bbbbbbb") });
+    soaked.delete(v("a"));
+    soakReads.length = 0;
+    await sweepOpsWakes(later(MIN), world);
+    expect(wakes.map((w) => w.label)).toEqual(["Staging freed", "Staging freed"]);
+    expect([`stg-hub freed ${v("b").slice(0, 12)} at `, `stg-hub freed ${v("a").slice(0, 12)}`].map((w) => wakes[1].task.includes(w))).toEqual([true, false]);
+    expect(wakes[1].task).toMatch(new RegExp(`Frees on stg-hub's soak:memory line since hub last took a version, at ${(took.finishedAt ?? took.createdAt).slice(0, 16).replace("T", " ")} UTC, oldest first: ${v("a").slice(0, 12)} \\([^)]*\\), ${v("b").slice(0, 12)} \\(`));
+    // a is kept in the run by its stamp, never read again.
+    expect(soakReads.map((r) => r.version)).toEqual([v("c"), v("b")]);
+  });
+
+  it("names each version once where staging ran it more than once, and never a failed try as the build in its place", async () => {
+    const { world, wakes, product, soaked } = await scratch();
+    await staged(product.id, "stg-hub", v("a"));
+    await staged(product.id, "stg-hub", v("a"));
+    await staged(product.id, "stg-hub", v("d"), { state: "failed" });
+    await staged(product.id, "stg-hub", v("b"));
+    soaked.set(v("a"), FREES["soak:stalls"]);
+    await sweepOpsWakes(later(0), world);
+    expect(wakes[0].task).toContain(`In its place: ${v("b").slice(0, 12)}, delivered, staged by afk.`);
+    // a once, and d, the failed try, nowhere.
+    expect([wakes[0].task.split(`stg-hub freed ${v("a").slice(0, 12)}`).length, wakes[0].task.includes(v("d").slice(0, 12))]).toEqual([2, false]);
+  });
+
+  it("tells again after a restart takes the woken session before its first turn", async () => {
+    const { world, wakes, heard, store: s, product, soaked } = await scratch();
+    await staged(product.id, "stg-hub", v("a"));
+    await staged(product.id, "stg-hub", v("b"));
+    soaked.set(v("a"), FREES["soak:stalls"]);
+    await sweepOpsWakes(later(0), world);
+    expect(wakes.map((w) => w.label)).toEqual(["Staging freed"]);
+    const row = await s.createSession("product", product.id, "Ops manager", "ops_manager");
+    await s.appendSessionEvent(row.id, heard[0].event.type, heard[0].event.payload);
+    await s.recordSessionStatus(row.id, "starting");
+    const { ended, errored } = await s.reconcileDeadSessions([]);
+    expect(await putBackLostTells([...ended, ...errored], s)).toBe(1);
+    await sweepOpsWakes(later(MIN), world);
+    expect(wakes.map((w) => w.label)).toEqual(["Staging freed", "Staging freed"]);
+  });
+});
+
 describe("through the one door (AFK-4905)", () => {
   it("tells an idle live session the due wake at the first tick, not again, and stamps its subjects", async () => {
     const { world, wakes, heard, door, store, product } = await scratch();

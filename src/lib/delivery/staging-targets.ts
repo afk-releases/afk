@@ -64,14 +64,33 @@ export interface SoakFreeInput {
   at: Date;
 }
 
+/** The soak line that freed staging, by its key (`soak:proof`, `soak:memory`, `soak:crashes`, `soak:stalls` or `soak:targets`), and what its reading reported beneath its why: each load run's count, or each crossing (AFK-12803). */
+export interface SoakFreeLine {
+  key: string;
+  detail: string[];
+}
+
+/** What the candidate's soak does to staging: `free`, why it frees staging, or null; `line`, the line that freed it, only where one did; and the re-soak staging's hold marks, where there is one. */
+export interface SoakFreeRead {
+  free: string | null;
+  soak: StagingSoak | null;
+  line?: SoakFreeLine;
+}
+
 /** Why the candidate's soak frees staging, a failed release proof (AFK-10322), a reading that can no longer be met (AFK-12789) or a crossing of the register's targets past its re-soaks, or null where it holds staging still; and the re-soak staging's hold marks, where there is one (AFK-12235). */
-export async function soakFree(q: SoakFreeInput, world: StagingTargetsWorld): Promise<{ free: string | null; soak: StagingSoak | null }> {
+export async function soakFree(q: SoakFreeInput, world: StagingTargetsWorld): Promise<SoakFreeRead> {
   // Each read once for every line: the events, the place's line and the next step's overrides.
   const events = await world.events(q.product.id, q.step.staging.name, q.candidate.version);
   const reads: Reads = { line: await targetsLine(q, world), overridden: overriddenOnce(q, world) };
   const failed = (await proofFailed(q, events, reads)) ?? (await readingFailed(q, events, reads));
   const targets = await soakTargetsRead(q, world, reads);
-  return failed ? { free: failed, soak: targets.soak?.state === "again" ? targets.soak : null } : targets;
+  return failed ? { free: failed.why, soak: targets.soak?.state === "again" ? targets.soak : null, line: failed.line } : targets;
+}
+
+/** A line's free: its why, as staging's hold says it, and the line. */
+interface LineFailed {
+  why: string;
+  line: SoakFreeLine;
 }
 
 /** What `soakFree` reads once for every line: the place's own `soak:` line where it holds the candidate (`targetsLine`), and whether an override of a gate stands on the next step. */
@@ -92,10 +111,10 @@ function overriddenOnce(q: SoakFreeInput, world: Pick<StagingTargetsWorld, "over
 }
 
 /** Why the place's own release proof of the candidate failed, as the newest load run that reported one read it, or null; a person's override of the proof line lets the candidate on. */
-async function proofFailed(q: SoakFreeInput, events: SoakEvent[], reads: Pick<Reads, "overridden">): Promise<string | null> {
+async function proofFailed(q: SoakFreeInput, events: SoakEvent[], reads: Pick<Reads, "overridden">): Promise<LineFailed | null> {
   const proof = newestProofRun(events.filter((e) => e.kind === "load" && e.state === "passed"))?.proof;
   if (proof?.state !== "failed" || (await reads.overridden("soak:proof"))) return null;
-  return `${q.step.staging.name}'s release proof of ${q.candidate.version.slice(0, 7)} failed${proof.todo ? ` (${proof.todo})` : ""}`;
+  return { why: `${q.step.staging.name}'s release proof of ${q.candidate.version.slice(0, 7)} failed${proof.todo ? ` (${proof.todo})` : ""}`, line: { key: "soak:proof", detail: [] } };
 }
 
 /**
@@ -105,14 +124,16 @@ async function proofFailed(q: SoakFreeInput, events: SoakEvent[], reads: Pick<Re
  * candidate. A staging place runs a load only where the version declares
  * one, so no load's reason is read here: without one, no run has reported.
  */
-async function readingFailed(q: SoakFreeInput, events: SoakEvent[], reads: Reads): Promise<string | null> {
+async function readingFailed(q: SoakFreeInput, events: SoakEvent[], reads: Reads): Promise<LineFailed | null> {
   const line = reads.line;
   if (!line || !q.candidate.finishedAt) return null;
   const carried = events.filter((e) => e.kind === "restart" && e.state === "passed").length;
   const restartsOwed = !!line.restarts && carried < line.restarts.count;
   const name = q.step.staging.name;
   for (const l of readingLines({ events, floorMs: line.floorMs, where: name, loadWhy: null, restartsOwed, at: q.at })) {
-    if (l.final && !(await reads.overridden(l.item.key))) return `${name}'s soak of ${q.candidate.version.slice(0, 7)} can't meet its ${l.item.key} line: ${l.item.label}`;
+    if (l.final && !(await reads.overridden(l.item.key))) {
+      return { why: `${name}'s soak of ${q.candidate.version.slice(0, 7)} can't meet its ${l.item.key} line: ${l.item.label}`, line: { key: l.item.key, detail: l.item.detail ?? [] } };
+    }
   }
   return null;
 }
@@ -143,7 +164,7 @@ export interface StagingSoak {
 }
 
 /** What the soak's targets line does to staging: why it frees staging, or null, and the re-soak it marks, where there is one. */
-export async function soakTargetsRead(q: SoakFreeInput, world: StagingTargetsWorld, reads?: Reads): Promise<{ free: string | null; soak: StagingSoak | null }> {
+export async function soakTargetsRead(q: SoakFreeInput, world: StagingTargetsWorld, reads?: Reads): Promise<SoakFreeRead> {
   const v = await verdictOf(q, world, reads);
   if (!v) return { free: null, soak: null };
   const from = v.resoak?.startedAt ?? null;
@@ -151,8 +172,9 @@ export async function soakTargetsRead(q: SoakFreeInput, world: StagingTargetsWor
   const name = q.step.staging.name;
   const short = q.candidate.version.slice(0, 7);
   const over = `${routes(v.reading.breaches.length)} over ${targetsWords(v.reading.targets)}`;
-  if (!from) return { free: `${name}'s soak of ${short} crossed the register's targets: ${over}`, soak: null };
-  return { free: `${name}'s soak of ${short} crossed the register's targets again after afk soaked it again: ${over}`, soak: { state: "crossed-again", from } };
+  const line = { key: "soak:targets", detail: v.reading.lines };
+  if (!from) return { free: `${name}'s soak of ${short} crossed the register's targets: ${over}`, soak: null, line };
+  return { free: `${name}'s soak of ${short} crossed the register's targets again after afk soaked it again: ${over}`, soak: { state: "crossed-again", from }, line };
 }
 
 /** Why the candidate's soak on staging crossed the register's targets past its re-soaks, freeing staging, or null where it holds staging still. */

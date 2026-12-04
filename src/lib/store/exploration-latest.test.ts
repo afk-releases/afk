@@ -249,9 +249,41 @@ describe("a page's kept read", () => {
       expect(sent).toHaveLength(1);
       return planOf(w, sent[0].text, sent[0].args);
     };
+    // The board's growth written set-based, a statement a table and event
+    // type, each row's triggers still firing (AFK-12664): what `others` and
+    // `exploration` write a row at a time, bar a ref, which no kept table reads.
+    const todo = await w.store.createTodo(w.product.id, "Work", { creator: "agent" });
+    let grown = 0;
+    const events = async (ids: string[], type: string, payload: string) =>
+      w.sql(
+        `INSERT INTO session_events (session_id, type, payload)
+         SELECT s.id, ?, ${payload} FROM sessions s WHERE s.id::text IN (SELECT value FROM json_array_elements_text(?::json) AS value) ORDER BY s.id`,
+        type,
+        JSON.stringify(ids),
+      );
     const grow = async (n: number) => {
-      await others(w, n);
-      for (let i = 0; i < n / 10; i++) await exploration(w, `Ended, off the page ${i}`);
+      const from = grown;
+      grown += n;
+      // A job a session in `ROLE_JOBS.length + 2`, as `others` takes them: a Verify's, each role's, then a Do's on the todo.
+      const working = await w.all<{ id: string }>(
+        `INSERT INTO sessions (id, altitude, attach_id, title, status, mode)
+         SELECT gen_random_uuid(), CASE WHEN job IS NULL THEN 'todo' ELSE 'product' END, CASE WHEN job IS NULL THEN ? ELSE ? END,
+                CASE WHEN job IS NULL THEN 'Do ' || i ELSE 'Not an exploration ' || i END, 'starting', coalesce(job, 'do')
+         FROM (SELECT i, ?::json->>(i % ?::integer) AS job FROM generate_series(?::integer, ?::integer) AS i) AS g ORDER BY i
+         RETURNING id`,
+        todo.id, w.product.id, JSON.stringify(["verify", ...ROLE_JOBS]), ROLE_JOBS.length + 2, from, grown - 1,
+      );
+      const ended = await w.all<{ id: string }>(
+        "INSERT INTO sessions (id, altitude, attach_id, title, status) SELECT gen_random_uuid(), 'product', ?, 'Ended, off the page ' || i, 'starting' FROM generate_series(?::integer, ?::integer) AS i ORDER BY i RETURNING id",
+        w.product.id, from / 10, grown / 10 - 1,
+      );
+      const o = working.map((r) => r.id);
+      const e = ended.map((r) => r.id);
+      await events([...o, ...e], "user_input", `CASE WHEN s.mode IS NULL THEN json_build_object('text', s.title || '?') ELSE '{"text":"Go"}'::json END`);
+      await events(e, "sdk", `'{"type":"assistant"}'::json`);
+      await events(e, "questions_routed", `'{"todo":"AFK-1","looseEnd":true}'::json`);
+      await events([...o, ...e], "rest", `'{"state":"finished"}'::json`);
+      await events(e, "session_ended", `'{"by":"you"}'::json`);
     };
     // Role sessions are kept too (AFK-10422), so N is past where the kept
     // tables' keys first take a second level, a page more a seek at any size.
@@ -259,6 +291,9 @@ describe("a page's kept read", () => {
     const atN = await read();
     await grow(600);
     const at3N = await read();
+    // Every row the growth wrote reached the kept tables through their triggers: the page's, the ended explorations' and the roles'.
+    const kept = page.length + grown / 10 + (grown / (ROLE_JOBS.length + 2)) * ROLE_JOBS.length;
+    for (const table of ["exploration_latest", "exploration_prompts"]) expect(await w.all(`SELECT count(*)::integer AS n FROM ${table}`)).toEqual([{ n: kept }]);
 
     // A seek of each kept table per id on the page, never a walk of one that grows.
     for (const { loops } of [atN, at3N]) {

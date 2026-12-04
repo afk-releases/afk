@@ -3197,6 +3197,8 @@ export const STEP_CODE: Record<number, StepCode> = {
   20261126094236: { outside: async (driver) => await unheardIndexes(driver) },
   // AFK-11878: a check's runs at a commit with no landing, which the chain's check gate seeks, built without holding writes to check_runs.
   20261129184742: { outside: async (driver) => await releaseRunsIndex(driver) },
+  // AFK-13014: the needs_you rests of the 31 days before needs_you_rests, a day a statement.
+  20261204153150: { outside: async (driver) => await backfillNeedsYouRests(driver) },
 };
 
 /**
@@ -3319,6 +3321,35 @@ export async function backfillSessionMoves(driver: Driver, now = Date.now()): Pr
        SELECT session_id, seq, created_at, type = 'session_ended', CASE WHEN type = 'status' THEN payload #>> '{status}' END
          FROM session_events
         WHERE type IN ('status', 'session_ended') AND created_at >= $1::timestamptz AND created_at < $2::timestamptz
+       ON CONFLICT DO NOTHING`,
+      [from, to],
+    );
+  }
+}
+
+/** How far back `backfillNeedsYouRests` copies: past the 30 days the ops manager's tab reads. */
+const NEEDS_YOU_BACKFILL_DAYS = 31;
+
+/**
+ * The needs_you rests `session_events` holds from the 31 days before
+ * `needs_you_rests` was made (AFK-13014), oldest day first, each day one
+ * statement under the server's 30 s timeout, seeking the day's rests on
+ * `idx_events_type_at`: about a thousand a day on the hub. The trigger writes
+ * every rest since its step committed, so the last day reaches past now, and
+ * a rest both wrote is kept once. Again from anywhere, and alongside a second
+ * opener, by the key.
+ */
+export async function backfillNeedsYouRests(driver: Driver, now = Date.now()): Promise<void> {
+  const day = 86_400_000;
+  for (let i = NEEDS_YOU_BACKFILL_DAYS; i > 0; i--) {
+    const from = new Date(now - i * day).toISOString();
+    const to = new Date(i === 1 ? now + day : now - (i - 1) * day).toISOString();
+    await driver.query(
+      `INSERT INTO needs_you_rests (session_id, seq, at)
+       SELECT session_id, seq, created_at
+         FROM session_events
+        WHERE type = 'rest' AND payload ->> 'state' = 'needs_you'
+          AND created_at >= $1::timestamptz AND created_at < $2::timestamptz
        ON CONFLICT DO NOTHING`,
       [from, to],
     );

@@ -3,6 +3,9 @@ import { createDoc, setDocAccepted } from "@/lib/store/bound/docs";
 import { createProduct } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
 import { connection } from "@/lib/store/bound/connection";
+import { upsertExpiry } from "@/lib/store/bound/expiries";
+import { recordOpsWake } from "@/lib/store/bound/ops";
+import { expirySubject } from "@/lib/ops-wakes";
 import { countStatements } from "@/lib/store/connection";
 import { OPS_POLICY_TITLE } from "@/lib/domain/sessions";
 import type { OpsSectionPayload } from "@/lib/domain/role-pages";
@@ -38,6 +41,53 @@ async function board(edits: number, rests: number) {
   return p;
 }
 
+/**
+ * `expiries` entries on the product's register, all but `undated` of them
+ * dated, every other dated one already woken for, as the sweep leaves them.
+ */
+async function register(productId: string, expiries: number, undated: number) {
+  for (let i = 0; i < expiries; i++) {
+    const dated = i >= undated;
+    const row = await upsertExpiry({
+      productId,
+      service: `Service ${i}`,
+      whatLapses: "a key",
+      expiresAt: dated ? new Date(Date.now() + (i + 1) * 86_400_000).toISOString() : null,
+      leadDays: null,
+    });
+    if (dated && i % 2 === 0) await recordOpsWake(productId, "expiry", expirySubject(row));
+  }
+}
+
+/**
+ * A board shaped like afk's (AFK-13014): `sessions` ops manager sessions
+ * made over the 44 days the Woke you read reaches, each with a rest, every
+ * third of them needs_you, beside a todo's Do whose `others` needs_you rests
+ * are the board's other rests, and 26 expiries, 23 of them dated.
+ */
+async function afkShaped(sessions: number, others: number) {
+  const p = await board(1, 1);
+  const day = 86_400_000;
+  await connection.db.prepare(
+    `INSERT INTO sessions (id, altitude, attach_id, title, mode, status, created_at)
+     SELECT ? || '-' || g, 'product', ?, 'Wake ' || g, 'ops_manager', 'ended', ?::timestamptz - make_interval(secs => g * ?::float8)
+       FROM generate_series(1, ?::int) g`,
+  ).run(p.id, p.id, new Date().toISOString(), (44 * day) / 1000 / sessions, sessions);
+  await connection.db.prepare(
+    `INSERT INTO session_events (session_id, type, payload, created_at)
+     SELECT s.id, 'rest', json_build_object('state', CASE WHEN substring(s.title from 6)::int % 3 = 0 THEN 'needs_you' ELSE 'done' END, 'line', s.title), s.created_at + interval '1 minute'
+       FROM sessions s WHERE s.altitude = 'product' AND s.attach_id = ? AND s.title LIKE 'Wake %'`,
+  ).run(p.id);
+  const other = await createSession("product", (await createProduct(`Other ${Math.random().toString(36).slice(2)}`)).id, "Elsewhere", "do");
+  await connection.db.prepare(
+    `INSERT INTO session_events (session_id, type, payload, created_at)
+     SELECT ?, 'rest', '{"state":"needs_you","line":"Not the ops manager"}'::json, now() - make_interval(secs => g)
+       FROM generate_series(1, ?::int) g`,
+  ).run(other.id, others);
+  await register(p.id, 26, 3);
+  return p;
+}
+
 async function look(productId: string) {
   const { value, count, statements } = await countStatements(() => get(productId));
   return { body: (await value.json()) as OpsSectionPayload, count, statements };
@@ -61,6 +111,20 @@ describe("GET /api/products/[id]/managers/ops", () => {
     const many = await look((await board(1, 10)).id);
     expect(many.body.wokeYou.map((r) => r.title)).toEqual(Array.from({ length: 10 }, (_, i) => `Woke you ${i}`));
     expect(many.body.wokeYou.every((r) => r.href?.includes("?session="))).toBe(true);
+    expect(many.count, many.statements.join("\n")).toBe(one.count);
+  });
+
+  it("reads as many statements on a board shaped like afk's as on one with a single wake and expiry", async () => {
+    const small = await board(1, 1);
+    await register(small.id, 1, 0);
+    const one = await look(small.id);
+    const p = await afkShaped(1_700, 500);
+    const many = await look(p.id);
+    // The newest ten needs_you rests of its ops manager, none of another session's.
+    expect(many.body.wokeYou).toHaveLength(10);
+    expect(many.body.wokeYou.map((r) => r.title)).toEqual(["Woke you 0", ...Array.from({ length: 9 }, (_, i) => `Wake ${3 * (i + 1)}`)]);
+    expect(many.body.wokeYou.map((r) => r.at)).toEqual([...many.body.wokeYou.map((r) => r.at)].sort().reverse());
+    expect(many.body.expiries).toHaveLength(26);
     expect(many.count, many.statements.join("\n")).toBe(one.count);
   });
 });

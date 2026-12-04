@@ -162,6 +162,10 @@ export function makeOps(db: PgDb) {
   const wokenForStmt = db.prepare(
     `SELECT 1 FROM ops_wakes WHERE product_id = ? AND kind = ? AND subject = ? AND (?::timestamptz IS NULL OR woken_at >= ?::timestamptz) LIMIT 1`,
   );
+  const wokenAmongStmt = db.prepare(
+    `SELECT DISTINCT subject FROM ops_wakes
+      WHERE product_id = ? AND kind = ? AND subject IN (SELECT value FROM json_array_elements_text(?::json) AS value)`,
+  );
   const recentWakesStmt = db.prepare(
     `SELECT * FROM ops_wakes WHERE product_id = ? ORDER BY woken_at DESC, id DESC LIMIT ?`,
   );
@@ -224,24 +228,30 @@ export function makeOps(db: PgDb) {
       WHERE document_id = @doc AND at >= (SELECT applied_at FROM since)
      ORDER BY at DESC`,
   );
-  // Driven from the ops manager's own sessions, each one's rests read by a
-  // seek on (session_id, type, seq): the board's rests over the window are
-  // many and the ops manager's few, so a walk of every rest on
-  // (type, created_at) took 6 s where it found fewer than `limit` (AFK-5363).
-  // Only sessions made within `SESSION_LIFE_DAYS` of the window can rest in
-  // it, and `idx_sessions_product_mode_at` seeks exactly those, so the read
-  // grows with the ops manager's recent wakes, never with every session the
-  // product ever had.
+  // Driven from the ops manager's own sessions, each one's needs_you rests
+  // read by a seek on `needs_you_rests`' key (AFK-13014), a table of only
+  // those rests that a trigger on `session_events` writes. Seeking each
+  // session's rests in `session_events` read a heap page for every rest of
+  // every one of its sessions, about 1 s cold on a product whose ops manager
+  // made 1,700 sessions in the window; walking every needs_you rest on `at`
+  // would read a session for each of the board's, Dos' included. Only
+  // sessions made within `SESSION_LIFE_DAYS` of the window can rest in it,
+  // and `idx_sessions_product_mode_at` seeks exactly those. The newest
+  // `limit` are picked from the narrow rows, and only their events are read,
+  // each by its whole key `(seq, created_at)`, so in one partition.
   const needsYouStmt = db.prepare(
-    `SELECT s.id AS session_id, s.title, r.payload, r.created_at
-       FROM sessions s
-       CROSS JOIN LATERAL (
-         SELECT e.payload, e.created_at FROM session_events e
-          WHERE e.session_id = s.id AND e.type = 'rest' AND e.created_at >= @since
-            AND e.payload #>> '{state}' = 'needs_you') r
-      WHERE s.altitude = 'product' AND s.attach_id = @product AND s.mode = 'ops_manager'
-        AND s.created_at >= @since::timestamptz - make_interval(days => @life::int)
-      ORDER BY r.created_at DESC LIMIT @limit`,
+    `WITH r AS MATERIALIZED (
+       SELECT s.id AS session_id, s.title, n.seq, n.at
+         FROM sessions s
+         CROSS JOIN LATERAL (
+           SELECT y.seq, y.at FROM needs_you_rests y
+            WHERE y.session_id = s.id AND y.at >= @since) n
+        WHERE s.altitude = 'product' AND s.attach_id = @product AND s.mode = 'ops_manager'
+          AND s.created_at >= @since::timestamptz - make_interval(days => @life::int)
+        ORDER BY n.at DESC LIMIT @limit)
+     SELECT r.session_id, r.title, e.payload, r.at AS created_at
+       FROM r JOIN session_events e ON e.seq = r.seq AND e.created_at = r.at
+      ORDER BY r.at DESC`,
   );
 
   /** Record a wake that went out. `at` defaults to now; the sweep hands in its own tick's time. */
@@ -261,6 +271,18 @@ export function makeOps(db: PgDb) {
    */
   async function opsWokenFor(productId: string, kind: OpsWakeKind, subject: string, since?: string | null): Promise<boolean> {
     return !!(await wokenForStmt.get(productId, kind, subject, since ?? null, since ?? null));
+  }
+
+  /**
+   * Which of `subjects` a wake of this kind already went out for: what
+   * `opsWokenFor` answers for each without a `since`, in one statement
+   * however many there are (AFK-13014: the expiry register asks for each of
+   * its entries).
+   */
+  async function opsWokenAmong(productId: string, kind: OpsWakeKind, subjects: string[]): Promise<Set<string>> {
+    if (subjects.length === 0) return new Set();
+    const rows = (await wokenAmongStmt.all(productId, kind, JSON.stringify(subjects))) as { subject: string }[];
+    return new Set(rows.map((r) => r.subject));
   }
 
   /**
@@ -431,6 +453,7 @@ export function makeOps(db: PgDb) {
     recordOpsWake,
     lastOpsWake,
     opsWokenFor,
+    opsWokenAmong,
     recentOpsWakes,
     proposeDelivery,
     listDeliveryProposals,

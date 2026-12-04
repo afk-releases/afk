@@ -1,6 +1,6 @@
 import { getDoc, opsPolicyFor, opsPolicyReadings } from "./store/bound/docs";
 import { listExpiries } from "./store/bound/expiries";
-import { lastOpsWake, lastPassedRehearsal, lastRehearsal, noteStgCommit, opsWokenFor } from "./store/bound/ops";
+import { lastOpsWake, lastPassedRehearsal, lastRehearsal, noteStgCommit, opsWokenAmong, opsWokenFor } from "./store/bound/ops";
 import { listProducts } from "./store/bound/products";
 import { type ExpiryRow } from "./store/expiries";
 import { type OpsWakeKind, type Rehearsal } from "./store/ops";
@@ -32,6 +32,8 @@ export interface OpsWorld {
   getDoc: (id: string) => Promise<{ content: string } | null>;
   noteStgCommit: (productId: string, commit: string, at?: string) => Promise<string>;
   opsWokenFor: (productId: string, kind: OpsWakeKind, subject: string, since?: string | null) => Promise<boolean>;
+  /** Which of `subjects` `opsWokenFor` answers true for without a `since`, in one read (AFK-13014). */
+  opsWokenAmong: (productId: string, kind: OpsWakeKind, subjects: string[]) => Promise<Set<string>>;
   lastOpsWake: (productId: string, kind: OpsWakeKind) => Promise<{ wokenAt: string } | null>;
   listExpiries: (productId?: string) => Promise<ExpiryRow[]>;
   /** Every product with its client, for the pairs `readExpiries` marks. */
@@ -59,6 +61,7 @@ export const platformOpsWorld: OpsWorld = {
   getDoc,
   noteStgCommit,
   opsWokenFor,
+  opsWokenAmong,
   lastOpsWake,
   listExpiries,
   listProducts,
@@ -313,15 +316,18 @@ export async function readExpiries(
   productId: string,
   schedule: Pick<OpsSchedule, "expiryLeadDays"> | null,
   now: Date,
-  world: Pick<OpsWorld, "listExpiries" | "listProducts" | "opsWokenFor">,
+  world: Pick<OpsWorld, "listExpiries" | "listProducts" | "opsWokenAmong">,
 ): Promise<ExpiryEntry[]> {
   const mine = await world.listExpiries(productId);
-  const pairs = mine.some((e) => e.expiresAt) ? await pairsFor(productId, world) : new Map<string, ExpiryPair[]>();
-  return await Promise.all(mine.map(async (l) => {
+  const dated = mine.filter((e) => e.expiresAt);
+  const [pairs, wokenFor] = dated.length
+    ? await Promise.all([pairsFor(productId, world), world.opsWokenAmong(productId, "expiry", dated.map(expirySubject))])
+    : [new Map<string, ExpiryPair[]>(), new Set<string>()];
+  return mine.map((l) => {
     const lead = l.leadDays ?? schedule?.expiryLeadDays ?? null;
     const expires = l.expiresAt ? Date.parse(l.expiresAt) : NaN;
     const wakeFrom = lead !== null && !Number.isNaN(expires) ? new Date(expires - lead * 86_400_000) : null;
-    const woken = l.expiresAt ? await world.opsWokenFor(productId, "expiry", expirySubject(l)) : false;
+    const woken = l.expiresAt ? wokenFor.has(expirySubject(l)) : false;
     return {
       ...l,
       dateOwed: l.expiresAt === null,
@@ -332,7 +338,7 @@ export async function readExpiries(
       due: wakeFrom !== null && now >= wakeFrom && !woken,
       pairedWith: l.expiresAt ? (pairs.get(day(l.expiresAt)) ?? []) : [],
     };
-  }));
+  });
 }
 
 /** The client's other products' dated entries, by the day they lapse. */

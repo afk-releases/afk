@@ -123,6 +123,7 @@ async function scratch(opts: { policy?: string; accepted?: boolean; role?: boole
     getDoc: store.getDoc,
     noteStgCommit: store.noteStgCommit,
     opsWokenFor: store.opsWokenFor,
+    opsWokenAmong: store.opsWokenAmong,
     lastOpsWake: store.lastOpsWake,
     listExpiries: store.listExpiries,
     listProducts: async () => await store.listProducts(),

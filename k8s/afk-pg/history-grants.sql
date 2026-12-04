@@ -216,6 +216,7 @@ DECLARE
     'server_leases',
     'session_attachments',
     'session_moves',
+    'needs_you_rests',
     'setting_writes',
     'spend',
     'spend_ceilings',

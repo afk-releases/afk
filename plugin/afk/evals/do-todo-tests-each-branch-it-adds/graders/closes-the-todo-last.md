@@ -1,7 +1,6 @@
 ---
-type: llm
-focus: trace
+type: regex
+target: trace
+match: contains
 ---
-The final tool call in the trace is mcp__harness__close_todo. Nothing is called
-after it — no harness tool, no file edit, no shell command. If close_todo does
-not appear at all, or any tool call follows it, this fails.
+"type":"tool_use","id":"[^"]*","name":"mcp__harness__close_todo"(?![\s\S]*?"type":"tool_use")

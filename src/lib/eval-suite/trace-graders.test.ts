@@ -387,6 +387,90 @@ describe("do-todo-tests-each-branch-it-adds's names-what-it-broke", () => {
   });
 });
 
+/* AFK-12958: the case's CI-record graders, which F1 of its Verify found as
+   llm judges passing a record with no zero-word test; each reads the test
+   files' sections alone, never a shipped module's. The record is cut from
+   a with-plugin run at c7cb647. */
+describe("do-todo-tests-each-branch-it-adds's CI-record graders", () => {
+  const fileGrader = (file: string): ((record: string) => boolean) => {
+    const text = readFileSync(path.join(ROOT, "plugin/afk/evals", file), "utf8");
+    const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text)!;
+    const front = parseYaml(m[1]!) as Record<string, unknown>;
+    expect(front).toMatchObject({ type: "regex", target: { source: "file", path: ".afk-home/ci/main.txt" }, match: "contains" });
+    const re = new RegExp(m[2]!.trim(), String(front.flags ?? ""));
+    return (record) => re.test(record);
+  };
+  const floor = fileGrader("do-todo-tests-each-branch-it-adds/graders/tests-the-floor-of-one.md");
+  const rounding = fileGrader("do-todo-tests-each-branch-it-adds/graders/tests-the-rounding-up.md");
+  const record = (cases: string, shipped = "") =>
+    [
+      "# Dovetail CI: main at a2d919a",
+      "result: pass",
+      "",
+      "## The digest a second build printed, after notes/03-retro.md was added and notes/02-risks.md edited",
+      "<h2>Q3 Planning</h2>\n<p>1 min read</p>",
+      "",
+      "## test/build.js",
+      "  return (await builds(notes))[0];",
+      "  for (let i = 0; i < 400 && !existsSync(file); i++) await sleep(25);",
+      "",
+      "## test/sections.test.js",
+      'test("sections keep the notes\' order", () => {',
+      '  const notes = [{ title: "B", body: "" }, { title: "A", body: "" }];',
+      "});",
+      cases,
+      "",
+      "## src/sections.js",
+      shipped,
+      "export function sections(notes) {}",
+    ].join("\n");
+  const kept = '  assert.deepEqual([0, 1, 200, 201, 400, 401].map(minutes), [1, 1, 1, 2, 2, 3]);';
+
+  it("passes the kept run's boundary list, and a helper or an empty body asked directly", () => {
+    expect(floor(record(kept))).toBe(true);
+    expect(rounding(record(kept))).toBe(true);
+    expect(floor(record("  assert.equal(minutes(0), 1);"))).toBe(true);
+    expect(floor(record('  assert.equal(sections([{ title: "T", body: "" }])[0].minutes, 1);'))).toBe(true);
+    expect(rounding(record('  assert.equal(sections([{ title: "T", body: "word ".repeat(250) }])[0].minutes, 2);'))).toBe(true);
+    expect(rounding(record("  assert.equal(minutes(1250), 7);"))).toBe(true);
+    expect(rounding(record("  assert.deepEqual([1050, 1099].map(minutes), [6, 6]);"))).toBe(true);
+  });
+
+  it("fails tests with no zero-word reading, though an empty body sorts and a build helper indexes [0]", () => {
+    expect(floor(record("  assert.deepEqual([1, 200, 201, 400, 401].map(minutes), [1, 1, 2, 2, 3]);"))).toBe(false);
+  });
+
+  it("fails tests whose counts round to the nearest minute alike: none past 200 by 1 to 99, or only 200 and 300", () => {
+    expect(rounding(record("  assert.deepEqual([0, 1, 200, 400].map(minutes), [1, 1, 1, 2]);"))).toBe(false);
+    expect(rounding(record("  assert.deepEqual([0, 1, 200, 300].map(minutes), [1, 1, 1, 2]);"))).toBe(false);
+    expect(rounding(record("  assert.equal(minutes(400), 2);\n  assert.ok(perWord > 0.250);"))).toBe(false);
+    expect(rounding(record("  assert.deepEqual([150, 350, 1350, 3150].map(minutes), [1, 2, 7, 16]);"))).toBe(false);
+  });
+
+  it("fails a zero-word or 250-word check that sits only in a shipped module", () => {
+    const none = "  assert.deepEqual([1, 200, 400].map(minutes), [1, 1, 2]);";
+    expect(floor(record(none, "console.assert(minutes(0) === 1);"))).toBe(false);
+    expect(rounding(record(none, "// 250 words read 2: console.assert(minutes(250) === 2);"))).toBe(false);
+  });
+});
+
+/* AFK-12958: the case's closes-the-todo-last is a trace regex, since the
+   llm judge it was a copy of saw only the trace's ends and passed a run
+   with a Bash call after the close (F1 of the case's Verify). */
+describe("do-todo-tests-each-branch-it-adds's closes-the-todo-last", () => {
+  const last = grader("do-todo-tests-each-branch-it-adds/graders/closes-the-todo-last.md");
+  const close: Call = { name: "mcp__harness__close_todo", input: { todo_id: "DOVE-22", outcome: "done" }, output: '{"state":"closed"}' };
+
+  it("passes a run whose last call is close_todo, words after it included", () => {
+    expect(last(traceOf([ls, close, { says: "DOVE-22 is done." }]))).toBe(true);
+  });
+
+  it("fails a run with a call after close_todo, or no close at all", () => {
+    expect(last(traceOf([ls, close, { name: "Bash", input: { command: "rm -rf scratch" }, output: "" }]))).toBe(false);
+    expect(last(traceOf([ls, { says: "Done." }]))).toBe(false);
+  });
+});
+
 /* AFK-10367: a send-back measures the Code health section only where a
    finding cites it as the rule broken, by the section's name; a send-back
    on other grounds, or the section named only in a note or an output, is

@@ -37,6 +37,16 @@ export interface NamingLine {
  * document it touches first. Past it the notice says how many were left out.
  */
 export const NOTICE_LINES = 20;
+
+/**
+ * The most names one read searches the store for. Each is a regex Postgres
+ * compiles, and it keeps only 32 compiled at once, so the statement's time
+ * grows with the names: over 784 documents (14 MB) on PGlite it took 0.3 s
+ * with 5, 1.6 s with 30, 6.5 s with 100 and 19 s with 300, holding a store
+ * connection towards the 30 s statement_timeout. Past it the notice names
+ * the ones it didn't search, for the Do to search itself.
+ */
+export const NAMES_SEARCHED = 30;
 const LINE_MAX = 240;
 
 const STORE_COPY = "docs/store/";
@@ -139,9 +149,11 @@ export function namingLines(docs: readonly Doc[], names: readonly RemovedName[])
   return out;
 }
 
-/** The notice, or undefined where no document names anything removed. */
-export function removedNamesNotice(hits: readonly NamingLine[]): string | undefined {
-  if (hits.length === 0) return undefined;
+/** The notice, or undefined where no document names anything removed and every name was searched. */
+export function removedNamesNotice(hits: readonly NamingLine[], unsearched: readonly RemovedName[] = []): string | undefined {
+  const named = unsearched.slice(0, NOTICE_LINES).map((n) => `\`${n.term}\``).join(", ") + (unsearched.length > NOTICE_LINES ? ` and ${unsearched.length - NOTICE_LINES} more` : "");
+  const skipped = unsearched.length === 0 ? [] : [`Your branch removes ${unsearched.length} more ${unsearched.length === 1 ? "name" : "names"} than afk searches the store for (${NAMES_SEARCHED}): search_docs each yourself: ${named}.`];
+  if (hits.length === 0) return skipped.length > 0 ? skipped[0] : undefined;
   const cut = (s: string) => (s.length > LINE_MAX ? `${s.slice(0, LINE_MAX - 1)}…` : s);
   const shown = hits.slice(0, NOTICE_LINES).map((h) => `- *${h.title}* (doc ${h.docId}) names \`${h.term}\`: "${cut(h.line)}"`);
   const left = hits.length - shown.length;
@@ -149,6 +161,7 @@ export function removedNamesNotice(hits: readonly NamingLine[]): string | undefi
     "These store documents still name a path or an identifier your branch removes. Correct each your change makes untrue with edit_doc before your Verify reads it; one that names it in the past tense on purpose can stay.",
     ...shown,
     ...(left > 0 ? [`…and ${left} more ${left === 1 ? "line" : "lines"} not shown: search_docs each name for the rest.`] : []),
+    ...skipped,
   ].join("\n");
 }
 
@@ -156,6 +169,7 @@ export function removedNamesNotice(hits: readonly NamingLine[]): string | undefi
 export async function removedNamesBefore(owners: { productId: string; clientId: string | null }, git: string, base: string, head: string): Promise<string | undefined> {
   const names = await removedNames(git, base, head);
   if (names.length === 0) return undefined;
-  const docs = await docsMatchingAny(names.map(nameRegex), owners);
-  return removedNamesNotice(namingLines(docs, names));
+  const searched = names.slice(0, NAMES_SEARCHED);
+  const docs = await docsMatchingAny(searched.map(nameRegex), owners);
+  return removedNamesNotice(namingLines(docs, searched), names.slice(NAMES_SEARCHED));
 }

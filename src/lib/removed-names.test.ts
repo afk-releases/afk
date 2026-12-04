@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeLike, NOTICE_LINES, namingLines, removedNamesNotice, shortestUniqueSuffix, type NamingLine } from "./removed-names";
+import { codeLike, NAMES_SEARCHED, NOTICE_LINES, namingLines, removedNamesNotice, shortestUniqueSuffix, type NamingLine } from "./removed-names";
 import type { Doc } from "./domain/documents";
 
 /** The pure parts of the notice naming the documents that name what a branch removes (AFK-12959). */
@@ -35,5 +35,12 @@ describe("what a branch removes, as a document names it (AFK-12959)", () => {
     expect(notice.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(NOTICE_LINES);
     expect(notice).toMatch(/…and 3 more lines not shown/);
     expect(removedNamesNotice([])).toBeUndefined();
+  });
+
+  it("names the removed names past NAMES_SEARCHED it didn't search, with or without lines found", () => {
+    const unsearched = [{ term: "late.ts", kind: "path" as const }, { term: "lateReader", kind: "identifier" as const }];
+    const line = `Your branch removes 2 more names than afk searches the store for (${NAMES_SEARCHED}): search_docs each yourself: \`late.ts\`, \`lateReader\`.`;
+    expect(removedNamesNotice([], unsearched)).toBe(line);
+    expect(removedNamesNotice([{ docId: "d", title: "T", term: "x.ts", line: "x.ts" }], unsearched)!.split("\n").at(-1)).toBe(line);
   });
 });

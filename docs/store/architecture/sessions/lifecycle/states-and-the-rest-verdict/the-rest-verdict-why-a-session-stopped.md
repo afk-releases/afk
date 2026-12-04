@@ -593,7 +593,7 @@ read-only, cannot write a row by driving the same function.
   of one the product's docs export carries, decided as the export decides
   it (`exported` in `park-ahead.ts`): the product's own documents through
   `exportedSelection`, and where a repo of the product exports its
-  installation's set (`installationExport`, in `lander.ts` until the `hub` delivery that carries AFK-12919's change and in `installation-export.ts` from it), its `LEFT_OUT`
+  installation's set (`installationExport`, in `lander.ts` until the `hub` delivery that carries afk f3aa7c4, AFK-12919's part 1, and in `installation-export.ts` from it), its `LEFT_OUT`
   documents, the policies its roles own (`installationRoleDoc`) and the
   tree of its client too. From the `hub` delivery that carried AFK-12716's change at 05:47 UTC on 2 Dec 2026,
   records and a todo's or a session's documents never count, so a todo's attached records, such as a

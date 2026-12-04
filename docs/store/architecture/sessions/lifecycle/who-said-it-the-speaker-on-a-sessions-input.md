@@ -5,7 +5,7 @@
 ## Who said it (AFK-1038)
 
 `user_input` carries `person`, the speaker's id and name then, from
-`actorFrom(req)` on the message, exploration and sitting routes (`UserInput.speaker`), but for a start Proof session makes, which has no speaker: from the `stg-hub` delivery that carries AFK-12497's change its first words go in as a peer's message (`receiveProofSessionMessage`, `first`).
+`actorFrom(req)` on the message, exploration and sitting routes (`UserInput.speaker`), but for a start Proof session makes, which has no speaker: from the `stg-hub` delivery that carried AFK-12497's change at 20:52 UTC on 4 Dec 2026 its first words go in as a peer's message (`receiveProofSessionMessage`, `first`).
 What the CLI hears is that text inside a block afk writes,
 `<afk-message from="…" role="…">`, the role being theirs at the session's
 scope (`roleAt`), on the dev server too; `escapeOwnTags` turns any lookalike of

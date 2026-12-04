@@ -10,15 +10,15 @@ How this reading was taken, and where the list stands since it, with the minutes
 
 | File | Minutes a landing | What breaks | Home |
 |---|---|---|---|
-| `src/lib/lander-landing.test.ts` | 1.529 | edge (store, git); clock (two cases, the requeue hold's gaps, kept); calls (1) | *when touched* |
-| `src/lib/lander-record.test.ts` | 0.535 | edge (store, git); calls (2) | *when touched* |
-| `src/lib/lander-checks.test.ts` | 0.526 | edge (store, git) | *when touched* |
-| `src/lib/lander-published.test.ts` | 0.497 | edge (store, git); clock (one case, past `holdLanding`'s 5 s poll, kept) | *when touched* |
-| `src/lib/lander-pulls-later.test.ts` | 0.394 | edge (store, git); clock (one case waits 1.1 s for the stand-in's one-second stamps) | *when touched* |
-| `src/lib/verify-before-round.test.ts` | 0.374 | edge (store, git) | *when touched* |
-| `src/lib/lander-accepts.test.ts` | 0.339 | edge (store, git) | *when touched* |
-| `src/lib/lander-pulls-duties.test.ts` | 0.296 | edge (store, git); clock (two cases, the requeue hold's 1.5 s gaps) | *when touched* |
-| `deploy/local/up.test.ts` | 0.290 | edge (git) | *when touched* |
+| `src/lib/lander-landing.test.ts` | 1.529 | edge (store, git); clock (two cases, the requeue hold's gaps, kept); calls (1) | AFK-13114 |
+| `src/lib/lander-record.test.ts` | 0.535 | edge (store, git); calls (2) | AFK-13115 |
+| `src/lib/lander-checks.test.ts` | 0.526 | edge (store, git) | AFK-13116 |
+| `src/lib/lander-published.test.ts` | 0.497 | edge (store, git); clock (one case, past `holdLanding`'s 5 s poll, kept) | AFK-13117 |
+| `src/lib/lander-pulls-later.test.ts` | 0.394 | edge (store, git); clock (one case waits 1.1 s for the stand-in's one-second stamps) | AFK-13118 |
+| `src/lib/verify-before-round.test.ts` | 0.374 | edge (store, git) | AFK-13119 |
+| `src/lib/lander-accepts.test.ts` | 0.339 | edge (store, git) | AFK-13120 |
+| `src/lib/lander-pulls-duties.test.ts` | 0.296 | edge (store, git); clock (two cases, the requeue hold's 1.5 s gaps) | AFK-13121 |
+| `deploy/local/up.test.ts` | 0.290 | edge (git) | AFK-13122 |
 | `src/lib/ready-sweep.test.ts` | 0.251 | loads (lander, harness-mcp, ready-sweep); calls (1) | *when touched* |
 | `src/lib/lander-cell.test.ts` | 0.229 | edge (store, git) | *when touched* |
 | `src/lib/delivery/staging-rounds.test.ts` | 0.210 | edge (store, git) | *when touched* |

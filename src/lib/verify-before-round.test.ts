@@ -2,8 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commitFiles, initRepo } from "./git-objects-testing";
+import type { BranchScan } from "./verify";
 
 /**
  * What `askVerify` refuses before a round opens (AFK-3174): a subject
@@ -194,7 +195,20 @@ function pushFiles(w: World, message: string, files: Record<string, string>): st
   return git(w.work, "rev-parse", "HEAD");
 }
 
-const ask = async (w: World, scan = secretsOfBranch) => askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p" }, scan, codeHealthOfBranch);
+/**
+ * The lander's runs each ask hands `askVerify` (AFK-13119): none, as for a branch they find nothing in, unless the
+ * describe reads them with `readRuns`, since the real gitleaks scan and code-health reading each take a reading clone
+ * and a dozen git processes on every ask, most of the file's time while every case paid for them.
+ */
+const NO_RUNS = { scan: async () => null, health: async () => null } satisfies Record<string, BranchScan>;
+const runs: { scan: BranchScan; health: BranchScan } = { ...NO_RUNS };
+/** The real scan and reading, on the stand-in place, for each case of the describe that calls it. */
+function readRuns(): void {
+  beforeEach(() => Object.assign(runs, { scan: secretsOfBranch, health: codeHealthOfBranch }));
+  afterEach(() => Object.assign(runs, NO_RUNS));
+}
+
+const ask = async (w: World, scan = runs.scan) => askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p" }, scan, runs.health);
 /**
  * `ask`, handing back too a promise that settles once the branch's gitleaks scan has, for a case that moves the
  * scan's bound on a faked clock: the scan and the code-health reading each race the bound, so a case that advances
@@ -345,6 +359,7 @@ describe("a subject written as a command, before the round (AFK-4572)", () => {
 });
 
 describe("gitleaks over the branch, before the round (AFK-3541)", () => {
+  readRuns();
   // Built at run time, so no file of afk's carries it.
   const fake = () => ["KEY", "=", "LEAK", "ME"].join("");
 
@@ -622,6 +637,7 @@ describe("documents naming what the branch removes, before the round (AFK-12959)
 });
 
 describe("the code-health reading, beside the scan (AFK-10365)", () => {
+  readRuns();
   const BASE = { "a.ts": "export function a(x: number) {\n  return x;\n}\n" };
   const BRANCHY = `export function a(x: number) {\n${Array.from({ length: 12 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n`;
 
@@ -694,6 +710,7 @@ describe("the code-health reading, beside the scan (AFK-10365)", () => {
 });
 
 describe("an unexplained finding, before the round, where the standard has a Code health section (AFK-10366)", () => {
+  readRuns();
   const BASE = { "a.ts": "export function a(x: number) {\n  return x;\n}\n" };
   const BRANCHY = `export function a(x: number) {\n${Array.from({ length: 12 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n`;
   const SPLIT = `export function a(x: number) {\n  return low(high(x));\n}\n\nfunction low(x: number) {\n${Array.from({ length: 4 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n\nfunction high(x: number) {\n${Array.from({ length: 4 }, (_, i) => `  if (x === ${i + 4}) x++;`).join("\n")}\n  return x;\n}\n`;
@@ -874,7 +891,7 @@ describe("the record of how each ask ended before its round (AFK-11277)", () => 
     const w = await world();
     pushChange(w, "The a file says a");
     const disputing = async (finding: string) =>
-      askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", disputes: [{ finding, why: "it holds" }] }, secretsOfBranch, codeHealthOfBranch);
+      askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", disputes: [{ finding, why: "it holds" }] }, runs.scan, runs.health);
     await ask(w);
     // A round is under way: the ask parks on it.
     const live = await ask(w);
@@ -901,7 +918,7 @@ describe("the record of how each ask ended before its round (AFK-11277)", () => 
       await db.endVerification(asked.verification.id, "sent_back", [F1], null);
     };
     await sendBack();
-    const ruling = await askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", rulings: [{ finding: "F1", question: "Does F1 hold?" }] }, secretsOfBranch, codeHealthOfBranch);
+    const ruling = await askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", rulings: [{ finding: "F1", question: "Does F1 hold?" }] }, runs.scan, runs.health);
     expect(ruling).toMatch(/F1 hasn't been argued twice/);
     await sendBack();
     await sendBack();

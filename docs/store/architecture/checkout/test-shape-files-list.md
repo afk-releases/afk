@@ -436,7 +436,6 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/environments/own.test.ts` | 0.008 | edge (git); calls (1) | *when touched* |
 | `src/app/api/designs/[id]/pdf/[version]/route.test.ts` | 0.008 | edge (store) | *when touched* |
 | `src/app/api/designs/[id]/stills/[version]/[...board]/route.test.ts` | 0.008 | edge (store) | *when touched* |
-| `src/components/C4Frame.test.tsx` | 0.008 | calls (1) | *when touched* |
 | `src/components/DocTree.test.tsx` | 0.008 | calls (1) | *when touched* |
 | `src/lib/guardrails/approval.test.ts` | 0.008 | calls (2) | *when touched* |
 | `src/components/NewProductDialog.test.tsx` | 0.007 | calls (3) | *when touched* |

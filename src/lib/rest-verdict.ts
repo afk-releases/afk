@@ -887,7 +887,8 @@ const ADDRESSED_ASIDE = /\b(?:already )?(?:waits?|waiting|sits?|is|are)?\s*(?:in
  * the holds keep it answered (`answered`, cleared by a turn a person
  * started or a rest that still asks). A final message that puts any act to
  * the person (`STILL_ASKS`, `PUTS_AN_ASK`), or speaks to them (`ADDRESSES`),
- * asks something new, and stays.
+ * asks something new, and stays; `guardInFront` reads what only points at
+ * the Inbox or Releases more closely, answered or not (AFK-13025).
  *
  * Only where `reportsBack`, so the `waiting` rest it leaves has the idle
  * hold's end; never a Do, whose rest the park settles; never a person's
@@ -904,6 +905,118 @@ export function guardAnswered(
   if (STILL_ASKS.test(turn.text) || PUTS_AN_ASK.test(turn.text)) return verdict;
   if (ADDRESSES.test(turn.text.replace(ADDRESSED_ASIDE, ""))) return verdict;
   return { state: "waiting", line: verdict.line, said: "needs_you" };
+}
+
+/**
+ * A sentence that opens on an act's verb, after any list mark, bold or
+ * label (AFK-13025): "Accept AFK-11933", "**Now:** accept the Amendment",
+ * "Override both lines on Releases".
+ */
+const OPENS_ON_ACT =
+  /^\s*(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:[^:\n]{0,40}:\s*(?:\*\*)?\s*)?(?:accept|approve|answer|decide|choose|confirm|sign off|press|override|run|plug|grant|rotate|revoke|install|pick|reply|review|merge|tick|declin\w*)\b/im;
+
+/**
+ * A sentence that says an item of the person's already stands in front of
+ * them (AFK-13025): "AFK-12679 and AFK-12680 are still in your Inbox
+ * waiting for your Accept", "It's in your Inbox to accept or decline", "ask
+ * AFK-11561 is open in Sam's Inbox", "I've put ask AFK-12399 back in Sam's
+ * Inbox", "the release still waits on Releases". A state word (is, sits,
+ * waits, still, back, now…) comes before the place, so "Accept AFK-1 in
+ * your Inbox" is not one, nor is a sentence that opens on an act
+ * (`OPENS_ON_ACT`), and nor is one about an item to come or not there
+ * (`NOT_YET`: "It will appear in his Inbox", "once it reaches your Inbox",
+ * "There's nothing new in your Inbox").
+ */
+const IN_FRONT =
+  /\b(?:is|are|['’]s|['’]re|sits?|waits?|waiting|already|still|now|back|pending|open|unanswered|parked)\b[^.;]{0,60}?\b(?:in|on) (?:your|his|her|their|the user['’]s|the|[A-Z][\w-]*(?: [A-Z][\w-]*)?['’]s) Inbox\b|\b(?:is|are|['’]s|sits?|waits?|waiting|already|still|now)\b[^.;]{0,60}?\bon (?:the )?Releases\b/i;
+const NOT_YET = /\b(?:will|would|once|should|could|might|if|nothing|none|no new)\b|['’]ll\b|(?:\bnot|n['’]t) (?:yet |now |still )?(?:in|on)\b/i;
+
+/**
+ * The final message, a sentence to a line, with each sentence that only
+ * places an item in the Inbox or on Releases (`IN_FRONT`) taken out, or
+ * null where no sentence does (AFK-13025).
+ */
+function outOfFront(text: string): string | null {
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/);
+  const rest = sentences.filter((s) => !IN_FRONT.test(s) || NOT_YET.test(s) || OPENS_ON_ACT.test(s));
+  return rest.length === sentences.length ? null : rest.join("\n");
+}
+
+/**
+ * An act a report puts to the person beside what it says already waits in
+ * front of them (AFK-13025), read in place of `PUTS_AN_ASK` and
+ * `ADDRESSES`. A wake's report narrates to the person
+ * ("You accepted AFK-12547", "I filed AFK-11157 for you") and names their
+ * acts as nouns ("added with your Accept of AFK-10206", "yesterday's
+ * answer to the Delivery lead"), and neither asks. What does: a sentence
+ * that opens on an act (`OPENS_ON_ACT`); "let me know", "your call", "over
+ * to you"; a wait on the person ("needs your Accept", "waits on Sam's yes",
+ * "except for your Accept", "up to you"); "you should", "you need",
+ * "you'll want"; or a design it links, which it shows the person for the
+ * first time.
+ */
+const PUTS_AN_ACT = new RegExp(
+  [
+    OPENS_ON_ACT.source,
+    String.raw`\b(?:let me know|tell me|your call|over to you)\b`,
+    String.raw`\b(?:needs?|wants?|awaits?|waits? (?:on|for)|waiting (?:on|for)|up to|except for)\s+(?:you|your|his|her|their|[A-Z][a-z]+['’]s)\b`,
+    String.raw`\byou (?:should|must|need|have to|may want|might want|['’]ll (?:want|need|have))\b`,
+    String.raw`\]\(design:`,
+  ].join("|"),
+  "im",
+);
+
+/**
+ * A short quotation, which names an item rather than asking: the Question
+ * "Roll back hub?" the person already holds (AFK-13025).
+ */
+const QUOTED = /["“][^"”\n]{1,80}["”]/g;
+
+/**
+ * A role or an exploration whose final message only points at what already
+ * waits in the person's Inbox or on Releases is waiting on that item, not
+ * asking (AFK-13025).
+ *
+ * The ask nudge tells a session to answer "I don't need you" where what it
+ * needs already waits in the Inbox or on Releases, and from 25 Nov to
+ * 2 Dec 2026 49 of the 77 nudges a role or exploration answered so were
+ * exactly that: an Accept of an amendment, an ask, a stored Question, a
+ * Push, each already in front of the person. So a rest with a sentence
+ * that places an item there (`outOfFront`), and that beside those
+ * sentences and any short quotation (`QUOTED`) puts no act to the person
+ * (`STILL_ASKS`, `PUTS_AN_ACT`), is taken as `guardAnswered` takes an
+ * answered one, without the nudge's turn. Over the 179 needs_you rests of
+ * roles and explorations in that week that name the Inbox or Releases, it
+ * moved 34, none of which put a new act to the person, and of the 46 a
+ * person replied to, it moved one, whose questions were already in the
+ * Inbox.
+ *
+ * It also keeps an answered nudge answered (AFK-9961): `guardAnswered`
+ * reads any "you" or "accept" as a new ask, so "AFK-12679 and AFK-12680
+ * are still in your Inbox waiting for your Accept" read needs_you, which
+ * cleared the mark, and the nudge came again (1 Dec 2026).
+ *
+ * The same spares as `guardAnswered`: only where `reportsBack`, never a Do,
+ * a person's turn, a demotion (`said`) or a live human-watcher.
+ */
+export function guardInFront(verdict: RestVerdict, turn: Pick<TurnEnd, "kind" | "text" | "tasks" | "usersTurn" | "reportsBack">): RestVerdict {
+  if (spared(verdict, turn) || !onlyInFront(turn.text)) return verdict;
+  return { state: "waiting", line: verdict.line, said: "needs_you" };
+}
+
+/** What `guardInFront` leaves alone: all but the model's own `needs_you` of a session afk reports back to, in a turn nobody typed into, with no human-watcher live. */
+function spared(verdict: RestVerdict, turn: Pick<TurnEnd, "kind" | "tasks" | "usersTurn" | "reportsBack">): boolean {
+  if (verdict.state !== "needs_you" || verdict.said) return true;
+  if (turn.usersTurn || turn.kind.startsWith("do/")) return true;
+  if (!turn.reportsBack) return true;
+  return turn.tasks.some((t) => !isAmbient(t) && isHumanWatcher(t));
+}
+
+/** Whether a final message places an item in front of the person and, beside it, puts no act to them (AFK-13025). */
+function onlyInFront(text: string): boolean {
+  const rest = outOfFront(text)?.replace(QUOTED, '""');
+  if (rest == null) return false;
+  return !STILL_ASKS.test(rest) && !PUTS_AN_ACT.test(rest);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1066,11 +1179,14 @@ export function guardAll(verdict: RestVerdict, turn: TurnEnd): RestVerdict {
   // nothing either.
   const handed = guardOwnLine(guardHandedOver(guarded, turn.kind, turn.handedOver), turn.kind);
   // Last, since they move to `waiting` (AFK-706, AFK-7135, AFK-9961,
-  // AFK-10518): they leave alone what the guards before them demoted, and
-  // none undoes another.
+  // AFK-13025, AFK-10518): they leave alone what the guards before them
+  // demoted, and none undoes another.
   return guardParked(
-    guardAnswered(
-      guardOwnWord(guardStagedQuestions(guardHoldingFinding(handed, turn.kind, turn.holdingFinding), turn.stagedQuestions), turn),
+    guardInFront(
+      guardAnswered(
+        guardOwnWord(guardStagedQuestions(guardHoldingFinding(handed, turn.kind, turn.holdingFinding), turn.stagedQuestions), turn),
+        turn,
+      ),
       turn,
     ),
     turn,

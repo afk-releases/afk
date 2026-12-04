@@ -5,6 +5,7 @@ import {
   guard,
   guardAll,
   guardAnswered,
+  guardInFront,
   guardFinished,
   guardOwnWord,
   guardHoldingFinding,
@@ -916,6 +917,79 @@ describe("a role or an exploration waiting on afk's own work (AFK-9961)", () => 
     for (const state of ["finished", "stalled", "waiting"] as const) {
       expect(guardAnswered({ state, line }, role(text, { answered: true }))).toEqual({ state, line });
     }
+  });
+});
+
+/*
+ * AFK-13025. The ask nudge reached roles and explorations whose only act for
+ * the person already waited in the Inbox or on Releases, and the answered
+ * mark fell to a later rest that said so in words `guardAnswered` read as a
+ * new ask. These are rests from 25 Nov to 2 Dec 2026, with the names of
+ * people changed.
+ */
+describe("a role or an exploration whose act already waits in front of the person (AFK-13025)", () => {
+  const role = (text: string, more: Partial<TurnEnd> = {}): TurnEnd => ({ kind: "security_lead/product", user: "", tools: [], tasks: [], text, reportsBack: true, ...more });
+  const line = "Asks Sam to accept AFK-12679 and AFK-12680 in the Inbox";
+  const asking = { state: "needs_you", line } as const;
+  const waiting = { state: "waiting", line, said: "needs_you" } as const;
+
+  it.each([
+    "AFK-12679 and AFK-12680 are still in your Inbox waiting for your Accept.\n\nYou accepted AFK-12547, which bars a shell pod's proxy address from naming a metadata address, and I've closed it as done.",
+    "I've put ask AFK-12399 back in Sam's Inbox with step 6 rewritten. The check still signs in as the fixture, never as Sam.",
+    "AFK-6948 can't land until Sam accepts AFK-10088, which is waiting in his Inbox.",
+    "Two items still wait for Sam in the Inbox:\n- Ask AFK-10401, the Atlassian set-up\n- Amendment AFK-10402",
+    "It's in your Inbox to accept or decline. I added AFK-12398 to the amendments I close once you accept them.",
+    "AFK-12613 has put it to Sam as \"Roll back hub?\", still unanswered in his Inbox since 04:29.\n**Waiting on Sam:** only his answer to \"Roll back hub?\".",
+    "**The platforms element**, added with your Accept of AFK-10206, now has an evidence row. Two amendments still wait for your Accept in the Inbox: AFK-10088 and AFK-10274.",
+    "Round 4 passed. The prepared release still waits on Releases for its Install now.",
+  ])("reads a rest that only points at what waits in the Inbox or on Releases as waiting: %s", (text) => {
+    expect(guardInFront(asking, role(text))).toEqual(waiting);
+    expect(guardAll(asking, role(text))).toEqual(waiting);
+  });
+
+  it.each([
+    // Nothing says the item is there now.
+    "Accept AFK-11933 in your Inbox.",
+    "**Now:** accept the Amendment AFK-10088, which is waiting in your Inbox.",
+    "It will appear in Sam's Inbox as an Amendment.",
+    "There's nothing new in your Inbox. The deploy key needs rotating by hand.",
+    "Round 4 failed again, so I filed nothing.",
+    // Something new beside it.
+    "AFK-1 is in your Inbox. Which of AFK-2 and AFK-3 goes first?",
+    "AFK-1 is in your Inbox. Please rotate the deploy key too.",
+    "AFK-1 is in your Inbox. Can you grant the role on the board's group?",
+    "AFK-1 is in your Inbox.\n- Override both lines on Releases for 3769693 now.",
+    "AFK-1 is in your Inbox. AFK-2 needs your Accept as well.",
+    "AFK-1 is in your Inbox. The relief now waits on Sam's yes.",
+    "AFK-1 is in your Inbox. You should rotate the deploy key before Friday.",
+    "AFK-1 is in your Inbox. Let me know if AFK-2 can wait a day.",
+    "The drawing is done.\n\n[Click ops: the pane](design:54aada95)\n\nYour three decisions are still waiting in your Inbox.",
+  ])("keeps a rest that puts an act to the person, or names nothing in front of them, asking: %s", (text) => {
+    expect(guardInFront(asking, role(text))).toEqual(asking);
+  });
+
+  it("leaves a Do, a session afk doesn't report back to, a person's turn, a human-watcher and a demotion alone", () => {
+    const text = "AFK-12679 and AFK-12680 are still in your Inbox waiting for your Accept.";
+    expect(guardInFront(asking, role(text, { kind: "do/todo" }))).toEqual(asking);
+    expect(guardInFront(asking, role(text, { reportsBack: false }))).toEqual(asking);
+    expect(guardInFront(asking, role(text, { usersTurn: true }))).toEqual(asking);
+    const watcher = { taskType: "local_bash", description: "Poll until you approve PR #12" };
+    expect(guardInFront(asking, role(text, { tasks: [watcher] }))).toEqual(asking);
+    const demoted = { state: "needs_you", line, said: "finished" } as const;
+    expect(guardInFront(demoted, role(text))).toEqual(demoted);
+    for (const state of ["finished", "stalled", "waiting"] as const) {
+      expect(guardInFront({ state, line }, role(text))).toEqual({ state, line });
+    }
+  });
+
+  it("keeps an answered nudge answered past a rest that names the person's act in the Inbox", () => {
+    // 1 Dec 2026: this rest's needs_you cleared the mark, and the nudge came again.
+    const text = "AFK-12679 and AFK-12680 are still in your Inbox waiting for your Accept.\n\nYou accepted AFK-12548 and I've closed it as done.";
+    expect(guardAnswered(asking, role(text, { answered: true }))).toEqual(asking);
+    expect(guardAll(asking, role(text, { answered: true }))).toEqual(waiting);
+    // Still an ask where the act isn't said to wait there.
+    expect(guardAll(asking, role("AFK-1 landed. Your Accept of AFK-12679 is what holds it.", { answered: true }))).toEqual(asking);
+    expect(guardAll(asking, role("Answer the filing question in your Inbox.", { answered: true }))).toEqual(asking);
   });
 });
 

@@ -13,7 +13,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/lander-landing.test.ts` | 1.529 | edge (store, git); clock (two cases, the requeue hold's gaps, kept); calls (1) | AFK-13114 |
 | `src/lib/lander-record.test.ts` | 0.535 | edge (store, git); calls (2) | AFK-13115 |
 | `src/lib/lander-checks.test.ts` | 0.526 | edge (store, git) | AFK-13116 |
-| `src/lib/lander-published.test.ts` | 0.497 | edge (store, git); clock (one case, past `holdLanding`'s 5 s poll, kept) | AFK-13117 |
+| `src/lib/lander-published.test.ts` | 0.497 | edge (store, git); clock (one case jumps `Date` an hour and wakes `holdLanding`'s waiters rather than wait out its 5 s poll, 1 s of real waits, AFK-13117) | AFK-13117 |
 | `src/lib/lander-pulls-later.test.ts` | 0.394 | edge (store, git); clock (one case waits 1.1 s for the stand-in's one-second stamps) | AFK-13118 |
 | `src/lib/verify-before-round.test.ts` | 0.374 | edge (store, git) | AFK-13119 |
 | `src/lib/lander-accepts.test.ts` | 0.339 | edge (store, git) | AFK-13120 |

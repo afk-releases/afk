@@ -442,7 +442,7 @@ product is off (AFK-10210, from the `hub` delivery that carried it to Dev Squad'
 on an epic's yield rows still puts the todo's row at the end
 of the order with the rows of the needs the request names just ahead, and is
 refused when those differ from the closure the server computes; from the `hub`
-delivery that carries AFK-12885's change, a need that takes a decision is left
+delivery that carried AFK-12885's change at 16:07 UTC on 4 Dec 2026, a need that takes a decision is left
 and named `waiting` (ADR 0084). From the
 `hub` delivery that carried AFK-10663's change at 22:24 UTC on 26 Nov 2026, parked means its Do is parked
 where Activity would put its card in Needs you (`parkedColumn` in

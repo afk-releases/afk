@@ -165,7 +165,7 @@ session that reports any `apiKeySource` but `apiKeyHelper`, or any session
 whose `permissionMode` isn't `bypassPermissions`, which every session asks for
 (AFK-1008 in a cell, AFK-1010 everywhere), fails naming the account and model
 before its turn makes a call. The model catalogue is memoised per account.
-The pickers and alias resolution read the catalogue of the account the pick gives at All clients. From the `hub` delivery that carries AFK-12362's change, the Models card at a client or product whose account isn't that one keeps the catalogue's aliases but describes each for the level's account (`describedFor` in `src/app/api/settings/models/route.ts`): "Runs as ⟨id⟩ on ⟨account⟩" where `providerModelId` maps it to another ID, else the description in that account's own memoised catalogue, else nothing beside the alias, so a fixture board's scripted words never reach a level that calls a model.
+The pickers and alias resolution read the catalogue of the account the pick gives at All clients. From the `hub` delivery that carried AFK-12362's change at 16:07 UTC on 4 Dec 2026, the Models card at a client or product whose account isn't that one keeps the catalogue's aliases but describes each for the level's account (`describedFor` in `src/app/api/settings/models/route.ts`): "Runs as ⟨id⟩ on ⟨account⟩" where `providerModelId` maps it to another ID, else the description in that account's own memoised catalogue, else nothing beside the alias, so a fixture board's scripted words never reach a level that calls a model.
 
 The accounts directory is pinned to the real home and deliberately ignores
 `AFK_HOME`, because a token is a credential for this machine rather than

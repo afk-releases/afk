@@ -97,6 +97,9 @@ vi.stubEnv("AFK_CELL_RUNNER_IMAGE", "zot/afk/runner:1");
 vi.stubEnv("AFK_CELL_TOOLCHAIN", JSON.stringify({ image: "zot/afk/toolchain:1", uid: 1000, gid: 1000, path: "/usr/bin" }));
 const { dispatchToCell, promiseDoRoom, released, reportSessions, sandboxVerdicts, StartEnded } = await import("./sessions");
 const { tradeBootTicket } = await import("./pod-boot");
+// The platform's store opens here, not at the first statement inside a test that fakes setTimeout, where the
+// migrations it loads at its first open (AFK-12241) never finish loading.
+await (await import("../store/bound/connection")).connection.db.ready;
 
 const GiB = 1024 ** 3;
 const budget = { memoryBytes: 64 * GiB, reserveBytes: 1.5 * GiB };

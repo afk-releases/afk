@@ -124,6 +124,9 @@ test("Settings' Version card on a hub at phone widths, prepared and not, with no
       expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(width + 0.5);
       await card.scrollIntoViewIfNeeded();
       await testInfo.attach(`version-card-${st.name}-${width}`, { body: await page.screenshot(), contentType: "image/png" });
+      // The chrome refetches /api/status on its own clock, so a route can still be fetching as the look ends: let it finish
+      // before its context closes, or its route.fetch throws into the next state's newContext (AFK-12919).
+      await page.unrouteAll({ behavior: "wait" });
       await context.close();
     }
   }

@@ -126,7 +126,13 @@ two looks:
   takes a decision apart from *Comes with it*, under *Needs a person's
   decision* with its word, then the line *Placed, it starts once a person
   decides each need marked here; placing leaves them as they are.*
-  (`PlaceComesGroups`).
+  (`PlaceComesGroups`). From the `hub` delivery that carries AFK-12976's
+  change, the label and the line follow what those needs wait on
+  (`placeWaits`): beside a scheduled need too, *Needs a person's decision,
+  or a set day* and a line ending *and each scheduled one's day comes*;
+  with scheduled needs alone, *Comes back on the day set* and *Placed, it
+  starts once each need marked here comes back on the day set for it, or a
+  person surfaces it sooner; placing leaves them as they are.*
 - `row` is a ghost `icon-sm` glyph, or an `xs` glyph `+N`.
 
 With a `+N`, the pane and row looks become a split button: the main half is

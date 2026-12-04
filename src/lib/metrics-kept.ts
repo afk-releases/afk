@@ -388,6 +388,17 @@ async function byParts<T>(
   return await bounded(chain);
 }
 
+/**
+ * `read` over `[from, cut)` an hour to a part, each kept for `WEEKS_KEEP_MS`
+ * by its bounds and read one after another (`byParts`), as `keptWeekly`
+ * keeps today's finished hours: for rows that never change once their hour
+ * has ended, such as a check run's judgement (AFK-12250). `from` is a
+ * midnight and `cut` an hour after it (`hourAfter`).
+ */
+export async function keptHours<T>(name: string, from: string, cut: string, read: (from: string, to: string) => Promise<T[]>): Promise<T[]> {
+  return (await byParts(name, from, from, cut, read)).flat();
+}
+
 const byTime = <T extends { at: string }>(a: T, b: T) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 
 /**

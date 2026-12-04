@@ -21,9 +21,12 @@ import { LOST_STATES, RAN_STATES } from "../check-column";
  * checks count anywhere.
  *
  * `landings` has no index on `ended_at`, so a window's landing read scans the
- * table; it held under 2,000 rows on 24 Oct 2026, and `check_runs` under
- * 7,000, each a few milliseconds' read. Metrics keeps its finished weeks
- * (AFK-1989), so only the running week reads them again.
+ * table; it held under 2,000 rows on 24 Oct 2026. Nor has `check_runs`,
+ * which held 113,739 runs in 17,442 pages on 4 Dec 2026: an index on its
+ * end would serve a window's read by a heap fetch a page, which a cold read
+ * of a finished week pays more for than the scan (AFK-8894). Metrics keeps
+ * its finished weeks (AFK-1989), so only the running week reads them
+ * again, and of the check runs only the hour now running (AFK-12250).
  */
 
 /** A window, `[from, to)`, as the reads take it. */

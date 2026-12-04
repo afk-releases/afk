@@ -9,7 +9,7 @@ import { type CheckRunState } from "./domain/releases";
 import { BY_HUMAN, type LandingState, BY_PLATFORM } from "./domain/todos";
 import { lineSpeed, partsIn, startToCloseMs, type Window } from "./line-speed";
 import { buildMetricsScreen, median } from "./metrics-screen";
-import { forgetMetricsKept } from "./metrics-kept";
+import { forgetMetricsKept, hourAfter } from "./metrics-kept";
 import { buildSpeed } from "./metrics-speed";
 import type { SpeedReads } from "./metrics-screen-types";
 
@@ -192,8 +192,8 @@ describe("keeping Speed's finished weeks and days (AFK-2373)", () => {
     // Only the running week and today, never a finished week, a finished day or a day to come.
     const windows = new Set(b.asked.filter((a) => a.read !== "checkRunWindows").flatMap((a) => a.windows));
     expect([...windows].sort()).toEqual([RUNNING_WEEK, TODAY].sort());
-    // The checks judge only today's runs, once for both windows (AFK-8511).
-    expect(b.asked.filter((a) => a.read === "checkRunWindows").map((a) => a.windows)).toEqual([[`${iso(at(22, 0))}/infinity`]]);
+    // The checks judge only the runs of the hour now running, once for both windows: today's finished hours are kept (AFK-8511, AFK-12250).
+    expect(b.asked.filter((a) => a.read === "checkRunWindows").map((a) => a.windows)).toEqual([[`${hourAfter(iso(at(22, 0)), NOW)}/infinity`]]);
     // Where the time went lists only today's todos, and reads no todo's events again.
     expect(b.asked.filter((a) => a.read === "partTodoWindows").map((a) => a.windows)).toEqual([[TODAY]]);
     expect(b.asked.filter((a) => a.read === "doEventsOfTodos")).toEqual([]);
@@ -250,6 +250,45 @@ describe("Speed reads only today live (AFK-8511)", () => {
     expect(split).toEqual(fresh);
     expect(checksOfSpeed(split).filter(Boolean).length).toBeGreaterThan(0);
     expect(split.checks[0].testFiles).toEqual([null, 553, null, 553, 560, null, null]);
+  });
+
+  it("judges a run that ended in one of today's finished hours once, and only the hour now running on each look (AFK-12250)", async () => {
+    const b = await speedBoard();
+    // At 15:00 the hour before is still read live for a minute (`HOUR_GRACE_MS`): every hour from midnight to 14:00 is kept.
+    await speedOf(b);
+    // A run ends at 15:29, and the look comes at 16:06.
+    const later = await b.done(at(22, 15.75), 30 * M);
+    await b.check(later.landingId, "suite", "passed", later.started, 4 * M, "Test Files  554 passed (554)");
+    const now = at(22, 16.1).getTime();
+    b.asked.length = 0;
+    const split = await speedOf(b, now);
+    // The hours that finished since are read once each, and the hour now running live.
+    const runs = () => b.asked.filter((a) => a.read === "checkRunWindows").map((a) => a.windows);
+    expect(runs()).toEqual([[`${iso(at(22, 14))}/${iso(at(22, 15))}`], [`${iso(at(22, 15))}/${iso(at(22, 16))}`], [`${iso(at(22, 16))}/infinity`]]);
+    expect(split.checks[0].days[3]).toBe(4 * M);
+    b.asked.length = 0;
+    expect(await speedOf(b, now)).toEqual(split);
+    expect(runs()).toEqual([[`${iso(at(22, 16))}/infinity`]]);
+    // And what the kept hours work out is what an uncached read works out.
+    forgetMetricsKept();
+    expect(await speedOf(b, now)).toEqual(split);
+  });
+
+  it("keeps an hour only once a run stamped inside it can no longer commit late into it (AFK-12250)", async () => {
+    const b = await speedBoard();
+    // At 16:00:30 the hour 15:00 to 16:00 is still read live (`HOUR_GRACE_MS`), never kept.
+    const early = at(22, 16).getTime() + 30_000;
+    await speedOf(b, early);
+    // A run stamped 15:59:59 commits after that look.
+    const late = await b.done(at(22, 16.3), 30 * M);
+    await b.check(late.landingId, "suite", "passed", new Date(at(22, 16).getTime() - 3 * M - 1_000), 3 * M, "Test Files  555 passed (555)");
+    const now = at(22, 16).getTime() + 2 * M;
+    b.asked.length = 0;
+    const split = await speedOf(b, now);
+    expect(b.asked.filter((a) => a.read === "checkRunWindows").map((a) => a.windows)).toEqual([[`${iso(at(22, 15))}/${iso(at(22, 16))}`], [`${iso(at(22, 16))}/infinity`]]);
+    expect(split.checks[0].days[3]).toBe(3 * M);
+    forgetMetricsKept();
+    expect(await speedOf(b, now)).toEqual(split);
   });
 
   it("keeps today's todos' parts by todo, reading only a todo closed since the last look", async () => {

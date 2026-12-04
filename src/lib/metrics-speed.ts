@@ -1,7 +1,7 @@
 import { addDays, addWeeks, dayKey, dayStart } from "./board-calendar";
 import { SPEED_PARTS, type Speed, type SpeedCheck, type SpeedDay, type SpeedFigures, type SpeedPart, type SpeedWeek } from "./domain/chrome-status";
 import { installsIn, lineSpeed, partFigures, partsOfTodos, PARTS_OF_TODOS_STATEMENTS, type Install, type LineSpeedWindow, type Part, type Window } from "./line-speed";
-import { kept, keptByItem, WEEKS_KEEP_MS } from "./metrics-kept";
+import { hourAfter, kept, keptByItem, keptHours, WEEKS_KEEP_MS } from "./metrics-kept";
 import type { CheckRunRow, PartTodoRow } from "./store/line-speed";
 import { countClocked } from "./store/connection";
 import type { SpeedReads } from "./metrics-screen-types";
@@ -43,16 +43,19 @@ async function byStanding<T>(
  * `read` for the windows still running, with what ended before today kept
  * (AFK-8511): each window's runs that ended before today's midnight come
  * from one kept part from its start, judged once and standing a day, since
- * a run's judgement never moves once it ends, and today's runs are judged
- * on each look, one read for every window. The parts are read for every
- * product and cut to the scope here, so one keep serves All and every
- * product and client. A read that asks the breakdown or memory, or one
- * repo, reads straight through.
+ * a run's judgement never moves once it ends. Today's runs that ended in a
+ * finished hour come from a kept part an hour each (`keptHours`), and only
+ * the hour now running is judged on each look (AFK-12250), one read for
+ * every window. The parts are read for every product and cut to the scope
+ * here, so one keep serves All and every product and client. A read that
+ * asks the breakdown or memory, or one repo, reads straight through.
  */
 function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: number): SpeedReads["checkRunWindows"] {
   const t = today.toISOString();
+  const hour = hourAfter(t, now);
   let live: Promise<CheckRunRow[]> | null = null;
   const all = (from: string, to: string) => read([{ from, to }], { productIds: null });
+  const sinceMidnight = async () => [...(await keptHours("speed check runs", t, hour, all)), ...(await all(hour, "infinity"))];
   return async (windows, scope, o = {}) => {
     if (o.loading || o.memory?.length || scope.repo) return await read(windows, scope, o);
     const inScope = (r: CheckRunRow) => !scope.productIds || scope.productIds.includes(r.productId);
@@ -60,7 +63,7 @@ function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: numb
       windows.map(async (w, i) => {
         // The running week has a part before today but on a Monday, so the week's turn sets it, and a count is told so (AFK-12786).
         const before = w.from < t ? kept(`speed check runs ${w.from} ${w.to < t ? w.to : t}`, () => (countClocked(), all(w.from, w.to < t ? w.to : t)), now, WEEKS_KEEP_MS) : Promise.resolve([]);
-        const after = w.to > t ? (live ??= all(t, "infinity")) : Promise.resolve([]);
+        const after = w.to > t ? (live ??= sinceMidnight()) : Promise.resolve([]);
         const [k, l] = await Promise.all([before, after]);
         return [...k, ...l.filter((r) => r.endedAt >= w.from && r.endedAt < w.to)].filter(inScope).map((r) => ({ ...r, i }));
       }),

@@ -34,8 +34,8 @@ import type { HarnessTool, TextTool } from "@/lib/harness-tool";
  * check, and the seat's surface must hold it exactly where the call got past,
  * bar what a job's own surface cuts.
  * A Do, a Verify of each kind (a change's, a plan's and a range's), a role,
- * an exploration and a pass are each seated on a product that isn't afk, and
- * on afk itself.
+ * an exploration and a codebase and a UX pass are each seated on a product
+ * that isn't afk, and on afk itself.
  */
 
 const platformSlug = process.env.AFK_HISTORY_PLATFORM;
@@ -106,6 +106,8 @@ async function seatsOn(product: Product): Promise<Seated[]> {
   await seat("an exploration", "explore", explorer.id, undefined, origin);
   const pass = await createSession("product", product.id, "A codebase pass", "architecture");
   await seat("a codebase pass", "architecture", pass.id, undefined, origin);
+  const uxPass = await createSession("product", product.id, "A UX pass", "ux");
+  await seat("a UX pass", "ux", uxPass.id, undefined, origin);
   return out;
 }
 
@@ -135,9 +137,11 @@ const CHECKED: { name: string; build: (s: Seated) => HarnessTool[]; input: objec
   { name: "own_environment", build: ownEnvironmentTools, input: {}, refusal: /only a Do has an environment of its own/ },
   { name: "run_eval", build: evalTools, input: { max_cost_usd: 1 }, refusal: /only a Do runs an eval of its own/ },
   { name: "pinned_copy", build: pinnedCopyTools, input: {}, refusal: /only a Do, or the Verify of its change, starts a pinned copy/ },
-  { name: "staging_reads", build: stagingReadsTools, input: { end: true }, refusal: /only a Do on afk's own product leases a read of staging's board/ },
+  { name: "staging_reads", build: stagingReadsTools, input: { end: true }, refusal: /only a Do, the UX manager or a UX pass on afk's own product leases a read of staging's board/ },
   { name: "staging_cluster", build: stagingClusterTools, input: { end: true }, refusal: /only afk's ops manager or a Do on afk's own product reads afk's staging cluster/ },
   { name: "staging_steps", build: stagingReadsTools, input: { end: true }, refusal: /only a Do on afk's own product leases a proof's steps on staging's board/ },
+  // Neither a todo nor the standard named fails just past the seat's check.
+  { name: "copy_for_replay", build: stagingReadsTools, input: {}, refusal: /only a Do on afk's own product copies a todo for a replay on staging/ },
   { name: "azure_reads", build: azureReadsTools, input: { end: true }, refusal: /only afk's ops manager reads Azure as its reader/ },
   { name: "aws_spend", build: awsSpendTools, input: { read: "budget" }, refusal: /only afk's ops manager reads AWS's spend as its reader/ },
 ];
@@ -217,5 +221,17 @@ describe("a seat's surface and its tools' refusals (AFK-2567)", () => {
     expect(at(off, "a codebase pass").has("record_architecture_pass")).toBe(true);
     expect(at(off, "a codebase pass").has("record_operations_pass")).toBe(false);
     expect(at(off, "the ops_manager").has("record_operations_pass")).toBe(true);
+  });
+
+  it("serves afk's UX manager and a UX pass staging's reads alone, on afk alone (AFK-10329)", async () => {
+    const client = await createClient(`Seat client ${++n}`);
+    const platform = await createProduct(`Seat platform ${n}`, { clientId: client.id });
+    const other = await createProduct(`Seat other ${n}`, { clientId: client.id });
+    process.env.AFK_HISTORY_PLATFORM = platform.slug;
+    const staging = (s: Seated) => s.surface.map((t) => t.name).filter((name) => ["staging_reads", "staging_steps", "copy_for_replay"].includes(name));
+    const [off, on] = [await seatsOn(other), await seatsOn(platform)];
+    expect(off.map((s) => [s.label, staging(s)])).toEqual(off.map((s) => [s.label, []]));
+    const want = (s: Seated) => (s.label.startsWith("a Do ") ? ["staging_reads", "staging_steps", "copy_for_replay"] : s.label.startsWith("the ux_manager") || s.label.startsWith("a UX pass") ? ["staging_reads"] : []);
+    expect(on.map((s) => [s.label, staging(s)])).toEqual(on.map((s) => [s.label, want(s)]));
   });
 });

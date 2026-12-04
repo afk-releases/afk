@@ -252,35 +252,57 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
         tools,
       };
     })(),
-    ...ROLE_JOBS.map(async (job: RoleJob) => {
-      const tools = await surface(probeOf(ROLE_SURFACE[job]));
+    ...ROLE_JOBS.map(async (job: RoleJob) => await roleSeat(job, ROLE_SURFACE[job], await surface(probeOf(ROLE_SURFACE[job])))),
+    // afk's UX manager is served staging_reads on afk alone (AFK-10329), so it is seated off afk too.
+    (async () => {
+      const probe = probeOf(ROLE_SURFACE.ux_manager);
+      return await roleSeat("ux_manager", `${ROLE_SURFACE.ux_manager}-off`, await productSurface({ productId: product.id, ...probe.seat, platform: false }, probe.channels));
+    })(),
+    // A UX pass on afk walks staging's board (AFK-10329): seated on afk beside the one off it.
+    (async () => {
+      const probe = probeOf("ux-pass");
       return {
-        seat: ROLE_SURFACE[job],
+        seat: "ux-pass-afk",
         briefings: [
           {
-            name: ROLE_COPY[job].self,
-            text: rolePreamble({
-              basePreamble: designs,
-              role: ROLE_COPY[job],
-              served: new Set(tools.map((t) => t.name)),
-              self: self(`TODO-${4 + ROLE_JOBS.indexOf(job)}`, "role"),
-              extra:
-                job === "product_manager"
-                  ? await productManagerExtra(product.id, SERVING_POLICY)
-                  : job === "ops_manager"
-                    ? `${OPS_SOURCING_CLAUSE} ${OPS_POLICY_PEOPLE_RULE}`
-                    : undefined,
-              reference: (await roleReference(product.id, job)) ?? undefined,
-            }),
+            name: `${PASS_NOUN.ux}, on afk`,
+            text: architecturePreamble({ productPreamble: designs, self: self("TODO-3", "pass"), kind: PASS_NOUN.ux, namesSubjects: false, subjectless: null, walksStaging: true }),
           },
-          // A router's words on a routed `hand` question with the switch on (AFK-11239), held to a router's
-          // tools, which are narrower than the ops manager's with click ops on.
-          ...(job === "tech_lead" ? [{ name: `${ROLE_COPY[job].self}, a hand question with click ops on`, text: handRouterRule(CLICK_OPS_ON) }] : []),
         ],
-        skills: JOB_PROFILE[job].skills,
-        tools,
+        skills: JOB_PROFILE.ux.skills,
+        tools: await productSurface({ productId: product.id, ...probe.seat, platform: true }, probe.channels),
       };
-    }),
+    })(),
   ];
   return await Promise.all(seats);
+
+  /** A standing role's seat: its briefing, held to the tools it is served. */
+  async function roleSeat(job: RoleJob, seat: string, tools: Awaited<ReturnType<typeof surface>>): Promise<SeatBriefing> {
+    return {
+      seat,
+      briefings: [
+        {
+          name: ROLE_COPY[job].self,
+          text: rolePreamble({
+            basePreamble: designs,
+            role: ROLE_COPY[job],
+            served: new Set(tools.map((t) => t.name)),
+            self: self(`TODO-${4 + ROLE_JOBS.indexOf(job)}`, "role"),
+            extra:
+              job === "product_manager"
+                ? await productManagerExtra(product.id, SERVING_POLICY)
+                : job === "ops_manager"
+                  ? `${OPS_SOURCING_CLAUSE} ${OPS_POLICY_PEOPLE_RULE}`
+                  : undefined,
+            reference: (await roleReference(product.id, job)) ?? undefined,
+          }),
+        },
+        // A router's words on a routed `hand` question with the switch on (AFK-11239), held to a router's
+        // tools, which are narrower than the ops manager's with click ops on.
+        ...(job === "tech_lead" ? [{ name: `${ROLE_COPY[job].self}, a hand question with click ops on`, text: handRouterRule(CLICK_OPS_ON) }] : []),
+      ],
+      skills: JOB_PROFILE[job].skills,
+      tools,
+    };
+  }
 }

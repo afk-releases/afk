@@ -15092,6 +15092,27 @@
       }
     }
   ],
+  "staging_reads": [
+    {
+      "on": [
+        "ux"
+      ],
+      "input": {
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "end": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ],
   "store_delivery_secret": [
     {
       "on": [

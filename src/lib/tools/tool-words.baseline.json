@@ -10038,12 +10038,13 @@
   "staging_reads": [
     {
       "on": [
+        "ux",
         "do (afk)"
       ],
       "words": {
         "": [
-          "Lease a read-only way onto afk's staging board for this session (AFK-6794), to read what a proof made there: its fixture todos, sessions and transcripts, Inbox, documents, Model accounts and pools cards and a product's connections. ",
-          "Only a Do on afk's own product may call it. ",
+          "Lease a read-only way onto afk's staging board for this session (AFK-6794), to read what a proof made there, or walk the board as a UX pass does: its fixture todos, sessions and transcripts, Inbox, documents, Model accounts and pools cards and a product's connections. ",
+          "Only a Do, the UX manager or a UX pass on afk's own product may call it. ",
           "The hub signs a read-only driver token for the staging place's host, named by afk's own delivery chains, and your cell's gateway puts it in on your requests to that host alone, so you hold no credential: `curl https://<host>/api/...` ",
           "through your proxy as you reach anything else. ",
           "Staging's board takes it as a machine at Member that reads alone: GET and HEAD only, never Settings, people, credentials, egress, a machine's routes or an answer, so a write is refused (a 403 naming why). ",

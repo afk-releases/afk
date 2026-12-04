@@ -25,7 +25,7 @@ import { gitOfRecordTools } from "./tools/git-of-record";
 import { landTools, ownEnvironmentTools, pinnedCopyTools } from "./tools/land";
 import { pullReplyTools } from "./tools/pull-reply";
 import { envCommandTools } from "./tools/env-command";
-import { stagingClusterTools, stagingReadsTools } from "./tools/staging-reads";
+import { stagingClusterTools, stagingReadsTools, stagingWalkTools } from "./tools/staging-reads";
 import { azureReadsTools } from "./tools/azure-reads";
 import { awsSpendTools } from "./tools/aws-spend";
 import { evalTools } from "./tools/evals";
@@ -304,6 +304,13 @@ const GRANTS = [
     key: "staging-cluster",
     servedWhen: (seat) => !!seat.platform && ((narrowed(seat) && seat.job === "do") || holdsRole(seat, "ops_manager")),
     tools: ({ productId, sessionId }) => stagingClusterTools({ productId, sessionId }),
+  },
+  {
+    // A read of afk's staging board (AFK-10329): afk's UX manager and a UX pass on afk walk it, which the tool checks again.
+    // Its reads alone: its steps and a replay's copy stay a Do's (`do-proofs`).
+    key: "staging-walks",
+    servedWhen: (seat) => !!seat.platform && !narrowed(seat) && (holdsRole(seat, "ux_manager") || seat.job === "ux"),
+    tools: ({ productId, sessionId }) => stagingWalkTools({ productId, sessionId }),
   },
   {
     // A read of Azure's subscription as its reader (AFK-5537): afk's ops manager alone, which the tool checks again.

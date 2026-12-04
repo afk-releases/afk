@@ -72,7 +72,7 @@ const WRITE = process.env.AFK_TOOL_WORDS_BASELINE;
 
 const HOW = "Read each line, and where the words are what you meant, record them with AFK_TOOL_WORDS_BASELINE=write pnpm exec vitest run src/lib/tools/tool-words.test.ts, so the diff is in your commit.";
 
-/** A Do on afk itself (`platform: true`), the one seat served afk's staging tools (AFK-6794, AFK-7224). */
+/** A Do on afk itself (`platform: true`), the one seat served all of afk's staging tools (AFK-6794, AFK-7224). */
 const PLATFORM_DO = PROBES.find((p) => p.surface === "do")!;
 
 function wordsOf(surface: string, tool: HarnessTool) {
@@ -116,9 +116,10 @@ describe("the served tools' words against the baseline (AFK-8351)", () => {
     expect(text, `The baseline's surfaces or order differ from the catalogue's. ${HOW}`).toBe(existsSync(BASELINE) ? readFileSync(BASELINE, "utf8") : "");
   });
 
-  it("reads afk's staging tools from the Do on afk, and a hub's request_command", async () => {
+  it("reads afk's staging tools from the Do on afk, its reads from afk's UX manager too, and a hub's request_command", async () => {
     const current = await currentWords();
-    expect(current.staging_reads?.map((v) => v.on)).toEqual([["do (afk)"]]);
+    // afk's UX manager walks staging's board (AFK-10329): its reads alone.
+    expect(current.staging_reads?.map((v) => v.on)).toEqual([["ux", "do (afk)"]]);
     expect(current.staging_steps?.map((v) => v.on)).toEqual([["do (afk)"]]);
     expect(current.request_command.flatMap((v) => v.on)).toEqual(expect.arrayContaining(["do", "do (hub)", "do (hub, no terminals)"]));
   });

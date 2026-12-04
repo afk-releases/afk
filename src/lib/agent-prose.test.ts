@@ -1034,6 +1034,8 @@ describe("the context budget", () => {
     "explore-off": 4710,
     "architecture-pass": 3350,
     "ux-pass": 3350,
+    // A UX pass on afk, which walks staging's board (AFK-10329).
+    "ux-pass-afk": 3350,
     do: 5960,
     // A Do with the Click ops switch on (AFK-10228).
     "do-click-ops": 5960,
@@ -1043,6 +1045,8 @@ describe("the context budget", () => {
     "range-verify": 640,
     pm: 4290,
     ux: 3715,
+    // afk's UX manager off afk, served no staging_reads (AFK-10329).
+    "ux-off": 3715,
     tech: 5120,
     ops: 6693,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).

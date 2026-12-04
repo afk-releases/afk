@@ -24,7 +24,8 @@ import { log } from "../log";
  * its own.
  *
  * - **The Do leases it** with `staging_reads`, which refuses every other job
- *   and every other product. The hub mints a `proof` kind of the replay's
+ *   and every other product, bar afk's UX manager and a UX pass on afk, which
+ *   lease its reads alone to walk the board (AFK-10329). The hub mints a `proof` kind of the replay's
  *   `afkenv1` token for the staging place's host, worked out from the
  *   product's own chains (`stagingDriversOf`), never from the caller, for two
  *   hours, and writes it for the client's cells under a key of that session's.
@@ -104,7 +105,8 @@ export interface ProofLease {
 
 /**
  * Lease `sessionId` a proof's driver for `product`'s staging place, `target`
- * where it names one; the caller has checked the session is a Do on it.
+ * where it names one; the caller has checked the session may lease it
+ * (`afkReader` in `tools/staging-reads.ts`), a steps lease a Do's alone.
  * Leasing again mints a fresh one, so a lease is renewed by asking again.
  * With `steps`, a proof's steps (AFK-7224) in place of its reads. It answers
  * once every replica of the cell's gateway carries the lease, or `waitMs`

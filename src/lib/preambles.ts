@@ -1203,6 +1203,14 @@ export const EPIC_OFFER_RULE =
   "Which open epic a todo you file joins (your briefing lists them) is yours, by the epic test, so never ask it. A new epic is the user's, so never make one unasked: on the card that puts your todos to the user, offer one named for the work, against none. On a yes, `create_epic` makes it.";
 
 /**
+ * How afk's UX manager and a UX pass on afk walk a running afk (AFK-10329),
+ * since afk-integration retired: staging's board, through `staging_reads`.
+ */
+export function stagingWalkRule(who: "you" | "you and your UX pass"): string {
+  return `On afk's own product, ${who} walk staging's board through \`staging_reads\`, a read-only lease: GET and HEAD as a machine at Member on a board that holds fixtures alone, with Settings, people, credentials and every answer refused. It runs the release last delivered to stg-hub, not main's head, so Settings, and what main carries past that release, are still drawn from code with afk's compiled CSS.`;
+}
+
+/**
  * What a pass and every standing role but the product manager hear in
  * `EPIC_OFFER_RULE`'s place (AFK-2929): they hold no `create_epic`, and
  * their `epic` is refused, since 133 of the todos roles filed from 20 to 26
@@ -2280,6 +2288,8 @@ export function architecturePreamble(facts: {
   namesSubjects?: boolean;
   /** Its role's questions that name no subject, as `subjectlessClause` words them (AFK-1231). */
   subjectless?: string | null;
+  /** A UX pass on afk's own product, which walks staging's board (AFK-10329). */
+  walksStaging?: boolean;
 }): string {
   return [
     facts.productPreamble,
@@ -2288,6 +2298,7 @@ export function architecturePreamble(facts: {
     STANDARD_SETTLES_RULE,
     ...(facts.namesSubjects ? [ORIGIN_STORED_CARD_RULE, QUESTION_SUBJECT_RULE] : []),
     ...(facts.subjectless ? [facts.subjectless] : []),
+    ...(facts.walksStaging ? [stagingWalkRule("you")] : []),
     FINDER_EPIC_RULE,
   ].join("\n");
 }

@@ -434,6 +434,8 @@ async function passSpec(
       kind: PASS_NOUN[job],
       namesSubjects: spec.holdsSitting,
       subjectless: spec.holdsSitting ? subjectlessClause(await subjectlessFor(productId, sessionId)) : null,
+      // As the route serves it `staging_reads` (`staging-walks` in `harness-mcp.ts`).
+      walksStaging: job === "ux" && !!(await getProduct(productId).then((p) => p && isPlatformProduct(p))),
     }),
   };
 }

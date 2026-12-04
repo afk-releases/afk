@@ -52,6 +52,7 @@ import {
   ARCH_PASS_NUDGE_THRESHOLD,
   PLATFORM_MODEL,
   architecturePreamble,
+  stagingWalkRule,
   clientDocsPreamble,
   FRONT_DOOR_PREAMBLE,
   INTENT_ON_TODOS_RULE,
@@ -677,6 +678,17 @@ describe("the exploration", () => {
     const client = paragraphs(clientDocsPreamble({ client: { name: "C" }, products: [{ id: "p", name: "P", status: "active", productManager: true }], docs: [], totalDocs: 0 }));
     expect(client).toContain(HANDED_ON_ELSEWHERE_RULE);
     expect(client.join("\n")).toContain('"productManager":true');
+  });
+
+  /* AFK-10329: afk's UX manager and a UX pass on afk walk staging's board
+     through staging_reads, and are told so; a pass anywhere else hears nothing. */
+  it("tells a UX pass on afk, and afk's UX manager, that they walk staging's board", () => {
+    expect(paragraphs(architecturePreamble({ productPreamble: product, kind: "UX pass", walksStaging: true }))).toContain(stagingWalkRule("you"));
+    expect(architecturePreamble({ productPreamble: product, kind: "UX pass" })).not.toContain("staging_reads");
+    const uxManager = (served: string[]) => rolePreamble({ basePreamble: product, role: ROLE_COPY.ux_manager, served: new Set(served) });
+    expect(uxManager(["read_todo", "staging_reads"])).toContain(stagingWalkRule("you and your UX pass"));
+    expect(uxManager(["read_todo"])).not.toContain("staging_reads");
+    expect(stagingWalkRule("you")).toMatch(/read-only.*every answer refused.*not main's head/);
   });
 
   /* AFK-530, AFK-1905: on a product whose product manager is on, a pass's

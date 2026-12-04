@@ -4,7 +4,7 @@
  */
 import { type RoleJob } from "./domain/jobs";
 import { ARCHITECTURE_REFERENCE_TITLE, OPS_REFERENCE_TITLE, QUALITY_REFERENCE_TITLE, ROLE_DOCS } from "./domain/sessions";
-import type { RoleFacts } from "./preambles";
+import { stagingWalkRule, type RoleFacts } from "./preambles";
 import { COMMAND_RULES } from "./walls";
 import { trustTitleRule } from "./trust-title-rule";
 
@@ -67,6 +67,9 @@ export function firstDraftRule(document: string): string {
  */
 export const MILESTONE_GUIDANCE = "Every milestone of the Roadmap is an outcome a person can check on what is live, and a Plan milestone a kick-off's close files; a feature is an epic in one, and a step that builds nothing is its need, never a milestone. ";
 
+/** How afk's UX manager and its UX pass walk staging's board (AFK-10329), dropped where the seat isn't served `staging_reads`. */
+const UX_STAGING_WALK = " " + stagingWalkRule("you and your UX pass");
+
 export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
   product_manager: {
     self: "product manager",
@@ -85,7 +88,10 @@ export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
     keeps: "accepting a journey or a still, and taste or direction that neither the UX standard nor the design system covers.",
     documents: ROLE_DOCS.ux_manager,
     extraTools: ["read_by_eye", "put_by_eye", "by_eye_set_up", "withdraw_by_eye", "read_rule_use"],
-    docShape: keepsPolicy("the UX standard", "your UX pass, the afk:improve-ux skill, on its schedule", "written into the standard yourself", "the UX standard"),
+    docShape:
+      keepsPolicy("the UX standard", "your UX pass, the afk:improve-ux skill, on its schedule", "written into the standard yourself", "the UX standard") + UX_STAGING_WALK,
+    // afk's own staging board, in place of afk-integration (AFK-10329): told only where staging_reads is served, on afk.
+    unserved: [{ tool: "staging_reads", words: UX_STAGING_WALK, instead: "" }],
     settlesByStandard: true,
   },
   tech_lead: {

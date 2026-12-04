@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sessions, admit, reportSessions, released, sizeFor, SESSION_SIZES, budget } from "./sessions.fixture";
+import { sessions, sessionState, admit, reportSessions, released, sizeFor, SESSION_SIZES, budget, GiB } from "./sessions.fixture";
 import type { Placement } from "./sessions";
+import type { CellSessionReport } from "./types";
+import { cellStartReading, resetStartWatchForTests, startAsked, startFirstTurn, watchCellStarts } from "./start-watch";
 
 /**
  * Sessions in cells (AFK-639), off-cluster: how a capped cell placed by
@@ -348,5 +350,82 @@ describe("a capped cell placed by Kubernetes finishes before it starts (AFK-4037
       expect(await admit({ ...talk, job: "explore", size: sizeFor("explore", "afk") }, undefined, 1_000)).toBe("cold");
       expect(sessions.pacedIn("h5")).toBe(1);
     });
+  });
+});
+
+describe("a Kubernetes-placed cell whose Dos' pool has no node yet (AFK-13020)", () => {
+  const doBytes = SESSION_SIZES.do.memoryBytes;
+  // After a quiet night: the Dos' pool at none of its three nodes, each giving a Do 2.5 Dos' room, the steady pool up.
+  const pools = (nodes: string[], mostNodes = 3) => ({ burst: { nodeBytes: 2.5 * doBytes, mostNodes, nodes }, steady: { nodeBytes: 12 * GiB, mostNodes: 1, nodes: ["s1"] } });
+  const cell = (sandboxes: CellSessionReport["sandboxes"], nodes: string[] = [], mostNodes = 3) => ({ budget: { ...budget, reserveBytes: 0, pools: pools(nodes, mostNodes) }, server: "", sandboxes });
+  /** A new Do's pod Pending with every node turned away for another pool's taint, as its cell's agent reports it (AFK-7391). */
+  const nowhere = (session: string, job = "do") => ({ session, job, mode: "Running" as const, memoryBytes: doBytes, pool: "burst" as const, node: null, waiting: "room" as const, nowhere: true as const });
+  const aDo = (id: string, cellId: string): Placement => ({
+    sessionId: id,
+    cellId,
+    cellName: "Local cell",
+    clientId: "client",
+    clientSlug: "client",
+    productId: "p",
+    productSlug: "afk",
+    job: "do",
+    size: sizeFor("do", "afk"),
+    warm: null,
+    fresh: true,
+  });
+
+  afterEach(() => {
+    for (const id of ["d1", "d2", "d3", "n1"]) released(id);
+  });
+
+  it("counts a Do's pod read nowhere as one waiting for the node its pool makes, full at a node's worth", async () => {
+    // Two Dos ask 2 of a node's 2.5: room for a third, and neither says no node is coming.
+    reportSessions("z1", cell([nowhere("d1"), nowhere("d2")]));
+    expect(sessions.cellQueue("z1")).toEqual({ running: 0, waiting: 2, dos: 2, full: false });
+    expect(sessions.dosAheadIn("z1")).toBe(2);
+    expect(await admit(aDo("n1", "z1"), undefined, 1_000)).toBe("cold");
+    released("n1");
+    // A third fills the node: the next new Do waits in afk, saying so.
+    reportSessions("z1", cell([nowhere("d1"), nowhere("d2"), nowhere("d3")]));
+    expect(sessions.cellQueue("z1")).toMatchObject({ dos: 3, full: true });
+    const lines: string[] = [];
+    await expect(admit(aDo("n1", "z1"), (l) => void lines.push(l), 50)).rejects.toThrow(/no room came free/);
+    expect(lines).toEqual(["waiting for room in Local cell, 3 ahead"]);
+    // None of them waits for room a new Do waits behind.
+    expect(sessions.waitsForRoomIn("z1")).toBe(0);
+  });
+
+  it("keeps a pod read nowhere out of the queue where the Dos' pool has a node, can add none, or isn't reported (AFK-7391)", () => {
+    reportSessions("z2", cell([nowhere("d1"), nowhere("d2"), nowhere("d3")], ["b1"]));
+    expect(sessions.cellQueue("z2")).toEqual({ running: 0, waiting: 3, dos: 0, full: false });
+    reportSessions("z2", cell([nowhere("d1")], [], 0));
+    expect(sessions.cellQueue("z2")).toMatchObject({ waiting: 1, dos: 0, full: false });
+    reportSessions("z2", { budget: { ...budget, reserveBytes: 0 }, server: "", sandboxes: [nowhere("d1")] });
+    expect(sessions.cellQueue("z2")).toMatchObject({ waiting: 1, dos: 0, full: false });
+    // A conversation's pod on the steady pool waits for no node the Dos' pool makes.
+    reportSessions("z2", cell([{ ...nowhere("e1", "explore"), pool: "steady" }]));
+    expect(sessions.aheadOfNew("z2")).toBe(0);
+  });
+
+  it("tells the cell's start watch and the booting session the Do waits for a node, so an overdue one doesn't stop a busy cell", () => {
+    const now = Date.now();
+    const told: (string | null)[] = [];
+    sessions.onPodWaits("d1", "z3", (waiting) => void told.push(waiting));
+    resetStartWatchForTests(now - 60 * 60_000);
+    // A busy cell: two conversations reached their first turns while a Do waited 11 minutes for the first node.
+    startAsked("z3", "Local cell", "d1", now - 11 * 60_000, "do");
+    startFirstTurn("z3", now - 5 * 60_000);
+    startFirstTurn("z3", now - 4 * 60_000);
+    reportSessions("z3", cell([nowhere("d1")]));
+    watchCellStarts([{ id: "z3", name: "Local cell", pause: null }], now);
+    expect(told).toEqual(["node"]);
+    expect(cellStartReading("z3", now).failing).toBe(false);
+    // The same pod where the pool has a node no node there could take: the watch calls the cell stopped (AFK-7447).
+    reportSessions("z3", cell([nowhere("d1")], ["b1"]));
+    watchCellStarts([{ id: "z3", name: "Local cell", pause: null }], now);
+    expect(told).toEqual(["node", "room"]);
+    expect(cellStartReading("z3", now).failing).toBe(true);
+    sessionState.state.nodeWaits.delete("d1");
+    resetStartWatchForTests();
   });
 });

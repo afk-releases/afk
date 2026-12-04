@@ -260,6 +260,45 @@ export function wakeWaiting() {
   for (const w of [...state.waiting]) w();
 }
 
+/** Whether a cell's Dos' pool is at its most nodes (AFK-8991), so no node more is coming for a Do waiting there. */
+export function poolAtMost(report: CellSessionReport): boolean {
+  const burst = report.budget.pools?.burst;
+  return !!burst && burst.mostNodes > 0 && burst.nodes.length >= burst.mostNodes;
+}
+
+/**
+ * What a session's pod Pending in its cell waits for, as the hub reads it,
+ * null where it waits for nothing: a node its pool is making, room on the
+ * nodes there are, or `nowhere`, no node there could take it (AFK-7391).
+ * The cell's agent marks a pod nowhere where every node turned it away for
+ * a selector or a lasting taint, which is every node while the Dos' pool
+ * has none, all of them another pool's: so a Do's or a Verify's pod on that
+ * pool, while it has no node and can add one, waits for the node its pool
+ * makes (AFK-13020). The Do queue, what a new Do waits behind and the cell's
+ * start watch all read it here.
+ */
+export function podWaitIn(report: CellSessionReport, x: CellSessionReport["sandboxes"][number]): "node" | "room" | "nowhere" | null {
+  if (!x.waiting) return null;
+  if (!x.nowhere) return x.waiting;
+  return poolMakesFirstNode(report) && onDosPool(x) ? "node" : "nowhere";
+}
+
+/** Whether a cell's Dos' pool has no node yet, and room for one. */
+function poolMakesFirstNode(report: CellSessionReport): boolean {
+  const burst = report.budget.pools?.burst;
+  return !!burst && burst.nodes.length === 0 && burst.mostNodes > 0;
+}
+
+/** Whether a session's pod is a Do's or a Verify's, on the Dos' pool. */
+function onDosPool(x: CellSessionReport["sandboxes"][number]): boolean {
+  return (x.job === "do" || x.job === "verify") && x.pool !== "steady";
+}
+
+/** What a booting session hears its pod waits for: a pod no node there could take, room, as before AFK-7391. */
+function heardWait(wait: "node" | "room" | "nowhere" | null): "node" | "room" | null {
+  return wait === "nowhere" ? "room" : wait;
+}
+
 /** A cell's report of its sessions, at each poll: its budget and what it runs, for admission. */
 export function reportSessions(cellId: string, report: CellSessionReport): void {
   state.reports.set(cellId, { ...report, at: Date.now() });
@@ -279,13 +318,16 @@ export function reportSessions(cellId: string, report: CellSessionReport): void 
   }
   // Each start in this cell hears what its pod waits for at this report, and only this cell's report (AFK-5797).
   const now = Date.now();
-  const waits = new Map(report.sandboxes.map((s) => [s.session, s.waiting ?? null] as const));
+  const waits = new Map(report.sandboxes.map((s) => [s.session, heardWait(podWaitIn(report, s))] as const));
   for (const [id, w] of state.nodeWaits) if (w.cellId === cellId) w.tell(waits.get(id) ?? null, now);
   // A Do's pod no longer in its cell, nor on its way, is forgotten (AFK-4037).
   const there = new Set(report.sandboxes.map((s) => s.session));
   for (const [id, cell] of state.backPods!) if (cell === cellId && !there.has(id) && !state.starting.has(id)) state.backPods!.delete(id);
   // Each start's room waits, which its cell-start watch leaves out of overdue (AFK-4410), and a pod no node there could take (AFK-7447).
-  startPodWaits(cellId, new Map(report.sandboxes.flatMap((s) => (s.waiting ? [[s.session, s.nowhere ? "nowhere" : s.waiting] as const] : []))));
+  startPodWaits(cellId, new Map(report.sandboxes.flatMap((s) => {
+    const wait = podWaitIn(report, s);
+    return wait ? [[s.session, wait] as const] : [];
+  })));
   wakeWaiting();
 }
 

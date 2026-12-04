@@ -1,5 +1,5 @@
 import type { CellSessionReport, SessionSize } from "./types";
-import { type CellView, type Placement, state, wakeWaiting } from "./session-state";
+import { type CellView, type Placement, podWaitIn, poolAtMost, state, wakeWaiting } from "./session-state";
 import { SESSION_SIZES, doRoomKept, largestHeld, warmPoolSize } from "./session-sizes";
 
 export { doRoomKept };
@@ -66,7 +66,7 @@ function queueSessions(cellId: string, s: CellView): { running: number; waiting:
   const waiting: string[] = [];
   let dos = 0;
   let dosBytes = 0;
-  // Whether a waiting Do's pod says no node is coming for it (AFK-8991).
+  // Whether a waiting Do's pod says no node is coming for it (AFK-8991): it waits for room.
   let unmade = false;
   const counted = new Set<string>();
   for (const x of report.sandboxes) {
@@ -77,11 +77,13 @@ function queueSessions(cellId: string, s: CellView): { running: number; waiting:
     if (x.node !== null && !x.waiting) running++;
     else {
       waiting.push(x.session);
-      // A Do's pod no node there could take holds no place in the queue (AFK-7391).
-      if (x.job === "do" && !x.nowhere) {
+      // A Do's pod no node there could take holds no place in the queue (AFK-7391); one waiting for the
+      // node its pool makes holds its room in it, though its cell reads it nowhere (AFK-13020).
+      const wait = podWaitIn(report, x);
+      if (x.job === "do" && wait !== "nowhere") {
         dos++;
         dosBytes += x.memoryBytes + overhead;
-        if (x.waiting === "room") unmade = true;
+        if (wait === "room") unmade = true;
       }
     }
   }
@@ -104,17 +106,19 @@ function queueSessions(cellId: string, s: CellView): { running: number; waiting:
  * node at a time; a Do it holds waits in afk, and is handed over once one
  * there is placed. It is full once the waiting Dos ask, with each pod's
  * overhead, what one node of the Dos' pool gives a Do (`largestHeld`), where
- * that pool can add a node. Where it can't, at its most nodes, or where a
- * waiting Do's pod says no node is coming for it, or where no node size is
- * known, one waiting Do fills it: no node more is coming for a second, which
- * would only leave afk's order. A cell's `sessions.queueDepth` overrides it,
- * as a count of Dos.
+ * that pool can add a node. A Do's pod waits for a node there too while
+ * the pool has none and can add one, though its cell reads it as one no
+ * node there could take (AFK-13020, {@link podWaitIn}). Where the pool
+ * can't add a node, at its most nodes, or where a waiting Do's pod says no
+ * node is coming for it, or where no node size is known, one waiting Do
+ * fills it: no node more is coming for a second, which would only leave
+ * afk's order. A cell's `sessions.queueDepth` overrides it, as a count of
+ * Dos.
  */
 function queueFull(cellId: string, report: CellSessionReport, dos: number, dosBytes: number, unmade: boolean): boolean {
   if (report.queueDepth !== undefined) return dos >= report.queueDepth;
   if (dos === 0) return false;
-  const burst = report.budget.pools?.burst;
-  const atMost = !!burst && burst.mostNodes > 0 && burst.nodes.length >= burst.mostNodes;
+  const atMost = poolAtMost(report);
   const node = largestHeld(cellId, "do");
   if (atMost || unmade || node === null || node <= 0) return true;
   return dosBytes >= node;
@@ -148,7 +152,7 @@ export function waitsForRoomIn(cellId: string, s: CellView = state): number {
   const report = s.reports.get(cellId);
   if (!report) return 0;
   let n = 0;
-  for (const x of report.sandboxes) if (x.mode === "Running" && x.waiting === "room" && !x.nowhere && (x.job !== "do" || s.backPods?.get(x.session) === cellId)) n++;
+  for (const x of report.sandboxes) if (x.mode === "Running" && podWaitIn(report, x) === "room" && (x.job !== "do" || s.backPods?.get(x.session) === cellId)) n++;
   for (const q of s.queued.values()) if (q.cellId === cellId && q.job === "do" && !q.fresh) n++;
   return n + checksWaitingIn(cellId, s);
 }
@@ -279,7 +283,8 @@ export function aheadOfNew(cellId: string, s: CellView = state, self?: string): 
   const at = self ? order.findIndex((q) => q.sessionId === self) : -1;
   // The Dos are counted above; these are the rest that wait for room.
   let others = checksWaitingIn(cellId, s);
-  for (const x of s.reports.get(cellId)!.sandboxes) if (x.mode === "Running" && x.waiting === "room" && !x.nowhere && x.job !== "do") others++;
+  const report = s.reports.get(cellId)!;
+  for (const x of report.sandboxes) if (x.mode === "Running" && podWaitIn(report, x) === "room" && x.job !== "do") others++;
   return queue.dos + (at >= 0 ? at : order.length) + others;
 }
 

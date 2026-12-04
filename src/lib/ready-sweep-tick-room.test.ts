@@ -303,6 +303,26 @@ describe("under Kubernetes placement, a cell's queue holds one node's worth of w
     await sweep(w);
     expect(order).toEqual([]);
   });
+
+  it("counts the Dos waiting for the first node of a pool at no node, though the cell reads their pods nowhere (AFK-13020)", async () => {
+    // After a quiet night the Dos' pool has scaled to none, so the scheduler turns every node away for another
+    // pool's taint, and the cell reads two new Dos' pods as ones no node there could take.
+    const id = await newCell("none");
+    const nowhere = (session: string) => ({ session, job: "do", mode: "Running" as const, memoryBytes: DO.memoryBytes, pool: "burst" as const, node: null, waiting: "room" as const, nowhere: true as const });
+    reportSessions(id, {
+      budget: { memoryBytes: 0, reserveBytes: 0, pools: { burst: { nodeBytes: 2.5 * DO.memoryBytes, mostNodes: 3, nodes: [] } } },
+      server: "",
+      placement: "kubernetes",
+      sandboxes: [nowhere(`a-${id}`), nowhere(`b-${id}`)],
+    });
+    const product = await productIn(id);
+    await queued(product.id, "first", "held", "also held");
+    const { w, order } = world();
+
+    await sweep(w);
+    // Two wait for the node the pool makes: a third Do's room is past its 2.5, so one start is promised, not a node's worth.
+    expect(order).toEqual(["first"]);
+  });
 });
 
 describe("behind landings waiting for room, a tick promises a new Do only as many as the cell owes (AFK-8991)", () => {

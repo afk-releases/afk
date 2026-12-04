@@ -55,7 +55,7 @@
   "src/components/PassCards.tsx": {"its":1},
   "src/components/PeopleCards.tsx": {"its":2},
   "src/components/PermissionBody.tsx": {"its":3},
-  "src/components/PlaceButton.tsx": {"its":3},
+  "src/components/PlaceButton.tsx": {"its":2},
   "src/components/PlanUpkeep.tsx": {"its":1},
   "src/components/PlanView.tsx": {"its":1},
   "src/components/PoolCard.tsx": {"its":9,"reason":"AFK-12491: the pool section's explanatory lines and the Add an account menu say the words the UX manager wrote for room kept (AFK-12464, AFK-12480): a running session stays on its account, nothing starts on an account past its ceiling, a paid account is used only while no subscription or seat is under its ceiling; each names the account by its own state, where a rewording loses which account"},

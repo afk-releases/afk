@@ -73,7 +73,7 @@ export function placeUnavailable(todo: ListedTodo): string | null {
 }
 
 /** What a press does where a need takes a decision (AFK-12885): it places, and the work waits on that need. */
-const WAITS_LINE = "Placed, it waits on each need marked here: placing leaves them as they are";
+const WAITS_LINE = "Placed, it starts once a person decides each need marked here; placing leaves them as they are";
 
 /** What a press of Place does to this todo's row, in words (AFK-1184). */
 function placeTitle(placing: Pick<TodoPlacing, "row">): string {
@@ -146,7 +146,7 @@ export function PlaceComesGroups({ comes }: { comes: PlaceOffer["comes"] }) {
         <>
           <DropdownMenuSeparator />
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Waits on a decision</DropdownMenuLabel>
+            <DropdownMenuLabel>Needs a person's decision</DropdownMenuLabel>
             <PlaceNeedsList comes={waits} />
           </DropdownMenuGroup>
           <PlaceWaitsInfo />
@@ -257,7 +257,7 @@ export default function PlaceButton({
       : iced
         ? "The row is iced — thaw it, and it is back where it was"
         : blocked
-          ? `${placeTitle(reading)}. Its work waits on the needs marked under the caret: placing leaves them as they are.`
+          ? `${placeTitle(reading)}. It starts once a person decides each need marked under the caret; placing leaves them as they are.`
           : n > 0
             ? `${placeTitle(reading)}. It places the rows of the ${n} ${n === 1 ? "need" : "needs"} under the caret too.`
             : placeTitle(reading));

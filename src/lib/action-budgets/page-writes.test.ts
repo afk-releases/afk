@@ -251,7 +251,6 @@ const PENDING_IN: Record<string, Covers[]> = {
   ],
   "src/components/useTodoActions.ts markReady": [
     { by: "src/components/PlaceButton.tsx PlaceButton", calls: ["onReady"], writes: ["POST /api/todos/[id]/place", "DELETE /api/todos/[id]/place"] },
-    { by: "src/components/EpicPane.tsx EpicPane", calls: ["readyMany"], writes: ["POST /api/todos/[id]/place", "DELETE /api/todos/[id]/place"] },
   ],
   "src/components/useTodoActions.ts iceRow": [{ by: "src/components/useTodoActions.ts useTodoActions", calls: ["iceRow"], writes: ["POST /api/todos/[id]/place"] }],
   // Every act but Start marks the todo in todo-press's store, which the reading sees; Start is held by the press that starts it, which says Starting….

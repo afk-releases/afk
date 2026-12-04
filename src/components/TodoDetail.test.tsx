@@ -92,7 +92,6 @@ function fakeActions(): TodoActions {
     placeItem: vi.fn(async () => {}),
     thawRow: vi.fn(async () => {}),
     iceRow: vi.fn(async () => {}),
-    readyMany: vi.fn(async () => null),
     startSession: vi.fn(async () => ({ unresumed: false })),
     cutNeed: vi.fn(async () => {}),
     leaveActivity: vi.fn(async () => {}),

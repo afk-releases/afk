@@ -754,9 +754,9 @@ describe("a todo with needs", () => {
     expect(ready.disabled).toBe(false);
     fireEvent.click(ready);
     await waitFor(() => expect(screen.getByText("iced")).toBeTruthy());
-    expect(screen.getByText("Waits on a decision")).toBeTruthy();
+    expect(screen.getByText("Needs a person's decision")).toBeTruthy();
     expect(screen.queryByText("Comes with it")).toBeNull();
-    expect(screen.getByText("Placed, it waits on each need marked here: placing leaves them as they are.")).toBeTruthy();
+    expect(screen.getByText("Placed, it starts once a person decides each need marked here; placing leaves them as they are.")).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "At the end" }));
     await waitFor(() =>
       expect(posted()).toContainEqual({ url: "/api/products/p1/place", method: "POST", body: { item: "todo:id-TODO-1", at: "end" } }),
@@ -1455,7 +1455,7 @@ describe("an epic in the Todos pane", () => {
     const place = (await screen.findByRole("button", { name: "Place" })) as HTMLButtonElement;
     expect(place.disabled).toBe(false);
     fireEvent.click(place);
-    expect(await screen.findByText("Waits on a decision")).toBeTruthy();
+    expect(await screen.findByText("Needs a person's decision")).toBeTruthy();
     expect(screen.getByText("iced")).toBeTruthy();
     fireEvent.click(await screen.findByRole("menuitem", { name: "At the end" }));
     await waitFor(() =>

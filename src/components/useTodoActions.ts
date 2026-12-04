@@ -7,7 +7,6 @@ import { failTodo, pressTodo } from "./todo-press";
 import { failureOf } from "./usePressFailure";
 import { holdAfter } from "./journey-hold";
 import { useWriter, type Sender, type Writer } from "./useWrite";
-import type { ReadyStep } from "@/lib/place-steps";
 import type { TodoSessionMode } from "@/lib/domain/sessions";
 import { reviveFailure } from "@/lib/revive-words";
 import type { Todo, ListedTodo, TodoKind, TodoOutcome } from "@/lib/domain/todos";
@@ -220,23 +219,6 @@ export function useTodoActions(
       } finally {
         release(failed);
       }
-    },
-
-    /**
-     * Place several todos' rows (AFK-254; AFK-1184): `readyPlan`'s steps, one
-     * row at a time in the order given, stopping at the first refusal — or, with
-     * `on` false, each taken out. Gives the refused step's failure line, for
-     * the press that placed them to read beside it as well as on the row
-     * (AFK-11246), or null.
-     */
-    async readyMany(steps: ReadyStep[], on: boolean): Promise<string | null> {
-      let failed: string | null | undefined = null;
-      for (const step of steps) {
-        failed = await markReady(writer, step.todo, on, step.with);
-        if (failed !== null) break;
-      }
-      onChanged();
-      return failed ?? null;
     },
 
     /**

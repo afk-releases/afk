@@ -149,30 +149,6 @@ describe("a todo's act that fails", () => {
     expect(result.current.failed).toBeNull();
   });
 
-  // The epic's Place reads its refused step beside the press as well as on the row.
-  it("readyMany gives the refused step's line and stops there, or null where every step lands", async () => {
-    through.real = true;
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Load failed"))));
-    const other = { id: "t2", ref: "FIX-2", productId: "p1" } as ListedTodo;
-    const steps = [{ todo, with: [] }, { todo: other, with: [] }];
-    const { result } = renderHook(() => useTodoActions(() => {}));
-    let failed: string | null = "";
-    await act(async () => {
-      failed = await result.current.readyMany(steps, true);
-    });
-    expect({ failed, sent: sent.length }).toEqual({ failed: "Could not place FIX-1: afk couldn't be reached.", sent: 1 });
-    through.real = false;
-    let out: Promise<string | null> = Promise.resolve(null);
-    act(() => {
-      out = result.current.readyMany([steps[0]], true);
-    });
-    await act(async () => {
-      release();
-      failed = await out;
-    });
-    expect(failed).toBeNull();
-  });
-
   it("holds the act's word until the read the press starts lands", async () => {
     let caughtUp: () => void = () => {};
     const onChanged = () => new Promise<void>((r) => (caughtUp = r));

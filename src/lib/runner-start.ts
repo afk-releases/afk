@@ -70,18 +70,24 @@ export async function beforeCli<O extends Options>(opts: {
     log,
     opts.onTrouble,
   );
-  if (opts.keepsTranscript && cwd && resume && !transcriptPath(cwd, resume)) {
-    const reply = await channel.request("GET", `transcript?cli=${encodeURIComponent(resume)}`, "").catch(() => null);
-    if (reply?.status === 200) {
-      const file = path.join(/*turbopackIgnore: true*/ opts.configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${resume}.jsonl`);
-      await mkdir(path.dirname(file), { recursive: true });
-      const mended = mendPictures(reply.body);
-      await writeFile(file, mended.text, { mode: 0o600 });
-      log(`its transcript came from the hub (${reply.body.length} bytes)`);
-      if (mended.count) log(`${mended.count} picture${mended.count === 1 ? "" : "s"} in it cut by an older redaction became a line saying afk lost it`);
-    }
-  }
+  if (opts.keepsTranscript && cwd && resume && !transcriptPath(cwd, resume)) await restoreTranscript(opts, cwd, resume);
   return memory;
+}
+
+/** The hub's copy of the CLI's transcript, mended, put where the CLI resumes from; nothing where the hub keeps none. */
+async function restoreTranscript(
+  { channel, configDir, log }: { channel: Pick<ServerChannel, "request">; configDir: string; log: (...args: unknown[]) => void },
+  cwd: string,
+  resume: string,
+): Promise<void> {
+  const reply = await channel.request("GET", `transcript?cli=${encodeURIComponent(resume)}`, "").catch(() => null);
+  if (reply?.status !== 200) return;
+  const file = path.join(/*turbopackIgnore: true*/ configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${resume}.jsonl`);
+  await mkdir(path.dirname(file), { recursive: true });
+  const mended = mendPictures(reply.body);
+  await writeFile(file, mended.text, { mode: 0o600 });
+  log(`its transcript came from the hub (${reply.body.length} bytes)`);
+  if (mended.count) log(`${mended.count} picture${mended.count === 1 ? "" : "s"} in it cut by an older redaction became a line saying afk lost it`);
 }
 
 /** One command a runner runs to its end, rejecting where it fails: the runner's own spawn, which a test stands in for. */

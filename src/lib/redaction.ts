@@ -265,17 +265,22 @@ export function redactValue<T>(value: T, rules: Rules, opts: { patterns?: boolea
       });
       return changed ? out : v;
     }
-    let changed = false;
-    const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) {
-      const y = encodedBytes(v as Record<string, unknown>, k) ? x : walk(x);
-      if (y !== x) changed = true;
-      out[k] = y;
-    }
-    return changed ? out : v;
+    return walkEntries(v as Record<string, unknown>, walk);
   };
   const out = walk(value) as T;
   return { value: out, count };
+}
+
+/** `o` with `walk` applied to each value but encoded bytes: a new object where anything changed, `o` where nothing did. */
+function walkEntries(o: Record<string, unknown>, walk: (v: unknown) => unknown): Record<string, unknown> {
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(o)) {
+    const y = encodedBytes(o, k) ? x : walk(x);
+    if (y !== x) changed = true;
+    out[k] = y;
+  }
+  return changed ? out : o;
 }
 
 /**
@@ -349,23 +354,35 @@ function redactCliValue(value: unknown, rules: Rules): { value: unknown; count: 
     }
     if (Array.isArray(v)) return v.map(walk);
     const o = v as Record<string, unknown>;
-    if (o.type === "redacted_thinking") return o;
-    if (typeof o.kiro_file === "string" && o.kiro_file.endsWith(".jsonl") && typeof o.text === "string") {
-      const r = redactJsonl(o.text, rules);
-      count += r.count;
-      return { ...o, text: r.text };
-    }
-    if (o.type === "thinking" && typeof o.thinking === "string") {
-      const r = redactText(o.thinking, rules);
-      if (r.count === 0) return o;
-      count += r.count;
-      return { type: "text", text: r.text };
+    const block = redactCliBlock(o, rules);
+    if (block) {
+      count += block.count;
+      return block.value;
     }
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(o)) out[k] = CLI_KEYS_KEPT.has(k) || encodedBytes(o, k) ? x : walk(x);
     return out;
   };
   return { value: walk(value), count };
+}
+
+/**
+ * A block of the CLI's log redacted as a whole, or null where its entries are
+ * walked one by one: sealed thinking kept, thinking that held a secret made
+ * text, and a packed Kiro `.jsonl` file walked line by line (AFK-12822).
+ */
+function redactCliBlock(o: Record<string, unknown>, rules: Rules): { value: unknown; count: number } | null {
+  if (o.type === "redacted_thinking") return { value: o, count: 0 };
+  const kiroJsonl = typeof o.text === "string" && String(o.kiro_file).endsWith(".jsonl");
+  if (kiroJsonl) {
+    const r = redactJsonl(o.text as string, rules);
+    return { value: { ...o, text: r.text }, count: r.count };
+  }
+  if (o.type === "thinking" && typeof o.thinking === "string") {
+    const r = redactText(o.thinking, rules);
+    return { value: r.count === 0 ? o : { type: "text", text: r.text }, count: r.count };
+  }
+  return null;
 }
 
 /* ---------- a declared platform's key shapes (AFK-11820) ---------- */

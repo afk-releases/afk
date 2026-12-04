@@ -86,8 +86,7 @@ export function mendPictures(text: string): { text: string; count: number } {
     if (!v || typeof v !== "object") return v;
     if (Array.isArray(v)) return v.map(walk);
     const o = v as Record<string, unknown>;
-    const src = o.source as { type?: unknown; data?: unknown } | undefined;
-    if (src?.type === "base64" && typeof src.data === "string" && !BASE64.test(src.data)) {
+    if (cutSource(o)) {
       count++;
       return { type: "text", text: LOST_PICTURE };
     }
@@ -108,6 +107,13 @@ export function mendPictures(text: string): { text: string; count: number } {
     return count === before ? line : JSON.stringify(mended);
   });
   return { text: lines.join("\n"), count };
+}
+
+/** Whether `o` is a block whose base64 source holds a character outside the alphabet. */
+function cutSource(o: Record<string, unknown>): boolean {
+  const src = o.source as { type?: unknown; data?: unknown } | undefined;
+  if (src?.type !== "base64" || typeof src.data !== "string") return false;
+  return !BASE64.test(src.data);
 }
 
 /** Where the CLI keeps a session's transcript, if it is anywhere to be found. */

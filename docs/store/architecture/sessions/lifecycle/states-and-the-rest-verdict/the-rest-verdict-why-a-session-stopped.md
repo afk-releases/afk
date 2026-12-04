@@ -422,7 +422,15 @@ read-only, cannot write a row by driving the same function.
   puts no act to the person (`STILL_ASKS`, or `PUTS_AN_ACT`: a sentence
   opening on an act's verb, "let me know", "your call", a wait on the person
   such as "needs your Accept" or "waits on Sam's yes", "you should", or a
-  design link). Narration to the person ("You accepted AFK-12547") doesn't
+  design link). From the `hub` delivery that carries AFK-13078's change,
+  `PUTS_AN_ACT` also reads "I need" or "I also need", "by you", "once you"
+  before an act the Inbox or Releases doesn't already carry ("once you
+  merge", never "once you accept"), and a sentence opening on a leading
+  clause before an act's verb ("Before Friday, rotate the key"), and
+  `OPENS_ON_ACT` takes "sign in"; an act's verb further into a sentence or
+  after "then" still narrates what an item in the Inbox asks. Replayed
+  over the same 179 rests, that change moves none of the 34 back and
+  changes no other. Narration to the person ("You accepted AFK-12547") doesn't
   keep it asking, as `ADDRESSES` does in `guardAnswered`. A moved rest is no
   `needs_you`, so it also leaves an answered nudge answered. Replayed over
   the 179 `needs_you` rests of roles and explorations from 25 Nov to 2 Dec

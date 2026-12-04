@@ -118,8 +118,15 @@ two looks:
   separator, *Into a milestone* with each open milestone behind the `Flag`
   glyph, then *Comes with it* and its needs list where the press brings any,
   or *Take out of the Plan* once placed. It reads what it offers when it
-  opens. The epic pane's Place is the same menu on the epic's item; a press
-  a need refuses keeps `BlockPlaceButton`, disabled.
+  opens. The epic pane's Place is the same menu on the epic's item. Until the
+  `hub` delivery that carries AFK-12885's change, a press a need refuses
+  keeps `BlockPlaceButton`, disabled, on the epic pane, and the todo pane's
+  button is disabled. From that delivery the menu is drawn whatever the
+  item's needs, `BlockPlaceButton` is gone, and the menu lists a need that
+  takes a decision apart from *Comes with it*, under *Needs a person's
+  decision* with its word, then the line *Placed, it starts once a person
+  decides each need marked here; placing leaves them as they are.*
+  (`PlaceComesGroups`).
 - `row` is a ghost `icon-sm` glyph, or an `xs` glyph `+N`.
 
 With a `+N`, the pane and row looks become a split button: the main half is

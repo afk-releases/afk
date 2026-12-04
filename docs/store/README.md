@@ -363,6 +363,14 @@ installation, are left out.
 - [Holds: an amendment is answered in the Inbox](architecture/entities/holds/holds-an-amendment-is-answered-in-the-inbox.md)
 - [Holds: an ask shows its working, is handed back or closes on its check](architecture/entities/holds/holds-an-ask-shows-its-working-is-handed-back-or-closes-on-its-check.md)
 
+## architecture/entities/journeys
+
+- [Journeys: a todo's recordings and a person's acceptances](architecture/entities/journeys/journeys-a-todos-recordings-and-a-persons-acceptances.md)
+- [Journeys: its recordings, how they are marked, run and kept](architecture/entities/journeys/journeys-its-recordings-how-they-are-marked-run-and-kept.md)
+- [Journeys: production's journey gates and the Inbox](architecture/entities/journeys/journeys-productions-journey-gates-and-the-inbox.md)
+- [Journeys: the record and its results at landing](architecture/entities/journeys/journeys-the-record-and-its-results-at-landing.md)
+- [Journeys: who adds one, where it shows, its pages and the todos naming it](architecture/entities/journeys/journeys-who-adds-one-where-it-shows-its-pages-and-the-todos-naming-it.md)
+
 ## architecture/entities/the-spend-ledger-and-limit-readings
 
 - [Limit readings, and the share rule that prices the ledger against them](architecture/entities/the-spend-ledger-and-limit-readings/limit-readings-and-the-share-rule-that-prices-the-ledger-against-them.md)

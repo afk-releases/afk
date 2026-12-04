@@ -253,15 +253,15 @@ export function itemPush(item: InboxItem): { title: string; body: string } {
   if (setUp === "ready") return { title: fromLine(item), body: clip(`Ready to check: ${item.subject}`) };
   if (setUp === "not_set_up") return { title: fromLine(item), body: NOT_SET_UP };
   const snippet = item.snippet.replace(/\s+/g, " ").trim();
-  // A click op says so, as its row does (AFK-10219).
-  const subject =
-    item.kind === "ask" && item.ask?.todo.clickOp
-      ? `${CLICK_OP_LABEL} · ${item.subject}`
-      : // An amendment that names no earlier decision says so, as a click op does (AFK-13045).
-        item.kind === "amendment" && item.amendment?.newDecision
-        ? `${NEW_DECISION} · ${item.subject}`
-        : item.subject;
+  const subject = pushSubject(item);
   return { title: fromLine(item), body: clip(snippet && snippet !== item.subject ? `${subject}: ${snippet}` : subject) };
+}
+
+/** A lone push's subject: a click op says so, as its row does (AFK-10219), and so does an amendment that names no earlier decision (AFK-13045). */
+function pushSubject(item: InboxItem): string {
+  if (item.kind === "ask" && item.ask?.todo.clickOp) return `${CLICK_OP_LABEL} · ${item.subject}`;
+  if (item.kind === "amendment" && item.amendment?.newDecision) return `${NEW_DECISION} · ${item.subject}`;
+  return item.subject;
 }
 
 /**

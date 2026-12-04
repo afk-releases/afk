@@ -243,7 +243,7 @@ export function signedDocAmendmentTools(
           const text = rewriteOnly({ ...raw, rewrite: rewriteOf(raw) });
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a rewrite records no relationships");
           await rewriteVersion(productId, text, document);
-          const set = await namedSet(productId, null, raw, document, "rewrite");
+          const set = await namedSet({ productId, trust: null, names: raw, document, shape: "rewrite" });
           await requireRewordOn({ productId, sessionId, title: raw.title, document, change: { rewrite: text }, unchanged: NOTHING_FILED });
           const { hold, work } = await fileHold({
             productId,
@@ -268,7 +268,7 @@ export function signedDocAmendmentTools(
         const amendment = asEdit(args);
         const applies = await applyAmendment(productId, amendment, document);
         if ("error" in applies) throw new Error(applies.error);
-        const set = await namedSet(productId, null, args, document, "edit");
+        const set = await namedSet({ productId, trust: null, names: args, document, shape: "edit" });
         await requireRewordOn({ productId, sessionId, title: args.title, document, change: amendment, unchanged: NOTHING_FILED });
         const writes = await checkedRelationships(amendment, (args as { relationships?: RelationshipWriteInput[] }).relationships);
         // Its relationships reach the user only once the other side's roles have answered (AFK-2429).
@@ -319,7 +319,7 @@ export function signedDocAmendmentTools(
         if (rewriteOf(raw) !== undefined) {
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a rewrite records no relationships");
           const text = rewriteOnly({ ...raw, rewrite: rewriteOf(raw) });
-          const set = await namedSet(productId, trust, raw, document, "rewrite");
+          const set = await namedSet({ productId, trust, names: raw, document, shape: "rewrite" });
           await requireRewordOn({ productId, sessionId, title: trust.title, document, change: { rewrite: text }, unchanged: PENDING_STAYS });
           const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text, document, set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, rewrites: drafted.rewrites, ...voiceOf([{ text }], "amendment") });
@@ -327,7 +327,7 @@ export function signedDocAmendmentTools(
         // A first draft is redrawn whole (AFK-3547), and carries no relationships.
         if (raw.content !== undefined) {
           if ((raw as { relationships?: unknown[] }).relationships?.length) throw new Error("a first draft records no relationships: propose them once it is accepted");
-          const set = await namedSet(productId, trust, raw, document, "first");
+          const set = await namedSet({ productId, trust, names: raw, document, shape: "first" });
           const drafted = await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(raw), document, set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, ...voiceOf([{ text: raw.content }], "amendment") });
         }
@@ -335,7 +335,7 @@ export function signedDocAmendmentTools(
         const named = (args as { relationships?: RelationshipWriteInput[] }).relationships;
         const inputs = named ?? (relates ? carried((await pendingAmendmentFor(trust.id))?.relationships ?? []) : undefined);
         const writes = await checkedRelationships(asEdit(args), inputs);
-        const set = await namedSet(productId, trust, args, document, "edit");
+        const set = await namedSet({ productId, trust, names: args, document, shape: "edit" });
         await requireRewordOn({ productId, sessionId, title: trust.title, document, change: asEdit(args), unchanged: PENDING_STAYS });
         const consulted = await requireConsulted(productId, writes);
         const drafted = await draftOnTrust(productId, trust, sessionId, asEdit(args), document, writes, set);

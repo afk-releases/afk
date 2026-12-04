@@ -940,7 +940,20 @@ export function leanInboxItem<T extends Pick<InboxItem, "ask" | "amendment">>(it
   return {
     ...rest,
     ...(ask ? { ask: { raisedAt: ask.todo.askRaisedAt, ...(ask.todo.clickOp ? { clickOp: true as const } : {}), ...tickedOf(ask.todo) } } : {}),
-    ...(amendment ? { amendment: { id: amendment.id, document: amendment.document, ...(amendment.creates ? { creates: true as const } : {}), ...(amendment.rewrite ? { rewrite: true as const } : {}), ...(amendment.agreement ? { agreement: true as const } : {}), ...(amendment.set ? { set: amendment.set } : {}), ...(amendment.newDecision ? { newDecision: true as const } : {}) } } : {}),
+    ...(amendment ? { amendment: amendmentHead(amendment) } : {}),
+  };
+}
+
+/** An amendment's head, as the lean Inbox sends it: which it is, its kind's marks, its set and whether it is a new decision (AFK-13045). */
+function amendmentHead(a: AmendmentDetail): AmendmentHead {
+  return {
+    id: a.id,
+    document: a.document,
+    ...(a.creates ? { creates: true as const } : {}),
+    ...(a.rewrite ? { rewrite: true as const } : {}),
+    ...(a.agreement ? { agreement: true as const } : {}),
+    ...(a.set ? { set: a.set } : {}),
+    ...(a.newDecision ? { newDecision: true as const } : {}),
   };
 }
 

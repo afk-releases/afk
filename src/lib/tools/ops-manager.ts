@@ -1252,7 +1252,7 @@ export function opsManagerTools(
           const applies = await applyAmendment(productId, edit);
           if ("error" in applies) throw new Error(applies.error);
         }
-        const set = await namedSet(productId, null, raw, "ops_manager", text !== null ? "rewrite" : "edit");
+        const set = await namedSet({ productId, trust: null, names: raw, document: "ops_manager", shape: text !== null ? "rewrite" : "edit" });
         await requireRewordOn({ productId, sessionId, title: raw.title, document: "ops_manager", change: changeOf(edit, text), unchanged: NOTHING_FILED });
         const { hold, work } = await fileHold({
           productId,
@@ -1294,12 +1294,12 @@ export function opsManagerTools(
         }
         if (args.rewrite !== undefined) {
           const text = rewriteOnly(args);
-          const set = await namedSet(productId, trust, args, "ops_manager", "rewrite");
+          const set = await namedSet({ productId, trust, names: args, document: "ops_manager", shape: "rewrite" });
           await requireRewordOn({ productId, sessionId, title: trust.title, document: "ops_manager", change: { rewrite: text }, unchanged: PENDING_STAYS });
           const drafted = await draftRewriteOnTrust(productId, trust, sessionId, text, "ops_manager", set);
           return JSON.stringify({ trust: trust.ref, amendment: drafted.id, rewrites: drafted.rewrites, ...voiceOf([{ text: args.rewrite }], "amendment") });
         }
-        const set = await namedSet(productId, trust, args, "ops_manager", args.content !== undefined ? "first" : "edit");
+        const set = await namedSet({ productId, trust, names: args, document: "ops_manager", shape: args.content !== undefined ? "first" : "edit" });
         const drafted = args.content !== undefined
           ? await redraftFirstOnTrust(productId, trust, sessionId, firstDraftOnly(args), "ops_manager", set)
           : await redraftEdit(productId, sessionId, trust, amendmentEdit(editOnly(args)), set);

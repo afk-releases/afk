@@ -23,7 +23,7 @@ import { amendmentSets, SET_REFUSED, setDecision } from "../domain/policy-amendm
 import { JOB_PROFILE } from "../job-profiles";
 import { andList } from "../pace-words";
 import { noticeDetail } from "../notices";
-import { waitingSetOf } from "../amendment-sets";
+import { waitingSetOf } from "../amendment-set-answers";
 import { getDeferredQuestion } from "../store/bound/deferred-questions";
 
 /**
@@ -95,10 +95,7 @@ function setFrom(place: string, set: readonly Pick<PolicyAmendment, "document">[
  */
 export async function amendmentDetail(a: PolicyAmendment): Promise<AmendmentDetail> {
   // The set it is answered in (AFK-13045): while it waits, as the Inbox draws it; once answered, as it was answered.
-  const set =
-    a.outcome === null
-      ? await waitingSetOf(a)
-      : [a, ...(await amendmentsByIds(a.answeredWith).then((m) => a.answeredWith.flatMap((id) => (m.has(id) ? [m.get(id)!] : []))))].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+  const set = a.outcome === null ? await waitingSetOf(a) : await answeredSetOf(a);
   const [detail, ...others] = await Promise.all([memberDetail(a), ...set.filter((m) => m.id !== a.id).map(memberDetail)]);
   const decision = setDecision(set);
   return {
@@ -106,6 +103,12 @@ export async function amendmentDetail(a: PolicyAmendment): Promise<AmendmentDeta
     ...(set.length > 1 ? { members: set.map((m) => (m.id === a.id ? detail : others.find((o) => o.id === m.id)!)) } : {}),
     ...(decision ? await decisionView(decision).then((view) => (view ? { decision: view } : {})) : { decision: null }),
   };
+}
+
+/** The set an answered amendment was answered in (AFK-13045), in filing order: itself alone where it was answered alone. */
+async function answeredSetOf(a: PolicyAmendment): Promise<PolicyAmendment[]> {
+  const others = await amendmentsByIds(a.answeredWith);
+  return [a, ...others.values()].sort((x, y) => x.createdAt.localeCompare(y.createdAt) || x.id.localeCompare(y.id));
 }
 
 /**
@@ -212,7 +215,7 @@ async function amendmentDetails(
   return new Map(amendments.map((a) => [a.id, {
     ...(related.has(a.id) ? { relationships: related.get(a.id)! } : {}),
     ...(consulted.get(a.id)?.asks.length ? { consulted: consulted.get(a.id)!.asks } : {}),
-    ...(opts.relationships && trusts.get(a.trustTodoId) ? { trust: { ref: trusts.get(a.trustTodoId)!.ref, title: trusts.get(a.trustTodoId)!.title } } : {}),
+    ...(opts.relationships ? trustOf(trusts.get(a.trustTodoId)) : {}),
     id: a.id,
     oldString: a.oldString,
     newString: a.newString,
@@ -224,6 +227,11 @@ async function amendmentDetails(
     ...(a.rewrites != null ? { rewrite: true as const } : {}),
     ...(a.rewrites != null && docs.has(a.id) ? { rewrites: { docId: docs.get(a.id)!, version: a.rewrites, wrote: a.wrote } } : {}),
   }]));
+}
+
+/** A trust todo's ref and title, as a set's member is drawn under them (AFK-13045); nothing where it can't be read. */
+function trustOf(trust: Todo | undefined): Pick<AmendmentDetail, "trust"> {
+  return trust ? { trust: { ref: trust.ref, title: trust.title } } : {};
 }
 
 /** Amendment id → the id of the document each rewrite among these replaces (AFK-6983). */
@@ -314,12 +322,13 @@ export const amendmentReader: InboxReader = {
     row: async (_row, id, base, ctx) => {
       const a = await getAmendment(id);
       const product = a ? ctx.productOf.get(a.productId) : undefined;
+      if (!a || !product) return null;
       // One still waiting left its own row only to stand in a set's (AFK-13045): that row is its record.
-      if (!a || !product || a.outcome === null) return null;
+      if (a.outcome === null) return null;
       // A set answered at once is one row (AFK-13045), named by its subject and counted in its chip.
-      const set = [a, ...(await amendmentsByIds(a.answeredWith).then((m) => a.answeredWith.flatMap((other) => (m.has(other) ? [m.get(other)!] : []))))];
+      const set = await answeredSetOf(a);
       // Its oldest member's row stands for it, so a member once listed alone adds no second row.
-      if (set.some((m) => m.createdAt < a.createdAt)) return null;
+      if (set[0].id !== a.id) return null;
       const trust = (await todosByIds([a.trustTodoId])).get(a.trustTodoId);
       return {
         ...base,

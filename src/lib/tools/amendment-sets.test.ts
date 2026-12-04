@@ -9,7 +9,7 @@ import { BY_HUMAN } from "@/lib/domain/todos";
 import { leanInboxItem } from "@/lib/domain/activity";
 import { SECURITY_STANDARD_TITLE } from "@/lib/domain/sessions";
 import { amendmentGate } from "@/lib/amendments";
-import { settlePendingSet, waitingSetOf } from "@/lib/amendment-sets";
+import { settlePendingSet, waitingSetOf } from "@/lib/amendment-set-answers";
 import { amendmentDetail } from "@/lib/inbox/amendments";
 import { itemPhrase, itemPush } from "@/lib/inbox-push";
 import { readInbox } from "@/lib/inbox";
@@ -90,10 +90,12 @@ describe("naming a set and its decision (AFK-13045)", () => {
   it("lets each role name the other's trust todo and the plan, on either document, and keeps both across a redraft", async () => {
     const b = await board();
     const { first, second, renamed, a, c } = await filePair(b);
-    expect(renamed).toMatchObject({ trust: first.ref, amendment: a.id, with: 1 });
-    expect(a).toMatchObject({ document: "ops_manager", decision: { kind: "plan", id: b.plan.id }, newString: "read logs and events on stg" });
-    expect(a.with).toEqual([(await getTodo(second.ref))!.id]);
-    expect(c).toMatchObject({ document: "security_lead", with: [(await getTodo(first.ref))!.id], decision: { kind: "plan", id: b.plan.id } });
+    const plan = { kind: "plan", id: b.plan.id };
+    expect({ renamed, a, c }).toMatchObject({
+      renamed: { trust: first.ref, amendment: a.id, with: 1 },
+      a: { document: "ops_manager", decision: plan, newString: "read logs and events on stg", with: [(await getTodo(second.ref))!.id] },
+      c: { document: "security_lead", decision: plan, with: [(await getTodo(first.ref))!.id] },
+    });
 
     // A redraft that names neither keeps them.
     await run(b.securityTools, "draft_amendment", { trust: second.ref, old_string: "read stg's logs", new_string: "read stg's logs, and its events" });
@@ -145,10 +147,18 @@ describe("a set in the Inbox (AFK-13045)", () => {
       count: 2,
       from: { lead: `${b.product.name} ops manager and security lead` },
     });
-    expect(leanInboxItem(item).amendment).toEqual({ id: a.id, document: "ops_manager", set: [{ id: a.id, document: "ops_manager" }, { id: c.id, document: "security_lead" }] });
-    expect(itemPhrase(item)).toBe(`Ops policy and Security standard amendments on ${b.product.name}`);
-    expect(itemPush(item).body).toBe("Ops policy and Security standard amendments: Let sessions read stg's events");
-    expect(amendmentGate(a, b.product.name, (await getTodo(first.ref))!, true, [second.ref]).what).toBe(`${b.product.name}'s Ops policy amendment, with ${second.ref}: Let sessions read stg's events`);
+    // Every place the set's words show but the row: its lean head, the gathered push, the lone push and Audit's line.
+    expect({
+      lean: leanInboxItem(item).amendment,
+      phrase: itemPhrase(item),
+      push: itemPush(item).body,
+      audit: amendmentGate(a, b.product.name, (await getTodo(first.ref))!, true, [second.ref]).what,
+    }).toEqual({
+      lean: { id: a.id, document: "ops_manager", set: [{ id: a.id, document: "ops_manager" }, { id: c.id, document: "security_lead" }] },
+      phrase: `Ops policy and Security standard amendments on ${b.product.name}`,
+      push: "Ops policy and Security standard amendments: Let sessions read stg's events",
+      audit: `${b.product.name}'s Ops policy amendment, with ${second.ref}: Let sessions read stg's events`,
+    });
 
     const detail = await amendmentDetail(a);
     expect(detail.decision).toEqual({ kind: "plan", title: "Plan: events on stg", href: `/docs/${b.plan.id}` });
@@ -163,10 +173,12 @@ describe("a set in the Inbox (AFK-13045)", () => {
     const filed = await run(b.opsTools, "file_trust", { title: "Let sessions spend £20 on stg", body: "why", old_string: "read logs on stg", new_string: "read logs on stg, and spend £20 there" });
     const a = (await pendingAmendmentFor((await getTodo(filed.ref))!.id))!;
     const item = (await readInbox()).items.find((i) => i.key === `amendment:${a.id}`)!;
-    expect(leanInboxItem(item).amendment).toEqual({ id: a.id, document: "ops_manager", newDecision: true });
-    expect(itemPhrase(item)).toBe(`an Ops policy amendment on ${b.product.name} (a new decision)`);
-    expect(itemPush(item).body).toBe("New decision · Ops policy amendment: Let sessions spend £20 on stg");
-    expect((await amendmentDetail(a)).decision).toBeNull();
+    expect({ lean: leanInboxItem(item).amendment, phrase: itemPhrase(item), push: itemPush(item).body, decision: (await amendmentDetail(a)).decision }).toEqual({
+      lean: { id: a.id, document: "ops_manager", newDecision: true },
+      phrase: `an Ops policy amendment on ${b.product.name} (a new decision)`,
+      push: "New decision · Ops policy amendment: Let sessions spend £20 on stg",
+      decision: null,
+    });
   });
 });
 
@@ -176,12 +188,14 @@ describe("answering a set (AFK-13045)", () => {
     const { a, c } = await filePair(b);
     const settled = await settlePendingSet(await waitingSetOf(a), "accepted", null, LAURENCE);
     expect(settled?.map((m) => m.outcome)).toEqual(["accepted", "accepted"]);
-    expect((await getDoc(b.policy.id))!.content).toBe(POLICY.replace("read logs on stg", "read logs and events on stg"));
-    expect((await getDoc(b.standard.id))!.content).toBe(STANDARD.replace("read stg's logs", "read stg's logs and events"));
+    expect([(await getDoc(b.policy.id))!.content, (await getDoc(b.standard.id))!.content]).toEqual([
+      POLICY.replace("read logs on stg", "read logs and events on stg"),
+      STANDARD.replace("read stg's logs", "read stg's logs and events"),
+    ]);
     expect(await getAmendment(c.id)).toMatchObject({ answeredBy: LAURENCE, answeredWith: [a.id] });
     // Each role hears its own.
-    expect((await claimUntoldAmendments(b.product.id, "ops_manager")).map((m) => m.id)).toEqual([a.id]);
-    expect((await claimUntoldAmendments(b.product.id, "security_lead")).map((m) => m.id)).toEqual([c.id]);
+    const told = { ops: await claimUntoldAmendments(b.product.id, "ops_manager"), security: await claimUntoldAmendments(b.product.id, "security_lead") };
+    expect({ ops: told.ops.map((m) => m.id), security: told.security.map((m) => m.id) }).toEqual({ ops: [a.id], security: [c.id] });
   });
 
   it("writes neither where one document moved, and each member says why", async () => {
@@ -193,8 +207,8 @@ describe("answering a set (AFK-13045)", () => {
     const settled = await settlePendingSet(set, "accepted", null, LAURENCE);
     expect(settled?.map((m) => m.outcome)).toEqual(["refused", "refused"]);
     expect((await getDoc(b.policy.id))!.content).toBe(POLICY);
-    expect((await getAmendment(a.id))!.note).toBe(`nothing in its set was written: ${second.ref} could not be, as ${(await getAmendment(c.id))!.note}`);
-    expect((await getAmendment(c.id))!.note).toMatch(/does not apply/);
+    const [noteA, noteC] = [(await getAmendment(a.id))!.note, (await getAmendment(c.id))!.note];
+    expect({ noteA, moved: /does not apply/.test(noteC ?? "") }).toEqual({ noteA: `nothing in its set was written: ${second.ref} could not be, as ${noteC}`, moved: true });
   });
 
   it("writes two members on one document in filing order, each on the text the one before left", async () => {

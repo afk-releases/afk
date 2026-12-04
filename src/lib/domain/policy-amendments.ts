@@ -104,13 +104,9 @@ export function amendmentSets<A extends Pick<PolicyAmendment, "id" | "trustTodoI
     root.set(id, r);
     return r;
   };
-  for (const a of ordered) {
-    for (const trust of a.with) {
-      const b = byTrust.get(trust);
-      if (!b) continue;
-      root.set(find(a.id), find(b.id));
-    }
-  }
+  // Each link to a waiting amendment joins the two sets; a link to one not waiting joins nothing.
+  const links = ordered.flatMap((a) => a.with.flatMap((trust) => (byTrust.has(trust) ? [[a.id, byTrust.get(trust)!.id] as const] : [])));
+  for (const [a, b] of links) root.set(find(a), find(b));
   // Read in filing order, so each set's first member, and the sets' order, follow the oldest.
   const sets = new Map<string, A[]>();
   for (const a of ordered) {

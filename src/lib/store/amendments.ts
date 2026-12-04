@@ -84,6 +84,13 @@ function amendmentOf(r: AmendmentRow): PolicyAmendment {
     rewrites: r.rewrites_version ?? null,
     wrote: r.wrote_version ?? null,
     notice: noticeOf(r),
+    ...setOf(r),
+  };
+}
+
+/** Its set's columns (AFK-13045): what it is accepted with, the decision it carries, and what it was answered with. */
+function setOf(r: AmendmentRow): Pick<PolicyAmendment, "with" | "decision" | "answeredWith"> {
+  return {
     with: JSON.parse(r.accept_with ?? "[]") as string[],
     decision: r.decision ? (JSON.parse(r.decision) as AmendmentDecision) : null,
     answeredWith: r.answered_with ? (JSON.parse(r.answered_with) as string[]) : [],
@@ -148,8 +155,12 @@ const movedNote = "another change to the document was accepted first, so the ver
 /** Why a waiting edit settled unwritten once its document moved under it (AFK-10265), before the reason it no longer applies. */
 export const STALE_EDIT_NOTE = "another change to the document was written first, so the edit no longer applies";
 
-/** A set member's write refused (AFK-13045): thrown to roll the set's writes back. */
-class SetRefused extends Error {}
+/** A set member's write refused (AFK-13045): thrown to roll the set's writes back, carrying which and why where a write was refused. */
+class SetRefused extends Error {
+  constructor(readonly refused: { row: AmendmentRow; why: string } | null = null) {
+    super("a member of the set was refused");
+  }
+}
 
 export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof makeRelationships>, "applyRelationshipWrites" | "relationshipWritesRefusal">) {
   const getStmt = db.prepare("SELECT * FROM policy_amendments WHERE id = ?");
@@ -391,9 +402,7 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     const id = randomUUID();
     await db.transaction(async () => {
       const before = (await pendingForTrustStmt.get(args.trustTodoId)) as AmendmentRow | undefined;
-      // A redraft keeps the set and the decision its trust todo named, on every path (AFK-13045).
-      const newest = args.with === undefined || args.decision === undefined ? ((await newestForTrustStmt.get(args.trustTodoId)) as AmendmentRow | undefined) : undefined;
-      const kept = newest ? amendmentOf(newest) : null;
+      const set = await keptSet(args);
       if (before) await supersede(before, "redrafted");
       await insertStmt.run(
         id,
@@ -407,11 +416,23 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
         JSON.stringify(args.relationships ?? []),
         args.creates ? 1 : 0,
         args.rewrites ?? null,
-        JSON.stringify(args.with ?? kept?.with ?? []),
-        decisionColumn(args.decision !== undefined ? args.decision : (kept?.decision ?? null)),
+        JSON.stringify(set.with),
+        decisionColumn(set.decision),
       );
     })();
     return (await getAmendment(id))!;
+  }
+
+  /**
+   * The set and decision a draft names (AFK-13045), or, where it leaves one
+   * out, what the trust todo's newest amendment named, so a redraft keeps
+   * them on every path.
+   */
+  async function keptSet(args: { trustTodoId: string; with?: string[]; decision?: AmendmentDecision | null }): Promise<Pick<PolicyAmendment, "with" | "decision">> {
+    if (args.with !== undefined && args.decision !== undefined) return { with: args.with, decision: args.decision };
+    const newest = (await newestForTrustStmt.get(args.trustTodoId)) as AmendmentRow | undefined;
+    const kept = newest ? setOf(newest) : { with: [], decision: null };
+    return { with: args.with ?? kept.with, decision: args.decision !== undefined ? args.decision : kept.decision };
   }
 
   /**
@@ -584,38 +605,20 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     ids: readonly string[],
     note: string | null,
     edit: (policy: PolicyForAccept | null, amendment: PolicyAmendment) => PolicyEdit,
-    by: Actor | null,
-    /** Whether each other edit waiting on a document still applies once the set is written, by the document (AFK-10265). */
-    stale: (document: AmendedDocument) => StaleEditCheck | null,
+    /** Who answered, and whether each other edit waiting on a document still applies once the set is written, by the document (AFK-10265). */
+    { by, stale }: { by: Actor | null; stale: (document: AmendedDocument) => StaleEditCheck | null },
     /** Each member's note where one was refused: the refused member's own reason, and the others' words naming it. */
     refusedNote: (member: PolicyAmendment, refused: PolicyAmendment, why: string) => string,
   ): Promise<PolicyAmendment[] | null> {
     return db.transaction(async () => {
       const rows = (await Promise.all(ids.map(async (id) => (await getStmt.get(id)) as AmendmentRow | undefined))).filter((r) => r !== undefined);
       if (rows.length !== ids.length || rows.some((r) => r.outcome !== null)) return null;
-      let refused: { row: AmendmentRow; why: string } | null = null;
-      const docs = new Map<string, AmendedDocument>();
-      try {
-        // A savepoint, so one member's refusal takes back every write before it.
-        await db.transaction(async () => {
-          for (const row of rows) {
-            const wrote = await writeAccepted(row, edit, by);
-            if ("error" in wrote) {
-              refused = { row, why: wrote.error };
-              throw new SetRefused();
-            }
-            if (wrote.docId) docs.set(wrote.docId, amendedDocumentOf(row.document_role));
-            await settleAmendment(row.id, "accepted", note, by);
-          }
-        })();
-      } catch (e) {
-        if (!(e instanceof SetRefused)) throw e;
-      }
-      if (refused) {
-        const { row, why } = refused as { row: AmendmentRow; why: string };
+      const wrote = await writeEvery(rows, note, edit, by);
+      if ("refused" in wrote) {
+        const { row, why } = wrote.refused;
         for (const r of rows) await settleAmendment(r.id, "refused", refusedNote(amendmentOf(r), amendmentOf(row), why), by);
       } else {
-        for (const [doc, document] of docs) await settleAfterWrite(doc, stale(document));
+        for (const [doc, document] of wrote.docs) await settleAfterWrite(doc, stale(document));
       }
       await markAnsweredTogether(ids);
       return (await Promise.all(ids.map(getAmendment))).filter((a) => a !== null);
@@ -646,6 +649,35 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
   async function markAnsweredTogether(ids: readonly string[]): Promise<void> {
     if (ids.length < 2) return;
     for (const id of ids) await answeredWithStmt.run(JSON.stringify(ids.filter((other) => other !== id)), id);
+  }
+
+  /**
+   * Every member of a set written and settled accepted in order, inside a
+   * savepoint, so one member's refusal takes back every write before it
+   * (AFK-13045): the documents written, by their role, or the member refused
+   * and why.
+   */
+  async function writeEvery(
+    rows: AmendmentRow[],
+    note: string | null,
+    edit: (policy: PolicyForAccept | null, amendment: PolicyAmendment) => PolicyEdit,
+    by: Actor | null,
+  ): Promise<{ docs: Map<string, AmendedDocument> } | { refused: { row: AmendmentRow; why: string } }> {
+    const docs = new Map<string, AmendedDocument>();
+    try {
+      await db.transaction(async () => {
+        for (const row of rows) {
+          const wrote = await writeAccepted(row, edit, by);
+          if ("error" in wrote) throw new SetRefused({ row, why: wrote.error });
+          if (wrote.docId) docs.set(wrote.docId, amendedDocumentOf(row.document_role));
+          await settleAmendment(row.id, "accepted", note, by);
+        }
+      })();
+    } catch (e) {
+      if (e instanceof SetRefused && e.refused) return { refused: e.refused };
+      throw e;
+    }
+    return { docs };
   }
 
   /** What a signed document's new version leaves unwritable (AFK-6983, AFK-10265): the rewrites drafted on the version before, and the edits that no longer apply. */

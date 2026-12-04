@@ -10,7 +10,7 @@ import { tellOwnerOfAmendments } from "@/lib/sitting";
 import { settleWidenings } from "@/lib/guardrails/hold";
 import { settleVerdictWidenings } from "@/lib/delivery/verdict-holds";
 import { amendmentDetail } from "@/lib/inbox/amendments";
-import { settlePendingSet, waitingSetOf } from "@/lib/amendment-sets";
+import { settlePendingSet, waitingSetOf } from "@/lib/amendment-set-answers";
 import { undoNoticeBy } from "@/lib/notices";
 import { readRoute } from "@/lib/read-memo";
 import { notAPersonRefusal } from "@/lib/person-only";
@@ -19,6 +19,9 @@ import { outsideRequest } from "@/lib/request-note";
 import { applyAgreementRoles } from "@/lib/working-agreement-roles";
 import { kickOffArchitect, runArchitectCheck } from "@/lib/architect";
 import type { PolicyAmendment } from "@/lib/domain/policy-amendments";
+import type { Product } from "@/lib/domain/products";
+import type { Actor } from "@/lib/domain/jobs";
+import type { GateState } from "@/lib/approvals";
 import { writesAgreement } from "@/lib/domain/amendments";
 
 export const dynamic = "force-dynamic";
@@ -101,25 +104,15 @@ export async function POST(req: Request, { params }: Params) {
   if (amendment.outcome !== null) return NextResponse.json({ error: "that amendment is no longer waiting for an answer" }, { status: 409 });
   // The set it is answered in (AFK-13045), held to the amendments the pane showed, so the answer is to exactly what was read.
   const set = await waitingSetOf(amendment);
-  const shown = Array.isArray(body?.set) ? body.set.filter((x): x is string => typeof x === "string") : [amendmentId];
-  if (!sameIds(shown, set.map((a) => a.id))) {
+  if (!sameIds(shownIds(body?.set, amendmentId), set.map((a) => a.id))) {
     return NextResponse.json({ error: "the amendments answered together have changed since this was opened: open it again" }, { status: 409 });
   }
   const actor = await actorFrom(req);
-  const [product, trusts] = await Promise.all([getProduct(id), todosByIds(set.map((a) => a.trustTodoId))]);
-  const gates = set.map((a) =>
-    amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, product?.managed !== false, set.filter((b) => b !== a).map((b) => trusts.get(b.trustTodoId)?.ref ?? "")),
-  );
-  let waiting: Extract<Awaited<ReturnType<typeof voteOnGate>>, { kind: "waiting" }> | null = null;
-  // One group answers every member's gate, so a refusal comes at the first, with no vote recorded.
-  for (const gate of gates) {
-    const verdict = await voteOnGate(gate, actor, outcome === "accepted" ? "approve" : "decline", { kind: "acceptance", note });
-    if (verdict.kind === "refused") return NextResponse.json({ error: verdict.reason, ...(verdict.people ? { people: verdict.people } : {}) }, { status: 403 });
-    if (verdict.kind === "waiting") waiting = verdict;
-  }
-  if (waiting) return NextResponse.json({ ok: true, waiting: countLine(waiting.state), gate: waiting.state }, { status: 202 });
-  const all = set.length === 1 ? [await settlePendingAmendment(amendmentId, outcome, note, actor)].filter((a) => a !== null) : await settlePendingSet(set, outcome, note, actor);
-  const settled = all?.find((a) => a.id === amendmentId) ?? all?.[0] ?? null;
+  const product = await getProduct(id);
+  const voted = await voteOnSet(set, product, actor, outcome, note);
+  if (voted) return voted;
+  const all = await settleSet(set, amendmentId, outcome, note, actor);
+  const settled = all?.find((a) => a.id === amendmentId) ?? null;
   if (!all || !settled) return NextResponse.json({ error: "that amendment is no longer waiting for an answer" }, { status: 409 });
   // An accepted Working agreement switches its roles (AFK-2654), and the architect switched on draws the product.
   if (all.some((a) => a.outcome === "accepted" && writesAgreement(product, a.document))) {
@@ -138,6 +131,38 @@ export async function POST(req: Request, { params }: Params) {
     for (const a of all) await tellAndSettle(id, a);
   })());
   return NextResponse.json({ ok: true, amendment: settled, ...(all.length > 1 ? { amendments: all } : {}) });
+}
+
+/** The ids of the amendments the pane showed (AFK-13045): its `set`, or the one it answers where it names none. */
+function shownIds(raw: unknown, amendmentId: string): string[] {
+  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [amendmentId];
+}
+
+/**
+ * The person's vote on every member's Policy approvers gate (AFK-1041,
+ * AFK-13045), each naming the others in Audit's line: a 403 where they may
+ * not vote, which comes at the first gate since one group answers them all,
+ * a 202 where an Accept leaves any short of its approvals, or null where the
+ * set may be settled.
+ */
+async function voteOnSet(set: PolicyAmendment[], product: Product | null, actor: Actor | null, outcome: AmendmentAnswer, note: string | null): Promise<Response | null> {
+  const trusts = await todosByIds(set.map((a) => a.trustTodoId));
+  let waiting: GateState | null = null;
+  for (const a of set) {
+    const others = set.filter((b) => b !== a).map((b) => trusts.get(b.trustTodoId)?.ref ?? "");
+    const gate = amendmentGate(a, product?.name ?? null, trusts.get(a.trustTodoId) ?? null, product?.managed !== false, others);
+    const verdict = await voteOnGate(gate, actor, outcome === "accepted" ? "approve" : "decline", { kind: "acceptance", note });
+    if (verdict.kind === "refused") return NextResponse.json({ error: verdict.reason, ...(verdict.people ? { people: verdict.people } : {}) }, { status: 403 });
+    if (verdict.kind === "waiting") waiting = verdict.state;
+  }
+  return waiting ? NextResponse.json({ ok: true, waiting: countLine(waiting), gate: waiting }, { status: 202 }) : null;
+}
+
+/** The answer settled on the set (AFK-13045), one amendment as `settlePendingAmendment` settles it; null where any no longer waits. */
+async function settleSet(set: PolicyAmendment[], amendmentId: string, outcome: AmendmentAnswer, note: string | null, actor: Actor | null): Promise<PolicyAmendment[] | null> {
+  if (set.length > 1) return await settlePendingSet(set, outcome, note, actor);
+  const one = await settlePendingAmendment(amendmentId, outcome, note, actor);
+  return one ? [one] : null;
 }
 
 /** Whether two lists name the same amendments, in any order. */

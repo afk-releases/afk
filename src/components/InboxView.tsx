@@ -764,9 +764,7 @@ function Chips({ item }: { item: LeanInboxItem }) {
         </span>
       )}
       {item.count > 1 && (
-        <span className="shrink-0 rounded-full bg-primary-soft px-[7px] py-px text-[11px] text-primary">
-          {item.count} {item.kind === "amendment" ? "amendments" : "questions"}
-        </span>
+        <span className="shrink-0 rounded-full bg-primary-soft px-[7px] py-px text-[11px] text-primary">{countWords(item)}</span>
       )}
       {/* An amendment that names no earlier decision (AFK-13045), on an opaque ground a selected row's tint can't wash out. */}
       {item.amendment?.newDecision && <NewDecisionChip />}
@@ -788,6 +786,11 @@ function Chips({ item }: { item: LeanInboxItem }) {
       )}
     </>
   );
+}
+
+/** A row's count chip in its kind's word: "3 questions", or "2 amendments" for a set (AFK-13045). */
+function countWords(item: Pick<LeanInboxItem, "count" | "kind">): string {
+  return `${item.count} ${item.kind === "amendment" ? "amendments" : "questions"}`;
 }
 
 /** The New decision chip (AFK-13045): on a row and in a pane's head, beside the subject. */
@@ -1846,23 +1849,12 @@ export function AmendmentRead({
     `/api/products/${encodeURIComponent(product.id)}/amendments/${encodeURIComponent(amendmentId)}`,
   );
   if (data?.id !== amendmentId) return <Loading failure={failure} name="This amendment" className="border-t border-border pt-3 text-sm text-muted-foreground" />;
-  const others = (data.members ?? []).filter((m) => m.id !== data.id && m.trust);
   return (
     <>
       {/* A trust todo's page names the rest of its set (AFK-13045), true whether it waits or not. */}
-      {onPage && others.length > 0 && (
-        <p className="text-sm">
-          Together with{" "}
-          {others.map((m, i) => (
-            <Fragment key={m.id}>
-              {i > 0 && (i === others.length - 1 ? " and " : ", ")}
-              <RefChip refId={m.trust!.ref} />
-            </Fragment>
-          ))}
-        </p>
-      )}
+      {onPage && <TogetherWith a={data} />}
       {/* The decision leads the body (AFK-13045); a settled one is drawn only where it named one. */}
-      {data.decision !== undefined && (settled === undefined || data.decision) && <DecisionLead decision={data.decision} />}
+      <DecisionLead decision={data.decision} settled={settled !== undefined} />
       {data.members ? (
         <AmendmentSetLoaded item={{ product }} a={data} onActed={onActed} why={why} settled={settled} />
       ) : (
@@ -1877,7 +1869,8 @@ export function AmendmentRead({
  * decision: the plan by its title, or a person's answer, each a link ending
  * in an arrow; or, where none is named, that Accept is the decision.
  */
-function DecisionLead({ decision }: { decision: AmendmentDecisionView | null }) {
+function DecisionLead({ decision, settled }: { decision: AmendmentDecisionView | null | undefined; settled: boolean }) {
+  if (decision === undefined || (settled && !decision)) return null;
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3">
       <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">The decision</h3>
@@ -1891,6 +1884,23 @@ function DecisionLead({ decision }: { decision: AmendmentDecisionView | null }) 
         <p className="text-sm">{decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`}</p>
       )}
     </div>
+  );
+}
+
+/** "Together with AFK-12 and AFK-14" (AFK-13045): the rest of an amendment's set, by ref, on its trust todo's page; nothing where it has none. */
+function TogetherWith({ a }: { a: AmendmentDetail }) {
+  const others = (a.members ?? []).filter((m) => m.id !== a.id && m.trust);
+  if (others.length === 0) return null;
+  return (
+    <p className="text-sm">
+      Together with{" "}
+      {others.map((m, i) => (
+        <Fragment key={m.id}>
+          {i > 0 && (i === others.length - 1 ? " and " : ", ")}
+          <RefChip refId={m.trust!.ref} />
+        </Fragment>
+      ))}
+    </p>
   );
 }
 

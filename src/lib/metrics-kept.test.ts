@@ -212,7 +212,8 @@ describe("keptBefore", () => {
     asked.length = 0;
     await build(keptBefore(deps, SPLIT, METRICS_KEEP_MS, T), "2026-09-14");
     // A Do's last end and a todo's spend all time run to now, so the hour now is in and the running week are read live.
-    expect(asked.map((r) => [r.name, r.from, r.to])).toEqual([
+    // The sections read together (AFK-12250), so the reads are a set.
+    expect(asked.map((r) => [r.name, r.from, r.to]).sort()).toEqual([
       ["ends", hourAfter(SPLIT, T), null],
       ["spend", SPLIT, null],
       ["spend", SPLIT, null],

@@ -28,8 +28,8 @@ export const dynamic = "force-dynamic";
  *
  * What falls before today's midnight is kept (AFK-1989, AFK-8511,
  * `metrics-kept.ts`): each range read's finished part is read behind the
- * visit, and only today is read on every visit, of the session events only
- * the hour now running, and of the check runs only today's. The todos a wait
+ * visit, and only today is read on every visit, of the session events and
+ * the check runs only the hour now running (AFK-12250). The todos a wait
  * is on, as they stand now, are one read. The fill reads every scope behind
  * each start and each day's turn (`metrics-fill.ts`, AFK-3862). A look waits
  * on a part still being read for `METRICS_COLD_WAIT_MS` at most, then
@@ -38,7 +38,9 @@ export const dynamic = "force-dynamic";
  * answers `{ unread: true, retryAt }`, and the page says so and when afk
  * reads it again, asking again then (AFK-8041). That answer carries
  * `FAILED_HEADER`, so route timings count it toward Q5 as they would a
- * 5xx, and the failure stays seen.
+ * 5xx, and the failure stays seen. Each section, and each read a look
+ * makes itself, is a part of the look (`timePart`), so a slow look's line
+ * names what held it (AFK-12250).
  */
 export const GET = readRoute(async (req: Request) => {
   const params = new URL(req.url).searchParams;

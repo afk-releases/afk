@@ -7,6 +7,7 @@ import { startToCloseMs } from "./line-speed";
 import { subtract, total, union, waitsOf, type Span, type Wait } from "./do-waits";
 import { buildSpeed } from "./metrics-speed";
 import { codeHealthOf } from "./metrics-code-health";
+import { timePart } from "./request-note";
 import { type Asks, type AsksWeek, type LongestWaitRow, type MetricsScreen, type MetricsWeek, type Flow, type FlowWeek, type Overhead, type UnitCost, type VerifyMetrics, type WithoutYouProductRow, type WithoutYouWeek } from "./domain/chrome-status";
 import { TODO_KINDS } from "./domain/todos";
 import type { MetricsScreenDeps } from "./metrics-screen-types";
@@ -24,6 +25,26 @@ const QUESTION_TOOLS = new Set(["mcp__harness__ask_questions", "AskUserQuestion"
 function questionsOn(cards: DoEvent[]): number {
   return cards.filter((e) => QUESTION_TOOLS.has(e.toolName ?? "")).reduce((n, e) => n + (e.questions ?? 0), 0);
 }
+
+/**
+ * `rows` by the week of `bounds` each one's time falls in, in their order,
+ * each time read once: a look at All sorts thousands of rows into six
+ * weeks, and a filter a week read each row's time six times (AFK-12250).
+ */
+function byWeek<T>(rows: readonly T[], at: (row: T) => string | null, bounds: readonly (readonly [number, number])[]): T[][] {
+  const weeks = bounds.map((): T[] => []);
+  for (const r of rows) {
+    const iso = at(r);
+    if (!iso) continue;
+    const t = Date.parse(iso);
+    const i = bounds.findIndex(([a, b]) => t >= a && t < b);
+    if (i >= 0) weeks[i].push(r);
+  }
+  return weeks;
+}
+
+/** Whether `e` can open a wait on you (`waitsOf`): a card, or a `needs_you` rest. */
+const opensWait = (e: DoEvent) => e.type === "permission_request" || (e.type === "rest" && e.state === "needs_you");
 
 /** How far before the six weeks to look for a wait that was already open when they began. */
 const WAIT_LOOKBACK_DAYS = 14;
@@ -125,20 +146,19 @@ async function flowOf(
   const wontDo = (await deps.wontDoTodosBetween(a, b)).filter(inScope);
   const done = (await deps.doneTodosBetween(a, b)).filter(inScope);
   const firstDo = await deps.firstDoAtFor(done.map((t) => t.id));
-  const inWeek = (iso: string, [ws, we]: readonly [number, number]) => {
-    const t = Date.parse(iso);
-    return t >= ws && t < we;
-  };
+  const filedIn = byWeek(filed, (t) => t.createdAt, bounds);
+  const doneIn = byWeek(done, (t) => t.closedAt, bounds);
+  const wontDoIn = byWeek(wontDo, (t) => t.closedAt, bounds);
 
   const weeks: FlowWeek[] = mondays.map((m, i) => {
-    const led = done.filter((t) => inWeek(t.closedAt, bounds[i]) && firstDo.has(t.id));
+    const led = doneIn[i].filter((t) => firstDo.has(t.id));
     const span = (x: string, y: string) => Math.max(0, Date.parse(y) - Date.parse(x));
     return {
       monday: mondayKey(m),
       current: m.getTime() === current.getTime(),
-      filed: filed.filter((t) => inWeek(t.createdAt, bounds[i])).length,
-      done: done.filter((t) => inWeek(t.closedAt, bounds[i])).length,
-      wontDo: wontDo.filter((t) => inWeek(t.closedAt, bounds[i])).length,
+      filed: filedIn[i].length,
+      done: doneIn[i].length,
+      wontDo: wontDoIn[i].length,
       led: led.length,
       leadMs: median(led.map((t) => span(t.createdAt, t.closedAt))),
       waitingMs: median(led.map((t) => span(t.createdAt, firstDo.get(t.id)!))),
@@ -241,15 +261,9 @@ async function unitCostOf(
   const done = (await deps
     .doneTodosBetween(from.toISOString(), to.toISOString()))
     .filter((t) => inScope(t) && t.kind !== null && (costOf.get(t.id) ?? 0) > 0);
+  const doneIn = byWeek(done, (t) => t.closedAt, bounds);
   const kinds = TODO_KINDS.map((kind) => {
-    const perWeek = bounds.map(([a, b]) =>
-      done
-        .filter((t) => {
-          const at = Date.parse(t.closedAt);
-          return t.kind === kind && at >= a && at < b;
-        })
-        .map((t) => costOf.get(t.id)!),
-    );
+    const perWeek = doneIn.map((week) => week.filter((t) => t.kind === kind).map((t) => costOf.get(t.id)!));
     return { kind, medians: perWeek.map(median), counts: perWeek.map((c) => c.length) };
   });
 
@@ -338,12 +352,14 @@ async function verifyOf(
   const done = (await deps.doneTodosBetween(from.toISOString(), to.toISOString())).filter(
     (t) => inScope(t) && (verifyOfTodo.get(t.id) ?? 0) > 0,
   );
+  const roundsIn = byWeek(rounds, (r) => r.endedAt, bounds);
+  const doneIn = byWeek(done, (t) => t.closedAt, bounds);
 
   return {
     weeks: mondays.map((m, i) => {
-      const inWeek = rounds.filter((r) => weekOf(r.endedAt) === i);
+      const inWeek = roundsIn[i];
       const passed = passes.filter((p) => p.week === i);
-      const costs = done.filter((t) => weekOf(t.closedAt) === i).map((t) => verifyOfTodo.get(t.id)!);
+      const costs = doneIn[i].map((t) => verifyOfTodo.get(t.id)!);
       return {
         monday: mondayKey(m),
         current: m.getTime() === current.getTime(),
@@ -368,38 +384,24 @@ function shownWeek(picked: Date, to: Date, current: Date): MetricsWeek {
   };
 }
 
-export async function buildMetricsScreen(
+/**
+ * *Without you* (AFK-500): each of the six weeks' Do ends, hands-off, waits
+ * on you and cards, the shown week's by product, and its longest waits.
+ */
+async function withoutYouOf(
   deps: MetricsScreenDeps,
   opts: {
-    /** The week to show, by any day in it (`YYYY-MM-DD`); the week now running when absent or unknown. */
-    week?: string | null;
-    /**
-     * The scope (AFK-830): a client's products together, or one product.
-     * Every product when absent. At a client, its own client-wide sessions
-     * count toward Unit cost's overhead too (AFK-914).
-     */
-    scope?: { kind: "client" | "product"; name: string; clientId?: string; productIds: string[] } | null;
-    now?: string;
-  } = {},
-): Promise<MetricsScreen> {
-  const now = new Date(opts.now ?? new Date().toISOString());
-  const nowMs = now.getTime();
-  const current = monday(now);
-  const firstDo = await deps.firstDoAt();
-  const floor = firstDo ? monday(new Date(firstDo)) : current;
-  let picked = parseMonday(opts.week) ?? current;
-  if (picked > current) picked = current;
-  if (picked < floor) picked = floor;
-
-  const scope = opts.scope ?? null;
-  const productIds = scope?.productIds ?? null;
-  const held = productIds && new Set(productIds);
-  const inScope = (r: { productId: string }) => !held || held.has(r.productId);
-
-  const mondays = Array.from({ length: WEEKS }, (_, i) => addWeeks(picked, i - (WEEKS - 1)));
-  const from = mondays[0];
-  const to = addWeeks(picked, 1);
-  const bounds = mondays.map((m) => [m.getTime(), addWeeks(m, 1).getTime()] as const);
+    mondays: Date[];
+    current: Date;
+    bounds: (readonly [number, number])[];
+    from: Date;
+    to: Date;
+    nowMs: number;
+    inScope: (r: { productId: string }) => boolean;
+    scope: { kind: "client" | "product" } | null;
+  },
+): Promise<MetricsScreen["withoutYou"]> {
+  const { mondays, current, bounds, from, to, nowMs, inScope, scope } = opts;
   const weekOf = (iso: string) => {
     const t = Date.parse(iso);
     return bounds.findIndex(([a, b]) => t >= a && t < b);
@@ -419,12 +421,17 @@ export async function buildMetricsScreen(
   const handsOff = handsOffBy(events);
 
   const openUntil = Math.min(nowMs, to.getTime());
+  // Only a session with a card or a `needs_you` rest can wait on you
+  // (`waitsOf`), so only its events are read for waits: at All the rest are
+  // tens of thousands (AFK-12250).
+  const waiting = new Set(events.filter(opensWait).map((e) => e.sessionId));
+  const theirs = events.filter((e) => waiting.has(e.sessionId));
   // Every todo a wait can be on, as it stands now, in one read (AFK-1989):
   // a read a wait had grown with the board.
   const todos = await deps.todosByIds([
-    ...new Set(events.filter((e) => e.type === "rest" || e.type === "permission_request").map((e) => e.todoId)),
+    ...new Set(theirs.filter((e) => e.type === "rest" || e.type === "permission_request").map((e) => e.todoId)),
   ]);
-  const waits = await waitsOf(events, openUntil, async (todoId) => {
+  const waits = await waitsOf(theirs, openUntil, async (todoId) => {
     const todo = todos.get(todoId);
     return todo ? { closedAt: todo.closedAt, held: todo.restAt !== null || todo.waitOn !== null } : null;
   });
@@ -533,30 +540,83 @@ export async function buildMetricsScreen(
     }
   }
 
+  return { weeks, byProduct, longestWaits };
+}
+
+export async function buildMetricsScreen(
+  deps: MetricsScreenDeps,
+  opts: {
+    /** The week to show, by any day in it (`YYYY-MM-DD`); the week now running when absent or unknown. */
+    week?: string | null;
+    /**
+     * The scope (AFK-830): a client's products together, or one product.
+     * Every product when absent. At a client, its own client-wide sessions
+     * count toward Unit cost's overhead too (AFK-914).
+     */
+    scope?: { kind: "client" | "product"; name: string; clientId?: string; productIds: string[] } | null;
+    now?: string;
+  } = {},
+): Promise<MetricsScreen> {
+  const now = new Date(opts.now ?? new Date().toISOString());
+  const nowMs = now.getTime();
+  const current = monday(now);
+  const firstDo = await deps.firstDoAt();
+  const floor = firstDo ? monday(new Date(firstDo)) : current;
+  let picked = parseMonday(opts.week) ?? current;
+  if (picked > current) picked = current;
+  if (picked < floor) picked = floor;
+
+  const scope = opts.scope ?? null;
+  const productIds = scope?.productIds ?? null;
+  const held = productIds && new Set(productIds);
+  const inScope = (r: { productId: string }) => !held || held.has(r.productId);
+
+  const mondays = Array.from({ length: WEEKS }, (_, i) => addWeeks(picked, i - (WEEKS - 1)));
+  const from = mondays[0];
+  const to = addWeeks(picked, 1);
+  const bounds = mondays.map((m) => [m.getTime(), addWeeks(m, 1).getTime()] as const);
+
+  // The sections together, each a part of the look (AFK-12250): each live
+  // read runs once a look however many sections ask it (`keptBefore`), so
+  // their statements overlap rather than wait on one another's.
+  const [withoutYou, flow, speed, unitCost, verify, codeHealth, asks] = await Promise.all([
+    timePart("without you", () => withoutYouOf(deps, { mondays, current, bounds, from, to, nowMs, inScope, scope })),
+    timePart("flow", () => flowOf(deps, { mondays, current, bounds, from, to, inScope, productIds })),
+    timePart("speed", () =>
+      buildSpeed(deps, {
+        mondays,
+        current,
+        productIds,
+        productName: scope?.kind === "product" ? scope.name : null,
+        now: nowMs,
+      }),
+    ),
+    timePart("unit cost", () =>
+      unitCostOf(deps, {
+        bounds,
+        from,
+        to,
+        inScope,
+        productIds,
+        clientId: scope?.kind === "client" ? (scope.clientId ?? null) : null,
+      }),
+    ),
+    timePart("verify", () => verifyOf(deps, { mondays, current, bounds, from, to, inScope })),
+    timePart("code health", () => codeHealthOf(deps, { mondays, current, bounds, inScope, scope })),
+    timePart("asks", () => asksOf(deps, { mondays, current, bounds, from, to, inScope })),
+  ]);
+
   return {
     week: shownWeek(picked, to, current),
     prev: picked > floor ? mondayKey(addWeeks(picked, -1)) : null,
     next: picked < current ? mondayKey(addWeeks(picked, 1)) : null,
     scope: scope && { kind: scope.kind, name: scope.name },
-    withoutYou: { weeks, byProduct, longestWaits },
-    flow: await flowOf(deps, { mondays, current, bounds, from, to, inScope, productIds }),
-    speed: await buildSpeed(deps, {
-      mondays,
-      current,
-      productIds,
-      productName: scope?.kind === "product" ? scope.name : null,
-      now: nowMs,
-    }),
-    unitCost: await unitCostOf(deps, {
-      bounds,
-      from,
-      to,
-      inScope,
-      productIds,
-      clientId: scope?.kind === "client" ? (scope.clientId ?? null) : null,
-    }),
-    verify: await verifyOf(deps, { mondays, current, bounds, from, to, inScope }),
-    codeHealth: await codeHealthOf(deps, { mondays, current, bounds, inScope, scope }),
-    asks: await asksOf(deps, { mondays, current, bounds, from, to, inScope }),
+    withoutYou,
+    flow,
+    speed,
+    unitCost,
+    verify,
+    codeHealth,
+    asks,
   };
 }

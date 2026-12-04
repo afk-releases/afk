@@ -910,10 +910,10 @@ export function guardAnswered(
 /**
  * A sentence that opens on an act's verb, after any list mark, bold or
  * label (AFK-13025): "Accept AFK-11933", "**Now:** accept the Amendment",
- * "Override both lines on Releases".
+ * "Override both lines on Releases", "Sign in to the console" (AFK-13078).
  */
 const OPENS_ON_ACT =
-  /^\s*(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:[^:\n]{0,40}:\s*(?:\*\*)?\s*)?(?:accept|approve|answer|decide|choose|confirm|sign off|press|override|run|plug|grant|rotate|revoke|install|pick|reply|review|merge|tick|declin\w*)\b/im;
+  /^\s*(?:[-*]\s+|\d+\.\s+)?(?:\*\*)?(?:[^:\n]{0,40}:\s*(?:\*\*)?\s*)?(?:accept|approve|answer|decide|choose|confirm|sign off|sign in|press|override|run|plug|grant|rotate|revoke|install|pick|reply|review|merge|tick|declin\w*)\b/im;
 
 /**
  * A sentence that says an item of the person's already stands in front of
@@ -953,7 +953,15 @@ function outOfFront(text: string): string | null {
  * to you"; a wait on the person ("needs your Accept", "waits on Sam's yes",
  * "except for your Accept", "up to you"); "you should", "you need",
  * "you'll want"; or a design it links, which it shows the person for the
- * first time.
+ * first time. And (AFK-13078): "I need", "I also need"; "by you" ("must
+ * be rotated by you"); "once you merge…", where the act isn't one the
+ * Inbox or Releases already carries (accept, answer, approve, decline,
+ * install, push: "I close them once you accept them" asks nothing new);
+ * and a sentence that opens on a leading clause before its act's verb
+ * ("Before Friday, rotate the key"). An act's verb further in, or after
+ * "then", is left to narrate: "It only has you download one script, run
+ * it and paste its last line" and "Then press Install on more repos" tell
+ * what an item in the Inbox asks, and ask nothing new.
  */
 const PUTS_AN_ACT = new RegExp(
   [
@@ -962,6 +970,9 @@ const PUTS_AN_ACT = new RegExp(
     String.raw`\b(?:needs?|wants?|awaits?|waits? (?:on|for)|waiting (?:on|for)|up to|except for)\s+(?:you|your|his|her|their|[A-Z][a-z]+['’]s)\b`,
     String.raw`\byou (?:should|must|need|have to|may want|might want|['’]ll (?:want|need|have))\b`,
     String.raw`\]\(design:`,
+    String.raw`\bI (?:also )?need\b|\bby you\b`,
+    String.raw`\bonce you (?!(?:accept|answer|approv|declin|install|push)\w*\b)[a-z]+`,
+    String.raw`^\s*(?:[-*]\s+|\d+\.\s+)?(?:before|after|when|once|if|by|today|tomorrow|now|meanwhile|next|as soon as)\b[^,.\n]{0,60},\s*(?:please\s+)?(?:accept|approve|answer|decide|choose|confirm|sign in|press|override|run|plug|grant|rotate|revoke|install|pick|reply|review|merge|tick|declin\w*)\b`,
   ].join("|"),
   "im",
 );

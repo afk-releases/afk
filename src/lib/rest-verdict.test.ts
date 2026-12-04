@@ -942,6 +942,10 @@ describe("a role or an exploration whose act already waits in front of the perso
     "AFK-12613 has put it to Sam as \"Roll back hub?\", still unanswered in his Inbox since 04:29.\n**Waiting on Sam:** only his answer to \"Roll back hub?\".",
     "**The platforms element**, added with your Accept of AFK-10206, now has an evidence row. Two amendments still wait for your Accept in the Inbox: AFK-10088 and AFK-10274.",
     "Round 4 passed. The prepared release still waits on Releases for its Install now.",
+    // An act's verb further into a sentence narrates what the item asks (AFK-13078).
+    "I filed Ask AFK-11157 for you, now in your Inbox. You check and run a script, attach its output file and paste its last line.",
+    "Ask AFK-10467 is in your Inbox. It only has you download one script, run it and paste its last line.",
+    "I've put ask AFK-10441 back in your Inbox. Then press Install on more repos in the product's Connections.",
   ])("reads a rest that only points at what waits in the Inbox or on Releases as waiting: %s", (text) => {
     expect(guardInFront(asking, role(text))).toEqual(waiting);
     expect(guardAll(asking, role(text))).toEqual(waiting);
@@ -963,6 +967,12 @@ describe("a role or an exploration whose act already waits in front of the perso
     "AFK-1 is in your Inbox. The relief now waits on Sam's yes.",
     "AFK-1 is in your Inbox. You should rotate the deploy key before Friday.",
     "AFK-1 is in your Inbox. Let me know if AFK-2 can wait a day.",
+    // AFK-13078: a need, "by you", "once you <act>", an act after a leading clause.
+    "AFK-1 is in your Inbox. I also need a decision on the cache size.",
+    "AFK-1 is in your Inbox. Sign in to the console and rotate the key.",
+    "AFK-1 is in your Inbox. The deploy key must be rotated by you today.",
+    "AFK-1 is in your Inbox. Once you merge PR 12 I can land.",
+    "AFK-1 is in your Inbox. Before Friday, rotate the deploy key.",
     "The drawing is done.\n\n[Click ops: the pane](design:54aada95)\n\nYour three decisions are still waiting in your Inbox.",
   ])("keeps a rest that puts an act to the person, or names nothing in front of them, asking: %s", (text) => {
     expect(guardInFront(asking, role(text))).toEqual(asking);

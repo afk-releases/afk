@@ -60,6 +60,16 @@ describe("what explains a finding (AFK-10351's rule)", () => {
     expect(explains("src/b.ts repeats the table on purpose", { duplicate })).toBe(false);
   });
 
+  it("reads a file's and a duplicated block's limit names across a wrap and in any case, as a function's (AFK-12358)", () => {
+    const file = { path: "src/a.ts", isNew: false, figures: [{ key: "averageComplexity" as const, before: 3, after: 5, limit: 4 }, { key: "fileComplexity" as const, before: 40, after: 53, limit: 50 }] };
+    expect(explains("- src/a.ts stays past its average complexity and file\n  complexity: one parser.", { file })).toBe(true);
+    expect(explains("src/a.ts: Average complexity and File Complexity are a parser's.", { file })).toBe(true);
+    expect(explains("src/a.ts: its average complexity is a parser's.", { file })).toBe(false);
+    const duplicate = { blocks: [{ path: "src/a.ts", line: 1, endLine: 30 }, { path: "src/b.ts", line: 4, endLine: 33 }], lines: 30 };
+    expect(explains("src/b.ts repeats the table on purpose, its duplicated\nlines kept.", { duplicate })).toBe(true);
+    expect(explains("src/b.ts repeats the table on purpose. Duplicated lines kept.", { duplicate })).toBe(true);
+  });
+
   it("leaves unexplained what no message among the branch's explains", () => {
     const f = findings({ functions: [fn("a.ts", "a"), fn("b.ts", "b")] });
     expect(unexplained(f, ["Change a", "a.ts's a is a table past complexity"]).functions.map((x) => x.name)).toEqual(["b"]);

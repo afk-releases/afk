@@ -1,5 +1,5 @@
 import type { CheckOutcome } from "../check-place/shared";
-import { codeHealthLimit } from "../code-health-limits";
+import { codeHealthLimit, type SmellKey } from "../code-health-limits";
 import { OUTPUT_TAIL } from "../output-tail";
 import { findingHead, findingLines, type DuplicateFinding, type FileFinding, type Findings, type FunctionFinding } from "./findings";
 import type { Reading } from "./reading";
@@ -85,13 +85,16 @@ function explainsFunction(message: string, fn: FunctionFinding): boolean {
  * past (AFK-11679), so a body that only describes the change explains
  * nothing; one message names a file's path and the short name of each limit
  * it is past; or a path of a duplicated block's group and "duplicated
- * lines". A path alone explains nothing, and an anonymous function never is
+ * lines", each limit's name read in any case and across a wrap (AFK-12358). A path alone explains nothing, and an anonymous function never is
  * explained, since naming it is the fix.
  */
 export function explains(message: string, finding: { fn: FunctionFinding } | { file: FileFinding } | { duplicate: DuplicateFinding }): boolean {
   if ("fn" in finding) return explainsFunction(message, finding.fn);
-  if ("file" in finding) return names(message, finding.file.path) && finding.file.figures.every((f) => message.includes(codeHealthLimit(f.key).name));
-  return finding.duplicate.blocks.some((b) => names(message, b.path)) && message.includes(codeHealthLimit("duplicatedLines").name);
+  // A limit's name read as a function's passage reads it (AFK-12358): a wrap or a capital hides nothing.
+  const said = message.replace(/\s+/g, " ").toLowerCase();
+  const limit = (key: SmellKey) => said.includes(codeHealthLimit(key).name.toLowerCase());
+  if ("file" in finding) return names(message, finding.file.path) && finding.file.figures.every((f) => limit(f.key));
+  return finding.duplicate.blocks.some((b) => names(message, b.path)) && limit("duplicatedLines");
 }
 
 /** The findings no commit message among `messages` explains: what R4's refusal lists, and what the landing's count leaves out. */

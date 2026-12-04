@@ -19,6 +19,13 @@ const helm = (() => {
 
 const ROOT = path.join(__dirname, "../../..");
 const run = promisify(execFile);
+/**
+ * The real clock, which the chart's scripts read a stamp's age against: they
+ * run as processes of their own, so the moved `Date` of `pnpm
+ * test:moved-clock` never reaches them, and the stand-in API server stamps
+ * its objects by this clock too (AFK-8742).
+ */
+const scriptNow = () => performance.timeOrigin + performance.now();
 
 describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
   const render = (...set: string[]) => {
@@ -118,7 +125,7 @@ describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
             const name = snaps[1];
             if (req.method === "POST") {
               const s = JSON.parse(body);
-              s.metadata.creationTimestamp = new Date().toISOString();
+              s.metadata.creationTimestamp = new Date(scriptNow()).toISOString();
               s.status = { readyToUse: true, restoreSize: "128Gi" };
               state.snapshots.set(s.metadata.name, s);
               return send(201, s);
@@ -167,7 +174,7 @@ describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
     const docs = helm ? on() : [];
     const prepare = () => fs.writeFileSync(path.join(dir, "kube.js"), local(find(docs, "ConfigMap", "afk-home-snapshots").data["kube.js"]));
     const old = (name: string, daysAgo: number, ready = true) => state.snapshots.set(name, {
-      metadata: { name, labels: { "afk.dev/home-snapshot": "afk-home" }, creationTimestamp: new Date(Date.now() - daysAgo * DAY).toISOString() },
+      metadata: { name, labels: { "afk.dev/home-snapshot": "afk-home" }, creationTimestamp: new Date(scriptNow() - daysAgo * DAY).toISOString() },
       status: { readyToUse: ready, restoreSize: "128Gi" },
     });
 
@@ -203,7 +210,7 @@ describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
       old("afk-home-b", 1);
       old("afk-home-c", 0.5, false);
       state.claims.set("afk-home", { spec: { storageClassName: "managed-csi" } });
-      state.jobs = [{ metadata: { name: "afk-home-restore-check-1", creationTimestamp: new Date().toISOString() }, status: { conditions: [{ type: "Complete", status: "True" }] } }];
+      state.jobs = [{ metadata: { name: "afk-home-restore-check-1", creationTimestamp: new Date(scriptNow()).toISOString() }, status: { conditions: [{ type: "Complete", status: "True" }] } }];
       state.pods = [
         { metadata: { labels: { "job-name": "afk-home-restore-check-0" } }, status: { containerStatuses: [{ state: { terminated: { message: "last week's" } } }] } },
         { metadata: { labels: { "job-name": "afk-home-restore-check-1" } }, status: { containerStatuses: [{ state: { terminated: { message: '{"gitRepos":3}' } } }] } },
@@ -221,7 +228,7 @@ describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
     it("fails where the claim is still there once the check has ended", async () => {
       prepare();
       state.claims.set("afk-home", { spec: { storageClassName: "managed-csi" } });
-      state.jobs = [{ metadata: { name: "afk-home-restore-check-3", creationTimestamp: new Date().toISOString() }, status: { conditions: [{ type: "Complete", status: "True" }] } }];
+      state.jobs = [{ metadata: { name: "afk-home-restore-check-3", creationTimestamp: new Date(scriptNow()).toISOString() }, status: { conditions: [{ type: "Complete", status: "True" }] } }];
       state.pods = [];
       state.stuck = true;
       try {
@@ -241,7 +248,7 @@ describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
     it("fails where the check failed, and still deletes the claim", async () => {
       prepare();
       state.claims.set("afk-home", { spec: { storageClassName: "managed-csi" } });
-      state.jobs = [{ metadata: { name: "afk-home-restore-check-2", creationTimestamp: new Date().toISOString() }, status: { conditions: [{ type: "Failed", status: "True" }] } }];
+      state.jobs = [{ metadata: { name: "afk-home-restore-check-2", creationTimestamp: new Date(scriptNow()).toISOString() }, status: { conditions: [{ type: "Failed", status: "True" }] } }];
       const { code, out } = await node(script(docs, "afk-home-restore-claim"), { CLAIM: "afk-home" });
       expect(out).toMatch(/the check failed; afk-home-restore-check deleted$/);
       expect(code).toBe(1);

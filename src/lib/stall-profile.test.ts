@@ -5,18 +5,23 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
 import { KEEP_FILES, endServerProfile, holdLine, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, startServerProfile, type CpuProfile } from "./stall-profile";
 
-/** Busy-waits `ms` on the thread, under a name the line must find. */
+/**
+ * Busy-waits `ms` on the thread, under a name the line must find. It reads
+ * `performance.now()` once every 10,000 spins, so its own frame takes the
+ * hold's samples rather than a clock's: the moved `Date` of `pnpm
+ * test:moved-clock` is a proxy whose `now` has a frame of its own (AFK-8742).
+ */
 function holdTheThreadOnPurpose(ms: number): void {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
+  const until = performance.now() + ms;
+  for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
     // The hold.
   }
 }
 
 /** Another, so the second test's hold isn't inlined into the first's. */
 function holdTheThreadAgain(ms: number): void {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
+  const until = performance.now() + ms;
+  for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
     // The hold.
   }
 }
@@ -138,8 +143,8 @@ describe("a profile after a hold no clock and no collection explains (AFK-6912)"
 
   /** A third, as the burst's next hold. */
   function holdTheThreadNext(ms: number): void {
-    const until = Date.now() + ms;
-    while (Date.now() < until) {
+    const until = performance.now() + ms;
+    for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
       // The hold.
     }
   }

@@ -954,6 +954,14 @@ describe("a Kiro seat's cloud config (AFK-7095)", () => {
     expect(of(messages, "result")[0]).toMatchObject({ is_error: false, result: "ran" });
   });
 
+  it("reads the pull as settled while this process's clock runs hours ahead of the file system's, which stamps the engine's log (AFK-8742)", async () => {
+    const real = Date.now.bind(Date);
+    const ahead = vi.spyOn(Date, "now").mockImplementation(() => real() + 6 * 3_600_000);
+    const { error, messages } = await run(cloudScript([[{ say: "ran" }]], { locked: ["AGENT"] }), { watch: { cloudMs: 5_000 } }).finally(() => ahead.mockRestore());
+    expect(error).toBeNull();
+    expect(of(messages, "result")[0]).toMatchObject({ is_error: false, result: "ran" });
+  });
+
   it("runs where the org publishes cloud config that locks nothing of afk's", async () => {
     const { error, messages } = await run(cloudScript([[{ say: "ran" }]], { locked: ["AGENT"] }));
     expect(error).toBeNull();

@@ -100,7 +100,7 @@
  */
 import { spawn as spawnChild } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { AcpConnection, AcpError, type Json } from "./acp-wire.ts";
@@ -373,8 +373,9 @@ export function acpMcpServers(servers: Record<string, McpConfig> | undefined, in
 /**
  * The region pin (AFK-6737's record): kiro-cli's two endpoints in its
  * settings file under `home`, the rest of the file kept. It names no key.
+ * Hands back the file's path.
  */
-export function pinRegion(home: string, region: string): void {
+export function pinRegion(home: string, region: string): string {
   if (!/^[a-z]{2}(-[a-z]+)+-\d+$/.test(region)) throw new Error(`${JSON.stringify(region)} is not a Kiro region`);
   const file = path.join(/*turbopackIgnore: true*/ home, ".kiro", "settings", "cli.json");
   let settings: Record<string, unknown> = {};
@@ -387,6 +388,7 @@ export function pinRegion(home: string, region: string): void {
   settings["api.krs.service"] = { endpoint: `https://runtime.${region}.kiro.dev`, region };
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  return file;
 }
 
 /** Whether a config value or a governance feature reads as on. */
@@ -528,7 +530,7 @@ class KiroSession implements KiroQuery {
   /** The tool tags Kiro last reported for this session's mode (`_kiro/tools/didChange`); null before any report. */
   private toolTags: unknown[] | null = null;
   private toolTagsChanged: (() => void) | null = null;
-  /** The session's kiro home, and when its kiro-cli started: where, and since when, the engine's log and cloud cache are read (AFK-7095). */
+  /** The session's kiro home, and when its kiro-cli started by the file system's clock: where, and since when, the engine's log and cloud cache are read (AFK-7095). */
   private home = "";
   private startedAt = 0;
   /** Each power the engine listed with the MCP servers it names (`_kiro/powers/items_changed`). */
@@ -656,13 +658,14 @@ class KiroSession implements KiroQuery {
     const cwd = options.cwd ?? process.cwd();
     const home = env.HOME ?? process.env.HOME ?? "/tmp";
     this.home = home;
-    pinRegion(home, engine.region);
+    const settings = pinRegion(home, engine.region);
     const skills = installKiroSkills(home, options);
     if (options.oneTurn) installNoToolsAgent(home, options.oneTurn.agent);
     else this.log(`kiro skills: ${skills.join(", ") || "none"}`);
     const spawn = this.p.spawn ?? ((command, args, o) => spawnChild(command, args, { cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, stdio: "pipe" }) as EngineProcess);
-    // A second's slack: a log directory's time is the file system's, read against this clock.
-    this.startedAt = Date.now() - 1_000;
+    // The start on the file system's clock, which stamps the engine's logs, read from the settings just
+    // written rather than from `Date.now()`, which a test may move (AFK-8742); a second's slack beside it.
+    this.startedAt = statSync(settings).mtimeMs - 1_000;
     const child = spawn(engine.command, ["acp", "--agent-engine", "v3"], { cwd, env });
     this.child = child;
     const conn = new AcpConnection(

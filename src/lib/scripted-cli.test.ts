@@ -19,6 +19,13 @@ import { allocate, containedScript, replay, replayTargets, defaultScript, doTodo
 
 const CLI = path.resolve(__dirname, "../../runner/claude-scripted.mjs");
 const AFK_TOOL = path.resolve(__dirname, "../../runner/afk-tool.mjs");
+/**
+ * The real clock, which the scripted CLI reads a step's `until` against: it is
+ * a process of its own, so the moved `Date` of `pnpm test:moved-clock` never
+ * reaches it, and an instant made from the moved one would sit days off its
+ * clock (AFK-8742).
+ */
+const cliNow = () => performance.timeOrigin + performance.now();
 
 /**
  * A script run in a node of its own, its last line of output read as JSON:
@@ -676,7 +683,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   }, 30_000);
 
   it("ends a turn on a usage-limit refusal before the window's reset, and passes the step once it has (AFK-1230)", async () => {
-    const ahead = new Date(Date.now() + 3_600_000).toISOString();
+    const ahead = new Date(cliNow() + 3_600_000).toISOString();
     const out = await run(`Body:\n\`\`\`afk-script\n[{"limit":{"until":"${ahead}"}},{"say":"never"}]\n\`\`\``, ["go"]);
     const refusal = out.find((m) => m.type === "assistant") as { error?: string };
     expect(refusal.error).toBe("rate_limit");
@@ -686,7 +693,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(out.at(-1)).toMatchObject({ type: "result", is_error: true });
     expect(JSON.stringify(out)).not.toContain("never");
 
-    const past = new Date(Date.now() - 60_000).toISOString();
+    const past = new Date(cliNow() - 60_000).toISOString();
     const after = await run(`Body:\n\`\`\`afk-script\n[{"limit":{"until":"${past}"}},{"say":"carried on"}]\n\`\`\``, ["go"]);
     expect(JSON.stringify(after)).toContain("carried on");
     expect(after.at(-1)).toMatchObject({ type: "result", is_error: false });
@@ -755,14 +762,14 @@ for await (const line of createInterface({ input: process.stdin })) {
   }, 30_000);
 
   it("holds its harness failed while an mcpDown step's until is ahead (AFK-7271)", async () => {
-    const ahead = new Date(Date.now() + 3_600_000).toISOString();
+    const ahead = new Date(cliNow() + 3_600_000).toISOString();
     const out = await run(`Body:\n\`\`\`afk-script\n[{"mcpDown":{"until":"${ahead}"}},{"tool":"close_todo","input":{"todo_id":"FIX-16"}}]\n\`\`\``, ["go"]);
     expect(out.find((m) => m.type === "system" && m.subtype === "init")).toMatchObject({ mcp_servers: [{ name: "harness", status: "failed" }] });
     expect(JSON.stringify(out.find((m) => m.type === "user"))).toContain("No such tool available: mcp__harness__close_todo");
   }, 30_000);
 
   it("exits before its init while an exit step's until is ahead, and comes up past it once it has run (AFK-4262)", async () => {
-    const ahead = new Date(Date.now() + 3_600_000).toISOString();
+    const ahead = new Date(cliNow() + 3_600_000).toISOString();
     const seen: SDKMessage[] = [];
     await expect(
       (async () => {
@@ -771,7 +778,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     ).rejects.toThrow();
     expect(seen).toEqual([]);
 
-    const past = new Date(Date.now() - 60_000).toISOString();
+    const past = new Date(cliNow() - 60_000).toISOString();
     const after = await run(`Body:\n\`\`\`afk-script\n[{"exit":{"until":"${past}"}},{"say":"came up"}]\n\`\`\``, ["go"]);
     expect(after[0]).toMatchObject({ type: "system", subtype: "init" });
     expect(JSON.stringify(after)).toContain("came up");
@@ -827,7 +834,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     // A fresh session under its own id starts at the first turn.
     expect(JSON.stringify(await run(`Body:\n${script}`, ["go"], { sessionId: randomUUID() }))).toContain('"asked"');
 
-    const ahead = new Date(Date.now() + 3_600_000).toISOString();
+    const ahead = new Date(cliNow() + 3_600_000).toISOString();
     const limited = `Body:\n\`\`\`afk-script\n{"turns":[[{"limit":{"until":"${ahead}"}},{"say":"never"}],[{"say":"second"}]]}\n\`\`\``;
     const held = randomUUID();
     await run(limited, ["go"], { sessionId: held });

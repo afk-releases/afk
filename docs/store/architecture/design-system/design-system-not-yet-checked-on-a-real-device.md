@@ -47,6 +47,22 @@ What is below is what no leased iPhone simulator has settled: a stand-in such as
 
 5. *A scheduled todo's push reaches the phone as its day comes* came off on 30 Nov 2026 without being seen by eye, on Laurence Hartgill's pick once item 4 passed: see *Taken off this list*. Fixture's *Device check: a todo due tomorrow* stays on stg-hub's board, so the check can be put again if its surface changes.
 
+6. **A trackpad pinch on a design's board in Safari on a Mac zooms the board alone**
+   - **Title**: A board's pinch in Safari on a Mac
+   - **Question**: In Safari on a Mac, does a two-finger pinch on the trackpad over a design's board zoom that board inside its frame, while the rest of afk stays the size it was?
+   - **Bring**: a Mac with a trackpad, and Safari.
+   - **Steps**:
+     - In Safari on the Mac, open stg-hub and sign in.
+     - In the switcher at the top left, choose the Fixture product, then choose Docs in the sidebar.
+     - Open *Fixture design*.
+     - Scroll down to board 1, *Fixture*, and put the pointer over it.
+     - Spread two fingers apart on the trackpad. Look for the board growing inside its frame, the percentage beside its title rising, and the sidebar, the header and the text around the board staying the size they were.
+     - Pinch two fingers together on the trackpad until the percentage stops falling. Look for the board filling its frame again and *Fit* greyed out.
+     - Put the pointer on the page's notes, away from every board, and spread two fingers apart. Look for the whole page zooming, as Safari zooms any page.
+   - **Surface**: AFK-11928
+   - **Commit**: filled in when AFK-11928 lands.
+   - **Needs a real device**: Safari's trackpad pinch on a Mac reaches a page only as WebKit's gesture events, and no leased device runs Safari on a Mac with a trackpad; Playwright's WebKit sends no trackpad gesture, so only a person with a Mac in hand can make one.
+
 ## Taken off this list
 
 - **A long press on a Plan row opens its menu on a phone** (surface AFK-3592, commit 1074f51). Laurence Hartgill accepted the check *Plan's long press on your iPhone* (689e7089) on afk-integration on 4 Nov 2026 at 09:26 UTC. On an iPhone, a long press on a row of Plan opens the row's menu with no text-selection callout over it, and *Move up one* moves the row. Until then, the suite's jsdom (`PlanView.test.tsx`) and Chromium at 390 × 844 had stood in.

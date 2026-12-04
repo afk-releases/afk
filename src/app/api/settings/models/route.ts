@@ -5,7 +5,7 @@ import { isEffortLevel } from "@/lib/domain/effort";
 import { isSessionJob, SESSION_JOBS, type SessionJob } from "@/lib/domain/jobs";
 import type { Account } from "@/lib/domain/clients";
 import { kiroCatalogueNote } from "@/lib/kiro-catalogue";
-import { catalogueAccount } from "@/lib/model-catalogue";
+import { catalogueAccount, memoOf } from "@/lib/model-catalogue";
 import { listModels } from "@/lib/model-list";
 import { modelRungs, setDial, type ModelLevel, type ModelScope } from "@/lib/model-dials";
 import { providerModelId } from "@/lib/account-token";
@@ -39,6 +39,8 @@ export const dynamic = "force-dynamic";
  * At a client or a product, `offered` lists the catalogue's models the
  * client's account can run (AFK-839), which is all its picker offers, and
  * `account` names that account for a row whose stored model it can't run.
+ * Where that account isn't the catalogue's, `models` holds the catalogue's
+ * values described for the level's account (`describedFor`, AFK-12362).
  */
 type Level = { level: ModelLevel; scope: ModelScope };
 
@@ -62,15 +64,38 @@ function noteScope(at: Level | null): "all" | `client:${string}` | `product:${st
 }
 
 /**
+ * The catalogue's models as the level's account runs them (AFK-12362): each
+ * keeps its value, name and effort levels, and says what a pick runs there —
+ * the ID the account maps it to, else that account's own catalogue entry as
+ * a session on it last reported it, else nothing beside the alias. Never
+ * All clients' account's words, such as the scripted CLI's. New objects:
+ * the catalogue's are its memo's own. The level's catalogue is read from the
+ * memo alone, since a fetch would wait on a CLI inside a look.
+ */
+function describedFor(account: Account, models: ModelInfo[]): ModelInfo[] {
+  const own = memoOf(account.id)?.models ?? [];
+  return models.map((m) => {
+    const id = providerModelId(account, m.value);
+    if (id && id !== m.value) return { ...m, description: `Runs as ${id} on ${account.name}` };
+    const entry = own.find((o) => o.value === m.value);
+    return { ...m, description: entry?.description ?? "" };
+  });
+}
+
+/**
  * All clients' catalogue and the level's rungs, over one pool world (AFK-4109).
  * `kiro` says the catalogue is a Kiro seat's, for the card's words (AFK-8555).
+ * At a level whose account isn't the catalogue's, the models are described
+ * for the level's account (`describedFor`).
  */
 async function state(world: PoolWorld | Promise<PoolWorld>, from: Account | Promise<Account>, catalogue: Promise<ModelInfo[]>, scope: ModelScope = {}) {
   const { base, jobs, account } = await modelRungs(scope, { world, catalogue });
-  const models = await catalogue;
+  const all = await catalogue;
+  const lead = await from;
+  const models = account && account.id !== lead.id ? describedFor(account, all) : all;
   return {
     models,
-    kiro: kiroCatalogueNote(await from),
+    kiro: kiroCatalogueNote(lead),
     offered: account ? models.filter((m) => providerModelId(account, m.value) !== null).map((m) => m.value) : null,
     account: account ? { name: account.name, provider: account.provider } : null,
     base,

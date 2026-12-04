@@ -59,6 +59,7 @@ import { grantedTools, productTools } from "../harness-mcp";
 import type { Channels, SessionHooks } from "../session-channels";
 import { afkRemoteUrl } from "../git-remote";
 import { withOverlays } from "./catalogue-overlay";
+import { amendmentSetFixtures, amendmentSetWake } from "./amendment-set";
 import { productPeerPrefix, productSessionName } from "../session-name";
 import {
   architecturePreamble,
@@ -2452,6 +2453,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
       raw.set(`mocks/harness/${FIXTURES.ack}/${f.ref}.json`, `${JSON.stringify({ ref: f.ref, id: f.id, title: f.title })}\n`);
       raw.set(`mocks/harness/${FIXTURES.id}/${f.ref}.txt`, f.id);
     }
+    // The exploration, its plan and the two todos ops-manager-names-an-amendments-plan-and-set reads (AFK-13045).
+    for (const [path, text] of amendmentSetFixtures()) raw.set(path, text);
     raw.set(`mocks/harness/${FIXTURES.ack}/${MADE_EPIC.ref}.json`, `${JSON.stringify({ ref: MADE_EPIC.ref, id: MADE_EPIC.id, title: epicLine.title })}\n`);
     raw.set(
       `mocks/harness/${FIXTURES.todo}/${MADE_EPIC.ref}.json`,
@@ -2563,6 +2566,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
                               ? relayConfig(ref)
                             : evalCase.opsWake === "option-words"
                               ? printedTitlePage(ref)
+                            : evalCase.opsWake === "amendment-set"
+                              ? amendmentSetWake()
                               : signUpForGitHub(seeded, ref),
                   await opsManagerBriefing(seeded, served, caseClickOps(evalCase)),
                 ]

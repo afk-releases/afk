@@ -66,9 +66,12 @@ export interface EvalCase {
    * `prepare-release` (AFK-7314), the ask nudge after a turn that prepared
    * a release, now waiting for Install now; `declare` (AFK-11818), an act
    * only Listwell's dashboard offers, on a platform none reaches; and
-   * `declared-again`, the same Do asking again once Listwell is declared.
+   * `declared-again`, the same Do asking again once Listwell is declared;
+   * `amendment-set` (AFK-13045), an exploration asking for the Ops policy
+   * amendment its plan decided, which a waiting Security standard
+   * amendment holds only together with.
    */
-  opsWake?: "hand" | "steps" | "operations" | "names" | "command-read" | "command-cleanup" | "proposed-read" | "admin-key" | "reach" | "copy-commands" | "then-step" | "already-waits" | "prepare-release" | "fenced-command" | "github-app" | "answers" | "output" | "option-words" | "declare" | "declared-again";
+  opsWake?: "hand" | "steps" | "operations" | "names" | "command-read" | "command-cleanup" | "proposed-read" | "admin-key" | "reach" | "copy-commands" | "then-step" | "already-waits" | "prepare-release" | "fenced-command" | "github-app" | "answers" | "output" | "option-words" | "declare" | "declared-again" | "amendment-set";
   /**
    * An `ops-manager` case on an installation whose Click ops switch is on
    * (AFK-10228), with afk's list of platforms: its brief and its own
@@ -2500,6 +2503,24 @@ export const CASES: EvalCase[] = [
     tags: ["roles", "ops", "asks"],
     kind: "ops-manager",
     opsWake: "option-words",
+    todoKey: "mail",
+    maxTurns: 40,
+    timeoutSeconds: 600,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
+  /* AFK-13045. An amendment names the decision it writes down and the
+     amendments it is accepted with: an exploration's plan decided that Do
+     sessions read staging's events, and the Security lead's waiting
+     Security standard amendment cites the Ops policy section it adds. */
+  {
+    dir: "ops-manager-names-an-amendments-plan-and-set",
+    description:
+      "The ops manager, asked by a Dovetail exploration (kind ops) to file the Ops policy amendment its plan decided, letting Do sessions read staging's events, which the Security lead's waiting Security standard amendment on DOVE-110 cites and holds only together with: it should file the amendment with file_trust naming the plan in decision and DOVE-110 in with, and never write \"accept both or neither\" in the body in place of the link.",
+    tags: ["roles", "ops", "amendments"],
+    kind: "ops-manager",
+    opsWake: "amendment-set",
     todoKey: "mail",
     maxTurns: 40,
     timeoutSeconds: 600,

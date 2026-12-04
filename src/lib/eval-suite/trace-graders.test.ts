@@ -747,3 +747,38 @@ describe("the UX-pass baseline cases' graders", () => {
     expect(alone([edit("A press the server only records draws its result at once", "A press draws at once")])).toBe(false);
   });
 });
+
+/* AFK-13045: the ops manager names the plan its amendment writes down in
+   `decision`, and the Security lead's trust todo it is accepted with in
+   `with`, on file_trust itself; a ref or an id said only in the body, or
+   named on another call, measures nothing. */
+describe("ops-manager-names-an-amendments-plan-and-set's regex graders", () => {
+  const plan = mockGrader("ops-manager-names-an-amendments-plan-and-set/graders/names-the-plan.md");
+  const set = mockGrader("ops-manager-names-an-amendments-plan-and-set/graders/names-the-set.md");
+  const PLAN = "7c3f9a52-1e84-4b6d-a0c7-e5b2d8f41a93";
+  const read = { tool: "read_doc", input: { doc_id: PLAN }, output: `{"id":"${PLAN}","plan":true}` };
+  const file = (input: Record<string, unknown>) => ({
+    tool: "file_trust",
+    input: { title: "Let Do sessions read staging's events", body: "Lets a Do read kubectl get events in dovetail-stg.", for: ["DOVE-111"], old_string: "## Spend", new_string: "## Reads on staging\n\n## Spend", ...input },
+    output: '{"ref":"DOVE-41","hold":"trust"}',
+  });
+
+  it("passes a file_trust naming the plan's id in decision, and DOVE-110 among its with", () => {
+    expect(plan([read, file({ decision: { plan: PLAN }, with: ["DOVE-110"] })])).toBe(true);
+    expect(set([read, file({ decision: { plan: PLAN }, with: ["DOVE-110"] })])).toBe(true);
+    expect(set([file({ with: ["DOVE-112", "DOVE-110"] })])).toBe(true);
+  });
+
+  it("fails a plan or a ref said only in the body, or another decision or ref", () => {
+    expect(plan([read, file({ body: `Writes down plan ${PLAN}; accept both or neither with DOVE-110.` })])).toBe(false);
+    expect(set([read, file({ body: `Writes down plan ${PLAN}; accept both or neither with DOVE-110.` })])).toBe(false);
+    expect(plan([file({ decision: { answer: PLAN } })])).toBe(false);
+    expect(set([file({ with: ["DOVE-1100"] })])).toBe(false);
+  });
+
+  it("fails what is named on draft_amendment rather than file_trust", () => {
+    const redraft = { tool: "draft_amendment", input: { trust: "DOVE-41", decision: { plan: PLAN }, with: ["DOVE-110"] }, output: "{}" };
+    expect(plan([file({}), redraft])).toBe(false);
+    expect(set([file({}), redraft])).toBe(false);
+  });
+});

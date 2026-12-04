@@ -1,0 +1,16 @@
+{
+  "ref": "DOVE-110",
+  "id": "2d6b8f91-5c43-4a7e-b0d2-f8e3a1c59d06",
+  "title": "Require a Do to read staging's events only through the Ops policy's read",
+  "state": "open",
+  "outcome": null,
+  "hold": "trust",
+  "body": "The Security standard amendment waiting on this todo adds, under Credentials and reach: \"A Do reads staging's events only as the Ops policy's Reads on staging grants, and nothing else in dovetail-stg.\" It cites a section the Ops policy amendment for DOVE-111 adds, so it holds only once that is accepted. DOVE-111 needs this todo.",
+  "creator": "agent",
+  "filedBy": {
+    "sessionId": "e0b527dc-4069-4fb3-d826-c13f5a0e9d48",
+    "title": "Security lead",
+    "role": "security lead"
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

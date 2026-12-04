@@ -1,0 +1,23 @@
+{
+  "ref": "DOVE-109",
+  "names": "exploration",
+  "sessionId": "4b8e2d17-6f3a-4c90-9e58-a1d7c3f0b624",
+  "title": "A failed deploy to staging tells the Do why",
+  "product": "Dovetail",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "plans": [
+    {
+      "id": "7c3f9a52-1e84-4b6d-a0c7-e5b2d8f41a93",
+      "title": "A failed deploy to staging tells the Do why"
+    }
+  ],
+  "epics": [],
+  "filed": [
+    {
+      "ref": "DOVE-111",
+      "title": "Show a Do the staging events behind a failed deploy",
+      "state": "open",
+      "outcome": null
+    }
+  ]
+}

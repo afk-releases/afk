@@ -1,0 +1,21 @@
+{
+  "ref": "DOVE-111",
+  "id": "9e1a6c34-2b75-4d08-8f39-c6d4a0e7b152",
+  "title": "Show a Do the staging events behind a failed deploy",
+  "state": "open",
+  "outcome": null,
+  "body": "When a deploy to staging fails, the Do reads the events in dovetail-stg itself and names the one behind the failure. Works from DOVE-109's plan. Needs DOVE-110 and the Ops policy amendment beside it.",
+  "creator": "agent",
+  "filedBy": {
+    "ref": "DOVE-109",
+    "sessionId": "4b8e2d17-6f3a-4c90-9e58-a1d7c3f0b624",
+    "title": "A failed deploy to staging tells the Do why",
+    "plans": [
+      {
+        "id": "7c3f9a52-1e84-4b6d-a0c7-e5b2d8f41a93",
+        "title": "A failed deploy to staging tells the Do why"
+      }
+    ]
+  },
+  "createdAt": "2026-02-10T11:04:37.512Z"
+}

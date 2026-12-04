@@ -13895,7 +13895,8 @@
                       "db-query",
                       "dns-check",
                       "rollout-restart",
-                      "terraform-throwaway"
+                      "terraform-throwaway",
+                      "take-base-backup"
                     ]
                   },
                   "description": {

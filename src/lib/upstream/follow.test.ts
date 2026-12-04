@@ -600,4 +600,45 @@ describe("a use Change where… pointed at another project (AFK-12462)", () => {
     expect(await sweep(b, minutes(5))).toMatchObject({ resumed: 1, replies: 1 });
     expect(await repliesOf(b.linked.id)).toEqual(["Paused while we cut the release."]);
   });
+
+  const useSeenAt = async (b: { payments: { id: string } }) => (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!.issuesSeenAt;
+  const oldSeenAt = async (id: string) => (await getTodo(id))!.issue!.seenAt;
+
+  it("an old project down for good never holds back the use's own seen time, and a reply posted there while it was down is read once it answers (AFK-12986)", async () => {
+    const b = await pointedAway();
+    const up = minutes(2);
+    await sweep(b, up);
+    expect(await oldSeenAt(b.linked.id)).toBe(up.toISOString());
+    placeDown.place = JIRA;
+    playTeam("jira", JIRA, "TEST-1", { reply: "Answered while the project was down.", author: "Dana Whitfield" }, minutes(3).toISOString());
+    for (const n of [5, 10, 15]) {
+      const at = minutes(n);
+      expect((await sweep(b, at)).replies).toBe(0);
+      // The current project is asked from the last sweep's time, however long the old one stays down.
+      expect(await useSeenAt(b)).toBe(at.toISOString());
+      expect(await oldSeenAt(b.linked.id)).toBe(up.toISOString());
+    }
+    placeDown.place = null;
+    const back = minutes(20);
+    expect((await sweep(b, back)).replies).toBe(1);
+    expect(await repliesOf(b.linked.id)).toEqual(["Answered while the project was down."]);
+    expect(await oldSeenAt(b.linked.id)).toBe(back.toISOString());
+  });
+
+  it("reads an old project's issue that has no seen time of its own from the use's, and keeps that time while the project is down (AFK-12986)", async () => {
+    const b = await filed();
+    const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    expect(await oldSeenAt(b.linked.id)).toBeUndefined();
+    // Change where… starts the use's look afresh, from its own row's time.
+    const changed = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    expect(changed.issuesSeenAt).toBeNull();
+    placeDown.place = JIRA;
+    playTeam("jira", JIRA, "TEST-1", { reply: "While the project was down.", author: "Dana Whitfield" }, minutes(3).toISOString());
+    await sweep(b, minutes(4));
+    expect(await oldSeenAt(b.linked.id)).toBe(changed.createdAt);
+    placeDown.place = null;
+    expect((await sweep(b, minutes(5))).replies).toBe(1);
+    expect(await repliesOf(b.linked.id)).toEqual(["While the project was down."]);
+  });
 });

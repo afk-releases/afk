@@ -47,7 +47,9 @@ import { agreementTermsOf, askPaused, ctxOf, linkedOf, notePause, ownerKey, plac
  * moving the tracker to another connection drops none of them (AFK-12404).
  * Those the use filed at a place *Change where…* pointed it away from are
  * followed there, asked about by key alone, and looked up there each hour
- * (AFK-12462).
+ * (AFK-12462). Each such place is read from a seen time of its own, kept on
+ * its linked todos' issues, so one that can't be asked never holds back the
+ * use's own (AFK-12986).
  */
 
 /** How often a linked todo's issue is looked up by its key. */
@@ -130,13 +132,13 @@ export async function followConnection(product: Product, conn: ConnectionRow, no
   const lookedAt = now.toISOString();
   const since = conn.issuesSeenAt ?? conn.createdAt;
   const where = issueWhere(product.name, TOOLS[conn.tool].name);
-  // An old place that can't be asked keeps the last look's time, so what moved there meanwhile is read once it can (AFK-12462).
-  const read: PlaceRead = { product, conn, tracker, since, where, deps, t };
-  let missed = false;
+  // Each old place's seen time is written before the use's own, so a failed write leaves both where they were (AFK-12986).
+  const read: PlaceRead = { product, conn, tracker, since, lookedAt, where, deps, t };
   for (const p of placesAsked(conn, ctx, await linkedOf(conn))) {
-    if (!(await followPlace(p, read))) missed = true;
+    if (p.alone) await followOldPlace(p, read);
+    else await followPlace(p, read, since);
   }
-  if (!missed) await setIssuesSeenAt(conn.id, lookedAt);
+  await setIssuesSeenAt(conn.id, lookedAt);
   const open = (await linkedOf(conn)).filter((l) => l.state === "open" && l.issue && !l.issue.gone);
   if (open.length === 0) return;
   const works = await worksOf(open);
@@ -166,15 +168,33 @@ interface PlaceRead {
   product: Product;
   conn: ConnectionRow;
   tracker: TrackerPort;
+  /** The use's seen time as this sweep read it, and the time this sweep stamps. */
   since: string;
+  lookedAt: string;
   where: string;
   deps: FollowDeps;
   t: SweepTally;
 }
 
-/** What moved at one place the tracker is asked about, each change followed on its linked todo; false where an old place couldn't be asked. */
-async function followPlace(p: AskedPlace, r: PlaceRead): Promise<boolean> {
-  const changes = await changesAt(p, r);
+/**
+ * A place *Change where…* pointed the use away from, read from its own seen
+ * time: the earliest of its todos' `seenAt`, or the use's for one that has
+ * none. Asked, each todo's is stamped with this sweep's time; where it can't
+ * be asked, each that has none keeps the use's, so what moved there
+ * meanwhile is read once it can be (AFK-12462, AFK-12986).
+ */
+async function followOldPlace(p: AskedPlace, r: PlaceRead): Promise<void> {
+  const since = p.todos.map((t) => t.issue?.seenAt ?? r.since).reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+  const asked = await followPlace(p, r, since);
+  for (const t of p.todos) {
+    if (asked) await patchTodoIssue(t.id, { seenAt: r.lookedAt });
+    else if (!t.issue?.seenAt) await patchTodoIssue(t.id, { seenAt: r.since });
+  }
+}
+
+/** What moved at one place the tracker is asked about since then, each change followed on its linked todo; false where an old place couldn't be asked. */
+async function followPlace(p: AskedPlace, r: PlaceRead, since: string): Promise<boolean> {
+  const changes = await changesAt(p, r, since);
   if (!changes) return false;
   // By key within its place: a GitHub issue's number names another issue at another place.
   const byKey = new Map(p.todos.filter((l) => l.issue).map((l) => [l.issue!.key, l]));
@@ -186,9 +206,9 @@ async function followPlace(p: AskedPlace, r: PlaceRead): Promise<boolean> {
 }
 
 /** What moved at the place since the last look, or null where an old place couldn't be asked, which is logged; the use's own place's failure fails the sweep. */
-async function changesAt(p: AskedPlace, r: PlaceRead): Promise<IssueChange[] | null> {
+async function changesAt(p: AskedPlace, r: PlaceRead, since: string): Promise<IssueChange[] | null> {
   try {
-    return await r.tracker.changedSince(p.ctx, r.since, p.also, p.alone);
+    return await r.tracker.changedSince(p.ctx, since, p.also, p.alone);
   } catch (e) {
     if (!p.alone) throw e;
     log.warn("issue-sweep", `${r.product.slug}: could not read what moved on ${p.also.join(", ")} in ${p.ctx.place}: ${(e as Error).message}`);

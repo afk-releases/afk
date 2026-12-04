@@ -842,6 +842,15 @@ export interface LinkedIssue {
   gone?: { why: string; at: string };
   /** When afk last looked it up by its key, for a deletion or a move, which no list of changes shows. */
   lookedAt?: string;
+  /**
+   * Where *Change where…* has pointed the use that filed it away from its
+   * place, the time from which the issue sweep next asks that place what
+   * moved (AFK-12986): stamped each time the place answers, and, where it
+   * can't be asked, left at the use's seen time then. Absent until the
+   * use first points away; at the use's own place it is never read, since
+   * the use's `issues_seen_at` covers it.
+   */
+  seenAt?: string;
   /** When afk commented once, after the agreement's days without a reply. */
   nudgedAt?: string;
   /** When afk told the owner of the work that its one comment drew no reply either, after which it says nothing more upstream. */

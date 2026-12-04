@@ -1,0 +1,86 @@
+{
+  "tools": [
+    {
+      "name": "create_doc",
+      "description": "Create a document. It lands in the product's tree unless you say otherwise: draft: true to keep a proposal on this exploration while it is still being worked out — make_plan turns it into this exploration's plan once the work is filed — record: true for an account of this pass, todo_id for what one pass settled about one piece of intent. An exploration keeps three kinds of document of its own. A draft is a proposal it is still iterating on: ask for one with draft: true. A plan is a draft it has turned into a plan with make_plan, once the user commits to the work and it files the todos — the plan stays on this exploration, every Do on a todo it filed reads the plan in the briefing, and the plan never moves to an epic. A record is an account of this pass itself — a codebase review, a survey, what was looked at and what was found — finished when it is written and moving nowhere: ask for one with record: true. The canonical tree never contains a proposal or a point-in-time report: what is written there is true of the codebase as it stands, so the next change makes a dated report there false. Nothing refuses you an altitude, so where a document belongs is your judgement, and the rule is that an artefact goes in one place, at the altitude of its natural scope: a client's tree is what is true of the engagement, a product's tree is canonical for that codebase, a todo's attachments are what one pass settled about one piece of intent, and an exploration's plan is what it drew across the todos it filed — what no single todo covers, and never an epic's, since an epic has no documents. Scope is only half of it: a canonical tree is present-tense, so a proposal for work not yet done goes on the todo for that work, or in the plan of the exploration that drew it, however settled it is. When that work lands, what the landing settled joins the tree, and the record of the pass that settled it stays attached — a brief, a design and a closing record are about a pass, not about the codebase. Where one pass learns both, that is two documents: what is true whether or not the work happens goes to the tree now, and the rest stays attached. Before creating: search_docs and list_docs first — a doc already covering the topic gets updated, not duplicated, and new docs follow the folder and naming conventions already in use. Content is markdown rendered Confluence-style in the app — GitHub-flavoured tables and mermaid code fences render natively. One coherent topic per document. Link to other documents with the doc: scheme — [Link text](doc:<doc_id>) — which the app renders as an in-app link. Relative file paths do not work; documents live in a database, not on disk.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The document's title, as the Docs tree shows it: what it covers, in plain text, written as it should read there. The detail goes in content."
+          },
+          "description": {
+            "description": "One line on what the document covers, in plain text: list_docs and search_docs show it beside the title, so a session can tell which document answers its question without opening it, and the Docs tree shows it under the title. Say what a reader finds in it, not what changed or why it was written. Every document in a product's or a client's tree carries one.",
+            "type": "string"
+          },
+          "folder": {
+            "description": "Slash-separated folder path within the owner's tree, e.g. 'architecture/decisions'. Omit for the tree's root. Folders exist implicitly — no need to create them.",
+            "type": "string",
+            "maxLength": 200
+          },
+          "content": {
+            "type": "string",
+            "description": "The full markdown body"
+          },
+          "headline": {
+            "description": "A signed document's first draft only: what it covers, the headline on the Inbox item.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "why": {
+            "description": "A signed document's first draft only: what you drew it from and found, in markdown, shown beside it.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "product_id": {
+            "description": "Land it in this product's tree, which is canonical for that codebase. `list_products` has the ids.",
+            "type": "string",
+            "minLength": 1
+          },
+          "client_id": {
+            "description": "Land it in this client's own tree — what is true of the engagement rather than of any one codebase.",
+            "type": "string",
+            "minLength": 1
+          },
+          "todo_id": {
+            "description": "Attach it to this todo, by ref (AFK-71) or id — what one pass settled about one piece of intent. Any todo, on any product, not only this session's: a pass that files a piece of work hangs its design off the todo it just created.",
+            "type": "string",
+            "minLength": 1
+          },
+          "epic_id": {
+            "description": "Refused: an epic has no documents or designs. A plan stays with the exploration that drew it, which read_todo lists.",
+            "type": "string",
+            "minLength": 1
+          },
+          "session_id": {
+            "description": "Refused here: this session's own documents are asked for with draft: true or record: true, never by id. move_doc is what places a document on another session.",
+            "type": "string",
+            "minLength": 1
+          },
+          "draft": {
+            "description": "Keep it on this exploration as a draft — a proposal still being worked out, which make_plan turns into this exploration's plan once the user commits to the work. Instead of naming an owner; pass no other owner with it.",
+            "type": "boolean"
+          },
+          "record": {
+            "description": "Keep it on this session as a record — an account of this pass itself, finished when written and moving nowhere, which is what a codebase review is. Instead of naming an owner; pass no other owner with it.",
+            "type": "boolean"
+          },
+          "wiki": {
+            "description": "Write this as a page in the wiki of a product afk doesn't manage (AFK-2655), named by product_id, rather than as afk's own document: it goes under the Working agreement's parent page, through the reach gate, the agreement's terms and afk's judge, and leaves afk for that team to read. A later call with the same title updates the page afk made, and afk updates no other. Without it, create_doc writes afk's store, which keeps afk's own model of that product.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

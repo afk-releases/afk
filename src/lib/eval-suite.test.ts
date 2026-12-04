@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BY_COMMAND_DIR, BY_COMMAND_TAG, CALL_LOG } from "./eval-suite/by-command";
+import { assembleCatalogue, CATALOGUE, isCaseCatalogue, OVERLAY } from "./eval-suite/catalogue-overlay";
 
 /**
  * The staleness guard: `plugin/afk/evals/` describes the code as it stands.
@@ -28,6 +29,7 @@ type Suite = typeof import("./eval-suite/suite");
 let suite: Suite;
 let generated: Map<string, string>;
 let twins: Map<string, string>;
+let catalogues: Map<string, string>;
 let cases: (typeof import("./eval-suite/cases"))["CASES"];
 let FIXTURES: (typeof import("./eval-suite/responders"))["FIXTURES"];
 
@@ -49,7 +51,7 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-16T19:00:00Z"));
   try {
-    ({ suite: generated, byCommand: twins } = await suite.generateSuite());
+    ({ suite: generated, byCommand: twins, catalogues } = await suite.generateSuite());
   } finally {
     vi.useRealTimers();
   }
@@ -59,11 +61,14 @@ beforeAll(async () => {
 
 /**
  * Every committed file under `evals/` that the generator claims to own, or
- * under `evals-by-command/`, where it owns the graders too (AFK-7506).
+ * under `evals-by-command/`, where it owns the graders too (AFK-7506). A
+ * case's whole catalogue under `evals/` is assembled and ignored, never
+ * committed, so a run's copy of it is left out (AFK-12919).
  */
 function committed(dir = suite.EVALS_DIR, authored: string | null = suite.AUTHORED_DIR): Map<string, string> {
   const out = join(ROOT, dir);
   const found = new Map<string, string>();
+  const assembled = dir === suite.EVALS_DIR;
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
@@ -71,7 +76,9 @@ function committed(dir = suite.EVALS_DIR, authored: string | null = suite.AUTHOR
         if (entry.name !== authored && entry.name !== "results") walk(path);
         continue;
       }
-      found.set(relative(out, path), readFileSync(path, "utf8"));
+      const rel = relative(out, path);
+      if (assembled && isCaseCatalogue(rel)) continue;
+      found.set(rel, readFileSync(path, "utf8"));
     }
   };
   if (statSync(out).isDirectory()) walk(out);
@@ -160,8 +167,10 @@ describe("the eval suite is in step with the code", () => {
    * hand-back, over every tool, stays under four fifths of both bounds a
    * cell holds it to: its gzips under `HAND_BACK_MAX_FILE_BYTES`, its own
    * bytes under `HAND_BACK_MAX_UNPACKED_BYTES`. So the change that grows it
-   * toward a bound, such as a case of its own catalogue, meets the bound
-   * here, not the next Do to change a tool's words at landing.
+   * toward a bound, such as a case whose overlay swaps a tool, meets the
+   * bound here, not the next Do to change a tool's words at landing. A case
+   * with a catalogue of its own adds only its overlay, never a whole copy
+   * (AFK-12919).
    */
   it("keeps what a change to one tool's words hands back under four fifths of a cell's bounds", async () => {
     const { gzipSync } = await import("node:zlib");
@@ -181,11 +190,27 @@ describe("the eval suite is in step with the code", () => {
       const packed = all.reduce((n, f) => n + f.packed, 0);
       if (packed > worst.packed) worst = { tool: tool.name, packed, bytes: all.reduce((n, f) => n + f.bytes, 0), files: rewritten.length };
     }
-    // Every case with a catalogue of its own carries the shared one's words too.
+    // A case's own catalogue is an overlay of the tools it swaps or adds (AFK-12919), so a tool's words are in the
+    // shared catalogue and in each overlay that swaps that tool: ask_questions, swapped by the click ops cases, the most.
     expect(worst.files).toBeGreaterThan(1);
     const why = `a change to ${worst.tool}'s words hands back ${worst.files} files and the baseline: ${worst.bytes} bytes, ${worst.packed} gzipped`;
     expect(worst.packed, why).toBeLessThanOrEqual(HAND_BACK_MAX_FILE_BYTES * 0.8);
     expect(worst.bytes, why).toBeLessThanOrEqual(HAND_BACK_MAX_UNPACKED_BYTES * 0.8);
+  });
+
+  /**
+   * A case's own catalogue is committed as an overlay on the shared one
+   * (AFK-12919): the whole a run reads, assembled from the two, is the
+   * catalogue the generator builds for the case, byte for byte, and nothing
+   * generated is a whole catalogue of its own.
+   */
+  it("assembles each case's whole catalogue from the shared one and its overlay", () => {
+    expect(catalogues.size).toBeGreaterThan(0);
+    for (const [path, whole] of catalogues) {
+      const dir = path.slice(0, -CATALOGUE.length - 1);
+      expect(assembleCatalogue(generated.get(CATALOGUE)!, generated.get(`${dir}/${OVERLAY}`)!), dir).toBe(whole);
+    }
+    expect([...generated.keys()].filter(isCaseCatalogue)).toEqual([]);
   });
 
   /**

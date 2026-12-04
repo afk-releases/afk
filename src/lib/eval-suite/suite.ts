@@ -15,7 +15,9 @@
  *    tools are stand-ins under `evals/mocks/harness/`, and what the model
  *    reads about them comes from a saved `tools/list` response in
  *    `_tools.json`. That response is built by calling `productTools()` and
- *    converting each zod shape the way the HTTP side door already does.
+ *    converting each zod shape the way the HTTP side door already does. A
+ *    case whose catalogue swaps or adds a tool commits only those, as an
+ *    overlay (`catalogue-overlay.ts`, AFK-12919).
  *
  * ## The env contract
  *
@@ -56,6 +58,7 @@ import { BY_HUMAN, BY_PLATFORM } from "../domain/todos";
 import { grantedTools, productTools } from "../harness-mcp";
 import type { Channels, SessionHooks } from "../session-channels";
 import { afkRemoteUrl } from "../git-remote";
+import { withOverlays } from "./catalogue-overlay";
 import { productPeerPrefix, productSessionName } from "../session-name";
 import {
   architecturePreamble,
@@ -2320,13 +2323,15 @@ function authoredGraders(dir: string): [string, string][] {
  * Every generated file: the suite's, keyed by its path under `EVALS_DIR`,
  * and the command-mode twins' (AFK-7506), keyed by its path under
  * `BY_COMMAND_DIR`, graders included, since a twin's are written from its
- * original's.
+ * original's. A case with a catalogue of its own has its overlay in the
+ * suite's files and its whole catalogue in `catalogues`, by its path under
+ * `EVALS_DIR`, which the generator writes uncommitted (AFK-12919).
  *
  * Runs in a throwaway cwd: `AFK_HOME` is relative, and a repo's `cloned` flag
  * is `existsSync` against it, so the fixture directory has to exist
  * somewhere — and that somewhere must not be the working copy.
  */
-export async function generateSuite(): Promise<{ suite: Map<string, string>; byCommand: Map<string, string> }> {
+export async function generateSuite(): Promise<{ suite: Map<string, string>; byCommand: Map<string, string>; catalogues: Map<string, string> }> {
   if (process.env.AFK_HOME !== FIXTURE_AFK_HOME) {
     throw new Error(
       `AFK_HOME must be "${FIXTURE_AFK_HOME}" before this module is imported — see the env contract in suite.ts`,
@@ -2680,5 +2685,5 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
   }
 
   const stabilised = (files: Map<string, string>) => new Map([...files].map(([path, text]) => [path, stabilise(text, stable)]));
-  return { suite: stabilised(raw), byCommand: stabilised(twins) };
+  return { ...withOverlays(stabilised(raw)), byCommand: stabilised(twins) };
 }

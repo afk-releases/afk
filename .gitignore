@@ -76,3 +76,8 @@ __pycache__/
 
 # The provider probe's run records (scripts/provider-probe.mjs)
 probe-record/
+
+# A case's whole tool catalogue, assembled from the shared one and the case's
+# committed tools-overlay.json by `npm run eval:gen` or
+# `npx tsx scripts/gen-eval-suite.mts --assemble` (AFK-12919).
+/plugin/afk/evals/*/mocks/harness/_tools.json

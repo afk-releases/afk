@@ -26,7 +26,9 @@
  * by `scripts/gen-eval-suite.mts`, and the committed copies are the
  * lander's, so a branch holds them as main had them. The wrapper runs the
  * generator first, and a run scores the branch's own text; a failed
- * generation exits 5 before anything is spent. After the run it says again,
+ * generation exits 5 before anything is spent. The generator also writes
+ * each case's whole tool catalogue from its committed overlay, which the
+ * CLI reads and git ignores (AFK-12919). After the run it says again,
  * one line a root, which files the generator rewrote or removed, or that it
  * rewrote nothing: those are now changed in the working tree, and stay the
  * lander's to commit. Like the account below, this changes what a run reads,

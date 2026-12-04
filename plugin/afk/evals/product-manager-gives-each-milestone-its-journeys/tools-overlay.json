@@ -1,0 +1,314 @@
+{
+  "tools": [
+    {
+      "name": "add_slide",
+      "description": "Append one slide to the kick-off's deck — a fresh, empty one is already open (the kick-off's preparation inserts it before you wake). kind is one of proposal, roadmap, note: a note to open and close it, a roadmap slide per milestone, drawn, and a proposal slide for each proposal of the first milestone. A proposal slide shows a proposal you made with propose, named by id as proposal: the slide copies title, line, points and design from that proposal, so give none of them, and an answer on the stage is written on the proposal too. A deck takes no by-eye check: add_slide refuses one. Write it for someone coming in cold, as your briefing describes: title a headline, line one sentence on what changed, and points the bullets under it — what the user is looking at, why it matters, and what any term means the first time this deck uses it. design is an afk design, published with publish_design: its id or a design: link, pinned to the version current now and the board in the link or else the first; that board's still becomes the slide's picture with no capture and no add_asset; canvas_url, a canvas link, is for a design afk does not store. journeys, on a roadmap slide, are every journey its milestone brings, with no limit: each something a person does end to end, which many todos will change, its first role a person, never one todo's demo. A new one gives title, roles and why; an existing one of this product gives its ref, with any of title, roles or why it changes. The stage shows them under the points, and a person's yes to the slide adds the new ones, being built, and rewrites the changed ones: their Accept, or their answer in words, which record_demo_outcome records citing their message.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "by_eye",
+              "proposal",
+              "roadmap",
+              "note"
+            ]
+          },
+          "title": {
+            "description": "Required, except on a proposal slide",
+            "type": "string"
+          },
+          "line": {
+            "description": "Required, except on a proposal slide",
+            "type": "string"
+          },
+          "points": {
+            "description": "Bullets under the line, for someone coming in cold: what they are looking at, what changed and why it matters, and what any term means the first time this deck uses it. On a note, the items it lists.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposal": {
+            "description": "A proposal slide's proposal: its id, as propose returned it",
+            "type": "string",
+            "minLength": 1
+          },
+          "design": {
+            "description": "A roadmap slide's afk design: its id or a design: link (design:<id>@<version>#<board file>), pinned as the call arrives",
+            "type": "string",
+            "minLength": 1
+          },
+          "canvas_url": {
+            "description": "A canvas link, for a design afk does not hold",
+            "type": "string",
+            "format": "uri"
+          },
+          "journeys": {
+            "description": "A roadmap slide's: every journey its milestone brings, new or an existing one by ref",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "description": "An existing journey of this product, by ref; omit for a new one",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "description": "What a person does, end to end: a new journey's, or an existing one's new title",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "roles": {
+                  "description": "Who does it, a person first, by short name such as Manager or Guest",
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "why": {
+                  "description": "One line on why it matters to them",
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit_slide",
+      "description": "Correct a slide already on the kick-off's deck — a count that is wrong, a line that is no longer true, a term a point should have explained, a pasted-wrong design or canvas link, a design redrawn since (name it again to pin its new version), or something made at the sitting (an enrolment code) that the user needs on the slide. slide is its id, as read_deck or add_slide returns it. Give only the fields that change; the rest stay as written, and points of [] clears them. Written, like add_slide, for someone coming in cold. The stage redraws the slide as you write. Refused on a slide the user has answered (accepted, rejected, redirected), whose record stays as it was shown, and on one not on this deck; a note you have already moved past can still be corrected.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slide": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "points": {
+            "description": "Bullets under the line, for someone coming in cold: what they are looking at, what changed and why it matters, and what any term means the first time this deck uses it. On a note, the items it lists. Replaces the whole list.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "design": {
+            "description": "A proposal's afk design: its id or a design: link (design:<id>@<version>#<board file>), pinned as the call arrives",
+            "type": "string",
+            "minLength": 1
+          },
+          "canvas_url": {
+            "description": "A canvas link, for a design afk does not hold",
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "slide"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "withdraw_slide",
+      "description": "Take a slide off the kick-off's deck because it no longer needs an answer from the user — an ask since settled, a roadmap a newer one supersedes, or a slide the user says to skip. reason is why, in words the user reads: the stage shows it as \"Withdrawn — reason\". A withdrawn slide is settled, and is not a rejection. Never rewrite a settled slide as \"Done…\" to present it again; withdraw it. slide is its id, as read_deck returns it. Refused on a slide already answered, noted or withdrawn, and on one not on this deck.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slide": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Why it no longer needs an answer"
+          }
+        },
+        "required": [
+          "slide",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "order_deck",
+      "description": "Set the order the kick-off's deck is presented in: slides is every slide id on the deck, each exactly once, first to last — read_deck lists them. add_slide appends, so call this once the deck is built where that is not the order to present, and again if you add a slide after. The stage walks the deck in this order. Refused, with the slide id, where a slide is missing, repeated or not on this deck, and once the deck is held.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slides": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "slides"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish_assembly",
+      "description": "Say the kick-off's deck is ready to present: call it once the deck is built and ordered, as your last act before you sign off. It marks the deck prepared and puts Kick-off ready in the user's Inbox, and once you rest your context is compacted for the sitting, so whatever your sign-off then lists for the user to do or bring cannot read as the preparation stopping short. Once is enough, and the deck cannot be reopened. Refused where this session is assembling no unsettled deck, and where the deck has no slide to present.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "ask_about_slide",
+      "description": "Mark a slide you are asking the user about in this conversation — a Reject that came with no line, or anything else you need to know about one slide — so the stage, where the user is usually several slides ahead, shows a bar with the slide number and a dot on its chip until you have the answer. Ask in one sentence here, naming the slide by its number, then end your turn. Call it again with settled true once the user has answered, which clears it. slide is its id, as read_deck or the user's answer gives it. Refused on a slide not on this deck.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slide": {
+            "type": "string",
+            "minLength": 1
+          },
+          "settled": {
+            "description": "true clears the mark, once the user has answered",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "slide"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "record_demo_outcome",
+      "description": "Record one slide's outcome as the user answers it. outcome is one of accepted, rejected, redirected, noted — accepted, rejected or redirected for an ordinary slide, with note recording what they said; noted for a note slide (the deck's own opening note and information slide), which has nothing to accept or reject — advance it with \"noted\" or it rolls forward into every future deck unanswered. This call is the only source of the demo-rejections reading on the Spend screen; nothing is parsed back out of any prose. On a roadmap slide carrying journeys, cite the person's own message as message, event:<seq>, the event of the words they typed in this conversation answering it, whatever the outcome: accepted then adds its journeys as their Accept would, and the result lists them. Refused there without it, or citing anything but words a person typed here while the slide was before them, and on a slide already answered, whose answer stands.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "slide": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected",
+              "redirected",
+              "noted"
+            ]
+          },
+          "note": {
+            "description": "What the user said, for an accept, reject or redirect",
+            "type": "string",
+            "maxLength": 500
+          },
+          "message": {
+            "description": "On a roadmap slide carrying journeys: event:<seq> of the person's typed message answering it",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "slide",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "propose",
+      "description": "Put a proposal to the user, or carry one on (AFK-1951). A proposal is one drawn idea for an epic, with an item of its own in the user's Inbox, never a deck's slide: the item opens with the design, which you draw with the afk:design skill and publish with publish_design first. Draw one for an epic What to place next lists that needs one, at a kick-off, on a Redirect, or when a person asks for one: never on a clock. With no proposal, it creates one: design (its id or a design: link, at its newest version), title a headline, line one sentence on what it would change, and points the bullets under it, for someone arriving cold. With proposal, its id, it carries that one on: after you publish_design a new version of its design, changed (a few points on what changed since the version before, which the item shows as What changed) records that version, and the item refreshes in place, unread again; title, line or points may change with it. reply answers the user in the item's conversation, in a few sentences, as text beside their bubbles: say what you did with a redirect, answer a question from its box, or ask why where a Reject came with no line. epic, on an accepted proposal, is the ref of the epic you filed its build as: the platform records it and places it where What to place next showed it, or at the end of the order, so you do not call place_epic for it. withdraw, a line giving the reason, takes back a proposal of yours that is still open and no longer applies: overtaken, or merged into another. architecture, on a proposal that changes the product's shape, is the ref of the trust todo with the Architecture change your architect drafted for it, named on a new proposal or carrying one on: the item draws the change after your boards, Accept accepts both in one press, and Reject declines both. Refused unless the architect is on with its Architecture accepted and the change is still pending. Accept, Reject and Redirect are the user's presses alone, and reach you as a message naming the proposal; a Redirect about the shape is the architect's to redraw, so pass it on with kind architecture.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "proposal": {
+            "description": "An existing proposal's id, to carry it on; omit to create one",
+            "type": "string",
+            "minLength": 1
+          },
+          "design": {
+            "description": "A new proposal's afk design: its id or a design: link",
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "points": {
+            "description": "Bullets under the line, for someone coming in cold: what they are looking at, what changed and why it matters, and what any term means the first time this deck uses it. On a note, the items it lists.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changed": {
+            "description": "A redraw's: what changed since the version before, as points",
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          },
+          "reply": {
+            "description": "Your words in the item's conversation",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "epic": {
+            "description": "An accepted proposal's: the ref of the epic its build was filed as",
+            "type": "string",
+            "minLength": 1
+          },
+          "withdraw": {
+            "description": "Why an open proposal of yours no longer applies",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "architecture": {
+            "description": "The ref of the trust todo with the Architecture change, where the proposal changes the product's shape",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}

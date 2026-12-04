@@ -8,6 +8,15 @@
  *   npx tsx scripts/gen-eval-suite.mts --hand-back "$AFK_HANDS_BACK"
  *       # write what is stale into a check's hand-back directory, for the
  *       # lander to land (AFK-2564, `src/lib/hand-back.ts`), and leave the tree
+ *   npx tsx scripts/gen-eval-suite.mts --assemble
+ *       # write only each case's whole tool catalogue, from the shared one and
+ *       # the case's committed tools-overlay.json, for a `claude plugin eval`
+ *       # run without `npm run eval` (AFK-12919)
+ *
+ * A case's whole catalogue, `<case>/mocks/harness/_tools.json`, is never
+ * committed and git ignores it: the generator's default run writes it after
+ * the rest, and `--check` and `--hand-back` neither compare nor write it
+ * (`src/lib/eval-suite/catalogue-overlay.ts`).
  *
  * A thin entry point: the generator is `src/lib/eval-suite/`, which is also
  * what `eval-suite.test.ts` calls, so `npm test` goes red the day the
@@ -28,8 +37,34 @@
  *    finished with them.
  */
 
-import { appendFileSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dirname, "..");
+
+/** Each case's whole catalogue, assembled from the tree's shared one and the case's overlay; the cases written. */
+async function assembleCatalogues(evalsDir: string): Promise<string[]> {
+  const { assembleCatalogue, CATALOGUE, OVERLAY } = await import("../src/lib/eval-suite/catalogue-overlay");
+  const root = join(ROOT, evalsDir);
+  const shared = readFileSync(join(root, CATALOGUE), "utf8");
+  const written: string[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    const overlay = join(root, entry.name, OVERLAY);
+    if (!entry.isDirectory() || !existsSync(overlay)) continue;
+    const target = join(root, entry.name, CATALOGUE);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, assembleCatalogue(shared, readFileSync(overlay, "utf8")));
+    written.push(entry.name);
+  }
+  return written;
+}
+
+if (process.argv.includes("--assemble")) {
+  // Only the catalogues: the suite as the tree holds it, with no store opened and nothing generated.
+  const written = await assembleCatalogues("plugin/afk/evals");
+  console.log(`[afk] assembled ${written.length} cases' catalogues: ${written.join(" ")}`);
+  process.exit(0);
+}
 
 process.env.HARNESS_DB = "pglite:";
 process.env.VITEST = "1";
@@ -39,10 +74,10 @@ process.env.AFK_HOME = FIXTURE_AFK_HOME;
 process.env.AFK_URL = FIXTURE_AFK_URL;
 
 const { generateSuite, EVALS_DIR, AUTHORED_DIR } = await import("../src/lib/eval-suite/suite");
+const { isCaseCatalogue } = await import("../src/lib/eval-suite/catalogue-overlay");
 const { BY_COMMAND_DIR } = await import("../src/lib/eval-suite/by-command");
 const { generatedLine, handedBackLines } = await import("../src/lib/eval-token");
 
-const ROOT = resolve(import.meta.dirname, "..");
 const check = process.argv.includes("--check");
 const handBackAt = process.argv.indexOf("--hand-back");
 const handBack = handBackAt >= 0 ? process.argv[handBackAt + 1] : null;
@@ -56,6 +91,8 @@ if (handBackAt >= 0 && !handBack) {
  * `results/` is where a run puts its reports, and in the suite `graders/` is
  * written by hand, so neither is the generator's to compare or to delete; a
  * twin's graders are generated (AFK-7506), so `authored` is the suite's alone.
+ * A case's whole catalogue in the suite is assembled, never generated, so it
+ * is left out too (AFK-12919).
  */
 function generatedOnDisk(out: string, authored: string | null): Map<string, string> {
   const found = new Map<string, string>();
@@ -67,6 +104,7 @@ function generatedOnDisk(out: string, authored: string | null): Map<string, stri
         if (entry.name !== authored && entry.name !== "results") walk(path);
         continue;
       }
+      if (authored !== null && isCaseCatalogue(rel)) continue;
       found.set(rel, readFileSync(path, "utf8"));
     }
   };
@@ -134,6 +172,8 @@ for (const { dir, wanted, stale, orphaned } of roots) {
   // Which files the tree held otherwise, by name: `npm run eval` says them again after its run (AFK-5365).
   console.log(generatedLine(dir, stale, orphaned));
 }
+// Each case's whole catalogue, which the run reads and git ignores (AFK-12919).
+await assembleCatalogues(EVALS_DIR);
 
 // The seeded store leaves a settle timer per todo behind it (see the note
 // above), and nothing else is waiting on the event loop.

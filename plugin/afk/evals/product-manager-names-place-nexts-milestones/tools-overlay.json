@@ -1,0 +1,223 @@
+{
+  "tools": [
+    {
+      "name": "check_readiness",
+      "description": "Ask the ops manager to check these todos for readiness before you propose placing their epics (AFK-527): it reads each one's Setup line and criteria against the Ops policy and files what it needs from outside a session — a trust todo, whose amendment reaches the user's Inbox, or an ask, which does too; neither comes to a deck. Call it as you prepare What to place next, as soon as you know which epics it will list as ready, with their open todos, before you call place_next with rows, so the user meets those needs by the time the work starts. It places nothing, and puts no question to the user. A todo whose epic is placed without one is checked before its Do starts; this is how the findings reach the user before then. todos are refs of this product's own open work; one already checked is not checked again unless its criteria were rewritten since.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "todos": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "todos"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "propose",
+      "description": "Put a proposal to the user, or carry one on (AFK-1951). A proposal is one drawn idea for an epic, with an item of its own in the user's Inbox, never a deck's slide: the item opens with the design, which you draw with the afk:design skill and publish with publish_design first. Draw one for an epic What to place next lists that needs one, at a kick-off, on a Redirect, or when a person asks for one: never on a clock. With no proposal, it creates one: design (its id or a design: link, at its newest version), title a headline, line one sentence on what it would change, and points the bullets under it, for someone arriving cold. With proposal, its id, it carries that one on: after you publish_design a new version of its design, changed (a few points on what changed since the version before, which the item shows as What changed) records that version, and the item refreshes in place, unread again; title, line or points may change with it. reply answers the user in the item's conversation, in a few sentences, as text beside their bubbles: say what you did with a redirect, answer a question from its box, or ask why where a Reject came with no line. epic, on an accepted proposal, is the ref of the epic you filed its build as: the platform records it and places it where What to place next showed it, or at the end of the order, so you do not call place_epic for it. withdraw, a line giving the reason, takes back a proposal of yours that is still open and no longer applies: overtaken, or merged into another. architecture, on a proposal that changes the product's shape, is the ref of the trust todo with the Architecture change your architect drafted for it, named on a new proposal or carrying one on: the item draws the change after your boards, Accept accepts both in one press, and Reject declines both. Refused unless the architect is on with its Architecture accepted and the change is still pending. Accept, Reject and Redirect are the user's presses alone, and reach you as a message naming the proposal; a Redirect about the shape is the architect's to redraw, so pass it on with kind architecture.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "proposal": {
+            "description": "An existing proposal's id, to carry it on; omit to create one",
+            "type": "string",
+            "minLength": 1
+          },
+          "design": {
+            "description": "A new proposal's afk design: its id or a design: link",
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "points": {
+            "description": "Bullets under the line, for someone coming in cold: what they are looking at, what changed and why it matters, and what any term means the first time this deck uses it. On a note, the items it lists.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changed": {
+            "description": "A redraw's: what changed since the version before, as points",
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          },
+          "reply": {
+            "description": "Your words in the item's conversation",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "epic": {
+            "description": "An accepted proposal's: the ref of the epic its build was filed as",
+            "type": "string",
+            "minLength": 1
+          },
+          "withdraw": {
+            "description": "Why an open proposal of yours no longer applies",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "architecture": {
+            "description": "The ref of the trust todo with the Architecture change, where the proposal changes the product's shape",
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "place_next",
+      "description": "What to place next (AFK-1952): the list the user places from, in their Inbox, when this product's placed work is about to run out — the roadmap slide and the reminder in one. The platform wakes you for it; you never send one unasked. With no rows, it returns the current state: whether one is asked for (preparing) or open, the run-out, the rows as they are now (ready, placed, or waiting on a proposal) with the milestone each names, the milestones it adds or changes, and any Redirect the user gave and on which version. With rows, it prepares it, or refreshes it after a Redirect, in place and unread again: rows are the next epics to place, in order, each with exactly one of epic (an epic's ref on this product, not placed yet, with its acceptance criteria written) or proposal (an open proposal's id, for work with no epic yet), its milestone, and line (one sentence on what it is, for someone arriving cold). A row's milestone is the ref of an open milestone on this product (read_roadmap lists them, those waiting for work included), or the title of one this item adds; anything else is refused. milestones are the milestones it adds or changes: each with title (its name alone), delivers (what it delivers and why it sits there in the roadmap), done_when (its criteria, one each), journeys (every journey it brings, as add_slide's roadmap slide takes them) and roadmap_position where it has one. Add only a milestone the rows name; change one, giving its ref, only after the user redirected this item and their words change it; a whole roadmap's rethink is a kick-off's. The user's Place in this order applies them as stored: it files each added milestone, rewrites each changed one, adds and rewrites their journeys, and puts each ready row's epic into the milestone it names, placing a milestone waiting for work just ahead of where its first epic would have gone. The platform puts each proposal row at its place, so the epic from an accepted proposal goes into the milestone its row names, among the neighbouring rows. withdraw, a line giving the reason, takes back one asked for or open that no longer applies. It takes no design: the roadmap is not drawn. You place nothing: Place in this order is the user's press, and Redirect reaches you as a message.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "rows": {
+            "minItems": 1,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "epic": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "proposal": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "milestone": {
+                  "type": "string",
+                  "description": "The ref of an open milestone on this product, or the title of one this item adds in milestones"
+                },
+                "line": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "milestone",
+                "line"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "milestones": {
+            "description": "The milestones this item adds, or changes by ref",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ref": {
+                  "description": "An open milestone of this product that it changes, by ref; omit for one it adds",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The milestone's name alone, never with \"Milestone:\" before it"
+                },
+                "delivers": {
+                  "type": "string",
+                  "description": "What it delivers and why it sits where it does in the roadmap, for someone arriving cold"
+                },
+                "done_when": {
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 400
+                  },
+                  "description": "Its done-when, one criterion each, checkable on what is live"
+                },
+                "journeys": {
+                  "description": "Every journey it brings, new or an existing one by ref, as a roadmap slide takes them",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "description": "An existing journey of this product, by ref; omit for a new one",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "title": {
+                        "description": "What a person does, end to end: a new journey's, or an existing one's new title",
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "roles": {
+                        "description": "Who does it, a person first, by short name such as Manager or Guest",
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "why": {
+                        "description": "One line on why it matters to them",
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "roadmap_position": {
+                  "description": "Its place in the roadmap's order, 1 first",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                }
+              },
+              "required": [
+                "title",
+                "delivers",
+                "done_when"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "design": {
+            "description": "Taken no more: the roadmap is not drawn, and What to place next shows the milestones list",
+            "type": "string"
+          },
+          "withdraw": {
+            "description": "Why one asked for or open no longer applies",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  ]
+}

@@ -1380,6 +1380,7 @@
   "src/lib/pty-server.driver.test.ts",
   "src/lib/pty-server.test.ts",
   "src/lib/pty-server.upgrade.test.ts",
+  "src/lib/public-guard-grep.test.ts",
   "src/lib/public-guard.test.ts",
   "src/lib/pull-landing.test.ts",
   "src/lib/pull-requests/github.test.ts",
@@ -2996,6 +2997,7 @@
   "src/lib/delta-prune.test.ts",
   "src/lib/deployments-history.test.ts",
   "src/lib/deployments-read.test.ts",
+  "src/lib/design-cards.test.ts",
   "src/lib/design-import.test.ts",
   "src/lib/design-origin.browser.test.ts",
   "src/lib/design-origin.safari.test.ts",
@@ -3095,6 +3097,7 @@
   "src/lib/exploration-wake.test.ts",
   "src/lib/explorations-waiting.test.ts",
   "src/lib/explorations.test.ts",
+  "src/lib/failing-files.test.ts",
   "src/lib/filing-floor.test.ts",
   "src/lib/finding-words.test.ts",
   "src/lib/findings.test.ts",
@@ -3489,6 +3492,7 @@
   "src/lib/pty-server.driver.test.ts",
   "src/lib/pty-server.test.ts",
   "src/lib/pty-server.upgrade.test.ts",
+  "src/lib/public-guard-grep.test.ts",
   "src/lib/public-guard.test.ts",
   "src/lib/pull-landing.test.ts",
   "src/lib/pull-requests/github.test.ts",
@@ -3795,6 +3799,7 @@
   "src/lib/store/bound/unused-binding.test.ts",
   "src/lib/store/branch-check-run.test.ts",
   "src/lib/store/browser-errors.test.ts",
+  "src/lib/store/cell-agent-pods.test.ts",
   "src/lib/store/cell-starts.test.ts",
   "src/lib/store/check-readings.test.ts",
   "src/lib/store/check-runs-cell.test.ts",
@@ -11922,6 +11927,9 @@
   "src/lib/__snapshots__/pty-server.upgrade.test.ts.snap": [
    "src/lib/pty-server.upgrade.test.ts"
   ],
+  "src/lib/__snapshots__/public-guard-grep.test.ts.snap": [
+   "src/lib/public-guard-grep.test.ts"
+  ],
   "src/lib/__snapshots__/public-guard.test.ts.snap": [
    "src/lib/public-guard.test.ts"
   ],
@@ -17348,6 +17356,7 @@
   "src/lib/product-workspace-push.test.ts": [],
   "src/lib/product-workspace.test.ts": [],
   "src/lib/proposed-deliveries-prepare.test.ts": [],
+  "src/lib/public-guard-grep.test.ts": [],
   "src/lib/public-guard.test.ts": [],
   "src/lib/pull-requests/judge.test.ts": [],
   "src/lib/pull-requests/setting.test.ts": [],

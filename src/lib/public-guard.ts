@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
+import { CHILD_OUTPUT_BYTES, namedOverrun, rethrowNamed } from "./child-output";
 import { promisify } from "node:util";
 import type { Client } from "./domain/clients";
 import type { Product, ProductRepo } from "./domain/products";
@@ -437,25 +437,105 @@ export async function scanTree(gitDir: string, sha: string, guard: Guard, patter
     const f = findingIn(guard, p, p, null);
     if (f) findings.push(f);
   }
-  // git grep narrows to lines holding a needle; each is then tested exactly.
+  // git grep narrows to lines holding a needle; each is then tested exactly, as it comes (AFK-13033).
   const needles = [...new Set([...guard.terms.map((t) => t.needle), ...needlesOf(guard.identifiers)])].flatMap((n) => ["-e", n]);
-  let out = "";
-  try {
-    out = await git(gitDir, ["grep", "-z", "-n", "-I", "-i", "-F", ...needles, sha]);
-  } catch (e) {
-    // Exit 1 is git grep finding nothing.
-    if ((e as { code?: number }).code !== 1) throw e;
-  }
   const prefix = `${sha}:`;
-  for (const l of out.split("\n")) {
-    if (!l) continue;
+  await grepLines(gitDir, ["grep", "-z", "-n", "-I", "-i", "-F", ...needles, sha], (l) => {
     const [where, n, ...rest] = l.split("\0");
     const p = where.startsWith(prefix) ? where.slice(prefix.length) : where;
-    if (!wanted(p)) continue;
+    if (!wanted(p)) return;
     const f = findingIn(guard, p, rest.join("\0"), Number(n));
     if (f) findings.push(f);
-  }
+  });
   return findings;
+}
+
+/** How many of git grep's lines `grepLines` reads before it lets the thread go, as the code-health log's reader does. */
+const GREP_LINES = 2_000;
+/** How much of git grep's complaint an error keeps: enough to fill the line a failed delivery or landing shows, as the code-health log's `LOG_STDERR_CHARS` keeps, never a runaway stderr held on the hub. */
+const GREP_STDERR_CHARS = 2_000;
+
+/**
+ * Each line `git args` prints in `cwd`, handed to `take` as it comes
+ * (AFK-13033): over a release's images, the lines git grep's needles meet
+ * pass what one child's whole output may take, though few are findings, so
+ * the output is read a line at a time and never held whole. Only one line
+ * longer than {@link CHILD_OUTPUT_BYTES} refuses, in an overrun's words
+ * (`namedOverrun`). Exit 1 is git grep finding nothing; any other end
+ * throws with git's stderr.
+ */
+async function grepLines(cwd: string, args: string[], take: (line: string) => void): Promise<void> {
+  const child = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (d: string) => {
+    if (stderr.length < GREP_STDERR_CHARS) stderr += d;
+  });
+  const ended = new Promise<ChildEnd>((resolve) => {
+    child.on("error", (error) => resolve({ code: null, signal: null, error }));
+    child.on("close", (code, signal) => resolve({ code, signal }));
+  });
+  let rest: string | null;
+  try {
+    child.stdout.setEncoding("utf8");
+    rest = await linesOf(child.stdout as AsyncIterable<string>, take);
+  } finally {
+    // Stops git where the read left early, by an overrun or a throw in `take`; a git already ended ignores it.
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }
+  const end = await ended;
+  if (rest === null) {
+    const err = Object.assign(new Error("stdout maxBuffer length exceeded"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", cmd: `git ${args[0]}` });
+    throw namedOverrun(err, CHILD_OUTPUT_BYTES);
+  }
+  if (grepEnded(end, `git ${args[0]}`, stderr) && rest) take(rest);
+}
+
+type ChildEnd = { code: number | null; signal: NodeJS.Signals | null; error?: Error };
+
+/**
+ * Each whole line of `chunks` handed to `take`, the thread let go every
+ * {@link GREP_LINES} lines; what follows the last newline, or null where a
+ * line still unfinished passes {@link CHILD_OUTPUT_BYTES}, where it stops.
+ */
+async function linesOf(chunks: AsyncIterable<string>, take: (line: string) => void): Promise<string | null> {
+  const pending = { pieces: [] as string[], chars: 0 };
+  let lines = 0;
+  for await (const chunk of chunks) {
+    for (const line of wholeLines(pending, chunk)) {
+      if (line) take(line);
+      if (++lines % GREP_LINES === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
+    if (pending.chars > CHILD_OUTPUT_BYTES) return null;
+  }
+  return pending.pieces.join("");
+}
+
+/**
+ * The lines `chunk` ends, the first joined onto the unfinished line's
+ * pieces in `pending`, which then holds what follows the chunk's last
+ * newline. Pieces are joined only once their newline comes, so a long line
+ * costs its length once.
+ */
+function wholeLines(pending: { pieces: string[]; chars: number }, chunk: string): string[] {
+  const lines = chunk.split("\n");
+  const last = lines.pop() ?? "";
+  if (lines.length > 0) {
+    lines[0] = pending.pieces.join("") + lines[0];
+    pending.pieces = [];
+    pending.chars = 0;
+  }
+  pending.pieces.push(last);
+  pending.chars += last.length;
+  return lines;
+}
+
+/** Whether git grep's end answers lines: exit 0 does and exit 1, finding nothing, doesn't; any other end throws with git's stderr. */
+function grepEnded(end: ChildEnd, what: string, stderr: string): boolean {
+  if (end.error) throw end.error;
+  if (end.code === 0) return true;
+  if (end.code === 1) return false;
+  throw Object.assign(new Error(`${what} ${end.signal ? `was ended by ${end.signal}` : `exited ${end.code}`}: ${stderr.trim()}`), { code: end.code, stderr });
 }
 
 /**

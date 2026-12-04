@@ -17,6 +17,17 @@
 
 import { dependencyDirectionStarter, testShapeStarter } from "../starter-texts";
 
+/**
+ * A starter text as Dovetail adopted it: the text whole, with Dovetail's own
+ * lines in its prose above the first rule, since each rule is a `###`
+ * heading (AFK-12739) and a line after the last would read as that rule's.
+ */
+export function adoptedStarter(text: string, own: string[]): string {
+  const lines = text.trimEnd().split("\n");
+  const first = lines.findIndex((l) => l.startsWith("### "));
+  return [...lines.slice(0, first), ...own, "", ...lines.slice(first)].join("\n");
+}
+
 /** Where the fixture platform keeps its workspaces, relative to the case cwd.
  *
  *  Relative because a case runs in a sandbox cwd the suite does not choose,
@@ -212,17 +223,15 @@ export const DOCS: FixtureDoc[] = [
         "",
         "## Dependency direction",
         "",
-        dependencyDirectionStarter().text.trimEnd(),
-        "",
-        "Dovetail's layers, lowest first: the vendored ledger (`vendor/`); the modules that build the digest (`src/`);",
-        "the entry point (`scripts/serve.js`). Dovetail has no dependency check of its own yet: its CI's record",
-        "names every import cycle and lazy import on main, and nothing is listed as breaking the rules today.",
+        adoptedStarter(dependencyDirectionStarter().text, [
+          "Dovetail's layers, lowest first: the vendored ledger (`vendor/`); the modules that build the digest (`src/`);",
+          "the entry point (`scripts/serve.js`). Dovetail has no dependency check of its own yet: its CI's record",
+          "names every import cycle and lazy import on main, and nothing is listed as breaking the rules today.",
+        ]),
         "",
         "## Test shape",
         "",
-        testShapeStarter().text.trimEnd(),
-        "",
-        `Dovetail's views are its [Architecture](doc:${refs["doc:architecture"]}) document. Its list holds no file yet.`,
+        adoptedStarter(testShapeStarter().text, [`Dovetail's views are its [Architecture](doc:${refs["doc:architecture"]}) document. Its list holds no file yet.`]),
       ].join("\n"),
   },
   {

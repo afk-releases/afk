@@ -13,6 +13,11 @@ import path from "node:path";
  * to products: it reads the version a product adopted from its section
  * (`adoptedVersion`) and wakes its tech lead where afk's is newer.
  *
+ * Each rule is a `### N.` heading opening with a one-sentence `>` statement
+ * (AFK-12739), as afk's own standard writes its rules, so a Verify on a
+ * product that adopted a text is quoted its rules' statements rather than
+ * the section whole (`policyShape`).
+ *
  * Read from `process.cwd()`, as the store's migrations are: the standalone
  * build carries the directory by an `outputFileTracingIncludes` glob
  * (`next.config.ts`), and the read says `turbopackIgnore`.
@@ -52,12 +57,17 @@ export function dependencyDirectionStarter(dir = STARTER_TEXTS_DIR): StarterText
 /**
  * The Code health section's starter text (the code-health plan's R1,
  * AFK-10363). Not in `STARTERS` yet: the wave brings it only after afk has
- * run under it for a week (R8). Its Limits table is held to
- * `code-health-limits.ts`, the limits' one decider.
+ * run under it for a week (R8), with `CODE_HEALTH_CHANGES`. Its Limits table
+ * is held to `code-health-limits.ts`, the limits' one decider.
  */
 export function codeHealthStarter(dir = STARTER_TEXTS_DIR): StarterText {
   return readStarterText("code-health.md", "Code health", dir);
 }
+
+/** What each Code health version after the first changed, kept ready for its place in `STARTERS` (AFK-10370). */
+export const CODE_HEALTH_CHANGES: Readonly<Record<number, string>> = {
+  2: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence, and moves the Files paragraph above rule 1. No rule is added, dropped or changed.",
+};
 
 /**
  * Every starter text the retrofit wave brings (AFK-3338), with a line on
@@ -79,9 +89,16 @@ export const STARTERS: readonly Starter[] = [
     changes: {
       2: "adds a Measures paragraph naming the two measures the rules serve, and a ninth rule: when a measure misses its target, the tech lead decides for each test file that dominates it. Rules 1 to 8 are unchanged.",
       3: "rule 4 adds making a file's edge cheaper to reach while it stays real, where the file's time goes to reaching the edge rather than to its fixtures, and has a cheaper way that starts processes of its own name in its proof what they add to the check's memory peak. Rule 9 decides each file's fix from a split of its time by cause, adds the cheaper edge among the fixes, and has a todo filed for a file ask for that split first. The other rules are unchanged.",
+      4: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence, and moves the Files paragraph above rule 1. No rule is added, dropped or changed.",
     },
   },
-  { title: "Dependency direction", read: dependencyDirectionStarter, changes: {} },
+  {
+    title: "Dependency direction",
+    read: dependencyDirectionStarter,
+    changes: {
+      2: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence. No rule is added, dropped or changed.",
+    },
+  },
 ];
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t#]*$/;

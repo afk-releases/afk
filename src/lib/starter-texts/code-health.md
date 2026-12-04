@@ -1,4 +1,4 @@
-**Code health** (starter version 1)
+**Code health** (starter version 2)
 
 Code that is hard to read is slow and risky to change. These rules keep each function small and plain, so that new code passes the common analysers' out-of-the-box gates and code a change touches never gets worse.
 
@@ -22,13 +22,40 @@ Code that is hard to read is slow and risky to change. These rules keep each fun
 | file lines | a new file's lines of code | 999 (Clojure 399; Kotlin, Python, Ruby and Scala 599) |
 | file complexity | a new file's total cognitive complexity | 49 |
 
-1. A new function carries no smell, and a new file none.
-2. A function a change touches gains no smell and gets no worse on any it had, and is put right where the fix is small.
-3. A change that would make worse a function already past a limit splits it first.
-4. Code a change doesn't touch is left alone, and file lines and file complexity are held only in a new file.
-5. An exception is named in a commit body: its file and function, and why its shape is inherent, such as a table, a parser's dispatch with one branch per token, or generated code. A todo to split it later is no explanation. The review judges the explanation.
-6. The platform's reading measures every change against these limits. A function in a language the reading can't measure is read by eye against the same limits.
-7. Primitive obsession, where bare strings and numbers stand for the domain's own things, and string-heavy arguments are read by the review, not measured.
-8. This product may tighten a limit here, never loosen one.
-
 **Files not yet meeting these rules** are listed in this product's *Code health files list*, each with its findings, and its todo or *when touched*.
+
+### 1. New code carries no smell
+
+> A new function carries no smell, and a new file none.
+
+### 2. A function a change touches gets no worse
+
+> A function a change touches gains no smell and gets no worse on any it had, and is put right where the fix is small.
+
+### 3. A function already past a limit is split before it gets worse
+
+> A change that would make worse a function already past a limit splits it first.
+
+### 4. Code a change doesn't touch is left alone
+
+> Code a change doesn't touch is left alone, and file lines and file complexity are held only in a new file.
+
+### 5. An exception is explained in a commit body
+
+> An exception is named in a commit body with its file and function and why its shape is inherent, a todo to split it later being no explanation, and the review judges the explanation.
+
+An exception is named in a commit body: its file and function, and why its shape is inherent, such as a table, a parser's dispatch with one branch per token, or generated code. A todo to split it later is no explanation. The review judges the explanation.
+
+### 6. The platform's reading measures every change
+
+> The platform's reading measures every change against these limits, and a function in a language the reading can't measure is read by eye against the same limits.
+
+The platform's reading measures every change against these limits. A function in a language the reading can't measure is read by eye against the same limits.
+
+### 7. Primitive obsession is read by the review
+
+> Primitive obsession, where bare strings and numbers stand for the domain's own things, and string-heavy arguments are read by the review, not measured.
+
+### 8. A limit may be tightened, never loosened
+
+> This product may tighten a limit here, never loosen one.

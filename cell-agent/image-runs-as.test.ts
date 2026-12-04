@@ -87,6 +87,8 @@ describe("a release build (AFK-4392)", () => {
     a.served.set(client.id, client);
     a.unpackTree = async () => {};
     a.withBuildKit = (async (_way: WayOut, fn: () => Promise<unknown>) => fn()) as never;
+    // The attestations' host is cleared by its own test (release-attestations.test.ts), so this BuildKit's index is the release.
+    a.releaseHostCleared = (async (_b: unknown, _n: string, d: string) => d) as never;
     a.buildctl = (async () => ({ digest: D("1"), output: "built" })) as never;
     a.zotRead = read as never;
     return a;

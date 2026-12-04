@@ -38,6 +38,8 @@ function agentOf() {
   }) as never;
   const builds: string[] = [];
   let finish!: (fail?: Error) => void;
+  // The attestations' host is cleared by its own test (release-attestations.test.ts), so this BuildKit's index is the release.
+  a.releaseHostCleared = (async (_b: unknown, _n: string, d: string) => d) as never;
   a.buildctl = (async (_d: string, _i: unknown, ref: string) => {
     builds.push(ref);
     await new Promise<void>((resolve, reject) => (finish = (fail) => (fail ? reject(fail) : resolve())));

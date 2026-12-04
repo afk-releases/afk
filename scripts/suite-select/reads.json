@@ -73,6 +73,7 @@
   "cell-agent/previous.test.ts",
   "cell-agent/recording.test.ts",
   "cell-agent/release-adopt.test.ts",
+  "cell-agent/release-attestations.test.ts",
   "cell-agent/release-drop.test.ts",
   "cell-agent/release-keep.test.ts",
   "cell-agent/release-sign.test.ts",
@@ -2062,6 +2063,7 @@
   "cell-agent/pull-policy.test.ts",
   "cell-agent/recording.test.ts",
   "cell-agent/release-adopt.test.ts",
+  "cell-agent/release-attestations.test.ts",
   "cell-agent/release-drop.test.ts",
   "cell-agent/release-keep.test.ts",
   "cell-agent/release-sign.test.ts",
@@ -4345,6 +4347,9 @@
   "cell-agent/__snapshots__/release-adopt.test.ts.snap": [
    "cell-agent/release-adopt.test.ts"
   ],
+  "cell-agent/__snapshots__/release-attestations.test.ts.snap": [
+   "cell-agent/release-attestations.test.ts"
+  ],
   "cell-agent/__snapshots__/release-drop.test.ts.snap": [
    "cell-agent/release-drop.test.ts"
   ],
@@ -4497,6 +4502,7 @@
    "cell-agent/previous.test.ts",
    "cell-agent/recording.test.ts",
    "cell-agent/release-adopt.test.ts",
+   "cell-agent/release-attestations.test.ts",
    "cell-agent/release-drop.test.ts",
    "cell-agent/release-keep.test.ts",
    "cell-agent/release-sign.test.ts",
@@ -4793,6 +4799,7 @@
    "cell-agent/previous.test.ts",
    "cell-agent/recording.test.ts",
    "cell-agent/release-adopt.test.ts",
+   "cell-agent/release-attestations.test.ts",
    "cell-agent/release-drop.test.ts",
    "cell-agent/release-keep.test.ts",
    "cell-agent/release-sign.test.ts",
@@ -5000,6 +5007,7 @@
    "cell-agent/previous.test.ts",
    "cell-agent/recording.test.ts",
    "cell-agent/release-adopt.test.ts",
+   "cell-agent/release-attestations.test.ts",
    "cell-agent/release-drop.test.ts",
    "cell-agent/release-keep.test.ts",
    "cell-agent/release-sign.test.ts",
@@ -5252,6 +5260,7 @@
    "cell-agent/previous.test.ts",
    "cell-agent/recording.test.ts",
    "cell-agent/release-adopt.test.ts",
+   "cell-agent/release-attestations.test.ts",
    "cell-agent/release-drop.test.ts",
    "cell-agent/release-keep.test.ts",
    "cell-agent/release-sign.test.ts",
@@ -5448,6 +5457,7 @@
    "cell-agent/previous.test.ts",
    "cell-agent/recording.test.ts",
    "cell-agent/release-adopt.test.ts",
+   "cell-agent/release-attestations.test.ts",
    "cell-agent/release-drop.test.ts",
    "cell-agent/release-keep.test.ts",
    "cell-agent/release-sign.test.ts",
@@ -5586,6 +5596,7 @@
    "cell-agent/previous.test.ts",
    "cell-agent/recording.test.ts",
    "cell-agent/release-adopt.test.ts",
+   "cell-agent/release-attestations.test.ts",
    "cell-agent/release-drop.test.ts",
    "cell-agent/release-keep.test.ts",
    "cell-agent/release-sign.test.ts",

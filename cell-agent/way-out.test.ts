@@ -121,6 +121,8 @@ describe("a check's images (AFK-1457), built through the agent", () => {
     a.unpackTree = async () => {};
     const seen: { scaled: WayOut; addressed: WayOut | null }[] = [];
     a.withBuildKit = (async (way: WayOut, fn: () => Promise<unknown>) => (seen.push({ scaled: way, addressed: null }), fn())) as never;
+    // The attestations' host is cleared by its own test (release-attestations.test.ts), so this BuildKit's index is the release.
+    a.releaseHostCleared = (async (_b: unknown, _n: string, d: string) => d) as never;
     a.buildctl = (async (_d: string, _i: unknown, _r: string, way: WayOut) => ((seen[seen.length - 1].addressed = way), { digest: `sha256:${"0".repeat(64)}`, output: "" })) as never;
     return { a, seen };
   };

@@ -151,6 +151,8 @@ describe("a release build's output and the agent's log (AFK-5146)", () => {
     a.unpackTree = async () => {};
     a.call = (async () => ({})) as never;
     a.withBuildKit = (async (_way: WayOut, fn: () => Promise<unknown>) => fn()) as never;
+    // The attestations' host is cleared by its own test (release-attestations.test.ts), so this BuildKit's index is the release.
+    a.releaseHostCleared = (async (_b: unknown, _n: string, d: string) => d) as never;
     a.buildctl = (async () => ({ digest: `sha256:${"0".repeat(64)}`, output: progress })) as never;
     const reads = [1, 2, 2, 3].map((n) => n * 2 ** 30);
     a.buildkitCacheBytes = async () => reads.shift() ?? null;

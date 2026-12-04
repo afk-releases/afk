@@ -163,6 +163,8 @@ describe("a check's images, built natively for its BuildKit's node (AFK-12688)",
     a.buildkitPods = async () => [{ metadata: { name: "buildkit-1" }, spec: { nodeName: "bk-1" }, status: { phase: "Running" } }];
     const asked: (string[] | undefined)[] = [];
     // buildctl's options are its fifth argument.
+    // The attestations' host is cleared by its own test (release-attestations.test.ts), so this BuildKit's index is the release.
+    a.releaseHostCleared = (async (_b: unknown, _n: string, d: string) => d) as never;
     a.buildctl = (async (...args: unknown[]) => (asked.push((args[4] as { platforms?: string[] }).platforms), { digest: `sha256:${"0".repeat(64)}`, output: "" })) as never;
     return { a, asked };
   };

@@ -3777,6 +3777,153 @@ export function zotPutStream(url: URL, headers: Record<string, string>, body: Re
   });
 }
 
+/** What {@link clearAttestationHost} reads and writes: one repository of the cell's Zot, each statement streamed. */
+export interface AttestationStore {
+  manifest(digest: string): Promise<{ body: Buffer; type: string }>;
+  blob(digest: string): Promise<AsyncIterable<Buffer>>;
+  putBlob(digest: string, size: number, body: Readable): Promise<void>;
+  putManifest(reference: string, body: Buffer, type: string): Promise<void>;
+}
+
+type Descriptor = { mediaType?: string; digest: string; size: number; annotations?: Record<string, string> };
+
+const blobDigest = (b: Buffer) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
+
+/**
+ * A stream with each of `from` put as `to` as it passes, holding back no
+ * more than the longest `from` less a byte between chunks, so a statement
+ * is never gathered whole. `count` is told each one put.
+ */
+export async function* replacedAsRead(src: AsyncIterable<Buffer>, from: string[], to: string, count: () => void = () => {}): AsyncIterable<Buffer> {
+  const longest = Math.max(...from.map((f) => Buffer.byteLength(f)));
+  const put = Buffer.from(to);
+  let carry = Buffer.alloc(0);
+  for await (const chunk of src) {
+    const buf = carry.length ? Buffer.concat([carry, chunk]) : chunk;
+    const out: Buffer[] = [];
+    let at = 0;
+    for (;;) {
+      const hits = from.map((f) => ({ i: buf.indexOf(f, at), n: Buffer.byteLength(f) })).filter((h) => h.i >= 0);
+      if (!hits.length) break;
+      const first = hits.reduce((x, y) => (y.i < x.i ? y : x));
+      out.push(buf.subarray(at, first.i), put);
+      at = first.i + first.n;
+      count();
+    }
+    const keep = Math.max(at, buf.length - (longest - 1));
+    out.push(buf.subarray(at, keep));
+    carry = Buffer.from(buf.subarray(keep));
+    const piece = Buffer.concat(out);
+    if (piece.length) yield piece;
+  }
+  if (carry.length) yield carry;
+}
+
+/** A statement's head, where in-toto puts the subject, read alone so an SBOM is never parsed whole. */
+const HEAD_BYTES = 64 << 10;
+
+/** What one pass over a statement found: its digest, size and subjects as rewritten, how many it put, and whether the host is still in it. */
+async function statementRead(src: AsyncIterable<Buffer>, from: string[], name: string): Promise<{ digest: string; size: number; put: number; named: boolean; subjects: string[]; before: string[] }> {
+  const raw: Buffer[] = [];
+  let rawBytes = 0;
+  async function* noted(): AsyncIterable<Buffer> {
+    for await (const c of src) {
+      if (rawBytes < HEAD_BYTES) raw.push(Buffer.from(c.subarray(0, HEAD_BYTES - rawBytes)));
+      rawBytes += c.length;
+      yield c;
+    }
+  }
+  const hash = createHash("sha256");
+  let size = 0;
+  let put = 0;
+  let named = false;
+  let tail = Buffer.alloc(0);
+  const head: Buffer[] = [];
+  let headBytes = 0;
+  for await (const piece of replacedAsRead(noted(), from, "pkg:docker/", () => put++)) {
+    hash.update(piece);
+    size += piece.length;
+    const seen = Buffer.concat([tail, piece]);
+    if (seen.includes(name)) named = true;
+    tail = Buffer.from(seen.subarray(Math.max(0, seen.length - (name.length - 1))));
+    if (headBytes < HEAD_BYTES) head.push(Buffer.from(piece.subarray(0, HEAD_BYTES - headBytes)));
+    headBytes += piece.length;
+  }
+  return { digest: `sha256:${hash.digest("hex")}`, size, put, named, subjects: subjectsOf(head), before: subjectsOf(raw) };
+}
+
+/** The subjects a statement's head names. */
+function subjectsOf(head: Buffer[]): string[] {
+  const list = /"subject"\s*:\s*(\[[^\]]*\])/.exec(Buffer.concat(head).toString("utf8").slice(0, HEAD_BYTES))?.[1];
+  return list ? (JSON.parse(list) as { name?: string }[]).map((s) => String(s.name ?? "")) : [];
+}
+
+/**
+ * Clear the cell's Zot host from a release image BuildKit pushed (AFK-12631):
+ * BuildKit names each attestation's subject from the push name, as
+ * `pkg:docker/<host>/release/<name>@<tag>`, so each in-toto statement of the
+ * index's attestation manifests is put back as
+ * `pkg:docker/release/<name>@<tag>`, under new attestation manifests and a
+ * new index at `tag`. Only attestations pass through the agent, each
+ * streamed twice, once to read its digest and once to push it, never held
+ * whole: each image manifest and layer keeps its digest, and BuildKit
+ * pushed every layer. Refused where any statement, manifest or the index
+ * still names the host. Answers the index to release, BuildKit's own where
+ * nothing named the host, and the subjects before and after.
+ */
+export async function clearAttestationHost(store: AttestationStore, digest: string, tag: string, host: string): Promise<{ digest: string; before: string[]; after: string[] }> {
+  const name = host.split(":")[0];
+  const forms = [...new Set([host, host.replace(":", "%3A"), host.replace(":", "%3a")])].map((h) => `pkg:docker/${h}/`);
+  const c: HostClearing = { store, forms, name, refused: (what) => new Error(`${what} of ${digest.slice(0, 19)} names the cell's Zot host, so it isn't released`), before: [], after: [] };
+  const index = await store.manifest(digest);
+  if (index.body.includes(name)) throw c.refused("the index");
+  const top = JSON.parse(index.body.toString("utf8")) as { manifests?: Descriptor[] };
+  let changed = false;
+  for (const d of top.manifests ?? []) if (d.annotations?.["vnd.docker.reference.type"] === "attestation-manifest") changed = (await attestationCleared(c, d)) || changed;
+  if (!changed) return { digest, before: c.before, after: c.after };
+  const body = Buffer.from(JSON.stringify(top));
+  await store.putManifest(tag, body, index.type || "application/vnd.oci.image.index.v1+json");
+  return { digest: blobDigest(body), before: c.before, after: c.after };
+}
+
+/** One clearing of {@link clearAttestationHost}: where it reads and writes, what it puts back, and the subjects it read. */
+interface HostClearing {
+  store: AttestationStore;
+  forms: string[];
+  name: string;
+  refused: (what: string) => Error;
+  before: string[];
+  after: string[];
+}
+
+/** One attestation manifest of the index with each statement cleared, put under its new digest, which `d` then names; whether it changed. */
+async function attestationCleared(c: HostClearing, d: Descriptor): Promise<boolean> {
+  const att = await c.store.manifest(d.digest);
+  if (att.body.includes(c.name)) throw c.refused("an attestation manifest");
+  const m = JSON.parse(att.body.toString("utf8")) as { layers?: Descriptor[] };
+  let rewrote = false;
+  for (const l of m.layers ?? []) rewrote = (await statementCleared(c, l)) || rewrote;
+  if (!rewrote) return false;
+  const body = Buffer.from(JSON.stringify(m));
+  d.digest = blobDigest(body);
+  d.size = body.length;
+  await c.store.putManifest(d.digest, body, att.type || d.mediaType || "application/vnd.oci.image.manifest.v1+json");
+  return true;
+}
+
+/** One statement streamed once to read it, refused where the host stays in it, and streamed again to push it as rewritten, which `l` then names; whether it changed. */
+async function statementCleared(c: HostClearing, l: Descriptor): Promise<boolean> {
+  const read = await statementRead(await c.store.blob(l.digest), c.forms, c.name);
+  c.before.push(...read.before);
+  if (read.named) throw c.refused("an attestation's statement, past its subject,");
+  c.after.push(...read.subjects);
+  if (read.put === 0) return false;
+  await c.store.putBlob(read.digest, read.size, Readable.from(replacedAsRead(await c.store.blob(l.digest), c.forms, "pkg:docker/")));
+  l.digest = read.digest;
+  l.size = read.size;
+  return true;
+}
+
 /** The manifests the cell's Zot is asked for: an index or an image's, OCI or Docker. */
 /** A manifest as {@link Agent.zotManifest} reads it. */
 type ZotManifest = { digest: string; manifests: string[]; blobs: { digest: string; size: number }[] };
@@ -8984,8 +9131,9 @@ const base=process.env.BAO;
     const timing = imageTimingLine(image.name, wallMs, built.output, b.release ? { before, after } : null);
     log(`build of ${b.args.product} at ${b.args.sha.slice(0, 7)}: ⏱ ${timing}`);
     b.out.push(`⏱ ${timing}`);
-    b.images[image.name] = { ref: `${repository}@${built.digest}`, repository, digest: built.digest, tag: b.tag, ...(b.platform ? { platform: b.platform } : {}) };
-    if (b.release) await this.releaseImageConfig(b, image.name, built.digest);
+    const digest = b.release ? await this.releaseHostCleared(b, image.name, built.digest) : built.digest;
+    b.images[image.name] = { ref: `${repository}@${digest}`, repository, digest, tag: b.tag, ...(b.platform ? { platform: b.platform } : {}) };
+    if (b.release) await this.releaseImageConfig(b, image.name, digest);
   }
 
   /**
@@ -9518,6 +9666,41 @@ const base=process.env.BAO;
     const status = await zotPutStream(url, { ...this.zotAuth(), "content-type": "application/octet-stream", "content-length": String(size) }, createReadStream(file));
     if (status !== 201) throw new Error(`uploading ${digest.slice(0, 19)} to ${repo} answered ${status}`);
     return { digest, size };
+  }
+
+  /** A release image's index with the cell's Zot host cleared from its attestations ({@link clearAttestationHost}), saying the subject it gives. */
+  async releaseHostCleared(b: ImagesBuild, name: string, digest: string): Promise<string> {
+    const repo = `release/${name}`;
+    const store: AttestationStore = {
+      manifest: (d) => this.zotRead(`${repo}/manifests/${d}`, MANIFEST_TYPES),
+      blob: async (d) => {
+        const res = await fetch(this.zotUrl(`${repo}/blobs/${d}`), { headers: this.zotAuth(), signal: AbortSignal.timeout(10 * 60_000) });
+        if (!res.ok || !res.body) throw new Error(`reading ${repo}@${d.slice(0, 19)} in the cell's Zot answered ${res.status}`);
+        return Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>);
+      },
+      putBlob: (d, size, body) => this.zotPushStream(repo, d, size, body),
+      putManifest: (reference, body, type) => this.zotPutManifest(repo, reference, body, type),
+    };
+    const cleared = await clearAttestationHost(store, digest, b.tag, this.cfg.zotHost);
+    b.out.push(`✓ ${name}'s attestations name ${cleared.after[0] ?? "no subject"}${cleared.digest === digest ? "" : `, under the index ${cleared.digest.slice(0, 19)}`}`);
+    return cleared.digest;
+  }
+
+  /** Push a blob streamed to the agent to `repo` (AFK-12631), piped as the Zot takes it, where it isn't there already. */
+  async zotPushStream(repo: string, digest: string, size: number, body: Readable): Promise<void> {
+    if (!/^sha256:[0-9a-f]{64}$/.test(digest)) throw new Error(`${digest} is not a digest`);
+    const head = await fetch(this.zotUrl(`${repo}/blobs/${digest}`), { method: "HEAD", headers: this.zotAuth() });
+    if (head.ok) {
+      body.destroy();
+      return;
+    }
+    const start = await fetch(this.zotUrl(`${repo}/blobs/uploads/`), { method: "POST", headers: this.zotAuth() });
+    const location = start.headers.get("location");
+    if (start.status !== 202 || !location) throw new Error(`starting an upload to ${repo} answered ${start.status}`);
+    const url = new URL(location, this.zotUrl(""));
+    url.searchParams.set("digest", digest);
+    const status = await zotPutStream(url, { ...this.zotAuth(), "content-type": "application/octet-stream", "content-length": String(size) }, body);
+    if (status !== 201) throw new Error(`uploading ${digest.slice(0, 19)} to ${repo} answered ${status}`);
   }
 
   /** Push one blob to a repository of the cell's Zot, where it isn't there already. */

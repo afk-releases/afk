@@ -35,7 +35,7 @@ import { headedUserAgent } from "./screens";
 
 /** A person's Chrome, as a test's fetch sends it. */
 const PERSON = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36";
-import { openStore } from "./store";
+import { openConnection, openStore, storeOver } from "./store";
 import { openPgDb } from "./store/connection";
 import { pgliteDriver } from "./store/driver";
 import { runPgMigrations } from "./store/migrations";
@@ -1119,5 +1119,55 @@ describe("the store's readings", () => {
     expect((await store.openRouteFlags()).filter((f) => f.version === version)).toEqual([expect.objectContaining({ wokenRole: null, wokenAt: null })]);
     await store.clearRouteFlags([flag], "2026-10-22T09:10:00.000Z");
     expect((await store.openRouteFlags()).filter((f) => f.version === version)).toEqual([]);
+  });
+});
+
+/* AFK-7934's stages, kept by the hour: here rather than in slow-stages.test.ts, which opens no store (AFK-12664). */
+describe("the stages in route_readings", () => {
+  it("adds each minute's stages into its hour's row, and takes a row written without them, as the release before writes it", async () => {
+    const conn = openConnection(TEST_DB);
+    const st = storeOver(conn);
+    await conn.db.ready;
+    const version = `st-${Math.random().toString(36).slice(2)}`;
+    const base = {
+      version,
+      method: "GET",
+      route: "/p/[product]/[page]",
+      hour: "2026-11-17T18:00:00.000Z",
+      warm: false,
+      started: "2026-11-17T17:23:00.000Z",
+      requests: 1,
+      errors: 0,
+      timed: 1,
+      histogram: new Array<number>(BUCKETS).fill(0),
+      noted: 1,
+      counted: 0,
+      statements: 1,
+      statementsMax: 1,
+      bytes: 0,
+      bytesMax: 0,
+      slow: 1,
+      slowWait: 32,
+      slowTurn: 0,
+      slowQuery: 163,
+      slowOther: 2621,
+    };
+    await st.addRouteTallies([{ ...base, slowProxy: 2600.4, slowKeys: 2580, slowKept: 0, slowRender: 190, slowAnswer: 26, slowHeld: 40 }]);
+    await st.addRouteTallies([{ ...base, slowProxy: 100, slowKeys: 0, slowKept: 300, slowRender: 900, slowAnswer: 200, slowHeld: 1000 }]);
+    const rows = (await st.routeReadingsBetween(base.hour, "2026-11-17T19:00:00.000Z")).filter((r) => r.version === version);
+    expect(rows).toEqual([expect.objectContaining({ slow: 2, slowProxy: 2700, slowKeys: 2580, slowKept: 300, slowRender: 1090, slowAnswer: 226, slowHeld: 1040 })]);
+    expect(summarise(rows)[0].slow).toMatchObject({ requests: 2, proxy: 1350, keys: 1290, kept: 150, render: 545, answer: 113, held: 520 });
+
+    // The release before names none of the new columns in its insert: its row still goes in, as zeroes, and a later flush adds to them.
+    const old = `${version}-before`;
+    await conn.db
+      .prepare(
+        `INSERT INTO route_readings (version, method, route, hour, warm, started, requests, errors, timed, histogram, noted, counted, statements, statements_max, bytes, bytes_max, slow, slow_wait, slow_turn, slow_query, slow_other, processes, processes_max, processes_behind)
+         VALUES (?, 'GET', '/p/[product]/[page]', ?, false, ?, 1, 0, 1, ?::integer[], 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1500, 0, 0, 0)`,
+      )
+      .run(old, base.hour, base.started, `{${base.histogram.join(",")}}`);
+    await st.addRouteTallies([{ ...base, version: old, slowProxy: 10, slowKeys: 0, slowKept: 0, slowRender: 1400, slowAnswer: 90, slowHeld: 5 }]);
+    const [before] = (await st.routeReadingsBetween(base.hour, "2026-11-17T19:00:00.000Z")).filter((r) => r.version === old);
+    expect(before).toMatchObject({ slow: 2, slowProxy: 10, slowRender: 1400, slowAnswer: 90, slowHeld: 5 });
   });
 });

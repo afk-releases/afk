@@ -19,7 +19,7 @@ import { copyName } from "../environments/copies";
 import { cellHost } from "../environments/place";
 import { readEnvironmentToken } from "./environment-driver";
 import { COPY_TOKEN_TTL_S, environmentKey } from "./environment-token";
-import { copyDriversOf, refreshCopyTokens, refreshCopyTokensOf } from "./copy-driver";
+import { copyDriversOf, designHostOf, refreshCopyTokens, refreshCopyTokensOf } from "./copy-driver";
 import { gatewayOrders } from "./orders";
 import { environmentCredentialKey, writtenCredentials } from "./written";
 
@@ -62,11 +62,16 @@ describe("a pinned copy's driver token (AFK-3726)", () => {
     const variants = await ofProduct();
     const own = variants.find((p) => p.session === holder.id)!;
     expect(own.entries.find((e) => e.host === host)).toEqual({ host, mode: "inspect", upgrades: ["websocket"], inject: [{ header: "authorization", credential: key }] });
+    // Its design origin (AFK-13013): read alone, with nothing put in.
+    const designs = `designs-${host}`;
+    expect(designHostOf(host)).toBe(designs);
+    expect(own.entries.filter((e) => e.host === designs)).toEqual([{ host: designs, mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] }]);
     expect(own.open).toBe(false);
     // Written after the product's own variant, so a gateway reading no `session` keeps meeting that one.
     expect(variants.findIndex((p) => p.session)).toBeGreaterThan(variants.findIndex((p) => !p.job && !p.session));
     // No other variant, nor another session, carries the copy's host.
     expect(variants.filter((p) => p.entries.some((e) => e.host === host)).map((p) => p.session)).toEqual([holder.id]);
+    expect(variants.filter((p) => p.entries.some((e) => e.host === designs)).map((p) => p.session)).toEqual([holder.id]);
     expect(variants.some((p) => p.session === other.id)).toBe(false);
     expect((await gatewayOrders(cell.id)).credentials.some((c) => c.key === key)).toBe(true);
 
@@ -74,10 +79,18 @@ describe("a pinned copy's driver token (AFK-3726)", () => {
     const remote = (await writtenCredentials())[key]!.remoteKey;
     const { getEnvironment } = await import("../store/bound/environments");
     await removeEnvironment((await getEnvironment(product.id, name))!.id);
-    expect((await ofProduct()).some((p) => p.session || p.entries.some((e) => e.host === host))).toBe(false);
+    expect((await ofProduct()).some((p) => p.session || p.entries.some((e) => e.host === host || e.host === designs))).toBe(false);
     expect((await gatewayOrders(cell.id)).credentials.some((c) => c.key === key)).toBe(false);
     await refreshCopyTokens();
     expect(writes).toHaveBeenLastCalledWith(client.id, [{ path: remote, key, data: { value: "" } }]);
     expect((await writtenCredentials())[key]).toBeUndefined();
+  });
+});
+
+describe("a copy's design origin (AFK-13013)", () => {
+  it("is one label under the cell's wildcard, and none where that label would pass 63 characters", () => {
+    expect(designHostOf("do-copy-081d33c-3fa9-afk.cell.example.com")).toBe("designs-do-copy-081d33c-3fa9-afk.cell.example.com");
+    expect(designHostOf(`${"a".repeat(55)}.cell.example.com`)).toBe(`designs-${"a".repeat(55)}.cell.example.com`);
+    expect(designHostOf(`${"a".repeat(56)}.cell.example.com`)).toBeNull();
   });
 });

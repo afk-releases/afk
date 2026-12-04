@@ -19,9 +19,11 @@ import { log } from "../log";
  *   lives two hours and is minted again after one (`COPY_TOKEN_TTL_S`).
  * - **The gateway puts it in for that session alone**: the orders give the
  *   holder a variant of its own, its job's entries and the copy's host,
- *   inspected, with the token in `authorization`. Every other session of the
- *   product, of any job, is refused the host. No allow-list entry names it,
- *   since the copy is the session's own.
+ *   inspected, with the token in `authorization`, and the copy's design
+ *   origin ({@link designHostOf}), GET and HEAD alone with nothing put in,
+ *   since a board's frames load from there (AFK-13013). Every other session
+ *   of the product, of any job, is refused both hosts. No allow-list entry
+ *   names them, since the copy is the session's own.
  * - **It goes with the copy.** The orders name a copy's token only while its
  *   row stands with that holder, and the egress sweep forgets the rest.
  *
@@ -42,6 +44,17 @@ export async function copyDriversOf(product: Pick<Product, "id" | "clientId" | "
   const place = await placeOfClientNow(product.clientId);
   if (place.kind !== "cell") return [];
   return rows.map((e) => ({ name: e.name, host: cellHost(place.environments, product.slug, e.name), session: e.holder!.slice("session:".length) }));
+}
+
+/**
+ * A copy's design origin (AFK-13013, ADR 0066): `designs-<host>`, one label
+ * under the cell's wildcard as a product's extra names are (ADR 0070), as
+ * afk's chart names it (`afk-integration.designHost`). Null where that label
+ * would pass DNS's 63 characters, where the chart refuses to render.
+ */
+export function designHostOf(host: string): string | null {
+  const name = `designs-${host}`;
+  return name.split(".")[0].length <= 63 ? name : null;
 }
 
 /** Whether a written record is a copy's token whose copy still stands with that holder. */

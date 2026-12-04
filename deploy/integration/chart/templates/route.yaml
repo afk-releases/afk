@@ -49,3 +49,27 @@ spec:
             remove: [x-afk-door-person, x-afk-id-token]
       backendRefs:
         - { name: afk-hub, port: 2350 }
+---
+# The design origin (AFK-13013, ADR 0066): a host of its own, apart from the
+# board's, sent to the server's designs port, as the hub's door sends
+# hostnames.designs. GET and HEAD only, and no cookie: designs read none.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: afk-integration-designs
+  labels: {{- include "afk-integration.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - { name: {{ required "gateway.name is required" .Values.gateway.name | quote }}, namespace: {{ required "gateway.namespace is required" .Values.gateway.namespace | quote }} }
+  hostnames: [{{ include "afk-integration.designHost" . | quote }}]
+  rules:
+    - matches:
+        {{- range list "GET" "HEAD" }}
+        - method: {{ . }}
+        {{- end }}
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            remove: [cookie]
+      backendRefs:
+        - { name: afk-hub, port: 2354 }

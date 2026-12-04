@@ -26,7 +26,7 @@ import { EVAL_JOB, GATEWAY_TOKEN_TTL_S, REPLAY_JOB, gatewayPublicKey, tokenJob }
 import { latestAct } from "../kill-switch-engaged";
 import { readPools, type PoolWorld } from "../pool-read";
 import { heldAccountSlots } from "./slots";
-import { copyDriversOf, standsFor } from "./copy-driver";
+import { copyDriversOf, designHostOf, standsFor } from "./copy-driver";
 import { replayStands, stagingPlacesOf } from "./staging-driver";
 import { proofStands } from "./proof-driver";
 import { fixtureWriterEntry } from "./fixture-writer";
@@ -1167,7 +1167,7 @@ export async function gatewayOrders(cellId: string): Promise<GatewayOrders> {
       const places = ofProduct.flatMap(([key, w]) => (w.replay && w.environmentHost && replayStands(staging, w) ? [{ host: w.environmentHost, credential: key }] : []));
       products.push(replayVariant(p.id, forJob(null), places, stagingPlaces.filter((d) => !d.hub)));
       // Each session holding a copy (AFK-3726): its job's entries and the copy's host, signed in, its live channel's
-      // websocket upgrade let through (AFK-5085). Written after
+      // websocket upgrade let through (AFK-5085), and its design origin, read alone (AFK-13013). Written after
       // the product's own variant, so a gateway that reads no `session` keeps meeting that one.
       // And each session holding a throwaway's routes (AFK-3162): its hosts, as a copy's holder its copy's.
       const held = new Map<string, EgressEntry[]>(routes);
@@ -1213,6 +1213,9 @@ export async function gatewayOrders(cellId: string): Promise<GatewayOrders> {
         const key = environmentCredentialKey(c.id, p.id, d.host);
         if (!standsFor([d], written[key] ?? {})) continue;
         held.set(d.session, [...(held.get(d.session) ?? []), { host: d.host, mode: "inspect", upgrades: ["websocket"], inject: [{ header: "authorization", credential: key }] }]);
+        // Its design origin (AFK-13013): read alone, with nothing put in, since a design's frame signs in to nothing.
+        const designs = designHostOf(d.host);
+        if (designs) held.set(d.session, [...held.get(d.session)!, { host: designs, mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] }]);
       }
       // Each click op's driver (AFK-10220): its own hosts and the model's route, closed to everything else; a
       // device-code run's (AFK-10223) its hosts alone.

@@ -13,6 +13,18 @@ capabilities: { drop: [ALL] }
 https://afk-machines.{{ .Release.Namespace }}.svc:8443
 {{- end -}}
 
+{{/* The design origin's host (AFK-13013, ADR 0066): an origin apart from the
+     board's, as the hub's hostnames.designs is, one label under the cell's
+     wildcard as a product's extra names are (ADR 0070). designHostOf in
+     src/lib/gateway/copy-driver.ts names it the same way for the holder's egress. */}}
+{{- define "afk-integration.designHost" -}}
+{{- $name := printf "designs-%s" (required "host is required" .Values.host) -}}
+{{- if gt (len (regexReplaceAll "\\..*$" $name "")) 63 -}}
+{{- fail (printf "%s: the design origin's label passes 63 characters" $name) -}}
+{{- end -}}
+{{- $name -}}
+{{- end -}}
+
 {{/* An image as the slim cell names it: in the real cell's Zot, without its host. A
      release names its images with the host (AFK-6231); the installation's are without. */}}
 {{- define "afk-integration.inZot" -}}
@@ -67,7 +79,7 @@ https://afk-machines.{{ .Release.Namespace }}.svc:8443
 # slim cell's room; and its fixture products' stand-ins answer.
 - { name: AFK_TIER, value: "1" }
 - { name: AFK_BOARD_ORIGIN, value: "https://{{ .Values.host }}" }
-- { name: AFK_DESIGN_ORIGIN, value: "https://{{ .Values.host }}" }
+- { name: AFK_DESIGN_ORIGIN, value: "https://{{ include "afk-integration.designHost" . }}" }
 # afk signs people in itself (AFK-1210, own-sign-in.ts): no door does here.
 - { name: AFK_OIDC_OWN, value: "1" }
 - { name: AFK_OIDC_ISSUER, value: {{ .Values.signIn.issuer | quote }} }

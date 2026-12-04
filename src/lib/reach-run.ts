@@ -191,9 +191,13 @@ export type ReachOptions<S extends LiveSessionFace = LiveSessionFace> = ReachPol
  * How long a reach that would revive a session waits for the revive a lost
  * runner's death has pending on it (AFK-9483): that revive's first try comes
  * at `RUNNER_REVIVE.firstMs` and a spawn, and one still pending past this is
- * retrying an outage that would refuse the reach's revive too, or waiting
- * out a second death's move window (`RUNNER_REVIVE.moveHeldMs`, AFK-11809),
- * which ends in no revive where no move comes. Tests shorten it.
+ * retrying an outage that would refuse the reach's revive too, waiting out a
+ * second death's move window (`RUNNER_REVIVE.moveHeldMs`, AFK-11809), which
+ * ends in no revive where no move comes, or waiting out a signal death's
+ * move window (AFK-12911), whose move came within 11 s of the death in every
+ * case on record: past this none is likely to come, so the reach revives it,
+ * and that revive's wait, finding it live again, revives nothing.
+ * Tests shorten it.
  */
 export const LOST_REVIVE_WAIT = { ms: 30_000 };
 

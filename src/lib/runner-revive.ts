@@ -5,7 +5,8 @@
  * a session to be able to start; and `quietMs`, how soon after its revive a
  * runner's second death is left as it is; and `moveHeldMs`, how far either
  * side of a death the cell's word of a move counts as its cause, which a
- * second death waits out before it is left (AFK-11809). Apart from
+ * second death waits out before it is left (AFK-11809), and a runner stopped
+ * by a signal before its first try revives it as a plain death (AFK-12911). Apart from
  * `session-revives.ts`, so the Inbox reads it without loading the revives
  * (AFK-8853).
  */

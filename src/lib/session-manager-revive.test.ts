@@ -922,6 +922,70 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
   });
 
   /**
+   * AFK-12911: a runner stopped by a signal tells of its end before its cell
+   * tells why its pod went, which came 5 to 11 s after the death for a third
+   * of such deaths on record, past the revive's first try. Scaled as the
+   * quiet window's cases are: the cell's word three tries' worth after the
+   * death, inside a 1 s `moveHeldMs`, and the window passed by stepping the
+   * clock (AFK-11802).
+   */
+  describe("a runner stopped by a signal before its cell says why (AFK-12911)", () => {
+    const pastFirstTry = () => new Promise((r) => setTimeout(r, RUNNER_REVIVE.firstMs * 3));
+
+    /** A Do mid-turn whose runner has just ended stopped by SIGTERM, its revive's first try past with no move. */
+    async function stopped() {
+      const { row } = await aDo();
+      const { link, live } = await delivering(row.id, true);
+      void link.deliver([{ seq: 1, end: { error: RUNNER_STOPPED_LINE, stopped: "SIGTERM" } }]);
+      expect(await until(() => live.status === "error" && isReviving(row.id))).toBe(true);
+      expect(link.podGone).toBe(true);
+      await pastFirstTry();
+      expect(await revivals(row.id)).toHaveLength(0);
+      return { row, base: clis.length };
+    }
+
+    it("revives it as the move, at what the move asks, where the cell's word comes after the first try", async () => {
+      const { row, base } = await stopped();
+      await sessionRevives.podEnded(preemptedEnd(row.id), preemptedMove(row.id));
+      expect(await until(async () => (await revivals(row.id)).length === 1, 5000)).toBe(true);
+      expect((await revivals(row.id))[0].payload).toEqual({ kind: "mid_turn", cause: "moved", reason: "preempted", asksBytes: 2 * 1024 ** 3 });
+      expect(await until(() => clis.some((c) => c.prompts.some((p) => p.includes("The pod your session ran in went ("))))).toBe(true);
+      expect(await until(() => !isReviving(row.id))).toBe(true);
+      expect(clis).toHaveLength(base + 1);
+    });
+
+    it("revives it as a plain death once the move window passes with no word of a move", async () => {
+      const { row, base } = await stopped();
+      stepClock(RUNNER_REVIVE.moveHeldMs);
+      expect(await until(async () => (await revivals(row.id)).length === 1, 5000)).toBe(true);
+      expect((await revivals(row.id))[0].payload).toEqual({ kind: "mid_turn", cause: "runner_died" });
+      expect(clis).toHaveLength(base + 1);
+    });
+
+    it("leaves the move to a later death's own tries, reviving once", async () => {
+      const { row, base } = await stopped();
+      const later = sessionRevives.reviveDied(gone(row.id), "mid_turn");
+      await sessionRevives.podEnded(preemptedEnd(row.id), preemptedMove(row.id));
+      await later;
+      expect(await until(() => !isReviving(row.id), 5000)).toBe(true);
+      await pastFirstTry();
+      expect((await revivals(row.id)).map((e) => e.payload)).toEqual([{ kind: "mid_turn", cause: "moved", reason: "preempted", asksBytes: 2 * 1024 ** 3 }]);
+      expect(clis).toHaveLength(base + 1);
+    });
+
+    it("still revives a runner lost to its silence at its first try, waiting for no move", async () => {
+      Object.assign(RUNNER_REVIVE, { moveHeldMs: 60_000 });
+      const { row } = await aDo();
+      const { link, live, runner } = await adopted(row.id, true);
+      await runner.kill();
+      expect(await until(() => live.status === "error")).toBe(true);
+      expect(link.podGone).toBe(false);
+      expect(await until(async () => (await revivals(row.id)).length === 1, 5000)).toBe(true);
+      expect((await revivals(row.id))[0].payload).toEqual({ kind: "mid_turn", cause: "runner_died" });
+    });
+  });
+
+  /**
    * AFK-9330: a peer's message or an answer that reaches a Do inside the
    * first wait of its lost runner's revive is saved and stamped due as ever,
    * but the sweep holds that due revive (`revivingDo`), and the lost revive

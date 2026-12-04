@@ -162,6 +162,8 @@ type DiedTries = {
   diedAt: number;
   revivedAt: number | null | undefined;
   restarted: boolean;
+  /** Its runner was stopped by a signal, as its pod went (AFK-12911): the cell's word of why can come after the first try. */
+  podGone?: boolean;
 };
 
 export class SessionRevives {
@@ -743,11 +745,13 @@ export class SessionRevives {
    * has closed. A session this revived whose runner dies again within ten
    * minutes is left as `error`, so a runner that cannot stay up is not
    * revived in a loop, unless its cell tells of a move within two minutes of
-   * the death, which it waits out first (AFK-11809). One that cannot be
-   * revived at all — a retired job, no resume handle — stays `error`, as
-   * before.
+   * the death, which it waits out first (AFK-11809). A runner stopped by a
+   * signal (`podGone`) waits the same two minutes for its cell's word of the
+   * move before its first try revives it as a plain death (AFK-12911). One
+   * that cannot be revived at all — a retired job, no resume handle — stays
+   * `error`, as before.
    */
-  async reviveDied(dead: LiveSessionFace, kind: "mid_turn" | "waiting_on_task", disk: { holds: string | null } | null = null): Promise<void> {
+  async reviveDied(dead: LiveSessionFace, kind: "mid_turn" | "waiting_on_task", disk: { holds: string | null } | null = null, podGone = false): Promise<void> {
     // Marked before the first await, so before the pump writes `error`: no
     // reader sees the row errored without its revive (AFK-3979). Counted, so
     // an earlier revive's end can't unmark a later one.
@@ -756,7 +760,7 @@ export class SessionRevives {
       // A CLI that ended in error with its own disk full (AFK-9717), where a
       // new pod's empty /tmp frees enough: moved, so the revive says why.
       if (disk) await moveDiskFull(dead.id, diskMoveWords(disk.holds)).catch((e) => log.warn("session-manager", `session ${dead.id}'s full disk could not be moved: ${(e as Error).message}`));
-      await this.reviveDiedTries({ sessionId: dead.id, kind, dead, diedAt: Date.now(), revivedAt: undefined, restarted: false });
+      await this.reviveDiedTries({ sessionId: dead.id, kind, dead, diedAt: Date.now(), revivedAt: undefined, restarted: false, podGone });
     } finally {
       unmarkReviving(dead.id);
     }
@@ -823,9 +827,13 @@ export class SessionRevives {
       let outcome: "woke" | "left" | "retry";
       try {
         // Read after the first wait, since a runner stopped by a signal says
-        // so before its cell says why its pod went (AFK-2624). A move is the
-        // cell's doing, not a runner that can't stay up: it is revived
-        // however soon after the last, at what the move asks.
+        // so before its cell says why its pod went (AFK-2624), and where that
+        // word has yet to come, waited for until `moveHeldMs` after the death
+        // (AFK-12911), ahead of the stall and disk reads below, so they see
+        // a late move as they see an early one. A move is the cell's doing,
+        // not a runner that can't stay up: it is revived however soon after
+        // the last, at what the move asks.
+        if (first && at.podGone && !restarted && !moveNear(sessionId, diedAt) && (await this.awaitedMove(dead, sessionId, diedAt, restarted)) === "stop") return;
         const stored = restarted ? await storedPodEnd(sessionId, diedAt) : null;
         // A runner lost while its pod was stalled for memory (AFK-3602) went
         // with its frozen pod: revived at the same size, it would freeze
@@ -892,29 +900,31 @@ export class SessionRevives {
    * same tries, the quiet rule already read.
    */
   private async quietDeath(at: DiedTries, revivedAt: number): Promise<void> {
-    if (await this.quietMove(at.dead, at.sessionId, at.diedAt, at.restarted)) return this.reviveDiedTriesOn({ ...at, revivedAt: null });
+    const move = await this.awaitedMove(at.dead, at.sessionId, at.diedAt, at.restarted);
+    if (move === "stop") return;
+    if (move) return this.reviveDiedTriesOn({ ...at, revivedAt: null, podGone: false });
     const after = Math.round((at.diedAt - revivedAt) / 1000);
     log.warn("session-manager", `session ${at.sessionId}'s runner died again ${after}s after its revive, so it is left as it is`);
   }
 
   /**
-   * The cell's word of a move for a quiet death, looked for every `firstMs`
-   * until `moveHeldMs` after the death. Null where none came, and as soon as
-   * a look says the wait has nothing left to revive.
+   * The cell's word of a move for a quiet death, or a runner stopped by a
+   * signal (AFK-12911), looked for every `firstMs` until `moveHeldMs` after
+   * the death. Null where none came, and `stop` as soon as a look says the
+   * wait has nothing left to revive, which then revives nothing.
    */
-  private async quietMove(dead: LiveSessionFace | null, sessionId: string, diedAt: number, restarted: boolean): Promise<PodMove | null> {
+  private async awaitedMove(dead: LiveSessionFace | null, sessionId: string, diedAt: number, restarted: boolean): Promise<PodMove | "stop" | null> {
     const until = diedAt + RUNNER_REVIVE.moveHeldMs;
     for (;;) {
       const last = Date.now() >= until;
       const look = await this.quietLook(dead, sessionId, diedAt, restarted);
-      if (look === "stop") return null;
       if (look || last) return look;
       await new Promise((r) => setTimeout(r, Math.min(RUNNER_REVIVE.firstMs, Math.max(0, until - Date.now()))).unref?.());
     }
   }
 
   /**
-   * One look of {@link quietMove}: the move, `stop` where a person ended the
+   * One look of {@link awaitedMove}: the move, `stop` where a person ended the
    * session, it lives again or a later death of it has tries of its own, and
    * null otherwise. A store that throws is read again at the next look, so
    * the death is never revived without its move.

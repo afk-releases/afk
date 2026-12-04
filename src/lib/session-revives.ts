@@ -136,6 +136,16 @@ export interface NothingOwed {
 }
 export const NOTHING_OWED: NothingOwed = { nothingOwed: true };
 
+/** Whether the todo still holds the very wait a claim handed back, which `keepOwnEnd` left standing (AFK-12863). */
+function keptStanding(todo: Pick<Todo, "waitOn">, wait: TodoWaitState): boolean {
+  return !!todo.waitOn && JSON.stringify(todo.waitOn) === JSON.stringify(wait.waitOn);
+}
+
+/** Whether the todo holds a wait or rest of its own, which a put-back leaves alone. */
+function holdsWait(todo: Pick<Todo, "restAt" | "restWhy" | "waitOn">): boolean {
+  return !!(todo.restAt || todo.restWhy || todo.waitOn);
+}
+
 /** A due stamp that is all the todo's wait: answers owed (`markAnswersDue`), with no wait or rest of the Do's own. */
 function bareStamp(todo: Pick<Todo, "waitMetAt" | "waitOn" | "restAt" | "restWhy">): boolean {
   return todo.waitMetAt !== null && !todo.waitOn && !todo.restAt && !todo.restWhy;
@@ -225,13 +235,21 @@ export class SessionRevives {
     if (!wait) return;
     const todo = await getTodo(todoId);
     if (!todo || todo.state !== "open") return;
-    // A landing or Verify wait the claim left standing (`keepOwnEnd`, AFK-12863)
-    // lost only its due stamp, which goes back while the wait is still that one.
-    const kept = !!todo.waitOn && !!wait.waitOn && JSON.stringify(todo.waitOn) === JSON.stringify(wait.waitOn);
-    if (kept ? !wait.waitMetAt || todo.waitMetAt : todo.restAt || todo.restWhy || todo.waitOn) return;
+    if (keptStanding(todo, wait)) return await this.putStampBack(todo, sessionId, wait);
+    if (holdsWait(todo)) return;
     if ((await this.parkedDoOf(todoId))?.id !== sessionId) return;
-    if (kept) await markAnswersDue(todoId, todo.waitOn!);
-    else await restoreTodoWait(BY_PLATFORM, todoId, wait);
+    await restoreTodoWait(BY_PLATFORM, todoId, wait);
+  }
+
+  /**
+   * A landing or Verify wait the claim left standing (`keepOwnEnd`,
+   * AFK-12863) lost only its due stamp, which goes back while the wait is
+   * still that one and unstamped.
+   */
+  private async putStampBack(todo: Todo, sessionId: string, wait: TodoWaitState): Promise<void> {
+    if (!wait.waitMetAt || todo.waitMetAt) return;
+    if ((await this.parkedDoOf(todo.id))?.id !== sessionId) return;
+    await markAnswersDue(todo.id, todo.waitOn!);
   }
 
   /**

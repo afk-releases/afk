@@ -3,6 +3,7 @@ import type { Landing } from "./domain/chrome-status";
 import type { LandingWaitOutcome, TodoWait } from "./domain/todos";
 import { log } from "./log";
 import { landingReport } from "./landing-report";
+import { metWithOutcome } from "./session-reach";
 
 /**
  * A Do asleep while it lands (AFK-2290, L1 of AFK-2275's plan): the
@@ -156,8 +157,7 @@ const { getTodo, stampLandingWait } = await import("./store/bound/products");
     if (!landing) return;
     const todo = await getTodo(landing.ref);
     const wait = todo?.waitOn;
-    // A stamp with no outcome is answers owed, not the landing's end (AFK-12863).
-    if (!todo || wait?.kind !== "landing" || wait.landingId !== id || (todo.waitMetAt && wait.outcome != null)) return;
+    if (!todo || wait?.kind !== "landing" || wait.landingId !== id || metWithOutcome(todo)) return;
     const end = landingEnd(landing);
     if (end.kind === "in_flight") return;
     const said = landingSaid(todo.ref, landing, end.outcome, await landingReport(landing));
@@ -180,7 +180,7 @@ const { stampLandingWait } = await import("./store/bound/products");
   const met: string[] = [];
   for (const todo of todos) {
     const wait = todo.waitOn;
-    if (wait?.kind !== "landing" || (todo.waitMetAt && wait.outcome != null)) continue;
+    if (wait?.kind !== "landing" || metWithOutcome(todo)) continue;
     try {
       const landing = await getLanding(wait.landingId);
       if (landing) {

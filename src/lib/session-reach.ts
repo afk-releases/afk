@@ -139,6 +139,16 @@ export function waitsOnItsOwnEnd(todo: { waitOn?: { kind: string; outcome?: unkn
   return wait.kind === "landing" || wait.kind === "verify" ? wait.kind : false;
 }
 
+/**
+ * Whether a wait is met with how it ended (AFK-12863): a met stamp beside an
+ * outcome. A stamp alone may be only answers owed (`markAnswersDue` stamps
+ * any wait), which leaves a Do's own landing or Verify unmet, so its end is
+ * still written. The store's `OWN_END_UNMET` reads it the same way.
+ */
+export function metWithOutcome(todo: { waitOn?: { kind: string; outcome?: unknown } | null; waitMetAt?: string | null }): boolean {
+  return !!todo.waitMetAt && todo.waitOn?.outcome != null;
+}
+
 /** Why a reach came to nothing — said to logs and to the few callers that pass it on. */
 export type GoneWhy = "no session" | "off Activity" | "another Do" | "ended by hand" | "cannot be resumed" | "waits on the asker";
 

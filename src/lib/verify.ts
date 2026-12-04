@@ -1,4 +1,5 @@
 import { sessionTells } from "./session-tells";
+import { metWithOutcome } from "./session-reach";
 import { log } from "./log";
 import { BY_PLATFORM } from "./domain/todos";
 import { getDoc, listDocsForProduct, policyDocsFor } from "./store/bound/docs";
@@ -640,8 +641,7 @@ export async function meetEndedVerifyWaits(todos: Pick<Todo, "id" | "ref" | "wai
   const met: string[] = [];
   for (const parked of todos) {
     const wait = parked.waitOn;
-    // A stamp with no outcome is answers owed, not the verdict (AFK-12863).
-    if (wait?.kind !== "verify" || (parked.waitMetAt && wait.outcome != null)) continue;
+    if (wait?.kind !== "verify" || metWithOutcome(parked)) continue;
     try {
       const v = await getVerification(wait.verificationId);
       if (!v || v.state === "queued" || v.state === "running") continue;

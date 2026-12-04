@@ -1427,7 +1427,7 @@ export interface ClickOpRunCodeArgs {
   code: string;
 }
 
-/** How a run's pod ended, with the tail of what it printed, whose sign-in afk reads; the script's own output goes nowhere. */
+/** How a run's pod ended, with the tail of what it printed: the sign-in's lines, which afk reads, and the script's, marked, whose last lines afk keeps redacted (AFK-10227). */
 export interface ClickOpRunResult {
   ended: "succeeded" | "failed" | "deadline" | "stopped";
   output: string;

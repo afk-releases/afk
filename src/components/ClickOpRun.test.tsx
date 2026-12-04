@@ -308,6 +308,13 @@ describe("a device-code run in its pane (AFK-10223)", () => {
     expect(screen.queryByRole("region", { name: "Output" })).toBeNull();
   });
 
+  it("reads a run with no output key, as the release before sends it during a roll, as no output (AFK-11874)", () => {
+    stub();
+    const { output: _, ...older } = run({ sessionId: null, state: "doing", accountFound: "ops@fixture.example.test", device });
+    render(<R r={older as ClickOpRun} />);
+    expect(screen.queryByRole("region", { name: "Output" })).toBeNull();
+  });
+
   it("says the wrong account stopped it before the script, and Entra's refusal in words a person can act on", () => {
     stub();
     const { unmount } = render(<R r={run({ sessionId: null, state: "stopped", stopped: "account", accountFound: "someone@else.example.test", endedAt: at(39) })} />);
@@ -509,6 +516,13 @@ describe("a Terraform run in its pane (AFK-10226)", () => {
   it("draws no Output while the run has said nothing", () => {
     stub();
     render(<R r={run({ sessionId: null, state: "signing_in", device, output: null })} />);
+    expect(screen.queryByRole("region", { name: "Output" })).toBeNull();
+  });
+
+  it("reads a run with no output key, as the release before sends it during a roll, as no output (AFK-11874)", () => {
+    stub();
+    const { output: _, ...older } = run({ sessionId: null, state: "signing_in", device });
+    render(<R r={older as ClickOpRun} />);
     expect(screen.queryByRole("region", { name: "Output" })).toBeNull();
   });
 

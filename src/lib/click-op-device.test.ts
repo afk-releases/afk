@@ -3,11 +3,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { awsStartUrl } from "./aws-names";
 import {
   awsEnv,
   awsProvider,
   awsSsoRefusal,
-  awsStartUrl,
   providerFor,
   runHostsOf,
   type AwsSso,
@@ -220,6 +220,9 @@ describe("an AWS run's sign-in (AFK-10227, criteria 3 and 4)", () => {
     expect(providerFor({ provider: "Azure", aws: AWS }, DEVICE_CODE_PROVIDERS)).toEqual({ refused: "aws goes only with an AWS run, not Azure's" });
     expect(awsSsoRefusal({ ...AWS, role: "a b" })).toMatch(/is not a permission set's name/);
     expect(awsStartUrl("HTTPS://Fixture-SSO.awsapps.com/start#/")).toBe("https://fixture-sso.awsapps.com/start");
+    // AWS's names have one decider, kiro-signin.ts's too (AFK-11874): no ISO Region, whose hosts aren't under amazonaws.com, and no start URL label ending in a hyphen.
+    expect(awsSsoRefusal({ ...AWS, region: "us-isob-east-1" })).toBe("us-isob-east-1 is not an AWS region");
+    expect(awsSsoRefusal({ ...AWS, startUrl: "https://fixture-.awsapps.com/start" })).toMatch(/is not an IAM Identity Center start URL/);
   });
 
   it("names its start URL's page and every host before Approve", () => {
@@ -239,7 +242,7 @@ describe("an AWS run's sign-in (AFK-10227, criteria 3 and 4)", () => {
         [
           "#!/bin/sh",
           'case "$1 $2" in',
-          `"sso login") cp "$HOME/.aws/config" ${dir}/config-seen; echo "$*" > ${dir}/login-args; printf 'Please visit the following URL:\\n\\nhttps://device.sso.eu-west-2.amazonaws.com/\\n\\nThen enter the code:\\n\\nQCFK-N451\\n' >&2 ;;`,
+          `"sso login") cp "$HOME/.aws/config" ${dir}/config-seen; echo "$*" > ${dir}/login-args; printf 'Please visit the following URL:\\n\\nhttps://device.sso.eu-west-2.amazonaws.com/\\n\\nThen enter the code:\\n\\nQCFK-N451\\n' ;;`,
           `"sts get-caller-identity") echo "arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_FixtureOperator_0a1b2c/fixture-admin" ;;`,
           `"sso logout") touch ${dir}/signed-out ;;`,
           "esac",

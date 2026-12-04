@@ -4,9 +4,9 @@ import { kiroStubFetch } from "./kiro-stub";
 import { log } from "./log";
 import { readKiroModels, readKiroSeat, readKiroUsage } from "./kiro-management";
 import { requestNote, withRequestNote } from "./request-note";
+import { isAwsRegion } from "./aws-names";
 import {
   dropSignIn,
-  isAwsRegion,
   linkHost,
   KIRO_SIGN_IN_SCOPES,
   oidcUrl,
@@ -55,6 +55,9 @@ describe("Identity Center's host and link (terms 4.6 and 4.8)", () => {
   it("refuses a sign-in started with a Region or start URL from a request that isn't Identity Center's", () => {
     expect(() => startSignIn({ person, idcRegion: "attacker.example", startUrl: "https://fixture.awsapps.com/start" })).toThrow(/AWS's form/);
     expect(() => startSignIn({ person, idcRegion: "eu-west-2", startUrl: "https://fixture.example.com/start" })).toThrow(/awsapps\.com\/start/);
+    // AWS's names have one decider, a click op's AWS sign-in's too (AFK-11874): no ISO Region, and no start URL label ending in a hyphen.
+    expect(() => startSignIn({ person, idcRegion: "us-isob-east-1", startUrl: "https://fixture.awsapps.com/start" })).toThrow(/AWS's form/);
+    expect(() => startSignIn({ person, idcRegion: "eu-west-2", startUrl: "https://fixture-.awsapps.com/start" })).toThrow(/awsapps\.com\/start/);
   });
 
   it("trusts a verification link only on *.awsapps.com or the Region's device.sso host", () => {

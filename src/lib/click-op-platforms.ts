@@ -72,8 +72,8 @@ export interface ClickOpPlatform {
 /**
  * The platforms a click op's run signs in to by device code (part 6 of the
  * click ops plan, AFK-10223): the rows of its fixed list switched on
- * (`DEVICE_CODE_PROVIDERS`), so part 8 (AFK-10227) switching on AWS or
- * Google reaches the briefs with nothing more.
+ * (`DEVICE_CODE_PROVIDERS`), so a row switched on reaches the briefs with
+ * nothing more, as AWS's and Google's did (AFK-10227, AFK-11666).
  */
 export const DEVICE_CODE_PLATFORMS: readonly string[] = deviceCodePlatforms();
 

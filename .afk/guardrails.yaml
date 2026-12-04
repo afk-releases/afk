@@ -129,6 +129,10 @@ paths:
   # the verification pages a link must name to be shown, and the hosts its
   # run reaches; the entrypoint that checks the account before the script.
   - src/lib/click-op-device.ts
+  # AWS's names a host is built from or a person gives (AFK-11874): the
+  # Region, the DNS label and the Identity Center start URL, which a click
+  # op's AWS run and a Kiro account's sign-in both decide through.
+  - src/lib/aws-names.ts
   - src/lib/gateway/launch.ts
   # The keys each gateway credential is written under, and the record of
   # what was written, which the orders name (moved from orders.ts, AFK-5217).

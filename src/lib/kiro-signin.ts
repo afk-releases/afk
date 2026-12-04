@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { type Account, holdsSignIn, signInWaiting, type KiroSignInMark } from "./domain/clients";
 import type { Actor } from "./domain/jobs";
 import { type AccountSecret, readAccountSecret } from "./account-token";
+import { DNS_LABEL, isAwsRegion, isStartUrl } from "./aws-names";
 import { idcStubFetch } from "./idc-stub";
 import { KiroRefused, listKiroProfiles, profileRegionOf, type KiroCredential, type KiroProfile } from "./kiro-management";
 import { kiroStubbed } from "./kiro-stub";
@@ -54,11 +55,8 @@ export const KIRO_SIGN_IN_SCOPES = ["codewhisperer:completions", "codewhisperer:
 const OIDC_PATHS = ["client/register", "device_authorization", "token"] as const;
 type OidcPath = (typeof OIDC_PATHS)[number];
 
-/** An AWS Region's name, as the OIDC host is built from: `eu-west-2`, `us-gov-west-1`. */
-const AWS_REGION = /^[a-z]{2}(-gov)?-[a-z]+-\d$/;
-
-/** A start URL afk takes: Identity Center's own, `https://<name>.awsapps.com/start`. */
-const START_URL = /^https:\/\/[a-z0-9][a-z0-9-]{0,62}\.awsapps\.com\/start\/?(#\/?)?$/;
+/** An `*.awsapps.com` host: one label under it, as a start URL's (`aws-names.ts`). */
+const AWSAPPS_HOST = new RegExp(`^${DNS_LABEL}\\.awsapps\\.com$`);
 
 /** How long one OIDC call may take. */
 const CALL_MS = 10_000;
@@ -66,16 +64,6 @@ const CALL_MS = 10_000;
 const FLOW_TTL_MS = 30 * 60_000;
 /** A held access token is renewed once it has less than this left: the renewal's ten minutes, twice over. */
 export const RENEW_AHEAD_MS = 20 * 60_000;
-
-/** Whether `region` is an AWS Region's name, as the OIDC host must be built from (term 4.8). */
-export function isAwsRegion(region: string): boolean {
-  return AWS_REGION.test(region);
-}
-
-/** Whether `url` is an Identity Center start URL. */
-export function isStartUrl(url: string): boolean {
-  return START_URL.test(url);
-}
 
 /** The OIDC endpoint for one of afk's three calls, in a Region of AWS's form; throws on any other Region. */
 export function oidcUrl(region: string, call: OidcPath): string {
@@ -105,7 +93,7 @@ export function trustedVerificationLink(link: string, idcRegion: string): boolea
   }
   if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
   const host = url.hostname;
-  if (/^[a-z0-9][a-z0-9-]{0,62}\.awsapps\.com$/.test(host) || host === `device.sso.${idcRegion}.amazonaws.com`) return true;
+  if (AWSAPPS_HOST.test(host) || host === `device.sso.${idcRegion}.amazonaws.com`) return true;
   if (!isAwsRegion(idcRegion)) return false;
   if (host === `${idcRegion}.signin.aws` || host === `${idcRegion}.signin.aws.amazon.com`) return true;
   const portal = /^ssoins-([a-z0-9]+)\.(.+)$/.exec(host);

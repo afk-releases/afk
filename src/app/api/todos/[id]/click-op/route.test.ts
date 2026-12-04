@@ -74,6 +74,19 @@ describe("GET /api/todos/[id]/click-op", () => {
     expect(after).not.toContain(secret);
     expect(after).toMatch(/^signed in\ntoken \[redacted[^\]]*\]\ndone$/);
   });
+
+  it("sends the output of the newest run alone, the one the pane draws, and every older run's as null (AFK-11874)", async () => {
+    const todo = await clickOp();
+    for (const n of [1, 2, 3]) {
+      const run = (await startClickOpRun(todo.id, { id: "p-jo", name: "Jo Park" }))!;
+      await updateClickOpRun(run.id, { state: "done", result: "done", output: `run ${n} done`, ended: true });
+    }
+    const res = await GET(new Request(`http://x/api/todos/${todo.id}/click-op`), { params: Promise.resolve({ id: todo.id }) });
+    const { runs } = (await res.json()) as { runs: { id: string; output: string | null }[] };
+    expect(runs).toHaveLength(3);
+    expect(runs[0].output).toMatch(/^run \d done$/);
+    expect(runs.slice(1).map((r) => r.output)).toEqual([null, null]);
+  });
 });
 
 /* AFK-12454: the pane's reach names the product whose Security lead approved a client's declaration only to a reader who sees that product. */

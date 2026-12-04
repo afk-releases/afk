@@ -1,3 +1,4 @@
+import { AWS_REGION, DNS_LABEL, awsStartUrl, isAwsRegion } from "./aws-names";
 import type { ClickOpAws } from "./domain/click-ops";
 
 /**
@@ -166,12 +167,6 @@ export function deviceCodePlatforms(providers: readonly DeviceCodeProvider[] = D
 /** Where an AWS click op signs in (AFK-10227), as the click op names it. */
 export type AwsSso = ClickOpAws;
 
-/** An AWS region's name: `eu-west-2`, `us-gov-west-1`. */
-const AWS_REGION = "[a-z]{2}(?:-gov|-iso[a-z]?)?-[a-z]+-[0-9]";
-
-/** A start URL: one label under awsapps.com, at `/start` (the Security standard's *Click ops*, AFK-11668). */
-const AWS_START_URL = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.awsapps\.com\/start\/?(?:#\/?)?$/;
-
 /**
  * An AWS service endpoint a script may call: `<service>.amazonaws.com` or
  * `<service>.<region>.amazonaws.com`, no further label, since amazonaws.com
@@ -179,18 +174,12 @@ const AWS_START_URL = /^https:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.awsapp
  * balancer, an instance), which a signed-in run must never reach
  * (AFK-11668).
  */
-export const AWS_SERVICE_HOST = new RegExp(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.${AWS_REGION})?\\.amazonaws\\.com$`);
-
-/** The start URL as afk keeps it, `https://<label>.awsapps.com/start`, or null where it is none. */
-export function awsStartUrl(raw: string): string | null {
-  const m = AWS_START_URL.exec(raw.trim().toLowerCase());
-  return m ? `https://${m[1]}.awsapps.com/start` : null;
-}
+export const AWS_SERVICE_HOST = new RegExp(`^${DNS_LABEL}(?:\\.${AWS_REGION})?\\.amazonaws\\.com$`);
 
 /** Each field an AWS click op's sign-in names, its test, and the words that refuse it. */
 const AWS_SSO_CHECKS: readonly [(aws: AwsSso) => boolean, (aws: AwsSso) => string][] = [
   [(a) => awsStartUrl(a.startUrl) !== null, (a) => `${a.startUrl} is not an IAM Identity Center start URL: https://<one label>.awsapps.com/start`],
-  [(a) => new RegExp(`^${AWS_REGION}$`).test(a.region), (a) => `${a.region} is not an AWS region`],
+  [(a) => isAwsRegion(a.region), (a) => `${a.region} is not an AWS region`],
   [(a) => /^[0-9]{12}$/.test(a.accountId), (a) => `${a.accountId} is not an AWS account id, its 12 digits`],
   [(a) => /^[A-Za-z0-9+=,.@_-]{1,32}$/.test(a.role), (a) => `${a.role} is not a permission set's name`],
 ];
@@ -233,7 +222,8 @@ export function awsProvider(aws: AwsSso): DeviceCodeProvider {
       "export AWS_PROFILE=afk AWS_PAGER= AWS_CLI_AUTO_PROMPT=off",
       'mkdir -p "$HOME/.aws"',
       `printf '${config}\\n' "$AFK_AWS_START_URL" "$AFK_AWS_REGION" "$AFK_AWS_ACCOUNT_ID" "$AFK_AWS_ROLE" "$AFK_AWS_REGION" > "$HOME/.aws/config"`,
-      "aws sso login --sso-session afk --use-device-code --no-browser",
+      // awscli prints the page and the code on standard output (`PrintOnlyHandler`), which the entrypoint drops, so the sign-in says them on standard error, as az and gh do (AFK-11874).
+      "aws sso login --sso-session afk --use-device-code --no-browser 1>&2",
     ].join(" && "),
     account: "aws sts get-caller-identity --query Arn --output text | sed 's#.*/##'",
     signOut: "aws sso logout",
@@ -657,8 +647,9 @@ export const RUN_DEADLINE_S = 3600;
 /**
  * Why a device-code click op's own hosts are refused (criterion 7, the
  * Security standard's *Click ops › A device-code run*: its egress is the
- * platform's hosts alone): any it names that isn't one of its provider's.
- * Null where each is.
+ * platform's hosts alone): any it names that isn't one of its provider's
+ * hosts, or a service endpoint its provider takes, as AWS's does
+ * (AFK-10227). Null where each is.
  */
 export function ownHostRefusal(provider: Pick<DeviceCodeProvider, "name" | "hosts" | "serviceHost" | "serviceWords">, own: readonly string[]): string | null {
   const theirs = new Set(provider.hosts);
@@ -690,8 +681,10 @@ export function providerFor(signIn: { provider?: string; aws?: AwsSso }, provide
 /**
  * What a device-code click op's pane names before Approve (criterion 4),
  * worked out on either side from the click op alone: the page its sign-in
- * opens, without its scheme, and every host its run reaches, its
- * provider's. A copy's stand-in is at the click op's own first host.
+ * opens, without its scheme, and every host its run reaches: its
+ * provider's, then each service endpoint the click op adds (AFK-10227). A
+ * copy's stand-in is at the click op's own first host, and reaches its
+ * own hosts alone.
  */
 export function runReach(clickOp: { platform: string; hosts: readonly string[]; signIn: { kind: string; provider?: string; aws?: AwsSso } }): { signsInAt: string | null; reaches: string[] } {
   const { provider, standIn } = reachProvider(clickOp);

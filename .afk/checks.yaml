@@ -597,6 +597,7 @@ checks:
       - src/lib/agent-images/build.ts
       - src/lib/agent-images/devcontainer.ts
       - src/lib/automated.ts
+      - src/lib/aws-names.ts
       - src/lib/bedrock-residency.ts
       - src/lib/board-calendar.ts
       - src/lib/board-headers.ts

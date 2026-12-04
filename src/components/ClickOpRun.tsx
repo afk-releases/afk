@@ -489,6 +489,8 @@ export default function ClickOpRunView({
   const stoppedByYou = run.state === "stopped" && run.stopped === "you";
   const ended = !live;
   const out = signedOutWords(run, clickOp);
+  // The release before sends no `output` key during a roll, which reads as no output, never as an empty box (AFK-11874).
+  const output = run.output ?? null;
 
   async function pressStop() {
     if (!stop) return;
@@ -550,7 +552,7 @@ export default function ClickOpRunView({
       <RunSignIn todo={todo} run={run} clickOp={clickOp} mine={mine} onChange={onChange} />
       {(run.state === "starting" || run.state === "signing_in") && clickOp.signIn.kind === "screen" && <SignInBlock run={run} clickOp={clickOp} mine={mine} />}
       <TerraformRun run={run} clickOp={clickOp} mine={mine} />
-      <RunOutput output={clickOp.terraform ? terraformOutput(run.output) : run.output} />
+      <RunOutput output={clickOp.terraform ? terraformOutput(output) : output} />
       {refusedPress && <RefusedPress press={refusedPress} clickOp={clickOp} />}
       {presented && (
         <section aria-label={listHeading} className="flex flex-col gap-1">

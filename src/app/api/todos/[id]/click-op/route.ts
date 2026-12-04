@@ -29,7 +29,9 @@ type Params = { params: Promise<{ id: string }> };
  * (AFK-11816), the approving product named only to a reader who sees it
  * (AFK-12454). A run's kept script output, redacted as it was written, is
  * redacted again with the rules as they are now, as a transcript's read is
- * (AFK-11889): a rule added since the run masks it here too.
+ * (AFK-11889): a rule added since the run masks it here too. Only the newest
+ * run, the one the pane draws, carries its output; an older one's is null
+ * (AFK-11874), so a 2 s poll of a live run sends one run's output at most.
  */
 export async function GET(req: Request, { params }: Params) {
   const { id } = await params;
@@ -50,9 +52,11 @@ function reachSeen(reach: PaneReach | null, sight: Sight): PaneReach | null {
   return reach?.declared ? { ...reach, declared: approverSeen(reach.declared, sight) } : reach;
 }
 
-/** The runs with each kept output redacted again by the rules as they are now, gathered only where one has output. */
+/** The runs with the newest one's kept output redacted again by the rules as they are now, gathered only where it has output, and every older one's output null. */
 async function redactedRuns(runs: ClickOpRun[]): Promise<ClickOpRun[]> {
-  if (!runs.some((r) => r.output !== null)) return runs;
+  const sent = runs.map((r, i) => (i === 0 || r.output === null ? r : { ...r, output: null }));
+  const newest = sent[0];
+  if (!newest || newest.output === null) return sent;
   const rules = await currentRules();
-  return runs.map((r) => (r.output === null ? r : { ...r, output: redactText(r.output, rules).text }));
+  return [{ ...newest, output: redactText(newest.output, rules).text }, ...sent.slice(1)];
 }

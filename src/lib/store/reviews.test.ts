@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { openStore } from "./index";
 import { BY_HUMAN, BY_PLATFORM } from "../domain/todos";
 import { TEST_DB } from "./test-store";
+import { FILING_FLOOR_CLOSER, HELD_FINDING_CLOSERS } from "../filing-floor";
+import { UPKEEP_EXPIRY_CLOSER } from "../upkeep-weigh";
 
 /**
  * The review of finished work (AFK-289, re-keyed on the session by AFK-305
@@ -69,23 +71,23 @@ describe("which finished work is due for review", () => {
     const [a, b] = [await todo("a"), await todo("b")];
     // A session with an open todo is not finished, whatever else has closed.
     await store.setTodoState(BY_PLATFORM, a.id, "closed");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
 
     await store.setTodoState(BY_PLATFORM, b.id, "closed", "wont_do");
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
     // Reading twice does not consume it; stamping does.
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
     await reviewedAt(store, origin.id, [a.id, b.id], 0);
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
 
     // A todo filed after the verdict re-arms it once, when it closes.
     const late = await todo("late");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
     await store.setTodoState(BY_PLATFORM, late.id, "closed");
     await reviewedAt(store, origin.id, [a.id, b.id, late.id], -1);
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
     await reviewedAt(store, origin.id, [a.id, b.id, late.id], 0);
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
   });
 
   /* AFK-1319: the epic plays no part in when. One exploration whose todos
@@ -103,9 +105,9 @@ describe("which finished work is due for review", () => {
     await store.setTodoState(BY_PLATFORM, a.id, "closed");
     await store.setTodoState(BY_PLATFORM, b.id, "closed");
     // Each epic's part is closed, and still nothing is due.
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
     await store.setTodoState(BY_PLATFORM, c.id, "closed");
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
   });
 
   /* The floor (AFK-1314's Derived): a lone todo with no plan is not a plan
@@ -115,13 +117,13 @@ describe("which finished work is due for review", () => {
     const origin = await explorer();
     const one = await filedBy(origin.id)("one");
     await store.setTodoState(BY_PLATFORM, one.id, "closed");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
 
     // A draft is not a plan.
     await store.createDoc({ sessionId: origin.id }, "Thinking", "not yet");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
     await store.createDoc({ sessionId: origin.id, plan: true }, "The plan", "one todo");
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
   });
 
   it("offers two todos with no plan, whatever epics they sit in", async () => {
@@ -132,11 +134,11 @@ describe("which finished work is due for review", () => {
     const one = await todo("one");
     await store.setTodoEpic(BY_PLATFORM, one.ref, epic.ref);
     await store.setTodoState(BY_PLATFORM, one.id, "closed");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
 
     const two = await todo("two");
     await store.setTodoState(BY_PLATFORM, two.id, "closed");
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
   });
 
   /* AFK-305's line, kept: AFK-272 held four todos AFK-259 filed and two
@@ -151,11 +153,11 @@ describe("which finished work is due for review", () => {
     for (const t of [a1, a2, b1, b2]) await store.setTodoEpic(BY_PLATFORM, t.ref, epic.ref);
 
     for (const t of [a1, a2]) await store.setTodoState(BY_PLATFORM, t.id, "closed");
-    expect(due(await store.listWorkToReview())).toEqual([mine.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([mine.ref]);
     await reviewedAt(store, mine.id, [a1.id, a2.id], 0);
 
     for (const t of [b1, b2]) await store.setTodoState(BY_PLATFORM, t.id, "closed");
-    expect(due(await store.listWorkToReview())).toEqual([theirs.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([theirs.ref]);
   });
 
   /* A finder holds no plan, which is the line AFK-290 draws — and here it
@@ -169,7 +171,7 @@ describe("which finished work is due for review", () => {
     const found = await store.createTodo(home.id, "a defect", { creator: "agent", sessionId: doRow.id });
     const more = await store.createTodo(home.id, "another", { creator: "agent", sessionId: doRow.id });
     for (const t of [member, other, found, more]) await store.setTodoState(BY_PLATFORM, t.id, "closed");
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
   });
 
   /* An epic nobody filed into draws nothing — one exploration created four
@@ -179,7 +181,7 @@ describe("which finished work is due for review", () => {
     const origin = await explorer();
     await store.createEpic({ productId: home.id, title: "empty", creatorSessionId: origin.id });
     await store.createDoc({ sessionId: origin.id, plan: true }, "The plan", "nothing filed");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
   });
 
   it("stops offering a session whose todo was reopened, and offers it again on the next close", async () => {
@@ -190,11 +192,11 @@ describe("which finished work is due for review", () => {
     for (const t of [one, two]) await store.setTodoState(BY_PLATFORM, t.id, "closed");
     await reviewedAt(store, origin.id, [one.id, two.id], 0);
     await store.setTodoState(BY_PLATFORM, one.id, "open");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
     // The verdict came before the next close, as the sweep's always does.
     await store.setTodoState(BY_PLATFORM, one.id, "closed");
     await reviewedAt(store, origin.id, [one.id, two.id], -1);
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
   });
 
   /* The user chose on 2026-09-18 to wait rather than review without them:
@@ -207,12 +209,69 @@ describe("which finished work is due for review", () => {
     await store.setTodoSurfacesOn(BY_PLATFORM, later.id, "2099-01-01");
     await store.setTodoIced(BY_PLATFORM, iced.id, true);
     await store.setTodoState(BY_PLATFORM, done.id, "closed");
-    expect(await store.listWorkToReview()).toEqual([]);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
 
     await store.setTodoSurfacesOn(BY_PLATFORM, later.id, null);
     await store.setTodoIced(BY_PLATFORM, iced.id, false);
     for (const t of [later, iced]) await store.setTodoState(BY_PLATFORM, t.id, "closed");
-    expect(due(await store.listWorkToReview())).toEqual([origin.ref]);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
+  });
+
+  /* AFK-5729. A finding held below upkeep's filing floor, or let go by
+     upkeep's expiry, was closed by the platform without anyone working it,
+     so it says nothing about the session's aim and draws no review. */
+  const hold = async (store: Awaited<ReturnType<typeof board>>["store"], id: string, closer = FILING_FLOOR_CLOSER) =>
+    await store.setTodoState(BY_PLATFORM, id, "closed", "wont_do", closer);
+
+  it("never offers a session whose filings were all held below the floor", async () => {
+    const { store, explorer, filedBy } = await board();
+    const origin = await explorer();
+    const todo = filedBy(origin.id);
+    const [a, b] = [await todo("tier 6"), await todo("tier 7")];
+    await hold(store, a.id);
+    await hold(store, b.id, UPKEEP_EXPIRY_CLOSER);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
+    // A plan makes one worked todo enough, and still not a held one.
+    await store.createDoc({ sessionId: origin.id, plan: true }, "The plan", "only findings");
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
+  });
+
+  it("offers a session once its worked todos close, and not again for a held filing after", async () => {
+    const { store, explorer, filedBy } = await board();
+    const origin = await explorer();
+    const todo = filedBy(origin.id);
+    const [held, a, b] = [await todo("held"), await todo("a"), await todo("b")];
+    await hold(store, held.id);
+    await store.setTodoState(BY_PLATFORM, a.id, "closed");
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
+    await store.setTodoState(BY_PLATFORM, b.id, "closed", "wont_do");
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
+    await reviewedAt(store, origin.id, [a.id, b.id], 0);
+
+    // Filed closed after the review, as add_todo files a tier 6 finding.
+    const later = await todo("another finding");
+    await laterMs();
+    await hold(store, later.id);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
+  });
+
+  it("counts a reopened finding a Do has since closed, and a close that names nobody", async () => {
+    const { store, explorer, filedBy } = await board();
+    const origin = await explorer();
+    const todo = filedBy(origin.id);
+    const [finding, plain] = [await todo("finding"), await todo("closed by nobody named")];
+    await hold(store, finding.id);
+    await store.setTodoState(BY_PLATFORM, plain.id, "closed", "done", null);
+    // One worked close, and no plan: below the floor.
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
+
+    // Met again, it goes back into upkeep and holds the session back while open.
+    await store.reopenHeldFinding(BY_PLATFORM, finding.id, "**Seen again by AC-9:** reopened.", HELD_FINDING_CLOSERS);
+    expect(await store.listWorkToReview(HELD_FINDING_CLOSERS)).toEqual([]);
+    // A session's close_todo writes its own id as the closer.
+    const doRow = await store.createSession("todo", finding.id, "Do", "do");
+    await store.setTodoState(BY_PLATFORM, finding.id, "closed", "done", doRow.id);
+    expect(due(await store.listWorkToReview(HELD_FINDING_CLOSERS))).toEqual([origin.ref]);
   });
 });
 

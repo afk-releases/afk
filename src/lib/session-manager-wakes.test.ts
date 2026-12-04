@@ -47,6 +47,7 @@ import { createDoc } from "@/lib/store/bound/docs";
 import { getEpicClaim, offerFoundWorkNow } from "@/lib/store/bound/epic-claims";
 import { createEpic, setTodoEpic } from "@/lib/store/bound/epics";
 import { listWorkToReview } from "@/lib/store/bound/reviews";
+import { HELD_FINDING_CLOSERS } from "@/lib/filing-floor";
 import { sweepCeilingNotify } from "./ceiling-notify-sweep";
 import { reviewFinishedWork } from "./work-review-sweep";
 import { sweepEpicClaims } from "./epic-claim-sweep";
@@ -1961,7 +1962,7 @@ describe("a sweep's reach to a role on a wholly held pool (AFK-3510)", () => {
     const filer = await finishedGroup(product.id);
     for (let tick = 0; tick < 2; tick++) {
       await reviewTick(filer.id);
-      expect((await listWorkToReview()).map((g) => g.sessionId)).toContain(filer.id);
+      expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map((g) => g.sessionId)).toContain(filer.id);
     }
     expect(await opsSessions(product.id)).toHaveLength(1);
     expect(spawned).toHaveLength(0);
@@ -1971,7 +1972,7 @@ describe("a sweep's reach to a role on a wholly held pool (AFK-3510)", () => {
     await reviewTick(filer.id);
     expect(await until(() => spawned.length === 1)).toBe(true);
     expect(await opsSessions(product.id)).toHaveLength(2);
-    expect((await listWorkToReview()).map((g) => g.sessionId)).not.toContain(filer.id);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map((g) => g.sessionId)).not.toContain(filer.id);
   });
 
   it("revives nothing for a warm role's finished work, and keeps the group due", async () => {

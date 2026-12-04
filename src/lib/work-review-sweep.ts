@@ -1,4 +1,5 @@
 import { listWorkToReview, markWorkReviewed, restoreWorkReviewed } from "./store/bound/reviews";
+import { HELD_FINDING_CLOSERS } from "./filing-floor";
 import type { WorkGroup } from "./store/reviews";
 import { filerReach } from "./filer-reach";
 import type { ClockSpec } from "./clock";
@@ -121,7 +122,7 @@ let reviewing = false;
 
 async function reviewOnce(world: ReviewWorld): Promise<WorkGroup[]> {
   const reviewed: WorkGroup[] = [];
-  for (const group of await listWorkToReview()) {
+  for (const group of await listWorkToReview(HELD_FINDING_CLOSERS)) {
     const prior = await markWorkReviewed(group.sessionId);
     reviewed.push(group);
     // A filer that was woken but never came up is a review not given: the

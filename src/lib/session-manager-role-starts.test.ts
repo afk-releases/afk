@@ -28,6 +28,7 @@ import { createDoc } from "./store/bound/docs";
 import { holdQuestion } from "./store/bound/deferred-questions";
 import { createProduct, getProduct, getTodo, setProductRole, setTodoWait } from "./store/bound/products";
 import { listWorkToReview } from "./store/bound/reviews";
+import { HELD_FINDING_CLOSERS } from "./filing-floor";
 import { createSession, getSession, listSessionsFor } from "./store/bound/sessions";
 import { createTodo, setTodoState } from "./store/bound/todo-writes";
 import { PERSONAL_CLIENT_ID } from "./store/clients";
@@ -156,12 +157,12 @@ describe("a role whose start throws", () => {
     // The first tick starts a fresh session of the role, which fails: the group comes back.
     await tick();
     expect(await until(() => failures(product.id) === 1 && notStarted.length === 1)).toBe(true);
-    expect((await listWorkToReview()).map((g) => g.sessionId)).toContain(filer.id);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map((g) => g.sessionId)).toContain(filer.id);
     // The next ticks start nothing while the backoff runs, and keep the group due.
     for (let i = 0; i < 2; i++) await tick();
     expect(spawned).toHaveLength(1);
     expect(notStarted.slice(1)).toEqual([expect.stringMatching(/^the ops manager failed its last start/), expect.stringMatching(/^the ops manager failed its last start/)]);
-    expect((await listWorkToReview()).map((g) => g.sessionId)).toContain(filer.id);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map((g) => g.sessionId)).toContain(filer.id);
   });
 
   it("lets a Do's routed questions start the role while the backoff runs, and counts that start", async () => {

@@ -73,7 +73,18 @@ export function makeReviews(
    *
    * Outcome-blind, as ADR 0036 decided: a todo closed `wont_do` is often the
    * finding that the plan was wrong, which is the signal the review exists to
-   * catch. A scheduled or an iced todo is `open` and holds the session back,
+   * catch. **Bar one close the platform made unworked** (AFK-5729): a todo
+   * whose `closed_by` is one of `closers` — held below upkeep's filing floor,
+   * at filing or on the Delivery lead's score, or let go by upkeep's expiry
+   * (`HELD_FINDING_CLOSERS`, which the sweep passes in, since `filing-floor.ts`
+   * sits above the store) — was never worked, so it says nothing about the
+   * aim. It counts toward neither the floor nor the newest close, so a
+   * session whose filings are all held is never due. A reopen clears
+   * `closed_by`, so the todo's current close is its latest, and a reopened
+   * finding a Do has since closed counts again. A `closed_by` that is null,
+   * as most closes leave it, is a worked close.
+   *
+   * A scheduled or an iced todo is `open` and holds the session back,
    * which the user chose on 2026-09-18 over reviewing without it: work that
    * is still coming has not finished.
    *
@@ -85,31 +96,37 @@ export function makeReviews(
    * Oldest-completing first, so a tick that finds several wakes them in the
    * order they finished.
    */
-  async function listWorkToReview(): Promise<WorkGroup[]> {
+  async function listWorkToReview(closers: readonly string[]): Promise<WorkGroup[]> {
     return (
       await db
       .prepare(
-        `WITH g AS (
-           SELECT t.creator_session_id AS session_id,
-                  COUNT(*) AS n, COUNT(*) FILTER (WHERE t.state = 'open') AS open_n,
-                  MAX(t.closed_at) AS last_close
+        `WITH f AS (
+           SELECT t.creator_session_id, t.state, t.closed_at,
+                  COALESCE(t.state = 'closed' AND t.closed_by IN (SELECT json_array_elements_text(?::json)), false) AS held
              FROM todos t
-             JOIN sessions s ON s.id = t.creator_session_id
+         ),
+         g AS (
+           SELECT f.creator_session_id AS session_id,
+                  COUNT(*) FILTER (WHERE NOT f.held) AS n, COUNT(*) FILTER (WHERE f.state = 'open') AS open_n,
+                  MAX(f.closed_at) FILTER (WHERE NOT f.held) AS last_close
+             FROM f
+             JOIN sessions s ON s.id = f.creator_session_id
             WHERE s.altitude IN ('product','client')
-            GROUP BY t.creator_session_id
+            GROUP BY f.creator_session_id
          )
          SELECT g.session_id, s.ref AS session_ref, s.title AS session_title
            FROM g
            JOIN sessions s ON s.id = g.session_id
            LEFT JOIN work_reviews r ON r.session_id = g.session_id
           WHERE g.open_n = 0
+            AND g.last_close IS NOT NULL
             AND (g.n >= 2
                  OR EXISTS (SELECT 1 FROM documents d WHERE d.session_id = g.session_id AND d.plan = 1)
                  OR EXISTS (SELECT 1 FROM designs d WHERE d.session_id = g.session_id AND d.plan = 1))
             AND (r.reviewed_at IS NULL OR r.reviewed_at < g.last_close)
-          ORDER BY g.last_close NULLS FIRST, s.created_at`,
+          ORDER BY g.last_close, s.created_at`,
       )
-      .all()
+      .all(JSON.stringify(closers))
     ).map((r) => {
         const row = r as { session_id: string; session_ref: string | null; session_title: string };
         return { sessionId: row.session_id, sessionRef: row.session_ref, sessionTitle: row.session_title };

@@ -5,6 +5,7 @@ import { createDoc } from "@/lib/store/bound/docs";
 import { createEpic, setTodoEpic } from "@/lib/store/bound/epics";
 import { createProduct } from "@/lib/store/bound/products";
 import { listWorkToReview } from "@/lib/store/bound/reviews";
+import { HELD_FINDING_CLOSERS } from "@/lib/filing-floor";
 import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo, setTodoState } from "@/lib/store/bound/todo-writes";
 import { reviewFinishedWork, type ReviewWorld } from "./work-review-sweep";
@@ -72,9 +73,9 @@ describe("the work review sweep", () => {
     await laterMs();
     expect(await swept(w)).toContain(group);
     // Due again on the next tick, since nobody reviewed it.
-    expect((await listWorkToReview()).map(name)).toContain(group);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map(name)).toContain(group);
     expect(await swept(world().w)).toContain(group);
-    expect((await listWorkToReview()).map(name)).not.toContain(group);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map(name)).not.toContain(group);
   });
 
   it("wakes a filer once when two ticks overlap (AFK-654)", async () => {
@@ -239,8 +240,8 @@ describe("the work review sweep", () => {
     const { w } = world();
     await setTodoState(BY_PLATFORM, members[0].id, "closed");
     await laterMs();
-    expect((await listWorkToReview()).map(name)).toContain(group);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map(name)).toContain(group);
     await swept(w);
-    expect((await listWorkToReview()).map(name)).not.toContain(group);
+    expect((await listWorkToReview(HELD_FINDING_CLOSERS)).map(name)).not.toContain(group);
   });
 });

@@ -56,6 +56,57 @@ describe.skipIf(!helm)("the hub chart through a node move (AFK-5764)", () => {
     expect(find(render("examples/azure/hub/values.yaml", "down=true"), "DaemonSet", "afk-hub-prepull")).toBeUndefined();
   });
 
+  it("has two servers on one disk follow afk-home's anchor, which needs no pod of theirs to place it (AFK-13018)", () => {
+    const docs = render("examples/azure/hub/values.yaml", "server.replicas=2", "server.sharedHome.mode=node");
+    const server = find(docs, "Deployment", "afk-hub").spec.template.spec;
+    expect(server.affinity).toEqual({
+      podAffinity: { requiredDuringSchedulingIgnoredDuringExecution: [{ topologyKey: "kubernetes.io/hostname", labelSelector: { matchLabels: { app: "afk-hub-home" } } }] },
+    });
+    const anchor = find(docs, "Deployment", "afk-hub-home");
+    expect(anchor.spec.replicas).toBe(1);
+    expect(anchor.spec.template.metadata.labels.app).toBe("afk-hub-home");
+    const held = anchor.spec.template.spec;
+    // Nothing it requires, so its replacement on a drain goes to a schedulable node at once;
+    // placed alone, it prefers the servers' node.
+    expect(held.affinity).toEqual({
+      podAffinity: {
+        preferredDuringSchedulingIgnoredDuringExecution: [
+          { weight: 100, podAffinityTerm: { topologyKey: "kubernetes.io/hostname", labelSelector: { matchLabels: { app: "afk-hub" } } } },
+        ],
+      },
+    });
+    // It mounts nothing, so scaling afk-hub to 0 still frees the disk, and runs the image the prepull holds.
+    expect(held.volumes).toBeUndefined();
+    expect(held.containers).toHaveLength(1);
+    expect(held.containers[0].volumeMounts).toBeUndefined();
+    expect(held.containers[0].image).toBe(server.containers[0].image);
+    expect(held.containers[0].command).toEqual(["sleep", "infinity"]);
+    expect(held.automountServiceAccountToken).toBe(false);
+    expect(held.containers[0].securityContext).toMatchObject({ allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
+    expect(held.priorityClassName).toBe("afk-platform");
+  });
+
+  it("makes no anchor for one server, for servers on a shared home, or a hub that is down", () => {
+    expect(find(render("examples/azure/hub/values.yaml", "server.replicas=1"), "Deployment", "afk-hub-home")).toBeUndefined();
+    const nfs = render("examples/azure/hub/values.yaml", "server.replicas=2", "server.sharedHome.mode=nfs");
+    expect(find(nfs, "Deployment", "afk-hub-home")).toBeUndefined();
+    expect(find(nfs, "Deployment", "afk-hub").spec.template.spec.affinity.podAffinity).toBeUndefined();
+    expect(find(render("examples/azure/hub/values.yaml", "server.replicas=2", "down=true"), "Deployment", "afk-hub-home")).toBeUndefined();
+  });
+
+  it("runs Zot beside the servers unless an installation places it on another pool (AFK-13018)", () => {
+    const beside = find(render("examples/azure/hub/values.yaml"), "Deployment", "zot").spec.template.spec;
+    expect(beside.nodeSelector).toBeUndefined();
+    expect(beside.tolerations).toBeUndefined();
+    const placed = find(
+      render("examples/azure/hub/values.yaml", "zot.nodeSelector.pool=store", "zot.tolerations[0].key=pool", "zot.tolerations[0].operator=Exists", "zot.tolerations[0].effect=NoSchedule"),
+      "Deployment",
+      "zot",
+    ).spec.template.spec;
+    expect(placed.nodeSelector).toEqual({ pool: "store" });
+    expect(placed.tolerations).toEqual([{ key: "pool", operator: "Exists", effect: "NoSchedule" }]);
+  });
+
   it("runs two door proxies with a budget that keeps one up through a drain", () => {
     // Both land in the one EnvoyProxy, beside its pod's class.
     expect(door(render("examples/azure/hub/values.yaml"))).toEqual({

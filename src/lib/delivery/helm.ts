@@ -668,15 +668,19 @@ export function helmJob(o: { name: string; job: HelmJob; like: Like; command: st
       automountServiceAccountToken: true,
       ...(o.like.nodeSelector ? { nodeSelector: o.like.nodeSelector } : {}),
       ...(o.like.tolerations ? { tolerations: o.like.tolerations } : {}),
-      // Beside the hub's Zot (AFK-8329), in the namespace `like` names: its
-      // image is pulled from Zot, and a hub whose chart predates Zot's gate
-      // (AFK-8361) lets only Zot's own node through. Kept since, as the way
-      // back should the gate's node rule misread. While no Zot pod runs (its
-      // Recreate roll, a drain), the Job waits Pending inside its deadline.
+      // Beside the hub's Zot where it can be (AFK-8329), in the namespace
+      // `like` names: its image is pulled from Zot, and a hub whose chart
+      // predates Zot's gate (AFK-8361) lets only Zot's own node through.
+      // Preferred, not required (AFK-13018): a hub may run Zot on a pool
+      // whose taint `like`'s placement doesn't tolerate, such as afk-pg's,
+      // and the gate's node rule lets the Job's node pull from there.
       affinity: {
         podAffinity: {
-          requiredDuringSchedulingIgnoredDuringExecution: [
-            { labelSelector: { matchLabels: { app: "zot" } }, namespaces: [o.job.like.split("/")[0]], topologyKey: "kubernetes.io/hostname" },
+          preferredDuringSchedulingIgnoredDuringExecution: [
+            {
+              weight: 100,
+              podAffinityTerm: { labelSelector: { matchLabels: { app: "zot" } }, namespaces: [o.job.like.split("/")[0]], topologyKey: "kubernetes.io/hostname" },
+            },
           ],
         },
       },

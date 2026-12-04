@@ -650,6 +650,13 @@ zot:
   # stays before Zot's GC takes it. The cell chart's versions are all kept.
   keepReleases: 5
   untaggedDelay: 3h
+  # Where Zot runs (AFK-13018): beside the servers unless an installation
+  # names another pool, such as afk-pg's, whose rolls never move the
+  # servers. On the servers' pool, a roll moves Zot with them, and their new
+  # node waits for it before it can pull an image the prepull doesn't hold.
+  # Its disk must attach in that pool's zone.
+  nodeSelector: {}
+  tolerations: []
   # Its containers' memory (templates/zot.yaml, AFK-8994): Zot itself, the
   # gate in front of it and the disk reader. Killed, a node pulling the
   # hub's images waits until it restarts. Read with `kubectl top` on 24 Nov

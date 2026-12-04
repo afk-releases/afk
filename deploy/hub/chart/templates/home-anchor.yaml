@@ -1,0 +1,66 @@
+{{- $shared := gt (int .Values.server.replicas) 1 }}
+{{- if and (not .Values.down) $shared (eq .Values.server.sharedHome.mode "node") }}
+# Where afk-home's node is, for the two servers to follow (AFK-13018). In
+# mode `node` both servers must share the node that holds the ReadWriteOnce
+# disk. Following each other, a drain left them nowhere to go: it evicts both
+# at once (no budget keeps one), their replacements may join only a node where
+# a pod of theirs runs, which is only the cordoned one while the old pods
+# terminate, and once those are deleted nothing tells the scheduler to try
+# again (a deleted pod requeues only pods it held off by anti-affinity), so
+# the servers waited for its five-minute retry. This pod has no required
+# affinity, so its replacement goes to a schedulable node at once, and its
+# arrival is what lets the servers follow.
+#
+# It mounts nothing: install.sh, import.sh and growing afk-home scale afk-hub
+# to 0 to free the disk, which a mount here would hold. Placed alone (its pod
+# deleted, or the release that adds it), it prefers the servers' node, which
+# is the disk's. It runs the server's own image, which the prepull already
+# holds on every node it may land on, a sleep and nothing else.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: afk-hub-home
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: afk-hub-home
+  template:
+    metadata:
+      labels:
+        app: afk-hub-home
+        {{- include "afk-hub.labels" . | nindent 8 }}
+    spec:
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app: afk-hub
+      priorityClassName: afk-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 0
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: hold
+          image: {{ include "afk-hub.image" (list . .Values.image) }}
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          securityContext:
+            {{- include "afk-hub.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          resources:
+            requests: { cpu: 1m, memory: 8Mi }
+            limits: { memory: 16Mi }
+{{- end }}

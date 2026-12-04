@@ -22,8 +22,10 @@
     "zot.memory.disk.limit": "Zot's disk reader's memory limit (AFK-8994): a size",
     "zot.memory.gate.limit": "the gate in front of Zot's memory limit (AFK-8994): a size",
     "zot.memory.zot.limit": "Zot's own container's memory limit (AFK-8994): a size",
+    "zot.nodeSelector": "which nodes Zot runs on (AFK-13018): placement, not what the pod holds or reaches",
     "zot.storage": "Zot's volume size: a size",
     "zot.storageClass": "Zot's volume's storage class: which disk, not what the pod holds or reaches",
+    "zot.tolerations": "which taints Zot runs beside (AFK-13018): placement, not what the pod holds or reaches",
     "zot.untaggedDelay": "how long an untagged manifest stays before Zot's GC takes it: a duration"
   }
 }

@@ -132,6 +132,13 @@ spec:
     spec:
       priorityClassName: afk-platform
       automountServiceAccountToken: false
+      {{- /* Off the servers' pool where an installation names another (AFK-13018), so a roll of that pool never moves the registry its new nodes pull the server from. */}}
+      {{- with .Values.zot.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.zot.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

@@ -150,15 +150,17 @@ spec:
         {{- include "afk-hub.labels" . | nindent 8 }}
     spec:
       {{- if $onNode }}
-      # Beside the other on the disk's node: a ReadWriteOnce disk mounts on
-      # one node, which every pod of this Deployment then shares.
+      # On the disk's node: a ReadWriteOnce disk mounts on one node, which
+      # every pod of this Deployment then shares. They follow afk-hub-home
+      # there rather than each other, so a drain that evicts both finds them
+      # a node at once (templates/home-anchor.yaml, AFK-13018).
       affinity:
         podAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - topologyKey: kubernetes.io/hostname
               labelSelector:
                 matchLabels:
-                  app: afk-hub
+                  app: afk-hub-home
       {{- else if $nfs }}
       # On different nodes where there are two, so losing a node loses one.
       affinity:

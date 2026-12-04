@@ -175,12 +175,17 @@ describe("a helm target applied by a Job (AFK-1932)", () => {
     expect(pod.containers[0].image).toBe("zot/afk/hub@sha256:abc");
     // Sized from the helm Jobs' own peaks, not a Terraform executor's (AFK-9922).
     expect((pod.containers[0] as unknown as { resources: unknown }).resources).toEqual(HELM_JOB_RESOURCES);
-    // On Zot's own node (AFK-8329, kept beside AFK-8361's gate), in the namespace `like` names.
+    // Beside Zot where it can be (AFK-8329, kept beside AFK-8361's gate), in the namespace `like` names,
+    // and never held off a node by it, since Zot may run on a pool `like`'s placement doesn't reach (AFK-13018).
     expect(pod.affinity).toEqual({
-      podAffinity: { requiredDuringSchedulingIgnoredDuringExecution: [{ labelSelector: { matchLabels: { app: "zot" } }, namespaces: ["afk"], topologyKey: "kubernetes.io/hostname" }] },
+      podAffinity: {
+        preferredDuringSchedulingIgnoredDuringExecution: [
+          { weight: 100, podAffinityTerm: { labelSelector: { matchLabels: { app: "zot" } }, namespaces: ["afk"], topologyKey: "kubernetes.io/hostname" } },
+        ],
+      },
     });
-    const elsewhere = helmJob({ name: "j", job: { ...JOB, like: "hub-ns/afk-hub/afk" }, like: { image: "x" }, command: "true", target: "hub", version: "f".repeat(40), deliveryId: "d" }) as { spec: { template: { spec: { affinity: { podAffinity: { requiredDuringSchedulingIgnoredDuringExecution: { namespaces: string[] }[] } } } } } };
-    expect(elsewhere.spec.template.spec.affinity.podAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].namespaces).toEqual(["hub-ns"]);
+    const elsewhere = helmJob({ name: "j", job: { ...JOB, like: "hub-ns/afk-hub/afk" }, like: { image: "x" }, command: "true", target: "hub", version: "f".repeat(40), deliveryId: "d" }) as { spec: { template: { spec: { affinity: { podAffinity: { preferredDuringSchedulingIgnoredDuringExecution: { podAffinityTerm: { namespaces: string[] } }[] } } } } } };
+    expect(elsewhere.spec.template.spec.affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.namespaces).toEqual(["hub-ns"]);
     expect(pod.containers[0].securityContext).toEqual({ allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
     expect(Object.fromEntries(pod.containers[0].env.map((e) => [e.name, e.value]))).toMatchObject({ AFK_DELIVERY_MODE: "apply", AFK_DELIVERY_ID: `hub@${"f".repeat(12)}` });
   });

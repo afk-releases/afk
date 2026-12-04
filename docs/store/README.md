@@ -500,10 +500,6 @@ installation, are left out.
 - [Kiro sessions over ACP: kiro-cli in the runner](architecture/sessions/lifecycle/the-runner/kiro-sessions-over-acp-kiro-cli-in-the-runner.md)
 - [The runner: spawn, tools, adoption after a restart and the protocol](architecture/sessions/lifecycle/the-runner/the-runner-spawn-tools-adoption-after-a-restart-and-the-protocol.md)
 
-## kiro-ide
-
-- [Kiro IDE skills: install and use](kiro-ide/kiro-ide-skills-install-and-use.md)
-
 ## records
 
 - [The prose guard's word ceilings: each raise and its reason](records/the-prose-guards-word-ceilings-each-raise-and-its-reason.md)

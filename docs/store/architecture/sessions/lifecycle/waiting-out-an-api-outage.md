@@ -54,6 +54,22 @@ or a clock:
   true in four hours, so retrying only hides the stall for the afternoon.
   `rate_limit` is not retried either: on a subscription it is the
   account's usage window, which clears at a reset, not within a minute.
+- **A request the provider refused is never retried, whatever its kind.**
+  From the `hub` delivery that carries AFK-12823's change, `turnFault` reads
+  the turn's HTTP status once (`failureStatus`: the result's
+  `api_error_status`, else the number on the `API Error: NNN` line) and
+  carries it on the fault, where `beginApiRetry`'s `retry_scheduled` reads
+  it. A status from 400 to 499 other than 408 (a timeout) and 429 (a paid
+  account's throttling) is not retried (`refusedStatus`), since the retry
+  sends the same conversation to the same refusal: Bedrock's `400 invalid
+  base64 image data` reaches the CLI labelled `unknown`, the kind a dropped
+  connection gets. After the gateway's own answer, a refused credential, a
+  money refusal and a usage window, each read as before, such a turn says
+  "⟨provider⟩ refused this conversation with a ⟨status⟩: ⟨its words⟩. Sending
+  it again meets the same refusal unless what it refused has changed, so afk
+  has not retried it." as an `error` row, on an account or none ("The model
+  provider"), and the session goes `idle` with the buzz at once. The scripted
+  CLI's `apiError` step makes such a turn on a copy.
 - **A subscription's usage window waits for its reset** (AFK-1230,
   `usage-limit.ts`). The turn that ends on `rate_limit` reads the reset off
   the account's own readings: the latest `rate_limit_event`'s full windows,

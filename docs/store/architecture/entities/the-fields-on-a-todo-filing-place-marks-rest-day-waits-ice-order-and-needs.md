@@ -83,7 +83,9 @@ nothing revived, which `reviveRest` returns as `NOTHING_OWED` and the sweep
 reads as no revive, giving back the room it promised. One on its way out is told nothing, and
 the sweep revives it once it has ended. Every delivery takes the wait off
 the todo with `claimTodoWait`, which reads and clears it in one statement, so
-of two deliveries of one wait only one is handed it.
+of two deliveries of one wait only one is handed it (from the `hub` delivery
+that carries AFK-12863's change, `keepsOwnEnd` leaves an own landing or
+Verify wait standing: [A parked Do names what wakes it](../sessions/lifecycle/a-parked-do-names-what-wakes-it.md)).
 
 `rest_for` says what the clock rest waits on (AFK-575, migration 84):
 `proving` — the work proving itself, such as a run count or an assembly to
@@ -433,8 +435,9 @@ product is off (AFK-10210, from the `hub` delivery that carried it to Dev Squad'
 (`personAnswerRefusal`), and reads the order with `read_plan`. Place's glyph
 on an epic's yield rows still puts the todo's row at the end
 of the order with the rows of the needs the request names just ahead, and is
-refused when those differ from the closure the server computes, or when that
-closure holds a need that is iced, scheduled, parked or closed won't do. From the
+refused when those differ from the closure the server computes; from the `hub`
+delivery that carries AFK-12885's change, a need that takes a decision is left
+and named `waiting` (ADR 0084). From the
 `hub` delivery that carried AFK-10663's change at 22:24 UTC on 26 Nov 2026, parked means its Do is parked
 where Activity would put its card in Needs you (`parkedColumn` in
 `standing.ts`), so a Do waiting on its own Verify or landing, a clock, or an

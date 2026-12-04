@@ -60,7 +60,7 @@ What is below is what no leased iPhone simulator has settled: a stand-in such as
      - Pinch two fingers together on the trackpad until the percentage stops falling. Look for the board filling its frame again and *Fit* greyed out.
      - Put the pointer on the page's notes, away from every board, and spread two fingers apart. Look for the whole page zooming, as Safari zooms any page.
    - **Surface**: AFK-11928
-   - **Commit**: filled in when AFK-11928 lands.
+   - **Commit**: e33bc2a (AFK-11928 landed it as e33bc2a).
    - **Needs a real device**: Safari's trackpad pinch on a Mac reaches a page only as WebKit's gesture events, and no leased device runs Safari on a Mac with a trackpad; Playwright's WebKit sends no trackpad gesture, so only a person with a Mac in hand can make one.
 
 ## Taken off this list

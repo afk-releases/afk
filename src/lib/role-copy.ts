@@ -77,7 +77,7 @@ const UX_STAGING_WALK = " " + stagingWalkRule("you and your UX pass");
  * apart from the transcriptions around it.
  */
 export const AMENDMENT_SET_RULE =
-  "When you file an amendment, name in `decision` the plan or the person's answer it writes down, leaving it out only where it is itself a new decision, which the Inbox marks so; and name in `with` each trust todo it holds only together with, never \"accept both or neither\" in prose. The Inbox shows a set as one item, and one Accept writes all or none.";
+  "When you file an amendment, name in `decision` the plan or the person's answer it writes down, leaving it out only where it is itself a new decision, which the Inbox marks so; and name in `with` each trust todo it holds only together with. The Inbox shows a set as one item, and one Accept writes all or none, so the body says nothing of how to answer them.";
 
 export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
   product_manager: {

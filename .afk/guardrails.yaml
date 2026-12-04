@@ -401,6 +401,9 @@ paths:
   - src/lib/delivery/published-gate.ts
   # What a publication names it published by: its mirror's ref and trailer, which the gate reads.
   - src/lib/delivery/published-from.ts
+  # Whether a publish target's chain step names verified and range, without
+  # which deliver refuses it, and a step's gates as they are judged (AFK-12702).
+  - src/lib/delivery/publish-gated.ts
   # What a chain step's gates read of the store, and Releases' batch of it,
   # each answer the store's own for the same call (AFK-10890).
   - src/lib/delivery/chain-reads.ts

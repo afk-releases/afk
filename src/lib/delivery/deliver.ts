@@ -192,6 +192,7 @@ export async function evaluateDelivery(
     target,
     policy: () => readOpsPolicy(product.id, world),
     reviewedMain: async () => reviewedMainRefusal(product, await target(), await version()),
+    chains: () => listDeliveryChains(product.id),
     holds: () => holds(product, targetName),
   });
   if (verdict.verdict === "refuse") throw verdict.killSwitch ? new KillSwitchRefused(verdict.why) : new Error(verdict.why);
@@ -973,6 +974,7 @@ async function confirmMarked(
     target,
     policy,
     reviewedMain: async () => reviewedMainRefusal(product, await target(), d.version),
+    chains: () => listDeliveryChains(product.id),
   });
   if (confirmed.verdict === "refuse") return refuse(confirmed.why);
   // Only lines a wait lifts unmet, such as a range review reading (AFK-6580): held, where the turn would refuse it and spend its card's Accept.

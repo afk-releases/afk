@@ -1,11 +1,12 @@
 import type { ChangeItem, Delivery, EvidenceItem, ToolCall } from "../domain/declared-tools";
-import type { ChangePattern } from "../domain/delivery-chains";
+import type { ChangePattern, DeliveryChain } from "../domain/delivery-chains";
 import type { Product, ProductRepo } from "../domain/products";
 import type { DeliveryTarget } from "../domain/releases";
 import { bareRepoPath } from "../git-remote";
 import { changeText } from "./change-set";
 import { crossedFloors, rollbackRead, unmetEvidence, type ChainJudgement, type NewestDelivered } from "./chain";
 import { targetRepo } from "./target-repo";
+import { publishUngated } from "./publish-gated";
 import { run, tool } from "./exec";
 import { readReviewedMain } from "./reviewed-main";
 import { pinAt, targetSource } from "./source";
@@ -1015,6 +1016,8 @@ export type DeliveryFacts =
       policy: () => Promise<OpsPolicyReading>;
       /** `reviewedMainRefusal` at the version asked for. */
       reviewedMain: () => Promise<string | null>;
+      /** The product's delivery chains, read only for a `publish` target (`publishUngated`). */
+      chains: () => Promise<DeliveryChain[]>;
       /** Every hold standing on the target (`target-holds.ts`). */
       holds: () => Promise<Hold[]>;
     }
@@ -1028,6 +1031,7 @@ export type DeliveryFacts =
       target: () => Promise<DeliveryTarget>;
       policy: () => Promise<OpsPolicyReading>;
       reviewedMain: () => Promise<string | null>;
+      chains: () => Promise<DeliveryChain[]>;
     }
   | {
       phase: "turn";
@@ -1190,6 +1194,9 @@ async function judge(facts: DeliveryFacts): Promise<DeliveryVerdict> {
       const target = await facts.target();
       const rule = deliveryGate(facts.product, target.name, facts.who.job, await facts.policy(), !!facts.who.person);
       if (typeof rule === "string") return refuse(rule);
+      // A publish target publishes only what a chain step's verified and range hold (AFK-12702).
+      const ungated = target.spec.kind === "publish" ? publishUngated(target, await facts.chains()) : null;
+      if (ungated) return refuse(ungated);
       // A repo releasing into a protected main delivers only what reached it (AFK-1060).
       const unreviewed = await facts.reviewedMain();
       if (unreviewed) return refuse(unreviewed);
@@ -1215,6 +1222,9 @@ async function judge(facts: DeliveryFacts): Promise<DeliveryVerdict> {
       const missing = await migrationRefusal(facts.target, facts.items, facts.schedule, facts.toolCalls, facts.at);
       if (missing) return refuse(missing);
       const { chain, evidence, proof } = await facts.step();
+      // Read again at the act (AFK-12702): a chain removed or a step edited since the confirming call publishes nothing.
+      const ungated = publishUngated(facts.target, chain ? [chain.chain] : []);
+      if (ungated) return refuse(ungated);
       // A release too old for the store (AFK-2607): afk's own rollback never goes past it.
       if (afk) {
         const why = afkRollbackRefusal(facts.target.name, facts.version, back ?? null, evidence);

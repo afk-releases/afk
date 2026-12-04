@@ -25,12 +25,13 @@ vi.mock("./shell-env", () => ({
   shellEnv: async () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }),
 }));
 
-const db = { ...(await import("./store/bound/deliveries")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/range-reviews")), ...(await import("./store/bound/sessions")) };
+const db = { ...(await import("./store/bound/deliveries")), ...(await import("./store/bound/landings")), ...(await import("./store/bound/products")), ...(await import("./store/bound/range-reviews")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/chains")) };
 const { bareRepoPath, prepareBare } = await import("./git-remote");
 const { askReleaseReview, keptCommitRangeEvidence, releaseEvidence, INSTALL_NOW_TARGET } = await import("./release-evidence");
 const { forgetKept, keptReadsOf } = await import("./releases-kept");
 const { askDailyReleaseReview, wakePublications } = await import("./release-review-sweep");
 const { recordRangeReview, setRangeReviewStarter } = await import("./range-review");
+const { log } = await import("./log");
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
@@ -262,11 +263,18 @@ describe("a move's range, kept (AFK-2331)", () => {
 });
 
 describe("the Security lead's publication", () => {
-  it("wakes it once a day on a product with a publish target, and not where the role is off", async () => {
+  /** A product publishing app to a stub mirror through target `public`, with no chain yet. */
+  async function publishing() {
     const p = await db.createProduct(`pub ${Math.random().toString(36).slice(2)}`);
     await db.createProductRepo(p.id, "app");
     const spec: PublishTargetSpec = { kind: "publish", repo: "app", to: "stub://acme/app", branch: "main" };
     await db.putDeliveryTarget(p.id, "public", spec);
+    return p;
+  }
+
+  it("wakes it once a day on a product with a publish target its chain gates, and not where the role is off", async () => {
+    const p = await publishing();
+    await db.putDeliveryChain(p.id, "public", { artefact: "app's source", steps: [{ target: "public", gates: [{ gate: "verified" }, { gate: "range" }] }] }, "app", "0".repeat(40));
     const woken: string[] = [];
     const wake = async (productId: string) => {
       if (productId === p.id) woken.push(productId);
@@ -281,5 +289,33 @@ describe("the Security lead's publication", () => {
     expect(woken).toEqual([p.id]);
     await wakePublications(new Date(now + 25 * 3_600_000), wake);
     expect(woken).toEqual([p.id, p.id]);
+  });
+
+  it("wakes nothing for a publish target no chain gates with verified and range, and names the chain it needs (AFK-12702)", async () => {
+    const p = await publishing();
+    await db.setProductRole(p.id, "security_lead", true);
+    const woken: string[] = [];
+    const wake = async (productId: string) => {
+      if (productId === p.id) woken.push(productId);
+      return { ok: true as const, sessionId: "s" };
+    };
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => {});
+    try {
+      const now = Date.now();
+      await wakePublications(new Date(now), wake);
+      expect(woken).toEqual([]);
+      expect(warn.mock.calls.filter(([, line]) => String(line).startsWith(`${p.slug}:`)).map(([, line]) => line)).toEqual([
+        `${p.slug}: the Security lead isn't woken for its publication today, since deliver refuses every publish target: public publishes app to stub://acme/app, and no delivery chain has it as a step, so no verified or range gate holds what it publishes: set_chain a chain whose step public names verified and range first`,
+      ]);
+      // A step naming neither gates nothing either; once it names verified and range, the next day's wake goes.
+      await db.putDeliveryChain(p.id, "public", { artefact: "app's source", steps: [{ target: "public", gates: [{ gate: "window" }] }] }, "app", "0".repeat(40));
+      await wakePublications(new Date(now + 25 * 3_600_000), wake);
+      expect(woken).toEqual([]);
+      await db.putDeliveryChain(p.id, "public", { artefact: "app's source", steps: [{ target: "public", gates: [{ gate: "verified" }, { gate: "range" }] }] }, "app", "0".repeat(40));
+      await wakePublications(new Date(now + 50 * 3_600_000), wake);
+      expect(woken).toEqual([p.id]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

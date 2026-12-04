@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChangeItem, Delivery, EvidenceItem, ToolCall } from "../domain/declared-tools";
+import type { ChainGate, DeliveryChain } from "../domain/delivery-chains";
 import type { DeliveryTarget } from "../domain/releases";
 import { changeText } from "./change-set";
 import { parseOpsSchedule } from "../ops-schedule";
@@ -34,6 +35,9 @@ function rule(block: string): DeliveryRule {
 
 const target = (spec: Partial<DeliveryTarget["spec"]> = {}): DeliveryTarget =>
   ({ name: "prd", spec: { kind: "terraform", repo: "infra", ...spec } }) as unknown as DeliveryTarget;
+
+const PUBLISH = target({ kind: "publish", repo: "app", to: "acme/app", branch: "main" } as never);
+const publishChain = (gates: ChainGate[]): DeliveryChain => ({ name: "public", spec: { artefact: "app", steps: [{ target: "prd", gates }] } }) as unknown as DeliveryChain;
 
 const item = (what: string, destructive = false, adapter = "terraform"): ChangeItem => ({ adapter, what, where: "acme/prd", from: "exists", to: destructive ? "delete" : "update", ...(destructive ? { destructive: true } : {}) }) as ChangeItem;
 
@@ -70,14 +74,15 @@ function reads() {
 
 describe("the evaluate and confirm phases", () => {
   type Before = Extract<DeliveryFacts, { phase: "evaluate" | "confirm" }>;
-  const facts = (r: ReturnType<typeof reads>, o: { phase?: "evaluate" | "confirm"; who?: Before["who"]; carriedMatches?: boolean; killSwitch?: string | null; policy?: OpsPolicyReading; reviewedMain?: string | null; holds?: Hold[] } = {}): Before => {
+  const facts = (r: ReturnType<typeof reads>, o: { phase?: "evaluate" | "confirm"; who?: Before["who"]; carriedMatches?: boolean; killSwitch?: string | null; target?: DeliveryTarget; policy?: OpsPolicyReading; reviewedMain?: string | null; chains?: DeliveryChain[]; holds?: Hold[] } = {}): Before => {
     const base = {
       product,
       who: o.who ?? DO,
       killSwitch: r.fact<[string], string | null>("killSwitch", o.killSwitch ?? null),
-      target: r.fact("target", target()),
+      target: r.fact("target", o.target ?? target()),
       policy: r.fact("policy", o.policy ?? accepted("deliver: prd by do")),
       reviewedMain: r.fact("reviewedMain", o.reviewedMain ?? null),
+      chains: r.fact("chains", o.chains ?? []),
     };
     return o.phase === "confirm" ? { phase: "confirm", carriedMatches: o.carriedMatches ?? true, ...base } : { phase: "evaluate", ...base, holds: r.fact("holds", o.holds ?? []) };
   };
@@ -121,6 +126,12 @@ describe("the evaluate and confirm phases", () => {
     { name: "refuses afk's promotion on the kill switch at evaluate", phase: "evaluate", o: { who: PROMOTION, killSwitch: ENGAGED, policy: accepted("deliver: prd by afk, ops_manager") }, verdict: { verdict: "refuse", why: ENGAGED, killSwitch: true }, read: ["killSwitch(A delivery)"] },
     { name: "refuses afk's promotion on the kill switch at its confirming call", phase: "confirm", o: { who: PROMOTION, killSwitch: ENGAGED, policy: accepted("deliver: prd by afk, ops_manager") }, verdict: { verdict: "refuse", why: ENGAGED, killSwitch: true }, read: ["killSwitch(A delivery)"] },
     { name: "never takes afk's rollback for afk's promotion: a line naming afk licenses no rollback", phase: "evaluate", o: { who: { sessionId: null, job: "afk" }, policy: accepted("deliver: prd by afk, ops_manager") }, verdict: { verdict: "refuse", why: expect.stringMatching(/names no `rollback: prd` line/) }, read: ["killSwitch(A delivery)", "target", "policy"] },
+    // A publish target publishes only what a chain step's verified and range hold (AFK-12702); the chains are read for no other kind.
+    { name: "refuses a publish target in no chain, naming the chain it needs", phase: "evaluate", o: { target: PUBLISH, policy: accepted("deliver: prd by do") }, verdict: { verdict: "refuse", why: "prd publishes app to acme/app, and no delivery chain has it as a step, so no verified or range gate holds what it publishes: set_chain a chain whose step prd names verified and range first" }, read: ["killSwitch(A delivery)", "target", "policy", "chains"] },
+    { name: "refuses a publish target whose step names no range", phase: "evaluate", o: { target: PUBLISH, chains: [publishChain([{ gate: "verified" }])] }, verdict: { verdict: "refuse", why: expect.stringMatching(/its step in chain public names no range, so nothing holds/) }, read: ["killSwitch(A delivery)", "target", "policy", "chains"] },
+    { name: "refuses a publish target whose step names neither", phase: "confirm", o: { target: PUBLISH, chains: [publishChain([{ gate: "window" }])] }, verdict: { verdict: "refuse", why: expect.stringMatching(/names no verified or range,/) }, read: ["killSwitch(A delivery)", "target", "policy", "chains"] },
+    { name: "lets a publish target go where its step names verified and range", phase: "evaluate", o: { target: PUBLISH, chains: [publishChain([{ gate: "verified" }, { gate: "range" }])] }, verdict: { verdict: "go", judgement: null }, read: ["killSwitch(A delivery)", "target", "policy", "chains", "reviewedMain", "holds"] },
+    { name: "reads a stored verdicts gate as verified and range", phase: "confirm", o: { target: PUBLISH, chains: [publishChain([{ gate: "verdicts" }])] }, verdict: { verdict: "go" }, read: ["killSwitch(A delivery)", "target", "policy", "chains", "reviewedMain"] },
     { name: "names afk as the line words it where a job it doesn't name asks", phase: "evaluate", o: { policy: accepted("deliver: prd by afk, ops_manager") }, verdict: { verdict: "refuse", why: expect.stringMatching(/^Acme's Ops policy lets afk, ops_manager deliver to prd, and this session is do\./) }, read: ["killSwitch(A delivery)", "target", "policy"] },
   ];
   for (const row of rows) {
@@ -228,6 +239,10 @@ describe("the turn phase", function turnPhase() {
     { name: "refuses a destructive migration with no rehearsal in the policy's period", o: { target: migrating, items: [item("0042_drop_orders", true, "migration")], calls: [call("backup", new Date(AT.getTime() - 3_600_000))] }, verdict: { verdict: "refuse", why: expect.stringMatching(/no `rehearse-restore` has passed since .* \(the policy's rehearsal period\)/) }, read: ["killSwitch(A delivery)", "moved", "toolCalls"] },
     { name: "lets a destructive migration with its evidence on record through to its card", o: { target: migrating, rule: "deliver: prd by do, ask-destructive", items: [item("0042_drop_orders", true, "migration")], calls: [call("backup", new Date(AT.getTime() - 3_600_000)), call("rehearse-restore", new Date(AT.getTime() - 3_600_000))] }, verdict: { verdict: "card" }, read: ["killSwitch(A delivery)", "moved", "toolCalls", "step", "rollback", "earlier"] },
     { name: "refuses a chain step whose evidence is unmet", o: { step: chained([ok("soak", "soaked 24h on stg"), unmet("verified", "no Verify passed abc1234", true)]) }, verdict: { verdict: "refuse", why: "prd's chain step isn't met: no Verify passed abc1234. A Production approver may override a gate on its line on Releases, with a reason." }, read: STEP },
+    // A publish target's gates read again at its turn (AFK-12702): a chain removed or its step edited since the confirming call.
+    { name: "refuses a publish target whose chain was removed since its confirming call", o: { target: PUBLISH }, verdict: { verdict: "refuse", why: expect.stringMatching(/^prd publishes app to acme\/app, and no delivery chain has it as a step/) }, read: STEP },
+    { name: "refuses a publish target whose step no longer names verified", o: { target: PUBLISH, step: { chain: { chain: publishChain([{ gate: "range" }]) } as unknown as ChainJudgement, evidence: [ok("range", "a release Verify passed the range")] } }, verdict: { verdict: "refuse", why: expect.stringMatching(/names no verified,/) }, read: STEP },
+    { name: "lets a publish target whose step names verified and range go", o: { target: PUBLISH, step: { chain: { chain: publishChain([{ gate: "verified" }, { gate: "range" }]) } as unknown as ChainJudgement, evidence: [ok("verified", "verified"), ok("range", "a release Verify passed the range")] } }, verdict: { verdict: "go" }, read: ALL },
     { name: "refuses hosted targets whose evidence is unmet", o: { step: { chain: null, evidence: [unmet("hosted", "fixture's chain isn't met")] } }, verdict: { verdict: "refuse", why: "prd's hosted targets aren't met: fixture's chain isn't met." }, read: STEP },
     { name: "names the chain step and its evidence, overrides included, in its judgement", o: { step: chained([ok("soak", "soaked 24h on stg"), { ...ok("verified", "verified"), override: { by: "Ada Okafor", reason: "hotfix" } } as EvidenceItem]) }, verdict: { verdict: "go", judgement: `${JUDGED}; main-to-prd's step prd met: soaked 24h on stg; verified (overridden by Ada Okafor: hotfix)` }, read: ALL },
     { name: "puts every delivery to a target reserved to the user on their card", o: { rule: "deliver: prd by do, ask" }, verdict: { verdict: "card", judgement: ASK, dangers: [], rollback: [], destructive: [] }, read: CARDED },

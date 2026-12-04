@@ -29,6 +29,7 @@ import { checkJudged, checkKey, commitsRun, reposRun, type CheckGate } from "./r
 import { checkToolWords } from "./release-check-lines";
 import { utcWords } from "../moment-words";
 import { publishedEvidence, publishedRepo } from "./published-gate";
+import { liveGates } from "./publish-gated";
 
 /**
  * Delivery chains (AFK-1002, T10 of AFK-988's plan, decision 9): a
@@ -350,19 +351,6 @@ export function stagingProblem(spec: Pick<DeliveryChainSpec, "steps">, targets: 
   return `${production.name} is the chain's first production step, and group ${group} has a staging place, so a ${kind} staging step of group ${group} comes before it: ${
     fits.length ? `put ${fits.join(" or ")} earlier in the chain` : `the group has no ${kind} target on staging yet, so declare one (set_target) first`
   }`;
-}
-
-/**
- * A step's gates as they are judged: a stored `verdicts`, retired with
- * per-commit review (AFK-1751), reads as `verified` and `range`, since
- * `verified` leaves what no Verify read at its Do to the range review.
- */
-export function liveGates(gates: DeliveryChainSpec["steps"][number]["gates"]): LiveChainGate[] {
-  const out = gates.filter((g): g is LiveChainGate => g.gate !== "verdicts");
-  if (out.length === gates.length) return out;
-  if (!out.some((g) => g.gate === "verified")) out.push({ gate: "verified" });
-  if (!out.some((g) => g.gate === "range")) out.push({ gate: "range" });
-  return out;
 }
 
 /** The chain's repo, read from its first step's target. */

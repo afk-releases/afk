@@ -68,8 +68,12 @@ const GIT_HEAVY_BOUND = 45_000;
 const CLEAN = { names: [], identifiers: [], messages: [], unread: [], secrets: { state: "passed" as const, output: "no leaks found" } };
 const guarded: { from: string | null; sha: string }[] = [];
 
-/** A product whose public repo `app` lands on afk's remote, with a publish target `public` on the stand-in. */
-async function world(opts: { chain?: boolean } = {}) {
+/**
+ * A product whose public repo `app` lands on afk's remote, with a publish
+ * target `public` on the stand-in, the step of chain `public` naming
+ * verified and range, without which nothing publishes (AFK-12702).
+ */
+async function world() {
   const p = await db.createProduct(`publish ${Math.random().toString(36).slice(2)}`);
   const repo = await db.createProductRepo(p.id, "app");
   await db.updateProductRepo(p.id, "app", { public: true });
@@ -82,10 +86,8 @@ async function world(opts: { chain?: boolean } = {}) {
   const spec: PublishTargetSpec = { kind: "publish", repo: "app", to: `stub://acme/app-${product.slug}`, branch: "main" };
   expect(targetProblem(product, "public", spec)).toBeNull();
   await db.putDeliveryTarget(product.id, "public", spec);
-  if (opts.chain) {
-    await db.setProductRole(p.id, "security_lead", true);
-    await db.putDeliveryChain(product.id, "public", { artefact: "afk", steps: [{ target: "public", gates: [{ gate: "verified" }, { gate: "range" }] }] }, "app", first);
-  }
+  await db.setProductRole(p.id, "security_lead", true);
+  await db.putDeliveryChain(product.id, "public", { artefact: "afk", steps: [{ target: "public", gates: [{ gate: "verified" }, { gate: "range" }] }] }, "app", first);
   const land = (text: string, message = "A change", file = "README.md") => {
     const sha = commit(repo.localPath, file, text, message);
     git(bare, "fetch", "-q", repo.localPath, "+main:main");
@@ -107,9 +109,19 @@ async function world(opts: { chain?: boolean } = {}) {
   return { product: (await db.getProduct(p.id))!, repo, bare, first, land, stub, head, mirrors, spec };
 }
 
-async function publish(product: Awaited<ReturnType<typeof world>>["product"], version: string, who = DO) {
+/** Evaluate and confirm `version` on `public`; `passRange` passes the release Verify its evaluation asks for first, as a role would. */
+async function publish(product: Awaited<ReturnType<typeof world>>["product"], version: string, who = DO, passRange = true) {
+  const asked = started.length;
   const d = await evaluateDelivery(product, "public", version, who, POLICY);
+  if (passRange && started.length > asked) await passReview(product.id, started[asked].id);
   return confirmDelivery(product, d.id, { changeSet: d.changeText, what: "publish" }, who, undefined, { world: POLICY });
+}
+
+/** A release Verify's session takes review `id` and passes it. */
+async function passReview(productId: string, id: string) {
+  const s = await db.createSession("product", productId, "Verify the range", "verify");
+  expect(await db.startRangeReviewRow(id, s.id)).toBe(true);
+  await recordRangeReview(s.id, { verdict: "pass", findings: [] });
 }
 
 const started: RangeReview[] = [];
@@ -156,7 +168,9 @@ describe("a publish target", () => {
 
     const a = w.land("afk two\n", "Second");
     const b = w.land("afk three\n", "Third");
+    const asked = started.length;
     const second = await evaluateDelivery(w.product, "public", "main", DO, POLICY);
+    await passReview(w.product.id, started[asked].id);
     expect(second.version).toBe(b);
     expect(second.changes[0]).toMatchObject({ from: root, to: b });
     expect(second.changes[0].detail).toEqual(["2 commits mirrored, fast-forward only:", `${a.slice(0, 7)} Second`, `${b.slice(0, 7)} Third`]);
@@ -244,22 +258,20 @@ describe("a publish target", () => {
   });
 
   it("holds a range back until a release Verify passes it, which reads the commits no Verify read", async () => {
-    const w = await world({ chain: true });
+    const w = await world();
     const a = w.land("afk two\n", "Second");
     const b = w.land("afk three\n", "Third");
 
     // No review yet: refused, and one asked for, naming both commits, since neither had a Verify at its Do.
-    const unreviewed = await publish(w.product, b);
+    const unreviewed = await publish(w.product, b, DO, false);
     expect(unreviewed.state).toBe("refused");
     expect(unreviewed.delivery.judgement).toMatch(/range review: a release Verify for public \(chain public\) is reading 2 commits/);
     expect(started.map((r) => r.ranges[0].unverified?.map((c) => c.sha))).toEqual([[b, a]]);
     expect(w.head()).toBeNull();
 
     // It passes, and the range is published.
-    const s = await db.createSession("product", w.product.id, "Verify the range", "verify");
-    expect(await db.startRangeReviewRow(started[0].id, s.id)).toBe(true);
-    await recordRangeReview(s.id, { verdict: "pass", findings: [] });
-    const out = await publish(w.product, b);
+    await passReview(w.product.id, started[0].id);
+    const out = await publish(w.product, b, DO, false);
     expect(out.state).toBe("delivered");
     expect(w.mirrors()).toBe(b);
   }, GIT_HEAVY_BOUND);

@@ -1,4 +1,4 @@
-import { markReviewWoken, reviewWokenAt } from "./store/bound/chains";
+import { listDeliveryChains, markReviewWoken, reviewWokenAt } from "./store/bound/chains";
 import { listDeliveryTargets } from "./store/bound/deliveries";
 import { listProducts } from "./store/bound/products";
 import type { ClockSpec } from "./clock";
@@ -6,6 +6,7 @@ import type { Product } from "./domain/products";
 import type { RoleWakeResult } from "./domain/sessions";
 import { onHub } from "./hub";
 import { log } from "./log";
+import { publishUngated } from "./delivery/publish-gated";
 
 /**
  * The daily asks that outlived the commit review (AFK-1751, T10 of
@@ -62,15 +63,29 @@ export async function askDailyReleaseReview(now: Date, to: () => Promise<string 
   return (await askReleaseReview(tip).catch(() => ({ asked: false }))).asked;
 }
 
-/** Wake each product's Security lead for its publication, once a day, where it has a `publish` target and the role is on. */
+/**
+ * Wake each product's Security lead for its publication, once a day, where
+ * it has a `publish` target a chain step gates with `verified` and `range`
+ * (`publishUngated`, AFK-12702) and the role is on. A product whose every
+ * publish target is ungated spends the day's wake on a log line naming each,
+ * since `deliver` would refuse what the wake asks for.
+ */
 export async function wakePublications(now: Date, wake: WakePublish = wakePublish): Promise<Product[]> {
   const woken: Product[] = [];
   for (const product of await listProducts("active")) {
     try {
       if (!product.rolesOn.includes("security_lead")) continue;
-      if (!(await listDeliveryTargets(product.id)).some((t) => t.spec.kind === "publish")) continue;
+      const publishing = (await listDeliveryTargets(product.id)).filter((t) => t.spec.kind === "publish");
+      if (publishing.length === 0) continue;
       const last = await reviewWokenAt(product.id, "security_lead");
       if (last && now.getTime() - Date.parse(last) < DAILY_MS) continue;
+      const chains = await listDeliveryChains(product.id);
+      const ungated = publishing.flatMap((t) => publishUngated(t, chains) ?? []);
+      if (ungated.length === publishing.length) {
+        await markReviewWoken(product.id, "security_lead", now.toISOString());
+        log.warn("release-review-sweep", `${product.slug}: the Security lead isn't woken for its publication today, since deliver refuses every publish target: ${ungated.join("; ")}`);
+        continue;
+      }
       const r = await wake(product.id);
       if (!r.ok) continue;
       await markReviewWoken(product.id, "security_lead", now.toISOString());

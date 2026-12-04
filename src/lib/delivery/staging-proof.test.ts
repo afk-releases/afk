@@ -274,6 +274,7 @@ describe("the turn phase on each line (criteria 3 to 9)", () => {
         target: async () => production,
         policy: async () => accepted(DATA),
         reviewedMain: async () => null,
+        chains: async () => [],
       }),
     ).toMatchObject({ verdict: "go" });
     const items = [binding("prd")];

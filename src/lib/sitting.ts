@@ -32,7 +32,7 @@ import { isProofSessionPerson } from "./proof-session";
 import { addSlideJourneys } from "./store/bound/journeys";
 import { carriesJourneys } from "./slide-journeys";
 import { type Journey } from "./domain/journeys";
-import { withdrawForKickOff } from "./place-next";
+import { withdrawForKickOff } from "./place-next-withdraw";
 
 /**
  * The self-serve sitting (AFK-521, adr/0051): the user moves through the

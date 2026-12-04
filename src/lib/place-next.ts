@@ -291,24 +291,6 @@ export async function placeInThisOrder(productId: string, id: string, by: Actor 
   return { ok: true, placeNext: settled, ...(refused.length > 0 ? { refused } : {}) };
 }
 
-/** The note a kick-off's withdrawal leaves on the item, which History shows. */
-export const KICK_OFF_WITHDRAW_NOTE = "a kick-off you finished since changed the roadmap, so it comes again, prepared against Plan as the kick-off left it";
-
-/**
- * A kick-off wins over a What to place next prepared before it (AFK-12526,
- * plan Verify F3): as its end is reached, an open one on the product is
- * withdrawn and a fresh one asked for with the same run-out, which the
- * close prepares against Plan as it leaves it. One still preparing is left
- * alone, since the close's preparing answers it. Whether it withdrew one.
- */
-export async function withdrawForKickOff(productId: string): Promise<boolean> {
-  const current = await currentPlaceNext(productId);
-  if (current?.state !== "open") return false;
-  if (!(await settlePlaceNext(current.id, "withdrawn", { note: KICK_OFF_WITHDRAW_NOTE }))) return false;
-  await requestPlaceNext(productId, current.runOutAt, current.perDay);
-  return true;
-}
-
 /** Words to the product manager about What to place next: told where it is live, or woken with them. */
 async function tellProductManager(
   productId: string,

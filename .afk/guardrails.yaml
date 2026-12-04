@@ -512,6 +512,10 @@ paths:
   # Guardrail approvers' gate (ADR 0079) and the held setting that turns the
   # hold off.
   - src/lib/lander.ts
+  # Whether a repo's export holds its installation's documents, refused on a
+  # public repo, moved out of lander.ts so a Do's park reads it without the
+  # lander (AFK-12919).
+  - src/lib/installation-export.ts
   # Who a git of record's credential on another host reaches (AFK-2635,
   # AFK-9811): the remotes a land use names, a token only over HTTPS, the
   # host checked before every call, and the pinned host key as the only one

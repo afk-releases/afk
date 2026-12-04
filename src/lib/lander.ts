@@ -3,7 +3,6 @@ import { refuseUnmanaged } from "./unmanaged";
 import { declinedNext, guardrailVerdict, heldNext, holdOn, onVerdictInFlight, unacceptedStandard, type HoldVerdict } from "./guardrails/hold";
 import { GUARDRAILS_PATH } from "./guardrails/manifest";
 import { createHash } from "node:crypto";
-import { parse as parseYaml } from "yaml";
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -58,7 +57,7 @@ import { checkoutFree, checkoutHeld, withCheckout } from "./checkout-lock";
 import { LANDER_ROOT, repoDirName, SECRETS_DIR } from "./repo-path";
 import { productSessionName } from "./session-name";
 import { agentAuthor, AFK_COMMITTER, commitDomain, gitIdentityEnv, trailerValueOf } from "./commit-identity";
-import { DOCS_BRANCH, DOCS_DECLARATION_PATH, DOCS_REF, docsRefusedKey, docsStagedKey, EXPORT_DIR, readDocsRefusal, stagedHashAt, exportDocs, exportedSelection, ROLES_FOLDER, writeExport, type InstallationDocs } from "./docs-export";
+import { DOCS_BRANCH, DOCS_REF, docsRefusedKey, docsStagedKey, EXPORT_DIR, readDocsRefusal, stagedHashAt, exportDocs, exportedSelection, ROLES_FOLDER, writeExport, type InstallationDocs } from "./docs-export";
 import { ensureDocsExportSource } from "./docs-export-alert";
 import { ownerOfSessionId } from "./owners";
 import { landingMoved, type PullWake } from "./landing-wait";
@@ -102,6 +101,7 @@ export { landingReport } from "./landing-report";
 import { claimTurn } from "./install-hold";
 import { allAccepted, carriedRecordings, letThroughLines, staleOnMain, todoAccepts, type LetThroughLine, type StaleJourney, type TodoAccepts } from "./todo-accepts";
 import { log } from "./log";
+import { installationExport } from "./installation-export";
 import { spawnsAs } from "./spawn-holds";
 import type { ForeignCommit, RecordDrift } from "./lander-types";
 export type { ForeignCommit } from "./lander-types";
@@ -4751,31 +4751,6 @@ async function settleDocsLanding(landing: Landing, end: LandingEnd, hash: string
   if (end.state !== "landed") log.warn("lander", `docs export ${product?.slug ?? landing.productId}/${landing.repoName}: ${end.state}: ${JSON.stringify(end.result).slice(0, 500)}`);
 }
 
-
-/**
- * Whether `repo`'s main asks for its installation's set (AFK-4411): a
- * `.afk/docs.yaml` saying `installation: true`, on a repo that isn't public.
- * A public repo's declaration is refused, said on the console, and its export
- * stays afk's own. A file that doesn't parse declares nothing.
- */
-export async function installationExport(product: Product, repo: ProductRepo): Promise<boolean> {
-  const bare = bareRepoPath(product.slug, repo.name);
-  await prepareBare(bare, repo.localPath);
-  const shown = await run("git", ["show", `HEAD:${DOCS_DECLARATION_PATH}`], bare);
-  if (!shown.ok) return false;
-  let declared = false;
-  try {
-    const file: unknown = parseYaml(shown.stdout);
-    declared = typeof file === "object" && file !== null && (file as Record<string, unknown>).installation === true;
-  } catch {
-    return false;
-  }
-  if (declared && repo.public) {
-    log.warn("lander", `docs export ${product.slug}/${repo.name}: ${DOCS_DECLARATION_PATH} asks for the installation's documents, refused on a public repo`);
-    return false;
-  }
-  return declared;
-}
 
 /**
  * An installation's further documents (AFK-4411): the tree of the client

@@ -42,7 +42,7 @@ import { roleCardRefusal } from "@/lib/session-specs";
 import { reached, routes } from "@/lib/route-policy";
 import { startedKickOffTitle } from "@/lib/domain/demo-deck";
 import { currentPlaceNext, getPlaceNext, preparePlaceNext, requestPlaceNext } from "@/lib/store/bound/place-next";
-import { KICK_OFF_WITHDRAW_NOTE } from "@/lib/place-next";
+import { KICK_OFF_WITHDRAW_NOTE } from "@/lib/place-next-withdraw";
 import { BY_PLATFORM } from "@/lib/domain/todos";
 import type { A11yCheck, A11yFinding, BoardFlag, RouteReading, StallSpell } from "@/lib/domain/delivery-chains";
 import type { Product } from "@/lib/domain/products";

@@ -1,5 +1,6 @@
 import { workOffMain } from "./close-on-main";
 import { exportedSelection } from "./docs-export";
+import { installationExport } from "./installation-export";
 import { PARKED_AHEAD_DOCS, type ParkedAhead } from "./domain/activity";
 import { installationRoleDoc } from "./domain/sessions";
 import { aheadWords } from "./park-ahead-words";
@@ -75,9 +76,6 @@ export const PARK_READS: ParkReads = {
     if (!product) return { productId: todo.productId, clientId: "", installation: false };
     const landed = product.repos.filter((r) => r.lander && r.cloned);
     if (landed.length === 0) return { productId: product.id, clientId: product.clientId, installation: false };
-    // Loaded at the park alone: lander.ts is wide, and installationExport stays
-    // in it, a guardrail file, since it decides a public repo's refusal.
-    const { installationExport } = await import("./lander");
     let installation = false;
     for (const repo of landed) {
       if (await installationExport(product, repo)) installation = true;

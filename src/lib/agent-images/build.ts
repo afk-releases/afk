@@ -150,12 +150,47 @@ export async function treeCheckout(product: Product, repo: ProductRepo, sha: str
  */
 export async function inputsOf(dir: string, paths: string[], extra: string[] = [], rev = "HEAD"): Promise<string> {
   const h = createHash("sha256").update(`afk-images/${BUILDER_VERSION}\n`);
-  for (const p of [...new Set(paths)].sort()) {
-    const r = await run("git", ["rev-parse", `${rev}:${p === "." ? "" : p}`], { cwd: dir });
-    h.update(`${p}=${r.ok ? r.stdout : "absent"}\n`);
-  }
+  const sorted = [...new Set(paths)].sort();
+  const ids = await objectIds(dir, rev, sorted);
+  for (const p of sorted) h.update(`${p}=${ids.get(p) ?? "absent"}\n`);
   for (const e of extra) h.update(`${e}\n`);
   return h.digest("hex").slice(0, 32);
+}
+
+/**
+ * Each path's object id at `rev`, as `git rev-parse <rev>:<path>` prints it,
+ * missing where it prints none (AFK-12664): one `git cat-file --batch-check`
+ * for them all, where a rev-parse each forked git once a path. cat-file finds
+ * only objects the repo holds, where rev-parse names a submodule's commit
+ * too, so the paths it misses are asked of one `git ls-tree`, whose entries
+ * name a submodule's commit.
+ */
+async function objectIds(dir: string, rev: string, paths: string[]): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  if (paths.length === 0) return ids;
+  // A path across lines would shift every answer after it: it is sent as a blank line, which git answers as missing.
+  const names = paths.map((p) => (p.includes("\n") ? "" : `${rev}:${p === "." ? "" : p}`));
+  const found = (await gitWith(dir, ["cat-file", "--batch-check=%(objectname)"], names.map((n) => `${n}\n`).join(""))).split("\n");
+  // A name git can't find comes back as "<name> missing" (or "ambiguous"), never as an id.
+  paths.forEach((p, i) => /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(found[i] ?? "") && ids.set(p, found[i]));
+  const missed = paths.filter((p) => !ids.has(p) && p !== "." && !p.includes("\n"));
+  if (missed.length === 0) return ids;
+  const wanted = new Set(missed);
+  for (const entry of (await gitWith(dir, ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", rev, "--", ...missed])).split("\0")) {
+    const m = /^160000 commit ([0-9a-f]+)\t([\s\S]*)$/.exec(entry);
+    if (m && wanted.has(m[2])) ids.set(m[2], m[1]);
+  }
+  return ids;
+}
+
+/** What git prints given `input`, or nothing where it fails. */
+function gitWith(cwd: string, args: string[], input?: string): Promise<string> {
+  return new Promise((resolve) => {
+    const child = execFile("git", args, { cwd, timeout: 300_000, maxBuffer: CHILD_OUTPUT_BYTES, encoding: "utf8" }, (err, stdout) => resolve(err ? "" : stdout));
+    // A git that exits without reading its input (not a repo) closes the pipe under us: its exit says what happened.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(input ?? "");
+  });
 }
 
 /** How far back along main `previous` looks for the image before, as a client product's image.yml did. */

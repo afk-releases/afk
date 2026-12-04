@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { pgliteDriver } from "./driver";
 import { PG_MIGRATIONS, runPgMigrations } from "./migrations";
 import type { PgMigration } from "./migration-types";
-import { checkValues, refusals, stepContractions, type StepContractions } from "./contractions";
+import { checkEnd, checkValues, refusals, stepContractions, type Catalog, type StepContractions } from "./contractions";
 import { ALERT_SOURCE_KINDS } from "./alert-poll";
 import { OPS_WAKE_KINDS } from "./ops";
 import { CHECK_RUN_KINDS, CHECK_RUN_STATES } from "../domain/releases";
@@ -53,10 +53,79 @@ const FIXTURES: PgMigration[] = [
   },
 ];
 
+/**
+ * Steps that reach past what they name (AFK-12880): each is read only where
+ * its DDL reached, and that read is held to a whole one at the step. A
+ * referenced table renamed, under a foreign key and a view; a column's type
+ * renamed; a trigger's function renamed; a unique index dropped by name; a
+ * table dropped with what depends on it; and a tag the log isn't read for.
+ */
+const READS: PgMigration[] = [
+  {
+    version: 900101,
+    name: "fixture: a parent, a child referring to it, a view of it, a type, a trigger and a unique index",
+    sql: `CREATE TABLE fx_parent (id text PRIMARY KEY);
+          CREATE TYPE fx_kind AS ENUM ('a', 'b');
+          CREATE TABLE fx_child (parent text REFERENCES fx_parent(id), kind fx_kind, label text);
+          CREATE VIEW fx_view AS SELECT id FROM fx_parent;
+          CREATE FUNCTION fx_touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
+          CREATE TRIGGER fx_touch BEFORE UPDATE ON fx_child FOR EACH ROW EXECUTE FUNCTION fx_touch();
+          CREATE UNIQUE INDEX fx_child_label ON fx_child (label);`,
+  },
+  { version: 900102, name: "fixture: the referenced table renamed", sql: "ALTER TABLE fx_parent RENAME TO fx_parent_renamed;" },
+  { version: 900103, name: "fixture: a column's type renamed", sql: "ALTER TYPE fx_kind RENAME TO fx_kind_renamed;" },
+  { version: 900104, name: "fixture: a trigger's function renamed", sql: "ALTER FUNCTION fx_touch() RENAME TO fx_touch_renamed;" },
+  { version: 900105, name: "fixture: a unique index dropped by its name", sql: "DROP INDEX fx_child_label;" },
+  { version: 900106, name: "fixture: the referenced table dropped with what depends on it", sql: "DROP TABLE fx_parent_renamed CASCADE;" },
+  { version: 900107, name: "fixture: a tag the log isn't read for", sql: "COMMENT ON TABLE fx_child IS 'a fixture';" },
+];
+
 describe("a step that contracts the store says so (AFK-2024)", () => {
   let steps: StepContractions[];
+  let fixtures: StepContractions[];
   beforeAll(async () => {
-    steps = await stepContractions(await pgliteDriver(), [...PG_MIGRATIONS, ...FIXTURES]);
+    const fixtureSteps = new Set([...FIXTURES, ...READS].map((f) => f.version));
+    const all = await stepContractions(await pgliteDriver(), [...PG_MIGRATIONS, ...FIXTURES, ...READS], (version) => fixtureSteps.has(version));
+    steps = all.slice(0, PG_MIGRATIONS.length + FIXTURES.length);
+    fixtures = all.slice(PG_MIGRATIONS.length);
+  });
+
+  it("reads each fixture step only where its DDL reached, as a whole read finds it, and a tag it isn't read for whole (AFK-12880)", () => {
+    expect(fixtures.map((s) => [s.version, s.read, s.matchesWhole])).toEqual([
+      ...FIXTURES.map((f) => [f.version, "partial", true]),
+      [900101, "partial", true],
+      [900102, "partial", true],
+      [900103, "partial", true],
+      [900104, "partial", true],
+      [900105, "partial", true],
+      [900106, "partial", true],
+      [900107, "whole", true],
+    ]);
+    const [, renamed, retyped, refunctioned, unindexed, dropped] = fixtures.slice(FIXTURES.length);
+    // The child's foreign key, on a table the step never named, now refers to the new name.
+    expect(renamed.found).toEqual(["fx_parent is dropped or renamed", "foreign key fx_child(parent) → fx_parent_renamed is new on an existing table", "view fx_view is redefined"]);
+    expect(retyped.found).toEqual(["fx_child.kind changes type, fx_kind to fx_kind_renamed"]);
+    expect(refunctioned.found).toEqual(["function fx_touch() is dropped", "trigger fx_child.fx_touch is redefined"]);
+    expect(unindexed.found).toEqual(["unique key fx_child(label) goes"]);
+    expect([...dropped.found].sort()).toEqual(["fx_parent_renamed is dropped or renamed", "fx_view is dropped or renamed"]);
+  });
+
+  it("throws where what its reads built differs from a whole read after the last step", () => {
+    const check = (table: string, name: string) => ({ table, name, columns: ["kind"], def: `CHECK ((kind <> ''::text))` });
+    const whole: Catalog = {
+      relations: { a: "r", b: "r" },
+      columns: { "a.kind": { type: "text", notNull: true, hasDefault: false }, "b.kind": { type: "text", notNull: false, hasDefault: true } },
+      checks: [check("a", "a_kind"), check("b", "b_kind")],
+      keys: [],
+      foreignKeys: [],
+      functions: {},
+      triggers: {},
+      views: {},
+    };
+    // Built in another order, it says the same.
+    expect(() => checkEnd({ ...whole, columns: { "b.kind": whole.columns["b.kind"], "a.kind": whole.columns["a.kind"] }, checks: [...whole.checks].reverse() }, whole)).not.toThrow();
+    const { "b.kind": _, ...missed } = whole.columns;
+    expect(() => checkEnd({ ...whole, columns: missed }, whole)).toThrow(/differs from a whole read/);
   });
 
   it("finds every real step's contraction marked, and each mark naming a step at or before it", () => {

@@ -28,7 +28,7 @@ import { bareRepoPath, prepareBare } from "../git-remote";
 import { writeHandBack } from "../hand-back";
 import { removeTree } from "../remove-tree";
 import type { ForwardTarget } from "../mac-service/forwards";
-import { recordOnMac, runMacCheck, type MacServices } from "./mac";
+import { clearDir, recordOnMac, runMacCheck, type MacServices } from "./mac";
 import {
   changedPathsFor,
   checkEnv,
@@ -554,7 +554,8 @@ export function builtArch(platforms: Set<string>): CheckArch | undefined {
  * the pod, so each connection the Mac job makes is piped by the cell's
  * agent (`check-service`); it stops when the job ends, its pod removed.
  * Ended under the job by the line, evicted, preempted or lost with its node
- * (a Spot pool's, AFK-12688), the check is lost rather than failed (`lost`).
+ * (a Spot pool's, AFK-12688), the check or recording is lost rather than
+ * failed (`lost`, AFK-12777).
  */
 function heldServices(ctx: CheckContext, check: Check, runId: string, clientId: string, cellId: string, notes: string[], room: RoomWait = {}): MacServices {
   let held: { name: string; tree: string; ended: Promise<unknown> } | null = null;
@@ -751,8 +752,8 @@ async function askAgain<T>(ask: () => Promise<T>): Promise<T> {
 /** A memory size as a checks file writes one: `3.5g`, `512m`. */
 const memoryWords = (bytes: number) => (bytes >= 1024 ** 3 ? `${Number((bytes / 1024 ** 3).toFixed(2))}g` : `${Math.round(bytes / 1024 ** 2)}m`);
 
-/** A Mac check's outcome, lost where the line ended its services' pod under it (AFK-12688), so a landing runs it again once. */
-function heldLost(services: MacServices, ran: CheckOutcome): CheckOutcome {
+/** A Mac run's outcome, lost where the line ended its services' pod under it (AFK-12688), so it runs again once: a landing's check, or a journey's recording (AFK-12777). */
+function heldLost<T extends Pick<CheckOutcome, "state" | "output" | "lineLost">>(services: MacServices, ran: T): T {
   const lost = ran.state === "passed" || ran.state === "stopped" ? null : services.lost?.();
   return lost ? { ...ran, state: "interrupted", output: `${ran.output}\n[afk] lost to the line: ${lost.why}`, lineLost: lost } : ran;
 }
@@ -1608,17 +1609,39 @@ async function recordOneInCell(
   // A simulator journey is recorded from its Mac job, which composes the clip where it ran and hands back only that (AFK-3651).
   if (check.where === "mac" && check.services.length === 0) return await recordOnMac(ctx, check, null, mounts);
   if (!client?.cellId) return { state: "error", output: nowhereToRecord(ctx, client) };
-  const runId = randomBytes(8).toString("hex");
   // Its services are held in the client's cell, as a landing's are (AFK-3650).
-  if (check.where === "mac") {
-    const notes: string[] = [];
-    const outcome = await recordOnMac(ctx, check, heldServices(ctx, check, runId, client.id, client.cellId, notes, {}), mounts);
-    return notes.length > 0 ? { ...outcome, output: tail([...notes, outcome.output].join("\n")) } : outcome;
-  }
+  if (check.where === "mac") return await recordHeldOnMac(ctx, check, { clientId: client.id, cellId: client.cellId }, mounts);
+  const runId = randomBytes(8).toString("hex");
   const r = await runPodCheck(ctx, file, check, runId, client.id, client.cellId, () => {}, mounts.signal ?? new AbortController().signal, { ...mounts, surfaces }, undefined, outputs);
   const room = lineEnds(r);
   if (mounts.attachment) return { state: r.state, output: r.output, still: r.still ?? null, ...room };
   return { state: r.state, output: r.output, result: r.recording ?? null, ...(surfaces.terminal || surfaces.http ? { read: r.read ?? null } : {}), ...room };
+}
+
+/**
+ * A Mac journey's recording with its services held in the client's cell
+ * (AFK-3650). Where the line ended its held pod under the job, the run is
+ * lost rather than the product's, so it runs once more on a fresh pod, a
+ * run id of its own naming it, as a Mac check does (AFK-12777); lost again,
+ * it ends interrupted naming both ends. A lost run hands back no recording,
+ * so its journey reads it as afk's own loss.
+ */
+async function recordHeldOnMac(ctx: CheckContext, check: Check, held: { clientId: string; cellId: string }, mounts: RecordMounts): Promise<RecordOutcome> {
+  const once = async (before?: { why: string }): Promise<RecordOutcome> => {
+    const notes: string[] = before ? [ranAgainNote(before)] : [];
+    const services = heldServices(ctx, check, randomBytes(8).toString("hex"), held.clientId, held.cellId, notes, {});
+    const ran = heldLost(services, await recordOnMac(ctx, check, services, mounts));
+    const outcome = ran.lineLost ? { ...ran, result: null } : ran;
+    return notes.length > 0 ? { ...outcome, output: tail([...notes, outcome.output].join("\n")) } : outcome;
+  };
+  const first = await once();
+  if (!first.lineLost) return first;
+  if (first.lineLost.last || mounts.signal?.aborted) return first;
+  // What the lost run left in `out` goes first: a bundle unpacks only into files it makes fresh.
+  await clearDir(mounts.out);
+  const again = await once(first.lineLost);
+  if (!again.lineLost) return again;
+  return { ...again, output: tail(`${again.output}\n[afk] lost to the line a second time, so it isn't recorded: first ${first.lineLost.why}; then ${again.lineLost.why}`) };
 }
 
 /**

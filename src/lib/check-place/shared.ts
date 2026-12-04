@@ -357,7 +357,7 @@ export interface RecordOutcome {
   read?: ReadRun | null;
   /** Where its pod never ran, for want of room in its cell within its bound (AFK-8989): it waits again in its place, never failed. */
   room?: true;
-  /** Where the line ended its pod rather than its run ending (AFK-4200), as a check's outcome says it: a cell's record run alone, which runs no pod again (AFK-12657). */
+  /** Where the line ended its pod rather than its run ending (AFK-4200), as a check's outcome says it: a cell's record run, which runs no pod again (AFK-12657), or a Mac recording's held pod, which it runs again once (AFK-12777). */
   lineLost?: CheckOutcome["lineLost"];
 }
 

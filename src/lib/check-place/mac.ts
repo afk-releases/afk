@@ -95,7 +95,7 @@ export async function keepTiming(job: Pick<MacJob, "id" | "result">, came: { rec
 }
 
 /** Everything in `dir` removed, `dir` itself kept, each by a child `rm -rf` off the server's thread (rule 2.20). */
-async function clearDir(dir: string): Promise<void> {
+export async function clearDir(dir: string): Promise<void> {
   for (const name of await readdir(/*turbopackIgnore: true*/ dir).catch(() => [] as string[])) await removeTree(path.join(/*turbopackIgnore: true*/ dir, name));
 }
 

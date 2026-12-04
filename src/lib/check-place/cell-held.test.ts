@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { parseChecks } from "../checks";
 import type { CheckContext } from "./shared";
 
@@ -55,6 +59,11 @@ vi.mock("../mac-service/session-jobs", () => ({
   stopJob: async () => {},
 }));
 vi.mock("../run-command", () => ({ git: async () => "", run: async () => "" }));
+// The bundle a recording's Mac job composed, as its agent writes one (AFK-12777).
+const composed = vi.hoisted(() => ({ bytes: Buffer.alloc(0) }));
+vi.mock("../mac-service/files", () => ({
+  fetchJobFile: async () => ({ name: "r", contentType: "application/octet-stream", body: Readable.toWeb(Readable.from([composed.bytes])) as ReadableStream<Uint8Array> }),
+}));
 // A built service's image, as the cell's agent answers it: for the platform of the pool its pod lands on (AFK-12328).
 const builds = vi.hoisted(() => ({ asked: [] as Record<string, unknown>[], platform: "linux/amd64" as string | undefined, fail: null as string | null }));
 vi.mock("../cells/images", () => ({
@@ -67,6 +76,8 @@ vi.mock("../cells/images", () => ({
 }));
 
 const { builtArch, cellPlace, heldTargets } = await import("./cell");
+const root = mkdtempSync(path.join(tmpdir(), "afk-cell-held-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
 const forwards = await import("../mac-service/forwards");
 
 const file = parseChecks(`checks:
@@ -221,6 +232,34 @@ describe("a Mac check's services on a hub (AFK-3650)", () => {
     expect(asked.filter((a) => a.action === "check")).toHaveLength(2);
     expect(twice.state).toBe("interrupted");
     expect(twice.output).toContain("lost to the line a second time, so the landing fails: first its services' pod was evicted from its node; then its services' pod was preempted for another");
+    clock.job = {};
+    cell.ends = [];
+  });
+
+  it("records a Mac journey again once where the line ends its held pod under the job, on a pod of its own, and hands back no recording where it lost both (AFK-12777)", async () => {
+    // A bundle of plain files as the Mac's agent writes one: each file's header line, then its bytes.
+    const result = Buffer.from(JSON.stringify({ kind: "failed", failedStep: "1. Book", error: "connect ECONNREFUSED", steps: [] }));
+    composed.bytes = Buffer.concat([Buffer.from(`${JSON.stringify({ path: "result.json", size: result.length })}\n`), result]);
+    const record = (out: string) => cellPlace.record({ ...ctx, landingId: null, trigger: "schedule" }, file, file.checks[0], { kit: null, out, test: { file: "e2e/book.spec.ts", name: "books" } } as never);
+    asked.length = 0;
+    cell.answer = "up";
+    // The job failed against a pod the line took, and its recording came back failed as the product's would.
+    clock.job = { state: "failed", log: "connect ECONNREFUSED 127.0.0.1:55307", result: { composed: true } };
+    cell.ends = ["evicted", "deleted"];
+    const again = await record(mkdtempSync(path.join(root, "out-")));
+    const pods = asked.filter((a) => a.action === "check").map((a) => a.args.name);
+    expect(pods).toHaveLength(2);
+    expect(pods[0]).not.toBe(pods[1]);
+    expect(again.state).toBe("failed");
+    expect(again.result).toMatchObject({ kind: "failed", failedStep: "1. Book" });
+    expect(again.output).toContain("run again: its last run was lost to the line, as its services' pod was evicted from its node");
+
+    asked.length = 0;
+    cell.ends = ["node_lost", "preempted"];
+    const twice = await record(mkdtempSync(path.join(root, "out-")));
+    expect(asked.filter((a) => a.action === "check")).toHaveLength(2);
+    expect(twice).toMatchObject({ state: "interrupted", result: null });
+    expect(twice.output).toContain("lost to the line a second time, so it isn't recorded: first its services' pod was lost with its node; then its services' pod was preempted for another");
     clock.job = {};
     cell.ends = [];
   });

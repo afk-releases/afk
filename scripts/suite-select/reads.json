@@ -16826,6 +16826,7 @@
   ],
   "src/lib/check-place/cell-adopt.test.ts": [],
   "src/lib/check-place/cell-clamped.test.ts": [],
+  "src/lib/check-place/cell-held.test.ts": [],
   "src/lib/check-place/cell-keep-settle.test.ts": [
    ""
   ],

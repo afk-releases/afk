@@ -2230,6 +2230,7 @@
   "src/app/api/products/[id]/proposals/[proposalId]/answer/route.test.ts",
   "src/app/api/products/[id]/releases/cold.test.ts",
   "src/app/api/products/[id]/releases/route.test.ts",
+  "src/app/api/products/[id]/repos/steps-toolchain.test.ts",
   "src/app/api/products/[id]/stills/[stillId]/accept/route.test.ts",
   "src/app/api/products/[id]/todos/route.test.ts",
   "src/app/api/products/[id]/todos/steps-seal.test.ts",
@@ -2743,6 +2744,7 @@
   "src/lib/check-place/cell.test.ts",
   "src/lib/check-place/check-log-bound.test.ts",
   "src/lib/check-place/mac-record.test.ts",
+  "src/lib/check-place/mac-refs.test.ts",
   "src/lib/check-place/mac.test.ts",
   "src/lib/check-place/progress-selection.test.ts",
   "src/lib/check-place/shared.test.ts",
@@ -2970,6 +2972,7 @@
   "src/lib/delivery/soak-windows.test.ts",
   "src/lib/delivery/soak.test.ts",
   "src/lib/delivery/source.test.ts",
+  "src/lib/delivery/staging-frees.test.ts",
   "src/lib/delivery/staging-proof.test.ts",
   "src/lib/delivery/staging-rounds.test.ts",
   "src/lib/delivery/staging-targets.test.ts",
@@ -16760,9 +16763,7 @@
   "src/lib/alert-poll-sweep.test.ts": [],
   "src/lib/approvals.test.ts": [],
   "src/lib/architect-proposals.test.ts": [],
-  "src/lib/architect.test.ts": [
-   ""
-  ],
+  "src/lib/architect.test.ts": [],
   "src/lib/ask-answers.test.ts": [],
   "src/lib/ask-outputs.test.ts": [],
   "src/lib/ask-send-back-step.test.ts": [],
@@ -16853,36 +16854,22 @@
   "src/lib/check-place/cell-steps.test.ts": [],
   "src/lib/check-place/cell-train.test.ts": [],
   "src/lib/check-place/cell.test.ts": [],
-  "src/lib/child-output.test.ts": [
-   ""
-  ],
+  "src/lib/child-output.test.ts": [],
   "src/lib/cli-peak.test.ts": [
    ""
   ],
-  "src/lib/cli-secret-files.test.ts": [
-   ""
-  ],
-  "src/lib/click-op-device.test.ts": [
-   ""
-  ],
+  "src/lib/cli-secret-files.test.ts": [],
+  "src/lib/click-op-device.test.ts": [],
   "src/lib/click-op-keys.browser.test.ts": [
    ""
   ],
   "src/lib/click-op-script.test.ts": [],
-  "src/lib/click-op-terraform.test.ts": [
-   ""
-  ],
-  "src/lib/clip.test.ts": [
-   ""
-  ],
-  "src/lib/close-live-check.test.ts": [
-   ""
-  ],
+  "src/lib/click-op-terraform.test.ts": [],
+  "src/lib/clip.test.ts": [],
+  "src/lib/close-live-check.test.ts": [],
   "src/lib/close-on-main.test.ts": [],
   "src/lib/code-health/code_health.test.ts": [],
-  "src/lib/code-health/hotspots.test.ts": [
-   ""
-  ],
+  "src/lib/code-health/hotspots.test.ts": [],
   "src/lib/code-health/main-sweep.test.ts": [],
   "src/lib/code-health/reading.test.ts": [],
   "src/lib/code-health/repo.test.ts": [],
@@ -16893,9 +16880,7 @@
   "src/lib/command-route.test.ts": [],
   "src/lib/connections/connections.test.ts": [],
   "src/lib/connections/deploy-key-mirror.test.ts": [],
-  "src/lib/connections/git-https.test.ts": [
-   ""
-  ],
+  "src/lib/connections/git-https.test.ts": [],
   "src/lib/contract-watch.test.ts": [],
   "src/lib/delivery-cards.test.ts": [],
   "src/lib/delivery-wait.test.ts": [],
@@ -17270,9 +17255,7 @@
    ""
   ],
   "src/lib/delivery/verdicts.test.ts": [],
-  "src/lib/design-render.browser.test.ts": [
-   ""
-  ],
+  "src/lib/design-render.browser.test.ts": [],
   "src/lib/design-stills.browser.test.ts": [],
   "src/lib/do-awaits.test.ts": [
    ""
@@ -17303,9 +17286,7 @@
   "src/lib/environments/taken-images.test.ts": [],
   "src/lib/eval-suite-stand-ins.test.ts": [],
   "src/lib/eval-suite/code-health-cases.test.ts": [],
-  "src/lib/exec-relay-testing.test.ts": [
-   ""
-  ],
+  "src/lib/exec-relay-testing.test.ts": [],
   "src/lib/exec-relay.test.ts": [
    "",
    "file:/tmp"
@@ -17324,33 +17305,21 @@
    ""
   ],
   "src/lib/git-carry.test.ts": [],
-  "src/lib/git-head.test.ts": [
-   ""
-  ],
-  "src/lib/git-hosts.test.ts": [
-   ""
-  ],
+  "src/lib/git-head.test.ts": [],
+  "src/lib/git-hosts.test.ts": [],
   "src/lib/git-objects-testing.test.ts": [],
   "src/lib/git-of-record.test.ts": [],
-  "src/lib/git-remote-calls.test.ts": [
-   ""
-  ],
+  "src/lib/git-remote-calls.test.ts": [],
   "src/lib/git-remote-cwd.test.ts": [],
-  "src/lib/git-remote.global.test.ts": [
-   ""
-  ],
-  "src/lib/git-remote.test.ts": [
-   ""
-  ],
+  "src/lib/git-remote.global.test.ts": [],
+  "src/lib/git-remote.test.ts": [],
   "src/lib/guardrails/hold.test.ts": [],
   "src/lib/harness-mcp.test.ts": [
    ""
   ],
   "src/lib/health-metrics.test.ts": [],
   "src/lib/held-gone-holders.test.ts": [],
-  "src/lib/held-record.test.ts": [
-   ""
-  ],
+  "src/lib/held-record.test.ts": [],
   "src/lib/holds.test.ts": [],
   "src/lib/home-disk.test.ts": [],
   "src/lib/hub-seed-by-eye.test.ts": [],
@@ -17360,14 +17329,10 @@
   "src/lib/inbox-wire.test.ts": [],
   "src/lib/inbox.test.ts": [],
   "src/lib/install-decider.test.ts": [],
-  "src/lib/job-compose.test.ts": [
-   ""
-  ],
+  "src/lib/job-compose.test.ts": [],
   "src/lib/journey-answer.test.ts": [],
   "src/lib/journey-declarations.test.ts": [],
-  "src/lib/journey-record.test.ts": [
-   ""
-  ],
+  "src/lib/journey-record.test.ts": [],
   "src/lib/journey-replay.test.ts": [],
   "src/lib/journeys-seed.test.ts": [
    "",
@@ -17377,35 +17342,25 @@
   "src/lib/kill-switch-bundles.test.ts": [],
   "src/lib/kill-switch.test.ts": [],
   "src/lib/kiro-browser.test.ts": [],
-  "src/lib/kiro-cloud-config.engine.test.ts": [
-   ""
-  ],
+  "src/lib/kiro-cloud-config.engine.test.ts": [],
   "src/lib/kiro-credits.test.ts": [],
   "src/lib/kiro-fence-crash.test.ts": [
    ""
   ],
-  "src/lib/kiro-fence-signin.test.ts": [
-   ""
-  ],
+  "src/lib/kiro-fence-signin.test.ts": [],
   "src/lib/kiro-jobs.test.ts": [
    ""
   ],
   "src/lib/kiro-signin-ended.test.ts": [],
-  "src/lib/kube-guard.test.ts": [
-   ""
-  ],
+  "src/lib/kube-guard.test.ts": [],
   "src/lib/lander-accepts.test.ts": [],
   "src/lib/lander-branch-checks.test.ts": [],
   "src/lib/lander-cell.test.ts": [],
   "src/lib/lander-checks.test.ts": [],
   "src/lib/lander-code-health.test.ts": [],
   "src/lib/lander-images.test.ts": [],
-  "src/lib/lander-landing.test.ts": [
-   ""
-  ],
-  "src/lib/lander-published.test.ts": [
-   ""
-  ],
+  "src/lib/lander-landing.test.ts": [],
+  "src/lib/lander-published.test.ts": [],
   "src/lib/lander-pulls-app.test.ts": [],
   "src/lib/lander-pulls-duties.test.ts": [],
   "src/lib/lander-pulls-follow.test.ts": [],
@@ -17415,13 +17370,9 @@
   "src/lib/lander-pulls-queue.test.ts": [],
   "src/lib/lander-pulls-replies.test.ts": [],
   "src/lib/lander-pulls.test.ts": [],
-  "src/lib/lander-record.test.ts": [
-   ""
-  ],
+  "src/lib/lander-record.test.ts": [],
   "src/lib/lander-roles.test.ts": [],
-  "src/lib/lander-scans.test.ts": [
-   ""
-  ],
+  "src/lib/lander-scans.test.ts": [],
   "src/lib/lander-takeover-kept.test.ts": [],
   "src/lib/lander-takeover-train.test.ts": [],
   "src/lib/lander-takeover.test.ts": [],
@@ -17432,9 +17383,7 @@
   "src/lib/mac-service/mac-mjs.test.ts": [
    ""
   ],
-  "src/lib/mac-service/signing.test.ts": [
-   ""
-  ],
+  "src/lib/mac-service/signing.test.ts": [],
   "src/lib/mac-service/simrec-mjs.test.ts": [
    ""
   ],
@@ -17444,9 +17393,7 @@
   "src/lib/meter-guard-lift.test.ts": [],
   "src/lib/mirror.test.ts": [],
   "src/lib/model-route-starting.test.ts": [],
-  "src/lib/move-archive.test.ts": [
-   ""
-  ],
+  "src/lib/move-archive.test.ts": [],
   "src/lib/notices.test.ts": [],
   "src/lib/one-turn-roles-anywhere.test.ts": [],
   "src/lib/one-turn.test.ts": [],
@@ -17454,15 +17401,11 @@
   "src/lib/order-cold.test.ts": [],
   "src/lib/order-horizon.test.ts": [],
   "src/lib/order-shared.test.ts": [],
-  "src/lib/own-branch.test.ts": [
-   ""
-  ],
+  "src/lib/own-branch.test.ts": [],
   "src/lib/own-end-answers.test.ts": [],
   "src/lib/pace-view.test.ts": [],
   "src/lib/park-sweep.test.ts": [],
-  "src/lib/pass-reach.test.ts": [
-   ""
-  ],
+  "src/lib/pass-reach.test.ts": [],
   "src/lib/pass-schedule-sweep.test.ts": [],
   "src/lib/peer-messages-finishing.test.ts": [],
   "src/lib/peer-messages-lost.test.ts": [],
@@ -17474,21 +17417,11 @@
   "src/lib/place-next.test.ts": [],
   "src/lib/plan-kept.global.test.ts": [],
   "src/lib/plan-kept.test.ts": [],
-  "src/lib/pod-nss.test.ts": [
-   ""
-  ],
-  "src/lib/pod-screen.browser.test.ts": [
-   ""
-  ],
-  "src/lib/process-tree.test.ts": [
-   ""
-  ],
-  "src/lib/product-workspace-push.test.ts": [
-   ""
-  ],
-  "src/lib/product-workspace.test.ts": [
-   ""
-  ],
+  "src/lib/pod-nss.test.ts": [],
+  "src/lib/pod-screen.browser.test.ts": [],
+  "src/lib/process-tree.test.ts": [],
+  "src/lib/product-workspace-push.test.ts": [],
+  "src/lib/product-workspace.test.ts": [],
   "src/lib/proposed-deliveries-prepare.test.ts": [],
   "src/lib/public-guard.test.ts": [],
   "src/lib/pull-requests/judge.test.ts": [],
@@ -17511,43 +17444,29 @@
   "src/lib/ready-sweep-copies.test.ts": [],
   "src/lib/ready-sweep-kept.test.ts": [],
   "src/lib/ready-sweep.test.ts": [],
-  "src/lib/record-compose.test.ts": [
-   ""
-  ],
-  "src/lib/ref-stamp.test.ts": [
-   ""
-  ],
+  "src/lib/record-compose.test.ts": [],
+  "src/lib/ref-stamp.test.ts": [],
   "src/lib/release-evidence.test.ts": [],
   "src/lib/release-install-failure.test.ts": [],
   "src/lib/release-proof.test.ts": [],
   "src/lib/release-state.test.ts": [],
   "src/lib/release-train-held-back.test.ts": [],
   "src/lib/release-train-summary.test.ts": [],
-  "src/lib/release-train.test.ts": [
-   ""
-  ],
+  "src/lib/release-train.test.ts": [],
   "src/lib/releases-flat.test.ts": [],
   "src/lib/releases-gates-unread.test.ts": [],
   "src/lib/releases-hub-gates.test.ts": [],
-  "src/lib/releases-hub-kept.test.ts": [
-   ""
-  ],
+  "src/lib/releases-hub-kept.test.ts": [],
   "src/lib/releases-hub.test.ts": [],
   "src/lib/releases-judged.test.ts": [],
   "src/lib/releases-move-wait.test.ts": [],
   "src/lib/releases-move.test.ts": [],
   "src/lib/releases-read.test.ts": [],
   "src/lib/releases-shared.test.ts": [],
-  "src/lib/releases.test.ts": [
-   ""
-  ],
+  "src/lib/releases.test.ts": [],
   "src/lib/remove-tree.test.ts": [],
-  "src/lib/repo-instructions.test.ts": [
-   ""
-  ],
-  "src/lib/repo-relocation.test.ts": [
-   ""
-  ],
+  "src/lib/repo-instructions.test.ts": [],
+  "src/lib/repo-relocation.test.ts": [],
   "src/lib/research/research.test.ts": [],
   "src/lib/research/worker-kiro.test.ts": [],
   "src/lib/reset-asks.test.ts": [],
@@ -17558,18 +17477,12 @@
   ],
   "src/lib/roles-anywhere.test.ts": [],
   "src/lib/route-budgets.test.ts": [],
-  "src/lib/route-timings.test.ts": [
-   ""
-  ],
-  "src/lib/runner-clone.test.ts": [
-   ""
-  ],
+  "src/lib/route-timings.test.ts": [],
+  "src/lib/runner-clone.test.ts": [],
   "src/lib/runner-uploads.browser.test.ts": [],
   "src/lib/schedule-kept.test.ts": [],
   "src/lib/scripted-cli.browser.test.ts": [],
-  "src/lib/scripted-cli.test.ts": [
-   ""
-  ],
+  "src/lib/scripted-cli.test.ts": [],
   "src/lib/scripted-not-paid.test.ts": [],
   "src/lib/security-pass-trivy.test.ts": [
    "",
@@ -17601,9 +17514,7 @@
   "src/lib/session-manager-plan-hold.test.ts": [],
   "src/lib/session-manager-rest-compact.test.ts": [],
   "src/lib/session-manager-rest.test.ts": [],
-  "src/lib/session-manager-revive.test.ts": [
-   ""
-  ],
+  "src/lib/session-manager-revive.test.ts": [],
   "src/lib/session-manager-role-route.test.ts": [],
   "src/lib/session-manager-role-starts.test.ts": [],
   "src/lib/session-manager-route-bounds.test.ts": [],
@@ -17624,12 +17535,8 @@
   "src/lib/shape-gate.test.ts": [],
   "src/lib/shape.test.ts": [],
   "src/lib/shell-env.test.ts": [],
-  "src/lib/shell-kube-signin.test.ts": [
-   ""
-  ],
-  "src/lib/shell-pods/cuts.test.ts": [
-   ""
-  ],
+  "src/lib/shell-kube-signin.test.ts": [],
+  "src/lib/shell-pods/cuts.test.ts": [],
   "src/lib/shell-pods/shells.test.ts": [
    "",
    "deploy"
@@ -17641,16 +17548,12 @@
    ""
   ],
   "src/lib/soak-load.test.ts": [],
-  "src/lib/spawn-holds.test.ts": [
-   ""
-  ],
+  "src/lib/spawn-holds.test.ts": [],
   "src/lib/staged-subjects.test.ts": [],
   "src/lib/start-again.test.ts": [],
   "src/lib/start-press.test.ts": [],
   "src/lib/still-answer.test.ts": [],
-  "src/lib/still-take.test.ts": [
-   ""
-  ],
+  "src/lib/still-take.test.ts": [],
   "src/lib/sweep-starts.test.ts": [],
   "src/lib/test-shape-gate.test.ts": [],
   "src/lib/test-times.test.ts": [],
@@ -17662,46 +17565,32 @@
   "src/lib/tools/delivery-withdraw.test.ts": [],
   "src/lib/tools/doc-history.test.ts": [],
   "src/lib/tools/docs.test.ts": [],
-  "src/lib/tools/export-docs.test.ts": [
-   ""
-  ],
+  "src/lib/tools/export-docs.test.ts": [],
   "src/lib/tools/propose.test.ts": [],
   "src/lib/tools/rewrite.test.ts": [],
   "src/lib/tools/side-door.test.ts": [],
   "src/lib/tools/signed-amendments.test.ts": [],
   "src/lib/tools/stale-edits.test.ts": [],
-  "src/lib/tools/stills.test.ts": [
-   ""
-  ],
+  "src/lib/tools/stills.test.ts": [],
   "src/lib/tools/wait-inputs.test.ts": [
    ""
   ],
   "src/lib/up-next.test.ts": [],
   "src/lib/uploads.test.ts": [],
   "src/lib/upstream/upstream.test.ts": [],
-  "src/lib/verify-before-round.test.ts": [
-   ""
-  ],
-  "src/lib/verify-criteria-map.test.ts": [
-   ""
-  ],
+  "src/lib/verify-before-round.test.ts": [],
+  "src/lib/verify-criteria-map.test.ts": [],
   "src/lib/verify-findings.test.ts": [],
   "src/lib/verify-journeys.test.ts": [],
-  "src/lib/verify-match.test.ts": [
-   ""
-  ],
+  "src/lib/verify-match.test.ts": [],
   "src/lib/verify-minor-notes.test.ts": [],
-  "src/lib/verify-test-times.test.ts": [
-   ""
-  ],
+  "src/lib/verify-test-times.test.ts": [],
   "src/lib/versions-kept.test.ts": [],
   "src/lib/versions-read.test.ts": [],
   "src/lib/versions-window.test.ts": [],
   "src/lib/vuln-monitor-sweep.test.ts": [
    ""
   ],
-  "src/lib/working-agreement-flow.test.ts": [
-   ""
-  ]
+  "src/lib/working-agreement-flow.test.ts": []
  }
 }

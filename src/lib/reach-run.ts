@@ -128,6 +128,12 @@ export type ReachOptions<S extends LiveSessionFace = LiveSessionFace> = ReachPol
   saidFirst?: boolean;
   clearsWait?: boolean;
   /**
+   * With `clearsWait`: the Do's own landing or Verify wait, not yet ended,
+   * stays on its todo (AFK-12863), as a revive for what it is owed leaves
+   * it, and only the due stamp goes.
+   */
+  keepsOwnEnd?: boolean;
+  /**
    * Where a parked Do is due (`parked: "due"`), its words are saved for
    * the sweep's revive (AFK-1649), as `sender`'s: a peer's name, or null
    * for the platform's own word. Without it nothing is said now — a
@@ -332,7 +338,8 @@ export class ReachRun {
    *
    * For a Do, `owedFirst` puts what it is owed ahead of the words (AFK-625),
    * told or woken (AFK-9548),
-   * and `clearsWait` ends its wait — it is awake and judges again — putting
+   * and `clearsWait` ends its wait — it is awake and judges again, bar an
+   * own landing or Verify `keepsOwnEnd` leaves standing (AFK-12863) — putting
    * it back where the process never comes up (AFK-548) or the revive throws. A `route` marks the
    * session woken by the asker and watches it settle, whether it was told or
    * revived (`revivedBy`, `wokenByRoute`, `watchRoute`). `prime` runs on the
@@ -483,7 +490,7 @@ export class ReachRun {
       const record = plan.who === "self" ? target! : await getSession(session.id);
       if (!record) return { gone: "no session" };
       // Claimed before it is said (AFK-4483), as a revive claims it below: a met wait is told once.
-      const wait = todo && policy.clearsWait ? await claimTodoWait(BY_PLATFORM, todo.id) : undefined;
+      const wait = todo && policy.clearsWait ? await claimTodoWait(BY_PLATFORM, todo.id, { keepOwnEnd: policy.keepsOwnEnd }) : undefined;
       // The Do itself hears what it is owed as a revive would (AFK-9548), read after the claim.
       const owed = todo && policy.owedFirst && plan.who === "self" ? await this.owedAnswersFor(todo, record.id) : [];
       const said = await say({ target: target ?? null, record, as: plan.who, live: session, owed: owed.length, wait });
@@ -524,7 +531,7 @@ export class ReachRun {
         ? await createSession("product", roleProduct!, policy.title ?? wakeTitle("Wake"), roleJob!)
         : target!;
     // Claimed and cleared in one write (AFK-4483), so of two deliveries of one wait only one is handed it.
-    const wait = todo && policy.clearsWait ? await claimTodoWait(BY_PLATFORM, todo.id) : null;
+    const wait = todo && policy.clearsWait ? await claimTodoWait(BY_PLATFORM, todo.id, { keepOwnEnd: policy.keepsOwnEnd }) : null;
     // A Do revived hears again what its last life was told and never read (AFK-9958).
     if (todo && policy.owedFirst && plan.kind === "revive" && record.mode === "do") await owedAnswers.untellUnheard(todo.id, record.id);
     const owed = todo && policy.owedFirst ? await this.owedAnswersFor(todo, record.id) : [];

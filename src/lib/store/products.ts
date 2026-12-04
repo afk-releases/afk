@@ -294,6 +294,12 @@ const RANKED_NOW = "ranked_at = statement_timestamp()";
 const NO_WAIT =
   "rest_at = NULL, rest_why = NULL, rest_for = NULL, wait_on = NULL, wait_met_at = NULL, park_surfaced_at = NULL";
 /**
+ * A Do's own landing or Verify wait not yet ended (AFK-12863): unstamped, or
+ * stamped only for answers owed (`markAnswersDue`), since its end always
+ * writes the outcome with the stamp. Read on `todos` as the UPDATE names it.
+ */
+const OWN_END_UNMET = "(wait_met_at IS NULL OR wait_on->>'outcome' IS NULL)";
+/**
  * A Start by hand on a todo that waits (AFK-1180): the wait comes off with
  * it, as a schedule does, and the todo page says it was started past it.
  */
@@ -2356,7 +2362,9 @@ export function makeProducts(
    * The lander's word on a Do's landing wait (AFK-2290): `patch` merged into
    * the wait where it is still on that landing and unmet — the push it
    * stamps, or how the landing ended — and the wait stamped met with it where
-   * `met`. Whether it wrote: a wait already met, or moved on, stands.
+   * `met`. Whether it wrote: a wait already met, or moved on, stands. A wait
+   * stamped only for answers owed (`markAnswersDue`), carrying no outcome,
+   * is unmet, so its end is still written (AFK-12863).
    */
   async function stampLandingWait(by: TodoActor | null, id: string, landingId: string, patch: Record<string, unknown>, met: boolean): Promise<boolean> {
     return (
@@ -2364,7 +2372,7 @@ export function makeProducts(
         .prepare(
           `UPDATE todos SET wait_on = wait_on || ?::jsonb,
                             wait_met_at = CASE WHEN ?::boolean THEN statement_timestamp() ELSE wait_met_at END
-            WHERE ${BY_KEY} AND wait_on->>'kind' = 'landing' AND wait_on->>'landingId' = ? AND wait_met_at IS NULL AND ${BY_SET}`,
+            WHERE ${BY_KEY} AND wait_on->>'kind' = 'landing' AND wait_on->>'landingId' = ? AND ${OWN_END_UNMET} AND ${BY_SET}`,
         )
         .run(JSON.stringify(patch), met, ...byKey(id), landingId, byParam(by))
     ).changes > 0;
@@ -2375,14 +2383,15 @@ export function makeProducts(
    * outcome and what the Do hears, merged into the wait where it is still on
    * that round and unmet, and the wait stamped met with it, in one write, so
    * `tellDo` and the park sweep's backstop never undo each other or a Start's
-   * clear. Whether it wrote: a wait already met, or moved on, stands.
+   * clear. Whether it wrote: a wait already met, or moved on, stands. A wait
+   * stamped only for answers owed is unmet, as `stampLandingWait` reads it.
    */
   async function stampVerifyWait(by: TodoActor | null, id: string, verificationId: string, patch: Record<string, unknown>): Promise<boolean> {
     return (
       await db
         .prepare(
           `UPDATE todos SET wait_on = wait_on || ?::jsonb, wait_met_at = statement_timestamp()
-            WHERE ${BY_KEY} AND wait_on->>'kind' = 'verify' AND wait_on->>'verificationId' = ? AND wait_met_at IS NULL AND ${BY_SET}`,
+            WHERE ${BY_KEY} AND wait_on->>'kind' = 'verify' AND wait_on->>'verificationId' = ? AND ${OWN_END_UNMET} AND ${BY_SET}`,
         )
         .run(JSON.stringify(patch), ...byKey(id), verificationId, byParam(by))
     ).changes > 0;
@@ -2485,11 +2494,12 @@ export function makeProducts(
    * AFK-8319).
    * Idempotent: the first stamp stands, and holds its place in line.
    */
-  async function markAnswersDue(id: string): Promise<void> {
+  async function markAnswersDue(id: string, on?: TodoWait): Promise<void> {
+    // With `on`, only while the wait is still that one (AFK-12863), as a stamp put back is.
     await db.prepare(
       `UPDATE todos SET wait_met_at = statement_timestamp()
-        WHERE ${BY_KEY} AND wait_met_at IS NULL`,
-    ).run(...byKey(id));
+        WHERE ${BY_KEY} AND wait_met_at IS NULL${on ? " AND wait_on = ?::jsonb" : ""}`,
+    ).run(...byKey(id), ...(on ? [JSON.stringify(on)] : []));
   }
 
   /**
@@ -2508,8 +2518,13 @@ export function makeProducts(
    * write (AFK-4483): of two deliveries of one met wait — the sweep's to a
    * live Do and a revive, or two servers' sweeps — only one is handed it,
    * and the other reads null. Null too where the todo holds no wait.
+   *
+   * `keepOwnEnd` (AFK-12863), for a revive for what the Do is owed: its own
+   * landing or Verify wait not yet ended stays on the todo, and only the due
+   * stamp and the surfacing go, so that end still revives it, or parks it
+   * again at its turn's end. What it hands back is the whole wait as it was.
    */
-  async function claimTodoWait(by: TodoActor | null, id: string): Promise<TodoWaitState | null> {
+  async function claimTodoWait(by: TodoActor | null, id: string, opts: { keepOwnEnd?: boolean } = {}): Promise<TodoWaitState | null> {
     const row = (await db
       .prepare(
         `WITH old AS (
@@ -2517,12 +2532,17 @@ export function makeProducts(
             WHERE ${BY_KEY}
               AND (rest_at IS NOT NULL OR rest_why IS NOT NULL OR wait_on IS NOT NULL OR wait_met_at IS NOT NULL OR park_surfaced_at IS NOT NULL)
               FOR UPDATE
+         ), kept AS (
+           SELECT old.id, (?::boolean AND old.wait_on->>'kind' IN ('landing', 'verify') AND old.wait_on->>'outcome' IS NULL) AS k FROM old
          ), cleared AS (
-           UPDATE todos SET ${NO_WAIT} FROM old WHERE todos.id = old.id AND ${BY_SET} RETURNING todos.id
+           UPDATE todos SET rest_at = CASE WHEN kept.k THEN todos.rest_at END, rest_why = CASE WHEN kept.k THEN todos.rest_why END,
+                            rest_for = CASE WHEN kept.k THEN todos.rest_for END, wait_on = CASE WHEN kept.k THEN todos.wait_on END,
+                            wait_met_at = NULL, park_surfaced_at = NULL
+             FROM kept WHERE todos.id = kept.id AND ${BY_SET} RETURNING todos.id
          )
          SELECT old.* FROM old JOIN cleared ON cleared.id = old.id`,
       )
-      .get(...byKey(id), byParam(by))) as TodoRow | undefined;
+      .get(...byKey(id), !!opts.keepOwnEnd, byParam(by))) as TodoRow | undefined;
     if (!row) return null;
     const { restAt, restWhy, restFor, waitOn, waitMetAt, parkSurfacedAt } = toTodo(row);
     return { restAt, restWhy, restFor, waitOn, waitMetAt, parkSurfacedAt };

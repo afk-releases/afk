@@ -156,7 +156,8 @@ const { getTodo, stampLandingWait } = await import("./store/bound/products");
     if (!landing) return;
     const todo = await getTodo(landing.ref);
     const wait = todo?.waitOn;
-    if (!todo || wait?.kind !== "landing" || wait.landingId !== id || todo.waitMetAt) return;
+    // A stamp with no outcome is answers owed, not the landing's end (AFK-12863).
+    if (!todo || wait?.kind !== "landing" || wait.landingId !== id || (todo.waitMetAt && wait.outcome != null)) return;
     const end = landingEnd(landing);
     if (end.kind === "in_flight") return;
     const said = landingSaid(todo.ref, landing, end.outcome, await landingReport(landing));
@@ -179,7 +180,7 @@ const { stampLandingWait } = await import("./store/bound/products");
   const met: string[] = [];
   for (const todo of todos) {
     const wait = todo.waitOn;
-    if (wait?.kind !== "landing" || todo.waitMetAt) continue;
+    if (wait?.kind !== "landing" || (todo.waitMetAt && wait.outcome != null)) continue;
     try {
       const landing = await getLanding(wait.landingId);
       if (landing) {

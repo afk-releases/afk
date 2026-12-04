@@ -52,6 +52,8 @@ vi.mock("./rest-verdict", async (importOriginal) => ({
 }));
 
 const VERIFY_WAIT = { kind: "verify" as const, verificationId: "v-4483", repo: "afk", branch: "fix", round: 3 };
+/** The wait as its verdict meets it, which writes the outcome with the stamp: one stamped without is answers owed (AFK-12863). */
+const VERIFY_MET = { ...VERIFY_WAIT, outcome: "passed" as const, said: "Your Verify passed round 3." };
 const MET_LINE = "What you parked";
 
 describe("a Do parked on its wait across a restart", () => {
@@ -88,7 +90,7 @@ describe("a Do parked on its wait across a restart", () => {
     const row = await createSession("todo", todo.id, "Do", "do");
     await setSessionCliId(row.id, `cli-${row.id}`);
     await setSessionStatus(row.id, "running");
-    if (wait) await setTodoWait(BY_PLATFORM, todo.id, { on: VERIFY_WAIT, why: "Round 3 Verify pending" });
+    if (wait) await setTodoWait(BY_PLATFORM, todo.id, { on: met ? VERIFY_MET : VERIFY_WAIT, why: "Round 3 Verify pending" });
     if (met) await markWaitMet(todo.id);
     return { todo, row };
   }
@@ -258,7 +260,7 @@ describe("a Do parked on its wait across a restart", () => {
   it("tells a live Do its met wait as a turn, once, with a revive's line, and keeps it live", async () => {
     const { todo, row } = await aDo(false);
     const { session, cli } = await adopted(row.id, false);
-    await setTodoWait(BY_PLATFORM, todo.id, { on: VERIFY_WAIT, why: "Round 3 Verify pending" });
+    await setTodoWait(BY_PLATFORM, todo.id, { on: VERIFY_MET, why: "Round 3 Verify pending" });
     await markWaitMet(todo.id);
 
     // The sweep on two servers, or the sweep and a revive, at once.
@@ -267,7 +269,7 @@ describe("a Do parked on its wait across a restart", () => {
     expect(told(cli)[0]).toContain("Round 3 Verify pending");
     expect(clis).toHaveLength(1);
     const revived = (await listSessionEvents(row.id)).filter((e) => e.type === "rest_revived");
-    expect(revived.map((e) => e.payload)).toEqual([expect.objectContaining({ todo: todo.ref, wait: VERIFY_WAIT })]);
+    expect(revived.map((e) => e.payload)).toEqual([expect.objectContaining({ todo: todo.ref, wait: VERIFY_MET })]);
     expect(await getTodo(todo.id)).toMatchObject({ waitOn: null, waitMetAt: null });
 
     // Its told turn ends with nothing standing, so it carries on live.

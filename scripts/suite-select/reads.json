@@ -1307,6 +1307,7 @@
   "src/lib/overview-minute.test.ts",
   "src/lib/overview-read.test.ts",
   "src/lib/own-branch.test.ts",
+  "src/lib/own-end-answers.test.ts",
   "src/lib/own-sign-in.test.ts",
   "src/lib/pace-read.global.test.ts",
   "src/lib/pace-view.test.ts",
@@ -3408,6 +3409,7 @@
   "src/lib/overview-minute.test.ts",
   "src/lib/overview-read.test.ts",
   "src/lib/own-branch.test.ts",
+  "src/lib/own-end-answers.test.ts",
   "src/lib/own-sign-in.test.ts",
   "src/lib/pace-read.global.test.ts",
   "src/lib/pace-view.test.ts",
@@ -11707,6 +11709,9 @@
   "src/lib/__snapshots__/own-branch.test.ts.snap": [
    "src/lib/own-branch.test.ts"
   ],
+  "src/lib/__snapshots__/own-end-answers.test.ts.snap": [
+   "src/lib/own-end-answers.test.ts"
+  ],
   "src/lib/__snapshots__/own-sign-in.test.ts.snap": [
    "src/lib/own-sign-in.test.ts"
   ],
@@ -15515,6 +15520,7 @@
    "src/lib/overview-minute.test.ts",
    "src/lib/overview-read.test.ts",
    "src/lib/own-branch.test.ts",
+   "src/lib/own-end-answers.test.ts",
    "src/lib/pace-read.global.test.ts",
    "src/lib/pace-view.test.ts",
    "src/lib/pace.test.ts",
@@ -17456,6 +17462,7 @@
   "src/lib/own-branch.test.ts": [
    ""
   ],
+  "src/lib/own-end-answers.test.ts": [],
   "src/lib/pace-view.test.ts": [],
   "src/lib/park-sweep.test.ts": [],
   "src/lib/pass-reach.test.ts": [

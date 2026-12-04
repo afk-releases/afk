@@ -631,7 +631,8 @@ export const ENDED_ROUND_GRACE_MS = 60_000;
  * `endVerification` and `tellDo`, or inside `tellDo` — is met now with the
  * round's outcome and the words `tellDo` would have given. The guard is
  * `meetVerifyWait`'s conditional write, so a wait a Start cleared, or that
- * `tellDo` met, is left as it stands; the grace only keeps the sweep off a
+ * `tellDo` met, is left as it stands, while one stamped only for answers
+ * owed is met as an unmet one is; the grace only keeps the sweep off a
  * round a live server is still telling. A round still queued or running is
  * left alone. Its ids, for the sweep's `met`.
  */
@@ -639,7 +640,8 @@ export async function meetEndedVerifyWaits(todos: Pick<Todo, "id" | "ref" | "wai
   const met: string[] = [];
   for (const parked of todos) {
     const wait = parked.waitOn;
-    if (wait?.kind !== "verify" || parked.waitMetAt) continue;
+    // A stamp with no outcome is answers owed, not the verdict (AFK-12863).
+    if (wait?.kind !== "verify" || (parked.waitMetAt && wait.outcome != null)) continue;
     try {
       const v = await getVerification(wait.verificationId);
       if (!v || v.state === "queued" || v.state === "running") continue;

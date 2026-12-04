@@ -547,11 +547,19 @@ export class SessionTurnEnds {
   /**
    * Whether this is a Do parked on its todo's wait or rest (AFK-4483), so
    * its process ends. Not one woken only to answer another Do: the platform
-   * puts that one back when its route settles (`wokenByRoute`).
+   * puts that one back when its route settles (`wokenByRoute`). Nor one
+   * with a background task of its own running whose wait is its own landing
+   * or Verify, not yet ended, which a revive for what it was owed left
+   * standing (AFK-12863): its task's notice starts its next turn, and that
+   * end tells it live.
    */
   async holdsTodoWait(): Promise<boolean> {
-    if (this.session.wokenByRoute || (await this.session.identity())?.mode !== "do") return false;
-    return await this.restNamedWake();
+    const record = await this.session.identity();
+    if (this.session.wokenByRoute || record?.mode !== "do") return false;
+    if (!(await this.restNamedWake())) return false;
+    if (!this.session.liveTasks.some((t) => !isAmbient(t))) return true;
+    const wait = (await getTodo(record.attachId))?.waitOn;
+    return !(wait && (wait.kind === "landing" || wait.kind === "verify") && wait.outcome == null);
   }
 
   /** The turn a Do held its input open for, to hear a peer's lost message (AFK-10898), or null while it holds none. */
@@ -1102,7 +1110,8 @@ export class SessionTurnEnds {
       // `rest_until` and a Do's `land` end it through `finish`, which marks
       // only the server that served the call, so a runner another server
       // adopted during that turn reaches its end unmarked. A person's words
-      // and every revive clear the wait, so one standing now is its own.
+      // and every revive clear the wait, so one standing now is its own, bar
+      // its own landing or Verify, which a revive for answers leaves (AFK-12863).
       ["todo", async () => (await this.holdsTodoWait()) && this.session.endAfterTurn()],
     ];
     // Finishing before any of them: a tool call set it (`rest_until`,

@@ -42,7 +42,7 @@ import { endedForGood } from "./start-failure";
 import { heldQuestionsDeliveredTo, heldQuestionsFor, untoldHeldAnswersFor } from "./store/bound/deferred-questions";
 import { claimDo, doClaimHolder } from "./store/bound/leases";
 import { needsOf, needsSinceStart } from "./store/bound/needs";
-import { claimTodoWait, clearStartFailure, getTodo, restoreTodoWait, setTodoRest, setTodoWait, todoWaitOf } from "./store/bound/products";
+import { claimTodoWait, clearStartFailure, getTodo, markAnswersDue, restoreTodoWait, setTodoRest, setTodoWait, todoWaitOf } from "./store/bound/products";
 import { appendSessionEvent, clearSessionLimited, firstPromptBySession, getSession, lastRunnerRevive, mintSessionRef, podEndsBetween, recordSessionStatus, routeHoldOf, sessionEndedSince, todoEditedSinceStop } from "./store/bound/sessions";
 import { LIMIT_RESET_EVENT } from "./usage-limit";
 import { waitLabel } from "./wait-kinds";
@@ -224,9 +224,14 @@ export class SessionRevives {
   async putWaitBack(todoId: string, sessionId: string, wait: TodoWaitState | null): Promise<void> {
     if (!wait) return;
     const todo = await getTodo(todoId);
-    if (!todo || todo.state !== "open" || todo.restAt || todo.restWhy || todo.waitOn) return;
+    if (!todo || todo.state !== "open") return;
+    // A landing or Verify wait the claim left standing (`keepOwnEnd`, AFK-12863)
+    // lost only its due stamp, which goes back while the wait is still that one.
+    const kept = !!todo.waitOn && !!wait.waitOn && JSON.stringify(todo.waitOn) === JSON.stringify(wait.waitOn);
+    if (kept ? !wait.waitMetAt || todo.waitMetAt : todo.restAt || todo.restWhy || todo.waitOn) return;
     if ((await this.parkedDoOf(todoId))?.id !== sessionId) return;
-    await restoreTodoWait(BY_PLATFORM, todoId, wait);
+    if (kept) await markAnswersDue(todoId, todo.waitOn!);
+    else await restoreTodoWait(BY_PLATFORM, todoId, wait);
   }
 
   /**
@@ -452,7 +457,8 @@ export class SessionRevives {
    * `do` row on the todo, which is the one that called `rest_until` or
    * `wait_for` — any other start clears the wait — on a fresh process
    * resuming its conversation, hearing the platform say so and quoting its
-   * why. Clears the wait either way. Returns null on a revive, `NOTHING_OWED`
+   * why. Clears the wait either way, but for its own landing or Verify not
+   * yet ended, which only loses its due stamp (AFK-12863). Returns null on a revive, `NOTHING_OWED`
    * where a bare due stamp had nothing left under it (AFK-9548), or the reason
    * it cannot happen, for the sweep to leave on the card: among them a Do a
    * person ended by hand, whose End its own hour does not overturn, and one
@@ -521,6 +527,9 @@ export class SessionRevives {
         owedFirst: true,
         saidFirst: outcome,
         clearsWait: true,
+        // Its own landing or Verify, not yet ended, stays its wait (AFK-12863):
+        // that end revives it, or parks it again at this turn's end.
+        keepsOwnEnd: true,
         // A live Do on its way out is left its wait: once it has gone the sweep
         // revives it as a due rest, within the caps, rather than this reach
         // reviving it outside them at its turn's end.

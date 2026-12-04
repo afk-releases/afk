@@ -67,7 +67,7 @@ describe("a check's output says what setup cost (AFK-4099)", () => {
   it("reads the agent's answer and says it beside setup's words", () => {
     const answer = checkResultOf({ setup: step, check: { ...step, output: "ok" }, error: null, setupMs: 1234, keep: { restored: true, staged: false, note: null } });
     expect(answer.setupMs).toBe(1234);
-    expect(cellOutcome(answer, { memoryBytes: 1, setupMemoryBytes: 1, timeoutMs: 1000 }).output).toContain("[afk] setup took 1.2s, from the kept copy");
+    expect(cellOutcome(answer, { memoryBytes: 1, setupMemoryBytes: 1, timeoutMs: 1000, setup: "true" }).output).toContain("[afk] setup took 1.2s, from the kept copy");
     expect(setupTook({ setupMs: 25_500, keep: { restored: false, staged: true, note: null } })).toBe("[afk] setup took 25.5s; what it made is kept once this landing lands");
     expect(setupTook({ setupMs: 25_500, keep: { restored: false, staged: false, note: "no copy is kept for these lockfiles yet" } })).toBe("[afk] setup took 25.5s, with nothing kept: no copy is kept for these lockfiles yet");
   });

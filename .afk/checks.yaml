@@ -555,8 +555,9 @@ checks:
   # (`parseTestReport`), which times each file in `test_file_times` and gives
   # a test that failed and then passed on its retry a sighting on its fix
   # todo, and scripts/shard-times.mts. vitest's junit report would read such
-  # a test as a plain pass, so it is a json one. A cell holds a
-  # check to twice its `timeout:` plus ten minutes where a setup runs.
+  # a test as a plain pass, so it is a json one. A cell holds the
+  # check's command to its own `timeout:` (AFK-12211), and its pod, setup
+  # included, to twice that plus ten minutes where a setup runs.
   # Its `tests:` (AFK-11679) is the test-time run before a Verify round:
   # the test files a branch changes or adds, which afk passes in
   # $AFK_TEST_FILES (paths of `[A-Za-z0-9_./@+-]` alone, so none reads as an

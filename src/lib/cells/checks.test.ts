@@ -1,16 +1,20 @@
 import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
 import { parseChecks } from "../checks";
 import { REPORT_MAX_BYTES } from "../test-report";
 import { REPORT_PACKED_MAX_BYTES as AGENT_PACKED_MAX, REPORT_MAX_BYTES as AGENT_REPORT_MAX } from "../../../cell-agent/templates.mts";
 import { SCALE_WORD_MESSAGE_MAX as AGENT_SCALE_WORD_MAX } from "../../../cell-agent/agent.mts";
 import { MACHINE_BODY_MAX } from "../capped-body";
 import { HAND_BACK_MAX_UNPACKED_BYTES as AGENT_UNPACKED_MAX } from "../../../cell-agent/templates.mts";
-import { cellOutcome, checkArgs, checkResultOf, literalEnv, CHECK_PAYLOAD_BYTES, CHECK_RESULT_RESERVE_BYTES, HAND_BACK_MAX_FILE_BYTES, HAND_BACK_MAX_POSTED_BYTES, HAND_BACK_MAX_UNPACKED_BYTES, HAND_BACK_TOO_LARGE, holdArgs, notInCells, offeredTree, offerTree, REPORT_PACKED_MAX_BYTES, reportFromCell, SCALE_WORD_MESSAGE_MAX, withdrawTree } from "./checks";
+import { cellOutcome, cellRunOf, checkArgs, checkResultOf, literalEnv, NO_TIMEOUT_LINE, podDeadlineS, CHECK_PAYLOAD_BYTES, CHECK_RESULT_RESERVE_BYTES, HAND_BACK_MAX_FILE_BYTES, HAND_BACK_MAX_POSTED_BYTES, HAND_BACK_MAX_UNPACKED_BYTES, HAND_BACK_TOO_LARGE, holdArgs, notInCells, offeredTree, offerTree, REPORT_PACKED_MAX_BYTES, reportFromCell, SCALE_WORD_MESSAGE_MAX, withdrawTree } from "./checks";
 
 /** The lander's checks in cells (AFK-812): what a hub sends a cell, and how it reads the answer. */
 
-const args = { memoryBytes: 512 * 1024 ** 2, setupMemoryBytes: 1024 ** 3, timeoutMs: 120_000 };
+const args = { memoryBytes: 512 * 1024 ** 2, setupMemoryBytes: 1024 ** 3, timeoutMs: 120_000, setup: null };
 
 describe("a check pod's answer", () => {
   it("passes, fails or errors on the check's own exit, with setup's output first", () => {
@@ -30,7 +34,7 @@ describe("a check pod's answer", () => {
   it("names the limit a killed step outgrew, and a deadline as timed out", () => {
     expect(cellOutcome({ setup: null, check: { code: 137, reason: "OOMKilled", output: "" }, error: null }, args).output).toMatch(/OOMKilled.*limit of 512m/);
     expect(cellOutcome({ setup: { code: 137, reason: "OOMKilled", output: "" }, check: null, error: null }, args).output).toMatch(/limit of 1g/);
-    expect(cellOutcome({ setup: null, check: { code: null, reason: "DeadlineExceeded", output: "slow" }, error: null }, args)).toMatchObject({ state: "timed_out", output: expect.stringContaining("timed out after 120s") });
+    expect(cellOutcome({ setup: null, check: { code: null, reason: "DeadlineExceeded", output: "slow" }, error: null }, args)).toMatchObject({ state: "timed_out", output: expect.stringContaining("timed out at its pod's deadline, 720s after it started") });
      // A 137 the deadline dealt is no memory limit's (AFK-4890).
     const late = cellOutcome({ setup: null, check: { code: 137, reason: "Error", output: "" }, error: "the check's pod passed its deadline" }, args).output;
     expect(late).toContain("killed (exit 137) at its pod's deadline");
@@ -48,6 +52,82 @@ describe("a check pod's answer", () => {
   it("reads a pull its registry gave up on as an error, not a timeout (AFK-6315)", () => {
     const pulled = cellOutcome({ setup: null, check: null, error: 'check: ErrImagePull: rpc error: code = DeadlineExceeded desc = failed to pull and unpack image "zot.cell.example/mirror/playwright@sha256:47b510dd"' }, args);
     expect(pulled.state).toBe("error");
+  });
+});
+
+describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
+  const lone = { pod: null, timeoutMs: 1000 };
+  const at1s = { ...args, timeoutMs: 1000 };
+  const dirs: string[] = [];
+  afterAll(() => {
+    for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** The command as runPodCheck builds it for a lone check, run under this machine's `sh`, as its pod's container runs it. */
+  function runLone(run: string, env: Record<string, string> = {}): { code: number | null; output: string; ms: number } {
+    const t0 = Date.now();
+    const r = spawnSync("sh", ["-c", cellRunOf(run, lone, { carried: false, record: false })], { encoding: "utf8", env: { ...process.env, ...env } });
+    return { code: r.status, output: `${r.stdout}${r.stderr}`.replace(/\n$/, ""), ms: Date.now() - t0 };
+  }
+
+  it("ends a command past its own timeout timed out, naming that bound once", () => {
+    const r = runLone("echo started; sleep 30");
+    expect(r.code).toBe(124);
+    expect(r.ms).toBeLessThan(10_000);
+    const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
+    expect(o.state).toBe("timed_out");
+    expect(o.output).toBe("started\n[afk] timed out after 1s, its own timeout:");
+    expect(o.output).not.toContain("deadline");
+  }, 20_000);
+
+  it("leaves a command that exits 124 by itself under its bound failed", () => {
+    const r = runLone("echo own; exit 124");
+    expect(r.code).toBe(124);
+    expect(cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s)).toMatchObject({ state: "failed", output: "own", code: 124 });
+  });
+
+  it("reads a command that ignores the TERM, KILLed after its grace, as timed out and never a memory kill", () => {
+    const r = runLone("trap '' TERM; sleep 30");
+    expect(r.code).toBe(124);
+    const o = cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s);
+    expect(o.state).toBe("timed_out");
+    expect(o.output).toContain("[afk] timed out after 1s, its own timeout:");
+    expect(o.killed).toBeUndefined();
+    expect(o.output).not.toContain("memory");
+  }, 30_000);
+
+  it("passes a command under its bound as it ends", () => {
+    const r = runLone("echo fine");
+    expect(r).toMatchObject({ code: 0, output: "fine" });
+  });
+
+  it("says where its image has no timeout, so only its pod's deadline bounds it", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-no-timeout-"));
+    dirs.push(bin);
+    for (const tool of ["sh", "date"]) symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), path.join(bin, tool));
+    const r = runLone("echo ran", { PATH: bin });
+    expect(r).toMatchObject({ code: 0, output: `${NO_TIMEOUT_LINE}\nran` });
+  });
+
+  it("keeps the command of a pod's checks, a carried check and a record run as it is", () => {
+    expect(cellRunOf("pnpm test", { pod: "quick", timeoutMs: 1000 }, { carried: false, record: false })).toBe("pnpm test");
+    expect(cellRunOf("pnpm test", lone, { carried: true, record: false })).toBe("pnpm test");
+    expect(cellRunOf("pnpm test", lone, { carried: false, record: true })).toBe("pnpm test");
+    expect(cellRunOf("pnpm test", lone, { carried: false, record: false })).not.toBe("pnpm test");
+  });
+
+  it("names its pod's deadline where that ended it, in setup or in the check", () => {
+    const withSetup = { ...args, setup: "pnpm install" };
+    expect(podDeadlineS(args)).toBe(720);
+    expect(podDeadlineS(withSetup)).toBe(840);
+    expect(cellOutcome({ setup: null, check: { code: null, reason: "DeadlineExceeded", output: "slow" }, error: null }, args).output).toBe(
+      "slow\n[afk] timed out at its pod's deadline, 720s after it started: the check's 120s timeout and 600s for its pulls",
+    );
+    expect(cellOutcome({ setup: { code: null, reason: "DeadlineExceeded", output: "installing" }, check: null, error: null }, withSetup)).toMatchObject({
+      state: "timed_out",
+      output: "[afk] setup:\ninstalling\n[afk] timed out in setup at its pod's deadline, 840s after it started: the check's 120s timeout, once for setup and once for the check, and 600s for its pulls",
+    });
+    expect(cellOutcome({ setup: null, check: null, error: "the check's pod passed its deadline" }, args).output).toContain("timed out at its pod's deadline, 720s");
   });
 });
 
@@ -200,7 +280,7 @@ describe("a hand-back check's answer, off the wire (AFK-2585)", () => {
   });
 
   it("ends a check whose hand-back was refused for its size failed, the change's, not lost (AFK-12596)", () => {
-    const args = { memoryBytes: 1024 ** 3, setupMemoryBytes: 1024 ** 3, timeoutMs: 60_000 };
+    const args = { memoryBytes: 1024 ** 3, setupMemoryBytes: 1024 ** 3, timeoutMs: 60_000, setup: null };
     const words = "the check passed, but the check handed back 6717653 bytes of files, more than 5.25 MiB gzipped, past what a cell returns: commit what the check regenerates on the branch, so its landing hands nothing back";
     const r = cellOutcome({ setup: null, check: { code: null, reason: HAND_BACK_TOO_LARGE, output: "[afk] if a cell refuses this hand-back for its size, run `pnpm eval:gen`" }, error: words }, args);
     expect(r).toMatchObject({ state: "failed", code: null, setupFailed: false });

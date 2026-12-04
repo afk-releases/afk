@@ -119,6 +119,16 @@ export { checkLabel, type CheckShard } from "./check-column";
  * Compose: image or build, command, env, ports, read-only files, network
  * aliases and a health check.
  *
+ * **What `timeout:` bounds in a cell** (AFK-12211). The check's command:
+ * where its image has `timeout`, the command runs under it at the check's
+ * own `timeout:`, KILLed ten seconds after its TERM, and the check ends
+ * `timed_out` with `[afk] timed out after <N>s, its own timeout:`, as a
+ * `pod:` member's does and a carried check's (`readings:`). Setup, and a
+ * command in an image with no `timeout`, are bounded only by the pod's
+ * deadline, `cells/checks.ts`'s `podDeadlineS`: the check's timeout once
+ * for setup and once for the command, and ten minutes for their pulls. A
+ * run that deadline ends says so, and names its seconds.
+ *
  * **Images built from a repo** (AFK-910). A service's `build:` names a
  * Dockerfile and context in the candidate, or with `repo:` and `ref:` in
  * another repo of the product. A check's own `build:` is read from main's
@@ -238,8 +248,8 @@ export { checkLabel, type CheckShard } from "./check-column";
  * check that fails, times out at its own `timeout:` or can't run stops the
  * pod's later checks on a landing, as a failure stops the rest (AFK-2483),
  * and each of them ends `stopped`. The pod asks the largest `memory:` and
- * `cpu:` of its checks, since they never run at once, and its deadline is
- * their timeouts' sum. A check of a pod needs only earlier checks of the
+ * `cpu:` of its checks, since they never run at once, and the timeout its
+ * deadline is set from is their timeouts' sum. A check of a pod needs only earlier checks of the
  * same pod, whose kept paths stay in the pod, and no check outside it needs
  * one of its checks. Its checks name one image and all run setup or none,
  * and a pod's check takes no shards, lane, services, hands_back, key, build

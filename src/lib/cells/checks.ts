@@ -14,6 +14,8 @@ import { objectOf, readFields, type Fields, type Read } from "../wire-read";
 import { REPORT_MAX_BYTES } from "../test-report";
 import { plainTar } from "./plain-tar";
 import { killedWords, sized } from "../memory-peak";
+import { CARRY_KILL_GRACE_S } from "../check-readings";
+import { shWord } from "./pod-checks";
 import type { CheckAdopted, CheckArgs, CheckBeside, CheckClamp, CheckPressure, PressureDelta, PressureSet, CheckHandBack, CheckKeep, CheckKeepBack, CheckOutputs, CheckOutputsBack, CheckPodEnd, CheckRecordingBack, CheckReportBack, CheckReportMissing, CheckResult, CheckStep, CheckTimes, PodEndReason, RunGateway, ScaleWordReason } from "./types";
 export { runGateway, runGatewayLifeMs } from "../gateway/token";
 
@@ -887,6 +889,67 @@ export function checkResultOf(v: unknown): CheckAnswer {
 
 export type CellOutcomeState = "passed" | "failed" | "timed_out" | "error";
 
+/** A check's own `timeout:` in whole seconds, as `timeout` takes it: at least one. */
+const ownSeconds = (timeoutMs: number) => Math.max(1, Math.round(timeoutMs / 1000));
+
+/** The line a check ended at its own `timeout:` says (AFK-12211), naming that bound. */
+export const ownTimeoutLine = (timeoutMs: number) => `[afk] timed out after ${ownSeconds(timeoutMs)}s, its own timeout:`;
+
+/** What a lone check prints first where its image has no `timeout`, so only its pod's deadline bounds it (AFK-12211). */
+export const NO_TIMEOUT_LINE = "[afk] the check's image has no timeout command, so only its pod's deadline bounds it";
+
+/**
+ * The seconds past its start at which the cell ends a check's pod (its
+ * `activeDeadlineSeconds`): setup and the check, each up to the check's
+ * timeout, and ten minutes for their pulls. The cell's agent sets it
+ * (`checkPod` in cell-agent/templates.mts), and a cell-agent case holds the
+ * two to one figure; the hub only names it.
+ */
+export function podDeadlineS(args: Pick<CheckArgs, "setup" | "timeoutMs">): number {
+  return Math.ceil(((args.setup ? 2 : 1) * args.timeoutMs) / 1000) + 600;
+}
+
+const deadlineLine = (args: Pick<CheckArgs, "setup" | "timeoutMs">, inSetup = false) =>
+  `[afk] timed out${inSetup ? " in setup" : ""} at its pod's deadline, ${podDeadlineS(args)}s after it started: the check's ${ownSeconds(args.timeoutMs)}s timeout${args.setup ? ", once for setup and once for the check," : ""} and 600s for its pulls`;
+
+/**
+ * A lone check's command in a cell (AFK-12211), held to its own `timeout:`
+ * as a pod's member is (`podScript`) and a carried check is
+ * (`carryScript`): under `timeout` where the image has it, KILLed
+ * {@link CARRY_KILL_GRACE_S} after its TERM. Where `timeout` ended it at the
+ * bound, it prints {@link ownTimeoutLine} last and exits 124, whatever the
+ * TERM or the KILL left, so a 137 there never reads as a memory kill. Nothing
+ * reads its output through a pipe, so a `timeout` that kills only its child
+ * still ends the container at the bound.
+ */
+export function ownBoundRun(run: string, timeoutMs: number): string {
+  const secs = ownSeconds(timeoutMs);
+  return [
+    `if command -v timeout >/dev/null 2>&1; then`,
+    `  t0=$(date +%s); timeout -k ${CARRY_KILL_GRACE_S} ${secs} sh -c ${shWord(run)}; c=$?`,
+    `  if { [ "$c" = 124 ] || [ "$c" = 137 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then echo ${shWord(ownTimeoutLine(timeoutMs))}; exit 124; fi`,
+    `  exit $c`,
+    `fi`,
+    `echo ${shWord(NO_TIMEOUT_LINE)}`,
+    `exec sh -c ${shWord(run)}`,
+  ].join("\n");
+}
+
+/**
+ * The command a check's pod runs in a cell: a lone check's held to its own
+ * bound (AFK-12211). A pod of several (`pod:`) holds each member to its own
+ * already, a carried check's command does (AFK-10240), and a record run's
+ * is its own, so each keeps the command it has.
+ */
+export function cellRunOf(run: string, check: Pick<Check, "pod" | "timeoutMs">, o: { carried: boolean; record: boolean }): string {
+  return check.pod || o.carried || o.record ? run : ownBoundRun(run, check.timeoutMs);
+}
+
+/** Whether a check's step ended at its own `timeout:`, by the line {@link ownBoundRun} prints last and its exit: never a bare 124. */
+function ownTimedOut(step: CheckStep, timeoutMs: number): boolean {
+  return step.code === 124 && step.output.split("\n").includes(ownTimeoutLine(timeoutMs));
+}
+
 /** How a step ended, as a check's state. */
 function stateOf(step: CheckStep): CellOutcomeState {
   if (step.reason === "DeadlineExceeded") return "timed_out";
@@ -934,7 +997,7 @@ export function setupTook(result: Pick<CheckResult, "setupMs" | "keep">): string
 
 export function cellOutcome(
   result: Pick<CheckResult, "setup" | "check" | "error" | "setupMs" | "keep">,
-  args: Pick<CheckArgs, "memoryBytes" | "setupMemoryBytes" | "timeoutMs">,
+  args: Pick<CheckArgs, "memoryBytes" | "setupMemoryBytes" | "timeoutMs" | "setup">,
 ): { state: CellOutcomeState; output: string; code: number | null; setupFailed: boolean; killed?: string } {
   const parts: string[] = [];
   if (result.setup) parts.push(`[afk] setup:\n${result.setup.output}${killedNote(result.setup, args.setupMemoryBytes, result.error)}`);
@@ -942,7 +1005,7 @@ export function cellOutcome(
   if (took) parts.push(took);
   if (result.setup && stateOf(result.setup) !== "passed") {
     const state = stateOf(result.setup);
-    if (state === "timed_out") parts.push(`[afk] timed out in setup, past the check's ${Math.round(args.timeoutMs / 1000)}s`);
+    if (state === "timed_out") parts.push(deadlineLine(args, true));
     if (result.error) parts.push(`[afk] ${result.error}`);
     const killed = killedAtLimit(result.setup, args.setupMemoryBytes, result.error);
     return { state, output: parts.join("\n"), code: result.setup.code, setupFailed: true, ...(killed ? { killed } : {}) };
@@ -950,11 +1013,15 @@ export function cellOutcome(
   if (!result.check) {
     parts.push(`[afk] ${result.error ?? "the check's pod ended before the check ran"}`);
     // Only the pod's own deadline times it out: a pull's gRPC DeadlineExceeded is its registry's (AFK-6315).
-    return { state: result.error?.includes("pod passed its deadline") ? "timed_out" : "error", output: parts.join("\n"), code: null, setupFailed: false };
+    const late = !!result.error?.includes("pod passed its deadline");
+    if (late) parts.push(deadlineLine(args));
+    return { state: late ? "timed_out" : "error", output: parts.join("\n"), code: null, setupFailed: false };
   }
-  const state = stateOf(result.check);
+  // Its own `timeout:` ended it (AFK-12211): its command's last line already says so.
+  const own = ownTimedOut(result.check, args.timeoutMs);
+  const state = own ? "timed_out" : stateOf(result.check);
   parts.push(`${result.setup ? "[afk] check:\n" : ""}${result.check.output}${killedNote(result.check, args.memoryBytes, result.error)}`);
-  if (state === "timed_out") parts.push(`[afk] timed out after ${Math.round(args.timeoutMs / 1000)}s`);
+  if (state === "timed_out" && !own) parts.push(deadlineLine(args));
   if (result.error && state !== "passed") parts.push(`[afk] ${result.error}`);
   const killed = killedAtLimit(result.check, args.memoryBytes, result.error);
   return { state, output: parts.join("\n"), code: result.check.code, setupFailed: false, ...(killed ? { killed } : {}) };

@@ -10,7 +10,7 @@ import { holdKept, podNames, stopPods, takeAdoptable, takeEnded, takeKept, type 
 import type { Product } from "../domain/products";
 import { CHECK_ARCHES, inLanes, shardsOf, type Check, type CheckArch, type ChecksFile, type ImageBuild } from "../checks";
 import { withNeeds } from "../landing-checks";
-import { beforeCommandMs, cellOutcome, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerKit, offerTree, reportFromCell, runGateway, TREE_TTL_MS, withdrawTree, type CheckAnswer } from "../cells/checks";
+import { beforeCommandMs, cellOutcome, cellRunOf, checkArgs, handBackTooLargeWords, HELD_MARK, holdArgs, notInCells, offerChangedPaths, offerKit, offerTree, ownTimeoutLine, reportFromCell, runGateway, TREE_TTL_MS, withdrawTree, type CheckAnswer } from "../cells/checks";
 import { carriedCheck, fromCarry } from "../check-readings";
 import { buildFailure } from "../build-reason";
 import { REPLAY_JOB } from "../gateway/token";
@@ -1239,7 +1239,8 @@ async function runPodCheck(
     // A terminal or http run goes as on Colima (journey-surfaces.ts), a terminal's under busybox's pty, and preloads no kit (AFK-3699).
     const kinds = record?.surfaces?.terminal || record?.surfaces?.http ? { terminal: !!record.surfaces.terminal, http: !!record.surfaces.http, browser: !!record.surfaces.browser } : null;
     let env = record && !reads ? recordEnv(checkEnv(file, check), !!record.kit) : checkEnv(file, check);
-    let run = carry ? carry.run : built.run;
+    // A lone check's command is held to its own `timeout:` (AFK-12211).
+    let run = cellRunOf(carry ? carry.run! : built.run!, check, { carried: !!carry, record: !!record });
     if (kinds) {
       const script = recordScript(kinds, RECORD_DIR);
       env = { ...(kinds.terminal ? checkEnv(file, check) : env), ...recordEnvOf(kinds, check.run!), ...(kinds.terminal ? { AFK_RECORD: script } : {}) };
@@ -1460,7 +1461,7 @@ async function runPodCheck(
     // A carry is taken apart into the report and the readings it holds (AFK-10240).
     const { timedOut, ...read }: ReadBack = carry ? carriedRead("report" in r ? r.report : undefined, carry, check, declared) : report && "report" in r ? { report: reportFromCell(r.report, report) } : {};
     // A check past its own bound inside its carry's command ends as one its cell timed out.
-    if (timedOut && r.state === "failed") return { name: check.name, state: "timed_out", output: tail(`${output}\n[afk] timed out after ${Math.round(check.timeoutMs / 1000)}s`), ...read };
+    if (timedOut && r.state === "failed") return { name: check.name, state: "timed_out", output: tail(`${output}\n${ownTimeoutLine(check.timeoutMs)}`), ...read };
     // A pass whose kept paths never reached the agent is no pass: its needers would run without them (AFK-4127).
     if (r.state === "passed" && args.outputs && args.outputs.keep.length > 0) {
       const sent = "outputs" in r ? r.outputs : undefined;

@@ -13,6 +13,7 @@
   "cell-agent/cell-read.test.ts",
   "cell-agent/changed-paths.test.ts",
   "cell-agent/check-clamp.test.ts",
+  "cell-agent/check-deadline.test.ts",
   "cell-agent/check-image-platform.test.ts",
   "cell-agent/check-pressure.test.ts",
   "cell-agent/check-record.test.ts",
@@ -1994,6 +1995,7 @@
   "cell-agent/changed-paths.test.ts",
   "cell-agent/chart-sizes.test.ts",
   "cell-agent/check-clamp.test.ts",
+  "cell-agent/check-deadline.test.ts",
   "cell-agent/check-image-platform.test.ts",
   "cell-agent/check-pressure.test.ts",
   "cell-agent/check-record.kube.test.ts",
@@ -4235,6 +4237,9 @@
   "cell-agent/__snapshots__/check-clamp.test.ts.snap": [
    "cell-agent/check-clamp.test.ts"
   ],
+  "cell-agent/__snapshots__/check-deadline.test.ts.snap": [
+   "cell-agent/check-deadline.test.ts"
+  ],
   "cell-agent/__snapshots__/check-image-platform.test.ts.snap": [
    "cell-agent/check-image-platform.test.ts"
   ],
@@ -4481,6 +4486,7 @@
    "cell-agent/cell-read.test.ts",
    "cell-agent/changed-paths.test.ts",
    "cell-agent/check-clamp.test.ts",
+   "cell-agent/check-deadline.test.ts",
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
@@ -4778,6 +4784,7 @@
    "cell-agent/cell-read.test.ts",
    "cell-agent/changed-paths.test.ts",
    "cell-agent/check-clamp.test.ts",
+   "cell-agent/check-deadline.test.ts",
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
@@ -4986,6 +4993,7 @@
    "cell-agent/cell-read.test.ts",
    "cell-agent/changed-paths.test.ts",
    "cell-agent/check-clamp.test.ts",
+   "cell-agent/check-deadline.test.ts",
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
@@ -5242,6 +5250,7 @@
    "cell-agent/cell-read.test.ts",
    "cell-agent/changed-paths.test.ts",
    "cell-agent/check-clamp.test.ts",
+   "cell-agent/check-deadline.test.ts",
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
@@ -5439,6 +5448,7 @@
    "cell-agent/cell-read.test.ts",
    "cell-agent/changed-paths.test.ts",
    "cell-agent/check-clamp.test.ts",
+   "cell-agent/check-deadline.test.ts",
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
@@ -5578,6 +5588,7 @@
    "cell-agent/cell-read.test.ts",
    "cell-agent/changed-paths.test.ts",
    "cell-agent/check-clamp.test.ts",
+   "cell-agent/check-deadline.test.ts",
    "cell-agent/check-image-platform.test.ts",
    "cell-agent/check-pressure.test.ts",
    "cell-agent/check-record.test.ts",
@@ -16798,6 +16809,9 @@
   "src/lib/cell-uploads.test.ts": [],
   "src/lib/cells/certificates.test.ts": [],
   "src/lib/cells/chart-version.test.ts": [],
+  "src/lib/cells/checks.test.ts": [
+   ""
+  ],
   "src/lib/cells/coordinator.test.ts": [],
   "src/lib/cells/environments.test.ts": [
    ""

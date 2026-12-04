@@ -102,11 +102,18 @@ vi.mock("./check-place", async (orig) => {
   return { ...real, placeFor: () => (place.none ? real.placeFor(null) : { ...real.placeFor(null), where: "cell", run, readReport }) };
 });
 
-/** The store's document read, failing while `docsRead.down` is set, as a store that doesn't answer (AFK-11532). */
-const docsRead = vi.hoisted(() => ({ down: false }));
+/**
+ * The store's document read, failing while `docsRead.down` is set, as a store that doesn't answer (AFK-11532), and its
+ * read of the documents naming what a branch removes while `docsRead.namingDown` is (AFK-12959).
+ */
+const docsRead = vi.hoisted(() => ({ down: false, namingDown: false }));
 vi.mock("./store/bound/docs", async (orig) => {
   const real = await orig<typeof import("./store/bound/docs")>();
-  return { ...real, getDoc: async (id: string) => (docsRead.down ? Promise.reject(new Error("the store didn't answer")) : real.getDoc(id)) };
+  return {
+    ...real,
+    getDoc: async (id: string) => (docsRead.down ? Promise.reject(new Error("the store didn't answer")) : real.getDoc(id)),
+    docsMatchingAny: async (...a: Parameters<typeof real.docsMatchingAny>) => (docsRead.namingDown ? Promise.reject(new Error("the store didn't answer")) : real.docsMatchingAny(...a)),
+  };
 });
 
 /** Main's ref, read as null while `unread.main` is set, as a bare whose HEAD names no branch reads (AFK-11277). */
@@ -512,6 +519,80 @@ describe("document lines that run ahead of the hub, before the round (AFK-10308)
     const before = turns.prompts.length;
     expect(typeof (await ask(bare))).not.toBe("string");
     expect(turns.prompts.length).toBe(before);
+  });
+});
+
+describe("documents naming what the branch removes, before the round (AFK-12959)", () => {
+  const MAIN = {
+    "src/lib/old-thing.ts": "export function oldThingReader() {\n  return 1;\n}\n",
+    "src/lib/keep.ts": "export const KEPT_LIMIT = 3;\nexport function readOldStamp() {\n  return KEPT_LIMIT;\n}\nexport function listDocs() {\n  return [];\n}\n",
+    "src/lib/bar.ts": "export const barWidth = 2;\n",
+  };
+
+  /** Remove `removed` and write `files` in one commit, pushed as the Do's branch. */
+  function pushRemoval(w: World, message: string, removed: string[], files: Record<string, string> = {}): void {
+    for (const f of removed) git(w.work, "rm", "-q", f);
+    pushFiles(w, message, files);
+  }
+
+  const opened = async (w: World) => {
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect(asked.verification.round).toBe(1);
+    return asked;
+  };
+
+  it("names each product and client document that still names a deleted file, with its id and line", async () => {
+    const w = await world(MAIN);
+    const tree = await docs.createDoc({ productId: w.product.id }, "Readers", "# Readers\n\nThe reader lives in `src/lib/old-thing.ts`.\n", "");
+    const client = await docs.createDoc({ clientId: w.product.clientId }, "Client notes", "Our notes cite old-thing.ts once.\n", "");
+    pushRemoval(w, "The old reader is gone", ["src/lib/old-thing.ts"]);
+    const asked = await opened(w);
+    expect(asked.notice).toContain("These store documents still name a path or an identifier your branch removes.");
+    expect(asked.notice).toContain(`- *Readers* (doc ${tree.id}) names \`old-thing.ts\`: "The reader lives in \`src/lib/old-thing.ts\`."`);
+    expect(asked.notice).toContain(`- *Client notes* (doc ${client.id}) names \`old-thing.ts\`: "Our notes cite old-thing.ts once."`);
+  });
+
+  it("names a document naming an identifier gone from the tree, though the store's copy at the head still names it", async () => {
+    const w = await world({ ...MAIN, "docs/store/readers.md": "readOldStamp reads the stamp.\n" });
+    const doc = await docs.createDoc({ productId: w.product.id }, "Stamps", "Call readOldStamp() for the stamp.\nKEPT_LIMIT caps it.\n", "");
+    pushRemoval(w, "The stamp reader is gone", [], { "src/lib/keep.ts": "export const KEPT_LIMIT = 3;\nexport function listDocs() {\n  return [];\n}\n" });
+    const asked = await opened(w);
+    expect(asked.notice).toContain(`- *Stamps* (doc ${doc.id}) names \`readOldStamp\`: "Call readOldStamp() for the stamp."`);
+    // KEPT_LIMIT is still exported at the head, so its line isn't listed.
+    expect(asked.notice).not.toContain("KEPT_LIMIT caps it");
+  });
+
+  it("names a document naming a deleted root file by its whole path where a nested file of that name stays", async () => {
+    const w = await world({ ...MAIN, Dockerfile: "FROM a\n", ".devcontainer/Dockerfile": "FROM b\n" });
+    const root = await docs.createDoc({ productId: w.product.id }, "Images", "The Dockerfile builds the image.\n", "");
+    await docs.createDoc({ productId: w.product.id }, "Dev container", "Its image is .devcontainer/Dockerfile.\n", "");
+    pushRemoval(w, "The root Dockerfile is gone", ["Dockerfile"]);
+    const asked = await opened(w);
+    expect(asked.notice).toContain(`- *Images* (doc ${root.id}) names \`Dockerfile\`: "The Dockerfile builds the image."`);
+    expect(asked.notice).not.toContain("Dev container");
+  });
+
+  it("gives no notice where the branch removes nothing a document names, nor for a longer name holding a removed one", async () => {
+    const w = await world(MAIN);
+    await docs.createDoc({ productId: w.product.id }, "Lists", "listDocsFor lists them, sized by foobar.ts and bar.tsx, and we verify docs.\n", "");
+    pushRemoval(w, "The bar file and listDocs are gone", ["src/lib/bar.ts"], { "src/lib/keep.ts": "export const KEPT_LIMIT = 3;\nexport function readOldStamp() {\n  return KEPT_LIMIT;\n}\n" });
+    const asked = await opened(w);
+    expect(asked.notice).toBeUndefined();
+
+    const nothing = await world(MAIN);
+    await docs.createDoc({ productId: nothing.product.id }, "Readers", "The reader lives in `src/lib/old-thing.ts`.\n", "");
+    pushChange(nothing, "The a file says a");
+    expect((await opened(nothing)).notice).toBeUndefined();
+  });
+
+  it("opens the round with no notice where the store's read fails", async () => {
+    const w = await world(MAIN);
+    await docs.createDoc({ productId: w.product.id }, "Readers", "The reader lives in `src/lib/old-thing.ts`.\n", "");
+    pushRemoval(w, "The old reader is gone", ["src/lib/old-thing.ts"]);
+    docsRead.namingDown = true;
+    onTestFinished(() => void (docsRead.namingDown = false));
+    expect((await opened(w)).notice).toBeUndefined();
   });
 });
 

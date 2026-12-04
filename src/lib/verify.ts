@@ -42,6 +42,7 @@ import { describeShapeFinding } from "./landing-shape";
 import { shapeNotice } from "./shape-notice";
 import type { VerifyVerdict } from "./verify-types";
 import { goneNote } from "./verify-idle";
+import { removedNamesBefore } from "./removed-names";
 import { listedTouches, TEST_SHAPE_LIST_TITLE, testShapeLine, testShapeRefusal } from "./test-shape-gate";
 import { run as runCommand } from "./run-command";
 import { docAnchorsBefore } from "./doc-anchors/gate";
@@ -219,7 +220,9 @@ async function withNotice<T extends object>(product: Product, v: Verification, e
  * declaration it doesn't describe (AFK-12957). Last, the test-time
  * run over the test files the branch changes (AFK-11679), started beside the
  * scans and stopped once another gate refuses, since its refusal then
- * changes nothing.
+ * changes nothing. Beside them, a notice naming each store document that
+ * still names a path or an identifier the branch removes (AFK-12959), which
+ * never refuses.
  */
 async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, git: string, head: string, base: string, runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan }, criteria?: VerifyCriterion[]): Promise<Refused | { notice?: string }> {
   const { scan, health } = runs;
@@ -235,6 +238,7 @@ async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, g
   const read = healthBefore(product, repo, head, health);
   const listed = testShapeBefore(product, git, base, head);
   const anchors = docAnchorsBefore({ git, main, base, head });
+  const named = removedNamed(product, todo, { git, base, head });
   const stop = new AbortController();
   const timed = testsBefore({ product, repo, head }, runs.tests, stop);
   const long = await longSubjects(git, base, head);
@@ -261,8 +265,23 @@ async function beforeTheRound(product: Product, todo: Todo, repo: ProductRepo, g
   listedOrAnchored.forEach(([gate, r]) => "refused" in r && refuse(gate, r.refused));
   const times = await testsAfter(why, timed, stop);
   if (why.length > 0) return refusedBy(why);
-  const notice = [secrets, reading, shape, anchored, times].map((r) => ("notice" in r ? r.notice : undefined)).filter(Boolean).join("\n\n");
+  const notice = [...[secrets, reading, shape, anchored, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
   return notice ? { notice } : {};
+}
+
+/**
+ * The store documents of the product and its client that still name a path
+ * or an identifier the branch removes (AFK-12959), as a notice the round
+ * opens with, never a refusal. A read that fails gives no notice, as it
+ * fails open.
+ */
+async function removedNamed(product: Product, todo: Todo, { git, base, head }: { git: string; base: string; head: string }): Promise<string | undefined> {
+  try {
+    return await removedNamesBefore({ productId: product.id, clientId: product.clientId }, git, base, head);
+  } catch (e) {
+    log.warn("removed-names", `${todo.ref}: the documents naming what the branch removes couldn't be read (${e instanceof Error ? e.message : String(e)}), so its round opens without them`);
+    return undefined;
+  }
 }
 
 /** One gate's refusal before a round: its words to the Do, and on code health the unexplained counts. */

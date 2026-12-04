@@ -832,6 +832,26 @@ export function makeDocs(
   }
 
   /**
+   * The documents of a product, its roles' among them, and of its client's
+   * tree whose text matches any of `patterns`, Postgres regexes (AFK-12959):
+   * what a Verify's notice of removed names reads, so only the documents that
+   * hit leave the store. A todo's attachments and a session's documents are
+   * left out, as are other products'.
+   */
+  async function docsMatchingAny(patterns: string[], owners: { productId: string; clientId: string | null }): Promise<Doc[]> {
+    if (patterns.length === 0) return [];
+    const rows = (await db
+      .prepare(
+        `SELECT ${DOC_META_COLUMNS}, content FROM documents
+          WHERE (product_id = ? OR client_id = ?) AND todo_id IS NULL AND session_id IS NULL
+            AND ${DOC_TEXT} ~ ANY (ARRAY(SELECT json_array_elements_text(?::json)))
+          ORDER BY lower(folder), lower(title)`,
+      )
+      .all(owners.productId, owners.clientId, JSON.stringify(patterns))) as DocRow[];
+    return rows.map((r) => ({ ...toDocMeta(r), content: r.content }));
+  }
+
+  /**
    * Every document whose content names this ref, at any altitude — a client's
    * tree, a product's, another todo's attachments.
    *
@@ -939,6 +959,7 @@ export function makeDocs(
     listDocsLinkingTo,
     existingDocIds,
     treeDocsWithContent,
+    docsMatchingAny,
     listDocsMentioning,
     deleteDoc,
     searchDocs,

@@ -36,6 +36,7 @@ export const {
   listDocsLinkingTo,
   existingDocIds,
   treeDocsWithContent,
+  docsMatchingAny,
   listDocsMentioning,
   deleteDoc,
   searchDocs,

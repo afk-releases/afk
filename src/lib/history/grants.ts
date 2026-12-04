@@ -61,7 +61,8 @@ const ROLES: { schema: RegExp; platform: string; scoped: string }[] = [
  * name stops the block before it changes anything, as the suite's check does.
  * Skipped where the roles don't exist (a hub without `postgres.history`, a
  * scratch server) or the file
- * isn't there; a failure is logged and never stops the boot. It waits only
+ * isn't there; a failure is logged and never stops the boot. It locks a
+ * table only to change its row-level security (below), and then waits only
  * briefly for each table's lock and tries again, so it never deadlocks the
  * boot's reads (below). Where a round of tries runs out on locks, as behind a
  * long boot read or an afk-pg switchover, it tells `gaveWay` and starts
@@ -98,14 +99,19 @@ export async function grantHistory(
 }
 
 /**
- * The block's ALTER TABLE and DROP/CREATE POLICY take an
- * AccessExclusiveLock on each of the scoped tables in turn, in one
- * transaction, while the boot's own reads take AccessShareLocks on the same
- * tables in their own order: two such waits crossing was a 40P01 deadlock
- * that Postgres could settle by killing the reader (AFK-1500, after migration
- * 62). Waiting less than `deadlock_timeout` (1 s) for any one lock, the grant
- * gives up first and lets go of everything it holds, so a reader never meets
- * a deadlock; it tries again a moment later, once the reads have passed.
+ * The block's ALTER TABLE and DROP/CREATE POLICY take an AccessExclusiveLock
+ * on their table, and run only where something changed: a table without row
+ * level security, or a policy whose comment no longer matches its CREATE
+ * statement and the policy as the catalog reads it back, so one changed in
+ * place with ALTER POLICY is made again too (AFK-12760). Otherwise the block
+ * grants again, which takes no lock a reader waits on. Where they do run, it
+ * is in one transaction, while the boot's own reads take AccessShareLocks on
+ * the same tables in their own order: two such waits crossing was a 40P01
+ * deadlock that Postgres could settle by killing the reader (AFK-1500, after
+ * migration 62). Waiting less than `deadlock_timeout` (1 s) for any one
+ * lock, the grant gives up first and lets go of everything it holds, so a
+ * reader never meets a deadlock; it tries again a moment later, once the
+ * reads have passed.
  */
 const GRANT_LOCK_WAIT_MS = 200;
 const GRANT_RETRY_MS = 500;

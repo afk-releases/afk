@@ -1085,6 +1085,7 @@
   "src/lib/here-now.test.ts",
   "src/lib/history/explain.test.ts",
   "src/lib/history/grant-at-boot.test.ts",
+  "src/lib/history/grants-beside-reader.test.ts",
   "src/lib/history/pools.test.ts",
   "src/lib/history/reach.test.ts",
   "src/lib/history/redact.test.ts",
@@ -3176,6 +3177,7 @@
   "src/lib/here-now.test.ts",
   "src/lib/history/explain.test.ts",
   "src/lib/history/grant-at-boot.test.ts",
+  "src/lib/history/grants-beside-reader.test.ts",
   "src/lib/history/grants.test.ts",
   "src/lib/history/pools.test.ts",
   "src/lib/history/reach.test.ts",
@@ -7848,6 +7850,7 @@
   "k8s/afk-pg/history-grants.sql": [
    "src/lib/history/explain.test.ts",
    "src/lib/history/grant-at-boot.test.ts",
+   "src/lib/history/grants-beside-reader.test.ts",
    "src/lib/store/migrations.test.ts"
   ],
   "k8s/afk-pg/history-roles.sql": [
@@ -14300,6 +14303,9 @@
   "src/lib/history/__snapshots__/grant-at-boot.test.ts.snap": [
    "src/lib/history/grant-at-boot.test.ts"
   ],
+  "src/lib/history/__snapshots__/grants-beside-reader.test.ts.snap": [
+   "src/lib/history/grants-beside-reader.test.ts"
+  ],
   "src/lib/history/__snapshots__/pools.test.ts.snap": [
    "src/lib/history/pools.test.ts"
   ],
@@ -15393,6 +15399,7 @@
    "src/lib/held-stretches.test.ts",
    "src/lib/held-wake-check.test.ts",
    "src/lib/history/explain.test.ts",
+   "src/lib/history/grants-beside-reader.test.ts",
    "src/lib/hold-inbox.test.ts",
    "src/lib/holds-reads.test.ts",
    "src/lib/holds.test.ts",

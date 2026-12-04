@@ -210,6 +210,76 @@ describe("history-grants.sql", () => {
     await expect(platform("WITH x AS (DELETE FROM todos RETURNING id) SELECT * FROM x")).rejects.toThrow();
     expect(ids(await platform("SELECT id FROM todos"))).toHaveLength(3);
   });
+
+  /* AFK-12760: applied again, the grants take only the locks a reader of the
+     tables never waits on, and change a table's row-level security only where
+     it differs from what the file wants. */
+  const again = () => historyGrantsSql({ schema, owner: "postgres", platform: PLATFORM, scoped: SCOPED });
+  /** The grants applied in one transaction, with the locks they held on this schema's tables at its end. */
+  const grantedHolding = () =>
+    driver.begin(async (tx) => {
+      await tx.exec(again());
+      const { rows } = await tx.query(
+        `SELECT c.relname AS t, l.mode FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+          WHERE l.pid = pg_backend_pid() AND c.relnamespace = current_schema()::regnamespace ORDER BY 1, 2`,
+        [],
+      );
+      return rows as { t: string; mode: string }[];
+    });
+  const commentOf = async (table: string, policy: string) =>
+    (
+      await driver.query(
+        "SELECT obj_description(oid, 'pg_policy') AS c FROM pg_policy WHERE polrelid = $1::regclass AND polname = $2",
+        [table, policy],
+      )
+    ).rows[0]?.c;
+
+  it("applied again unchanged, takes no lock stronger than a reader's on any table", async () => {
+    const held = await grantedHolding();
+    expect(held.map((l) => l.t)).toContain("sessions");
+    expect(held.filter((l) => l.mode !== "AccessShareLock")).toEqual([]);
+  });
+
+  it("replaces a policy whose comment is missing or differs, and that policy's table alone", async () => {
+    const before = await commentOf("todos", "history_client");
+    expect(before).toMatch(/^[0-9a-f]{32}$/);
+    await driver.exec("COMMENT ON POLICY history_client ON todos IS NULL");
+    await driver.exec("DROP POLICY history_platform ON settings");
+    await driver.exec("CREATE POLICY history_platform ON settings FOR SELECT TO afk_history USING (true)");
+    await driver.exec("COMMENT ON POLICY history_platform ON settings IS 'stale'");
+    const held = await grantedHolding();
+    expect(held.filter((l) => l.mode !== "AccessShareLock").map((l) => l.t).sort()).toEqual(["settings", "todos"]);
+    expect(await commentOf("todos", "history_client")).toBe(before);
+    expect(await commentOf("settings", "history_platform")).toMatch(/^[0-9a-f]{32}$/);
+    expect(ids(await platform("SELECT key FROM settings"))).toEqual(["do_session_cap"]);
+    expect(ids(await scopedTo("c-dev", "SELECT id FROM todos"))).toEqual(["t-afk", "t-lib"]);
+  });
+
+  it("puts right a policy loosened in place with ALTER POLICY, whose comment it kept", async () => {
+    const before = await commentOf("sessions", "history_client");
+    await driver.exec(`ALTER POLICY history_client ON sessions USING (true)`);
+    await driver.exec(`ALTER POLICY history_client ON documents TO public`);
+    expect(await commentOf("sessions", "history_client")).toBe(before);
+    expect(ids(await scopedTo("c-acme", "SELECT id FROM sessions"))).toHaveLength(5);
+    const held = await grantedHolding();
+    expect(held.filter((l) => l.mode !== "AccessShareLock").map((l) => l.t).sort()).toEqual(["documents", "sessions"]);
+    expect(await commentOf("sessions", "history_client")).toBe(before);
+    expect(ids(await scopedTo("c-acme", "SELECT id FROM sessions"))).toEqual(["s-shop"]);
+    const { rows } = await driver.query(
+      "SELECT pg_get_userbyid(r) AS role FROM pg_policy, unnest(polroles) r WHERE polrelid = 'documents'::regclass AND polname = 'history_client'",
+      [],
+    );
+    expect(rows.map((r) => r.role)).toEqual([SCOPED]);
+  });
+
+  it("turns row-level security back on where a table lost it", async () => {
+    await driver.exec("ALTER TABLE sessions DISABLE ROW LEVEL SECURITY");
+    const held = await grantedHolding();
+    expect(held.filter((l) => l.mode !== "AccessShareLock").map((l) => l.t)).toEqual(["sessions"]);
+    const { rows } = await driver.query("SELECT relrowsecurity FROM pg_class WHERE oid = 'sessions'::regclass", []);
+    expect(rows[0].relrowsecurity).toBe(true);
+    expect(ids(await scopedTo("c-acme", "SELECT id FROM sessions"))).toEqual(["s-shop"]);
+  });
 });
 
 describe("query_history's caps", () => {

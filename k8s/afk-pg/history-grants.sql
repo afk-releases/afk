@@ -11,6 +11,17 @@
 --     boot.
 -- The replica gets it with every other catalog change.
 --
+-- Applied again unchanged, it takes no lock a reader waits on (AFK-12760):
+-- the grants are made again every time, which locks nothing a reader
+-- conflicts with, but ENABLE ROW LEVEL SECURITY runs only on a table that
+-- lacks it, and a policy is dropped and made again only where its comment
+-- differs from the md5 of its CREATE statement and of the policy as the
+-- catalog holds it now (its command, roles, USING and WITH CHECK). So a
+-- changed file, a missing policy and a policy loosened in place with ALTER
+-- POLICY are each made again. Those three take an AccessExclusiveLock on
+-- their table, so the boot that carries a changed policy still takes one
+-- there, waiting only briefly for it (grantHistory).
+--
 -- The platform role (afk_history) is a session on product afk's: the whole
 -- board, but for the push key, push subscriptions and runner token hashes.
 -- The scoped role (afk_history_client) is an exploration's or a role's on
@@ -263,6 +274,17 @@ DECLARE
   named text[];
   t text;
   cols text;
+  -- Each policy the block wants, as {table, policy, its CREATE statement}.
+  policies text[] := '{}';
+  p text[];
+  -- A policy as the catalog holds it, with its comment, by table and name.
+  held_sql text := 'SELECT obj_description(pol.oid, ''pg_policy''), concat_ws(''|'', pol.polcmd, pol.polpermissive,'
+    ' (SELECT string_agg(r, '','' ORDER BY r) FROM (SELECT CASE o WHEN 0 THEN ''public'' ELSE pg_get_userbyid(o) END AS r'
+    ' FROM unnest(pol.polroles) o) x),'
+    ' coalesce(pg_get_expr(pol.polqual, pol.polrelid), ''''), coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''''))'
+    ' FROM pg_policy pol WHERE pol.polrelid = $1 AND pol.polname = $2';
+  said text;
+  held text;
   client text := 'current_setting(''afk.client_id'', true)';
   reached text := 'string_to_array(current_setting(''afk.products'', true), '','')';
   granted_docs text := 'string_to_array(current_setting(''afk.documents'', true), '','')';
@@ -321,57 +343,68 @@ BEGIN
     ELSE
       EXECUTE format('GRANT SELECT ON %I.%I TO %I, %I', target, t, platform, scoped_role);
     END IF;
-    EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', target, t);
-    EXECUTE format('DROP POLICY IF EXISTS history_platform ON %I.%I', target, t);
-    EXECUTE format('CREATE POLICY history_platform ON %I.%I FOR SELECT TO %I USING (true)', target, t, platform);
-    EXECUTE format('DROP POLICY IF EXISTS history_client ON %I.%I', target, t);
+    IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = format('%I.%I', target, t)::regclass) THEN
+      EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', target, t);
+    END IF;
+    policies := policies || ARRAY[ARRAY[t, 'history_platform',
+      format('CREATE POLICY history_platform ON %I.%I FOR SELECT TO %I USING (true)', target, t, platform)]];
   END LOOP;
 
   -- The scoped role's rows: those of the products its session reaches, and
   -- its client's own. Each policy reads the tables above it, whose own
   -- policies have already narrowed them.
-  EXECUTE format('CREATE POLICY history_client ON %I.products FOR SELECT TO %I USING (id = ANY (%s))',
-    target, scoped_role, reached);
-  EXECUTE format('CREATE POLICY history_client ON %I.clients FOR SELECT TO %I USING (id = %s OR id IN (SELECT client_id FROM %I.products))',
-    target, scoped_role, client, target);
-  EXECUTE format('CREATE POLICY history_client ON %I.epics FOR SELECT TO %I USING (product_id IN (SELECT id FROM %I.products))',
-    target, scoped_role, target);
-  EXECUTE format('CREATE POLICY history_client ON %I.todos FOR SELECT TO %I USING (product_id IN (SELECT id FROM %I.products))',
-    target, scoped_role, target);
-  EXECUTE format('CREATE POLICY history_client ON %I.todo_needs FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
-    target, scoped_role, target);
+  policies := policies || ARRAY[ARRAY['products', 'history_client', format(
+    'CREATE POLICY history_client ON %I.products FOR SELECT TO %I USING (id = ANY (%s))',
+    target, scoped_role, reached)]];
+  policies := policies || ARRAY[ARRAY['clients', 'history_client', format(
+    'CREATE POLICY history_client ON %I.clients FOR SELECT TO %I USING (id = %s OR id IN (SELECT client_id FROM %I.products))',
+    target, scoped_role, client, target)]];
+  policies := policies || ARRAY[ARRAY['epics', 'history_client', format(
+    'CREATE POLICY history_client ON %I.epics FOR SELECT TO %I USING (product_id IN (SELECT id FROM %I.products))',
+    target, scoped_role, target)]];
+  policies := policies || ARRAY[ARRAY['todos', 'history_client', format(
+    'CREATE POLICY history_client ON %I.todos FOR SELECT TO %I USING (product_id IN (SELECT id FROM %I.products))',
+    target, scoped_role, target)]];
+  policies := policies || ARRAY[ARRAY['todo_needs', 'history_client', format(
+    'CREATE POLICY history_client ON %I.todo_needs FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
+    target, scoped_role, target)]];
   -- A todo's history (AFK-3142) is read as its todo is.
-  EXECUTE format('CREATE POLICY history_client ON %I.todo_history FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
-    target, scoped_role, target);
+  policies := policies || ARRAY[ARRAY['todo_history', 'history_client', format(
+    'CREATE POLICY history_client ON %I.todo_history FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
+    target, scoped_role, target)]];
   -- What a command printed on an ask's step (AFK-10868), already redacted, is read as its todo is.
-  EXECUTE format('CREATE POLICY history_client ON %I.ask_outputs FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
-    target, scoped_role, target);
+  policies := policies || ARRAY[ARRAY['ask_outputs', 'history_client', format(
+    'CREATE POLICY history_client ON %I.ask_outputs FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
+    target, scoped_role, target)]];
   -- What a command printed, sent back with Can't do this… (AFK-10869), already redacted, is read as its todo is.
-  EXECUTE format('CREATE POLICY history_client ON %I.ask_sent_back_outputs FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
-    target, scoped_role, target);
+  policies := policies || ARRAY[ARRAY['ask_sent_back_outputs', 'history_client', format(
+    'CREATE POLICY history_client ON %I.ask_sent_back_outputs FOR SELECT TO %I USING (todo_id IN (SELECT id FROM %I.todos))',
+    target, scoped_role, target)]];
   -- A session is its client's by its altitude, and never product afk's.
-  EXECUTE format(
+  policies := policies || ARRAY[ARRAY['sessions', 'history_client', format(
     'CREATE POLICY history_client ON %I.sessions FOR SELECT TO %I USING ('
     '(altitude = ''client'' AND attach_id = %s)'
     ' OR (altitude = ''product'' AND attach_id IN (SELECT id FROM %I.products) AND attach_id IS DISTINCT FROM %s)'
     ' OR (altitude = ''todo'' AND attach_id IN (SELECT id FROM %I.todos WHERE product_id IS DISTINCT FROM %s)))',
-    target, scoped_role, client, target, afk_product, target, afk_product);
-  EXECUTE format('CREATE POLICY history_client ON %I.session_events FOR SELECT TO %I USING (session_id IN (SELECT id FROM %I.sessions))',
-    target, scoped_role, target);
+    target, scoped_role, client, target, afk_product, target, afk_product)]];
+  policies := policies || ARRAY[ARRAY['session_events', 'history_client', format(
+    'CREATE POLICY history_client ON %I.session_events FOR SELECT TO %I USING (session_id IN (SELECT id FROM %I.sessions))',
+    target, scoped_role, target)]];
   -- A message saved for a parked Do (AFK-1649) carries whatever its sender
   -- wrote, as session_events do: the scoped role reads those of the Dos its
   -- sessions may see. Words owed to a product's role (AFK-2070) have no
   -- todo, so the scoped role never reads them.
-  EXECUTE format('CREATE POLICY history_client ON %I.do_messages FOR SELECT TO %I USING (todo_id IN (SELECT attach_id FROM %I.sessions WHERE altitude = ''todo''))',
-    target, scoped_role, target);
-  EXECUTE format(
+  policies := policies || ARRAY[ARRAY['do_messages', 'history_client', format(
+    'CREATE POLICY history_client ON %I.do_messages FOR SELECT TO %I USING (todo_id IN (SELECT attach_id FROM %I.sessions WHERE altitude = ''todo''))',
+    target, scoped_role, target)]];
+  policies := policies || ARRAY[ARRAY['documents', 'history_client', format(
     'CREATE POLICY history_client ON %I.documents FOR SELECT TO %I USING ('
     'client_id = %s'
     ' OR id = ANY (%s)'
     ' OR product_id IN (SELECT id FROM %I.products)'
     ' OR todo_id IN (SELECT id FROM %I.todos)'
     ' OR session_id IN (SELECT id FROM %I.sessions))',
-    target, scoped_role, client, granted_docs, target, target, target);
+    target, scoped_role, client, granted_docs, target, target, target)]];
   -- A document's versions (AFK-1969) are read as the document is, but by
   -- the owner each version was written under rather than the document's
   -- owner now: text written before a document moved away from a product
@@ -380,7 +413,7 @@ BEGIN
   -- document has now, since its owner gave the grant, not the one before.
   -- The subquery names the version's columns in full: a bare product_id there
   -- reads the documents row's own, and the check passes every row.
-  EXECUTE format(
+  policies := policies || ARRAY[ARRAY['document_versions', 'history_client', format(
     'CREATE POLICY history_client ON %I.document_versions FOR SELECT TO %I USING ('
     'client_id = %s'
     ' OR product_id IN (SELECT id FROM %I.products)'
@@ -389,12 +422,33 @@ BEGIN
     ' OR (document_id = ANY (%s) AND EXISTS (SELECT 1 FROM %I.documents d WHERE d.id = document_versions.document_id'
     ' AND d.product_id IS NOT DISTINCT FROM document_versions.product_id AND d.client_id IS NOT DISTINCT FROM document_versions.client_id'
     ' AND d.todo_id IS NOT DISTINCT FROM document_versions.todo_id AND d.session_id IS NOT DISTINCT FROM document_versions.session_id)))',
-    target, scoped_role, client, target, target, target, granted_docs, target);
+    target, scoped_role, client, target, target, target, granted_docs, target)]];
 
   -- settings: everything but the push key, for the platform role alone.
   EXECUTE format('GRANT SELECT ON %I.settings TO %I', target, platform);
-  EXECUTE format('ALTER TABLE %I.settings ENABLE ROW LEVEL SECURITY', target);
-  EXECUTE format('DROP POLICY IF EXISTS history_platform ON %I.settings', target);
-  EXECUTE format('CREATE POLICY history_platform ON %I.settings FOR SELECT TO %I USING (key NOT LIKE ''push.vapid%%'')', target, platform);
+  IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = format('%I.settings', target)::regclass) THEN
+    EXECUTE format('ALTER TABLE %I.settings ENABLE ROW LEVEL SECURITY', target);
+  END IF;
+  policies := policies || ARRAY[ARRAY['settings', 'history_platform',
+    format('CREATE POLICY history_platform ON %I.settings FOR SELECT TO %I USING (key NOT LIKE ''push.vapid%%'')', target, platform)]];
+
+  -- A policy is replaced only where it differs from the one wanted: its
+  -- comment, the md5 of the CREATE statement that made it and of the policy
+  -- the catalog read back after, says which. A policy changed in place keeps
+  -- its comment but no longer reads back the same, so it is made again too.
+  -- ENABLE ROW LEVEL SECURITY, DROP POLICY and CREATE POLICY each take an
+  -- AccessExclusiveLock on their table, which queues every reader of it, while
+  -- GRANT, REVOKE and COMMENT take none a reader waits on (AFK-12760). So a
+  -- boot whose file and schema are as the last one left them takes no lock
+  -- that queues a reader.
+  FOREACH p SLICE 1 IN ARRAY policies LOOP
+    CONTINUE WHEN to_regclass(format('%I.%I', target, p[1])) IS NULL;
+    EXECUTE held_sql INTO said, held USING format('%I.%I', target, p[1])::regclass, p[2];
+    CONTINUE WHEN said = md5(p[3] || '|' || held);
+    EXECUTE format('DROP POLICY IF EXISTS %I ON %I.%I', p[2], target, p[1]);
+    EXECUTE p[3];
+    EXECUTE held_sql INTO said, held USING format('%I.%I', target, p[1])::regclass, p[2];
+    EXECUTE format('COMMENT ON POLICY %I ON %I.%I IS %L', p[2], target, p[1], md5(p[3] || '|' || held));
+  END LOOP;
 END
 $history$;

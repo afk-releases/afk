@@ -83,7 +83,7 @@ import { setOpenBaoConfigForTests, setOpenBaoFetchForTests } from "../openbao";
 
 const hasOpenssl = (() => {
   try {
-    execFileSync("openssl", ["version"], { stdio: "ignore" });
+    execFileSync("openssl", ["version"], { cwd: tmpdir(), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -882,7 +882,7 @@ describe("what a copy is made from (AFK-3161)", () => {
         return path.join(at, "tree.tgz");
       });
       const work = path.join(dir, "work");
-      execFileSync("python3", ["-I", "-c", UNPACK, work, ...tgzs]);
+      execFileSync("python3", ["-I", "-c", UNPACK, work, ...tgzs], { cwd: dir });
       const out = readdirSync(work, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(work, path.join(e.parentPath, e.name)));
       expect(out.sort()).toEqual(Object.keys(files).sort());
       for (const f of out) expect(readFileSync(path.join(work, f)).equals(files[f]), f).toBe(true);
@@ -924,7 +924,7 @@ describe("what a copy is made from (AFK-3161)", () => {
         return path.join(at, "tree.tgz");
       });
       const work = path.join(dir, "work");
-      execFileSync("python3", ["-I", "-c", UNPACK, work, ...maps]);
+      execFileSync("python3", ["-I", "-c", UNPACK, work, ...maps], { cwd: dir });
       const out = readdirSync(work, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.relative(work, path.join(e.parentPath, e.name)));
       expect(out.sort()).toEqual(Object.keys(files).sort());
       for (const f of out) expect(readFileSync(path.join(work, f)).equals(files[f]), f).toBe(true);
@@ -947,7 +947,7 @@ describe("what a copy is made from (AFK-3161)", () => {
   it.skipIf(!hasOpenssl)("makes a copy's CA that signs names under afk.localhost alone", async () => {
     const ca = await copyCa();
     expect(ca["ca.key"]).toMatch(/BEGIN EC PRIVATE KEY/);
-    const text = execFileSync("openssl", ["x509", "-noout", "-text"], { input: ca["ca.crt"], encoding: "utf8" });
+    const text = execFileSync("openssl", ["x509", "-noout", "-text"], { cwd: tmpdir(), input: ca["ca.crt"], encoding: "utf8" });
     expect(text).toMatch(/CA:TRUE, pathlen:0/);
     expect(text).toMatch(/Permitted:\s*\n\s*DNS:afk\.localhost/);
     expect(text).toMatch(/Subject: CN\s*=\s*afk full copy CA/);
@@ -1722,7 +1722,7 @@ describe("a kind copy (AFK-6948)", () => {
     try {
       const slug = `kind-${randomUUID()}`;
       const bare = bareRepoPath(slug, "afk");
-      const git = (...a: string[]) => execFileSync("git", a, { encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@fixture.localhost", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@fixture.localhost" } }).trim();
+      const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@fixture.localhost", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@fixture.localhost" } }).trim();
       git("init", "-q", "--bare", bare);
       const work = path.join(dir, "work");
       git("clone", "-q", bare, work);
@@ -1922,7 +1922,7 @@ describe("the install maps a copy packs (AFK-11706)", () => {
     const { dir, head } = repoOf(files);
     const slug = `maps-${randomUUID()}`;
     mkdirSync(path.dirname(bareRepoPath(slug, "afk")), { recursive: true });
-    execFileSync("git", ["clone", "-q", "--bare", dir, bareRepoPath(slug, "afk")]);
+    execFileSync("git", ["clone", "-q", "--bare", dir, bareRepoPath(slug, "afk")], { cwd: tmpdir() });
     const ns = mapsNs();
     fullCopyDeps.kubeAs = (async (_spec: unknown, fn: (k: Kube) => Promise<unknown>) => fn(ns.k)) as never;
     try {

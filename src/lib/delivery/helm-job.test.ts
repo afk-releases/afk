@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { HelmTargetSpec } from "../domain/releases";
@@ -204,7 +205,7 @@ describe("a helm target applied by a Job (AFK-1932)", () => {
       // This hub's public key, which a staging hub's install reads for its driver (AFK-6584).
       expect(created.spec.template.spec.containers[0].env).toContainEqual({ name: "AFK_HUB_ENVIRONMENT_KEY", value: environmentKey() });
       const cm = JSON.parse(readFileSync(path.join(state, "configmaps"), "utf8"));
-      const files = execFileSync("tar", ["-tzf", "-"], { input: Buffer.from(cm.binaryData["repo.tgz"], "base64") }).toString();
+      const files = execFileSync("tar", ["-tzf", "-"], { cwd: tmpdir(), input: Buffer.from(cm.binaryData["repo.tgz"], "base64") }).toString();
       expect(files).toContain("hub/hub.env");
       expect(readFileSync(path.join(state, "patched"), "utf8")).toContain('"uid":"uid-1"');
       expect(log.join("\n")).toContain("job afk-deliver-hub/afk-deliver-deadbeef: install.sh hub at");
@@ -222,7 +223,7 @@ describe("a helm target applied by a Job (AFK-1932)", () => {
       const ctx = await contextFor(w.product, w.target, w.sha, [], "deadbeef-0000");
       await helmTarget.execute(ctx, { items: [item], pins: {} });
       const cm = JSON.parse(readFileSync(path.join(state, "configmaps"), "utf8"));
-      const files = execFileSync("tar", ["-tzf", "-"], { input: Buffer.from(cm.binaryData["repo.tgz"], "base64") }).toString();
+      const files = execFileSync("tar", ["-tzf", "-"], { cwd: tmpdir(), input: Buffer.from(cm.binaryData["repo.tgz"], "base64") }).toString();
       expect(files).toContain("hub/hub.env");
       expect(files).toContain("docs/notes.md");
       expect(files).not.toContain("docs/store");
@@ -240,7 +241,7 @@ describe("a helm target applied by a Job (AFK-1932)", () => {
       const log: string[] = [];
       await helmTarget.execute(await contextFor(w.product, w.target, w.sha, log, "deadbeef-0000"), { items: [item], pins: {} });
       const cm = JSON.parse(readFileSync(path.join(state, "configmaps"), "utf8"));
-      const files = execFileSync("tar", ["-tzf", "-"], { input: Buffer.from(cm.binaryData["source.tgz"], "base64") }).toString().split("\n").filter(Boolean);
+      const files = execFileSync("tar", ["-tzf", "-"], { cwd: tmpdir(), input: Buffer.from(cm.binaryData["source.tgz"], "base64") }).toString().split("\n").filter(Boolean);
       expect(files).toEqual(["deploy/", "deploy/delivery.sh", "deploy/hub/", "deploy/hub/install.sh"]);
       const bytes = Buffer.byteLength(cm.binaryData["source.tgz"], "base64");
       expect(log).toContain(`source.tgz: deploy/delivery.sh, deploy/hub of afk at ${w.pinned.slice(0, 12)}, ${bytes} bytes`);
@@ -257,7 +258,7 @@ describe("a helm target applied by a Job (AFK-1932)", () => {
       const log: string[] = [];
       await helmTarget.execute(await contextFor(w.product, w.target, w.sha, log, "deadbeef-0000"), { items: [item], pins: {} });
       const cm = JSON.parse(readFileSync(path.join(state, "configmaps"), "utf8"));
-      const files = execFileSync("tar", ["-tzf", "-"], { input: Buffer.from(cm.binaryData["source.tgz"], "base64") }).toString();
+      const files = execFileSync("tar", ["-tzf", "-"], { cwd: tmpdir(), input: Buffer.from(cm.binaryData["source.tgz"], "base64") }).toString();
       expect(files).toContain("deploy/local/up.sh");
       expect(log.join("\n")).toContain(`source.tgz: deploy of afk at ${w.pinned.slice(0, 12)}, its top directory, since that commit lists no paths for its Jobs`);
     } finally {

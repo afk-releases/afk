@@ -318,12 +318,12 @@ esac
       expect(out.state).toBe("delivered");
       expect(cards).toHaveLength(1);
       expect(out.delivery.output).toContain("a fresh plan changes nothing");
-      const calls = execFileSync("cat", [path.join(state, "calls")]).toString();
+      const calls = execFileSync("cat", [path.join(state, "calls")], { cwd: state }).toString();
       // The confirming call's look planned without saving; execute applied the saved plan, then deleted it.
       expect(calls).toMatch(/create -f -[\s\S]*create -f -[\s\S]*create -f -/);
       // Nothing it calls lists Secrets, or patches what it made (AFK-1938's deliverer holds neither).
       expect(calls).not.toMatch(/get secrets?( |$)(?!tf-plan-)|-l afk\.dev\/saved-plan|apply -f/m);
-      expect(execFileSync("cat", [path.join(state, "deleted")]).toString()).toContain(d.pins.plan);
+      expect(execFileSync("cat", [path.join(state, "deleted")], { cwd: state }).toString()).toContain(d.pins.plan);
     } finally {
       vi.unstubAllEnvs();
     }

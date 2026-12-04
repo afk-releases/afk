@@ -52,6 +52,10 @@ export function ranOf(err: (Error & { code?: unknown }) | null, stdout: string |
  * kubectl, helm, oras, argocd and az are). `env` is added to it, for a
  * credential handed to one command only. Never throws: a delivery reads
  * every exit, since `kubectl diff` exits 1 to say there is a difference.
+ * A command starts in `cwd`, or in the system's temporary directory where
+ * the caller names none (`cwd: undefined` included), never in the server's
+ * own working directory: no caller acts on a path relative to it, and a
+ * test's child started there holds the whole repo as a root (AFK-12981).
  */
 export async function run(
   cmd: string,
@@ -63,7 +67,7 @@ export async function run(
     const child = execFile(
       cmd,
       args,
-      { env: { ...env, ...opts.env } as NodeJS.ProcessEnv, cwd: opts.cwd, timeout: opts.timeout ?? 15 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES, encoding: "utf8" },
+      { env: { ...env, ...opts.env } as NodeJS.ProcessEnv, cwd: opts.cwd ?? tmpdir(), timeout: opts.timeout ?? 15 * 60_000, maxBuffer: CHILD_OUTPUT_BYTES, encoding: "utf8" },
       (err, stdout, stderr) => {
         resolve(ranOf(err, stdout, stderr));
       },

@@ -6693,12 +6693,6 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
-  "deploy/local/__pycache__/matrix.cpython-313.pyc": [
-   "src/lib/environments/full-copies.test.ts"
-  ],
-  "deploy/local/__pycache__/replay.cpython-313.pyc": [
-   "src/lib/environments/full-copies.test.ts"
-  ],
   "deploy/local/__snapshots__/images-fetch.test.ts.snap": [
    "deploy/local/images-fetch.test.ts"
   ],
@@ -16854,9 +16848,7 @@
   "src/lib/delivery-cards.test.ts": [],
   "src/lib/delivery-wait.test.ts": [],
   "src/lib/delivery/accepted-items-flow.test.ts": [],
-  "src/lib/delivery/also-reach.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/also-reach.test.ts": [],
   "src/lib/delivery/breakglass-guard.test.ts": [
    "",
    "deploy/breakglass",
@@ -16971,9 +16963,7 @@
    "deploy/hub"
   ],
   "src/lib/delivery/context.global.test.ts": [],
-  "src/lib/delivery/cross-repo.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/cross-repo.test.ts": [],
   "src/lib/delivery/delivery-gate.test.ts": [],
   "src/lib/delivery/delivery-helm.test.ts": [
    "",
@@ -16986,9 +16976,7 @@
   "src/lib/delivery/delivery-job.test.ts": [
    ""
   ],
-  "src/lib/delivery/delivery-terraform-job.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/delivery-terraform-job.test.ts": [],
   "src/lib/delivery/delivery.test.ts": [],
   "src/lib/delivery/deploy-pack.test.ts": [
    "",
@@ -16999,9 +16987,7 @@
    "deploy/terraform/throwaway",
    "src/lib/delivery"
   ],
-  "src/lib/delivery/eks.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/eks.test.ts": [],
   "src/lib/delivery/empty-check.test.ts": [],
   "src/lib/delivery/exec.test.ts": [],
   "src/lib/delivery/expected-changes.test.ts": [
@@ -17010,9 +16996,7 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/git-kept.global.test.ts": [],
-  "src/lib/delivery/helm-job.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/helm-job.test.ts": [],
   "src/lib/delivery/hosted.test.ts": [],
   "src/lib/delivery/hub-backup-folder.test.ts": [
    "",
@@ -17126,9 +17110,7 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/journeys-gates.test.ts": [],
-  "src/lib/delivery/minted.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/minted.test.ts": [],
   "src/lib/delivery/openbao-board.test.ts": [
    "",
    "deploy/hub/openbao",
@@ -17185,9 +17167,7 @@
   "src/lib/delivery/reviewed-main.test.ts": [],
   "src/lib/delivery/signing-key.test.ts": [],
   "src/lib/delivery/soak-runs.test.ts": [],
-  "src/lib/delivery/source.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/source.test.ts": [],
   "src/lib/delivery/staging-rounds.test.ts": [
    ""
   ],
@@ -17208,9 +17188,7 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/vercel-connection.test.ts": [],
-  "src/lib/delivery/vercel.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/vercel.test.ts": [],
   "src/lib/delivery/verdicts.test.ts": [],
   "src/lib/design-render.browser.test.ts": [],
   "src/lib/design-stills.browser.test.ts": [],
@@ -17235,9 +17213,7 @@
   "src/lib/environments/deploy.global.test.ts": [],
   "src/lib/environments/deploy.test.ts": [],
   "src/lib/environments/following.test.ts": [],
-  "src/lib/environments/full-copies.test.ts": [
-   ""
-  ],
+  "src/lib/environments/full-copies.test.ts": [],
   "src/lib/environments/place-why.test.ts": [],
   "src/lib/environments/stuck-sweep.test.ts": [],
   "src/lib/environments/taken-images.test.ts": [],
@@ -17269,9 +17245,7 @@
   "src/lib/git-remote.global.test.ts": [],
   "src/lib/git-remote.test.ts": [],
   "src/lib/guardrails/hold.test.ts": [],
-  "src/lib/harness-mcp.test.ts": [
-   ""
-  ],
+  "src/lib/harness-mcp.test.ts": [],
   "src/lib/health-metrics.test.ts": [],
   "src/lib/held-gone-holders.test.ts": [],
   "src/lib/held-record.test.ts": [],

@@ -1856,6 +1856,7 @@ const BLIND: Record<string, string> = {
   "/api/products/[id]/plan/done": "a fold lists only its own product's done todos, so nothing in it is cut: it reads the sight only to reach Plan's reading kept for that sight (AFK-3814)",
   "/api/status/soak": "its figures are the install's and name no product: it reads the sight only to blank them for a reader holding no role (AFK-5517)",
   "/api/spend": "a Member's Spend is at their product, which names no other; at a client it is a Member's, past a client Viewer",
+  "/api/products/[id]/amendments/[amendmentId]": "it cuts only a decision an amendment names on another product or at its client, and the board's amendments name none; amendment-sets.test.ts holds the cut (AFK-13045)",
   "/api/products/[id]/connections": "it cuts its client's connections to pick from to an Admin of the product, and names no other client's or product's; connections.test.ts holds the cut (AFK-9810)",
 };
 

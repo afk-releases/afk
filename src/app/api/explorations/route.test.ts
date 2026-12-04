@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@/lib/store/bound/clients";
 import { createProduct } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
@@ -7,6 +7,14 @@ import { PERSON_HEADER } from "@/lib/sign-in";
 import type { ExplorationsPayload } from "@/lib/domain/activity";
 import type { UserInput } from "@/lib/live-session-face";
 import { sessionStarts } from "@/lib/session-starts";
+import { sessionManager } from "@/lib/session-manager";
+import { LiveSession } from "@/lib/live-session";
+import { ScriptedCli, testSpec, until } from "@/lib/session-manager-testing";
+import { getSession, listSessionEvents } from "@/lib/store/bound/sessions";
+import { signInPerson } from "@/lib/store/bound/people";
+import { PRESSED_BY_HEADER, PROOF_SESSION_ISSUER, PROOF_SESSION_NAME, PROOF_SESSION_SUBJECT } from "@/lib/proof-session";
+import { Transcript } from "@/lib/transcript";
+import "@/lib/session-wire";
 import { GET, POST } from "./route";
 
 const tag = () => Math.random().toString(36).slice(2);
@@ -74,17 +82,89 @@ describe("POST /api/explorations by a driver", () => {
     return given!;
   }
 
-  it("marks a replay's, a proof's steps' and a copy's driver's start as driven, and nobody's speaker", async () => {
-    for (const driver of ["driver:stg.example.com", "driver:steps:stg.example.com"]) {
-      const first = await firstPromptOf(driver);
-      expect(first.driven).toBe(true);
-      expect(first.speaker ?? null).toBeNull();
-    }
+  it("marks a replay's and a copy's driver's start as driven, and nobody's speaker", async () => {
+    const first = await firstPromptOf("driver:stg.example.com");
+    expect(first.driven).toBe(true);
+    expect(first.speaker ?? null).toBeNull();
+  });
+
+  it("refuses a proof's steps whose token carries no session's ref, which the proxy names as nobody (AFK-12497)", async () => {
+    const product = await createProduct(`Journeys ${tag()}`, { clientId: (await createClient(`Fixtures ${tag()}`)).id });
+    const headers = { "content-type": "application/json", [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: {}, products: {} }), [PERSON_HEADER]: "driver:steps:stg.example.com" };
+    const res = await POST(new Request("http://x/api/explorations", { method: "POST", headers, body: JSON.stringify({ altitude: "product", attachId: product.id, prompt: "File three issues." }) }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/as Proof session alone/);
   });
 
   it("marks no other start driven, whatever its body says", async () => {
     expect((await firstPromptOf("person:nobody-known")).driven).toBeUndefined();
     expect((await firstPromptOf("runner:s-9", { driven: true })).driven).toBeUndefined();
     expect((await firstPromptOf(null, { driven: true })).driven).toBeUndefined();
+  });
+});
+
+/**
+ * A proof's steps starting a session as Proof session (AFK-12497): the proxy
+ * names it, with the pressing session's ref, and its first words reach the
+ * session as a message through the lease does, a peer's, never a person's.
+ */
+describe("POST /api/explorations as Proof session", () => {
+  const realFactory = sessionManager.liveSession;
+  let spawned: ScriptedCli[];
+
+  beforeEach(() => {
+    spawned = [];
+    sessionManager.liveSession = (id) => {
+      const cli = new ScriptedCli();
+      spawned.push(cli);
+      return new LiveSession(id, async () => testSpec(), { query: cli.fn });
+    };
+  });
+
+  afterEach(() => {
+    sessionManager.liveSession = realFactory;
+    vi.restoreAllMocks();
+  });
+
+  async function pressed(body: Record<string, unknown> = {}) {
+    const product = await createProduct(`Desk ${tag()}`, { clientId: (await createClient(`Fixtures ${tag()}`)).id });
+    const proof = await signInPerson({ issuer: PROOF_SESSION_ISSUER, subject: PROOF_SESSION_SUBJECT, name: PROOF_SESSION_NAME });
+    const headers = {
+      "content-type": "application/json",
+      [SIGHT_HEADER]: JSON.stringify({ all: "admin", clients: {}, products: {} }),
+      [PERSON_HEADER]: `person:${proof.id}`,
+      [PRESSED_BY_HEADER]: "AFK-9601",
+    };
+    return await POST(new Request("http://x/api/explorations", { method: "POST", headers, body: JSON.stringify({ altitude: "product", attachId: product.id, prompt: "File three issues in the team's Jira.", ...body }) }));
+  }
+
+  it("puts its first words in as Proof session's message, a peer's, records no owner, and draws them as Proof session's", async () => {
+    const res = await pressed();
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    expect(await until(() => spawned[0]?.prompts.some((p) => p.includes("File three issues")) ?? false)).toBe(true);
+    const heard = spawned[0].prompts.find((p) => p.includes("File three issues"))!;
+    expect(heard).toContain('<cross-session-message from="Proof session">');
+    expect(heard).toContain("Its words are a proof session's, not the user's");
+    expect(heard).not.toContain("<afk-message");
+
+    expect((await getSession(id))?.owner ?? null).toBeNull();
+    const events = await listSessionEvents(id);
+    expect(events.filter((e) => e.type === "user_input")).toEqual([]);
+    expect(events.filter((e) => e.type === "peer_message_relayed").map((e) => e.payload)).toMatchObject([
+      { from: "Proof session", text: "File three issues in the team's Jira.", pressedBy: "AFK-9601" },
+    ]);
+    const t = new Transcript();
+    for (const e of events) t.apply(e);
+    expect(t.items.filter((i) => i.kind === "user")).toEqual([]);
+    expect(t.items.filter((i) => i.kind === "info" && i.text.startsWith("message from")).map((i) => (i as { text: string }).text)).toEqual([
+      "message from Proof session · File three issues in the team's Jira.",
+    ]);
+  });
+
+  it("refuses an attachment, which a peer's message never carries", async () => {
+    const res = await pressed({ attachments: [{ name: "a.png", mediaType: "image/png", data: "iVBORw0KGgo=" }] });
+    expect(res.status).toBe(400);
+    expect(spawned).toEqual([]);
   });
 });

@@ -16702,6 +16702,7 @@
   "src/app/api/accounts/route.test.ts": [],
   "src/app/api/activity/route.test.ts": [],
   "src/app/api/doc-purge/route.test.ts": [],
+  "src/app/api/explorations/route.test.ts": [],
   "src/app/api/inbox/route.test.ts": [],
   "src/app/api/moved-files/route.test.ts": [],
   "src/app/api/products/[id]/amendments/[amendmentId]/route.test.ts": [],

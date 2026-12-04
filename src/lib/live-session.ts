@@ -1275,8 +1275,8 @@ export class LiveSession implements LiveSessionFace {
   }
 
   /** A peer's `SendMessage` afk's relay carried here (AFK-961): `session-messages.ts`. */
-  receiveProofSessionMessage(text: string, pressedBy: string): Promise<void> {
-    return this.messages.receiveProofSessionMessage(text, pressedBy);
+  receiveProofSessionMessage(text: string, pressedBy: string, first = false): Promise<void> {
+    return this.messages.receiveProofSessionMessage(text, pressedBy, first);
   }
 
   receivePeerMessage(from: string, text: string): Promise<void> {

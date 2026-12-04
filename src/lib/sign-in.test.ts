@@ -643,11 +643,15 @@ describe("whoIs, on a hub behind its front door", () => {
         }
       });
 
-      it("names its own Inbox's reads, and a todo's PATCH, which the route reads as an ask's Done or Decline alone", () => {
+      it("names its own Inbox's reads, a todo's PATCH, which the route reads as an ask's Done or Decline alone, and a session's start", () => {
         for (const p of ["/api/inbox", "/api/inbox/history", "/api/inbox/asker"]) {
           expect([p, bare(p), named(p), namesProofSession(p, "GET"), namesProofSession(p, "POST")]).toEqual([p, true, true, true, false]);
         }
         expect([namesProofSession("/api/todos/t1", "PATCH"), namesProofSession("/api/todos/t1", "DELETE"), namesProofSession("/api/todos/t1/activity", "DELETE")]).toEqual([true, false, false]);
+        // A session's start is Proof session's (AFK-12497), so its first words reach it as a peer's; the list stays a machine's read.
+        expect([bare("/api/explorations", "POST"), named("/api/explorations", "POST")]).toEqual([true, true]);
+        expect(["POST", "GET", "HEAD", "PATCH"].map((m) => namesProofSession("/api/explorations", m))).toEqual([true, false, false, false]);
+        expect(namesProofSession("/api/explorations/x", "POST")).toBe(false);
       });
 
       /** Every press an Inbox pane makes, as Proof session: answered as it, or refused. */

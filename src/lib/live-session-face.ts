@@ -101,8 +101,8 @@ export interface LiveSessionFace {
    */
   mintToldIn(): string | null;
   receivePeerMessage(from: string, text: string): Promise<void>;
-  /** Proof session's message on a fixture board (AFK-9601), put in as a peer's, with the pressing session's ref. */
-  receiveProofSessionMessage(text: string, pressedBy: string): Promise<void>;
+  /** Proof session's message on a fixture board (AFK-9601), put in as a peer's, with the pressing session's ref; `first` where it starts the session (AFK-12497). */
+  receiveProofSessionMessage(text: string, pressedBy: string, first?: boolean): Promise<void>;
   asRelayPeer(): Promise<RelayPeer | null>;
   notePerson(actor: Actor, how: KnownHow): Promise<void>;
   noteDemoJoined(deckId: string): Promise<void>;
@@ -372,12 +372,20 @@ export interface UserInput {
   wake?: { event?: { type: string; payload: unknown } };
   /**
    * A `driver:` machine started it (AFK-7909), as the person header the
-   * proxy set says: a journey replay, a proof's steps or a copy's driver,
-   * standing for the person its journey names. Its start takes a person's
+   * proxy set says: a journey replay or a copy's driver, standing for the
+   * person its journey names (a proof's steps start as Proof session,
+   * `proofSession`, AFK-12497). Its start takes a person's
    * placement (the person class, a warm claim) and nothing else of one: no
    * speaker, no presence, no answer.
    */
   driven?: true;
+  /**
+   * A proof's steps started it as Proof session (AFK-12497), the ref of the
+   * session whose steps pressed: its words go in as Proof session's message,
+   * a peer's (`receiveProofSessionMessage`), never as typed, with no speaker,
+   * owner or presence.
+   */
+  proofSession?: string;
 }
 
 /** What `tell` came to: told live, held for its turn end, a role woken with the words, a wake refused, or nothing said. */

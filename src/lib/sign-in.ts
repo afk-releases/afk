@@ -428,6 +428,8 @@ const STEPS_NEVER: readonly RegExp[] = [
  * - a journey's or still's Accept, Redirect or Retire, and a let-through;
  * - Let it go on a finding, and a message to a session, on Laurence's call
  *   (the plan's 1c), drawn and told as a peer session's;
+ * - a session's start (`POST /api/explorations`, AFK-12497), its first
+ *   words put in as Proof session's message, a peer's, with no owner;
  * - Hold a kick-off, and its sitting's start, answers, place, message,
  *   Finish and End, and a proposal's or What to place next's answer and
  *   messages (AFK-9887): each tells the product manager, or the architect,
@@ -459,13 +461,15 @@ const PROOF_SESSION_LIFTS: readonly RegExp[] = [
 /**
  * What a proof's steps already reach that is named as Proof session for
  * steps carrying a ref (AFK-9601), by method: its own Inbox's reads, so the
- * steps see what waits for it, and a todo's PATCH, which only the route can
+ * steps see what waits for it, a todo's PATCH, which only the route can
  * tell an ask's Done or Decline from any other edit by (`stepsRefusal`
- * still refuses a trust todo's).
+ * still refuses a trust todo's), and a session's start (AFK-12497), whose
+ * list stays a machine's read.
  */
 const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "GET", path: /^\/api\/inbox(\/(history|asker))?$/ },
   { method: "PATCH", path: /^\/api\/todos\/[^/]+$/ },
+  { method: "POST", path: /^\/api\/explorations$/ },
 ];
 
 /**

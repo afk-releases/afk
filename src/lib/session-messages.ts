@@ -430,13 +430,15 @@ export class SessionMessages {
    * Proof session's message on a fixture board (AFK-9601), from a proof's
    * steps: put in as a peer's is, never as a person's `<afk-message>`, and
    * recorded as a peer's line with the pressing session's ref beside it.
+   * `first` where its words start the session (AFK-12497): they go straight
+   * on the input, ahead of whatever waits behind a first prompt.
    */
-  async receiveProofSessionMessage(text: string, pressedBy: string) {
-    await this.sendPlatformMessage(
-      proofSessionMessage(text),
-      { type: PEER_RELAYED_EVENT, payload: { from: PROOF_SESSION_NAME, text: text.slice(0, WOKEN_TEXT_LIMIT), pressedBy } },
-      { from: PROOF_SESSION_NAME, text },
-    );
+  async receiveProofSessionMessage(text: string, pressedBy: string, first = false) {
+    const words = proofSessionMessage(text);
+    const event = { type: PEER_RELAYED_EVENT, payload: { from: PROOF_SESSION_NAME, text: text.slice(0, WOKEN_TEXT_LIMIT), pressedBy } };
+    const peer = { from: PROOF_SESSION_NAME, text };
+    if (first) this.inputQueue.push(await this.platformMessage(words, event, peer));
+    else await this.sendPlatformMessage(words, event, peer);
   }
 
   /** Start this session's roll-up count where a finding wake's words arrive (AFK-4688). */

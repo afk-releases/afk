@@ -421,6 +421,16 @@ export class SessionRunner {
   private taskProcess: string | null = null;
 
 
+  /** Puts a start's first words on the session, for start to say before the spawn. */
+  private async sayFirst(firstPrompt: UserInput): Promise<void> {
+    // A wake's own event goes first, so the turn its prompt starts reads
+    // what it serves (AFK-1945), as a told role's turn does.
+    if (firstPrompt.wake?.event) await this.session.record(firstPrompt.wake.event.type, firstPrompt.wake.event.payload);
+    // A proof's steps' start is Proof session's message, a peer's, never typed (AFK-12497).
+    if (firstPrompt.proofSession) await this.session.receiveProofSessionMessage(firstPrompt.text, firstPrompt.proofSession, true);
+    else await this.session.sendUserMessage(firstPrompt.text, firstPrompt.attachments, firstPrompt.speaker ?? null, !!firstPrompt.wake);
+  }
+
   /**
    * `resumeFrom` is the CLI session id of a dead conversation: the CLI loads
    * that transcript before taking the first prompt, so the revived process
@@ -474,10 +484,7 @@ export class SessionRunner {
     // waits shows its line beneath the prompt.
     if (firstPrompt && saying) {
       try {
-        // A wake's own event goes first, so the turn its prompt starts reads
-        // what it serves (AFK-1945), as a told role's turn does.
-        if (firstPrompt.wake?.event) await this.session.record(firstPrompt.wake.event.type, firstPrompt.wake.event.payload);
-        await this.session.sendUserMessage(firstPrompt.text, firstPrompt.attachments, firstPrompt.speaker ?? null, !!firstPrompt.wake);
+        await this.sayFirst(firstPrompt);
       } catch (e) {
         await this.failStart(e);
         return;

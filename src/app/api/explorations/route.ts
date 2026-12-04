@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { killSwitchRefusal } from "@/lib/kill-switch";
 import { hasOwnSight, refusal, sightFrom } from "@/lib/access";
 import { actorFrom } from "@/lib/actor";
-import { personFrom } from "@/lib/sign-in";
+import { personFrom, STEPS_DRIVER } from "@/lib/sign-in";
+import { PROOF_SESSION_NAME, pressedByFrom } from "@/lib/proof-session";
 import { getClient } from "@/lib/store/bound/clients";
 import { getProduct } from "@/lib/store/bound/products";
 import { sessionStarts } from "@/lib/session-starts";
 import { livePresence } from "@/lib/live-presence";
-import { parseAttachments } from "@/lib/attachments";
+import { parseAttachments, type AttachmentUpload } from "@/lib/attachments";
 import { parseEffort } from "@/lib/domain/effort";
 import { ALTITUDE_JOBS } from "@/lib/domain/jobs";
 import { isRoleJob, type AltitudeJob } from "@/lib/domain/sessions";
@@ -118,10 +119,8 @@ export async function POST(req: Request) {
   if (!prompt) {
     return NextResponse.json({ error: "prompt required" }, { status: 400 });
   }
-  const attachments = parseAttachments(body.attachments);
-  if (!attachments) {
-    return NextResponse.json({ error: "malformed attachments" }, { status: 400 });
-  }
+  const attachments = attachmentsOf(req, body.attachments);
+  if (attachments instanceof NextResponse) return attachments;
   const model = typeof body.model === "string" && body.model ? body.model : undefined;
   const effort = parseEffort(body.effort);
   if (effort === "bad") {
@@ -166,25 +165,56 @@ export async function POST(req: Request) {
       );
     }
   }
-  // Who typed its first words (AFK-1038).
-  const speaker = await actorFrom(req);
-  // An exploration a `driver:` machine starts, as the proxy named it and
-  // never the request (AFK-7909): it stands for the person its journey
-  // names, so it is placed as theirs would be, and is no person otherwise.
-  const driven = job === "explore" && !!personFrom(req)?.startsWith("driver:") ? { driven: true as const } : {};
+  const first = await firstWordsFrom(req, job);
   const stopped = await killSwitchRefusal("Starting an exploration");
   if (stopped) return NextResponse.json({ error: stopped }, { status: 409 });
   const session =
     altitude === "product"
       ? await sessionStarts.startProductSession(
           attachId,
-          { text: prompt, attachments, speaker, ...driven },
+          { text: prompt, attachments, ...first },
           model,
           effort,
           job as AltitudeJob,
         )
-      : await sessionStarts.startClientDocsSession(attachId, { text: prompt, attachments, speaker, ...driven }, model, effort);
-  // The user typed this session's first words, so they are in it (AFK-526).
-  livePresence.markUserPresent(session.id, speaker?.id ?? null);
+      : await sessionStarts.startClientDocsSession(attachId, { text: prompt, attachments, ...first }, model, effort);
+  // The user typed this session's first words, so they are in it (AFK-526); Proof session is nobody there.
+  if (!("proofSession" in first)) livePresence.markUserPresent(session.id, first.speaker?.id ?? null);
   return NextResponse.json({ id: session.id }, { status: 201 });
+}
+
+/**
+ * A start's attachments, or why it is refused. A proof's steps start a
+ * session as Proof session alone (AFK-12497): the proxy names it, with the
+ * leasing session's ref, only where the steps' token carries one, and a steps
+ * start without it would be nobody's words.
+ */
+function attachmentsOf(req: Request, value: unknown): AttachmentUpload[] | NextResponse {
+  const attachments = parseAttachments(value);
+  if (!attachments) {
+    return NextResponse.json({ error: "malformed attachments" }, { status: 400 });
+  }
+  const pressedBy = pressedByFrom(req);
+  if (!pressedBy && personFrom(req)?.startsWith(STEPS_DRIVER)) {
+    return NextResponse.json({ error: `a proof's steps start a session as ${PROOF_SESSION_NAME} alone, and these steps' token carries no session's ref` }, { status: 403 });
+  }
+  if (pressedBy && attachments.length > 0) {
+    return NextResponse.json({ error: `${PROOF_SESSION_NAME}'s first words reach a session as a peer's message, with no attachment` }, { status: 400 });
+  }
+  return attachments;
+}
+
+/**
+ * Who typed a start's first words (AFK-1038). Proof session typed none: its
+ * words go in as a peer's message, and it owns nothing (AFK-12497).
+ */
+async function firstWordsFrom(req: Request, job: unknown) {
+  const pressedBy = pressedByFrom(req);
+  if (pressedBy) return { proofSession: pressedBy };
+  // An exploration a `driver:` machine starts, as the proxy named it and
+  // never the request (AFK-7909): it stands for the person its journey
+  // names, so it is placed as theirs would be, and is no person otherwise.
+  // A proof's steps reach here only as Proof session, which stands for nobody.
+  const driven = job === "explore" && !!personFrom(req)?.startsWith("driver:") ? { driven: true as const } : {};
+  return { speaker: await actorFrom(req), ...driven };
 }

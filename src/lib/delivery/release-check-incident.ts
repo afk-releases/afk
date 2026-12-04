@@ -3,10 +3,11 @@ import type { CheckRun } from "../domain/chrome-status";
 import type { Product } from "../domain/products";
 import { bareRepoPath } from "../git-remote";
 import { landingsLandedAt } from "../store/bound/landings";
-import { claimReleaseIncident, dropReleaseIncidentClaim, markReleaseIncident, releaseRunsOf } from "../store/bound/release-runs";
-import { listOpenTodosForProduct, setTodoIncident } from "../store/bound/products";
+import { claimReleaseIncident, dropReleaseIncidentClaim, markReleaseIncident, releaseIncidentOf, releaseRunsOf } from "../store/bound/release-runs";
+import { listOpenTodosForProduct, setTodoIncident, todoPrefixFor } from "../store/bound/products";
 import { appendTodoBody, createTodoWith } from "../store/bound/todo-writes";
 import type { ReportedTest } from "../test-report";
+import { fitOnPlan } from "../title-cut";
 import type { CheckGate } from "./release-check";
 import { whenWords } from "./release-check-lines";
 import { commitsBetween, isAncestor } from "./verdicts";
@@ -24,11 +25,17 @@ const filesWord = (n: number) => `${n} test file${n === 1 ? "" : "s"}`;
 /** How many failing tests an incident names before it counts the rest. */
 const NAMED_TESTS = 40;
 
-/** The open incident afk's release gate filed for a repo's check, where one stands: the one a later red run adds a line to. */
+/**
+ * The open incident afk's release gate filed for a repo's check, where one
+ * stands: the one a later red run adds a line to. Found by the ref its red
+ * runs store, never by its title, which a person or a session may retitle
+ * (AFK-12383).
+ */
 async function openIncident(product: Product, gate: CheckGate): Promise<{ id: string; ref: string } | null> {
-  const prefix = `Whole ${gate.check} fails at ${gate.repo} `;
-  const open = (await listOpenTodosForProduct(product.id)).find((t) => t.filerPart === "release_gate" && t.incident && t.title.startsWith(prefix));
-  return open ? { id: open.id, ref: open.ref } : null;
+  const open = (await listOpenTodosForProduct(product.id)).filter((t) => t.filerPart === "release_gate" && t.incident);
+  const ref = await releaseIncidentOf(product.id, gate, open.map((t) => t.ref));
+  const found = open.find((t) => t.ref === ref);
+  return found ? { id: found.id, ref: found.ref } : null;
 }
 
 /** The refs of the landings of `repo` between two commits, oldest first; empty where git can't read the range. */
@@ -86,9 +93,14 @@ async function fileIncident(product: Product, gate: CheckGate, run: CheckRun, te
     await lastPassed(product, gate, run.sha),
     "A green run closes nothing: close this once the fix lands. A later red run while this is open adds a Seen again line here.",
   ].join("\n\n");
-  const title = `Whole ${gate.check} fails at ${gate.repo} ${short(run.sha)}${failing}`;
+  // The title is the work, cut by Plan's row; the line says what is broken and where (AFK-12383).
+  const title = fitOnPlan(`Fix whole ${gate.check} failing at `, gate.repo, ` ${short(run.sha)}${failing}`, (await todoPrefixFor(product.id)).prefix);
   const line = `whole ${gate.check} failed at ${gate.repo} ${short(run.sha)}${failing}, so the production steps it gates hold`;
-  const { todo } = await createTodoWith([product.id, title, { creator: "agent", part: "release_gate" }, body], (t) => setTodoIncident({ kind: "platform" }, t.id, line));
+  // The run names its incident in the filing's own transaction, so an open incident always has a run that finds it.
+  const { todo } = await createTodoWith([product.id, title, { creator: "agent", part: "release_gate" }, body], async (t) => {
+    await setTodoIncident({ kind: "platform" }, t.id, line);
+    await markReleaseIncident(run.id, t.ref);
+  });
   return todo.ref;
 }
 

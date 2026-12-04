@@ -34,6 +34,7 @@ const { commitLine } = await import("./release-check-lines");
 const { requestNote, withRequestNote } = await import("../request-note");
 const { currentCall, viaCommand } = await import("../call-via");
 const { spawnCaller } = await import("../spawn-holds");
+const { updateTodo } = await import("../store/bound/todo-writes");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -143,7 +144,7 @@ describe("a release run (AFK-11878)", () => {
     const times = (await connection.db.prepare("SELECT files::text AS files, whole FROM test_file_times WHERE check_run_id = ?").get(red.id)) as { files: string; whole: boolean };
     expect({ files: JSON.parse(times.files), whole: times.whole }).toEqual({ files: { "src/a.test.ts": 1200, "src/b.test.ts": 300 }, whole: true });
     const [incident] = await db.listOpenTodosForProduct(w.product.id);
-    expect(incident.title).toBe(`Whole suite fails at app ${first.slice(0, 7)} in 1 test file`);
+    expect(incident.title).toBe(`Fix whole suite failing at app ${first.slice(0, 7)} in 1 test file`);
     expect(red.incident).toBe(incident.ref);
     expect(incident.incident).toBe(`whole suite failed at app ${first.slice(0, 7)} in 1 test file, so the production steps it gates hold`);
     const body = (await db.getTodo(incident.id))!.body;
@@ -159,6 +160,22 @@ describe("a release run (AFK-11878)", () => {
     const [again] = await until(() => db.releaseRunsAt(w.product.id, "app", "suite", [second]), (r) => told(r[0]));
     expect(again.incident).toBe(incident.ref);
     expect(await db.listOpenTodosForProduct(w.product.id)).toHaveLength(1);
+    expect((await db.getTodo(incident.id))!.body).toMatch(new RegExp(`\\n\\nSeen again \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC at ${second.slice(0, 7)}: 1 test file; landings since: none read$`));
+  });
+
+  it("adds a later red run's Seen again line to its incident after anyone retitles it, filing no second one (AFK-12383)", async () => {
+    const w = await world(() => ({ state: "failed", output: "red", report: { text: REPORT } }));
+    const first = w.land(1);
+    startReleaseRun(w.product, GATE, first, w.w);
+    await until(() => db.releaseRunsAt(w.product.id, "app", "suite", [first]), (r) => told(r[0]));
+    const [incident] = await db.listOpenTodosForProduct(w.product.id);
+    await until(async () => (await db.getTodo(incident.id))!.body, (b) => b.includes("No single landing fails these tests alone"));
+    await updateTodo(null, incident.id, { title: "Mend the suite on app" });
+
+    const second = w.land(2);
+    startReleaseRun(w.product, GATE, second, w.w);
+    const [again] = await until(() => db.releaseRunsAt(w.product.id, "app", "suite", [second]), (r) => told(r[0]));
+    expect({ incident: again.incident, open: (await db.listOpenTodosForProduct(w.product.id)).map((t) => t.ref) }).toEqual({ incident: incident.ref, open: [incident.ref] });
     expect((await db.getTodo(incident.id))!.body).toMatch(new RegExp(`\\n\\nSeen again \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC at ${second.slice(0, 7)}: 1 test file; landings since: none read$`));
   });
 
@@ -193,7 +210,7 @@ describe("a release run (AFK-11878)", () => {
     await new Promise((r) => setTimeout(r, 150));
     const [incident] = await db.listOpenTodosForProduct(w.product.id);
     expect({ runs: (await db.releaseRunsAt(w.product.id, "app", "suite", [sha])).length, kinds: w.kinds.length, told: w.told.length, state: run.state }).toEqual({ runs: 1, kinds: 1, told: 0, state: "skipped" });
-    expect(incident.title).toBe(`Whole suite fails at app ${sha.slice(0, 7)} (a check it needs failed)`);
+    expect(incident.title).toBe(`Fix whole suite failing at app ${sha.slice(0, 7)} (a check it needs failed)`);
     expect(commitLine(GATE, sha, commitState([run]))).toBe(`Whole suite was skipped at app ${sha.slice(0, 7)}: a check it needs failed (${incident.ref})`);
   });
 

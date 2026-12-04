@@ -78,6 +78,26 @@ export function makeReleaseRuns(db: PgDb) {
       await db.prepare(`UPDATE check_runs SET incident = ? WHERE id = ?`).run(ref, id);
     },
 
+    /**
+     * Which of these open incidents a check's release runs were told to
+     * (AFK-12383): the ref a red run of the repo's check stores, the newest
+     * by its end, or null. How the release gate finds its open incident
+     * again, by the ref every filing marks on its run in the same
+     * transaction, never by the incident's title, which anyone may change.
+     */
+    async releaseIncidentOf(productId: string, gate: { repo: string; check: string }, refs: readonly string[]): Promise<string | null> {
+      if (refs.length === 0) return null;
+      const row = (await db
+        .prepare(
+          `SELECT incident FROM check_runs
+           WHERE product_id = ? AND repo_name = ? AND name = ? AND landing_id IS NULL AND kind = 'release'
+             AND incident IN (SELECT value FROM json_array_elements_text(?::json) AS value)
+           ORDER BY ended_at DESC LIMIT 1`,
+        )
+        .get(productId, gate.repo, gate.check, JSON.stringify(refs))) as { incident: string } | undefined;
+      return row?.incident ?? null;
+    },
+
     /** Claim the tell of a release run, the third its commit lost (AFK-11878): true for the one claim that marks it, so the tech lead is told once. */
     async claimReleaseTell(id: string): Promise<boolean> {
       return (await db.prepare(`UPDATE check_runs SET told_at = ? WHERE id = ? AND told_at IS NULL`).run(new Date().toISOString(), id)).changes > 0;

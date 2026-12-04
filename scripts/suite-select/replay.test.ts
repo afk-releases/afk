@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GitGraphs } from "./graph.mts";
 import { judgeFile } from "./replay-judge.mts";
-import { FAIL_LINE, failingOf, queries, replayFailed, replayLandings, rowsOf, shareOf, summaryOf, withHead, type FailedRun, type Inputs, type Landing } from "./replay.mts";
+import { FAIL_LINE, failingOf, movedAt, queries, replayFailed, replayLandings, rowsOf, shareOf, summaryOf, withHead, type FailedRun, type Inputs, type Landing } from "./replay.mts";
 
 /** A run's stored output, as the lander keeps it: its head cut, the failed tests and summary at its tail. */
 const OUTPUT = [
@@ -154,6 +154,22 @@ describe("the replay over fixture landings", () => {
     expect(two!.files[0]).toMatchObject({ selected: true, by: "reads" });
     expect(three).toMatchObject({ lost: false, whole: { path: "package.json", why: "a package" } });
     expect(three!.files[0]).toMatchObject({ selected: true, by: "whole", reached: null });
+  });
+
+  it("diffs a landing's change to the read map, its base's against its head's, as the check diffs main's (AFK-13110)", () => {
+    const MAP = "scripts/suite-select/reads.json";
+    const withMap: Inputs = { ...inputs, fallback: { ...inputs.fallback, map: { path: MAP, why: "the read map", readers: ["src/b.test.ts"] } } };
+    const maps: Record<string, { tests: string[]; reads: Record<string, string[]>; untraced: Record<string, string[]> }> = {
+      [base]: { tests: ["src/a.test.ts"], reads: {}, untraced: {} },
+      [later]: { tests: ["src/a.test.ts", "src/c.test.ts"], reads: {}, untraced: {} },
+    };
+    const git = new GitGraphs(root);
+    const graphs = { at: (commit: string) => git.at(commit), map: (commit: string) => maps[commit] ?? null };
+    expect(movedAt(graphs, withMap, { changed: [MAP], base, head: later })).toEqual(["src/c.test.ts"]);
+    expect(movedAt(graphs, withMap, { changed: [MAP], base, head: null })).toBeNull();
+    expect(movedAt(graphs, inputs, { changed: [MAP], base, head: later })).toBeNull();
+    const [one] = replayLandings(graphs, withMap, [landing({ id: "l1", base, landed_sha: later, state: "landed", paths: [MAP] })]);
+    expect(one).toMatchObject({ whole: null, files: 2 });
   });
 
   it("gives every landing its share, and the figures over them", () => {

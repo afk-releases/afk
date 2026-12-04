@@ -580,6 +580,11 @@ checks:
     timeout: 15m
     memory: 13.4g
     cpu: 9700m
+    # Main's tree at /repos/afk, whose read map run.mts diffs a change to the
+    # tree's against rather than running whole (AFK-13110): a fetch beside
+    # the tree's, 10 s at the median of the tree's own.
+    repos:
+      afk: main
     paths: *app
   # The Mac agent's: 9 s and 1 GB on the M5, as measured on 24 Oct, and 1.04
   # GiB by 3 Nov under tsc 5. Since AFK-8638 TypeScript 7's native checker

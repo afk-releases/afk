@@ -18,6 +18,13 @@
  * Where no test file reaches the change it runs none and passes: the whole
  * suite runs at every release before production (AFK-11878).
  *
+ * A change to the read map is diffed against main's copy (AFK-13110), which
+ * the check mounts at `/repos/afk` (`repos:` in .afk/checks.yaml): main's
+ * tip, so in a train it holds none of the train's earlier landings and the
+ * diff takes theirs in too. Without the mount the change runs whole. The
+ * selected line counts the files the map's change runs, and the report's
+ * `selection` names them as `map`.
+ *
  * It runs vitest with the options it is given and the chosen files by their
  * full paths. vitest matches a file by the start of its path, so a chosen
  * `a.test.ts` also runs an `a.test.tsx` beside it, and the count says so.
@@ -29,19 +36,24 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { fromRoot, isModule, readJson, treeGraph } from "./graph.mts";
-import { handedBackRootsOf, select, type Edges, type Fallback, type ReadMap, type Selection } from "./select.mts";
+import { handedBackRootsOf, mapMoved, select, type Edges, type Fallback, type MapFile, type Selection } from "./select.mts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-/** What the run says it ran: `selected` null for a whole run, `of` the project's files, `why` a whole run's reason. */
-export type Said = { selected: number | null; of: number; why: string | null };
+/** Where the check mounts main's tree (AFK-13110), whose read map a change to the tree's is diffed against. */
+export const MAIN_COPY = "/repos/afk";
+
+/** What the run says it ran: `selected` null for a whole run, `of` the project's files, `why` a whole run's reason, and `map`, the files it runs for the read map's change. */
+export type Said = { selected: number | null; of: number; why: string | null; map?: string[] };
 
 /** A count as the line writes it, with thousands commas. */
 const count = (n: number) => n.toLocaleString("en-US");
 
 /** The line the run prints first and last, as `selectionOf` in src/lib/domain/check-selection.ts reads it. */
 export function lineOf(said: Said): string {
-  return said.selected === null ? `[afk] whole: ${count(said.of)} test files, ${said.why}` : `[afk] selected: ${count(said.selected)} of ${count(said.of)} test files`;
+  if (said.selected === null) return `[afk] whole: ${count(said.of)} test files, ${said.why}`;
+  const map = said.map?.length ? `, ${count(said.map.length)} for the read map's change against main's` : "";
+  return `[afk] selected: ${count(said.selected)} of ${count(said.of)} test files${map}`;
 }
 
 /** A whole run's reason in the line's few words: `no list`, or `since ‹path› (‹why›)`. */
@@ -81,20 +93,30 @@ export function handedBackRoots(): string[] {
   return handedBackRootsOf(Object.values(checks.checks).flatMap((c) => c.hands_back ?? []));
 }
 
-/** The selection for this run's changed paths, over the landed tree at `tree`: the repo's own but in a test, which gives a fixture's. */
-export function chosen(changed: string[] | null, tests: string[], tree = ROOT): Selection {
+/** The test files the read map's change moved, against main's copy at `main`, or null where there is none to diff against or the change isn't to the map. */
+export function movedAgainst(changed: string[], fallback: Fallback, after: MapFile, main: string): string[] | null {
+  const map = fallback.map;
+  if (!map?.path || !changed.includes(map.path)) return null;
+  return existsSync(path.join(main, map.path)) ? mapMoved(readJson<MapFile>(main, map.path), after) : null;
+}
+
+/** The selection for this run's changed paths, over the landed tree at `tree`: the repo's own but in a test, which gives a fixture's; `main`, main's mounted tree, a fixture's in a test. */
+export function chosen(changed: string[] | null, tests: string[], tree = ROOT, main = MAIN_COPY): Selection {
   if (!changed || changed.length === 0) return { whole: { path: null, why: "no list" }, files: tests, by: {} };
   const here = "scripts/suite-select";
+  const reads = readJson<MapFile>(ROOT, `${here}/reads.json`);
+  const fallback = readJson<Fallback>(ROOT, `${here}/fallback.json`);
   return select({
     changed,
     tests,
     readings: treeGraph(tree),
-    reads: readJson<ReadMap>(ROOT, `${here}/reads.json`),
+    reads,
     edges: readJson<Edges>(ROOT, `${here}/edges.json`),
-    fallback: readJson<Fallback>(ROOT, `${here}/fallback.json`),
+    fallback,
     handedBack: handedBackRoots(),
     exists: (p) => existsSync(path.join(tree, p)),
     isModule,
+    mapMoved: movedAgainst(changed, fallback, reads, main),
   });
 }
 
@@ -115,7 +137,8 @@ export function reportOf(args: string[]): string | null {
 /** Run vitest on a selection of the project's files, printing the line first and last and adding it to the report; vitest's exit code, or 0 where it runs nothing. */
 export async function runSelection(args: string[], tests: string[], selection: Selection, vitest: (args: string[]) => Promise<number> = runVitest): Promise<number> {
   const files = selection.whole ? [] : runFor(selection.files, tests);
-  const said: Said = { selected: selection.whole ? null : files.length, of: tests.length, why: whyOf(selection) };
+  const map = Object.keys(selection.by).filter((f) => selection.by[f] === "map");
+  const said: Said = { selected: selection.whole ? null : files.length, of: tests.length, why: whyOf(selection), ...(map.length ? { map } : {}) };
   const line = lineOf(said);
   console.log(line);
   const report = reportOf(args);

@@ -1,5 +1,6 @@
 {
  "setup": ["vitest.config.mts", "src/test-setup.ts", "src/test-setup-inbox.ts", "src/test-global-tmp.ts", "src/test-global-pglite.ts", "src/test-pglite-pool.ts"],
+ "map": {"path": "scripts/suite-select/reads.json", "why": "the read map, with no copy of main's at /repos/afk to diff it against", "readers": ["scripts/suite-select/enforce.test.ts", "scripts/suite-select/run.test.ts", "scripts/suite-select/select.test.ts"]},
  "paths": [
   {"glob": "package.json", "why": "a package"},
   {"glob": "pnpm-lock.yaml", "why": "a package"},

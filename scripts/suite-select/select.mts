@@ -12,6 +12,11 @@
  * changed path (`reads.json`), whose untraced child's roots hold one, or whose
  * run-time imports reach one: reach.mjs's import graph, with the setup as it
  * loads and the loads the graph can't see (`edges.json`).
+ *
+ * A change to the read map itself is followed where main's copy of it is at
+ * hand (AFK-13110): it runs each test file whose entry the change moved,
+ * against main's, and the files that read the map, and runs whole without
+ * main's copy.
  */
 import type { Readings } from "./graph.mts";
 
@@ -45,10 +50,19 @@ export function handedBackRootsOf(globs: string[]): string[] {
 /** The module the test setup loads for a file that reads under a root a check hands back (`src/test-setup.ts`). */
 export const HAND_BACK = "src/lib/hand-back.ts";
 
-/** The paths that run the whole project, each with why, and the setup files whose load closure does. */
-export type Fallback = { paths: { glob: string; why: string }[]; setup: string[] };
+/**
+ * The paths that run the whole project, each with why, and the setup files
+ * whose load closure does; and `map`, the read map, which the selection
+ * follows by its change against main's copy (AFK-13110), running whole with
+ * its own why where there is none, and `readers`, the test files that read
+ * the map itself, which the map can't record of them.
+ */
+export type Fallback = { paths: { glob: string; why: string }[]; setup: string[]; map?: { path: string; why: string; readers: string[] } };
 
-export type Reason = "changed" | "reads" | "untraced" | "imports";
+/** The read map as its file holds it: the map, and the test files it was recorded over. */
+export type MapFile = ReadMap & { commit?: string; tests?: string[]; known?: string[] };
+
+export type Reason = "changed" | "reads" | "untraced" | "imports" | "map";
 export type Whole = { path: string | null; why: string };
 export type Selection = { whole: Whole | null; files: string[]; by: Record<string, Reason> };
 
@@ -63,6 +77,8 @@ export type SelectInput = {
   handedBack?: string[];
   /** Whether a path is in the tree the landing leaves. */
   exists: (p: string) => boolean;
+  /** The test files the read map's change moved, by {@link mapMoved}; null or absent where main's copy isn't at hand, which runs a change to the map whole. */
+  mapMoved?: string[] | null;
   isModule: (p: string) => boolean;
 };
 
@@ -121,8 +137,45 @@ function deleted(input: SelectInput, p: string): boolean {
   return input.isModule(p) && !input.exists(p);
 }
 
+/** The files on one side of a list and not the other. */
+function apart(a: string[] = [], b: string[] = []): string[] {
+  const inA = new Set(a);
+  const inB = new Set(b);
+  return [...a.filter((f) => !inB.has(f)), ...b.filter((f) => !inA.has(f))];
+}
+
+/**
+ * The test files whose entries the read map's change moved (AFK-13110), from
+ * main's copy to the tree's: each added to or dropped from `tests` or
+ * `known`, or from a `reads` key's list, and each whose `untraced` roots
+ * changed. Null where the file holds anything else that changed, which the
+ * selection can't follow.
+ */
+export function mapMoved(before: MapFile, after: MapFile): string[] | null {
+  const FOLLOWED = new Set(["commit", "tests", "known", "reads", "untraced"]);
+  const other = (m: MapFile) => JSON.stringify(Object.entries(m).filter(([k]) => !FOLLOWED.has(k)).sort(([a], [b]) => a.localeCompare(b)));
+  if (other(before) !== other(after)) return null;
+  const keys = (a: Record<string, string[]>, b: Record<string, string[]>) => [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  const moved = [
+    ...apart(before.tests, after.tests),
+    ...apart(before.known, after.known),
+    ...keys(before.reads, after.reads).flatMap((k) => apart(before.reads[k], after.reads[k])),
+    ...keys(before.untraced, after.untraced).filter((f) => apart(before.untraced[f], after.untraced[f]).length > 0 || !(f in before.untraced) || !(f in after.untraced)),
+  ];
+  return [...new Set(moved)].sort();
+}
+
+/** For the read map's path, whether it runs whole: null where its change against main's is known; undefined for any other path. */
+function mapWhole(input: SelectInput, p: string): Whole | null | undefined {
+  const map = input.fallback.map;
+  if (p !== map?.path) return undefined;
+  return input.mapMoved ? null : { path: p, why: map.why };
+}
+
 /** Why a changed path runs the whole project, or null where the selection follows it. */
 export function wholeFor(input: SelectInput, p: string, setupLoads: Set<string>): Whole | null {
+  const map = mapWhole(input, p);
+  if (map !== undefined) return map;
   const listed = input.fallback.paths.find((f) => globMatch(f.glob, p));
   if (listed) return { path: p, why: listed.why };
   if (setupLoads.has(p)) return { path: p, why: "the test setup loads it" };
@@ -162,12 +215,20 @@ function wholeOf(input: SelectInput): Whole | null {
   return input.changed.map((p) => wholeFor(input, p, setupLoads)).find((w) => w !== null) ?? null;
 }
 
+/** The test files a change to the read map runs (AFK-13110): those whose entries it moved, and those that read the map itself. */
+function mapFiles(input: SelectInput, changed: string[]): string[] {
+  const map = input.fallback.map;
+  if (!map?.path || !input.mapMoved) return [];
+  return changed.includes(map.path) ? [...input.mapMoved, ...map.readers] : [];
+}
+
 /** The test files the changed paths reach, each by its first reason: changed itself, read, under an untraced child's roots, or imported. */
 export function reachedBy(input: SelectInput, changed: string[]): Record<string, Reason> {
   const tests = new Set(input.tests);
   const found: [string, Reason][] = [
     ...changed.map((p): [string, Reason] => [p, "changed"]),
     ...changed.flatMap((p) => readersOf(input, p)),
+    ...mapFiles(input, changed).map((f): [string, Reason] => [f, "map"]),
     ...[...closure(importers(input), changed)].map((f): [string, Reason] => [f, "imports"]),
   ];
   const by: Record<string, Reason> = {};

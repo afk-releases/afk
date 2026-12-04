@@ -22,13 +22,14 @@
  * it gives the share of the suite's time the selection runs, each file timed
  * by `src/test-shard-times.json` and one it doesn't name at the median.
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { GitGraphs, isModule, readJson, type Readings } from "./graph.mts";
 import { judge, type Judged } from "./replay-judge.mts";
 import { handedBackRoots } from "./run.mts";
-import { reachedBy, select, type Edges, type Fallback, type ReadMap, type Reason, type Selection } from "./select.mts";
+import { mapMoved, reachedBy, select, type Edges, type Fallback, type MapFile, type ReadMap, type Reason, type Selection } from "./select.mts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -103,10 +104,18 @@ export function shareOf(selection: Selection, tests: string[], times: Map<string
   return total === 0 ? 0 : selection.files.reduce((a, f) => a + time(f), 0) / total;
 }
 
-/** Graphs by commit, the last few kept. */
+/** Graphs by commit, the last few kept, and the read map at a commit. */
 class Graphs {
   private kept = new Map<string, { readings: Readings; files: Set<string> }>();
   constructor(private git: GitGraphs) {}
+  /** The read map at `file` as the commit holds it, or null where it holds none. */
+  map(commit: string, file: string): MapFile | null {
+    try {
+      return JSON.parse(execFileSync("git", ["-C", ROOT, "show", `${commit}:${file}`], { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] })) as MapFile;
+    } catch {
+      return null;
+    }
+  }
   at(commit: string) {
     let g = this.kept.get(commit);
     if (!g) {
@@ -118,20 +127,36 @@ class Graphs {
   }
 }
 
+/**
+ * The test files a landing's change to the read map moved (AFK-13110), its
+ * base's map against its head's, as the check diffs the tree's against
+ * main's: null where the selection's inputs follow no map, the change
+ * leaves the map alone, or a side holds none.
+ */
+export function movedAt(graphs: { map?: Graphs["map"] }, inputs: Inputs, landing: { changed: string[] | null; base: string; head: string | null }): string[] | null {
+  const file = inputs.fallback.map?.path;
+  if (!file || !graphs.map) return null;
+  const { changed, base, head } = landing;
+  const before = changed?.includes(file) ? graphs.map(base, file) : null;
+  const after = before && head ? graphs.map(head, file) : null;
+  return after ? mapMoved(before!, after) : null;
+}
+
 /** The selection for one landing's change, at its base and with its head where there is one. */
-export function selectAt(graphs: { at: Graphs["at"] }, inputs: Inputs, landing: { changed: string[] | null; base: string; head: string | null }): { selection: Selection; tests: string[]; reached: Record<string, Reason> } {
+export function selectAt(graphs: { at: Graphs["at"]; map?: Graphs["map"] }, inputs: Inputs, landing: { changed: string[] | null; base: string; head: string | null }): { selection: Selection; tests: string[]; reached: Record<string, Reason> } {
   const { changed, base, head } = landing;
   const b = graphs.at(base);
   const h = head ? graphs.at(head) : null;
   const tests = testsAt(new Set([...b.files, ...(changed ?? []).filter((p) => h?.files.has(p))]), inputs);
   const readings = withHead(b.readings, h?.readings ?? null, changed ?? []);
   const exists = (p: string) => (h ? h.files.has(p) : true);
-  const input = { changed, tests, readings, reads: inputs.reads, edges: inputs.edges, fallback: inputs.fallback, handedBack: inputs.handedBack, exists, isModule };
+  const moved = movedAt(graphs, inputs, landing);
+  const input = { changed, tests, readings, reads: inputs.reads, edges: inputs.edges, fallback: inputs.fallback, handedBack: inputs.handedBack, exists, isModule, mapMoved: moved };
   return { selection: select(input), tests, reached: changed?.length ? reachedBy(input, changed) : {} };
 }
 
 /** Each failed run replayed: whether the selection held each failing file, and the judgement on each it missed. */
-export function replayFailed(graphs: { at: Graphs["at"] }, inputs: Inputs, failed: FailedRun[], landings: Landing[]): Judged[] {
+export function replayFailed(graphs: { at: Graphs["at"]; map?: Graphs["map"] }, inputs: Inputs, failed: FailedRun[], landings: Landing[]): Judged[] {
   return failed.map((run) => {
     const parsed = run.output ? failingOf(run.output) : { files: run.files ?? [], count: run.nfailed ? Number(run.nfailed) : null };
     const { selection, reached } = selectAt(graphs, inputs, { changed: run.paths, base: run.base, head: run.later });
@@ -140,7 +165,7 @@ export function replayFailed(graphs: { at: Graphs["at"] }, inputs: Inputs, faile
 }
 
 /** Every landing's share and why it ran whole, where it did. */
-export function replayLandings(graphs: { at: Graphs["at"] }, inputs: Inputs, landings: Landing[]): { id: string; ref: string; share: number; whole: Selection["whole"]; files: number; of: number }[] {
+export function replayLandings(graphs: { at: Graphs["at"]; map?: Graphs["map"] }, inputs: Inputs, landings: Landing[]): { id: string; ref: string; share: number; whole: Selection["whole"]; files: number; of: number }[] {
   const laterOf = (l: Landing) => l.landed_sha ?? landings.find((m) => m.ref === l.ref && m.landed_sha && Date.parse(m.created_at) > Date.parse(l.created_at))?.landed_sha ?? null;
   return landings.map((l) => {
     const { selection, tests } = selectAt(graphs, inputs, { changed: l.paths, base: l.base, head: laterOf(l) });

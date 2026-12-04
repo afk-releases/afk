@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isModule, readJson, type Readings } from "./graph.mts";
 import { ownedRoots } from "../../src/lib/handed-back-reads.ts";
-import { closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, select, wholeFor, type Edges, type Fallback, type ReadMap, type SelectInput } from "./select.mts";
+import { closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, mapMoved, select, wholeFor, type Edges, type Fallback, type MapFile, type ReadMap, type SelectInput } from "./select.mts";
 
 /** Each module named, as an importer or an import, to what `graph` gives it. */
 function mapOf(graph: Record<string, string[]>): Map<string, string[]> {
@@ -126,6 +128,76 @@ describe("what a narrowed run selects (Verification standard 1.1.8 (c))", () => 
   });
 });
 
+describe("a change to the read map, against main's copy (AFK-13110)", () => {
+  const MAP = "scripts/suite-select/reads.json";
+  const READER = "scripts/suite-select/select.test.ts";
+  const fallback: Fallback = {
+    setup: ["src/test-setup.ts"],
+    map: { path: MAP, why: "the read map, with no copy of main's to diff it against", readers: [READER] },
+    paths: [{ glob: "scripts/suite-select/**", why: "the selection itself" }],
+  };
+  const tests = ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts", "src/d.test.ts", "src/e.test.ts", READER];
+  const main: MapFile = {
+    commit: "a".repeat(40),
+    tests: ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts", "src/d.test.ts"],
+    known: ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts", "src/d.test.ts"],
+    reads: { "k8s/x.yaml": ["src/d.test.ts", "src/a.test.ts"], "public/*": ["src/a.test.ts"] },
+    untraced: { "src/c.test.ts": ["scripts/run"] },
+  };
+  /** The selection for `changed` with the tree's map `tree` diffed against main's. */
+  const picked = (changed: string[], tree: MapFile, before: MapFile | null = main) =>
+    select(input(changed, { tests, fallback, reads: tree, mapMoved: before ? mapMoved(before, tree) : null }));
+
+  it("runs a new test file added to `tests` alone, and the files that read the map", () => {
+    const tree = { ...main, commit: "b".repeat(40), tests: [...main.tests!, "src/e.test.ts"], known: [...main.known!, "src/e.test.ts"] };
+    expect(picked([MAP], tree)).toEqual({ whole: null, files: [READER, "src/e.test.ts"], by: { "src/e.test.ts": "map", [READER]: "map" } });
+  });
+
+  it("runs a file added to or dropped from `known` alone", () => {
+    expect(picked([MAP], { ...main, known: [...main.known!.slice(1), "src/e.test.ts"] }).by).toEqual({ "src/a.test.ts": "map", "src/e.test.ts": "map", [READER]: "map" });
+  });
+
+  it("runs nothing for the map where the change leaves the map alone", () => {
+    const tree = { ...main, tests: [...main.tests!, "src/e.test.ts"] };
+    expect(picked(["src/fixture.ts"], tree).by).toEqual({ "src/b.test.ts": "imports" });
+  });
+
+  it("runs both the file a `reads` key's list gains and the one it drops", () => {
+    const tree = { ...main, reads: { ...main.reads, "k8s/x.yaml": ["src/a.test.ts", "src/b.test.ts"] } };
+    expect(picked([MAP], tree).by).toEqual({ "src/b.test.ts": "map", "src/d.test.ts": "map", [READER]: "map" });
+    expect(mapMoved(main, { ...main, reads: { "public/*": ["src/a.test.ts"] } })).toEqual(["src/a.test.ts", "src/d.test.ts"]);
+  });
+
+  it("runs a file whose `untraced` roots change, or that gains or loses an entry there", () => {
+    expect(picked([MAP], { ...main, untraced: { "src/c.test.ts": ["scripts/run", "deploy"] } }).by).toEqual({ "src/c.test.ts": "map", [READER]: "map" });
+    expect(mapMoved(main, { ...main, untraced: { ...main.untraced, "src/d.test.ts": [] } })).toEqual(["src/d.test.ts"]);
+    expect(mapMoved(main, { ...main, untraced: {} })).toEqual(["src/c.test.ts"]);
+  });
+
+  it("runs it beside what the rest of the change reaches, by the first reason for each", () => {
+    const tree = { ...main, tests: [...main.tests!, "src/e.test.ts"] };
+    expect(picked([MAP, "src/shared.ts", "src/e.test.ts"], tree).by).toEqual({ "src/e.test.ts": "changed", "src/a.test.ts": "imports", "src/b.test.ts": "imports", [READER]: "map" });
+  });
+
+  it("runs whole beside a change to select.mts, or another file of the selection's", () => {
+    const tree = { ...main, tests: [...main.tests!, "src/e.test.ts"] };
+    expect(picked([MAP, "scripts/suite-select/select.mts"], tree).whole).toEqual({ path: "scripts/suite-select/select.mts", why: "the selection itself" });
+    expect(picked(["scripts/suite-select/fallback.json", MAP], tree).whole?.path).toBe("scripts/suite-select/fallback.json");
+    expect(picked(["scripts/suite-select/edges.json", MAP], tree).whole?.path).toBe("scripts/suite-select/edges.json");
+  });
+
+  it("runs whole, with the map's own why, where main's copy isn't at hand or the map changes beyond its entries", () => {
+    const tree = { ...main, tests: [...main.tests!, "src/e.test.ts"] };
+    expect(picked([MAP], tree, null).whole).toEqual({ path: MAP, why: "the read map, with no copy of main's to diff it against" });
+    expect(mapMoved(main, { ...tree, format: 2 } as MapFile)).toBeNull();
+    expect(picked([MAP], { ...tree, format: 2 } as MapFile).whole?.path).toBe(MAP);
+  });
+
+  it("runs nothing more for a map whose only change is its commit, but the files that read it", () => {
+    expect(picked([MAP], { ...main, commit: "c".repeat(40) })).toEqual({ whole: null, files: [READER], by: { [READER]: "map" } });
+  });
+});
+
 describe("the hands_back: roots", () => {
   it("are read as the test setup reads them (ownedRoots)", () => {
     const globs = ["plugin/afk/evals", "!plugin/afk/evals/**/graders/**", "./src/lib/tools/tool-inputs.baseline.json", "src/x/**/*.json", "deploy/a/"];
@@ -183,6 +255,25 @@ describe("the shipped fall-back list (AFK-11886, criterion 2)", () => {
     ["the recorder's preload", "src/lib/read-recorder-preload.mjs"],
   ])("runs the whole project for %s", (_, p) => {
     expect(real(p)).toMatchObject({ path: p });
+  });
+});
+
+describe("the shipped read map's entry on the fall-back list (AFK-13110)", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const fallback = readJson<Fallback>(root, "scripts/suite-select/fallback.json");
+  const shipped = readJson<MapFile>(root, "scripts/suite-select/reads.json");
+
+  it("names the read map, which the selection's own glob still holds for the recorder, and readers the suite runs", () => {
+    expect(fallback.map?.path).toBe("scripts/suite-select/reads.json");
+    expect(fallback.paths.some((f) => globMatch(f.glob, fallback.map!.path))).toBe(true);
+    expect(fallback.map!.readers.filter((f) => !shipped.tests!.includes(f))).toEqual([]);
+  });
+
+  it("names every test file beside the selection that reads the shipped map, by a read of its path or through run.mts' chosen", () => {
+    const here = "scripts/suite-select";
+    const reads = /\bchosen\(|suite-select\/reads\.json"\)/;
+    const readers = readdirSync(path.join(root, here)).filter((f) => /\.test\.(ts|mts|tsx)$/.test(f) && reads.test(readFileSync(path.join(root, here, f), "utf8")));
+    expect(readers.map((f) => `${here}/${f}`).sort()).toEqual([...fallback.map!.readers].sort());
   });
 });
 

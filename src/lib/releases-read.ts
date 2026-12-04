@@ -17,8 +17,7 @@ import { type DeliveryTarget, ReleaseCell, ReleaseGate, ReleaseEvidence, Release
 import { deliveryWaitWords } from "./awaits";
 import { conditionOf } from "./live-condition";
 import { judgeChain, judgementReads, type ChainJudgement } from "./delivery/chain";
-import { readChainReads, storeChainReads, type ChainReads } from "./delivery/chain-reads";
-import { currentRecorder, noteTables, outsideReads, recordReads, type Recorder } from "./store/reads";
+import { readChainReads, readOnce, storeChainReads, type ChainReads } from "./delivery/chain-reads";
 import { targetRepo } from "./delivery/target-repo";
 import { AFK_PROMOTION_JOB, AFK_ROLLBACK_JOB, isHeldPromotion, namesAfk } from "./afk-jobs";
 import { platformSoakWorld } from "./delivery/soak-world";
@@ -630,24 +629,6 @@ function readHeld(product: Product, world: ReleasesWorld, heads: Record<string, 
   return { deliveries: held.deliveries, reads: chains ? readChainReads(held) : storeChainReads, close: () => void (open = false) };
 }
 
-/**
- * `read` once for every caller, each told the tables it read, so a row's own
- * keep watches them as though it had read them itself. Every caller gets the
- * one answer, which none of them writes to.
- */
-function readOnce<T>(read: () => Promise<T>): () => Promise<T> {
-  let first: Promise<{ value: T; reads: Recorder }> | undefined;
-  return async () => {
-    const outer = currentRecorder();
-    const { value, reads } = await (first ??= outsideReads(async () => {
-      const reads: Recorder = { reads: new Map(), live: false, until: Number.POSITIVE_INFINITY };
-      return { value: await recordReads(reads, read), reads };
-    }));
-    for (const [generations, names] of reads.reads) noteTables(outer, generations, [...names.keys()], [...names.values()]);
-    return value;
-  };
-}
-
 /** Each cloned repo's main, as the look read it where it did, else as the workshop has it. */
 async function mainsOf(product: Product, world: ReleasesWorld, heads: Record<string, string | null> | null): Promise<Record<string, string | null>> {
   const cloned = product.repos.filter((r) => r.cloned);
@@ -1062,7 +1043,8 @@ async function judgeMove(m: MoveInput, waitMs: number | null): Promise<MoveRead>
       ttlOf: (j) => (j ? Math.min(j.standsMs ?? KEPT_MAX_MS, KEPT_MAX_MS) : GATE_TTL_MS),
       tags: [stepTag(m.product.id, m.target.name, m.version)],
       read,
-      still: async (j) => (j ? judgementReads(m, j) : ""),
+      // Through the read's own chain reads while it is open, so a cold read stamps each judgement in no statements of its own (AFK-11946).
+      still: async (j) => (j ? judgementReads(m, j, m.reads) : ""),
     },
     waitMs,
   );

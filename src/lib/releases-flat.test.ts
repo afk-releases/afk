@@ -19,6 +19,13 @@ const sandbox = vi.hoisted(() => {
   return { home };
 });
 
+// Off, `keep` reads straight through inside a count; on, a count reads what a cold kept look reads on the board (AFK-11946).
+const kept = vi.hoisted(() => ({ on: false }));
+vi.mock("./store/connection", async (actual) => {
+  const real = await actual<typeof import("./store/connection")>();
+  return { ...real, inCountedCall: () => !kept.on && real.inCountedCall() };
+});
+
 vi.mock("./shell-env", () => ({
   shellEnv: async () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }),
 }));
@@ -34,11 +41,12 @@ const db = {
 };
 const { connection } = await import("./store/bound/connection");
 const { bareRepoPath, prepareBare } = await import("./git-remote");
-const { readReleases } = await import("./releases-read");
+const { readReleases, releasesNow } = await import("./releases-read");
 const { forgetKept } = await import("./releases-kept");
-const { judgeChain } = await import("./delivery/chain");
+const { judgeChain, judgementReads } = await import("./delivery/chain");
 const { readChainReads } = await import("./delivery/chain-reads");
 const { countStatements } = await import("./store/connection");
+const { recordReads } = await import("./store/reads");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -130,7 +138,10 @@ const count = async (productId: string) => {
   return (await countStatements(() => readReleases(productId, { world: world(), ops, at: AT }))).count;
 };
 
-beforeEach(() => forgetKept());
+beforeEach(() => {
+  forgetKept();
+  kept.on = false;
+});
 
 describe("Releases' read", () => {
   it("reads as many statements for six chains of three steps as for two (AFK-10890)", async () => {
@@ -158,7 +169,24 @@ describe("Releases' read", () => {
     }
     expect(all.get("c0s2")!.since).toHaveLength(1);
   });
+
+  it("reads a cold kept look in one statement more for each row, however many steps its chains have (AFK-11946)", async () => {
+    const two = await aProduct(2);
+    const six = await aProduct(6);
+    kept.on = true;
+    const cold = async (productId: string) => {
+      forgetKept();
+      return (await countStatements(() => releasesNow(productId))).count;
+    };
+    const [a, b] = [await cold(two.product.id), await cold(six.product.id)];
+    // Each row's own deliveries stamp (AFK-11903) is all that grows: every judgement is stamped through the read's chain reads.
+    expect(b - a).toBeLessThanOrEqual(4);
+    expect(a).toBeLessThan(40);
+  });
 });
+
+/** The tables a judgement's stamp reads, which its keep watches. */
+const TABLES = ["delivery_chains", "deliveries", "delivery_overrides", "range_reviews", "landings", "foreign_commits", "commit_verdicts", "check_runs"];
 
 describe("A judgement through the read's chain reads", () => {
   it("judges each move as the store's reads do, past each bound the batch reads by (AFK-10890)", async () => {
@@ -187,22 +215,46 @@ describe("A judgement through the read's chain reads", () => {
     git(f.repo, "checkout", "-q", "main");
     git(f.bare, "fetch", "-q", f.repo, "+side:side");
     await db.recordEvaluation({ productId: id, target: "c1s0", version: side, changes: [], changeText: "", pins: {}, sessionId: null, job: "do", evidence: [] });
+    // c1s1's newest delivered by when it was asked for is not its newest by when it finished, which its last is.
+    await f.delivered("c1s1", f.c1, 1);
+    await f.delivered("c1s1", f.baseline, 5);
 
     const chains = await db.listDeliveryChains(id);
     const targets = await db.listDeliveryTargets(id);
     const deliveries = await db.releasesDeliveries(id);
-    const held = { product: f.product, chains, deliveries: async () => deliveries, heads: async () => ({ infra: f.c3 }), open: () => true };
+    expect((await db.listDeliveries(id, { target: "c1s1", state: "delivered", limit: 1 }))[0].version).toBe(f.baseline);
+    expect(deliveries.get("c1s1")!.last!.version).toBe(f.c1);
+    let open = true;
+    const held = { product: f.product, chains, deliveries: async () => deliveries, heads: async () => ({ infra: f.c3 }), open: () => open };
     const reads = readChainReads(held);
+    const stamps: { label: string; input: Parameters<typeof judgementReads>[0]; j: NonNullable<Awaited<ReturnType<typeof judgeChain>>>; stamp: string }[] = [];
     let judged = 0;
     for (const { name, version } of movesOf(chains, deliveries, f.c3)) {
       const target = targets.find((t) => t.name === name)!;
       const input = { product: f.product, target, version, prior: deliveries.get(name)?.last ?? null, schedule: null, git: f.bare, at: AT };
+      const label = `${name} at ${version.slice(0, 7)}`;
       const store = await judgeChain(input);
       const batched = await judgeChain({ ...input, reads });
-      expect(batched, `${name} at ${version.slice(0, 7)}`).toEqual(store);
+      expect(batched, label).toEqual(store);
+      // Its stamp through the read's chain reads, as a cold kept judgement's first `still` reads it (AFK-11946), watching the tables the store's would.
+      const watched = async (read: () => Promise<string>) => {
+        const recorder = { reads: new Map(), live: false, until: Number.POSITIVE_INFINITY };
+        const stamp = await recordReads(recorder, read);
+        const names = new Set([...recorder.reads.values()].flatMap((n) => [...n.keys()]));
+        return { stamp, tables: TABLES.filter((t) => names.has(t)) };
+      };
+      const [through, own] = [await watched(() => judgementReads(input, batched!, reads)), await watched(() => judgementReads(input, store!))];
+      expect(through.stamp, label).toBe(own.stamp);
+      // Every table the store's own stamp reads, so a write there asks it again; the shared reads may add a few, which only ask it more often.
+      expect(through.tables, label).toEqual(expect.arrayContaining(own.tables));
+      const stamp = through.stamp;
+      stamps.push({ label, input, j: batched!, stamp });
       judged++;
     }
     expect(judged).toBeGreaterThanOrEqual(7);
+    // Once the read has answered, a recheck reads the store, and reads each stamp as it was first read.
+    open = false;
+    for (const { label, input, j, stamp } of stamps) expect(await judgementReads(input, j, reads), label).toBe(stamp);
     // The fixture is past each bound: chain0's covering review sits outside the window either read takes, and the override lands.
     const window = await db.rangeReviewsTo(id, "infra", f.c3, "chain0");
     expect(window).toHaveLength(50);

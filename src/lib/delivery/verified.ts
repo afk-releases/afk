@@ -118,10 +118,12 @@ export async function judgeRange(productId: string, repo: string, git: string, r
  * the landings landed at its commits and the roles' past verdicts on those
  * it judged by them (`judged`, those not verified at a Do or exported), by
  * every field it draws. A kept judgement and Install now's kept evidence
- * both stand on it, so neither misses a field the other reads.
+ * both stand on it, so neither misses a field the other reads. Through
+ * `reads`, the store's where absent: a kept judgement hands in the chain
+ * reads its Releases read shares (AFK-11946).
  */
-export async function rangeReads(productId: string, repo: string, shas: string[], judged: string[]): Promise<string> {
-  const [landings, verdicts, foreign] = await Promise.all([landingsLandedAt(productId, repo, shas), verdictsFor(productId, repo, judged), foreignCommitsAmong(productId, repo, shas)]);
+export async function rangeReads(productId: string, repo: string, shas: string[], judged: string[], reads: Pick<ChainReads, "landingsLandedAt" | "foreignCommitsAmong" | "verdictsFor"> = STORE): Promise<string> {
+  const [landings, verdicts, foreign] = await Promise.all([reads.landingsLandedAt(productId, repo, shas), reads.verdictsFor(productId, repo, judged), reads.foreignCommitsAmong(productId, repo, shas)]);
   return JSON.stringify([
     landings.map((l) => JSON.stringify([l.id, l.landedSha, l.verificationId, l.sessionId, l.ref, (l.result?.regenerated as Regenerated | undefined)?.sha ?? null, pullOf(l.result)?.landed ?? null])).sort(),
     [...foreign].sort(),

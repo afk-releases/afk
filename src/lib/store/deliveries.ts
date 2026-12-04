@@ -634,6 +634,25 @@ export function makeDeliveries(db: PgDb) {
       return rows.map(toDelivery);
     },
 
+    /**
+     * Each of `targets`' newest delivered delivery, as `listDeliveries` with
+     * `state: "delivered"` and `limit: 1` answers it for one target, in one
+     * statement, each from its target's own index range (AFK-11946).
+     */
+    async newestDeliveredOn(productId: string, targets: string[]): Promise<Delivery[]> {
+      if (targets.length === 0) return [];
+      const rows = (await db
+        .prepare(
+          `SELECT l.* FROM json_array_elements_text(?::json) AS k(t)
+             CROSS JOIN LATERAL (
+               SELECT * FROM deliveries WHERE product_id = ? AND target = k.t AND state = 'delivered'
+                ORDER BY created_at DESC, seq DESC LIMIT 1
+             ) l`,
+        )
+        .all(JSON.stringify(targets), productId)) as DeliveryRow[];
+      return rows.map(toDelivery);
+    },
+
     async lastDelivered(productId: string, target: string): Promise<Delivery | null> {
       const r = (await db
         .prepare("SELECT * FROM deliveries WHERE product_id = ? AND target = ? AND state = 'delivered' ORDER BY finished_at DESC LIMIT 1")

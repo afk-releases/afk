@@ -1,5 +1,5 @@
 import { deliveryOverridesFor, deliveryOverridesOf, listDeliveryChains, verdictsFor } from "../store/bound/chains";
-import { listDeliveries, newestDeliveredOf } from "../store/bound/deliveries";
+import { listDeliveries, newestDeliveredOf, newestDeliveredOn } from "../store/bound/deliveries";
 import { foreignCommitsAmong } from "../store/bound/foreign-commits";
 import { landingsLandedAt } from "../store/bound/landings";
 import { releaseRunsAt } from "../store/bound/release-runs";
@@ -9,18 +9,21 @@ import type { Delivery } from "../domain/declared-tools";
 import type { CommitVerdict, DeliveryChain, DeliveryOverride } from "../domain/delivery-chains";
 import type { Product } from "../domain/products";
 import { bareRepoPath } from "../git-remote";
+import { currentRecorder, noteTables, outsideReads, recordReads, type Recorder } from "../store/reads";
 import { commitsBetween } from "./verdicts";
 
 /**
  * What judging a version against its chain step reads of the store
- * (AFK-10890): `judgeChain` reads through one of these, the store's own
- * where its caller hands none in, each answer what the store's call of the
- * same name answers.
+ * (AFK-10890): `judgeChain`, and `judgementReads` after it (AFK-11946), read
+ * through one of these, the store's own where its caller hands none in,
+ * each answer what the store's call of the same name answers.
  */
 export interface ChainReads {
   chains(productId: string): Promise<DeliveryChain[]>;
   /** The target's newest delivery that delivered `version`, as a list of none or one. */
   ranOn(productId: string, target: string, version: string): Promise<Delivery[]>;
+  /** The target's newest delivered delivery, as a list of none or one. */
+  newestDelivered(productId: string, target: string): Promise<Delivery[]>;
   overrides(productId: string, target: string, version: string): Promise<DeliveryOverride[]>;
   rangeReviewsTo(productId: string, repo: string, to: string, chain: string | null): Promise<RangeReview[]>;
   landingsLandedAt(productId: string, repo: string, shas: string[]): Promise<Landing[]>;
@@ -34,6 +37,7 @@ export interface ChainReads {
 export const storeChainReads: ChainReads = {
   chains: listDeliveryChains,
   ranOn: (productId, target, version) => listDeliveries(productId, { target, state: "delivered", version, limit: 1 }),
+  newestDelivered: (productId, target) => listDeliveries(productId, { target, state: "delivered", limit: 1 }),
   overrides: deliveryOverridesFor,
   rangeReviewsTo,
   landingsLandedAt,
@@ -63,15 +67,21 @@ type Facts = { shas: Set<string>; landings: Landing[]; foreign: string[]; verdic
 /**
  * A product's chain reads for every move one Releases read judges, in a few
  * statements however many targets and steps it has (AFK-10890). Each is read
- * at its first ask and kept for the rest of the read: the newest delivered
+ * at its first ask and kept for the rest of the read: the product's chains,
+ * in one statement; the newest delivered
  * delivery and the overrides at every version the read can judge (each
  * target's deliveries' versions and each repo's main), in one statement each;
- * each repo's range reviews to those versions, in one; and each chain repo's
+ * each chain step's newest delivered delivery, in one; each repo's range
+ * reviews to those versions, in one; and each chain repo's
  * landings, foreign commits and verdicts over the widest range a gated step
  * can judge, its main since the oldest version such a step last delivered, in
  * three. An ask outside what was read (a version, tip or commit beyond it, or
  * another product), or made once the read has answered, reads the store as
  * `storeChainReads` does.
+ *
+ * Each caller is told the tables a shared read read (`readOnce`), so a kept
+ * judgement whose `still` (`judgementReads`) is answered here watches them
+ * as though it had read them itself (AFK-11946).
  */
 export function readChainReads(held: ReadHeld): ChainReads {
   const id = held.product.id;
@@ -82,15 +92,18 @@ export function readChainReads(held: ReadHeld): ChainReads {
       for (const { last, since } of deliveries.values()) for (const d of [...(last ? [last] : []), ...since]) out.add(d.version);
       return out;
     }));
-  let ran: Promise<Delivery[]> | undefined;
-  let overridden: Promise<DeliveryOverride[]> | undefined;
-  const reviews = new Map<string, Promise<RangeReview[]>>();
-  const facts = new Map<string, Promise<Facts | null>>();
+  const chains = readOnce(() => listDeliveryChains(id));
+  const ran = readOnce(() => versionsOf().then((v) => newestDeliveredOf(id, [...v])));
+  const overridden = readOnce(() => versionsOf().then((v) => deliveryOverridesOf(id, [...v])));
+  const stepped = new Set(held.chains.flatMap((c) => c.spec.steps.map((s) => s.target)));
+  const newest = readOnce(() => newestDeliveredOn(id, [...stepped]));
+  const reviews = new Map<string, () => Promise<RangeReview[]>>();
+  const facts = new Map<string, () => Promise<Facts | null>>();
   const known = async (productId: string, version: string) => productId === id && held.open() && (await versionsOf()).has(version);
   const factsOf = (repo: string) => {
     let f = facts.get(repo);
-    if (!f) facts.set(repo, (f = widestFacts(held, repo)));
-    return f;
+    if (!f) facts.set(repo, (f = readOnce(() => widestFacts(held, repo))));
+    return f();
   };
   /** The facts for `shas` where the widest range holds every one of them, else null. */
   const among = async (productId: string, repo: string, shas: string[]) => {
@@ -99,22 +112,24 @@ export function readChainReads(held: ReadHeld): ChainReads {
     return f && shas.every((s) => f.shas.has(s)) ? { f, asked: new Set(shas) } : null;
   };
   return {
-    chains: async (productId) => (productId === id && held.open() ? held.chains : listDeliveryChains(productId)),
+    chains: async (productId) => (productId === id && held.open() ? chains() : listDeliveryChains(productId)),
     async ranOn(productId, target, version) {
       if (!(await known(productId, version))) return storeChainReads.ranOn(productId, target, version);
-      const rows = await (ran ??= versionsOf().then((v) => newestDeliveredOf(id, [...v])));
-      return rows.filter((d) => d.target === target && d.version === version);
+      return (await ran()).filter((d) => d.target === target && d.version === version);
+    },
+    async newestDelivered(productId, target) {
+      if (productId !== id || !held.open() || !stepped.has(target)) return storeChainReads.newestDelivered(productId, target);
+      return (await newest()).filter((d) => d.target === target);
     },
     async overrides(productId, target, version) {
       if (!(await known(productId, version))) return deliveryOverridesFor(productId, target, version);
-      const rows = await (overridden ??= versionsOf().then((v) => deliveryOverridesOf(id, [...v])));
-      return rows.filter((o) => o.target === target && o.version === version);
+      return (await overridden()).filter((o) => o.target === target && o.version === version);
     },
     async rangeReviewsTo(productId, repo, to, chain) {
       if (chain === null || !(await known(productId, to))) return rangeReviewsTo(productId, repo, to, chain);
       let r = reviews.get(repo);
-      if (!r) reviews.set(repo, (r = versionsOf().then((v) => rangeReviewsToAny(id, repo, [...v]))));
-      return (await r).filter((x) => x.chain === chain && x.ranges[0]?.to === to);
+      if (!r) reviews.set(repo, (r = readOnce(() => versionsOf().then((v) => rangeReviewsToAny(id, repo, [...v])))));
+      return (await r()).filter((x) => x.chain === chain && x.ranges[0]?.to === to);
     },
     async landingsLandedAt(productId, repo, shas) {
       const a = await among(productId, repo, shas);
@@ -173,4 +188,22 @@ async function rangesTo(git: string, froms: Set<string>, head: string): Promise<
     return null;
   }
   return shas;
+}
+
+/**
+ * `read` once for every caller, each told the tables it read, so a row's own
+ * keep watches them as though it had read them itself. Every caller gets the
+ * one answer, which none of them writes to.
+ */
+export function readOnce<T>(read: () => Promise<T>): () => Promise<T> {
+  let first: Promise<{ value: T; reads: Recorder }> | undefined;
+  return async () => {
+    const outer = currentRecorder();
+    const { value, reads } = await (first ??= outsideReads(async () => {
+      const reads: Recorder = { reads: new Map(), live: false, until: Number.POSITIVE_INFINITY };
+      return { value: await recordReads(reads, read), reads };
+    }));
+    for (const [generations, names] of reads.reads) noteTables(outer, generations, [...names.keys()], [...names.values()]);
+    return value;
+  };
 }

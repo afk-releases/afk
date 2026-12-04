@@ -27,6 +27,7 @@ export const {
   releasesDeliveriesStamp,
   releasesDeliveries,
   newestDeliveredOf,
+  newestDeliveredOn,
   listDeliveries,
   latestDeliveries,
   lastDelivered,

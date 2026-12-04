@@ -1,10 +1,7 @@
 import { z } from "zod";
-import { deliveryOverridesFor, listDeliveryChains } from "../store/bound/chains";
 import { listDeliveries, listDeliveryTargets } from "../store/bound/deliveries";
-import { rangeReviewsTo } from "../store/bound/range-cover";
 import { routeInstalls } from "../store/bound/route-readings";
 import { listToolCalls } from "../store/bound/tools";
-import { releaseRunsAt } from "../store/bound/release-runs";
 import { readQualityTargets } from "../quality-targets";
 import { type ReviewedRange, LEFT_TO_RANGE } from "../domain/chrome-status";
 import { type Delivery, type DeliveryQuery, type EvidenceItem } from "../domain/declared-tools";
@@ -870,8 +867,8 @@ function checksAsked(checks: NonNullable<ChainJudgement["checks"]>, evidence: Ev
 }
 
 /** What each `check` gate's runs at the commits it judged read as, for `judgementReads`. */
-async function checkRunReads(productId: string, j: Pick<ChainJudgement, "checks">): Promise<unknown[]> {
-  const runsOf = async (c: NonNullable<ChainJudgement["checks"]>[number]) => (await releaseRunsAt(productId, c.repo, c.check, c.shas)).map((r) => [r.id, r.sha, r.state, r.waitsFor ?? null, r.startedAt, r.endedAt, r.incident ?? null, r.failedFiles?.length ?? null]);
+async function checkRunReads(productId: string, j: Pick<ChainJudgement, "checks">, reads: ChainReads): Promise<unknown[]> {
+  const runsOf = async (c: NonNullable<ChainJudgement["checks"]>[number]) => (await reads.releaseRunsAt(productId, c.repo, c.check, c.shas)).map((r) => [r.id, r.sha, r.state, r.waitsFor ?? null, r.startedAt, r.endedAt, r.incident ?? null, r.failedFiles?.length ?? null]);
   return Promise.all((j.checks ?? []).map(runsOf));
 }
 
@@ -981,24 +978,29 @@ function countedLine(ranges: { repo: string; from: string; range: RangeCommit[] 
  * (`rangeReads`, AFK-3027), and what its tool,
  * floor, targets, journey and check gates read. It changes exactly when `judgeChain` on the
  * same version could read differently, bar the clock and App Store Connect,
- * so Releases keeps a judgement while this reads the same.
+ * so Releases keeps a judgement while this reads the same. Its chain,
+ * deliveries, overrides, ranges, reviews and check runs are read through
+ * `reads`, the store's where absent: a cold Releases read hands in the
+ * chain reads its judgements share, so stamping each costs no statement of
+ * its own, and each answer is what the store's own call would give
+ * (AFK-11946).
  */
-export async function judgementReads(input: Pick<ChainInput, "product" | "target" | "version">, j: ChainJudgement): Promise<string> {
+export async function judgementReads(input: Pick<ChainInput, "product" | "target" | "version">, j: ChainJudgement, reads: ChainReads = storeChainReads): Promise<string> {
   const { product, target, version } = input;
-  const chain = (await listDeliveryChains(product.id)).find((c) => c.name === j.chain.name) ?? null;
+  const chain = (await reads.chains(product.id)).find((c) => c.name === j.chain.name) ?? null;
   const index = chain ? chain.spec.steps.findIndex((s) => s.target === target.name) : -1;
   const step = chain?.spec.steps[index];
   const targets = [target.name, ...(chain && index > 0 ? [chain.spec.steps[index - 1].target] : [])];
   // What the gates read of each record (AFK-8983): its delivery of this version, and the newest delivered there, which a later delivery moves.
   const [deliveries, overrides, ranges] = await Promise.all([
-    Promise.all(targets.map(async (t) => [...(await ranOn(product.id, t, version)), ...(await listDeliveries(product.id, { target: t, state: "delivered", limit: 1 }))])),
-    deliveryOverridesFor(product.id, target.name, version),
-    Promise.all(j.ranges.map((r) => rangeReads(product.id, r.repo, r.shas, r.judged))),
+    Promise.all(targets.map(async (t) => [...(await ranOn(product.id, t, version, reads)), ...(await reads.newestDelivered(product.id, t))])),
+    reads.overrides(product.id, target.name, version),
+    Promise.all(j.ranges.map((r) => rangeReads(product.id, r.repo, r.shas, r.judged, reads))),
   ]);
   const gates = liveGates(step?.gates ?? []);
   const tools = await Promise.all(gates.filter((g) => g.gate === "tool").map((g) => listToolCalls(product.id, { tool: g.tool, step: g.step ?? target.name, state: "ok", limit: 1 })));
   const floors = gates.some((g) => g.gate === "floor") ? await listDeliveryTargets(product.id) : [];
-  const reviews = j.rangeKey ? await rangeReviewsTo(product.id, j.rangeKey.repo, j.rangeKey.to, j.chain.name) : [];
+  const reviews = j.rangeKey ? await reads.rangeReviewsTo(product.id, j.rangeKey.repo, j.rangeKey.to, j.chain.name) : [];
   // A measured gate reads the register and the installs' hours: a reading for a new hour moves an install's last.
   const measured = gates.some((g) => g.gate === "targets" || g.gate === "watched") ? await Promise.all([readQualityTargets(product.id), routeInstalls()]) : null;
   // The journey gates read journeys, their recordings, acceptances, redirects and replays.
@@ -1010,7 +1012,7 @@ export async function judgementReads(input: Pick<ChainInput, "product" | "target
   const arrived = before ? (deliveries[1].find((d) => d.state === "delivered" && d.version === version)?.finishedAt ?? null) : null;
   const soaked = before ? await soakReads(product.id, before, version, arrived, !journeys) : null;
   // A check gate's runs at the commits it judged (AFK-11878): a run starting, waiting for room, ending, or told of an incident changes its line.
-  const checkRuns = await checkRunReads(product.id, j);
+  const checkRuns = await checkRunReads(product.id, j, reads);
   return JSON.stringify([
     chain && [chain.spec, chain.baseline, chain.repo],
     deliveries.map((ds) => ds.map((d) => [d.id, d.state, d.version, d.finishedAt])),

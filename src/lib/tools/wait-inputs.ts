@@ -158,7 +158,7 @@ export const WAIT_INPUTS = {
         // Before AFK-2863 a held change was waited on here: it still is, by name.
         const held = await guardrailWaitFor(todoId);
         if (held) return { on: held };
-        throw new Error("none of your questions is waiting for the user — carry on now");
+        throw new Error("nothing you stored for the user still waits on them: each question was answered and its answer handed over, or withdrawn, or you stored none — carry on now with your work");
       }
       // The stored card's own wait (AFK-588), on every product since a Do's question left the sitting (AFK-687).
       return { on: { kind: "card" } };

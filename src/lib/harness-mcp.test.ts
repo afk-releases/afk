@@ -388,7 +388,7 @@ describe("rest_until's purpose", () => {
     it("says a wait is already met before it says the wait holds anyone", async () => {
       const { wait } = await held();
       await expect(Promise.resolve().then(() => wait.run({ sitting: true, why: "the user's answer" } as never))).rejects.toThrow(
-        /^none of your questions is waiting for the user — carry on now$/,
+        /^nothing you stored for the user still waits on them: each question was answered and its answer handed over, or withdrawn, or you stored none — carry on now with your work$/,
       );
     });
 
@@ -420,7 +420,7 @@ describe("rest_until's purpose", () => {
 
     await markDeferredTold(q.id, row.id);
     await expect(Promise.resolve().then(() => wait.run({ sitting: true, why: "the user's answer" } as never))).rejects.toThrow(
-      /^none of your questions is waiting for the user — carry on now$/,
+      /^nothing you stored for the user still waits on them: each question was answered and its answer handed over, or withdrawn, or you stored none — carry on now with your work$/,
     );
   });
 

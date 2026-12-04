@@ -558,6 +558,7 @@
   "src/lib/afk-tools/throwaway.test.ts",
   "src/lib/afk-url.test.ts",
   "src/lib/age.test.ts",
+  "src/lib/agent-images/build.test.ts",
   "src/lib/agent-images/devcontainer.test.ts",
   "src/lib/agent-images/probe.test.ts",
   "src/lib/agent-images/prune.test.ts",
@@ -2589,6 +2590,7 @@
   "src/lib/afk-tools/throwaway.test.ts",
   "src/lib/afk-url.test.ts",
   "src/lib/age.test.ts",
+  "src/lib/agent-images/build.test.ts",
   "src/lib/agent-images/devcontainer.test.ts",
   "src/lib/agent-images/probe.test.ts",
   "src/lib/agent-images/prune.test.ts",
@@ -13068,6 +13070,9 @@
   "src/lib/afk-tools/*": [
    "scripts/check-reach.test.ts"
   ],
+  "src/lib/agent-images/__snapshots__/build.test.ts.snap": [
+   "src/lib/agent-images/build.test.ts"
+  ],
   "src/lib/agent-images/__snapshots__/devcontainer.test.ts.snap": [
    "src/lib/agent-images/devcontainer.test.ts"
   ],
@@ -15104,6 +15109,7 @@
    "src/lib/afk-tool.test.ts",
    "src/lib/afk-tools/afk-tools.test.ts",
    "src/lib/afk-tools/throwaway.test.ts",
+   "src/lib/agent-images/build.test.ts",
    "src/lib/agent-images/prune.test.ts",
    "src/lib/alert-poll-sweep.test.ts",
    "src/lib/answer-delivery.global.test.ts",
@@ -15745,7 +15751,6 @@
    "src/lib/simulators.test.ts",
    "src/lib/slide-journeys.test.ts",
    "src/lib/slots.test.ts",
-   "src/lib/slow-stages.test.ts",
    "src/lib/soak-build.global.test.ts",
    "src/lib/soak-build.test.ts",
    "src/lib/soak-load.test.ts",
@@ -16738,6 +16743,7 @@
    "deploy"
   ],
   "src/lib/afk-tools/throwaway.test.ts": [],
+  "src/lib/agent-images/build.test.ts": [],
   "src/lib/alert-poll-sweep.test.ts": [],
   "src/lib/approvals.test.ts": [],
   "src/lib/architect-proposals.test.ts": [],

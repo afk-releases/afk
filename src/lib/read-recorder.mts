@@ -18,7 +18,7 @@ import { watchChildren, withCustom, type UntracedChild } from "./read-recorder-c
  * by what its command line names (`read-recorder-children.mts`).
  *
  * It does nothing unless `AFK_READ_RECORD` names a directory, and then each
- * process writes one JSON file there as it ends, keyed by the test file
+ * process writes one JSON file there as it ends, whole, by {@link writeRecord}, keyed by the test file
  * `AFK_READ_RECORD_FILE` names, which its children inherit.
  * `scripts/suite-select/build-map.mts` turns a run's files into the read map.
  *
@@ -212,6 +212,23 @@ export function recordPath(dir: string, file: string, pid: number, thread = work
   return path.join(dir, `${createHash("sha1").update(file).digest("hex").slice(0, 16)}-${pid}-${thread}.json`);
 }
 
+/**
+ * A record written whole (AFK-12946): to a `.tmp` name beside its own, which
+ * keeps its process and thread so no other writer takes it, then renamed into
+ * place, so a reader never meets a record half written, as the map check met a
+ * thread's that rewrites its record as it goes.
+ */
+export function writeRecord(target: string, recorded: Recorded): void {
+  const part = `${target}.tmp`;
+  fs.writeFileSync(part, JSON.stringify(recorded));
+  fs.renameSync(part, target);
+}
+
+/** The records in a directory: its `.json` files, never a `.tmp` still being written. */
+export function recordsIn(dir: string): Recorded[] {
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as Recorded);
+}
+
 /** The preload's file URL, built from a path: in a jsdom or happy-dom file vite turns `new URL(…, import.meta.url)` into an http URL node's loader refuses (AFK-11886). */
 export const PRELOAD_URL = pathToFileURL(path.join(import.meta.dirname, "read-recorder-preload.mjs")).href;
 
@@ -271,7 +288,7 @@ export function startRecording(opts: { root: string; dir: string; file: string; 
   const write = () => {
     const recorded: Recorded = { file: opts.file, pid: process.pid, child: opts.child, reads: [...seen.reads].filter(threadRead).sort(), lists: [...seen.lists].sort(), modules: [...seen.modules].sort(), evaluated: opts.child ? [] : evaluatedIn(opts.root), untraced: distinct(seen.untraced) };
     fs.mkdirSync(opts.dir, { recursive: true });
-    fs.writeFileSync(recordPath(opts.dir, opts.file, process.pid), JSON.stringify(recorded));
+    writeRecord(recordPath(opts.dir, opts.file, process.pid), recorded);
   };
   if (opts.atExit !== false) process.on("exit", write);
   // A thread its starter terminates runs no exit handler, so it writes as it goes.
@@ -282,8 +299,9 @@ export function startRecording(opts: { root: string; dir: string; file: string; 
 /**
  * A thread's record written every `ms` (AFK-11886). Its test file removes the
  * record directory once its tests end, and a tick that runs between the
- * directory's making and the file's write meets ENOENT: there is nothing left
- * to write for, so that alone passes quietly; any other failure throws.
+ * directory's making and the `.tmp` file's write or its rename meets ENOENT:
+ * there is nothing left to write for, so that alone passes quietly; any other
+ * failure throws.
  */
 export function keepWriting(write: () => void, ms = THREAD_WRITE_MS): ReturnType<typeof setInterval> {
   return setInterval(() => writeQuietly(write), ms).unref();

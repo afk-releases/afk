@@ -26,7 +26,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Recorded } from "../../src/lib/read-recorder.mts";
+import { recordsIn, type Recorded } from "../../src/lib/read-recorder.mts";
 import { dirsScriptNames, type UntracedChild } from "../../src/lib/read-recorder-children.mts";
 import { treeGraph, type Readings } from "./graph.mts";
 import { closure, globMatch, underRoot, type Edges, type Fallback, type ReadMap } from "./select.mts";
@@ -177,11 +177,6 @@ export function withoutFiles(map: ReadMap, files: Set<string>): ReadMap {
   return { reads: Object.fromEntries(reads), untraced: Object.fromEntries(Object.entries(map.untraced).filter(([f]) => !files.has(f))) };
 }
 
-/** A record directory's records. */
-function recordsOf(dir: string): Recorded[] {
-  return readdirSync(dir).map((f) => JSON.parse(readFileSync(path.join(dir, f), "utf8")) as Recorded);
-}
-
 type Mode = "build" | "merge" | "replace";
 
 /** The command line read: how to write the map, the record directory, and the run's report for a whole build. */
@@ -217,7 +212,7 @@ function writeRecorded(recorded: { tests: Set<string>; fresh: ReadMap; loaded: E
 function main(argv: string[]): void {
   const { mode, dir, reportPath } = argsOf(argv);
   const root = path.resolve(HERE, "../..");
-  const records = recordsOf(dir);
+  const records = recordsIn(dir);
   const tests = mode === "build" ? testsOfReport(root, JSON.parse(readFileSync(reportPath!, "utf8"))) : new Set(records.map((r) => r.file));
   const fallback = JSON.parse(readFileSync(path.join(HERE, "fallback.json"), "utf8")) as Fallback;
   const kept = JSON.parse(readFileSync(path.join(HERE, "edges.json"), "utf8")) as Edges;

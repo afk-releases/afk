@@ -15,9 +15,9 @@
  * snapshots' and what edges.json says it loads select it whatever the map
  * says.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Recorded } from "../../src/lib/read-recorder.mts";
+import { recordsIn, type Recorded } from "../../src/lib/read-recorder.mts";
 import type { UntracedChild } from "../../src/lib/read-recorder-children.mts";
 import { globMatch, keyHolds, snapshotOwner, underRoot, type Edges, type Fallback, type ReadMap } from "./select.mts";
 
@@ -68,11 +68,6 @@ export function breachesOf(records: Recorded[], file: string, by: { map: ReadMap
   if (children.length > 0 && held.roots === null) breaches.push(`starts ${[...new Set(children.map((c) => `\`${c.command}\``))].join(", ")}, an untraced child the read map records none of for it`);
   else for (const c of children) breaches.push(...childBreaches(c, held.roots ?? []));
   return [...new Set(breaches)].sort();
-}
-
-/** The records in a directory, as the recorder writes them. */
-export function recordsIn(dir: string): Recorded[] {
-  return readdirSync(dir).map((f) => JSON.parse(readFileSync(path.join(dir, f), "utf8")) as Recorded);
 }
 
 /** The refusal a test file fails with. */

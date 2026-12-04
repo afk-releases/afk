@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { keepWriting, loadersOf, RECORD_ENV, RECORD_FILE_ENV, RECORD_ROOT_ENV, repoPath, writeQuietly, type Recorded } from "./read-recorder.mts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { keepWriting, loadersOf, RECORD_ENV, RECORD_FILE_ENV, RECORD_ROOT_ENV, recordPath, recordsIn, repoPath, writeQuietly, writeRecord, type Recorded } from "./read-recorder.mts";
 import { dirsScriptNames, untracedOf, withPreload, wordsOf } from "./read-recorder-children.mts";
 
 const PRELOAD = fileURLToPath(new URL("./read-recorder-preload.mjs", import.meta.url));
@@ -18,11 +18,6 @@ function repo(files: Record<string, string>): string {
     writeFileSync(path.join(root, p), text);
   }
   return root;
-}
-
-/** The records a run left, by whether each is a child's. */
-function recordsIn(dir: string): Recorded[] {
-  return readdirSync(dir).map((f) => JSON.parse(readFileSync(path.join(dir, f), "utf8")) as Recorded);
 }
 
 describe("the read recorder in a test file's process and its node children", () => {
@@ -206,6 +201,30 @@ describe("what the recorder reads of a path and a command line", () => {
     expect(calls).toBe(3);
     const denied = Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
     expect(() => writeQuietly(() => { throw denied; })).toThrow(/EACCES/);
+  });
+
+  it("reads a record whole while a thread's next write of it is under way (AFK-12946)", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-12946-"));
+    const target = recordPath(dir, "src/x.test.ts", 1, 2);
+    const record = (reads: string[]): Recorded => ({ file: "src/x.test.ts", pid: 1, child: false, reads, lists: [], modules: [], evaluated: [], untraced: [] });
+    const write = fs.writeFileSync;
+    const seen: Recorded[][] = [];
+    // Each write stops half way while the map check reads the directory, as a thread's tick can be cut by the check.
+    const spy = vi.spyOn(fs, "writeFileSync").mockImplementation((p, text) => {
+      write(p, String(text).slice(0, String(text).length / 2));
+      seen.push(recordsIn(dir));
+      write(p, text);
+    });
+    try {
+      writeRecord(target, record(["a.ts"]));
+      writeRecord(target, record(["a.ts", "b.ts"]));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(seen).toEqual([[], [record(["a.ts"])]]);
+    expect(recordsIn(dir)).toEqual([record(["a.ts", "b.ts"])]);
+    expect(readdirSync(dir)).toEqual([path.basename(target)]);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("adds the preload to NODE_OPTIONS once", () => {

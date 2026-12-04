@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -43,9 +43,10 @@ if (recordDir || inApp) {
     afterAll(() => {
       write();
       const breaches = check(dir);
-      // The records alone, a file each, so no tree delete holds the thread (rule 2.20); a child still running may
+      // The records alone, a file each, so no tree delete holds the thread (rule 2.20), each gone quietly where it is
+      // already gone, as a `.tmp` a thread or child renames after the listing is (AFK-12946); a child still running may
       // write one after, which leaves the directory in the temp dir rather than failing the file.
-      for (const record of readdirSync(dir)) unlinkSync(path.join(dir, record));
+      for (const record of readdirSync(dir)) rmSync(path.join(dir, record), { force: true });
       try {
         rmdirSync(dir);
       } catch {

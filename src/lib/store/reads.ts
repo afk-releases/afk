@@ -66,6 +66,12 @@ export interface Recorder {
   live: boolean;
   /** When the soonest time-bound answer it used runs out, as epoch ms. */
   until: number;
+  /**
+   * The soonest time an answer it used names afk reading something again
+   * (`standUntil`), as epoch ms: one that settles to its net is still never
+   * answered past it (AFK-12538). Absent where none was named.
+   */
+  stand?: number;
 }
 
 /** Run `fn`, collecting what it reads into `recorder`. */

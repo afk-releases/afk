@@ -61,6 +61,8 @@ interface Entry<T> {
   at: number;
   /** When it stops standing, whatever else holds: the net, its bucket, or an answer it used. */
   until: number;
+  /** When it names afk reading something again (`standUntil`): a settled answer is never answered past it, even to its net (AFK-12538). */
+  stand?: number;
   memory: number;
   /** The presses so far when it began (AFK-9105), every one and a person's own: one since breaks its settle. */
   presses: Presses;
@@ -341,7 +343,10 @@ export function keptMoved(kept: KeptRead<unknown>, now: number = Date.now()): "r
  */
 export function standUntil(at: number): void {
   const r = currentRecorder();
-  if (r) r.until = Math.min(r.until, Math.max(at, Date.now()));
+  if (!r) return;
+  const stand = Math.max(at, Date.now());
+  r.until = Math.min(r.until, stand);
+  r.stand = Math.min(r.stand ?? stand, stand);
 }
 
 /** `done`, or `ms` gone, whichever comes first; the timer goes either way. */
@@ -362,6 +367,7 @@ function pass(outer: Recorder | undefined, entry: Entry<unknown>): void {
   // An answer inside another stands no longer than the one it used: the
   // chrome's status holds the Inbox's keys, and the Inbox has a bucket.
   outer.until = Math.min(outer.until, entry.until);
+  if (entry.stand !== undefined) outer.stand = Math.min(outer.stand ?? entry.stand, entry.stand);
 }
 
 /** Forget every answer: for tests. */
@@ -424,7 +430,7 @@ export async function remember<T>(
     pass(outer, hit);
     return hit.value;
   }
-  if (hit && dropped !== "time" && settles(hit, now, opts)) {
+  if (hit && settles(hit, dropped, now, opts)) {
     settleBehind(key, compute, opts, hit.at + opts.settleMs! - now);
     if (!outer) said("hit", "answered");
     pass(outer, hit);
@@ -475,6 +481,15 @@ export interface RememberOpts<T> {
   lastRead?: boolean;
   /** How long an answer whose reads have moved still stands, with no press since it began (AFK-9105). */
   settleMs?: number;
+  /**
+   * Whether a settled answer stands until its net (`MEMO_KEEP_MS`), past
+   * its bucket too, rather than `settleMs` (AFK-12538), though never past a
+   * time it names afk reading something again (`standUntil`): its recompute is still armed
+   * `settleMs` after it began, or at once where a look comes later, so a
+   * look past `settleMs` is answered from it while one recompute runs
+   * behind, and the tab is nudged once that changes the answer.
+   */
+  settlesToNet?: boolean;
   /** Read past a settle: a decision acts on this read. */
   fresh?: boolean;
   /**
@@ -492,15 +507,29 @@ export interface RememberOpts<T> {
 /**
  * Whether a remembered answer whose reads have moved still stands
  * (AFK-9105): asked with `settleMs` and not `fresh`, begun under `settleMs`
- * ago, within its bucket, and no press since it began: a person's own, or
+ * ago and within its bucket, or with `settlesToNet` within its net, past
+ * its bucket too, but never past a time it names afk reading something
+ * again (`stand`, AFK-12538), and no press since it began: a person's own, or
  * with `follows` one that follows a press too. A read that keeps the
  * Inbox's summary marks a following press itself, so the shared Inbox and
  * its route never take `follows`, or their own answer would never settle.
  */
-function settles<T>(hit: Entry<T>, now: number, opts: RememberOpts<T>): boolean {
+function settles<T>(hit: Entry<T>, dropped: string | null, now: number, opts: RememberOpts<T>): boolean {
   if (!opts.settleMs || opts.fresh) return false;
-  const pressed = opts.follows ? hit.presses.all !== pressCount() : hit.presses.person !== personPressCount();
-  return now >= hit.at && now - hit.at < opts.settleMs && now < hit.until && !pressed;
+  // One that settles to its net stands past its bucket too, so a look at a board whose bucket has passed is not cold.
+  if (dropped === "time" && !opts.settlesToNet) return false;
+  return now >= hit.at && withinSettle(hit, now, opts) && !pressedSince(hit, opts);
+}
+
+/** Whether `hit` is still within its settle: `settleMs` and its bucket, or with `settlesToNet` its net and any `stand`. */
+function withinSettle<T>(hit: Entry<T>, now: number, opts: RememberOpts<T>): boolean {
+  if (!opts.settlesToNet) return now - hit.at < opts.settleMs! && now < hit.until;
+  return now - hit.at < MEMO_KEEP_MS && (hit.stand === undefined || now < hit.stand);
+}
+
+/** Whether a press came since `hit` began: a person's own, or with `follows` one that follows a press too. */
+function pressedSince<T>(hit: Entry<T>, opts: RememberOpts<T>): boolean {
+  return opts.follows ? hit.presses.all !== pressCount() : hit.presses.person !== personPressCount();
 }
 
 /**
@@ -518,7 +547,8 @@ function settleBehind<T>(key: string, compute: () => Promise<T>, opts: RememberO
   const timer = setTimeout(() => {
     m.trailing.delete(key);
     const entry = m.entries.get(key) as Entry<T> | undefined;
-    if (!entry || m.pending.has(key) || movedRead(entry) === null) return;
+    // One that settles to its net is worked out again where only its bucket has passed, too.
+    if (!entry || m.pending.has(key) || (opts.settlesToNet ? droppedBy(entry, Date.now()) : movedRead(entry)) === null) return;
     noteFresh(key, "settled");
     const behind = outsideReads(() => outsideRequest(() => fly(key, compute, opts, Date.now())));
     behind.done
@@ -549,6 +579,7 @@ function fly<T>(key: string, compute: () => Promise<T>, opts: { bucketMs?: numbe
       value,
       at: now,
       until: recorder.until,
+      ...(recorder.stand !== undefined ? { stand: recorder.stand } : {}),
       memory,
       presses,
       live: recorder.live ? live : null,
@@ -644,6 +675,8 @@ export function readRoute<A extends unknown[], T = any>(
     settleMs?: number;
     /** Whether a change that follows a press breaks the settle too: `remember`'s `follows`. */
     follows?: boolean;
+    /** Whether a settled answer stands until its net, recomputed behind the look: `remember`'s `settlesToNet`. */
+    settlesToNet?: boolean;
   } = {},
 ): (...args: A) => Promise<Response> {
   return async (...args: A): Promise<Response> => {
@@ -663,6 +696,7 @@ export function readRoute<A extends unknown[], T = any>(
       sizeOf: (r) => r.body.length,
       settleMs: opts.settleMs,
       follows: opts.follows,
+      settlesToNet: opts.settlesToNet,
       // A recompute at a settle's end nudges only where the tab would draw something new.
       changed: (before, after) => before.etag !== after.etag,
     });

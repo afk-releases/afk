@@ -64,8 +64,11 @@ const ROUTES: Route[] = [
     name: "Activity",
     url: () => "/api/activity",
     get: (r) => withRequest(activity)(r),
+    // A person's press (AFK-12538): Activity settles, as the Inbox does, on a write of the line's.
     related: async (n) => {
-      await updateTodo(BY_PLATFORM, onActivity.id, { title: `Active renamed ${n}` });
+      await withRequestNote({ source: "person", route: "POST /api/test", statements: 0, bytes: null }, () =>
+        updateTodo(BY_PLATFORM, onActivity.id, { title: `Active renamed ${n}` }),
+      );
       return `Active renamed ${n}`;
     },
   },

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changeCount } from "./live";
 import { log } from "./log";
 import { noteFollowingPress, notePress, requestNote, withRequestNote, type RequestNote } from "./request-note";
-import { forgetReads, remember, sayFresh, setLiveFingerprint } from "./read-memo";
+import { MEMO_KEEP_MS, forgetReads, remember, sayFresh, setLiveFingerprint, standUntil } from "./read-memo";
 import { Generations, currentRecorder, noteTables } from "./store/reads";
 
 const SETTLE_MS = 5_000;
@@ -172,6 +172,92 @@ describe("the recompute at a settle's end", () => {
     expect(error).toHaveBeenCalledWith("read-memo", "reading settle fails at the end of its settle failed", expect.any(Error));
     t.state.fail = false;
     expect(await remember("settle fails", t.compute, opts())).not.toBe(first);
+  });
+});
+
+describe("a settled answer that stands to its net (AFK-12538)", () => {
+  const toNet = (more: object = {}) => opts({ settlesToNet: true, ...more });
+
+  it("answers a look past the settle from the last answer, and arms one recompute at once for every look until it lands", async () => {
+    const t = table();
+    const first = await remember("net look", t.compute, toNet());
+    t.write();
+    t.state.answer = "second";
+    vi.advanceTimersByTime(20_000);
+    const before = changeCount();
+    for (let i = 0; i < 3; i++) expect(await remember("net look", t.compute, toNet())).toBe(first);
+    expect(t.state.computed).toBe(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.state.computed).toBe(2);
+    expect(changeCount()).toBeGreaterThan(before);
+    expect((await remember("net look", t.compute, toNet())).answer).toBe("second");
+    expect(t.state.computed).toBe(2);
+  });
+
+  it("arms the recompute a settle after the answer began, for a look inside it", async () => {
+    const t = table();
+    await remember("net early", t.compute, toNet());
+    t.write();
+    await remember("net early", t.compute, toNet());
+    await vi.advanceTimersByTimeAsync(SETTLE_MS - 1);
+    expect(t.state.computed).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.state.computed).toBe(2);
+  });
+
+  it("stands no longer than its net", async () => {
+    const t = table();
+    const first = await remember("net end", t.compute, toNet());
+    t.write();
+    vi.advanceTimersByTime(MEMO_KEEP_MS);
+    expect(await remember("net end", t.compute, toNet())).not.toBe(first);
+    expect(t.state.computed).toBe(2);
+  });
+
+  it("is read afresh at once after a person's press, and past it by a caller that asks for it fresh", async () => {
+    const t = table();
+    const first = await remember("net press", t.compute, toNet());
+    t.write();
+    vi.advanceTimersByTime(20_000);
+    expect(await remember("net press", t.compute, toNet({ fresh: true }))).not.toBe(first);
+    const second = await remember("net press", t.compute, toNet());
+    t.write();
+    notePress();
+    expect(await remember("net press", t.compute, toNet())).not.toBe(second);
+    expect(t.state.computed).toBe(3);
+  });
+
+  it("stands past its bucket within its net, and is worked out again behind the look where only the bucket passed", async () => {
+    const t = table();
+    const bucketed = toNet({ bucketMs: 10_000 });
+    const first = await remember("net bucket", t.compute, bucketed);
+    vi.advanceTimersByTime(12_000);
+    expect(await remember("net bucket", t.compute, bucketed)).toBe(first);
+    expect(t.state.computed).toBe(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.state.computed).toBe(2);
+  });
+
+  it("never stands past a time it names afk reading something again", async () => {
+    const t = table();
+    const read = async () => {
+      standUntil(Date.now() + 8_000);
+      return await t.compute();
+    };
+    const first = await remember("net stand", read, toNet());
+    t.write();
+    vi.advanceTimersByTime(7_000);
+    expect(await remember("net stand", read, toNet())).toBe(first);
+    vi.advanceTimersByTime(1_000);
+    expect(await remember("net stand", read, toNet())).not.toBe(first);
+  });
+
+  it("stands only its settle where it doesn't ask to stand to its net", async () => {
+    const t = table();
+    const first = await remember("net not asked", t.compute, opts());
+    t.write();
+    vi.advanceTimersByTime(20_000);
+    expect(await remember("net not asked", t.compute, opts())).not.toBe(first);
   });
 });
 

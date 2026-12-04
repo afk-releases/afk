@@ -59,8 +59,11 @@ import { upNextOf } from "@/lib/up-next";
  * behind every surface in the app to serve the one that reads it.
  *
  * It applies the departure rules and declines to draw what has already left,
- * so the board is exact at every poll, and the sweep keeps the row correct
- * within five minutes (ADR 0004).
+ * so the board is exact as it is worked out. While only the line moves it
+ * is a settle (`ACTIVITY_SETTLE_MS`) behind at most while a tab watches,
+ * and a look that comes later within the memo's net (`MEMO_KEEP_MS`) may
+ * draw a board up to that old, nudged once the recompute behind it lands.
+ * The sweep keeps the row correct within five minutes (ADR 0004).
  */
 export const dynamic = "force-dynamic";
 
@@ -68,22 +71,70 @@ export const dynamic = "force-dynamic";
 const asksLean = (req: Request | undefined) => req !== undefined && new URL(req.url).searchParams.get("cards") === ACTIVITY_LEAN_CARDS;
 
 /**
+ * How long Activity's whole board stands while only the line has moved,
+ * before it is worked out again behind the looks it answers (AFK-12538):
+ * the Inbox's settle, so a watching tab draws a board a settle old at most
+ * and is nudged once the new one differs. A look that comes later within the
+ * memo's net (`MEMO_KEEP_MS`) may draw one up to that old, nudged once the
+ * recompute behind it lands, and a person's press since reads it afresh.
+ */
+export const ACTIVITY_SETTLE_MS = 5_000;
+
+/**
  * The whole board, every card in the line's order, worked out once under one
  * key whatever a look asks beside it (AFK-11914): the scope, a widened column
  * and a `?todo=` card are cut from it per look (`boardFor`), so no ask
  * recomputes the cards, nor the departure rules' git reads behind them. Kept
  * as JSON reads it back, as the memo kept the route's answer before.
+ *
+ * It settles (AFK-12538): within the memo's net, a look while only the line
+ * has moved is answered from the last board, and one recompute runs behind
+ * it from `ACTIVITY_SETTLE_MS` after that board began, nudging where the
+ * board changed. Its two halves are remembered apart inside it, so a
+ * refresh of the kept schedule, which only Up next reads, works out Up next
+ * alone, and a move only the cards read leaves Up next standing.
  */
 async function wholeBoard(): Promise<ActivityBoard> {
-  return await remember("activity board", async () => JSON.parse(JSON.stringify(await readBoard())) as ActivityBoard, {
-    sizeOf: (b) => b.cards.length,
-  });
+  return await remember(
+    "activity board",
+    async () => {
+      const [{ running, cards, products }, upNext] = await Promise.all([remember("activity cards", readCards), remember("activity up next", readUpNext)]);
+      return JSON.parse(JSON.stringify({ running, cards, products, upNext })) as ActivityBoard;
+    },
+    {
+      sizeOf: (b) => b.cards.length,
+      settleMs: ACTIVITY_SETTLE_MS,
+      settlesToNet: true,
+      // The recompute behind a settled board nudges only where the board a tab draws moved.
+      changed: (before, after) => JSON.stringify(before) !== JSON.stringify(after),
+    },
+  );
 }
 
-async function readBoard(): Promise<ActivityBoard> {
+/** The board's cards in the line's order, the running count and the filter's products: everything but Up next. */
+async function readCards(): Promise<Omit<ActivityBoard, "upNext">> {
   const now = Date.now();
-  // Up next is the head of the kept schedule's orders (AFK-5094), started beside the cards' reads (AFK-3593).
-  const upNext = (async (): Promise<UpNext> => {
+  const onBoard = await listTodosOnActivity();
+  // Not awaited here: the cards' reads that need no product start beside it (AFK-2869).
+  const products = (async () => productsByIds(onBoard.map((t) => t.productId)))();
+  // Never left unhandled where no card awaits it: a failure fails the route wherever one does.
+  products.catch(() => {});
+  const productOf = async (id: string): Promise<Product | null> => (await products).get(id) ?? null;
+  // Sorted here, before the memo keeps them: a look never sorts the kept cards in place.
+  const cards = (await todoCardsFor(onBoard, productOf, now)).sort(inLineOrder);
+  return {
+    running: runningCount(
+      cards,
+      new Set(liveSessions.listLive().filter((s) => s.wokenByRoute).map((s) => s.id)),
+    ),
+    cards,
+    products: await productsOn(cards, productOf),
+  };
+}
+
+/** Up next: the head of the kept schedule's orders (AFK-5094, AFK-3593), or why it can't be drawn yet. */
+async function readUpNext(): Promise<UpNext> {
+  try {
     const [kept, live] = await Promise.all([keptScheduleWithin(UP_NEXT_COLD_WAIT_MS), liveTodoSessions(liveSessions.listLive())]);
     if (!kept) return { cards: [], cells: {}, reading: true };
     // A failed cell's products are read again at the kept reading's retry, not the cell's own bucket (AFK-11787).
@@ -91,29 +142,12 @@ async function readBoard(): Promise<ActivityBoard> {
       throw isScheduleUnread(e) && kept.retryAt !== undefined ? new ScheduleUnread(e.cause, kept.retryAt) : e;
     });
     return { ...read, age: kept.age };
-  })().catch((e: unknown): UpNext => {
+  } catch (e) {
     // The board still answers with its cards, and Up next says it couldn't be read and when afk reads it again (AFK-8807),
     // never a time already past (AFK-11787).
     if (isScheduleUnread(e)) return { cards: [], cells: {}, unread: true, retryAt: new Date(Math.max(e.retryAt, Date.now())).toISOString() };
     throw e;
-  });
-  upNext.catch(() => {});
-  const onBoard = await listTodosOnActivity();
-  // Not awaited here: the cards' reads that need no product start beside it (AFK-2869).
-  const products = (async () => productsByIds(onBoard.map((t) => t.productId)))();
-  // Never left unhandled where no card awaits it: a failure fails the route wherever one does.
-  products.catch(() => {});
-  const productOf = async (id: string): Promise<Product | null> => (await products).get(id) ?? null;
-  const cards = await todoCardsFor(onBoard, productOf, now);
-  return {
-    running: runningCount(
-      cards,
-      new Set(liveSessions.listLive().filter((s) => s.wokenByRoute).map((s) => s.id)),
-    ),
-    cards: cards.sort(inLineOrder),
-    products: await productsOn(cards, productOf),
-    upNext: await upNext,
-  };
+  }
 }
 
 /**

@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createProduct, listTodosOnActivity, setTodoOnActivity } from "@/lib/store/bound/products";
-import { createTodo } from "@/lib/store/bound/todo-writes";
+import { createTodo, updateTodo } from "@/lib/store/bound/todo-writes";
 import { signInPerson } from "@/lib/store/bound/people";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
 import { ACTIVITY_COLUMN_CAP, ACTIVITY_URL, activityUrl, UNSENT_ON_ACTIVITY, type ActivityBoard, type ActivityBoardOnWire } from "@/lib/domain/route-contracts";
@@ -15,7 +15,11 @@ import { NO_NEEDS, NO_PLACING } from "@/lib/todo-reading";
 import { SIGHT_HEADER } from "@/lib/access";
 import { PERSON_HEADER } from "@/lib/sign-in";
 import { FAILED_HEADER } from "@/lib/route-timings";
-import { forgetReads } from "@/lib/read-memo";
+import { forgetReads, sayFresh } from "@/lib/read-memo";
+import { notePress, withRequestNote } from "@/lib/request-note";
+import { changeCount } from "@/lib/live";
+import { countStatements } from "@/lib/store/connection";
+import { ORDERS_KEEP_MS } from "@/lib/order-read";
 import { FAILED_RETRY_MS, FAILED_STAND_MS, freshenSchedule } from "@/lib/schedule-kept";
 import { log } from "@/lib/log";
 import { setPace } from "@/lib/store/bound/roadmap";
@@ -249,5 +253,110 @@ describe("Activity's capped columns (AFK-11914)", () => {
     expect(theirs.cards).toHaveLength(ACTIVITY_COLUMN_CAP);
     expect(theirs.cards.every((c) => c.product.id === seen.id)).toBe(true);
     expect(theirs.products.map((x) => x.id)).not.toContain(unseen.id);
+  });
+});
+
+describe("Activity's board while the line moves (AFK-12538)", () => {
+  /** The whole board, as a bare GET asks it: every card of every product, uncapped. */
+  const WHOLE = "/api/activity";
+
+  /** What the memo worked out afresh since the last call, as its log line names each read. */
+  function freshSince(info: ReturnType<typeof vi.spyOn>): string[] {
+    info.mockClear();
+    sayFresh();
+    return info.mock.calls.map((c: unknown[]) => String(c[1]));
+  }
+
+  /** A product with one todo on Activity and one queued, so Up next shows it. */
+  async function queuedBoard() {
+    const { p, t } = await onBoard();
+    await setPace(p.id, 20);
+    const queued = await createTodo(p.id, "Work queued", BY_HUMAN);
+    await queue([queued.id]);
+    await freshenSchedule();
+    return { p, t, queued };
+  }
+
+  /** Up next's todos of one product. */
+  const upNextOf = (board: ActivityBoardOnWire, productId: string) => board.upNext!.cards.filter((c) => c.product.id === productId).map((c) => c.todo.id);
+
+  it("works out Up next alone where the kept schedule's refresh moved nothing, the cards' memo standing", async () => {
+    const { queued } = await queuedBoard();
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    freshSince(info);
+    const first = await look({}, WHOLE);
+    expect(upNextOf(first.board, queued.productId)).toEqual([queued.id]);
+
+    // The orders' bucket passes, and the kept schedule's refresh keeps a reading that moved nothing.
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + ORDERS_KEEP_MS + 1);
+    await freshenSchedule();
+    // A person's press, so the look reads the board afresh rather than from its settle.
+    notePress();
+    const second = await look({}, WHOLE);
+    expect(second.board.cards.map((c) => c.todo.ref)).toEqual(first.board.cards.map((c) => c.todo.ref));
+    const lines = freshSince(info);
+    expect(lines).toContain("activity cards computed 1 times: first 1");
+    expect(lines).toContain("activity up next computed 2 times: first 1, kept schedule 1");
+  });
+
+  it("shows in Up next what an orders move changed", async () => {
+    const { p, queued } = await queuedBoard();
+    expect(upNextOf((await look({}, WHOLE)).board, p.id)).toEqual([queued.id]);
+    const next = await createTodo(p.id, "Work queued next", BY_HUMAN);
+    await queue([next.id]);
+    await freshenSchedule();
+    notePress();
+    expect(upNextOf((await look({}, WHOLE)).board, p.id)).toEqual([queued.id, next.id]);
+  });
+
+  it("draws the cards in one order whichever look works the board out from one cards entry", async () => {
+    const { p } = await onBoard();
+    for (const title of ["Second in flight", "Third in flight"]) {
+      const t = await createTodo(p.id, title, BY_HUMAN);
+      await setTodoOnActivity(BY_PLATFORM, t.id, true);
+    }
+    const { adminAtAll, member } = await people(p.id);
+    const refs = (board: ActivityBoardOnWire) => board.cards.filter((c) => c.product.id === p.id).map((c) => c.todo.ref);
+    const first = refs((await look(adminAtAll, WHOLE)).board);
+    expect(first).toHaveLength(3);
+    // The board worked out again from the same cards entry, for another person and a bare GET.
+    notePress();
+    expect(refs((await look(member, WHOLE)).board)).toEqual(first);
+    notePress();
+    expect(refs((await look({}, WHOLE)).board)).toEqual(first);
+  });
+
+  it("answers a look while only the line has moved from the last board, with no statement, and the next from the recompute behind it", async () => {
+    const { t } = await onBoard();
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    freshSince(info);
+    const first = await look({}, WHOLE);
+    await updateTodo(BY_PLATFORM, t.id, { title: "Renamed by the line" });
+    // Well past the settle and inside the memo's net: the last board answers, and one recompute starts behind it.
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 20_000);
+    const before = changeCount();
+    const settled = await countStatements(() => look({}, WHOLE), { warm: true });
+    expect(settled.count).toBe(0);
+    expect(settled.value.res.headers.get("ETag")).toBe(first.res.headers.get("ETag"));
+    expect(settled.value.board.cards.find((c) => c.todo.id === t.id)!.todo.title).toBe("Work in flight");
+    // Looks while it runs arm no recompute of their own.
+    await look({}, WHOLE);
+    await look({}, WHOLE);
+    await vi.waitFor(async () => expect((await look({}, WHOLE)).board.cards.find((c) => c.todo.id === t.id)!.todo.title).toBe("Renamed by the line"), {
+      timeout: 5_000,
+    });
+    expect(changeCount()).toBeGreaterThan(before);
+    expect(freshSince(info)).toContain("activity board computed 2 times: first 1, settled 1");
+  });
+
+  it("reads afresh at once after a person's press", async () => {
+    const { t } = await onBoard();
+    await look({}, WHOLE);
+    await withRequestNote({ source: "person", route: "POST /api/test", statements: 0, bytes: null }, () =>
+      updateTodo(BY_PLATFORM, t.id, { title: "Renamed by a person" }),
+    );
+    expect((await look({}, WHOLE)).board.cards.find((c) => c.todo.id === t.id)!.todo.title).toBe("Renamed by a person");
   });
 });

@@ -95,7 +95,10 @@ function setFrom(place: string, set: readonly Pick<PolicyAmendment, "document">[
  */
 export async function amendmentDetail(a: PolicyAmendment): Promise<AmendmentDetail> {
   // The set it is answered in (AFK-13045): while it waits, as the Inbox draws it; once answered, as it was answered.
-  const set = a.outcome === null ? await waitingSetOf(a) : [a, ...(await amendmentsByIds(a.answeredWith).then((m) => a.answeredWith.flatMap((id) => (m.has(id) ? [m.get(id)!] : []))))];
+  const set =
+    a.outcome === null
+      ? await waitingSetOf(a)
+      : [a, ...(await amendmentsByIds(a.answeredWith).then((m) => a.answeredWith.flatMap((id) => (m.has(id) ? [m.get(id)!] : []))))].sort((x, y) => x.createdAt.localeCompare(y.createdAt));
   const [detail, ...others] = await Promise.all([memberDetail(a), ...set.filter((m) => m.id !== a.id).map(memberDetail)]);
   const decision = setDecision(set);
   return {

@@ -10,6 +10,7 @@
   "src/lib/afk-tools/tokens.ts fetchImpl": "a seam only tests set (setTokenFetchForTests); every bundle's copy otherwise calls the global fetch",
   "src/lib/afk-url.ts __afkOriginAnnounced": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/agent-images/prune.ts __afkImagesPrunedAt": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
+  "src/lib/agent-prose.corpus.ts parsed": "a memo of parsed source files for the prose guard, reached by no route, proxy or clock (only agent-prose.test.ts), which every copy works out alike",
   "src/lib/architect.ts filedKept": "a memo of git's main commit when a draft was filed, which every copy works out alike from the bare repo and nothing outside mainWhenFiled clears",
   "src/lib/ask-check-sweep.ts __afkAskStepsWoken": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/aws-reader.ts deps": "a seam only tests set (setAwsReaderDeps); every copy otherwise keeps the same defaults",

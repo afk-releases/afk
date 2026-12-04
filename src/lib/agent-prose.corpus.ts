@@ -47,6 +47,15 @@ export function skillDocs(): { path: string; text: string }[] {
   return readdirSync(SKILLS_DIR).flatMap(skillFiles);
 }
 
+const parsed = new Map<string, ts.SourceFile>();
+
+/** A source file read and parsed once a run, by absolute path: `wakeDeclarations` reads one file's declarations one at a time. */
+function parsedSource(path: string): ts.SourceFile {
+  let source = parsed.get(path);
+  if (!source) parsed.set(path, (source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true)));
+  return source;
+}
+
 /**
  * The words of a source file's string and template literals, comments and
  * module specifiers and literal types left out, each with its line — what a builder can emit,
@@ -61,7 +70,7 @@ export function literalProse(
   without: readonly string[] = [],
 ): { path: string; text: string }[] {
   const path = join(ROOT, file);
-  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+  const source = parsedSource(path);
   const out: { path: string; text: string }[] = [];
   const at = (node: ts.Node) => join(path, `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
   const visit = (node: ts.Node) => {
@@ -99,8 +108,7 @@ function declared(statement: ts.Statement): (string | undefined)[] {
 
 /** Every top-level declaration a source file makes, by name. */
 export function declarations(file: string): string[] {
-  const path = join(ROOT, file);
-  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+  const source = parsedSource(join(ROOT, file));
   return source.statements.flatMap(declared).filter((n): n is string => !!n);
 }
 

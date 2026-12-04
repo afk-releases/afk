@@ -186,7 +186,9 @@ export type StoredClickOp = Omit<ClickOp, "hash">;
  * Where a click op's driver run has got to (AFK-10220): starting, waiting
  * for the approver's sign-in, doing the act, and how it ended. `unchecked`
  * finished but its check didn't pass; `away` saw nobody sign in; `refused`
- * never started, for a reason a Try again would meet again; `lost` had its
+ * never started, or its pasted code didn't sign it in, for a reason a Try
+ * again would meet again unless `refusalRetries` reads it as one that
+ * invites one (AFK-12288); `lost` had its
  * session or pod end under it, or, for a device-code run, waited out its
  * bound for room in its cell and never started (AFK-11330). A device-code
  * run still `starting` with a `why` is waiting for its cell.

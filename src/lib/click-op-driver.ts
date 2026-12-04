@@ -52,7 +52,7 @@ import {
   updateClickOpRun,
 } from "./store/bound/click-op-runs";
 import { getProduct, getTodo } from "./store/bound/products";
-import { noBrowserYet, olderAgentWhy, signInUnopenedWhy } from "./click-op-words";
+import { noBrowserYet, OLD_RUN_UNSTOPPED, olderAgentWhy, signInUnopenedWhy } from "./click-op-words";
 import { DRIVER_AFK_END } from "./driver-idle";
 import { driverOf, openSignIn, readAccount, signOut, signOutRun, type IdleWorld } from "./click-op-end";
 
@@ -220,9 +220,6 @@ export type DriverStart = { ok: true; run: ClickOpRun } | { ok: false; status: 4
 
 /** Why a click op on afk's own Settings starts no driver. */
 export const SETTINGS_NO_DRIVER = "a click op on afk's own Settings starts no driver: Approve sends its one call from the approver's browser";
-
-/** Why a device-code run doesn't start over one a restart cut off whose pod afk couldn't stop. */
-export const OLD_RUN_UNSTOPPED = "afk couldn't reach the cell to stop the run before this one, so it started no second run beside it. Try again in a minute.";
 
 /**
  * How long a start press gives the cell to take the stop of the run before it

@@ -3,6 +3,7 @@ import { NO_CLICK_OPS } from "./walls";
 import { HAND_ROUTER_RULE, OPS_HAND_MOVES, askedRoleMessage, clickOpFilingRule, handRouterRule, opsHandMoves, roleRoutedQuestionsMessage, routedQuestionsMessage } from "./preambles";
 import { CLICK_OP_SIGN_INS, CLICK_OP_SIGN_INS_TAKEN } from "./domain/click-ops";
 import { CLICK_OPS_ON_FACTS, DEVICE_CODE_PLATFORMS } from "./click-op-platforms";
+import { codeBackAgentWhy, olderAgentWhy, refusalRetries, whySentence } from "./click-op-words";
 
 /*
  * AFK-11239: with Click ops on, the ops manager's brief offers only the
@@ -51,4 +52,33 @@ describe("the click-op words that follow the switch (AFK-11239)", () => {
     expect(String(askedRoleMessage({ ref: "AFK-1", who: "The tech lead", questions: facts.questions, role: "ops manager", ops: true }))).toContain(opsHandMoves(NO_CLICK_OPS));
   });
 
+});
+
+/*
+ * AFK-12288: a refused run invites a Try again only where a fresh run can
+ * pass, and its band reads its why as one sentence however it was stored.
+ */
+describe("a refused run's why (AFK-12288)", () => {
+  const device = { code: null, link: "https://accounts.example.test/auth", until: null, exit: null };
+
+  it("invites a Try again where the code went or the cell's agent upgrades itself, and nowhere else", () => {
+    const refused = (why: string, o: { codeSentAt?: string } = {}) => ({ state: "refused" as const, why, device: o.codeSentAt ? { ...device, codeSentAt: o.codeSentAt } : null });
+    expect({
+      unsent: refusalRetries(refused("afk couldn't hand your code to the run, so it ended the run.", { codeSentAt: "2026-12-04T10:00:00Z" })),
+      driverAgent: refusalRetries(refused(olderAgentWhy("GitHub"))),
+      runAgent: refusalRetries(refused(codeBackAgentWhy("fixture-cell", "Google"))),
+      script: refusalRetries(refused("0123456 is not on infra's main: a run executes only landed code")),
+      lost: refusalRetries({ state: "lost", why: olderAgentWhy("GitHub"), device: null }),
+    }).toEqual({ unsent: true, driverAgent: true, runAgent: true, script: false, lost: false });
+  });
+
+  it("gives a why a capital and one full stop, never doubling one or capitalising afk", () => {
+    expect([whySentence("its product is gone"), whySentence("Google didn't take it."), whySentence("afk starts no driver on GitHub"), whySentence(null), whySentence("")]).toEqual([
+      "Its product is gone.",
+      "Google didn't take it.",
+      "afk starts no driver on GitHub.",
+      "",
+      "",
+    ]);
+  });
 });

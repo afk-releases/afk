@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import type { StoredClickOp } from "@/lib/domain/click-ops";
-import { OLD_RUN_UNSTOPPED, START_STOP_MS, startDriver, startStopMs, stopDriver } from "@/lib/click-op-driver";
+import { START_STOP_MS, startDriver, startStopMs, stopDriver } from "@/lib/click-op-driver";
 import { CODE_SEND_MS, codeSendMs, realWorld, runRoomMs, runRoute, runSettled, sendRunCode, type RunWorld } from "@/lib/click-op-run";
 import { onRoute, type RouteNeed } from "@/lib/cells/gateway-applied";
-import { runWaitEndWhy, runWaitWhy } from "@/lib/click-op-words";
+import { OLD_RUN_UNSTOPPED, refusalRetries, runWaitEndWhy, runWaitWhy } from "@/lib/click-op-words";
 import { endUnwatched, RESTARTED_WAITING_WHY, RESTARTED_WHY, takeOverDeviceRuns } from "@/lib/click-op-run-ends";
 import type { ClickOpRunArgs, ClickOpRunResult } from "@/lib/cells/types";
 import { setClickOps } from "@/lib/click-ops-switch";
@@ -226,6 +226,8 @@ describe("a device-code click op's run (AFK-10223)", () => {
   it("refuses a run whose script afk won't run, and never asks the cell", async () => {
     const { run, asked } = await ran({ end: { ended: "succeeded", output: "" } }, {}, { script: { refused: "0123456 is not on infra's main: a run executes only landed code" } });
     expect(run).toMatchObject({ state: "refused", why: "0123456 is not on infra's main: a run executes only landed code" });
+    // The same script meets the same refusal, so the stored row invites no Try again (AFK-12288).
+    expect(refusalRetries(run)).toBe(false);
     expect(asked.args).toEqual([]);
   });
 
@@ -405,6 +407,8 @@ describe("a Google run signed in by a code the approver pastes (AFK-11666)", () 
       const sent = await sendRunCode({ todo, run: (await getClickOpRun(runId))! }, jo, PASTED, silent);
       expect({ sent, quick: Date.now() - began < 2_000, waited: waits.length === 1 && waits[0] <= 50 }).toEqual({ sent: { ok: false, status: 502, error: expect.stringContaining("couldn't hand your code to the run") }, quick: true, waited: true });
       expect((await getClickOpRun(runId))!).toMatchObject({ state: "refused", why: expect.stringContaining("couldn't hand your code to the run") });
+      // A new run with a new link can sign in, so the stored row invites a Try again (AFK-12288).
+      expect(refusalRetries((await getClickOpRun(runId))!)).toBe(true);
       await vi.waitFor(() => expect(asked.stopped).toEqual([runId]));
       // The cell took the stop, so nothing is left to send again (AFK-12270).
       await vi.waitFor(async () => expect((await getClickOpRun(runId))!.stopUnsent).toBe(false));
@@ -502,6 +506,8 @@ describe("a Google run signed in by a code the approver pastes (AFK-11666)", () 
     if (!start.ok) throw new Error(start.error);
     await runSettled(start.run.id);
     expect((await getClickOpRun(start.run.id))!).toMatchObject({ state: "refused", why: "The agent in fixture-cell is older than sign-ins that hand a code back, so it can't take the code Google's sign-in hands you. The cell's agent upgrades itself to the afk-cell chart this hub names, usually within minutes of a delivery to the hub, so try again shortly; a fence delivery doesn't bring a newer agent." });
+    // The agent upgrades itself within minutes, so the stored row invites a Try again (AFK-12288).
+    expect(refusalRetries((await getClickOpRun(start.run.id))!)).toBe(true);
     expect(google.asked.args).toEqual([]);
     const azure = world({ end: { ended: "succeeded", output: lines(CODE, "afk-run: signed-in", "afk-run: account ops@fixture.example.test", "afk-run: script", "afk-run: exit 0") } });
     const other = await startDriver((await clickOp()).ref, jo, { run: old(azure.w), checkGroup: false });
@@ -523,6 +529,7 @@ describe("a Google run signed in by a code the approver pastes (AFK-11666)", () 
     gate.open();
     await runSettled(runId);
     expect((await getClickOpRun(runId))!).toMatchObject({ state: "refused", why: expect.stringContaining("didn't sign the run in with the code you pasted") });
+    expect(refusalRetries((await getClickOpRun(runId))!)).toBe(true);
   });
 
   it("reaches oauth2.googleapis.com and exact one-label googleapis.com hosts, never storage, www or a bucket's", async () => {

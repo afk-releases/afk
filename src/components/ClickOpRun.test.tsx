@@ -13,7 +13,7 @@ import type { Todo } from "@/lib/domain/todos";
 import type { ClickOp, ClickOpPress, ClickOpRun } from "@/lib/domain/click-ops";
 import ClickOpRunView from "./ClickOpRun";
 import { DRIVER_IDLE_WHY } from "@/lib/driver-idle";
-import { codeBackAgentWhy, runWaitEndWhy, runWaitWhy } from "@/lib/click-op-words";
+import { codeBackAgentWhy, OLD_RUN_UNSTOPPED, olderAgentWhy, runWaitEndWhy, runWaitWhy } from "@/lib/click-op-words";
 
 // The driver's screen itself is Screens.test.tsx's (AFK-10221): here, only where the pane puts it, and for whom.
 vi.mock("./Screens", () => ({
@@ -232,9 +232,18 @@ describe("a click op's run in its pane (AFK-10220)", () => {
   it("says why afk's browser didn't start, offering Do it myself alone", () => {
     stub();
     render(<View r={run({ state: "refused", why: "afk starts no driver on GitHub until its spec holds press judge and redaction", endedAt: at(20) })} />);
-    expect(screen.getByRole("status").textContent).toContain("afk's browser didn't start. afk starts no driver on GitHub");
+    expect(screen.getByRole("status").textContent).toBe("afk's browser didn't start. afk starts no driver on GitHub until its spec holds press judge and redaction.");
     const group = screen.getByRole("group", { name: "What you can do with this click op" });
     expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Do it myself"]);
+  });
+
+  it("offers Try again beside Do it myself where the cell's agent hasn't yet upgraded itself (AFK-12288)", () => {
+    stub();
+    const { container } = render(<View r={run({ state: "refused", why: olderAgentWhy("GitHub"), endedAt: at(20) })} />);
+    expect(screen.getByRole("status").textContent).toBe(`afk's browser didn't start. ${olderAgentWhy("GitHub")}.`);
+    const group = screen.getByRole("group", { name: "What you can do with this click op" });
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again", "Do it myself"]);
+    expect(container.textContent).toContain("Try again opens afk's browser afresh, and you sign in again.");
   });
 
   it("says why afk closed the browser once it sat idle, and whether it signed out; an end under the run says only what stays done (AFK-11406)", () => {
@@ -332,6 +341,17 @@ describe("a device-code run in its pane (AFK-10223)", () => {
     expect(screen.getByRole("status").textContent).toBe(
       "afk's run didn't go ahead. The agent in fixture-cell is older than sign-ins that hand a code back, so it can't take the code Google's sign-in hands you. The cell's agent upgrades itself to the afk-cell chart this hub names, usually within minutes of a delivery to the hub, so try again shortly; a fence delivery doesn't bring a newer agent.",
     );
+    // It says to try again shortly, so the pane offers it (AFK-12288).
+    const group = screen.getByRole("group", { name: "What you can do with this click op" });
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again", "Do it myself"]);
+  });
+
+  it("says a refusal stored lowercase as a sentence, offering Do it myself alone (AFK-12288)", () => {
+    stub();
+    render(<R r={run({ sessionId: null, state: "refused", why: "its product is gone", endedAt: at(39) })} />);
+    expect(screen.getByRole("status").textContent).toBe("afk's run didn't go ahead. Its product is gone.");
+    const group = screen.getByRole("group", { name: "What you can do with this click op" });
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Do it myself"]);
   });
 
   it("says it waits for its cell while its pod has no room, and offers Try again once it ends lost for room (AFK-11330)", () => {
@@ -416,6 +436,30 @@ describe("a code-back run in its pane (AFK-11666)", () => {
     expect(screen.getByText("Waiting for Jo Park to sign in as ops@fixture.example.test and paste the code.")).toBeTruthy();
     expect(screen.queryByLabelText("Sign-in code")).toBeNull();
     expect(screen.queryByRole("link", { name: /accounts\.google\.com/ })).toBeNull();
+  });
+
+  // AFK-12288: a code that didn't reach the run, or that Google didn't take, ends refused, and a new run with a new link can sign in.
+  const UNSENT = "afk couldn't hand your code to the run, so it ended the run. Try again starts a new run, with a new link.";
+  const UNSIGNED = "Google didn't sign the run in with the code you pasted. Try again starts a new run, with a new link.";
+
+  it("offers Try again once its code didn't reach the run, and says in words why a start beside the old run is refused (AFK-12288)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: OLD_RUN_UNSTOPPED }), { status: 409, headers: { "content-type": "application/json" } })));
+    const onChange = vi.fn();
+    const { container } = render(<R r={run({ sessionId: null, state: "refused", why: UNSENT, device: { ...device, codeSentAt: at(31) }, stopUnsent: true, endedAt: at(31) })} onChange={onChange} />);
+    expect(screen.getByRole("status").textContent).toBe(`afk's run didn't go ahead. ${UNSENT}`);
+    const group = screen.getByRole("group", { name: "What you can do with this click op" });
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again", "Do it myself"]);
+    expect(container.textContent).toContain("Try again starts afk's run afresh, with a new link, and you sign in again.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(OLD_RUN_UNSTOPPED);
+  });
+
+  it("offers Try again once Google didn't take the pasted code (AFK-12288)", () => {
+    stub();
+    render(<R r={run({ sessionId: null, state: "refused", why: UNSIGNED, device: { ...device, codeSentAt: at(31) }, endedAt: at(33) })} />);
+    expect(screen.getByRole("status").textContent).toBe(`afk's run didn't go ahead. ${UNSIGNED}`);
+    const group = screen.getByRole("group", { name: "What you can do with this click op" });
+    expect([...group.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Try again", "Do it myself"]);
   });
 
   it("says nobody pasted the code once its wait ended, and that its link shows in a moment while it starts", () => {

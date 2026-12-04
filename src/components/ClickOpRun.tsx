@@ -6,6 +6,7 @@ import type { Todo } from "@/lib/domain/todos";
 import type { ClickOp, ClickOpPlanReading, ClickOpPress, ClickOpRun } from "@/lib/domain/click-ops";
 import { handsCodeBack, planCountWords, terraformOutput } from "@/lib/click-op";
 import { momentNearWords, momentWords } from "@/lib/moment-words";
+import { refusalRetries, whySentence } from "@/lib/click-op-words";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SignInScreen } from "./Screens";
@@ -73,7 +74,7 @@ function band(run: ClickOpRun, clickOp: ClickOp, approvedBy: string, youId: stri
       }
       return { tone: "bg-destructive-soft text-destructive", icon: <CircleStop aria-hidden className="size-3.5 shrink-0" />, lead: `Stopped by ${stopperWords(run, youId)} at ${at(run.endedAt)}.`, rest: "afk closed the browser at once." };
     case "refused":
-      return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's browser didn't start.", rest: run.why ?? "" };
+      return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's browser didn't start.", rest: whySentence(run.why) };
     case "lost":
       return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's browser ended before it finished.", rest: lostRest(run) };
   }
@@ -94,7 +95,7 @@ function screenSignInBand(run: ClickOpRun, youId: string | null, at: (iso: strin
 function lostRest(run: ClickOpRun): string {
   const kept = "What it did before then stays done.";
   if (run.signedOut === null || !run.why) return kept;
-  return `${run.why[0].toUpperCase()}${run.why.slice(1)}. ${kept}`;
+  return `${whySentence(run.why)} ${kept}`;
 }
 
 /** A Terraform run's band where it differs from any device-code run's (AFK-10226): planning or applying, applied, or stopped on its plan. */
@@ -143,9 +144,9 @@ function runBand(run: ClickOpRun, clickOp: ClickOp, approved: string, youId: str
       }
       return { tone: "bg-destructive-soft text-destructive", icon: <CircleStop aria-hidden className="size-3.5 shrink-0" />, lead: `Stopped by ${stopperWords(run, youId)} at ${at(run.endedAt)}.`, rest: "afk ended the run at once, and the sign-in with it." };
     case "refused":
-      return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's run didn't go ahead.", rest: run.why ?? "" };
+      return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's run didn't go ahead.", rest: whySentence(run.why) };
     case "lost":
-      return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's run ended before it finished.", rest: run.why ? `${run.why[0].toUpperCase()}${run.why.slice(1)}.` : "" };
+      return { tone: "bg-warning-soft text-warning", icon: <CircleAlert aria-hidden className="size-3.5 shrink-0" />, lead: "afk's run ended before it finished.", rest: whySentence(run.why) };
   }
 }
 
@@ -517,16 +518,18 @@ export default function ClickOpRunView({
   }
 
   const again = run.state === "away" ? "Open the sign-in" : "Try again";
+  // A refused run offers Try again only where its refusal invites one (AFK-12288).
+  const startable = !!start && (run.state !== "refused" || refusalRetries(run));
   const byCode = clickOp.signIn.kind === "device_code";
   const againNote =
     run.state === "away"
       ? byCode
-        ? `Open the sign-in starts afk's run again, with a new code to sign in as ${clickOp.account}.`
+        ? `Open the sign-in starts afk's run again, with a new ${shownWord(clickOp)} to sign in as ${clickOp.account}.`
         : `Open the sign-in starts afk's browser at ${clickOp.platform}'s sign-in again, for you to sign in as ${clickOp.account}.`
       : clickOp.terraform
         ? "Try again plans afresh, with a new code to sign in."
         : byCode
-          ? "Try again starts afk's run afresh, with a new code, and you sign in again."
+          ? `Try again starts afk's run afresh, with a new ${shownWord(clickOp)}, and you sign in again.`
           : "Try again opens afk's browser afresh, and you sign in again.";
   const presented = presses.length > 0;
   const listHeading = stoppedByYou ? `Done before ${stopperWords(run, youId)} stopped it` : refusedPress ? "Done before it stopped" : "Presses";
@@ -570,7 +573,7 @@ export default function ClickOpRunView({
       {ended && run.state !== "done" && steers && (
         <div className="flex flex-col gap-2">
           <div role="group" aria-label="What you can do with this click op" className="flex flex-wrap items-center gap-2">
-            {run.state !== "refused" && start && (
+            {startable && (
               <Button className="max-sm:min-h-11 max-sm:flex-1" disabled={pressing !== null} focusableWhenDisabled onClick={() => void pressStart()}>
                 {pressing === "start" ? "Starting…" : again}
               </Button>
@@ -579,7 +582,7 @@ export default function ClickOpRunView({
               Do it myself
             </Button>
           </div>
-          {run.state !== "refused" && start && <p className="text-xs leading-normal text-muted-foreground">{againNote}</p>}
+          {startable && <p className="text-xs leading-normal text-muted-foreground">{againNote}</p>}
         </div>
       )}
       <PressRefusal line={refused} />

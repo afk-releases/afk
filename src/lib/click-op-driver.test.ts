@@ -27,6 +27,7 @@ import { driverOf, driverRunLive, endIdleDriver } from "@/lib/click-op-end";
 import { DRIVER_AFK_END, DRIVER_HELD_MS, DRIVER_IDLE_END, DRIVER_IDLE_MS, DRIVER_IDLE_WHY } from "@/lib/driver-idle";
 import { setClickOps } from "@/lib/click-ops-switch";
 import { STAND_IN_ACCOUNT_SELECTOR } from "@/lib/click-op-platforms";
+import { refusalRetries } from "@/lib/click-op-words";
 import { approvalPlatform } from "@/lib/click-op-approval.fixture";
 import { approveClickOp, createProduct, getTodo } from "@/lib/store/bound/products";
 import { createSession } from "@/lib/store/bound/sessions";
@@ -328,6 +329,8 @@ describe("a click op driver's start (AFK-10220)", () => {
       state: "refused",
       why: "afk starts no driver on GitHub in a cell whose agent doesn't yet keep a driver's egress to its own hosts. The cell's agent upgrades itself to the afk-cell chart this hub names, usually within minutes of a delivery to the hub, so try again shortly; a fence delivery doesn't bring a newer agent",
     });
+    // The agent upgrades itself within minutes, so the stored row invites a Try again (AFK-12288).
+    expect(start.ok && refusalRetries((await getClickOpRun(start.run.id))!)).toBe(true);
     expect(asked.started).toEqual([]);
     const standIn = await clickOp();
     expect(await startDriver(standIn.ref, jo, { world: w, checkGroup: false })).toMatchObject({ ok: true, run: { state: "starting" } });

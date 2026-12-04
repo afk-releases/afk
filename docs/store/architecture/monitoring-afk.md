@@ -181,7 +181,7 @@ afk's server writes its log as one JSON object per line where a cluster reads it
 
 - **`AFK_LOG_FORMAT=json`** turns it on. The hub chart sets it on the server, and the cell chart on the cell agent. Info goes to stdout, and warnings and errors to stderr.
 - **Without it** (a Mac tier, a dev server, an environment's pods' logs) each line is plain: `[afk] <module>: <message>`, the call's own fields after it as `key=value`, and an error's stack below. The cell agent's plain lines read `[cell-agent] …`.
-- **Every server line goes through one logger,** `src/lib/log.ts` (`log.info`, `log.warn`, `log.error`). A guard (`src/lib/console-calls.test.ts`) refuses a `console` call anywhere else in server code. Next's own lines and its libraries' go through the logger too, as module `console`. Next's banner and its "Ready" line come before the server can route them, so the hub image runs `server.js` behind a preload (`images/hub/console-json.mjs`) that writes them in the same shape.
+- **Every server line goes through one logger,** `src/lib/log.ts` (`log.info`, `log.warn`, `log.error`). A guard (`src/lib/console-calls.guard.ts`) refuses a `console` call anywhere else in server code. Next's own lines and its libraries' go through the logger too, as module `console`. Next's banner and its "Ready" line come before the server can route them, so the hub image runs `server.js` behind a preload (`images/hub/console-json.mjs`) that writes them in the same shape.
 
 | Field | What it carries |
 |---|---|

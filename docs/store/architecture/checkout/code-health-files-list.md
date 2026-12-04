@@ -162,7 +162,7 @@ The tech lead settled these for the six homes' Dos on 29 Nov 2026 (AFK-11700 for
 | 132 | `src/lib/code-health/code_health.py` | 10 functions; average complexity 4.9 (limit 3.9) | 3 | *when touched* |
 | 133 | `scripts/replay-rest-verdict.ts` | 11 functions | 3 | *when touched* |
 | 134 | `src/components/C4Frame.tsx` | 11 functions | 3 | *when touched* |
-| 135 | `src/lib/thread-hold.test.ts` | 7 functions; average complexity 7.8 (limit 3.9) | 3 | *when touched* |
+| 135 | `src/lib/thread-hold.guard.ts` | 7 functions; average complexity 7.8 (limit 3.9) | 3 | *when touched* |
 | 136 | `src/lib/module-state.test.ts` | 20 functions; average complexity 5.5 (limit 3.9) | 1 | *when touched* |
 | 137 | `scripts/move-check.mts` | 6 functions; average complexity 4.2 (limit 3.9) | 3 | *when touched* |
 | 138 | `src/lib/test-report.ts` | 6 functions; average complexity 5.0 (limit 3.9) | 3 | *when touched* |

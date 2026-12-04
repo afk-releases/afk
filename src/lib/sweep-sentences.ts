@@ -21,6 +21,9 @@ const TOKEN = /[A-Za-z0-9_$][\w$.\-/]*/g;
 /** A clause tying something to a `hub` delivery, as `doc-hub-ahead.ts`'s rubric words it. */
 const HUB_TIE = /`hub`\s+deliver|\bhub\s+deliver/i;
 
+/** The sentences of one line, as `sentencesOf` splits it. */
+export const sentencesIn = (line: string): string[] => line.split(SENTENCE_END);
+
 const tokensOf = (text: string) => (text.match(TOKEN) ?? []).map((t) => t.replace(/[.\-/]+$/, "")).filter(Boolean);
 
 /** Each sentence of a document, a line at a time, as the store's documents keep one paragraph to a line. */
@@ -29,7 +32,7 @@ export function sentencesOf(doc: Pick<SweepDocRow, "id" | "content">): Sentence[
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean)
-    .flatMap((line) => line.split(SENTENCE_END))
+    .flatMap(sentencesIn)
     .map((text) => ({ doc: doc.id, text, tokens: tokensOf(text), hubTie: HUB_TIE.test(text) }))
     .filter((s) => s.tokens.length > 0);
 }

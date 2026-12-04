@@ -103,6 +103,42 @@ describe("the lines a todo's sessions added", () => {
       { text: "A second paragraph.", context: "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists\nwhat a sweep reads." },
     ]);
   });
+
+  it("reads a line a version appended to a sentence at a time: only its new sentences are the passage, the older ones its context", () => {
+    const was = "## Copies\n\n- **Kept copies.** A copy at main is kept (AFK-1). From the `hub` delivery that carried AFK-2's change, a copy ends at 24 h.\n";
+    const now = "## Copies\n\n- **Kept copies.** A copy at main is kept (AFK-1). From the `hub` delivery that carried AFK-2's change, a copy ends at 24 h. A full copy keeps its kubeconfig.\n\nA new paragraph. It says two things.\n";
+    const got = passagesAdded([2], (v) => (v === 1 ? was : now), now);
+    expect(got).toEqual([
+      { text: "A full copy keeps its kubeconfig.", context: "## Copies\n\n- **Kept copies.** A copy at main is kept (AFK-1). From the `hub` delivery that carried AFK-2's change, a copy ends at 24 h. …" },
+      { text: "A new paragraph. It says two things.", context: "## Copies\n\n- **Kept copies.** A copy at main is kept (AFK-1). From the `hub` delivery that carried AFK-2's change, a copy ends at 24 h. A full copy keeps its kubeconfig." },
+    ]);
+    const docs = [{ documentId: "d", title: "Copies", lines: got.map((p) => p.text), contexts: got.map((p) => p.context) }];
+    // An older sentence on the line is context, so a quote of it refuses nothing; the appended one still refuses.
+    expect(readAhead("1: A copy at main is kept (AFK-1).", docs)).toEqual([]);
+    expect(readAhead("1: A full copy keeps its kubeconfig.", docs)).toEqual([{ documentId: "d", title: "Copies", sentence: "A full copy keeps its kubeconfig." }]);
+    // A version that only moved an older sentence onto another line adds nothing.
+    const split = "Intro.\n\nOne older. Two older.\n";
+    const moved = "Intro.\n\nTwo older.\n\nOne older.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? split : moved), moved)).toEqual([]);
+  });
+
+  it("keeps a sentence the todo's first version added as its own after a later version edits the same line", () => {
+    const texts = ["", "Intro.\n\nOld one. Old two.\n", "Intro.\n\nOld one. Old two. Mine first.\n", "Intro.\n\nOld one. Old two, reworded. Mine first. Mine second.\n"];
+    const got = passagesAdded([2, 3], (v) => texts[v], texts[3]);
+    expect(got).toEqual([{ text: "Old two, reworded. Mine first. Mine second.", context: "Intro.\n\nOld one. … … …" }]);
+  });
+
+  it("still reads the todo's sentence on a line another session rewrote since, that session's words as context", () => {
+    const texts = ["", "Intro.\n\nOld one. Old two.\n", "Intro.\n\nOld one. Old two. Mine.\n", "Intro.\n\nOld one, from the `hub` delivery that carried AFK-1. Old two. Mine.\n"];
+    expect(passagesAdded([2], (v) => texts[v], texts[3])).toEqual([{ text: "Mine.", context: "Intro.\n\nOld one, from the `hub` delivery that carried AFK-1. Old two. …" }]);
+  });
+
+  it("reads a changed line inside a hard-wrapped paragraph by its sentences too", () => {
+    const was = "Intro.\n\nA wrapped paragraph that\nruns on. Its last line stands.\n";
+    const now = "Intro.\n\nA wrapped paragraph that\nruns on. Its last line stands. A route never closes a loop.\n";
+    const got = passagesAdded([2], (v) => (v === 1 ? was : now), now);
+    expect(got).toEqual([{ text: "A route never closes a loop.", context: "Intro.\n\nA wrapped paragraph that\n\nruns on. Its last line stands. …" }]);
+  });
 });
 
 const DOCS: AddedLines[] = [

@@ -3,6 +3,7 @@ import type { DocVersionMeta } from "./domain/documents";
 import { getDocVersion, listTodoVersions } from "./store/bound/doc-versions";
 import { getDoc } from "./store/bound/docs";
 import { lineRuns } from "./doc-delta";
+import { sentencesIn } from "./sweep-sentences";
 import { log } from "./log";
 import { isPlatformProduct } from "./history/reach";
 import { onHub } from "./hub";
@@ -67,7 +68,7 @@ Refuse a sentence only where all three hold:
 2. What it states is what this change adds or changes, as the change's commit messages and changed paths show. Where they don't show that the change adds or changes it, pass the sentence: a refusal stops the session's work, so it needs the change's own words behind it.
 3. Nothing ties it to the delivery that carries this change. A clause ties a sentence where it names the delivery that carries this change, by the change's ref or a commit of its branch, to the place that runs what the sentence states: \`hub\` for the hub, or \`stg-hub\` where a staging hub alone runs it ("From the \`hub\` delivery that carries AFK-123's change, ...", "... once a \`hub\` delivery carries AFK-123", "until the \`hub\` delivery that carries it, the hub ..."). The clause may sit on the sentence itself, on an earlier sentence or the bold lead of its paragraph, or in the passage's context, and a bold lead takes it from the sentence that follows it. A clause naming another change's delivery ties nothing this change adds. The change's own ref or commit alone, as in "(AFK-123)" or "Since AFK-123 it ...", ties nothing to the hub: it says when main changed, not when the hub runs it.
 
-Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. Before a passage may come its context between <context> markers: the paragraph that opens the document, the heading over it, the paragraph that opens its section, and the opening line of the paragraph it was added to, as they stand in the document, whether or not the session added them. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
+Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. Before a passage may come its context between <context> markers: the paragraph that opens the document, the heading over it, the paragraph that opens its section, and the opening line of the paragraph it was added to, as they stand in the document, whether or not the session added them. Where the session added sentences to a paragraph that stood before, the passage holds only the sentences it added, and the context holds that paragraph's older sentences as they stand, with … where each added sentence sits. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
 
 A clause on any sentence of a paragraph, its bold lead among them, ties every later sentence of that paragraph that goes on describing what the clause opened, and a clause in the context ties every sentence that goes on describing the same thing. A clause on the sentence right after a bold lead ties the lead as well. Outside the context, a clause ties only the sentences of its own paragraph, and a sentence that turns to something else the change adds needs a clause of its own.
 
@@ -127,11 +128,11 @@ const ofTheTree = (v: Pick<DocVersionMeta, "productId" | "clientId">) => v.produ
 const folded = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /**
- * The lines `todoId`'s sessions added to the tree's documents and that still
- * stand: each line one of its versions added, in neither the text before its
- * first version nor gone from the document now, so a line a later edit
- * reworded, the Do's or a sweep's, drops out. Blank lines are left out, and
- * lines that stand next to each other in the document now come as one
+ * What `todoId`'s sessions added to the tree's documents and that still
+ * stands, read by `passagesAdded`: the sentences its versions wrote, on lines
+ * as they stand in the document now, so a sentence a later edit reworded, the
+ * Do's or a sweep's, drops out while the todo's others on that line stay.
+ * Lines that stand next to each other in the document now come as one
  * passage, in its order.
  */
 export async function addedLines(todoId: string): Promise<AddedLines[]> {
@@ -164,34 +165,64 @@ export async function addedLines(todoId: string): Promise<AddedLines[]> {
 /**
  * The passages a document's versions `mine` added that stand in `now`, as
  * `addedLines` reads them: `textAt` gives a version's text, and "" before the
- * first. Lines added next to each other in `now` read as one passage, so a
- * sentence a hard wrap splits stands whole in it, and each comes with its
+ * first. A store document keeps a paragraph to a line, so a line a version
+ * changed is read a sentence at a time (`sentencesIn`): a sentence is the
+ * todo's where neither the lines that version replaced nor the text before
+ * the todo's first version held it, and one a version added stays the
+ * todo's after a later version edits its line. Each line of `now` with the
+ * todo's sentences on it gives its passage those sentences: the whole line
+ * where it holds no other, and otherwise only them, the line's other
+ * sentences, older or another session's since, going into the passage's
+ * context with an ellipsis where each of the todo's stands, so they are
+ * shown and never refused. A sentence the todo wrote that no longer stands
+ * gives nothing. Lines next to each other in `now` read as one passage, so
+ * a sentence a hard wrap splits stands whole in it, and each comes with its
  * context (`passageContext`), which shows a heading or opening the versions
  * added as well as one that stood before them.
  */
 export function passagesAdded(mine: readonly number[], textAt: (version: number) => string, now: string): Passage[] {
   const ordered = [...mine].sort((a, b) => a - b);
-  const had = new Set(textAt(ordered[0] - 1).split("\n"));
-  const stands = new Set(now.split("\n"));
-  const added = new Set<string>();
+  const before = textAt(ordered[0] - 1);
+  const had = new Set(before.split("\n"));
+  const hadSentences = new Set(before.split("\n").flatMap((l) => sentencesIn(l.trim())));
+  const ours = new Set<string>();
+  const unNewlined = (l: string) => (l.endsWith("\n") ? l.slice(0, -1) : l);
   for (const v of ordered) {
     for (const r of lineRuns(textAt(v - 1), textAt(v))) {
       if (r.kind !== "change") continue;
+      const replaced = new Set(r.removed.flatMap((l) => sentencesIn(unNewlined(l).trim())));
       for (const l of r.added) {
-        const line = l.endsWith("\n") ? l.slice(0, -1) : l;
-        if (line.trim() && !had.has(line) && stands.has(line)) added.add(line);
+        const line = unNewlined(l);
+        if (!line.trim() || had.has(line)) continue;
+        for (const s of sentencesIn(line.trim())) if (!replaced.has(s) && !hadSentences.has(s)) ours.add(s);
       }
     }
+  }
+  // What of each line of `now` is the todo's: the whole line, only some of its sentences, or nothing.
+  const lettered = (s: string) => /[A-Za-z]/.test(s);
+  const shown = new Map<string, { text: string; whole: boolean; older?: string }>();
+  for (const line of new Set(now.split("\n"))) {
+    if (!line.trim() || had.has(line)) continue;
+    const sentences = sentencesIn(line.trim());
+    if (!sentences.some((s) => ours.has(s))) continue;
+    // A fragment with no letter, as a list's "3.", is the line's own and never another's sentence.
+    if (sentences.every((s) => ours.has(s) || !lettered(s))) shown.set(line, { text: line, whole: true });
+    else shown.set(line, { text: sentences.filter((s) => ours.has(s)).join(" "), whole: false, older: sentences.map((s) => (ours.has(s) ? "…" : s)).join(" ") });
   }
   const lines = now.split("\n");
   const passages: Passage[] = [];
   let from = -1;
   for (let i = 0; i <= lines.length; i++) {
-    if (i < lines.length && added.has(lines[i])) {
+    if (i < lines.length && shown.has(lines[i])) {
       if (from < 0) from = i;
       continue;
     }
-    if (from >= 0) passages.push({ text: lines.slice(from, i).join("\n"), context: passageContext(lines, from) });
+    if (from >= 0) {
+      const run = lines.slice(from, i);
+      const older = run.map((l) => shown.get(l)!.older).filter((l) => l !== undefined).map(cap);
+      const context = [passageContext(lines, from), ...older].filter(Boolean).join("\n\n");
+      passages.push({ text: run.map((l) => shown.get(l)!.text).join("\n"), context });
+    }
     from = -1;
   }
   return passages;
@@ -210,6 +241,9 @@ export function passagesAdded(mine: readonly number[], textAt: (version: number)
  */
 const CONTEXT_CAP = 1_200;
 
+/** A piece of context, cut to `CONTEXT_CAP` from its start. */
+const cap = (s: string) => (s.length > CONTEXT_CAP ? `${s.slice(0, CONTEXT_CAP)} …` : s);
+
 /**
  * What a reader sees tie the passage that starts at line `from` of `lines`:
  * the paragraph that opens the document, the heading over the passage, the
@@ -223,7 +257,6 @@ const CONTEXT_CAP = 1_200;
  */
 function passageContext(lines: readonly string[], from: number): string {
   const isHeading = (l: string) => /^#{1,6}\s/.test(l);
-  const cap = (s: string) => (s.length > CONTEXT_CAP ? `${s.slice(0, CONTEXT_CAP)} …` : s);
   // The paragraph from line `at` up to a blank line or a heading, cut at `until`.
   const inParagraph = (l: string) => l.trim() !== "" && !isHeading(l);
   const paragraph = (at: number, until: number) => {

@@ -87,7 +87,7 @@ export const PINS: Record<string, Record<string, string[]>> = {
       "} = {}): Promise<Ran> {",
       "    const env = await runEnv();",
       "    return new Promise((resolve) => {",
-      "        const child = execFile(cmd, args, { env: { ...env, ...opts.env } as NodeJS.ProcessEnv, cwd: opts.cwd, timeout: opts.timeout ?? 15 * 60000, maxBuffer: CHILD_OUTPUT_BYTES, encoding: \"utf8\" }, (err, stdout, stderr) => {",
+      "        const child = execFile(cmd, args, { env: { ...env, ...opts.env } as NodeJS.ProcessEnv, cwd: opts.cwd ?? tmpdir(), timeout: opts.timeout ?? 15 * 60000, maxBuffer: CHILD_OUTPUT_BYTES, encoding: \"utf8\" }, (err, stdout, stderr) => {",
       "            resolve(ranOf(err, stdout, stderr));",
       "        });",
       "        if (opts.input !== undefined) {",

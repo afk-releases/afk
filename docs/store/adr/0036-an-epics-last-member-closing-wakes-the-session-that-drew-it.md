@@ -2,7 +2,7 @@
 
 # 0036 An epic's last member closing wakes the session that drew it
 
-Status: accepted, and amended four times — read the last two sections first: the unit of review is the whole of what one session filed, and the epic plays no part in when (AFK-1319), and a finding the platform held unworked counts for nothing (AFK-5729), after AFK-305 moved it off the epic and onto the session that filed the work. Landed as AFK-289. Extends [0025](0025-epics-group-todos-and-take-a-ref-from-the-shared-counter.md), which said nothing about an epic's lifecycle is stored. It is the second thing to revive an origin, after [0022](0022-a-dos-questions-go-to-the-session-that-filed-its-todo-first.md)'s route.
+Status: accepted, and amended four times — read the last two sections first: the unit of review is the whole of what one session filed, and the epic plays no part in when (AFK-1319), and, from the `hub` delivery that carries AFK-5729's change, a finding the platform held unworked counts for nothing (AFK-5729), after AFK-305 moved it off the epic and onto the session that filed the work. Landed as AFK-289. Extends [0025](0025-epics-group-todos-and-take-a-ref-from-the-shared-counter.md), which said nothing about an epic's lifecycle is stored. It is the second thing to revive an origin, after [0022](0022-a-dos-questions-go-to-the-session-that-filed-its-todo-first.md)'s route.
 
 ## Why
 
@@ -88,7 +88,7 @@ P5 of AFK-1314's plan, Decided 8. Since [0089](0089-an-exploration-owns-what-it-
 - **`read_todo`'s `reviews` on an epic is gone.** An epic is not a unit any more. `workReviews: {woken, produced}` on an exploration stays, each wake's window running to the next, and `member` now counts a todo the session filed anywhere inside the window.
 - **The product manager is told once per yield** (AFK-343), and only where the whole yield is on one product.
 
-## Amended: a finding the platform held unworked counts for nothing (AFK-5729)
+## Amended: from the `hub` delivery that carries AFK-5729's change, a finding the platform held unworked counts for nothing (AFK-5729)
 
 From the `hub` delivery that carries AFK-5729's change, the outcome-blind count above leaves out one kind of close. A todo whose `closed_by` is one of `HELD_FINDING_CLOSERS` (`filing-floor.ts`) was closed by the platform without anyone working it. That covers a finding held below upkeep's filing floor at filing or on the Delivery lead's score, and one let go by upkeep's expiry. Such a todo says nothing about whether the aim was met.
 

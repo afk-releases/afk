@@ -233,6 +233,12 @@ afk is a landed bump of `afk.commit`.
 
 ### 5. Checking a release before Install now
 
+A release is checked against one of two keys. An installation that builds
+afk itself, from a checkout, checks against its own hub's key, as this
+section first describes. One that pulls afk's published releases from
+ghcr.io checks against **afk's release key**, which
+[afk's published releases](#afks-published-releases-on-ghcrio) below gives.
+
 The release train signs what it builds (the hub, runner, default, builder
 and shell images, and the cell chart) by digest. The key is an ECDSA P-256
 key in the hub's OpenBao transit engine, `transit/keys/afk-release`, which
@@ -263,6 +269,99 @@ done
 public transparency log: the key is your hub's own, and its public half is in
 your repo. A signature made with another key, for another commit, or over
 another digest fails.
+
+#### afk's published releases on ghcr.io
+
+afk publishes each released version, the build its own staging soaked and
+its own production ran, to `ghcr.io/afk-releases/afk`, unchanged and by
+digest, with the signatures its hub made beside each artefact. Every
+package is public and pulls with no sign-in, and each is listed beside the
+code on [afk-releases/afk](https://github.com/afk-releases/afk).
+
+| Package | What it is |
+|---|---|
+| `ghcr.io/afk-releases/afk/hub` | The hub |
+| `ghcr.io/afk-releases/afk/runner` | The session runner |
+| `ghcr.io/afk-releases/afk/default` | The default session image |
+| `ghcr.io/afk-releases/afk/builder` | The builder |
+| `ghcr.io/afk-releases/afk/shell` | The shell |
+| `ghcr.io/afk-releases/afk/agent` | The cell agent |
+| `ghcr.io/afk-releases/afk/charts/afk-cell` | The cell chart, an OCI Helm chart |
+| `ghcr.io/afk-releases/afk/release` | The version index |
+
+**The tags.** Each artefact is tagged with the first 12 characters of the
+afk commit it was released from, and with the first 12 of the public
+commit that mirrors it in [afk-releases/afk](https://github.com/afk-releases/afk)
+(the one whose `Published-from:` trailer names it). The chart is also
+tagged with its chart version. A tag is never moved: a version is copied
+once, and nothing published is replaced. Each signature sits beside its
+artefact at cosign's `sha256-<digest>.sig`.
+
+**The version index** at `ghcr.io/afk-releases/afk/release:<commit>` is a
+small JSON file naming, for that version, each image's and the chart's
+repository, digest and signature digest, the chart's version, and both
+commits. It carries the release key's public half too, as `key.pem`,
+marked information only: a registry hands it to you, so trust it only once
+its fingerprint matches the one below, from the public repo at your pin.
+
+**afk's release key** is the public half of the `afk-release` key on the
+hub that builds and publishes afk's releases, and every published signature
+verifies with it. Its fingerprint, the SHA-256 of the key in DER form, is:
+
+```
+27b6e335f1fce1f565ed5d24b77feed55709af38d4284663f5975c1bd9850795
+```
+
+A change of that key changes this fingerprint in the same change.
+
+To check a published version, with [oras](https://oras.land),
+[cosign](https://github.com/sigstore/cosign) (v2.6 or v3.1), `jq` and
+`openssl`, and no sign-in, save this as a script, set its `tag`, and run it
+with `bash`:
+
+```bash
+fingerprint=27b6e335f1fce1f565ed5d24b77feed55709af38d4284663f5975c1bd9850795
+tag=<the 12-character afk or public commit>
+reg=ghcr.io/afk-releases/afk
+layer=$(oras manifest fetch "$reg/release:$tag" | jq -r '.layers[0].digest')
+oras blob fetch --output release-index.json "$reg/release@$layer"
+jq -r '.key.pem' release-index.json > afk-release.pub
+got=$(openssl pkey -pubin -in afk-release.pub -outform DER | openssl dgst -sha256 | sed 's/.*= //')
+if [ "$got" != "$fingerprint" ]; then
+  echo "the index's key isn't afk's release key: fingerprint $got" >&2
+  exit 1
+fi
+echo "version: afk $(jq -r .commit release-index.json)"
+failed=0
+while read -r ref; do
+  if out=$(cosign verify --key afk-release.pub --insecure-ignore-tlog=true "$ref"); then
+    echo "verified $ref, built at afk $(jq -r '.[0].optional["afk.commit"]' <<<"$out")"
+  else
+    echo "NOT VERIFIED $ref"
+    failed=1
+  fi
+done < <(jq -r '.images[], .chart // empty | "\(.repository)@\(.digest)"' release-index.json)
+exit "$failed"
+```
+
+Each line prints `verified` with the digest it checked, and every pull by
+that digest is the bytes the signature covers. The script exits non-zero
+where any artefact fails its check. cosign also warns on stderr
+that it skipped the transparency log, which the release key never writes
+to. Each signature names the afk commit its artefact was built at. The hub,
+runner, default, builder and shell images are built at the version's own
+commit. The cell chart and the agent image name the commit the chart was
+built at. That is the version's commit where the release rebuilt the chart,
+and otherwise an earlier commit on afk's `main`, since a release that leaves
+the cell chart alone runs the one before. The images carry their SBOM
+and provenance as below. An installation that keeps its own registry copies
+the images and the chart into it by these digests, with their signatures,
+and checks them there the same way.
+
+#### What every release carries, and how a cell checks it
+
+This holds for both keys: a release an installation builds itself, and one
+it pulls from ghcr.io.
 
 **Each image carries its SBOM and provenance** inside its own index, beside
 each platform's image, so the signature covers them and every copy by digest

@@ -13,7 +13,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/lander-landing.test.ts` | 1.529 | edge (store, git); clock (two cases, the requeue hold's gaps, kept); calls (1) | AFK-13114 |
 | `src/lib/lander-record.test.ts` | 0.535 | edge (store, git); calls (2) | AFK-13115 |
 | `src/lib/lander-checks.test.ts` | 0.526 | edge (store, git); since AFK-13116's 175a7bc the fake cell's teardown wakes its held poll and `cellWorld` pulls nothing, a 24% fall in a Do's pod (33.5 to 25.4 s), which the next sweep reads in the cell; shared worlds declined, as they would cut at most 3.6 s and share a moving main | *when touched* |
-| `src/lib/lander-published.test.ts` | 0.497 | edge (store, git); clock (one case jumps `Date` an hour and wakes `holdLanding`'s waiters rather than wait out its 5 s poll, 1 s of real waits, AFK-13117) | AFK-13117 |
+| `src/lib/lander-published.test.ts` | 0.365 | edge (store, git); clock (one case jumps `Date` an hour and wakes `holdLanding`'s waiters rather than wait out its 5 s poll, 1 s of real waits, AFK-13117); 31.2 s median over the cell's nine runs since AFK-13117's 44befdb, against 42.5 s at the reading | *when touched* |
 | `src/lib/lander-pulls-later.test.ts` | 0.394 | edge (store, git); clock (one case waits 1.1 s for the stand-in's one-second stamps) | AFK-13118 |
 | `src/lib/lander-accepts.test.ts` | 0.339 | edge (store, git) | AFK-13120 |
 | `src/lib/lander-pulls-duties.test.ts` | 0.296 | edge (store, git); clock (two cases, the requeue hold's 1.5 s gaps) | AFK-13121 |
@@ -22,7 +22,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/lander-cell.test.ts` | 0.229 | edge (store, git) | *when touched* |
 | `src/lib/delivery/staging-rounds.test.ts` | 0.210 | edge (store, git) | *when touched* |
 | `src/lib/delivery/cell-release-key.test.ts` | 0.209 | edge (process); clock (two cases wait out a 2 s bound, kept) | *when touched* |
-| `src/lib/verify-before-round.test.ts` | 0.205 | edge (store, git) | *when touched* |
+| `src/lib/verify-before-round.test.ts` | 0.199 | edge (store, git) | *when touched* |
 | `src/lib/delivery/cross-repo.test.ts` | 0.192 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/delivery/registry-copy.test.ts` | 0.185 | edge (store, git); calls (2) | *when touched* |
 | `src/lib/lander-pulls-queue.test.ts` | 0.176 | edge (store, git) | *when touched* |
@@ -41,6 +41,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/app/api/products/[id]/plan/read.test.ts` | 0.129 | edge (store) | *when touched* |
 | `src/lib/session-manager-wakes.test.ts` | 0.129 | loads (all four); calls (3) | *when touched* |
 | `src/lib/lander-branch-checks.test.ts` | 0.126 | edge (store, git) | *when touched* |
+| `src/lib/verify-eval-cases.test.ts` | 0.124 | edge (store, git): each case asks through `askVerify` on a real product repo, 8.7 s for 7 tests in its first suite run (AFK-12226) | *when touched* |
 | `src/lib/question-routes-role.test.ts` | 0.124 | loads (all four); calls (3) | *when touched* |
 | `src/lib/delivery/journeys-gates.test.ts` | 0.123 | edge (store, git) | *when touched* |
 | `src/lib/tools/sweep-read.test.ts` | 0.123 | edge (store); loads (lander, harness-mcp, ready-sweep) | *when touched* |

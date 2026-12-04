@@ -24,7 +24,7 @@ import { queueMergedPull, settlingOf } from "./lander";
 import { landingEnd } from "./landing-wait";
 import { pullOf } from "./pull-requests/record";
 import { watchLanding } from "./pull-requests/watch";
-import { commit, fakePlace, git, land, push, verifyRound, world } from "./lander-testing";
+import { commit, fakePlace, fetchPush, git, land, push, verifyRound, world } from "./lander-testing";
 import { gitHosts } from "./lander-stand-ins";
 import type { HostRoute } from "./git-hosts";
 import { ask, later, merges, requeueing, toGitHub, triesOf, until } from "./lander-pulls-testing";
@@ -397,16 +397,19 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
     expect(done.result?.error).toMatch(/localhost resolves to a loopback, private, link-local or cluster address/);
   });
 
-  /** A pull request on the stand-in whose branch holds a person's commit afk never pushed, and the Do's next push carrying it. */
+  /**
+   * A pull request on the stand-in whose branch holds a person's commit afk never pushed, and the Do's next push carrying it.
+   * Both pushes fetch, since the work clone holds the person's own commit, which the lander must fetch from GitHub.
+   */
   const personOnTop = async (w: Awaited<ReturnType<typeof byName>>, ref: string, branch: string) => {
     commit(w.work, "a.txt", "a\n", `Add a (${ref})`);
-    push(w.bare, w.work, ref, branch);
+    fetchPush(w.bare, w.work, ref, branch);
     const first = await land(w.product.id, ref, branch);
     expect(first.state).toBe("in_review");
     const theirs = await gh.state.push({ repo: w.full, branch: pullOf(first.result)!.branch, files: { "theirs.txt": "a person's line\n" }, message: "A person's line\n", as: "priya" });
     git(w.work, "fetch", "-q", w.ghRepo.dir, pullOf(first.result)!.branch);
     git(w.work, "-c", "user.email=s@afk.invalid", "-c", "user.name=session", "cherry-pick", theirs);
-    push(w.bare, w.work, ref, branch);
+    fetchPush(w.bare, w.work, ref, branch);
   };
 
   it("holds the queue where GitHub drops the fetch of a head afk didn't push, and takes the head in once it answers (criteria 2 and 3)", async () => {

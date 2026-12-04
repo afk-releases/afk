@@ -10,7 +10,7 @@
 import type { HostRoute } from "./git-hosts";
 import type { OpsSettled, OpsTell } from "./ops-tell";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -93,6 +93,83 @@ const route = (over: Partial<HostRoute>): HostRoute => ({
   // A fixture on this machine, as only an Admin at All clients makes one.
   fixture: true,
   ...over,
+});
+
+/**
+ * A git of record cloned bare from a world's checkout, and, given `other`, a
+ * clone of it someone else writes it from: copies of the clones git made
+ * once for each main a fresh checkout holds (AFK-13115), as `world` copies
+ * its repos, each origin pointed where `git clone` would have pointed it. A
+ * checkout holding more than its main is cloned by git as before.
+ */
+const recordTemplates = new Map<string, Promise<{ checkout: string; record: string; other: string }>>();
+async function cloneRecord(checkout: string, record: string, other?: string) {
+  const heads = path.join(/*turbopackIgnore: true*/ checkout, ".git", "refs", "heads");
+  const fresh = readdirSync(heads).join() === "main" && !existsSync(path.join(/*turbopackIgnore: true*/ checkout, ".git", "packed-refs"));
+  if (!fresh) {
+    execFileSync("git", ["clone", "-q", "--bare", checkout, record], { cwd: tmpdir() });
+    if (other) execFileSync("git", ["clone", "-q", record, other], { cwd: tmpdir() });
+    return;
+  }
+  const tip = readFileSync(path.join(/*turbopackIgnore: true*/ heads, "main"), "utf8").trim();
+  let made = recordTemplates.get(tip);
+  if (!made) {
+    made = (async () => {
+      const dir = mkdtempSync(path.join(/*turbopackIgnore: true*/ sandbox.home, "record-template-"));
+      const t = { checkout, record: path.join(/*turbopackIgnore: true*/ dir, "record.git"), other: path.join(/*turbopackIgnore: true*/ dir, "other") };
+      execFileSync("git", ["clone", "-q", "--bare", checkout, t.record], { cwd: tmpdir() });
+      execFileSync("git", ["clone", "-q", t.record, t.other], { cwd: tmpdir() });
+      return t;
+    })();
+    recordTemplates.set(tip, made);
+  }
+  const t = await made;
+  const copy = (from: string, to: string, url: string, was: string) => {
+    cpSync(/*turbopackIgnore: true*/ from, to, { recursive: true });
+    const dotGit = path.join(/*turbopackIgnore: true*/ to, ".git");
+    const file = path.join(/*turbopackIgnore: true*/ existsSync(dotGit) ? dotGit : to, "config");
+    writeFileSync(file, readFileSync(/*turbopackIgnore: true*/ file, "utf8").replace(`url = ${was}\n`, `url = ${url}\n`));
+  };
+  copy(t.record, record, checkout, t.checkout);
+  if (other) copy(t.other, other, record, t.record);
+}
+
+describe("the worlds' own repos (AFK-13115)", () => {
+  // Each reads the stand-in against what git itself leaves: a fetch into a copy of the bare, a clone of the checkout.
+  it("push leaves the bare holding the branch as a fetch of the work clone's HEAD does", async () => {
+    const w = await world();
+    commit(w.work, "a/b.txt", "b\n", "B");
+    commit(w.work, "c.txt", "c\n", "C");
+    const fetched = path.join(sandbox.home, `fetched-${w.product.slug}.git`);
+    cpSync(w.bare, fetched, { recursive: true });
+    git(fetched, "fetch", "-q", w.work, "+HEAD:refs/heads/s/AFK-1/b");
+    push(w.bare, w.work, "AFK-1", "b");
+    const objects = (bare: string) => git(bare, "rev-list", "--objects", "refs/heads/s/AFK-1/b");
+    expect(git(w.bare, "rev-parse", "s/AFK-1/b", "s/AFK-1/b^{tree}")).toBe(git(fetched, "rev-parse", "s/AFK-1/b", "s/AFK-1/b^{tree}"));
+    expect(objects(w.bare)).toBe(objects(fetched));
+    expect(git(w.bare, "for-each-ref")).toBe(git(fetched, "for-each-ref"));
+    // A clone of the bare, as the lander makes, reads the commit's files.
+    const clone = path.join(sandbox.home, `clone-${w.product.slug}`);
+    execFileSync("git", ["clone", "-q", "-b", "s/AFK-1/b", w.bare, clone], { cwd: tmpdir() });
+    expect(readFileSync(path.join(clone, "a", "b.txt"), "utf8")).toBe("b\n");
+  });
+
+  it("a record and its writer's clone are as git clones them from the checkout", async () => {
+    for (const w of [await world(), await world()]) {
+      const record = path.join(sandbox.home, `record-${w.product.slug}.git`);
+      const other = path.join(sandbox.home, `other-${w.product.slug}`);
+      await cloneRecord(w.repo.localPath, record, other);
+      const cloned = path.join(sandbox.home, `cloned-${w.product.slug}.git`);
+      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, cloned], { cwd: tmpdir() });
+      const otherCloned = path.join(sandbox.home, `other-cloned-${w.product.slug}`);
+      execFileSync("git", ["clone", "-q", cloned, otherCloned], { cwd: tmpdir() });
+      const read = (repo: string) => ({ refs: git(repo, "for-each-ref"), origin: git(repo, "config", "remote.origin.url") });
+      expect({ record: read(record), other: { ...read(other), status: git(other, "status", "--porcelain") } }).toEqual({
+        record: { ...read(cloned), origin: w.repo.localPath },
+        other: { ...read(otherCloned), origin: record, status: "" },
+      });
+    }
+  });
 });
 
 describe("the git of record", () => {
@@ -237,7 +314,7 @@ describe("the git of record", () => {
       noRequeue();
       const { w } = await faulted();
       const record = mkdtempSync(path.join(tmpdir(), "afk-record-"));
-      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record], { cwd: tmpdir() });
+      await cloneRecord(w.repo.localPath, record);
       push(w.bare, w.work, "AFK-4946", "taken");
       const app = viaApp(w, { record, faults: [FAULT, FAULT, FAULT, FAULT], takenDespite: [4] });
       const done = await land(w.product.id, "AFK-4946", "taken");
@@ -303,7 +380,7 @@ describe("the git of record", () => {
       const root = mkdtempSync(path.join(tmpdir(), "afk-lander-host-"));
       const record = path.join(root, "acme", "x.git");
       mkdirSync(path.dirname(record), { recursive: true });
-      execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record], { cwd: tmpdir() });
+      await cloneRecord(w.repo.localPath, record);
       const server = await gitServer(root, TOKEN);
       onTestFinished(() => void server.close());
       await storeProducts.updateProductRepo(w.product.id, "app", { remoteUrl: server.url("acme/x") });
@@ -483,11 +560,10 @@ describe("a stray write to the git of record (AFK-737)", () => {
   /** A git of record (a local bare standing in for GitHub) the checkout pushes to, and a clone someone else writes it from. */
   async function recorded(w: Awaited<ReturnType<typeof world>>) {
     const record = path.join(sandbox.home, `record-${w.product.slug}.git`);
-    execFileSync("git", ["clone", "-q", "--bare", w.repo.localPath, record], { cwd: tmpdir() });
+    const other = path.join(sandbox.home, `other-${w.product.slug}`);
+    await cloneRecord(w.repo.localPath, record, other);
     git(w.repo.localPath, "remote", "add", "origin", record);
     await storeProducts.updateProductRepo(w.product.id, "app", { remoteUrl: "https://github.com/acme/x" });
-    const other = path.join(sandbox.home, `other-${w.product.slug}`);
-    execFileSync("git", ["clone", "-q", record, other], { cwd: tmpdir() });
     const write = (file: string, message: string) => {
       const sha = commit(other, file, `${file}\n`, message);
       git(other, "push", "-q", "origin", "HEAD:main");

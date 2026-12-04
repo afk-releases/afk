@@ -468,8 +468,29 @@ export function viaApp(w: { repo: { localPath: string } }, opts: Partial<AppRepo
   return app;
 }
 
-/** Push the work clone's HEAD as `s/<ref>/<branch>`, as afk's remote would take it. */
+/**
+ * Push the work clone's HEAD as `s/<ref>/<branch>`, as afk's remote would
+ * take it: the ref written with `update-ref` over the work clone's objects,
+ * which the bare repo borrows as an alternate (AFK-13115), rather than a
+ * fetch's four processes. Every reader of the bare, a clone or fetch from
+ * it and git's http-backend among them, reads those objects as its own.
+ */
 export function push(bare: string, work: string, ref: string, branch: string) {
+  const alternates = path.join(/*turbopackIgnore: true*/ bare, "objects", "info", "alternates");
+  const objects = path.join(/*turbopackIgnore: true*/ work, ".git", "objects");
+  const held = existsSync(/*turbopackIgnore: true*/ alternates) ? readFileSync(/*turbopackIgnore: true*/ alternates, "utf8").split("\n").filter(Boolean) : [];
+  if (!held.includes(objects)) writeFileSync(alternates, [...held, objects, ""].join("\n"));
+  git(bare, "update-ref", `refs/heads/s/${ref}/${branch}`, git(work, "rev-parse", "HEAD"));
+}
+
+/**
+ * Push as `push` did before it borrowed the work clone's objects: a fetch of
+ * its HEAD, which brings the bare only what the branch reaches. For a case
+ * whose work clone holds a commit the branch doesn't reach, such as one
+ * fetched from elsewhere, which an alternate would lend the bare and every
+ * clone of it (AFK-13115).
+ */
+export function fetchPush(bare: string, work: string, ref: string, branch: string) {
   git(bare, "fetch", "-q", work, `+HEAD:refs/heads/s/${ref}/${branch}`);
 }
 

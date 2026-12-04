@@ -848,8 +848,10 @@ export interface LinkedIssue {
    * moved (AFK-12986): stamped at the Change with the use's seen time from
    * before it (AFK-13015), each time the place answers, and, where it can't
    * be asked and a Change before AFK-13015 left none, with the use's seen
-   * time then. Absent until the use first points away; at the use's own
-   * place it is never read, since the use's `issues_seen_at` covers it.
+   * time then. Absent until the use first points away, and gone again once
+   * a Change points it back here, which starts the use's `issues_seen_at` at
+   * the earliest of its issues' here (AFK-13038): at the use's own place it
+   * is never read, since that time covers it.
    */
   seenAt?: string;
   /** When afk commented once, after the agreement's days without a reply. */

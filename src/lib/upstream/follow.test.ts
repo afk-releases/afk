@@ -670,6 +670,26 @@ describe("a use Change where… pointed at another project (AFK-12462)", () => {
     expect(await repliesOf(b.linked.id)).toEqual(["Posted just before the move."]);
   });
 
+  it("keeps a reply posted at a project the use left, after its last sweep there and before a Change points the use back (AFK-13038)", async () => {
+    const b = await filed();
+    const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    const swept = minutes(-10);
+    await sweep(b, swept);
+    expect(await oldSeenAt(b.linked.id)).toBe(swept.toISOString());
+    const replied = minutes(-5);
+    playTeam("jira", JIRA, "TEST-1", { reply: "Posted while the use pointed away.", author: "Dana Whitfield" }, replied.toISOString());
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: JIRA });
+    const back = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    // The reply came before the moved-back row's own time, so that time alone would miss it.
+    expect(replied.getTime()).toBeLessThan(Date.parse(back.createdAt));
+    // The use's look starts where its issue's look here was, and the issue's own goes, since the use's time covers its place.
+    expect(back.issuesSeenAt).toBe(swept.toISOString());
+    expect(await oldSeenAt(b.linked.id)).toBeUndefined();
+    expect((await sweep(b, minutes(1))).replies).toBe(1);
+    expect(await repliesOf(b.linked.id)).toEqual(["Posted while the use pointed away."]);
+  });
+
   it("reads an old project's issue that a Change before AFK-13015 left with no seen time from the use's, and keeps that time while the project is down (AFK-12986)", async () => {
     const b = await filed();
     const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;

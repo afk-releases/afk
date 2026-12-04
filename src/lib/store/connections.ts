@@ -402,7 +402,9 @@ export function makeConnections(db: PgDb) {
    * leaves each of its linked todos at the place it leaves, that has no
    * `seenAt`, the use's seen time from before, so the sweep reads that place
    * from where it last looked (AFK-13015); one kept at its place keeps its
-   * seen time, whichever connection it moves to (`seenKept`, AFK-13039).
+   * seen time, whichever connection it moves to (`seenKept`, AFK-13039), and
+   * one pointed back at a place it left starts where that place's was
+   * (AFK-13038).
    */
   async function putUse(write: UseWrite, replacing?: string): Promise<{ row: UseRow; replaced: UseRow | null } | null> {
     return db.transaction(async () => {
@@ -435,11 +437,13 @@ export function makeConnections(db: PgDb) {
    * the client's connections it moves to, since what moved there since the
    * look is still unread (AFK-13039). The place is the tool and the scope, as
    * `linkedTodosAt` matches it: a connection of another tool at the same scope
-   * is another tracker, and one pointed at another place starts afresh, its
-   * todos at the place it left keeping the look (`keepOldPlaceSeen`).
+   * is another tracker, and one pointed at another place starts from its own
+   * todos' look there (`takePlaceSeen`), or afresh where it has none there,
+   * its todos at the place it left keeping the look (`keepOldPlaceSeen`).
    */
   async function seenKept(before: RawUse | undefined, write: UseWrite, tool: string): Promise<string | Date | null> {
-    if (!before || before.scope !== write.scope) return null;
+    if (!before) return null;
+    if (before.scope !== write.scope) return await takePlaceSeen(before, write);
     if (before.connection_id === write.connectionId) return before.issues_seen_at;
     const was = (await db.prepare(`SELECT tool FROM connections WHERE id = ?`).get(before.connection_id)) as { tool: string } | undefined;
     return was?.tool === tool ? before.issues_seen_at : null;
@@ -458,6 +462,23 @@ export function makeConnections(db: PgDb) {
           WHERE product_id = ? AND hold = 'issue' AND issue->>'connectionId' = ? AND issue->>'place' = ? AND issue->>'seenAt' IS NULL`,
       )
       .run(isoOrNull(before.issues_seen_at) ?? iso(before.created_at), write.productId, before.id, before.scope);
+  }
+
+  /**
+   * A tracker use a Change points at another place where its own linked
+   * todos are, not gone, starts its seen time at the earliest of theirs, as
+   * the sweep read that place, one with no `seenAt` counting as the use's
+   * seen time from before; their `seenAt` then goes, since the use's own
+   * time covers its place. Null where it has none there (AFK-13038).
+   */
+  async function takePlaceSeen(before: RawUse, write: UseWrite): Promise<string | Date | null> {
+    if (before.purpose !== "tracker" || before.scope === write.scope) return null;
+    const at = `product_id = ? AND hold = 'issue' AND issue->>'connectionId' = ? AND issue->>'place' = ? AND issue->'gone' IS NULL`;
+    const row = (await db
+      .prepare(`SELECT MIN(COALESCE((issue->>'seenAt')::timestamptz, ?::timestamptz)) AS seen FROM todos WHERE ${at}`)
+      .get(isoOrNull(before.issues_seen_at) ?? iso(before.created_at), write.productId, before.id, write.scope)) as { seen: string | Date | null } | undefined;
+    await db.prepare(`UPDATE todos SET issue = issue - 'seenAt' WHERE ${at} AND issue->>'seenAt' IS NOT NULL`).run(write.productId, before.id, write.scope);
+    return row?.seen ?? null;
   }
 
   /** A connection and one use of it, as a seed writes them where no adapter runs: the use's id is what a linked issue names. */

@@ -86,8 +86,9 @@
 # - `copies` declares none either: the generated copies' guards, which hand
 #   back what they regenerate on a landing (AFK-2564).
 # - `pool` declares none, and runs wherever a check that needs it does
-#   (AFK-4127): `guards`, `mac-suite`, `charts` and `clock-skew`, beside it in
-#   pod `quick`.
+#   (AFK-4127): `guards` and `mac-suite`, beside it in pod `quick`; nor does
+#   its twin `charts-pool`, for `charts` and `clock-skew` in pod
+#   `charts-skew` (AFK-11527).
 # - `clock-skew` declares none either: it reads the landing's changed paths
 #   itself (AFK_CHANGED_PATHS, AFK-3257) and runs nothing where they hold no
 #   test or helper (AFK-3207).
@@ -110,38 +111,50 @@
 #   blocks name, which `reach` follows (AFK-2669).
 # - What decides how every check reads is `shared:`, so a change to it runs
 #   them all, as a change to this file or the lockfile does.
-# No check is in a lane: they all start at once (AFK-4126), but for pod
-# `quick`'s, which run one after another in one pod (AFK-5293): `guardrails`,
-# `types`, `pool`, `guards`, `mac-types`, `mac-suite`, `reach`, `charts` and
+# No check is in a lane: they all start at once (AFK-4126), but for the
+# checks of a pod, which run one after another in it (AFK-5293). Pod `quick`
+# runs `guardrails`, `types`, `pool`, `guards`, `mac-types`, `mac-suite` and
+# `reach`, and pod `charts-skew` runs `charts-pool`, `charts` and
 # `clock-skew` (AFK-3207, a second to 523 s over its 16 runs since its zones,
-# 17:01 to 21:08 UTC on 26 Nov, AFK-10668 and AFK-9668), whose others'
-# commands take 6 to 79 s each while a pod of their own spent 38 to 72 s
-# before each at the median on the checks pool (21:40 UTC on 5 Nov to 08:12
-# UTC on 6 Nov, with keep-copy), held at its check's request. In one pod they
-# pay that once, about 3.5 minutes in all before `charts` came last (about a
-# minute more, AFK-6789), inside the suite's time: from 15 to 19 Nov the pod
-# ended a median 289 s after its landing's first check started, against the
-# suite's 483 s. The pod asks their largest `memory:` (`clock-skew`'s 6400m,
-# AFK-3207 and AFK-10668, beside `types`' 5g since AFK-8638) and
-# `cpu:` (1250m) for the sum of their timeouts, 100 minutes, and holds each
-# check to its own `timeout:`. Since the 30 Oct
+# 17:01 to 21:08 UTC on 26 Nov, AFK-10668 and AFK-9668). Their commands take
+# 3 to 150 s each while a pod of their own spent 38 to 72 s before each at
+# the median on the checks pool (21:40 UTC on 5 Nov to 08:12 UTC on 6 Nov,
+# with keep-copy), held at its check's request, so a pod pays that once for
+# several. All nine ran in pod `quick` until AFK-11527, inside the suite's
+# time at first: from 15 to 19 Nov the pod ended a median 289 s after its
+# landing's first check started, against the suite's 483 s. By 1 to 4 Dec,
+# with every member held at its 1250m and the suite narrowed to the files a
+# change reaches (AFK-11886), it ended at 405 s against the suite's 397 s,
+# last of its landing's checks in 39 of 71 landings, 72 s past the latest
+# other on average (AFK-11527's split, the document beside that todo): 355
+# to 365 s before `clock-skew` whatever the change, while a suite narrowed to
+# under 300 files ended at 174 s. Split in two, pod `quick` models at about
+# 260 s and pod `charts-skew` at about 135 s and `clock-skew`'s own time (a
+# median of 23 s, 196 s at p90). Each pod asks its members' largest
+# `memory:` (pod `quick` `types`' 5g, since AFK-8638; pod `charts-skew`
+# `clock-skew`'s 6400m, AFK-3207 and AFK-10668) and `cpu:` (1250m) for the
+# sum of their timeouts (45 and 60 minutes), and holds each check to its own
+# `timeout:`. Since the 30 Oct
 # switch afk lands only in Dev Squad's cell, where each check is a pod whose
 # `memory:` and `cpu:` count against the checks namespace's quota (32 CPUs and
 # 100Gi, afk-deploy 2acba2d, AFK-10696), each at the larger of its `memory:`
 # and setup's 3g plus its 64Mi report or hand-back container where it has one (`copies`, the
-# suite, `kube`, `terraform`, pod `quick`, which hands back its
-# checks' ends and reports), and at the
+# suite, `kube`, `terraform`, pods `quick` and `charts-skew`, which hand
+# back their checks' ends and reports), and at the
 # larger of its `cpu:` and setup's 1000m, plus that container's 50m; a
 # check that declares `setup: false` (`diagrams`, `terraform`, `terraform-providers`, `kube-bins`) holds no
 # setup, so asks its own `memory:` and `cpu:` alone (AFK-4130). In a cell that
 # runs a gateway, as Dev Squad's does, every check pod also carries a forwarder
 # asking 10m and 64Mi (`runForwarderContainer`, AFK-9774), which the sums below
 # count, one to a pod (AFK-10149). A landing that touches
-# the app's paths asks about 26.5 GiB and 15.0 CPUs: the suite 13.5 GiB and
-# 11.06, pod `quick` 6.4 GiB and 1.31, `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB
-# and 1.06 (AFK-7448), `diagrams` 320Mi and 0.26, and no `e2e`, which runs on a
-# schedule since AFK-5518 (6.1 GiB and 1.31 more before it);
-# 28.1 GiB and 16.31 CPUs with `terraform` and its report container (AFK-4943,
+# the app's paths asks about 31.5 GiB and 15.0 CPUs: the suite 13.5 GiB and
+# 9.76, pod `quick` 5.1 GiB and 1.31, pod `charts-skew` 6.4 GiB and 1.31,
+# `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB and 1.06 (AFK-7448), `diagrams`
+# 320Mi and 0.26, and no `e2e`, which runs on a schedule since AFK-5518 (6.1
+# GiB and 1.31 more before it). Pod `charts-skew`'s 1.31 CPUs came off the
+# suite's 11.06 (AFK-11527), so the landing still fits one node and two
+# within the quota; 5.1 GiB more is its memory. It is
+# 33.1 GiB and 16.32 CPUs with `terraform` and its report container (AFK-4943,
 # AFK-5391), more than while `terraform-providers` runs before it on a key
 # miss (1000m and its 50m keep-out container, against `terraform`'s 1250m
 # and its report container's 50m). `kube-bins`, before `kube`
@@ -161,16 +174,17 @@
 # (wkdevsquad's F16as_v7, 15.74 CPUs and 57.8 GiB allocatable each, less
 # about 0.5 CPUs AKS's daemonsets take) a landing's 15.0 CPUs fit on one
 # node with about 0.2 beside it (at 16.31, with `terraform`, a pod spills onto
-# another), and its 28.1 GiB at most within the node's 57.8, so two landings
-# at once take two of the pool's nodes, 56.2 GiB of the
-# quota's 100Gi (AFK-8638, AFK-3207, AFK-11606, AFK-12866). With `terraform` and two rounds beside it a landing asks about
+# another), and its 33.1 GiB at most within the node's 57.8, so two landings
+# at once take two of the pool's nodes, 66.2 GiB of the
+# quota's 100Gi (AFK-8638, AFK-3207, AFK-11606, AFK-12866, AFK-11527). With `terraform` and two rounds beside it a landing asks about
 # 19.9 CPUs, and with two copy replays
 # about 22.4, under the quota's 32 (AFK-5534, AFK-6039, AFK-7448, AFK-8390).
 # Two app landings at once ask 30.0 CPUs where both run `kube` (27.9 where
 # neither does), and a round on staging beside them 31.8, within the quota;
 # a copy replay beside them (33.1), or a round beside an app landing and one
 # with `terraform` (33.1), waits for room. The ops manager sized the quota
-# for that with the suite's eleven CPUs (AFK-10696); they asked 28.0 at ten
+# for that with the suite's eleven CPUs (AFK-10696), which the suite gave
+# 1.3 of to pod `charts-skew` at the same sums (AFK-11527); they asked 28.0 at ten
 # (AFK-10149), 26.0 at nine, and 28.5 at nine while `e2e` gated (AFK-7448,
 # AFK-5518). Their pods run on wkdevsquad, the pool the cell's sessions run
 # on too (AFK-5533, AFK-5535), so each CPU a check asks is one those
@@ -343,10 +357,11 @@ checks:
     paths: &app [next.config.ts, next-env.d.ts, "tsconfig.*.json", .afk, cell-agent, deploy, design-fonts, e2e, examples, images, k8s, plugin, public, runner, scripts, shell-agent, src]
   # PGlite's data directory and migrated pool (AFK-4130), which every vitest
   # run's global setup makes (src/test-global-pglite.ts), made once at
-  # /cache/pglite-pool for `guards`, `mac-suite`, `charts` and `clock-skew`,
-  # which need it and find it through AFK_PGLITE_KEPT. All five run in pod
-  # `quick` (AFK-5293), so
+  # /cache/pglite-pool for `guards` and `mac-suite`, which need it and find it
+  # through AFK_PGLITE_KEPT. All three run in pod `quick` (AFK-5293), so
   # the pool stays where `pool` made it, and nothing goes to the cell's agent.
+  # `charts-pool` makes the same in pod `charts-skew` for `charts` and
+  # `clock-skew` (AFK-11527), since a pod's checks need only its own.
   # A pod's check declares no key, so `pool` runs on every landing: 7.5 s at
   # the median on the checks pool from 21:40 UTC on 5 Nov, where it ran as a
   # pod of its own that spent 44 s before its command. Measured in a 4-CPU
@@ -428,7 +443,9 @@ checks:
   # reached. Every release runs it whole at the release's commit before
   # production (AFK-11878). Only `suite` narrows: every other check below
   # runs in full on every landing that touches its paths.
-  # It runs as one pod of ten workers at 11000m
+  # It runs as one pod of nine workers at 9700m (AFK-11527), which gave
+  # 1.3 CPUs of AFK-10696's 11000m to pod `charts-skew`, so a landing still
+  # asks 15.0 CPUs; a checks quota of 34 gives them back. Ten ran at 11000m
   # (AFK-11239). Its command named eleven from AFK-10696, but from AFK-8989
   # until AFK-11239 vitest.config.mts's workersFor held every run to ten
   # (libuv reads the quota as 11 CPUs, and workersFor takes one off), so the
@@ -504,7 +521,8 @@ checks:
   # ended 15:20 UTC on 2 Dec) peaked at 10.59 GiB anon and held 10.65, the
   # week's highest of each to 10:12 UTC on 4 Dec, none killed. So 13.4g, 25%
   # over that held peak, which keeps a fifth of room until a peak passes
-  # 10.72 GiB (AFK-12866). The selector is not the cause: in a Do's pod at
+  # 10.72 GiB (AFK-12866), and nine workers from AFK-11527 hold about a
+  # worker's 0.94 GiB less, so it stands. The selector is not the cause: in a Do's pod at
   # three workers, run.mts held 0.12 GiB anon at most while it chose 646 of
   # 1,973 files, and 0.03 while vitest ran, and a selected run and a whole
   # one peaked within 0.02 GiB of each other (3.64 and 3.66 GiB summed over
@@ -550,7 +568,7 @@ checks:
   # from. --passWithNoTests keeps a file the project leaves out from failing
   # the run; afk names it as untimed.
   suite:
-    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/suite-select/run.mts --maxWorkers=10 --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/vitest.json'
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/suite-select/run.mts --maxWorkers=9 --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/vitest.json'
     tests:
       files: ["**/*.test.ts", "**/*.test.tsx", "**/*.test.mts"]
       run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && corepack pnpm exec vitest run --maxWorkers=2 --project app --passWithNoTests --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/vitest.json $AFK_TEST_FILES'
@@ -560,7 +578,7 @@ checks:
     report: test-results/vitest.json
     timeout: 15m
     memory: 13.4g
-    cpu: 11000m
+    cpu: 9700m
     paths: *app
   # The Mac agent's: 9 s and 1 GB on the M5, as measured on 24 Oct, and 1.04
   # GiB by 3 Nov under tsc 5. Since AFK-8638 TypeScript 7's native checker
@@ -991,6 +1009,17 @@ checks:
     timeout: 5m
     memory: 3g
     cpu: 1250m
+  # `pool`'s twin, first in pod `charts-skew` (AFK-11527): the same command,
+  # making PGlite's pool in that pod for `charts` and `clock-skew`, which
+  # split off pod `quick` so the two pods end sooner side by side than one
+  # did running all nine in turn (the header says by how much).
+  charts-pool:
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/pglite-pool.mts /cache/pglite-pool'
+    keep: [/cache/pglite-pool]
+    pod: charts-skew
+    timeout: 5m
+    memory: 3g
+    cpu: 1000m
   # The chart tests (AFK-6789): the `charts` project in vitest.config.mts,
   # every test file that renders a chart of afk's with `helm template`, or
   # runs a script that does, and skips where helm is missing, as it is from
@@ -1003,9 +1032,9 @@ checks:
   # again for up to 150 s, then exits 75 (scripts/check-fetch.sh,
   # Verification standard 1.1.5); get.helm.sh is on afk's egress list.
   # AFK_CHARTS_CHECK makes chart-tools.test.ts fail where helm or openssl is
-  # missing, so no chart test can skip here. Last in pod `quick`, after
-  # `reach`, so `guards` and `reach` still fail a landing first, and on the
-  # pool `pool` made. Its paths are what its tests import and what they
+  # missing, so no chart test can skip here. In pod `charts-skew` beside pod
+  # `quick` since AFK-11527 (last in pod `quick` from AFK-6789), on the pool
+  # `charts-pool` made. Its paths are what its tests import and what they
   # render or run at run time: the charts, values and scripts under deploy/,
   # examples/ and images/. Measured in a Do's 2-CPU x86_64 pod on 19 Nov,
   # with no kept pool: 47 s at two workers, 1.50 CPUs over its wall time,
@@ -1014,8 +1043,8 @@ checks:
   charts:
     run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/helm-bin.sh /cache/helm && PATH="/cache/helm/bin:$PATH" AFK_CHARTS_CHECK=1 corepack pnpm exec vitest run --maxWorkers=2 --project charts --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/charts.json'
     report: test-results/charts.json
-    needs: [pool]
-    pod: quick
+    needs: [charts-pool]
+    pod: charts-skew
     env: *kept
     timeout: 10m
     memory: 2g
@@ -1039,8 +1068,9 @@ checks:
   # names in AFK_CHANGED_PATHS (AFK-3257), so it declares no paths, to run on
   # every landing, and no key, which would get no list; with no list, or no
   # test or helper on it, it says so and passes in about a second. Last in pod
-  # `quick`, on the pool `pool` made, where the suite ended a median 135 s
-  # after the pod over the 772 afk landings of the week to 23 Nov. Measured
+  # `charts-skew` since AFK-11527 (pod `quick` before it), on the pool
+  # `charts-pool` made; in pod `quick` the suite ended a median 135 s after
+  # the pod over the 772 afk landings of the week to 23 Nov. Measured
   # in a Do's x86_64 pod on 23 Nov, held to one CPU by taskset: the week's
   # median change, two test files, took 10 s; the cap's worst, its first file
   # `lander-landing.test.ts` (125 s by src/test-shard-times.json), 174 s at
@@ -1085,8 +1115,8 @@ checks:
   # 42 minutes in all, so 45m.
   clock-skew:
     run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && node --import tsx scripts/clock-skew.mts'
-    needs: [pool]
-    pod: quick
+    needs: [charts-pool]
+    pod: charts-skew
     env: *kept
     timeout: 45m
     memory: 6400m

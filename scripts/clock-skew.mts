@@ -54,7 +54,7 @@
  * fails in UTC too fails in every zone, and is named rather than failed, as
  * is one that passed when run again. They run after the moves rather than
  * beside them since the check is bound by its CPU, and two more processes
- * beside the moves' would raise the memory pod `quick` asks on every landing. The
+ * beside the moves' would raise the memory pod `charts-skew` asks on every landing. The
  * check never moves the clock and the zone together, as `pnpm
  * test:moved-clock` does, and a test that only +14:00 or a daylight-saving
  * end turns meets neither zone here (AFK-8880).

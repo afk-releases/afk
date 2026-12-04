@@ -334,12 +334,12 @@ describe("a check's test report (AFK-3086)", () => {
     expect(() => parseChecks("image: a\nchecks:\n  n: { run: x, report: [a, b] }\n")).toThrow("checks.n.report must be the path");
   });
 
-  it("is declared by afk's suite, run as one pod of ten workers, as vitest's json report beside its default reporter", async () => {
+  it("is declared by afk's suite, run as one pod of nine workers, as vitest's json report beside its default reporter", async () => {
     const { readFileSync } = await import("node:fs");
     const checks = parseChecks(readFileSync(".afk/checks.yaml", "utf8")).checks;
     const suite = checks.find((c) => c.name === "suite")!;
     const types = checks.find((c) => c.name === "types")!;
-    // One check in one pod, at AFK-5534's shape at AFK-10696's CPUs, AFK-11239's ten workers and AFK-12866's memory, with the app's paths (Verification standard 1.2.11, AFK-4130):
+    // One check in one pod, at AFK-5534's shape, AFK-12866's memory and AFK-11527's CPUs and nine workers, with the app's paths (Verification standard 1.2.11, AFK-4130):
     // in no lane, nor e2e, so all start at once and the cell's quota decides how many run (AFK-4126).
     expect(checks.filter((c) => /^suite-/.test(c.name))).toEqual([]);
     expect(suite.shards).toBeNull();
@@ -349,8 +349,8 @@ describe("a check's test report (AFK-3086)", () => {
     expect(suite.run).toContain(`--outputFile.json=${suite.report}`);
     expect(suite.run).not.toContain("--shard");
     expect(suite.paths).toEqual(types.paths);
-    expect([suite.memoryBytes, suite.cpuMillis]).toEqual([Math.round(13.4 * 1024 ** 3), 11000]);
-    expect(suite.run).toContain("--maxWorkers=10");
+    expect([suite.memoryBytes, suite.cpuMillis]).toEqual([Math.round(13.4 * 1024 ** 3), 9700]);
+    expect(suite.run).toContain("--maxWorkers=9");
     // It makes its own pool: a need would cost each a pod's start on the landing's longest path (AFK-4130).
     expect(suite.needs).toEqual([]);
     expect(checks.find((c) => c.name === "e2e")!.shards).toBeNull();
@@ -395,7 +395,7 @@ describe("whether a check runs a test runner (AFK-4943)", () => {
     expect(runners.sort()).toEqual(["charts", "copies", "guardrails", "guards", "kube", "mac-suite", "terraform"]);
     expect(checks.find((c) => c.name === "suite")?.report).toBe("test-results/vitest.json");
     // clock-skew runs vitest from its script, with the clock moved, so declares no report: its files' times aren't the suite's (AFK-3207).
-    expect(checks.filter((c) => !runsTestRunner(c)).map((c) => c.name).sort()).toEqual(["clock-skew", "diagrams", "kube-bins", "mac-types", "pool", "reach", "terraform-providers", "types"]);
+    expect(checks.filter((c) => !runsTestRunner(c)).map((c) => c.name).sort()).toEqual(["charts-pool", "clock-skew", "diagrams", "kube-bins", "mac-types", "pool", "reach", "terraform-providers", "types"]);
     expect(checks.filter((c) => runsTestRunner(c) && c.report === null)).toEqual([]);
     // Each writes a file of its own, which the checks of pod quick, sharing /work, never read.
     expect(checks.filter((c) => ["guards", "guardrails", "copies", "mac-suite", "charts", "terraform"].includes(c.name)).map((c) => [c.name, c.report])).toEqual([
@@ -830,7 +830,7 @@ describe("a check that names its architecture (AFK-6471)", () => {
 });
 
 describe("afk's own checks as a graph (AFK-4130)", () => {
-  it("makes PGlite's pool once in pod quick for guards, mac-suite, charts and clock-skew, and installs nothing for diagrams or terraform", async () => {
+  it("makes PGlite's pool once in each pod that needs it, and installs nothing for diagrams or terraform", async () => {
     const { readFileSync } = await import("node:fs");
     const checks = parseChecks(readFileSync(".afk/checks.yaml", "utf8")).checks;
     const pool = checks.find((c) => c.name === "pool")!;
@@ -841,8 +841,13 @@ describe("afk's own checks as a graph (AFK-4130)", () => {
     expect(checks.filter((c) => c.needs.includes("pool")).map((c) => [c.name, c.env.AFK_PGLITE_KEPT, c.pod])).toEqual([
       ["guards", "/cache/pglite-pool", "quick"],
       ["mac-suite", "/cache/pglite-pool", "quick"],
-      ["charts", "/cache/pglite-pool", "quick"],
-      ["clock-skew", "/cache/pglite-pool", "quick"],
+    ]);
+    // Its twin makes the same pool in pod charts-skew, whose checks need only their own pod's (AFK-11527).
+    const twin = checks.find((c) => c.name === "charts-pool")!;
+    expect([twin.run, twin.keep, twin.key, twin.pod, twin.memoryBytes, twin.cpuMillis]).toEqual([pool.run, pool.keep, null, "charts-skew", pool.memoryBytes, pool.cpuMillis]);
+    expect(checks.filter((c) => c.needs.includes("charts-pool")).map((c) => [c.name, c.env.AFK_PGLITE_KEPT, c.pod])).toEqual([
+      ["charts", "/cache/pglite-pool", "charts-skew"],
+      ["clock-skew", "/cache/pglite-pool", "charts-skew"],
     ]);
     expect(checks.filter((c) => c.setup === false).map((c) => c.name)).toEqual(["diagrams", "kube-bins", "terraform", "terraform-providers"]);
     // terraform's providers come from a keyed need, made once on the checks pool's CPU while its lock files hold (AFK-5108).
@@ -864,10 +869,11 @@ describe("afk's own checks as a graph (AFK-4130)", () => {
     expect(charts.run).toContain('sh scripts/helm-bin.sh /cache/helm && PATH="/cache/helm/bin:$PATH" AFK_CHARTS_CHECK=1');
   });
 
-  it("runs its quick checks in one pod, in turn, and gives copies, which hands files back, a pod of its own (AFK-5293)", async () => {
+  it("runs its quick checks in two pods, each in turn, and gives copies, which hands files back, a pod of its own (AFK-5293, AFK-11527)", async () => {
     const { readFileSync } = await import("node:fs");
     const checks = parseChecks(readFileSync(".afk/checks.yaml", "utf8")).checks;
-    expect(checks.filter((c) => c.pod === "quick").map((c) => c.name)).toEqual(["guardrails", "types", "pool", "guards", "mac-types", "mac-suite", "reach", "charts", "clock-skew"]);
+    expect(checks.filter((c) => c.pod === "quick").map((c) => c.name)).toEqual(["guardrails", "types", "pool", "guards", "mac-types", "mac-suite", "reach"]);
+    expect(checks.filter((c) => c.pod === "charts-skew").map((c) => c.name)).toEqual(["charts-pool", "charts", "clock-skew"]);
     const copies = checks.find((c) => c.name === "copies")!;
     expect([copies.pod, copies.needs]).toEqual([undefined, []]);
   });

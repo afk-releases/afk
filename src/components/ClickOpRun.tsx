@@ -517,20 +517,8 @@ export default function ClickOpRunView({
     }
   }
 
-  const again = run.state === "away" ? "Open the sign-in" : "Try again";
   // A refused run offers Try again only where its refusal invites one (AFK-12288).
   const startable = !!start && (run.state !== "refused" || refusalRetries(run));
-  const byCode = clickOp.signIn.kind === "device_code";
-  const againNote =
-    run.state === "away"
-      ? byCode
-        ? `Open the sign-in starts afk's run again, with a new ${shownWord(clickOp)} to sign in as ${clickOp.account}.`
-        : `Open the sign-in starts afk's browser at ${clickOp.platform}'s sign-in again, for you to sign in as ${clickOp.account}.`
-      : clickOp.terraform
-        ? "Try again plans afresh, with a new code to sign in."
-        : byCode
-          ? `Try again starts afk's run afresh, with a new ${shownWord(clickOp)}, and you sign in again.`
-          : "Try again opens afk's browser afresh, and you sign in again.";
   const presented = presses.length > 0;
   const listHeading = stoppedByYou ? `Done before ${stopperWords(run, youId)} stopped it` : refusedPress ? "Done before it stopped" : "Presses";
 
@@ -570,24 +558,41 @@ export default function ClickOpRunView({
         </section>
       )}
       {out && <p className="text-xs leading-normal text-muted-foreground">{out}</p>}
-      {ended && run.state !== "done" && steers && (
-        <div className="flex flex-col gap-2">
-          <div role="group" aria-label="What you can do with this click op" className="flex flex-wrap items-center gap-2">
-            {startable && (
-              <Button className="max-sm:min-h-11 max-sm:flex-1" disabled={pressing !== null} focusableWhenDisabled onClick={() => void pressStart()}>
-                {pressing === "start" ? "Starting…" : again}
-              </Button>
-            )}
-            <Button variant="outline" className="max-sm:min-h-11 max-sm:flex-1" onClick={onMyself}>
-              Do it myself
-            </Button>
-          </div>
-          {startable && <p className="text-xs leading-normal text-muted-foreground">{againNote}</p>}
-        </div>
-      )}
+      {ended && run.state !== "done" && steers && <EndedPresses run={run} clickOp={clickOp} startable={startable} starting={pressing === "start"} busy={pressing !== null} onStart={() => void pressStart()} onMyself={onMyself} />}
       <PressRefusal line={refused} />
     </div>
   );
+}
+
+/** What an ended run leaves the person (AFK-11330, AFK-12288): Try again, or Open the sign-in once nobody signed in, where a start can pass, and Do it myself. */
+function EndedPresses({ run, clickOp, startable, starting, busy, onStart, onMyself }: { run: ClickOpRun; clickOp: ClickOp; startable: boolean; starting: boolean; busy: boolean; onStart: () => void; onMyself: () => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div role="group" aria-label="What you can do with this click op" className="flex flex-wrap items-center gap-2">
+        {startable && (
+          <Button className="max-sm:min-h-11 max-sm:flex-1" disabled={busy} focusableWhenDisabled onClick={onStart}>
+            {starting ? "Starting…" : run.state === "away" ? "Open the sign-in" : "Try again"}
+          </Button>
+        )}
+        <Button variant="outline" className="max-sm:min-h-11 max-sm:flex-1" onClick={onMyself}>
+          Do it myself
+        </Button>
+      </div>
+      {startable && <p className="text-xs leading-normal text-muted-foreground">{againNote(run, clickOp)}</p>}
+    </div>
+  );
+}
+
+/** What a start under an ended run does: a new sign-in once nobody signed in, else a fresh plan, run or browser. */
+function againNote(run: ClickOpRun, clickOp: ClickOp): string {
+  const byCode = clickOp.signIn.kind === "device_code";
+  if (run.state === "away") {
+    return byCode
+      ? `Open the sign-in starts afk's run again, with a new ${shownWord(clickOp)} to sign in as ${clickOp.account}.`
+      : `Open the sign-in starts afk's browser at ${clickOp.platform}'s sign-in again, for you to sign in as ${clickOp.account}.`;
+  }
+  if (clickOp.terraform) return "Try again plans afresh, with a new code to sign in.";
+  return byCode ? `Try again starts afk's run afresh, with a new ${shownWord(clickOp)}, and you sign in again.` : "Try again opens afk's browser afresh, and you sign in again.";
 }
 
 /**

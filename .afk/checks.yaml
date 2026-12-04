@@ -638,6 +638,7 @@ checks:
       - src/lib/cells/kube.ts
       - src/lib/cells/openbao-jwt.ts
       - src/lib/cells/plain-tar.ts
+      - src/lib/cells/pod-checks.ts
       - src/lib/cells/release.ts
       - src/lib/cells/runner-in-cell.ts
       - src/lib/cells/tokens.ts

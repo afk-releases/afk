@@ -9,7 +9,7 @@ import { createProduct, listTodosOnActivity, setTodoOnActivity } from "@/lib/sto
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { signInPerson } from "@/lib/store/bound/people";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
-import { ACTIVITY_URL, UNSENT_ON_ACTIVITY, type ActivityBoard, type ActivityBoardOnWire } from "@/lib/domain/route-contracts";
+import { ACTIVITY_COLUMN_CAP, ACTIVITY_URL, activityUrl, UNSENT_ON_ACTIVITY, type ActivityBoard, type ActivityBoardOnWire } from "@/lib/domain/route-contracts";
 import { cardFromWire } from "@/lib/activity-wire";
 import { NO_NEEDS, NO_PLACING } from "@/lib/todo-reading";
 import { SIGHT_HEADER } from "@/lib/access";
@@ -194,5 +194,60 @@ describe("Activity's cards on the wire (AFK-8801)", () => {
       expect(sent.todo).toEqual(listed);
       expect(sent).toMatchObject({ session: null, verify: null, chain: null, queued: null, placing: NO_PLACING, needs: NO_NEEDS, classifying: false, retryComing: false });
     }
+  });
+});
+
+describe("Activity's capped columns (AFK-11914)", () => {
+  /** A product with `n` todos on Activity, all in the column a fresh todo sits in. */
+  async function many(n: number) {
+    const p = await createProduct(`Activity capped ${Math.random()}`);
+    for (let i = 0; i < n; i++) {
+      const t = await createTodo(p.id, `Work in flight ${i}`, BY_HUMAN);
+      await setTodoOnActivity(BY_PLATFORM, t.id, true);
+    }
+    return p;
+  }
+
+  /** The product's cards in the line's order, as a bare GET sends every card. */
+  async function every(productId: string, headers: Record<string, string> = {}) {
+    const board = (await look(headers, "/api/activity")).board as unknown as ActivityBoard;
+    return board.cards.filter((c) => c.product.id === productId);
+  }
+
+  it("sends a column the cap's cards of the scope's products, in the line's order, with the column's whole count", async () => {
+    const p = await many(ACTIVITY_COLUMN_CAP + 5);
+    const whole = await every(p.id);
+    const column = whole[0].column;
+    expect(whole.every((c) => c.column === column)).toBe(true);
+    const { board } = await look({}, activityUrl({ products: [p.id], limits: {}, todo: null }));
+    expect(board.cards.map((c) => c.todo.ref)).toEqual(whole.slice(0, ACTIVITY_COLUMN_CAP).map((c) => c.todo.ref));
+    expect(board.columns![column]).toEqual({ count: ACTIVITY_COLUMN_CAP + 5, queued: 0 });
+    // The filter's rows still count every card of every product on the board.
+    expect(board.products.find((x) => x.id === p.id)!.count).toBe(ACTIVITY_COLUMN_CAP + 5);
+  });
+
+  it("sends a column through the card ?todo= names past the cap, and a widened column to its limit", async () => {
+    const p = await many(ACTIVITY_COLUMN_CAP + 5);
+    const whole = await every(p.id);
+    const past = whole[ACTIVITY_COLUMN_CAP + 2].todo.ref;
+    const named = (await look({}, activityUrl({ products: [p.id], limits: {}, todo: past }))).board;
+    expect(named.cards.map((c) => c.todo.ref)).toEqual(whole.slice(0, ACTIVITY_COLUMN_CAP + 3).map((c) => c.todo.ref));
+    const widened = (await look({}, activityUrl({ products: [p.id], limits: { [whole[0].column]: 2 * ACTIVITY_COLUMN_CAP }, todo: null }))).board;
+    expect(widened.cards).toHaveLength(ACTIVITY_COLUMN_CAP + 5);
+  });
+
+  it("counts and cuts only the cards a person may see, whoever asked the same URL first", async () => {
+    const seen = await many(ACTIVITY_COLUMN_CAP + 1);
+    const unseen = await many(3);
+    const { adminAtAll, member } = await people(seen.id);
+    const url = activityUrl({ products: [seen.id, unseen.id], limits: {}, todo: null });
+    const column = (await every(seen.id))[0].column;
+    const admin = (await look(adminAtAll, url)).board;
+    expect(admin.columns![column].count).toBe(ACTIVITY_COLUMN_CAP + 4);
+    const theirs = (await look(member, url)).board;
+    expect(theirs.columns![column].count).toBe(ACTIVITY_COLUMN_CAP + 1);
+    expect(theirs.cards).toHaveLength(ACTIVITY_COLUMN_CAP);
+    expect(theirs.cards.every((c) => c.product.id === seen.id)).toBe(true);
+    expect(theirs.products.map((x) => x.id)).not.toContain(unseen.id);
   });
 });

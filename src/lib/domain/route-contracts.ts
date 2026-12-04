@@ -263,6 +263,19 @@ export interface ActivityBoard {
   products: { id: string; name: string; clientId: string; count: number }[];
   /** Up next (AFK-3593): the head of the order, Activity's first column. Absent from a server before it. */
   upNext?: UpNext;
+  /**
+   * Each column's whole count at the asked scope, and how many of them read
+   * `queued`, where the request asked for capped columns (AFK-11914): the
+   * cards then hold at most `ACTIVITY_COLUMN_CAP` a column, more where the
+   * page widened one or a `?todo=` card sits past it.
+   */
+  columns?: Record<ActivityColumn, ActivityColumnCount>;
+}
+
+/** A column's whole count, and how many of its cards read `queued` (AFK-4932), as its header says them. */
+export interface ActivityColumnCount {
+  count: number;
+  queued: number;
 }
 
 /**
@@ -281,7 +294,48 @@ export type ActivityTodo = Omit<ListedTodo, (typeof UNSENT_ON_ACTIVITY)[number]>
  * asks, answers every card whole, its todo with every list field.
  */
 export const ACTIVITY_LEAN_CARDS = "lean";
-export const ACTIVITY_URL = `/api/activity?cards=${ACTIVITY_LEAN_CARDS}`;
+
+/**
+ * The `columns=` value this release's Activity asks with (AFK-11914): each
+ * column sends at most `ACTIVITY_COLUMN_CAP` cards, with `columns` saying
+ * every column's whole count. A request without it, as a tab on the release
+ * before asks, answers every card.
+ */
+export const ACTIVITY_CAPPED_COLUMNS = "capped";
+
+/**
+ * The most cards a column sends until the page widens it (AFK-11914). It
+ * holds one look at Activity under 1 MiB whatever the board's size: a lean
+ * card weighed about 2,260 bytes on the real board at its peak (AFK-8801), so
+ * seven columns of 40 are about 633,000 bytes, leaving some 400,000 for Up
+ * next, the filter's products and the cards' growth, where seven of 66 would
+ * fill the MiB alone. The route budgets project the route at seven of it.
+ */
+export const ACTIVITY_COLUMN_CAP = 40;
+
+export const ACTIVITY_URL = `/api/activity?cards=${ACTIVITY_LEAN_CARDS}&columns=${ACTIVITY_CAPPED_COLUMNS}`;
+
+/**
+ * What a capped look asks beside `ACTIVITY_URL` (AFK-11914): the page's
+ * scope's products (null at All), each widened column's limit, and the card
+ * `?todo=` names, which is sent wherever it sits in its column.
+ */
+export interface ActivityAsk {
+  products: string[] | null;
+  limits: Partial<Record<ActivityColumn, number>>;
+  todo: string | null;
+}
+
+/** `ACTIVITY_URL` with what the page asks beside it, in one order, so one ask is always one URL. */
+export function activityUrl(ask: ActivityAsk): string {
+  const params = new URLSearchParams();
+  if (ask.products) params.set("products", [...ask.products].sort().join(","));
+  const limits = Object.entries(ask.limits).filter(([, n]) => n !== undefined && n > ACTIVITY_COLUMN_CAP);
+  if (limits.length) params.set("limits", limits.sort(([a], [b]) => a.localeCompare(b)).map(([c, n]) => `${c}:${n}`).join(","));
+  if (ask.todo) params.set("todo", ask.todo);
+  const rest = params.toString();
+  return rest ? `${ACTIVITY_URL}&${rest}` : ACTIVITY_URL;
+}
 
 /**
  * Activity as `/api/activity?cards=lean` sends it (AFK-8801), `cardOnWire` in

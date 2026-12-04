@@ -51,7 +51,8 @@ import { PERSONAL_CLIENT_ID } from "./store/clients";
 import { writeDeliverySecret } from "./delivery/secrets";
 import { bareRepoPath, prepareBare } from "./git-remote";
 import { REF_KINDS_MAX } from "./domain/journeys";
-import { ACTIVITY_URL, PRODUCT_DETAIL_LEAN } from "./domain/route-contracts";
+import { ACTIVITY_COLUMN_CAP, ACTIVITY_URL, PRODUCT_DETAIL_LEAN } from "./domain/route-contracts";
+import { ACTIVITY_COLUMNS } from "./activity-order";
 import { OPS_POLICY_TITLE, WORKING_AGREEMENT_TITLE } from "./domain/sessions";
 import { BY_HUMAN, BY_PLATFORM } from "./domain/todos";
 import { macToken } from "./mac-service/tokens";
@@ -850,6 +851,9 @@ const isExempt = (b: Budget): b is Exempt => "exempt" in b;
 /** The start the queued todo's journey gave at each size, read as its warm-up left it (AFK-1832). */
 const queuedStarts: (string | null)[] = [];
 
+/** The most cards one look at Activity sends (AFK-11914): each column's cap, seven times. */
+const ACTIVITY_PAGE = ACTIVITY_COLUMNS.length * ACTIVITY_COLUMN_CAP;
+
 const BUDGETS: Record<string, Budget> = {
   // Each lists every account, which the board gains two of a step (AFK-2126).
   "/api/accounts": { perUnit: { bytes: 300, of: "accounts", each: GROWN.accounts / ADDED } },
@@ -865,17 +869,18 @@ const BUDGETS: Record<string, Budget> = {
   // Each account with its provider and every client a pool or a share ties to it, and every client once (AFK-7488): 108 bytes a unit.
   "/api/accounts/shares": { perUnit: { bytes: 130, of: "accounts", each: GROWN.accounts / ADDED } },
   // 2,250 bytes a card (AFK-8801), which projected about 1,019,000 bytes at Q3's 450 cards, and about 1,667,000 at its 750
-  // since Q3 counts 300 sessions working in an hour (AFK-11826), over 1 MB until AFK-11914 lowers it. Here a card adds 1,099 since
+  // since Q3 counts 300 sessions working in an hour (AFK-11826). Since AFK-11914 a look sends at most ACTIVITY_COLUMN_CAP cards
+  // a column, so the projection stops at seven columns of it, wherever Q3's cards sit. Here a card adds 1,099 since
   // AFK-8801 (2,197 a unit of two, 29 Nov 2026). On the real board a card weighed 3,144 bytes a look before it: 697,915 bytes
   // at 222 cards at 23:00 UTC on 28 Nov (`route_readings`, and `todos.on_activity_at` read with `query_history` on 29 Nov),
   // at most 1,008,790 at about 300 at 22:00 on 26 Nov, 3,363 a card. Of that, the 222 todos' rows read 770 bytes a card of
   // null fields and 329 of the fields Activity no longer sends, so a card weighs about 2,050 there and 2,260 at that peak,
   // less its idle fields: `placing` alone, NO_PLACING on every started todo, is 96.
   // Measured as this release's page asks, with lean cards; a bare GET, a tab on the release before, answers them whole.
-  "/api/activity": { chain: 6, url: () => ACTIVITY_URL, perUnit: { bytes: 4500, of: "cards", each: 2, by: "AFK-11914" } },
+  "/api/activity": { chain: 6, url: () => ACTIVITY_URL, perUnit: { bytes: 4500, of: "cards", each: 2, page: ACTIVITY_PAGE } },
   // With cards due, one of them held by a need (AFK-3341): the branch where AFK-2869 found Activity's costly chain.
   "/api/activity#due": { chain: 8,
-    perUnit: { bytes: 4500, of: "cards", each: 2, by: "AFK-11914" },
+    perUnit: { bytes: 4500, of: "cards", each: 2, page: ACTIVITY_PAGE },
     url: () => ACTIVITY_URL,
     warm: async (b) => {
       await makeDue(b.due);

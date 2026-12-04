@@ -3,7 +3,7 @@
 import { memo } from "react";
 import Link from "next/link";
 import { ArrowUp, Inbox, RotateCcw } from "lucide-react";
-import { activityWord } from "@/lib/domain/activity";
+import { cardWordPick } from "@/lib/activity-columns";
 import { type ActivityTodoCard as Card } from "@/lib/domain/route-contracts";
 import { restReadFor } from "@/lib/domain/sessions";
 import { type ActivityCardState } from "@/lib/domain/todos";
@@ -23,8 +23,8 @@ import { cardNextTry } from "@/lib/start-failure";
 import { waitLine } from "@/lib/wait-kinds";
 import { heldCardLine, queuedCardLine, savedLeadLine } from "@/lib/answers-queued";
 import { prefetchTodo } from "@/lib/todo-pane-client";
-import { sentBackLine, verifyingLine, verifyRoundWord, verifyStartFailed } from "@/lib/verify-words";
-import { landingLine, landingWord } from "@/lib/landing-words";
+import { sentBackLine, verifyingLine, verifyStartFailed } from "@/lib/verify-words";
+import { landingLine } from "@/lib/landing-words";
 import { Badge } from "@/components/ui/badge";
 import { useMinuteTick } from "./windowed";
 
@@ -73,11 +73,6 @@ const GROUND: Record<ActivityCardState, string> = {
   done: "bg-secondary",
 };
 
-/** Whether a card's Do resumes by itself once a slot frees (AFK-4932): its wait over and nothing live, and no need holding it. */
-export function resumesBySlot(card: Card): boolean {
-  return card.queued !== null && !card.queued.heldBy;
-}
-
 /**
  * The one word at the band's end, shared with every surface that names where
  * a todo is (AFK-563): `resting`, `queued` and `compacting` are
@@ -85,16 +80,16 @@ export function resumesBySlot(card: Card): boolean {
  * (AFK-4932); otherwise a card in Verifying says its round (AFK-1747), in
  * the working colour while its Verify reads, muted while the round waits,
  * and a card whose Do sleeps on its landing says where that is (AFK-2291):
- * queued, muted; landing, in the working colour; landed, in Proving. The
- * column's header counts the cards whose word reads `queued`.
+ * queued, muted; landing, in the working colour; landed, in Proving. Which
+ * of them is `cardWordPick`'s, which the column's count of `queued` reads
+ * too (AFK-11914).
  */
 export function cardWord(card: Card, state: ActivityCardState = card.state): { text: string; className: string } | null {
-  const key = activityWord(state, card.column, card.session?.status ?? null, resumesBySlot(card));
-  if (key === "queued") return ACTIVITY_WORD.queued;
-  const round = card.column === "verifying" ? verifyRoundWord(card.todo, card.verify) : null;
-  if (round) return { text: round.text, className: round.live ? "text-primary" : "text-muted-foreground" };
-  const landed = card.landing ? landingWord(card.landing, card.column) : null;
-  return landed ?? (key && ACTIVITY_WORD[key]);
+  const pick = cardWordPick(card, state);
+  if (!pick) return null;
+  if (pick.kind === "word") return ACTIVITY_WORD[pick.key];
+  if (pick.kind === "round") return { text: pick.text, className: pick.live ? "text-primary" : "text-muted-foreground" };
+  return { text: pick.text, className: pick.className };
 }
 
 function ActivityCard({

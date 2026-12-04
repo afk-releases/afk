@@ -21,7 +21,7 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/client-data")>()),
   // Activity's board, and an Inbox with nothing in it for the provider it sits in.
   useDetail: (endpoint: string) => ({
-    data: endpoint === ACTIVITY_URL ? board : endpoint === "/api/inbox" ? { items: [] } : null,
+    data: endpoint.startsWith(ACTIVITY_URL) ? board : endpoint === "/api/inbox" ? { items: [] } : null,
     missing: false,
     refresh: () => {},
   }),

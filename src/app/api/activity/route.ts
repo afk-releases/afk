@@ -27,8 +27,10 @@ import type { Product } from "@/lib/domain/products";
 import { ACTIVITY_LEAN_CARDS, type ActivityBoard, type ActivityBoardOnWire, type ActivityTodoCard, type UpNext } from "@/lib/domain/route-contracts";
 import type { HarnessSession } from "@/lib/domain/sessions";
 import type { Todo, ListedTodo } from "@/lib/domain/todos";
-import { cardFromWire, cardOnWire } from "@/lib/activity-wire";
-import { readRoute } from "@/lib/read-memo";
+import { cardOnWire } from "@/lib/activity-wire";
+import { askOf, capColumns } from "@/lib/activity-columns";
+import { readRoute, remember } from "@/lib/read-memo";
+import { hasOwnSight, sightFrom } from "@/lib/sight-header";
 import { spawnsWithin } from "@/lib/spawn-holds";
 import { stallThresholdMs } from "@/lib/stall-log";
 import { inLineOrder } from "@/lib/activity-order";
@@ -65,7 +67,20 @@ export const dynamic = "force-dynamic";
 /** Whether the request asks for lean cards (`ACTIVITY_LEAN`), as this release's page does; a bare GET answers them whole. */
 const asksLean = (req: Request | undefined) => req !== undefined && new URL(req.url).searchParams.get("cards") === ACTIVITY_LEAN_CARDS;
 
-const memoised = readRoute(async (req?: Request) => {
+/**
+ * The whole board, every card in the line's order, worked out once under one
+ * key whatever a look asks beside it (AFK-11914): the scope, a widened column
+ * and a `?todo=` card are cut from it per look (`boardFor`), so no ask
+ * recomputes the cards, nor the departure rules' git reads behind them. Kept
+ * as JSON reads it back, as the memo kept the route's answer before.
+ */
+async function wholeBoard(): Promise<ActivityBoard> {
+  return await remember("activity board", async () => JSON.parse(JSON.stringify(await readBoard())) as ActivityBoard, {
+    sizeOf: (b) => b.cards.length,
+  });
+}
+
+async function readBoard(): Promise<ActivityBoard> {
   const now = Date.now();
   // Up next is the head of the kept schedule's orders (AFK-5094), started beside the cards' reads (AFK-3593).
   const upNext = (async (): Promise<UpNext> => {
@@ -90,20 +105,33 @@ const memoised = readRoute(async (req?: Request) => {
   products.catch(() => {});
   const productOf = async (id: string): Promise<Product | null> => (await products).get(id) ?? null;
   const cards = await todoCardsFor(onBoard, productOf, now);
-
-  const lean = asksLean(req);
-  const board: ActivityBoard | ActivityBoardOnWire = {
+  return {
     running: runningCount(
       cards,
       new Set(liveSessions.listLive().filter((s) => s.wokenByRoute).map((s) => s.id)),
     ),
-    cards: lean ? cards.sort(inLineOrder).map(cardOnWire) : cards.sort(inLineOrder),
+    cards: cards.sort(inLineOrder),
     products: await productsOn(cards, productOf),
     upNext: await upNext,
   };
+}
+
+/**
+ * One look's answer, cut from the whole board: to what its person may see
+ * (AFK-1039), then, where it asks for capped columns, to its scope and each
+ * column's limit (AFK-11914), so every figure counts only cards its person
+ * sees, and lean where it asks so (AFK-8801).
+ */
+const memoised = readRoute(async (req?: Request) => {
+  const whole = await wholeBoard();
+  const seen = req && hasOwnSight(req) ? await activityFor(whole, sightFrom(req)) : whole;
+  const ask = req ? askOf(new URL(req.url)) : null;
+  const board = ask ? capColumns(seen, ask) : seen;
+  const sent: ActivityBoard | ActivityBoardOnWire = asksLean(req) ? { ...board, cards: board.cards.map(cardOnWire) } : board;
   // Counted toward Q5 as a 5xx would be, so the failure stays seen (AFK-8807, as Metrics' AFK-8041).
-  return NextResponse.json(board, board.upNext?.unread ? { headers: { [FAILED_HEADER]: "unread" } } : undefined);
-}, { memo: true, sight: activityFor });
+  return NextResponse.json(sent, board.upNext?.unread ? { headers: { [FAILED_HEADER]: "unread" } } : undefined);
+  // Remembered per URL and, for a person whose sight is their own, per person, since the cut is theirs.
+}, { memo: true, perPerson: true });
 
 /** The kept schedule freshened outside the memo, so a memoised answer never holds the page behind a write (AFK-5094). */
 export async function GET(...args: Parameters<typeof memoised>): Promise<Response> {
@@ -112,9 +140,7 @@ export async function GET(...args: Parameters<typeof memoised>): Promise<Respons
 }
 
 /** Activity as one person may see it (AFK-1039): the cards of the products they read, and the count beside them. */
-async function activityFor(sent: ActivityBoard | ActivityBoardOnWire, sight: Sight, req: Request): Promise<ActivityBoard | ActivityBoardOnWire> {
-  const lean = asksLean(req);
-  const board = lean ? { ...sent, cards: (sent as ActivityBoardOnWire).cards.map(cardFromWire) } : (sent as ActivityBoard);
+async function activityFor(board: ActivityBoard, sight: Sight): Promise<ActivityBoard> {
   // And each card says nothing of another product's work it names, its wait included (AFK-1131).
   const seen = board.cards.filter((c) => seesProduct(sight, c.product.id));
   const cut = await todoRowsFor(seen, sight, readingFor);
@@ -126,7 +152,7 @@ async function activityFor(sent: ActivityBoard | ActivityBoardOnWire, sight: Sig
   });
   return {
     running: runningCount(cards, new Set(liveSessions.listLive().filter((s) => s.wokenByRoute).map((s) => s.id))),
-    cards: lean ? cards.map(cardOnWire) : cards,
+    cards,
     products: board.products.filter((p) => seesProduct(sight, p.id)),
     ...(board.upNext && {
       upNext: {

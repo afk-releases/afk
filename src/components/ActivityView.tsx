@@ -2,16 +2,19 @@
 
 import ScheduleAgeLine from "./ScheduleAgeLine";
 import { ChevronRight, CirclePause } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppStatus } from "@/lib/domain/chrome-status";
-import { ACTIVITY_URL, type ActivityBoard, type ActivityBoardOnWire, type ActivityCard as Card, type ActivityCardOnWire, type ScheduleAge, type UpNext, type UpNextCard as UpCard } from "@/lib/domain/route-contracts";
+import { ACTIVITY_COLUMN_CAP, activityUrl, type ActivityAsk, type ActivityBoard, type ActivityColumnCount, type ActivityBoardOnWire, type ActivityCard as Card, type ActivityCardOnWire, type ScheduleAge, type UpNext, type UpNextCard as UpCard } from "@/lib/domain/route-contracts";
 import type { ActivityColumn } from "@/lib/domain/todos";
 import { cardFromWire } from "@/lib/activity-wire";
 import { isCompactViewport, useCompactViewport, useDelayed, useDetail, useDropWhenGone, useUrlState } from "@/lib/client-data";
 import Loading, { ReadFailed } from "./Loading";
 import PageHeader from "./PageHeader";
 import { DrillInRow, useHrefWithout } from "./BackControl";
-import ActivityCard, { cardWord } from "./ActivityCard";
+import ActivityCard from "./ActivityCard";
+import { Button } from "@/components/ui/button";
+import { columnCounts } from "@/lib/activity-columns";
+import { ACTIVITY_COLUMNS } from "@/lib/activity-order";
 import { ACTIVITY_COLUMN_EMPTY, ACTIVITY_COLUMN_HINT, ACTIVITY_COLUMN_LABEL, UP_NEXT_HINT, UP_NEXT_LABEL, upNextEmpty, upNextUnread } from "./activity-words";
 import ReadingWords from "./ReadingWords";
 import UpNextCard, { heldWords, UpNextRegion } from "./UpNextCard";
@@ -149,12 +152,15 @@ export function boardFromWire(wire: ActivityBoardOnWire): ActivityBoard {
 }
 
 export default function ActivityView({ scope }: { scope: PageScope }) {
-  const { data, failure, refresh } = useDetail<ActivityBoardOnWire>(ACTIVITY_URL);
-  // The chrome's status poll carries the ready queue, account holds included.
-  const status = useAppStatus();
   // Which todo, in `?todo=` — the same key the product board names its
   // selection by, so a card and a row are the same kind of link.
   const [selectedRef, setSelectedRef] = useUrlState("todo", null);
+  // Each column a person widened past the cap (AFK-11914): asked on every poll after, with the scope and the
+  // selected card, so a refetch never shrinks a column back nor loses a card `?todo=` names past it.
+  const [limits, setLimits] = useState<ActivityAsk["limits"]>({});
+  const { data, failure, refresh } = useDetail<ActivityBoardOnWire>(activityUrl({ products: scope.productIds, limits, todo: selectedRef }));
+  // The chrome's status poll carries the ready queue, account holds included.
+  const status = useAppStatus();
   const [openSession, setOpenSession] = useSessionUrlState();
   const { size: detailHeight, panelRef, separator } = useSplitter(DETAIL_SPLITTER);
   const actions = useTodoActions(refresh, (ref) => setSelectedRef(ref));
@@ -167,6 +173,9 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
   const chosen = scope.productIds;
   const all = board?.cards ?? [];
   const cards = chosen === null ? all : all.filter((c) => chosen.includes(c.product.id));
+  // Each column's whole count and its queued at the scope, as the server counts them before the cap (AFK-11914).
+  const figures = useMemo(() => board?.columns ?? columnCounts(cards), [board, cards]);
+  const widen = useWiden(cards, figures, failure, limits, setLimits);
   const selected = cards.find((c) => c.todo.ref === selectedRef) ?? null;
   // Up next (AFK-3593): the head of the order at this scope, which a card on the board never is.
   const upNext = board?.upNext ? upNextAt(board.upNext, chosen) : [];
@@ -231,7 +240,7 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
             board ? (
               <Meta
                 board={board}
-                shown={cards.length}
+                shown={ACTIVITY_COLUMNS.reduce((n, column) => n + figures[column].count, 0)}
                 heldForAccount={heldHere}
                 statusRead={status !== null}
               />
@@ -260,7 +269,7 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
           >
             {!board ? (
               <Loading className="p-3" failure={failure} />
-            ) : all.length === 0 && upNext.length === 0 && !upPending ? (
+            ) : all.length === 0 && board.products.length === 0 && upNext.length === 0 && !upPending ? (
               <NothingOnTheLine />
             ) : cards.length === 0 && upNext.length === 0 && !upPending ? (
               <p className="p-3 text-sm text-muted-foreground">
@@ -273,6 +282,7 @@ export default function ActivityView({ scope }: { scope: PageScope }) {
             ) : (
               <Line
                 cards={cards}
+                columns={widen}
                 upNext={upNext}
                 upReading={upReading}
                 upRetryAt={upRetryAt}
@@ -490,6 +500,7 @@ function AccountHoldLine({ heldForAccount, statusRead }: { heldForAccount: strin
  */
 function Line({
   cards,
+  columns,
   upNext,
   upReading,
   upRetryAt,
@@ -500,7 +511,7 @@ function Line({
   onSelect,
 }: BoardProps) {
   const compact = useCompactViewport();
-  const props = { cards, upNext, upReading, upRetryAt, upAge, upHold, named, selectedId, onSelect };
+  const props = { cards, columns, upNext, upReading, upRetryAt, upAge, upHold, named, selectedId, onSelect };
   return compact ? <Stacked {...props} /> : <Columns {...props} />;
 }
 
@@ -509,19 +520,156 @@ function Line({
  * queued, how many — `8 · 35 queued`, the first figure counting the others.
  * Queued is every card whose word reads `queued`: a Do that resumes once a
  * slot frees, and in Landing a landing queued on the lander. With none
- * queued, the one figure.
+ * queued, the one figure. Both count the whole column at the scope, the
+ * cards past the cap included (AFK-11914).
  */
-function ColumnCount({ inColumn }: { inColumn: Card[] }) {
-  const queued = inColumn.filter((c) => cardWord(c)?.text === "queued").length;
+function ColumnCount({ figure }: { figure: ActivityColumnCount }) {
+  const { count, queued } = figure;
   return (
     <span className="text-2xs text-muted-foreground">
-      {queued > 0 ? `${inColumn.length - queued} · ${queued} queued` : inColumn.length}
+      {queued > 0 ? `${(count - queued).toLocaleString("en-GB")} · ${queued.toLocaleString("en-GB")} queued` : count.toLocaleString("en-GB")}
     </span>
+  );
+}
+
+/** What the columns know of the cap (AFK-11914): each column's whole figures, and its widening, as `useWiden` keeps them. */
+interface ColumnWidening {
+  figures: Record<ActivityColumn, ActivityColumnCount>;
+  /** The column whose next cards are being read. */
+  reading: ActivityColumn | null;
+  /** The column whose last widening couldn't be read, and why. */
+  failed: { column: ActivityColumn; failure: string } | null;
+  /** The card a widening drew first, which takes focus once drawn. */
+  focusAt: { column: ActivityColumn; index: number } | null;
+  focused: () => void;
+  widen: (column: ActivityColumn) => void;
+}
+
+/**
+ * A column past the cap, widened where a person asks (AFK-11914): a press
+ * asks for up to `ACTIVITY_COLUMN_CAP` more of the column, by its limit in
+ * the URL the page polls, while the board drawn stays as it was. Once the
+ * column holds more cards than before, focus goes to the first the press
+ * drew; where the read fails, the limit goes back and the column says why.
+ */
+function useWiden(
+  cards: Card[],
+  figures: Record<ActivityColumn, ActivityColumnCount>,
+  failure: string | null,
+  limits: ActivityAsk["limits"],
+  setLimits: (next: (was: ActivityAsk["limits"]) => ActivityAsk["limits"]) => void,
+): ColumnWidening {
+  const [reading, setReading] = useState<{ column: ActivityColumn; before: number; prior: number | undefined } | null>(null);
+  const [failed, setFailed] = useState<ColumnWidening["failed"]>(null);
+  const [focusAt, setFocusAt] = useState<ColumnWidening["focusAt"]>(null);
+  useEffect(() => {
+    if (!reading) return;
+    const { column, before, prior } = reading;
+    if (failure !== null) {
+      setFailed({ column, failure });
+      setLimits((was) => ({ ...was, [column]: prior }));
+      setReading(null);
+      return;
+    }
+    const sent = cards.filter((c) => c.column === column).length;
+    if (sent > before) setFocusAt({ column, index: before });
+    if (sent > before || sent >= figures[column].count) setReading(null);
+  }, [reading, failure, cards, figures, setLimits]);
+  const widen = (column: ActivityColumn) => {
+    if (reading) return;
+    const sent = cards.filter((c) => c.column === column).length;
+    setFailed(null);
+    setReading({ column, before: sent, prior: limits[column] });
+    setLimits((was) => ({ ...was, [column]: sent + ACTIVITY_COLUMN_CAP }));
+  };
+  return { figures, reading: reading?.column ?? null, failed, focusAt, focused: () => setFocusAt(null), widen };
+}
+
+/**
+ * Every *N more* on Activity (AFK-11914, the UX manager's terms on it): a
+ * column's foot past the cap, and Up next's on a phone. N is every card
+ * not yet drawn; its accessible name says which list it ends; while its
+ * read is out it says Loading… and keeps focus, and a failed read says so
+ * beside it. It never loads by itself as it scrolls into view.
+ */
+function MoreCards({ n, list, loading = false, failure = null, onMore }: { n: number; list: string; loading?: boolean; failure?: string | null; onMore: () => void }) {
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
+      <Button
+        variant="link"
+        size="xs"
+        className="px-0 text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        disabled={loading}
+        focusableWhenDisabled
+        onClick={onMore}
+      >
+        {loading ? (
+          "Loading…"
+        ) : (
+          <>
+            {`${n.toLocaleString("en-GB")} more `}
+            <span className="sr-only">in {list}</span>
+          </>
+        )}
+      </Button>
+      {failure !== null && !loading && <ReadFailed inline failure={failure} name={`The next cards in ${list}`} />}
+    </p>
+  );
+}
+
+/** Focus the card at `index` of the list `ref` holds, its link, once it is drawn (AFK-11914). */
+function useFocusCard(ref: React.RefObject<HTMLDivElement | null>, index: number | null, focused: () => void): void {
+  useEffect(() => {
+    if (index === null) return;
+    const link = ref.current?.children[index]?.querySelector<HTMLElement>(":scope > a");
+    if (!link) return;
+    link.focus();
+    focused();
+  }, [ref, index, focused]);
+}
+
+/** A column's cards, and its *N more* where the cap leaves any undrawn (AFK-11914). */
+function ColumnCards({
+  column,
+  inColumn,
+  widening,
+  selectedId,
+  onSelect,
+}: {
+  column: ActivityColumn;
+  inColumn: Card[];
+  widening: ColumnWidening;
+  selectedId: string | null;
+  onSelect: (card: Card | UpCard) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const focusAt = widening.focusAt?.column === column ? widening.focusAt.index : null;
+  useFocusCard(ref, focusAt, widening.focused);
+  const undrawn = widening.figures[column].count - inColumn.length;
+  return (
+    <>
+      <div ref={ref} className="flex flex-col gap-1">
+        {inColumn.map((card) => (
+          <ActivityCard key={card.todo.id} card={card} selected={card.todo.id === selectedId} onSelect={onSelect} />
+        ))}
+      </div>
+      {undrawn > 0 && (
+        <MoreCards
+          n={undrawn}
+          list={ACTIVITY_COLUMN_LABEL[column]}
+          loading={widening.reading === column}
+          failure={widening.failed?.column === column ? widening.failed.failure : null}
+          onMore={() => widening.widen(column)}
+        />
+      )}
+    </>
   );
 }
 
 interface BoardProps {
   cards: Card[];
+  /** Each column's whole figures and its widening past the cap (AFK-11914). */
+  columns: ColumnWidening;
   /** Up next at this scope (AFK-3593): never started, so in no column of `columnFor`'s. */
   upNext: UpCard[];
   /** Up next's schedule is still being worked out after a restart (AFK-5094). */
@@ -614,9 +762,13 @@ function UpNextHold({ hold }: { hold: string | null | undefined }) {
  * showed only the columns with work in them would change length as work moved
  * and lose the reading of the board altogether.
  */
-function Stacked({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, selectedId, onSelect }: BoardProps) {
+function Stacked({ cards, columns, upNext, upReading, upRetryAt, upAge, upHold, named, selectedId, onSelect }: BoardProps) {
   const [more, setMore] = useState(false);
   const shown = more ? upNext : upNext.slice(0, PHONE_UP_NEXT);
+  // Once pressed, focus goes to the first card the press drew, as a column's does (AFK-11914).
+  const upList = useRef<HTMLDivElement>(null);
+  const [upFocus, setUpFocus] = useState<number | null>(null);
+  useFocusCard(upList, upFocus, useCallback(() => setUpFocus(null), []));
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3 lg:hidden">
       {/* Up next leads (AFK-3593, as drawn): the head of the order, its hold said once at the top. */}
@@ -630,18 +782,19 @@ function Stacked({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, se
         {upNext.length === 0 ? (
           <UpNextEmpty upReading={upReading} upRetryAt={upRetryAt} />
         ) : (
-          <div className="flex flex-col gap-1">
+          <div ref={upList} className="flex flex-col gap-1">
             <UpNextCards upNext={shown} named={named} selectedId={selectedId} onSelect={onSelect} />
           </div>
         )}
         {upNext.length > shown.length && (
-          <button
-            type="button"
-            onClick={() => setMore(true)}
-            className="mt-1 min-h-11 text-left text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          >
-            {upNext.length - shown.length} more
-          </button>
+          <MoreCards
+            n={upNext.length - shown.length}
+            list={UP_NEXT_LABEL}
+            onMore={() => {
+              setMore(true);
+              setUpFocus(shown.length);
+            }}
+          />
         )}
       </section>
       {COLUMNS.map(({ column, hint }) => {
@@ -655,21 +808,12 @@ function Stacked({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, se
               <span className="text-2xs uppercase tracking-wide text-muted-foreground">
                 {ACTIVITY_COLUMN_LABEL[column]}
               </span>
-              <ColumnCount inColumn={inColumn} />
+              <ColumnCount figure={columns.figures[column]} />
             </div>
             {inColumn.length === 0 ? (
               <p className="text-2xs text-muted-foreground">{ACTIVITY_COLUMN_EMPTY[column]}</p>
             ) : (
-              <div className="flex flex-col gap-1">
-                {inColumn.map((card) => (
-                  <ActivityCard
-                    key={card.todo.id}
-                    card={card}
-                    selected={card.todo.id === selectedId}
-                    onSelect={onSelect}
-                  />
-                ))}
-              </div>
+              <ColumnCards column={column} inColumn={inColumn} widening={columns} selectedId={selectedId} onSelect={onSelect} />
             )}
           </section>
         );
@@ -691,7 +835,7 @@ function Stacked({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, se
  * It opens scrolled to the left, always: the board reads left to right, and
  * where you last were is not a fact about it.
  */
-function Columns({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, selectedId, onSelect }: BoardProps) {
+function Columns({ cards, columns, upNext, upReading, upRetryAt, upAge, upHold, named, selectedId, onSelect }: BoardProps) {
   return (
     <div className="hidden min-h-0 flex-1 overflow-x-auto lg:block">
       <div className={`flex h-full flex-col p-3 ${BOARD_MIN}`}>
@@ -711,7 +855,7 @@ function Columns({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, se
               <span className="text-2xs uppercase tracking-wide text-muted-foreground">
                 {ACTIVITY_COLUMN_LABEL[column]}
               </span>
-              <ColumnCount inColumn={cards.filter((c) => c.column === column)} />
+              <ColumnCount figure={columns.figures[column]} />
               {/* What makes the flow read as one board rather than
                   three lists. The holds and Done have none: nothing
                   follows Done, and a held card goes back where it was. */}
@@ -743,14 +887,7 @@ function Columns({ cards, upNext, upReading, upRetryAt, upAge, upHold, named, se
                   // fixed, and an empty column is a fact about it.
                   <p className="text-2xs text-muted-foreground">{ACTIVITY_COLUMN_EMPTY[column]}</p>
                 ) : (
-                  inColumn.map((card) => (
-                    <ActivityCard
-                      key={card.todo.id}
-                      card={card}
-                      selected={card.todo.id === selectedId}
-                      onSelect={onSelect}
-                    />
-                  ))
+                  <ColumnCards column={column} inColumn={inColumn} widening={columns} selectedId={selectedId} onSelect={onSelect} />
                 )}
               </div>
             );

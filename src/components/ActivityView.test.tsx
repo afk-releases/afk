@@ -20,6 +20,21 @@ import { RefPrefixProvider } from "./RefPrefixProvider";
 let board: ActivityBoard | null = null;
 let selected: string | null = null;
 let sessionParam: string | null = null;
+/** Each Activity URL the page asked for (AFK-11914), in order. */
+let asked: string[] = [];
+/** A test's own answer to an Activity URL, where it gives one; otherwise every URL answers `board`. */
+let answerFor: ((endpoint: string) => ActivityBoard | null) | null = null;
+/** A test's read failure for an Activity URL, where one fails. */
+let failFor: ((endpoint: string) => string | null) | null = null;
+
+function activityAnswer(endpoint: string): ActivityBoard | null {
+  return answerFor ? answerFor(endpoint) : board;
+}
+
+function activityFailure(endpoint: string): string | null {
+  return failFor?.(endpoint) ?? null;
+}
+
 /** Each write to the URL a test's page made: the key, its value, and replace or push. */
 let urlWrites: [string, string | null, string | undefined][] = [];
 let plan: PlanPayload | null = null;
@@ -38,14 +53,15 @@ vi.mock("@/lib/client-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/client-data")>()),
   useDetail: (endpoint: string) => ({
     data:
-      endpoint === ACTIVITY_URL
-        ? board
+      endpoint.startsWith(ACTIVITY_URL) && (asked.push(endpoint), true)
+        ? activityAnswer(endpoint)
         : endpoint === "/api/products/p1/plan?rows=folded&reading=say"
           ? (planWaiting ?? (plan && foldPlan(plan)))
           : endpoint.startsWith("/api/products/p1/plan/todos?row=")
             ? rowsRead && plan && { todos: rowTodos(plan, decodeURIComponent(endpoint.split("row=")[1])) }
             : null,
     missing: false,
+    failure: endpoint.startsWith(ACTIVITY_URL) ? activityFailure(endpoint) : null,
     refresh: () => {},
   }),
   useUrlState: (key: string, fallback: string | null) => {
@@ -121,6 +137,9 @@ afterEach(() => {
   status = ANSWERED;
   sessionParam = null;
   urlWrites = [];
+  asked = [];
+  answerFor = null;
+  failFor = null;
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -857,5 +876,77 @@ describe("a link to a card that isn't here (AFK-3103)", () => {
       expect(document.querySelector("[data-no-card]")).toBeNull();
       cleanup();
     }
+  });
+});
+
+/* AFK-11914. A column past the cap: its header counts the whole column, its
+   foot says how many more, and a press asks for the next of them. */
+describe("a column past the cap (AFK-11914)", () => {
+  const sent = [card(1, { column: "blocked" }), card(2, { column: "blocked" })];
+  const capped: ActivityBoard = {
+    running: 0,
+    cards: sent,
+    products: [{ id: "p1", name: "Fixture product", clientId: "c1", count: 1_205 }],
+    columns: { needs_you: { count: 0, queued: 0 }, blocked: { count: 1_205, queued: 0 }, building: { count: 0, queued: 0 }, verifying: { count: 0, queued: 0 }, landing: { count: 0, queued: 0 }, proving: { count: 0, queued: 0 }, done: { count: 0, queued: 0 } },
+  };
+  const wider: ActivityBoard = { ...capped, cards: [...sent, card(3, { column: "blocked" }), card(4, { column: "blocked" })] };
+  const widenedUrl = (u: string) => u.includes("limits=blocked%3A42");
+
+  beforeEach(() => {
+    board = capped;
+    selected = null;
+  });
+
+  it("counts the whole column in its header and says the rest at its foot, named for its column, at desk and phone size", () => {
+    for (const compact of [false, true]) {
+      compactView = compact;
+      render(<ActivityView scope={ALL_SCOPE} />);
+      expect(screen.getByText("1,205")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "1,203 more in Blocked" })).toBeTruthy();
+      cleanup();
+    }
+    compactView = false;
+  });
+
+  it("asks for the next cards of that column on every poll after, says Loading… until they come, then hands focus to the first of them", () => {
+    // Until the widened answer comes, the page draws the last answer, as `useDetail` does.
+    answerFor = () => capped;
+    const { rerender } = render(<ActivityView scope={ALL_SCOPE} />);
+    fireEvent.click(screen.getByRole("button", { name: "1,203 more in Blocked" }));
+    expect(asked.at(-1)).toContain("limits=blocked%3A42");
+    expect(screen.getByRole("button", { name: "Loading…" })).toBeTruthy();
+    answerFor = (u) => (widenedUrl(u) ? wider : capped);
+    rerender(<ActivityView scope={ALL_SCOPE} />);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("FIX-3 Fixture todo 3");
+    expect(screen.getByRole("button", { name: "1,201 more in Blocked" })).toBeTruthy();
+  });
+
+  it("says the next cards couldn't be read beside the control, and asks the column's old limit again", () => {
+    failFor = (u) => (widenedUrl(u) ? "afk couldn't be reached." : null);
+    render(<ActivityView scope={ALL_SCOPE} />);
+    fireEvent.click(screen.getByRole("button", { name: "1,203 more in Blocked" }));
+    expect(screen.getByText("The next cards in Blocked couldn't be read. afk couldn't be reached.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1,203 more in Blocked" })).toBeTruthy();
+    expect(widenedUrl(asked.at(-1)!)).toBe(false);
+  });
+
+  it("asks with the scope's products and the card ?todo= names", () => {
+    selected = "FIX-2";
+    render(<ActivityView scope={{ ...ALL_SCOPE, productIds: ["p2", "p1"] }} />);
+    expect(asked.at(-1)).toBe(`${ACTIVITY_URL}&products=p1%2Cp2&todo=FIX-2`);
+  });
+});
+
+describe("Up next's N more on a phone (AFK-11914)", () => {
+  it("is the shared control, named for Up next, and hands focus to the first card it drew", () => {
+    board = { running: 0, cards: [], products: [], upNext: UP_NEXT };
+    selected = null;
+    plan = null;
+    compactView = true;
+    render(<ActivityView scope={ALL_SCOPE} />);
+    const more = screen.getByRole("button", { name: /more in Up next$/ });
+    fireEvent.click(more);
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(/^FIX-\d+ /);
+    compactView = false;
   });
 });

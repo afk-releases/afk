@@ -5,7 +5,8 @@ import { Readable } from "node:stream";
 import { afterAll, describe, expect, it } from "vitest";
 import { bundleOf } from "../../../mac-agent/agent.mts";
 import type { MacJob } from "../mac-service/types";
-import { receiveComposed } from "./mac";
+import { createMacJob, getMacJob } from "../store/bound/macs";
+import { keepTiming, receiveComposed } from "./mac";
 
 /**
  * A journey's recording from its Mac (AFK-3651): the job composed it where
@@ -102,5 +103,33 @@ describe("the agent's bundle (AFK-3651)", () => {
       }),
     ).rejects.toThrow();
     await expect(bundled((d) => mkdirSync(path.join(d, "blob")))).rejects.toThrow("is not a plain file");
+  });
+});
+
+describe("a simulator recording's timing, kept on its job (AFK-12848)", () => {
+  const timing = { zero: 1_800_000_000_200, stopped: null, firstFrameAt: 1_800_000_000_200, anchor: "zero" as const, taps: [{ down: 1_800_000_001_600, changed: 1_800_000_001_640, gapMs: 40 }] };
+  const made = () => createMacJob({ kind: "test", sessionId: null, todoRef: null, label: "a recording", needs: {}, spec: { ref: "landing/record-0123456789ab" } });
+
+  it("merges the block into the ended job's result, keeping what the agent reported, so the store holds it", async () => {
+    const job = await made();
+    const ended = { ...job, result: { composed: true, exitCode: 0 } };
+    await keepTiming(ended, { recording: { kind: "recorded", durationMs: 4000, steps: [], taps: 1, timing } });
+    expect((await getMacJob(job.id))?.result).toEqual({ composed: true, exitCode: 0, timing });
+  });
+
+  it("writes nothing for a recording with no block, or one that didn't record", async () => {
+    const job = await made();
+    const ended = { ...job, result: { composed: true } };
+    await keepTiming(ended, { recording: { kind: "recorded", durationMs: 4000, steps: [] } });
+    await keepTiming(ended, { recording: { kind: "failed", failedStep: null, error: null, steps: [] } });
+    await keepTiming(ended, { error: "its recording couldn't be fetched from the Mac" });
+    await keepTiming(ended, null);
+    expect((await getMacJob(job.id))?.result).toEqual(job.result);
+  });
+
+  it("lets a write that fails go, so it never decides the check", async () => {
+    await expect(keepTiming({ id: "job-gone", result: null }, { recording: { kind: "recorded", durationMs: 1, steps: [], timing } }, async () => {
+      throw new Error("the store is away");
+    })).resolves.toBeUndefined();
   });
 });

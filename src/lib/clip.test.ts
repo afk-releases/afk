@@ -19,7 +19,7 @@ const { createDeck, addSlide, getSlide, holdCurrentDeck, recordSlideClip } = awa
 const { createProduct } = await import("./store/bound/products");
 const { sweepClips } = await import("./clip-retention-sweep");
 const { planCuts, remap, spans, composeClip, fitLabel, stretches, cutFilter, markerSpans, markerFilters } = await import("./clip-compose");
-const { fitLabel: fitLabelWith, firstFrameAt } = await import("./clip-core");
+const { fitLabel: fitLabelWith, firstFrameAt, placeFirstFrame, tapTimings } = await import("./clip-core");
 const { parseRange } = await import("./http-range");
 const { clipFileName, clipPath, CLIPS_ROOT, deckClipsDir } = await import("./repo-path");
 
@@ -448,9 +448,24 @@ describe("composeClip, with the machine's ffmpeg", () => {
       const stopped = zero + 15_000;
       expect(await firstFrameAt({ path: sim, zero, stopped })).toBeCloseTo(stopped - duration * 1000 + start * 1000, 0);
       expect(await firstFrameAt({ path: sim, zero: zero - 60_000, stopped })).toBeCloseTo(zero - 60_000 + start * 1000, 0);
+      // Which anchor placed it (AFK-12848).
+      expect((await placeFirstFrame({ path: sim, zero })).anchor).toBe("zero");
+      expect((await placeFirstFrame({ path: sim, zero, stopped })).anchor).toBe("stopped");
+      expect((await placeFirstFrame({ path: sim, zero: zero - 60_000, stopped })).anchor).toBe("zero");
     },
     60_000,
   );
+
+  it("reads each tap's gap to the first change after it, null where it comes at the next tap's press or never (AFK-12848)", () => {
+    const tap = (at: number) => ({ at, x: 1, y: 1 });
+    expect(tapTimings([tap(1000.4), tap(1100), tap(2000), tap(3000)], [2080, 1300, 1990, 2010.6])).toEqual([
+      { down: 1000, changed: null, gapMs: null },
+      { down: 1100, changed: 1300, gapMs: 200 },
+      { down: 2000, changed: 2011, gapMs: 11 },
+      { down: 3000, changed: null, gapMs: null },
+    ]);
+    expect(tapTimings([], [1000])).toEqual([]);
+  });
 
   it("says ffprobe isn't on PATH where it can't be started, rather than an empty reason (AFK-5273)", async () => {
     const was = process.env.PATH;

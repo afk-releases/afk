@@ -156,6 +156,8 @@ export interface ComposeResult {
   /** The seconds cut, as `[start, end]` into the uncut window. */
   cuts: [number, number][];
   size: [number, number];
+  /** The simulator source's timing (AFK-12848): the one source given `taps`, where there is one. */
+  timing?: SurfaceTiming;
 }
 
 /**
@@ -344,14 +346,91 @@ const ANCHOR_SLACK_MS = 30_000;
  * file (AFK-3885).
  */
 export async function firstFrameAt(v: Pick<ClipVideoSource, "path" | "zero" | "stopped">): Promise<number> {
-  if (v.stopped === undefined) return v.zero;
+  return (await placeFirstFrame(v)).at;
+}
+
+/**
+ * Which anchor placed a source's first frame (AFK-12848): `stopped`, its
+ * file's own duration back from when it was stopped, or `zero`, the start
+ * line simctl's "Recording started" gave, where it says no stop or its end
+ * is far from that line.
+ */
+export type FrameAnchor = "stopped" | "zero";
+
+/** {@link firstFrameAt}, with the anchor that placed it. */
+export async function placeFirstFrame(v: Pick<ClipVideoSource, "path" | "zero" | "stopped">): Promise<{ at: number; anchor: FrameAnchor }> {
+  if (v.stopped === undefined) return { at: v.zero, anchor: "zero" };
   const [start, duration] = (await probe(v.path, "-select_streams v:0 -show_entries stream=start_time:format=duration", "default=nw=1:nk=1"))
     .split("\n")
     .map(Number);
   const first = Number.isFinite(start) && start > 0 ? start * 1000 : 0;
-  if (!(duration > 0)) return v.zero + first;
+  if (!(duration > 0)) return { at: v.zero + first, anchor: "zero" };
   const origin = v.stopped - duration * 1000;
-  return (Math.abs(origin - v.zero) <= ANCHOR_SLACK_MS ? origin : v.zero) + first;
+  return Math.abs(origin - v.zero) <= ANCHOR_SLACK_MS ? { at: origin + first, anchor: "stopped" } : { at: v.zero + first, anchor: "zero" };
+}
+
+/** A tap as the timing block reads it: its DOWN, the first frame after it that changed, and the gap between, in whole epoch ms and ms. */
+export interface TapTiming {
+  down: number;
+  /** Null where no frame changed before the next tap or the file's end. */
+  changed: number | null;
+  gapMs: number | null;
+}
+
+/**
+ * How a simulator's recording was placed on the wall clock, and how far
+ * each tap's first visible effect came after it (AFK-12848): read where the
+ * recording was composed, since its files go with the place that made it.
+ */
+export interface SurfaceTiming {
+  zero: number;
+  stopped: number | null;
+  firstFrameAt: number;
+  anchor: FrameAnchor;
+  taps: TapTiming[];
+}
+
+/**
+ * Each tap's gap to the first frame that changed after it: `changes` the
+ * epoch ms of each frame that differs from the one before it, the file's
+ * first frame left out. A tap whose change comes at or after the next
+ * tap's DOWN, or never, reads null rather than borrowing its neighbour's.
+ */
+export function tapTimings(taps: ClipTap[], changes: number[]): TapTiming[] {
+  const downs = taps.map((t) => t.at).sort((a, b) => a - b);
+  const sorted = [...changes].sort((a, b) => a - b);
+  return downs.map((down, i) => {
+    const next = downs[i + 1] ?? Infinity;
+    const changed = sorted.find((c) => c > down && c < next) ?? null;
+    return { down: Math.round(down), changed: changed === null ? null : Math.round(changed), gapMs: changed === null ? null : Math.round(changed - down) };
+  });
+}
+
+/**
+ * The seconds into a file, from its first frame, of each frame that
+ * differs from the last one kept: ffmpeg's `mpdecimate` at its own
+ * thresholds drops a frame too like the one before it, so an encoder's
+ * refinement of a still picture is no change. The first frame is left out.
+ */
+async function frameChanges(file: string): Promise<number[]> {
+  const log = await ffmpeg(["-hide_banner", "-v", "info", "-i", file, "-an", "-vf", "mpdecimate,showinfo", "-f", "null", "-"]);
+  const out: number[] = [];
+  for (const m of log.matchAll(/\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:(-?[\d.]+)/g)) if (m[1] !== "0") out.push(Number(m[2]));
+  return out;
+}
+
+/** The timing of the one source given taps, a simulator's, as a compose result spreads it: a browser's clip runs no pass of this (AFK-12848). */
+async function simulatorTiming(video: ClipVideoSource[]): Promise<{ timing?: SurfaceTiming }> {
+  const simulator = video.find((v) => v.taps !== undefined);
+  return simulator ? { timing: await surfaceTiming(simulator) } : {};
+}
+
+/** A simulator source's timing block (AFK-12848): its anchors as read and placed, and each tap's gap. */
+export async function surfaceTiming(v: Pick<ClipVideoSource, "path" | "zero" | "stopped" | "taps">): Promise<SurfaceTiming> {
+  const placed = await placeFirstFrame(v);
+  const taps = v.taps ?? [];
+  const changes = taps.length > 0 ? (await frameChanges(v.path)).map((s) => placed.at + s * 1000) : [];
+  return { zero: v.zero, stopped: v.stopped ?? null, firstFrameAt: placed.at, anchor: placed.anchor, taps: tapTimings(taps, changes) };
 }
 
 async function probe(file: string, entries: string, of = "csv=p=0"): Promise<string> {
@@ -663,6 +742,7 @@ export async function composeClip(input: ComposeInput, labels: ClipLabels): Prom
       marks: marks.map((m, i) => ({ step: m.step, offsetMs: Math.round(remap(offsets[i], cuts) * 1000) })),
       cuts,
       size: [FRAME_W, FRAME_H],
+      ...(await simulatorTiming(input.video)),
     };
   } finally {
     await removeTree(work);

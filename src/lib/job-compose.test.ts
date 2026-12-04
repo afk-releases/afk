@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { ComposeInput } from "./clip-core";
-import { recordingResultOf } from "./journey-blob";
+import { recordingResultOf, RESULT_MAX_BYTES, STEPS_MAX, TAPS_MAX } from "./journey-blob";
 import { composeInJob, jobComposeEnvOf, type JobComposeEnv } from "./job-compose";
 import { COMPOSE_FILES, composeSource } from "./journey-kit";
 
@@ -36,8 +36,8 @@ function events(status: string, steps: { title: string; at: number; error?: stri
   return out;
 }
 
-/** What a run on a Mac left: the blob report, a page the kit recorded, and the simulator's video, start and taps, unless `sim` is false. */
-function ran(status: string, opts: { sim?: boolean; page?: boolean; videos?: { page: string; sim: string } } = {}): { record: string; composed: string } {
+/** What a run on a Mac left: the blob report, a page the kit recorded, and the simulator's video, start and taps, unless `sim` is false; `stopped` and `downs` stand in for sim.json's stop and the taps' presses. */
+function ran(status: string, opts: { sim?: boolean; page?: boolean; videos?: { page: string; sim: string }; stopped?: number; downs?: number[] } = {}): { record: string; composed: string } {
   const dir = mkdtempSync(path.join(root, "run-"));
   const record = path.join(dir, "record");
   mkdirSync(path.join(record, "blob"), { recursive: true });
@@ -51,8 +51,9 @@ function ran(status: string, opts: { sim?: boolean; page?: boolean; videos?: { p
   if (opts.sim !== false) {
     if (opts.videos) copyFileSync(opts.videos.sim, path.join(record, "sim.mp4"));
     else writeFileSync(path.join(record, "sim.mp4"), "video");
-    writeFileSync(path.join(record, "sim.json"), JSON.stringify({ zero: zero + 200, scale: 2 }));
-    writeFileSync(path.join(record, "taps.jsonl"), [{ at: zero + 1600, kind: "down", x: 100, y: 200 }, { at: zero + 1700, kind: "up", x: 100, y: 200 }].map((t) => JSON.stringify(t)).join("\n") + "\n");
+    writeFileSync(path.join(record, "sim.json"), JSON.stringify({ zero: zero + 200, scale: 2, ...(opts.stopped ? { stopped: opts.stopped } : {}) }));
+    const downs = opts.downs ?? [zero + 1600];
+    writeFileSync(path.join(record, "taps.jsonl"), downs.flatMap((at) => [{ at, kind: "down", x: 100, y: 200 }, { at: at + 100, kind: "up", x: 100, y: 200 }]).map((t) => JSON.stringify(t)).join("\n") + "\n");
   }
   return { record, composed: path.join(dir, "composed") };
 }
@@ -78,6 +79,15 @@ describe("a recording composed in its Mac job (AFK-3651)", () => {
     expect(got).toEqual(want);
     expect(readdirSync(r.composed).sort()).toEqual(["clip.mp4", "result.json"]);
     expect(recordingResultOf(JSON.parse(readFileSync(path.join(r.composed, "result.json"), "utf8")))).toEqual(want);
+  });
+
+  it("carries the simulator's timing block as composing measured it, and none for a journey with no simulator (AFK-12848)", async () => {
+    const timing = { zero: zero + 200, stopped: null, firstFrameAt: zero + 200, anchor: "zero", taps: [{ down: zero + 1600, changed: zero + 1640, gapMs: 40 }] };
+    const got = await composeInJob(envOf(ran("passed")), async () => ({ durationMs: 4000, marks: [], timing }) as never);
+    expect(got).toMatchObject({ kind: "recorded", timing });
+    const browser = ran("passed", { sim: false });
+    const alone = await composeInJob({ ...envOf(browser), labels: { browser: "Back office", simulator: null } }, async () => ({ durationMs: 4000, marks: [], timing }) as never);
+    expect(alone).not.toHaveProperty("timing");
   });
 
   it("composes a simulator-only journey with no page", async () => {
@@ -192,4 +202,98 @@ describe("the kit's compose files, run flat on node (AFK-3651)", () => {
     },
     120_000,
   );
+
+  it.skipIf(!ffmpeg)(
+    "measures each tap's gap to the first frame it changed, from a file that starts late and was placed by its stop, and says null where nothing changed in time (AFK-12848)",
+    () => {
+      const src = mkdtempSync(path.join(root, "videos-"));
+      const page = path.join(src, "page.webm");
+      execFileSync(ffmpeg!, ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=3", page]);
+      // Blue, red, then green, a second each, its first frame 0.5 s into its own timeline as simctl's are.
+      const sim = path.join(src, "sim.mp4");
+      execFileSync(ffmpeg!, ["-v", "error", ...["blue", "red", "green"].flatMap((c) => ["-f", "lavfi", "-i", `color=c=${c}:s=200x400:r=25:d=1`]),
+        "-filter_complex", "[0][1][2]concat=n=3:v=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-output_ts_offset", "0.5", sim]);
+      const probe = (args: string[]) => Number(execFileSync(path.join(path.dirname(ffmpeg!), "ffprobe"), ["-v", "error", ...args, "-of", "csv=p=0", sim]));
+      const start = probe(["-select_streams", "v:0", "-show_entries", "stream=start_time"]);
+      const duration = probe(["-show_entries", "format=duration"]);
+      expect(start).toBeGreaterThan(0.4);
+      // Stopped where its first frame lands 100 ms after sim.json's zero, so a placement by zero would read 100 ms off.
+      const first = zero + 300;
+      const stopped = first - start * 1000 + duration * 1000;
+      // Red shows from first + 1000, green from first + 2000.
+      const downs = [first + 700, first + 800, first + 1950, first + 2300];
+      const r = ran("passed", { videos: { page, sim }, stopped, downs });
+      runInKit(kitDir(), {
+        AFK_COMPOSE_RECORD: r.record,
+        AFK_COMPOSE_OUT: r.composed,
+        AFK_COMPOSE_TEST: JSON.stringify(test),
+        AFK_COMPOSE_LABELS: JSON.stringify(labels),
+        AFK_COMPOSE_PASSED: "1",
+        AFK_COMPOSE_FFMPEG: path.dirname(ffmpeg!),
+        AFK_COMPOSE_SHARP: process.cwd(),
+        PATH: "/usr/bin:/bin",
+      });
+      const result = recordingResultOf(JSON.parse(readFileSync(path.join(r.composed, "result.json"), "utf8")));
+      const timing = (result as { timing?: { zero: number; stopped: number; firstFrameAt: number; anchor: string; taps: { down: number; changed: number | null; gapMs: number | null }[] } }).timing!;
+      expect(timing).toMatchObject({ zero: zero + 200, stopped: Math.round(stopped), anchor: "stopped" });
+      expect(Math.abs(timing.firstFrameAt - first)).toBeLessThanOrEqual(1);
+      expect(timing.taps.map((t) => t.down)).toEqual(downs.map(Math.round));
+      // The first tap's change comes after the second's press, and the last's never comes: both null.
+      expect(timing.taps.map((t) => t.changed === null)).toEqual([true, false, false, true]);
+      const frame = 40;
+      expect(Math.abs(timing.taps[1].gapMs! - 200)).toBeLessThanOrEqual(frame);
+      expect(Math.abs(timing.taps[2].gapMs! - 50)).toBeLessThanOrEqual(frame);
+      expect(timing.taps[1].changed! - timing.taps[1].down).toBe(timing.taps[1].gapMs);
+      expect(timing.taps[3]).toEqual({ down: Math.round(downs[3]), changed: null, gapMs: null });
+    },
+    120_000,
+  );
+});
+
+describe("a simulator's timing block, read back as untrusted (AFK-12848)", () => {
+  const recorded = { kind: "recorded", durationMs: 4000, steps: [{ title: "Open the till", offsetMs: 400 }], taps: 1 };
+  const timing = { zero: zero + 200, stopped: zero + 9000, firstFrameAt: zero + 250, anchor: "stopped", taps: [{ down: zero + 1600, changed: zero + 1640, gapMs: 40 }, { down: zero + 2600, changed: null, gapMs: null }] };
+
+  it("returns the block as written, and reads a result with none as it always did", () => {
+    expect(recordingResultOf({ ...recorded, timing })).toEqual({ ...recorded, timing });
+    expect(recordingResultOf(recorded)).toEqual(recorded);
+    expect(recordingResultOf({ ...recorded, timing: { ...timing, stopped: null, anchor: "zero" } })).toEqual({ ...recorded, timing: { ...timing, stopped: null, anchor: "zero" } });
+  });
+
+  it("drops a bad block and keeps the rest of the recording", () => {
+    for (const bad of [
+      "fast",
+      { ...timing, anchor: "guessed" },
+      { ...timing, zero: "soon" },
+      { ...timing, firstFrameAt: Infinity },
+      { ...timing, stopped: undefined },
+      { ...timing, taps: "many" },
+      { ...timing, taps: [{ down: zero, changed: zero + 1, gapMs: "1" }] },
+      { ...timing, taps: [{ down: zero, gapMs: null }] },
+    ]) {
+      expect(recordingResultOf({ ...recorded, timing: bad })).toEqual(recorded);
+    }
+  });
+
+  it("rounds to whole ms and cuts its taps at TAPS_MAX, as many as the job reads", () => {
+    const many = Array.from({ length: TAPS_MAX + 3 }, (_, i) => ({ down: zero + i + 0.4, changed: zero + i + 20.6, gapMs: 20.2 }));
+    const read = recordingResultOf({ ...recorded, timing: { ...timing, taps: many } }) as { timing: typeof timing };
+    expect(read.timing.taps).toHaveLength(TAPS_MAX);
+    expect(read.timing.taps[1]).toEqual({ down: zero + 1, changed: zero + 22, gapMs: 20 });
+  });
+
+  it("keeps the longest result afk writes, three-byte titles and a full block, within what the hub reads back", () => {
+    const title = "價".repeat(300);
+    const worst = {
+      kind: "recorded",
+      durationMs: 3_600_000,
+      steps: Array.from({ length: STEPS_MAX + 2 }, () => ({ title, offsetMs: 3_600_000 })),
+      taps: TAPS_MAX,
+      timed: Array.from({ length: STEPS_MAX }, () => ({ title, ms: 3_600_000 })),
+      timing: { ...timing, taps: Array.from({ length: TAPS_MAX }, () => ({ down: zero + 3_600_000, changed: zero + 3_600_000, gapMs: 3_600_000 })) },
+    };
+    const bytes = Buffer.byteLength(JSON.stringify(recordingResultOf(worst)));
+    expect(bytes).toBeLessThan(RESULT_MAX_BYTES);
+    expect(Buffer.byteLength(JSON.stringify(worst.timing))).toBeLessThan(400 * 1024);
+  });
 });

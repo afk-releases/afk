@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
-import type { ClipAudioSource, ClipHold, ClipTap, ClipVideoSource, ComposeInput, ComposeResult } from "./clip-core.ts";
+import type { ClipAudioSource, ClipHold, ClipTap, ClipVideoSource, ComposeInput, ComposeResult, SurfaceTiming, TapTiming } from "./clip-core.ts";
 import { declaredTestIds, type BlobEntry } from "./journey-test.ts";
 import { imageKind, isStillResource, readStillRun, STILL_MAX } from "./still-blob.ts";
 
@@ -395,7 +395,9 @@ export interface RecordedStep {
  * - `recorded`: the clip composed at the path asked for, with its length,
  *   each step's chapter, the simulator taps marked on it where it has one,
  *   and each step's time as the run took it, which a simulator journey's
- *   replay judges (AFK-4638);
+ *   replay judges (AFK-4638), and the simulator's timing where it has one:
+ *   how its first frame was placed and each tap's gap to the first frame it
+ *   changed (AFK-12848);
  * - `read`: a terminal or http run, read where it ran and not composed, so
  *   what it came to is in run.json beside it (`record-read.ts`, AFK-3699).
  */
@@ -405,7 +407,7 @@ export type RecordingResult =
   | { kind: "failed"; failedStep: string | null; error: string | null; steps: RecordedStep[] }
   | { kind: "no-pages"; timed?: TimedStep[] }
   | { kind: "no-simulator" }
-  | { kind: "recorded"; durationMs: number; steps: RecordedStep[]; taps?: number; timed?: TimedStep[] };
+  | { kind: "recorded"; durationMs: number; steps: RecordedStep[]; taps?: number; timed?: TimedStep[]; timing?: SurfaceTiming };
 
 /**
  * A journey's surfaces as its clip labels them (AFK-1864): its browser's
@@ -457,8 +459,11 @@ export async function composeRecording(
   });
   const offsets = run.steps.map((_, i) => composed.marks.find((m) => m.step === i + 1)?.offsetMs ?? 0);
   const tapsCut = sim?.tapsCut ? [{ title: tapsCutWords(sim.tapsCut), offsetMs: composed.durationMs }] : [];
-  return { kind: "recorded", durationMs: composed.durationMs, steps: [...steps(offsets, composed.durationMs), ...tapsCut], ...(sim ? { taps: sim.taps } : {}), timed: stepTimes(run) };
+  return { kind: "recorded", durationMs: composed.durationMs, steps: [...steps(offsets, composed.durationMs), ...tapsCut], ...(sim ? { taps: sim.taps, ...simTiming(composed) } : {}), timed: stepTimes(run) };
 }
+
+/** The simulator's timing as composing measured it (AFK-12848), to spread into a recording that has a simulator. */
+const simTiming = (composed: ComposeResult): { timing?: SurfaceTiming } => (composed.timing ? { timing: composed.timing } : {});
 
 /** The clip, and what the run came to, as a cell's `compose` writes them and they come back (AFK-3519). */
 export const COMPOSED_CLIP = "clip.mp4";
@@ -468,7 +473,10 @@ export const COMPOSED_RESULT = "result.json";
  * The most a recording's result may be, as the hub reads it back from a
  * cell, which guards the hub's heap: afk's own result holds at most
  * `STEPS_MAX` and two chapters and as many timed steps, each title cut to 300
- * characters, about 130 KB, so a result past it isn't afk's (AFK-8998).
+ * characters, about 130 KB (370 KB where every title is three-byte
+ * characters), and a simulator's timing block of at most `TAPS_MAX` taps,
+ * each three whole numbers of ms, about 310 KB (AFK-12848): about 690 KB at
+ * most, so a result past it isn't afk's (AFK-8998).
  */
 export const RESULT_MAX_BYTES = 1024 ** 2;
 
@@ -509,9 +517,51 @@ export function recordingResultOf(v: unknown): RecordingResult | null {
     if (!steps || typeof o.durationMs !== "number" || !Number.isFinite(o.durationMs) || o.durationMs < 0) return null;
     const taps = typeof o.taps === "number" && Number.isSafeInteger(o.taps) && o.taps >= 0 ? { taps: o.taps } : {};
     const timed = timedOf(o.timed);
-    return { kind: "recorded", durationMs: Math.round(o.durationMs), steps, ...taps, ...(timed ? { timed } : {}) };
+    return { kind: "recorded", durationMs: Math.round(o.durationMs), steps, ...taps, ...(timed ? { timed } : {}), ...timingPart(o.timing) };
   }
   return null;
+}
+
+/** A number as whole ms, or null where it isn't a finite number. */
+const wholeMs = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
+
+/** Whole ms, or null as written: undefined where it is neither. */
+const msOrNull = (v: unknown): number | null | undefined => (v === null ? null : (wholeMs(v) ?? undefined));
+
+const ANCHORS = new Set<unknown>(["stopped", "zero"]);
+
+/** One tap of a timing block, or null where it isn't one. */
+function tapTimingOf(t: unknown): TapTiming | null {
+  const r = (t ?? {}) as Record<string, unknown>;
+  const down = wholeMs(r.down);
+  const changed = msOrNull(r.changed);
+  const gapMs = msOrNull(r.gapMs);
+  if (down === null) return null;
+  if ([changed, gapMs].includes(undefined)) return null;
+  return { down, changed: changed!, gapMs: gapMs! };
+}
+
+/**
+ * A simulator's timing block as a Mac job hands it back (AFK-12848), or
+ * null where it isn't one, so a bad block loses only itself: whole epoch ms
+ * and ms, the anchor from its two, and at most `TAPS_MAX` taps, as many as
+ * the job reads.
+ */
+export function timingOf(x: unknown): SurfaceTiming | null {
+  const o = (x ?? {}) as Record<string, unknown>;
+  const zero = wholeMs(o.zero);
+  const firstFrameAt = wholeMs(o.firstFrameAt);
+  const stopped = msOrNull(o.stopped);
+  const taps = Array.isArray(o.taps) ? o.taps.slice(0, TAPS_MAX).map(tapTimingOf) : [null];
+  const bad = [zero === null, firstFrameAt === null, stopped === undefined, !ANCHORS.has(o.anchor), taps.includes(null)];
+  if (bad.some(Boolean)) return null;
+  return { zero: zero!, stopped: stopped!, firstFrameAt: firstFrameAt!, anchor: o.anchor as SurfaceTiming["anchor"], taps: taps as TapTiming[] };
+}
+
+/** The block as a result spreads it: `{ timing }`, or nothing where it isn't one. */
+function timingPart(x: unknown): { timing?: SurfaceTiming } {
+  const timing = timingOf(x);
+  return timing ? { timing } : {};
 }
 
 /** Step times as a cell hands them back (AFK-4637), or null where they aren't a list of them. */

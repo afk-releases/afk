@@ -5,7 +5,8 @@ import type { Check } from "../checks";
 import { bindForward, closeForward, forwardSpec, openForward, type ForwardTarget } from "../mac-service/forwards";
 import { fetchJobFile } from "../mac-service/files";
 import { holdJob, holdJobTaken, stopJob, submitBuild } from "../mac-service/session-jobs";
-import { getMacJob } from "../store/bound/macs";
+import { getMacJob, updateMacJob } from "../store/bound/macs";
+import { log } from "../log";
 import { JOB_ENDED, MAC_LOST, type MacJob, type MacRecordSpec } from "../mac-service/types";
 import type { RecordingResult } from "../journey-blob";
 import { keepBundle, RECORDING_MAX_BYTES, unpack } from "../recording-bundle";
@@ -77,6 +78,20 @@ function notComposed(job: MacJob): string {
   if (job.result?.record === true) return "its Mac's agent is older than the one that composes a recording in its job (AFK-3651)";
   const why = job.error?.replace(/\s+/g, " ").trim();
   return `the Mac kept no composed recording of the run${why ? `, as its job ended: ${why}` : ""}`;
+}
+
+/**
+ * A simulator recording's timing block (AFK-12848), merged into its ended
+ * job's result as `timing`, so a session reads it from the store with
+ * query_history for the week the job is kept: only on what came back as a
+ * recorded result that carries one. A write that fails is logged and let go, so it never
+ * decides the check.
+ */
+export async function keepTiming(job: Pick<MacJob, "id" | "result">, came: { recording: RecordingResult } | { error: string } | null, update?: typeof updateMacJob): Promise<void> {
+  const recording = came && "recording" in came ? came.recording : null;
+  if (recording?.kind !== "recorded" || !recording.timing) return;
+  const timing = recording.timing;
+  await (update ?? updateMacJob)(job.id, { result: { ...(job.result ?? {}), timing } }).catch((e: Error) => log.warn("lander", `${job.id}: its recording's timing was not kept: ${e.message}`));
 }
 
 /** Everything in `dir` removed, `dir` itself kept, each by a child `rm -rf` off the server's thread (rule 2.20). */
@@ -225,6 +240,7 @@ export async function runMacCheck(
     const came = recordInto && (done.state === "done" || done.state === "failed") ? await receiveComposed(done, recordInto) : null;
     const said = came && "error" in came ? `${output}\n[afk] ${came.error}` : output;
     const recording = record ? { recording: came && "recording" in came ? came.recording : null } : {};
+    await keepTiming(done, came);
     if (done.state === "done") return { name: check.name, state: "passed", output: said, ...read, ...recording };
     // Ended under it by the line, not by its run: its Mac lost, or the job cancelled (AFK-8842).
     if (done.state === "failed" && LINE_ENDS.has(done.error ?? "")) return { name: check.name, state: "error", output: `${said}\n[afk] the Mac job ended as ${done.error}, so the run judged nothing`, ...recording };

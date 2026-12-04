@@ -414,9 +414,17 @@ export async function fakeCell(cellId: string, opts: { olderAgent?: boolean; lef
       }
     }
   })();
+  // Its held poll is woken rather than waited out, which cost each case up to
+  // 200 ms (AFK-13116). A wake ends only a poll held at that moment, so it is
+  // sent again until the loop has ended.
   onTestFinished(async () => {
     running = false;
-    await loop;
+    let ended = false;
+    const end = loop.then(() => void (ended = true));
+    while (!ended) {
+      coordinator.wakeCell(cellId);
+      await Promise.race([end, new Promise((r) => setTimeout(r, 5))]);
+    }
   });
   return Object.assign(asked, { built, stopped, scans, adopts, changed });
 }
@@ -433,7 +441,6 @@ export async function cellWorld(files: Record<string, string> = {}, place: Check
   await storeCells.addCell(cellId, "Test cell");
   await storeClients.updateClient(client.id, { cellId });
   await storeProducts.updateProduct(w.product.id, { clientId: client.id });
-  git(w.work, "pull", "-q");
   return { ...w, product: (await storeProducts.getProduct(w.product.id))!, client, cellId };
 }
 

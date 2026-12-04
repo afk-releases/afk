@@ -589,6 +589,18 @@ KUBELET
 fi
 start_node
 wait_api
+# The CA's key lives in the cluster alone once it is made (below). A cluster
+# gone while .state was kept (a Docker reset, `kind delete cluster`) took it,
+# and OpenBao with it, whose recovery keys .state still holds: the sample
+# can't come back from that, and Dex would wait on a certificate nothing
+# issues (AFK-11865). An API error reading the Secret stops the run as one.
+ca_secret=$(k -n cert-manager get secret afk-local-ca --ignore-not-found -o name)
+if [ -z "$ca_secret" ] && [ ! -f "$STATE/ca.key" ]; then
+  echo "✗ the kind cluster that held the sample's CA key and OpenBao is gone, and $STATE was kept: run deploy/local/down.sh, then deploy/local/up.sh, and trust the new $STATE/ca.crt (docs/INSTALL-local.md, step 2)" >&2
+  [ ! -f "$BACKUPS_ENV" ] \
+    || echo "  To keep the nightly export's keys, copy $BACKUPS_ENV out before down.sh, and back (mkdir -p $STATE) before up.sh" >&2
+  exit 1
+fi
 renew_ca
 # A cluster made before the nightly export has no backups folder in its node:
 # kind mounts one only as it makes a cluster, from the folder named then.

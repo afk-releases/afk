@@ -308,7 +308,7 @@ Where kindnet is still there after the restart, or the node isn't Ready,
 
 A managed laptop often reaches the internet only through its company's
 proxy, which may inspect TLS with a CA of the company's own. Before
-`up.sh`, set three keys, in `deploy/local/hub/hub.env` or in the shell you
+`up.sh`, set four keys, in `deploy/local/hub/hub.env` or in the shell you
 run it from:
 
 | Key | What it is |
@@ -379,8 +379,8 @@ AFK_CA_BUNDLE=~/corp-ca.pem deploy/local/up.sh
 Nothing is chained through a proxy then. Everything listed above goes
 straight out and trusts the CA beside the public ones: the image builds and
 their images, the kind node, afk's server, the cell's egress gateway and
-every session's, check's and toolchain build's pod, and the cell's Zot and
-BuildKit. Where the CA changes, run `up.sh` again with the new file.
+every session's, check's and toolchain build's pod, the cell's Zot and
+BuildKit, and your terminal's pods. Where the CA changes, run `up.sh` again with the new file.
 
 ### Its time zone
 
@@ -792,6 +792,14 @@ add it again.
   `up.sh --start` once Docker is back, or let the login agent below run it:
   it starts the node whether or not Docker already has, and checks that the
   rest came back.
+- **When the kind cluster is gone** and `deploy/local/.state` is still
+  there (a reset of Docker, `kind delete cluster`), the CA's key and
+  OpenBao went with the cluster, and the sample can't come back from what
+  `.state` holds: `up.sh` stops before it installs anything and says so.
+  Run `deploy/local/down.sh`, then `up.sh`, and trust the new
+  `deploy/local/.state/ca.crt`, as in step 2. To keep the nightly export's
+  keys, copy `.state/backups.env` out first, and back into a new
+  `deploy/local/.state` before `up.sh`.
 - **When the board's server keeps restarting** inside its pod, the board
   answers 503 while each restart runs, and its Inbox tells its Admins, with
   a push: how many restarts the last hour held, what the ended server last

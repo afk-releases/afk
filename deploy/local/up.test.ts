@@ -168,6 +168,8 @@ exit 0`);
 args="$*"
 case "$args" in
 ${historyKubectl(dir)}
+  # The CA's Secret, there unless \`ca-secret-gone\` says the cluster lost it; \`ca-read-fails\` fails the read (AFK-11865).
+  *"get secret afk-local-ca --ignore-not-found -o name"*) [ ! -f "${dir}/ca-read-fails" ] || exit 1; [ -f "${dir}/ca-secret-gone" ] || echo secret/afk-local-ca ;;
   *"get secret afk-local-ca -o jsonpath"*) base64 < "${dir}/ca.key" ;;
   *"get service afk-door"*) [ -f "${dir}/door-holds-dex" ] && echo "30443 30556" || echo 30443 ;;
   *"get configmap coredns"*) printf '    ready\\n    rewrite name exact zot.afk.localhost zot.afk.svc.cluster.local\\n' ;;
@@ -1202,6 +1204,63 @@ describe("deploy/local", () => {
       expect(values(sb).export).toBeUndefined();
       expect(moves(sb)).toEqual([]);
     });
+  });
+});
+
+// A kind cluster gone while .state was kept (AFK-11865): its CA key and OpenBao went with it.
+describe("deploy/local: a kind cluster gone with .state kept", () => {
+  let dir = "";
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const KEY_GONE = "✗ the kind cluster that held the sample's CA key and OpenBao is gone";
+  const INSTALLS = /^(images\.sh|install\.sh|publish\.sh|package\.sh|helm)/;
+
+  it("up.sh on a new cluster, with .state's CA kept and its key gone, stops with a line saying to start again", () => {
+    const sb = sandbox({ cluster: false });
+    dir = sb.dir;
+    ca(sb, 300);
+    writeFileSync(path.join(sb.dir, "ca-secret-gone"), "");
+    const crt = path.join(sb.state, "ca.crt");
+    const before = readFileSync(crt, "utf8");
+    const r = run(sb, "up.sh");
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`${KEY_GONE}, and ${sb.state} was kept: run deploy/local/down.sh, then deploy/local/up.sh, and trust the new ${crt}`);
+    expect(r.out).not.toContain("nightly export's keys");
+    expect(readFileSync(crt, "utf8")).toBe(before);
+    expect(calls(sb).filter((c) => INSTALLS.test(c) || c.includes("create secret tls"))).toEqual([]);
+  });
+
+  it("up.sh, stopping on a lost CA key, says to keep backups.env across the remake where there is one", () => {
+    const sb = sandbox({ cluster: false });
+    dir = sb.dir;
+    ca(sb, 300);
+    writeFileSync(path.join(sb.dir, "ca-secret-gone"), "");
+    writeFileSync(path.join(sb.state, "backups.env"), "LOCAL_BACKUPS=\n");
+    const r = run(sb, "up.sh");
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`To keep the nightly export's keys, copy ${path.join(sb.state, "backups.env")} out before down.sh`);
+  });
+
+  it("up.sh with no CA Secret but the key still in .state goes on and puts the key into the cluster", () => {
+    const sb = sandbox({ cluster: false });
+    dir = sb.dir;
+    writeFileSync(path.join(sb.dir, "ca-secret-gone"), "");
+    const r = run(sb, "up.sh");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain(KEY_GONE);
+    expect(calls(sb).some((c) => c.includes("-n cert-manager create secret tls afk-local-ca"))).toBe(true);
+    expect(readdirSync(sb.state).filter((f) => f.startsWith("ca.key"))).toEqual([]);
+  });
+
+  it("up.sh stops without the line where the cluster's API fails reading the CA Secret", () => {
+    const sb = sandbox({ cluster: true, node: true });
+    dir = sb.dir;
+    ca(sb, 300);
+    writeFileSync(path.join(sb.dir, "ca-read-fails"), "");
+    const r = run(sb, "up.sh");
+    expect(r.status).not.toBe(0);
+    expect(r.out).not.toContain(KEY_GONE);
+    expect(calls(sb).filter((c) => INSTALLS.test(c))).toEqual([]);
   });
 });
 

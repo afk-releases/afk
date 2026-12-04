@@ -7,11 +7,14 @@
 # by hand. A Premium SSD of 256 GiB, since kind's etcd and OpenBao's raft sync
 # on it while the sample loads its images: on managed-csi's Standard SSD their
 # fdatasync took up to 9 s, and the API's leases lapsed mid-install.
-# Premium's IOPS and throughput grow with its size, so the size is the bound:
-# 256 GiB is P15 (about 1,100 IOPS and 125 MB/s, bursting higher), the size
-# measured at a worst fsync of 400 ms under a 12 GiB write, and room for what
-# the emptyDirs it replaced capped at 90 GiB (Docker) and 20 GiB (registry),
-# beside /work. 128 GiB (P10, 500 IOPS and 100 MB/s) went unmeasured.
+# Premium's IOPS and throughput grow with its size, but a bigger disk isn't
+# a faster etcd: on AFK-11314's runs a 512 GiB claim (P20) raised etcd's
+# worst sync while the sample loaded its images, so size isn't the bound for
+# etcd's syncs. 256 GiB is P15 (about 1,100 IOPS and 125 MB/s, bursting
+# higher), the size measured at a worst fsync of 400 ms under a 12 GiB
+# write, and room for what the emptyDirs it replaced capped at 90 GiB
+# (Docker) and 20 GiB (registry), beside /work. 128 GiB (P10, 500 IOPS and
+# 100 MB/s) went unmeasured.
 #
 # - docker: Docker in Docker, privileged, its daemon's storage on that disk.
 #   The local sample's kind node is one of its containers, and so is

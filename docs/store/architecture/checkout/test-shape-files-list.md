@@ -90,7 +90,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/ops-wake-sweep.test.ts` | 0.066 | calls (5) | *when touched* |
 | `src/lib/line-speed-parts.test.ts` | 0.066 | edge (store) | *when touched* |
 | `src/lib/mac-service/forwards.test.ts` | 0.064 | calls (1) | *when touched* |
-| `src/components/TodoBoard.test.tsx` | 0.063 | calls (6) | *when touched* |
+| `src/components/TodoBoard.test.tsx` | 0.063 | calls (7) | *when touched* |
 | `src/app/api/activity/route.test.ts` | 0.062 | edge (store) | *when touched* |
 | `src/lib/alert-poll-sweep.test.ts` | 0.062 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
 | `src/lib/schedule-kept.test.ts` | 0.061 | edge (store); calls (3) | *when touched* |

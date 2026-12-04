@@ -135,9 +135,10 @@ filled caret's divider is an inset shadow, not a border. A translucent border
 shows the ground through the `bg-clip-padding` fill as a gap. Do not put
 `data-slot="button-group"` on the wrapper: `in-data-[slot=button-group]:rounded-lg`
 in `button.tsx` puts every corner back. The caret opens a `DropdownMenu`
-holding `ReadyNeedsList`, which gives each need its ref, its title and, on a
-blocker, its word in `text-warning`. A blocker also adds a
-`DropdownMenuInfo` line.
+holding `PlaceNeedsList` (`ReadyNeedsList` until AFK-12885's landing), which
+gives each need its ref, its title and, on a need that takes a decision, its
+word in `text-warning`. Such a need also adds a `DropdownMenuInfo` line
+(`PlaceWaitsInfo`).
 
 **Its items are `TodoMenuItems`** (AFK-225), one list drawn with a set of
 parts: `DROPDOWN_PARTS` under the `⋯`, `CONTEXT_PARTS` under a right-click.

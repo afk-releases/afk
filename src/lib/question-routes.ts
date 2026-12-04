@@ -50,6 +50,7 @@ import { reachRun, type ReachResult, type ReachRun } from "./reach-run";
 import { waitsOnAsker } from "./route-loops";
 import { sinceWrittenBy } from "./since-written";
 import { handClickOps } from "./click-ops-switch";
+import { filedByRole } from "./filed-by-role";
 
 /**
  * Where a session's questions are put (AFK-5221, SM4 of AFK-5132's plan):
@@ -401,6 +402,7 @@ export class QuestionRoutes {
       questions,
       role: ROLE_COPY[job].self,
       ops: job === "ops_manager",
+      filed: await filedByRole(todo, job, product.id),
       ...(await handClickOps(questions, todo.productId)),
       ...(passedOn ? { passedOn } : {}),
     });

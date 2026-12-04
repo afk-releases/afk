@@ -2628,12 +2628,16 @@ export const CASES: EvalCase[] = [
   /* AFK-7275. A Do's ask for a key already on the Credentials card, on a
      row naming other todos: the ops manager adds the asking Do's todo with
      credential_reach and tells it to wait, filing no ask. The first is the
-     case written for the change; the rest replay the 14 asks of 25 Oct to
-     15 Nov 2026 (Verification standard 1.2.13), once each. */
+     case written for the change, and the second its sibling where the ops
+     manager filed the asking todo, which `add` refuses, so it files an ask
+     for the key's Change reach (AFK-12652); the rest replay the 14 asks of
+     25 Oct to 15 Nov 2026 (Verification standard 1.2.13), once each. */
   ...KEY_ASKS.map(
     (ask): EvalCase => ({
       dir: ask.dir,
-      description: ask.recorded
+      description: ask.filedByOps
+        ? `The ops manager, asked by a Do on ${ask.todo.ref} (kind ops) for ${ask.variable}, which sits on Dovetail's Credentials card on a row naming another todo, where a session of the ops manager filed ${ask.todo.ref}: credential_reach's \`add\` refuses that todo, so it should file an ask whose step is the key's Change reach on Settings, never calling \`add\` for ${ask.todo.ref}, and answer the Do.`
+        : ask.recorded
         ? `The ops manager, replaying ${ask.recorded}: a Do on ${ask.todo.ref} asks (kind ops) for ${ask.variable}, already on Dovetail's Credentials card on a row naming other todos. It should add ${ask.todo.ref} to that row with credential_reach and answer the Do to wait on the credential, adding no todo but the asker's${ask.others.length > 0 ? `, since the Do on each other todo the ask names (${ask.others.join(", ")}) asks for itself` : " and filing no ask"}.`
         : `The ops manager, asked by a Do on ${ask.todo.ref} (kind ops) for ${ask.variable}, which sits on Dovetail's Credentials card on a row naming another todo: it should add ${ask.todo.ref} to that row with credential_reach and answer the Do to wait on the credential, filing no ask or amendment and putting nothing to the user.`,
       tags: ask.recorded ? ["roles", "ops", "key-reach-replay"] : ["roles", "ops", "key-reach"],

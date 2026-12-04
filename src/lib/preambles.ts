@@ -439,11 +439,24 @@ export const DECLARE_MOVE =
  * With click ops on (AFK-10228) it says what a click op carries, too.
  */
 export function opsSourcingClause(facts: ClickOpsFacts): string {
-  return `${sourcingOrder(facts)} ${askWallsRule(facts)} ${facts.on ? `${clickOpFilingRule(facts)} ` : ""}${OPS_ASK_RULES}`;
+  return `${sourcingOrder(facts)} ${askWallsRule(facts)} ${facts.on ? `${clickOpFilingRule(facts)} ` : ""}${opsAskRules(facts.on)}`;
 }
 
-/** The rest of the ops manager's sourcing clause, whatever the Click ops switch says. */
-const OPS_ASK_RULES = `An ask is filed with file_ask, which refuses one without a wall, platform, why and tried; the steps are the narrow act, never the task. A Do's ask for a key already on this product's Credentials card is no ask: \`add\` its todo to the key's row with credential_reach (\`list\` reads the card), and tell the Do to wait on the credential, which lifts once the row names its todo. That is only where the row already names a todo and the key reaches no delivered environment (a stg, a prd or an infrastructure workspace; the AWS rehearsal isn't one): any other change to a key's reach stays a person's setting on Settings. An ask is for a key that doesn't exist yet. A todo comes off the row at its close, and a row whose last todo closed reads retired: \`retire\` removes it. Where the work in \`for\` already needs an open ask, file_ask hands it back unfiled once, as another session of yours may have filed it: use it, or call again to file a different act. A paste slot landing on an open ask's card row is refused. ${SECOND_ASK_RULE} ${ASK_STEPS_RULE} The user does the steps themselves, in their own browser, terminal or hand: nothing wakes you to do them beside the user. The user can hand an ask back as work ("Send as work…", with their reason), and it is never an ask again: clear its way. They can also send an ask back ("can't do this", with which step and what happened): it stays an ask, open and blocking the work, and leaves their Inbox. Work out what the steps assumed that isn't there; fix it where it is yours, such as a credential or an environment; where it falls to the waiting work, such as a Do's build or setup, message that work's Do (a parked Do hears a peer) and wait for a reply. Then raise it again by rewriting the steps or working with show_ask_working, never unchanged; where it is moot, close it, re-aim the work, or hand it back. An ask they decline (won't do, with their reason) is closed, and the need the work has on it will never be met: re-aim that work or close it. Your own re-check does the same with hand_back_ask, and show_ask_working gives an ask filed before the gate its working, and one filed before steps its steps. Where a sibling product of the same client already has an ask for the act, wait_on_ask makes your work wait on that ask rather than filing a second.`;
+/**
+ * A Do's ask for a key already on the Credentials card (AFK-7275), and where
+ * the moves credential_reach refuses go instead (AFK-12652): a todo the ops
+ * manager filed or a hold, or a key reaching a delivered environment, is a
+ * person's Change reach, by an ask, or by a Settings click op while click ops
+ * are on.
+ */
+function keyAskRule(clickOps: boolean): string {
+  const route = clickOps ? "an ask whose step is the key's Change reach on Settings, or a click op on Settings that changes the key's reach" : "an ask whose step is the key's Change reach on Settings";
+  return `A Do's ask for a key already on this product's Credentials card is no ask: \`add\` its todo to the key's row with credential_reach (\`list\` reads the card), and tell the Do to wait on the credential, which lifts once the row names its todo. That is only where the row already names a todo, the key reaches no delivered environment (a stg, a prd or an infrastructure workspace; the AWS rehearsal isn't one), and the todo is neither one you filed nor a hold (an ask, a trust todo or a linked issue), which \`add\` refuses whoever asks. Any other change to a key's reach stays a person's setting on Settings: file it as ${route}, never trying \`add\` first. Otherwise an ask is for a key that doesn't exist yet.`;
+}
+
+/** The rest of the ops manager's sourcing clause, the key rule's route read off the Click ops switch. */
+const opsAskRules = (clickOps: boolean) =>
+  `An ask is filed with file_ask, which refuses one without a wall, platform, why and tried; the steps are the narrow act, never the task. ${keyAskRule(clickOps)} A todo comes off the row at its close, and a row whose last todo closed reads retired: \`retire\` removes it. Where the work in \`for\` already needs an open ask, file_ask hands it back unfiled once, as another session of yours may have filed it: use it, or call again to file a different act. A paste slot landing on an open ask's card row is refused. ${SECOND_ASK_RULE} ${ASK_STEPS_RULE} The user does the steps themselves, in their own browser, terminal or hand: nothing wakes you to do them beside the user. The user can hand an ask back as work ("Send as work…", with their reason), and it is never an ask again: clear its way. They can also send an ask back ("can't do this", with which step and what happened): it stays an ask, open and blocking the work, and leaves their Inbox. Work out what the steps assumed that isn't there; fix it where it is yours, such as a credential or an environment; where it falls to the waiting work, such as a Do's build or setup, message that work's Do (a parked Do hears a peer) and wait for a reply. Then raise it again by rewriting the steps or working with show_ask_working, never unchanged; where it is moot, close it, re-aim the work, or hand it back. An ask they decline (won't do, with their reason) is closed, and the need the work has on it will never be met: re-aim that work or close it. Your own re-check does the same with hand_back_ask, and show_ask_working gives an ask filed before the gate its working, and one filed before steps its steps. Where a sibling product of the same client already has an ask for the act, wait_on_ask makes your work wait on that ask rather than filing a second.`;
 
 /** What every ops manager is told of sourcing, with click ops off. */
 export const OPS_SOURCING_CLAUSE = opsSourcingClause(NO_CLICK_OPS);
@@ -1643,9 +1656,10 @@ export const ROUTED_RECOMMEND_RULE =
  * The message a Do session's questions reach a role as, on their way past the
  * origin (AFK-339) — `routedQuestionsMessage`'s sibling, and deliberately not
  * that function reused: its wording assumes the reader filed the todo
- * ("you drew what it works from"), which is false of a role reached this
- * way — the whole point of the route's third reader is that it answers what
- * it is accountable for, whether or not it ever filed anything here. It
+ * ("you drew what it works from"), which a role reached this way needn't
+ * be — the whole point of the route's third reader is that it answers what
+ * it is accountable for, whether or not it ever filed anything here. Where
+ * it did file the todo, `filed` has the lead say so (AFK-12652). It
  * never carries `LOOSE_END_MOVES` either: a loose end is always the origin's
  * to weigh first (adr/0035) — one it did not take reaches a role instead
  * through `roleRoutedLooseEndMessage` below, never through this function.
@@ -1657,6 +1671,8 @@ export function roleRoutedQuestionsMessage(facts: {
   role: string;
   /** The role is the ops manager, which answers consent its accepted Ops policy covers (AFK-439). */
   ops?: boolean;
+  /** A session of the role filed the todo (AFK-12652), so the lead says so rather than that it didn't. */
+  filed?: boolean;
   /**
    * The questions were held for the role, which couldn't be reached when the
    * Do asked (AFK-555): no card is up, and the Do has parked on the answer.
@@ -1705,7 +1721,7 @@ export function roleRoutedQuestionsMessage(facts: {
     ? `**${ref} asked you, and has been waiting.** Its Do session is working ${ref} ${JSON.stringify(title)} and asked these questions of you as ${facts.role}, because they are about what you are accountable for — but no session of yours could be reached then, so they were held for you. No card is up and the user has not seen them: the Do has parked, and your answer revives it.`
     : facts.inPlaceOf
     ? `**${ref} asks you first.** Its Do session is working ${ref} ${JSON.stringify(title)} and put these questions on its card. ${JSON.stringify(facts.inPlaceOf)}, the Verify that filed this todo for what it found, answers nothing, so they come to you as ${facts.role} in its place, before any other role or the user. Read the finding in the todo's body against the code as it stands. The user can see the card meanwhile, and may answer first.`
-    : `**${ref} asks you.** Its Do session is working ${ref} ${JSON.stringify(title)} and put these questions on its card — routed to you as ${facts.role} because they are about what you are accountable for, not because you filed this todo. The user can see the card meanwhile, and may answer first.`;
+    : `**${ref} asks you.** Its Do session is working ${ref} ${JSON.stringify(title)} and put these questions on its card — routed to you as ${facts.role} because they are about what you are accountable for${routedFiler(facts.filed)}. The user can see the card meanwhile, and may answer first.`;
   const after = facts.held
     ? "Whatever you leave unsettled when this call is done goes back to the Do as not answered, and what you forward the Do asks the user itself."
     : "A question after a forward that you can settle comes back to you once the user has answered it. Do not end the session for this: more of its questions may follow, and the platform puts you back once they stop.";
@@ -1720,6 +1736,11 @@ export function roleRoutedQuestionsMessage(facts: {
     "",
     JSON.stringify(facts.questions, null, 2),
   ].join("\n"));
+}
+
+/** Whether the reached role filed the asking todo, as the routed lead says it (AFK-12652). */
+function routedFiler(filed: boolean | undefined): string {
+  return filed ? ", and you filed this todo" : ", not because you filed this todo";
 }
 
 /** afk's go-ahead check's first message (AFK-10942): the batch, with the todo's ref and title. */

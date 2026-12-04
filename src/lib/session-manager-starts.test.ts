@@ -898,6 +898,18 @@ describe("a role reached fresh unless its newest session is warm", () => {
     expect((await opsRows(product.id)).map((r) => r.title)).toEqual([expect.stringMatching(new RegExp(`^Questions from ${asked.ref} · `))]);
   });
 
+  it("says so where a session of the role filed the asking todo, and not otherwise (AFK-12652)", async () => {
+    const { product, asked } = await anOpsProduct();
+    const filer = await anOpsManager(product.id);
+    const own = await createTodo(product.id, "Rotate the rented Mac's key", { creator: "agent", sessionId: filer.id });
+    const heard = async (todoId: string) => {
+      const r = await questionRoutes.routeToRole("do-1", todoId, "ops_manager", [{ ...QUESTION, kind: "ops" }] as never);
+      return String((await wordsOf(("reached" in r ? r.reached : null)!.sessionId, "questions_routed")).at(-1));
+    };
+    expect(await heard(own.id)).toContain("because they are about what you are accountable for, and you filed this todo.");
+    expect(await heard(asked.id)).toContain("because they are about what you are accountable for, not because you filed this todo.");
+  });
+
   it("starts a fresh row where the newest is warm but past the context ceiling", async () => {
     const { product, asked } = await anOpsProduct();
     const row = await anOpsManager(product.id, ROLE_WARM_CONTEXT + 1_000);

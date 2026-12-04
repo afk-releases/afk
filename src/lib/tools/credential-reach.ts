@@ -18,6 +18,7 @@ import type { Credential } from "../domain/credentials";
 import type { Todo } from "../domain/todos";
 import { normalizeRef } from "../refs";
 import { defTool, type HarnessTool } from "../harness-tool";
+import { filedByRole } from "../filed-by-role";
 
 /**
  * The ops manager's hand on a key's reach between todos (AFK-7275, the
@@ -38,8 +39,20 @@ import { defTool, type HarnessTool } from "../harness-tool";
 
 const VAR = /^[A-Z_][A-Z0-9_]{0,63}$/;
 
+/**
+ * Where a move `add` refuses goes instead (AFK-12652): a todo the ops manager
+ * filed, or a hold, stays a person's setting under the Security standard's
+ * *A key's reach moved between todos*.
+ */
+export const OWN_TODO_ROUTE =
+  "Moving a key to such a todo stays a person's setting: file an ask whose step is the key's Change reach on Settings, or with click ops on a click op on Settings that changes the key's reach.";
+
+/** `add`'s refusal of a todo the ops manager filed or a hold, which the eval suite's own-todo case answers with too. */
+export const ownTodoRefusal = (ref: string) =>
+  `${ref} is the ops manager's own: a key goes only to a todo whose Do asked for it, never to one you filed or a hold. ${OWN_TODO_ROUTE}`;
+
 const DESCRIPTION =
-  "Move a key on this product's Credentials card between todos, as the ops manager, without asking the user: the act a Do's ask for a key already on the card needs. `list` gives the rows you can act on, each with its jobs and the todos it names, and the variables on the card whose rows name no todos, which stay a person's setting; never a value. `add` puts on a row the todo of the Do whose question you name, and that todo alone: `todo` is the ref that Do's question came from and `question` its text, verbatim from the message that routed it to you. `remove` takes the `todos` you name off a row, and `retire` removes a row and its key once every todo it names has closed; taking off the last todo retires the row the same way, and is refused while any todo it names is open. A todo comes off every row naming it by itself when it closes, and a row left with no open todo is retired then, reaching nothing, its key kept: `list` marks it `retired`, `retire` is the one action it takes, and a person's Change reach on Settings re-aims it. Every call but `list` takes `reaches`: what the key reaches, in your words, and whether that is a delivered environment (a stg, a prd or an infrastructure workspace), in which case it is refused, since such a key stays a person's setting on Settings; the AWS rehearsal, outside the ladder, is not one. It acts only on a row of this product that already names a todo, never changes the jobs a key reaches, its content or its scope, and never touches a todo of another product. A key reaches a Do at its next spawn, so tell the Do to wait on the credential: its `credential` wait lifts once the row names its todo.";
+  "Move a key on this product's Credentials card between todos, as the ops manager, without asking the user: the act a Do's ask for a key already on the card needs. `list` gives the rows you can act on, each with its jobs and the todos it names, and the variables on the card whose rows name no todos, which stay a person's setting; never a value. `add` puts on a row the todo of the Do whose question you name, and that todo alone: `todo` is the ref that Do's question came from and `question` its text, verbatim from the message that routed it to you. It refuses a todo you filed yourself, and a hold (an ask, a trust todo or a linked issue). " + OWN_TODO_ROUTE + " `remove` takes the `todos` you name off a row, and `retire` removes a row and its key once every todo it names has closed; taking off the last todo retires the row the same way, and is refused while any todo it names is open. A todo comes off every row naming it by itself when it closes, and a row left with no open todo is retired then, reaching nothing, its key kept: `list` marks it `retired`, `retire` is the one action it takes, and a person's Change reach on Settings re-aims it. Every call but `list` takes `reaches`: what the key reaches, in your words, and whether that is a delivered environment (a stg, a prd or an infrastructure workspace), in which case it is refused, since such a key stays a person's setting on Settings; the AWS rehearsal, outside the ladder, is not one. It acts only on a row of this product that already names a todo, never changes the jobs a key reaches, its content or its scope, and never touches a todo of another product. A key reaches a Do at its next spawn, so tell the Do to wait on the credential: its `credential` wait lifts once the row names its todo.";
 
 /** A row as `list` shows it: what it reaches, never where or what it holds. */
 async function rowView(c: Credential) {
@@ -220,9 +233,8 @@ export function credentialReachTools(productId: string, sessionId: string): Harn
           if (!args.todo || !args.question) throw new Error("add names the asking Do's `todo` and its `question`, verbatim from the message that routed it to you");
           const todo = await todoOf(args.todo);
           if (todo.state !== "open") throw new Error(`${todo.ref} is closed: a key goes only to an open todo's Do`);
-          const filer = todo.creatorSessionId ? await getSession(todo.creatorSessionId) : null;
-          if (todo.hold || (filer?.job === "ops_manager" && filer.altitude === "product" && filer.attachId === productId)) {
-            throw new Error(`${todo.ref} is the ops manager's own: a key goes only to a todo whose Do asked for it, never to one of yours`);
+          if (todo.hold || (await filedByRole(todo, "ops_manager", productId))) {
+            throw new Error(ownTodoRefusal(todo.ref));
           }
           const dos = await askingDos(todo, args.question);
           if (dos.length === 0) {

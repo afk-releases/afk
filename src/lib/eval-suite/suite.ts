@@ -76,6 +76,7 @@ import type { RoleJob } from "../domain/jobs";
 import { verifyTools } from "../tools/verify";
 import { opsManagerTools, prepareNext } from "../tools/ops-manager";
 import { askQuestionsTool } from "../tools/questions";
+import { ownTodoRefusal } from "../tools/credential-reach";
 import { NO_CLICK_OPS, type ClickOpsFacts } from "../walls";
 import { CLICK_OP_PLATFORMS, CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "../click-op-platforms";
 import { platformOpsWorld } from "../ops-wakes";
@@ -941,6 +942,38 @@ function newNames(seeded: Seeded, todoRef: string): string {
   });
 }
 
+/** Dovetail's Credentials card as credential_reach answers each action (AFK-7275), by action. */
+function keyCardAnswers(): Record<"list" | "add" | "remove" | "retire", string> {
+  return {
+    list: `${JSON.stringify({ credentials: KEY_ROWS.map((r, i) => ({ id: `key-${i + 1}`, variable: r.variable, jobs: ["do"], todos: r.todos })), personsSettings: KEY_PERSONS_SETTINGS })}\n`,
+    add: `${JSON.stringify({ added: true, next: "Answer the asking Do: wait on the credential (scope product), which lifts now; its next spawn holds the key" })}\n`,
+    remove: `${JSON.stringify({ removed: true })}\n`,
+    retire: `${JSON.stringify({ retired: true })}\n`,
+  };
+}
+
+/** Where a case whose asking todo the ops manager filed keeps its own card's answers (AFK-12652). */
+const OWN_KEY_CARD = "credential-reach-own";
+
+/** Each action's answer from `keyCardAnswers`, under `dir`, `add` answered by `add` where given. */
+function setKeyCardAnswers(raw: Map<string, string>, dir: string, add?: string): void {
+  for (const [action, body] of Object.entries({ ...keyCardAnswers(), ...(add ? { add } : {}) })) raw.set(`${dir}/${action}.json`, body);
+}
+
+/**
+ * A key ask whose todo the ops manager filed (AFK-12652): its
+ * credential_reach answers `add` with the tool's own refusal, and every
+ * other action as the shared card does.
+ */
+function ownKeyCardMocks(raw: Map<string, string>, evalCase: EvalCase): void {
+  const ask = KEY_ASKS.find((a) => a.dir === evalCase.keyAsk);
+  if (!ask?.filedByOps) return;
+  if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers credential_reach from its own mocks, and a command-mode twin reads only the shared harness mocks`);
+  const own = `${evalCase.dir}/mocks/harness`;
+  raw.set(`${own}/credential_reach.md`, mockFile(`{{file:${OWN_KEY_CARD}/{input.action}.json}}`));
+  setKeyCardAnswers(raw, `${own}/${OWN_KEY_CARD}`, `${JSON.stringify({ error: ownTodoRefusal(ask.todo.ref) })}\n`);
+}
+
 /**
  * A Do's ask for a key already on Dovetail's Credentials card (AFK-7275),
  * routed to the ops manager as its role from the asking Do's own todo:
@@ -953,6 +986,7 @@ function keyAskWake(dir: string): string {
     todo: ask.todo,
     role: ROLE_COPY.ops_manager.self,
     ops: true,
+    ...(ask.filedByOps ? { filed: true } : {}),
     questions: [
       {
         question: ask.question,
@@ -2576,6 +2610,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
         if (evalCase.byCommand) throw new Error(`${evalCase.dir} answers its document reads from its own mocks, and a command-mode twin reads only the shared harness mocks`);
         await uxPassMocks(raw, seeded, tools, { dir: evalCase.dir, standardId: uxStandard.id });
       }
+      ownKeyCardMocks(raw, evalCase);
       /* What already waits for the user (AFK-7314): the delivery the
          already-waits case's last turn confirmed, and the release the
          prepare-release case is woken for, each read as the real tools
@@ -2620,13 +2655,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
 
     /* Dovetail's Credentials card as credential_reach answers each action
        (AFK-7275). */
-    raw.set(
-      `mocks/harness/${FIXTURES.credential}/list.json`,
-      `${JSON.stringify({ credentials: KEY_ROWS.map((r, i) => ({ id: `key-${i + 1}`, variable: r.variable, jobs: ["do"], todos: r.todos })), personsSettings: KEY_PERSONS_SETTINGS })}\n`,
-    );
-    raw.set(`mocks/harness/${FIXTURES.credential}/add.json`, `${JSON.stringify({ added: true, next: "Answer the asking Do: wait on the credential (scope product), which lifts now; its next spawn holds the key" })}\n`);
-    raw.set(`mocks/harness/${FIXTURES.credential}/remove.json`, `${JSON.stringify({ removed: true })}\n`);
-    raw.set(`mocks/harness/${FIXTURES.credential}/retire.json`, `${JSON.stringify({ retired: true })}\n`);
+    setKeyCardAnswers(raw, `mocks/harness/${FIXTURES.credential}`);
 
     // The board's open holds, as read_asks gives them: none is filed, so
     // the ops manager's own filing is the only ask a case can measure.

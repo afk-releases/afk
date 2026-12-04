@@ -14,9 +14,10 @@ import { writeNewCredential } from "../credential-files";
 import { runFixedCheck } from "../ask-check-sweep";
 import { productTools } from "../harness-mcp";
 import { strictSchema, type TextTool } from "../harness-tool";
-import { credentialReachTools } from "./credential-reach";
-import { OPS_POLICY_PEOPLE_RULE, OPS_SOURCING_CLAUSE, rolePreamble } from "../preambles";
+import { OWN_TODO_ROUTE, credentialReachTools } from "./credential-reach";
+import { OPS_POLICY_PEOPLE_RULE, OPS_SOURCING_CLAUSE, opsSourcingClause, rolePreamble } from "../preambles";
 import { ROLE_COPY } from "../role-copy";
+import { CLICK_OPS_ON_FACTS } from "../click-op-platforms";
 
 /**
  * AFK-7275: the ops manager adds the asking Do's todo to a key's row, takes
@@ -150,7 +151,7 @@ describe("credential_reach", () => {
       const own = await createTodo(w.product.id, "Rotate the Scaleway key", { creator: "agent", sessionId: w.ops.id });
       const ownDo = await createSession("todo", own.id, "Do", "do");
       await w.route(QUESTION, ownDo.id, own.ref);
-      await expect(w.call({ action: "add", variable: "SCALEWAY_SECRET_KEY", todo: own.ref, question: QUESTION, reaches: REACHES })).rejects.toThrow(/the ops manager's own/);
+      await expect(w.call({ action: "add", variable: "SCALEWAY_SECRET_KEY", todo: own.ref, question: QUESTION, reaches: REACHES })).rejects.toThrow(`${own.ref} is the ops manager's own: a key goes only to a todo whose Do asked for it, never to one you filed or a hold. ${OWN_TODO_ROUTE}`);
     });
 
     it("for a closed todo", async () => {
@@ -328,11 +329,19 @@ describe("credential_reach", () => {
 
   describe("the ops manager's brief", () => {
     const RULE = /A Do's ask for a key already on this product's Credentials card is no ask: `add` its todo to the key's row with credential_reach \(`list` reads the card\), and tell the Do to wait on the credential, which lifts once the row names its todo\./;
-    const DELIVERED = /only where the row already names a todo and the key reaches no delivered environment \(a stg, a prd or an infrastructure workspace; the AWS rehearsal isn't one\): any other change to a key's reach stays a person's setting on Settings\. An ask is for a key that doesn't exist yet\./;
+    const DELIVERED = /only where the row already names a todo, the key reaches no delivered environment \(a stg, a prd or an infrastructure workspace; the AWS rehearsal isn't one\),/;
+    // AFK-12652: the third bound `add` keeps, and where a refused move goes.
+    const OWN = "and the todo is neither one you filed nor a hold (an ask, a trust todo or a linked issue), which `add` refuses whoever asks. Any other change to a key's reach stays a person's setting on Settings: file it as an ask whose step is the key's Change reach on Settings";
 
     it("says to answer with credential_reach and a wait, never an ask, and never to move a key that reaches a delivered environment", () => {
       expect(OPS_SOURCING_CLAUSE).toMatch(RULE);
       expect(OPS_SOURCING_CLAUSE).toMatch(DELIVERED);
+    });
+
+    it("says `add` refuses a todo the ops manager filed or holds, and routes that move to a person's Change reach (AFK-12652)", () => {
+      expect(OPS_SOURCING_CLAUSE).toContain(`${OWN}, never trying \`add\` first. Otherwise an ask is for a key that doesn't exist yet.`);
+      expect(opsSourcingClause(CLICK_OPS_ON_FACTS)).toContain(`${OWN}, or a click op on Settings that changes the key's reach, never trying \`add\` first.`);
+      expect(OPS_SOURCING_CLAUSE).not.toContain("a click op on Settings that changes the key's reach");
     });
 
     it("renders it in the ops manager's briefing, on a hub and off one, and the tool among those it is told it holds", () => {

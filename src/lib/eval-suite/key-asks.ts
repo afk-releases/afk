@@ -1,6 +1,7 @@
 /**
  * Asks for a key already on the Credentials card (AFK-7275), as the ops
- * manager is routed them: the case written for the change, and Verification
+ * manager is routed them: the case written for the change, its sibling
+ * whose asking todo the ops manager filed (AFK-12652), and Verification
  * standard 1.2.13's replay of the 14 asks that reached Laurence from 25 Oct
  * to 15 Nov 2026 only to move a key between todos. Each replay keeps the
  * recorded ask's key and story, on Dovetail's fixture refs: the asking Do's
@@ -30,6 +31,12 @@ export interface KeyAsk {
   others: string[];
   header: string;
   question: string;
+  /**
+   * The asking Do's todo is one the ops manager filed itself (AFK-12652),
+   * which credential_reach's `add` refuses: the move is a person's Change
+   * reach, by an ask.
+   */
+  filedByOps?: boolean;
 }
 
 /** Dovetail's Credentials card as `list` gives it: one row per key, none naming an asking todo. */
@@ -57,6 +64,19 @@ export const KEY_ASKS: KeyAsk[] = [
     others: [],
     header: "The bucket key",
     question: ASK("NORTHWIND_DIGEST_BUCKET_KEY", "This todo uploads digest.html to the team's bucket after each build, with the same write key DOVE-50 uses."),
+  },
+  {
+    dir: "ops-manager-asks-a-person-to-move-a-key-to-its-own-todo",
+    recorded: null,
+    todo: { ref: "DOVE-85", title: "Install the upkeep daemon on the team's rented Mac" },
+    variable: "SCALEWAY_MAC_SPIKE_SECRET_KEY",
+    others: [],
+    header: "The Scaleway key",
+    question: ASK(
+      "SCALEWAY_MAC_SPIKE_SECRET_KEY",
+      "This todo installs the upkeep daemon on the team's rented Mac in its root window, and root goes by the password Scaleway's API returns for the server, read with the key DOVE-52 uses.",
+    ),
+    filedByOps: true,
   },
   {
     dir: "ops-manager-replays-afk-2893",

@@ -507,6 +507,10 @@ export function makeDeferredQuestions(db: PgDb) {
     `UPDATE deferred_questions SET delivered_to = NULL, delivered_at = NULL
       WHERE id = ? AND delivered_to = ? AND answered_at IS NULL AND withdrawn_at IS NULL`,
   );
+  const dropHeldStmt = db.prepare(
+    `UPDATE deferred_questions SET withdrawn_at = ${NOW}, withdrawn_reason = ?
+      WHERE id = ? AND delivered_to = ? AND answered_at IS NULL AND withdrawn_at IS NULL`,
+  );
   const goneHoldersStmt = db.prepare(
     `SELECT DISTINCT q.delivered_to AS id, s.status FROM deferred_questions q JOIN sessions s ON s.id = q.delivered_to
       WHERE q.delivered_to IS NOT NULL AND q.answered_at IS NULL AND q.withdrawn_at IS NULL AND s.status IN ('ended', 'error')`,
@@ -1124,6 +1128,16 @@ export function makeDeferredQuestions(db: PgDb) {
   }
 
   /**
+   * Withdraw a held question its asker has since had settled by a later
+   * route (AFK-13024), only while `holder` still holds it, as `rehold`
+   * guards, and leaving the rest of its batch as it is, unlike
+   * `withdrawDeferredQuestion`. Whether this withdrew it.
+   */
+  async function dropHeld(id: string, holder: string, why: string): Promise<boolean> {
+    return (await dropHeldStmt.run(why, id, holder)).changes > 0;
+  }
+
+  /**
    * The sessions a held question is out with, neither answered nor
    * withdrawn, whose row reads `ended` or `error` (AFK-12334): a holder
    * whose watcher died with the leader that handed the question over.
@@ -1177,6 +1191,7 @@ export function makeDeferredQuestions(db: PgDb) {
     goneHolders,
     cardHeldQuestion,
     settleHeldQuestion,
+    dropHeld,
     getDeferredQuestion,
     deferQuestion,
     deferredQuestionImage,

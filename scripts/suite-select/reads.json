@@ -1078,6 +1078,7 @@
   "src/lib/health-metrics-clock.test.ts",
   "src/lib/health-metrics.test.ts",
   "src/lib/heard-runner-order.test.ts",
+  "src/lib/held-answered-live.test.ts",
   "src/lib/held-answers-watch.global.test.ts",
   "src/lib/held-gone-holders.test.ts",
   "src/lib/held-keys.global.test.ts",
@@ -2056,6 +2057,7 @@
   "cell-agent/orders-mark.test.ts",
   "cell-agent/outputs-check.test.ts",
   "cell-agent/outputs.test.ts",
+  "cell-agent/pg-backup-taker.kube.test.ts",
   "cell-agent/placement.test.ts",
   "cell-agent/pod-ends.test.ts",
   "cell-agent/pod-prep.test.ts",
@@ -2213,6 +2215,7 @@
   "src/app/api/macs/[id]/route.test.ts",
   "src/app/api/macs/agent-source/route.test.ts",
   "src/app/api/mcp/route.test.ts",
+  "src/app/api/metrics/route.test.ts",
   "src/app/api/moved-files/route.test.ts",
   "src/app/api/pools/route.test.ts",
   "src/app/api/products/[id]/amendments/[amendmentId]/route.test.ts",
@@ -2588,6 +2591,7 @@
   "src/lib/afk-tool-harness.test.ts",
   "src/lib/afk-tool.test.ts",
   "src/lib/afk-tools/afk-tools.test.ts",
+  "src/lib/afk-tools/base-backup.test.ts",
   "src/lib/afk-tools/throwaway.test.ts",
   "src/lib/afk-url.test.ts",
   "src/lib/age.test.ts",
@@ -3176,6 +3180,7 @@
   "src/lib/health-metrics.test.ts",
   "src/lib/heap-keeps.test.ts",
   "src/lib/heard-runner-order.test.ts",
+  "src/lib/held-answered-live.test.ts",
   "src/lib/held-answers-watch.global.test.ts",
   "src/lib/held-gone-holders.test.ts",
   "src/lib/held-keys.global.test.ts",
@@ -11102,6 +11107,9 @@
   "src/lib/__snapshots__/heard-runner-order.test.ts.snap": [
    "src/lib/heard-runner-order.test.ts"
   ],
+  "src/lib/__snapshots__/held-answered-live.test.ts.snap": [
+   "src/lib/held-answered-live.test.ts"
+  ],
   "src/lib/__snapshots__/held-answers-watch.global.test.ts.snap": [
    "src/lib/held-answers-watch.global.test.ts"
   ],
@@ -15418,6 +15426,7 @@
    "src/lib/health-metrics-clock.test.ts",
    "src/lib/health-metrics.test.ts",
    "src/lib/heard-runner-order.test.ts",
+   "src/lib/held-answered-live.test.ts",
    "src/lib/held-answers-watch.global.test.ts",
    "src/lib/held-gone-holders.test.ts",
    "src/lib/held-keys.global.test.ts",
@@ -17256,6 +17265,7 @@
   "src/lib/guardrails/hold.test.ts": [],
   "src/lib/harness-mcp.test.ts": [],
   "src/lib/health-metrics.test.ts": [],
+  "src/lib/held-answered-live.test.ts": [],
   "src/lib/held-gone-holders.test.ts": [],
   "src/lib/held-record.test.ts": [],
   "src/lib/holds.test.ts": [],

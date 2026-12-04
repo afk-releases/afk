@@ -25,10 +25,10 @@ import { ROLE_COPY } from "./role-copy";
 import { cantStartParkLine } from "./role-start-dos";
 import { isReviving } from "./revives-in-flight";
 import { originRef } from "./session-rows";
-import { deferQuestion, holdQuestion, heldQuestionsFor, cardHeldQuestion, getDeferredQuestion, undeliveredHeldQuestions, withdrawDeferredQuestion, markHeldDelivered, rehold, heldQuestionsDeliveredTo, settleHeldQuestion, goneHolders } from "./store/bound/deferred-questions";
+import { deferQuestion, holdQuestion, heldQuestionsFor, cardHeldQuestion, getDeferredQuestion, undeliveredHeldQuestions, withdrawDeferredQuestion, markHeldDelivered, rehold, heldQuestionsDeliveredTo, settleHeldQuestion, dropHeld, goneHolders } from "./store/bound/deferred-questions";
 import { getEpic } from "./store/bound/epics";
 import { getTodo, setTodoWait, getProduct } from "./store/bound/products";
-import { appendSessionEvent, getSession, getSessionByRef, listLimitedSessions, listSessionsFor, routeHolder, routedTo } from "./store/bound/sessions";
+import { appendSessionEvent, getSession, getSessionByRef, listLimitedSessions, listSessionsFor, routeHolder, routedTo, settledLiveSince } from "./store/bound/sessions";
 import type { AskQuestionSpec, OriginAnswerItem } from "./question-types";
 import { wakeTitle } from "./wakes";
 import { handClickOps } from "./click-ops-switch";
@@ -483,9 +483,9 @@ export class HeldAnswers {
       try {
         const settled = await this.settleHeldTo(id);
         if (!settled) continue;
-        const { held, forwarded, kept } = settled;
-        if (held + forwarded + kept === 0) continue;
-        log.info("held-answers", `settled what was out with ${id}, ${status} with no watcher here: ${held} held again, ${forwarded} forwarded, ${kept} kept`);
+        const { held, forwarded, kept, dropped } = settled;
+        if (held + forwarded + kept + dropped === 0) continue;
+        log.info("held-answers", `settled what was out with ${id}, ${status} with no watcher here: ${held} held again, ${forwarded} forwarded, ${kept} kept, ${dropped} dropped`);
       } catch (e) {
         log.error("held-answers", `could not settle what is out with ${id}, ${status}`, e);
       }
@@ -547,11 +547,12 @@ export class HeldAnswers {
    * no other session is that origin — so they are forwarded either way, and
    * the Do asks them again past it. Each row goes on only where this
    * settle's own write moved it from this holder (AFK-12334), so two
-   * settles racing, or one racing a delivery, settle it once. How many it
-   * held again, forwarded and kept with the holder, or null where it left
-   * them all for later.
+   * settles racing, or one racing a delivery, settle it once. One whose
+   * question a later route already answered or sent on is dropped instead
+   * (AFK-13024). How many it held again, forwarded, kept with the holder and
+   * dropped, or null where it left them all for later.
    */
-  async settleHeldTo(roleId: string): Promise<{ held: number; forwarded: number; kept: number } | null> {
+  async settleHeldTo(roleId: string): Promise<{ held: number; forwarded: number; kept: number; dropped: number } | null> {
     const rows = await heldQuestionsDeliveredTo(roleId);
     if (rows.length === 0) return null;
     // Waiting on its account's usage window (AFK-1962), it has not had its
@@ -575,7 +576,7 @@ export class HeldAnswers {
     const label = (await holderOf(rows[0])).label;
     const todos = new Set<string>();
     const askers = new Set<string>();
-    const count = { held: 0, forwarded: 0, kept: 0 };
+    const count = { held: 0, forwarded: 0, kept: 0, dropped: 0 };
     // A process that came up after a row was handed to the one before it,
     // and has not rested since, has not had its look (AFK-10014): one
     // revived on another account as the last ended, say. Its own rest settles it.
@@ -584,6 +585,12 @@ export class HeldAnswers {
     for (const held of rows) {
       if (unread(held)) {
         count.kept++;
+        continue;
+      }
+      // A lost ask held again while its asker asked it afresh, and had it
+      // settled on that route (AFK-13024): nothing is owed on this copy.
+      if (await this.settledLive(held, roleId)) {
+        if (await dropHeld(held.id, roleId, "a later route settled the same question")) count.dropped++;
         continue;
       }
       // One whose todo has closed since it was handed over goes on as a made draft (AFK-5298).
@@ -610,6 +617,24 @@ export class HeldAnswers {
     for (const askerId of askers) await answerDelivery.deliverSessionHeldAnswers(askerId);
     if (role) this.endIfReleased(role);
     return count;
+  }
+
+  /**
+   * Whether a later route than this held row's settled its question
+   * (AFK-13024): an answer or forward naming it on its asker's log, from
+   * any session on the row's todo, written after the row was held, by this
+   * holder, or by a session of the same role on the same product.
+   */
+  private async settledLive(q: DeferredQuestion, holderId: string): Promise<boolean> {
+    const askers = [q.sessionId, ...(q.todoId ? (await listSessionsFor("todo", q.todoId)).map((s) => s.id) : [])];
+    const settled = await settledLiveSince(askers, [q.question], Date.parse(q.createdAt));
+    for (const { holderId: by } of settled) {
+      if (by === holderId) return true;
+      if (q.heldFor === null || q.heldFor === HELD_FOR_ORIGIN) continue;
+      const s = await getSession(by);
+      if (s?.altitude === "product" && s.job === q.heldFor && s.attachId === heldProduct(q)) return true;
+    }
+    return false;
   }
 
   /**

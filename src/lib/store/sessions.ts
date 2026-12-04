@@ -1819,6 +1819,24 @@ export function makeSessions(db: PgDb, identity: Identity) {
   }
 
   /**
+   * Who answered or sent on each of `questions` on these askers' logs after
+   * `since`, in ms (AFK-13024): each `origin_answered` that is no held
+   * settle's (`held: true`), and each `origin_forwarded`, with the holder
+   * that gave it. What a held copy of a lost ask reads, since a later route
+   * may have settled its question while the copy sat with a holder.
+   */
+  async function settledLiveSince(askerIds: readonly string[], questions: readonly string[], since: number): Promise<{ question: string; holderId: string }[]> {
+    const out: { question: string; holderId: string }[] = [];
+    for (const askerId of new Set(askerIds)) {
+      for (const e of await originAnswerEvents(askerId, ["origin_answered", "origin_forwarded"])) {
+        if (e.at <= since || e.p.held === true || typeof e.p.originSessionId !== "string") continue;
+        for (const question of e.named) if (questions.includes(question)) out.push({ question, holderId: e.p.originSessionId });
+      }
+    }
+    return out;
+  }
+
+  /**
    * The asker's answer, forward and send-back events of `types`, in order,
    * each with the questions it names in their places (AFK-9860).
    */
@@ -3901,6 +3919,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
     keptAnswersFor,
     lostAnswersFor,
     callToldSince,
+    settledLiveSince,
     markHeard,
     tellCall,
     stampCallTells,

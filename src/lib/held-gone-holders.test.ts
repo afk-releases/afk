@@ -131,7 +131,7 @@ describe("what a holder held when a hub takeover ended it (AFK-12334)", () => {
     live.delete(holderRow.id);
     await startSessionBootSweep();
     const other = await createSession("product", product.id, "Ops again", "ops_manager");
-    expect(await heldAnswers.settleHeldTo(holderRow.id)).toEqual({ held: 1, forwarded: 0, kept: 0 });
+    expect(await heldAnswers.settleHeldTo(holderRow.id)).toEqual({ held: 1, forwarded: 0, kept: 0, dropped: 0 });
     const [row] = await heldQuestionsFor(asked.id);
     expect(await markHeldDelivered(row.id, other.id)).toBe(true);
     expect(await heldAnswers.settleHeldTo(holderRow.id)).toBeNull();

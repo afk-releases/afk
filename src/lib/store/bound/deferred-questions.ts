@@ -25,6 +25,7 @@ export const {
   goneHolders,
   cardHeldQuestion,
   settleHeldQuestion,
+  dropHeld,
   getDeferredQuestion,
   deferQuestion,
   deferredQuestionImage,

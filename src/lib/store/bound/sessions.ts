@@ -92,6 +92,7 @@ export const {
   keptAnswersFor,
   lostAnswersFor,
   callToldSince,
+  settledLiveSince,
   markHeard,
   lastTurnBegun,
   tellCall,

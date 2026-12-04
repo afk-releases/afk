@@ -2074,16 +2074,37 @@ const deck = await store.createDeck(product.id);
 // can be opened before any session has drawn one: the hub's door is proved
 // with it (AFK-810), where no session runs.
 const { hashOf } = await import("../src/lib/designs");
-const designPage = Buffer.from(
-  '<!doctype html><html><head><meta charset="utf-8"><title>Fixture</title></head>' +
-    '<body style="font:16px system-ui;margin:32px"><h1>The fixture design</h1>' +
-    "<p>Seeded by scripts/seed-tier.mts. Nothing here is real.</p></body></html>",
-);
-await store.publishDesign({
+// It is drawn as a design's page reads (AFK-11927): two desk boards, a phone
+// board and a page board, general notes that wrap, and one board note of
+// about 3,900 characters, the longest published in the 30 days to 29 Nov
+// 2026, so a copy shows a long note never squeezes the board above it.
+const fixtureBoard = (title: string, w: number, h: number) =>
+  Buffer.from(
+    `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head>` +
+      `<body style="font:16px system-ui;margin:0;padding:32px;width:${w}px;height:${h}px;box-sizing:border-box;border:4px solid #888">` +
+      `<h1>${title}</h1><p>Seeded by scripts/seed-tier.mts. Nothing here is real. This board is ${w} × ${h}.</p></body></html>`,
+  );
+const fixtureBoards = [
+  { file: "index.html", title: "Fixture", frame: "desk" as const, w: 1440, h: 900 },
+  { file: "desk/orders.html", title: "Fixture's orders at the desk", frame: "desk" as const, w: 1440, h: 900 },
+  { file: "phone.html", title: "Fixture on a phone", frame: "phone" as const, w: 390, h: 844 },
+  { file: "receipt.html", title: "Fixture's printed receipt", frame: "page" as const, w: 794, h: 1123 },
+];
+const longNote = [
+  "**What this board shows.** The fixture's front page at the desk, as a person arriving cold first sees it. Nothing here is real: the words stand in for a note a session writes beside a board it drew, at the length the longest such note reached.",
+  ...Array.from(
+    { length: 10 },
+    (_, i) =>
+      `Paragraph ${i + 2}. A long note runs on under its board, and the page scrolls past it as one document rather than in a box of its own. ` +
+      "Its words wrap at the prose's measure, about 72 characters, however wide the column, so a line stays easy to follow at the desk and on a phone. " +
+      "The board above keeps its full width and its height whatever the note's length.",
+  ),
+].join("\n\n");
+const { design: fixtureDesign } = await store.publishDesign({
   owner: { productId: product.id },
   manifest: {
     title: "Fixture design",
-    boards: [{ file: "index.html", title: "Fixture", frame: "desk", w: 1280, h: 800 }],
+    boards: fixtureBoards,
     // Notes as a claude.ai canvas's stickies import them (AFK-926): a heading
     // line, paragraphs and bullets, which the design page renders as
     // markdown; and a one-liner, which reads as plain text did.
@@ -2094,14 +2115,37 @@ await store.publishDesign({
           "**Why this board**\n\nAn imported sticky runs to several paragraphs. This is the second.\n\n" +
           "- the first bullet\n- the second bullet",
       },
+      {
+        text:
+          "A general note long enough to wrap at every width: it says what the design is for, who drew it and why, " +
+          "and what changed since the version before, in the words a person reads before the boards.",
+      },
       { board: "index.html", text: "A one-line caption on the board." },
       { board: "index.html", text: "Open questions\n\nWhat a caption with a blank line in it looks like.\n\n- one\n- two" },
+      { board: "index.html", text: longNote },
+      { board: "desk/orders.html", text: "The second board, which a Fixture todo's design: link names." },
+      { board: "phone.html", text: "The same page on a phone, drawn at its own 390." },
+      { board: "receipt.html", text: "A page board, at paper size." },
     ],
   },
-  files: [{ path: "index.html", hash: hashOf(designPage), mediaType: "text/html", bytes: designPage }],
+  files: fixtureBoards.map((b) => {
+    const bytes = fixtureBoard(b.title, b.w, b.h);
+    return { path: b.file, hash: hashOf(bytes), mediaType: "text/html", bytes };
+  }),
   note: "The fixture's design",
   sessionId: null,
 });
+// A todo whose body links the design's second board (AFK-11927), closed so it
+// starts no Do and wakes no role on a copy; its page still draws the link.
+{
+  const linked = await store.createTodo(
+    product.id,
+    "Read the fixture design's second board",
+    BY_HUMAN,
+    `The orders board is [the second board](design:${fixtureDesign.id}#desk/orders.html) of the fixture's design.`,
+  );
+  await store.setTodoState(BY_PLATFORM, linked.id, "closed", "done");
+}
 
 // The rest of what fills that todo's side column (AFK-3451): its ended Do,
 // an attached document and a design of its own.

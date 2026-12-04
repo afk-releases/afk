@@ -48,7 +48,9 @@ function cardOf(
     board: shown ? { file: shown.file, title: shown.title, w: shown.w, h: shown.h } : null,
     boards: manifest.boards.length,
     still: shown && stills.has(shown.file) ? stillPath(design.id, shownVersion, shown.file) : null,
-    href: designPagePath(design.id, version),
+    // At the board only where one was asked for (AFK-11927): a card for
+    // the design as a whole opens its page at the top.
+    href: designPagePath(design.id, version, board && shown?.file === board ? board : undefined),
     updatedAt: design.updatedAt,
   };
 }

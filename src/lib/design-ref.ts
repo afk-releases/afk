@@ -29,9 +29,18 @@ export function parseDesignLink(href: string | null | undefined): DesignLink | n
   return { id: m[1].toLowerCase(), ...(version && version > 0 ? { version } : {}), ...(board ? { board } : {}) };
 }
 
-/** A design's page on the board, at a version where one is named. */
-export function designPagePath(id: string, version?: number): string {
-  return `/designs/${encodeURIComponent(id)}${version ? `?v=${version}` : ""}`;
+/**
+ * A design's page on the board, at a version where one is named, and at a
+ * board where one is named: the page gives each board's section the board's
+ * file as its id, so `#<file>` opens the page there (AFK-11927).
+ */
+export function designPagePath(id: string, version?: number, board?: string): string {
+  return `/designs/${encodeURIComponent(id)}${version ? `?v=${version}` : ""}${board ? boardFragment(board) : ""}`;
+}
+
+/** `#<board file>`, each segment encoded, which a browser decodes back to the section's id. */
+export function boardFragment(file: string): string {
+  return `#${file.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 /** Where one board's still is served on the board. */

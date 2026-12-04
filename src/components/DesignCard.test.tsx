@@ -7,7 +7,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesignCard } from "@/lib/design-ref";
-import DesignCardLink, { PinnedDesign } from "./DesignCard";
+import DesignCardLink, { DesignInlineLink, PinnedDesign } from "./DesignCard";
 import { expectAccessible } from "./test-a11y";
 import { expectNewTab } from "./test-link-marks";
 import { aMinuteOn, expectFailureLine, FAILURES } from "./test-failures";
@@ -84,6 +84,28 @@ describe("a design link's card", () => {
     const card = (await screen.findByText("Open design")).closest("a")!;
     expect(card.getAttribute("target")).toBe("_blank");
     expect(card.querySelector("svg.lucide-external-link")).toBeNull();
+  });
+});
+
+// AFK-11927: a link naming a board opens the design page at that board's
+// section, from the first render, before the design's metadata lands.
+describe("a design link that names a board", () => {
+  it("opens the page at the board inline, before the card lands", () => {
+    render(<DesignInlineLink link={{ id: WITH_STILL, version: 2, board: "screens/the basket.html" }} label="the basket" />);
+    expect(screen.getByRole("link", { name: "the basket" }).getAttribute("href")).toBe(`/designs/${WITH_STILL}?v=2#screens/the%20basket.html`);
+  });
+
+  it("opens the page at the top where the link names no board", () => {
+    render(<DesignInlineLink link={{ id: WITH_STILL, version: 2 }} label="the design" />);
+    expect(screen.getByRole("link", { name: "the design" }).getAttribute("href")).toBe(`/designs/${WITH_STILL}?v=2`);
+  });
+
+  it("opens a pinned design whose read fails at its board", async () => {
+    const id = "77777777-7777-4777-8777-777777777777";
+    failing.set(id, FAILURES[0].reply);
+    render(<PinnedDesign link={{ id, version: 2, board: "basket.html" }} open="Open design" />);
+    await screen.findByText(/This design couldn't be read/);
+    expect(screen.getByRole("link", { name: "Open design" }).getAttribute("href")).toBe(`/designs/${id}?v=2#basket.html`);
   });
 });
 

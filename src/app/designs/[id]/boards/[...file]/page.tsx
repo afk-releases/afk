@@ -4,8 +4,8 @@ import { loadDesignPage, versionParam } from "@/lib/design-page";
 
 /**
  * One board alone (AFK-845), at its real size, panning where it is wider
- * than the screen: a desk board opened from its silhouette on a phone, or
- * any board's caption at the desk.
+ * than the screen: opened from a board's title on the design page, at any
+ * width.
  */
 export default async function DesignBoardPage(props: PageProps<"/designs/[id]/boards/[...file]">) {
   const { id, file } = await props.params;

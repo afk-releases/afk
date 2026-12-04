@@ -164,7 +164,7 @@ export function DesignInlineLink({ link, label }: { link: DesignLink; label?: st
     <PreviewCard>
       <PreviewCardTrigger
         delay={400}
-        render={<Link href={card?.href ?? designPagePath(link.id, link.version)} className="design-link" />}
+        render={<Link href={card?.href ?? designPagePath(link.id, link.version, link.board)} className="design-link" />}
       >
         {words}
       </PreviewCardTrigger>
@@ -214,7 +214,7 @@ export function PinnedDesign({
       <div className="flex flex-col items-start gap-1">
         <ReadFailed failure={failure} name="This design" className="text-xs" />
         <a
-          href={designPagePath(link.id, link.version)}
+          href={designPagePath(link.id, link.version, link.board)}
           target="_blank"
           rel="noreferrer"
           className={`inline-flex min-h-11 min-w-11 items-center lg:min-h-0 lg:min-w-0 ${newTabMark ? "gap-1" : ""} ${linkClassName}`}

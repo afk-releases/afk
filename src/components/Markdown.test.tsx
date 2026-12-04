@@ -197,8 +197,10 @@ describe("Markdown design links", () => {
     expect(cards(container)).toHaveLength(0);
     const link = screen.getByRole("link", { name: "screens" });
     expect(link.className).toContain("design-link");
-    // The page is linked before the design's metadata lands.
-    expect(link.getAttribute("href")).toBe(`/designs/${ONE}?v=2`);
+    // The page is linked before the design's metadata lands, at the board
+    // the link names (AFK-11927): the page's section for a board has the
+    // board's file as its id, so the link opens the page there.
+    expect(link.getAttribute("href")).toBe(`/designs/${ONE}?v=2#list.html`);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     // Hovering opens the card, after the trigger's delay.
     fireEvent.pointerEnter(link, { pointerType: "mouse" });

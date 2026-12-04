@@ -18,8 +18,6 @@ import { expectAccessible } from "./test-a11y";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("./PageHeader", () => ({ default: ({ title }: { title: string }) => <h1>{title}</h1> }));
-let phone = false;
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => phone }));
 
 const data: DesignPageData = {
   id: "d1",
@@ -63,7 +61,6 @@ describe("afk's frames for a design", () => {
   let listeners: string[];
   beforeEach(() => {
     stubViewport();
-    phone = false;
     listeners = [];
     const add = window.addEventListener.bind(window);
     vi.spyOn(window, "addEventListener").mockImplementation((type: string, ...rest: unknown[]) => {
@@ -99,14 +96,44 @@ describe("afk's frames for a design", () => {
     expect(link.nextElementSibling?.textContent).toBe("Share…");
   });
 
-  it("shows a desk board as its silhouette on a phone, and a phone board in its frame", () => {
-    phone = true;
+  // AFK-11927: one document, every board drawn at every width, each in a
+  // section whose id is its file, which the Boards list links to.
+  it("draws every board in its frame at every width, desk boards included, with no outline in its place", () => {
     const { container } = render(<DesignView data={data} />);
     const frames = [...container.querySelectorAll("iframe")];
-    expect(frames.map((f) => f.src)).toEqual([`${data.base}screens/phone.html`]);
+    expect(frames.map((f) => f.src)).toEqual([`${data.base}desk.html`, `${data.base}screens/phone.html`]);
     expectLockedDown(frames);
-    const links = [...container.querySelectorAll('a[href="/designs/d1/boards/desk.html?v=2"]')].map((a) => a.textContent);
-    expect(links).toEqual(["Desk", "Open at 1280 × 800"]);
+    expect(container.textContent).not.toContain("Open at");
+  });
+
+  it("loads every board's frame lazily", () => {
+    const { container } = render(<DesignView data={data} />);
+    const frames = [...container.querySelectorAll("iframe")];
+    expect(frames.map((f) => f.getAttribute("loading"))).toEqual(["lazy", "lazy"]);
+  });
+
+  it("gives each board's section its file as its id, and lists the boards in order linking to them", () => {
+    const { container } = render(<DesignView data={data} />);
+    const sections = [...container.querySelectorAll("section")];
+    expect(sections.map((s) => s.id)).toEqual(["desk.html", "screens/phone.html"]);
+    const rows = [...container.querySelectorAll("nav ol a")];
+    expect(rows.map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
+      ["#desk.html", "1Desk1280 × 800"],
+      ["#screens/phone.html", "2Phone390 × 844"],
+    ]);
+    // Each board's notes under its frame, and its title still opening it alone.
+    const desk = sections[0];
+    expect(desk.querySelector("iframe")!.compareDocumentPosition(desk.querySelector(".design-note")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(desk.querySelector("h2 a")!.getAttribute("href")).toBe("/designs/d1/boards/desk.html?v=2");
+  });
+
+  it("stands each fitted board at its final height from the first render, never past its real size", () => {
+    const { container } = render(<DesignView data={data} />);
+    const stages = [...container.querySelectorAll("iframe")].map((f) => f.parentElement!);
+    expect(stages.map((s) => [s.style.aspectRatio, s.style.maxWidth])).toEqual([
+      ["1280 / 800", "1280px"],
+      ["390 / 844", "390px"],
+    ]);
   });
 
   it("puts a board alone in a locked-down frame at its real size", () => {

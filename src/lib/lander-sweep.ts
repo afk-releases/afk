@@ -19,10 +19,11 @@ import { bareRepoPath, prepareBare } from "./git-remote";
 import { driftError, driftOf, queueScheduledCheck, releaseTick, syncDocsStore, takeOverLandings } from "./lander";
 import type { RecordDrift } from "./lander-types";
 import { placeFor } from "./check-place";
-import { checkoutTask, driftTask, queueMethodTask, scheduledCheckFailedTask, uncheckedMergeTask } from "./wakes";
+import { checkoutTask, driftTask, queueMethodTask, scheduledCheckFailedTask, scheduledCheckNewlyFailingTask, uncheckedMergeTask } from "./wakes";
 import type { PlatformText } from "./platform-text";
 import type { InFlightKind } from "./takeover-types";
 import { log } from "./log";
+import { failingFiles } from "./failing-files";
 import { checkoutFromBare, type ReadRecordMain } from "./product-workspace";
 import { anotherClientNames } from "./fence";
 import type { CheckoutRefusal } from "./product-workspace-types";
@@ -208,8 +209,30 @@ export async function raiseQueueMethod(product: Product, repo: ProductRepo, land
   );
 }
 
-/** The setting that holds the run that began a scheduled check's failing streak on a repo's main, once told. */
+/**
+ * The setting that holds a scheduled check's failing streak on a repo's
+ * main, once told: the run that began it and the files told so far
+ * (`ScheduledStamp`).
+ */
 export const scheduledFailedKey = (productId: string, repoName: string, check: string) => `scheduled_check_failed:${productId}/${repoName}/${check}`;
+
+/** A failing streak as its stamp holds it: the run first told, and every failing file told since (AFK-12919). */
+interface ScheduledStamp {
+  run: string;
+  files: string[];
+}
+
+/** A stamp's value as read; one written before AFK-12919, a bare run id, told no file. */
+function readScheduledStamp(value: string | null): ScheduledStamp | null {
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as Partial<ScheduledStamp>;
+    if (typeof parsed?.run === "string" && Array.isArray(parsed.files)) return { run: parsed.run, files: parsed.files.filter((f) => typeof f === "string") };
+  } catch {
+    // A bare run id, below.
+  }
+  return { run: value, files: [] };
+}
 
 /** Who hears a failed scheduled check: the tech lead, else the ops manager (AFK-9583). */
 const SCHEDULED_OWNERS: readonly RoleJob[] = ["tech_lead", "ops_manager"];
@@ -234,12 +257,14 @@ const SCHEDULED_READS: Record<CheckRunState, { failed: string } | "passed" | nul
 /**
  * Read a scheduled check's newest run on a repo's main (AFK-9583). One that
  * failed, timed out or couldn't run is told, through the door, to the tech
- * lead, else the ops manager, once a failing streak: the stamp holds the run
- * that began it, and a passing run takes it off, so the next failure is told
- * again. A wake refused stamps nothing, so the next tick tries again; with
- * neither role on it is logged, once. A run still going, or one the line
- * ended, is left alone (`SCHEDULED_READS`). Only the newest row is read, so
- * of a sharded check, one shard.
+ * lead, else the ops manager, once a failing streak, and again where it
+ * fails a test file the streak's tells haven't named (AFK-12919), read from
+ * its output's closing summary (`failingFiles`): the stamp holds the run
+ * that began the streak and the files told, and a passing run takes it off,
+ * so the next failure is told again. A wake refused stamps nothing, so the
+ * next tick tries again; with neither role on it is logged, once. A run
+ * still going, or one the line ended, is left alone (`SCHEDULED_READS`).
+ * Only the newest row is read, so of a sharded check, one shard.
  */
 export async function checkScheduledRun(product: Product, repo: ProductRepo, run: CheckRun | null, teller: (job: RoleJob) => OpsTell = roleTeller): Promise<void> {
   const read = run ? SCHEDULED_READS[run.state] : null;
@@ -250,19 +275,35 @@ export async function checkScheduledRun(product: Product, repo: ProductRepo, run
     if (stamped) await deleteSetting(key);
     return;
   }
-  if (stamped) return;
+  const told = nextTell(readScheduledStamp(stamped), run);
+  if (!told) return;
+  const { stamp, again } = told;
   const job = SCHEDULED_OWNERS.find((r) => product.rolesOn.includes(r)) ?? SCHEDULED_OWNERS[0];
   await raiseOnce(
     teller(job),
     product,
     { key: `scheduled-check:${repo.name}/${run.name}`, label: "Scheduled check failed", job },
-    { key, value: run.id },
+    { key, value: JSON.stringify(stamp) },
     () => ({
-      message: scheduledCheckFailedTask(product, repo, run, read.failed),
-      event: { type: "scheduled_check_failed", payload: { repo: repo.name, check: run.name, sha: run.sha, run: run.id, state: run.state } },
+      message: again ? scheduledCheckNewlyFailingTask(product, repo, run, { how: read.failed, ...again }) : scheduledCheckFailedTask(product, repo, run, read.failed),
+      event: { type: "scheduled_check_failed", payload: { repo: repo.name, check: run.name, sha: run.sha, run: run.id, state: run.state, ...again } },
     }),
-    () => log.warn("lander-sweep", `${product.slug}/${repo.name}: scheduled check ${run.name} ${run.state} at ${run.sha.slice(0, 7)} (no tech lead or ops manager to tell)`),
+    () => log.warn("lander-sweep", `${product.slug}/${repo.name}: scheduled check ${run.name} ${run.state} at ${run.sha.slice(0, 7)}${again ? `, newly failing ${again.newly.join(", ")}` : ""} (no tech lead or ops manager to tell)`),
   );
+}
+
+/**
+ * What a failed run tells of its streak, if anything (AFK-12919): the
+ * streak's first tell where none stands, a tell again where it fails a file
+ * the stamp's set lacks, naming the streak's first run, or nothing; and the
+ * stamp to write once told, its set grown by every file the run fails.
+ */
+function nextTell(streak: ScheduledStamp | null, run: CheckRun): { stamp: ScheduledStamp; again: { firstRun: string; newly: string[] } | null } | null {
+  const failing = failingFiles(run.output);
+  if (!streak) return { stamp: { run: run.id, files: failing }, again: null };
+  const newly = failing.filter((f) => !streak.files.includes(f));
+  if (newly.length === 0) return null;
+  return { stamp: { run: streak.run, files: [...streak.files, ...newly].sort() }, again: { firstRun: streak.run, newly } };
 }
 
 const unreadRecord: ReadRecordMain = async () => false;

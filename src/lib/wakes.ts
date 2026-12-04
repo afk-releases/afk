@@ -3114,11 +3114,25 @@ export function checkoutTask(product: Pick<Product, "name">, repo: Pick<ProductR
 /** How much of a failed scheduled run's output its words carry: the end, where a test runner prints what failed. */
 export const SCHEDULED_TAIL_CHARS = 4_000;
 
+/** A failed scheduled run's output, its end alone where it runs past `SCHEDULED_TAIL_CHARS`, in a fence; or that it left none. */
+function scheduledTail(run: Pick<CheckRun, "output">): string {
+  const output = (run.output ?? "").trimEnd();
+  const tail = output.length > SCHEDULED_TAIL_CHARS ? `…${output.slice(-SCHEDULED_TAIL_CHARS)}` : output;
+  return tail ? `The end of its output:\n\`\`\`\n${tail}\n\`\`\`` : "It left no output.";
+}
+
+/** When a scheduled run ended, as its words say it: "03:20 UTC on 23 Nov 2026". */
+function scheduledEnded(run: Pick<CheckRun, "startedAt" | "endedAt">): string {
+  const ended = new Date(run.endedAt ?? run.startedAt);
+  return `${sentAt(ended)} ${ended.getUTCFullYear()}`;
+}
+
 /**
  * The tech lead's wake, or the ops manager's in its stead, when a check main's
  * `.afk/checks.yaml` runs on a schedule fails on main (AFK-9583): said once a
- * failing streak, which a passing run ends. `how` says how it ended: failed,
- * timed out or could not run.
+ * failing streak, which a passing run ends, and again where a run fails a
+ * test file the streak's tells haven't named (`scheduledCheckNewlyFailingTask`,
+ * AFK-12919). `how` says how it ended: failed, timed out or could not run.
  */
 export function scheduledCheckFailedTask(
   product: Pick<Product, "name">,
@@ -3126,12 +3140,29 @@ export function scheduledCheckFailedTask(
   run: Pick<CheckRun, "name" | "sha" | "output" | "startedAt" | "endedAt">,
   how: string,
 ): PlatformText {
-  const output = (run.output ?? "").trimEnd();
-  const tail = output.length > SCHEDULED_TAIL_CHARS ? `…${output.slice(-SCHEDULED_TAIL_CHARS)}` : output;
   return platformText([
-    `${product.name}'s scheduled check \`${run.name}\` ${how}: the scheduled run on ${repo.name}'s main at ${run.sha.slice(0, 7)}, which ended at ${sentAt(new Date(run.endedAt ?? run.startedAt))} ${new Date(run.endedAt ?? run.startedAt).getUTCFullYear()}. No landing waits on it, so nothing else reports it: until it passes, what it covers is broken on main and nobody else knows.`,
-    tail ? `The end of its output:\n\`\`\`\n${tail}\n\`\`\`` : "It left no output.",
-    "Find what broke it. Where an open todo already holds the fix (search_todos), add a dated line to it; otherwise file one. You are told once while it keeps failing, and a passing run ends the streak, so the next failure after that is told again.",
+    `${product.name}'s scheduled check \`${run.name}\` ${how}: the scheduled run on ${repo.name}'s main at ${run.sha.slice(0, 7)}, which ended at ${scheduledEnded(run)}. No landing waits on it, so nothing else reports it: until it passes, what it covers is broken on main and nobody else knows.`,
+    scheduledTail(run),
+    "Find what broke it. Where an open todo already holds the fix (search_todos), add a dated line to it; otherwise file one. You are told once while it keeps failing, and again where a run fails a test file not named yet; a passing run ends the streak, so the next failure after that is told again.",
+  ].join("\n\n"));
+}
+
+/**
+ * The same wake again within a failing streak (AFK-12919): a run fails test
+ * files the streak's tells haven't named, `newly`, beside the run that began
+ * the streak, `firstRun`.
+ */
+export function scheduledCheckNewlyFailingTask(
+  product: Pick<Product, "name">,
+  repo: Pick<ProductRepo, "name">,
+  run: Pick<CheckRun, "name" | "sha" | "output" | "startedAt" | "endedAt">,
+  told: { how: string; firstRun: string; newly: readonly string[] },
+): PlatformText {
+  const one = told.newly.length === 1;
+  return platformText([
+    `${product.name}'s scheduled check \`${run.name}\` ${told.how} again on ${repo.name}'s main at ${run.sha.slice(0, 7)}, in the run that ended at ${scheduledEnded(run)}, and it now fails ${one ? "a file" : "files"} its streak hadn't: ${told.newly.map((f) => `\`${f}\``).join(", ")}. The streak began with run ${told.firstRun}, which you were told of; ${one ? "this is a new break" : "these are new breaks"} on main, which no landing waits on, so nobody else knows.`,
+    scheduledTail(run),
+    `Find what broke ${one ? "it" : "each"}. Where an open todo already holds the fix (search_todos), add a dated line to it; otherwise file one. You are told again only where a run fails a file not named yet, and a passing run ends the streak.`,
   ].join("\n\n"));
 }
 

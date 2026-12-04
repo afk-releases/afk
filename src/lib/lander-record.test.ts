@@ -941,7 +941,7 @@ describe("a scheduled check that fails on main (AFK-9583)", () => {
     expect(await storeSettings.getSetting(key)).toBeNull();
     await checkScheduledRun(product, w.repo, run("r1", "failed"), d.teller);
     for (const state of ["interrupted", "stopped", "skipped"] as const) await checkScheduledRun(product, w.repo, run(`y-${state}`, state), d.teller);
-    expect(await storeSettings.getSetting(key)).toBe("r1");
+    expect(JSON.parse((await storeSettings.getSetting(key))!)).toEqual({ run: "r1", files: [] });
     expect(d.told.map((t) => t.payload.run)).toEqual(["r1"]);
   });
 
@@ -955,6 +955,55 @@ describe("a scheduled check that fails on main (AFK-9583)", () => {
     expect(d.told[0].message).toContain("`e2e` timed out: the scheduled run");
     expect(d.told[1].message).toContain("`e2e` could not run: the scheduled run");
     expect(d.told[1].message).toContain("It left no output.");
+  });
+
+  it("tells again where a run fails a file its streak hadn't, naming it beside the first run (AFK-12919)", async () => {
+    const w = await world();
+    const product = { ...w.product, rolesOn: ["tech_lead"] as RoleJob[] };
+    const d = door();
+    const key = scheduledFailedKey(product.id, "app", "e2e");
+    const summary = (failed: string[], flaky: string[] = []) =>
+      [
+        "  1) e2e/install-now-no-prepare.still.spec.ts:98:5 › Settings' Version card at phone widths ",
+        "",
+        `  ${failed.length} failed`,
+        ...failed.map((f) => `    e2e/${f}:11:5 › a still `),
+        ...(flaky.length ? [`  ${flaky.length} flaky`, ...flaky.map((f) => `    e2e/${f}:98:5 › a still `)] : []),
+        "  80 passed (7.9m)",
+      ].join("\n");
+    const failing = (id: string, failed: string[], flaky: string[] = []) => ({ ...run(id, "failed"), output: summary(failed, flaky) });
+    // 27 Nov: the held account's still begins the streak.
+    await checkScheduledRun(product, w.repo, failing("r27", ["held-account.still.spec.ts"]), d.teller);
+    // 28 to 30 Nov: the same file again tells nothing.
+    await checkScheduledRun(product, w.repo, failing("r28", ["held-account.still.spec.ts"]), d.teller);
+    expect(d.told.map((t) => t.payload.run)).toEqual(["r27"]);
+    // 1 Dec: a second still fails beside it, and only it is new.
+    await checkScheduledRun(product, w.repo, failing("r1d", ["held-account.still.spec.ts", "role-default-kiro.still.spec.ts"]), d.teller);
+    expect(d.told.map((t) => t.payload.run)).toEqual(["r27", "r1d"]);
+    const again = d.told[1];
+    expect(again.payload).toMatchObject({ firstRun: "r27", newly: ["e2e/role-default-kiro.still.spec.ts"] });
+    expect(again.message).toContain("now fails a file its streak hadn't: `e2e/role-default-kiro.still.spec.ts`. The streak began with run r27");
+    // 3 Dec: the same two, and a third that passed on its retry, which is flaky, not failed: nothing new.
+    await checkScheduledRun(product, w.repo, failing("r3d", ["held-account.still.spec.ts", "role-default-kiro.still.spec.ts"], ["install-now-no-prepare.still.spec.ts"]), d.teller);
+    expect(d.told).toHaveLength(2);
+    expect(JSON.parse((await storeSettings.getSetting(key))!)).toEqual({ run: "r27", files: ["e2e/held-account.still.spec.ts", "e2e/role-default-kiro.still.spec.ts"] });
+    // A pass clears the streak and the files told with it.
+    await checkScheduledRun(product, w.repo, run("r4d", "passed"), d.teller);
+    expect(await storeSettings.getSetting(key)).toBeNull();
+    await checkScheduledRun(product, w.repo, failing("r5d", ["held-account.still.spec.ts"]), d.teller);
+    expect(d.told.map((t) => t.payload.run)).toEqual(["r27", "r1d", "r5d"]);
+    expect(d.told[2].payload).not.toHaveProperty("firstRun");
+  });
+
+  it("reads a stamp written before AFK-12919, a bare run id, as a streak that told no file", async () => {
+    const w = await world();
+    const product = { ...w.product, rolesOn: ["tech_lead"] as RoleJob[] };
+    const d = door();
+    const key = scheduledFailedKey(product.id, "app", "e2e");
+    await storeSettings.setSetting(key, "r-old");
+    await checkScheduledRun(product, w.repo, { ...run("r1", "failed"), output: "  1 failed\n    e2e/held-account.still.spec.ts:92:5 › a still \n  80 passed" }, d.teller);
+    expect(d.told.map((t) => [t.payload.run, (t.payload as unknown as { firstRun: string }).firstRun])).toEqual([["r1", "r-old"]]);
+    expect(JSON.parse((await storeSettings.getSetting(key))!)).toEqual({ run: "r-old", files: ["e2e/held-account.still.spec.ts"] });
   });
 
   it("tells the ops manager where the tech lead is off, and tries again where the wake was refused", async () => {
@@ -985,7 +1034,7 @@ describe("a scheduled check that fails on main (AFK-9583)", () => {
     const product = { ...w.product, rolesOn: ["tech_lead"] as RoleJob[] };
     const d = door();
     await checkScheduledRun(product, w.repo, run("r1", "failed"), d.teller);
-    expect(d.told[0].payload.told).toEqual({ kind: "setting", key: scheduledFailedKey(product.id, "app", "e2e"), value: "r1" });
+    expect(d.told[0].payload.told).toEqual({ kind: "setting", key: scheduledFailedKey(product.id, "app", "e2e"), value: JSON.stringify({ run: "r1", files: [] }) });
     await putBackStamp(product.id, d.told[0].payload.told);
     await checkScheduledRun(product, w.repo, run("r1", "failed"), d.teller);
     expect(d.told).toHaveLength(2);

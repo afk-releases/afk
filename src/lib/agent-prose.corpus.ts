@@ -310,6 +310,7 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   checkoutTask: { seats: ["ops"] },
   // The tech lead hears a failed scheduled check, the ops manager where it is off (AFK-9583).
   scheduledCheckFailedTask: { seats: ["tech", "ops"] },
+  scheduledCheckNewlyFailingTask: { seats: ["tech", "ops"] },
   boardOutgrownTask: { seats: ["tech", "ops"] },
   replaySlowTask: { seats: ["tech"] },
   releaseRunsLostTask: { seats: ["tech"] },

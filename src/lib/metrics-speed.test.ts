@@ -76,14 +76,15 @@ async function board() {
     );
 
   /** The store's reads, each window a line-speed read is asked logged. */
-  const asked: { read: string; windows: string[] }[] = [];
+  const asked: { read: string; windows: string[]; recent?: boolean }[] = [];
   /** The todos each `doEventsOfTodos` read was asked for. */
   const todosAsked: string[][] = [];
   const logged = <K extends keyof SpeedReads>(read: K): SpeedReads[K] =>
     (async (...args: unknown[]) => {
       const first = args[0];
       if (read.endsWith("Windows") && Array.isArray(first)) {
-        asked.push({ read, windows: (first as { from: string; to: string }[]).map((w) => `${w.from}/${w.to}`) });
+        const recent = (args[2] as { recent?: boolean } | undefined)?.recent;
+        asked.push({ read, windows: (first as { from: string; to: string }[]).map((w) => `${w.from}/${w.to}`), ...(recent ? { recent } : {}) });
       } else if (Array.isArray(first)) asked.push({ read, windows: [] });
       if (read === "doEventsOfTodos") todosAsked.push((first as { id: string }[]).map((t) => t.id));
       return await (store[read] as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -266,6 +267,8 @@ describe("Speed reads only today live (AFK-8511)", () => {
     // The hours that finished since are read once each, and the hour now running live.
     const runs = () => b.asked.filter((a) => a.read === "checkRunWindows").map((a) => a.windows);
     expect(runs()).toEqual([[`${iso(at(22, 14))}/${iso(at(22, 15))}`], [`${iso(at(22, 15))}/${iso(at(22, 16))}`], [`${iso(at(22, 16))}/infinity`]]);
+    // Today's hours, kept and live, are read through the index on a run's end (AFK-8894).
+    expect(b.asked.filter((a) => a.read === "checkRunWindows").every((a) => a.recent)).toBe(true);
     expect(split.checks[0].days[3]).toBe(4 * M);
     b.asked.length = 0;
     expect(await speedOf(b, now)).toEqual(split);
@@ -329,7 +332,12 @@ describe("Speed reads only today live (AFK-8511)", () => {
     );
     // Written at 00:05 with an end at 23:58, after a look at 00:02 that would have kept the day before.
     const now = at(22, 0).getTime() + 6 * M;
+    b.asked.length = 0;
     const split = await speedOf(b, now);
+    // The part before today is read by the scan, and only today's through the index on a run's end (AFK-8894).
+    const runs = b.asked.filter((a) => a.read === "checkRunWindows");
+    expect(runs.filter((a) => a.windows[0] < iso(at(22, 0))).map((a) => a.recent)).toEqual([undefined, undefined, undefined]);
+    expect(runs.filter((a) => a.windows[0] >= iso(at(22, 0))).map((a) => a.recent)).toEqual([true]);
     forgetMetricsKept();
     expect(await speedOf(b, now)).toEqual(split);
     await b.sql("UPDATE landings SET state = 'landed' WHERE id = ?", pod.landingId);
@@ -382,6 +390,27 @@ async function speedBoard() {
   await b.check(c.landingId, "suite", "failed", new Date(c.started.getTime() - M), 30 * 1000, "Worker exited unexpectedly");
   return b;
 }
+
+describe("the recent read of check runs (AFK-8894)", () => {
+  it("answers the scan's rows for the same windows, through the index on a run's end", async () => {
+    const b = await speedBoard();
+    const late = await b.done(at(22, 16.3), 30 * M);
+    await b.check(late.landingId, "suite", "passed", new Date(at(22, 16).getTime() - 3 * M), 3 * M, "Test Files  555 passed (555)");
+    const scope = { productIds: [b.product.id] };
+    const windows = [
+      { from: iso(at(20, 0)), to: iso(at(21, 0)) },
+      { from: iso(at(22, 15)), to: "infinity" },
+      { from: iso(at(20, 11)), to: iso(at(22, 16)) },
+      { from: iso(at(22, 16)), to: "infinity" },
+    ];
+    const scanned = await b.store.checkRunWindows(windows, scope);
+    expect(new Set(scanned.map((r) => r.i))).toEqual(new Set([0, 1, 2, 3]));
+    expect(await b.store.checkRunWindows(windows, scope, { recent: true })).toEqual(scanned);
+    for (const [i, w] of windows.entries()) {
+      expect(await b.store.checkRunWindows([w], scope, { recent: true })).toEqual(scanned.filter((r) => r.i === i).map((r) => ({ ...r, i: 0 })));
+    }
+  });
+});
 
 describe("a count tells the clock's parts of Speed apart (AFK-12786)", () => {
   type Board = Awaited<ReturnType<typeof board>>;

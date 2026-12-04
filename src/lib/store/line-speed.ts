@@ -21,12 +21,14 @@ import { LOST_STATES, RAN_STATES } from "../check-column";
  * checks count anywhere.
  *
  * `landings` has no index on `ended_at`, so a window's landing read scans the
- * table; it held under 2,000 rows on 24 Oct 2026. Nor has `check_runs`,
- * which held 113,739 runs in 17,442 pages on 4 Dec 2026: an index on its
- * end would serve a window's read by a heap fetch a page, which a cold read
- * of a finished week pays more for than the scan (AFK-8894). Metrics keeps
- * its finished weeks (AFK-1989), so only the running week reads them
- * again, and of the check runs only the hour now running (AFK-12250).
+ * table; it held under 2,000 rows on 24 Oct 2026. `check_runs`, which held
+ * 113,739 runs in 17,442 pages on 4 Dec 2026, has one only under a key no
+ * window read names but `checkRunWindows`' `recent` (AFK-8894): an index on
+ * its end serves a window's read by a heap fetch a page, which a cold read
+ * of a finished week pays more for than the scan, so the reads of finished
+ * windows scan. Metrics keeps its finished weeks (AFK-1989), so only the
+ * running week reads them again, and of the check runs only the hours since
+ * the oldest running landing's run began, through `recent` (AFK-12250).
  */
 
 /** A window, `[from, to)`, as the reads take it. */
@@ -218,6 +220,15 @@ export interface CheckPressureFigures {
   throttled: Carried | null;
   besideChecks: Carried | null;
   besideSessions: Carried | null;
+}
+
+/** How `checkRunWindows` reads. */
+export interface CheckRunReadOptions {
+  loading?: boolean;
+  memory?: readonly number[];
+  steps?: boolean;
+  /** Windows of the last hours, read through the index on a run's end rather than by the scan (AFK-8894). */
+  recent?: boolean;
 }
 
 /**
@@ -580,6 +591,9 @@ const WINDOWS = `w AS (
   )`;
 const PRODUCTS = (alias: string) =>
   `(@products::json IS NULL OR ${alias}.product_id IN (SELECT value FROM json_array_elements_text(@products::json)))`;
+/** A time as `idx_check_runs_ended_utc`'s key holds it (AFK-8894). */
+const UTC = (at: string) => `(${at} AT TIME ZONE 'UTC')`;
+const ENDED_UTC = (alias: string) => UTC(`${alias}.ended_at`);
 const REPO = (alias: string) => `(@repo::text IS NULL OR ${alias}.repo_name = @repo::text)`;
 /** The landings that count anywhere: those a session made, never the lander's own landings of the store. */
 const COUNTED = (alias: string) => `${alias}.session_id IS NOT NULL`;
@@ -660,6 +674,11 @@ function params(windows: readonly StoreWindow[], scope: StoreScope) {
     products: scope.productIds ? JSON.stringify(scope.productIds) : null,
     repo: scope.repo ?? null,
   };
+}
+
+/** What `checkRunsStmt` and `recentRunsStmt` are given: the windows and scope, and each option's default. */
+function checkRunParams(windows: readonly StoreWindow[], scope: StoreScope, o: CheckRunReadOptions) {
+  return { ...params(windows, scope), loading: o.loading ?? false, memory: JSON.stringify(o.memory ?? []), steps: o.steps ?? false };
 }
 
 /**
@@ -835,7 +854,7 @@ export function makeLineSpeed(db: PgDb) {
   // read_landing_speed alone), since afk's report holds ~730 files a run:
   // `timed_ms`, breakdown or none, is the cost a test's (AFK-12401), and
   // `files_ms` the same sum where the breakdown printed (AFK-3897).
-  const checkRunsStmt = db.prepare(`
+  const checkRunsSql = (runsIn: string) => `
     WITH ${WINDOWS},
     -- Materialized, so each run's stripped text is worked out once: inlined,
     -- Postgres strips it again for every pattern that reads it, 7.4 s
@@ -852,7 +871,7 @@ export function makeLineSpeed(db: PgDb) {
       -- every run's output: 1 to 1.5 s on six weeks of runs, AFK-3862).
       FROM (
         SELECT w.i, c.id, c.landing_id, l.ref || '/' || l.branch AS landing_at, c.shard, c.shards, c.product_id, c.repo_name, c.name, c.state, c.started_at, c.ended_at, c.output, c.cell_id, c.steps, c.selected_files
-        FROM w JOIN check_runs c ON c.ended_at >= w.f AND c.ended_at < w.t
+        FROM w JOIN check_runs c ON ${runsIn}
         JOIN landings l ON l.id = c.landing_id AND ${COUNTED("l")}
         -- Only runs that ended and ran (checkColumn, AFK-2560): a skipped run
         -- never ran (AFK-2435), and a stopped one was ended by another's
@@ -916,7 +935,13 @@ export function makeLineSpeed(db: PgDb) {
       coalesce(mem_setup[5] IS NOT NULL, false) AS "setupHeld",
       CASE WHEN coalesce(mem_setup[5], mem_setup[2]) IS NULL THEN NULL WHEN mem_setup[3] IS NOT NULL THEN mem_setup[3]::float8 WHEN mem_setup[4] IS NOT NULL THEN -1 END AS "setupLimit"
     FROM judged
-  `);
+  `;
+  const checkRunsStmt = db.prepare(checkRunsSql("c.ended_at >= w.f AND c.ended_at < w.t"));
+  // The same read through idx_check_runs_ended_utc (AFK-8894), whose key no
+  // other statement names: a heap fetch a page, which serves the last hours'
+  // runs from a few hundred pages, but which a finished day or week pays more
+  // for cold than the scan above, so only `recent` reads take it.
+  const recentRunsStmt = db.prepare(checkRunsSql(`${ENDED_UTC("c")} >= ${UTC("w.f")} AND ${ENDED_UTC("c")} < ${UTC("w.t")}`));
 
   // A running landing's runs, through idx_landings_state and idx_check_runs_landing (AFK-12250).
   const landingRunsFromStmt = db.prepare(`
@@ -1314,11 +1339,12 @@ export function makeLineSpeed(db: PgDb) {
      * (AFK-3337) only where asked, since its parse doubles the statement's
      * text work, and memory room (AFK-5645) only in the windows `memory`
      * names, by their index. `checkFigures` in `line-speed.ts` works the
-     * figures out of them.
+     * figures out of them. `recent` reads through the index on their end
+     * (AFK-8894): for windows of the last hours only.
      */
-    async checkRunWindows(windows: readonly StoreWindow[], scope: StoreScope, o: { loading?: boolean; memory?: readonly number[]; steps?: boolean } = {}): Promise<CheckRunRow[]> {
+    async checkRunWindows(windows: readonly StoreWindow[], scope: StoreScope, o: CheckRunReadOptions = {}): Promise<CheckRunRow[]> {
       if (windows.length === 0) return [];
-      const rows = (await checkRunsStmt.all({ ...params(windows, scope), loading: o.loading ?? false, memory: JSON.stringify(o.memory ?? []), steps: o.steps ?? false })) as Record<string, unknown>[];
+      const rows = (await (o.recent ? recentRunsStmt : checkRunsStmt).all(checkRunParams(windows, scope, o))) as Record<string, unknown>[];
       // Weeks of runs are tens of thousands of rows, so they are mapped
       // `RUNS_A_TURN` at a time and the thread given back between (2.20).
       const out: CheckRunRow[] = [];

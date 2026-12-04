@@ -53,16 +53,20 @@ async function byStanding<T>(
  * afresh, never kept, while such a run started before midnight. The parts
  * are read for every product and cut to the scope here, so one keep serves
  * All and every product and client. A read that asks the breakdown or
- * memory, or one repo, reads straight through.
+ * memory, or one repo, reads straight through. Today's hours are read
+ * through the index on a run's end (AFK-8894), and a part before today by
+ * the scan, which a cold read of a day or more pays less for.
  */
 function judgedToday(read: SpeedReads["checkRunWindows"], today: Date, now: number, runsFrom: string | null): SpeedReads["checkRunWindows"] {
   const t = today.toISOString();
   let live: Promise<CheckRunRow[]> | null = null;
   const all = (from: string, to: string) => read([{ from, to }], { productIds: null });
+  // Today's hours, through the index on a run's end (AFK-8894); a day or more scans.
+  const recent = (from: string, to: string) => read([{ from, to }], { productIds: null }, { recent: true });
   // The hour that run started in, from `HOUR_GRACE_MS` before it, and never past the hour now is in.
   const cut = [hourAfter(t, now), ...(runsFrom === null ? [] : [hourAfter(t, Date.parse(runsFrom))])].sort()[0];
   const sinceMidnight = async () => {
-    return [...(await keptHours("speed check runs", t, cut, all)), ...(await all(cut, "infinity"))];
+    return [...(await keptHours("speed check runs", t, cut, recent)), ...(await recent(cut, "infinity"))];
   };
   const beforeToday = async (from: string, to: string) => {
     if (runsFrom !== null && runsFrom < to) return await all(from, to);

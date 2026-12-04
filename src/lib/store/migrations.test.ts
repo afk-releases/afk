@@ -289,6 +289,31 @@ describe("a check's runs at a commit with no landing (AFK-11878)", () => {
   });
 });
 
+describe("check runs by their end (AFK-8894)", () => {
+  const VERSION = 20261204180103;
+  const valid = async (driver: Driver) =>
+    (
+      (await driver.query("SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass('idx_check_runs_ended_utc')", [])).rows[0] as
+        | { valid: boolean }
+        | undefined
+    )?.valid;
+  const recorded = async (driver: Driver) =>
+    (await driver.query("SELECT 1 FROM schema_migrations WHERE version = $1", [VERSION])).rows.length === 1;
+
+  it("finishes after a crash mid-build, rebuilding an index the crash left invalid", async () => {
+    const driver = await pgliteDriver(undefined, { pooled: true });
+    await runPgMigrations(driver);
+    // As a crash or a 30 s cancel leaves it: the step unrecorded, its index there and invalid.
+    await driver.query("DELETE FROM schema_migrations WHERE version = $1", [VERSION]);
+    await driver.query("UPDATE pg_index SET indisvalid = false WHERE indexrelid = to_regclass('idx_check_runs_ended_utc')", []);
+    expect(await valid(driver)).toBe(false);
+
+    await runPgMigrations(driver);
+    expect(await valid(driver)).toBe(true);
+    expect(await recorded(driver)).toBe(true);
+  });
+});
+
 describe("spend is Claude's alone (migration 32, AFK-925)", () => {
   it("deletes the external sources' rows, drops provider_ref, and refuses those sources from then on", async () => {
     const driver = await pgliteDriver();

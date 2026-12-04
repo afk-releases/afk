@@ -3199,6 +3199,8 @@ export const STEP_CODE: Record<number, StepCode> = {
   20261129184742: { outside: async (driver) => await releaseRunsIndex(driver) },
   // AFK-13014: the needs_you rests of the 31 days before needs_you_rests, a day a statement.
   20261204153150: { outside: async (driver) => await backfillNeedsYouRests(driver) },
+  // AFK-8894: today's check runs by their end, which only Metrics' recent read names, built without holding writes to check_runs.
+  20261204180103: { outside: async (driver) => await endedRunsIndex(driver) },
 };
 
 /**
@@ -3277,6 +3279,24 @@ export async function releaseRunsIndex(driver: Driver): Promise<void> {
   ).rows[0] as { valid: boolean } | undefined;
   if (found && !found.valid) await driver.query(`DROP INDEX CONCURRENTLY IF EXISTS ${quoted(index)}`, []);
   await driver.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${quoted(index)} ON check_runs (product_id, repo_name, name, sha) WHERE landing_id IS NULL`, []);
+}
+
+/**
+ * The check runs by their end (AFK-8894), under `ended_at AT TIME ZONE
+ * 'UTC'`, a key only `checkRunWindows`' `recent` read names: the last hours'
+ * runs lie on a few hundred pages, but a finished day's or week's on
+ * thousands, which a heap fetch a page reads slower cold than the scan, and
+ * the planner would take a plain `(ended_at)` for those windows too. Built
+ * `CONCURRENTLY`, so no write to `check_runs` waits on it, and again from
+ * anywhere, as `checkReadingsIndex` is.
+ */
+export async function endedRunsIndex(driver: Driver): Promise<void> {
+  const index = "idx_check_runs_ended_utc";
+  const found = (
+    await driver.query("SELECT indisvalid AS valid FROM pg_index WHERE indexrelid = to_regclass($1)", [quoted(index)])
+  ).rows[0] as { valid: boolean } | undefined;
+  if (found && !found.valid) await driver.query(`DROP INDEX CONCURRENTLY IF EXISTS ${quoted(index)}`, []);
+  await driver.query(`CREATE INDEX CONCURRENTLY IF NOT EXISTS ${quoted(index)} ON check_runs ((ended_at AT TIME ZONE 'UTC'))`, []);
 }
 
 /**

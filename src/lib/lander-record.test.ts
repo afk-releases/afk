@@ -995,6 +995,20 @@ describe("a scheduled check that fails on main (AFK-9583)", () => {
     expect(d.told[2].payload).not.toHaveProperty("firstRun");
   });
 
+  it("names every file a run newly fails, in the plural, where it fails several (AFK-12919)", async () => {
+    const w = await world();
+    const product = { ...w.product, rolesOn: ["tech_lead"] as RoleJob[] };
+    const d = door();
+    const failing = (id: string, files: string[]) => ({ ...run(id, "failed"), output: [`  ${files.length} failed`, ...files.map((f) => `    e2e/${f}:11:5 › a still `), "  80 passed"].join("\n") });
+    await checkScheduledRun(product, w.repo, failing("r1", ["held-account.still.spec.ts"]), d.teller);
+    await checkScheduledRun(product, w.repo, failing("r2", ["held-account.still.spec.ts", "role-default-kiro.still.spec.ts", "install-now-no-prepare.still.spec.ts"]), d.teller);
+    expect(d.told[1].payload).toMatchObject({ firstRun: "r1", newly: ["e2e/install-now-no-prepare.still.spec.ts", "e2e/role-default-kiro.still.spec.ts"] });
+    const words = d.told[1].message;
+    expect(words).toContain("now fails files its streak hadn't: `e2e/install-now-no-prepare.still.spec.ts`, `e2e/role-default-kiro.still.spec.ts`.");
+    expect(words).toContain("these are new breaks on main");
+    expect(words).toContain("Find what broke each.");
+  });
+
   it("reads a stamp written before AFK-12919, a bare run id, as a streak that told no file", async () => {
     const w = await world();
     const product = { ...w.product, rolesOn: ["tech_lead"] as RoleJob[] };

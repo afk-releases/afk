@@ -16501,16 +16501,12 @@
   ]
  },
  "untraced": {
-  "cell-agent/agent.test.ts": [
-   ""
-  ],
+  "cell-agent/agent.test.ts": [],
   "cell-agent/check-pressure.test.ts": [
    ""
   ],
   "cell-agent/codeartifact-trade.test.ts": [],
-  "cell-agent/cut-off.test.ts": [
-   ""
-  ],
+  "cell-agent/cut-off.test.ts": [],
   "cell-agent/delivery-builds.test.ts": [],
   "cell-agent/env-exec.test.ts": [],
   "cell-agent/fence-probe.test.ts": [
@@ -16524,48 +16520,28 @@
    "examples/azure/cells/example",
    "src/lib/delivery"
   ],
-  "cell-agent/forwarder-breaks.test.ts": [
-   ""
-  ],
-  "cell-agent/forwarder-pool.test.ts": [
-   ""
-  ],
+  "cell-agent/forwarder-breaks.test.ts": [],
+  "cell-agent/forwarder-pool.test.ts": [],
   "cell-agent/helm-pending.test.ts": [],
   "cell-agent/image-runs-as.test.ts": [],
-  "cell-agent/join-retry.test.ts": [
-   ""
-  ],
-  "cell-agent/keep-breaks.test.ts": [
-   ""
-  ],
+  "cell-agent/join-retry.test.ts": [],
+  "cell-agent/keep-breaks.test.ts": [],
   "cell-agent/keep-layer.test.ts": [
    ""
   ],
   "cell-agent/kube-retry.test.ts": [],
   "cell-agent/orders-mark.test.ts": [],
-  "cell-agent/outputs.test.ts": [
-   ""
-  ],
+  "cell-agent/outputs.test.ts": [],
   "cell-agent/pod-ends.test.ts": [],
-  "cell-agent/recording.test.ts": [
-   ""
-  ],
+  "cell-agent/recording.test.ts": [],
   "cell-agent/release-adopt.test.ts": [],
-  "cell-agent/report-retry.test.ts": [
-   ""
-  ],
+  "cell-agent/report-retry.test.ts": [],
   "cell-agent/roles-anywhere-trade.test.ts": [],
   "cell-agent/step-forwarder.test.ts": [],
   "cell-agent/throwaway-store.test.ts": [],
-  "cell-agent/toolchains.test.ts": [
-   ""
-  ],
-  "cell-agent/tree-cut.test.ts": [
-   ""
-  ],
-  "cell-agent/upstream-builds.test.ts": [
-   ""
-  ],
+  "cell-agent/toolchains.test.ts": [],
+  "cell-agent/tree-cut.test.ts": [],
+  "cell-agent/upstream-builds.test.ts": [],
   "cell-agent/vcluster-pull.test.ts": [],
   "cell-agent/way-out.test.ts": [],
   "cell-agent/zot-check.test.ts": [
@@ -16591,9 +16567,7 @@
    "deploy/cell/chart"
   ],
   "deploy/cell/image-main.test.ts": [],
-  "deploy/cell/install-direct.test.ts": [
-   ""
-  ],
+  "deploy/cell/install-direct.test.ts": [],
   "deploy/cell/state-read.test.ts": [
    "",
    "deploy/cell"
@@ -16602,9 +16576,7 @@
    "",
    "deploy/copy"
   ],
-  "deploy/copy/kind.test.ts": [
-   ""
-  ],
+  "deploy/copy/kind.test.ts": [],
   "deploy/hub/cnpg-webhook.test.ts": [
    "",
    "deploy",
@@ -16617,30 +16589,24 @@
    "",
    "deploy/local"
   ],
-  "deploy/local/images.test.ts": [
-   ""
-  ],
+  "deploy/local/images.test.ts": [],
   "deploy/local/matrix.test.ts": [
-   ""
+   "deploy/local"
   ],
   "deploy/local/openbao-keys.test.ts": [
-   ""
+   "deploy/hub/openbao"
   ],
   "deploy/local/replay.test.ts": [
-   ""
+   "deploy/local"
   ],
-  "deploy/local/up.test.ts": [
-   ""
-  ],
+  "deploy/local/up.test.ts": [],
   "images/hub/next-keys.test.ts": [
    "",
    "e2e",
    "runner",
    "src"
   ],
-  "images/runner/kiro-cli.test.ts": [
-   ""
-  ],
+  "images/runner/kiro-cli.test.ts": [],
   "images/runner/sealed.test.ts": [
    "",
    "images/runner",
@@ -16676,17 +16642,13 @@
    "scripts",
    "scripts/diagrams/fonts"
   ],
-  "scripts/doc-anchors.test.ts": [
-   ""
-  ],
+  "scripts/doc-anchors.test.ts": [],
   "scripts/github-stand-in/connection.test.ts": [],
   "scripts/github-stand-in/server.test.ts": [],
   "scripts/move-archive.test.ts": [
    ""
   ],
-  "scripts/move-check.test.ts": [
-   ""
-  ],
+  "scripts/move-check.test.ts": [],
   "scripts/setup-mac-host-pipefail.test.ts": [
    ""
   ],
@@ -17309,9 +17271,7 @@
    ""
   ],
   "src/lib/kiro-fence-signin.test.ts": [],
-  "src/lib/kiro-jobs.test.ts": [
-   ""
-  ],
+  "src/lib/kiro-jobs.test.ts": [],
   "src/lib/kiro-signin-ended.test.ts": [],
   "src/lib/kube-guard.test.ts": [],
   "src/lib/lander-accepts.test.ts": [],
@@ -17372,9 +17332,7 @@
   "src/lib/peer-messages-lost.test.ts": [],
   "src/lib/peer-messages-saved.test.ts": [],
   "src/lib/people.test.ts": [],
-  "src/lib/place-carries.test.ts": [
-   ""
-  ],
+  "src/lib/place-carries.test.ts": [],
   "src/lib/place-next.test.ts": [],
   "src/lib/plan-kept.global.test.ts": [],
   "src/lib/plan-kept.test.ts": [],
@@ -17500,10 +17458,7 @@
    "images/shell"
   ],
   "src/lib/shell-pods/cuts.test.ts": [],
-  "src/lib/shell-pods/shells.test.ts": [
-   "",
-   "deploy"
-  ],
+  "src/lib/shell-pods/shells.test.ts": [],
   "src/lib/siem-export.test.ts": [],
   "src/lib/sign-in.test.ts": [],
   "src/lib/slots.test.ts": [],

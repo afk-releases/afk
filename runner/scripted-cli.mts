@@ -497,6 +497,18 @@ export function runsAgain(again: { unless?: string }, userText: string): boolean
   return !again.unless || !userText.includes(again.unless);
 }
 
+/**
+ * The steps a turn runs where it opens with an `again` step (AFK-12414): the
+ * turn before it, as a re-run, where `runsAgain` says so, and otherwise its
+ * own steps after the `again`. A first turn has none before it to run.
+ */
+export function againTurn(turns: Step[][], index: number, steps: Step[], userText: string): { steps: Step[]; rerun: boolean } {
+  const opening = steps[0];
+  if (!opening || !("again" in opening)) return { steps, rerun: false };
+  const rerun = index > 0 && runsAgain(opening.again, userText);
+  return rerun ? { steps: turns[index - 1], rerun } : { steps: steps.slice(1), rerun };
+}
+
 /** A transcript line recording one turn the scripted CLI ran. */
 const TURN_LINE = "afk-scripted-turn";
 
@@ -902,13 +914,9 @@ export async function main() {
       turnScript ??= sessionScript(systemText, userText, { transcript, sessionId, resumed: Boolean(resumed) });
       steps = contained ? contained[0] : (turnScript[turnIndex] ?? pastLastTurn(`${systemText}\n${userText}`));
       turnIndex++;
-      const opening = contained ? undefined : steps[0];
-      if (opening && "again" in opening) {
-        rerun = index > 0 && runsAgain(opening.again, userText);
-        steps = rerun ? turnScript[index - 1] : steps.slice(1);
-        // Not a turn it ran: the next message starts at this turn again.
-        if (rerun) turnIndex = index;
-      }
+      if (!contained) ({ steps, rerun } = againTurn(turnScript, index, steps, userText));
+      // Not a turn it ran: the next message starts at this turn again.
+      if (rerun) turnIndex = index;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
       steps = [{ say: `Scripted session: its afk-script could not be read: ${error}` }];

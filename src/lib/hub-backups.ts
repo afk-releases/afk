@@ -285,9 +285,13 @@ const hoursAgo = (iso: string, now: Date) => `${Math.floor((now.getTime() - Date
 
 const FAILED_PHASES = new Set(["failed", "walArchivingFailing"]);
 
-/** A length in hours and minutes: "4 h", "5 h 26 min", "45 min". */
-const lengthWords = (span: number) => {
-  const minutes = Math.round(span / 60_000);
+/**
+ * A length in hours and minutes: "4 h", "5 h 26 min", "45 min". A bound is
+ * cut down to its minute and a run's age taken up to its own, so a run past
+ * its bound always reads past it.
+ */
+const lengthWords = (span: number, round: (minutes: number) => number = Math.floor) => {
+  const minutes = round(span / 60_000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
@@ -312,7 +316,7 @@ function overdueSaid(running: PgBackup, runningSaid: string, bound: ReturnType<t
   const since = running.startedAt ?? running.createdAt;
   if (!since) return `${runningSaid} reads ${running.phase || "no phase"} with no time it started or was made`;
   const from = bound.from ? `, twice the ${lengthWords(bound.from.ms)} ${bound.from.name} took` : "";
-  return `${runningSaid} is still ${running.phase || "unfinished"} after ${Math.floor((now.getTime() - ms(since)) / 3_600_000)} h, past the ${lengthWords(bound.ms)} a run may take${from}`;
+  return `${runningSaid} is still ${running.phase || "unfinished"} after ${lengthWords(now.getTime() - ms(since), Math.ceil)}, past the ${lengthWords(bound.ms)} a run may take${from}`;
 }
 
 /** afk-pg's judgement: one reading, bad for each reason the nightly base backup or the archive gives. */

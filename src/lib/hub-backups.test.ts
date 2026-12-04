@@ -117,7 +117,7 @@ describe("afk-pg's nightly base backup (AFK-5072)", () => {
     const stuck = judgePgBackups(pg([backup("b2", "running", 4.5), backup("b1", "completed", 24)], { lastBackup: "BackupStarted" }), NOW);
     expect(stuck).toMatchObject({
       bad: true,
-      label: "afk-pg's nightly base backup b2, started at 2026-11-07 04:30 UTC, is still running after 4 h, past the 4 h a run may take",
+      label: "afk-pg's nightly base backup b2, started at 2026-11-07 04:30 UTC, is still running after 4 h 30 min, past the 4 h a run may take",
     });
     expect(stuck.details).toMatchObject({ running: { name: "b2", phase: "running" }, lastCompleted: { name: "b1" } });
     const neverStarted = judgePgBackups(pg([made("b2", 5), backup("b1", "completed", 24)], { lastBackup: "BackupStarted" }), NOW);
@@ -144,14 +144,22 @@ describe("afk-pg's nightly base backup (AFK-5072)", () => {
     const stalled = judgePgBackups(pg([backup("b2", "running", 5.5), took("b1", 24, 2.72)], { lastBackup: "BackupStarted" }), NOW);
     expect(stalled).toMatchObject({
       bad: true,
-      label: "afk-pg's nightly base backup b2, started at 2026-11-07 03:30 UTC, is still running after 5 h, past the 5 h 26 min a run may take, twice the 2 h 43 min b1 took",
+      label: "afk-pg's nightly base backup b2, started at 2026-11-07 03:30 UTC, is still running after 5 h 30 min, past the 5 h 26 min a run may take, twice the 2 h 43 min b1 took",
     });
     expect(stalled.details).toMatchObject({ runBound: "5 h 26 min", runBoundFrom: "b1" });
   });
 
+  it("words a run just past its bound as past it, its age taken up to the minute and the bound cut down (AFK-12278)", () => {
+    const second = judgePgBackups(pg([backup("b2", "running", 4 + 1 / 3600), took("b1", 24, 1)], { lastBackup: "BackupStarted" }), NOW);
+    expect(second.label).toMatch(/is still running after 4 h 1 min, past the 4 h a run may take$/);
+    // Twice 2 h 43.2 min is 5 h 26.4 min; a run at 5 h 26.5 min is past it, in the same minute.
+    const sameMinute = judgePgBackups(pg([backup("b2", "running", 5 + 26.5 / 60), took("b1", 24, 2.72)], { lastBackup: "BackupStarted" }), NOW);
+    expect(sameMinute.label).toMatch(/after 5 h 27 min, past the 5 h 26 min a run may take, twice the 2 h 43 min b1 took$/);
+  });
+
   it("reads a run past 4 h bad where no base has completed to measure (AFK-12278)", () => {
     const first = judgePgBackups(pg([backup("b1", "running", 4.5)], { lastBackup: "BackupStarted" }, 5), NOW);
-    expect(first).toMatchObject({ bad: true, label: "afk-pg's nightly base backup b1, started at 2026-11-07 04:30 UTC, is still running after 4 h, past the 4 h a run may take" });
+    expect(first).toMatchObject({ bad: true, label: "afk-pg's nightly base backup b1, started at 2026-11-07 04:30 UTC, is still running after 4 h 30 min, past the 4 h a run may take" });
     expect(first.details).toMatchObject({ runBound: "4 h", runBoundFrom: null });
   });
 

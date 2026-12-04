@@ -232,7 +232,9 @@ From the `hub` delivery that carries AFK-12226's change, the wrapper also
 takes the digest of each case once the generator has written the suite and
 before the CLI starts (`caseDigests` in `src/lib/eval-suite/digest.ts`: one
 sha256 over the case's directory, its command-mode twin, `evals/mocks/` and
-`skills/`, each `results/` left out), and writes the digests of the cases the
+`skills/`, each `results/` and the case's assembled `mocks/harness/_tools.json`
+left out, since git ignores it and the digest reads the shared catalogue and
+the case's `tools-overlay.json` it is assembled from), and writes the digests of the cases the
 report holds into `aggregate-result.json` as `afkCaseDigests` before it posts.
 `run_eval` then writes an `eval_ended` event on the session for a run that
 ends with a report and no error: the run, its repo and commit, its state, and

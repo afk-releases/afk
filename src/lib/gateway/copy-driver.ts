@@ -7,6 +7,7 @@ import { isCopy } from "../environments/spec";
 import { refreshEnvironmentToken, stateKey } from "./environment-token";
 import { clearWritten, writtenCredentials } from "./written";
 import { log } from "../log";
+import type { EgressEntry } from "../cells/types";
 
 /**
  * A pinned copy's driver (AFK-3726): how the session holding a cluster copy
@@ -55,6 +56,19 @@ export async function copyDriversOf(product: Pick<Product, "id" | "clientId" | "
 export function designHostOf(host: string): string | null {
   const name = `designs-${host}`;
   return name.split(".")[0].length <= 63 ? name : null;
+}
+
+/**
+ * The entries the holder's variant gets for one copy: the copy's host, signed in with the token `credential` names,
+ * its live channel's websocket upgrade let through (AFK-5085), and its design origin, read alone with nothing put in,
+ * since a design's frame signs in to nothing (AFK-13013).
+ */
+export function holderEntries(host: string, credential: string): EgressEntry[] {
+  const designs = designHostOf(host);
+  return [
+    { host, mode: "inspect", upgrades: ["websocket"], inject: [{ header: "authorization", credential }] },
+    ...(designs ? [{ host: designs, mode: "inspect" as const, rules: [{ methods: ["GET", "HEAD"] }] }] : []),
+  ];
 }
 
 /** Whether a written record is a copy's token whose copy still stands with that holder. */

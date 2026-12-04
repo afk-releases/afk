@@ -26,7 +26,7 @@ import { EVAL_JOB, GATEWAY_TOKEN_TTL_S, REPLAY_JOB, gatewayPublicKey, tokenJob }
 import { latestAct } from "../kill-switch-engaged";
 import { readPools, type PoolWorld } from "../pool-read";
 import { heldAccountSlots } from "./slots";
-import { copyDriversOf, designHostOf, standsFor } from "./copy-driver";
+import { copyDriversOf, holderEntries, standsFor } from "./copy-driver";
 import { replayStands, stagingPlacesOf } from "./staging-driver";
 import { proofStands } from "./proof-driver";
 import { fixtureWriterEntry } from "./fixture-writer";
@@ -1212,10 +1212,7 @@ export async function gatewayOrders(cellId: string): Promise<GatewayOrders> {
       for (const d of drivers) {
         const key = environmentCredentialKey(c.id, p.id, d.host);
         if (!standsFor([d], written[key] ?? {})) continue;
-        held.set(d.session, [...(held.get(d.session) ?? []), { host: d.host, mode: "inspect", upgrades: ["websocket"], inject: [{ header: "authorization", credential: key }] }]);
-        // Its design origin (AFK-13013): read alone, with nothing put in, since a design's frame signs in to nothing.
-        const designs = designHostOf(d.host);
-        if (designs) held.set(d.session, [...held.get(d.session)!, { host: designs, mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] }]);
+        held.set(d.session, [...(held.get(d.session) ?? []), ...holderEntries(d.host, key)]);
       }
       // Each click op's driver (AFK-10220): its own hosts and the model's route, closed to everything else; a
       // device-code run's (AFK-10223) its hosts alone.

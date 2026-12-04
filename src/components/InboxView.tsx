@@ -1873,23 +1873,32 @@ function DecisionLead({ decision, settled }: { decision: AmendmentDecisionView |
   // Not read, or a settled one that named none: nothing to lead with.
   if (decision === undefined) return null;
   if (settled && !decision) return null;
+  const href = decision && "href" in decision ? decision.href : null;
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3">
       <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">The decision</h3>
-      {decision === null ? (
-        <p className="text-sm">No plan or answer decided this before, so Accept is the decision.</p>
-      ) : "hidden" in decision ? (
-        // One at a scope the reader can't see says where it sits, and nothing of it (AFK-13045).
-        <p className="text-sm">{`${decision.kind === "plan" ? "A plan" : "An answer"} ${decision.hidden === "client" ? "at the client" : "on another product"}`}</p>
-      ) : decision.href ? (
-        <Link href={decision.href} className="text-sm text-primary underline-offset-2 hover:underline">
-          {decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`} →
+      {href ? (
+        <Link href={href} className="text-sm text-primary underline-offset-2 hover:underline">
+          {decisionWords(decision)} →
         </Link>
       ) : (
-        <p className="text-sm">{decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`}</p>
+        <p className="text-sm">{decisionWords(decision)}</p>
       )}
     </div>
   );
+}
+
+/**
+ * The decision in words (AFK-13045): the plan by its title, a person's
+ * answer by their first name and the question's header, one at a scope the
+ * reader can't see by where it sits alone, or, where none is named, that
+ * Accept is the decision.
+ */
+function decisionWords(decision: AmendmentDecisionView | null): string {
+  if (decision === null) return "No plan or answer decided this before, so Accept is the decision.";
+  const what = decision.kind === "plan" ? "A plan" : "An answer";
+  if ("hidden" in decision) return `${what} ${decision.hidden === "client" ? "at the client" : "on another product"}`;
+  return decision.kind === "plan" ? decision.title : `${decision.by}'s answer to ${decision.header}`;
 }
 
 /** "Together with AFK-12 and AFK-14" (AFK-13045): the rest of an amendment's set, by ref, on its trust todo's page; nothing where it has none. */

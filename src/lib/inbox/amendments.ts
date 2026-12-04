@@ -137,7 +137,8 @@ async function decisionView(decision: AmendmentDecision): Promise<AmendmentDecis
  */
 export function decisionSeenBy(detail: AmendmentDetail, sight: Sight): AmendmentDetail {
   const d = detail.decision;
-  if (!d || "hidden" in d || seesOwner(sight, d.scope)) return detail;
+  if (!d || "hidden" in d) return detail;
+  if (seesOwner(sight, d.scope)) return detail;
   return { ...detail, decision: { kind: d.kind, hidden: d.scope?.kind === "client" ? "client" : "product" } };
 }
 

@@ -194,7 +194,18 @@ function pushFiles(w: World, message: string, files: Record<string, string>): st
   return git(w.work, "rev-parse", "HEAD");
 }
 
-const ask = async (w: World) => askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p" }, secretsOfBranch, codeHealthOfBranch);
+const ask = async (w: World, scan = secretsOfBranch) => askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p" }, scan, codeHealthOfBranch);
+/**
+ * `ask`, handing back too a promise that settles once the branch's gitleaks scan has, for a case that moves the
+ * scan's bound on a faked clock: the scan and the code-health reading each race the bound, so a case that advances
+ * it before the scan has answered meets the scan's notice too (AFK-13109).
+ */
+function askScanned(w: World): { pending: ReturnType<typeof ask>; scanned: Promise<unknown> } {
+  let settle!: () => void;
+  const scanned = new Promise<void>((resolve) => (settle = resolve));
+  const scan: typeof secretsOfBranch = (...args) => secretsOfBranch(...args).finally(settle);
+  return { pending: ask(w, scan), scanned };
+}
 const rounds = async (w: World) => (await db.verificationsOf(w.todo.id)).length;
 /** How each of the todo's asks ended, as its record keeps it (AFK-11277): the outcome, and the gates that refused it. */
 const ended = async (w: World) => (await db.verifyAsksOf(w.todo.id)).map((a) => (a.refusedBy.length ? `${a.outcome}: ${a.refusedBy.join(", ")}` : a.outcome));
@@ -650,8 +661,8 @@ describe("the code-health reading, beside the scan (AFK-10365)", () => {
     onTestFinished(() => void (place.readHang = null));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => void vi.useRealTimers());
-    const pending = ask(w);
-    await started;
+    const { pending, scanned } = askScanned(w);
+    await Promise.all([started, scanned]);
     await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
     const hung = await pending;
     if (typeof hung === "string") throw new Error(hung);
@@ -778,8 +789,8 @@ describe("an unexplained finding, before the round, where the standard has a Cod
     onTestFinished(() => void (place.readHang = null));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     onTestFinished(() => void vi.useRealTimers());
-    const pending = ask(hung);
-    await started;
+    const { pending, scanned } = askScanned(hung);
+    await Promise.all([started, scanned]);
     await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
     const late = await pending;
     if (typeof late === "string") throw new Error(late);

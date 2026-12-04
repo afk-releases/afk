@@ -109,6 +109,20 @@ describe("a journey's slow run in a cell (AFK-3519)", () => {
     expect(await receiveRecording("cell-1", asked[0].record!, bundleOf([]))).toMatchObject({ status: 404 });
   });
 
+  it("hands back a line loss where no node took its pod before its deadline, and only then (AFK-12806)", async () => {
+    const w = world();
+    // The cell's answer as recording 07e6bfda's pod met it on 4 Dec 2026, after 2.5 h unscheduled.
+    answer = async () => ({ check: null, error: "no node took the check's pod: 0/9 nodes are available: 1 Insufficient memory, 3 Insufficient cpu, 6 node(s) had untolerated taint(s).", recording: { error: "the check never ran, so it recorded nothing" } });
+    const r = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test });
+    expect(r).toMatchObject({ result: null, lineLost: { why: "no node took its pod before its deadline", oom: false } });
+    expect(r.lineLost?.last).toBeUndefined();
+    expect(r.room).toBeUndefined();
+    expect(r.output).toContain("no node took the check's pod: 0/9 nodes are available");
+    // A pod that ran and sent nothing back is no loss of the line's.
+    answer = async () => ({ check: null, error: "the check's pod never finished", recording: { error: "the check never ran, so it recorded nothing" } });
+    expect((await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test })).lineLost).toBeUndefined();
+  });
+
   it("brings back no result where nothing came, where the cell's agent is older, or where compose said why", async () => {
     const w = world();
     answer = async () => ({ recording: { error: "its recording never reached the cell's agent: compose said OOMKilled" } });

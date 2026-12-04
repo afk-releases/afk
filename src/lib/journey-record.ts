@@ -54,7 +54,9 @@ const exec = promisify(execFile);
  *   that pile up are recorded once. A recording is handed to its cell only
  *   while nothing waits for room there (`recordRoom`, AFK-8989), one a cell
  *   a tick, since a run's need is known only once its pod asks; one whose pod
- *   found no room within its bound waits again in its place.
+ *   found no room within its bound waits again in its place, as does one
+ *   the line lost (its cell's agent restarted under it, its pod went with its
+ *   node), once in a row (AFK-12806).
  * - **The slow run** is the journey's fast check run once more, its command
  *   swapped for the declaration's `slow` with a blob reporter appended, on a
  *   tree of its own at that commit (`CheckPlace.record`), with afk's kit
@@ -75,10 +77,11 @@ const exec = promisify(execFile);
  *   test's top-level named steps, read from the blob report, and kept under
  *   `AFK_HOME/clips/journeys/<journey id>`.
  * - **A failed slow run** is a failed recording naming the step it failed
- *   in, and is not run again until the journey changes again, or afk's
- *   recorder does (`queueRecorderChanged`), or, where `afkFaultOf` calls
- *   the failure afk's own, the place it ran in does (`queuePlaceChanged`,
- *   AFK-5607). Its journey
+ *   in, a run the line lost a second time in a row among them, and is not
+ *   run again until the journey changes again, or afk's recorder does
+ *   (`queueRecorderChanged`), or, where `afkFaultOf` calls the failure
+ *   afk's own, the place it ran in does (`queuePlaceChanged`, AFK-5607).
+ *   Its journey
  *   keeps one fix todo, whose `Journey:` line names it, so landing the fix
  *   records it again; each further failure is a dated line on it.
  * - **A todo's recording** (AFK-5505) is queued by its Do's
@@ -308,12 +311,7 @@ async function recordOne(product: Product, repo: ProductRepo, rec: JourneyRecord
       { kit, out, test: decl.test, labels },
       { terminal: kinds.terminal, http: kinds.http, browser: kinds.browser },
     );
-    // Its pod found no room in its cell within its bound (AFK-8989): it waits again in its place, never failed.
-    if (outcome.room) {
-      await requeueRecording(rec.id);
-      log.info("journeys", `${journey.ref}'s recording at ${sha.slice(0, 12)} found no room in its cell, and waits again in its place`);
-      return;
-    }
+    if (await waitedAgain(outcome, rec, journey, sha)) return;
     const rules = await currentRules();
     // A cell's terminal or http run comes back read, as afk's own JSON (AFK-3699): its exchanges are scrubbed again here by every rule.
     const read = outcome.read ?? null;
@@ -452,6 +450,36 @@ async function pruneClips(journeyId: string): Promise<void> {
 
 /** The recordings this server is running, by id. */
 const running = new Map<string, Promise<void>>();
+
+/** The journeys whose last recording the line lost and that wait again for it (AFK-12806), by journey and the todo whose recording it was, if any. */
+const lostOnce = new Set<string>();
+
+/**
+ * Whether a recording's run went back to waiting in its place rather than
+ * ending: its pod found no room in its cell within its bound (AFK-8989), or
+ * the line lost its run, as when its cell's agent restarted under it or its
+ * pod went with its node (AFK-12806). A loss waits again once in a row for
+ * its journey and todo; lost again, `last` or killed at its memory limit, it
+ * ends as afk's own loss, and any end but a loss's wait clears the streak.
+ */
+async function waitedAgain(outcome: Pick<RecordOutcome, "room" | "lineLost">, rec: Pick<JourneyRecording, "id" | "todoId">, journey: { id: string; ref: string }, sha: string): Promise<boolean> {
+  const why = outcome.room ? "found no room in its cell" : lostOnceWhy(outcome.lineLost, `${journey.id} ${rec.todoId ?? ""}`);
+  if (!why) return false;
+  await requeueRecording(rec.id);
+  log.info("journeys", `${journey.ref}'s recording at ${sha.slice(0, 12)} ${why}, and waits again in its place`);
+  return true;
+}
+
+/** Why a lost run waits again, the first loss in a row for `streak`, or null where it ends, the streak cleared (AFK-12806). */
+function lostOnceWhy(lost: RecordOutcome["lineLost"], streak: string): string | null {
+  const again = lost?.last === true ? null : lost?.oom === false ? lost : null;
+  if (lostOnce.has(streak) || !again) {
+    lostOnce.delete(streak);
+    return null;
+  }
+  lostOnce.add(streak);
+  return `was lost to the line: ${again.why}`;
+}
 
 /**
  * The cell a recording of the product would be handed to now, "" where it

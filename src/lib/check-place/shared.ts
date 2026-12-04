@@ -357,7 +357,7 @@ export interface RecordOutcome {
   read?: ReadRun | null;
   /** Where its pod never ran, for want of room in its cell within its bound (AFK-8989): it waits again in its place, never failed. */
   room?: true;
-  /** Where the line ended its pod rather than its run ending (AFK-4200), as a check's outcome says it: a cell's record run, which runs no pod again (AFK-12657), or a Mac recording's held pod, which it runs again once (AFK-12777). */
+  /** Where the line ended its pod rather than its run ending (AFK-4200), as a check's outcome says it: a cell's record run, which runs no pod again (AFK-12657), so a journey's recording waits again in its place once in a row unless `last` or `oom`, as does one no node took before its deadline (AFK-12806), or a Mac recording's held pod, which it runs again once (AFK-12777), its second loss `last`. */
   lineLost?: CheckOutcome["lineLost"];
 }
 

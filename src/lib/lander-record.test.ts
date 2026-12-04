@@ -1515,6 +1515,61 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     expect((await storeJourneyRecordings.recordingsOf(pays.id))[0]).toMatchObject({ state: "recorded" });
   });
 
+  it("puts a recording the line lost back to waiting once in a row, and fails the second as afk's own loss, unless last or killed at its memory limit (AFK-12806)", async () => {
+    const { w, place, pays } = await journeyWorld();
+    const { sweepRecordings, recordingsSettled } = await import("./journey-record");
+    const { afkFaultOf } = await import("./journey-faults");
+    const only = { productId: w.product.id };
+    await vi.waitFor(async () => expect(await storeJourneyRecordings.recordingsOf(pays.id)).toHaveLength(1));
+    const why = "its cell's agent restarted while it ran, and lost it: this agent didn't watch its pod again after its restart";
+    let lineLost: { why: string; oom: boolean; last?: boolean } = { why, oom: false };
+    const lose = async () => ({ state: "interrupted" as const, output: `[afk] lost to the line: ${lineLost.why}`, result: null, lineLost });
+    const record = async (_ctx: unknown, _file: unknown, _check: unknown, mounts: { out: string }) => {
+      writeFileSync(path.join(mounts.out, "clip.mp4"), "composed in the cell");
+      return { state: "passed" as const, output: "1 passed", result: { kind: "recorded" as const, durationMs: 9000, steps: [{ title: "Pay", offsetMs: 1000 }] } };
+    };
+    const tick = async () => {
+      expect(await sweepRecordings(only)).toBe(pays.ref);
+      await recordingsSettled();
+      return await storeJourneyRecordings.recordingsOf(pays.id);
+    };
+    // Lost once: it waits again in its place, nothing failed.
+    place.record = lose;
+    expect(await tick()).toEqual([expect.objectContaining({ state: "waiting", error: null })]);
+    // Lost again in a row: it fails as afk's own loss.
+    const [failed] = await tick();
+    expect(failed.state).toBe("failed");
+    expect(afkFaultOf(failed.error)).toBe("lost");
+    expect(failed.error).toContain(why);
+    // The failure ended the streak, so the next loss waits again, and a run that records ends it too.
+    await storeJourneyRecordings.markJourneysChanged(w.product.id, "app", [{ ref: pays.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);
+    expect((await tick()).filter((r) => r.state === "waiting")).toHaveLength(1);
+    place.record = record as never;
+    expect((await tick())[0]).toMatchObject({ state: "recorded" });
+    await storeJourneyRecordings.markJourneysChanged(w.product.id, "app", [{ ref: pays.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);
+    place.record = lose;
+    expect((await tick()).filter((r) => r.state === "waiting")).toHaveLength(1);
+    place.record = record as never;
+    expect((await tick())[0]).toMatchObject({ state: "recorded" });
+    // A pod no node took before its deadline, as the place hands it back: once it waits again, and the second in a row fails, since one no node can ever take never clears.
+    lineLost = { why: "no node took its pod before its deadline", oom: false };
+    await storeJourneyRecordings.markJourneysChanged(w.product.id, "app", [{ ref: pays.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);
+    place.record = lose;
+    expect((await tick()).filter((r) => r.state === "waiting")).toHaveLength(1);
+    const [unplaced] = await tick();
+    expect(unplaced).toMatchObject({ state: "failed" });
+    expect(afkFaultOf(unplaced.error)).toBe("lost");
+    // A loss the place calls last, or a pod killed at its memory limit, fails at once.
+    for (const ended of [{ why: "its cell's own webhook went unanswered", oom: false, last: true }, { why: "its pod was killed at its memory limit", oom: true }]) {
+      lineLost = ended;
+      await storeJourneyRecordings.markJourneysChanged(w.product.id, "app", [{ ref: pays.ref, reason: "its test changed (e2e/pay.spec.ts)" }]);
+      place.record = lose;
+      const [now] = await tick();
+      expect(now).toMatchObject({ state: "failed" });
+      expect(now.error).toContain(ended.why);
+    }
+  });
+
   it("keeps a cell's terminal and http run as a cast and HAR, redacting what came back again (AFK-3699)", async () => {
     const { w, place, pays } = await journeyWorld();
     const { sweepRecordings, recordingsSettled } = await import("./journey-record");

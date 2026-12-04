@@ -157,6 +157,7 @@
   "src/lib/inbox/shared.ts unblocksOf": "a WeakMap keyed by Inbox items one read makes and reads back in the same call and bundle, so no copy ever needs another's entries",
   "src/lib/journey-fix-todos.ts heldNone": "only markAfkFaults reads and writes it, called only by the journey recordings sweep's clock, started from instrumentation",
   "src/lib/journey-record.ts declaredAt": "a memo of main's journey declarations by head, read only by the journey recordings sweep's clock, which every copy would work out alike",
+  "src/lib/journey-record.ts lostOnce": "only lostOnceWhy, through recordOne, which the journey recordings sweep's clock from instrumentation starts, adds to and clears it; a copy or a restart that lost it would only run a lost recording once more",
   "src/lib/journey-record.ts neverRead": "only queueNeverRecorded, run by the journey recordings sweep's clock from instrumentation, writes and reads it",
   "src/lib/journey-record.ts running": "only sweepRecordings and startQueued, run by the journey recordings sweep's clock from instrumentation, start, count and read recordings in it",
   "src/lib/journey-replay.ts __afkReplayStopsV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",

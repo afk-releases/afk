@@ -258,7 +258,7 @@ describe("a Mac check's services on a hub (AFK-3650)", () => {
     cell.ends = ["node_lost", "preempted"];
     const twice = await record(mkdtempSync(path.join(root, "out-")));
     expect(asked.filter((a) => a.action === "check")).toHaveLength(2);
-    expect(twice).toMatchObject({ state: "interrupted", result: null });
+    expect(twice).toMatchObject({ state: "interrupted", result: null, lineLost: { last: true } });
     expect(twice.output).toContain("lost to the line a second time, so it isn't recorded: first its services' pod was lost with its node; then its services' pod was preempted for another");
     clock.job = {};
     cell.ends = [];

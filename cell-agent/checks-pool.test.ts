@@ -21,6 +21,7 @@ vi.stubEnv("CELL_CHECKS_POOL_WAIT_MS", "60");
 vi.stubEnv("CELL_CHECK_ROOM_GRACE_MS", "0");
 const { Agent, checkPod, checkPodWaitOf, keepKey, placementPatch, readConfig, scaleWordOf, unscheduledOf } = await import("./agent.mts");
 const { checkResultOf } = await import("../src/lib/cells/checks.ts");
+const { unplacedOf } = await import("../src/lib/cells/check-unplaced.ts");
 type Kube = import("./agent.mts").Kube;
 
 const POOL = { key: "afk.dev-squad.com/checks", value: "sp", arch: "amd64" };
@@ -325,6 +326,27 @@ describe("the agent's check task on a cell with a checks pool (AFK-4739)", () =>
     await agent.check(args, "task-1");
     // Pending with no word from the autoscaler past its grace (none here), it waits for room; then placed, said once each.
     expect(said).toEqual(["room", "placed"]);
+  });
+
+  it("answers a pod no node took by its deadline in the words the hub reads as unplaced, and one placed that never finished in others (AFK-12806)", async () => {
+    const RUNNING = { metadata: PENDING.metadata, spec: { nodeName: "cell-1" }, status: { phase: "Running", conditions: [{ type: "PodScheduled", status: "True" }] } };
+    const real = Date.now.bind(Date);
+    for (const [pod, unplaced] of [[PENDING, true], [RUNNING, false]] as const) {
+      // Past its deadline (its own plus 20 min) once its pod is made: the clock moves on three hours.
+      let skew = 0;
+      const now = vi.spyOn(Date, "now").mockImplementation(() => real() + skew);
+      const { agent } = agentWith(plain, (made) => {
+        if (made.length > 0) skew = 3 * 3600_000;
+        return pod;
+      });
+      try {
+        const r = await agent.check(args);
+        expect(unplacedOf(r)).toBe(unplaced);
+        if (!unplaced) expect(r.error).toBe("the check's pod never finished");
+      } finally {
+        now.mockRestore();
+      }
+    }
   });
 
   it("reads a pod no node took as waiting for a node or for room, by the autoscaler's newest word on it since it was made (AFK-4435)", () => {

@@ -4,6 +4,7 @@ import { getCell } from "../store/bound/cells";
 import { getClient } from "../store/bound/clients";
 import { checkRunsOfLanding, finishCheckRun, keepEndedCheckRun, recordCheckRunSteps, restartCheckRunClock, startCheckRun, waitCheckRun, waitCheckRunForRoom } from "../store/bound/landings";
 import { isLostTask } from "../dial-out/mailbox";
+import { unplacedOf } from "../cells/check-unplaced";
 import { git } from "../run-command";
 import { holdKept, podNames, stopPods, takeAdoptable, takeEnded, takeKept, type EndedRun } from "./cell-adopt";
 import type { Product } from "../domain/products";
@@ -710,6 +711,14 @@ class AdoptLost extends Error {}
 /** Why a cell's agent refuses to join a pod that checked another candidate's tree (`adoptCheck`'s `otherTree`). */
 export const OTHER_TREE = "it checked another tree than this run's";
 
+/**
+ * A record run no node took before its deadline (AFK-12806): lost to the
+ * line rather than its own failure, as a pod the line ended is, so its
+ * journey's recording waits again once in a row and fails as afk's own loss
+ * the second time, since a pod no node can ever take never clears.
+ */
+const lostIfUnplaced = (r: object): Pick<CheckOutcome, "lineLost"> => ("unplaced" in r && r.unplaced ? { lineLost: { why: "no node took its pod before its deadline", oom: false } } : {});
+
 /** A run its cell's agent lost when it restarted, and couldn't join after (AFK-4200): it ends lost to the line, and runs again once, unless `last`, which isn't run again (AFK-8597). `network` is the line of a tree fetch the network failed (AFK-5846). */
 class LineLost extends Error {
   constructor(message: string, readonly network?: string, readonly last?: boolean) {
@@ -1405,7 +1414,7 @@ async function runPodCheck(
           if (lost) throw lost;
           if (ended.reused) return { state: "passed" as const, output: "", code: 0, setupFailed: false, reused: ended.reused };
           noteClamp(notes, ended.clamped);
-          return { ...cellOutcome(ended, args), handBack: ended.handBack, report: ended.report, recording: ended.recording, outputs: ended.outputs, podEnd: ended.podEnd };
+          return { ...cellOutcome(ended, args), handBack: ended.handBack, report: ended.report, recording: ended.recording, outputs: ended.outputs, podEnd: ended.podEnd, unplaced: unplacedOf(ended) };
         }
         const stopping = askCell(cellId, { action: "check-stop", args: { clientId, name: asked.name } }, 60_000).catch((e) =>
           log.warn("lander", `${asked.name}'s pod was not stopped, so it runs out its deadline: ${(e as Error).message}`),
@@ -1440,7 +1449,7 @@ async function runPodCheck(
       recording = undefined;
       if ("error" in got) {
         const agent = "recording" in r && r.recording && "error" in r.recording ? `; its cell said: ${r.recording.error}` : "recording" in r && !r.recording ? "; its cell's agent is older than the afk-cell that hands a recording back (AFK-3519)" : "";
-        return { name: check.name, state: r.state, output: tail(`${output}\n[afk] ${got.error}${agent}`), recording: null, still: null };
+        return { name: check.name, state: r.state, output: tail(`${output}\n[afk] ${got.error}${agent}`), recording: null, still: null, ...lostIfUnplaced(r) };
       }
       const came = await composedResult(record.out, !!record.attachment, !!kinds);
       const note = `[afk] its recording came back from the cell: ${got.received.files} file(s), ${Math.round(got.received.bytes / 1024)} KiB`;
@@ -1641,7 +1650,8 @@ async function recordHeldOnMac(ctx: CheckContext, check: Check, held: { clientId
   await clearDir(mounts.out);
   const again = await once(first.lineLost);
   if (!again.lineLost) return again;
-  return { ...again, output: tail(`${again.output}\n[afk] lost to the line a second time, so it isn't recorded: first ${first.lineLost.why}; then ${again.lineLost.why}`) };
+  // Lost twice here, it is `last`, so its journey isn't run a third time (AFK-12806).
+  return { ...again, lineLost: { ...again.lineLost, last: true }, output: tail(`${again.output}\n[afk] lost to the line a second time, so it isn't recorded: first ${first.lineLost.why}; then ${again.lineLost.why}`) };
 }
 
 /**

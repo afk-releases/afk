@@ -317,18 +317,18 @@ export function testAdapter(tool: ConnectionTool): ConnectionAdapter {
         issue.comments.push({ author: selfOf(ctx.credential), body, at });
         issue.updatedAt = at;
       },
-      // afk's issues, as a tracker reads them: those the credential filed, and those `also` names (AFK-12404).
-      async changedSince(ctx, since, also = []) {
+      // afk's issues, as a tracker reads them: those the credential filed, unless `alone` (AFK-12462), and those `also` names (AFK-12404).
+      async changedSince(ctx, since, also = [], alone = false) {
         return placeOf(ctx)
-          .issues.filter((i) => i.updatedAt > since && !i.gone && (i.reporter === selfOf(ctx.credential) || also.includes(i.key)))
+          .issues.filter((i) => i.updatedAt > since && !i.gone && ((!alone && i.reporter === selfOf(ctx.credential)) || also.includes(i.key)))
           .map((i) => {
             const state = STATES[i.state.toLowerCase()] ?? "open";
             const reason = state === "wont_do" ? i.state : undefined;
             return { key: i.key, state, raw: i.state, ...(reason ? { reason } : {}), updatedAt: i.updatedAt, comments: i.comments.filter((c) => c.at > since) };
           });
       },
-      async pausedBy(ctx, label, also = []) {
-        const afks = (i: Played["issues"][number]) => i.reporter === selfOf(ctx.credential) || also.includes(i.key);
+      async pausedBy(ctx, label, also = [], alone = false) {
+        const afks = (i: Played["issues"][number]) => (!alone && i.reporter === selfOf(ctx.credential)) || also.includes(i.key);
         return placeOf(ctx).issues.find((i) => !i.gone && afks(i) && STATES[i.state.toLowerCase()] === "open" && i.labels.includes(label))?.key ?? null;
       },
       async look(ctx, key) {

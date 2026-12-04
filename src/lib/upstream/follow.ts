@@ -15,7 +15,7 @@ import { commentUpstream, type UpstreamDeps } from "./file";
 import { issueNotWantedMessage, upstreamAskedMessage, upstreamRestrictedReplyMessage } from "../wakes";
 import type { PlatformText } from "../platform-text";
 import { followUpComment, issueWhere, replyCard, silenceCard, TEAM_ANSWERS } from "./issue-words";
-import { agreementTermsOf, askPaused, filedElsewhere, linkedOf, notePause, ownerKey, stopLabelOf, waiting, worksOf } from "./pause";
+import { agreementTermsOf, askPaused, ctxOf, linkedOf, notePause, ownerKey, placesAsked, stopLabelOf, waiting, worksOf, type AskedPlace } from "./pause";
 
 /**
  * Linked todos follow their issues (AFK-2656, U9 of AFK-2418's plan). Every
@@ -45,6 +45,9 @@ import { agreementTermsOf, askPaused, filedElsewhere, linkedOf, notePause, owner
  * place, whichever of its client's connections afk filed each through, and
  * the tracker is asked about those filed under another account by key, so
  * moving the tracker to another connection drops none of them (AFK-12404).
+ * Those the use filed at a place *Change where…* pointed it away from are
+ * followed there, asked about by key alone, and looked up there each hour
+ * (AFK-12462).
  */
 
 /** How often a linked todo's issue is looked up by its key. */
@@ -126,20 +129,14 @@ export async function followConnection(product: Product, conn: ConnectionRow, no
   // From before the call, so what moves while it runs is read again next time; a reply read twice is kept and told once.
   const lookedAt = now.toISOString();
   const since = conn.issuesSeenAt ?? conn.createdAt;
-  const linked = await linkedOf(conn);
-  const changes = await tracker.changedSince(ctx, since, filedElsewhere(conn, linked));
-  const byKey = new Map(linked.filter((l) => l.issue).map((l) => [l.issue!.key, l]));
   const where = issueWhere(product.name, TOOLS[conn.tool].name);
-  for (const change of changes) {
-    const todo = byKey.get(change.key);
-    if (!todo) continue;
-    try {
-      await follow(conn, todo, change, where, deps, t);
-    } catch (e) {
-      log.error("issue-sweep", `${product.slug}: could not follow ${todo.ref} (${change.key}): ${(e as Error).message}`);
-    }
+  // An old place that can't be asked keeps the last look's time, so what moved there meanwhile is read once it can (AFK-12462).
+  const read: PlaceRead = { product, conn, tracker, since, where, deps, t };
+  let missed = false;
+  for (const p of placesAsked(conn, ctx, await linkedOf(conn))) {
+    if (!(await followPlace(p, read))) missed = true;
   }
-  await setIssuesSeenAt(conn.id, lookedAt);
+  if (!missed) await setIssuesSeenAt(conn.id, lookedAt);
   const open = (await linkedOf(conn)).filter((l) => l.state === "open" && l.issue && !l.issue.gone);
   if (open.length === 0) return;
   const works = await worksOf(open);
@@ -157,10 +154,54 @@ export async function followConnection(product: Product, conn: ConnectionRow, no
     if ((works.get(todo.id) ?? []).length === 0) continue;
     if (todo.issue!.lookedAt && now.getTime() - Date.parse(todo.issue!.lookedAt) < LOOK_EVERY_MS) continue;
     try {
-      await look(tracker, ctx, conn, todo, now, t);
+      await look(tracker, ctxOf(ctx, todo), todo, now, t);
     } catch (e) {
       log.warn("issue-sweep", `${product.slug}: could not look up ${todo.ref} (${todo.issue!.key}): ${(e as Error).message}`);
     }
+  }
+}
+
+/** What one sweep of a tracker use carries to each place it reads. */
+interface PlaceRead {
+  product: Product;
+  conn: ConnectionRow;
+  tracker: TrackerPort;
+  since: string;
+  where: string;
+  deps: FollowDeps;
+  t: SweepTally;
+}
+
+/** What moved at one place the tracker is asked about, each change followed on its linked todo; false where an old place couldn't be asked. */
+async function followPlace(p: AskedPlace, r: PlaceRead): Promise<boolean> {
+  const changes = await changesAt(p, r);
+  if (!changes) return false;
+  // By key within its place: a GitHub issue's number names another issue at another place.
+  const byKey = new Map(p.todos.filter((l) => l.issue).map((l) => [l.issue!.key, l]));
+  for (const change of changes) {
+    const todo = byKey.get(change.key);
+    if (todo) await followLogged(todo, change, r);
+  }
+  return true;
+}
+
+/** What moved at the place since the last look, or null where an old place couldn't be asked, which is logged; the use's own place's failure fails the sweep. */
+async function changesAt(p: AskedPlace, r: PlaceRead): Promise<IssueChange[] | null> {
+  try {
+    return await r.tracker.changedSince(p.ctx, r.since, p.also, p.alone);
+  } catch (e) {
+    if (!p.alone) throw e;
+    log.warn("issue-sweep", `${r.product.slug}: could not read what moved on ${p.also.join(", ")} in ${p.ctx.place}: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/** One change followed, a failure logged so the rest go on. */
+async function followLogged(todo: Todo, change: IssueChange, r: PlaceRead): Promise<void> {
+  try {
+    await follow(r.conn, todo, change, r.where, r.deps, r.t);
+  } catch (e) {
+    log.error("issue-sweep", `${r.product.slug}: could not follow ${todo.ref} (${change.key}): ${(e as Error).message}`);
   }
 }
 
@@ -270,13 +311,13 @@ async function followUp(todo: Todo, works: readonly ListedTodo[], days: number, 
 }
 
 /** The hourly look: a move the connection reaches is followed under its new key; one out of reach, or a deletion, marks the issue gone. */
-async function look(tracker: TrackerPort, ctx: ConnectionContext, conn: ConnectionRow, todo: Todo, now: Date, t: SweepTally): Promise<void> {
+async function look(tracker: TrackerPort, ctx: ConnectionContext, todo: Todo, now: Date, t: SweepTally): Promise<void> {
   if (!tracker.look) return;
   const issue = todo.issue!;
   const seen = await tracker.look(ctx, issue.key);
   if (seen.found) {
     await patchTodoIssue(todo.id, { lookedAt: now.toISOString(), ...(seen.key !== issue.key ? { key: seen.key, url: seen.url } : {}) });
-    if (seen.key !== issue.key) log.info("issue-sweep", `${todo.ref}: ${issue.key} moved to ${seen.key} in ${conn.place}, and afk follows it there`);
+    if (seen.key !== issue.key) log.info("issue-sweep", `${todo.ref}: ${issue.key} moved to ${seen.key} in ${ctx.place}, and afk follows it there`);
     return;
   }
   await patchTodoIssue(todo.id, { lookedAt: now.toISOString(), gone: { why: seen.why, at: now.toISOString() } });

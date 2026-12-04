@@ -490,6 +490,20 @@ describe("Jira's tracker", () => {
     expect(await t.pausedBy!(ctx("jira"), "afk-pause", ["PAY-2"])).toBeNull();
   });
 
+  it("asks of the keys alone, never its own account's other issues, at a place a use pointed at before (AFK-12462)", async () => {
+    await t.file(ctx("jira"), { title: "Ours", body: "a" });
+    const since = new Date(clock).toISOString();
+    Object.assign(fake.issues[0], { updated: at(), labels: ["afk-pause"] });
+    fake.issues.push({ key: "PAY-2", fields: {}, comments: [], status: STATUS.todo, resolution: null, updated: at(), links: [], theirs: true, labels: [] });
+    expect(await t.pausedBy!(ctx("jira"), "afk-pause", ["PAY-2"])).toBe("PAY-1");
+    const asked = fake.calls.length;
+    expect(await t.pausedBy!(ctx("jira"), "afk-pause", ["PAY-2"], true)).toBeNull();
+    expect((await t.changedSince(ctx("jira"), since, ["PAY-2"], true)).map((m) => m.key)).toEqual(["PAY-2"]);
+    const jqls = fake.calls.slice(asked).filter((c) => c.url.endsWith("/search/jql")).map((c) => c.body.jql as string);
+    expect(jqls).toHaveLength(2);
+    expect(jqls.every((j) => j.startsWith('project = "PAY" AND key in ("PAY-2")'))).toBe(true);
+  });
+
   it("names the issue a duplicate duplicates, so the filer can re-point the need", async () => {
     await t.file(ctx("jira"), { title: "One", body: "a" });
     const since = new Date(clock).toISOString();

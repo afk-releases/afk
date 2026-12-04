@@ -90,7 +90,9 @@ async function gather(write: UpstreamWrite, productId: string, sessionId: string
  * where it is accepted, the tracker is asked for the team's stop label before
  * the write, so a pause holds at once rather than at the next sweep, and
  * taking the label off lets the write through. A tracker that can't be asked
- * refuses the write, since afk can't tell it isn't paused.
+ * refuses the write, since afk can't tell it isn't paused. Where only a place
+ * the use pointed at before can't be asked, the agreement stands as last
+ * written, paused or not (AFK-12462).
  */
 async function inForceNow(product: Product, connections: ConnectionRow[], terms: AgreementTerms | null, write: UpstreamWrite): Promise<Awaited<ReturnType<typeof workingAgreementInForce>>> {
   const standing = await workingAgreementInForce(product.id);

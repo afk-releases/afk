@@ -232,19 +232,25 @@ interface AfkSearch {
 
 /**
  * afk's issues in the project that match the search: those this account
- * reported, and `also`, the keys afk filed under another account before the
- * product's tracker moved to this one (AFK-12404), named fifty to a search.
+ * reported, unless `alone` (AFK-12462), and `also`, the keys afk filed under
+ * another account before the product's tracker moved to this one
+ * (AFK-12404), named fifty to a search.
  */
-async function afkIssues(ctx: ConnectionContext, also: readonly string[], s: AfkSearch): Promise<Found[]> {
+async function afkIssues(ctx: ConnectionContext, also: readonly string[], s: AfkSearch, alone = false): Promise<Found[]> {
   const { key } = siteOf(ctx.place);
-  const own = await search(ctx, `project = "${key}" AND reporter = currentUser() AND ${s.where}`, s.fields, s.enough);
-  if (own.status !== 200) throw atlError(API, s.what, own);
-  const found = new Map(own.found.map((f) => [f.key, f]));
+  const found = new Map((alone ? [] : await reported(ctx, key, s)).map((f) => [f.key, f]));
   const keys = [...new Set(also)].filter((k) => !found.has(k) && k.toUpperCase().startsWith(`${key.toUpperCase()}-`));
   for (let i = 0; i < keys.length && found.size < s.enough; i += KEYS_PER_SEARCH) {
     for (const f of await named(ctx, key, keys.slice(i, i + KEYS_PER_SEARCH), s)) found.set(f.key, f);
   }
   return [...found.values()];
+}
+
+/** afk's issues in the project that this account reported and match the search. */
+async function reported(ctx: ConnectionContext, key: string, s: AfkSearch): Promise<Found[]> {
+  const own = await search(ctx, `project = "${key}" AND reporter = currentUser() AND ${s.where}`, s.fields, s.enough);
+  if (own.status !== 200) throw atlError(API, s.what, own);
+  return own.found;
 }
 
 /**
@@ -324,7 +330,7 @@ const tracker: TrackerPort = {
     const r = await atl(ctx, API, "POST", `/issue/${keyIn(ctx, key)}/comment`, { body: adf(body) });
     if (r.status !== 201) throw atlError(API, `Commenting on ${key} failed`, r);
   },
-  async changedSince(ctx, since, also = []) {
+  async changedSince(ctx, since, also = [], alone = false) {
     const from = Date.parse(since);
     if (Number.isNaN(from)) throw new Error(`${since} is not a time`);
     // JQL reads dates in the account's own time zone, to the minute, so the
@@ -335,7 +341,7 @@ const tracker: TrackerPort = {
       fields: ["status", "resolution", "updated", "issuelinks"],
       what: `Reading ${siteOf(ctx.place).key}'s issues failed`,
       enough: Infinity,
-    });
+    }, alone);
     const moved = found.filter((f) => Date.parse(f.fields.updated) > from);
     return Promise.all(
       moved.map(async (f): Promise<IssueChange> => {
@@ -354,13 +360,13 @@ const tracker: TrackerPort = {
     );
   },
   // One of afk's open issues carrying the team's stop label (AFK-2656).
-  async pausedBy(ctx, label, also = []) {
+  async pausedBy(ctx, label, also = [], alone = false) {
     const found = await afkIssues(ctx, also, {
       where: `labels = "${label.replace(/["\\]/g, "")}" AND statusCategory != Done`,
       fields: ["status"],
       what: `Reading ${siteOf(ctx.place).key}'s issues labelled ${label} failed`,
       enough: 1,
-    });
+    }, alone);
     return found[0]?.key ?? null;
   },
   // Jira answers an old key with the issue under its new one, and 404 where it was deleted or afk can no longer see it.

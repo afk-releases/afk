@@ -252,9 +252,11 @@ export interface TrackerPort {
    * afk's own issues that moved since `since` (an ISO date-time): those the
    * connection's account filed, and `also`, the keys of afk's issues at the
    * place filed under another account before the product's tracker moved to
-   * this one (AFK-12404).
+   * this one (AFK-12404). With `alone`, only the keys `also` names: the
+   * issues a use filed at a place it pointed at before *Change where…*,
+   * where the account's other issues may be another product's (AFK-12462).
    */
-  changedSince(ctx: ConnectionContext, since: string, also?: readonly string[]): Promise<IssueChange[]>;
+  changedSince(ctx: ConnectionContext, since: string, also?: readonly string[], alone?: boolean): Promise<IssueChange[]>;
   /** The tracker's word for a state, mapped to the three a linked todo follows. */
   stateOf(raw: string): IssueState;
   /**
@@ -262,9 +264,10 @@ export interface TrackerPort {
    * stop label, or null where none does (AFK-2656). The terms gate asks it
    * before each write, so a pause holds at once. Absent where the tracker
    * can't say, where afk then reads no pause from the tracker. `also` names
-   * more of afk's issues, as `changedSince` takes them.
+   * more of afk's issues, and `alone` asks of those only, as `changedSince`
+   * takes them.
    */
-  pausedBy?(ctx: ConnectionContext, label: string, also?: readonly string[]): Promise<string | null>;
+  pausedBy?(ctx: ConnectionContext, label: string, also?: readonly string[], alone?: boolean): Promise<string | null>;
   /** Look one of afk's issues up by its key (AFK-2656). Absent where the tracker can't, where afk never reads one as gone. */
   look?(ctx: ConnectionContext, key: string): Promise<IssueLook>;
   /** Close one of afk's issues as done or won't do, in the tracker's own words for each. Absent where the tracker can't. */

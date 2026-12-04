@@ -380,6 +380,13 @@ describe("GitHub Issues", () => {
     fake.issues[1].labels = ["afk-pause"];
     expect(await tracker.pausedBy!(ctx, "afk-pause")).toBeNull();
     expect(await tracker.pausedBy!(ctx, "afk-pause", ["2"])).toBe("2");
+    // Asked of those numbers alone, as at a repo a use pointed at before, afk's own other issues there are left out (AFK-12462).
+    fake.issues.push({ number: 3, title: "ours, later", body: "", labels: ["afk-pause"], state: "open", state_reason: null, updated_at: tick(), user: { login: BOT } });
+    expect((await tracker.changedSince(ctx, since, ["2"])).map((c) => c.key)).toEqual(["1", "2", "3"]);
+    expect((await tracker.changedSince(ctx, since, ["2"], true)).map((c) => c.key)).toEqual(["2"]);
+    fake.issues[1].labels = [];
+    expect(await tracker.pausedBy!(ctx, "afk-pause", ["2"])).toBe("3");
+    expect(await tracker.pausedBy!(ctx, "afk-pause", ["2"], true)).toBeNull();
     expect(tracker.stateOf("completed")).toBe("done");
     expect(tracker.stateOf("open")).toBe("open");
     expect(tracker.stateOf("duplicate")).toBe("wont_do");

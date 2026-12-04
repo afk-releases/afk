@@ -196,13 +196,13 @@ const tracker: TrackerPort = {
     const r = await gh("POST", `/repos/${ctx.place}/issues/${encodeURIComponent(key)}/comments`, `token ${token}`, { body });
     if (r.status !== 201) throw ghError(`Commenting on ${ctx.place}#${key} failed`, r);
   },
-  async changedSince(ctx, since, also = []) {
+  async changedSince(ctx, since, also = [], alone = false) {
     const token = await tokenFor(ctx, "issues", [ctx.place]);
-    const me = await actor(token);
+    const me = alone ? null : await actor(token);
     const others = new Set(also);
     const q = `since=${encodeURIComponent(since)}`;
     const issues = (await list<Issue>(`/repos/${ctx.place}/issues?state=all&${q}`, token, `Reading ${ctx.place}'s issues failed`)).filter(
-      (i) => !i.pull_request && (same(i.user?.login ?? "", me) || others.has(String(i.number))) && i.updated_at > since,
+      (i) => !i.pull_request && ((me !== null && same(i.user?.login ?? "", me)) || others.has(String(i.number))) && i.updated_at > since,
     );
     if (issues.length === 0) return [];
     const comments = await list<Comment>(`/repos/${ctx.place}/issues/comments?${q}`, token, `Reading ${ctx.place}'s comments failed`);
@@ -221,12 +221,12 @@ const tracker: TrackerPort = {
     });
   },
   // One of afk's open issues carrying the team's stop label (AFK-2656).
-  async pausedBy(ctx, label, also = []) {
+  async pausedBy(ctx, label, also = [], alone = false) {
     const token = await tokenFor(ctx, "issues", [ctx.place]);
-    const me = await actor(token);
+    const me = alone ? null : await actor(token);
     const others = new Set(also);
     const labelled = await list<Issue>(`/repos/${ctx.place}/issues?state=open&labels=${encodeURIComponent(label)}`, token, `Reading ${ctx.place}'s issues labelled ${label} failed`);
-    const mine = labelled.find((i) => !i.pull_request && (same(i.user?.login ?? "", me) || others.has(String(i.number))));
+    const mine = labelled.find((i) => !i.pull_request && ((me !== null && same(i.user?.login ?? "", me)) || others.has(String(i.number))));
     return mine ? String(mine.number) : null;
   },
   // GitHub answers a deleted issue 410, and sends a transferred one on to a repo the token may not read, where it answers 404.

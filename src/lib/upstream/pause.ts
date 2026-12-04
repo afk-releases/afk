@@ -41,23 +41,84 @@ export async function linkedOf(conn: ConnectionRow): Promise<Todo[]> {
 }
 
 /**
- * The keys of those filed through another use, which the tracker is asked
- * about beside its own account's: after a move to another connection, its
- * account is not the one that filed them (AFK-12404). Gone ones are left out.
+ * The keys of those filed through another use at the use's own place, which
+ * the tracker is asked about beside its own account's: after a move to
+ * another connection, its account is not the one that filed them
+ * (AFK-12404). Gone ones are left out, and so are the use's own at a place it
+ * pointed at before, which `placesAsked` asks about there.
  */
 export function filedElsewhere(conn: ConnectionRow, linked: readonly Todo[]): string[] {
-  return linked.filter((t) => t.issue && !t.issue.gone && t.issue.connectionId !== conn.id).map((t) => t.issue!.key);
+  return linked.filter((t) => t.issue && !t.issue.gone && t.issue.connectionId !== conn.id && atUse(conn, t)).map((t) => t.issue!.key);
+}
+
+/** Whether a linked todo's issue is at the use's tool and place, as it points now. */
+function atUse(conn: ConnectionRow, t: Todo): boolean {
+  return !!t.issue && t.issue.tool === conn.tool && t.issue.place === conn.place;
+}
+
+/** Whether a linked todo is the use's own, not gone, at another place of its tool: one *Change where…* pointed the use away from. */
+function atBefore(conn: ConnectionRow, t: Todo): boolean {
+  const issue = t.issue;
+  if (!issue || issue.gone) return false;
+  if (issue.connectionId !== conn.id) return false;
+  return issue.tool === conn.tool && !atUse(conn, t);
+}
+
+/**
+ * One place the tracker is asked about, with the linked todos whose issues
+ * are there: the use's own place, of its account's issues and `also`; or a
+ * place *Change where…* pointed the use away from, of the keys of the use's
+ * own issues there `alone`, since the account's other issues there may be
+ * another product's (AFK-12462). Its context is the use's, at that place.
+ */
+export interface AskedPlace {
+  ctx: ConnectionContext;
+  also: string[];
+  alone: boolean;
+  todos: Todo[];
+}
+
+/** The places the tracker is asked about for these linked todos: the use's own, then each it pointed at before that still has an issue of the use's not gone. */
+export function placesAsked(conn: ConnectionRow, ctx: ConnectionContext, linked: readonly Todo[]): AskedPlace[] {
+  const here = linked.filter((t) => atUse(conn, t));
+  const before = new Map<string, Todo[]>();
+  for (const t of linked) {
+    if (atBefore(conn, t)) before.set(t.issue!.place, [...(before.get(t.issue!.place) ?? []), t]);
+  }
+  return [
+    { ctx, also: filedElsewhere(conn, here), alone: false, todos: here },
+    ...[...before].map(([place, todos]) => ({ ctx: { ...ctx, place }, also: todos.map((t) => t.issue!.key), alone: true, todos })),
+  ];
+}
+
+/** The context a linked todo's issue is read in: the use's, at the place the issue was filed. */
+export function ctxOf(ctx: ConnectionContext, t: Todo): ConnectionContext {
+  return t.issue && t.issue.place !== ctx.place ? { ...ctx, place: t.issue.place } : ctx;
 }
 
 /**
  * The key of one of afk's open issues carrying the stop label, null where
  * none does, or undefined where the tracker can't say: its own account's
- * issues, and the open ones filed through another use.
+ * issues, the open ones filed through another use, and the use's own open
+ * ones at each place it pointed at before. An old place the tracker can't be
+ * asked about leaves it unable to say, unless another place names a key, so
+ * its failure never reads as the label coming off (AFK-12462).
  */
 export async function askPaused(adapter: ConnectionAdapter, ctx: ConnectionContext, conn: ConnectionRow, label: string): Promise<string | null | undefined> {
   if (!adapter.tracker?.pausedBy) return undefined;
   const open = (await linkedOf(conn)).filter((t) => t.state === "open");
-  return await adapter.tracker.pausedBy(ctx, label, filedElsewhere(conn, open));
+  let unsure = false;
+  for (const p of placesAsked(conn, ctx, open)) {
+    try {
+      const by = await adapter.tracker.pausedBy(p.ctx, label, p.also, p.alone);
+      if (by !== null) return by;
+    } catch (e) {
+      if (!p.alone) throw e;
+      log.warn("upstream", `could not ask ${p.ctx.place} for ${label} on ${p.also.join(", ")}: ${(e as Error).message}`);
+      unsure = true;
+    }
+  }
+  return unsure ? undefined : null;
 }
 
 /**

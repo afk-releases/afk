@@ -30,6 +30,8 @@ vi.mock("./judge", async (orig) => ({
 
 // A tracker whose close times out, where a test says so (AFK-9058): the test adapter closes everywhere else.
 const closeTimesOut = vi.hoisted(() => ({ now: false }));
+// A place the tracker can't be asked about, where a test names one (AFK-12462).
+const placeDown = vi.hoisted(() => ({ place: null as string | null }));
 vi.mock("../connections/check", async (orig) => {
   const real = await orig<typeof import("../connections/check")>();
   const { OutcomeUnknown } = await import("../connections/types");
@@ -40,6 +42,20 @@ vi.mock("../connections/check", async (orig) => {
       if (adapter?.tracker && closeTimesOut.now) {
         adapter.tracker.close = async () => {
           throw new OutcomeUnknown("Jira didn't answer within 3 s, so afk stopped waiting.");
+        };
+      }
+      if (adapter?.tracker && placeDown.place) {
+        const down = (place: string) => {
+          if (place === placeDown.place) throw new Error(`Jira said 503 for ${place}`);
+        };
+        const tracker = adapter.tracker;
+        return {
+          ...adapter,
+          tracker: {
+            ...tracker,
+            changedSince: async (...a: Parameters<typeof tracker.changedSince>) => (down(a[0].place), tracker.changedSince(...a)),
+            pausedBy: async (...a: Parameters<NonNullable<typeof tracker.pausedBy>>) => (down(a[0].place), tracker.pausedBy!(...a)),
+          },
         };
       }
       return adapter;
@@ -124,6 +140,7 @@ The Payments team runs the API every checkout calls.
 `;
 
 const JIRA = "example.atlassian.net/PAY";
+const OPS = "example.atlassian.net/OPS";
 
 /** Acme: a managed Checkout with a Do on its work, and an unmanaged Payments API whose agreement is accepted unless asked otherwise. */
 async function board(o: { terms?: string; accepted?: boolean; publicTracker?: boolean; wiki?: boolean } = {}) {
@@ -183,6 +200,7 @@ beforeEach(() => {
   told.length = 0;
   doLive.clear();
   closeTimesOut.now = false;
+  placeDown.place = null;
 });
 
 describe("state", () => {
@@ -503,13 +521,18 @@ describe("a tracker moved to another connection (AFK-12404)", () => {
     expect((await getTodo(b.linked.id))!.issue!.gone).toMatchObject({ why: "TEST-1 was deleted" });
   });
 
-  it("still follows what a use filed after Change where… points it at another place, so the hourly look marks it gone there", async () => {
+  it("still follows what a use filed after Change where… points it at another place, looking it up there each hour (AFK-12462)", async () => {
     const b = await filed();
     const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
-    await changeUse((await getProduct(b.payments.id))!, use.id, { place: "example.atlassian.net/OPS" });
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
     const at = minutes(1);
     await sweep(b, at);
-    expect((await getTodo(b.linked.id))!.issue).toMatchObject({ lookedAt: at.toISOString(), gone: { why: "TEST-1 was deleted" } });
+    const issue = (await getTodo(b.linked.id))!.issue!;
+    expect(issue.lookedAt).toBe(at.toISOString());
+    expect(issue.gone).toBeUndefined();
+    playTeam("jira", JIRA, "TEST-1", { deleted: true });
+    await sweep(b, minutes(62));
+    expect((await getTodo(b.linked.id))!.issue!.gone).toMatchObject({ why: "TEST-1 was deleted" });
   });
 
   it("reads the team's stop label on it as a pause, and its coming off as a resume", async () => {
@@ -523,5 +546,58 @@ describe("a tracker moved to another connection (AFK-12404)", () => {
     playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: false });
     expect((await sweep(b, minutes(2))).resumed).toBe(1);
     expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: true });
+  });
+});
+
+describe("a use Change where… pointed at another project (AFK-12462)", () => {
+  /** The board with TEST-1 filed at PAY, the use pointed at OPS, and a second issue filed there, also TEST-1, that the work needs too. */
+  async function pointedAway() {
+    const b = await filed();
+    const use = (await listConnections(b.payments.id)).find((c) => c.kind === "tracker")!;
+    await changeUse((await getProduct(b.payments.id))!, use.id, { place: OPS });
+    const out = JSON.parse(await call(b.tools, "add_todo", { ...ISSUE, title: "POST /refunds: add an idempotency key", product_id: b.payments.id }));
+    await call(b.tools, "update_todo", { todo_id: b.work.ref, needs: [b.linked.ref, out.ref] });
+    const here = (await getTodo(out.ref))!;
+    expect(here.issue).toMatchObject({ key: "TEST-1", place: OPS });
+    return { ...b, here };
+  }
+  const repliesOf = async (id: string) => ((await issueRepliesFor([id])).get(id) ?? []).map((r) => r.body);
+
+  it("reads the team's stop label and a reply on the old project's issue: the product pauses, and the reply is kept on that issue's todo alone", async () => {
+    const b = await pointedAway();
+    playTeam("jira", JIRA, "TEST-1", { reply: "Which release?", author: "Dana Whitfield" }, minutes(1).toISOString());
+    playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: true }, minutes(1).toISOString());
+    const t = await sweep(b, minutes(2));
+    expect(t).toMatchObject({ paused: 1, replies: 1 });
+    expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: false, why: "paused" });
+    expect(await repliesOf(b.linked.id)).toEqual(["Which release?"]);
+    expect(await repliesOf(b.here.id)).toEqual([]);
+    // The terms gate reads it too, before a write at the new project.
+    await expect(call(b.tools, "comment_on_issue", { todo: b.here.ref, body: "Still there?" })).rejects.toThrow(/Refused at the terms \(stop\.label\)/);
+    playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: false }, minutes(3).toISOString());
+    expect((await sweep(b, minutes(4))).resumed).toBe(1);
+    expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: true });
+  });
+
+  it("asks the old project about the use's own issues alone: the account's other issue there never pauses afk", async () => {
+    const b = await pointedAway();
+    playedAt("jira", JIRA)!.issues.push({ key: "TEST-9", title: "Another product's", body: "", confidential: false, state: "Open", updatedAt: minutes(1).toISOString(), comments: [], labels: ["afk-pause"], reporter: "afk-payments" });
+    expect((await sweep(b, minutes(2))).paused).toBe(0);
+    expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: true });
+  });
+
+  it("an old project that can't be asked never reads as the label coming off, and what moved there meanwhile is read once it can be", async () => {
+    const b = await pointedAway();
+    playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: true }, minutes(1).toISOString());
+    expect((await sweep(b, minutes(2))).paused).toBe(1);
+    placeDown.place = JIRA;
+    playTeam("jira", JIRA, "TEST-1", { label: "afk-pause", on: false }, minutes(3).toISOString());
+    playTeam("jira", JIRA, "TEST-1", { reply: "Paused while we cut the release.", author: "Dana Whitfield" }, minutes(3).toISOString());
+    expect(await sweep(b, minutes(4))).toMatchObject({ resumed: 0, replies: 0 });
+    expect(await workingAgreementInForce(b.payments.id)).toEqual({ inForce: false, why: "paused" });
+    await expect(call(b.tools, "comment_on_issue", { todo: b.here.ref, body: "Still there?" })).rejects.toThrow(/Refused at the terms/);
+    placeDown.place = null;
+    expect(await sweep(b, minutes(5))).toMatchObject({ resumed: 1, replies: 1 });
+    expect(await repliesOf(b.linked.id)).toEqual(["Paused while we cut the release."]);
   });
 });

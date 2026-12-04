@@ -30,8 +30,23 @@ export const REST_COMPACT_AHEAD_MS = 45 * 60_000;
  * behind 8 or fewer did. At 9, about half did. In the week to 26 Nov the
  * queue moved about 5 minutes a landing, and 24 of the 27 compactions at 9
  * to 11 ahead woke within the hour, against 3 of 11 at 12 to 14 (AFK-10635).
+ * The count is fitted to afk's own queue, at about 4 minutes a landing; a
+ * repo whose landings take longer compacts sooner, by
+ * `REST_COMPACT_LANDING_WAIT_MS` (AFK-13097).
  */
 export const REST_COMPACT_LANDINGS_AHEAD = 12;
+
+/**
+ * How long a wait on its own queued landing must be estimated to last to
+ * compact before it, at any count ahead (AFK-13097): the hour the cache
+ * keeps a Do's conversation warm, past which its wake writes it all again.
+ * The estimate is the landings ahead times the time its repo's queue takes
+ * to move one on, plus its own median run (`landingWaitMs`). In the week to
+ * 3 Dec 2026, a repo on another product whose landings ran a median of 34
+ * minutes, one at a time, had 11 Dos queued 1 to 5 ahead wait 65 to 173
+ * minutes and wake cold, which the count never compacted.
+ */
+export const REST_COMPACT_LANDING_WAIT_MS = 60 * 60_000;
 
 /**
  * How many holders ahead of a Do in its cell's line for room make its wait
@@ -75,10 +90,14 @@ export type RestCause =
 export interface RestTodo {
   state: string;
   restAt: string | null;
-  waitOn: { kind: string; amendment?: unknown; draft?: unknown } | null;
+  waitOn: { kind: string; amendment?: unknown; draft?: unknown; state?: string } | null;
   waitMetAt: string | null;
   /** On a wait on its own landing: how many landings are ahead of it while it is queued; null once it runs or has ended. */
   landingsAhead?: number | null;
+  /** On a wait on its own landing: the mean time its repo's queue took to move one landing on over the week, while busy; null where nothing reads it. */
+  landingPaceMs?: number | null;
+  /** On a wait on its own landing: its repo's median run over the week; null where none landed. */
+  landingRunMs?: number | null;
   /** On a wait on a held change: whether nothing judges it, its product's Security lead being off. */
   unjudged?: boolean;
   /** On a wait for room: how many holders are ahead of it in its cell's line. */
@@ -91,7 +110,10 @@ export interface RestTodo {
  * `REST_COMPACT_AHEAD_MS` ahead, on a wait of any kind but its own Verify (a
  * park on needs included), on its stored cards, or parked by afk stalled or
  * still asking. A wait on its own landing only while the landing is queued
- * behind `REST_COMPACT_LANDINGS_AHEAD` or more, and on a held change only
+ * behind `REST_COMPACT_LANDINGS_AHEAD` or more, or its wait is estimated at
+ * `REST_COMPACT_LANDING_WAIT_MS` or more (AFK-13097); on its own sandbox
+ * copy only while the copy is queued, since one being made or installed is
+ * ready within the hour (AFK-13097); and on a held change only
  * where a person settles it, an amendment or the standard's first draft, or
  * nothing judges it (AFK-7344): the Security lead's own verdict comes in a
  * minute or two. A wait for room only behind `REST_COMPACT_ROOM_AHEAD` or
@@ -117,7 +139,9 @@ export function restCompacts(job: string | null | undefined, contextTokens: numb
           case "verify":
             return false;
           case "landing":
-            return (todo.landingsAhead ?? 0) >= REST_COMPACT_LANDINGS_AHEAD;
+            return todo.landingsAhead != null && (todo.landingsAhead >= REST_COMPACT_LANDINGS_AHEAD || (landingWaitMs(todo) ?? 0) >= REST_COMPACT_LANDING_WAIT_MS);
+          case "copy":
+            return todo.waitOn.state === "queued";
           case "guardrail":
             return !!todo.waitOn.amendment || !!todo.waitOn.draft || !!todo.unjudged;
           case "room":
@@ -130,6 +154,21 @@ export function restCompacts(job: string | null | undefined, contextTokens: numb
       return Date.parse(todo.restAt) - now >= REST_COMPACT_AHEAD_MS;
     }
   }
+}
+
+/**
+ * How long a wait on its own queued landing is estimated to last
+ * (AFK-13097): the landings ahead times the time its repo's queue takes to
+ * move one on, plus its own median run. Null where nothing reads the pace.
+ * Not `startsIn` (`landing-words.ts`), which a card's start reads: that
+ * divides the queue by the depth of the train running at that moment, and
+ * afk's train, held by room in its cell, comes and goes in depth, so a
+ * shallow moment would put the hour at 6 or 7 ahead on afk's own repo. The
+ * pace is read from the landings' ends over a week, trains and all.
+ */
+export function landingWaitMs(todo: Pick<RestTodo, "landingsAhead" | "landingPaceMs" | "landingRunMs">): number | null {
+  if (todo.landingsAhead == null || todo.landingPaceMs == null) return null;
+  return todo.landingsAhead * todo.landingPaceMs + (todo.landingRunMs ?? 0);
 }
 
 /**

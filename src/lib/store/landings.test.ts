@@ -359,3 +359,36 @@ describe("the ended landings that carry a pull request afk hasn't closed", () =>
     expect((await store.endedPullLandings(product.id, "app")).map((l) => l.id).sort()).toEqual([open.id, openSpaced.id].sort());
   });
 });
+
+/*
+ * AFK-13097: how fast a repo's queue moves, as the gate on compacting
+ * before a wait on a landing reads it: the mean gap between one landing's
+ * end and the next, counting a gap only where the next was already queued.
+ */
+describe("a repo's landing pace", () => {
+  it("averages the gaps between ends while the queue was busy, leaving out an idle gap, another repo's and the week before", async () => {
+    const conn = openConnection(TEST_DB);
+    const store = storeOver(conn);
+    const product = await store.createProduct(`landing pace ${Math.random().toString(36).slice(2)}`);
+    await store.createProductRepo(product.id, "app");
+    await store.createProductRepo(product.id, "other");
+    const since = "2026-12-01T00:00:00.000Z";
+    expect(await store.landingPaceMs(product.id, "app", since)).toBeNull();
+    const landing = async (repo: string, created: string, ended: string | null, state = "landed") => {
+      const l = await store.createLanding({ productId: product.id, repoName: repo, sessionId: null, ref: "T-1", branch: `b-${created}`, headSha: "a" });
+      await conn.db.prepare("UPDATE landings SET created_at = ?::timestamptz, ended_at = ?::timestamptz, state = ? WHERE id = ?").run(created, ended, ended ? state : "queued", l.id);
+    };
+    const at = (hm: string) => `2026-12-02T${hm}:00.000Z`;
+    await landing("app", at("10:00"), at("10:30"));
+    expect(await store.landingPaceMs(product.id, "app", since)).toBeNull();
+    await landing("app", at("10:05"), at("11:00"), "conflict"); // queued behind it: 30 minutes
+    await landing("app", at("10:10"), at("11:20"), "failed"); // 20
+    await landing("app", at("13:00"), at("13:10")); // asked after the queue emptied: idle, not counted
+    await landing("app", at("13:05"), at("13:40")); // 30
+    await landing("app", at("13:06"), null); // still queued
+    await landing("other", at("10:01"), at("10:02")); // another repo's
+    await landing("app", "2026-11-30T23:00:00.000Z", at("10:31")); // asked before the week read
+    expect(await store.landingPaceMs(product.id, "app", since)).toBeCloseTo(((30 + 20 + 30) / 3) * 60_000, 3);
+    expect(await store.landingPaceMs(product.id, "other", since)).toBeNull();
+  });
+});

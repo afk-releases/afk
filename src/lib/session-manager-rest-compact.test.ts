@@ -17,6 +17,7 @@ import { sessionRevives } from "@/lib/session-revives";
 import { sessionStarts } from "@/lib/session-starts";
 import { peerMessages } from "@/lib/peer-messages";
 import { createLanding } from "@/lib/store/bound/landings";
+import { connection } from "@/lib/store/bound/connection";
 import { createProduct, getTodo, setProductRole, setTodoOnActivity, setTodoRest, setTodoWait } from "@/lib/store/bound/products";
 import { createSession, listSessionEvents, setSessionCliId } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
@@ -126,6 +127,22 @@ describe("a Do compacts before a long rest (AFK-5687)", () => {
     const own = await land("b");
     await setTodoWait(BY_PLATFORM, todoId, { on: { kind: "landing", landingId: own.id, repo: "afk", branch: "b" }, why: "waiting" });
   };
+  /**
+   * A wait on its own landing `ahead` back on a repo whose queue moved one
+   * on every 34 minutes this week, as a repo of slow landings one at a time
+   * does (AFK-13097): three landings ended there, each queued before the one
+   * ahead of it ended.
+   */
+  const onSlowLanding = (ahead: number) => async (todoId: string) => {
+    const { productId, ref } = (await getTodo(todoId))!;
+    const hour = 3_600_000;
+    for (let i = 0; i < 3; i++) {
+      const l = await createLanding({ productId, repoName: "afk", sessionId: null, ref, branch: `ended-${i}`, headSha: "0123456" });
+      const ended = new Date(Date.now() - 5 * hour + i * 34 * 60_000).toISOString();
+      await connection.db.prepare("UPDATE landings SET state = 'landed', created_at = ?::timestamptz, ended_at = ?::timestamptz WHERE id = ?").run(new Date(Date.now() - 6 * hour).toISOString(), ended, l.id);
+    }
+    await onLanding(ahead)(todoId);
+  };
   /** A wait for room, behind `ahead` others in its cell's line (AFK-10635). */
   const onRoom = (ahead: number) => async (todoId: string) => {
     const cellId = `cell-${todoId}`;
@@ -201,6 +218,7 @@ describe("a Do compacts before a long rest (AFK-5687)", () => {
     ["a todo", { kind: "todo", ref: "AFK-1" } as unknown as TodoWait],
     ["a delivery", { kind: "delivery", target: "hub", repo: "afk", commit: "0123456789abcdef" } as TodoWait],
     ["its needs", { kind: "needs" } as TodoWait],
+    ["its own sandbox copy while it is queued (AFK-13097)", { kind: "copy", group: "afk-copy", name: "copy", state: "queued", place: 1 } as TodoWait],
   ])("compacts before a wait_for on %s", async (_, on) => {
     const d = await aDo();
     await rests(d, 250_000, waitOn(on));
@@ -209,6 +227,7 @@ describe("a Do compacts before a long rest (AFK-5687)", () => {
 
   it.each<[string, (todoId: string) => Promise<unknown>]>([
     [`its own landing queued behind ${REST_COMPACT_LANDINGS_AHEAD}`, onLanding(REST_COMPACT_LANDINGS_AHEAD)],
+    ["its own landing queued behind 2 on a repo of 34-minute landings (AFK-13097)", onSlowLanding(2)],
     [`room behind ${REST_COMPACT_ROOM_AHEAD} in its cell's line`, onRoom(REST_COMPACT_ROOM_AHEAD)],
     ["a held change whose widening waits on the user's amendment", onHeld(true, { amendment: { ref: "AFK-1", title: "Widen" } })],
     ["a held change nothing judges, its Security lead off", onHeld(false)],
@@ -221,9 +240,11 @@ describe("a Do compacts before a long rest (AFK-5687)", () => {
   it.each<[string, (todoId: string) => Promise<unknown>]>([
     ["its own landing, nothing ahead", onLanding(0)],
     [`its own landing queued behind ${REST_COMPACT_LANDINGS_AHEAD - 1}`, onLanding(REST_COMPACT_LANDINGS_AHEAD - 1)],
+    ["its own landing queued behind 1 on a repo of 34-minute landings", onSlowLanding(1)],
     ["room, first in its cell's line", onRoom(0)],
     [`room behind ${REST_COMPACT_ROOM_AHEAD - 1} in its cell's line`, onRoom(REST_COMPACT_ROOM_AHEAD - 1)],
     ["a held change the Security lead judges", onHeld(true)],
+    ["its own sandbox copy while it is made", waitOn({ kind: "copy", group: "afk-copy", name: "copy", state: "making" } as TodoWait)],
     ["its own Verify", waitOn({ kind: "verify", verificationId: "v", repo: "afk", branch: "b", round: 1 } as TodoWait)],
     ["a rest_until 30 minutes ahead", (todoId) => setTodoRest(BY_PLATFORM, todoId, { at: new Date(Date.now() + 30 * 60_000).toISOString(), why: "soon", for: "blocked" })],
     ["nothing, its own end_session", async () => {}],

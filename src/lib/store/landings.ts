@@ -491,6 +491,28 @@ export function makeLandings(db: PgDb) {
     },
 
     /**
+     * How fast a repo's queue moves (AFK-13097): the mean time between one of
+     * its landings ending and the next, over those that ended since `since`,
+     * counting a gap only where the next was already queued when the one
+     * before it ended, so an idle hour between them is left out. Every end
+     * counts, a conflict or a failed check as much as a push, since each takes
+     * one landing off the count ahead. Null where the repo had no such gap.
+     */
+    async landingPaceMs(productId: string, repoName: string, since: string): Promise<number | null> {
+      const r = (await db
+        .prepare(
+          `WITH ends AS (
+             SELECT l.created_at, l.ended_at, lag(l.ended_at) OVER (ORDER BY l.ended_at, l.seq) AS before
+             FROM landings l
+             WHERE l.product_id = ? AND l.repo_name = ? AND l.created_at >= ?::timestamptz AND l.ended_at IS NOT NULL
+           )
+           SELECT avg(EXTRACT(EPOCH FROM ended_at - before) * 1000) AS ms FROM ends WHERE before IS NOT NULL AND created_at < before`,
+        )
+        .get(productId, repoName, since)) as { ms: number | string | null } | undefined;
+      return r?.ms === null || r?.ms === undefined ? null : Number(r.ms);
+    },
+
+    /**
      * A repo's landings in flight, in the queue's own order (`QUEUE_ORDER`):
      * running first, then the queued, a red check's fix (AFK-8433), an incident's by its mark (AFK-4073),
      * the rest by first ask (AFK-5118). What a turn takes the next landing

@@ -14,7 +14,6 @@ import { journeysOnProduct } from "./store/bound/journeys";
 import { activeLanding, cellChecksEnded, cellChecksInFlight, checkRedOnLandings, checkRunsOfLanding, createLanding, getLanding, landingRequest, listLandings, newestLandingOf, repoQueue, restartCheckRunClock, takeOverLandings as takeOverStoredLandings, updateLanding } from "./store/bound/landings";
 import { readCodeHealth } from "./code-health/reading";
 import { CODE_HEALTH_CHECK, readingOutcome } from "./code-health/record";
-import { landingRepoWindows } from "./store/bound/line-speed";
 import { getProduct, getTodo, listProducts } from "./store/bound/products";
 import { getSession } from "./store/bound/sessions";
 import { deleteSetting, getSetting, setSettingQuietly } from "./store/bound/settings";
@@ -41,7 +40,7 @@ import { checkShell, failsOnCode, NO_CHECK_PLACE, placeFor, recorded, recordKept
 import { adoptableOf, forgetKept, keptAcross, leaveEnded, leaveToAdopt, settleAdoptable, stopInterrupted } from "./check-place/cell-adopt";
 import { git, run } from "./run-command";
 import { nearTurn } from "./landing-near-turn";
-import { landingsByRepoIn } from "./line-speed";
+import { medianRunOf } from "./landing-pace";
 import { cappedSubject, longSubjects, longSubjectsRefusal, type LongSubject } from "./commit-subject";
 import { appLandOf, installations, readAppReady, recordRoute, type RecordRoute } from "./git-of-record";
 import { fetchRecordThroughApp, pushMainThroughApp, readAppRoutes, recordHeadThroughApp, recordHostThroughApp } from "./connections/app-routes";
@@ -1920,12 +1919,6 @@ export async function tryRebase(bare: string, mainRef: string, sha: string, read
   } finally {
     await removeTree(scratch);
   }
-}
-
-/** The repo's median run over the trailing week, as its cards' starts are estimated from, or null where none landed. */
-async function medianRunOf(productId: string, repoName: string, now = Date.now()): Promise<number | null> {
-  const [week] = await landingsByRepoIn({ landingRepoWindows }, [{ from: new Date(now - 7 * 24 * 60 * 60 * 1000), to: new Date(now) }], { productIds: [productId], repo: repoName });
-  return week?.find((f) => f.productId === productId && f.repo === repoName)?.runMs ?? null;
 }
 
 /**

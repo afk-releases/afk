@@ -20,6 +20,7 @@ export const {
   landingRequest,
   newestLandingOf,
   landingsAhead,
+  landingPaceMs,
   repoQueue,
   incidentMarks,
   checkRedOnLandings,

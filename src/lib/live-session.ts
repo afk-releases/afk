@@ -38,6 +38,7 @@ import { SessionViewers } from "./session-viewers";
 import { assembledAwaitingCompact } from "./store/bound/decks";
 import { macJobsOfSession } from "./store/bound/macs";
 import { getLanding, landingsAhead } from "./store/bound/landings";
+import { landingPaceOf } from "./landing-pace";
 import { aheadOf } from "./environments/room-line";
 import { getProduct, getTodo, setTodoRest } from "./store/bound/products";
 import { appendRunnerDelivery, appendSessionEvent, getSession, recordSessionStatus, sessionWarmth, setSessionPresence } from "./store/bound/sessions";
@@ -1089,9 +1090,10 @@ export class LiveSession implements LiveSessionFace {
 
   /**
    * What its todo's rest or wait is to the gate (AFK-5687), with what
-   * predicts the length of a wait on its own landing, the queue ahead of it,
-   * or on a held change, whether anything judges it (AFK-7344), or for room,
-   * the holders ahead of it in its cell's line (AFK-10635).
+   * predicts the length of a wait on its own landing, the queue ahead of it
+   * and how fast its repo's queue moves (AFK-13097), or on a held change,
+   * whether anything judges it (AFK-7344), or for room, the holders ahead of
+   * it in its cell's line (AFK-10635).
    */
   private async todoRestCause(todoId: string): Promise<RestCause> {
     const todo = await getTodo(todoId);
@@ -1101,6 +1103,11 @@ export class LiveSession implements LiveSessionFace {
     if (waitOn?.kind === "landing") {
       const landing = await getLanding(waitOn.landingId);
       rest.landingsAhead = landing?.state === "queued" ? await landingsAhead(landing) : null;
+      if (landing && rest.landingsAhead !== null) {
+        const pace = await landingPaceOf(landing.productId, landing.repoName);
+        rest.landingPaceMs = pace.paceMs;
+        rest.landingRunMs = pace.runMs;
+      }
     } else if (waitOn?.kind === "guardrail") {
       rest.unjudged = !(await getProduct(todo.productId))?.rolesOn.includes("security_lead");
     } else if (waitOn?.kind === "room") {

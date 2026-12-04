@@ -596,7 +596,7 @@ export async function readNextHold(productId: string): Promise<NextHold | null> 
 async function stagingHoldOf(product: Product, targets: DeliveryTarget[], train: TrainGroup): Promise<NextHold | null> {
   const step = stagingBefore(await listDeliveryChains(product.id), targets, train.target);
   if (!step) return null;
-  const { roundsRefused } = await import("./delivery/staging-rounds");
+  const { roundsRefused } = await import("./delivery/candidate-rounds");
   const hold = await stagingHold(product, step, roundsRefused);
   if (hold.free) return null;
   const candidate = hold.candidate;

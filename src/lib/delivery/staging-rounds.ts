@@ -67,17 +67,12 @@ import { recordResoak } from "../store/bound/resoaks";
  */
 
 export { candidateOf } from "./staging";
-export { candidateRounds, keepStepFix } from "./candidate-rounds";
+export { candidateRounds, keepStepFix, roundsRefused } from "./candidate-rounds";
 import { candidateRounds } from "./candidate-rounds";
 import { utcWords } from "../moment-words";
 
 /** What one staging step's tick came to, for the log and the suite. */
 export type StepTick = { target: string; version: string | null; did: "asked" | "nothing" | "stopped" | "unplaced" | "soaking"; round?: number; ref?: string };
-
-/** Whether the candidate on a staging step was refused by its newest round: what frees staging for a new candidate (AFK-5516, `candidates.ts`). */
-export async function roundsRefused(product: Product, step: Pick<StagingStep, "chain" | "staging" | "next">): Promise<boolean> {
-  return (await candidateRounds(product, step))?.rounds.at(-1)?.state === "refused";
-}
 
 /** Tell the ops manager once of the candidate's newest round, where it is held as couldn't run and doesn't repeat the last told hold. */
 async function tellHeld(product: Product, step: StagingStep, sha: string, rounds: Round[], tell: OpsTell): Promise<void> {

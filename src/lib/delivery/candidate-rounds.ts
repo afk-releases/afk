@@ -26,6 +26,11 @@ export async function candidateRounds(product: Product, step: Pick<StagingStep, 
   return { candidate, journeys, rounds: judgeRounds(journeys, rows), moved };
 }
 
+/** Whether the candidate on a staging step was refused by its newest round: what frees staging for a new candidate (AFK-5516, `candidates.ts`). */
+export async function roundsRefused(product: Product, step: Pick<StagingStep, "chain" | "staging" | "next">): Promise<boolean> {
+  return (await candidateRounds(product, step))?.rounds.at(-1)?.state === "refused";
+}
+
 /**
  * Settle the fix todo of the staging step on `target` by its candidate's
  * newest ended round (AFK-7101, `settleRoundFix`), as an attempt there

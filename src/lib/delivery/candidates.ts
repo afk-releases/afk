@@ -71,7 +71,7 @@ export interface StagingHold {
   soak?: StagingSoak;
 }
 
-/** The rounds' verdict on a candidate, read only where it matters: refused, or not (`roundsRefused` in `staging-rounds.ts`). Handed in from above, which the rounds' machinery sits beside. */
+/** The rounds' verdict on a candidate, read only where it matters: refused, or not (`roundsRefused` in `candidate-rounds.ts`). Handed in from above, which the rounds' machinery sits beside. */
 export type RefusedOnStaging = (product: Product, step: Pick<StagingStep, "chain" | "staging" | "next">) => Promise<boolean>;
 
 /**

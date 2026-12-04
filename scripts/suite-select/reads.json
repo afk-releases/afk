@@ -16723,21 +16723,15 @@
   "src/app/api/questions/[id]/answer/route.test.ts": [],
   "src/app/api/release/hub-look.test.ts": [],
   "src/app/api/release/press.test.ts": [],
-  "src/app/api/runner/[id]/hello/route-seams.test.ts": [
-   ""
-  ],
+  "src/app/api/runner/[id]/hello/route-seams.test.ts": [],
   "src/app/api/status/route.test.ts": [],
   "src/app/api/todos/[id]/journey/route.test.ts": [],
   "src/app/api/todos/[id]/sessions/route-seams.test.ts": [],
   "src/app/api/todos/[id]/sessions/route.test.ts": [],
   "src/app/git/[...path]/route.mirror.test.ts": [],
-  "src/app/git/[...path]/route.push.test.ts": [
-   ""
-  ],
+  "src/app/git/[...path]/route.push.test.ts": [],
   "src/app/git/[...path]/route.test.ts": [],
-  "src/app/stand-in/[page]/device-run.test.ts": [
-   ""
-  ],
+  "src/app/stand-in/[page]/device-run.test.ts": [],
   "src/lib/a11y-check.browser.test.ts": [
    ""
   ],
@@ -16777,12 +16771,8 @@
   "src/lib/carries-kept.test.ts": [],
   "src/lib/cell-uploads.test.ts": [],
   "src/lib/cells/certificates.test.ts": [],
-  "src/lib/cells/chart-version.test.ts": [
-   ""
-  ],
-  "src/lib/cells/coordinator.test.ts": [
-   ""
-  ],
+  "src/lib/cells/chart-version.test.ts": [],
+  "src/lib/cells/coordinator.test.ts": [],
   "src/lib/cells/environments.test.ts": [
    ""
   ],
@@ -16790,21 +16780,11 @@
   "src/lib/cells/pod-checks.test.ts": [
    ""
   ],
-  "src/lib/cells/pod-scratch.test.ts": [
-   ""
-  ],
-  "src/lib/cells/recording.test.ts": [
-   ""
-  ],
-  "src/lib/cells/release-held.test.ts": [
-   ""
-  ],
-  "src/lib/cells/sessions-boot.test.ts": [
-   ""
-  ],
-  "src/lib/cells/toolchains.test.ts": [
-   ""
-  ],
+  "src/lib/cells/pod-scratch.test.ts": [],
+  "src/lib/cells/recording.test.ts": [],
+  "src/lib/cells/release-held.test.ts": [],
+  "src/lib/cells/sessions-boot.test.ts": [],
+  "src/lib/cells/toolchains.test.ts": [],
   "src/lib/cells/tree-archive.test.ts": [
    ""
   ],
@@ -16835,9 +16815,7 @@
   "src/lib/check-place/cell-adopt.test.ts": [],
   "src/lib/check-place/cell-clamped.test.ts": [],
   "src/lib/check-place/cell-held.test.ts": [],
-  "src/lib/check-place/cell-keep-settle.test.ts": [
-   ""
-  ],
+  "src/lib/check-place/cell-keep-settle.test.ts": [],
   "src/lib/check-place/cell-line-lost.test.ts": [],
   "src/lib/check-place/cell-needs.test.ts": [],
   "src/lib/check-place/cell-pod-note.test.ts": [],
@@ -16847,9 +16825,7 @@
   ],
   "src/lib/check-place/cell-readings.test.ts": [],
   "src/lib/check-place/cell-record-needs.test.ts": [],
-  "src/lib/check-place/cell-reuse.test.ts": [
-   ""
-  ],
+  "src/lib/check-place/cell-reuse.test.ts": [],
   "src/lib/check-place/cell-room.test.ts": [],
   "src/lib/check-place/cell-steps.test.ts": [],
   "src/lib/check-place/cell-train.test.ts": [],
@@ -16944,9 +16920,7 @@
    "deploy/hub"
   ],
   "src/lib/delivery/chain.test.ts": [],
-  "src/lib/delivery/checkout-room.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/checkout-room.test.ts": [],
   "src/lib/delivery/cluster-base-example-env.test.ts": [
    "",
    "deploy",
@@ -17036,9 +17010,7 @@
    ""
   ],
   "src/lib/delivery/empty-check.test.ts": [],
-  "src/lib/delivery/exec.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/exec.test.ts": [],
   "src/lib/delivery/expected-changes.test.ts": [
    "",
    "deploy/terraform/job",
@@ -17141,14 +17113,12 @@
    "src/lib/delivery"
   ],
   "src/lib/delivery/hub-zot-forward.test.ts": [
-   ""
+   "deploy/hub"
   ],
   "src/lib/delivery/hub-zot-grow.test.ts": [
-   ""
+   "deploy/hub"
   ],
-  "src/lib/delivery/import-home.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/import-home.test.ts": [],
   "src/lib/delivery/job-sources.test.ts": [
    "",
    "deploy",
@@ -17171,7 +17141,7 @@
    "deploy/local"
   ],
   "src/lib/delivery/openbao-drop-app.test.ts": [
-   ""
+   "deploy/hub/openbao"
   ],
   "src/lib/delivery/openbao-init.test.ts": [
    "",
@@ -17192,7 +17162,6 @@
    "deploy/hub/openbao"
   ],
   "src/lib/delivery/openbao-restore-restart.test.ts": [
-   "",
    "deploy/hub/openbao",
    "deploy/local",
    "scripts"
@@ -17220,21 +17189,15 @@
    "deploy/hub"
   ],
   "src/lib/delivery/reviewed-main.test.ts": [],
-  "src/lib/delivery/signing-key.test.ts": [
-   ""
-  ],
-  "src/lib/delivery/soak-runs.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/signing-key.test.ts": [],
+  "src/lib/delivery/soak-runs.test.ts": [],
   "src/lib/delivery/source.test.ts": [
    ""
   ],
   "src/lib/delivery/staging-rounds.test.ts": [
    ""
   ],
-  "src/lib/delivery/tar-text.test.ts": [
-   ""
-  ],
+  "src/lib/delivery/tar-text.test.ts": [],
   "src/lib/delivery/terraform-device.test.ts": [],
   "src/lib/delivery/terraform-executor.test.ts": [
    "",
@@ -17295,15 +17258,13 @@
   "src/lib/explorations.test.ts": [],
   "src/lib/gateway/egress.test.ts": [],
   "src/lib/gateway/roles-anywhere-ca.test.ts": [
-   ""
+   "deploy/hub/openbao"
   ],
   "src/lib/gateway/roles-anywhere.test.ts": [],
   "src/lib/gateway/slot-versions.test.ts": [
-   ""
+   "deploy/hub/openbao"
   ],
-  "src/lib/gateway/staging-mint.test.ts": [
-   ""
-  ],
+  "src/lib/gateway/staging-mint.test.ts": [],
   "src/lib/git-carry.test.ts": [],
   "src/lib/git-head.test.ts": [],
   "src/lib/git-hosts.test.ts": [],
@@ -17535,7 +17496,9 @@
   "src/lib/shape-gate.test.ts": [],
   "src/lib/shape.test.ts": [],
   "src/lib/shell-env.test.ts": [],
-  "src/lib/shell-kube-signin.test.ts": [],
+  "src/lib/shell-kube-signin.test.ts": [
+   "images/shell"
+  ],
   "src/lib/shell-pods/cuts.test.ts": [],
   "src/lib/shell-pods/shells.test.ts": [
    "",

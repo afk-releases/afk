@@ -1,9 +1,10 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { freePorts, onFreePorts, PortTaken } from "../../cell-agent/free-ports.fixture.ts";
+import { runPodScript, servesNothing } from "./pod-script.fixture";
 import { parseChecks } from "./checks";
 import type { BlobRun } from "./journey-blob";
 
@@ -857,14 +858,8 @@ describe("a replay pod's command (AFK-3703)", () => {
     mkdirSync(d, { recursive: true });
     return d;
   };
-  const run = (script: string, cwd: string) => {
-    try {
-      return { code: 0, out: execFileSync("sh", ["-c", script], { cwd, encoding: "utf8", timeout: 60_000 }) };
-    } catch (e) {
-      const x = e as { status: number; stdout: string };
-      return { code: x.status, out: x.stdout };
-    }
-  };
+  // Each script runs as a group of its own, ended as it exits, so no stand-in copy outlives its test (AFK-12978).
+  const run = runPodScript;
   // A port the OS hands out free, so a parallel test serving elsewhere never answers first.
   const freePort = async () => (await freePorts(1))[0];
   // The copy's port, picked again where another process took it before the copy bound it: podReplayRun then
@@ -892,6 +887,8 @@ describe("a replay pod's command (AFK-3703)", () => {
     expect(r.out).toContain(`[afk] the copy answers on http://127.0.0.1:${port}`);
     expect(r.out).toContain(`test at http://127.0.0.1:${port}`);
     expect(r.code).toBe(3);
+    // The copy it served is gone once the run returns (AFK-12978).
+    expect(await servesNothing(port)).toBe(true);
   });
 
   it("says its memory peak as it rises and once more as it exits, keeping the test's exit (AFK-4230)", async () => {
@@ -929,6 +926,7 @@ describe("a replay pod's command (AFK-3703)", () => {
     expect(r.code).toBe(96);
     expect(r.out).toContain("something already serves on");
     expect(r.out).not.toContain("never");
+    expect(await servesNothing(port)).toBe(true);
   });
 
   it("says so, with the copy's own lines, where the copy exits before it serves", async () => {

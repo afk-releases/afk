@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { onFreePorts, PortTaken } from "../../cell-agent/free-ports.fixture.ts";
+import { runPodScript, servesNothing } from "./pod-script.fixture";
 import { A11Y_REPORT, A11Y_REPORT_ENV, READ_S, a11yReadCheck, clearLeftReads, copyReadOf, waitForRead } from "./a11y-copy";
 import type { Check } from "./checks";
 import { POD_COPY_WAIT_S, podReplayRun } from "./journey-replay";
@@ -40,14 +40,8 @@ describe("the wait for the copy's read", () => {
     mkdirSync(path.join(d, "test-results"));
     return d;
   };
-  const run = (script: string, cwd: string) => {
-    try {
-      return { code: 0, out: execFileSync("sh", ["-c", script], { cwd, encoding: "utf8", timeout: 60_000 }) };
-    } catch (e) {
-      const x = e as { status: number; stdout: string };
-      return { code: x.status, out: x.stdout };
-    }
-  };
+  // Each script runs as a group of its own, ended as it exits, so no stand-in copy outlives its test (AFK-12978).
+  const run = runPodScript;
   // The copy's port, picked again where another process took it before the copy bound it: podReplayRun then
   // refuses to start (exit 96), or the copy exits naming EADDRINUSE on it (exit 97) (AFK-10378).
   const runOnFreePort = (script: (port: number) => string, cwd: string) =>
@@ -66,6 +60,8 @@ describe("the wait for the copy's read", () => {
     const r = await runOnFreePort((port) => podReplayRun({ run: `${A11Y_REPORT_ENV}="$PWD/${A11Y_REPORT}" ${serving(write)}`, health: "/", memoryBytes: null, cpuMillis: null }, "AFK_A11Y_COPY", waitForRead(A11Y_REPORT, 0.1), port, 30, { everyS: 0.1 }, undefined, 0.1, ""), d);
     expect(r.code).toBe(0);
     expect(r.out).toContain("[afk] the copy's accessibility read is done: 18 bytes");
+    // The copy still serving as its read is done is gone once the run returns (AFK-12978).
+    expect(await servesNothing(r.port)).toBe(true);
   });
 
   it("fails with the copy's last lines where the copy ends before its read", async () => {

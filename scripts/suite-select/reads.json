@@ -1586,6 +1586,7 @@
   "src/lib/session-pick.test.ts",
   "src/lib/session-pinned-model.test.ts",
   "src/lib/session-reach.test.ts",
+  "src/lib/session-runner-apart.test.ts",
   "src/lib/session-scratch.test.ts",
   "src/lib/session-shells.test.ts",
   "src/lib/session-spend.test.ts",
@@ -3693,6 +3694,7 @@
   "src/lib/session-pick.test.ts",
   "src/lib/session-pinned-model.test.ts",
   "src/lib/session-reach.test.ts",
+  "src/lib/session-runner-apart.test.ts",
   "src/lib/session-scratch.test.ts",
   "src/lib/session-shells.test.ts",
   "src/lib/session-spend.test.ts",
@@ -12500,6 +12502,9 @@
   "src/lib/__snapshots__/session-reach.test.ts.snap": [
    "src/lib/session-reach.test.ts"
   ],
+  "src/lib/__snapshots__/session-runner-apart.test.ts.snap": [
+   "src/lib/session-runner-apart.test.ts"
+  ],
   "src/lib/__snapshots__/session-scratch.test.ts.snap": [
    "src/lib/session-scratch.test.ts"
   ],
@@ -15694,6 +15699,7 @@
    "src/lib/session-pick-room.test.ts",
    "src/lib/session-pick.test.ts",
    "src/lib/session-pinned-model.test.ts",
+   "src/lib/session-runner-apart.test.ts",
    "src/lib/session-scratch.test.ts",
    "src/lib/session-shells.test.ts",
    "src/lib/session-spend.test.ts",
@@ -17612,6 +17618,7 @@
   ],
   "src/lib/session-pick.test.ts": [],
   "src/lib/session-pinned-model.test.ts": [],
+  "src/lib/session-runner-apart.test.ts": [],
   "src/lib/shape-gate.test.ts": [],
   "src/lib/shape.test.ts": [],
   "src/lib/shell-env.test.ts": [],

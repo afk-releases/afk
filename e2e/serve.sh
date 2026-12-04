@@ -62,7 +62,9 @@ if [ -z "${E2E_REUSE_BUILD:-}" ] || [ ! -f "$BUILD/server.js" ]; then
   # the build is neither a release nor a tier. Under webpack, not Turbopack:
   # in a Linux container Turbopack's native heap passed 6 GiB and was killed
   # (AFK-1848, on 1 or 2 CPUs alike), where webpack's capped JS heap and one
-  # page-data worker built in about 65 s at about 5.2 GB.
+  # page-data worker built in about 65 s. With no persistent cache
+  # (next.config.ts's `webpack`, AFK-13095) the build's own peak was 3.50 GiB
+  # at de38165a6, against 5.29 GiB with webpack's cache held in memory.
   case "${E2E_BUNDLER:-webpack}" in
     webpack) bundler="--webpack" carries="" ;;
     # Through build-carries.mjs, as `pnpm build` is (AFK-3758).

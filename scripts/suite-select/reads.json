@@ -1287,6 +1287,7 @@
   "src/lib/narrowing.test.ts",
   "src/lib/need-park.test.ts",
   "src/lib/needs.test.ts",
+  "src/lib/next-config.test.ts",
   "src/lib/node-disk.test.ts",
   "src/lib/notices.test.ts",
   "src/lib/occurrence-wait.test.ts",
@@ -2249,6 +2250,7 @@
   "src/app/api/products/[id]/todos/route.test.ts",
   "src/app/api/products/[id]/todos/steps-seal.test.ts",
   "src/app/api/products/[id]/vulnerabilities/route.test.ts",
+  "src/app/api/products/route.test.ts",
   "src/app/api/push/route.test.ts",
   "src/app/api/questions/[id]/answer/route.test.ts",
   "src/app/api/questions/[id]/image/route.test.ts",
@@ -2320,6 +2322,7 @@
   "src/components/AssetReference.test.tsx",
   "src/components/AttachedDocs.test.tsx",
   "src/components/AuditView.test.tsx",
+  "src/components/BoardZoom.test.tsx",
   "src/components/BudgetsDialog.test.tsx",
   "src/components/C4Frame.test.tsx",
   "src/components/CapStepper.test.tsx",
@@ -3093,6 +3096,7 @@
   "src/lib/eval-suite-stand-ins.test.ts",
   "src/lib/eval-suite.test.ts",
   "src/lib/eval-suite/by-command.test.ts",
+  "src/lib/eval-suite/catalogue-overlay.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
   "src/lib/eval-suite/digest.test.ts",
   "src/lib/eval-suite/kick-off-journeys.test.ts",
@@ -3120,6 +3124,7 @@
   "src/lib/fold-cache.test.ts",
   "src/lib/forecast.test.ts",
   "src/lib/foundry-access.test.ts",
+  "src/lib/frame-view.test.ts",
   "src/lib/gateway/allow-list.test.ts",
   "src/lib/gateway/azure-reader.test.ts",
   "src/lib/gateway/base-list.test.ts",
@@ -3405,6 +3410,7 @@
   "src/lib/narrowing.test.ts",
   "src/lib/need-park.test.ts",
   "src/lib/needs.test.ts",
+  "src/lib/next-config.test.ts",
   "src/lib/node-disk.test.ts",
   "src/lib/notices.test.ts",
   "src/lib/occurrence-wait.test.ts",
@@ -3599,6 +3605,7 @@
   "src/lib/releases-waiting.test.ts",
   "src/lib/releases.test.ts",
   "src/lib/remove-tree.test.ts",
+  "src/lib/removed-names.test.ts",
   "src/lib/replay-step-words.test.ts",
   "src/lib/repo-index.test.ts",
   "src/lib/repo-instructions.test.ts",
@@ -3877,6 +3884,7 @@
   "src/lib/store/migration-files.test.ts",
   "src/lib/store/migrations.test.ts",
   "src/lib/store/moved-mark.test.ts",
+  "src/lib/store/needs-you-rests.test.ts",
   "src/lib/store/needs.test.ts",
   "src/lib/store/ops.test.ts",
   "src/lib/store/order-items.test.ts",
@@ -8001,6 +8009,7 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/capped-body.test.ts",
    "src/lib/journey-kit.test.ts",
+   "src/lib/next-config.test.ts",
    "src/lib/seed-reach.test.ts"
   ],
   "NOTICE": [
@@ -11675,6 +11684,9 @@
   ],
   "src/lib/__snapshots__/needs.test.ts.snap": [
    "src/lib/needs.test.ts"
+  ],
+  "src/lib/__snapshots__/next-config.test.ts.snap": [
+   "src/lib/next-config.test.ts"
   ],
   "src/lib/__snapshots__/node-disk.test.ts.snap": [
    "src/lib/node-disk.test.ts"

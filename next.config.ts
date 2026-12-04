@@ -325,6 +325,22 @@ const nextConfig: NextConfig = {
       "./scripts/setup-mac.sh",
     ],
   },
+  // A webpack build (e2e/serve.sh's `--webpack`) keeps no persistent cache
+  // (AFK-13095). Next gives a production build webpack's filesystem cache
+  // with every generation held in memory until the build writes it out
+  // (2.8 GB under .next/cache/webpack), and that held cache was the largest
+  // part of the server compile's peak: built with e2e's settings at
+  // de38165a6, the build's own peak was 5.29 GiB with it and 3.50 GiB
+  // without, and the server compile took 49 s rather than 75 s. Every e2e
+  // build starts from a fresh tree, so no build read the cache back. A
+  // Turbopack build, as the hub image's and serve.sh's are, never calls this
+  // function; `turbopack: {}` below is what keeps a plain `next build` from
+  // refusing a config with a `webpack` function and none for Turbopack.
+  webpack: (config, { dev }) => {
+    if (!dev) config.cache = false;
+    return config;
+  },
+  turbopack: {},
   // A session's runner says hello every two seconds and streams its outbox
   // (AFK-659): a dev server's request log, which is the integration tier's
   // run output, would be nothing else.
@@ -338,6 +354,9 @@ const nextConfig: NextConfig = {
   // held to its own, smaller cap before the proxy copies it
   // (src/lib/body-caps.ts, AFK-8119).
   experimental: {
+    // Next runs each webpack compiler in a worker of its own only while the
+    // config has no `webpack` function, unless this says so (AFK-13095).
+    webpackBuildWorker: true,
     proxyClientMaxBodySize: "300mb",
     cpus: buildWorkers(),
   },

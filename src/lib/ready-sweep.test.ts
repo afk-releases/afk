@@ -2920,7 +2920,7 @@ describe("a window rest whose mark was lifted", () => {
     await setTodoRest(BY_PLATFORM, todo.id, { at: until, why: `waits on ${spent.name}'s usage window, until Fri 08:00`, for: "blocked" });
     // The `clear` path, as a turn of no turns took it (AFK-7230's Do): the account's stamp and the Do's mark both go.
     const face = { id: doRow.id, account: spent, usageLimited: null, record: async () => ({}) };
-    await new SessionAccount(face as never).noteAccountAuth({ kind: null, stamp: "clear", retry: false, line: null });
+    await new SessionAccount(face as never).noteAccountAuth({ kind: null, status: null, stamp: "clear", retry: false, line: null });
     expect((await listLimitedSessions()).some((s) => s.id === doRow.id)).toBe(false);
     return { spent, spare, until, todo, doRow };
   }

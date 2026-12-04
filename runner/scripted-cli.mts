@@ -34,7 +34,12 @@
  * a subscription's usage window used up until then (AFK-1230): before
  * `until` the turn ends there on a `rate_limit` refusal, as a real CLI's
  * does, and from `until` on the step passes, so a session revived after the
- * reset carries on with the steps after it. `{ "allocate": { "mib": N,
+ * reset carries on with the steps after it. `{ "apiError": { "status": 400,
+ * "kind": "unknown", "text": "API Error: 400 invalid base64 image data" } }`
+ * ends the turn there on the provider's refusal (AFK-12823): the error kind
+ * and text on the synthetic message, and the status as the result's
+ * `api_error_status`, as a real CLI writes a refusal it met. It is not a turn
+ * it ran either, so every message meets it again. `{ "allocate": { "mib": N,
  * "seconds": S } }` grows the CLI's memory by N MiB, every page of it
  * written, and holds it S seconds (300 by default) before letting it go
  * (AFK-2624): how a scripted Do is made to outgrow its pod on cue, to be
@@ -155,6 +160,7 @@ export type Step =
   | { say: string }
   | { tool: string; input?: Record<string, unknown>; server?: string }
   | { limit: { until: string } }
+  | { apiError: { status: number; kind: string; text: string } }
   | { allocate: { mib: number; seconds?: number } }
   | { replay: { samples: ReplaySample[]; delay?: number } }
   | { shell: string; hooked?: boolean }
@@ -904,7 +910,8 @@ export async function main() {
     if (replays && uuid !== undefined) write({ type: "user", message: { role: "user", content: [{ type: "text", text: userText }] }, parent_tool_use_id: null, isReplay: true, uuid, session_id: sessionId });
     let last = "";
     let turns = 0;
-    let refused = false;
+    // The status of a refusal the turn ended on, a usage window's 429 or an `apiError`'s.
+    let refused: number | null = null;
     let rest: { state: string; line?: string } | null = null;
     let wakeIn: number | null = null;
     // Each step's result this turn, by index, for `{{step:N:path}}` (AFK-3594).
@@ -932,7 +939,19 @@ export async function main() {
           session_id: sessionId,
           uuid: randomUUID(),
         });
-        refused = true;
+        refused = 429;
+        break;
+      }
+      if ("apiError" in step) {
+        write({
+          type: "assistant",
+          error: step.apiError.kind,
+          message: { id: `msg_${randomUUID()}`, type: "message", role: "assistant", model, content: [{ type: "text", text: step.apiError.text }], stop_reason: null, stop_sequence: null, usage },
+          parent_tool_use_id: null,
+          session_id: sessionId,
+          uuid: randomUUID(),
+        });
+        refused = step.apiError.status;
         break;
       }
       // Past its `until`, a start comes up through it (AFK-4262).
@@ -1050,7 +1069,7 @@ export async function main() {
         uuid: randomUUID(),
       });
     }
-    if (refused) {
+    if (refused !== null) {
       turnIndex = index;
     } else {
       try {
@@ -1063,8 +1082,8 @@ export async function main() {
     write({
       type: "result",
       subtype: interrupted ? "error_during_execution" : "success",
-      is_error: interrupted || error !== null || refused,
-      ...(refused ? { api_error_status: 429 } : {}),
+      is_error: interrupted || error !== null || refused !== null,
+      ...(refused !== null ? { api_error_status: refused } : {}),
       ...(rest ? { afk_rest: rest } : {}),
       duration_ms: Date.now() - began,
       duration_api_ms: 0,
@@ -1078,7 +1097,7 @@ export async function main() {
       uuid: randomUUID(),
     });
     // Its next turn, unprompted, unless a message has started one by then (AFK-7135).
-    if (wakeIn !== null && !refused && !interrupted) {
+    if (wakeIn !== null && refused === null && !interrupted) {
       const after = turnIndex;
       setTimeout(() => {
         if (turnIndex !== after || running || queue.length > 0) return;

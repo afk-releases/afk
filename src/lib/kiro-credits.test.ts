@@ -465,10 +465,10 @@ describe("a failed turn on a Kiro seat (AFK-6742)", () => {
     // Short of full, a failed turn is only a failed turn.
     setKiroStandinUsage({ used: 400, limit: 1000, resetsAt: RESETS });
     try {
-      await seatAccount.noteAccountAuth({ kind: null, stamp: null, retry: false, line: null });
+      await seatAccount.noteAccountAuth({ kind: null, status: null, stamp: null, retry: false, line: null });
       expect(face.usageLimited).toBeNull();
       setKiroStandinUsage({ used: 1000, limit: 1000, resetsAt: RESETS });
-      await seatAccount.noteAccountAuth({ kind: null, stamp: null, retry: false, line: null });
+      await seatAccount.noteAccountAuth({ kind: null, status: null, stamp: null, retry: false, line: null });
     } finally {
       setKiroStandinUsage(null);
     }

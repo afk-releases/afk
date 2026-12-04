@@ -310,6 +310,21 @@ describe("retrying through an API outage", () => {
     expect(waitingCalls().map((c) => c[0])).toEqual([id]);
   });
 
+  /* AFK-12823: a 400 the CLI labels `unknown`, the kind a dropped connection
+     gets, was retried every minute for four hours against the same refusal. */
+  it("rests at once on a request the provider refused, saying so in its words", async () => {
+    const cli = new ScriptedCli();
+    const { id, session } = await working(cli);
+
+    for (const m of apiErrorTurn("unknown", 400, "API Error: 400 invalid base64 image data")) cli.push(m);
+    expect(await until(() => session.status === "idle")).toBe(true);
+
+    expect(await payloads(id, "retry_scheduled")).toEqual([]);
+    expect((await payloads(id, "error")).map((p) => p.message)).toEqual([
+      expect.stringMatching(/refused this conversation with a 400: invalid base64 image data\. Sending it again meets the same refusal unless what it refused has changed/),
+    ]);
+  });
+
   /* You are doing by hand exactly what the timer was going to do, so it has
      nothing to add — and a nudge arriving forty seconds into your instruction
      is noise. Typing also re-opens the session: `retrying` is not `busy`, so

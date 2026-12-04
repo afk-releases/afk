@@ -680,6 +680,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     expect(after.at(-1)).toMatchObject({ type: "result", is_error: false });
   }, 30_000);
 
+  it("ends a turn on a provider's refusal, with its kind, words and status (AFK-12823)", async () => {
+    const out = await run(`Body:\n\`\`\`afk-script\n[{"apiError":{"status":400,"kind":"unknown","text":"API Error: 400 invalid base64 image data"}},{"say":"never"}]\n\`\`\``, ["go"]);
+    expect(out.find((m) => m.type === "assistant")).toMatchObject({ error: "unknown", message: { content: [{ type: "text", text: "API Error: 400 invalid base64 image data" }] } });
+    expect(out.at(-1)).toMatchObject({ type: "result", is_error: true, api_error_status: 400 });
+    expect(JSON.stringify(out)).not.toContain("never");
+  }, 30_000);
+
   it("starts with its harness failed while an mcpDown step holds it down, and has its tools on the next turn once the runner's mend reconnects it (AFK-7271)", async () => {
     const wrapper = path.join(dir, "claude");
     writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "${CLI}" "$@"\n`);

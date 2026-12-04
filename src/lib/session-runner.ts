@@ -1372,7 +1372,7 @@ export class SessionRunner {
           // Claude.ai is down and nothing here needs a human: wait a minute
           // and make the request again, rather than parking on `idle` and
           // buzzing a phone about a stall only "Please continue" would clear.
-          if (await this.beginApiRetry(fault, message)) continue;
+          if (await this.beginApiRetry(fault)) continue;
           this.apiRetries = 0;
           // Whatever was on the question card, the turn it belonged to is
           // over — see `clearGrill`.
@@ -1597,7 +1597,7 @@ export class SessionRunner {
    *   buzz — the behaviour this whole method exists to postpone, arriving
    *   four hours late instead of immediately.
    */
-  private async beginApiRetry(fault: TurnFault, result: SDKMessage): Promise<boolean> {
+  private async beginApiRetry(fault: TurnFault): Promise<boolean> {
     // `turnFault` decided whether this is worth retrying, beside the stamp.
     const failed = fault.kind;
     if (!fault.retry) return false;
@@ -1613,13 +1613,12 @@ export class SessionRunner {
       return false;
     }
 
-    // `api_error_status` is the HTTP status where there was a response at all;
-    // a connection error that never got one leaves it absent, and the error
+    // The HTTP status where there was a response at all (`failureStatus`);
+    // a connection error that never got one leaves it null, and the error
     // kind carries what is known instead.
-    const status = (result as { api_error_status?: number | null }).api_error_status;
     await this.session.record("retry_scheduled", {
       kind: failed,
-      status: typeof status === "number" ? status : null,
+      status: fault.status,
       attempt: this.apiRetries,
       maxAttempts: API_RETRY_MAX_ATTEMPTS,
       delayMs: API_RETRY_DELAY_MS,
@@ -1751,9 +1750,9 @@ export class SessionRunner {
     this.turnFailure = null;
     const account = this.session.account;
     const cell = failure && gatewayAnswer(failure.text) ? await this.cellName() : null;
-    const { is_error, errors, num_turns } = result as { is_error?: boolean; errors?: unknown; num_turns?: number };
+    const { is_error, errors, num_turns, api_error_status } = result as { is_error?: boolean; errors?: unknown; num_turns?: number; api_error_status?: unknown };
     const lines = Array.isArray(errors) ? errors.filter((e): e is string => typeof e === "string") : undefined;
-    return turnFault(failure, { isError: !!is_error, errors: lines, account, cell, turns: num_turns });
+    return turnFault(failure, { isError: !!is_error, errors: lines, account, cell, turns: num_turns, status: api_error_status });
   }
 
   /** The name of the cell this session runs in, where it has one. */

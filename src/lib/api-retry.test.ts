@@ -182,7 +182,10 @@ describe("a paid provider refusing on money (AFK-840)", () => {
     expect(isRetryableApiError("unknown", { paid: true, text })).toBe(false);
     expect(isRetryableApiError("server_error", { paid: true, text })).toBe(false);
     expect(isRetryableApiError("unknown", { paid: true, text: "API Error: Connection error." })).toBe(true);
-    expect(isRetryableApiError("unknown", { paid: false, text })).toBe(true);
+    // A subscription's was retried here until AFK-12823, on the reading that
+    // `unknown` is a dropped connection. Its 400 says the provider answered
+    // and refused the request, which the same request meets again.
+    expect(isRetryableApiError("unknown", { paid: false, text })).toBe(false);
   });
 
   it("leaves throttling, other failures and every subscription alone", () => {
@@ -210,6 +213,7 @@ describe("what a turn's end comes to", () => {
     'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"afk: this client has no Claude account through the gateway"}}';
   const noToken = "Failed to authenticate. API Error: 401 afk: this session has no valid gateway token";
   const killSwitch = "API Error: 503 afk: the kill switch is engaged, so this gateway refuses every request";
+  const base64 = "API Error: 400 invalid base64 image data";
 
   const rows: [string, TurnFailure | null, boolean, typeof sub | typeof signIn | null, { stamp: string | null; retry: boolean; line: RegExp | null }][] = [
     ["a turn that ran clears every stamp", null, false, sub, { stamp: "clear", retry: false, line: null }],
@@ -235,6 +239,14 @@ describe("what a turn's end comes to", () => {
     ["a Kiro key's refusal still names the key and asks for a fresh one", fail("authentication_failed", "API Error: 403 The bearer token included in the request is invalid"), true, kiroKey, { stamp: "token_refused", retry: false, line: /^Kiro refused Acme Kiro's key\. Paste a fresh one into Settings › Model accounts/ }],
     ["the gateway's no-route 403 names a Kiro sign-in as the sign-in never sent", fail("authentication_failed", noRoute), true, signIn, { stamp: null, retry: false, line: /so Acme Sign-in's sign-in was never sent to Kiro\./ }],
     ["the gateway's kill switch is an outage, retried", fail("server_error", killSwitch), true, key, { stamp: null, retry: true, line: null }],
+    // AFK-12823: Bedrock's 400 reaches the CLI labelled unknown, and was retried every minute for four hours.
+    ["Bedrock's 400 labelled unknown isn't retried and says it refused the conversation", fail("unknown", base64), true, bedrock, { stamp: null, retry: false, line: /^Bedrock refused this conversation with a 400: invalid base64 image data\. Sending it again meets the same refusal unless what it refused has changed, so afk has not retried it\.$/ }],
+    ["a 400 on no account says so in neutral words", fail("unknown", base64), true, null, { stamp: null, retry: false, line: /^The model provider refused this conversation with a 400: invalid base64 image data\. Sending it again/ }],
+    ["a subscription's 400 quotes the words out of the body", fail("invalid_request", 'API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.3.content.0.image.source.base64: invalid base64 data"}}'), true, sub, { stamp: null, retry: false, line: /^Claude refused this conversation with a 400: messages\.3\.content\.0\.image\.source\.base64: invalid base64 data\. Sending/ }],
+    ["a 404 is a refusal too", fail("model_not_found", "API Error: 404 model: claude-nonesuch"), true, key, { stamp: null, retry: false, line: /^Anthropic refused this conversation with a 404: model: claude-nonesuch\./ }],
+    ["a 408 is a timeout, retried", fail("unknown", "API Error: 408 Request timeout"), true, bedrock, { stamp: null, retry: true, line: null }],
+    ["a failure with no response at all is retried", fail("unknown", "API Error: Connection error."), true, bedrock, { stamp: null, retry: true, line: null }],
+    ["a 500 labelled unknown is retried", fail("unknown", "API Error: 500 Internal server error"), true, key, { stamp: null, retry: true, line: null }],
   ];
 
   it.each(rows)("%s", (_, failure, isError, account, want) => {
@@ -242,6 +254,16 @@ describe("what a turn's end comes to", () => {
     expect({ stamp: fault.stamp, retry: fault.retry }).toEqual({ stamp: want.stamp, retry: want.retry });
     if (want.line) expect(fault.line).toMatch(want.line);
     else expect(fault.line).toBeNull();
+  });
+
+  // AFK-12823: the result's api_error_status first, the "API Error: NNN" line where it has none.
+  it("reads the status off the result before the error line", () => {
+    const words = fail("unknown", "API Error: invalid base64 image data");
+    expect(turnFault(words, { isError: true, account: bedrock, status: 400 })).toMatchObject({ status: 400, retry: false, line: expect.stringMatching(/^Bedrock refused this conversation with a 400: invalid base64 image data\./) });
+    expect(turnFault(words, { isError: true, account: bedrock })).toMatchObject({ status: null, retry: true, line: null });
+    expect(turnFault(fail("unknown", base64), { isError: true, account: bedrock, status: 503 })).toMatchObject({ status: 503, retry: true });
+    expect(turnFault(fail("unknown", base64), { isError: true, account: bedrock, status: null }).status).toBe(400);
+    expect(turnFault(null, { isError: true, account: bedrock, status: 400 }).status).toBeNull();
   });
 
   // AFK-7651: a background task's notice ended a result of no turns just after AFK-7230's Do met its window.

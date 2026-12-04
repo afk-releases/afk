@@ -46,7 +46,8 @@ import { resetWords } from "./usage-limit";
  * starts using it must not silently stop being retried. `unknown` is the
  * fallback for a request that never got an HTTP response at all — a
  * connection reset, a timeout — which is the shape an outage takes from
- * behind a flaky network.
+ * behind a flaky network. The CLI gives it to some refusals too, a 400 among
+ * them, so the status decides those first (`refusedStatus`, AFK-12823).
  *
  * Everything else the SDK can report is deliberately absent, and the absences
  * are the interesting half. `authentication_failed`, `oauth_org_not_allowed`,
@@ -95,12 +96,41 @@ export const RETRYABLE_API_ERRORS: ReadonlySet<SDKAssistantMessageError> = new S
  */
 export function isRetryableApiError(
   kind: string | null | undefined,
-  turn: { paid?: boolean; text?: string | null } = {},
+  turn: { paid?: boolean; text?: string | null; status?: number | null } = {},
 ): boolean {
   if (!kind) return false;
   if (moneyRefusal(!!turn.paid, kind, turn.text ?? "")) return false;
+  if (refusedStatus(turn.status !== undefined ? turn.status : failureStatus(null, turn.text ?? ""))) return false;
   if (kind === "rate_limit") return !!turn.paid;
   return RETRYABLE_API_ERRORS.has(kind as SDKAssistantMessageError);
+}
+
+/**
+ * Whether a status says the provider refused the request itself, which is
+ * never retried, whatever its kind (AFK-12823).
+ * A status from 400 to 499 says the request itself was refused, and the
+ * retry sends the same conversation, so it meets the same refusal: Bedrock's
+ * "400 invalid base64 image data" reaches the CLI labelled `unknown`, as
+ * AFK-1470's usage limit did, and was retried every minute for four hours.
+ * Two 4xx are waits: 408, a timeout, and 429, a paid account's throttling
+ * (AFK-840), which `rate_limit` above decides.
+ */
+export function refusedStatus(status: number | null): boolean {
+  return status !== null && status >= 400 && status <= 499 && status !== 408 && status !== 429;
+}
+
+/** The CLI's "API Error: 400 …" line, whose number is the response's status. */
+const ERROR_STATUS = /API Error: (\d{3})\b/;
+
+/**
+ * The HTTP status a failed turn met: the result's `api_error_status` where
+ * the CLI gave one, else the number on its "API Error: NNN" line. Null where
+ * there was no response at all, a connection reset or a timeout.
+ */
+export function failureStatus(apiErrorStatus: unknown, text: string): number | null {
+  if (typeof apiErrorStatus === "number") return apiErrorStatus;
+  const m = ERROR_STATUS.exec(text);
+  return m ? Number(m[1]) : null;
 }
 
 /** What a paid provider's refusal on money is (AFK-840): the push and the account's stamp say which. */
@@ -225,6 +255,8 @@ export interface TurnFailure {
  */
 export interface TurnFault {
   kind: SDKAssistantMessageError | null;
+  /** The HTTP status the failure met (`failureStatus`), null where it got no response or the turn didn't fail. */
+  status: number | null;
   stamp: "token_refused" | "money" | "usage_limit" | "clear" | null;
   refusal?: MoneyRefusal;
   retry: boolean;
@@ -254,18 +286,19 @@ export function kiroMonthUsedUp(errors: readonly string[] | undefined): boolean 
  * error lines, which a Kiro turn's failure comes as; `account` the account
  * the session runs on, where it has one; `cell` the cell it runs in, by
  * name, which only a gateway's answer names; `turns` the result's own count
- * of turns.
+ * of turns; `status` the result's `api_error_status`, as the CLI gave it.
  */
 export function turnFault(
   failure: TurnFailure | null,
-  turn: { isError: boolean; errors?: readonly string[]; account: TurnAccount | null; cell?: string | null; turns?: number },
+  turn: { isError: boolean; errors?: readonly string[]; account: TurnAccount | null; cell?: string | null; turns?: number; status?: unknown },
 ): TurnFault {
   const kind = failure?.kind ?? null;
   const text = failure?.text ?? "";
   const { account } = turn;
   const paid = !!account && isPaidProvider(account.provider);
-  const retry = isRetryableApiError(kind, { paid, text });
-  const none: TurnFault = { kind, stamp: null, retry, line: null };
+  const status = failure ? failureStatus(turn.status, text) : null;
+  const retry = isRetryableApiError(kind, { paid, text, status });
+  const none: TurnFault = { kind, status, stamp: null, retry, line: null };
   // A Kiro seat's month used up is its usage window, as a subscription's `rate_limit` is.
   if (account?.provider === "kiro" && turn.isError && kiroMonthUsedUp(turn.errors)) return { ...none, stamp: "usage_limit" };
   // A result of no turns reached no model (AFK-7651): a background task's
@@ -277,7 +310,17 @@ export function turnFault(
   // credential) is retried as any outage is.
   const said = gatewayAnswer(text);
   if (said && !retry) return { ...none, line: gatewayLine(said, account, turn.cell ?? null), ...(NO_TOKEN.test(said) ? { parks: "refused" as const } : {}) };
-  if (!account) return none;
+  const owned = account ? accountFault(none, account, paid, text) : null;
+  if (owned) return owned;
+  // Any other request the provider refused (AFK-12823), said whether or not
+  // the session runs on an account of afk's, since it is not retried.
+  if (refusedStatus(status)) return { ...none, line: refusedLine(status!, text, account) };
+  return none;
+}
+
+/** What a failed turn stamps on the account it ran on, with the session's line, or null where it stamps nothing. */
+function accountFault(none: TurnFault, account: TurnAccount, paid: boolean, text: string): TurnFault | null {
+  const { kind } = none;
   // A cloud provider's refused credential arrives as
   // `cloud_credential_error` (AFK-839), and is the same signal.
   if (kind === "authentication_failed" || kind === "cloud_credential_error") {
@@ -294,7 +337,18 @@ export function turnFault(
   const refusal = moneyRefusal(paid, kind, text);
   if (refusal) return { ...none, stamp: "money", refusal, line: moneyLine(account, refusal) };
   if (kind === "rate_limit" && !paid) return { ...none, stamp: "usage_limit" };
-  return none;
+  return null;
+}
+
+/** What a session says when its provider refused the conversation itself (AFK-12823), in the provider's words. */
+function refusedLine(status: number, text: string, account: TurnAccount | null): string {
+  const who = account ? refuserOf(account.provider) : "The model provider";
+  const words = refusalMessage(text).replace(/^\d{3}\s+/, "");
+  const said = /^\d{3}\.$/.test(words) ? "." : `: ${words}`;
+  return (
+    `${who} refused this conversation with a ${status}${said} ` +
+    `Sending it again meets the same refusal unless what it refused has changed, so afk has not retried it.`
+  );
 }
 
 /** What a session says when its provider refused it on money, naming when work resumes where the words say (AFK-11829). */

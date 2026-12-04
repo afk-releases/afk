@@ -295,6 +295,7 @@ installation, are left out.
 - [Sweeping afk's screens by their markup: a TypeScript AST walk](architecture/checkout/sweeping-afks-screens-by-their-markup-a-typescript-ast-walk.md)
 - [Test shape files list](architecture/checkout/test-shape-files-list.md)
 - [Test shape files list: how it was read and where it stands](architecture/checkout/test-shape-files-list-how-it-was-read-and-where-it-stands.md)
+- [Test shape files list: the cheaper files](architecture/checkout/test-shape-files-list-the-cheaper-files.md)
 - [The GitHub stand-in: pull requests on loopback](architecture/checkout/the-github-stand-in-pull-requests-on-loopback.md)
 - [The suite: npx vitest run](architecture/checkout/the-suite-npx-vitest-run.md)
 - [Verifying and cleaning up](architecture/checkout/verifying-and-cleaning-up.md)

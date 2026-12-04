@@ -125,8 +125,8 @@ two looks:
   takes a decision apart from *Comes with it*, under *Needs a person's
   decision* with its word, then the line *Placed, it starts once a person
   decides each need marked here; placing leaves them as they are.*
-  (`PlaceComesGroups`). From the `hub` delivery that carries AFK-12976's
-  change, the label and the line follow what those needs wait on
+  (`PlaceComesGroups`). From the `hub` delivery that carried AFK-12976's
+  change at 20:42 UTC on 4 Dec 2026, the label and the line follow what those needs wait on
   (`placeWaits`): beside a scheduled need too, *Needs a person's decision,
   or a set day* and a line ending *and each scheduled one's day comes*;
   with scheduled needs alone, *Comes back on the day set* and *Placed, it

@@ -389,7 +389,7 @@ a section's prose and every rule's body are left out, and one line under each
 policy (`readWholeLine`) says any section or rule is read in full with
 `read_doc`. A section with no rule heading at all, such as a starter text's
 numbered list adopted as it stands, is quoted whole but for its `Applies to:`
-line, so its rules still reach a Verify until the product's tech lead adopts a starter text whose rules have headings (AFK-12739 gave afk's texts them, and the starter wave tells each tech lead from the `hub` delivery that carries its change).
+line, so its rules still reach a Verify until the product's tech lead adopts a starter text whose rules have headings (AFK-12739 gave afk's texts them, and the starter wave tells each tech lead since the `hub` delivery that carried its change at 20:42 UTC on 4 Dec 2026).
 The tests in `policies.test.ts` read the quoted block line by line and fail
 on any line of another kind. A statement is one sentence of what the rule
 requires, its why and the rest in the rule's body (AFK-9071): `edit_doc` and

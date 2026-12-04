@@ -141,7 +141,7 @@ describe("a journey check on the Mac service (AFK-1858)", () => {
   it("asks a recording's job to record and compose (AFK-1864, AFK-3651), on a ref of its own, and fetches only what it composed, passed or failed", async () => {
     ended = { state: "failed", result: { composed: true }, error: "journeys on iPhone 17 exited 1" };
     const out = await runMacCheck(ctx("schedule"), JOURNEYS, null, undefined, { record: { into: path.join(root, "never"), spec: record } });
-    expect(submitted[0]).toMatchObject({ request: { ref: "landing/record-c0ffee00c0ff" }, opts: { record } });
+    expect(submitted[0]).toMatchObject({ request: { ref: expect.stringMatching(/^landing\/record-c0ffee00c0ff-[0-9a-f]{8}$/) }, opts: { record } });
     expect(fetched).toEqual(["job-1 composed"]);
     // The stubbed Mac sends no bundle, so nothing came back, in fixed words.
     expect(out.output).toContain("[afk] its recording");

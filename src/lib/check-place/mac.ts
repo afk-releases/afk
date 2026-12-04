@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { Check } from "../checks";
@@ -46,9 +46,7 @@ export async function jobReport(job: MacJob, declared: string, fetch: typeof fet
  * where it came back, else why not, in fixed words.
  */
 export async function receiveComposed(job: MacJob, into: string, fetch: typeof fetchJobFile = fetchJobFile): Promise<{ recording: RecordingResult } | { error: string }> {
-  if (job.result?.composed !== true) {
-    return { error: job.result?.record === true ? "its Mac's agent is older than the one that composes a recording in its job (AFK-3651)" : "the Mac kept no composed recording of the run" };
-  }
+  if (job.result?.composed !== true) return { error: notComposed(job) };
   const bundle = `${into}.bundle`;
   try {
     await mkdir(into, { recursive: true });
@@ -68,6 +66,17 @@ export async function receiveComposed(job: MacJob, into: string, fetch: typeof f
   } finally {
     await rm(bundle, { force: true });
   }
+}
+
+/**
+ * Why a job kept no composed recording, on the one line journey-record keeps
+ * as the cause: with the job's own error, whitespace collapsed, so a ref
+ * missing from afk's remote is named there (AFK-12847).
+ */
+function notComposed(job: MacJob): string {
+  if (job.result?.record === true) return "its Mac's agent is older than the one that composes a recording in its job (AFK-3651)";
+  const why = job.error?.replace(/\s+/g, " ").trim();
+  return `the Mac kept no composed recording of the run${why ? `, as its job ended: ${why}` : ""}`;
 }
 
 /** Everything in `dir` removed, `dir` itself kept, each by a child `rm -rf` off the server's thread (rule 2.20). */
@@ -146,7 +155,8 @@ export async function runMacCheck(
   const mac = check.mac!;
   const record = mac.journey ? opts.record : undefined;
   const recordInto = record?.into;
-  const ref = `refs/heads/landing/${ctx.landingId ?? `${recordInto ? "record" : "schedule"}-${ctx.sha.slice(0, 12)}`}`;
+  // A run with no landing behind it gets a ref of its own, so one run's clean-up never takes another's of the same commit (AFK-12847).
+  const ref = `refs/heads/landing/${ctx.landingId ?? `${recordInto ? "record" : "schedule"}-${ctx.sha.slice(0, 12)}-${randomBytes(4).toString("hex")}`}`;
   const network = services && check.services.length > 0 ? `afk-check-${createHash("sha256").update(`${ref}${check.name}`).digest("hex").slice(0, 8)}` : null;
   let forward: string | null = null;
   // The job while it may still be live, stopped as the check ends however it ends (AFK-8842).

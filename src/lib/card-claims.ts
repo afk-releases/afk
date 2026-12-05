@@ -14,14 +14,12 @@ import { HOLDER } from "./leader-holder";
 import type { HeldAccept } from "./stored-card";
 import type { InFlightKind } from "./takeover-types";
 
-const g = globalThis as unknown as { __afkCardHolder?: string };
-
 /**
- * This process, as a claim names it: leader.ts's `HOLDER`, kept on
- * `globalThis` so every bundle that evaluates this module claims and
- * releases under one name.
+ * This process, as a claim names it: `leader-holder.ts`'s `HOLDER`, which
+ * is one name across every bundle that evaluates this module, so each
+ * claims and releases under it.
  */
-export const CARD_HOLDER: string = (g.__afkCardHolder ??= HOLDER);
+export const CARD_HOLDER: string = HOLDER;
 
 /** Claim a stored card's Accept for one call; null where another call took or spent it first. */
 export async function holdAccept(id: string, holder = CARD_HOLDER): Promise<HeldAccept | null> {

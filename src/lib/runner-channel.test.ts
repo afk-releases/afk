@@ -871,6 +871,28 @@ describe("a tool call two servers lost mid-run (AFK-11490)", () => {
     }
   });
 
+  it("is handed over by instrumentation's copy of runner-link though the route's copy started it, so the next server counts no loss (AFK-13186)", async () => {
+    vi.stubEnv("AFK_LEADER_LEASE", "1");
+    try {
+      const { id, channel, runs, finish } = await stalled();
+      await held(channel, "copied-call", runs);
+      // The routes above loaded this file's copy; instrumentation's stop hook runs in a bundle of its own.
+      vi.resetModules();
+      const instrumentation = await import("./runner-link");
+      expect(instrumentation.handOverCalls).not.toBe(handOverCalls);
+      await instrumentation.handOverCalls();
+      expect(await holderOf(id, "copied-call")).toEqual({ holder: null, lost: 0 });
+      running.delete(`${id}\0copied-call`);
+      handed.__afkRunnerCallsHanded = false;
+      await held(channel, "copied-call", runs);
+      expect(await holderOf(id, "copied-call")).toMatchObject({ lost: 0 });
+      finish();
+    } finally {
+      handed.__afkRunnerCallsHanded = false;
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("runs the call to its answer after two handovers, as a call waiting on a person outlives the day's deliveries", async () => {
     vi.stubEnv("AFK_LEADER_LEASE", "1");
     try {

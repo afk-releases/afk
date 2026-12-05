@@ -18,7 +18,6 @@
   "src/lib/board-calendar.ts resolved": "a memo of the zone AFK_TIME_ZONE names, keyed by the value it read, which every copy works out alike and nothing clears",
   "src/lib/body-caps.ts __afkBodyCaps": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/call-via.ts __afkCallViaV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
-  "src/lib/card-claims.ts __afkCardHolder": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/ceiling-notify-sweep.ts sweeping": "only the ceiling notify sweep's clock, started from instrumentation, runs sweepCeilingNotify; no route imports it, and the stored claim is what keeps the wake to one",
   "src/lib/cells/agent-gap.ts __afkAgentGap": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/cells/agent-restarts.ts made": "a once-per-copy guard on an idempotent upsert of the agent_restarts alert source; a second bundle's copy upserting it once more changes nothing",

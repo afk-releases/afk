@@ -1,6 +1,7 @@
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
 import { isMap, parse as parseYaml, parseAllDocuments } from "yaml";
 import { listDeliveryChains } from "./store/bound/chains";
 import { listClientCredentials, listCredentials } from "./store/bound/credentials";
@@ -9,6 +10,7 @@ import { listEgressEntries } from "./store/bound/egress";
 import type { Product } from "./domain/products";
 import { targetRepo } from "./delivery/target-repo";
 import { bareRepoPath } from "./git-remote";
+import { CHILD_OUTPUT_BYTES, rethrowNamed } from "./child-output";
 import { run } from "./run-command";
 
 /**
@@ -90,6 +92,7 @@ const MAX_YAML_BYTES = 512 * 1024;
 const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : ".");
 const byKey = (a: ShapeItem, b: ShapeItem) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+const exec = promisify(execFile);
 
 /** Which files of a tree the reading needs the text of: charts, Compose files and YAML that may be a manifest. */
 export function filesToRead(paths: string[]): string[] {
@@ -214,36 +217,41 @@ function parseTree(out: string): TreeEntry[] {
   return entries;
 }
 
-/** Each blob's text by object id, in one `git cat-file --batch`. */
-function catBlobs(gitDir: string, objects: string[]): Promise<Map<string, string>> {
+/** Each blob's text by object id, in one `git cat-file --batch`, through `execFile` so the exec relay forks it (AFK-13152). */
+async function catBlobs(gitDir: string, objects: string[]): Promise<Map<string, string>> {
   const unique = [...new Set(objects)];
-  if (!unique.length) return Promise.resolve(new Map());
-  return new Promise((resolve, reject) => {
-    const child = spawn("git", ["cat-file", "--batch"], { cwd: gitDir, stdio: ["pipe", "pipe", "pipe"] });
-    const chunks: Buffer[] = [];
-    child.stdout.on("data", (c: Buffer) => chunks.push(c));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code !== 0) return reject(new Error(`git cat-file exited ${code}`));
-      const buf = Buffer.concat(chunks);
-      const texts = new Map<string, string>();
-      let at = 0;
-      while (at < buf.length) {
-        const nl = buf.indexOf(10, at);
-        if (nl < 0) break;
-        const [object, type, size] = buf.subarray(at, nl).toString("utf8").split(" ");
-        if (type === "missing") {
-          at = nl + 1;
-          continue;
-        }
-        const n = Number(size);
-        texts.set(object, buf.subarray(nl + 1, nl + 1 + n).toString("utf8"));
-        at = nl + 1 + n + 1;
-      }
-      resolve(texts);
-    });
-    child.stdin.end(`${unique.join("\n")}\n`);
-  });
+  if (!unique.length) return new Map();
+  const p = exec("git", ["cat-file", "--batch"], { cwd: gitDir, encoding: "buffer", maxBuffer: CHILD_OUTPUT_BYTES });
+  p.child.stdin?.end(`${unique.join("\n")}\n`);
+  let buf: Buffer;
+  try {
+    buf = (await p).stdout;
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    // A command that never started, or output past the bound, keeps its own error; a non-zero exit is said as before.
+    if (typeof code === "string") rethrowNamed(e);
+    throw new Error(`git cat-file exited ${code ?? null}`);
+  }
+  return parseBatch(buf);
+}
+
+/** `git cat-file --batch`'s output: each blob's text by object id, a missing one left out. */
+function parseBatch(buf: Buffer): Map<string, string> {
+  const texts = new Map<string, string>();
+  let at = 0;
+  while (at < buf.length) {
+    const nl = buf.indexOf(10, at);
+    if (nl < 0) break;
+    const [object, type, size] = buf.subarray(at, nl).toString("utf8").split(" ");
+    if (type === "missing") {
+      at = nl + 1;
+      continue;
+    }
+    const n = Number(size);
+    texts.set(object, buf.subarray(nl + 1, nl + 1 + n).toString("utf8"));
+    at = nl + 1 + n + 1;
+  }
+  return texts;
 }
 
 /** What afk's store holds of the product, as it stands now. */

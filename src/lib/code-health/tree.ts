@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,18 +50,18 @@ async function git(gitDir: string, args: string[], env?: NodeJS.ProcessEnv): Pro
   return stdout;
 }
 
-/** git with `input` on its stdin. */
-function gitWith(gitDir: string, args: string[], input: Buffer | string, env?: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn("git", args, { cwd: gitDir, env });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout.on("data", (c: Buffer) => out.push(c));
-    child.stderr.on("data", (c: Buffer) => err.push(c));
-    child.on("error", reject);
-    child.on("close", (code) => (code === 0 ? resolve(Buffer.concat(out).toString("utf8")) : reject(new Error(`git ${args[0]} exited ${code}: ${Buffer.concat(err).toString("utf8").trim()}`))));
-    child.stdin.end(input);
-  });
+/** git with `input` on its stdin, through `execFile`, so the exec relay forks it rather than the server (AFK-13152). */
+async function gitWith(gitDir: string, args: string[], input: Buffer | string, env?: NodeJS.ProcessEnv): Promise<string> {
+  const p = exec("git", args, { cwd: gitDir, env, maxBuffer: CHILD_OUTPUT_BYTES });
+  p.child.stdin?.end(input);
+  try {
+    return (await p).stdout;
+  } catch (e) {
+    const err = e as { code?: unknown; stderr?: string };
+    // A command that never started, or output past the bound, keeps its own error; a non-zero exit is said as git's.
+    if (typeof err.code === "string") rethrowNamed(e);
+    throw new Error(`git ${args[0]} exited ${err.code ?? null}: ${(err.stderr ?? "").trim()}`);
+  }
 }
 
 interface Entry {

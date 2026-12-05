@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -9,6 +9,8 @@ import type { TextTool } from "./harness-tool";
  * The shape reading (AFK-2425): each kind it counts, read from git at a
  * commit or from the store as it stands, keyed so two readings compare.
  */
+// Every execFile goes through the server's exec relay, as on the hub and in the lander's tests (AFK-13152).
+vi.mock("node:child_process", async (actual) => (await import("./exec-relay-testing")).execFileStandIn(await actual()));
 vi.hoisted(() => {
   const fs = require("node:fs");
   const p = require("node:path");
@@ -19,6 +21,7 @@ const db = { ...(await import("./store/bound/chains")), ...(await import("./stor
 const { bareRepoPath, prepareBare } = await import("./git-remote");
 const { compareShapes, itemsTouching, readRepoShape, readShape, shapeOfTree } = await import("./shape");
 const { shapeTools } = await import("./tools/shape");
+const { startsOf } = await import("./exec-relay-testing");
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const commit = (cwd: string, message: string) => {
@@ -123,7 +126,7 @@ describe("itemsTouching", () => {
 });
 
 describe("readRepoShape and compareShapes", () => {
-  it("reads git at each commit, and two commits that add one Dockerfile differ by exactly that item", async () => {
+  it("reads git at each commit through the exec relay, and two commits that add one Dockerfile differ by exactly that item", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-shape-repo-"));
     try {
       git(dir, "init", "-q", "-b", "main");
@@ -131,7 +134,10 @@ describe("readRepoShape and compareShapes", () => {
       const first = commit(dir, "First");
       write(dir, { "api/Dockerfile": "FROM node:22\n" });
       const second = commit(dir, "Add api");
-      const a = await readRepoShape(dir, "app", first);
+      const { result: a, forked, relayed } = await startsOf("git", () => readRepoShape(dir, "app", first));
+      // cat-file --batch is relayed too, so no git forks from this thread (AFK-13152).
+      expect(forked).toBe(0);
+      expect(relayed).toBe(3);
       const b = await readRepoShape(dir, "app", second);
       expect(a.reading).toEqual({ repo: "app", commit: first, unread: ["deploy/broken.yaml"] });
       expect(a.items).toEqual(shapeOfTree("app", Object.entries(TREE).map(([p, text]) => ({ path: p, text }))).items);
@@ -139,6 +145,19 @@ describe("readRepoShape and compareShapes", () => {
       expect(change.added.map((i) => i.key)).toEqual(["image:app/api/Dockerfile"]);
       expect(change.removed).toEqual([]);
       expect(change.changed).toEqual([]);
+      // A cat-file that fails is said as before the move to execFile (AFK-13152).
+      const bin = path.join(dir, ".bin");
+      mkdirSync(bin);
+      const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+      writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in "cat-file --batch") cat >/dev/null; exit 3;; esac\nexec ${real} "$@"\n`);
+      chmodSync(path.join(bin, "git"), 0o755);
+      const was = process.env.PATH;
+      process.env.PATH = `${bin}:${was}`;
+      try {
+        await expect(readRepoShape(dir, "app", second)).rejects.toThrow(/^git cat-file exited 3$/);
+      } finally {
+        process.env.PATH = was;
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

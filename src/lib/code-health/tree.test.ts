@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { startsOf } from "../exec-relay-testing";
 import { findingsOf } from "./findings";
 import { runLocally } from "./local-pod.fixture";
 import { readingCheck } from "./reading";
@@ -10,6 +11,9 @@ import { readReport } from "./report";
 import { leftOut, readingTree, TOOL_FILES, TREE } from "./tree";
 
 /** The tree the hub builds for a code-health reading (AFK-10364), over a git fixture, read as its pod reads it. */
+
+// Every execFile goes through the server's exec relay, as on the hub and in the lander's tests (AFK-13152).
+vi.mock("node:child_process", async (actual) => (await import("../exec-relay-testing")).execFileStandIn(await actual()));
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -44,13 +48,16 @@ const entries0 = (dir: string, tree: string) => git(dir, "ls-tree", "-r", "--nam
 const listOf = (dir: string, tree: string) => git(dir, "cat-file", "blob", `${tree}:${TREE.list}`).split("\0").filter(Boolean);
 
 describe("the reading's tree", () => {
-  it("holds each changed file at the head and, where it had one, at the merge base, renames followed, beside afk's own tool", async () => {
+  it("holds each changed file at the head and, where it had one, at the merge base, renames followed, beside afk's own tool, its git run by the exec relay", async () => {
     const dir = repo();
     const base = commit(dir, { "src/a.ts": ifs("a", 3), "src/old.ts": ifs("moved", 3), "src/gone.ts": ifs("gone", 2), "README.md": "hi\n" }, "base");
     git(dir, "checkout", "-q", "-b", "work");
     git(dir, "mv", "src/old.ts", "src/new.ts");
     const head = commit(dir, { "src/a.ts": ifs("a", 12), "src/new.ts": ifs("moved", 3) + "export const x = 1;\n", "src/added.ts": ifs("fresh", 10), "src/gone.ts": null, "README.md": "changed\n" }, "work");
-    const built = await readingTree(dir, head, base);
+    const { result: built, forked, relayed } = await startsOf("git", () => readingTree(dir, head, base));
+    // git with input (check-attr, hash-object, update-index) is relayed too, so no git forks from this thread (AFK-13152).
+    expect(forked).toBe(0);
+    expect(relayed).toBeGreaterThan(0);
     expect(built?.changed.map(({ path, was }) => ({ path, was })).sort((x, y) => x.path.localeCompare(y.path))).toEqual([
       { path: "src/a.ts", was: "src/a.ts" },
       { path: "src/added.ts", was: null },
@@ -119,6 +126,19 @@ describe("the reading's tree", () => {
       { path: "b/c.go", was: null },
     ]);
     expect(listOf(dir, built!.tree)).toEqual(["head", "a.ts", "head", "b/c.go"]);
+    // git that fails as it takes its input is said as before the move to execFile (AFK-13152).
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-health-bin-"));
+    dirs.push(bin);
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *"hash-object -w --stdin"*) cat >/dev/null; echo "fatal: disk gone" >&2; exit 3;; esac\nexec ${real} "$@"\n`);
+    chmodSync(path.join(bin, "git"), 0o755);
+    const was = process.env.PATH;
+    process.env.PATH = `${bin}:${was}`;
+    try {
+      await expect(readingTree(dir, head, null)).rejects.toThrow(/^git hash-object exited 3: fatal: disk gone$/);
+    } finally {
+      process.env.PATH = was;
+    }
   });
 });
 

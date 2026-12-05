@@ -1,7 +1,8 @@
 import type * as ChildProcess from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, receiveMessageOnPort, Worker, type MessagePort } from "node:worker_threads";
-import { relayingExecFile, startRelay } from "./exec-relay";
+import { onRelayed, relayingExecFile, relayStatus, startRelay } from "./exec-relay";
 
 /**
  * Every command a lander test's code starts with `execFile`, the lander's
@@ -82,4 +83,31 @@ export function execFileStandIn(real: typeof ChildProcess) {
     spawnSync: spawnSync as unknown as typeof real.spawnSync,
   };
   return { ...mocked, default: mocked };
+}
+
+/**
+ * What `read` starts of `file` once the relay answers: how many it forked
+ * from this thread with a real spawn, and how many the relay ran
+ * (AFK-13152). Until the relay answers, a call takes the real execFile, so
+ * this waits for it first.
+ */
+export async function startsOf<T>(file: string, read: () => Promise<T>): Promise<{ result: T; forked: number; relayed: number }> {
+  const by = Date.now() + 5_000;
+  while (!relayStatus().ready && Date.now() < by) await new Promise((r) => setTimeout(r, 10));
+  let forked = 0;
+  let relayed = 0;
+  const started = (m: unknown) => {
+    if ((m as { process?: { spawnfile?: string } }).process?.spawnfile === file) forked++;
+  };
+  subscribe("tracing:child_process.spawn:start", started);
+  onRelayed((f) => {
+    if (f === file) relayed++;
+    return () => {};
+  });
+  try {
+    return { result: await read(), forked, relayed };
+  } finally {
+    onRelayed(null);
+    unsubscribe("tracing:child_process.spawn:start", started);
+  }
 }

@@ -295,31 +295,51 @@ const KICK_OFF_STEPS: unknown[] = [
 ];
 
 /**
+ * The epic a scripted What to place next files after Proof session's
+ * Redirect where none is held (AFK-12916), with the one open todo that lets
+ * Place in this order put it into the milestone the item adds.
+ */
+const PLACE_NEXT_EPIC = {
+  title: "A visitor books a first visit",
+  label: "Visitors",
+  member: { title: "Build a visitor's first booking", body: "The build of the epic the scripted What to place next filed after Proof session's Redirect, for the milestone it adds." },
+};
+
+/**
  * What to place next prepared by the scripted product manager (AFK-12526),
- * read through afk-tool since a later session holds no id: its one row the
- * product's open proposal, or else an epic not placed yet, in a milestone
- * the item adds with a journey. After Proof session's Redirect (`change`)
- * it also changes the product's first Plan milestone, which only a
- * Redirect lets it. At a close (`close`) it prepares only one the platform
+ * read through afk-tool since a later session holds no id: its one row an
+ * epic not placed yet, or else the product's open proposal, in a milestone
+ * the item adds with a journey. An epic comes first since a proposal row
+ * waits on an Accept nothing scripted gives, and only an epic's row puts
+ * work into the added milestone (AFK-12916). After Proof session's Redirect
+ * (`change`) it files that epic, with one todo, where none is held, and also
+ * changes the product's first Plan milestone, which only a Redirect lets it.
+ * At a close (`close`) it files nothing and prepares only one the platform
  * asked for again, having withdrawn the open one since the kick-off wins,
  * and withdraws that where nothing is left to list.
  */
 function placeNextShell(mode: { change: boolean; close: boolean }): string {
-  const cfg = { ...mode, added: PLACE_NEXT_ADDED, changed: PLACE_NEXT_CHANGED, line: PLACE_NEXT_LINE, withdraw: "the kick-off settled everything there was to list" };
+  const cfg = { ...mode, added: PLACE_NEXT_ADDED, changed: PLACE_NEXT_CHANGED, epic: PLACE_NEXT_EPIC, line: PLACE_NEXT_LINE, withdraw: "the kick-off settled everything there was to list" };
+  // Run three times: `file` prints create_epic's input where an epic is to be filed, `member` add_todo's for it, `row` place_next's.
   const script = [
-    'const fs=require("fs");const b=process.argv[1];const cfg=JSON.parse(process.argv[2]);',
+    'const fs=require("fs");const b=process.argv[1];const cfg=JSON.parse(process.argv[2]);const phase=process.argv[3];',
     'const read=(n)=>JSON.parse(fs.readFileSync(b+"."+n,"utf8")||"{}");',
     'if(cfg.close&&read("now").state!=="preparing")process.exit(0);',
-    'const proposals=read("proposals");const p=(Array.isArray(proposals)?proposals:[]).find((x)=>x.state==="open");',
     'const rows=read("roadmap").rows??[];',
-    'const e=rows.find((r)=>r.kind==="epic"&&r.state==="held");',
-    "const row=p?{proposal:p.id}:e?{epic:e.epic}:null;",
+    'const held=rows.find((r)=>r.kind==="epic"&&r.state==="held")?.epic;',
+    'if(phase==="file"){if(!held&&!cfg.close)console.log(JSON.stringify({title:cfg.epic.title,label:cfg.epic.label}));process.exit(0);}',
+    'const filed=fs.existsSync(b+".epic")?read("epic").ref:undefined;',
+    'if(phase==="member"){console.log(JSON.stringify({...cfg.epic.member,epic:filed}));process.exit(0);}',
+    'const proposals=read("proposals");const p=(Array.isArray(proposals)?proposals:[]).find((x)=>x.state==="open");',
+    "const e=held??filed;",
+    "const row=e?{epic:e}:p?{proposal:p.id}:null;",
     "if(!row){if(cfg.close){console.log(JSON.stringify({withdraw:cfg.withdraw}));process.exit(0);}process.exit(1);}",
     'const m=rows.find((r)=>r.kind==="milestone");',
     "const milestones=[cfg.added];",
     "if(cfg.change&&m)milestones.push({ref:m.ref,title:m.title,...cfg.changed});",
     "console.log(JSON.stringify({rows:[{...row,milestone:cfg.added.title,line:cfg.line}],milestones}));",
   ].join("");
+  const run = (phase: string) => `node -e '${script.replace(/'/g, "'\\''")}' "$out" '${JSON.stringify(cfg).replace(/'/g, "'\\''")}' ${phase}`;
   return [
     "set -e",
     'out=$(mktemp)',
@@ -327,7 +347,13 @@ function placeNextShell(mode: { change: boolean; close: boolean }): string {
       const [name, tool] = pair.split(":");
       return [`afk-tool ${tool} > "$out.${name}" <<'JSON'`, "{}", "JSON"];
     }),
-    `node -e '${script.replace(/'/g, "'\\''")}' "$out" '${JSON.stringify(cfg).replace(/'/g, "'\\''")}' > "$out.input"`,
+    `${run("file")} > "$out.file"`,
+    'if [ -s "$out.file" ]; then',
+    'afk-tool create_epic < "$out.file" > "$out.epic"',
+    `${run("member")} > "$out.member"`,
+    'afk-tool add_todo < "$out.member" > /dev/null',
+    "fi",
+    `${run("row")} > "$out.input"`,
     '[ -s "$out.input" ] || exit 0',
     'afk-tool place_next < "$out.input"',
   ].join("\n");

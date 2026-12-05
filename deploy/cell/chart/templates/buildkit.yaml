@@ -8,18 +8,20 @@
 # outlives the pod: a build after an idle spell starts warm. The disk is on
 # the sessions' storage class, since BuildKit runs on their pool, and a value
 # of its own defaulted here, since a self-upgrade reuses old values. Its GC
-# keeps an eighth of the disk free (AFK-1335), and caps the cache only where
-# the cell's values name `maxUsedSpace` (AFK-9644). The agent prunes the
-# cache before every build until half the disk is free, the half one build's
+# keeps an eighth of the disk free (AFK-1335). The agent prunes the cache
+# before every build until half the disk is free, the half one build's
 # working set needs (AFK-1406, AFK-6222), and that prune leaves the day's
-# apt-get upgrade records, which a GC cap at half took first, since a later
-# cached build never loads them.
+# apt-get upgrade records, which BuildKit's GC takes first, since a later
+# cached build never loads them (AFK-9644). So its cap is the disk's own size
+# unless the cell's values name `maxUsedSpace`: with a floor alone, BuildKit
+# v0.34 aims at the cache's whole size and, missing it by nothing, deletes the
+# least-used record for each of its rules after every build and at start-up.
 {{- if ne .Values.part "fence" }}
 {{- $storage := .Values.buildkit.storage | default "32Gi" }}
 {{- $gib := 0 }}
 {{- if hasSuffix "Gi" (toString $storage) }}{{ $gib = trimSuffix "Gi" (toString $storage) | atoi }}{{ end }}
 {{- $gc := .Values.buildkit.gc | default dict }}
-{{- $maxUsed := $gc.maxUsedSpace }}
+{{- $maxUsed := $gc.maxUsedSpace | default (ternary (printf "%dGB" $gib) "1PB" (gt $gib 0)) }}
 {{- $minFree := $gc.minFreeSpace | default (ternary (printf "%dGB" (div $gib 8)) "5GB" (gt $gib 0)) }}
 {{- $storageClass := .Values.buildkit.storageClass | default (dig "storageClass" "managed-csi" (.Values.sessions | default dict)) }}
 {{- /* Where the installation's network inspects TLS with a CA of its own, through a proxy or not (AFK-3816, AFK-3817), every RUN step trusts it, through the fenced BuildKit's runc wrapper. */}}
@@ -31,16 +33,15 @@ metadata:
   labels: {{- include "afk-cell.labels" . | nindent 4 }}
 data:
   buildkitd.toml: |
-    # Kept inside the disk: a floor of free space, and a cap on what the
-    # cache uses only where the cell's values name one, since with a floor
-    # alone BuildKit's GC takes nothing until free space falls below it.
+    # Kept inside the disk: a floor of free space, and a cap the cache can't
+    # reach above it unless the cell's values name a lower one, since with a
+    # floor alone BuildKit's GC deletes a record after every build (AFK-9644).
     # Not `gckeepstorage`, which BuildKit 0.26 read as space it never frees;
-    # and sizes, not percentages, which it ignores here.
+    # and sizes, not percentages, which it ignores here. BuildKit reads "GB"
+    # as GiB.
     [worker.oci]
       gc = true
-      {{- if $maxUsed }}
       maxUsedSpace = {{ $maxUsed | quote }}
-      {{- end }}
       minFreeSpace = {{ $minFree | quote }}
     # The agent's push forwarder (AFK-1070): a toolchain build's one way to
     # the cell's Zot, in the cluster, plain HTTP.

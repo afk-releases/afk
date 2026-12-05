@@ -11585,7 +11585,7 @@ export function registryDiskLine(disk: CellDisk): string | null {
 
 /** Where a BuildKit pod's `disk` sidecar mounts its state (AFK-6222). */
 export const BUILDKIT_STATE = "/state";
-/** The share of a BuildKit's disk a build takes its turn with free, pruning or remaking to make it (AFK-6222): the half one build's working set needs (AFK-1406), and on the open BuildKit, whose GC sets no cap, all that holds its cache (AFK-9644). */
+/** The share of a BuildKit's disk a build takes its turn with free, pruning or remaking to make it (AFK-6222): the half one build's working set needs (AFK-1406), and on the open BuildKit, whose GC caps the cache only at the disk's own size, all that holds its cache (AFK-9644). */
 export const BUILDKIT_ROOM = 0.5;
 
 const gib = (b: number) => `${(b / 2 ** 30).toFixed(1)} GB`;

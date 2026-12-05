@@ -334,9 +334,11 @@ buildkit:
   storage: 32Gi
   storageClass: ""
   # Its GC (AFK-1335): an empty minFreeSpace keeps an eighth of the disk
-  # free, and an empty maxUsedSpace sets no cap on the cache (AFK-9644),
-  # which the agent's prune before each build holds to half the disk. Sizes,
-  # as "32GB".
+  # free, and an empty maxUsedSpace caps the cache at the disk's own size,
+  # which it can't reach above the floor (AFK-9644): with no cap, BuildKit
+  # deleted the least-used record after every build, the day's apt-get
+  # upgrade records among the first. The agent's prune before each build
+  # holds the cache to half the disk. Sizes, as "32GB", read as GiB.
   gc: { maxUsedSpace: "", minFreeSpace: "" }
   # Its memory (AFK-8994). Killed at the limit, the build fails, and the
   # agent builds it once more. What a build needs is what its cell builds,

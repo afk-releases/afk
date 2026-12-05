@@ -85,16 +85,19 @@ describe.skipIf(!helm)("the cell chart's memory and disk values (AFK-8994)", () 
     expect(pod(render("cell", "buildkit.resources.limits.memory=12Gi")).limits).toEqual({ memory: "12Gi" });
   });
 
-  it("renders the open BuildKit's GC with a floor of an eighth and no cap on the cache unless buildkit.gc names one (AFK-9644)", () => {
+  it("renders the open BuildKit's GC with a floor of an eighth and a cap at the disk's size unless buildkit.gc names one (AFK-9644)", () => {
     const toml = (docs: Doc[]) => find(docs, "ConfigMap", "buildkitd").data!["buildkitd.toml"];
-    // A cap at half the disk took the day's apt-get upgrade records, which the agent's prune leaves.
+    // A cap at half the disk took the day's apt-get upgrade records, which the agent's prune leaves,
+    // and so did no cap at all: with a floor alone BuildKit deletes a record after every build.
     const plain = toml(render("cell", "buildkit.storage=64Gi"));
     expect(plain).toContain('minFreeSpace = "8GB"');
-    expect(plain).not.toContain("maxUsedSpace");
+    expect(plain).toContain('maxUsedSpace = "64GB"');
     const capped = toml(render("cell", "buildkit.gc.maxUsedSpace=40GB", "buildkit.gc.minFreeSpace=6GB"));
     expect(capped).toContain('maxUsedSpace = "40GB"');
     expect(capped).toContain('minFreeSpace = "6GB"');
-    // A size not in Gi keeps the floor the charts before AFK-1335 fixed.
-    expect(toml(render("cell", "buildkit.storage=64G"))).toContain('minFreeSpace = "5GB"');
+    // A size not in Gi keeps the floor the charts before AFK-1335 fixed, under a cap no disk reaches.
+    const unsized = toml(render("cell", "buildkit.storage=64G"));
+    expect(unsized).toContain('minFreeSpace = "5GB"');
+    expect(unsized).toContain('maxUsedSpace = "1PB"');
   });
 });

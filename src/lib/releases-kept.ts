@@ -535,19 +535,26 @@ async function waitOn(flight: Promise<void>, waitMs: number, look: KeptWait & { 
 }
 
 /**
- * Why a kept entry has nothing fresh to serve (AFK-13204), in the order
- * `keep` reads it expired, else moved: what it reads of the store, or of a
- * reading it holds, has moved since.
+ * Why a kept entry with no read on its way has nothing fresh to serve
+ * (AFK-13204), in the order `keep` reads it expired, else moved: what it
+ * reads of the store, or of a reading it holds, has moved since. An entry
+ * with no reading and no read on its way has always failed, since every
+ * read ends with one or the other.
  */
 function unservedWhy(e: Entry): KeptWhy {
-  const spec = e.spec;
-  if (!e.has) return e.failed !== null ? "failed" : "never-read";
-  if (e.failed !== null) return "failed";
-  if (Date.now() - e.at >= ttlOfEntry(e)) return "expired";
-  if (spec.beside !== e.besideRead) return "beside-moved";
-  if (spec.nests && (nestExpired(e, true) || heldMoved(e))) return "nest-moved";
-  return "store-moved";
+  return UNSERVED.find(([, holds]) => holds(e))?.[0] ?? "store-moved";
 }
+
+/** Each reason a kept entry can't be served, with what makes it so, in the order `unservedWhy` asks. */
+const UNSERVED: [KeptWhy, (e: Entry) => boolean][] = [
+  ["failed", (e) => e.failed !== null],
+  ["expired", (e) => Date.now() - e.at >= ttlOfEntry(e)],
+  ["beside-moved", (e) => e.spec.beside !== e.besideRead],
+  ["nest-moved", (e) => !!e.spec.nests && nestMoved(e)],
+];
+
+/** Whether a reading it is made of no longer stands, or has a watched table moved. */
+const nestMoved = (e: Entry): boolean => nestExpired(e, true) || heldMoved(e);
 
 /** Whether a reading's last read failed inside `KEPT_FAILED_MS`, with no drop since and no read on its way. */
 const failedLately = (e: Entry): boolean => e.failed !== null && !e.flight && e.drops === e.readDrops && Date.now() - e.failed < KEPT_FAILED_MS;

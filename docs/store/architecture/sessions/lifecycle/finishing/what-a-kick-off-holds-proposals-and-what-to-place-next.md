@@ -118,7 +118,7 @@ given on each, its conversation, where *What to place next* put it
   Architecture change still waiting. From the `hub` delivery that carries
   AFK-13156's change, `propose`'s `architecture`, and `propose_shape`'s, is
   refused too where that change is in an amendment set
-  (`proposalSetRefusal` in `amendment-sets.ts`), and filing refuses a set
+  (`refuseSetForProposal` in `amendment-sets.ts`), and filing refuses a set
   holding a change an open proposal carries, so a proposal's answer never
   settles one member of a set alone. The pane's read
   (`GET .../proposals/<id>`) adds `architecture` (`ProposalArchitecture`):

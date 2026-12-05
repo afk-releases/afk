@@ -30,6 +30,12 @@ interface Row {
   start_failures: number;
 }
 
+/** A rule a round refused a pass for, by its policy's title and its heading (AFK-13126). */
+export interface RefusedRule {
+  policy: string;
+  heading: string;
+}
+
 /** A round without its words, as `verifyRoundsOf` reads it (AFK-1747). */
 export type VerifyRoundRow = Pick<Verification, "todoId" | "round" | "state" | "sessionId" | "createdAt" | "startedAt" | "endedAt" | "startFailedAt" | "startFailures"> & { findings: number };
 
@@ -263,6 +269,41 @@ export function makeVerifications(db: PgDb) {
         `UPDATE verifications SET state = ?, findings = ?::jsonb, note = ?, ended_at = statement_timestamp()
          WHERE id = ? AND state IN ('queued','running')`,
       ).run(outcome, JSON.stringify(findings), note, id);
+      return r.changes > 0;
+    },
+
+    /**
+     * A pass, once, only while the rules the round refused a pass for are
+     * still `judged`, those it was judged against (AFK-13126): false where
+     * the round had already ended or another call's refusal added a rule.
+     */
+    async endJudgedPass(id: string, findings: VerifyFinding[], note: string | null, judged: RefusedRule[]): Promise<boolean> {
+      const r = await db.prepare(
+        `UPDATE verifications SET state = 'passed', findings = ?::jsonb, note = ?, ended_at = statement_timestamp()
+         WHERE id = ? AND state IN ('queued','running') AND clause_refused = ?::jsonb`,
+      ).run(JSON.stringify(findings), note, id, JSON.stringify(judged));
+      return r.changes > 0;
+    },
+
+    /** The rules a running round refused a pass for under the however-small clause (AFK-13126), in the order first refused. */
+    async clauseRefusedOf(id: string): Promise<RefusedRule[]> {
+      const r = (await db.prepare(`SELECT clause_refused FROM verifications WHERE id = ?`).get(id)) as { clause_refused: string | unknown[] } | undefined;
+      return r ? list<RefusedRule>(r.clause_refused) : [];
+    },
+
+    /**
+     * Adds to a running round's refused rules those not already there, in
+     * one statement, so a refusal written beside another call's never drops
+     * either's rules. False where the round isn't running.
+     */
+    async addClauseRefused(id: string, rules: RefusedRule[]): Promise<boolean> {
+      const r = await db.prepare(
+        `UPDATE verifications
+            SET clause_refused = clause_refused || COALESCE(
+              (SELECT jsonb_agg(n ORDER BY o) FROM jsonb_array_elements(?::jsonb) WITH ORDINALITY AS t(n, o) WHERE NOT verifications.clause_refused @> jsonb_build_array(n)),
+              '[]'::jsonb)
+          WHERE id = ? AND state = 'running'`,
+      ).run(JSON.stringify(rules.map((x) => ({ policy: x.policy, heading: x.heading }))), id);
       return r.changes > 0;
     },
   };

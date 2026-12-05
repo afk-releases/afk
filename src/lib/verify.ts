@@ -5,7 +5,7 @@ import { BY_PLATFORM } from "./domain/todos";
 import { getDoc, listDocsForProduct, policyDocsFor } from "./store/bound/docs";
 import { getProduct, getTodo, stampVerifyWait } from "./store/bound/products";
 import { recordVerifyAsk } from "./store/bound/verify-asks";
-import { createVerification, endVerification, getVerification, requeueVerification, verificationOfSession, verificationsOf } from "./store/bound/verifications";
+import { addClauseRefused, clauseRefusedOf, createVerification, endJudgedPass, endVerification, getVerification, requeueVerification, verificationOfSession, verificationsOf } from "./store/bound/verifications";
 import { saveDoMessage, untoldDoMessagesFor } from "./store/bound/do-messages";
 import { commitsDeclared, longSubjects, longSubjectsRefusal, subjectsOf, unrefSubjects, unrefSubjectsRefusal } from "./commit-subject";
 import { commandSubjects, commandSubjectsRefusal, SUBJECT_FORM_MODEL, subjectForm } from "./subject-form";
@@ -19,7 +19,7 @@ import { guardBranch, gitleaksFound, gitleaksStopped } from "./public-guard";
 import { placeFor, tail, type CheckOutcome } from "./check-place";
 import { bareOf } from "./delivery/verdicts";
 import { verifyRulesBlock } from "./policies";
-import { clauseNotes, clauseNotesRefusal } from "./minor-notes";
+import { type ClauseRule, clauseNotesRefusal, unmetRules } from "./minor-notes";
 import { criteriaOfTodos } from "./store/bound/journeys";
 import { criteriaMapRefusal } from "./criteria-map";
 import type { RulingAsk, Verification, VerifyCriterion, VerifyDispute, VerifyFinding } from "./domain/chrome-status";
@@ -614,21 +614,54 @@ export async function recordVerify(sessionId: string, verdict: VerifyVerdict): P
   const refused = verdictRefusal(verdict, { sendBack: "send the change back", aSendBack: "a send-back" });
   if (refused) return refused;
   // The views are a licence: read again now, so an amendment accepted mid-round counts (AFK-2430).
-  if (verdict.verdict === "pass") {
-    // A gap a rule sends back however small goes back as a finding, never passes as a minor note (AFK-10568).
-    const clause = verdict.minorNotes?.length ? clauseNotes(verdict.minorNotes, await policyDocsFor(v.productId)) : [];
-    if (clause.length) return clauseNotesRefusal(clause);
-    const earlier = (await verificationsOf(v.todoId)).filter((o) => o.repoName === v.repoName && o.round < v.round);
-    const shape = await shapeGateRefusal(v, earlier);
-    if (shape) return shape;
-  }
+  const judged = verdict.verdict === "pass" ? await passGates(v, verdict) : undefined;
+  if (typeof judged === "string") return judged;
   const disputed = new Set(v.disputes.map((d) => d.finding));
   const findings: VerifyFinding[] = verdict.findings.map((f) => (disputed.has(f.id) ? { ...f, arguedTwice: true } : f));
   const outcome: VerificationOutcome = verdict.verdict === "pass" ? "passed" : "sent_back";
-  if (!(await endVerification(v.id, outcome, findings, verdict.note ?? null))) return `round ${v.round} already ended: this session records nothing more`;
+  const wrote = judged ? await endJudgedPass(v.id, findings, verdict.note ?? null, judged) : await endVerification(v.id, outcome, findings, verdict.note ?? null);
+  if (!wrote) return await unrecorded(v, judged);
   const ended = { ...v, state: outcome, findings, note: verdict.note ?? null };
   await tellDo(ended, outcome);
   return { verification: ended, outcome };
+}
+
+/**
+ * What a pass meets before it is recorded: the however-small clause's
+ * reasons (`clauseOwed`), then the shape gate. The refusal, or the refused
+ * rules the pass was judged against, for `endJudgedPass`'s guard.
+ */
+async function passGates(v: Verification, verdict: VerifyVerdict): Promise<ClauseRule[] | string> {
+  const judged = await clauseOwed(v.id, v.productId, verdict);
+  if (typeof judged === "string") return judged;
+  const earlier = (await verificationsOf(v.todoId)).filter((o) => o.repoName === v.repoName && o.round < v.round);
+  return (await shapeGateRefusal(v, earlier)) ?? judged;
+}
+
+/**
+ * A pass a rule sends back however small can't carry silently (AFK-10568,
+ * AFK-13126): each rule an earlier call in the round was refused for, and
+ * each its own minor notes name so, needs a reason in `meets`. Where one
+ * lacks it, the refusal, after the round keeps the rules this call is
+ * refused for; otherwise the refused rules the pass was judged against.
+ */
+async function clauseOwed(id: string, productId: string, verdict: VerifyVerdict): Promise<ClauseRule[] | string> {
+  const refused = await clauseRefusedOf(id);
+  const notes = verdict.minorNotes ?? [];
+  if (refused.length === 0 && notes.length === 0) return refused;
+  const { found, owed } = unmetRules(notes, verdict.meets ?? [], refused, await policyDocsFor(productId));
+  if (found.length === 0 && owed.length === 0) return refused;
+  const fresh = found.flatMap((f) => f.rules);
+  if (fresh.length) await addClauseRefused(id, fresh);
+  return clauseNotesRefusal(found, owed);
+}
+
+/** Why a verdict wasn't written: a refusal recorded while a pass was judged (AFK-13126), which the pass is judged again for, or a round already ended. */
+async function unrecorded(v: Verification, judged: ClauseRule[] | undefined): Promise<string> {
+  if (judged && (await getVerification(v.id))?.state === "running") {
+    return "another `record_verify` call in this round was refused while this pass was judged, so it isn't recorded: call it again, and give in `meets` why the change meets each rule the round has refused a pass for";
+  }
+  return `round ${v.round} already ended: this session records nothing more`;
 }
 
 /** A round whose session ended without a verdict: it counts for nothing, and its Do asks again. Its note says where afk ended the session idle (AFK-11200). */

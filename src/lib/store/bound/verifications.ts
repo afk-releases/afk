@@ -19,4 +19,7 @@ export const {
   requeueVerification,
   noteVerifyStartFailure,
   endVerification,
+  endJudgedPass,
+  clauseRefusedOf,
+  addClauseRefused,
 } = verificationsArea;

@@ -19,6 +19,21 @@ const sandbox = vi.hoisted(() => {
   return { home };
 });
 
+/** A write run in the middle of `policyDocsFor`, after `recordVerify` read the round's refused rules: the race a parallel call makes (AFK-13126). */
+const between = vi.hoisted(() => ({ run: null as null | (() => Promise<unknown>) }));
+vi.mock("./store/bound/docs", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./store/bound/docs")>();
+  return {
+    ...real,
+    policyDocsFor: async (...args: Parameters<typeof real.policyDocsFor>) => {
+      const run = between.run;
+      between.run = null;
+      if (run) await run();
+      return real.policyDocsFor(...args);
+    },
+  };
+});
+
 const db = { ...(await import("./store/bound/docs")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")), ...(await import("./store/bound/todo-writes")), ...(await import("./store/bound/verifications")) };
 const { BY_HUMAN } = await import("./domain/todos");
 const { askVerify } = await import("./verify");
@@ -37,6 +52,10 @@ const STANDARD = [
   "### 2.2 A test that would fail without it",
   "",
   "> Each behaviour a change adds has a test that fails without it, or the change goes back, however small the missing case.",
+  "",
+  "### 2.4 A log line names its place",
+  "",
+  "> A log line names where it was written, or the change goes back, however small the line.",
   "",
   "### 2.3 Names are plain",
   "",
@@ -83,7 +102,7 @@ async function aRound() {
   if (typeof asked === "string") throw new Error(asked);
   const verify = await db.createSession("product", product.id, "Verify", "verify");
   expect(await db.startVerification(asked.verification.id, verify.id)).toBe(true);
-  return { session: verify.id, todo };
+  return { session: verify.id, todo, round: asked.verification.id };
 }
 
 /** `record_verify` as a Verify calls it, its arguments read by the tool's own schema. */
@@ -122,5 +141,109 @@ describe("a change Verify's pass with minor notes", () => {
       await record(session, { verdict: "send_back", findings: [{ id: "F1", kind: "verification", severity: "minor", rule: "Verification standard 2.2", where: "a.txt", why: "untested", fix: "a case" }] }),
     );
     expect(out.outcome).toBe("sent_back");
+  });
+});
+
+describe("a change Verify's pass after a minor-note refusal (AFK-13126)", () => {
+  const refusedFor = async (session: string, ...rules: string[]) =>
+    expect(record(session, { verdict: "pass", note: "Weighed the diff.", minor_notes: rules.map((rule) => ({ rule, note: "a gap" })) })).rejects.toThrow(/however small/);
+
+  it("is recorded with a reason for each refused rule, each a line after the minor notes", async () => {
+    const { session, todo, round } = await aRound();
+    await refusedFor(session, "Verification standard 2.2", "Verification standard 2.4");
+    expect(await db.clauseRefusedOf(round)).toEqual([
+      { policy: "Verification standard", heading: "2.2 A test that would fail without it" },
+      { policy: "Verification standard", heading: "2.4 A log line names its place" },
+    ]);
+    const out = JSON.parse(
+      await record(session, {
+        verdict: "pass",
+        note: "Weighed the diff.",
+        minor_notes: [{ note: "a typo" }],
+        meets: [
+          { rule: "Verification standard 2.2", why: "the fallback is the case the suite already holds" },
+          { rule: "Verification standard 2.4", why: "the line names its place" },
+        ],
+      }),
+    );
+    expect(out.outcome).toBe("passed");
+    const [r] = await db.verificationsOf(todo.id);
+    expect(r.state).toBe("passed");
+    expect(r.note).toBe(
+      "Weighed the diff.\n\nMinor note: a typo\nMeets Verification standard 2.2 after all: the fallback is the case the suite already holds\nMeets Verification standard 2.4 after all: the line names its place",
+    );
+  });
+
+  it("is refused with one reason missing, naming that rule", async () => {
+    const { session, todo } = await aRound();
+    await refusedFor(session, "Verification standard 2.2", "Verification standard 2.4");
+    const refused = record(session, { verdict: "pass", meets: [{ rule: "Verification standard 2.2", why: "covered" }] });
+    await expect(refused).rejects.toThrow(/already refused a pass for a rule sending a change back however small: Verification standard 2\.4 A log line names its place\./);
+    await expect(refused).rejects.not.toThrow(/2\.2 A test/);
+    expect((await db.verificationsOf(todo.id))[0].state).toBe("running");
+  });
+
+  it("is refused with the note dropped and no reason", async () => {
+    const { session, todo } = await aRound();
+    await refusedFor(session, "Verification standard 2.2");
+    await expect(record(session, { verdict: "pass", note: "Weighed the diff." })).rejects.toThrow(/already refused a pass for a rule .*2\.2 A test that would fail without it\..*pass it with `meets`/);
+    expect((await db.verificationsOf(todo.id))[0].state).toBe("running");
+  });
+
+  it("is refused with the note reworded to name no rule", async () => {
+    const { session, todo } = await aRound();
+    await refusedFor(session, "Verification standard 2.2");
+    await expect(record(session, { verdict: "pass", minor_notes: [{ note: "the fallback could use a case" }] })).rejects.toThrow(/already refused a pass/);
+    expect((await db.verificationsOf(todo.id))[0].state).toBe("running");
+  });
+
+  it("keeps a rule once where the same note is refused again, and names it once", async () => {
+    const { session, round } = await aRound();
+    await refusedFor(session, "Verification standard 2.2");
+    const again = record(session, { verdict: "pass", minor_notes: [{ rule: "Verification standard 2.2", note: "a gap" }] });
+    await expect(again).rejects.toThrow(/as given: "Verification standard 2\.2"/);
+    await expect(again).rejects.not.toThrow(/already refused/);
+    expect(await db.clauseRefusedOf(round)).toEqual([{ policy: "Verification standard", heading: "2.2 A test that would fail without it" }]);
+  });
+
+  it("needs no reason to send the change back", async () => {
+    const { session, todo } = await aRound();
+    await refusedFor(session, "Verification standard 2.2");
+    const out = JSON.parse(
+      await record(session, { verdict: "send_back", findings: [{ id: "F1", kind: "verification", severity: "minor", rule: "Verification standard 2.2", where: "a.txt", why: "untested", fix: "a case" }] }),
+    );
+    expect(out.outcome).toBe("sent_back");
+    const [r] = await db.verificationsOf(todo.id);
+    expect(r.state).toBe("sent_back");
+    expect(r.note).toBeNull();
+  });
+
+  it("keeps the note where it gives the reason, even before any refusal", async () => {
+    const { session, todo } = await aRound();
+    const out = JSON.parse(
+      await record(session, { verdict: "pass", minor_notes: [{ rule: "Verification standard 2.2", note: "a gap" }], meets: [{ rule: "2.2", why: "the gap is the empty case the suite holds" }] }),
+    );
+    expect(out.outcome).toBe("passed");
+    expect((await db.verificationsOf(todo.id))[0].note).toBe("Minor note (Verification standard 2.2): a gap\nMeets 2.2 after all: the gap is the empty case the suite holds");
+  });
+
+  it("doesn't take a reason for another rule as one for the rule refused", async () => {
+    const { session, todo } = await aRound();
+    await refusedFor(session, "Verification standard 2.2");
+    await expect(record(session, { verdict: "pass", meets: [{ rule: "Verification standard 2.3", why: "plain" }] })).rejects.toThrow(/2\.2 A test that would fail without it/);
+    expect((await db.verificationsOf(todo.id))[0].state).toBe("running");
+  });
+
+  it("refuses an empty why before anything reads the round", async () => {
+    const { session } = await aRound();
+    await expect(record(session, { verdict: "pass", meets: [{ rule: "Verification standard 2.2", why: "  " }] })).rejects.toThrow(/can't be empty/);
+  });
+
+  it("isn't recorded where another call is refused while it is judged", async () => {
+    const { session, todo, round } = await aRound();
+    between.run = () => db.addClauseRefused(round, [{ policy: "Verification standard", heading: "2.2 A test that would fail without it" }]);
+    await expect(record(session, { verdict: "pass", minor_notes: [{ rule: "Verification standard 2.3", note: "a name" }] })).rejects.toThrow(/was refused while this pass was judged/);
+    expect((await db.verificationsOf(todo.id))[0].state).toBe("running");
+    await expect(record(session, { verdict: "pass" })).rejects.toThrow(/already refused a pass/);
   });
 });

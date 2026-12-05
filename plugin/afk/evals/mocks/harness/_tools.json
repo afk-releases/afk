@@ -13547,7 +13547,7 @@
     },
     {
       "name": "record_verify",
-      "description": "Record your verdict on the change, or the draft plan, you were woken to verify, once: `pass`, where it holds against the todo with the plan and design, the product's policies and the Do's proof, with what you weighed in `note` and any minor notes in `minor_notes`, each naming the rule it departs from, where it departs from one; or `send_back`, with findings. Each finding names the rule it breaks, where, why it matters and the fix, with a kind (the role a dispute about it goes to) and a severity. Number findings `F1`, `F2`…, and keep an earlier round's id for the same finding, so a finding the Do disputed and you raise again is known as argued twice and goes up the questions chain. Follow any ruling the brief names. Where the brief shows the shape gate is unmet, a pass is refused until the change's Architecture change is accepted or the consultation on it answered, or a person's ruling lifts it. A pass opens `land` for this change, and for any rebase of it that leaves the diff unchanged. Your Do is revived with the verdict at once, and this session ends once the turn is over. A release Verify of a delivered range (AFK-1749) records `pass` or `fail` instead: a pass meets the `range` line of the chain step, and a fail blocks the delivery and files a todo for each finding's fix, titled by the finding's `title`, or cites the earlier fix the brief lists for it (`cites`).",
+      "description": "Record your verdict on the change, or the draft plan, you were woken to verify, once: `pass`, where it holds against the todo with the plan and design, the product's policies and the Do's proof, with what you weighed in `note` and any minor notes in `minor_notes`, each naming the rule it departs from, where it departs from one; or `send_back`, with findings. Each finding names the rule it breaks, where, why it matters and the fix, with a kind (the role a dispute about it goes to) and a severity. Number findings `F1`, `F2`…, and keep an earlier round's id for the same finding, so a finding the Do disputed and you raise again is known as argued twice and goes up the questions chain. A pass whose minor note names a rule whose statement sends a change back however small is refused, and the round keeps that rule: send the change back with the note as a finding, or, where the change meets the rule after all, pass with `meets` giving why for each such rule, with or without the note; dropping or rewording the note owes the same reason. Follow any ruling the brief names. Where the brief shows the shape gate is unmet, a pass is refused until the change's Architecture change is accepted or the consultation on it answered, or a person's ruling lifts it. A pass opens `land` for this change, and for any rebase of it that leaves the diff unchanged. Your Do is revived with the verdict at once, and this session ends once the turn is over. A release Verify of a delivered range (AFK-1749) records `pass` or `fail` instead: a pass meets the `range` line of the chain step, and a fail blocks the delivery and files a todo for each finding's fix, titled by the finding's `title`, or cites the earlier fix the brief lists for it (`cites`).",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -13665,6 +13665,31 @@
               },
               "required": [
                 "note"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "meets": {
+            "description": "A pass's reason, for each rule sending a change back however small that it was refused for or its notes name, that the change meets it after all",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A rule this round refused a pass for, or that a minor note names, sending a change back however small, with the policy that states it"
+                },
+                "why": {
+                  "type": "string",
+                  "maxLength": 4000,
+                  "pattern": "\\S",
+                  "description": "Why the change meets it after all"
+                }
+              },
+              "required": [
+                "rule",
+                "why"
               ],
               "additionalProperties": false
             }

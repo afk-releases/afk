@@ -12,6 +12,7 @@
  * Needs you by answering Activity's read with its card there.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { figuresWith } from "./activity-figures";
 
 /** A read held unanswered until the page closes. */
 const hold = (page: Page, url: RegExp) => page.route(url, () => new Promise<void>(() => {}));
@@ -83,7 +84,7 @@ test("four places say Loading… while their first read is held", async ({ page 
       chain: null,
       verify: null,
     };
-    await route.fulfill({ json: { ...read, cards: [card, ...read.cards] } });
+    await route.fulfill({ json: { ...read, cards: [card, ...read.cards], columns: figuresWith(read.columns, [card]) } });
   });
   await hold(page, /\/api\/inbox(\?.*)?$/);
   await page.goto("/activity");

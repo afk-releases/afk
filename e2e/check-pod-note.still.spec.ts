@@ -14,6 +14,7 @@ import type { LandingOnCard } from "../src/lib/domain/chrome-status";
 import type { ActivityBoard, ActivityTodoCard } from "../src/lib/domain/route-contracts";
 import type { Todo } from "../src/lib/domain/todos";
 import { podNote } from "../src/lib/landing-words";
+import { figuresWith } from "./activity-figures";
 import { EVERY_PASSED, graphStep, landingViewOf } from "./landing-fixture";
 
 // The handler fetches through the page, so it is taken off before the page closes (AFK-4988).
@@ -86,7 +87,7 @@ test("A suite shard's output says its pod waits for a node, then that it prepare
 
   await page.route(/\/api\/activity(\?.*)?$/, async (route) => {
     const board = (await (await route.fetch()).json()) as ActivityBoard;
-    await route.fulfill({ json: { ...board, cards: [card, ...board.cards], products: [{ id: product.id, name: product.name, clientId: "", count: 1 }] } });
+    await route.fulfill({ json: { ...board, cards: [card, ...board.cards], columns: figuresWith(board.columns, [card]), products: [{ id: product.id, name: product.name, clientId: "", count: 1 }] } });
   });
   await page.route(/\/api\/landings\/e2e-landing-pod-note(\?.*)?$/, (route) => {
     const step = new URL(route.request().url()).searchParams.get("step") ?? "check:suite#1";

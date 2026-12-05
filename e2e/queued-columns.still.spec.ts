@@ -7,6 +7,7 @@
  * read is answered here with `queued-columns-board.ts`'s cards.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { figuresOf } from "./activity-figures";
 import { cards, product, queued } from "./queued-columns-board";
 
 // Its handler fetches, so it comes off before the page closes (AFK-4988).
@@ -15,7 +16,7 @@ test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
 async function board(page: Page) {
   await page.route(/\/api\/activity(\?.*)?$/, async (route) => {
     const read = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...read, running: 4, cards, products: [{ ...product, clientId: "e2e0client01", count: cards.length }] } });
+    await route.fulfill({ json: { ...read, running: 4, cards, columns: figuresOf(cards), products: [{ ...product, clientId: "e2e0client01", count: cards.length }] } });
   });
 }
 

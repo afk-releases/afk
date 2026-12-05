@@ -8,6 +8,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { doingOf } from "../src/lib/landing-words";
+import { figuresOf } from "./activity-figures";
 
 const at = "2026-11-01T20:00:00.000Z";
 // Its checks started four minutes before the shot, so the line's time reads the same whenever it is taken.
@@ -113,7 +114,7 @@ test("A landing's card names only its running checks, never those waiting for ro
   expect(doing).toBe("checking: suite-1 and types");
   await page.route(/\/api\/activity(\?.*)?$/, async (route) => {
     const board = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...board, running: 0, cards: [card], products: [{ id: todo.productId, name: "Shop", clientId: "e2e0client01", count: 1 }] } });
+    await route.fulfill({ json: { ...board, running: 0, cards: [card], columns: figuresOf([card]), products: [{ id: todo.productId, name: "Shop", clientId: "e2e0client01", count: 1 }] } });
   });
   await page.goto("/activity");
   const shown = page.locator(`[title="Shop · ${todo.ref}"]`);

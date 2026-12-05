@@ -23,7 +23,7 @@ import * as storeVerifications from "./store/bound/verifications";
 import { bareRepoPath, prepareBare } from "./git-remote";
 import { recorded, type CheckContext, type CheckOutcome, type CheckPlace } from "./check-place";
 import { cellPlace } from "./check-place/cell";
-import { codeHealthOfBranch, holdLanding, landingReport as fullReport, requestLanding, secretsOfBranch } from "./lander";
+import { codeHealthOfBranch, holdClock, holdLanding, landingReport as fullReport, requestLanding, secretsOfBranch } from "./lander";
 import { AFK_HOME } from "./repo-path";
 
 // Each file's sandbox sets AFK_HOME before anything reads it, so each file
@@ -458,6 +458,51 @@ export async function cellWorld(files: Record<string, string> = {}, place: Check
 export async function cellChecks(files?: Record<string, string>) {
   const w = await cellWorld(files);
   return { ...w, asked: await fakeCell(w.cellId) };
+}
+
+/**
+ * The lander's hold clock (AFK-13114) from 0, moved only by the timers the
+ * lander's holds and requeues wait on and by `advance`, until the case is
+ * over. Each timer fires on a later turn of the event loop, the earliest
+ * first, with the clock moved to when it falls due, so a gap reads exactly
+ * what the hold set, however long the try around it took. For a case whose
+ * landings wait one at a time: a turn waiting out another's probe would fire
+ * its 60 s safety timer at once.
+ */
+export function movedHoldClock(): { now: () => number; advance: (ms: number) => void } {
+  const was = { ...holdClock };
+  let now = 0;
+  const due: { at: number; fire: () => void }[] = [];
+  let driving = false;
+  const drive = () => {
+    if (driving) return;
+    driving = true;
+    setImmediate(() => {
+      driving = false;
+      due.sort((a, b) => a.at - b.at);
+      const next = due.shift();
+      if (!next) return;
+      now = Math.max(now, next.at);
+      next.fire();
+      if (due.length > 0) drive();
+    });
+  };
+  holdClock.now = () => now;
+  holdClock.after = (ms, fire) => {
+    const timer = { at: now + ms, fire };
+    due.push(timer);
+    drive();
+    return () => {
+      const i = due.indexOf(timer);
+      if (i >= 0) due.splice(i, 1);
+    };
+  };
+  onTestFinished(() => {
+    Object.assign(holdClock, was);
+    // Anything still waiting waits out what is left of it on the real clock.
+    for (const t of due.splice(0)) was.after(Math.max(0, t.at - now), t.fire);
+  });
+  return { now: () => now, advance: (ms) => void (now += ms) };
 }
 
 /** Have afk's App land this world's repo, until the case is over. */

@@ -2122,6 +2122,21 @@ const requeueForMs = () => Number(process.env.AFK_LANDER_REQUEUE_FOR_MS ?? 2 * 6
 const requeueBaseMs = () => Number(process.env.AFK_LANDER_REQUEUE_MS ?? 2 * 60_000);
 const gapAfter = (tries: number) => Math.min(requeueBaseMs() * 2 ** Math.max(0, tries - 1), requeueBaseMs() * 15);
 
+/**
+ * The clock a failure on the lander's side waits by (AFK-13114): the now its
+ * holds, lifts, passes and tries are stamped and bounded by, and the timer
+ * each gap waits on, which a waker cuts short through what `after` returns.
+ * Tests put in a clock moved only by these timers, as they set
+ * {@link pushFaultRetry}, so a gap is read without waiting it out.
+ */
+export const holdClock = {
+  now: (): number => Date.now(),
+  after: (ms: number, fire: () => void): (() => void) => {
+    const timer = setTimeout(fire, ms);
+    return () => clearTimeout(timer);
+  },
+};
+
 const NO_ROOM = /ENOSPC|no space left on device/i;
 
 /** A repo queue's hold as it lifted: when, and the try that got past it, in {@link holdRepo}'s words for that try. */
@@ -2308,7 +2323,7 @@ async function heldTurn(key: string): Promise<void> {
   for (;;) {
     const hold = holds.get(key);
     if (!hold) return;
-    const left = hold.nextAt - Date.now();
+    const left = hold.nextAt - holdClock.now();
     if (!hold.probing && left <= 0) {
       hold.probing = true;
       hold.prober = "turn";
@@ -2316,11 +2331,11 @@ async function heldTurn(key: string): Promise<void> {
     }
     await new Promise<void>((resolve) => {
       const go = () => {
-        clearTimeout(timer);
+        cancel();
         hold.wakers.delete(go);
         resolve();
       };
-      const timer = setTimeout(go, hold.probing ? 60_000 : left);
+      const cancel = holdClock.after(hold.probing ? 60_000 : left, go);
       hold.wakers.add(go);
     });
   }
@@ -2344,8 +2359,9 @@ function liftHold(key: string, by: string): void {
   const hold = holds.get(key);
   if (!hold) return;
   holds.delete(key);
-  lifts.set(key, { hold, at: Date.now(), by });
-  log.info("lander", `${key}: the hold on its queue lifted, ${Math.round((Date.now() - hold.since) / 60_000)} min after a landing first failed ${KIND_WORDS[hold.kind]}`);
+  const at = holdClock.now();
+  lifts.set(key, { hold, at, by });
+  log.info("lander", `${key}: the hold on its queue lifted, ${Math.round((at - hold.since) / 60_000)} min after a landing first failed ${KIND_WORDS[hold.kind]}`);
   for (const wake of [...hold.wakers]) wake();
   for (const [id, w] of waiting) {
     if (w.key === key) void updateLanding(id, { step: null }).catch((e) => log.warn("lander", `${key}: ${id}'s held step wasn't cleared`, e));
@@ -2363,7 +2379,7 @@ function liftUnlessGitHub(key: string, by: string): void {
  * and one waiting since {@link requeueForMs} goes back to its Do.
  */
 async function holdRepo(key: string, kind: LanderSide, error: string, by: string): Promise<void> {
-  const now = Date.now();
+  const now = holdClock.now();
   // Held again by the try that lifted it (a probe got past the checkout and met a full disk after it, however
   // long its checks ran: AFK-6215), or by another within a gap of the lift: the same hold, its count and its
   // start carried on, so the gaps still grow (2.35).
@@ -2400,7 +2416,7 @@ async function holdRepo(key: string, kind: LanderSide, error: string, by: string
 const heldStep = (kind: LanderSide) =>
   `held: every landing on this repo is failing ${KIND_WORDS[kind]}, so it waits in its place for the next try`;
 
-const boundReached = (tries: LandingTry[]) => tries.length > 0 && Date.now() - Date.parse(tries[0].at) >= requeueForMs();
+const boundReached = (tries: LandingTry[]) => tries.length > 0 && holdClock.now() - Date.parse(tries[0].at) >= requeueForMs();
 
 /** A failure on the lander's side as it goes back to its Do, naming each try. */
 function goBack(end: LandingEnd, tries: LandingTry[], why = "so it comes back to you"): LandingEnd {
@@ -2413,7 +2429,7 @@ function goBack(end: LandingEnd, tries: LandingTry[], why = "so it comes back to
 function passed(key: string, ...kinds: LanderSide[]): void {
   for (const kind of kinds) {
     const slot = `${key}#${kind}`;
-    passes.set(slot, { at: Date.now() });
+    passes.set(slot, { at: holdClock.now() });
     for (const wake of passWakers.get(slot) ?? []) wake();
     passWakers.delete(slot);
   }
@@ -2434,7 +2450,7 @@ async function requeueOrFinish(id: string, key: string, end: LandingEnd): Promis
   const row = await getLanding(id);
   const prior = triesOf(row?.result);
   const error = (typeof end.result?.error === "string" ? end.result.error : "failed").split("\n")[0].slice(0, 400);
-  const tries = [...prior, { at: new Date().toISOString(), kind, error }];
+  const tries = [...prior, { at: new Date(holdClock.now()).toISOString(), kind, error }];
   if (HOLDS_REPO.has(kind)) {
     await holdRepo(key, kind, error, `landing ${id}`);
     if (boundReached(tries)) {
@@ -2460,11 +2476,11 @@ async function requeueOrFinish(id: string, key: string, end: LandingEnd): Promis
   const rejoin = new Promise<void>((resolve) => {
     const set = passWakers.get(slot) ?? new Set<() => void>();
     const go = () => {
-      clearTimeout(timer);
+      cancel();
       set.delete(go);
       resolve();
     };
-    const timer = setTimeout(go, wait);
+    const cancel = holdClock.after(wait, go);
     set.add(go);
     passWakers.set(slot, set);
   });

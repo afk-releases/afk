@@ -35,7 +35,7 @@ import { cellPlace } from "./check-place/cell";
 import { pruneClosed, PRUNE_GRACE_MS } from "./lander-sweep";
 import { landingSaid } from "./landing-wait";
 import { requeueing } from "./lander-pulls-testing";
-import { fakePlace, theirRuns, landingReport, AUTHOR, git, commit, world, cellWorld, fakeCell, push, verifyRound, land, viaApp, leftMoved } from "./lander-testing";
+import { fakePlace, theirRuns, landingReport, AUTHOR, git, commit, world, cellWorld, fakeCell, push, verifyRound, land, viaApp, leftMoved, movedHoldClock } from "./lander-testing";
 // Its sandbox sets AFK_HOME, which ./repo-path and ./git-remote read at
 // module load, so it is evaluated in vi.hoisted, ahead of every import.
 const { sandbox, shells } = await vi.hoisted(async () => await import("./lander-stand-ins"));
@@ -2456,6 +2456,7 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
 
   it("gives a landing whose App read keeps failing back to its Do at the bound, naming each try (AFK-4822)", async () => {
     requeueing(1_500, 100);
+    movedHoldClock();
     const w = await world();
     await storeProducts.updateProductRepo(w.product.id, "app", { remoteUrl: "https://github.com/acme/x" });
     viaApp(w, { readFails: 99, readError: "Reading acme/x main as the App failed: Repository not found." });
@@ -2465,9 +2466,9 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
     expect(woken.waitOn).toMatchObject({ kind: "landing", outcome: "failed" });
     const done = (await storeLandings.getLanding(r.landing))!;
     expect(done.result?.infrastructure).toBe("lander");
-    const tries = done.result?.tries as unknown[];
-    // Gaps of 100, 200, 400 and 800 ms reach the 1.5 s bound at the fifth try.
-    expect(tries.length).toBeGreaterThanOrEqual(4);
+    const tries = done.result?.tries as { at: string }[];
+    // Gaps of 100, 200, 400 and 800 ms on the hold's clock reach the 1.5 s bound at the fifth try.
+    expect(tries.map((t) => Date.parse(t.at))).toEqual([0, 100, 300, 700, 1_500]);
     expect(done.result?.error).toMatch(
       new RegExp(`Repository not found.*nothing to fix\\. The lander ran it ${tries.length} times, each failing on the lander's side, not on your change \\(\\d\\d:\\d\\d UTC reading afk's copy, the git of record or the lander's signing key; .*\\), so it comes back to you\\.$`),
     );
@@ -2550,6 +2551,7 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
 
   it("holds a landing whose hands_back commit can't sign as the lander's side, never back to its Do as its own (AFK-5390)", async () => {
     requeueing(1_500, 100);
+    movedHoldClock();
     await ensureSigningKey();
     const { spoil } = keyUnusable();
     // Spoiled as the landing's check runs, after the rebase signed and before the hand-back's commit: never at the scan before its round (AFK-3541).
@@ -2566,22 +2568,22 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
   });
 
   it("keeps one hold whose gaps grow where each probe gets past the checkout and meets a full disk after it (AFK-4822)", async () => {
-    // Gaps of 2.5 s, then 5 s, ending at the third try. Each gap is read from a try's failure to the next try's
-    // read of the shell, at the start of its turn, so a try's own time never enters it: on a busy pool a try
-    // took over 2 s, and gaps read between the rows' tries swung by more than their growth (AFK-5808). With
-    // every git spawn held back 0.1 s a try took 3.2 s, inside both the 5 s a second try has before the bound
-    // and the 5 s after a lift within which the hold carries on.
+    // Gaps of 2.5 s, then 5 s, ending at the third try at the 7.5 s bound. Each gap is read on the hold's clock
+    // (AFK-13114), from a try's failure to the next try's read of the shell, at the start of its turn: that
+    // clock moves only by the hold's own waits, so a try's own time, over 2 s on a busy pool, never enters a gap
+    // (AFK-5808), and each reads exactly.
     requeueing(7_500, 2_500);
+    const clock = movedHoldClock();
     const starts: number[] = [];
     const fails: number[] = [];
-    shells.onRead = () => void starts.push(Date.now());
+    shells.onRead = () => void starts.push(clock.now());
     onTestFinished(() => void (shells.onRead = null));
     const base = fakePlace();
     const place: CheckPlace = {
       ...base,
       run: async (ctx, file, checks) => {
         if (checks.some((c) => c.name === "ok")) {
-          fails.push(Date.now());
+          fails.push(clock.now());
           throw new Error("ENOSPC: no space left on device, write");
         }
         return base.run(ctx, file, checks);
@@ -2598,26 +2600,27 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
     // To the first read after each failure: the shell is read before the first turn too.
     const gaps = fails.slice(0, -1).map((f) => starts.find((s) => s > f)! - f);
     // 2.5 s, then 5: had each lift made a fresh hold, every gap would be the first.
-    expect(gaps[0]).toBeGreaterThanOrEqual(2_500);
-    expect(gaps[1] - gaps[0]).toBeGreaterThan(1_250);
+    expect(gaps).toEqual([2_500, 5_000]);
   });
 
   it("keeps the hold a probe lifted where that probe's checks run past the gap and meet a full disk (AFK-6215)", async () => {
-    // Gaps of 1 s, then 2. The second try lifts the hold at its checkout, and its check runs 2.5 s, past the 2 s
-    // after a lift within which another try's failure carries the hold on, before it meets a full disk: the hold
-    // it lifted carries on all the same, so the gap after it is the second, not the first again. The third lands.
+    // Gaps of 1 s, then 2, on the hold's clock (AFK-13114). The second try lifts the hold at its checkout, and its
+    // check runs 2.5 s on that clock, past the 2 s after a lift within which another try's failure carries the
+    // hold on, before it meets a full disk: the hold it lifted carries on all the same, so the gap after it is
+    // the second, not the first again. The third lands.
     requeueing(60_000, 1_000);
+    const clock = movedHoldClock();
     const starts: number[] = [];
     const fails: number[] = [];
-    shells.onRead = () => void starts.push(Date.now());
+    shells.onRead = () => void starts.push(clock.now());
     onTestFinished(() => void (shells.onRead = null));
     const base = fakePlace();
     const place: CheckPlace = {
       ...base,
       run: async (ctx, file, checks) => {
         if (checks.some((c) => c.name === "ok") && fails.length < 2) {
-          if (fails.length === 1) await new Promise((resolve) => setTimeout(resolve, 2_500));
-          fails.push(Date.now());
+          if (fails.length === 1) clock.advance(2_500);
+          fails.push(clock.now());
           throw new Error("ENOSPC: no space left on device, write");
         }
         return base.run(ctx, file, checks);
@@ -2631,8 +2634,7 @@ describe("a Do asleep while it lands (AFK-2290)", () => {
     expect(fails).toHaveLength(2);
     const gaps = fails.map((f) => starts.find((s) => s > f)! - f);
     // 1 s, then 2: had the long check's failure made a fresh hold, both gaps would be the first.
-    expect(gaps[0]).toBeGreaterThanOrEqual(1_000);
-    expect(gaps[1]).toBeGreaterThanOrEqual(2_000);
+    expect(gaps).toEqual([1_000, 2_000]);
   });
 
   it("runs a landing whose check failed on the network again alone, and lands it without waking its Do in between (AFK-4822)", async () => {

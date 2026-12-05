@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { pendingAmendmentFor } from "../store/bound/amendments";
+import { refuseSetForProposal } from "../amendment-sets";
 import { getArchitectState } from "../store/bound/architect";
 import { getProduct, getTodo } from "../store/bound/products";
 import { addProposalMessage, addProposalVersion, createProposal, getProposal, listProposals, setProposalArchitecture, withdrawProposal } from "../store/bound/proposals";
@@ -32,6 +33,7 @@ export function architectTools(productId: string, sessionId: string): HarnessToo
     if (trust.state !== "open") throw new Error(`${trust.ref} is closed: draft the change again with file_trust`);
     const pending = await pendingAmendmentFor(trust.id);
     if (!pending || pending.document !== "architect") throw new Error(`${trust.ref} has no Architecture change pending: draft one with file_trust first`);
+    await refuseSetForProposal(trust, pending);
     return trust;
   }
 

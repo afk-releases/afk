@@ -2,6 +2,7 @@ import { bySession } from "../domain/todos";
 import { z } from "zod";
 import { proposalDesign } from "../proposal-design";
 import { pendingAmendmentFor } from "../store/bound/amendments";
+import { refuseSetForProposal } from "../amendment-sets";
 import { slidesWithAssets } from "../store/bound/assets";
 import { addSlide, answerOpenSlide, answerSlide, editSlide, currentDeckForProduct, finishAssembly, orderDeck, withdrawSlide, roadmapReachedUser, listDeckFeedback, listSlidesForDeck, markSlideAsked, previousAssembledDeck, getSlide } from "../store/bound/decks";
 import { listDesignStills, getDesign, moveDesign } from "../store/bound/designs";
@@ -420,6 +421,7 @@ export function productManagerTools(productId: string, sessionId: string): Harne
     if (trust.state !== "open") throw new Error(`${trust.ref} is closed: ask the architect for the change again`);
     const pending = await pendingAmendmentFor(trust.id);
     if (!pending || pending.document !== "architect") throw new Error(`${trust.ref} has no Architecture change pending an answer: ask the architect to draft one on it`);
+    await refuseSetForProposal(trust, pending);
     return trust;
   }
 

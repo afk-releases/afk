@@ -1,5 +1,7 @@
 import { amendmentIdsFor, getAmendment, listPendingAmendments, markAmendmentSet, pendingAmendmentFor } from "./store/bound/amendments";
 import { getTodo, todosByIds } from "./store/bound/products";
+import { openProposalsCarrying } from "./store/bound/proposals";
+import { waitingSetOf } from "./amendment-set-answers";
 import { decisionRefusal } from "./amendment-decisions";
 import { documentName } from "./amendments";
 import { amendmentSets, type AmendmentDecision, type PolicyAmendment } from "./domain/policy-amendments";
@@ -72,6 +74,8 @@ export interface SetCandidate {
  * another member writes there, and a first draft stands in none, since it
  * is reviewed whole on a pane of its own. Read against every amendment
  * waiting on the product, this one in place of the one its trust todo holds.
+ * Nor does an Architecture change an open proposal carries (AFK-13156),
+ * this one's own included, since the proposal's answer settles it alone.
  */
 export async function setRefusal(productId: string, candidate: SetCandidate): Promise<string | null> {
   const self = candidate.trustTodoId ?? "the new trust todo";
@@ -88,7 +92,30 @@ export async function setRefusal(productId: string, candidate: SetCandidate): Pr
   };
   const set = amendmentSets([...waiting, me]).find((s) => s.includes(me))!;
   if (set.length === 1) return null;
-  return setShapeRefusal(set, await refsOf(set.filter((a) => a !== me).map((a) => a.trustTodoId)));
+  const refs = await refsOf(set.filter((a) => a !== me).map((a) => a.trustTodoId));
+  return (await carriedRefusal(set.filter((a) => a.trustTodoId !== "the new trust todo"), refs)) ?? setShapeRefusal(set, refs);
+}
+
+/** Why a set can't hold an Architecture change an open proposal carries, naming the proposal, or null (AFK-13156). */
+async function carriedRefusal(set: readonly Pick<PolicyAmendment, "trustTodoId" | "document">[], refs: string): Promise<string | null> {
+  const carried = await openProposalsCarrying(set.filter((a) => a.document === "architect").map((a) => a.trustTodoId));
+  const first = [...carried][0];
+  if (!first) return null;
+  const [trustId, proposal] = first;
+  const ref = (await todosByIds([trustId])).get(trustId)?.ref ?? trustId;
+  return `${ref}'s Architecture change is carried by proposal "${proposal.title}" (${proposal.id}), whose answer settles it alone, so it can't be in a set (${refs}): file it apart, or name the set once the proposal is answered`;
+}
+
+/**
+ * Throws where a proposal can't take on this Architecture change
+ * (AFK-13156): it is in a set, which one Accept answers all or none, while a
+ * proposal's answer would settle it alone.
+ */
+export async function refuseSetForProposal(trust: Todo, pending: PolicyAmendment): Promise<void> {
+  const set = await waitingSetOf(pending);
+  if (set.length === 1) return;
+  const refs = await refsOf(set.filter((a) => a.id !== pending.id).map((a) => a.trustTodoId));
+  throw new Error(`${trust.ref}'s Architecture change is in a set with ${refs}, which one Accept answers all or none, so a proposal can't carry it: ask the architect to drop the set (draft_amendment with an empty with, on each side that names it), or propose without architecture`);
 }
 
 /** Why a set of two or more can't be answered together, naming its other members' refs, or null. */

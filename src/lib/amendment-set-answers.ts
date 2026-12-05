@@ -1,5 +1,6 @@
 import { acceptAmendmentSet, listPendingAmendments, settleAmendmentSet } from "./store/bound/amendments";
 import { getProduct, todosByIds } from "./store/bound/products";
+import { openProposalsCarrying } from "./store/bound/proposals";
 import { agreementCheckFor } from "./working-agreement-places";
 import { staleEditCheck, writeOf, type AmendmentAnswer } from "./amendments";
 import { amendmentSets, SET_REFUSED, type PolicyAmendment } from "./domain/policy-amendments";
@@ -14,12 +15,14 @@ import { type Actor } from "./domain/jobs";
 /**
  * The set this waiting amendment is answered in (AFK-13045), in filing
  * order: itself alone where it is in none. Only amendments on open trust
- * todos count, as the Inbox draws them.
+ * todos count, and no Architecture change an open proposal carries, which
+ * the proposal answers alone (AFK-13156), as the Inbox draws them.
  */
 export async function waitingSetOf(amendment: PolicyAmendment): Promise<PolicyAmendment[]> {
   const waiting = (await listPendingAmendments(amendment.productId)).filter((a) => !a.notice);
   const trusts = await todosByIds(waiting.map((a) => a.trustTodoId));
-  const open = waiting.filter((a) => trusts.get(a.trustTodoId)?.state === "open");
+  const carried = await openProposalsCarrying(waiting.filter((a) => a.document === "architect").map((a) => a.trustTodoId));
+  const open = waiting.filter((a) => trusts.get(a.trustTodoId)?.state === "open" && !(a.document === "architect" && carried.has(a.trustTodoId)));
   return amendmentSets(open).find((s) => s.some((a) => a.id === amendment.id)) ?? [amendment];
 }
 

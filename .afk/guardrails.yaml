@@ -707,6 +707,11 @@ paths:
   # sign-in routes, once a hub signs people in itself (AFK-1210).
   - src/proxy.ts
   - src/lib/sign-in.ts
+  # The lookups the gate asks whoIs with, shared by proxy.ts and the
+  # runners' outbox posts answered before Next, and which of those posts
+  # the board's server takes there (AFK-13190).
+  - src/lib/gate-lookups.ts
+  - src/lib/runner-events-gate.ts
   # Proof session (AFK-9601): which board has the fixture identity a proof's
   # steps answer as, the identity no sign-in maps, and the header its pressing
   # session's ref rides on to a route.

@@ -31,7 +31,12 @@ import { DOOR_HEADER } from "./sign-in";
  *
  * The hook is one patch of `http.Server`'s `emit`, made once, which acts
  * only for the server on `PORT`, as route timings' does (`route-timings.ts`).
+ * A request held to its cap goes on through `beforeNext` where the boot
+ * names one, which answers runners' outbox posts without Next (AFK-13190).
  */
+
+/** What takes a request before Next, once its cap holds: true where it took it, else what `next` returned. */
+export type BeforeNext = (req: IncomingMessage, res: ServerResponse, next: () => boolean) => boolean;
 
 type Cap = { method: string | null; path: RegExp; cap: number };
 
@@ -144,7 +149,7 @@ function boardPort(): number {
 const g = globalThis as unknown as { __afkBodyCaps?: boolean };
 
 /** Hook the board's server, once per process. */
-export function startBodyCaps(): void {
+export function startBodyCaps(beforeNext: BeforeNext = (_req, _res, next) => next()): void {
   if (g.__afkBodyCaps) return;
   g.__afkBodyCaps = true;
   const emit = http.Server.prototype.emit as (this: http.Server, event: string | symbol, ...args: unknown[]) => boolean;
@@ -164,6 +169,6 @@ export function startBodyCaps(): void {
     const door = req.headers[DOOR_HEADER];
     const cap = bodyCapOf(req.method ?? "GET", req.url ?? "/", typeof door === "string" ? door : null);
     if (cap !== null && holdToCap(req, res, cap)) return true;
-    return emit.call(this, event, ...args);
+    return beforeNext(req, res, () => emit.call(this, event, ...args));
   } as typeof http.Server.prototype.emit;
 }

@@ -717,6 +717,7 @@ checks:
       - src/lib/exploration-pill.ts
       - src/lib/filing-order.ts
       - src/lib/gate-kept.ts
+      - src/lib/gate-lookups.ts
       - src/lib/gateway/allow-list.ts
       - src/lib/gateway/base-list.ts
       - src/lib/gateway/environment-driver.ts

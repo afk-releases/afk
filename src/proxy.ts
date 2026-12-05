@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { onHub } from "@/lib/hub";
 import { movedAway } from "@/lib/moved-mark";
-import type { TokenVerdict } from "@/lib/id-token";
 import { SIGHT_HEADER } from "@/lib/access";
 import { boardCsp, boardHeaders, newNonce } from "@/lib/board-headers";
 import { ID_TOKEN_HEADER } from "@/lib/id-token";
 import { COOKIE_OPTIONS, expiresAt, ID_COOKIE, isSignInPath, ownSignIn, provider, redeem, REFRESH_COOKIE, signInConfig, SIGN_IN_PATH, tokenCookies, type Tokens } from "@/lib/own-sign-in";
-import { ENVIRONMENT_TOKEN_PREFIX, driverOf, isStagingHub, takesDriver } from "@/lib/gateway/environment-driver";
+import { ENVIRONMENT_TOKEN_PREFIX } from "@/lib/gateway/environment-driver";
+import { gateLookups } from "@/lib/gate-lookups";
 import type { Sight } from "@/lib/sight";
-import { configuredUser, crossSiteRefusal, DOOR_HEADER, namesProofSession, NO_ROLE_HEADER, PERSON_HEADER, personOf, whoIs } from "@/lib/sign-in";
+import { crossSiteRefusal, DOOR_HEADER, namesProofSession, NO_ROLE_HEADER, PERSON_HEADER, personOf, whoIs } from "@/lib/sign-in";
 import { PRESSED_BY_HEADER } from "@/lib/proof-session";
 import { log } from "@/lib/log";
 import { enterStage } from "@/lib/request-note";
@@ -205,34 +205,7 @@ function signInPass(req: NextRequest) {
 
 async function gate(req: NextRequest, csp: string, requestHeaders: Headers) {
   const hub = onHub();
-  const verdict = await whoIs(requestHeaders, null, {
-    // A hub's front door (AFK-810) is its only way in.
-    door: hub,
-    user: configuredUser,
-    // A person is a row of afk's own (AFK-1036): the Mac's one, or whoever
-    // a hub's verified ID token names.
-    macPerson: hub ? undefined : async () => await (await import("@/lib/people")).macPerson(),
-    idToken: hub ? idTokenCheck : undefined,
-    signIn: hub ? async (signedIn, linkCode) => await (await import("@/lib/hub-sign-in")).signInOnHub(signedIn, linkCode) : undefined,
-    // Only an off-Mac request with a bearer gets this far, so the store is
-    // loaded only then.
-    runner: async (hash) => await (await import("@/lib/store/bound/sessions")).sessionWithRunnerToken(hash),
-    // A runner this server holds a link for says hello without the store
-    // (AFK-2837), so it is answered through an outage. On a hub, whose
-    // runners must also come from the cell that serves their client, only
-    // with the cell token last verified for its link (AFK-2960).
-    heldRunner: hub ? undefined : async (sessionId, bearer) => (await import("@/lib/runner-auth")).heldRunner(sessionId, bearer),
-    heldInCell: hub ? async (sessionId, bearer, cellToken) => (await import("@/lib/runner-auth")).heldInCell(sessionId, bearer, cellToken) : undefined,
-    mac: async (token) => await (await import("@/lib/mac-service/joining")).macInPool(token),
-    cell: async (token) => await (await import("@/lib/cells/joining")).cellInPool(token),
-    macJoinCode: hub ? async (code) => await (await import("@/lib/mac-service/joining")).joinCodeLive(code) : undefined,
-    runnerInCell: async (sessionId, cellToken, bearer) => await (await import("@/lib/cells/runner-in-cell")).runnerInCell(sessionId, cellToken, bearer),
-    research: async (hash) => (await import("@/lib/research/tokens")).researchWithToken(hash),
-    researchInCell: async (id, cellToken) => await (await import("@/lib/cells/runner-in-cell")).researchInCell(id, cellToken),
-    driver: hub && takesDriver() ? (token) => driverOf(token) : undefined,
-    staging: isStagingHub(),
-    request: { method: req.method, path: req.nextUrl.pathname, linkCode: linkCodeOf(req) },
-  });
+  const verdict = await whoIs(requestHeaders, null, gateLookups(hub, { method: req.method, path: req.nextUrl.pathname, linkCode: linkCodeOf(req) }));
   if (!verdict.ok && verdict.linkWaiting) return heldForLink(req, csp);
   if (!verdict.ok) return refuse(req, verdict.reason);
   const crossSite = crossSiteRefusal(req.method, req.headers);
@@ -411,14 +384,6 @@ const LINK_PATH = "/link";
  * git remote, say) passes for one.
  */
 const STATIC_FILE = /^\/[^/]+\.(png|svg|ico|js|webmanifest)$/i;
-
-/** A hub's check of the ID token its door forwarded: against the provider the chart names, or none. */
-async function idTokenCheck(token: string): Promise<TokenVerdict> {
-  const { idTokenConfig, verifyIdToken } = await import("@/lib/id-token");
-  const config = idTokenConfig();
-  if (!config) return { ok: false, reason: "this hub names no identity provider" };
-  return verifyIdToken(token, config);
-}
 
 function refuse(req: NextRequest, reason: string) {
   const body = `afk refused this request: ${reason}.`;

@@ -140,9 +140,10 @@ export async function register() {
   }
   try {
     // The machine routes' body caps (AFK-8119), before route timings hooks
-    // the same server, so a body refused here is still timed there.
+    // the same server, so a body refused here is still timed there; and,
+    // behind them, runners' outbox posts answered before Next (AFK-13190).
     const { startBodyCaps } = await import("./lib/body-caps");
-    startBodyCaps();
+    startBodyCaps((await import("./lib/runner-events-before-next")).answerBeforeNext);
   } catch (e) {
     log.error("boot", "the machine routes' body caps did not start", e);
   }

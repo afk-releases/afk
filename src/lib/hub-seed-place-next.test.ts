@@ -1,3 +1,10 @@
+import { execFile } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { SEED_STAMP_KEY } from "./hub-seed-keep";
 import { ensureFixturePlaceNext } from "./hub-seed-place-next";
@@ -11,8 +18,11 @@ import { publishDesign } from "./store/bound/designs";
 import { createProduct, setProductRole } from "./store/bound/products";
 import { getProposal } from "./store/bound/proposals";
 import { createSession } from "./store/bound/sessions";
+import { addJourney, addSlideJourneys, getJourney } from "./store/bound/journeys";
 import { currentPlaceNext, requestPlaceNext } from "./store/bound/place-next";
 import { productTools } from "./harness-mcp";
+
+const run = promisify(execFile);
 
 const MANIFEST = { title: "Kick-off", boards: [{ file: "a.html", title: "A", frame: "desk" as const, w: 1280, h: 800 }], notes: [] };
 
@@ -53,34 +63,114 @@ describe("What to place next asked on a hub's fixture board (AFK-11171)", () => 
   });
 });
 
+/**
+ * Proof session's scripted kick-off played through the product manager's own
+ * tools on `product`: each tool step called in-process, and each shell step
+ * run with an afk-tool on its PATH that asks a server in this process to call
+ * the tool it names (AFK-12915). A publish_design, whose stills a cell's
+ * browser draws, is the store's own publish. Its steps' results, in order.
+ */
+async function playKickOff(product: { id: string }, session: { id: string }): Promise<unknown[]> {
+  const tools = await productTools(product.id, session.id);
+  const call = async (name: string, input: unknown): Promise<string> => {
+    if (name === "publish_design") {
+      const { design } = await publishDesign({ owner: { sessionId: session.id }, manifest: MANIFEST, files: [], note: "v1", sessionId: session.id });
+      return JSON.stringify({ design: design.id });
+    }
+    return (await tools.find((t) => t.name === name)!.run(input as never)) as string;
+  };
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d: Buffer) => (body += d.toString("utf8")));
+    req.on("end", () => {
+      call(req.url!.slice(1), JSON.parse(body || "{}")).then(
+        (out) => res.writeHead(200).end(out),
+        (e: Error) => res.writeHead(500).end(e.message),
+      );
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const bin = mkdtempSync(path.join(tmpdir(), "kick-off-tool-"));
+  writeFileSync(
+    path.join(bin, "afk-tool"),
+    `#!/usr/bin/env node
+const tool = process.argv[2];
+const input = require("fs").readFileSync(0, "utf8");
+fetch("http://127.0.0.1:${(server.address() as AddressInfo).port}/" + tool, { method: "POST", body: input }).then(async (r) => {
+  const text = await r.text();
+  if (!r.ok) { console.error(text); process.exit(1); }
+  console.log(text);
+});
+`,
+  );
+  chmodSync(path.join(bin, "afk-tool"), 0o755);
+  const prompt = String(proofSessionKickOff(HOLD_KICK_OFF_TASK));
+  const turn = Object.entries(PRODUCT_MANAGER_SCRIPTS).find(([key]) => prompt.includes(key.slice("contains:".length)))![1];
+  const results: unknown[] = [];
+  try {
+    for (const step of turn as Record<string, unknown>[]) {
+      if ("shell" in step) {
+        const ran = await run("/bin/sh", ["-c", step.shell as string], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+        results.push({ code: 0, ...ran });
+      } else if (typeof step.tool === "string") results.push(JSON.parse(await call(step.tool, fromResults(step.input, results))));
+      else results.push(null);
+    }
+  } finally {
+    server.close();
+    rmSync(bin, { recursive: true, force: true });
+  }
+  return results;
+}
+
 describe("Proof session's scripted kick-off, played through the product manager's tools (AFK-11171)", () => {
-  it("prepares the deck, proposes, prepares What to place next, and finishes the assembly", async () => {
+  const fresh = async () => {
     const product = await createProduct(`Probe ${Math.random().toString(36).slice(2)}`);
     await setProductRole(product.id, "product_manager", true);
     const session = await createSession("product", product.id, "Kick-off", "product_manager");
-    const tools = await productTools(product.id, session.id);
     const deck = await createDeck(product.id, { sessionId: session.id });
     const asked = (await requestPlaceNext(product.id, null, null))!;
-    const prompt = String(proofSessionKickOff(HOLD_KICK_OFF_TASK));
-    const turn = Object.entries(PRODUCT_MANAGER_SCRIPTS).find(([key]) => prompt.includes(key.slice("contains:".length)))![1];
-    const results: unknown[] = [];
-    for (const step of turn as Record<string, unknown>[]) {
-      if ("shell" in step) results.push({ code: 0, stdout: "", stderr: "" });
-      else if (step.tool === "publish_design") {
-        // Its stills are drawn in a cell's browser: the store's own publish stands in for it here.
-        const { design } = await publishDesign({ owner: { sessionId: session.id }, manifest: MANIFEST, files: [], note: "v1", sessionId: session.id });
-        results.push({ design: design.id });
-      } else if (typeof step.tool === "string") {
-        const tool = tools.find((t) => t.name === step.tool)!;
-        const out = (await tool.run(fromResults(step.input, results) as never)) as string;
-        results.push(JSON.parse(out));
-      } else results.push(null);
-    }
-    const proposal = (results[5] as { proposal: string }).proposal;
+    return { product, session, deck, asked };
+  };
+
+  it("prepares the deck, proposes, prepares What to place next, and finishes the assembly", async () => {
+    const { product, session, deck, asked } = await fresh();
+    const results = await playKickOff(product, session);
+    const proposal = (results[3] as { proposal: string }).proposal;
     expect(await getProposal(proposal)).toMatchObject({ state: "open", productId: product.id });
     const slides = await listSlidesForDeck(deck.id);
     expect(slides.map((s) => s.kind)).toEqual(["note", "roadmap", "proposal", "note"]);
+    // A first kick-off's milestone, drawn, its journeys all new.
+    expect(slides[1]).toMatchObject({ title: "Milestone 1: the fixture opens to the public", design: expect.objectContaining({ id: expect.any(String) }) });
+    expect(slides[1].journeys!.map((j) => j.ref ?? null)).toEqual([null, null]);
     expect((await getDeck(deck.id))!.assembledAt).toBeTruthy();
     expect(await currentPlaceNext(product.id)).toMatchObject({ id: asked.id, state: "open", rows: [expect.objectContaining({ proposalId: proposal })] });
+  });
+
+  // AFK-12915: where Plan holds a milestone with journeys, the kick-off is a rethink, and a yes to its slide rewrites a journey.
+  it("redraws the milestone on Plan as a rethink, whose yes rewrites the first journey it names and adds one", async () => {
+    const { product, session, deck, asked } = await fresh();
+    const tools = await productTools(product.id, session.id);
+    const run1 = async (name: string, input: unknown) => JSON.parse((await tools.find((t) => t.name === name)!.run(input as never)) as string);
+    const reads = await addJourney({ productId: product.id, title: "A visitor reads what is left before the fixture opens, and shares it", roles: ["Visitor"], why: "Knows when it opens." });
+    const ticks = await addJourney({ productId: product.id, title: "An organiser ticks off a launch check", roles: ["Organiser"], why: "Done shows at once." });
+    const milestone = await run1("add_todo", { title: "The fixture opens to the public", milestone: true, body: "The fixture opening." });
+    await run1("set_acceptance", { on: milestone.ref, text: `1. The status page lists it.\nJourney: ${reads.ref}, ${ticks.ref}` });
+
+    const results = await playKickOff(product, session);
+    const slides = await listSlidesForDeck(deck.id);
+    expect(slides.map((s) => s.kind)).toEqual(["note", "roadmap", "proposal", "note"]);
+    expect(slides[1].journeys).toEqual([
+      { ref: reads.ref, title: "A visitor reads what is left before the fixture opens, on the status page", roles: ["Visitor"], why: "Knows when it opens.", changed: true },
+      { ref: ticks.ref, title: ticks.title, roles: ["Organiser"], why: "Done shows at once." },
+      { title: "An organiser shares what is left before the fixture opens", roles: ["Organiser", "Visitor"], why: expect.any(String) },
+    ]);
+    // What to place next names the milestone on Plan by ref, adding none.
+    const proposal = (results[3] as { proposal: string }).proposal;
+    expect(await currentPlaceNext(product.id)).toMatchObject({ id: asked.id, state: "open", rows: [expect.objectContaining({ proposalId: proposal })], milestones: [] });
+
+    const yes = await addSlideJourneys(slides[1].id, { by: { id: "p-1", name: "Proof session" }, eventSeq: null });
+    expect(yes.rewritten.map((j) => [j.ref, j.title])).toEqual([[reads.ref, "A visitor reads what is left before the fixture opens, on the status page"]]);
+    expect(yes.added.map((j) => j.title)).toEqual(["An organiser shares what is left before the fixture opens"]);
+    expect((await getJourney(ticks.ref))!.title).toBe(ticks.title);
   });
 });

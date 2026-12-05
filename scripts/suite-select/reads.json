@@ -17338,6 +17338,10 @@
   "src/lib/holds.test.ts": [],
   "src/lib/home-disk.test.ts": [],
   "src/lib/hub-seed-by-eye.test.ts": [],
+  "src/lib/hub-seed-place-next.test.ts": [
+   "",
+   "public"
+  ],
   "src/lib/inbox-address.test.ts": [],
   "src/lib/inbox-shared.test.ts": [],
   "src/lib/inbox-sighting.test.ts": [],

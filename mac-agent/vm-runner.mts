@@ -454,12 +454,18 @@ async function onRequest(req: IncomingMessage, res: ServerResponse): Promise<voi
   const up = httpRequest({ host: ok.address, port, method: req.method, path: `${url.pathname}${url.search}`, headers: { ...headers, host: url.host }, timeout: 30_000 }, (r) => {
     noted(s, "reached", key);
     res.writeHead(r.statusCode ?? 502, r.headers);
+    // An answer that breaks off upstream breaks the VM's too (AFK-10629): pipe alone would leave it open.
+    r.once("close", () => {
+      if (!r.complete) res.destroy();
+    });
     r.pipe(res);
   });
   up.on("timeout", () => up.destroy(new Error("timed out")));
   up.on("error", (e) => {
     noted(s, "refused", key, `unreachable: ${e.message}`);
-    if (!res.headersSent) res.writeHead(502, { Connection: "close" });
+    // Past its headers the VM can only hear a break: a clean end would read a short body as whole.
+    if (res.headersSent) return void res.destroy();
+    res.writeHead(502, { Connection: "close" });
     res.end();
   });
   req.pipe(up);

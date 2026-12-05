@@ -231,6 +231,64 @@ describe("the recording proxy's own way out (AFK-3699)", () => {
   }, 90_000);
 });
 
+/**
+ * An answer the recording proxy passes on that breaks off after its headers (AFK-10629): its socket closed cleanly
+ * after 4 bytes of 8, or reset mid-way through a chunked body. The client's answer breaks too, never left open, ended
+ * cleanly or given the proxy's own words as though they were the body.
+ */
+describe("the recording proxy, where upstream breaks off (AFK-10629)", () => {
+  async function through(how: "closes" | "resets" | "whole"): Promise<{ status: number; body: string; ended: "whole" | "broken" | "open" }> {
+    const http = await import("node:http");
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    const upstream = http.createServer((req, res) => {
+      req.resume();
+      res.writeHead(200, how === "resets" ? { "content-type": "text/plain" } : { "content-type": "text/plain", "content-length": "8" });
+      res.write("half", () => setTimeout(() => (how === "closes" ? res.socket?.end() : how === "resets" ? res.socket?.resetAndDestroy() : res.end("full")), 20));
+    });
+    await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
+    const target = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/file`;
+    const { child, ports } = await startProxy(path.join(mkdtempSync(path.join(tmpdir(), "afk-httprec-")), "http.jsonl"), { AFK_UPSTREAM_PROXY: "" });
+    try {
+      return await new Promise((done) => {
+        let body = "";
+        let status = 0;
+        const req = http.request({ host: "127.0.0.1", port: ports.proxy, path: target, agent: false }, (res) => {
+          status = res.statusCode ?? 0;
+          res.setEncoding("utf8");
+          res.on("data", (c: string) => (body += c));
+          res.on("end", () => done({ status, body, ended: "whole" }));
+          res.on("error", () => done({ status, body, ended: "broken" }));
+        });
+        req.on("error", () => done({ status, body, ended: "broken" }));
+        req.end();
+        // Left open, the client would wait on its own idle bound.
+        setTimeout(() => {
+          done({ status, body, ended: "open" });
+          req.destroy();
+        }, 3_000);
+      });
+    } finally {
+      child.kill();
+      upstream.closeAllConnections();
+      upstream.close();
+    }
+  }
+
+  it("breaks the client's answer when upstream closes cleanly mid-body", async () => {
+    expect(await through("closes")).toEqual({ status: 200, body: "half", ended: "broken" });
+  }, 90_000);
+
+  it("breaks the client's answer when upstream resets after its headers, never writing the proxy's words into the body", async () => {
+    expect(await through("resets")).toEqual({ status: 200, body: "half", ended: "broken" });
+  }, 90_000);
+
+  it("passes a whole answer on whole", async () => {
+    expect(await through("whole")).toEqual({ status: 200, body: "halffull", ended: "whole" });
+  }, 90_000);
+});
+
 describe("the recording proxy's ports (AFK-7307)", () => {
   it("starts and catches webhooks on the ports it was given while 47100 and 47101 are held", async () => {
     const http = await import("node:http");

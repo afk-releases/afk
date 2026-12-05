@@ -163,6 +163,10 @@ function forward(req, res, target) {
         : { host: target.hostname, port: target.port || 80, method: req.method, path: `${target.pathname}${target.search}`, headers, agent },
       (up) => {
         res.writeHead(up.statusCode ?? 502, up.statusMessage, up.rawHeaders);
+        // An answer that breaks off upstream breaks the client's too (AFK-10629): pipe alone would leave it open.
+        up.once("close", () => {
+          if (!up.complete) res.destroy();
+        });
         up.pipe(res);
         collect(up, (respBody, respSize) => {
           write({
@@ -177,8 +181,9 @@ function forward(req, res, target) {
       },
     );
     upstream.on("error", (e) => {
-      if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
-      res.end(`afk's recording proxy couldn't reach ${target.host}: ${e.message}\n`);
+      // Past its headers the client can only hear a break, never words that would read as the answer's body.
+      if (res.headersSent) res.destroy();
+      else res.writeHead(502, { "content-type": "text/plain" }).end(`afk's recording proxy couldn't reach ${target.host}: ${e.message}\n`);
       write({ kind: "request", seq: n, started, ms: Date.now() - started, request, response: null, error: e.message });
     });
     upstream.end(body);

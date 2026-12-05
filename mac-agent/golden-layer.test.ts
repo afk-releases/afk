@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { request as httpRequest } from "node:http";
-import { createServer, type Server } from "node:net";
+import { createServer as createHttpServer, request as httpRequest } from "node:http";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -171,6 +171,70 @@ describe("the runner's layer mode (AFK-3446)", () => {
     expect(existsSync(path.join(vmRoot, "tart.log"))).toBe(false);
     expect(existsSync(sock)).toBe(true);
   }, 30_000);
+});
+
+/**
+ * An answer from upstream that breaks off after its headers (AFK-10629): its
+ * socket closed cleanly after 4 bytes of 8, or reset mid-way through a chunked
+ * body. The VM's answer breaks too, so a short download never reads as whole
+ * and never hangs. Here, beside the layer's own test, since both bind
+ * `VM_LAYER_PORT`; the layer's proxy is the one the jobs' VMs reach.
+ */
+describe("the runner's proxy, where upstream breaks off (AFK-10629)", () => {
+  async function through(how: "closes" | "resets" | "whole"): Promise<{ status: number; body: string; ended: "whole" | "broken" | "open" }> {
+    const upstream = createHttpServer((req, res) => {
+      req.resume();
+      res.writeHead(200, how === "resets" ? { "content-type": "application/octet-stream" } : { "content-type": "application/octet-stream", "content-length": "8" });
+      res.write("half", () => setTimeout(() => (how === "closes" ? res.socket?.end() : how === "resets" ? res.socket?.resetAndDestroy() : res.end("full")), 20));
+    });
+    await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", () => r()));
+    const port = (upstream.address() as AddressInfo).port;
+    const listed = `downloads.example.org:${port}`;
+    const resolve = runner.vmNet.resolve;
+    runner.vmNet.resolve = async () => ({ address: "127.0.0.1" });
+    runner.VM_LAYER_EGRESS.allow.push(listed);
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const stop = await runner.layer("127.0.0.1", "127.0.0.1");
+    try {
+      return await new Promise((done) => {
+        let body = "";
+        let status = 0;
+        const req = httpRequest({ host: "127.0.0.1", port: runner.VM_LAYER_PORT, path: `http://${listed}/file`, agent: false }, (res) => {
+          status = res.statusCode ?? 0;
+          res.setEncoding("utf8");
+          res.on("data", (c: string) => (body += c));
+          res.on("end", () => done({ status, body, ended: "whole" }));
+          res.on("error", () => done({ status, body, ended: "broken" }));
+        });
+        req.on("error", () => done({ status, body, ended: "broken" }));
+        req.end();
+        // Left open, the VM's fetch would wait on its own idle bound.
+        setTimeout(() => {
+          done({ status, body, ended: "open" });
+          req.destroy();
+        }, 3_000);
+      });
+    } finally {
+      stop();
+      spy.mockRestore();
+      runner.VM_LAYER_EGRESS.allow.splice(runner.VM_LAYER_EGRESS.allow.indexOf(listed), 1);
+      runner.vmNet.resolve = resolve;
+      upstream.closeAllConnections();
+      upstream.close();
+    }
+  }
+
+  it("breaks the VM's answer when upstream closes cleanly mid-body", async () => {
+    expect(await through("closes")).toEqual({ status: 200, body: "half", ended: "broken" });
+  });
+
+  it("breaks the VM's answer when upstream resets after its headers, never ending a short chunked body cleanly", async () => {
+    expect(await through("resets")).toEqual({ status: 200, body: "half", ended: "broken" });
+  });
+
+  it("passes a whole answer on whole", async () => {
+    expect(await through("whole")).toEqual({ status: 200, body: "halffull", ended: "whole" });
+  });
 });
 
 describe("setup-mac-host.sh's layer, with the helper already answering (AFK-3446)", () => {

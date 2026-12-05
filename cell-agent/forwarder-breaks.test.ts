@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createHttpsServer, type Agent as HttpsAgent, type Server as HttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -110,5 +110,67 @@ describe("an answer the runner forwarder passes on (AFK-8181)", () => {
     dir = mkdtempSync(path.join(tmpdir(), "afk-breaks-"));
     const { at } = await agentFor(await hub());
     expect(await fetchThrough(at, "whole")).toMatchObject({ status: 200, body: "halffull", ended: "whole" });
+  });
+});
+
+/**
+ * An answer from the cell's Zot that the push forwarder passes on to BuildKit
+ * and that breaks off after its headers (AFK-10629): its socket closed cleanly
+ * after 4 bytes of 8, or reset mid-way through a chunked body. BuildKit's
+ * answer breaks too, never left open, ended cleanly or given the error's words
+ * as though they were the body.
+ */
+describe("an answer the push forwarder passes on (AFK-10629)", () => {
+  const repo = "products/fixture/toolchain";
+
+  async function pushThrough(how: "closes" | "resets" | "whole"): Promise<{ status: number; body: string; ended: "whole" | "broken" | "open" }> {
+    const zot = createHttpServer((req, res) => {
+      req.resume();
+      res.writeHead(200, how === "resets" ? { "content-type": "application/octet-stream" } : { "content-type": "application/octet-stream", "content-length": "8" });
+      res.write("half", () => setTimeout(() => (how === "closes" ? res.socket?.end() : how === "resets" ? res.socket?.resetAndDestroy() : res.end("full")), 20));
+    });
+    await new Promise<void>((r) => zot.listen(0, "127.0.0.1", r));
+    const agent = new Agent(readConfig({ CELL_NAME: "fixture", CELL_NAMESPACE: "afk-cell-fixture", HUB_MACHINES: "https://machines.example.test", HUB_JOIN: "https://join.example.test", CELL_ZOT_HOST: "zot.fixture.example.test", CELL_CLIENT_ROLE: "r" }), {} as Kube);
+    agent.pushScope = () => repo;
+    const forwarder = agent.pushForwarder(0, `http://127.0.0.1:${(zot.address() as AddressInfo).port}`, () => "YnVpbGRlcjpzZWNyZXQ=");
+    await new Promise<void>((r) => (forwarder.listening ? r() : forwarder.once("listening", () => r())));
+    ends.push(() => {
+      forwarder.closeAllConnections();
+      forwarder.close();
+      zot.closeAllConnections();
+      zot.close();
+    });
+    return new Promise((done) => {
+      let body = "";
+      let status = 0;
+      const port = (forwarder.address() as AddressInfo).port;
+      const req = httpRequest({ host: "127.0.0.1", port, path: `/v2/${repo}/blobs/sha256:${"b".repeat(64)}`, headers: { authorization: "Basic YnVpbGQ6dG9rZW4=" }, agent: false }, (res) => {
+        status = res.statusCode ?? 0;
+        res.setEncoding("utf8");
+        res.on("data", (c: string) => (body += c));
+        res.on("end", () => done({ status, body, ended: "whole" }));
+        res.on("error", () => done({ status, body, ended: "broken" }));
+      });
+      req.on("error", () => done({ status, body, ended: "broken" }));
+      req.end();
+      // Left open, BuildKit would wait on its own idle bound.
+      const open = setTimeout(() => done({ status, body, ended: "open" }), 3_000);
+      ends.push(() => {
+        clearTimeout(open);
+        req.destroy();
+      });
+    });
+  }
+
+  it("breaks BuildKit's answer when Zot closes cleanly mid-body", async () => {
+    expect(await pushThrough("closes")).toEqual({ status: 200, body: "half", ended: "broken" });
+  });
+
+  it("breaks BuildKit's answer when Zot resets after its headers, never writing the error's words into the body", async () => {
+    expect(await pushThrough("resets")).toEqual({ status: 200, body: "half", ended: "broken" });
+  });
+
+  it("passes a whole answer on whole", async () => {
+    expect(await pushThrough("whole")).toEqual({ status: 200, body: "halffull", ended: "whole" });
   });
 });

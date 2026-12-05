@@ -7834,11 +7834,17 @@ const base=process.env.BAO;
           out.location = loc;
         }
         res.writeHead(r.statusCode ?? 502, out);
+        // An answer that breaks off at Zot breaks BuildKit's too (AFK-10629): pipe alone would leave it open.
+        r.once("close", () => {
+          if (!r.complete) res.destroy();
+        });
         r.pipe(res);
       });
       up.on("timeout", () => up.destroy(new Error("Zot did not answer")));
       up.on("error", (e) => {
-        if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
+        // Past its headers BuildKit can only hear a break, never words that would read as the answer's body.
+        if (res.headersSent) return void res.destroy();
+        res.writeHead(502, { "content-type": "text/plain" });
         res.end(`${e.message}\n`);
       });
       req.pipe(up);
@@ -9011,7 +9017,8 @@ const base=process.env.BAO;
     if (!/^[0-9a-f]{40}$/.test(String(args.sha))) throw new Error("that is not a commit");
     // A Do's own environment builds its unlanded branch's Dockerfiles: on the
     // client's fenced BuildKit, their RUN steps leaving only through the
-    // gateway with this build's token, as a check's images do (AFK-1562).
+    // step forwarder with this build's step credential, as a check's images
+    // do (AFK-1562, AFK-10183).
     const way = wayOut(this.cfg, "env-build", args, client);
     const dir = mkdtempSync(path.join(tmpdir(), "afk-env-build-"));
     const out: string[] = [];
@@ -9211,7 +9218,8 @@ const base=process.env.BAO;
 
   /**
    * One image, built from an unpacked tree on the BuildKit its run's way out
-   * names ({@link wayOut}), with that way's proxy, and pushed
+   * names ({@link wayOut}), its RUN steps going by the step forwarder where
+   * that way is fenced (AFK-10183), and pushed
    * to `ref` in the cell's Zot, answering with its digest. `platforms` builds
    * for several (an index), as the platform images are (AFK-638); left out,
    * BuildKit builds for its own node's.

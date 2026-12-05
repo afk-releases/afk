@@ -87,6 +87,8 @@ const GUARD_TESTS = [
   "src/lib/mac-tsconfig.test.ts",
   // No script under pipefail pipes into a reader that stops before its input ends (AFK-4661).
   "src/lib/pipefail-readers.test.ts",
+  // Every relay passes an upstream break on, closed mid-body or reset past its headers (AFK-10629).
+  "src/lib/relay-breaks.test.ts",
 ];
 
 // The generated copies' guards (AFK-2564): the eval suite's byte check and

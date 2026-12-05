@@ -139,6 +139,32 @@ describe("the lines a todo's sessions added", () => {
     const got = passagesAdded([2], (v) => (v === 1 ? was : now), now);
     expect(got).toEqual([{ text: "A route never closes a loop.", context: "Intro.\n\nA wrapped paragraph that\n\nruns on. Its last line stands. …" }]);
   });
+
+  it("reads a sentence another session wrote between the todo's versions as context, not the todo's", () => {
+    const texts = ["", "Intro.\n", "Intro.\nMine.\n", "Intro.\nMine. Theirs.\n", "Intro.\nMine. Theirs. Mine two.\n"];
+    expect(passagesAdded([2, 4], (v) => texts[v], texts[4])).toEqual([{ text: "Mine. Mine two.", context: "Intro.\n\n… Theirs. …" }]);
+  });
+
+  it("reads a sentence the document held before the todo as context when a version moves it onto another line", () => {
+    const was = "One. Two.\n\nMiddle.\n\nThree.\n";
+    const now = "One.\n\nMiddle.\n\nThree. Two. Mine.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? was : now), now)).toEqual([{ text: "Mine.", context: "One.\n\nThree. Two. …" }]);
+  });
+
+  it("reads a list item whole where only its number stood before, as a list's \"2.\" does", () => {
+    const was = "1. One.\n2. Two.\n\nSteps:\n";
+    const now = "1. One.\n2. Two.\n\nSteps:\n2. A route never closes a loop.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? was : now), now)).toEqual([{ text: "2. A route never closes a loop.", context: "1. One.\n2. Two.\n\nSteps:" }]);
+  });
+
+  it("cuts a long line's older sentences in the context as any other piece of it", () => {
+    const old = `An old sentence ${"that goes on ".repeat(120)}to its end.`;
+    const was = `Intro.\n\n${old}\n`;
+    const now = `Intro.\n\n${old} Mine.\n`;
+    const [got] = passagesAdded([2], (v) => (v === 1 ? was : now), now);
+    expect(got.text).toBe("Mine.");
+    expect(got.context).toBe(`Intro.\n\n${`${old} …`.slice(0, 1_200)} …`);
+  });
 });
 
 const DOCS: AddedLines[] = [

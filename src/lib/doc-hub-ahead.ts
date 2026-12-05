@@ -183,7 +183,6 @@ export async function addedLines(todoId: string): Promise<AddedLines[]> {
 export function passagesAdded(mine: readonly number[], textAt: (version: number) => string, now: string): Passage[] {
   const ordered = [...mine].sort((a, b) => a - b);
   const before = textAt(ordered[0] - 1);
-  const had = new Set(before.split("\n"));
   const hadSentences = new Set(before.split("\n").flatMap((l) => sentencesIn(l.trim())));
   const ours = new Set<string>();
   const unNewlined = (l: string) => (l.endsWith("\n") ? l.slice(0, -1) : l);
@@ -193,7 +192,7 @@ export function passagesAdded(mine: readonly number[], textAt: (version: number)
       const replaced = new Set(r.removed.flatMap((l) => sentencesIn(unNewlined(l).trim())));
       for (const l of r.added) {
         const line = unNewlined(l);
-        if (!line.trim() || had.has(line)) continue;
+        if (!line.trim()) continue;
         for (const s of sentencesIn(line.trim())) if (!replaced.has(s) && !hadSentences.has(s)) ours.add(s);
       }
     }
@@ -202,7 +201,7 @@ export function passagesAdded(mine: readonly number[], textAt: (version: number)
   const lettered = (s: string) => /[A-Za-z]/.test(s);
   const shown = new Map<string, { text: string; whole: boolean; older?: string }>();
   for (const line of new Set(now.split("\n"))) {
-    if (!line.trim() || had.has(line)) continue;
+    if (!line.trim()) continue;
     const sentences = sentencesIn(line.trim());
     if (!sentences.some((s) => ours.has(s))) continue;
     // A fragment with no letter, as a list's "3.", is the line's own and never another's sentence.

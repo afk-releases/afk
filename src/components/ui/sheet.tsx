@@ -4,6 +4,7 @@ import * as React from "react"
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "@/lib/utils"
+import { useInertPopupRef } from "@/components/ui/inert-beneath"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
@@ -36,16 +37,21 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   )
 }
 
+// Diverged from upstream: the page beside the popup's portal is `inert` while
+// the popup is mounted (`useInertPopupRef`, AFK-13161), as in dialog.tsx.
+// Re-running `shadcn add sheet` overwrites it.
 function SheetContent({
   className,
   children,
   side = "right",
   showCloseButton = true,
+  ref,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const popupRef = useInertPopupRef(ref)
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -57,6 +63,7 @@ function SheetContent({
           className
         )}
         {...props}
+        ref={popupRef}
       >
         {children}
         {showCloseButton && (

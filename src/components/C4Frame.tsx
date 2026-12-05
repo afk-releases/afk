@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Maximize, Maximize2, Minimize, Minus, MoveHorizontal, Plus, X } from "lucide-react";
 import Markdown, { MermaidDiagram } from "./Markdown";
 import { Button } from "@/components/ui/button";
+import { inertBeneath } from "@/components/ui/inert-beneath";
 import { useBelowLg } from "@/hooks/use-below-lg";
 import { NUDGE, STEP, clampScale as clampWithin, clampView, zoomAt as zoomWithin, type FrameView, type ScaleBounds } from "@/lib/frame-view";
 
@@ -376,18 +377,11 @@ export function C4Frame({
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const was = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const made: HTMLElement[] = [];
-    for (let at: HTMLElement = el; at.parentElement && at !== document.body; at = at.parentElement) {
-      for (const sibling of at.parentElement.children) {
-        if (sibling === at || !(sibling instanceof HTMLElement) || sibling.inert) continue;
-        sibling.inert = true;
-        made.push(sibling);
-      }
-    }
+    const giveBack = inertBeneath(el);
     frame.current?.focus({ preventScroll: true });
     return () => {
       document.body.style.overflow = was;
-      for (const sibling of made) sibling.inert = false;
+      giveBack();
       // The phone's Full screen button is gone while it is open, so the drawing takes focus where the opener has left the page.
       if (opener?.isConnected && opener.getClientRects().length > 0) opener.focus({ preventScroll: true });
       else frame.current?.focus({ preventScroll: true });

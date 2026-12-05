@@ -1,21 +1,24 @@
 "use client"
 
 /**
- * shadcn's Dialog on Base UI, diverged from upstream in three ways afk cares
+ * shadcn's Dialog on Base UI, diverged from upstream in four ways afk cares
  * about:
  *
  * - the popup is a bottom sheet below `sm` and a centred panel above it, which
  *   is the shape the hand-rolled overlays it replaced already had;
  * - the scrim is a solid `black/60` rather than a blurred `black/10`;
- * - the footer is a plain right-aligned row, not a full-bleed bar.
+ * - the footer is a plain right-aligned row, not a full-bleed bar;
+ * - the page beside the popup's portal is `inert` while the popup is mounted
+ *   (`useInertPopupRef`, AFK-13161), so Tab stays inside it.
  *
- * Re-running `shadcn add dialog` overwrites all three.
+ * Re-running `shadcn add dialog` overwrites all four.
  */
 
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 
 import { cn } from "@/lib/utils"
+import { useInertPopupRef } from "@/components/ui/inert-beneath"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
 
@@ -55,10 +58,12 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  ref,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
 }) {
+  const popupRef = useInertPopupRef(ref)
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -69,6 +74,7 @@ function DialogContent({
           className
         )}
         {...props}
+        ref={popupRef}
       >
         {children}
         {showCloseButton && (

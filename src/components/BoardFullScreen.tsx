@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import type { DesignPageData } from "@/lib/design-page";
 import type { Board } from "@/lib/designs";
@@ -37,34 +37,6 @@ export interface BoardFullScreenProps {
   finalFocus: () => HTMLElement | null;
 }
 
-/**
- * Everything beside the popup's portal made `inert` while it is open, as
- * C4Frame's Full screen does. The primitive hides the page from a screen
- * reader and guards the popup's ends, but Tab past its last control still
- * reached the page beneath in Chromium (AFK-11930's drive), so the page
- * takes no focus at all.
- */
-function useInertBeneath(popup: RefObject<HTMLElement | null>, open: boolean) {
-  useEffect(() => {
-    if (!open) return;
-    const made: HTMLElement[] = [];
-    // The portal mounts with the popup, so wait a frame for it to be in the document.
-    const frame = requestAnimationFrame(() => {
-      const el = popup.current;
-      if (!el) return;
-      const beside = [...document.body.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.contains(el));
-      for (const child of beside.filter((c) => !c.inert)) {
-        child.inert = true;
-        made.push(child);
-      }
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      for (const child of made) child.inert = false;
-    };
-  }, [popup, open]);
-}
-
 export default function BoardFullScreen({ data, base, open, onGo, onClose, finalFocus }: BoardFullScreenProps) {
   // The board stays drawn while the dialog closes, so its leaving is the board's, not an empty window's.
   const last = useRef<Board | null>(null);
@@ -72,8 +44,6 @@ export default function BoardFullScreen({ data, base, open, onGo, onClose, final
   const shown = open ?? last.current;
   // Hidden notes stay hidden from board to board for as long as the view is open.
   const [notesHidden, setNotesHidden] = useState(false);
-  const popup = useRef<HTMLDivElement>(null);
-  useInertBeneath(popup, open !== null);
   const change = (o: boolean) => {
     if (o) return;
     setNotesHidden(false);
@@ -82,7 +52,7 @@ export default function BoardFullScreen({ data, base, open, onGo, onClose, final
   return (
     <Dialog open={open !== null} onOpenChange={change}>
       {shown && (
-        <DialogContent ref={popup} showCloseButton={false} finalFocus={finalFocus} className={WHOLE_WINDOW}>
+        <DialogContent showCloseButton={false} finalFocus={finalFocus} className={WHOLE_WINDOW}>
           <OpenBoard key={shown.file} data={data} base={base} board={shown} onGo={onGo} notesHidden={notesHidden} onNotes={setNotesHidden} />
         </DialogContent>
       )}

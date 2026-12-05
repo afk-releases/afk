@@ -2322,6 +2322,7 @@
   "src/components/AssetReference.test.tsx",
   "src/components/AttachedDocs.test.tsx",
   "src/components/AuditView.test.tsx",
+  "src/components/BoardFullScreen.test.tsx",
   "src/components/BoardZoom.test.tsx",
   "src/components/BudgetsDialog.test.tsx",
   "src/components/C4Frame.test.tsx",
@@ -2362,7 +2363,6 @@
   "src/components/DeliverySecrets.test.tsx",
   "src/components/DeploymentsAcross.test.tsx",
   "src/components/DeploymentsView.test.tsx",
-  "src/components/DesignBoardAlone.test.tsx",
   "src/components/DesignCard.test.tsx",
   "src/components/DesignShareDialog.test.tsx",
   "src/components/DesignView.test.tsx",
@@ -7508,7 +7508,8 @@
   ],
   "e2e/serve.sh": [
    "scripts/github-stand-in/no-image.test.ts",
-   "src/lib/e2e-serve.test.ts"
+   "src/lib/e2e-serve.test.ts",
+   "src/lib/next-config.test.ts"
   ],
   "e2e/settings-no-sessions.still.spec.ts": [
    "scripts/github-stand-in/no-image.test.ts"
@@ -7750,6 +7751,7 @@
    "src/lib/environments/spec.test.ts",
    "src/lib/environments/taken-images.test.ts",
    "src/lib/hub-natives.test.ts",
+   "src/lib/next-config.test.ts",
    "src/lib/seed-reach.test.ts"
   ],
   "images/hub/Dockerfile.dockerignore": [
@@ -8854,7 +8856,8 @@
   ],
   "scripts/serve.sh": [
    "scripts/build-lock.test.ts",
-   "scripts/github-stand-in/no-image.test.ts"
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/lib/next-config.test.ts"
   ],
   "scripts/setup-mac-host-pipefail.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",

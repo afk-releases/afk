@@ -133,8 +133,11 @@ ARG AFK_BUILD_VERSION=unknown
 # AFK_BUILD_CPUS=1 (AFK-4216): one page-data worker, as e2e/serve.sh builds.
 # Each worker is a Node process holding afk's server modules and a store, and
 # with two the build passed the cell BuildKit's 10Gi in page data.
+# AFK_BUILD_CACHE=0 (AFK-13158): no Turbopack filesystem cache, which this
+# build, always from a fresh tree, never reads back, and which next.config.ts
+# says held 1.3 to 1.6 GiB of its peak.
 # build-memory.mjs logs the step's memory every 10 s and its peak at the end.
-RUN NODE_ENV=production HARNESS_DB="pglite:" AFK_BUILD_CPUS=1 AFK_BUILD_VERSION="${AFK_BUILD_VERSION}" AFK_BUILD_SKIP_TYPES="${AFK_BUILD_SKIP_TYPES}" node images/hub/build-memory.mjs pnpm build
+RUN NODE_ENV=production HARNESS_DB="pglite:" AFK_BUILD_CPUS=1 AFK_BUILD_CACHE=0 AFK_BUILD_VERSION="${AFK_BUILD_VERSION}" AFK_BUILD_SKIP_TYPES="${AFK_BUILD_SKIP_TYPES}" node images/hub/build-memory.mjs pnpm build
 # The server chunks' source maps beside them in the standalone tree, which
 # traces none: the stall profile names afk's own frames through them
 # (src/lib/stall-profile.ts, AFK-6139).

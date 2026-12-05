@@ -357,6 +357,19 @@ const nextConfig: NextConfig = {
     // Next runs each webpack compiler in a worker of its own only while the
     // config has no `webpack` function, unless this says so (AFK-13095).
     webpackBuildWorker: true,
+    // A Turbopack build keeps no persistent cache where AFK_BUILD_CACHE=0
+    // says so, as the hub image's build does (AFK-13158). Next turns
+    // Turbopack's filesystem cache on for a production build, and the
+    // next-build process holds what it will write out (about 710 MB under
+    // .next/cache/turbopack) beside the compile until the build ends. So a
+    // cold build's peak, just after the compile with the page-data worker
+    // beside it, was 6.06 to 6.41 GiB with it and 4.41 to 5.01 GiB without,
+    // built as the hub image builds at ee0dce625. The hub image always
+    // builds from a fresh tree and never reads the cache back. A later build
+    // in a kept tree, as serve.sh's is, does: 2.0 GiB and about 40 s with
+    // the cache against 4.7 to 4.95 GiB and 87 s without, so it stays on
+    // there.
+    turbopackFileSystemCacheForBuild: process.env.AFK_BUILD_CACHE !== "0",
     proxyClientMaxBodySize: "300mb",
     cpus: buildWorkers(),
   },

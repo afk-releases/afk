@@ -150,6 +150,14 @@ export interface SessionSpec {
    */
   stillHeld?: (questions: string[]) => Promise<Set<string>>;
   /**
+   * Who holds this question open in the store (AFK-13163), and the other
+   * open questions held with it, where this life never held it: a Do moved
+   * to another pod asks again what its last life had held, and hears it is
+   * still held rather than holding a second copy. Null where nothing holds
+   * it. Present wherever `routeHooks` built the route.
+   */
+  heldBy?: (question: string) => Promise<{ who: HeldRole; questions: string[]; stale: boolean } | null>;
+  /**
    * `holdWith` holds only a batch a call through `afk-tool` asked
    * (AFK-7627): an exploration, a pass or a role, which never parks, waits
    * on its route as it always has from the engine's own MCP client, and is

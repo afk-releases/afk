@@ -172,5 +172,18 @@ describe("planSettle", () => {
         { at: 2, question: "Colour", reason: expect.stringMatching(/^no routed question reads/) },
       ]);
     });
+
+    /* AFK-13163: a Do moved to another pod held the same question twice, and
+       the role's answer by header applied to neither copy. */
+    it("settles by its header a question held twice in the same words, and still refuses a header two questions share", () => {
+      const twice = [...OUT, spec("Where does it go?", "Where", "Sidebar", "Row")];
+      const plan = planSettle(twice, [{ question: "where", labels: ["Row"], why: "w" }], "held");
+      expect(plan.apply).toEqual([{ at: 0, question: "Where does it go?", labels: ["Row"], mine: false, why: "w" }]);
+      expect(plan.notApplied).toEqual([]);
+      const shared = [...OUT, spec("Where does it live?", "Where", "Sidebar", "Row")];
+      expect(planSettle(shared, [{ question: "Where", labels: ["Row"], why: "w" }], "held").notApplied).toEqual([
+        { at: 0, question: "Where", reason: expect.stringMatching(/^2 questions out with you are headed "Where"/) },
+      ]);
+    });
   });
 });

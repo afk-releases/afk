@@ -8,7 +8,7 @@ import type { ApproveDeliveryCard, ApprovePolicy, ApproveToolCard, Channels, DoS
 import { liveSessions } from "./live-sessions";
 import { livePresence } from "./live-presence";
 import { calledByCommand } from "./call-via";
-import type { SessionSpec } from "./session-spec";
+import type { HeldRole, SessionSpec } from "./session-spec";
 import { sessionStoredCards } from "./session-stored-cards";
 import { heldAnswers } from "./held-answers";
 import { questionRoutes } from "./question-routes";
@@ -25,6 +25,8 @@ import { QUESTION_EVENTS } from "./plan-hold";
 import { isRoleAsker, namesADoc, type AcrossTarget, type Asker } from "./route-policy";
 import { listDocsFor } from "./store/bound/docs";
 import { heldQuestionsFor, heldQuestionsOfSession } from "./store/bound/deferred-questions";
+import { holderOf } from "./owed-answers";
+import type { DeferredQuestion } from "./domain/cards";
 import type { AskQuestions, AskQuestionSpec } from "./question-types";
 import type { QuestionImages } from "./asset-ingest";
 import { clientStoreCheck, storeCheck } from "./store-check";
@@ -92,7 +94,7 @@ export function routeHooks(
   todo?: { id: string; creatorSessionId: string | null },
   /** The roles that take questions here (`rolesTakingQuestions`); the product's on roles where not given. */
   takes: readonly RoleJob[] = product.rolesOn,
-): Pick<SessionSpec, "route" | "reach" | "resolveAcross" | "holdForRole" | "holdWith" | "holdsOnlyByCommand" | "stillHeld" | "liftsPlanHold"> {
+): Pick<SessionSpec, "route" | "reach" | "resolveAcross" | "holdForRole" | "holdWith" | "holdsOnlyByCommand" | "stillHeld" | "heldBy" | "liftsPlanHold"> {
   const across = {
     across: async (questions: AskQuestionSpec[], target: AcrossTarget) => await questionRoutes.routeAcross(sessionId, target, questions),
     jobOf: async (id: string) => await roleJobOn(id, product.id),
@@ -125,6 +127,7 @@ export function routeHooks(
       // which `productSpec` spreads beneath this.
       holdsOnlyByCommand: false,
       stillHeld: async (questions: string[]) => openOf(await heldQuestionsFor(todo.id), questions),
+      heldBy: async (question: string) => await heldByOf(await heldQuestionsFor(todo.id), question),
       // A role that is on but couldn't be reached is waited for (AFK-555).
       ...(product.rolesOn.length > 0
         ? {
@@ -159,6 +162,7 @@ export function routeHooks(
       await heldAnswers.holdForSession(sessionId, product.id, questions, holderId, images),
     holdsOnlyByCommand: true,
     stillHeld: async (questions: string[]) => openOf(await heldQuestionsOfSession(sessionId), questions),
+    heldBy: async (question: string) => await heldByOf(await heldQuestionsOfSession(sessionId), question),
   };
 }
 
@@ -166,6 +170,30 @@ export function routeHooks(
 function openOf(rows: { question: string }[], questions: string[]): Set<string> {
   const open = new Set(rows.map((r) => r.question));
   return new Set(questions.filter((q) => open.has(q)));
+}
+
+/**
+ * Who holds `question` among the open held rows (AFK-13163), as the hold
+ * that wrote them named it: with a holder session, `the` role or the
+ * origin's ref, as `holdWith` says it; waiting for a role, the role, and
+ * another product's by name, as `holdForRole` says it. With it, every open
+ * question held for the same holder.
+ */
+async function heldByOf(
+  rows: DeferredQuestion[],
+  question: string,
+): Promise<{ who: HeldRole; questions: string[]; stale: boolean } | null> {
+  const row = rows.find((r) => r.question === question);
+  if (!row) return null;
+  const stale = !!row.deliveredTo;
+  const { label, origin } = await holderOf(row);
+  const product = !stale && row.heldOn ? (await getProduct(row.heldOn))?.name : undefined;
+  const same = rows.filter((r) => r.heldFor === row.heldFor && r.heldOn === row.heldOn && r.deliveredTo === row.deliveredTo);
+  return {
+    who: { role: stale && !origin ? `the ${label}` : label, ...(product ? { product } : {}) },
+    questions: same.map((r) => r.question),
+    stale,
+  };
 }
 
 /** The hooks `storeHooks` builds: every spec that can store a card carries all of them. */

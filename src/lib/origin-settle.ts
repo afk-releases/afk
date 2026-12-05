@@ -283,7 +283,9 @@ export function originLabels(item: OriginAnswerItem): string[] {
  * Text first, since it is the key everything downstream joins on, then the
  * text with its spacing set aside (AFK-331), then the header folded and trimmed: what the origin read was a chip on a card, not a
  * key, and a batch is four questions at most, so folding case costs nothing
- * that the ambiguity refusal does not already cover. A resolution that fails
+ * that the ambiguity refusal does not already cover. A header shared only by
+ * copies of one text names that text (AFK-13163); shared by different texts,
+ * it is refused as ambiguous. A resolution that fails
  * carries the reason it failed, which is the only place that knows what was
  * out; nothing out at all resolves to nothing at all, and the caller's own
  * reason — the one that describes exactly that — stands.
@@ -306,7 +308,9 @@ export function resolveRoutedName(
   }
   const fold = (text: string) => collapse(text).toLowerCase();
   const byHeader = out.filter((q) => q.header && fold(q.header) === fold(name));
-  if (byHeader.length === 1) return { question: byHeader[0].question };
+  // Copies of one question, as a Do that lost its runner held twice
+  // (AFK-13163), are one question by their header too.
+  if (byHeader.length > 0 && byHeader.every((q) => q.question === byHeader[0].question)) return { question: byHeader[0].question };
   if (byHeader.length > 1) {
     return {
       reason: `${byHeader.length} questions out with you are headed ${JSON.stringify(byHeader[0].header)}: name the one you mean by its text, ${byHeader.map((q) => JSON.stringify(q.question)).join(" or ")}`,

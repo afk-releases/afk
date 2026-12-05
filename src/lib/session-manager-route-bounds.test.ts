@@ -8,7 +8,7 @@
  */
 import { platformText } from "./platform-text";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HELD_RETRY_MS, heldAnswers } from "@/lib/held-answers";
+import { HELD_RETRY_MS, HELD_TWIN, heldAnswers } from "@/lib/held-answers";
 import { LiveSession } from "@/lib/live-session";
 import { liveSessions } from "@/lib/live-sessions";
 import { owedAnswers } from "@/lib/owed-answers";
@@ -26,7 +26,7 @@ import { resolveAcross } from "@/lib/session-hooks";
 import { NOBODY, headOf, nextHop, reached, roleFor } from "@/lib/route-policy";
 import { createAccount } from "@/lib/store/bound/accounts";
 import { createClient } from "@/lib/store/bound/clients";
-import { heldQuestionsFor, originForwardedQuestions, untoldHeldAnswersFor, openDeferredQuestionsFor } from "@/lib/store/bound/deferred-questions";
+import { heldQuestionsFor, holdQuestion, getDeferredQuestion, originForwardedQuestions, untoldHeldAnswersFor, openDeferredQuestionsFor } from "@/lib/store/bound/deferred-questions";
 import { createDoc, setDocAccepted } from "@/lib/store/bound/docs";
 import { setPool } from "@/lib/store/bound/pools";
 import { createProduct, setProductRole, setTodoOnActivity, setTodoWait, getTodo, getProduct } from "@/lib/store/bound/products";
@@ -201,6 +201,32 @@ describe("a role that couldn't be reached", () => {
 
     // A refill resending it hears it is held again, and nothing is written twice.
     expect(JSON.parse(await asker.askQuestions(ASK as never)).held).toEqual(["Will you bring it?"]);
+    expect(await heldQuestionsFor(asked.id)).toHaveLength(1);
+  });
+
+  /* AFK-13163: a Do moved to another pod lost what it held in memory. */
+  it("tells a moved Do asking again that the batch is still held for the role it couldn't reach", async () => {
+    const { asked, asker, askerCli, askerRow } = await anAsker();
+    expect(JSON.parse(await asker.askQuestions(ASK as never)).held).toEqual(["Will you bring it?"]);
+    askerCli.close();
+    expect(await until(() => !isLiveStatus(asker.status))).toBe(true);
+    live.delete(askerRow.id);
+    const movedCli = new ScriptedCli();
+    const moved = new LiveSession(
+      askerRow.id,
+      async () => ({
+        ...testSpec(),
+        ...(await doRouteOf(askerRow.id, asked)),
+        parkOnHeld: async () => await heldAnswers.parkOnHeld(askerRow.id, asked.id),
+      }),
+      { query: movedCli.fn },
+    );
+    live.set(askerRow.id, moved);
+    await running(movedCli, moved);
+    const again = JSON.parse(await moved.askQuestions(ASK as never));
+    expect(again).toMatchObject({ held: ["Will you bring it?"], heldFor: "ops manager" });
+    expect(again.note).toContain("Nothing you asked of the ops manager has been taken on");
+    expect(await payloads(askerRow.id, "questions_held")).toHaveLength(1);
     expect(await heldQuestionsFor(asked.id)).toHaveLength(1);
   });
 
@@ -1202,8 +1228,12 @@ describe("a routed ask that sits past the bound", () => {
     delete process.env.AFK_ROUTE_PARK_MS;
   });
 
-  /** A live exploration that filed a todo, and a live Do on it whose questions route there. */
-  async function aDoAndItsOrigin({ job, elsewhere, clientId = PERSONAL_CLIENT_ID }: { job?: "ops_manager"; elsewhere?: boolean; clientId?: string } = {}) {
+  /**
+   * A live exploration that filed a todo, and a live Do on it whose questions
+   * route there. `fromStore` reads what is held from the store too, as the
+   * real Do's spec does (AFK-13163).
+   */
+  async function aDoAndItsOrigin({ job, elsewhere, clientId = PERSONAL_CLIENT_ID, fromStore }: { job?: "ops_manager"; elsewhere?: boolean; clientId?: string; fromStore?: boolean } = {}) {
     const product = await createProduct(`A slow origin product ${++n}`, { clientId });
     // A role on another product, as `routeAcross` reaches one (AFK-2383).
     const home = elsewhere ? await createProduct(`A role's own product ${++n}`, { clientId }) : product;
@@ -1219,24 +1249,22 @@ describe("a routed ask that sits past the bound", () => {
     const askerRow = await createSession("todo", todo.id, "Do", "do");
     await setSessionCliId(askerRow.id, `cli-${askerRow.id}`);
     // Whether its hold waits for afk-tool, as the real Do's spec has it (AFK-7627).
-    const { holdsOnlyByCommand } = await TODO_MODES.do.spec(todo.id, askerRow.id);
+    const { holdsOnlyByCommand, stillHeld, heldBy } = await TODO_MODES.do.spec(todo.id, askerRow.id);
+    const spec = async () => ({
+      ...testSpec(),
+      holdsOnlyByCommand,
+      ...(fromStore ? { stillHeld, heldBy } : {}),
+      route: doSeat(),
+      reach: { origin: async () => reached({ sessionId: originRow.id, ref, label: ref }) },
+      holdWith: async (qs: Parameters<typeof heldAnswers.holdWith>[2], holderId: string, images: Parameters<typeof heldAnswers.holdWith>[4], origin?: boolean) =>
+        await heldAnswers.holdWith(askerRow.id, todo.id, qs, holderId, images, origin),
+      parkOnHeld: async () => await heldAnswers.parkOnHeld(askerRow.id, todo.id),
+    });
     const askerCli = new ScriptedCli();
-    const asker = new LiveSession(
-      askerRow.id,
-      async () => ({
-        ...testSpec(),
-        holdsOnlyByCommand,
-        route: doSeat(),
-        reach: { origin: async () => reached({ sessionId: originRow.id, ref, label: ref }) },
-        holdWith: async (qs: Parameters<typeof heldAnswers.holdWith>[2], holderId: string, images: Parameters<typeof heldAnswers.holdWith>[4], origin?: boolean) =>
-          await heldAnswers.holdWith(askerRow.id, todo.id, qs, holderId, images, origin),
-        parkOnHeld: async () => await heldAnswers.parkOnHeld(askerRow.id, todo.id),
-      }),
-      { query: askerCli.fn },
-    );
+    const asker = new LiveSession(askerRow.id, spec, { query: askerCli.fn });
     live.set(askerRow.id, asker);
     await running(askerCli, asker);
-    return { product, home, originRow, origin, originCli, ref, todo, askerRow, asker, askerCli };
+    return { product, home, originRow, origin, originCli, ref, todo, askerRow, asker, askerCli, spec };
   }
 
   /** The Do asks, the bound runs, and it parks at its turn's end. */
@@ -1368,6 +1396,95 @@ describe("a routed ask that sits past the bound", () => {
     expect(await asker.parkStaleRoute(originRow.id, Date.now() + ROUTE_PARK_MS)).toBe(true);
     expect((await heldQuestionsFor(todo.id)).map((q) => [q.heldFor, q.heldOn, q.heldOrigin, q.deliveredTo])).toEqual([["ops_manager", null, true, originRow.id]]);
     expect(await heldAnswers.heldWait(todo.id)).toEqual({ kind: "role", role: "ops manager" });
+  });
+
+  /* AFK-13163: a Do's pod was preempted while its question was held for the
+     ops manager, and the Do, back in a new pod, asked it again. It was
+     held a second time, the ops manager's answer by header matched both
+     copies and applied to neither, and both went back to the Do as the
+     user's. */
+  it("keeps one copy of a question a moved Do asks again while held, which one answer by header settles", async () => {
+    const { originRow, asker, askerCli, askerRow, todo, spec } = await aDoAndItsOrigin({ job: "ops_manager", fromStore: true });
+    const call = asker.askQuestions(ASK as never);
+    await drain();
+    expect(await until(() => asker.routedTo === originRow.id)).toBe(true);
+    expect(await asker.parkStaleRoute(originRow.id, Date.now() + ROUTE_PARK_MS)).toBe(true);
+    expect(JSON.parse(await call).held).toEqual([QUESTION.question]);
+    // The pod goes, and what this life held in memory with it.
+    askerCli.close();
+    expect(await until(() => !isLiveStatus(asker.status))).toBe(true);
+    live.delete(askerRow.id);
+
+    const movedCli = new ScriptedCli();
+    const moved = new LiveSession(askerRow.id, spec, { query: movedCli.fn });
+    live.set(askerRow.id, moved);
+    await running(movedCli, moved);
+    // A route it took again would be held at once.
+    process.env.AFK_ROUTE_PARK_MS = "30";
+    const again = JSON.parse(await moved.askQuestions(ASK as never));
+    expect(again).toMatchObject({ held: [QUESTION.question], heldFor: "the ops manager" });
+    expect((await heldQuestionsFor(todo.id)).map((q) => q.deliveredTo)).toEqual([originRow.id]);
+    // A refill: held as it was, and never routed or held again.
+    expect(await payloads(askerRow.id, "questions_held")).toHaveLength(1);
+
+    const outcome = JSON.parse(
+      await heldAnswers.answerFromOrigin(originRow.id, todo.ref, [{ question: "Scope", labels: ["Narrow"], why: "the plan says so" }]),
+    );
+    expect(outcome).toMatchObject({ answered: [QUESTION.question], forwarded: [], notApplied: [] });
+    expect(await heldQuestionsFor(todo.id)).toEqual([]);
+    expect((await payloads(askerRow.id, "origin_answered")).map((p) => p.answer)).toEqual(["Narrow"]);
+    expect(await payloads(askerRow.id, "origin_forwarded")).toEqual([]);
+  });
+
+  it("routes a moved Do's re-ask as before where what is held can't be read, holding no second copy", async () => {
+    const { originRow, asker, askerCli, askerRow, todo, spec } = await aDoAndItsOrigin({ job: "ops_manager", fromStore: true });
+    const call = asker.askQuestions(ASK as never);
+    await drain();
+    expect(await until(() => asker.routedTo === originRow.id)).toBe(true);
+    expect(await asker.parkStaleRoute(originRow.id, Date.now() + ROUTE_PARK_MS)).toBe(true);
+    await call;
+    askerCli.close();
+    expect(await until(() => !isLiveStatus(asker.status))).toBe(true);
+    live.delete(askerRow.id);
+
+    const movedCli = new ScriptedCli();
+    const unread = async () => ({
+      ...(await spec()),
+      heldBy: async () => {
+        throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+      },
+    });
+    const moved = new LiveSession(askerRow.id, unread, { query: movedCli.fn });
+    live.set(askerRow.id, moved);
+    await running(movedCli, moved);
+    process.env.AFK_ROUTE_PARK_MS = "30";
+    expect(JSON.parse(await moved.askQuestions(ASK as never)).held).toEqual([QUESTION.question]);
+    expect(await payloads(askerRow.id, "questions_held")).toHaveLength(2);
+    expect(await heldQuestionsFor(todo.id)).toHaveLength(1);
+  });
+
+  /* AFK-13163: two holds racing still write a copy beside the first, as
+     every held row written before the holds kept one copy is. */
+  it("withdraws the copy beside a held question its holder settles, never forwarding it", async () => {
+    const { originRow, todo, askerRow, product } = await parked();
+    const [first] = await heldQuestionsFor(todo.id);
+    const twin = await holdQuestion({
+      productId: product.id,
+      todoId: todo.id,
+      sessionId: askerRow.id,
+      question: QUESTION.question,
+      header: "Scope again",
+      options: QUESTION.options,
+      heldFor: "origin",
+      deliveredTo: originRow.id,
+    });
+    expect(twin.id).not.toBe(first.id);
+    const outcome = JSON.parse(
+      await heldAnswers.answerFromOrigin(originRow.id, todo.ref, [{ question: QUESTION.question, labels: ["Narrow"], why: "the plan says so" }]),
+    );
+    expect(outcome).toMatchObject({ answered: [QUESTION.question], forwarded: [], notApplied: [] });
+    expect(await getDeferredQuestion(twin.id)).toMatchObject({ answeredAt: null, withdrawnReason: HELD_TWIN });
+    expect(await payloads(askerRow.id, "origin_forwarded")).toEqual([]);
   });
 
   /* AFK-2383: a batch that sat with another product's role was held with

@@ -639,10 +639,13 @@ export class SessionAsking {
    * Whether `question` is still held for whoever this session held it for
    * (AFK-555), as the store reads it (AFK-10633): a holder that settled it
    * since, told to this session in the same life, drops it from `held`, so
-   * a re-ask routes afresh. Unread, what `held` says stands.
+   * a re-ask routes afresh. Unread, what `held` says stands. One this life
+   * never held is read from the store too (AFK-13163): a Do moved to
+   * another pod lost `held`, and its re-ask of what its last life held is
+   * a refill, never a second copy.
    */
   private async stillHeld(question: string): Promise<boolean> {
-    if (!this.held?.questions.has(question)) return false;
+    if (!this.held?.questions.has(question)) return await this.heldInStore(question);
     if (!this.spec?.stillHeld) return true;
     let open: Set<string>;
     try {
@@ -654,6 +657,27 @@ export class SessionAsking {
     for (const q of this.held.questions) if (!open.has(q)) this.held.questions.delete(q);
     if (this.held.questions.size === 0) this.held = null;
     return open.has(question);
+  }
+
+  /**
+   * Whether the store holds `question` open for this session where `held`
+   * doesn't (AFK-13163), taking into `held` its holder and every open
+   * question held with it, as `heldResult` and the climb read them. Unread,
+   * it routes as it would.
+   */
+  private async heldInStore(question: string): Promise<boolean> {
+    if (!this.spec?.heldBy) return false;
+    let found: Awaited<ReturnType<NonNullable<SessionSpec["heldBy"]>>>;
+    try {
+      found = await this.spec.heldBy(question);
+    } catch (e) {
+      log.error("session-manager", `could not read what ${this.id} has held in the store`, e);
+      return false;
+    }
+    if (!found) return false;
+    const kept = this.held?.who.role === found.who.role ? [...this.held.questions] : [];
+    this.held = { who: found.who, questions: new Set([...kept, ...found.questions]), stale: found.stale };
+    return true;
   }
 
   /**

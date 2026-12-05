@@ -64,7 +64,10 @@ describe("a held copy of a lost ask that a later route settled (AFK-13024)", () 
     await setTodoOnActivity(BY_PLATFORM, asked.id, true);
     const askerRow = await createSession("todo", asked.id, "Do", "do");
     const askerCli = new ScriptedCli();
-    const asker = new LiveSession(askerRow.id, async () => ({ ...testSpec(), ...(await doRouteOf(askerRow.id, asked)) }), { query: askerCli.fn });
+    // Read from the store, the held copy makes the re-ask a refill (AFK-13163),
+    // so the Do here can't read it, as where that read fails, and its re-ask
+    // takes a live route.
+    const asker = new LiveSession(askerRow.id, async () => ({ ...testSpec(), ...(await doRouteOf(askerRow.id, asked)), heldBy: undefined }), { query: askerCli.fn });
     live.set(askerRow.id, asker);
     await running(askerCli, asker);
     const holderRow = await createSession("product", product.id, "Ops", "ops_manager");

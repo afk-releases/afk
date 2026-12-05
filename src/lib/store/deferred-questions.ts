@@ -449,6 +449,20 @@ export function makeDeferredQuestions(db: PgDb) {
        canvas_url, design_id, design_version, design_board, image_name, image_media_type, image_bytes, held_for, held_on, held_origin, delivered_to, delivered_at, hand, card, command)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ?::text IS NULL THEN NULL ELSE ${NOW} END, ?, ?, ?)`,
   );
+  // An open copy of a question about to be held (AFK-13163): the same
+  // asker's, held for the same role on the same product, as `holdQuestion`
+  // keys it; the rest of what makes it the same question is read in code.
+  const heldTwinStmt = db.prepare(
+    `SELECT ${COLUMNS} FROM deferred_questions
+      WHERE (todo_id = ? OR (?::text IS NULL AND todo_id IS NULL AND session_id = ?))
+        AND question = ? AND held_for = ? AND held_on IS NOT DISTINCT FROM ?
+        AND answered_at IS NULL AND withdrawn_at IS NULL
+      ORDER BY created_at, rowid`,
+  );
+  const moveHeldStmt = db.prepare(
+    `UPDATE deferred_questions SET delivered_to = ?, delivered_at = ${NOW}
+      WHERE id = ? AND answered_at IS NULL AND withdrawn_at IS NULL`,
+  );
   const originForwardedStmt = db.prepare(
     `SELECT question, held_for FROM deferred_questions
       WHERE todo_id = ? AND (held_for = '${HELD_FOR_ORIGIN}' OR held_origin = 1) AND role_forwarded = 1`,
@@ -933,7 +947,11 @@ export function makeDeferredQuestions(db: PgDb) {
   /**
    * Hold one question for a role that couldn't be reached (AFK-555), or for
    * the session it already sat with past `ROUTE_PARK_MS` (AFK-589), which
-   * `deliveredTo` names.
+   * `deliveredTo` names. Where the same asker already holds the same
+   * question open for the same holder (AFK-13163), as a Do moved to another
+   * pod asks it again, that row is the hold: moved to `deliveredTo` where
+   * one is named, and never a second copy beside it. A copy that differs in
+   * anything its holder answers from is held anew.
    */
   async function holdQuestion(args: {
     productId: string;
@@ -961,6 +979,42 @@ export function makeDeferredQuestions(db: PgDb) {
     /** A command routed to the ops manager (AFK-7220): held for it, and placed for the user where it forwards. */
     command?: StoredCommand | null;
   }): Promise<DeferredQuestion> {
+    return await db.transaction(async () => {
+      const twin = await heldTwin(args);
+      if (twin) {
+        if (!args.deliveredTo || twin.deliveredTo === args.deliveredTo) return twin;
+        // Settled in between, it is no hold to move: held anew below.
+        if ((await moveHeldStmt.run(args.deliveredTo, twin.id)).changes > 0) return (await getDeferredQuestion(twin.id))!;
+      }
+      return await insertHeld(args);
+    })();
+  }
+
+  /** The open row `holdQuestion` would hold `args` in already, where one is the same question. */
+  async function heldTwin(args: Parameters<typeof holdQuestion>[0]): Promise<DeferredQuestion | null> {
+    const rows = ((await heldTwinStmt.all(
+      args.todoId,
+      args.todoId,
+      args.sessionId,
+      args.question,
+      args.heldFor,
+      args.heldOn ?? null,
+    )) as QuestionRow[]).map(questionOf);
+    const options = JSON.stringify(args.options);
+    return (
+      rows.find(
+        (q) =>
+          (q.header ?? null) === (args.header ?? null) &&
+          q.multiSelect === !!args.multiSelect &&
+          JSON.stringify(q.options) === options &&
+          q.heldOrigin === !!args.heldOrigin &&
+          !!q.card === !!args.card &&
+          !!q.command === !!args.command,
+      ) ?? null
+    );
+  }
+
+  async function insertHeld(args: Parameters<typeof holdQuestion>[0]): Promise<DeferredQuestion> {
     const id = randomUUID();
     await heldInsertStmt.run(
       id,

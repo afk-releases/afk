@@ -86,6 +86,43 @@ describe("claims on deferred questions (AFK-654)", () => {
 });
 
 /**
+ * A question asked again while held keeps one copy (AFK-13163): a Do moved
+ * to another pod asks what its last life held, and a second open row beside
+ * the first left the role's answer by header applying to neither.
+ */
+describe("a held question asked again (AFK-13163)", () => {
+  it("keeps the open copy, moving it to the holder the new hold names", async () => {
+    const { store, question, role, todo } = await board();
+    const next = await store.createSession("product", question.productId, "Ops again", "ops_manager");
+    const first = await store.holdQuestion({ ...question, header: "Tier", heldFor: "ops_manager", deliveredTo: role.id });
+    expect((await store.holdQuestion({ ...question, header: "Tier", heldFor: "ops_manager", deliveredTo: role.id })).id).toBe(first.id);
+    // Waiting for the role, a hold names no holder, and the copy stays where it is.
+    expect(await store.holdQuestion({ ...question, header: "Tier", heldFor: "ops_manager" })).toMatchObject({ id: first.id, deliveredTo: role.id });
+    expect(await store.holdQuestion({ ...question, header: "Tier", heldFor: "ops_manager", deliveredTo: next.id })).toMatchObject({ id: first.id, deliveredTo: next.id });
+    expect((await store.heldQuestionsFor(todo.id)).map((q) => q.id)).toEqual([first.id]);
+  });
+
+  it("holds anew a copy that differs in what its holder answers from, or one already settled", async () => {
+    const { store, question, todo } = await board();
+    const first = await store.holdQuestion({ ...question, heldFor: "ops_manager" });
+    const reworded = await store.holdQuestion({ ...question, options: [{ label: "stg" }, { label: "prd" }, { label: "both" }], heldFor: "ops_manager" });
+    const headed = await store.holdQuestion({ ...question, header: "Tier", heldFor: "ops_manager" });
+    const elsewhere = await store.holdQuestion({ ...question, heldFor: "tech_lead" });
+    const asFiler = await store.holdQuestion({ ...question, heldFor: "ops_manager", heldOrigin: true });
+    const command = { title: "Which tier?", why: "w", command: "echo stg", productId: question.productId, ref: null };
+    const asCommand = await store.holdQuestion({ ...question, heldFor: "ops_manager", command });
+    const asCard = await store.holdQuestion({ ...question, heldFor: "ops_manager", card: { tool: "draft", proposal: {} } });
+    const several = await store.holdQuestion({ ...question, heldFor: "ops_manager", multiSelect: true });
+    const ids = [first.id, reworded.id, headed.id, elsewhere.id, asFiler.id, asCommand.id, asCard.id, several.id];
+    expect(new Set(ids).size).toBe(ids.length);
+    await store.settleHeldQuestion(first.id, { labels: ["stg"], typed: null, by: "the ops manager", why: null, forwarded: false });
+    const again = await store.holdQuestion({ ...question, heldFor: "ops_manager" });
+    expect(again.id).not.toBe(first.id);
+    expect((await store.heldQuestionsFor(todo.id)).map((q) => q.id).sort()).toEqual([...ids.slice(1), again.id].sort());
+  });
+});
+
+/**
  * A stored batch is a chain (AFK-761): its answers are told only once
  * nothing in it is still open, so the asker resumes once per batch, and a
  * row stored before batches is a batch of one.

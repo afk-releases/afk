@@ -77,6 +77,9 @@ function heldLine(on: TodoWait, held: DeferredQuestion[]): string {
 /** How long the park sweep leaves a role it just tried before trying it again with what is held for it (AFK-555). */
 export const HELD_RETRY_MS = 10 * 60_000;
 
+/** Why a held copy of a question settled beside it is withdrawn (AFK-13163). */
+export const HELD_TWIN = "a copy of a question its holder settled beside it";
+
 /** When each product's role was last tried with what is held for it, keyed `productId:job`. */
 const heldTries = new Map<string, number>();
 
@@ -662,7 +665,8 @@ export class HeldAnswers {
    * `LiveSessionFace.answerFromOrigin` does. In order, by text or header; a
    * forward sends its question on to the user through the Do, and whatever
    * the call leaves unsettled is forwarded as not answered — the role was
-   * told to settle them all in one call.
+   * told to settle them all in one call. A copy of a question it settles,
+   * held beside it, is withdrawn (AFK-13163).
    */
   private async answerHeld(originId: string, rows: DeferredQuestion[], items: OriginAnswerItem[], tell: () => Promise<unknown>) {
     const outcome = {
@@ -681,35 +685,7 @@ export class HeldAnswers {
       items,
       "held",
     );
-    // The epic a forward names for a drafted loose end (AFK-1337), checked
-    // with the labels: on a question that is no draft, or naming no epic,
-    // it fails the call with nothing applied.
-    const epics = new Map<number, { ref: string; title: string } | null>();
-    for (const [i, item] of items.entries()) {
-      if (item.epic === undefined) continue;
-      const row = rows.find((q) => q.question === plan.questions[i]);
-      if (!row) continue;
-      if (!isDraftCard(row)) {
-        throw new Error(
-          `${questionName(heldSpec(row))}: \`epic\` is for a drafted loose end, which its Do has closed on — this one is not, so a finding your epic needs, you take (\`mine: true\`) and file into it yourself. ${NOTHING_APPLIED}`,
-        );
-      }
-      if (item.epic === null) {
-        epics.set(i, null);
-        continue;
-      }
-      const epic = await getEpic(item.epic);
-      if (!epic) {
-        throw new Error(
-          `${questionName(heldSpec(row))}: no epic ${item.epic} — pass an epic's ref, or null for none. ${NOTHING_APPLIED}`,
-        );
-      }
-      // Beyond the origin's reach it is refused as read_todo refuses it (AFK-1494).
-      if (!(await mayRead(await callerFor(originId), { productId: epic.productId }, { what: `Read epic ${epic.ref}` }))) {
-        throw new Error(`${questionName(heldSpec(row))}: ${reachRefusal(`epic ${epic.ref}`)} ${NOTHING_APPLIED}`);
-      }
-      epics.set(i, { ref: epic.ref, title: epic.title });
-    }
+    const epics = await heldEpics(originId, rows, plan.questions, items);
     const settledBy = new Map<string, { doId: string; forwarded: boolean }>();
     // Written in the order the items came in, each its own.
     const steps: { at: number; apply?: SettleApply; forward?: SettleForward; skip?: SettleNotApplied }[] = [
@@ -742,6 +718,7 @@ export class HeldAnswers {
         outcome.notApplied.push({ question, reason: "already settled" });
         continue;
       }
+      await withdrawTwins(rows, row);
       if (places) {
         await deferQuestion({
           productId: row.productId,
@@ -977,3 +954,53 @@ export class HeldAnswers {
 }
 
 export const heldAnswers = new HeldAnswers();
+
+/**
+ * The epic each of an origin's forwards names for a drafted loose end
+ * (AFK-1337), by item, checked with the labels: on a question that is no
+ * draft, or naming no epic, it fails the call with nothing applied.
+ */
+async function heldEpics(
+  originId: string,
+  rows: DeferredQuestion[],
+  questions: (string | undefined)[],
+  items: OriginAnswerItem[],
+): Promise<Map<number, { ref: string; title: string } | null>> {
+  const epics = new Map<number, { ref: string; title: string } | null>();
+  for (const [i, item] of items.entries()) {
+    if (item.epic === undefined) continue;
+    const row = rows.find((q) => q.question === questions[i]);
+    if (!row) continue;
+    if (!isDraftCard(row)) {
+      throw new Error(
+        `${questionName(heldSpec(row))}: \`epic\` is for a drafted loose end, which its Do has closed on — this one is not, so a finding your epic needs, you take (\`mine: true\`) and file into it yourself. ${NOTHING_APPLIED}`,
+      );
+    }
+    if (item.epic === null) {
+      epics.set(i, null);
+      continue;
+    }
+    const epic = await getEpic(item.epic);
+    if (!epic) {
+      throw new Error(
+        `${questionName(heldSpec(row))}: no epic ${item.epic} — pass an epic's ref, or null for none. ${NOTHING_APPLIED}`,
+      );
+    }
+    // Beyond the origin's reach it is refused as read_todo refuses it (AFK-1494).
+    if (!(await mayRead(await callerFor(originId), { productId: epic.productId }, { what: `Read epic ${epic.ref}` }))) {
+      throw new Error(`${questionName(heldSpec(row))}: ${reachRefusal(`epic ${epic.ref}`)} ${NOTHING_APPLIED}`);
+    }
+    epics.set(i, { ref: epic.ref, title: epic.title });
+  }
+  return epics;
+}
+
+/**
+ * Withdraw each copy of `settled` held beside it (AFK-13163), as two holds
+ * racing once wrote: settled with it, never told or forwarded.
+ */
+async function withdrawTwins(rows: DeferredQuestion[], settled: DeferredQuestion): Promise<void> {
+  for (const twin of rows) {
+    if (twin.id !== settled.id && twin.question === settled.question) await withdrawDeferredQuestion(twin.id, HELD_TWIN);
+  }
+}

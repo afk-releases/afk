@@ -18,7 +18,7 @@ import { roleWarm } from "@/lib/reach-run";
 import { liveRoles } from "@/lib/role-sessions";
 import { planReach } from "@/lib/session-reach";
 import { endedForGood } from "@/lib/start-failure";
-import { ROLE_WARM_MS } from "@/lib/domain/sessions";
+import { ROLE_WARM_MS, isLiveStatus } from "@/lib/domain/sessions";
 import { sessionTells } from "@/lib/session-tells";
 import { platformText } from "@/lib/platform-text";
 import { peerExplorationDeliveredReason, peerSavedForExplorationReason, peerSavedForRoleReason } from "@/lib/rest";
@@ -475,6 +475,27 @@ describe("a reply to an ended role row (AFK-10937)", () => {
     expect(await peerMessages.send(sender, from, nameOf(exploration), "Replayed, green.")).toBe(peerSavedForExplorationReason(exploration.ref!));
     expect((await savedPeerMessagesFor(exploreKey)).map((m) => m.text)).toEqual(["Replayed, green."]);
     expect(spawned).toEqual([]);
+  });
+
+  /*
+   * AFK-13197: `deliverToEndedExploration` reads the live map through
+   * `liveEntry` too, so an exploration the idle hold ended moments ago is
+   * revived for the reply rather than read as live.
+   */
+  it("revives an exploration the idle hold ended moments ago that is still in the live map", async () => {
+    const { exploration, nameOf, exploreKey, from, sender } = await aReply("X-26");
+    await recordPeerSend({ sender: nameOf(exploration), senderReader: exploreKey, to: from, reader: null, text: "Is X-26 replayed?" });
+    const { session: ended } = await liveAs(exploration, nameOf(exploration));
+    await ended.endByHand();
+    await appendSessionEvent(exploration.id, "session_ended", { by: "afk", idle: true });
+    expect(live.get(exploration.id)?.status).toBe("ended");
+    const reply = peerMessages.send(sender, from, nameOf(exploration), "X-26 replayed.");
+    expect(await until(() => spawned.some((c) => c.prompts.some((p) => p.includes('"X-26 replayed."'))))).toBe(true);
+    spawned.at(-1)!.push(initMessage("cli-revived-x26"));
+    expect(await reply).toBe(peerExplorationDeliveredReason(nameOf(exploration)));
+    const revived = live.get(exploration.id);
+    expect(revived).not.toBe(ended);
+    expect(isLiveStatus(revived!.status)).toBe(true);
   });
 
   /*

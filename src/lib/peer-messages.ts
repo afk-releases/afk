@@ -189,7 +189,8 @@ async function savesReply(reader: PeerReader): Promise<boolean> {
 /**
  * The live map's session for this row, where it is live. An ended session
  * stays in the map for `FORGET_ENDED_MS`, and `reach` reads it as not live,
- * so the save rule does too (AFK-13179).
+ * so the save rule does too (AFK-13179), and so does the revive of an
+ * exploration the idle hold ended (AFK-13197).
  */
 function liveEntry(id: string): LiveSessionFace | undefined {
   const entry = liveSessions.live.get(id);
@@ -547,12 +548,14 @@ export class PeerMessages {
    * it, at any warmth, since it has no role to stand in and its rest often
    * waited on exactly this reply. Where `to` names this instance's
    * exploration on the sender's client and it is live, or ended any other
-   * way, this is false, and the message goes on as before.
+   * way, this is false, and the message goes on as before. An ended session
+   * still in the live map counts as ended, read through `liveEntry`
+   * (AFK-13197).
    */
   async deliverToEndedExploration(from: string, to: string, text: string, client: string | null, deadline?: number): Promise<LiveSessionFace | false> {
     const reader = await peerReaderOf(to);
     if (reader?.kind !== "explore" || client === null || reader.clientId !== client) return false;
-    if (liveSessions.live.get(reader.record.id)) return false;
+    if (liveEntry(reader.record.id)) return false;
     if (!(await lastSessionEnd(reader.record.id))?.idle) return false;
     const event = { type: "peer_message_revived", payload: { session: reader.ref, from, text: text.slice(0, WOKEN_TEXT_LIMIT) } };
     const reached = await reachRun.reach({ session: reader.record }, async () => [{ message: peerExplorationMessage(from, text), event }], {

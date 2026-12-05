@@ -205,10 +205,9 @@ function designShell(folder: string, title: string, line: string): string {
 const KICK_OFF_MILESTONE = "Milestone 1: the fixture opens to the public";
 
 /**
- * The milestone the scripted kick-off's What to place next adds (AFK-12526):
- * before the close, no Plan milestone exists for its row to name by ref, so
- * the item adds the kick-off's own, titled as the close will file it. The
- * close withdraws that item, since a kick-off wins over it.
+ * The milestone the scripted kick-off's What to place next adds (AFK-12526),
+ * where Plan holds no open milestone of the name its milestone slide gives:
+ * the kick-off's own, titled as the close will file it.
  */
 const KICK_OFF_PLACE_NEXT_MILESTONE = {
   title: "The fixture opens to the public",
@@ -248,48 +247,175 @@ const CLOSE_MILESTONE_PROSE =
   "Journey: a person opens the fixture's status page and reads each launch check as done or still open; no journey was added at the kick-off, so this is prose.";
 
 /**
+ * A shell step's `node -e` run of `script`, quoted for `/bin/sh`, with its
+ * arguments as they stand.
+ */
+function nodeRun(script: string, args: string): string {
+  return `node -e '${script.replace(/'/g, "'\\''")}' ${args}`;
+}
+
+/** A shell's argument holding `value` as JSON, quoted for `/bin/sh`. */
+function shellJson(value: unknown): string {
+  return `'${JSON.stringify(value).replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * What a scripted kick-off's slide does to a journey's title it names
+ * (AFK-12915): it turns the title to the next of these endings, after its
+ * own ending is cut, so a slide always changes the title a journey holds
+ * and never makes it longer, however often staging's Fixture is held again.
+ * The redraw takes the next ending again, which is never the one the journey
+ * held before the slide, since there are three.
+ */
+const RETITLE_ENDINGS = ["", ", and shares it", ", on the status page"];
+
+/** `retitle(title)`, as a shell's node script defines it from {@link RETITLE_ENDINGS}. */
+const RETITLE_JS = [
+  `const endings=${JSON.stringify(RETITLE_ENDINGS)};`,
+  "const retitle=(t)=>{let base=t;let at=0;",
+  "for(let cut=true;cut;){cut=false;for(let i=1;i<endings.length;i++){if(base.endsWith(endings[i])){if(base===t)at=i;base=base.slice(0,-endings[i].length);cut=true;}}}",
+  "return base+endings[(at+1)%endings.length];};",
+].join("");
+
+/** A milestone's name as a roadmap slide's title gives it: no "Milestone 1:" before it, as Plan's Flag says it is one. */
+const MILESTONE_NAME_JS = 'const nameOf=(t)=>t.replace(/^Milestone \\d+: */,"").replace(/^./,(c)=>c.toUpperCase());';
+
+/** The open milestone on Plan a name matches, as place_next matches a title: `onPlan(rows, name)`, from read_roadmap's rows. */
+const ON_PLAN_JS =
+  'const norm=(t)=>t.trim().replace(/\\s+/g," ").toLowerCase();const onPlan=(rows,name)=>(rows??[]).find((r)=>r.kind==="milestone"&&norm(r.title)===norm(name));';
+
+/** The refs a todo's criteria name on their `Journey:` line, from read_todo's answer: `journeyRefs(todo)`. */
+const JOURNEY_REFS_JS = 'const journeyRefs=(t)=>(/^Journey:(.*)$/m.exec(t.acceptance??"")?.[1]??"").match(/[A-Z][A-Z0-9]*-\\d+/g)??[];';
+
+/**
+ * The journey a scripted rethink's milestone slide brings new (AFK-12915),
+ * beside the journeys its milestone already names, so a yes to it both adds
+ * a journey and rewrites one.
+ */
+const RETHINK_JOURNEY = { title: "An organiser shares what is left before the fixture opens", roles: ["Organiser", "Visitor"], why: "Visitors hear of each check done without asking." };
+
+/**
+ * The scripted kick-off's milestone slide (AFK-11171, AFK-12915), added
+ * through afk-tool with its drawing published, the new slide's id alone on
+ * stdout for order_deck. Staging's Fixture gets the rethink task on every
+ * Hold a kick-off after its first, so the shell decides at run time: where
+ * Plan holds an open milestone whose criteria's `Journey:` line names
+ * journeys of the product, first in the roadmap's order, the slide redraws
+ * that milestone, naming each of them by ref, the first retitled (add_slide
+ * marks it changed), with {@link RETHINK_JOURNEY} new beside them; otherwise
+ * it is a first kick-off's slide, its journeys all new.
+ */
+function milestoneSlideShell(): string {
+  const cfg = {
+    first: { kind: "roadmap", title: KICK_OFF_MILESTONE, line: "The fixture's launch, as one milestone.", points: ["Its first feature is the proposal on the next slide."], journeys: KICK_OFF_JOURNEYS },
+    rethink: { line: "The fixture's launch, rethought: one journey retitled and one added.", points: ["Its journeys carry on, the first retitled.", "Its first feature is the proposal on the next slide."], journey: RETHINK_JOURNEY },
+  };
+  const pick = [
+    'const fs=require("fs");',
+    'const rows=JSON.parse(fs.readFileSync(process.argv[1],"utf8")||"{}").rows??[];',
+    'const rank=(r)=>r.roadmapPosition??Infinity;',
+    'console.log(rows.filter((r)=>r.kind==="milestone").map((r,i)=>[r,i]).sort((a,b)=>rank(a[0])-rank(b[0])||a[1]-b[1]).map(([r])=>r.ref).join(" "));',
+  ].join("");
+  const build = [
+    'const fs=require("fs");const b=process.argv[1];const cfg=JSON.parse(process.argv[2]);',
+    RETITLE_JS,
+    JOURNEY_REFS_JS,
+    'const read=(n)=>JSON.parse(fs.readFileSync(b+"."+n,"utf8")||"{}");',
+    'const design=read("design").design;',
+    'const journeys=new Map((read("journeys").journeys??[]).filter((j)=>j.state!=="retired").map((j)=>[j.ref,j]));',
+    'const rows=read("roadmap").rows??[];',
+    'const found=(process.argv[3]??"").split(" ").filter(Boolean).map((ref)=>({m:rows.find((r)=>r.ref===ref),named:journeyRefs(read("todo."+ref)).filter((j)=>journeys.has(j))})).find((x)=>x.m&&x.named.length>0);',
+    'const slide=found?{kind:"roadmap",title:"Milestone 1: "+found.m.title.replace(/^./,(c)=>c.toLowerCase()),line:cfg.rethink.line,points:cfg.rethink.points,',
+    "journeys:[...found.named.map((ref,i)=>i===0?{ref,title:retitle(journeys.get(ref).title)}:{ref}),cfg.rethink.journey]}:cfg.first;",
+    "console.log(JSON.stringify({...slide,...(design?{design}:{})}));",
+  ].join("");
+  return [
+    "set -e",
+    'out=$(mktemp)',
+    `dir=$(${designShell("kick-off-roadmap", "Roadmap: the fixture opens to the public", "One milestone, drawn for a fixture board's kick-off.")})`,
+    'afk-tool publish_design > "$out.design" <<JSON',
+    '{"dir":"$dir","note":"The Roadmap as a fixture board\'s scripted kick-off draws it"}',
+    "JSON",
+    ...["roadmap:read_roadmap", "journeys:list_journeys"].flatMap((pair) => {
+      const [name, tool] = pair.split(":");
+      return [`afk-tool ${tool} > "$out.${name}" <<'JSON'`, "{}", "JSON"];
+    }),
+    `milestones=$(${nodeRun(pick, '"$out.roadmap"')})`,
+    "for ref in $milestones; do",
+    'afk-tool read_todo > "$out.todo.$ref" <<JSON',
+    '{"todo_id":"$ref"}',
+    "JSON",
+    "done",
+    `${nodeRun(build, `"$out" ${shellJson(cfg)} "$milestones"`)} > "$out.slide"`,
+    'afk-tool add_slide < "$out.slide" > "$out.added"',
+    nodeRun('process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).id)', '"$out.added"'),
+  ].join("\n");
+}
+
+/**
+ * What to place next prepared at the scripted kick-off (AFK-12526), its one
+ * row the proposal just made, the newest open one. Its milestone is the open
+ * one on Plan the deck's milestone slide names, by ref (AFK-12915), since
+ * place_next refuses to add a second under an open milestone's title, and
+ * otherwise the kick-off's own, added under its title as the close will file
+ * it. The close withdraws that item, since a kick-off wins over it.
+ */
+function kickOffPlaceNextShell(): string {
+  const cfg = { milestone: KICK_OFF_PLACE_NEXT_MILESTONE, line: PLACE_NEXT_LINE };
+  const script = [
+    'const fs=require("fs");const b=process.argv[1];const cfg=JSON.parse(process.argv[2]);',
+    MILESTONE_NAME_JS,
+    ON_PLAN_JS,
+    'const read=(n)=>JSON.parse(fs.readFileSync(b+"."+n,"utf8")||"{}");',
+    'const proposals=read("proposals");const p=(Array.isArray(proposals)?proposals:[]).find((x)=>x.state==="open");',
+    "if(!p)process.exit(0);",
+    'const slide=(read("deck").slides??[]).filter((s)=>s.kind==="roadmap").at(-1);',
+    'const m=slide?onPlan(read("roadmap").rows,nameOf(slide.title)):null;',
+    "console.log(JSON.stringify(m?{rows:[{proposal:p.id,milestone:m.ref,line:cfg.line}]}:{rows:[{proposal:p.id,milestone:cfg.milestone.title,line:cfg.line}],milestones:[cfg.milestone]}));",
+  ].join("");
+  return [
+    "set -e",
+    'out=$(mktemp)',
+    ...["deck:read_deck", "proposals:read_proposal", "roadmap:read_roadmap"].flatMap((pair) => {
+      const [name, tool] = pair.split(":");
+      return [`afk-tool ${tool} > "$out.${name}" <<'JSON'`, "{}", "JSON"];
+    }),
+    `${nodeRun(script, `"$out" ${shellJson(cfg)}`)} > "$out.input"`,
+    '[ -s "$out.input" ] || exit 0',
+    'afk-tool place_next < "$out.input"',
+  ].join("\n");
+}
+
+/**
  * Proof session's kick-off on a fixture board, prepared as a model's would
- * be (AFK-11171): two drawings published, one proposal, a deck of an
- * opening note, a roadmap slide, the proposal's slide and a closing note,
- * ordered, then What to place next prepared with the proposal as its row,
- * which the boot asks for on Fixture (`hub-seed-place-next.ts`), and
- * finish_assembly. Keyed by words only `proofSessionKickOff` carries, so a
- * kick-off a person holds, or any other wake, runs none of it.
+ * be (AFK-11171): one drawing published, one proposal, a deck of an
+ * opening note, a milestone slide with its own drawing, a rethink's where
+ * Plan already holds a milestone with journeys (AFK-12915), the proposal's
+ * slide and a closing note, ordered, then What to place next prepared with
+ * the proposal as its row, which the boot asks for on Fixture
+ * (`hub-seed-place-next.ts`), and finish_assembly. Keyed by words only
+ * `proofSessionKickOff` carries, so a kick-off a person holds, or any other
+ * wake, runs none of it.
  */
 const KICK_OFF_STEPS: unknown[] = [
   { say: "Scripted product manager: a kick-off for Proof session, prepared without a model." },
-  { shell: designShell("kick-off-roadmap", "Roadmap: the fixture opens to the public", "One milestone, drawn for a fixture board's kick-off.") },
-  { tool: "publish_design", input: { dir: "{{step:1:stdout}}", note: "The Roadmap as a fixture board's scripted kick-off draws it" } },
   { shell: designShell("kick-off-proposal", "A launch checklist on the status page", "A proposal drawn for a fixture board's kick-off.") },
-  { tool: "publish_design", input: { dir: "{{step:3:stdout}}", note: "A proposal a fixture board's scripted kick-off draws" } },
+  { tool: "publish_design", input: { dir: "{{step:1:stdout}}", note: "A proposal a fixture board's scripted kick-off draws" } },
   {
     tool: "propose",
     input: {
-      design: "{{step:4:design}}",
+      design: "{{step:2:design}}",
       title: "A launch checklist on the status page",
       line: "The status page lists what is left before the fixture opens to the public.",
       points: ["Each launch check shows as done or still open.", "Drawn for a fixture board's kick-off, so nothing outside the board depends on it."],
     },
   },
   { tool: "add_slide", input: { kind: "note", title: "What this kick-off proposes", line: "One milestone, and one proposal for its first feature.", points: ["Nothing changes until the kick-off is finished."] } },
-  {
-    tool: "add_slide",
-    input: {
-      kind: "roadmap",
-      title: KICK_OFF_MILESTONE,
-      line: "The fixture's launch, as one milestone.",
-      points: ["Its first feature is the proposal on the next slide."],
-      design: "{{step:2:design}}",
-      journeys: KICK_OFF_JOURNEYS,
-    },
-  },
-  { tool: "add_slide", input: { kind: "proposal", proposal: "{{step:5:proposal}}" } },
+  { shell: milestoneSlideShell() },
+  { tool: "add_slide", input: { kind: "proposal", proposal: "{{step:3:proposal}}" } },
   { tool: "add_slide", input: { kind: "note", title: "Nothing changes yet", line: "Nothing is placed or changed until the kick-off is finished.", points: ["Answer each slide on the stage."] } },
-  { tool: "order_deck", input: { slides: ["{{step:6:id}}", "{{step:7:id}}", "{{step:8:id}}", "{{step:9:id}}"] } },
-  {
-    tool: "place_next",
-    input: { rows: [{ proposal: "{{step:5:proposal}}", milestone: KICK_OFF_PLACE_NEXT_MILESTONE.title, line: PLACE_NEXT_LINE }], milestones: [KICK_OFF_PLACE_NEXT_MILESTONE] },
-  },
+  { tool: "order_deck", input: { slides: ["{{step:4:id}}", "{{step:5:stdout}}", "{{step:6:id}}", "{{step:7:id}}"] } },
+  { shell: kickOffPlaceNextShell() },
   { tool: "finish_assembly", input: {} },
   { rest: { state: "finished", line: "Scripted kick-off prepared" } },
 ];
@@ -374,7 +500,8 @@ const PLACE_NEXT_AGAIN_SHELL = placeNextShell({ change: false, close: true });
 /**
  * Proof session's kick-off closed on a fixture board (AFK-12524), as the
  * close's rules have a model do it: the roadmap slide's milestone filed on
- * Plan with its criteria, its drawing moved onto it and its roadmap
+ * Plan with its criteria, or after a rethink the open milestone of that name
+ * given them again (AFK-12915), its drawing moved onto it and its roadmap
  * position written. Where Proof session accepted the proposal, its build is
  * filed as an epic and recorded on the proposal, which the platform places,
  * and the epic goes into the milestone before the milestone is placed just
@@ -394,11 +521,25 @@ const CLOSE_SHELL = [
   'design=$(field \'v.slides.filter((s)=>s.kind==="roadmap").at(-1).design??""\' || true)',
   // The journeys a person's yes added from it (AFK-12525), by ref, or none.
   'refs=$(field \'(v.slides.filter((s)=>s.kind==="roadmap").at(-1).journeysAdded??[]).map((j)=>j.ref).join(", ")\' || true)',
+  // A rethink's milestone already on Plan under that name is the one it changes (AFK-12915), so no second is filed, and its Journey: line keeps
+  // every ref it named: a journey the slide kept as it was is not among those the yes added.
+  "afk-tool read_roadmap > \"$out.roadmap\" <<'JSON'",
+  "{}",
+  "JSON",
+  `milestone=$(${nodeRun(`${ON_PLAN_JS}const m=onPlan(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")||"{}").rows,process.argv[2]);if(!m)process.exit(1);console.log(m.ref)`, '"$out.roadmap" "$title"')} || true)`,
+  'if [ -n "$milestone" ]; then',
+  "afk-tool read_todo > \"$out.todo\" <<JSON",
+  '{"todo_id":"$milestone"}',
+  "JSON",
+  `refs=$(${nodeRun(`${JOURNEY_REFS_JS}const kept=journeyRefs(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")||"{}"));console.log([...new Set([...kept,...process.argv[2].split(/, */).filter(Boolean)])].join(", "))`, '"$out.todo" "$refs"')})`,
+  "fi",
   `if [ -n "$refs" ]; then journey="Journey: $refs"; else journey=${JSON.stringify(CLOSE_MILESTONE_PROSE)}; fi`,
+  'if [ -z "$milestone" ]; then',
   `afk-tool add_todo > "$out" <<JSON`,
   `{"title":"$title","milestone":true,"body":"What the fixture's kick-off put first on its roadmap: ${CLOSE_MILESTONE_BODY}"}`,
   "JSON",
   "milestone=$(field 'v.ref')",
+  "fi",
   "afk-tool set_acceptance <<JSON",
   `{"on":"$milestone","text":"${CLOSE_MILESTONE_DONE}\\n$journey"}`,
   "JSON",
@@ -443,7 +584,8 @@ const CLOSE_SHELL = [
 /**
  * Proof session's Redirect of the kick-off's milestone (AFK-12525), redrawn
  * as a model would: a new roadmap slide for the same milestone, its first
- * journey changed, ordered just after the slide it redirected, so the stage
+ * journey retitled to the next of {@link RETITLE_ENDINGS} (AFK-12915), so a
+ * rethink's redraw rewrites the journey it names, ordered just after the slide it redirected, so the stage
  * counts it as the same milestone. Read through afk-tool, since the session
  * hearing the Redirect may not be the one that prepared the deck.
  */
@@ -458,7 +600,8 @@ const REDRAW_SHELL = [
     'const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));',
     'const r=v.slides.filter((s)=>s.kind==="roadmap"&&s.outcome==="redirected").at(-1);',
     "if(!r)process.exit(1);",
-    'const journeys=(r.journeys??[]).map(({ref,title,roles,why},i)=>({...(ref?{ref}:{}),title:i===0?title+", and shares it":title,roles,why}));',
+    RETITLE_JS,
+    'const journeys=(r.journeys??[]).map(({ref,title,roles,why},i)=>({...(ref?{ref}:{}),title:i===0?retitle(title):title,roles,why}));',
     'fs.writeFileSync(process.argv[1]+".slide",JSON.stringify({kind:"roadmap",title:r.title,line:"Redrawn on the redirect: "+r.line,points:r.points??[],...(r.design?{design:r.design}:{}),journeys}));',
     'fs.writeFileSync(process.argv[1]+".ids",JSON.stringify(v.slides.map((s)=>s.id))+"\\n"+r.id);',
   ].join("")}' "$out"`,

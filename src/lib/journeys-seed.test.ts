@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { ensureJourneys, GO_AHEAD_SCRIPTS, HAND_ON_SCRIPTS, JOURNEYS_STANDARD, ONE_TURN_SCRIPTS, PASS_SCRIPTS, PRODUCT_MANAGER_SCRIPTS, SCRIPTED_ONE_TURN, STAND_IN_SCRIPTS } from "../../e2e/journeys-seed";
-import { containedScript } from "../../runner/scripted-cli.mts";
+import { containedScript, fromResults } from "../../runner/scripted-cli.mts";
 import { PASS_KINDS, SCHEDULED_PASS_KINDS } from "./domain/sessions";
 import { SCHEDULED_PASS_TASK } from "./guardrails/scheduled-pass";
 import { everyWakeTask, explorationsHandedOnTask, sittingAnswerMessage, sittingEndMessage, sittingPreface, prefaced, FIRST_STANDARD_PASS_TASK, HOLD_KICK_OFF_TASK, KICK_OFF_TASK, PASS_TASK, placeNextRedirectMessage, placeNextTask, proofSessionKickOff, rolledUp } from "./wakes";
@@ -74,36 +74,153 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
     for (const task of [HOLD_KICK_OFF_TASK, KICK_OFF_TASK]) {
       const [turn] = containedScript(`${proofSessionKickOff(task)}\n\nYou are unattended.`, scripts)!;
       const tools = turn.map((s) => (s as { tool?: string }).tool ?? null);
-      // Each {{step:N}} names the step that made it: the drawings, the proposal and the four slides.
-      expect(tools).toEqual([null, null, "publish_design", null, "publish_design", "propose", "add_slide", "add_slide", "add_slide", "add_slide", "order_deck", "place_next", "finish_assembly", null]);
+      // Each {{step:N}} names the step that made it: the drawing, the proposal and the four slides, the milestone's by its shell's stdout.
+      expect(tools).toEqual([null, null, "publish_design", "propose", "add_slide", null, "add_slide", "add_slide", "order_deck", null, "finish_assembly", null]);
       const input = (n: number) => (turn[n] as { input: Record<string, unknown> }).input;
-      expect(input(5).design).toBe("{{step:4:design}}");
-      expect(input(7)).toMatchObject({ kind: "roadmap", design: "{{step:2:design}}" });
-      // The milestone brings its journeys (AFK-12525), each new, with who does it and why.
-      expect(input(7).journeys).toEqual([
-        { title: expect.any(String), roles: ["Visitor"], why: expect.any(String) },
-        { title: expect.any(String), roles: ["Organiser", "Visitor"], why: expect.any(String) },
-      ]);
-      expect(input(8)).toEqual({ kind: "proposal", proposal: "{{step:5:proposal}}" });
-      expect(input(10).slides).toEqual(["{{step:6:id}}", "{{step:7:id}}", "{{step:8:id}}", "{{step:9:id}}"]);
-      // No milestone is on Plan before the close, so the row names the one the item adds (AFK-12526).
-      expect(input(11)).toEqual({
-        rows: [{ proposal: "{{step:5:proposal}}", milestone: "The fixture opens to the public", line: expect.any(String) }],
-        milestones: [{ title: "The fixture opens to the public", delivers: expect.any(String), done_when: [expect.any(String)] }],
-      });
+      expect(input(3).design).toBe("{{step:2:design}}");
+      expect(input(6)).toEqual({ kind: "proposal", proposal: "{{step:3:proposal}}" });
+      expect(input(8).slides).toEqual(["{{step:4:id}}", "{{step:5:stdout}}", "{{step:6:id}}", "{{step:7:id}}"]);
       expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted kick-off prepared" } });
-      // Each drawing's shell writes a folder publish_design reads.
-      for (const n of [1, 3]) {
-        const folder = execFileSync("/bin/sh", ["-c", (turn[n] as { shell: string }).shell], { encoding: "utf8" });
-        const manifest = JSON.parse(readFileSync(path.join(folder, "design.json"), "utf8"));
-        expect(readFileSync(path.join(folder, manifest.boards[0].file), "utf8")).toContain("<h1>");
-        rmSync(path.dirname(folder), { recursive: true, force: true });
-      }
+      // The proposal's drawing's shell writes a folder publish_design reads.
+      const folder = execFileSync("/bin/sh", ["-c", (turn[1] as { shell: string }).shell], { encoding: "utf8" });
+      const manifest = JSON.parse(readFileSync(path.join(folder, "design.json"), "utf8"));
+      expect(readFileSync(path.join(folder, manifest.boards[0].file), "utf8")).toContain("<h1>");
+      rmSync(path.dirname(folder), { recursive: true, force: true });
     }
     // A kick-off a person holds, and every other wake, runs none of it.
     expect(containedScript(HOLD_KICK_OFF_TASK, scripts)).toBeNull();
     const own = Object.keys(PRODUCT_MANAGER_SCRIPTS).map((k) => k.slice("contains:".length));
     for (const task of everyWakeTask()) expect(own.filter((words) => task.includes(words)), task).toEqual([]);
+  });
+
+  /** A stand-in afk-tool answering a kick-off's reads as a board would, each call logged with its input: read_todo by the todo it names. */
+  const kickOffTool = (name: string, answers: { roadmap?: unknown; journeys?: unknown; todos?: Record<string, unknown>; deck?: unknown; proposals?: unknown }) => {
+    const bin = path.join(dir, name, "bin");
+    mkdirSync(bin, { recursive: true });
+    const calls = path.join(dir, name, "calls.jsonl");
+    writeFileSync(
+      path.join(bin, "afk-tool"),
+      `#!/usr/bin/env node
+const fs = require("fs");
+const tool = process.argv[2];
+const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
+const todos = ${JSON.stringify(answers.todos ?? {})};
+const answers = { publish_design: { design: "design:d-9@1#desk.html" }, add_slide: { id: "s-7" }, read_roadmap: ${JSON.stringify(answers.roadmap ?? { rows: [] })}, list_journeys: ${JSON.stringify(answers.journeys ?? { journeys: [] })}, read_todo: todos[input.todo_id], read_deck: ${JSON.stringify(answers.deck ?? { slides: [] })}, read_proposal: ${JSON.stringify(answers.proposals ?? [])} };
+console.log(JSON.stringify(answers[tool] ?? {}));
+`,
+    );
+    chmodSync(path.join(bin, "afk-tool"), 0o755);
+    return { bin, calls: () => readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> }) };
+  };
+  const kickOffTurn = async () => {
+    const scripts = path.join(dir, "kick-off-shells", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    return containedScript(`${proofSessionKickOff(HOLD_KICK_OFF_TASK)}\n\nYou are unattended.`, scripts)![0];
+  };
+  /** The shell step at `n`, run on `bin`'s afk-tool: its stdout. */
+  const runStep = (turn: unknown[], n: number, bin: string) =>
+    execFileSync("/bin/sh", ["-c", (turn[n] as { shell: string }).shell], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+
+  // AFK-12915: on a board whose Plan holds no milestone with journeys, the milestone slide is a first kick-off's, its journeys all new.
+  it("adds a first kick-off's milestone slide, drawn, where Plan holds no milestone with journeys, and orders it by its id", async () => {
+    const turn = await kickOffTurn();
+    const { bin, calls } = kickOffTool("first-slide", {
+      roadmap: { rows: [{ kind: "milestone", ref: "JRN-41", title: "No journeys yet", roadmapPosition: 1 }] },
+      todos: { "JRN-41": { ref: "JRN-41", acceptance: "1. Something.\nJourney: a person reads it; no journey was added at the kick-off, so this is prose." } },
+    });
+    const id = runStep(turn, 5, bin);
+    expect(id).toBe("s-7");
+    const made = calls();
+    expect(made.map((c) => c.tool)).toEqual(["publish_design", "read_roadmap", "list_journeys", "read_todo", "add_slide"]);
+    const manifest = JSON.parse(readFileSync(path.join(made[0].input.dir as string, "design.json"), "utf8"));
+    expect(manifest.title).toBe("Roadmap: the fixture opens to the public");
+    expect(made[4].input).toEqual({
+      kind: "roadmap",
+      title: "Milestone 1: the fixture opens to the public",
+      line: expect.any(String),
+      points: [expect.any(String)],
+      design: "design:d-9@1#desk.html",
+      journeys: [
+        { title: expect.any(String), roles: ["Visitor"], why: expect.any(String) },
+        { title: expect.any(String), roles: ["Organiser", "Visitor"], why: expect.any(String) },
+      ],
+    });
+    // order_deck takes the slide's real id from the shell's stdout.
+    const results: unknown[] = [];
+    results[4] = { id: "s-1" };
+    results[5] = { code: 0, stdout: id, stderr: "" };
+    results[6] = { id: "s-8" };
+    results[7] = { id: "s-9" };
+    expect(fromResults((turn[8] as { input: unknown }).input, results)).toEqual({ slides: ["s-1", "s-7", "s-8", "s-9"] });
+  });
+
+  // AFK-12915: a rethink's milestone slide names the first milestone's journeys by ref, the first retitled, and brings one new.
+  it("redraws the first milestone with journeys as a rethink's slide, naming them by ref and retitling the first", async () => {
+    const turn = await kickOffTurn();
+    const { bin, calls } = kickOffTool("rethink-slide", {
+      roadmap: {
+        rows: [
+          { kind: "epic", ref: "JRN-50", title: "An epic" },
+          { kind: "milestone", ref: "JRN-40", title: "Later", roadmapPosition: 2 },
+          { kind: "milestone", ref: "JRN-41", title: "No journeys", roadmapPosition: null },
+          { kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", roadmapPosition: 1 },
+          { kind: "milestone", ref: "JRN-42", title: "Also no journeys" },
+        ],
+      },
+      todos: {
+        "JRN-20": { ref: "JRN-20", acceptance: "1. The status page lists it.\nJourney: JRN-30, JRN-31, JRN-32, OTHER-5" },
+        "JRN-40": { ref: "JRN-40", acceptance: "1. Later.\nJourney: JRN-33" },
+        "JRN-41": { ref: "JRN-41", acceptance: "1. Nothing named." },
+        "JRN-42": { ref: "JRN-42" },
+      },
+      journeys: {
+        journeys: [
+          { ref: "JRN-30", title: "A visitor reads what is left before the fixture opens, and shares it", roles: ["Visitor"], why: "Knows.", state: "being_built" },
+          { ref: "JRN-31", title: "An organiser ticks off a launch check", roles: ["Organiser"], why: "Done.", state: "being_built" },
+          { ref: "JRN-32", title: "A retired one", roles: ["Visitor"], why: "Gone.", state: "retired" },
+          { ref: "JRN-33", title: "A later one", roles: ["Visitor"], why: "Later.", state: "being_built" },
+        ],
+      },
+    });
+    expect(runStep(turn, 5, bin)).toBe("s-7");
+    const made = calls();
+    // Each milestone is read in the roadmap's order, the unpositioned last in Plan's order.
+    expect(made.filter((c) => c.tool === "read_todo").map((c) => c.input.todo_id)).toEqual(["JRN-20", "JRN-40", "JRN-41", "JRN-42"]);
+    expect(made.at(-1)!.input).toEqual({
+      kind: "roadmap",
+      title: "Milestone 1: the fixture opens to the public",
+      line: expect.stringContaining("rethought"),
+      points: [expect.any(String), expect.any(String)],
+      design: "design:d-9@1#desk.html",
+      journeys: [
+        { ref: "JRN-30", title: "A visitor reads what is left before the fixture opens, on the status page" },
+        { ref: "JRN-31" },
+        { title: "An organiser shares what is left before the fixture opens", roles: ["Organiser", "Visitor"], why: expect.any(String) },
+      ],
+    });
+  });
+
+  // AFK-12915: the kick-off's What to place next names a milestone already on Plan by ref, since place_next refuses a second of its title.
+  it("prepares the kick-off's What to place next on the newest open proposal, naming a milestone already on Plan by ref", async () => {
+    const turn = await kickOffTurn();
+    const deck = { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public" }] };
+    const proposals = [{ id: "p-new", state: "open" }, { id: "p-old", state: "open" }, { id: "p-done", state: "accepted" }];
+    const onPlan = kickOffTool("place-next-on-plan", { deck, proposals, roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture  opens to the Public" }] } });
+    runStep(turn, 9, onPlan.bin);
+    expect(onPlan.calls().map((c) => c.tool)).toEqual(["read_deck", "read_proposal", "read_roadmap", "place_next"]);
+    expect(onPlan.calls().at(-1)!.input).toEqual({ rows: [{ proposal: "p-new", milestone: "JRN-20", line: expect.any(String) }] });
+
+    const added = kickOffTool("place-next-added", { deck, proposals });
+    runStep(turn, 9, added.bin);
+    expect(added.calls().at(-1)!.input).toEqual({
+      rows: [{ proposal: "p-new", milestone: "The fixture opens to the public", line: expect.any(String) }],
+      milestones: [{ title: "The fixture opens to the public", delivers: expect.any(String), done_when: [expect.any(String)] }],
+    });
+
+    const none = kickOffTool("place-next-none", { deck, proposals: [{ id: "p-done", state: "accepted" }] });
+    runStep(turn, 9, none.bin);
+    expect(none.calls().map((c) => c.tool)).toEqual(["read_deck", "read_proposal", "read_roadmap"]);
   });
 
   /** A stand-in afk-tool answering What to place next's reads as a board would, each call logged with its input. */
@@ -262,11 +379,36 @@ console.log(JSON.stringify(tool === "read_deck" ? deck : tool === "add_slide" ? 
       ],
     });
     expect(made[2].input).toEqual({ slides: ["s-1", "s-2", "s-4", "s-3"] });
+
+    // AFK-12915: a rethink's journey, named by ref, takes the next ending on each redraw, so the title always changes and never grows.
+    const retitled = (title: string) => {
+      writeFileSync(
+        path.join(bin, "afk-tool"),
+        `#!/usr/bin/env node
+const fs = require("fs");
+const tool = process.argv[2];
+const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
+if (tool === "add_slide") fs.writeFileSync(${JSON.stringify(calls)}, JSON.stringify(input));
+const deck = { slides: [{ id: "s-2", kind: "roadmap", outcome: "redirected", title: "M1", line: "L", journeys: [{ ref: "JRN-30", title: ${JSON.stringify(title)}, roles: ["Visitor"], why: "W" }] }] };
+console.log(JSON.stringify(tool === "read_deck" ? deck : tool === "add_slide" ? { id: "s-4" } : {}));
+`,
+      );
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      return (JSON.parse(readFileSync(calls, "utf8")) as { journeys: { title: string }[] }).journeys[0].title;
+    };
+    const base = "A visitor reads what is left";
+    // Each ending goes to the next, and a title an older redraw grew is cut back to one ending.
+    expect([base, `${base}, and shares it`, `${base}, on the status page`, `${base}, and shares it, and shares it`].map(retitled)).toEqual([
+      `${base}, and shares it`,
+      `${base}, on the status page`,
+      base,
+      `${base}, on the status page`,
+    ]);
   });
 
   // AFK-12524: Proof session's Finish has the scripted product manager put the kick-off's milestone on Plan, as the close's rules say.
   describe("closes Proof session's kick-off by putting its milestone on Plan", () => {
-    const fake = (name: string, accepted: boolean, journeysAdded: { ref: string; title: string }[] | null = null) => {
+    const fake = (name: string, accepted: boolean, journeysAdded: { ref: string; title: string }[] | null = null, onPlan: { roadmap: unknown; todo: unknown } | null = null) => {
       const bin = path.join(dir, name, "bin");
       mkdirSync(bin, { recursive: true });
       const calls = path.join(dir, name, "calls.jsonl");
@@ -282,6 +424,8 @@ const answers = {
   read_deck: { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public", design: "design:d-1@1#desk.html"${journeysAdded ? `, journeysAdded: ${JSON.stringify(journeysAdded)}` : ""} }, { kind: "proposal", title: "A launch checklist" }] },
   add_todo: { ref: input.milestone ? "JRN-20" : "JRN-22" },
   create_epic: { ref: "JRN-21" },
+  read_roadmap: ${JSON.stringify(onPlan?.roadmap ?? { rows: [] })},
+  read_todo: ${JSON.stringify(onPlan?.todo ?? {})},
   read_proposal: input.proposal ? { id: input.proposal, title: "A launch checklist on the status page", epic: null } : [{ id: "p-1", state: ${accepted ? '"accepted"' : '"rejected"'} }],
 };
 console.log(JSON.stringify(answers[tool] ?? {}));
@@ -300,16 +444,16 @@ console.log(JSON.stringify(answers[tool] ?? {}));
       const { bin, calls } = fake("close-accepted", true);
       execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
       const made = calls();
-      expect(made.map((c) => c.tool)).toEqual(["read_deck", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal", "read_proposal", "create_epic", "add_todo", "propose", "place_epic", "place_epic"]);
-      expect(made[1].input).toMatchObject({ title: "The fixture opens to the public", milestone: true });
-      expect(made[2].input).toEqual({ on: "JRN-20", text: expect.stringMatching(/^1\. [^]*\nJourney: [^]*no journey was added at the kick-off/) });
-      expect(made[3].input).toEqual({ design: "design:d-1@1#desk.html", todo_id: "JRN-20" });
-      expect(made[4].input).toEqual({ epic: "JRN-20", roadmap_position: 1 });
-      expect(made[8].input).toMatchObject({ epic: "JRN-21" });
-      expect(made[9].input).toEqual({ proposal: "p-1", epic: "JRN-21" });
+      expect(made.map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal", "read_proposal", "create_epic", "add_todo", "propose", "place_epic", "place_epic"]);
+      expect(made[2].input).toMatchObject({ title: "The fixture opens to the public", milestone: true });
+      expect(made[3].input).toEqual({ on: "JRN-20", text: expect.stringMatching(/^1\. [^]*\nJourney: [^]*no journey was added at the kick-off/) });
+      expect(made[4].input).toEqual({ design: "design:d-1@1#desk.html", todo_id: "JRN-20" });
+      expect(made[5].input).toEqual({ epic: "JRN-20", roadmap_position: 1 });
+      expect(made[9].input).toMatchObject({ epic: "JRN-21" });
+      expect(made[10].input).toEqual({ proposal: "p-1", epic: "JRN-21" });
       // The epic goes into the milestone before the milestone is placed, just ahead of it.
-      expect(made[10].input).toEqual({ epic: "JRN-21", into: "JRN-20" });
-      expect(made[11].input).toEqual({ epic: "JRN-20", before: "JRN-21" });
+      expect(made[11].input).toEqual({ epic: "JRN-21", into: "JRN-20" });
+      expect(made[12].input).toEqual({ epic: "JRN-20", before: "JRN-21" });
     });
 
     it("leaves the milestone unplaced where no proposal was accepted", async () => {
@@ -317,7 +461,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
       const [turn] = containedScript(end, scripts)!;
       const { bin, calls } = fake("close-rejected", false);
       execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
-      expect(calls().map((c) => c.tool)).toEqual(["read_deck", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
+      expect(calls().map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
     });
 
     // AFK-12525: the journeys Proof session's Accept added are named by ref on the milestone's Journey: line.
@@ -326,7 +470,26 @@ console.log(JSON.stringify(answers[tool] ?? {}));
       const [turn] = containedScript(end, scripts)!;
       const { bin, calls } = fake("close-journeys", false, [{ ref: "JRN-30", title: "A visitor reads" }, { ref: "JRN-31", title: "An organiser ticks" }]);
       execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
-      expect(calls()[2].input).toEqual({ on: "JRN-20", text: "1. The fixture's status page lists what is left before it opens to the public.\nJourney: JRN-30, JRN-31" });
+      expect(calls()[3].input).toEqual({ on: "JRN-20", text: "1. The fixture's status page lists what is left before it opens to the public.\nJourney: JRN-30, JRN-31" });
+    });
+
+    // AFK-12915: a rethink's close gives the milestone already on Plan its criteria again, keeping each journey its Journey: line named.
+    it("reuses the milestone of that name on Plan after a rethink, keeping the journeys it named beside those the yes added", async () => {
+      const scripts = path.join(dir, "close", "scripts.json");
+      const [turn] = containedScript(end, scripts)!;
+      const { bin, calls } = fake("close-rethink", false, [{ ref: "JRN-30", title: "A visitor reads" }, { ref: "JRN-33", title: "An organiser shares" }], {
+        roadmap: { rows: [{ kind: "epic", ref: "JRN-50", title: "The fixture opens to the public" }, { kind: "milestone", ref: "JRN-25", title: "the fixture opens to the public " }] },
+        todo: { ref: "JRN-25", acceptance: "1. The status page lists it.\nJourney: JRN-30, JRN-31" },
+      });
+      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      const made = calls();
+      expect(made.map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "read_todo", "set_acceptance", "move_design", "place_epic", "read_proposal"]);
+      expect(made.slice(2, 6).map((c) => c.input)).toEqual([
+        { todo_id: "JRN-25" },
+        { on: "JRN-25", text: "1. The fixture's status page lists what is left before it opens to the public.\nJourney: JRN-30, JRN-31, JRN-33" },
+        { design: "design:d-1@1#desk.html", todo_id: "JRN-25" },
+        { epic: "JRN-25", roadmap_position: 1 },
+      ]);
     });
 
     it("runs for no person's end of the deck", async () => {

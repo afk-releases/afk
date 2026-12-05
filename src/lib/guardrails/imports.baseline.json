@@ -272,6 +272,7 @@
   "src/lib/store/reads.ts": "the store's per-table write counts and the recorder of which tables a read named: what a keep is dropped by, counted by the store's own writes, never chosen by its caller",
   "src/lib/stored-card.ts": "a card's words, as its Inbox row and its answer name it, and whether a stored card puts one evaluation to the user; it lets nothing through (AFK-2003)",
   "src/lib/stored-file-headers.ts": "the content headers a stored file is served with",
+  "src/lib/sweep-sentences.ts": "splits a document line into sentences, read by doc-hub-ahead.ts to show a reading the Do's own sentences on a changed line; the reading, not the split, decides",
   "src/lib/test-report.ts": "parses a check's test report into each test's state; whether a landing fails on a journey's result is journeys-gate.ts's (AFK-1852)",
   "src/lib/todo-kind.ts": "bodyAsFiled, a closed todo's body cut before its dated lines: which text replay-copy.ts reads, never whether it may be copied (AFK-9597)",
   "src/lib/told-stamp.ts": "the shape of a told stamp and its event, written on the Security lead's ask so the lost-tells sweep can put the ask back; what is asked, and whether a change is held, is hold.ts's",

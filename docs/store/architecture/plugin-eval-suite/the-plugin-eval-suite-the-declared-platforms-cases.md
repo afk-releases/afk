@@ -2,7 +2,7 @@
 
 # The plugin eval suite: the declared-platforms cases
 
-The fourth part of *What it is and the cases it runs*, beside [the role, exploration and Verify cases](the-plugin-eval-suite-the-role-exploration-and-verify-cases.md), whose ops manager cases these follow. They hold the ops manager's move for a platform no click op reaches, which its briefs carry from the `hub` delivery that carried AFK-11818's change at 20:00 UTC on 30 Nov 2026 ([A click op's declared platforms](../sessions/lifecycle/a-click-ops-declared-platforms.md), *What the briefs say of them*). They are generated from `src/lib/eval-suite/` like every case; their graders are written by hand.
+The fourth part of *What it is and the cases it runs*, beside [the ops manager's cases](the-plugin-eval-suite-the-ops-managers-cases.md), which these follow. They hold the ops manager's move for a platform no click op reaches, which its briefs carry from the `hub` delivery that carried AFK-11818's change at 20:00 UTC on 30 Nov 2026 ([A click op's declared platforms](../sessions/lifecycle/a-click-ops-declared-platforms.md), *What the briefs say of them*). They are generated from `src/lib/eval-suite/` like every case; their graders are written by hand.
 
 ## The fixture
 

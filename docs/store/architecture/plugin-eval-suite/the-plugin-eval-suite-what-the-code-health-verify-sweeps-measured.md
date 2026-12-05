@@ -2,7 +2,7 @@
 
 # The plugin eval suite: what the Code health Verify sweeps measured
 
-AFK-10367 (R5 of the code-health plan, doc 75ed2905) measured whether a Verify given Dovetail's Verification standard with the Code health section (starter version 1, as signed in AFK-10363), and briefed with the code-health reading its ask took (AFK-10365's words), sends back what the section forbids and passes what it allows. The four cases are described in [the role, exploration and Verify cases](the-plugin-eval-suite-the-role-exploration-and-verify-cases.md).
+AFK-10367 (R5 of the code-health plan, doc 75ed2905) measured whether a Verify given Dovetail's Verification standard with the Code health section (starter version 1, as signed in AFK-10363), and briefed with the code-health reading its ask took (AFK-10365's words), sends back what the section forbids and passes what it allows. The four cases are described in [the Verify cases](the-plugin-eval-suite-the-verify-cases.md).
 
 ## The arms
 

@@ -2,7 +2,7 @@ import { needsHolding } from "./activity";
 import type { RoleJob } from "./domain/jobs";
 import { PEER_MESSAGE_LOST_EVENT } from "./domain/peer-outcomes";
 import type { HarnessSession } from "./domain/sessions";
-import { isMidTurn, isRoleJob } from "./domain/sessions";
+import { isLiveStatus, isMidTurn, isRoleJob } from "./domain/sessions";
 import { JOB_PROFILE } from "./job-profiles";
 import { failedStartWords } from "./first-turn";
 import type { LiveSessionFace } from "./live-session-face";
@@ -186,6 +186,16 @@ async function savesReply(reader: PeerReader): Promise<boolean> {
   return !(await replyReachesRole(reader.record));
 }
 
+/**
+ * The live map's session for this row, where it is live. An ended session
+ * stays in the map for `FORGET_ENDED_MS`, and `reach` reads it as not live,
+ * so the save rule does too (AFK-13179).
+ */
+function liveEntry(id: string): LiveSessionFace | undefined {
+  const entry = liveSessions.live.get(id);
+  return entry && isLiveStatus(entry.status) ? entry : undefined;
+}
+
 export class PeerMessages {
   /**
    * A peer's message, wherever afk carries it: to a parked Do, saved for
@@ -300,7 +310,7 @@ export class PeerMessages {
     const reader = await peerReaderOf(to);
     const sender = bareName(from);
     const theirs = !!reader && client !== null && reader.clientId === client;
-    const live = theirs ? liveSessions.live.get(reader.record.id) : undefined;
+    const live = theirs ? liveEntry(reader.record.id) : undefined;
     const save =
       theirs &&
       !(live && isMidTurn(live.status)) &&

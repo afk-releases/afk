@@ -448,6 +448,36 @@ describe("a reply to an ended role row (AFK-10937)", () => {
   });
 
   /*
+   * AFK-13179: an ended session stays in the live map for `FORGET_ENDED_MS`.
+   * The save rule reads it as `reach` does, as not live, so a reply in that
+   * minute to a full row is saved rather than starting the role fresh.
+   */
+  it("saves a reply to a full row that ended moments ago and is still in the live map, starting nothing", async () => {
+    const { product, role, exploration, nameOf, roleKey, from, sender } = await aReply("X-24");
+    await appendSessionEvent(role.id, "sdk", { type: "assistant", parent_tool_use_id: null, message: { usage: { input_tokens: 260_000 } } });
+    const { session } = await liveAs(role, nameOf(role));
+    await session.endByHand();
+    await appendSessionEvent(role.id, "session_ended", { by: "finished" });
+    expect(live.get(role.id)?.status).toBe("ended");
+    expect(await peerMessages.send(sender, from, nameOf(role), "Closed X-24.")).toBe(peerSavedForRoleReason("tech lead", product.name));
+    expect((await savedPeerMessagesFor(roleKey)).map((m) => m.text)).toEqual(["Closed X-24."]);
+    expect(spawned).toEqual([]);
+    expect((await listSessionsFor("product", product.id)).map((s) => s.id).sort()).toEqual([role.id, exploration.id].sort());
+  });
+
+  it("saves a reply to an exploration that finished moments ago and is still in the live map", async () => {
+    const { exploration, nameOf, exploreKey, from, sender } = await aReply("X-25");
+    await recordPeerSend({ sender: nameOf(exploration), senderReader: exploreKey, to: from, reader: null, text: "Is X-25 replayed?" });
+    const { session } = await liveAs(exploration, nameOf(exploration));
+    await session.endByHand();
+    await appendSessionEvent(exploration.id, "session_ended", { by: "finished" });
+    expect(live.get(exploration.id)?.status).toBe("ended");
+    expect(await peerMessages.send(sender, from, nameOf(exploration), "Replayed, green.")).toBe(peerSavedForExplorationReason(exploration.ref!));
+    expect((await savedPeerMessagesFor(exploreKey)).map((m) => m.text)).toEqual(["Replayed, green."]);
+    expect(spawned).toEqual([]);
+  });
+
+  /*
    * `replyReachesRole` reads what `reach` reads for `deliverToEndedRole`'s
    * policy: it may answer false only where `planReach` would start the role
    * fresh, so the two can't drift apart.

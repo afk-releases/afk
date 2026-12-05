@@ -10,7 +10,7 @@ import { promisify } from "node:util";
  * path alone, so renaming a guarded file out of a guarded place skipped the
  * guardrail hold, the chart rule and the workflow rule.
  *
- * - **Paths** come from name-status and numstat, read with `-z --no-renames`:
+ * - **Paths** come from the raw records and numstat, read with `-z --no-renames`:
  *   a rename is a deletion of its old path and an addition of its new one, so
  *   both sides are in it, and no path is misread for its characters.
  * - **The patch** is one default-context diff, read by its structure
@@ -243,12 +243,36 @@ async function git(args: string[], cwd: string, env?: Record<string, string>): P
  * What `head` changes against `base`, read once in `gitDir`, a clone or a
  * bare repo. `head` may be a tree, and `env` an object directory of its own
  * that holds it (AFK-4588's trial rebase).
+ *
+ * One git process prints all three of `changeOf`'s outputs (AFK-13130):
+ * `--raw --numstat -p -z` prints each path's raw record (`:<modes> <shas>
+ * <status>` and its path, as name-status would with the modes and shas
+ * before), then each numstat record, then one empty record, then the patch
+ * as a plain `git diff` prints it, since `-z` changes only the records.
  */
 export async function readChange(gitDir: string, base: string, head: string, env?: Record<string, string>): Promise<LandingChange> {
-  const [nameStatus, numstat, patch] = await Promise.all([
-    git(["diff", "--name-status", "-z", "--no-renames", base, head], gitDir, env),
-    git(["diff", "--numstat", "-z", "--no-renames", base, head], gitDir, env),
-    git(["diff", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head], gitDir, env),
-  ]);
-  return changeOf(base, head, nameStatus, numstat, patch);
+  const out = await git(["diff", "--raw", "--numstat", "-p", "-z", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head], gitDir, env);
+  return changeOf(base, head, ...splitCombined(out));
+}
+
+/**
+ * The name-status, numstat and patch that `git diff --raw --numstat -p -z`
+ * prints in one: nothing at all for an empty change. A record is never
+ * empty, so the first empty one is the separator before the patch; the
+ * patch holds no NUL, since git prints a file holding one as binary.
+ */
+export function splitCombined(out: string): [nameStatus: string, numstat: string, patch: string] {
+  if (out === "") return ["", "", ""];
+  const end = out.indexOf("\0\0");
+  const records = (end === -1 ? out : out.slice(0, end)).split("\0");
+  const patch = end === -1 ? "" : out.slice(end + 2);
+  const nameStatus: string[] = [];
+  const numstat: string[] = [];
+  for (let i = 0; i < records.length; i++) {
+    if (records[i].startsWith(":")) {
+      // `:<old mode> <new mode> <old sha> <new sha> <status>`, then the path as its own record.
+      nameStatus.push(records[i].slice(records[i].lastIndexOf(" ") + 1), records[++i]);
+    } else numstat.push(records[i]);
+  }
+  return [nameStatus.map((r) => `${r}\0`).join(""), numstat.map((r) => `${r}\0`).join(""), patch];
 }

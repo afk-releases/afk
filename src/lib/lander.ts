@@ -260,11 +260,16 @@ function signingConfig(key: string, email: string): string[] {
 
 /* ---------- overlap ---------- */
 
-/** The files a branch changes since it left main; none once main carries it. */
-export async function changedFiles(gitDir: string, mainRef: string, sha: string): Promise<string[]> {
-  const base = await run("git", ["merge-base", mainRef, sha], gitDir);
-  if (!base.ok || base.stdout === sha) return [];
-  const diff = await run("git", ["diff", "--name-only", base.stdout, sha], gitDir);
+/**
+ * The files a branch changes since it left main; none once main carries it,
+ * or where it shares no history with main. `base`, where the caller has read
+ * it, is the two's merge-base, null where there is none; otherwise one `git
+ * diff main...sha`, which diffs from that merge-base, reads it all in one
+ * process (AFK-13130).
+ */
+export async function changedFiles(gitDir: string, mainRef: string, sha: string, base?: string | null): Promise<string[]> {
+  if (base === null || base === sha) return [];
+  const diff = await run("git", ["diff", "--name-only", ...(base === undefined ? [`${mainRef}...${sha}`] : [base, sha])], gitDir);
   return diff.ok && diff.stdout ? diff.stdout.split("\n") : [];
 }
 
@@ -398,16 +403,16 @@ export async function sharesWith(
   mainRef: string,
   ownPrefix: string,
   sha: string,
-  closed: string[] = [],
+  { closed = [], base, branches }: SharesRead = {},
 ): Promise<Overlaps> {
   const none: Overlaps = { overlaps: [], shares: [] };
   const handedBack = await handedBackOnMain(bare, mainRef);
-  const mine = new Set((await changedFiles(bare, mainRef, sha)).filter((f) => !handedBack(f)));
+  const mine = new Set((await changedFiles(bare, mainRef, sha, base)).filter((f) => !handedBack(f)));
   if (mine.size === 0) return none;
-  const refs = await run("git", ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/s/"], bare);
-  if (!refs.ok || !refs.stdout) return none;
+  const refs = await branchesInFlight(bare, branches);
+  if (!refs) return none;
   const shared: (Overlap & { obj: string })[] = [];
-  for (const line of refs.stdout.split("\n")) {
+  for (const line of refs.split("\n")) {
     const [refname, obj] = line.split(" ");
     if (refname.startsWith(ownPrefix) || closed.some((p) => refname.startsWith(p))) continue;
     const theirs = (await changedFiles(bare, mainRef, obj)).filter((f) => mine.has(f));
@@ -433,6 +438,23 @@ export async function sharesWith(
   });
   // Where the bare can't be tried, every share is owed, as it was before the trial.
   return split ?? { overlaps: shared.map(({ obj: _obj, ...o }) => o), shares: [] };
+}
+
+/** What a caller of {@link sharesWith} has already read, so it isn't read again (AFK-13130). */
+interface SharesRead {
+  /** {@link closedNamespaces}' push prefixes, whose branches are left out. */
+  closed?: string[];
+  /** The branch's merge-base with main, null where they share none. */
+  base?: string | null;
+  /** {@link branchesInFlight} as read, null where git couldn't list them. */
+  branches?: string | null;
+}
+
+/** Each branch under `refs/heads/s/` with its tip, a line each: null where git couldn't list them, or there are none. `listed` is them as a caller already read them. */
+async function branchesInFlight(bare: string, listed?: string | null): Promise<string | null> {
+  if (listed !== undefined) return listed;
+  const refs = await run("git", ["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/s/"], bare);
+  return refs.ok && refs.stdout ? refs.stdout : null;
 }
 
 /** Of `files`, those where two changes made on main meet: every one where either is missing or a trial can't read it. */
@@ -464,7 +486,7 @@ export async function overlapsWith(
   sha: string,
   closed: string[] = [],
 ): Promise<Overlap[]> {
-  return (await sharesWith(bare, mainRef, ownPrefix, sha, closed)).overlaps;
+  return (await sharesWith(bare, mainRef, ownPrefix, sha, { closed })).overlaps;
 }
 
 /** An overlap as `land` hands it back: with the live session to message about it, or null where none is (AFK-1405). */
@@ -1129,11 +1151,11 @@ export interface LandPreview {
  * merge-base, so main moving between the preview and the confirming call
  * leaves a correct echo correct.
  */
-export async function previewOf(gitDir: string, mainRef: string, sha: string): Promise<LandPreview> {
-  const base = await run("git", ["merge-base", mainRef, sha], gitDir);
-  if (!base.ok || base.stdout === sha) return { head: sha, paths: [], diff: "" };
+export async function previewOf(gitDir: string, mainRef: string, sha: string, known?: string | null): Promise<LandPreview> {
+  const base = known !== undefined ? known : await mergeBase(gitDir, mainRef, sha);
+  if (base === null || base === sha) return { head: sha, paths: [], diff: "" };
   // As the landing reads it once rebased: both sides of a rename (AFK-2557).
-  const change = await readChange(gitDir, base.stdout, sha);
+  const change = await readChange(gitDir, base, sha);
   const lines = change.files.map((f) => (f.added === null ? `binary ${f.path}` : `+${f.added} -${f.deleted} ${f.path}`));
   return { head: sha, paths: pathsOf(change), diff: lines.join("\n") };
 }
@@ -1216,11 +1238,19 @@ export function fixesRefusal(o: {
  * root, as a re-cut branch that merged the old history would. A main not
  * yet born has nothing to share.
  */
-export async function sharesNoHistory(gitDir: string, mainRef: string, sha: string): Promise<boolean> {
-  if (!(await run("git", ["rev-parse", "--verify", "--quiet", `${mainRef}^{commit}`], gitDir)).ok) return false;
-  if (!(await run("git", ["merge-base", mainRef, sha], gitDir)).ok) return true;
+export async function sharesNoHistory(gitDir: string, mainRef: string, sha: string, known?: string | null): Promise<boolean> {
+  // A merge-base the caller read says main is born; where it found none, main may not be.
+  if (typeof known !== "string" && !(await run("git", ["rev-parse", "--verify", "--quiet", `${mainRef}^{commit}`], gitDir)).ok) return false;
+  const base = known !== undefined ? known : await mergeBase(gitDir, mainRef, sha);
+  if (base === null) return true;
   const roots = await run("git", ["rev-list", "--max-parents=0", `${mainRef}..${sha}`], gitDir);
   return !roots.ok || roots.stdout !== "";
+}
+
+/** The merge-base of `mainRef` and `sha`, or null where git finds none or can't say: read once by a landing's ask, and handed on (AFK-13130). */
+async function mergeBase(gitDir: string, mainRef: string, sha: string): Promise<string | null> {
+  const base = await run("git", ["merge-base", mainRef, sha], gitDir);
+  return base.ok && base.stdout ? base.stdout : null;
 }
 
 export async function requestLanding(
@@ -1315,12 +1345,15 @@ async function askedOnUnbornMain(ask: LandingAsk): Promise<RequestAnswer> {
 /** A landing onto a born main: its shared history, overlaps, the rebase its turn would make, and its subjects, read on either call. */
 async function askedOnMain(ask: LandingAsk & { main: string }): Promise<RequestAnswer> {
   const { product, repo, req, bare, head, main } = ask;
-  if (await sharesNoHistory(bare, main, head)) throw new Error(NO_SHARED_HISTORY);
-  const closed = await closedNamespaces(bare, getTodo);
-  const { overlaps, shares } = await sharesWith(bare, main, `refs/heads/s/${req.ref}/`, head, closed);
+  // Read once for every read below that needs them (AFK-13130).
+  const base = await mergeBase(bare, main, head);
+  if (await sharesNoHistory(bare, main, head, base)) throw new Error(NO_SHARED_HISTORY);
+  const branches = await branchesInFlight(bare);
+  const closed = await closedNamespaces(bare, getTodo, branches ?? "");
+  const { overlaps, shares } = await sharesWith(bare, main, `refs/heads/s/${req.ref}/`, head, { closed, base, branches });
   const active = await activeLanding(product.id, repo.name, req.ref, req.branch);
   if (active) return { landing: active, overlaps, shares, joined: true };
-  const preview = await previewOf(bare, main, head);
+  const preview = await previewOf(bare, main, head, base);
   // The rebase its turn would make, tried now (AFK-2279): a branch that
   // can't land hears so on this call rather than after the queue.
   // On the confirming call, the change as that rebase would make it, for the guardrail judged while it queues (AFK-4588).
@@ -1330,7 +1363,7 @@ async function askedOnMain(ask: LandingAsk & { main: string }): Promise<RequestA
         tried.change = await readChange(bare, main, tree, env).catch(() => undefined);
       }
     : undefined;
-  const conflict = await tryRebase(bare, main, head, readTried);
+  const conflict = await tryRebase(bare, main, head, { base, read: readTried });
   // The subject cap (AFK-2218), on every commit the landing carries: named
   // on the preview, so it is reworded before the confirming call refuses it.
   const long = await longSubjects(bare, main, head);
@@ -1813,12 +1846,14 @@ export async function rebaseOnto(
     `if [ -n "$o" ] && o=$(git rev-parse --verify --quiet "$o^{commit}"); then f="$(git rev-parse --git-path afk-theirs)/$o"; fi`;
   const stamp = `${person}; if [ -n "$f" ] && [ -f "$f" ]; then ${amend} --author="$(sed -n 1p "$f")" --date="$(sed -n 2p "$f")"; elif [ "$(git log -1 --format=%ae)" = ${quote(author.email)} ]; then ${amend}; else ${amend} --author=${quote(`${author.name} <${author.email}>`)}; fi`;
   const exec = `if git merge-base --is-ancestor HEAD ${quote(upstream)} || [ "$(git rev-parse HEAD)" = "$(cat ${mark} 2>/dev/null)" ]; then :; else ${stamp} && git rev-parse HEAD > ${mark}; fi`;
-  const base = await git(["merge-base", upstream, "HEAD"], clone).catch(() => null);
-  if ((await run("git", ["rev-parse", "--verify", "--quiet", upstream], clone)).ok && (!base || (await sharesNoHistory(clone, upstream, "HEAD")))) {
+  const base = await mergeBase(clone, upstream, "HEAD");
+  // No merge-base refuses where `upstream` is there at all; one hands sharesNoHistory what it would read again.
+  if (base ? await sharesNoHistory(clone, upstream, "HEAD", base) : (await run("git", ["rev-parse", "--verify", "--quiet", upstream], clone)).ok) {
     return { ok: false, conflict: null, error: NO_SHARED_HISTORY };
   }
-  rmSync(path.resolve(/*turbopackIgnore: true*/ clone, await git(["rev-parse", "--git-path", "afk-stamped"], clone)), { force: true });
-  const theirsDir = path.resolve(/*turbopackIgnore: true*/ clone, await git(["rev-parse", "--git-path", "afk-theirs"], clone));
+  const [stamped, theirs] = (await git(["rev-parse", "--git-path", "afk-stamped", "--git-path", "afk-theirs"], clone)).split("\n");
+  rmSync(path.resolve(/*turbopackIgnore: true*/ clone, stamped), { force: true });
+  const theirsDir = path.resolve(/*turbopackIgnore: true*/ clone, theirs);
   await removeTree(theirsDir);
   if (people.size > 0) {
     mkdirSync(theirsDir, { recursive: true });
@@ -1863,6 +1898,12 @@ async function metOn(gitDir: string, range: string, files: string[]): Promise<Co
     .slice(0, 20);
 }
 
+/** What {@link tryRebase} starts from: the branch's merge-base with main, null where they share none, and what reads the tree it makes. */
+interface TryAt {
+  base: string | null;
+  read?: (tree: string, env: Record<string, string>) => Promise<void>;
+}
+
 /**
  * The rebase a landing's turn would make, tried before its turn (AFK-2279):
  * the conflict it would meet, or null where it would apply or the try
@@ -1881,19 +1922,20 @@ async function metOn(gitDir: string, range: string, files: string[]): Promise<Co
  * `read` is handed the tree it made, with the environment that reaches it,
  * before that store goes (AFK-4588).
  */
-export async function tryRebase(bare: string, mainRef: string, sha: string, read?: (tree: string, env: Record<string, string>) => Promise<void>): Promise<ConflictResult | null> {
-  const base = await run("git", ["merge-base", mainRef, sha], bare);
-  if (!base.ok || !base.stdout) return null;
+export async function tryRebase(bare: string, mainRef: string, sha: string, at: TryAt): Promise<ConflictResult | null> {
+  const { base, read } = at;
+  if (base === null) return null;
   const list = await run("git", ["rev-list", "--reverse", "--topo-order", "--no-merges", "--right-only", "--cherry-pick", `${mainRef}...${sha}`], bare);
   if (!list.ok || !list.stdout) return null;
-  const objects = await run("git", ["rev-parse", "--path-format=absolute", "--git-path", "objects"], bare);
-  const onto = await run("git", ["rev-parse", `${mainRef}^{tree}`], bare);
-  if (!objects.ok || !onto.ok) return null;
-  let tree = onto.stdout;
+  // The bare's object directory and main's tree, in one process (AFK-13130): a line each, where both are read.
+  const paths = await run("git", ["rev-parse", "--path-format=absolute", "--git-path", "objects", `${mainRef}^{tree}`], bare);
+  if (!paths.ok) return null;
+  const [objects, onto] = paths.stdout.split("\n");
+  let tree = onto;
   const scratch = mkdtempSync(path.join(/*turbopackIgnore: true*/ tmpdir(), "afk-try-"));
   const env = {
     GIT_OBJECT_DIRECTORY: scratch,
-    GIT_ALTERNATE_OBJECT_DIRECTORIES: objects.stdout,
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
     GIT_AUTHOR_NAME: AFK_COMMITTER,
     GIT_AUTHOR_EMAIL: "noreply@afk.invalid",
     GIT_COMMITTER_NAME: AFK_COMMITTER,
@@ -1912,7 +1954,7 @@ export async function tryRebase(bare: string, mainRef: string, sha: string, read
       // Exit 1 with the files that conflict after the tree; any other failure says nothing.
       if (files.length === 0) return null;
       const subject = await run("git", ["log", "-1", "--format=%s", commit], bare);
-      return { files: [...new Set(files)], applying: { sha: commit, subject: subject.stdout }, met: await metOn(bare, `${base.stdout}..${mainRef}`, [...new Set(files)]) };
+      return { files: [...new Set(files)], applying: { sha: commit, subject: subject.stdout }, met: await metOn(bare, `${base}..${mainRef}`, [...new Set(files)]) };
     }
     if (read) await read(tree, env);
     return null;
@@ -1941,7 +1983,7 @@ export function tryWaiting(product: Product, repo: ProductRepo): Promise<void> {
       if (w.key !== key || !near.has(id)) continue;
       const landing = await getLanding(id);
       if (!landing || landing.state !== "queued") continue;
-      const conflict = await tryRebase(bare, mainRef.stdout, landing.headSha);
+      const conflict = await tryRebase(bare, mainRef.stdout, landing.headSha, { base: await mergeBase(bare, mainRef.stdout, landing.headSha) });
       if (!conflict || !waiting.delete(id)) continue;
       // Ended before any turn took it: no turn will, so it is no longer this server's.
       mine.delete(id);

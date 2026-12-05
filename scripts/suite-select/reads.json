@@ -1179,6 +1179,7 @@
   "src/lib/kube-guard.test.ts",
   "src/lib/kube-refusal.test.ts",
   "src/lib/lander-accepts.test.ts",
+  "src/lib/lander-ask-reads.test.ts",
   "src/lib/lander-branch-checks.test.ts",
   "src/lib/lander-cell.test.ts",
   "src/lib/lander-checks.test.ts",
@@ -3296,6 +3297,7 @@
   "src/lib/kube-guard.test.ts",
   "src/lib/kube-refusal.test.ts",
   "src/lib/lander-accepts.test.ts",
+  "src/lib/lander-ask-reads.test.ts",
   "src/lib/lander-branch-checks.test.ts",
   "src/lib/lander-cell.test.ts",
   "src/lib/lander-checks.test.ts",
@@ -11415,6 +11417,9 @@
   "src/lib/__snapshots__/lander-accepts.test.ts.snap": [
    "src/lib/lander-accepts.test.ts"
   ],
+  "src/lib/__snapshots__/lander-ask-reads.test.ts.snap": [
+   "src/lib/lander-ask-reads.test.ts"
+  ],
   "src/lib/__snapshots__/lander-branch-checks.test.ts.snap": [
    "src/lib/lander-branch-checks.test.ts"
   ],
@@ -17356,6 +17361,7 @@
   "src/lib/kiro-signin-ended.test.ts": [],
   "src/lib/kube-guard.test.ts": [],
   "src/lib/lander-accepts.test.ts": [],
+  "src/lib/lander-ask-reads.test.ts": [],
   "src/lib/lander-branch-checks.test.ts": [],
   "src/lib/lander-cell.test.ts": [],
   "src/lib/lander-checks.test.ts": [],

@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { CHILD_OUTPUT_BYTES, rethrowNamed } from "../child-output";
 import { isLockfile } from "../landing-findings";
+import { removeTree } from "../remove-tree";
 import type { ChangedFile, Hunk } from "./findings";
 import { VENDORED_WHEELS, WHEELS_DIR } from "./wheels";
 
@@ -156,8 +157,9 @@ export interface ReadingTree {
  * read. `root` is where afk's own {@link TOOL_FILES} are.
  */
 export async function readingTree(gitDir: string, head: string, base: string | null, root = process.cwd()): Promise<ReadingTree | null> {
-  const empty = (await git(gitDir, ["hash-object", "-t", "tree", "/dev/null"])).trim();
-  const [atHead, atBase, changes] = await Promise.all([entriesAt(gitDir, head), base ? entriesAt(gitDir, base) : new Map<string, Entry>(), changesOf(gitDir, base ?? empty, head)]);
+  // The empty tree, only where there is no base to read against (AFK-13130).
+  const from = base ?? (await git(gitDir, ["hash-object", "-t", "tree", "/dev/null"])).trim();
+  const [atHead, atBase, changes] = await Promise.all([entriesAt(gitDir, head), base ? entriesAt(gitDir, base) : new Map<string, Entry>(), changesOf(gitDir, from, head)]);
   const unread: ReadingTree["unread"] = [];
   const kept: { path: string; was: string | null; entry: Entry }[] = [];
   // A file the change deletes is read at the base alone, so a function moved out of it pairs with where it went.
@@ -178,6 +180,7 @@ export async function readingTree(gitDir: string, head: string, base: string | n
   const read = kept.filter((k) => !marked.has(k.path));
   if (!read.length) return null;
   const index = path.join(/*turbopackIgnore: true*/ tmpdir(), `afk-health-${randomUUID()}.index`);
+  const blobs = await mkdtemp(path.join(/*turbopackIgnore: true*/ tmpdir(), "afk-health-blobs-"));
   const env = { ...process.env, GIT_INDEX_FILE: index };
   try {
     const records: string[] = [];
@@ -194,19 +197,21 @@ export async function readingTree(gitDir: string, head: string, base: string | n
       records.push(`100644 ${g.entry.oid}\tbase/${g.path}`);
       list.push("base", g.path);
     }
-    for (const file of TOOL_FILES) {
-      const oid = (await gitWith(gitDir, ["hash-object", "-w", "--stdin"], await readFile(path.join(/*turbopackIgnore: true*/ root, file)))).trim();
-      records.push(`100644 ${oid}\t${TREE.tool}/${path.basename(file)}`);
-    }
-    const listOid = (await gitWith(gitDir, ["hash-object", "-w", "--stdin"], list.join("\0") + "\0")).trim();
-    records.push(`100644 ${listOid}\t${TREE.list}`);
-    await git(gitDir, ["read-tree", "--empty"], env);
+    // afk's own files, read here, and the list, copied apart and written as blobs by one git, an oid a line in the order
+    // given, as they are, with no filter of the repo's (AFK-13130).
+    const files = [...TOOL_FILES.map((_, i) => path.join(/*turbopackIgnore: true*/ blobs, `tool-${i}`)), path.join(/*turbopackIgnore: true*/ blobs, "list")];
+    await Promise.all(TOOL_FILES.map(async (file, i) => writeFile(files[i], await readFile(path.join(/*turbopackIgnore: true*/ root, file)))));
+    await writeFile(files[TOOL_FILES.length], list.join("\0") + "\0");
+    const oids = (await git(gitDir, ["hash-object", "-w", "--no-filters", "--", ...files])).trim().split("\n");
+    TOOL_FILES.forEach((file, i) => records.push(`100644 ${oids[i]}\t${TREE.tool}/${path.basename(file)}`));
+    records.push(`100644 ${oids[TOOL_FILES.length]}\t${TREE.list}`);
+    // The index file is new, so update-index starts from an empty index: no read-tree --empty.
     await gitWith(gitDir, ["update-index", "-z", "--index-info"], records.join("\0") + "\0", env);
     const tree = (await git(gitDir, ["write-tree"], env)).trim();
     const changed: ChangedFile[] = [];
     for (const r of read) changed.push(r.was === null ? { path: r.path, was: null } : { path: r.path, was: r.was, hunks: await hunksOf(gitDir, atBase.get(r.was)!.oid, r.entry.oid) });
     return { tree, changed, unread };
   } finally {
-    await rm(index, { force: true });
+    await Promise.all([rm(index, { force: true }), removeTree(blobs)]);
   }
 }

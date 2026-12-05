@@ -74,9 +74,11 @@ describe("the reading's tree", () => {
     for (const f of TOOL_FILES) expect(entries).toContain(`${TREE.tool}/${path.basename(f)}`);
     expect(entries).toContain("base/src/a.ts");
     expect(entries).not.toContain("base/src/added.ts");
-    // The tool comes from this install's own tree, byte for byte, never the branch's.
-    const script = git(dir, "ls-tree", tree, `${TREE.tool}/code_health.py`).split(/\s+/)[2];
-    expect(script).toBe(execFileSync("git", ["hash-object", TOOL_FILES[0]], { encoding: "utf8" }).trim());
+    // The tool comes from this install's own tree, byte for byte, never the branch's: each file, written in one git with the list (AFK-13130).
+    for (const f of TOOL_FILES) {
+      const blob = git(dir, "ls-tree", tree, `${TREE.tool}/${path.basename(f)}`).split(/\s+/)[2];
+      expect([f, blob]).toEqual([f, execFileSync("git", ["hash-object", f], { encoding: "utf8" }).trim()]);
+    }
   });
 
   it("leaves out what .gitattributes marks generated or vendored, lockfiles, links, binaries and files with no code, and lists one past its size", async () => {
@@ -126,16 +128,16 @@ describe("the reading's tree", () => {
       { path: "b/c.go", was: null },
     ]);
     expect(listOf(dir, built!.tree)).toEqual(["head", "a.ts", "head", "b/c.go"]);
-    // git that fails as it takes its input is said as before the move to execFile (AFK-13152).
+    // git that fails as it takes its input is said as before the move to execFile (AFK-13152): update-index, since afk's own files are no longer written from stdin (AFK-13130).
     const bin = mkdtempSync(path.join(tmpdir(), "afk-health-bin-"));
     dirs.push(bin);
     const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-    writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *"hash-object -w --stdin"*) cat >/dev/null; echo "fatal: disk gone" >&2; exit 3;; esac\nexec ${real} "$@"\n`);
+    writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *"update-index -z --index-info"*) cat >/dev/null; echo "fatal: disk gone" >&2; exit 3;; esac\nexec ${real} "$@"\n`);
     chmodSync(path.join(bin, "git"), 0o755);
     const was = process.env.PATH;
     process.env.PATH = `${bin}:${was}`;
     try {
-      await expect(readingTree(dir, head, null)).rejects.toThrow(/^git hash-object exited 3: fatal: disk gone$/);
+      await expect(readingTree(dir, head, null)).rejects.toThrow(/^git update-index exited 3: fatal: disk gone$/);
     } finally {
       process.env.PATH = was;
     }

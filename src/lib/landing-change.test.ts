@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { changeOf, patchOf, pathsOf, readChange, sectionsOf } from "./landing-change";
+import { changeOf, patchOf, pathsOf, readChange, sectionsOf, splitCombined } from "./landing-change";
 
 /** A landing's change, read once (AFK-2557), over a git fixture and from text. */
 
@@ -86,6 +86,77 @@ describe("readChange", () => {
     expect(change.files.map((f) => [f.status, f.path])).toEqual([["M", "link"]]);
     expect(change.files[0].patch.added).toEqual([{ line: 1, text: "now a file" }]);
     expect(patchOf(change, ["link"]).trim()).toBe(git(dir, "diff", "--no-renames", "--no-color", mid, head, "--", "link").trim());
+  });
+});
+
+describe("readChange in one git process (AFK-13130)", () => {
+  /** The change as the three separate reads before AFK-13130 gave it to changeOf. */
+  const threeReads = (dir: string, base: string, head: string) =>
+    changeOf(
+      base,
+      head,
+      git(dir, "diff", "--name-status", "-z", "--no-renames", base, head),
+      git(dir, "diff", "--numstat", "-z", "--no-renames", base, head),
+      git(dir, "diff", "--no-renames", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head),
+    );
+
+  it("reads every shape of path as the three separate reads did", async () => {
+    const { dir, base } = repo({
+      "gone.txt": "bye\n",
+      "moved/from.txt": "a\nb\n",
+      "mode.sh": "echo\n",
+      "img.bin": Buffer.from([0, 1, 2]),
+      "target.txt": "t\n",
+      "edit.txt": "1\n2\n3\n",
+    });
+    symlinkSync("target.txt", path.join(dir, "link"));
+    const mid = commitAll(dir);
+    unlinkSync(path.join(dir, "gone.txt"));
+    git(dir, "mv", "moved/from.txt", "to.txt");
+    chmodSync(path.join(dir, "mode.sh"), 0o755);
+    unlinkSync(path.join(dir, "link"));
+    write(dir, {
+      link: "a file now\n",
+      "img.bin": Buffer.from([0, 9, 2]),
+      "edit.txt": "1\ntwo\n3\n",
+      "new.txt": "fresh\n",
+      "empty.txt": "",
+      "a b.txt": "space\n",
+      "tab\there.txt": "tab\n",
+      "café.txt": "accent\n",
+      'q"uote.txt': "quote\n",
+    });
+    const head = commitAll(dir);
+    for (const [from, to] of [[base, head], [mid, head], [base, mid]]) {
+      expect(await readChange(dir, from, to)).toEqual(threeReads(dir, from, to));
+    }
+    const statuses = Object.fromEntries((await readChange(dir, mid, head)).files.map((f) => [f.path, [f.status, f.added, f.deleted]]));
+    expect(statuses).toMatchObject({
+      "gone.txt": ["D", 0, 1],
+      "moved/from.txt": ["D", 0, 2],
+      "to.txt": ["A", 2, 0],
+      "mode.sh": ["M", 0, 0],
+      "img.bin": ["M", null, null],
+      link: ["M", 1, 1],
+      "empty.txt": ["A", 0, 0],
+      "tab\there.txt": ["A", 1, 0],
+      'q"uote.txt': ["A", 1, 0],
+    });
+  });
+
+  it("reads an empty range, and a tree as the head, as the three separate reads did", async () => {
+    const { dir, base } = repo({ "a.txt": "a\n" });
+    expect(await readChange(dir, base, base)).toEqual({ base, head: base, files: [] });
+    write(dir, { "b.txt": "b\n" });
+    const head = commitAll(dir);
+    const tree = git(dir, "rev-parse", `${head}^{tree}`).trim();
+    expect(await readChange(dir, base, tree)).toEqual(threeReads(dir, base, tree));
+  });
+
+  it("splits git's combined output at the empty record before the patch, and reads nothing as no change", () => {
+    expect(splitCombined("")).toEqual(["", "", ""]);
+    const out = ":100644 000000 aaa 000 D\0x.txt\0:000000 100644 000 bbb A\0:odd\0" + "0\t1\tx.txt\0" + "1\t0\t:odd\0\0" + "diff --git a/x.txt b/x.txt\n";
+    expect(splitCombined(out)).toEqual(["D\0x.txt\0A\0:odd\0", "0\t1\tx.txt\0" + "1\t0\t:odd\0", "diff --git a/x.txt b/x.txt\n"]);
   });
 });
 

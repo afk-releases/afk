@@ -64,13 +64,16 @@ export function afkRemoteUrl(origin: string, slug: string, repoName: string): st
 /**
  * The namespaces on a bare repo whose todo is closed (AFK-935), as push
  * prefixes. Their branches wait out the sweep's grace for a revived Do, but
- * are not in flight, so overlap leaves them out.
+ * are not in flight, so overlap leaves them out. `listing`, where the caller
+ * has already listed `refs/heads/s/` a line a branch, each line's refname
+ * first, saves listing them again (AFK-13130).
  */
 export async function closedNamespaces(
   bare: string,
   todoOf: (ref: string) => Promise<Pick<Todo, "state"> | null>,
+  listing?: string,
 ): Promise<string[]> {
-  const listing = await git(["for-each-ref", "--format=%(refname)", "refs/heads/s/"], bare).catch(() => "");
+  listing ??= await git(["for-each-ref", "--format=%(refname)", "refs/heads/s/"], bare).catch(() => "");
   const refs = new Set(listing.split("\n").map((r) => r.split("/")[3]).filter(Boolean));
   const out: string[] = [];
   for (const ref of refs) {

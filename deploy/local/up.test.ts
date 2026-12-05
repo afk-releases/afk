@@ -1,8 +1,9 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 // The local sample's stop, start and CA renewal (AFK-2632) and its sizing
@@ -12,6 +13,18 @@ import { parse } from "yaml";
 // Nothing here reaches a Docker, a cluster or this checkout's own .state.
 const LOCAL = __dirname;
 const NODE = "afk-local-control-plane";
+// The real openssl, and two archive keys the file makes once and keeps outside
+// every sandbox, where a case's scan of the sandbox's files can't meet them: the
+// sandbox's openssl hands up.sh's RSA genpkey the first, then the second, in
+// turn, so a key made again in one sandbox is another key, and every other call
+// goes to the real openssl (AFK-13122).
+const OPENSSL = (process.env.PATH ?? "").split(path.delimiter).map((d) => path.join(d, "openssl")).find((f) => existsSync(f))!;
+let rsaKeys = "";
+beforeAll(async () => {
+  rsaKeys = mkdtempSync(path.join(tmpdir(), "afk-local-keys-"));
+  await Promise.all([1, 2].map((n) => promisify(execFile)(OPENSSL, ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:4096", "-out", path.join(rsaKeys, `${n}.pem`)], { cwd: tmpdir() })));
+});
+afterAll(() => rmSync(rsaKeys, { recursive: true, force: true }));
 // The signing key's public half the stand-in move.py prints: an Ed25519 key's, as one base64 line.
 const SIGNING = "MCowBQYDK2VwAyEA" + "s".repeat(43) + "=";
 
@@ -143,20 +156,7 @@ case "$1" in
   buildx) [ "$2" = inspect ] && exit 1; [ "$2" = version ] && [ -f "${dir}/no-buildx" ] && exit 1 ;;
 esac
 exit 0`);
-  // The node's crictl: it lists crictl-images.json less what it removed, and
-  // fails a removal of any id in rmi-fails as a missed deadline does, or of
-  // any in rmi-late as one containerd finishes after crictl gives up.
-  exe(path.join(dir, "node-bin", "crictl"), `echo "crictl $*" >> "${calls}"
-case "$*" in
-  "images -o json") touch "${dir}/rmi-done"; python3 -I -c 'import json, sys; i = json.load(open(sys.argv[1])); gone = set(open(sys.argv[2]).read().split()); print(json.dumps({"images": [x for x in i["images"] if x["id"] not in gone]}))' \\
-    "${dir}/crictl-images.json" "${dir}/rmi-done" 2>/dev/null || echo '{"images":[]}' ;;
-  "ps -a -o json") cat "${dir}/crictl-ps.json" 2>/dev/null || echo '{"containers":[]}' ;;
-  "--timeout "*" rmi "*) id=\${*: -1}
-    grep -qx "$id" "${dir}/rmi-late" 2>/dev/null && echo "$id" >> "${dir}/rmi-done"
-    cat "${dir}/rmi-fails" "${dir}/rmi-late" 2>/dev/null | grep -qx "$id" && { echo "rpc error: code = DeadlineExceeded" >&2; exit 1; }
-    echo "$id" >> "${dir}/rmi-done" ;;
-esac
-exit 0`);
+  crictl(dir, calls);
   exe(path.join(dir, "bin", "kind"), `${log}
 case "$1 $2" in
   "get clusters") [ -f "${dir}/cluster" ] && echo afk-local ;;
@@ -190,6 +190,7 @@ esac
 exit 0`);
   exe(path.join(dir, "bin", "helm"), `${log}\n[ -f "${dir}/helm-fails" ] && exit 1\ncase "$*" in *"get manifest afk-hub"*) cat "${dir}/manifest.yaml" ;; esac\nexit 0`);
   exe(path.join(dir, "bin", "git"), `${log}\necho abc123def456`);
+  archiveKeys(dir);
   if (opts.tailnet) tailscale(dir, calls, opts.tailnet);
   calico(dir, log, opts.kindnet);
   // A sample made before: OpenBao initialised and set up for cells.
@@ -198,6 +199,32 @@ exit 0`);
   writeFileSync(path.join(state, "openbao-init.txt"), "made before\n");
   writeFileSync(path.join(state, "openbao-cells.done"), "");
   return { dir, local, state, calls };
+}
+
+// The node's crictl: it lists crictl-images.json less what it removed, and
+// fails a removal of any id in rmi-fails as a missed deadline does, or of
+// any in rmi-late as one containerd finishes after crictl gives up.
+function crictl(dir: string, calls: string) {
+  exe(path.join(dir, "node-bin", "crictl"), `echo "crictl $*" >> "${calls}"
+case "$*" in
+  "images -o json") touch "${dir}/rmi-done"; [ -f "${dir}/crictl-images.json" ] && python3 -I -c 'import json, sys; i = json.load(open(sys.argv[1])); gone = set(open(sys.argv[2]).read().split()); print(json.dumps({"images": [x for x in i["images"] if x["id"] not in gone]}))' \\
+    "${dir}/crictl-images.json" "${dir}/rmi-done" 2>/dev/null || echo '{"images":[]}' ;;
+  "ps -a -o json") cat "${dir}/crictl-ps.json" 2>/dev/null || echo '{"containers":[]}' ;;
+  "--timeout "*" rmi "*) id=\${*: -1}
+    grep -qx "$id" "${dir}/rmi-late" 2>/dev/null && echo "$id" >> "${dir}/rmi-done"
+    cat "${dir}/rmi-fails" "${dir}/rmi-late" 2>/dev/null | grep -qx "$id" && { echo "rpc error: code = DeadlineExceeded" >&2; exit 1; }
+    echo "$id" >> "${dir}/rmi-done" ;;
+esac
+exit 0`);
+}
+
+// The sandbox's openssl, which hands an RSA genpkey the file's archive keys in turn.
+function archiveKeys(dir: string) {
+  exe(path.join(dir, "bin", "openssl"), `if [ "\${1:-} \${2:-} \${3:-}" = "genpkey -algorithm RSA" ]; then
+  n=0; [ ! -f "${dir}/keys-made" ] || read -r n < "${dir}/keys-made"; echo $((n + 1)) > "${dir}/keys-made"
+  exec cat "${rsaKeys}/$((n % 2 + 1)).pem"
+fi
+exec "${OPENSSL}" "$@"`);
 }
 
 // Calico's stand-ins (AFK-10529): a curl that copies its CRD chart to its -o,

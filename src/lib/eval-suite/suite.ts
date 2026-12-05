@@ -85,7 +85,7 @@ import { opsManagerTools, prepareNext } from "../tools/ops-manager";
 import { askQuestionsTool } from "../tools/questions";
 import { ownTodoRefusal } from "../tools/credential-reach";
 import { NO_CLICK_OPS, type ClickOpsFacts } from "../walls";
-import { CLICK_OP_PLATFORMS, CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "../click-op-platforms";
+import { afkOwnPlatforms, CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "../click-op-platforms";
 import { platformOpsWorld } from "../ops-wakes";
 import { drawnOrigin, filerPlansOf, todoEpic, productManagerExtra, TODO_MODES } from "../session-specs";
 import { MILESTONE_GUIDANCE, ROLE_COPY } from "../role-copy";
@@ -1790,7 +1790,7 @@ function declaredListing(declared: readonly string[]): string {
   };
   return JSON.stringify({
     declared_platforms_on: true,
-    afk_own: CLICK_OP_PLATFORMS.map((p) => ({ name: p.name, hosts: p.hosts, ...(p.ownHosts ? { hosts_a_click_op_names: p.ownHosts } : {}) })),
+    afk_own: afkOwnPlatforms(),
     client: [],
     product: declared.includes("Listwell") ? [listwell] : [],
   });

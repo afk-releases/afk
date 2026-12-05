@@ -112,6 +112,15 @@ export const CLICK_OP_PLATFORMS: readonly ClickOpPlatform[] = [
   },
 ];
 
+/**
+ * afk's built-ins as list_click_op_platforms answers them under `afk_own`:
+ * the tool, and the eval suite's stand-ins for it, read this one shape
+ * (AFK-13202).
+ */
+export function afkOwnPlatforms(): { name: string; hosts: string[]; hosts_a_click_op_names?: string[] }[] {
+  return CLICK_OP_PLATFORMS.map((p) => ({ name: p.name, hosts: p.hosts, ...(p.ownHosts ? { hosts_a_click_op_names: p.ownHosts } : {}) }));
+}
+
 /** Whether afk's code reads the account a platform's page is signed in as, which a driver checks before any press. */
 export function readsAccount(platform: ClickOpPlatform): boolean {
   return platform.account !== null;

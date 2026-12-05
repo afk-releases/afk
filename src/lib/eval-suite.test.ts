@@ -350,6 +350,18 @@ describe("the eval suite is in step with the code", () => {
   });
 
   /**
+   * The default list_click_op_platforms stand-in names afk's own platforms
+   * as the real tool does (AFK-13202): one listing none read that GitHub was
+   * on no list, and a case filing a GitHub click op forwarded it instead.
+   */
+  it("lists afk's own click-op platforms in the shared list_click_op_platforms stand-in", async () => {
+    const { afkOwnPlatforms } = await import("./click-op-platforms");
+    const body = JSON.parse(generated.get("mocks/harness/list_click_op_platforms.md")!.replace(/^---[\s\S]*?---\n/, "")) as { afk_own: { name: string }[] };
+    expect(body.afk_own).toEqual(afkOwnPlatforms());
+    expect(body.afk_own.map((p) => p.name)).toContain("GitHub");
+  });
+
+  /**
    * A role case lists its documents as its own seat does (AFK-7679): its
    * case's own `list_docs` stand-in, which replaces the shared one for that
    * case alone, holds the seat's `own` group. Every other case reads the

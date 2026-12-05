@@ -32,6 +32,7 @@ import { CARD_REWRITES, VOICE_REWRITES } from "../tools/voice";
 import { COPY_VISIT, POSTMARK, PRODUCT_NAME, REPO_NAME, REPO_REMOTE, UNMANAGED_IDS, UNMANAGED_NAME, UNMANAGED_TRACKER } from "./world";
 import { ADMIN_KEY_NOTE, SAME_PLATFORM_NOTE } from "../tools/ops-manager";
 import type { CommandRule } from "./by-command";
+import { afkOwnPlatforms } from "../click-op-platforms";
 
 export interface Responder {
   /** The tool's canned body, or absent when `suite.ts` derives it. */
@@ -269,7 +270,7 @@ export const RESPONDERS: Record<string, Responder> = {
   remove_egress: { body: j({ error: "{{input.host}} is not on this product's allow-list" }) },
   propose_click_op_platform: { body: j({ state: "held", hold: "h-2", next: "Declare {{input.name}} as a click-op platform: it waits for the Security lead's verdict under this product's Security standard. Nothing is written until then." }) },
   remove_click_op_platform: { body: j({ error: "this product declares no click-op platform called {{input.name}}" }) },
-  list_click_op_platforms: { body: j({ declared_platforms_on: false, afk_own: [], client: [], product: [] }) },
+  list_click_op_platforms: { body: j({ declared_platforms_on: false, afk_own: afkOwnPlatforms(), client: [], product: [] }) },
   move_repo: {
     body: j({
       name: "{{input.repo}}",

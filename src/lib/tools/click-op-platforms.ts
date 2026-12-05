@@ -6,7 +6,7 @@ import { getProduct, getTodo } from "../store/bound/products";
 import { getSession } from "../store/bound/sessions";
 import type { Product } from "../domain/products";
 import { sessionPushScope } from "../push-scope";
-import { CLICK_OP_PLATFORMS, declarationProblem, HOST_KINDS, INSPECT_METHODS, KEY_CHAR_SETS, hostLine, platformChangeWhat, PLATFORM_NAME_MAX, type AccountReading, type DeclaredAt, type DeclaredHost, type DeclaredPlatform, type KeyShape, type PlatformChange, type PlatformSpec } from "../click-op-platforms";
+import { afkOwnPlatforms, declarationProblem, HOST_KINDS, INSPECT_METHODS, KEY_CHAR_SETS, hostLine, platformChangeWhat, PLATFORM_NAME_MAX, type AccountReading, type DeclaredAt, type DeclaredHost, type DeclaredPlatform, type KeyShape, type PlatformChange, type PlatformSpec } from "../click-op-platforms";
 import { boardOrigin } from "../click-op-plan";
 import { declaredStandInOrigin } from "../click-op-declared";
 import { declaredPlatformsOn } from "../click-ops-switch";
@@ -106,7 +106,7 @@ export function clickOpPlatformTools(opts: { productId: string; sessionId: strin
         const declared = await declaredPlatformsFor(product.id);
         return JSON.stringify({
           declared_platforms_on: await declaredPlatformsOn(),
-          afk_own: CLICK_OP_PLATFORMS.map((p) => ({ name: p.name, hosts: p.hosts, ...(p.ownHosts ? { hosts_a_click_op_names: p.ownHosts } : {}) })),
+          afk_own: afkOwnPlatforms(),
           client: declared.filter((d) => d.at.scope === "client").map(show),
           product: declared.filter((d) => d.at.scope === "product").map(show),
         });

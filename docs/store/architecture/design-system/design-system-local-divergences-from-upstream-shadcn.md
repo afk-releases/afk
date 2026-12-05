@@ -95,7 +95,8 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
   up to `body`, is held inert, so the backdrop and Base UI's focus guards stay
   live; holds are counted per element, so two modals that overlap give the
   page back only once the last goes, and an element other code made inert is
-  left as it was. C4Frame's Full screen calls the same `inertBeneath`.
+  left as it was. From the same delivery, C4Frame's Full screen calls the
+  same `inertBeneath` in place of its own loop.
 - **`sheet.tsx`** — from the `hub` delivery that carries AFK-13161's change,
   `SheetContent` makes the page beneath inert while its popup is mounted, as
   `dialog.tsx` does, since it is the same Base UI Dialog.

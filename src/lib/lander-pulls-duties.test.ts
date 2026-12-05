@@ -27,7 +27,7 @@ import { watchLanding } from "./pull-requests/watch";
 import { commit, fakePlace, fetchPush, git, land, push, verifyRound, world } from "./lander-testing";
 import { gitHosts } from "./lander-stand-ins";
 import type { HostRoute } from "./git-hosts";
-import { ask, later, merges, requeueing, toGitHub, triesOf, until } from "./lander-pulls-testing";
+import { ask, later, merges, requeueClock, requeueing, toGitHub, triesOf, until } from "./lander-pulls-testing";
 import { githubStandIn, type GitHubStandIn } from "../../scripts/github-stand-in/server";
 // Its sandbox sets AFK_HOME, which ./repo-path and ./git-remote read at
 // module load, so it is evaluated in vi.hoisted, ahead of every import.
@@ -198,7 +198,7 @@ describe("the watch's tick and the repo's queue (AFK-10615, criterion 2)", () =>
 
 describe("GitHub's own fault, pushing the branch or opening the pull request (AFK-10615, criteria 3 and 4)", () => {
   it("holds the repo's queue where GitHub drops the connection or answers a server error, wakes no Do, and opens the pull request once GitHub answers", async () => {
-    requeueing(10 * 60_000, 300);
+    const clock = requeueClock();
     const w = await toGitHub(gh, token, await world());
     // The first try loses its connection reading for an open pull request, after its branch went to GitHub; the second meets a 502 opening one.
     gh.state.fault({ repo: w.full, on: "rest", method: "GET", path: "/pulls?", drop: true });
@@ -215,6 +215,9 @@ describe("GitHub's own fault, pushing the branch or opening the pull request (AF
     commit(w.work, "behind.txt", "behind\n", "Add behind (AFK-63)");
     push(w.bare, w.work, "AFK-63", "behind");
     const behind = await ask(w.product.id, "AFK-63", "behind");
+    await clock.next();
+    await until(id, (l) => expect(triesOf(l)).toHaveLength(2));
+    await clock.next();
 
     const opened = await until(id, (l) => expect(l.state).toBe("in_review"));
     expect(triesOf(opened).map((t) => t.kind)).toEqual(["github", "github"]);
@@ -265,13 +268,14 @@ describe("GitHub's own fault, pushing the branch or opening the pull request (AF
   }
 
   it("pushes over GitHub's Update branch on top of its own cut-off push, leased on the merge (AFK-10682)", async () => {
-    requeueing(10 * 60_000, 1_500);
+    const clock = requeueClock();
     const w = await toGitHub(gh, token, await world());
     const { pr, id, ours } = await cutOff(w, "AFK-68");
     // Before the try again, main moves on GitHub and a person presses Update branch over afk's cut-off push.
     await gh.state.push({ repo: w.full, branch: "main", files: { "main.txt": "main\n" }, message: "Add main\n", as: "carol" });
     const merge = await gh.state.updateBranch({ repo: w.full, pull: pr.number, as: "priya" });
     expect(git(w.ghRepo.dir, "rev-parse", `${merge}^1`)).toBe(ours);
+    await clock.next();
     const opened = await until(id, (l) => expect(l.state).toBe("in_review"));
     const again = pullOf(opened.result)!;
     expect(again).toMatchObject({ number: pr.number, push: 2 });
@@ -281,11 +285,12 @@ describe("GitHub's own fault, pushing the branch or opening the pull request (AF
   });
 
   it("goes back to its Do naming only a person's commit on top of its own cut-off push, and pushes nothing over it (AFK-10682)", async () => {
-    requeueing(10 * 60_000, 1_500);
+    const clock = requeueClock();
     const w = await toGitHub(gh, token, await world());
     const { pr, id, ours } = await cutOff(w, "AFK-69");
     const theirs = await gh.state.push({ repo: w.full, branch: pr.branch, files: { "mine.txt": "priya's\n" }, message: "Apply suggestion from priya\n", as: "priya" });
     expect(git(w.ghRepo.dir, "rev-parse", `${theirs}^`)).toBe(ours);
+    await clock.next();
     const ended = await until(id, (l) => expect(l.state).toBe("failed"));
     expect(String(ended.result?.error)).toMatch(new RegExp(`^your branch lacks priya's commit ${theirs.slice(0, 7)} \\(Apply suggestion from priya\\) on pull request #${pr.number}, and`));
     // Afk's own commit on the cut-off push isn't a person's.
@@ -294,16 +299,21 @@ describe("GitHub's own fault, pushing the branch or opening the pull request (AF
   });
 
   it("goes back to its Do once the bound passes, naming each try", async () => {
-    requeueing(1_500, 100);
+    // Past the first gap, half an hour, and short of the second's end.
+    const clock = requeueClock(45 * 60_000);
     const w = await toGitHub(gh, token, await world());
     gh.state.fault({ repo: w.full, on: "rest", method: "POST", path: "/pulls", status: 503, times: 99 });
     commit(w.work, "x.txt", "x\n", "Add x (AFK-66)");
     push(w.bare, w.work, "AFK-66", "out");
     const id = await ask(w.product.id, "AFK-66", "out");
+    await until(id, (l) => expect(triesOf(l)).toHaveLength(1));
+    await clock.next();
+    await until(id, (l) => expect(triesOf(l)).toHaveLength(2));
+    await clock.next();
     const done = await until(id, (l) => expect(l.state).toBe("failed"));
     expect(done.result?.infrastructure).toBe("github");
     const tries = triesOf(done);
-    expect(tries.length).toBeGreaterThanOrEqual(2);
+    expect(tries).toHaveLength(3);
     expect(done.result?.error).toMatch(new RegExp(`GitHub answered 503.*nothing to fix\\. The lander ran it ${tries.length} times, each failing on the lander's side, not on your change \\(\\d\\d:\\d\\d UTC reaching GitHub; .*\\), so it comes back to you\\.$`));
     expect(landingEnd(done)).toMatchObject({ kind: "ended", outcome: "failed" });
   });
@@ -344,7 +354,7 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
   };
 
   it("holds the repo's queue where GitHub's name finds no address at the push, wakes no Do, and opens the pull request once it resolves (criteria 1 and 3)", async () => {
-    requeueing(10 * 60_000, 300);
+    const clock = requeueClock();
     let armed = false;
     const w = await byName(() => {
       if (!armed) resolving(w.route, []);
@@ -356,12 +366,13 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
     const held = await until(id, (l) => expect(triesOf(l)).toHaveLength(1));
     expect(triesOf(held)[0]).toMatchObject({ kind: "github", error: expect.stringMatching(/^the pull request on GitHub wasn't opened, so nothing landed: localhost refused the push of acme\/app-\w+ s\/AFK-68\/dns → \w{7}: .*localhost doesn't resolve, so afk can't reach it\./) });
     expect(landingEnd(held)).toEqual({ kind: "in_flight" });
+    await clock.next();
     const opened = await until(id, (l) => expect(l.state).toBe("in_review"));
     expect(triesOf(opened).map((t) => t.kind)).toEqual(["github"]);
   });
 
   it("holds the queue where the name finds no address at a REST call, as a later push reads the branch (criteria 1 and 3)", async () => {
-    requeueing(10 * 60_000, 300);
+    const clock = requeueClock();
     let arm = false;
     const w = await byName(() => {
       if (arm) resolving(w.route, []);
@@ -377,6 +388,7 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
     const id = await ask(w.product.id, "AFK-69", "rest");
     const held = await until(id, (l) => expect(triesOf(l)).toHaveLength(1));
     expect(triesOf(held)[0]).toMatchObject({ kind: "github", error: expect.stringMatching(/^the pull request on GitHub wasn't opened, so nothing landed: localhost doesn't resolve, so afk can't reach it\. That was GitHub's fault/) });
+    await clock.next();
     const opened = await until(id, (l) => expect(l.state).toBe("in_review"));
     expect(pullOf(opened.result)).toMatchObject({ push: 2 });
   });
@@ -413,7 +425,7 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
   };
 
   it("holds the queue where GitHub drops the fetch of a head afk didn't push, and takes the head in once it answers (criteria 2 and 3)", async () => {
-    requeueing(10 * 60_000, 300);
+    const clock = requeueClock();
     let arm = false;
     const w = await byName(() => {
       // Twice: curl tries a request again once where a connection it reused drops before any answer.
@@ -426,12 +438,13 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
     const held = await until(id, (l) => expect(triesOf(l)).toHaveLength(1));
     expect(triesOf(held)[0]).toMatchObject({ kind: "github", error: expect.stringMatching(/^the pull request on GitHub wasn't opened, so nothing landed: localhost refused the fetch of acme\/app-\w+ s\/AFK-71\/theirs: .*RPC failed; curl 52 Empty reply from server/) });
     expect(landingEnd(held)).toEqual({ kind: "in_flight" });
+    await clock.next();
     const opened = await until(id, (l) => expect(l.state).toBe("in_review"));
     expect(pullOf(opened.result)).toMatchObject({ push: 2 });
   });
 
   it("holds the queue where GitHub's name finds no address at that fetch (criteria 1 and 3)", async () => {
-    requeueing(10 * 60_000, 300);
+    const clock = requeueClock();
     let arm = false;
     const w = await byName(() => {
       // The branch's read on GitHub finds an address on the open web, which a REST call through the URL never dials; the fetch finds none.
@@ -443,6 +456,7 @@ describe("GitHub's name that doesn't resolve, and a fetch of a head afk didn't p
     const id = await ask(w.product.id, "AFK-72", "dnsfetch");
     const held = await until(id, (l) => expect(triesOf(l)).toHaveLength(1));
     expect(triesOf(held)[0]).toMatchObject({ kind: "github", error: expect.stringMatching(/refused the fetch of acme\/app-\w+ s\/AFK-72\/dnsfetch: localhost doesn't resolve, so afk can't reach it\./) });
+    await clock.next();
     const opened = await until(id, (l) => expect(l.state).toBe("in_review"));
     expect(pullOf(opened.result)).toMatchObject({ push: 2 });
   });

@@ -19,6 +19,7 @@ import { forgetConditionalReads } from "./pull-requests/github";
 import { CHECKS_BY_REBASE } from "./pull-requests/setting";
 import { watchLanding, type WatchReads } from "./pull-requests/watch";
 import { git } from "./lander-testing";
+import { relayPings } from "./exec-relay";
 
 /** The stand-in, as these helpers read it: `R` its repo. */
 export interface StandInReach<R extends { dir: string }> {
@@ -89,6 +90,29 @@ export function requeueing(forMs: number, ms: number) {
     if (was.ms === undefined) delete process.env.AFK_LANDER_REQUEUE_MS;
     else process.env.AFK_LANDER_REQUEUE_MS = was.ms;
   });
+}
+
+/**
+ * The requeue hold on a test clock (AFK-13121): a landing that fails on the
+ * lander's side waits up to `forMs`, and each gap before its next try lasts
+ * until the case calls `next()`, which moves the clock past it at once. Call
+ * it once the landing's row shows the try, so the hold's timer is set. The
+ * gaps are half an hour and more, so neither real time nor `vi.waitFor`,
+ * which moves fake timers on by its interval at each poll, passes one
+ * first. The case's other timers and `Date` run on with real time.
+ */
+export function requeueClock(forMs = 24 * 60 * 60_000) {
+  const gap = 30 * 60_000;
+  requeueing(forMs, gap);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    // The exec relay's next ping was set on the fake clock, which drops it: set it again on the real one.
+    relayPings(10_000, 10_000);
+  });
+  let passed = 0;
+  // The lander doubles each gap after the first (`gapAfter`), so the clock moves on by the gap the hold waits now.
+  return { next: () => vi.advanceTimersByTimeAsync(gap * 2 ** passed++) };
 }
 
 /** Ask for a landing of a pushed branch, as `land`'s two calls do, without waiting for its end: its id. */

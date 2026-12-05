@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OUTBOX_GATHER_MS, OUTBOX_WAIT_MS, ServerChannel, type Wire } from "./runner-channel";
+import { OUTBOX_GATHER_MS, OUTBOX_UNWATCHED_MS, OUTBOX_WAIT_MS, ServerChannel, type Wire } from "./runner-channel";
 import { HELLO_LOOK_MS, HELLO_MS, RUNNER_PROTOCOL, type RunnerHello } from "./runner-protocol";
 
 /**
@@ -13,8 +13,13 @@ import { HELLO_LOOK_MS, HELLO_MS, RUNNER_PROTOCOL, type RunnerHello } from "./ru
 
 const PULLING: RunnerHello = { protocol: RUNNER_PROTOCOL, pid: 1, cliPid: 2, port: 0, seq: 0, busy: true, takes: true, received: [], pull: true, pages: [] };
 
-/** A server that takes everything, counting each POST by its route; `refuse` answers a route 409 the next time. */
-function counting() {
+/**
+ * A server that takes everything, counting each POST by its route; `refuse`
+ * answers a route 409 the next time. `watched` is what its answer to a post
+ * says of the session's viewers, left out where undefined, as a server from
+ * before AFK-13190 leaves it.
+ */
+function counting(opts: { watched?: boolean } = {}) {
   const sent: Record<string, number> = {};
   let acked = 0;
   const refuse = new Set<string>();
@@ -25,7 +30,7 @@ function counting() {
       if (refuse.delete(route)) return { status: 409, body: JSON.stringify({ error: "say hello first" }) };
       if (route === "events") {
         for (const e of (JSON.parse(String(body)) as { events: { seq: number }[] }).events) acked = Math.max(acked, e.seq);
-        return { status: 200, body: JSON.stringify({ acked }) };
+        return { status: 200, body: JSON.stringify({ acked, watched: opts.watched }) };
       }
       return { status: 200, body: JSON.stringify({ ok: true, tools: {} }) };
     },
@@ -169,5 +174,78 @@ describe("a working session's runner over a minute (AFK-11118)", () => {
     await channel.drained();
     expect(sent.events).toBe(1);
     expect(channel.acked).toBe(2);
+  });
+});
+
+describe("a thinking CLI's stream over a minute (AFK-13190)", () => {
+  /**
+   * What a thinking CLI writes in a minute: a delta every 250 ms, a count of
+   * its thinking tokens each second, and a whole message each ten seconds.
+   * Main posted each delta after OUTBOX_GATHER_MS: 240 posts.
+   */
+  async function aMinute(watched?: boolean): Promise<{ posts: number; acked: number }> {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { wire, sent } = counting({ watched });
+    const channel = new ServerChannel(wire, "s");
+    void channel.deliver();
+    for (let q = 1; q <= 240; q++) {
+      channel.send({ message: { type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "…" } } } });
+      if (q % 4 === 0) channel.send({ message: { type: "system", subtype: "thinking_tokens", estimated_tokens: q * 10 } });
+      if (q % 40 === 0) channel.send({ message: { type: "assistant", n: q } });
+      await vi.advanceTimersByTimeAsync(250);
+    }
+    await vi.advanceTimersByTimeAsync(OUTBOX_WAIT_MS);
+    await channel.drained();
+    return { posts: sent.events ?? 0, acked: channel.acked };
+  }
+
+  it("posts what only streams each OUTBOX_UNWATCHED_MS while nobody has the session on screen", async () => {
+    const { posts, acked } = await aMinute(false);
+    expect(acked).toBe(306);
+    expect(posts).toBe(31);
+  });
+
+  it("posts each delta after OUTBOX_GATHER_MS while a browser has the session on screen", async () => {
+    expect(await aMinute(true)).toEqual({ posts: 240, acked: 306 });
+  });
+
+  it("posts each delta after OUTBOX_GATHER_MS where the server's answer doesn't say", async () => {
+    expect(await aMinute(undefined)).toEqual({ posts: 240, acked: 306 });
+  });
+
+  it("ends a gather once the CLI writes anything but what streams, and posts it with its burst", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { wire, sent } = counting({ watched: false });
+    const channel = new ServerChannel(wire, "s");
+    void channel.deliver();
+    // The first post, which learns that nobody watches.
+    channel.send({ message: { type: "user", n: 0 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    expect(sent.events).toBe(1);
+    channel.send({ message: { type: "stream_event", event: { type: "content_block_delta" } } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS / 2);
+    expect(sent.events).toBe(1);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS / 2);
+    channel.send({ message: { type: "user", n: 2 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    await channel.drained();
+    expect(sent.events).toBe(2);
+    expect(channel.acked).toBe(4);
+  });
+
+  it("posts a lone delta OUTBOX_UNWATCHED_MS after it was queued", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { wire, sent } = counting({ watched: false });
+    const channel = new ServerChannel(wire, "s");
+    void channel.deliver();
+    channel.send({ message: { type: "user", n: 0 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    channel.send({ message: { type: "stream_event", event: { type: "content_block_delta" } } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS - 1);
+    expect(sent.events).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await channel.drained();
+    expect(sent.events).toBe(2);
   });
 });

@@ -636,6 +636,13 @@ export interface EventsBatch {
 
 export interface EventsReply {
   acked: number;
+  /**
+   * Whether a browser has the session on screen (AFK-13190): while none
+   * does, the runner gathers what only streams for longer
+   * (`OUTBOX_UNWATCHED_MS`). Absent from a server from before, and read as
+   * watched.
+   */
+  watched?: boolean;
 }
 
 export type RunnerCall =

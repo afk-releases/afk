@@ -27,6 +27,7 @@ import {
   type HelloReply,
   type InboxItem,
   type InboxReply,
+  type EventsReply,
   type OutboxEntry,
   type RunnerCallBody,
   type RunnerHello,
@@ -182,6 +183,25 @@ export function waitsForCompany(entry: Omit<OutboxEntry, "seq">): boolean {
   return m?.type === "tool_progress" || (m?.type === "system" && m.subtype === "thinking_tokens");
 }
 
+/**
+ * How long the outbox gathers what only streams while nobody has the session
+ * on screen (AFK-13190): the CLI's stream deltas and progress counts. Each
+ * delta woke the sender, so a thinking or writing CLI posted every few
+ * hundred milliseconds, and posts holding only these were 62% of the hub's.
+ * The server's answer to each post says whether a browser has the session
+ * on screen (`EventsReply.watched`); while one does, or the answer doesn't
+ * say, deltas go as before, so a viewer's stream never lags. Anything else
+ * the CLI writes ends the gather.
+ */
+export const OUTBOX_UNWATCHED_MS = 2_000;
+
+/** An entry that only streams: a delta of a message the CLI goes on to send whole, or a progress count. */
+export function onlyStreams(entry: Omit<OutboxEntry, "seq">): boolean {
+  if (waitsForCompany(entry)) return true;
+  if (!("message" in entry)) return false;
+  return (entry.message as { type?: unknown } | null)?.type === "stream_event";
+}
+
 /** What a hello says, bar its `seq`: what makes one due before {@link HELLO_MS} (AFK-11118). */
 function helloKey(body: RunnerHello): string {
   return JSON.stringify({ ...body, seq: undefined });
@@ -269,6 +289,12 @@ export class ServerChannel {
   private due = false;
   /** Ends the wait of the oldest entry queued since the last post that is waiting for company. */
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether the server's last answer said a browser has the session on screen, or didn't say (AFK-13190). */
+  private watched = true;
+  /** When each entry still in the outbox was queued, by its sequence number. */
+  private queuedAt = new Map<number, number>();
+  /** Ends a gather of what only streams, where one is running: something else was queued. */
+  private endGather: (() => void) | null = null;
 
   private started = Date.now();
   private lastHeard: number | null = null;
@@ -346,6 +372,8 @@ export class ServerChannel {
   /** Queue an entry under the next sequence number. */
   send(entry: Omit<OutboxEntry, "seq">) {
     this.outbox.push({ ...entry, seq: ++this.seq } as OutboxEntry);
+    this.queuedAt.set(this.seq, Date.now());
+    if (!onlyStreams(entry)) this.endGather?.();
     if (!waitsForCompany(entry)) this.dueNow();
     else if (!this.due) this.startWait();
   }
@@ -393,9 +421,11 @@ export class ServerChannel {
         await this.untilDue();
         continue;
       }
+      await this.gatherStream();
       const batch = this.outbox.slice(0, size);
       try {
-        const reply = (await this.until("events", { events: batch })) as { acked: number };
+        const reply = (await this.until("events", { events: batch })) as EventsReply;
+        this.watched = reply.watched !== false;
         this.applied(reply.acked);
         size = Math.min(size * 2, BATCH);
       } catch (e) {
@@ -421,13 +451,37 @@ export class ServerChannel {
   }
 
   /**
+   * While nobody has the session on screen and the outbox holds only what
+   * streams, wait until {@link OUTBOX_UNWATCHED_MS} after the oldest of it
+   * was queued (AFK-13190). Anything else queued ends the wait, and goes
+   * after {@link OUTBOX_GATHER_MS}, with the rest of its burst.
+   */
+  private async gatherStream() {
+    if (this.watched || !this.outbox.every(onlyStreams)) return;
+    const left = (this.queuedAt.get(this.outbox[0].seq) ?? 0) + OUTBOX_UNWATCHED_MS - Date.now();
+    if (left <= 0) return;
+    const ended = await new Promise<boolean>((r) => {
+      const timer = setTimeout(() => {
+        this.endGather = null;
+        r(false);
+      }, left);
+      this.endGather = () => {
+        clearTimeout(timer);
+        this.endGather = null;
+        r(true);
+      };
+    });
+    if (ended) await sleep(OUTBOX_GATHER_MS);
+  }
+
+  /**
    * The server applied everything up to `acked`: it leaves the outbox, and
    * what is left waits as it would have, due where anything left wakes the
    * sender (AFK-12558).
    */
   private applied(acked: number) {
     this.acked = Math.max(this.acked, acked);
-    while (this.outbox.length > 0 && this.outbox[0].seq <= this.acked) this.outbox.shift();
+    while (this.outbox.length > 0 && this.outbox[0].seq <= this.acked) this.queuedAt.delete(this.outbox.shift()!.seq);
     this.left();
   }
 
@@ -449,6 +503,7 @@ export class ServerChannel {
     log(`dropping event ${entry.seq}: the server refused it alone as too large (${JSON.stringify(entry).length} characters)`);
     if (this.outbox[0] === entry) {
       this.outbox.shift();
+      this.queuedAt.delete(entry.seq);
       this.left();
     }
     return size;

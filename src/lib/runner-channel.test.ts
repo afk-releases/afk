@@ -517,8 +517,8 @@ describe("a runner from an earlier release, adopted", () => {
     // Its end, with nothing reaped: the shape before AFK-776's `reaped`.
     const end = post("events", { events: [{ seq: 2, end: {} }] });
     expect((await taken.next()).done).toBe(true);
-    expect(JSON.parse((await batch).body)).toEqual({ acked: 1 });
-    expect(JSON.parse((await end).body)).toEqual({ acked: 2 });
+    expect(JSON.parse((await batch).body)).toEqual({ acked: 1, watched: false });
+    expect(JSON.parse((await end).body)).toEqual({ acked: 2, watched: false });
   });
 });
 

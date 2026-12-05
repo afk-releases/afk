@@ -91,7 +91,12 @@ describe("a runner adopted through the hello route's bundle", () => {
 
       const message = { type: "assistant", uuid: "u-adopted", session_id: `cli-${row.id}`, message: { role: "assistant", content: [{ type: "text", text: "still here" }] } };
       const acked = await events(post({ events: [{ seq: 1, message }] }), params);
-      expect(await acked.json()).toEqual({ acked: 1 });
+      expect(await acked.json()).toEqual({ acked: 1, watched: false });
+      // While a browser has the session on screen, the answer says so, and the runner streams as written (AFK-13190).
+      const leave = adopted.addViewer("p-ada");
+      const watchedNow = await events(post({ events: [{ seq: 2, message: { type: "system", subtype: "status", status: "requesting" } }] }), params);
+      expect(await watchedNow.json()).toEqual({ acked: 2, watched: true });
+      leave();
       const stored = async () => (await listSessionEvents(row.id)).filter((e) => e.type === "sdk" && (e.payload as { uuid?: string }).uuid === "u-adopted");
       await new Promise((r) => setTimeout(r, 100));
       expect(await stored()).toHaveLength(1);

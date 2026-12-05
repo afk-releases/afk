@@ -24,7 +24,10 @@ export function boardHref(id: string, file: string, version: number): string {
  * scale waits for the measure. With `fill`, as full screen draws it
  * (AFK-11930), the stage fills the room it is given and the board fits it
  * both ways. Each frame loads lazily, so a long design on a phone doesn't
- * load every board at once.
+ * load every board at once. The frame is `inert`, so neither Tab nor a screen
+ * reader enters the board's own document: a board is a picture, and the layer
+ * named for it is its one stop, where afk's keys, Esc included, still reach
+ * (AFK-13188).
  */
 export function BoardFrame({ board, src, zoom, fill = false }: { board: Board; src: string; zoom: BoardZoom; fill?: boolean }) {
   const { view } = zoom;
@@ -37,6 +40,7 @@ export function BoardFrame({ board, src, zoom, fill = false }: { board: Board; s
       <iframe
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
+        inert
         loading="lazy"
         src={src}
         title={board.title}

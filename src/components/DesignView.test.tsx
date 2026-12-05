@@ -6,6 +6,8 @@
 // (`lib/design-origin.browser.test.ts`) proves those rules hold against a
 // hostile page, but only where browsers are installed, so the lander's
 // container pins them here: a change that loosens a frame fails the suite.
+// A board's frame on afk's own pages is `inert` beside those two, so focus
+// and a screen reader stay out of it (AFK-13188).
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,12 +47,13 @@ const data: DesignPageData = {
   pdf: null,
 };
 
-/** Exactly the two attributes the plan names, and no other sandbox token. */
+/** Exactly the two attributes the plan names, no other sandbox token, and `inert` (AFK-13188). */
 function expectLockedDown(frames: HTMLIFrameElement[]) {
   expect(frames.length).toBeGreaterThan(0);
   for (const f of frames) {
     expect(f.getAttribute("sandbox")).toBe("allow-scripts");
     expect(f.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(f.hasAttribute("inert")).toBe(true);
     expect(f.src.startsWith(data.base!)).toBe(true);
     expect(f.hasAttribute("allow")).toBe(false);
     expect(f.hasAttribute("srcdoc")).toBe(false);

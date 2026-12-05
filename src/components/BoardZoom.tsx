@@ -137,7 +137,8 @@ type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number 
 
 /**
  * afk's clear layer over a board's frame, which takes its gestures and keys:
- * the frame itself is the design origin's and is left exactly as it is.
+ * the frame itself is the design origin's and keeps its sandbox and referrer
+ * policy, and is inert, so the layer is the board's one stop (AFK-13188).
  */
 export function BoardLayer({ zoom, title }: { zoom: BoardZoom; title: string }) {
   const layer = useRef<HTMLDivElement>(null);

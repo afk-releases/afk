@@ -2,9 +2,10 @@
 #
 # The cells' deliverer's read of what the state role hands out (AFK-8750),
 # before a fence delivery binds `afk-sessions-kube-state` in the namespaces
-# a cell's values name in `sessionsKube.stateReads`: no session may be the
-# first to read a spec that may carry a credential, so the deliverer, which
-# makes the binding, reads it first.
+# a cell's values name in `sessionsKube.stateReads`, and
+# `afk-sessions-kube-gateway` in those of `gatewayReads` (AFK-10911): no
+# session may be the first to read a spec that may carry a credential, so
+# the deliverer, which makes the binding, reads it first.
 #
 #   state-read.py <kube context> <values.json> <role.json>
 #   state-read.py names <values.json>     the namespaces it would read
@@ -12,9 +13,11 @@
 # values.json is the cell's values as JSON, as a throwaway chart's
 # `.Values | toJson` renders them (helm's `---` and `# Source` lines and
 # all), role.json the
-# ClusterRole `afk-sessions-kube-state` as the delivery renders it, among
-# others or in a List. In each namespace named, top level's and each
-# explorer's, it gets every object of each namespaced kind the role lists,
+# ClusterRoles `afk-sessions-kube-state` and `afk-sessions-kube-gateway` as
+# the delivery renders them, among others or in a List; a role is needed
+# only where the values name a namespace for it. In each namespace named
+# for a role, top level's and each explorer's for the state role, it gets
+# every object of each namespaced kind that role lists,
 # its `*` groups expanded from the cluster's own API resources, so a kind
 # added to the role later is read too. A namespace not there is skipped, as
 # the chart skips it. Each object is walked whole: every env `value`,
@@ -80,14 +83,24 @@ def cell_values(path):
     return json.loads(text) if text else {}
 
 
-def namespaces(path):
-    values = cell_values(path).get("sessionsKube") or {}
-    if not values.get("enabled"):
-        return []
+STATE = "afk-sessions-kube-state"
+GATEWAY = "afk-sessions-kube-gateway"
+
+
+def state_namespaces(values):
     named = list(values.get("stateReads") or [])
     for e in values.get("explorers") or []:
         named += e.get("stateReads") or []
     return sorted(set(named))
+
+
+def namespaces(path):
+    """Each role this reads for, with the namespaces the values bind it in."""
+    values = cell_values(path).get("sessionsKube") or {}
+    if not values.get("enabled"):
+        return {}
+    roles = {STATE: state_namespaces(values), GATEWAY: sorted(set(values.get("gatewayReads") or []))}
+    return {role: names for role, names in roles.items() if names}
 
 
 def objects_in(text):
@@ -103,11 +116,11 @@ def objects_in(text):
         out += (o.get("items") or []) if o.get("kind") == "List" else [o]
 
 
-def role_rules(text):
+def role_rules(text, name):
     for o in objects_in(text):
-        if o.get("kind") == "ClusterRole" and o.get("metadata", {}).get("name") == "afk-sessions-kube-state":
+        if o.get("kind") == "ClusterRole" and o.get("metadata", {}).get("name") == name:
             return o.get("rules") or []
-    sys.exit("the state reads' read: no ClusterRole afk-sessions-kube-state to read its kinds from")
+    sys.exit(f"the state reads' read: no ClusterRole {name} to read its kinds from")
 
 
 def kinds(context, rules):
@@ -200,20 +213,25 @@ class Read:
 
 def main():
     if sys.argv[1] == "names":
-        print("\n".join(namespaces(sys.argv[2])))
+        print("\n".join(sorted({n for names in namespaces(sys.argv[2]).values() for n in names})))
         return
     context, values_file, role_file = sys.argv[1:4]
-    named = namespaces(values_file)
-    if not named:
-        print("the state reads' read: the cell's values name no stateReads")
+    roles = namespaces(values_file)
+    if not roles:
+        print("the state reads' read: the cell's values name no stateReads or gatewayReads")
         return
     with open(role_file) as f:
-        rules = role_rules(f.read())
+        text = f.read()
+    for role, named in roles.items():
+        read_role(context, role, role_rules(text, role), named)
+
+
+def read_role(context, role, rules, named):
     there = {n.split("/", 1)[-1] for n in kubectl(context, "get", "namespaces", "-o", "name").split()}
     read, objects, skipped = Read(), 0, []
     listed = kinds(context, rules)
     if not listed:
-        sys.exit("the state reads' read: afk-sessions-kube-state lists no kind to read")
+        sys.exit(f"the state reads' read: {role} lists no kind to read")
     for ns in named:
         if ns not in there:
             skipped.append(ns)
@@ -226,10 +244,11 @@ def main():
     for line in read.findings:
         print(f"the state reads' read: {line}", file=sys.stderr)
     if read.findings:
-        sys.exit(f"the state reads' read: {len(read.findings)} literal credential(s) where the state role would bind: not bound (AFK-8750)")
+        sys.exit(f"the state reads' read: {len(read.findings)} literal credential(s) where {role} would bind: not bound (AFK-8750)")
     read_in = ", ".join(n for n in named if n not in skipped) or "no namespace"
     absent = f" ({', '.join(skipped)} not there, so not bound)" if skipped else ""
-    print(f"✓ the state reads' read: {objects} objects of {len(listed)} kinds, {read.fields} literal fields, in {read_in}{absent}: no credential")
+    of = "" if role == STATE else f" of {role}"
+    print(f"✓ the state reads' read{of}: {objects} objects of {len(listed)} kinds, {read.fields} literal fields, in {read_in}{absent}: no credential")
 
 
 if __name__ == "__main__":

@@ -667,7 +667,9 @@ checks:
 # each of `reads` (the installation's own and its workshop's namespaces) and
 # where they write, once they bind it (deploy/cell/sessions-kube-read.sh);
 # state alone, never a log or a ConfigMap, in each of `stateReads`, whose
-# pods carry other clients' work; and in `restoreDrill`, { source, cluster,
+# pods carry other clients' work; the door's Gateway, routes and traffic
+# policies in each of `gatewayReads` (AFK-10911), never another client's
+# namespace; and in `restoreDrill`, { source, cluster,
 # objectStore, identity }, the hub's drill's reads of what it restores. A
 # namespace not there at a delivery gets no binding until the next one.
 # `explorers` (AFK-4348), [{ product, reads, watches, stateReads }]: a
@@ -691,5 +693,6 @@ sessionsKube:
   fencedEgress: {}
   reads: []
   stateReads: []
+  gatewayReads: []
   explorers: []
   restoreDrill: null

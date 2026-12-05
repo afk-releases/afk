@@ -130,6 +130,28 @@ sessionsKube:
     expect(state).toContain("/events");
   });
 
+  it("reads the door's Gateway API and Envoy Gateway kinds only in gatewayReads, as the jobs' identities alone (AFK-10911)", () => {
+    const gateway = values.replace("  stateReads: [afk-cell-fixture]\n", "  stateReads: [afk-cell-fixture]\n  gatewayReads: [afk]\n  ownProducts: [afk]\n").replace(
+      "  restoreDrill:",
+      "  explorers:\n    - product: afk\n      reads: [fixture-afk-integration]\n      stateReads: [afk-cell-fixture]\n  restoreDrill:",
+    );
+    const docs = render(gateway, true);
+    const rules = role(docs, "afk-sessions-kube-gateway");
+    expect(reads(rules)).toEqual(rules);
+    expect(pairs(rules).sort()).toEqual([
+      "gateway.envoyproxy.io/backendtrafficpolicies",
+      "gateway.envoyproxy.io/clienttrafficpolicies",
+      "gateway.networking.k8s.io/gateways",
+      "gateway.networking.k8s.io/httproutes",
+    ]);
+    // The state role, bound where other clients' environments route, reads none of them.
+    expect(pairs(role(docs, "afk-sessions-kube-state")).filter((p) => p.startsWith("gateway."))).toEqual([]);
+    const bound = docs.filter((d) => d.roleRef?.name === "afk-sessions-kube-gateway");
+    expect(bound.map((d) => `${d.kind} ${d.metadata.namespace}`)).toEqual(["RoleBinding afk"]);
+    expect(bound[0].subjects?.map((s) => s.name)).toEqual(["afk-session-do", "afk-session-ops-manager"]);
+    expect(render(values, true).filter((d) => d.roleRef?.name === "afk-sessions-kube-gateway")).toEqual([]);
+  });
+
   it("makes no read role under cluster-admin, which is the exception the policy names", () => {
     const docs = render(values.replace("enabled: true", "enabled: true\n  access: cluster-admin"));
     expect(docs.filter((d) => d.kind === "ClusterRole")).toEqual([]);

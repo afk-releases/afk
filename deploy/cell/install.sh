@@ -46,7 +46,8 @@
 # retired is removed instead (AFK-4994, below).
 # Before it installs or renders the fence, in every mode, the deliverer reads
 # every object the state role would hand out in the namespaces the values
-# name in sessionsKube.stateReads, and refuses where one carries a literal
+# name in sessionsKube.stateReads, and the gateway role in gatewayReads
+# (AFK-10911), and refuses where one carries a literal
 # credential (state-read.py, AFK-8750); check mode reads them as bound.
 # Both releases take the release key from the hub's release.json (`key`,
 # which Install now writes once a release is signed), so the cell's default,
@@ -155,15 +156,17 @@ if not pods and deploy:
 PY
 }
 # state_read TGZ|-: the cells' deliverer reads, before the fence binds the
-# state role in the namespaces the cell's values name in stateReads, every
-# object that role hands out, for a credential carried as a literal value
+# state role in the namespaces the cell's values name in stateReads, and the
+# gateway role in those of gatewayReads (AFK-10911), every
+# object those roles hand out, for a credential carried as a literal value
 # (AFK-8750, state-read.py), and stops the run on one. TGZ is the chart
 # whose fence is to be installed, which renders the role; `-` reads the
 # role as it is bound now, as check mode does.
 state_read() {
-  # Only the cell's values file names stateReads (the chart's default is
-  # none), so a cell whose file never says it has nothing to read.
-  grep -qs stateReads "$CELL/$CELL_VALUES" || return 0
+  # Only the cell's values file names stateReads or gatewayReads (the
+  # chart's default is none), so a cell whose file never says either has
+  # nothing to read.
+  grep -qsE 'stateReads|gatewayReads' "$CELL/$CELL_VALUES" || return 0
   # The cell's values as Helm reads them, through a throwaway chart, as
   # delivery.sh's reused does.
   mkdir -p "$WORK/state-values/templates"
@@ -173,6 +176,7 @@ state_read() {
   [ -n "$(python3 -I "$DIR/state-read.py" names "$WORK/state-values.json")" ] || return 0
   if [ "$1" = - ]; then
     k get clusterrole afk-sessions-kube-state -o json > "$WORK/state-role.json"
+    k get clusterrole afk-sessions-kube-gateway --ignore-not-found -o json >> "$WORK/state-role.json"
   else
     h template afk-cell-fence "$1" --namespace "$NS" -f "$CELL/$CELL_VALUES" --set part=fence \
       --show-only templates/sessions-kube.yaml \

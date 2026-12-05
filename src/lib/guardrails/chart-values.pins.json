@@ -94,6 +94,7 @@
     "sessionsKube.explorers": [],
     "sessionsKube.fenced": [],
     "sessionsKube.fencedEgress": {},
+    "sessionsKube.gatewayReads": [],
     "sessionsKube.identities": [],
     "sessionsKube.namespace": "afk-sessions-kube",
     "sessionsKube.ownProducts": [],

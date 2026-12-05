@@ -30,6 +30,11 @@ console.log("---\\n# Source: values/templates/values.json\\n" + JSON.stringify(v
 // Made at run time, so no scanner finds it in the source.
 const TOKEN = ["gh", "p_", "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2"].join("");
 const ROLE = { kind: "ClusterRole", metadata: { name: "afk-sessions-kube-state" }, rules: [{ apiGroups: [""], resources: ["pods", "pods/status"], verbs: ["get", "list", "watch"] }] };
+const GATEWAY_ROLE = {
+  kind: "ClusterRole",
+  metadata: { name: "afk-sessions-kube-gateway" },
+  rules: [{ apiGroups: ["gateway.envoyproxy.io"], resources: ["backendtrafficpolicies"], verbs: ["get", "list", "watch"] }],
+};
 
 const dir = mkdtempSync(path.join(tmpdir(), "cell-state-read-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -51,8 +56,9 @@ case "$*" in
   *"get configmap afk-cell-agent-orders -o json"*) exit 1 ;;
   *" create --dry-run=client "*) cat > /dev/null; cat "$FAKE_ROLE" ;;
   *"get clusterrole afk-sessions-kube-state -o json"*) cat "$FAKE_ROLE" ;;
-  *"get namespaces -o name"*) printf 'namespace/state-fixture\\n' ;;
-  *"get pods -n state-fixture -o json"*) cat "$FAKE_OBJECTS" ;;
+  *"get clusterrole afk-sessions-kube-gateway --ignore-not-found -o json"*) cat "$FAKE_GATEWAY_ROLE" ;;
+  *"get namespaces -o name"*) printf 'namespace/state-fixture\\nnamespace/door-fixture\\n' ;;
+  *"get pods -n state-fixture -o json"*|*" -n door-fixture -o json"*) cat "$FAKE_OBJECTS" ;;
 esac
 exit 0
 `,
@@ -75,17 +81,19 @@ stand("shasum", `echo "feed  $3"\n`);
 
 const cell = path.join(dir, "cells", "fixture");
 mkdirSync(cell, { recursive: true });
-writeFileSync(path.join(cell, "values.yaml"), "cell: fixture\nsessionsKube:\n  enabled: true\n  stateReads: [state-fixture]\n");
+const STATE_VALUES = "cell: fixture\nsessionsKube:\n  enabled: true\n  stateReads: [state-fixture]\n";
 writeFileSync(path.join(cell, "cell.env"), "CELL_NAME=fixture\nCELL_KUBE_CONTEXT=fixture-cell\nHUB_KUBE_CONTEXT=fixture-hub\nCELL_VALUES=values.yaml\n");
 writeFileSync(path.join(dir, "role.json"), JSON.stringify(ROLE));
+writeFileSync(path.join(dir, "gateway-role.json"), JSON.stringify(GATEWAY_ROLE));
 
 const pod = (env: object[]) => ({ items: [{ kind: "Pod", metadata: { name: "openbao-0" }, spec: { containers: [{ name: "openbao", env }] } }] });
 const LEAKY = pod([{ name: "BAO_TOKEN", value: TOKEN }]);
 const CLEAN = pod([{ name: "BAO_CACERT", value: "/openbao/userconfig/openbao-tls/ca.crt" }]);
 
 let runs = 0;
-function run(mode: "diff" | "check", objects: object) {
+function run(mode: "diff" | "check", objects: object, values = STATE_VALUES) {
   const n = ++runs;
+  writeFileSync(path.join(cell, "values.yaml"), values);
   const log = path.join(dir, `calls-${n}`);
   writeFileSync(log, "");
   writeFileSync(path.join(dir, `objects-${n}.json`), JSON.stringify(objects));
@@ -98,6 +106,7 @@ function run(mode: "diff" | "check", objects: object) {
       PATH: `${bin}:${process.env.PATH}`,
       FAKE_LOG: log,
       FAKE_ROLE: path.join(dir, "role.json"),
+      FAKE_GATEWAY_ROLE: path.join(dir, "gateway-role.json"),
       FAKE_OBJECTS: path.join(dir, `objects-${n}.json`),
       FAKE_VALUES,
       REAL_HELM,
@@ -113,7 +122,7 @@ function run(mode: "diff" | "check", objects: object) {
   return { status: r.status, out: `${r.stdout}${r.stderr}`, calls, read, fence: fence.map(([, i]) => i) };
 }
 
-describe("a fence delivery where the cell's values name stateReads (AFK-8750)", () => {
+describe("a fence delivery where the cell's values name stateReads (AFK-8750) or gatewayReads (AFK-10911)", () => {
   it("stops a delivery on a literal credential there, before the fence renders, naming where and never the value", () => {
     const r = run("diff", LEAKY);
     expect(r.status, r.out).toBe(1);
@@ -145,6 +154,23 @@ describe("a fence delivery where the cell's values name stateReads (AFK-8750)", 
     expect(r.out).toContain("state-fixture Pod/openbao-0 spec.containers[0].env[BAO_TOKEN]: holds a GitHub token");
     expect(r.out).not.toContain(TOKEN.slice(4, 16));
     expect(r.calls).toContainEqual(expect.stringContaining("get clusterrole afk-sessions-kube-state -o json"));
+    expect(r.calls.some((c) => c.includes("fence-probe"))).toBe(false);
+  });
+
+  const POLICY = { items: [{ kind: "BackendTrafficPolicy", metadata: { name: "afk-hub-join", annotations: { "afk.dev/authorization": `Bearer ${TOKEN}` } } }] };
+
+  const GATEWAY_ONLY = "cell: fixture\nsessionsKube:\n  enabled: true\n  gatewayReads: [door-fixture]\n";
+
+  it("stops check mode where the values name only gatewayReads, on a literal credential the gateway role hands out", () => {
+    const r = run("check", POLICY, GATEWAY_ONLY);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("door-fixture BackendTrafficPolicy/afk-hub-join metadata.annotations[afk.dev/authorization]: holds a GitHub token");
+    expect(r.out).not.toContain(TOKEN.slice(4, 16));
+  });
+
+  it("reads the gateway role as bound there, before any check runs", () => {
+    const r = run("check", POLICY, GATEWAY_ONLY);
+    expect(r.calls).toContainEqual(expect.stringContaining("get clusterrole afk-sessions-kube-gateway --ignore-not-found -o json"));
     expect(r.calls.some((c) => c.includes("fence-probe"))).toBe(false);
   });
 });

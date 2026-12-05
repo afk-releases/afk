@@ -76,10 +76,12 @@ an image a session's identity writes {{ . }} is on the cell's Zot under afk/, mi
 #   a RoleBinding puts it, so no other client's namespace is read. The fence
 #   binds `afk-sessions-kube-read` (all but Secrets) in each of `reads`,
 #   `afk-sessions-kube-state` (state, never a log or a ConfigMap) in each of
-#   `stateReads`, and the restore drill's three reads in `restoreDrill`'s
-#   source; an identity binds the reads role to itself where it writes. What
-#   it leaves out (a chart that carries RBAC, such as a cell's first install;
-#   reading a Secret) goes by a delivery or a person.
+#   `stateReads`, `afk-sessions-kube-gateway` (the Gateway API's and Envoy
+#   Gateway's kinds) in each of `gatewayReads`, and the restore drill's
+#   three reads in `restoreDrill`'s source; an identity binds the reads
+#   role to itself where it writes. What it leaves out (a chart that
+#   carries RBAC, such as a cell's first install; reading a Secret) goes by
+#   a delivery or a person.
 #   `cluster-admin` is the installation's explicit exception, which its Ops
 #   policy must name: it may act `--as` another identity, which no admission
 #   policy sees, so this policy holds it only as far as it doesn't.
@@ -331,6 +333,24 @@ rules:
 {{- end }}
 {{- if ne .Values.sessionsKube.access "cluster-admin" }}
 ---
+# The door's Gateway, its routes and Envoy Gateway's traffic policies, so a
+# session reads whether each was accepted (AFK-10911): bound only in each of
+# `gatewayReads`, never with the state role, whose namespaces hold other
+# clients' routes and hostnames, and never for an explorer. None of these
+# kinds holds a Secret's value.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: afk-sessions-kube-gateway
+  labels: {{- include "afk-cell.sessionsKubeLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, httproutes]
+    verbs: [get, list, watch]
+  - apiGroups: [gateway.envoyproxy.io]
+    resources: [backendtrafficpolicies, clienttrafficpolicies]
+    verbs: [get, list, watch]
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -361,7 +381,7 @@ rules:
     resources: [clusterroles]
     verbs: [bind]
     resourceNames: [afk-sessions-kube-read]
-{{- range $role, $list := dict "read" .Values.sessionsKube.reads "state" .Values.sessionsKube.stateReads }}
+{{- range $role, $list := dict "read" .Values.sessionsKube.reads "state" .Values.sessionsKube.stateReads "gateway" (.Values.sessionsKube.gatewayReads | default list) }}
 {{- range $list }}
 {{- /* A namespace not there at delivery is skipped, never made: it stays shut until the next one. */}}
 {{- if lookup "v1" "Namespace" "" . }}

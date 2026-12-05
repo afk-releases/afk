@@ -26,6 +26,14 @@ const ROLE = {
     { apiGroups: ["apps"], resources: ["*"], verbs: ["get", "list", "watch"] },
   ],
 };
+const GATEWAY_ROLE = {
+  kind: "ClusterRole",
+  metadata: { name: "afk-sessions-kube-gateway" },
+  rules: [
+    { apiGroups: ["gateway.networking.k8s.io"], resources: ["gateways", "httproutes"], verbs: ["get", "list", "watch"] },
+    { apiGroups: ["gateway.envoyproxy.io"], resources: ["backendtrafficpolicies", "clienttrafficpolicies"], verbs: ["get", "list", "watch"] },
+  ],
+};
 const pod = (name: string, container: object) => ({ kind: "Pod", metadata: { name }, spec: { containers: [{ name: "c", ...container }] } });
 const CLEAN = pod("clean", {
   command: ["/bin/agent", "--config-path=/etc/agent/config.yaml", "--cluster-resource-namespace=$(POD_NAMESPACE)", "--token-file", "/var/run/secrets/tokens/t"],
@@ -58,12 +66,12 @@ describe("the state reads' read (state-read.py)", () => {
       ].join("\n"),
     );
     chmodSync(path.join(dir, "kubectl"), 0o755);
-    writeFileSync(path.join(dir, "role.json"), JSON.stringify(ROLE));
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  const read = (namespaces: Record<string, object[]>, values: object = { enabled: true, stateReads: Object.keys(namespaces) }) => {
+  const read = (namespaces: Record<string, object[]>, values: object = { enabled: true, stateReads: Object.keys(namespaces) }, roles: object[] = [ROLE]) => {
     for (const [ns, items] of Object.entries(namespaces)) writeFileSync(path.join(dir, `${ns}.json`), JSON.stringify({ kind: "List", items }));
+    writeFileSync(path.join(dir, "role.json"), roles.map((r) => JSON.stringify(r)).join("\n"));
     writeFileSync(path.join(dir, "values.json"), `---\n# Source: values/templates/values.json\n${JSON.stringify({ sessionsKube: values })}\n`);
     writeFileSync(calls, "");
     return new Promise<{ code: number; out: string }>((resolve) =>
@@ -157,6 +165,42 @@ describe("the state reads' read (state-read.py)", () => {
   });
 
   it("reads nothing where the values name no stateReads", async () => {
-    expect(await read({}, { enabled: false, stateReads: ["leaky"] })).toEqual({ code: 0, out: "the state reads' read: the cell's values name no stateReads" });
+    expect(await read({}, { enabled: false, stateReads: ["leaky"], gatewayReads: ["leaky"] })).toEqual({
+      code: 0,
+      out: "the state reads' read: the cell's values name no stateReads or gatewayReads",
+    });
+  });
+
+  describe("the gateway role, in each of gatewayReads (AFK-10911)", () => {
+    const policy = (annotations: Record<string, string>) => ({ kind: "BackendTrafficPolicy", metadata: { name: "afk-hub-join", annotations } });
+    const GATEWAY_KINDS = "backendtrafficpolicies.gateway.envoyproxy.io,clienttrafficpolicies.gateway.envoyproxy.io,gateways.gateway.networking.k8s.io,httproutes.gateway.networking.k8s.io";
+
+    it("reads the gateway role's kinds where gatewayReads names, and the state role's only where stateReads does", async () => {
+      const r = await read({ clean: [CLEAN], leaky: [policy({ "afk.dev/note": "door" })] }, { enabled: true, stateReads: ["clean"], gatewayReads: ["leaky"] }, [ROLE, GATEWAY_ROLE]);
+      expect(r).toEqual({
+        code: 0,
+        out: [
+          "✓ the state reads' read: 1 objects of 4 kinds, 9 literal fields, in clean: no credential",
+          "✓ the state reads' read of afk-sessions-kube-gateway: 1 objects of 4 kinds, 1 literal fields, in leaky: no credential",
+        ].join("\n"),
+      });
+      const said = readFileSync(calls, "utf8");
+      expect(said).toContain(`--context ctx get ${GATEWAY_KINDS} -n leaky -o json`);
+      expect(said).not.toContain("pods -n leaky");
+      expect(said).not.toContain(`get ${GATEWAY_KINDS} -n clean`);
+    });
+
+    it("refuses a policy's literal credential, never binding the gateway role", async () => {
+      const r = await read({ leaky: [policy({ "afk.dev/authorization": `Bearer ${GITHUB}` })] }, { enabled: true, gatewayReads: ["leaky"] }, [ROLE, GATEWAY_ROLE]);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(`leaky BackendTrafficPolicy/afk-hub-join metadata.annotations[afk.dev/authorization]: holds a GitHub token`);
+      expect(r.out).toContain("where afk-sessions-kube-gateway would bind: not bound");
+      holdsNoValue(r.out);
+    });
+
+    it("stops where the values name gatewayReads and no gateway role is there to read", async () => {
+      const r = await read({ leaky: [] }, { enabled: true, gatewayReads: ["leaky"] });
+      expect(r).toEqual({ code: 1, out: "the state reads' read: no ClusterRole afk-sessions-kube-gateway to read its kinds from" });
+    });
   });
 });

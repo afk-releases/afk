@@ -4732,6 +4732,21 @@ export class Agent {
   }
 
   private overhead: number | null = null;
+  private overheadMillis: number | null = null;
+
+  /**
+   * The CPU each sandboxed pod costs its node beyond its requests, from its
+   * RuntimeClass's fixed overhead, which the scheduler adds to the pod's own
+   * (AFK-13231). 0 until the RuntimeClass is read, as AKS's Kata names none.
+   */
+  async sandboxOverheadMillis(): Promise<number> {
+    if (!this.cfg.sandbox) return 0;
+    if (this.overheadMillis !== null) return this.overheadMillis;
+    const rc = await this.kube.get(`/apis/node.k8s.io/v1/runtimeclasses/${this.cfg.sandbox.runtimeClass}`).catch(() => null);
+    if (!rc) return 0;
+    this.overheadMillis = cpuMillisOf(rc.overhead?.podFixed?.cpu);
+    return this.overheadMillis;
+  }
 
   /**
    * What each sandboxed pod costs its node beyond its limits, from its
@@ -6561,10 +6576,11 @@ const base=process.env.BAO;
 
   /**
    * A check's pod clamped at what the largest node it lands on can give it
-   * (AFK-10860, {@link clampPodMemory}), read as the pod is made: what it
-   * declared and asks, or null where it fits, where no node it lands on is
-   * up, or where the nodes, their DaemonSets or the cluster's own workloads
-   * can't be read, so its room isn't known.
+   * (AFK-10860, {@link clampPodMemory}; its CPU since AFK-13231,
+   * {@link clampPodCpu}), read as the pod is made: what it declared and
+   * asks, or null where it fits, where no node it lands on is up, or where
+   * the nodes, their DaemonSets or the cluster's own workloads can't be
+   * read, so its room isn't known.
    */
   async fitCheckPod(pod: Record<string, any>): Promise<CheckClamp | null> {
     try {
@@ -6573,11 +6589,14 @@ const base=process.env.BAO;
       if (!workloads) return null;
       const sandboxed = !!this.cfg.sandbox && pod.spec?.runtimeClassName === this.cfg.sandbox.runtimeClass;
       const room = podRoomBytes(pod, { nodes, daemonSets, workloads, overhead: sandboxed ? await this.sandboxOverheadBytes() : 0 }, bytesOf);
-      const clamp = room === null ? null : clampPodMemory(pod, room, bytesOf);
-      if (clamp) log(`${pod.metadata?.name}: its memory request clamped to ${Math.round(clamp.askedBytes / 2 ** 20)} MiB of the ${Math.round(clamp.declaredBytes / 2 ** 20)} MiB it declares, the most a node it lands on gives`);
-      return clamp;
+      const memory = room === null ? null : clampPodMemory(pod, room, bytesOf);
+      if (memory) log(`${pod.metadata?.name}: its memory request clamped to ${Math.round(memory.askedBytes! / 2 ** 20)} MiB of the ${Math.round(memory.declaredBytes! / 2 ** 20)} MiB it declares, the most a node it lands on gives`);
+      const millis = podRoom(pod, { nodes, daemonSets, workloads, overhead: sandboxed ? await this.sandboxOverheadMillis() : 0 }, CPU);
+      const cpu = millis === null ? null : clampPodCpu(pod, millis, cpuMillisOf((this.cfg.limits ?? CLIENT_LIMITS).defaultRequest.cpu));
+      if (cpu) log(`${pod.metadata?.name}: its CPU request clamped to ${cpu.askedMillis}m of the ${cpu.declaredMillis}m it declares, the most a node it lands on gives`);
+      return memory || cpu ? { ...memory, ...cpu } : null;
     } catch (e) {
-      log(`${pod.metadata?.name}: its room wasn't read, so its memory request stands as declared: ${(e as Error).message}`, "warn");
+      log(`${pod.metadata?.name}: its room wasn't read, so its requests stand as declared: ${(e as Error).message}`, "warn");
       return null;
     }
   }
@@ -11387,17 +11406,34 @@ export function daemonLands(template: Record<string, any>, node: Record<string, 
 }
 
 /**
- * The memory a pod template requests, as the scheduler counts it: its
- * containers' and native sidecars' requests (a limit standing in where it
- * names no request), or its largest ordinary init container where that is
- * more, plus its overhead.
+ * A resource the scheduler counts requests of (AFK-13231): memory in bytes,
+ * or CPU in millicores, each read from a quantity by `of`. `unnamed` is what
+ * a container naming neither a request nor a limit of it counts, as a
+ * namespace's LimitRange gives it one; 0 unless named.
  */
-export function templateRequestBytes(template: Record<string, any>, bytes: (q: string) => number): number {
+export interface Counted {
+  key: "memory" | "cpu";
+  of: (q: string) => number;
+  unnamed?: number;
+}
+
+/** CPU, counted in millicores (AFK-13231). */
+export const CPU: Counted = { key: "cpu", of: cpuMillisOf };
+
+const memoryIn = (bytes: (q: string) => number): Counted => ({ key: "memory", of: bytes });
+
+/**
+ * What a pod template requests of a resource, as the scheduler counts it:
+ * its containers' and native sidecars' requests (a limit standing in where
+ * it names no request), or its largest ordinary init container where that
+ * is more, plus its overhead.
+ */
+export function templateRequest(template: Record<string, any>, res: Counted): number {
   const read = (c: Record<string, any>) => {
-    const q = c?.resources?.requests?.memory ?? c?.resources?.limits?.memory;
-    if (q === undefined || q === null) return 0;
+    const q = c?.resources?.requests?.[res.key] ?? c?.resources?.limits?.[res.key];
+    if (q === undefined || q === null) return res.unnamed ?? 0;
     try {
-      return bytes(String(q));
+      return res.of(String(q));
     } catch {
       return 0;
     }
@@ -11406,30 +11442,49 @@ export function templateRequestBytes(template: Record<string, any>, bytes: (q: s
   const inits: Record<string, any>[] = spec.initContainers ?? [];
   const running = [...(spec.containers ?? []), ...inits.filter((c) => c.restartPolicy === "Always")].reduce((n: number, c: Record<string, any>) => n + read(c), 0);
   const init = Math.max(0, ...inits.filter((c) => c.restartPolicy !== "Always").map(read));
-  const overhead = spec.overhead?.memory ? read({ resources: { requests: { memory: spec.overhead.memory } } }) : 0;
+  const overhead = spec.overhead?.[res.key] ? read({ resources: { requests: { [res.key]: spec.overhead[res.key] } } }) : 0;
   return Math.max(running, init) + overhead;
+}
+
+/** The memory a pod template requests, as {@link templateRequest} counts it. */
+export function templateRequestBytes(template: Record<string, any>, bytes: (q: string) => number): number {
+  return templateRequest(template, memoryIn(bytes));
 }
 
 /** How long a check pod's read of its cluster's room stands for the pods made after it (AFK-10860). */
 export const CHECK_ROOM_READ_MS = 30_000;
 
+/** A cluster as a pod's room is read from (AFK-10860): its nodes, DaemonSets and own workloads, and the pod's RuntimeClass overhead. */
+export interface RoomRead {
+  nodes: Record<string, any>[];
+  daemonSets: Record<string, any>[];
+  workloads: Workload[];
+  overhead?: number;
+}
+
 /**
- * What the largest node a pod lands on can give it (AFK-10860), as the
- * scheduler would: the node's allocatable, less its DaemonSets' requests
- * and its share of the cluster's own workloads, as {@link daemonBytesByNode}
- * and {@link workloadBytesByNode} count them, less the pod's RuntimeClass
- * overhead. Null where no node it lands on is up, as a pool scaling from
- * nothing has none.
+ * What the largest node a pod lands on can give it of a resource (AFK-10860,
+ * AFK-13231), as the scheduler would: the node's allocatable, less its
+ * DaemonSets' requests and its share of the cluster's own workloads, as
+ * {@link daemonRequestsByNode} and {@link workloadRequestsByNode} count
+ * them, less the pod's RuntimeClass overhead. Null where no node it lands on
+ * is up, as a pool scaling from nothing has none.
  */
-export function podRoomBytes(pod: Record<string, any>, cluster: { nodes: Record<string, any>[]; daemonSets: Record<string, any>[]; workloads: Workload[]; overhead?: number }, bytes: (q: string) => number): number | null {
+export function podRoom(pod: Record<string, any>, cluster: RoomRead, res: Counted): number | null {
   const { nodes, daemonSets, workloads, overhead = 0 } = cluster;
   const names: string[] = nodes.map((n) => n?.metadata?.name).filter((n): n is string => typeof n === "string");
   const landing = nodes.filter((n) => typeof n?.metadata?.name === "string" && daemonLands(pod, n));
   if (landing.length === 0) return null;
-  const daemons = daemonBytesByNode(daemonSets, nodes, names, bytes);
-  const held = workloadBytesByNode(workloads, nodes, names, bytes, daemons);
-  const room = (n: Record<string, any>) => bytes(n?.status?.allocatable?.memory ?? "0") - (daemons.get(n.metadata.name) ?? 0) - (held.get(n.metadata.name) ?? 0);
+  const counted = { key: res.key, of: res.of };
+  const daemons = daemonRequestsByNode(daemonSets, nodes, names, counted);
+  const held = workloadRequestsByNode(workloads, nodes, names, counted, daemons);
+  const room = (n: Record<string, any>) => res.of(String(n?.status?.allocatable?.[res.key] ?? "0")) - (daemons.get(n.metadata.name) ?? 0) - (held.get(n.metadata.name) ?? 0);
   return Math.max(...landing.map(room)) - overhead;
+}
+
+/** The memory the largest node a pod lands on can give it, as {@link podRoom} reads it. */
+export function podRoomBytes(pod: Record<string, any>, cluster: RoomRead, bytes: (q: string) => number): number | null {
+  return podRoom(pod, cluster, memoryIn(bytes));
 }
 
 /**
@@ -11454,10 +11509,40 @@ function cutRequest(c: Record<string, any>, share: number, bytes: (q: string) =>
   c.resources = { ...c.resources, requests: { ...(c.resources?.requests ?? {}), memory: `${mib}Mi` } };
 }
 
+/**
+ * A pod's CPU request clamped at `roomMillis` (AFK-13231), as
+ * {@link clampPodMemory} clamps its memory: where what it requests, as
+ * {@link templateRequest} counts it, a container naming no CPU at
+ * `unnamedMillis` (its namespace's LimitRange default), is more, each
+ * container's request is cut in the same proportion, to whole millicores, and
+ * every limit is kept. What it declared and asks, or null where it fits or
+ * the room is nothing.
+ */
+export function clampPodCpu(pod: Record<string, any>, roomMillis: number, unnamedMillis: number): CheckClamp | null {
+  const res = { ...CPU, unnamed: unnamedMillis };
+  const declaredMillis = templateRequest(pod, res);
+  if (roomMillis <= 0 || declaredMillis <= roomMillis) return null;
+  for (const c of [...(pod.spec?.initContainers ?? []), ...(pod.spec?.containers ?? [])] as Record<string, any>[]) cutCpu(c, roomMillis / declaredMillis, unnamedMillis);
+  return { declaredMillis, askedMillis: templateRequest(pod, res) };
+}
+
+/** A container's CPU request, or its limit, or `unnamed` where it names neither, times `share`, to whole millicores, its limit kept. */
+function cutCpu(c: Record<string, any>, share: number, unnamed: number): void {
+  const q = c.resources?.requests?.cpu ?? c.resources?.limits?.cpu;
+  const millis = q === undefined || q === null ? unnamed : cpuMillisOf(q);
+  if (millis <= 0) return;
+  c.resources = { ...c.resources, requests: { ...(c.resources?.requests ?? {}), cpu: `${Math.max(1, Math.floor(millis * share))}m` } };
+}
+
 /** Each named node's DaemonSets' memory requests, by node name: what the scheduler gives them there before any session. */
 export function daemonBytesByNode(daemonSets: Record<string, any>[], nodes: Record<string, any>[], names: Iterable<string>, bytes: (q: string) => number): Map<string, number> {
+  return daemonRequestsByNode(daemonSets, nodes, names, memoryIn(bytes));
+}
+
+/** Each named node's DaemonSets' requests of a resource, by node name (AFK-13231). */
+export function daemonRequestsByNode(daemonSets: Record<string, any>[], nodes: Record<string, any>[], names: Iterable<string>, res: Counted): Map<string, number> {
   const wanted = new Set(names);
-  const sized = daemonSets.filter((d) => !d?.metadata?.deletionTimestamp).map((d) => ({ template: d?.spec?.template ?? {}, bytes: templateRequestBytes(d?.spec?.template ?? {}, bytes) }));
+  const sized = daemonSets.filter((d) => !d?.metadata?.deletionTimestamp).map((d) => ({ template: d?.spec?.template ?? {}, bytes: templateRequest(d?.spec?.template ?? {}, res) }));
   const out = new Map<string, number>();
   for (const n of nodes) {
     const name = n?.metadata?.name;
@@ -11505,6 +11590,13 @@ export function clusterWorkloads(sets: Record<string, any>[], cnpg: Record<strin
 export const CONTROL_PLANE_BYTES = 100 * 2 ** 20;
 
 /**
+ * What kubeadm's control plane asks of CPU on such a node (AFK-13231), at
+ * its default requests: etcd 100m, the API server 250m, the controller
+ * manager 200m and the scheduler 100m.
+ */
+export const CONTROL_PLANE_MILLIS = 650;
+
+/**
  * Each named node's share of the cluster's own workloads (AFK-10742), by
  * node name: no session can be given it beside them. Their pods are placed
  * as the scheduler spreads them, each on the node it could land on with the
@@ -11514,18 +11606,28 @@ export const CONTROL_PLANE_BYTES = 100 * 2 ** 20;
  * the largest node is never left holding pods that another could take.
  */
 export function workloadBytesByNode(workloads: Workload[], nodes: Record<string, any>[], names: Iterable<string>, bytes: (q: string) => number, daemons: Map<string, number> = new Map()): Map<string, number> {
+  return workloadRequestsByNode(workloads, nodes, names, memoryIn(bytes), daemons);
+}
+
+/**
+ * Each named node's share of the cluster's own workloads' requests of a
+ * resource (AFK-13231), placed as {@link workloadBytesByNode} places them by
+ * that resource, a control-plane node holding its static pods'
+ * ({@link CONTROL_PLANE_MILLIS} of CPU).
+ */
+export function workloadRequestsByNode(workloads: Workload[], nodes: Record<string, any>[], names: Iterable<string>, res: Counted, daemons: Map<string, number> = new Map()): Map<string, number> {
   const wanted = new Set(names);
   const free = new Map<string, number>();
   const held = new Map<string, number>();
   for (const n of nodes) {
     const name = n?.metadata?.name;
     if (typeof name !== "string") continue;
-    const etcd = "node-role.kubernetes.io/control-plane" in (n?.metadata?.labels ?? {}) ? CONTROL_PLANE_BYTES : 0;
-    free.set(name, bytes(n?.status?.allocatable?.memory ?? "0") - (daemons.get(name) ?? 0) - etcd);
+    const etcd = "node-role.kubernetes.io/control-plane" in (n?.metadata?.labels ?? {}) ? (res.key === "cpu" ? CONTROL_PLANE_MILLIS : CONTROL_PLANE_BYTES) : 0;
+    free.set(name, res.of(String(n?.status?.allocatable?.[res.key] ?? "0")) - (daemons.get(name) ?? 0) - etcd);
     held.set(name, etcd);
   }
   const pods = workloads
-    .map((w) => ({ w, bytes: templateRequestBytes(w.template, bytes), on: nodes.filter((n) => daemonLands(w.template, n)).map((n) => n?.metadata?.name) }))
+    .map((w) => ({ w, bytes: templateRequest(w.template, res), on: nodes.filter((n) => daemonLands(w.template, n)).map((n) => n?.metadata?.name) }))
     .filter((p) => p.bytes > 0 && p.on.length > 0)
     .flatMap((p) => Array.from({ length: p.w.replicas }, () => p))
     .sort((a, b) => b.bytes - a.bytes);

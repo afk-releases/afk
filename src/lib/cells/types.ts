@@ -2059,19 +2059,24 @@ export interface CheckResult {
   adopted?: CheckAdopted;
   /** Why its pod ended under it, where the line ended it rather than its check (AFK-4200). An agent from before sends none. */
   podEnd?: CheckPodEnd;
-  /** Where its pod's memory request was clamped at what a node it lands on can give it (AFK-10860). An agent from before clamps nothing and sends none. */
+  /** Where its pod's memory or CPU request was clamped at what a node it lands on can give it (AFK-10860, AFK-13231). An agent from before clamps nothing and sends none. */
   clamped?: CheckClamp;
 }
 
 /**
- * A check pod's memory request as its cell's agent clamped it (AFK-10860):
- * `declaredBytes`, what its containers declared, as the scheduler counts a
- * pod; `askedBytes`, what it asked instead, each container's request cut in
- * proportion, every limit kept.
+ * A check pod's requests as its cell's agent clamped them (AFK-10860):
+ * `declaredBytes`, the memory its containers declared, as the scheduler
+ * counts a pod; `askedBytes`, what it asked instead, each container's
+ * request cut in proportion, every limit kept. `declaredMillis` and
+ * `askedMillis` are its CPU's the same way (AFK-13231). Each pair is there
+ * only where that resource was clamped, and at least one is; an agent from
+ * before AFK-13231 sends the memory pair alone.
  */
 export interface CheckClamp {
-  declaredBytes: number;
-  askedBytes: number;
+  declaredBytes?: number;
+  askedBytes?: number;
+  declaredMillis?: number;
+  askedMillis?: number;
 }
 
 /**

@@ -160,6 +160,18 @@ describe("a check pod's times, off the wire (AFK-4739)", () => {
     expect([read({ declaredBytes: 4, askedBytes: 8 }), read("yes"), read(undefined)]).toEqual([undefined, undefined, undefined]);
   });
 
+  it("keeps a CPU clamp alone or beside a memory clamp, and drops a pair that doesn't read (AFK-13231)", () => {
+    const read = (sent: unknown) => checkResultOf(JSON.parse(JSON.stringify({ setup: null, check: null, error: null, clamped: sent }))).clamped;
+    const cpu = { declaredMillis: 4550, askedMillis: 3608 };
+    const memory = { declaredBytes: 8 * 1024 ** 3, askedBytes: 5.5 * 1024 ** 3 };
+    expect(read(cpu)).toEqual(cpu);
+    expect(read({ ...memory, ...cpu })).toEqual({ ...memory, ...cpu });
+    // A pair asked past what it declared is dropped, and the other kept.
+    expect(read({ ...memory, declaredMillis: 1000, askedMillis: 2000 })).toEqual(memory);
+    expect(read({ declaredBytes: 4, askedBytes: 8, ...cpu })).toEqual(cpu);
+    expect(read({ declaredMillis: "4", askedMillis: 3 })).toBeUndefined();
+  });
+
   it("drops a pool it doesn't know, and reads an agent's times from before as they were", () => {
     expect(checkResultOf({ setup: null, check: null, error: null, times: { podAt: "2026-11-04T23:00:00Z", steps, pool: "gpu", fellBackAt: "soon" } }).times).toEqual({ podAt: "2026-11-04T23:00:00Z", steps });
     expect(checkResultOf({ setup: null, check: null, error: null, times: { podAt: "2026-11-04T23:00:00Z", steps } }).times).toEqual({ podAt: "2026-11-04T23:00:00Z", steps });

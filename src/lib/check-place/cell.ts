@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { gibWords } from "../size-words";
+import { cpuWords, gibWords } from "../size-words";
 import { getCell } from "../store/bound/cells";
 import { getClient } from "../store/bound/clients";
 import { checkRunsOfLanding, finishCheckRun, keepEndedCheckRun, recordCheckRunSteps, restartCheckRunClock, startCheckRun, waitCheckRun, waitCheckRunForRoom } from "../store/bound/landings";
@@ -890,9 +890,25 @@ const UNHEARD = "its pod ended before its check ran, and its cell said nothing o
 /** What a later landing's check says while the pods of the landings ahead of it are placed first (AFK-4435). */
 const waitingAheadNote = "[afk] waits for every check pod of the landings ahead of it on the train to be placed, so theirs are placed first";
 
-/** The line a check's output opens with where its cell clamped its pod's memory request (AFK-10860), so an out-of-memory end isn't read as flaky. */
-export const clampedNote = (c: CheckClamp) =>
-  `[afk] its pod asks ${gibWords(c.askedBytes)} of memory, the most a node of its cell can give it, though its containers declare ${gibWords(c.declaredBytes)}; their limits stay as declared, so it may run short where the node is busy`;
+/**
+ * The line a check's output opens with where its cell clamped its pod's
+ * memory request (AFK-10860), so an out-of-memory end isn't read as flaky,
+ * or its CPU request (AFK-13231), so a slower run is read as that.
+ */
+export function clampedNote(c: CheckClamp): string {
+  const asked: string[] = [];
+  const declared: string[] = [];
+  if (c.askedBytes !== undefined && c.declaredBytes !== undefined) {
+    asked.push(`${gibWords(c.askedBytes)} of memory`);
+    declared.push(gibWords(c.declaredBytes));
+  }
+  if (c.askedMillis !== undefined && c.declaredMillis !== undefined) {
+    asked.push(cpuWords(c.askedMillis));
+    declared.push(cpuWords(c.declaredMillis));
+  }
+  const short = c.askedBytes !== undefined ? "run short" : "run slower";
+  return `[afk] its pod asks ${asked.join(" and ")}, the most a node of its cell can give it, though its containers declare ${declared.join(" and ")}; their limits stay as declared, so it may ${short} where the node is busy`;
+}
 
 /** The clamp line first in a check's notes, in place of an earlier pod's (AFK-10860). */
 function noteClamp(notes: string[], c: CheckClamp | undefined): void {

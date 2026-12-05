@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseChecks } from "../checks";
-import type { CheckPodPrep, CheckPodRoom } from "../cells/types";
+import type { CheckClamp, CheckPodPrep, CheckPodRoom } from "../cells/types";
 
 const GiB = 1024 ** 3;
 import type { CheckContext } from "./shared";
@@ -17,7 +17,7 @@ interface Asked {
   out: (output: string) => void;
   end: () => void;
 }
-const cell = vi.hoisted(() => ({ asked: [] as Asked[], written: [] as string[], clamped: null as { declaredBytes: number; askedBytes: number } | null }));
+const cell = vi.hoisted(() => ({ asked: [] as Asked[], written: [] as string[], clamped: null as CheckClamp | null }));
 
 vi.mock("../store/bound/cells", async (orig) => ({
   ...(await orig<typeof import("../store/bound/cells")>()),
@@ -77,6 +77,24 @@ describe("a check its cell clamped (AFK-10860)", () => {
     const [outcome] = await ran;
     expect(outcome.state).toBe("passed");
     expect(outcome.output.split("\n")[0]).toBe("[afk] its pod asks 5.5 GiB of memory, the most a node of its cell can give it, though its containers declare 8.0 GiB; their limits stay as declared, so it may run short where the node is busy");
+  });
+
+  it("says its CPU where its cell clamped that, alone or beside its memory (AFK-13231)", async () => {
+    const first = async (clamped: CheckClamp) => {
+      cell.asked.length = 0;
+      cell.clamped = clamped;
+      const ran = cellPlace.run(ctx, file, file.checks);
+      await vi.waitFor(() => expect(cell.asked).toHaveLength(1));
+      cell.asked[0].end();
+      const [outcome] = await ran;
+      return outcome.output.split("\n")[0];
+    };
+    expect(await first({ declaredMillis: 4550, askedMillis: 3608 })).toBe(
+      "[afk] its pod asks 3.61 CPU, the most a node of its cell can give it, though its containers declare 4.55 CPU; their limits stay as declared, so it may run slower where the node is busy",
+    );
+    expect(await first({ declaredBytes: 8 * GiB, askedBytes: 5.5 * GiB, declaredMillis: 4550, askedMillis: 3608 })).toBe(
+      "[afk] its pod asks 5.5 GiB of memory and 3.61 CPU, the most a node of its cell can give it, though its containers declare 8.0 GiB and 4.55 CPU; their limits stay as declared, so it may run short where the node is busy",
+    );
   });
 
   it("says nothing of it where its cell clamped nothing", async () => {

@@ -855,11 +855,14 @@ function podEndRead(v: unknown): CheckPodEnd | undefined {
   return { reason: o.reason as PodEndReason, ...(container ? { container, limitBytes } : {}) };
 }
 
-/** A check pod's clamp (AFK-10860): both sizes, positive and the asked below the declared, else nothing. */
+/** A check pod's clamp (AFK-10860, AFK-13231): each pair of sizes, memory's and CPU's, kept where both are positive and the asked below the declared; nothing where neither is. */
 function clampedRead(v: unknown): CheckClamp | undefined {
   const o = objectOf(v);
+  if (!o) return undefined;
   const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
-  return o && ok(o.declaredBytes) && ok(o.askedBytes) && o.askedBytes < o.declaredBytes ? { declaredBytes: o.declaredBytes, askedBytes: o.askedBytes } : undefined;
+  const memory = ok(o.declaredBytes) && ok(o.askedBytes) && o.askedBytes < o.declaredBytes ? { declaredBytes: o.declaredBytes, askedBytes: o.askedBytes } : null;
+  const cpu = ok(o.declaredMillis) && ok(o.askedMillis) && o.askedMillis < o.declaredMillis ? { declaredMillis: o.declaredMillis, askedMillis: o.askedMillis } : null;
+  return memory || cpu ? { ...memory, ...cpu } : undefined;
 }
 
 /** A check task's answer, read through a table of every key it declares (AFK-2014). */

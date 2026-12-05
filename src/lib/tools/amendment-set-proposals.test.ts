@@ -72,7 +72,7 @@ describe("a set and an Architecture change a proposal carries (AFK-13156)", () =
     const b = await board();
     const p = await proposal(b);
     await setProposalArchitecture(p.id, b.shape.trust.id);
-    const carried = new RegExp(`${b.shape.trust.ref}'s Architecture change is carried by proposal "Guest ordering" \\(${p.id}\\)`);
+    const carried = new RegExp(`${b.shape.trust.ref}'s Architecture change is carried by proposal "Guest ordering" \\(${p.id}\\), whose answer settles it alone, so it can't be in a set \\([^)]*\\): file it apart, or name the set once the proposal is answered$`);
     await expect(fileOps(b, { with: [b.shape.trust.ref] })).rejects.toThrow(carried);
     const ops = await fileOps(b);
     await expect(run(b.archTools, "draft_amendment", { trust: b.shape.trust.ref, with: [ops.ref] })).rejects.toThrow(carried);
@@ -97,7 +97,7 @@ describe("a set and an Architecture change a proposal carries (AFK-13156)", () =
   it("refuses a proposal taking on a member of a set, from the architect's tool and the product manager's, and takes a lone one", async () => {
     const b = await board();
     const ops = await fileOps(b, { with: [b.shape.trust.ref] });
-    const inSet = new RegExp(`${b.shape.trust.ref}'s Architecture change is in a set with ${ops.ref}, which one Accept answers all or none`);
+    const inSet = new RegExp(`${b.shape.trust.ref}'s Architecture change is in a set with ${ops.ref}, which one Accept answers all or none, so a proposal can't carry it: ask the architect to drop the set \\(draft_amendment with an empty with, on each side that names it\\), or propose without architecture$`);
     const p = await proposal(b, "architect");
     await expect(run(b.archTools, "propose_shape", { proposal: p.id, architecture: b.shape.trust.ref })).rejects.toThrow(inSet);
     await expect(run(b.pmTools, "propose", { architecture: b.shape.trust.ref })).rejects.toThrow(inSet);

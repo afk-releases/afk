@@ -1,7 +1,6 @@
 import { amendmentsByIds, listPendingAmendmentsIn, getAmendment } from "../store/bound/amendments";
 import { consultationsForAmendments } from "../store/bound/consultations";
 import { listProducts, todosByIds } from "../store/bound/products";
-import { openProposalsCarrying } from "../store/bound/proposals";
 import { relationshipsAmong } from "../store/bound/relationships";
 import { rolesTakingQuestions } from "../architect";
 import { widenedChanges } from "../guardrails/hold";
@@ -23,7 +22,7 @@ import { amendmentSets, SET_REFUSED, setDecision } from "../domain/policy-amendm
 import { JOB_PROFILE } from "../job-profiles";
 import { andList } from "../pace-words";
 import { noticeDetail } from "../notices";
-import { waitingSetOf } from "../amendment-set-answers";
+import { answeredInItems, waitingSetOf } from "../amendment-set-answers";
 import { decisionScope } from "../amendment-decisions";
 import { seesOwner, type Sight } from "../sight";
 import { getDeferredQuestion } from "../store/bound/deferred-questions";
@@ -39,8 +38,7 @@ async function amendmentItems(products: Product[]): Promise<InboxItem[]> {
   const trusts = await todosByIds(pending.map((a) => a.trustTodoId));
   const details = await amendmentDetails(pending, trusts);
   // An Architecture change an open proposal carries is answered there, with it (AFK-2432).
-  const carried = await openProposalsCarrying(pending.filter((a) => a.document === "architect").map((a) => a.trustTodoId));
-  const shown = pending.filter((a) => trusts.get(a.trustTodoId)?.state === "open" && !(a.document === "architect" && carried.has(a.trustTodoId)));
+  const shown = await answeredInItems(pending, trusts);
   const items: InboxItem[] = [];
   for (const p of products) {
     for (const set of amendmentSets(shown.filter((a) => a.productId === p.id))) {

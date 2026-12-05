@@ -5,6 +5,7 @@ import { agreementCheckFor } from "./working-agreement-places";
 import { staleEditCheck, writeOf, type AmendmentAnswer } from "./amendments";
 import { amendmentSets, SET_REFUSED, type PolicyAmendment } from "./domain/policy-amendments";
 import { type Actor } from "./domain/jobs";
+import { type Todo } from "./domain/todos";
 
 /**
  * A set of amendments answered once (AFK-13045): the set a waiting amendment
@@ -20,10 +21,19 @@ import { type Actor } from "./domain/jobs";
  */
 export async function waitingSetOf(amendment: PolicyAmendment): Promise<PolicyAmendment[]> {
   const waiting = (await listPendingAmendments(amendment.productId)).filter((a) => !a.notice);
-  const trusts = await todosByIds(waiting.map((a) => a.trustTodoId));
-  const carried = await openProposalsCarrying(waiting.filter((a) => a.document === "architect").map((a) => a.trustTodoId));
-  const open = waiting.filter((a) => trusts.get(a.trustTodoId)?.state === "open" && !(a.document === "architect" && carried.has(a.trustTodoId)));
+  const open = await answeredInItems(waiting, await todosByIds(waiting.map((a) => a.trustTodoId)));
   return amendmentSets(open).find((s) => s.some((a) => a.id === amendment.id)) ?? [amendment];
+}
+
+/**
+ * The waiting amendments the Inbox answers as amendment items, alone or in
+ * sets: those on an open trust todo, bar an Architecture change an open
+ * proposal carries, which the proposal answers alone (AFK-2432, AFK-13156).
+ * The one decider for the Inbox's items and `waitingSetOf`.
+ */
+export async function answeredInItems(pending: PolicyAmendment[], trusts: Map<string, Pick<Todo, "state">>): Promise<PolicyAmendment[]> {
+  const carried = await openProposalsCarrying(pending.filter((a) => a.document === "architect").map((a) => a.trustTodoId));
+  return pending.filter((a) => trusts.get(a.trustTodoId)?.state === "open" && !(a.document === "architect" && carried.has(a.trustTodoId)));
 }
 
 /**

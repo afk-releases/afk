@@ -52,12 +52,12 @@ function lines(onLine: (line: string) => void): (c: string) => void {
  * passing each of its log lines to `log`, and return what it answered under
  * `done`; its `failed` is thrown as it said it. The stdin stays open while
  * the server waits, so the script closes its port-forwards and exits as
- * soon as the server goes.
+ * soon as the server goes. `env` is added to the script's environment.
  */
-export async function runSpec<T>(o: { command: { command: string; args: string[] }; spec: unknown; what: string; done: string; log: (line: string) => void }): Promise<T> {
+export async function runSpec<T>(o: { command: { command: string; args: string[] }; spec: unknown; what: string; done: string; log: (line: string) => void; env?: Record<string, string> }): Promise<T> {
   const [cmd, argv] = clamped(o.command.command, o.command.args);
-  // The environment `run` gives a delivery's commands, and the kubectl `tool` names, which a script's port-forwards run.
-  const env: Record<string, string> = { ...(await commandEnv()), AFK_KUBECTL: tool("kubectl") };
+  // The environment `run` gives a delivery's commands, and the kubectl `tool` names, which a script's port-forwards run; then what the caller adds.
+  const env: Record<string, string> = { ...(await commandEnv()), AFK_KUBECTL: tool("kubectl"), ...o.env };
   const child = spawn(cmd, argv, { cwd: process.cwd(), env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
   if (child.pid && process.platform !== "darwin") {
     try {

@@ -89,3 +89,45 @@ export function fakeImage(reg: FakeRegistry, name: string, platforms: FakePlatfo
   const index = reg.put({ schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json", manifests });
   return { name, repository: `release/${name}`, digest: index.digest };
 }
+
+/**
+ * Public registries as the scan's `publicBases` reaches them (AFK-13249),
+ * in place of `fetch`: each base an index naming a manifest per platform,
+ * whose layers are digests the image's own registry also holds. mcr answers
+ * anonymously; docker.io answers 401 with a Bearer challenge until a token
+ * from auth.docker.io comes back with the request.
+ */
+export class PublicRegistries {
+  /** Each manifest's bytes by URL, and each URL asked for, in order. */
+  readonly manifests = new Map<string, Buffer>();
+  readonly asked: string[] = [];
+
+  /** A base at `registry/repository`, its index naming `layers` on each platform; its index's digest. */
+  base(registry: string, repository: string, platforms: Record<string, string[]>): string {
+    const host = registry === "docker.io" ? "registry-1.docker.io" : registry;
+    const put = (o: object) => {
+      const b = Buffer.from(JSON.stringify(o));
+      const digest = sha(b);
+      this.manifests.set(`https://${host}/v2/${repository}/manifests/${digest}`, b);
+      return { digest, size: b.length };
+    };
+    const manifests = Object.entries(platforms).map(([platform, layers]) => {
+      const [os, architecture] = platform.split("/");
+      const m = put({ schemaVersion: 2, mediaType: "application/vnd.oci.image.manifest.v1+json", layers: layers.map((digest) => ({ mediaType: "application/vnd.oci.image.layer.v1.tar+gzip", digest, size: 1 })) });
+      return { mediaType: "application/vnd.oci.image.manifest.v1+json", ...m, platform: { os, architecture } };
+    });
+    return put({ schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json", manifests }).digest;
+  }
+
+  /** What `baseDeps.fetch` takes. */
+  readonly fetch = async (url: string, init: { headers: Record<string, string> }): Promise<Response> => {
+    this.asked.push(url);
+    if (url.startsWith("https://auth.docker.io/token?")) return new Response(JSON.stringify({ token: "anonymous" }));
+    if (url.startsWith("https://registry-1.docker.io/") && init.headers.Authorization !== "Bearer anonymous") {
+      const scope = `repository:${/\/v2\/(.+)\/manifests\//.exec(url)![1]}:pull`;
+      return new Response("", { status: 401, headers: { "www-authenticate": `Bearer realm="https://auth.docker.io/token",service="registry.docker.io",scope="${scope}"` } });
+    }
+    const body = this.manifests.get(url);
+    return body ? new Response(new Uint8Array(body)) : new Response("", { status: 404 });
+  };
+}

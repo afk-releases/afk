@@ -143,7 +143,8 @@ async function readPlatform(o: { reg: Registry; image: ReleaseImage; m: Descript
   writeFileSync(path.join(/*turbopackIgnore: true*/ dir, "config"), flatten(await jsonBlob(o.reg, o.image.repository, m.config!.digest)).join("\n") + "\n");
   const att = await readAttestations(o.reg, o.image.repository, o.att, dir);
   const layers = (m.layers ?? []).map((l) => l.digest);
-  const { base, skipped } = await baseOf(layers, att.provenance, platform, o.bases);
+  const { base, skipped, unread } = await baseOf(layers, att.provenance, platform, o.bases);
+  for (const why of unread) o.log(`${o.image.name} on ${platform}: base ${why}`);
   const own = (m.layers ?? []).slice(skipped);
   for (const layer of own) {
     const key = layerDir(layer.digest);

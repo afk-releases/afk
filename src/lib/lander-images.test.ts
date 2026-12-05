@@ -8,12 +8,13 @@
  * lander-stand-ins.ts and lander-testing.ts.
  */
 import { mkdirSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as storeProducts from "./store/bound/products";
 import { bareRepoPath, prepareBare } from "./git-remote";
 import { guardOfImages } from "./lander";
-import { readRelease } from "./delivery/image-read";
-import { fakeImage, FakeRegistry, layerOf } from "./delivery/image-read.fixture";
+import { baseDeps, publicBases } from "./delivery/image-bases";
+import { ACCEPT, readRelease } from "./delivery/image-read";
+import { fakeImage, FakeRegistry, layerOf, PublicRegistries } from "./delivery/image-read.fixture";
 import { imageFindingWords } from "./delivery/image-findings";
 import { cellChecks, commit, git } from "./lander-testing";
 // Its sandbox sets AFK_HOME, which ./repo-path and ./git-remote read at
@@ -31,6 +32,9 @@ vi.mock("./mac-service/session-jobs", async (actual) => (await import("./lander-
 vi.mock("./check-place", async (actual) => (await import("./lander-stand-ins")).checkPlaceStandIn(await actual()));
 vi.mock("./shell-env", async () => (await import("./lander-stand-ins")).shellEnvStandIn());
 vi.mock("node:child_process", async (actual) => (await import("./exec-relay-testing")).execFileStandIn(await actual()));
+
+const kept = { ...baseDeps };
+afterEach(() => Object.assign(baseDeps, kept));
 
 const GUID = "0b1e2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
@@ -74,6 +78,23 @@ describe("the public guard over a release's images (AFK-12416)", () => {
     const scan = await guardOfImages(w.product, w.app, (dir) => readRelease({ images: [image], registry: reg, bases: async () => null, out: dir, log: () => {} }));
     const at = Object.values(scan.read.layers)[0].digest.slice(0, 19);
     expect(scan.findings.map(imageFindingWords).sort()).toEqual([`builder on linux/amd64 carries a hostname from deploy at /opt/clone/.git/config:2 in layer ${at}`, `builder on linux/amd64 carries a hostname from deploy at /opt/clone/conf:1 in layer ${at}`]);
+  });
+
+  it("passes over a public base's example keys, read from its registry as the hub reads it, and still finds a key in the image's own layer (AFK-13249)", async () => {
+    const w = await split();
+    const reg = new FakeRegistry();
+    const pub = new PublicRegistries();
+    baseDeps.fetch = pub.fetch;
+    const key = "API_KEY=LEAKME\n";
+    const base = layerOf({ "root/.oh-my-zsh/plugins/dotenv/README.md": key });
+    const own = layerOf({ "etc/afk/app.conf": key });
+    const digest = pub.base("mcr.microsoft.com", "devcontainers/base", { "linux/amd64": [reg.put(base).digest] });
+    const provenance = { buildDefinition: { resolvedDependencies: [{ uri: `pkg:docker/mcr.microsoft.com/devcontainers/base@2?digest=${digest}` }] } };
+    const image = fakeImage(reg, "default", [{ platform: "linux/amd64", config: {}, layers: [base, own], provenance }]);
+    const scan = await guardOfImages(w.product, w.app, (dir) => readRelease({ images: [image], registry: reg, bases: publicBases(ACCEPT), out: dir, log: () => {} }));
+    expect(scan.read.platforms.map((p) => [p.base, p.skipped])).toEqual([[`mcr.microsoft.com/devcontainers/base@${digest}`, 1]]);
+    const at = reg.put(own).digest.slice(0, 19);
+    expect(scan.findings.map(imageFindingWords)).toEqual([`default on linux/amd64 carries a secret gitleaks finds (generic-api-key) at /etc/afk/app.conf:1 in layer ${at}`]);
   });
 
   it("finds nothing in an image that carries only what main publishes", async () => {

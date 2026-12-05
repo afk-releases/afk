@@ -28,13 +28,26 @@ export function scanCommand(cwd = process.cwd()): { command: string; args: strin
 export const scanDeps = { command: scanCommand };
 
 /**
+ * What of the server's own environment reaches the scan's process, which
+ * reads each base from its public registry (AFK-13249): the installation's
+ * proxy, which Node's fetch takes only with NODE_USE_ENV_PROXY, and its CA.
+ * The shell's environment `runSpec` starts from holds none of them.
+ */
+const OUTBOUND = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "NODE_USE_ENV_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
+
+/** The server's own values of OUTBOUND, those it has. */
+export function outboundEnv(env: Record<string, string | undefined> = process.env): Record<string, string> {
+  return Object.fromEntries(OUTBOUND.flatMap((k) => (env[k] ? [[k, env[k]!]] : [])));
+}
+
+/**
  * Read one release's images into `out`, in a process of its own: from a
- * cell's Zot reached as `source` (a kubeconfig and a context, as
- * `copyRelease`'s sides are), each base through that Zot's mirror of its
- * registry.
+ * hub's Zot reached as `source` (a kubeconfig and a context, as
+ * `copyRelease`'s sides are), each base from its public registry, since a
+ * hub's Zot mirrors none (AFK-13249).
  */
 export async function readReleaseImages(o: { images: ReleaseImage[]; source: Side; out: string; log: (line: string) => void }): Promise<ImageRead> {
-  return await runSpec<ImageRead>({ command: scanDeps.command(), spec: { images: o.images, source: o.source, bases: "mirror", out: o.out }, what: "release-image scan", done: "read", log: o.log });
+  return await runSpec<ImageRead>({ command: scanDeps.command(), spec: { images: o.images, source: o.source, out: o.out }, env: outboundEnv(), what: "release-image scan", done: "read", log: o.log });
 }
 
 /**

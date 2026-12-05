@@ -241,17 +241,22 @@ describe("later pushes to afk's pull request (AFK-10412)", () => {
     push(w.bare, w.work, d.todo.ref, "x");
     await d.verify("x");
     const first = await d.land("x");
-    const n = pullOf(first.result)!.number;
+    const { number: n, pushedAt } = pullOf(first.result)!;
     // afk's own reply (R5) and a comment made before afk's push wake no one.
     await gh.state.comment({ repo: w.full, pull: n, as: "afk-bot", body: `**afk, for ${d.todo.ref}:** done` });
     expect(await watchLanding(first)).toMatchObject({ kind: "waiting" });
+    // GitHub stamps to the second: the review is stamped in push 1's own second, the latest it can be and still be on push 1.
+    gh.state.now = () => Date.parse(pushedAt);
+    onTestFinished(() => void (gh.state.now = Date.now));
     await gh.state.review({ repo: w.full, pull: n, as: "carol", state: "CHANGES_REQUESTED", body: "Name the file properly." });
+    gh.state.now = Date.now;
     expect(await watchLanding(first)).toEqual({ kind: "woke", line: `pull request #${n}: carol asked for changes` });
     expect(said(d.todo.ref, await row(first.id))).toMatch(/> carol, asking for changes \(review \d+\):\n> \n> Name the file properly\./);
 
     // Landed again as it is, the next push: a person's comment on it wakes the Do so it can answer.
-    // GitHub stamps to the second, and the review is old only once a second has passed since it.
-    await new Promise((r) => setTimeout(r, 1_100));
+    // The review is old once afk's own clock, which stamps the push, is past push 1's second.
+    const next = Math.floor(Date.parse(pushedAt) / 1000) * 1000 + 1000;
+    while (Date.now() < next) await new Promise((r) => setTimeout(r, next - Date.now()));
     const second = await d.land("x");
     expect(pullOf(second.result)).toMatchObject({ number: n, push: 2 });
     await gh.state.comment({ repo: w.full, pull: n, as: "dave", body: "Why x and not y?" });
@@ -417,20 +422,10 @@ describe("later pushes to afk's pull request (AFK-10412)", () => {
     commit(w.work, "u.txt", "u\n", `Add u (${d.todo.ref})`);
     push(w.bare, w.work, d.todo.ref, "u");
     const verified = await d.verify("u");
-    // A landing ahead merges first, so main on GitHub moves.
-    git(w.work, "checkout", "-q", "-b", "ahead", "origin/main");
-    commit(w.work, "ahead.txt", "a\n", `Add ahead (${d.todo.ref})`);
-    git(w.work, "checkout", "-q", "-");
     const first = await d.land("u");
     const pr = pullOf(first.result)!;
-    const other = await aDo(w, "Ahead");
-    git(w.work, "checkout", "-q", "ahead");
-    push(w.bare, w.work, other.todo.ref, "ahead");
-    await other.verify("ahead");
-    const ahead = await other.land("ahead");
-    await gh.state.check({ repo: w.full, pull: pullOf(ahead.result)!.number, name: "ci", conclusion: "success" });
-    await gh.state.review({ repo: w.full, pull: pullOf(ahead.result)!.number, as: "carol", state: "APPROVED" });
-    expect(await merges(ahead, later)).toBe("landed");
+    // A person's commit on main on GitHub, so main moves under the pull request.
+    await gh.state.push({ repo: w.full, branch: "main", files: { "ahead.txt": "a\n" }, message: "Add ahead\n", as: "carol" });
 
     // A person presses Update branch: main merged into the pull request's head.
     const merge = await gh.state.updateBranch({ repo: w.full, pull: pr.number, as: "priya" });
@@ -448,7 +443,7 @@ describe("later pushes to afk's pull request (AFK-10412)", () => {
     expect(() => git(w.bare, "rev-parse", "--verify", "--quiet", `s/${d.todo.ref}/pull-${pr.number}`)).toThrow();
   });
 
-  /** A pull request open on a world where a landing ahead merged first, so main on GitHub has moved under it. */
+  /** A pull request open on a world where a person's commit went on main on GitHub after it, so main has moved under it. */
   async function behindMain(w: World, title: string) {
     const d = await aDo(w, title);
     git(w.work, "checkout", "-q", "-b", "mine", "origin/main");
@@ -456,17 +451,7 @@ describe("later pushes to afk's pull request (AFK-10412)", () => {
     push(w.bare, w.work, d.todo.ref, "mine");
     await d.verify("mine");
     const first = await d.land("mine");
-    const other = await aDo(w, "Ahead");
-    git(w.work, "checkout", "-q", "-b", "ahead", "origin/main");
-    commit(w.work, "ahead.txt", "a\n", `Add ahead (${other.todo.ref})`);
-    push(w.bare, w.work, other.todo.ref, "ahead");
-    await other.verify("ahead");
-    const ahead = await other.land("ahead");
-    const n = pullOf(ahead.result)!.number;
-    await gh.state.check({ repo: w.full, pull: n, name: "ci", conclusion: "success" });
-    await gh.state.review({ repo: w.full, pull: n, as: "carol", state: "APPROVED" });
-    expect(await merges(ahead, later)).toBe("landed");
-    git(w.work, "checkout", "-q", "mine");
+    await gh.state.push({ repo: w.full, branch: "main", files: { "ahead.txt": "a\n" }, message: "Add ahead\n", as: "carol" });
     return { d, first, pr: pullOf(first.result)! };
   }
 

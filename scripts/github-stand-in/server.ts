@@ -117,7 +117,7 @@ export async function githubStandIn(opts: { root?: string; control?: string; por
       "x-ratelimit-limit": String(HOURLY),
       "x-ratelimit-remaining": String(Math.max(0, HOURLY - n)),
       "x-ratelimit-used": String(n),
-      "x-ratelimit-reset": String(Math.floor(Date.now() / 3_600_000 + 1) * 3600),
+      "x-ratelimit-reset": String(Math.floor(state.now() / 3_600_000 + 1) * 3600),
       "x-ratelimit-resource": "core",
     };
   }
@@ -283,7 +283,7 @@ export async function githubStandIn(opts: { root?: string; control?: string; por
       write();
       if (typeof body.body !== "string" || !body.body) throw new GitHubError(422, "Validation Failed");
       const pull = state.pull(repo, Number(p[1]));
-      const c: IssueComment = { id: state.nextId(), user: me, body: body.body, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, "Z") };
+      const c: IssueComment = { id: state.nextId(), user: me, body: body.body, createdAt: state.stamp() };
       pull.comments.push(c);
       pull.updatedAt = c.createdAt;
       return ok(issueCommentView(repo, pull.number, c), 201);

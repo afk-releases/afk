@@ -410,6 +410,25 @@ describe("the race", () => {
     const next = await repoWithBranch();
     expect((await api("PUT", `/repos/${next.name}/pulls/${(await open(next.name, next.branch)).body.number}/merge`, afk, { merge_method: "rebase" })).status).toBe(200);
   });
+
+  it("stamps what it writes, a script's acts and a client's comment alike, by its own clock, which a case moves (AFK-13118)", async () => {
+    const r = await repoWithBranch();
+    const n = (await open(r.name, r.branch)).body.number;
+    const at = Date.parse("2026-03-01T09:30:15.750Z");
+    gh.state.now = () => at;
+    try {
+      await gh.state.review({ repo: r.name, pull: n, as: "jo", state: "COMMENTED", body: "Seen" });
+      expect((await api("POST", `/repos/${r.name}/issues/${n}/comments`, afk, { body: "Thanks" })).status).toBe(201);
+    } finally {
+      gh.state.now = Date.now;
+    }
+    // GitHub writes a time to the second.
+    expect((await api("GET", `/repos/${r.name}/pulls/${n}/reviews`)).body.map((v: { submitted_at: string }) => v.submitted_at)).toEqual(["2026-03-01T09:30:15Z"]);
+    expect((await api("GET", `/repos/${r.name}/issues/${n}/comments`)).body.map((c: { created_at: string }) => c.created_at)).toEqual(["2026-03-01T09:30:15Z"]);
+    // Put back, it stamps now again.
+    await gh.state.comment({ repo: r.name, pull: n, as: "jo", body: "Later" });
+    expect(Date.parse((await api("GET", `/repos/${r.name}/issues/${n}/comments`)).body.at(-1).created_at)).toBeGreaterThan(Date.now() - 60_000);
+  });
 });
 
 describe("afk's GitHub App on the stand-in (AFK-10418)", () => {

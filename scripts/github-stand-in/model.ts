@@ -101,7 +101,8 @@ export class GitHubError extends Error {
   }
 }
 
-const stamp = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+/** A time as GitHub writes one, to the second. */
+const stampOf = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 /** A person's commit identity on the stand-in. */
 export const whoOf = (login: string): Who => ({ name: login, email: `${login}@users.noreply.stand-in` });
 
@@ -119,8 +120,19 @@ export class StandIn {
   private ids = 1000;
   private queueClock = 0;
   private chain: Promise<unknown> = Promise.resolve();
+  /**
+   * The stand-in's one clock, which every time it writes reads (AFK-13118):
+   * a case moves it to stamp what GitHub says as of a moment of its choosing
+   * rather than waiting for one, and puts it back.
+   */
+  now: () => number = Date.now;
 
   constructor(readonly root: string) {}
+
+  /** Now on the stand-in's clock, as GitHub writes a time. */
+  stamp(): string {
+    return stampOf(this.now());
+  }
 
   /** One change or read at a time, as GitHub answers each request whole. */
   serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -238,7 +250,7 @@ export class StandIn {
     const token = `ghs_standin${this.nextId()}${Math.random().toString(36).slice(2, 12)}`;
     // One minted for no repo in particular reaches what the installation reaches as each call reads it, a repo added since included, as GitHub's does (AFK-10980).
     this.tokens.set(token, { login: `${this.app.slug}[bot]`, write: permissions.contents === "write", installation: id, ...(repos ? { repos: names } : {}), permissions });
-    return { token, expires_at: new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z"), permissions };
+    return { token, expires_at: stampOf(this.now() + 3_600_000), permissions };
   }
 
   /** The rules change: anything the patch leaves out stays. */
@@ -266,8 +278,8 @@ export class StandIn {
         title: a.title ?? null,
         summary: a.summary ?? null,
         app: a.app ?? "stand-in-ci",
-        startedAt: stamp(),
-        completedAt: status === "completed" ? stamp() : null,
+        startedAt: this.stamp(),
+        completedAt: status === "completed" ? this.stamp() : null,
       };
       repo.checkRuns.push(run);
       await this.sync(repo);
@@ -279,7 +291,7 @@ export class StandIn {
   status(a: { repo: string; context: string; state: CommitStatus["state"]; description?: string; sha?: string; pull?: number; queue?: number; as?: string }): Promise<CommitStatus> {
     return this.serial(async () => {
       const repo = this.repo(a.repo);
-      const s: CommitStatus = { id: this.nextId(), context: a.context, state: a.state, description: a.description ?? null, sha: await this.shaFor(repo, a), creator: this.person(a.as ?? "stand-in-ci[bot]"), createdAt: stamp() };
+      const s: CommitStatus = { id: this.nextId(), context: a.context, state: a.state, description: a.description ?? null, sha: await this.shaFor(repo, a), creator: this.person(a.as ?? "stand-in-ci[bot]"), createdAt: this.stamp() };
       repo.statuses.push(s);
       await this.sync(repo);
       return s;
@@ -296,7 +308,7 @@ export class StandIn {
         throw new GitHubError(422, `Can not ${a.state === "APPROVED" ? "approve" : "request changes on"} your own pull request`);
       }
       if (a.state !== "APPROVED" && !a.body) throw new GitHubError(422, "Body is required for this review");
-      const review: Review = { id: this.nextId(), user: this.person(a.as), body: a.body ?? "", state: a.state, commitId: pull.headSha, submittedAt: stamp() };
+      const review: Review = { id: this.nextId(), user: this.person(a.as), body: a.body ?? "", state: a.state, commitId: pull.headSha, submittedAt: this.stamp() };
       pull.reviews.push(review);
       pull.updatedAt = review.submittedAt;
       await this.sync(repo);
@@ -308,7 +320,7 @@ export class StandIn {
   comment(a: { repo: string; pull: number; as: string; body: string }): Promise<IssueComment> {
     return this.serial(async () => {
       const pull = this.pull(this.repo(a.repo), a.pull);
-      const c: IssueComment = { id: this.nextId(), user: this.person(a.as), body: a.body, createdAt: stamp() };
+      const c: IssueComment = { id: this.nextId(), user: this.person(a.as), body: a.body, createdAt: this.stamp() };
       pull.comments.push(c);
       pull.updatedAt = c.createdAt;
       return c;
@@ -319,7 +331,7 @@ export class StandIn {
   lineComment(a: { repo: string; pull: number; as: string; path: string; line: number; body: string; inReplyTo?: number }): Promise<ReviewComment> {
     return this.serial(async () => {
       const pull = await this.synced(this.repo(a.repo), a.pull);
-      const at = stamp();
+      const at = this.stamp();
       const review: Review = { id: this.nextId(), user: this.person(a.as), body: "", state: "COMMENTED", commitId: pull.headSha, submittedAt: at };
       const c: ReviewComment = { id: this.nextId(), reviewId: review.id, user: review.user, body: a.body, path: a.path, line: a.line, commitId: pull.headSha, createdAt: at, ...(a.inReplyTo ? { inReplyTo: a.inReplyTo } : {}) };
       pull.reviews.push(review);
@@ -342,7 +354,7 @@ export class StandIn {
     const root = pull.reviewComments.find((c) => c.id === to);
     if (!root) throw new GitHubError(404, "Not Found");
     if (root.inReplyTo) throw new GitHubError(422, "Validation Failed", [{ resource: "PullRequestReviewComment", code: "invalid", field: "in_reply_to", message: "replies to replies are not supported" }]);
-    const at = stamp();
+    const at = this.stamp();
     const review: Review = { id: this.nextId(), user: as, body: "", state: "COMMENTED", commitId: pull.headSha, submittedAt: at };
     const c: ReviewComment = { id: this.nextId(), reviewId: review.id, user: as, body, path: root.path, line: root.line, commitId: pull.headSha, createdAt: at, inReplyTo: root.id };
     pull.reviews.push(review);
@@ -456,7 +468,7 @@ export class StandIn {
     if (!(await pullCommits(repo.dir, baseSha, headSha)).length) {
       throw new GitHubError(422, "Validation Failed", [{ resource: "PullRequest", code: "custom", message: `No commits between ${base} and ${head}` }]);
     }
-    const at = stamp();
+    const at = this.stamp();
     const pull: Pull = {
       number: repo.nextNumber++,
       id: this.nextId(),
@@ -506,13 +518,13 @@ export class StandIn {
     const sha = await mergeCommit(repo.dir, { method, base, head: pull.headSha, title, message, author: whoOf(pull.user.login) });
     if (!sha) throw new GitHubError(405, method === "rebase" ? WORDS.cantRebase : WORDS.notMergeable);
     if (!(await moveBranch(repo.dir, pull.base, sha, base))) throw new GitHubError(409, "Base branch was modified. Review and try the merge again.");
-    const at = stamp();
+    const at = this.stamp();
     Object.assign(pull, { state: "closed", merged: true, mergedAt: at, closedAt: at, updatedAt: at, mergedBy: by, mergeCommitSha: sha });
     return { sha, merged: true, message: WORDS.merged };
   }
 
   closePull(pull: Pull, by: Person | null = null): Pull {
-    if (pull.state === "open") Object.assign(pull, { state: "closed", closedAt: stamp(), updatedAt: stamp(), closedBy: by });
+    if (pull.state === "open") Object.assign(pull, { state: "closed", closedAt: this.stamp(), updatedAt: this.stamp(), closedBy: by });
     return pull;
   }
 
@@ -539,7 +551,7 @@ export class StandIn {
       if (sha === pull.headSha) continue;
       pull.headSha = sha;
       pull.pushes++;
-      pull.updatedAt = stamp();
+      pull.updatedAt = this.stamp();
       if (inForce(repo.rules).dismissStaleApprovals) for (const r of pull.reviews) if (r.state === "APPROVED") r.state = "DISMISSED";
       const at = repo.queue.findIndex((e) => e.pull === pull.number);
       if (at >= 0) await this.dequeue(repo, at, QUEUE_REASONS.updated);
@@ -560,7 +572,7 @@ export class StandIn {
     if (off) throw new GitHubError(422, off);
     // GitHub turns auto-merge on only for a pull request that can't merge yet.
     if (mergeability(repo.rules, await this.facts(repo, pull)).mergeable_state === "clean" && !repo.rules.mergeQueue) throw new GitHubError(422, WORDS.cleanStatus);
-    pull.autoMerge = { method, by, at: stamp(), ...commit };
+    pull.autoMerge = { method, by, at: this.stamp(), ...commit };
     await this.progress(repo);
     return pull;
   }
@@ -573,7 +585,7 @@ export class StandIn {
     if (expectedHead && expectedHead !== pull.headSha && pull.state === "open") throw new GitHubError(422, WORDS.headExpected);
     const refused = enqueueRefusal(repo.rules, await this.facts(repo, pull));
     if (refused) throw new GitHubError(422, refused);
-    const entry: QueueEntry = { pull: pull.number, head: pull.headSha, base: "", group: "", branch: "", at: stamp(), by };
+    const entry: QueueEntry = { pull: pull.number, head: pull.headSha, base: "", group: "", branch: "", at: this.stamp(), by };
     repo.queue.push(entry);
     if (!(await this.group(repo, repo.queue.length - 1))) throw new GitHubError(422, WORDS.notMergeable);
     await this.progress(repo);
@@ -602,7 +614,7 @@ export class StandIn {
     const pull = this.pull(repo, entry.pull);
     const base = at === 0 ? (await branchSha(repo.dir, pull.base))! : repo.queue[at - 1].group;
     // Each build a commit of its own, as GitHub's are, so a check that reported on an earlier build never counts for this one.
-    this.queueClock = Math.max(Math.floor(Date.now() / 1000), this.queueClock + 1);
+    this.queueClock = Math.max(Math.floor(this.now() / 1000), this.queueClock + 1);
     const sha = await mergeCommit(repo.dir, { method: repo.rules.queueMethod, base, head: entry.head, title: `${pull.title} (#${pull.number})`, message: "", author: whoOf(pull.user.login), committedAt: `@${this.queueClock} +0000` });
     if (entry.branch) await deleteBranch(repo.dir, entry.branch);
     if (!sha) {
@@ -627,7 +639,7 @@ export class StandIn {
   }
 
   private removed(pull: Pull, reason: string, group: string): Removal {
-    const r: Removal = { reason, at: stamp(), group };
+    const r: Removal = { reason, at: this.stamp(), group };
     (pull.removals ??= []).push(r);
     return r;
   }
@@ -660,7 +672,7 @@ export class StandIn {
           } else {
             repo.queue.shift();
             await deleteBranch(repo.dir, front.branch);
-            const at = stamp();
+            const at = this.stamp();
             Object.assign(pull, { state: "closed", merged: true, mergedAt: at, closedAt: at, updatedAt: at, mergedBy: this.person("github-merge-queue[bot]"), mergeCommitSha: front.group });
           }
           moved = true;

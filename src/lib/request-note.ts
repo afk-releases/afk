@@ -59,6 +59,50 @@ export interface RequestNote {
   parts?: Map<string, PartTime>;
   /** How the read memo answered it (AFK-11001): computed the read, joined one on its way, or answered from what it kept. */
   memo?: "computed" | "joined" | "answered";
+  /** Its waits on kept readings (AFK-13204), summed by `keptWaitKey`: made by the first. */
+  keeps?: Map<string, KeptWaitTime>;
+}
+
+/**
+ * One kind of wait on a kept reading (`keep` in `releases-kept.ts`,
+ * AFK-13204): which reading, by its key's kind alone (`releases`,
+ * `judgement`, `range`), never its ids; why it had nothing fresh to serve;
+ * whether it had nothing at all (`cold`, so the look waited the longer cold
+ * wait); whether the look joined a read another had begun, which `why`
+ * then gives the reason for; and whether a read behind the look, such as a
+ * nest's, waited rather than the look itself.
+ */
+export interface KeptWait {
+  kind: string;
+  why: string;
+  cold: boolean;
+  joined: boolean;
+  behind: boolean;
+}
+
+/** The waits of one kind (`KeptWait`): how many, and the longest. */
+export interface KeptWaitTime extends KeptWait {
+  count: number;
+  ms: number;
+}
+
+const keptWaitKey = (w: KeptWait) => `${w.kind} ${w.why} ${w.cold} ${w.joined} ${w.behind}`;
+
+/**
+ * Note on the request being served, or `note`, a wait of `ms` on a kept
+ * reading (AFK-13204), summed with the waits of its kind: a cold Releases
+ * read waits on one judgement per step, so a line names each kind once
+ * however large the board.
+ */
+export function noteKeptWait(w: KeptWait, ms: number, note: RequestNote | undefined = notes.getStore()): void {
+  if (!note) return;
+  const keeps = (note.keeps ??= new Map());
+  const k = keptWaitKey(w);
+  const t = keeps.get(k);
+  if (t) {
+    t.count++;
+    t.ms = Math.max(t.ms, ms);
+  } else keeps.set(k, { ...w, count: 1, ms });
 }
 
 /**

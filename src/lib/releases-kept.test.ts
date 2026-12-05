@@ -13,6 +13,7 @@ vi.mock("./live", async (original) => ({ ...(await original<typeof import("./liv
 
 const db = { ...(await import("./store/bound/docs")), ...(await import("./store/bound/products")), ...(await import("./store/bound/todo-writes")) };
 const { keep, keptReads, keptSettled, keptUnread, KEPT_FAILED_MS, refreshKept, forgetKept, standing } = await import("./releases-kept");
+const { withRequestNote } = await import("./request-note");
 
 beforeEach(() => {
   forgetKept();
@@ -616,5 +617,112 @@ describe("a recheck whose cheap read throws (AFK-3378)", () => {
     } finally {
       process.off("unhandledRejection", rejected);
     }
+  });
+});
+
+describe("a look that waits says on what (AFK-13204)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  type Note = import("./request-note").RequestNote;
+  /** Run `look` as a request of its own, and give back its kept waits, by kind and why, with their flags and counts. */
+  async function waits(look: () => Promise<unknown>): Promise<string[]> {
+    const note: Note = { statements: 0, bytes: null };
+    await withRequestNote(note, look);
+    return [...(note.keeps?.values() ?? [])].sort((a, b) => a.kind.localeCompare(b.kind)).map((k) => `${k.kind} ${k.why}${k.cold ? " cold" : ""}${k.joined ? " joined" : ""}${k.behind ? " behind" : ""} ×${k.count}`);
+  }
+
+  it("names a reading never read on this server, and a look that joins its read", async () => {
+    const g = gated(["first"]);
+    const spec = { key: "releases:p1", ttlMs: 60_000, read: g.read };
+    expect(await waits(() => keep(spec, 5))).toEqual(["releases never-read cold ×1"]);
+    expect(await waits(() => keep(spec, 5))).toEqual(["releases never-read cold joined ×1"]);
+    g.release();
+    await keptSettled();
+    // Served from what it kept, it waits on nothing.
+    expect(await waits(() => keep(spec, 5))).toEqual([]);
+    // A key whose kind isn't plain words is named by none.
+    expect(await waits(() => keep({ key: "v2:p1", ttlMs: 60_000, read: async () => 1 }))).toEqual(["other never-read cold ×1"]);
+  });
+
+  it("names a reading the cap let go", async () => {
+    const fill = (i: number) => keep({ key: `fill:${i}`, ttlMs: 60_000, read: async () => i });
+    for (let i = 0; i <= 500; i++) await fill(i);
+    expect(await waits(() => fill(0))).toEqual(["fill evicted cold ×1"]);
+    // A key seen once no longer reads as let go once it is kept again.
+    expect(await waits(() => fill(1))).toEqual(["fill evicted cold ×1"]);
+    expect(await waits(() => keep({ key: "fill:new", ttlMs: 60_000, read: async () => 0 }))).toEqual(["fill never-read cold ×1"]);
+  });
+
+  it("names a reading whose slot took a new key, and the key it let go if it comes back", async () => {
+    const path = (takes: string) => ({ key: `release-path:p1:${takes}`, slot: "release-path:p1", ttlMs: 60_000, read: async () => takes });
+    expect(await waits(() => keep(path("a")))).toEqual(["release-path never-read cold ×1"]);
+    expect(await waits(() => keep(path("b")))).toEqual(["release-path replaced cold ×1"]);
+    expect(await waits(() => keep(path("a")))).toEqual(["release-path replaced cold ×1"]);
+  });
+
+  it("names a reading whose last read failed, once the failure no longer stands", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let fail = true;
+    const spec = { key: "range:p1:a", ttlMs: 60_000, read: async () => (fail ? Promise.reject(new Error("git failed")) : 1) };
+    vi.spyOn(log, "warn").mockImplementation(() => {});
+    expect(await waits(() => keep(spec))).toEqual(["range never-read cold ×1"]);
+    fail = false;
+    vi.setSystemTime(Date.now() + KEPT_FAILED_MS);
+    expect(await waits(() => keep(spec))).toEqual(["range failed cold ×1"]);
+  });
+
+  it("names a good reading whose read again failed, once the failure no longer stands", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.spyOn(log, "warn").mockImplementation(() => {});
+    let n = 0;
+    const spec = { key: "range:p1:b", ttlMs: 60_000, read: async () => (++n === 2 ? Promise.reject(new Error("git failed")) : n) };
+    await keep(spec);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await waits(() => keep(spec))).toEqual(["range expired ×1"]);
+    vi.setSystemTime(Date.now() + KEPT_FAILED_MS);
+    expect(await waits(() => keep(spec))).toEqual(["range failed cold ×1"]);
+  });
+
+  it("names a reading past its time to live, which has one to serve meanwhile", async () => {
+    const spec = { key: "judgement:p1:stg", ttlMs: 0, read: async () => 1 };
+    await keep(spec);
+    expect(await waits(() => keep(spec))).toEqual(["judgement expired ×1"]);
+  });
+
+  it("names a reading a press dropped, to a look that joins the press's read", async () => {
+    vi.spyOn(log, "warn").mockImplementation(() => {});
+    let fail = true;
+    let release = () => {};
+    const read = () => (fail ? Promise.reject(new Error("git failed")) : new Promise<number>((r) => (release = () => r(1))));
+    const spec = { key: "versions:p1", ttlMs: 60_000, tags: ["releases:p1"], read };
+    await keep(spec);
+    fail = false;
+    const pressed = refreshKept("releases:p1");
+    expect(await waits(() => keep(spec, 5))).toEqual(["versions dropped cold joined ×1"]);
+    release();
+    await pressed;
+  });
+
+  it("names what the look holds outside the store moving", async () => {
+    const spec = (beside: string) => ({ key: "releases:p1", ttlMs: 60_000, beside, read: async () => beside });
+    await keep(spec("main at a"));
+    expect(await waits(() => keep(spec("main at b")))).toEqual(["releases beside-moved ×1"]);
+  });
+
+  it("names what it read of the store moving", async () => {
+    const product = await db.createProduct(`kept ${Math.random().toString(36).slice(2)}`);
+    const watched = await db.createTodo(product.id, "What the reading stands on", { creator: "human" });
+    let n = 0;
+    const spec = { key: `store:${product.id}`, ttlMs: 60_000, read: async () => ++n, still: async () => (await db.getTodo(watched.id))!.title };
+    await keep(spec);
+    await db.updateTodo(BY_PLATFORM, watched.id, { title: "What the reading stands on, changed" });
+    expect(await waits(() => keep(spec))).toEqual(["store store-moved ×1"]);
+  });
+
+  it("names a reading it is made of that no longer stands, and the waits behind the look, summed by kind", async () => {
+    let inner = 0;
+    const innerSpec = (i: number, ttl: number) => ({ key: `judgement:p1:${i}`, ttlMs: ttl, read: async () => ++inner });
+    const outer = (ttl: number) => ({ key: "releases:p1", ttlMs: 60_000, nests: true, read: async () => Promise.all([0, 1, 2].map((i) => keep(innerSpec(i, ttl)))) });
+    expect(await waits(() => keep(outer(0), 1000))).toEqual(["judgement never-read cold behind ×3", "releases never-read cold ×1"]);
+    expect(await waits(() => keep(outer(0), 1000))).toEqual(["judgement expired behind ×3", "releases nest-moved ×1"]);
   });
 });

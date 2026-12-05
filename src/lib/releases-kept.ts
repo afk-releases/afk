@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { nudge } from "./live";
-import { behindRequest, enterStage } from "./request-note";
+import { behindNote, behindRequest, enterStage, noteKeptWait, type KeptWait } from "./request-note";
 import { inCountedCall } from "./store/connection";
 import { outsideReads, recordReads, type Generations, type Recorder } from "./store/reads";
 import { log } from "./log";
@@ -52,6 +52,13 @@ import { log } from "./log";
  *   its own (`stillFor`) and each answers as it did. What it reads outside
  *   the store and keeps in memory is named on each look (`beside`), and an
  *   answer that differs drops it.
+ *
+ * - **A look that waits says on what** (AFK-13204): each wait is noted on
+ *   the request (`noteKeptWait`) by the reading's kind and why it had
+ *   nothing fresh (`KeptWhy`), a joined read giving the reason it began, so
+ *   a slow look's line names them. The keys let go at the cap or by a slot
+ *   are remembered, keys alone, so a reading evicted reads apart from one
+ *   never read.
  *
  * Module state, on `globalThis` as the read memo's is: a run can't
  * hot-reload it, so a change here wants a restart.
@@ -131,7 +138,21 @@ interface Entry {
   failed: number | null;
   /** Full reads made: for tests. */
   reads: number;
+  /** Why the read on its way began (AFK-13204), so a look that joins it says why there was nothing to serve. */
+  flightWhy: KeptWhy;
 }
+
+/**
+ * Why a look found nothing fresh to serve and waited on a read (AFK-13204),
+ * as a slow look's line names it: `never-read`, no reading under its key on
+ * this server since it started; `evicted`, let go at `MAX_ENTRIES`;
+ * `replaced`, its slot took a new key, as a new version makes one; `failed`,
+ * its last read failed; `dropped`, a press read it afresh; `expired`, past
+ * its time to live; `beside-moved`, what it read outside the store differs;
+ * `nest-moved`, a reading it is made of no longer stands; `store-moved`,
+ * what it read of the store moved, so it is asked again.
+ */
+export type KeptWhy = "never-read" | "evicted" | "replaced" | "failed" | "dropped" | "expired" | "beside-moved" | "nest-moved" | "store-moved";
 
 /** How long a look waits for a reading on its way before it paints without it. */
 export const KEPT_WAIT_MS = 300;
@@ -142,21 +163,45 @@ export const KEPT_WAIT_MS = 300;
  */
 export const KEPT_MAX_MS = 15 * 60_000;
 const MAX_ENTRIES = 500;
+/**
+ * How many let-go keys are remembered (AFK-13204), keys alone, so a look
+ * can tell a reading evicted or replaced from one never read: four times
+ * `MAX_ENTRIES`, enough for the map to turn over four times between two
+ * looks at one product, at a few hundred bytes a key. Past it the oldest
+ * is forgotten, and reads as never read.
+ */
+const MAX_LET_GO = 4 * MAX_ENTRIES;
 /** How long a read that failed stands as a failure before a look starts it again (rule 2.14, AFK-8806, AFK-8952). */
 export const KEPT_FAILED_MS = 60_000;
 
-const g = globalThis as unknown as { __afkReleasesKeptV1?: Map<string, Entry>; __afkReleasesKeptSlotsV1?: Map<string, string>; __afkReleasesKeptGoneV1?: Map<string, number> };
+const g = globalThis as unknown as {
+  __afkReleasesKeptV1?: Map<string, Entry>;
+  __afkReleasesKeptSlotsV1?: Map<string, string>;
+  __afkReleasesKeptGoneV1?: Map<string, number>;
+  __afkReleasesKeptLetGoV1?: Map<string, "evicted" | "replaced">;
+};
 const entries = () => (g.__afkReleasesKeptV1 ??= new Map());
 /** Each slot's key, as it was last kept. */
 const slots = () => (g.__afkReleasesKeptSlotsV1 ??= new Map());
 /** The reads made of the readings each slot has replaced, under the slot and a colon, as a key is: for tests. */
 const gone = () => (g.__afkReleasesKeptGoneV1 ??= new Map());
+/** The keys let go, oldest first, and how (AFK-13204): bounded by `MAX_LET_GO`, and read only for a key with no entry. */
+const letGo = () => (g.__afkReleasesKeptLetGoV1 ??= new Map());
+
+function forget(key: string, how: "evicted" | "replaced"): void {
+  entries().delete(key);
+  const m = letGo();
+  m.delete(key);
+  m.set(key, how);
+  if (m.size > MAX_LET_GO) m.delete(m.keys().next().value!);
+}
 
 /** Forget every reading: for tests. */
 export function forgetKept(): void {
   entries().clear();
   slots().clear();
   gone().clear();
+  letGo().clear();
 }
 
 /** Wait for every read on its way, saying whether there was one: for tests. */
@@ -353,8 +398,9 @@ async function readInto(e: Entry, recheck: boolean): Promise<void> {
   }
 }
 
-function start(e: Entry, recheck: boolean): Promise<void> {
+function start(e: Entry, recheck: boolean, why: KeptWhy = recheck ? "store-moved" : "dropped"): Promise<void> {
   if (!e.flight) {
+    e.flightWhy = why;
     // Behind the look that began it (AFK-2271): its forks are that look's `behind`, not its own. Outside
     // the reads of whatever began it (AFK-3378): a judgement read inside Releases' read is held by it as a
     // reading (`nests`), and the tables its read and its `still` name are its own to watch, never Releases'.
@@ -380,16 +426,10 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
   // A suite counting statements measures the read, never the cache.
   if (inCountedCall()) return { value: await spec.read(), at: new Date().toISOString(), refreshing: false };
   const m = entries();
-  if (spec.slot) {
-    const before = slots().get(spec.slot);
-    const old = before !== undefined && before !== spec.key ? m.get(before) : undefined;
-    if (old) {
-      gone().set(`${spec.slot}:`, (gone().get(`${spec.slot}:`) ?? 0) + old.reads);
-      m.delete(before!);
-    }
-    slots().set(spec.slot, spec.key);
-  }
+  const slotMoved = spec.slot !== undefined && takeSlot(spec.slot, spec.key);
   let e = m.get(spec.key);
+  // How a look that finds no entry came to (AFK-13204): the cap or its slot let it go, its slot moved on to it, or never read.
+  const found: KeptWhy | null = e ? null : (letGo().get(spec.key) ?? (slotMoved ? "replaced" : "never-read"));
   if (!e) {
     e = {
       spec: spec as KeepSpec<unknown>,
@@ -409,8 +449,9 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
       waitingOn: [],
       failed: null,
       reads: 0,
+      flightWhy: "never-read",
     };
-    if (m.size >= MAX_ENTRIES) m.delete(m.keys().next().value!);
+    if (m.size >= MAX_ENTRIES) forget(m.keys().next().value!, "evicted");
   } else m.delete(spec.key);
   m.set(spec.key, e);
   e.spec = spec as KeepSpec<unknown>;
@@ -434,11 +475,8 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
     e.late = true;
     return served(as<T>(e, true));
   }
-  const flight = start(e, !expired);
-  const wait = answering(e) ? waitMs : coldWaitMs;
-  // The look's wait on the read, split apart in a slow look's reading (AFK-7934).
-  const leave = enterStage("kept");
-  const done = await Promise.race([flight.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), wait).unref?.())]).finally(leave);
+  const look = lookAt(e, found);
+  const done = await waitOn(start(e, !expired, look.why), look.cold ? coldWaitMs : waitMs, look);
   if (done) {
     if (!answering(e)) return served(null);
     // A read that failed, or a drop while it read, leaves it refreshing, and so does a reading it holds that was.
@@ -446,6 +484,69 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
   }
   e.late = true;
   return served(answering(e) ? as<T>(e, true) : null);
+}
+
+/**
+ * Put `key` in `slot`, letting go the reading under the key before it
+ * (AFK-6102); whether the slot moved on from another key.
+ */
+function takeSlot(slot: string, key: string): boolean {
+  const before = slots().get(slot);
+  const moves = before !== undefined && before !== key;
+  const old = moves ? entries().get(before) : undefined;
+  if (old) {
+    gone().set(`${slot}:`, (gone().get(`${slot}:`) ?? 0) + old.reads);
+    forget(before!, "replaced");
+  }
+  slots().set(slot, key);
+  return moves;
+}
+
+/**
+ * What a look about to wait on `e`'s read notes of its wait (AFK-13204):
+ * the reason the read it joins began, or why `e` has nothing fresh, where
+ * `found` doesn't already say how it came to have no entry.
+ */
+function lookAt(e: Entry, found: KeptWhy | null): KeptWait & { why: KeptWhy } {
+  const joined = e.flight !== null;
+  return {
+    kind: /^[a-z-]+(?=:|$)/.exec(e.spec.key)?.[0] ?? "other",
+    why: joined ? e.flightWhy : (found ?? unservedWhy(e)),
+    cold: !answering(e),
+    joined,
+    behind: behindNote() !== undefined,
+  };
+}
+
+/**
+ * Wait on `flight` up to `waitMs`, saying whether it landed: the look's
+ * wait, split apart in a slow look's reading (AFK-7934), with which reading
+ * it waited on and why (`look`, AFK-13204).
+ */
+async function waitOn(flight: Promise<void>, waitMs: number, look: KeptWait & { why: KeptWhy }): Promise<boolean> {
+  const leave = enterStage("kept");
+  const began = performance.now();
+  try {
+    return await Promise.race([flight.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), waitMs).unref?.())]);
+  } finally {
+    leave();
+    noteKeptWait(look, performance.now() - began);
+  }
+}
+
+/**
+ * Why a kept entry has nothing fresh to serve (AFK-13204), in the order
+ * `keep` reads it expired, else moved: what it reads of the store, or of a
+ * reading it holds, has moved since.
+ */
+function unservedWhy(e: Entry): KeptWhy {
+  const spec = e.spec;
+  if (!e.has) return e.failed !== null ? "failed" : "never-read";
+  if (e.failed !== null) return "failed";
+  if (Date.now() - e.at >= ttlOfEntry(e)) return "expired";
+  if (spec.beside !== e.besideRead) return "beside-moved";
+  if (spec.nests && (nestExpired(e, true) || heldMoved(e))) return "nest-moved";
+  return "store-moved";
 }
 
 /** Whether a reading's last read failed inside `KEPT_FAILED_MS`, with no drop since and no read on its way. */

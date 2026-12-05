@@ -10,7 +10,7 @@ import type { Product } from "./domain/products";
 import { arrived } from "./door-traffic";
 import { isPlatformProduct } from "./history/reach";
 import { log } from "./log";
-import { behindNote, requestNote, splitTime, stageMs, withRequestNote, type PartTime, type RequestNote } from "./request-note";
+import { behindNote, requestNote, splitTime, stageMs, withRequestNote, type KeptWaitTime, type PartTime, type RequestNote } from "./request-note";
 import type { QualityTargets } from "./quality-target-types";
 import { BUCKETS, bucketOf, TARGETS } from "./route-judge";
 import { REFETCH_HEADER } from "./refetch-mark";
@@ -61,7 +61,9 @@ import { noteHeldLook } from "./thread-share";
  *   the note by the code that waits (`enterStage`); and how long the
  *   thread was held while it ran (`thread-held.ts`), which overlaps them
  *   all. Each such request of a person's also writes one `slow look` line
- *   to the log, with its route pattern and request id, never its path.
+ *   to the log, with its route pattern and request id, never its path, and
+ *   the kept readings it waited on, by kind and why each had nothing fresh
+ *   to serve (`keepsWords`, AFK-13204).
  * - **A warm-up tallied apart** (AFK-1805): what the server answers in its
  *   first `WARM_UP_MS` is tallied into rows of its own, flagged `warm`. The
  *   route check and the read judge them like any others (`byPeople`,
@@ -357,15 +359,32 @@ export function slowLookLine(r: {
   stages: SlowStages;
   statements: number;
   parts?: ReadonlyMap<string, PartTime>;
+  keeps?: ReadonlyMap<string, KeptWaitTime>;
 }): string {
   const { split: w, stages: st } = r;
   const parts = r.parts && r.parts.size > 0 ? `; parts: ${partsWords(r.parts)}` : "";
+  const keeps = r.keeps && r.keeps.size > 0 ? `; keeps: ${keepsWords(r.keeps)}` : "";
   return (
     `slow look ${r.method} ${r.route} ${r.status} in ${whole(r.ms)} ms, request ${r.id ?? "unknown"}: ` +
     `proxy ${whole(st.proxy)} (keys ${whole(st.keys)}), render ${whole(st.render)} (kept ${whole(st.kept)}), answer ${whole(st.answer)}; ` +
     `thread held ${whole(st.held)}; store: wait ${whole(w.wait)}, turn ${whole(w.turn)}, query ${whole(w.query)} over ${r.statements} statements, other ${whole(w.other)}` +
-    parts
+    parts +
+    keeps
   );
+}
+
+/**
+ * A look's waits on kept readings as a log line gives them (AFK-13204),
+ * longest first: the reading's kind and why it had nothing fresh, then
+ * `cold` where it had nothing at all, `joined` where the look joined a read
+ * another began, `behind` where a read behind the look waited, and how
+ * many such waits there were with the longest.
+ */
+export function keepsWords(keeps: ReadonlyMap<string, KeptWaitTime>): string {
+  return [...keeps.values()]
+    .sort((a, b) => b.ms - a.ms)
+    .map((k) => `${k.kind} ${k.why}${k.cold ? " cold" : ""}${k.joined ? " joined" : ""}${k.behind ? " behind" : ""} ${k.count}× longest ${whole(k.ms)} ms`)
+    .join(", ");
 }
 
 /**
@@ -673,7 +692,7 @@ export function timeRequest(req: IncomingMessage, res: ServerResponse, serve: ()
     const stages = split ? stagesOf(note, { started, headAt, ms, heldAtStart, heldNow: toHead ? heldAtHead : threadHeld(at) }) : null;
     // A person's own, as the readings judge: software's and prefetches would bury them.
     if (split && stages && !prefetch && !automated) {
-      log.info("route-timings", slowLookLine({ ...key, id: note.id, ms, status: res.statusCode, split, stages, statements: note.statements, parts: note.parts }));
+      log.info("route-timings", slowLookLine({ ...key, id: note.id, ms, status: res.statusCode, split, stages, statements: note.statements, parts: note.parts, keeps: note.keeps }));
       // A person's look held for most of its time may be a spell of short holds, which the thread's shares name (AFK-9105).
       noteHeldLook(at, ms, stages.held);
     }

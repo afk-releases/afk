@@ -2,8 +2,9 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
-import { enterStage, follow, outsideRequest, partBehind, partStatement, sharedRead, stageMs, timePart, withRequestNote, type PartTime, type RequestNote } from "./request-note";
+import { enterStage, follow, noteKeptWait, outsideRequest, partBehind, partStatement, sharedRead, stageMs, timePart, withRequestNote, type PartTime, type RequestNote } from "./request-note";
 import { BUCKETS, setSlowTargets, slowLookLine, stagesOf, startRouteTimings, summarise, takeTallies, TARGETS } from "./route-timings";
+import { forgetKept, keep, keptSettled } from "./releases-kept";
 import { storedFileHeaders } from "./stored-file-headers";
 import { forgetThreadHeld, noteBeat } from "./thread-held";
 
@@ -80,6 +81,38 @@ describe("a slow look's stages", () => {
     });
     expect(line).toBe(
       "slow look GET /p/[product]/[page] 200 in 2,812 ms, request req-12345678: proxy 2,610 (keys 2,590), render 180 (kept 0), answer 22; thread held 40; store: wait 32, turn 0, query 163 over 1 statements, other 2,617",
+    );
+  });
+});
+
+describe("a look's waits on kept readings (AFK-13204)", () => {
+  it("sums the waits of each kind on the note, keeping the longest, and writes them after the parts, longest first", async () => {
+    const n = note();
+    const judgement = { kind: "judgement", why: "never-read", cold: true, joined: false, behind: true };
+    withRequestNote(n, () => {
+      noteKeptWait(judgement, 2_950.4);
+      noteKeptWait(judgement, 120);
+      noteKeptWait({ ...judgement, why: "replaced" }, 40);
+      noteKeptWait({ kind: "releases", why: "expired", cold: false, joined: true, behind: false }, 300);
+    });
+    // Outside a request, nothing is noted.
+    noteKeptWait(judgement, 9_999);
+    const line = slowLookLine({
+      method: "GET",
+      route: "/api/products/[id]/releases",
+      id: "req-2",
+      ms: 3_100,
+      status: 200,
+      statements: 3,
+      split: { wait: 0, turn: 0, query: 20, other: 3_080 },
+      stages: { proxy: 2, keys: 0, kept: 2_951, render: 3_090, answer: 8, held: 100 },
+      parts: new Map([["releases", { ms: 3_000, statements: 3, queryMs: 20, behind: 0 }]]),
+      keeps: n.keeps,
+    });
+    expect(line).toBe(
+      "slow look GET /api/products/[id]/releases 200 in 3,100 ms, request req-2: proxy 2 (keys 0), render 3,090 (kept 2,951), answer 8; thread held 100; store: wait 0, turn 0, query 20 over 3 statements, other 3,080; " +
+        "parts: releases 3,000 ms (3 statements, 20 ms in flight, 0 behind); " +
+        "keeps: judgement never-read cold behind 2× longest 2,950 ms, releases expired joined 1× longest 300 ms, judgement replaced cold behind 1× longest 40 ms",
     );
   });
 });
@@ -189,6 +222,10 @@ describe("the board's slow looks, by stage", () => {
           res.write("{");
           await sleep(120);
           res.end("}");
+        } else if (req.url === "/api/status") {
+          // A kept reading never read on this server, whose read outlasts the look's cold wait (AFK-13204).
+          await keep({ key: "releases:p1", ttlMs: 60_000, read: () => sleep(400).then(() => 1) }, 200, 200);
+          res.end("{}");
         } else res.end("{}");
       })();
     });
@@ -234,6 +271,26 @@ describe("the board's slow looks, by stage", () => {
       expect(Number(part![1])).toBeGreaterThanOrEqual(90);
     } finally {
       info.mockRestore();
+    }
+  });
+
+  it("names on the slow look's line the kept reading it waited on, and why it had none (AFK-13204)", async () => {
+    forgetKept();
+    const info = vi.spyOn(log, "info");
+    try {
+      await get("/api/status");
+      await sleep(20);
+      const lines = info.mock.calls.filter(([module, message]) => module === "route-timings" && String(message).startsWith("slow look GET /api/status 200"));
+      expect(lines).toHaveLength(1);
+      const kept = /render \d+ \(kept (\d+)\).*; keeps: releases never-read cold 1× longest (\d+) ms$/.exec(String(lines[0][1]));
+      expect(kept, String(lines[0][1])).not.toBeNull();
+      // The wait the line names is the look's kept stage, bounded as it is: a timer's 200 ms can read 199.
+      expect(Number(kept![2])).toBeGreaterThanOrEqual(190);
+      expect(Math.abs(Number(kept![2]) - Number(kept![1]))).toBeLessThanOrEqual(2);
+    } finally {
+      info.mockRestore();
+      await keptSettled();
+      forgetKept();
     }
   });
 

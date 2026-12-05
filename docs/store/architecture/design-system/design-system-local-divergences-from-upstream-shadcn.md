@@ -87,7 +87,18 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
 - **`dialog.tsx`** — the popup is a bottom sheet below `sm` and a centred panel
   above it; the scrim is a solid `black/60`, not a blurred `black/10`; the
   footer is a plain right-aligned row, not a full-bleed bar. This is the shape
-  the hand-rolled overlays already had.
+  the hand-rolled overlays already had. From the `hub` delivery that carries
+  AFK-13161's change, `DialogContent` also makes the page beneath inert while
+  its popup is mounted (`useInertPopupRef` in `inert-beneath.ts`): Base UI
+  marks the page `aria-hidden` only, and Tab past the popup's last control
+  reached it. Everything beside the popup's portal, and beside each ancestor
+  up to `body`, is held inert, so the backdrop and Base UI's focus guards stay
+  live; holds are counted per element, so two modals that overlap give the
+  page back only once the last goes, and an element other code made inert is
+  left as it was. C4Frame's Full screen calls the same `inertBeneath`.
+- **`sheet.tsx`** — from the `hub` delivery that carries AFK-13161's change,
+  `SheetContent` makes the page beneath inert while its popup is mounted, as
+  `dialog.tsx` does, since it is the same Base UI Dialog.
 - **`card.tsx`** — `rounded-lg border border-border bg-secondary` rather than
   shadcn's ringed `rounded-xl bg-card`. afk's card has always been a bordered
   raised row; `--card` is the ground *beneath* those rows here.

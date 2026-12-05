@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Readable } from "node:stream";
-import { Agent, clearAttestationHost, readConfig, replacedAsRead, type AttestationStore, type Kube } from "./agent.mts";
+import { Agent, attestationsLine, clearAttestationHost, readConfig, replacedAsRead, type AttestationStore, type Kube } from "./agent.mts";
 
 /**
  * A release image's attestations cleared of the cell's Zot host after
@@ -159,6 +159,19 @@ describe("a release image's attestations, cleared of the cell's Zot host (AFK-12
     expect(r.log.filter((l) => l.startsWith("put")).map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual(["put blob", "put blob", "put sha256:" + after.manifests[2].digest.slice(7), "put blob", "put blob", "put sha256:" + after.manifests[3].digest.slice(7), `put ${TAG}`]);
   });
 
+  it("are said in the build output by every platform's subject once, in order, and the index where one is new (AFK-13209)", () => {
+    const [arm, amd] = ["arm64", "amd64"].map((a) => `pkg:docker/release/hub@${TAG}?platform=linux%2F${a}`);
+    const s390 = `pkg:docker/release/hub@${TAG}?platform=linux%2Fs390x`;
+    const index = `sha256:${"b".repeat(64)}`;
+    const cases: [string, string[], string][] = [
+      [index, [arm, arm, amd, amd], `${arm} and ${amd}, under the index ${index.slice(0, 19)}`],
+      ["sha256:a", [arm, amd, s390, arm], `${arm}, ${amd} and ${s390}`],
+      ["sha256:a", [arm, arm], arm],
+      ["sha256:a", [], "no subject"],
+    ];
+    for (const [digest, after, named] of cases) expect(attestationsLine("hub", "sha256:a", { digest, after })).toBe(`✓ hub's attestations name ${named}`);
+  });
+
   it("fails where a statement names the host past its subject, tagging nothing", async () => {
     const r = registry();
     const { index } = pushed(r, { predicate: { buildDefinition: { resolvedDependencies: [{ uri: `pkg:docker/node@24?repository_url=${HOST}/mirror` }] } } });
@@ -246,7 +259,7 @@ describe("a release build's image, as the train takes it (AFK-12631)", () => {
     expect(tagged).not.toBe(index.digest);
     expect(b.images.hub).toMatchObject({ digest: tagged, ref: `${HOST}/release/hub@${tagged}`, repository: `${HOST}/release/hub`, tag: TAG });
     expect(b.images.hub.config).toEqual({ user: "afk", path: "/usr/local/bin:/usr/bin" });
-    expect(b.out).toContain(`✓ hub's attestations name pkg:docker/release/hub@${TAG}?platform=linux%2Farm64, under the index ${tagged.slice(0, 19)}`);
+    expect(b.out).toContain(`✓ hub's attestations name pkg:docker/release/hub@${TAG}?platform=linux%2Farm64 and pkg:docker/release/hub@${TAG}?platform=linux%2Famd64, under the index ${tagged.slice(0, 19)}`);
     const after = r.log.slice(r.log.indexOf("buildctl"));
     // BuildKit's index is read once, by the rewrite; the tag is only written.
     expect(after.filter((l) => l === `get ${index.digest}`)).toHaveLength(1);

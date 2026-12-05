@@ -3886,6 +3886,13 @@ export async function clearAttestationHost(store: AttestationStore, digest: stri
   return { digest: blobDigest(body), before: c.before, after: c.after };
 }
 
+/** What a release image's build output says of its attestations: `✓ <name>'s attestations name ` and each distinct subject, one per platform, in order, and the index where the clearing made a new one. */
+export function attestationsLine(name: string, digest: string, cleared: { digest: string; after: string[] }): string {
+  const subjects = [...new Set(cleared.after)];
+  const named = subjects.length ? (subjects.length === 1 ? subjects[0] : `${subjects.slice(0, -1).join(", ")} and ${subjects.at(-1)}`) : "no subject";
+  return `✓ ${name}${ATTESTATIONS_MARK}${named}${cleared.digest === digest ? "" : `, under the index ${cleared.digest.slice(0, 19)}`}`;
+}
+
 /** One clearing of {@link clearAttestationHost}: where it reads and writes, what it puts back, and the subjects it read. */
 interface HostClearing {
   store: AttestationStore;
@@ -9676,7 +9683,7 @@ const base=process.env.BAO;
     return { digest, size };
   }
 
-  /** A release image's index with the cell's Zot host cleared from its attestations ({@link clearAttestationHost}), saying the subject it gives. */
+  /** A release image's index with the cell's Zot host cleared from its attestations ({@link clearAttestationHost}), saying the subjects it gives ({@link attestationsLine}). */
   async releaseHostCleared(b: ImagesBuild, name: string, digest: string): Promise<string> {
     const repo = `release/${name}`;
     const store: AttestationStore = {
@@ -9690,7 +9697,7 @@ const base=process.env.BAO;
       putManifest: (reference, body, type) => this.zotPutManifest(repo, reference, body, type),
     };
     const cleared = await clearAttestationHost(store, digest, b.tag, this.cfg.zotHost);
-    b.out.push(`✓ ${name}'s attestations name ${cleared.after[0] ?? "no subject"}${cleared.digest === digest ? "" : `, under the index ${cleared.digest.slice(0, 19)}`}`);
+    b.out.push(attestationsLine(name, digest, cleared));
     return cleared.digest;
   }
 
@@ -12598,8 +12605,12 @@ function sh(cmd: string, args: string[], opts: { env?: Record<string, string>; i
 // kept ahead of it: the hub image builds first, and its peak is what the hub
 // reads of a release's or an environment's build (AFK-4216). So are the
 // agent's own `▶` and `⏱` lines (AFK-5146): which image each part is, and
-// how long each took. As src/lib/build-memory.ts keeps them on the hub's side.
+// how long each took; and each release image's `✓ <name>'s attestations
+// name` line (AFK-13209), the subjects its attestations give. As
+// src/lib/build-memory.ts keeps them on the hub's side.
 const BUILD_PEAK_MARK = "afk build memory peak:";
+/** What a release image's attestation line holds after its name ({@link attestationsLine}), as src/lib/build-memory.ts reads it. */
+const ATTESTATIONS_MARK = "'s attestations name ";
 /**
  * How much of a log the agent sends of a check's or a build's container:
  * what the hub keeps of a run's output (`OUTPUT_TAIL`, `src/lib/output-tail.ts`),
@@ -12609,12 +12620,14 @@ const BUILD_PEAK_MARK = "afk build memory peak:";
 export const CHECK_LOG_TAIL = 16_000 satisfies typeof HUB_OUTPUT_TAIL;
 /** A container's log as the agent sends it: its last `CHECK_LOG_TAIL` characters, marked where cut. */
 export const logTail = (text: string) => (text.length <= CHECK_LOG_TAIL ? text : `…${text.slice(-(CHECK_LOG_TAIL - 1))}`);
+/** Whether a line is kept ahead of a cut log's tail, as src/lib/build-memory.ts's keptAhead says it. */
+const keptAhead = (line: string) => line.includes(BUILD_PEAK_MARK) || line.startsWith("▶ ") || line.startsWith("⏱ ") || (line.startsWith("✓ ") && line.includes(ATTESTATIONS_MARK));
 export function tailOf(text: string, max = CHECK_LOG_TAIL): string {
   if (text.length <= max) return text;
   const lines: { start: number; end: number; line: string }[] = [];
   let at = 0;
   for (const line of text.split("\n")) {
-    if (line.includes(BUILD_PEAK_MARK) || line.startsWith("▶ ") || line.startsWith("⏱ ")) lines.push({ start: at, end: at + line.length + 1, line });
+    if (keptAhead(line)) lines.push({ start: at, end: at + line.length + 1, line });
     at += line.length + 1;
   }
   // A peak line the cut falls inside is kept whole, and the tail starts after it; keeping leaves the tail less room.

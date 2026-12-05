@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { tailOf } from "../../cell-agent/agent.mts";
+import { attestationsLine, tailOf } from "../../cell-agent/agent.mts";
 import { processes, split } from "../../images/hub/build-memory.mjs";
 import { BUILD_PEAK_MARK, buildPeakOf, tailKeepingPeaks } from "./build-memory";
 
@@ -17,6 +17,8 @@ import { BUILD_PEAK_MARK, buildPeakOf, tailKeepingPeaks } from "./build-memory";
 const sh = promisify(execFile);
 const WRAPPER = path.join(import.meta.dirname, "../../images/hub/build-memory.mjs");
 const peakLine = `#14 312.5 ${BUILD_PEAK_MARK} build 6.10 GiB at 4m10s (page data)`;
+// Each release image's attestation line, as the cell agent writes it (AFK-13209).
+const attested = (name: string) => attestationsLine(name, "sha256:aaa", { digest: "sha256:aaa", after: ["arm64", "amd64"].map((a) => `pkg:docker/release/${name}@0cdc59d?platform=linux%2F${a}`) });
 const long = (n: number) => Array.from({ length: n }, (_, i) => `#20 ${i} building the shell image, line ${i}`).join("\n");
 
 describe("a build's log cut to its tail", () => {
@@ -62,6 +64,16 @@ describe("a build's log cut to its tail", () => {
       expect(cut(`x ▶ y\n${long(2000)}`, 16_000)).toBe(`…${long(2000).slice(-16_000)}`);
     });
 
+    it(`keeps every release image's attestation line ahead of the tail, at ${who} (AFK-13209)`, () => {
+      const log = `▶ building hub\n${long(500)}\n${attested("hub")}\n▶ building runner\n${long(500)}\n${attested("runner")}\n${long(2000)}\n${attested("shell")}`;
+      const kept = cut(log, 16_000);
+      expect(kept.length).toBeLessThanOrEqual(16_001);
+      expect(kept.startsWith(`▶ building hub\n${attested("hub")}\n▶ building runner\n${attested("runner")}\n…`)).toBe(true);
+      expect(kept.endsWith(`\n${attested("shell")}`)).toBe(true);
+      // Another ✓ line, or one only mentioning the mark, is cut as before.
+      expect(cut(`✓ signed\nx${attested("hub")}\n${long(2000)}`, 16_000)).toBe(`…${long(2000).slice(-16_000)}`);
+    });
+
     it(`cuts as before where no peak line falls before the cut, at ${who}`, () => {
       const log = long(2000);
       expect(cut(log, 16_000)).toBe(`…${log.slice(-16_000)}`);
@@ -72,6 +84,13 @@ describe("a build's log cut to its tail", () => {
   it("keeps a peak line through a second cut, as release.ts cuts what the agent cut", () => {
     const once = tailOf(`${peakLine}\n${long(3000)}`, 16_000);
     expect(buildPeakOf(tailKeepingPeaks(`${once}\n✓ signed`, 12_000))).toBe(peakLine.slice(peakLine.indexOf(BUILD_PEAK_MARK)));
+  });
+
+  it("keeps every attestation line through a second cut, as release.ts cuts what the agent cut (AFK-13209)", () => {
+    const once = tailOf(`${attested("hub")}\n${long(500)}\n${attested("runner")}\n${long(3000)}`, 16_000);
+    const twice = tailKeepingPeaks(`${once}\n✓ signed`, 12_000);
+    expect(twice.split("\n").filter((l) => l.startsWith("✓ ") && l.includes("attestations"))).toEqual([attested("hub"), attested("runner")]);
+    expect(twice.endsWith("\n✓ signed")).toBe(true);
   });
 
   it("reads the last peak line from its mark on, and nothing where there is none", () => {

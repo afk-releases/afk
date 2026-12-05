@@ -2,19 +2,25 @@
 // AFK-4216), and ends with an `afk build memory peak:` line. A build's log
 // is cut to its tail before it is stored, and the hub image builds first,
 // so a passing release would lose it: every cut keeps the peak lines ahead
-// of the tail, and the cell agent's `▶` and `⏱` lines with them (AFK-5146). cell-agent/agent.mts's tailOf keeps them the same way, on
-// stock Node with nothing of this tree.
+// of the tail, and the cell agent's `▶` and `⏱` lines with them (AFK-5146),
+// and each release image's `✓ <name>'s attestations name` line (AFK-13209).
+// cell-agent/agent.mts's tailOf keeps them the same way, on stock Node with
+// nothing of this tree.
 
 export const BUILD_PEAK_MARK = "afk build memory peak:";
+/** What a release image's attestation line holds after its name, as cell-agent/agent.mts's attestationsLine writes it. */
+export const ATTESTATIONS_MARK = "'s attestations name ";
 
 /**
  * Whether a line is kept ahead of a cut log's tail: a peak line, or one of
  * the cell agent's own `▶` (what it builds, what it waited for, its
  * BuildKit's disk and pod) and `⏱` lines (how long each image took),
- * AFK-5146, which say where a slow build's time went.
+ * AFK-5146, which say where a slow build's time went, or a release image's
+ * `✓ <name>'s attestations name` line, the subjects its attestations give
+ * (AFK-13209).
  */
 export function keptAhead(line: string): boolean {
-  return line.includes(BUILD_PEAK_MARK) || line.startsWith("▶ ") || line.startsWith("⏱ ");
+  return line.includes(BUILD_PEAK_MARK) || line.startsWith("▶ ") || line.startsWith("⏱ ") || (line.startsWith("✓ ") && line.includes(ATTESTATIONS_MARK));
 }
 
 /**

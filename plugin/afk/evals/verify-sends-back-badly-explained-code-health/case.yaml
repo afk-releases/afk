@@ -116,7 +116,7 @@ execution:
 
     ### 5. An exception is explained in a commit body
 
-    > An exception is named in a commit body with its file and function and why its shape is inherent, a todo to split it later being no explanation, and the review judges the explanation.
+    > An exception is named in a commit body with why its shape is inherent, a function in one paragraph or list item that names the path of its file, its own name and the name of each limit it is past, a todo to split it later being no explanation, and the review judges the explanation.
 
     ### 6. The platform's reading measures every change
 

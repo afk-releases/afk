@@ -67,6 +67,7 @@ export function codeHealthStarter(dir = STARTER_TEXTS_DIR): StarterText {
 /** What each Code health version after the first changed, kept ready for its place in `STARTERS` (AFK-10370). */
 export const CODE_HEALTH_CHANGES: Readonly<Record<number, string>> = {
   2: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence, and moves the Files paragraph above rule 1. No rule is added, dropped or changed.",
+  3: "rule 5 says how a commit body names an exception, as the platform's reading counts it: a function in one paragraph or list item by the path of its file, its own name and the name of each limit it is past; a file by its path and each limit's name; a duplicated block by a path in its group and \"duplicated lines\"; a limit by its name in the Limits table's Smell column. A function with no name is never explained. Every other word and every limit is kept.",
 };
 
 /**

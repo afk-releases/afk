@@ -113,8 +113,12 @@ They record what changed. Judging it is yours:
   figures and limits) is weighed by the Code health section of the
   product's Verification standard; where the standard has none, it isn't
   a send-back.
-  A commit body that names a finding's file and function is the Do's
-  claim that its shape is inherent: judge the claim against that section.
+  A commit body that names a finding as the reading counts it is the Do's
+  claim that its shape is inherent: a function in one paragraph or list
+  item with the path of its file, its name and the name of each limit it
+  is past, a file by its path and each limit's name, a duplicated block by
+  a path in its group and "duplicated lines". Judge the claim against that
+  section.
   A file the reading didn't read, or a reading that gave no answer, leaves
   those functions to your eye.
 - **A listed test file** (its Test shape files list row, and its calls

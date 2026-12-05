@@ -1,4 +1,4 @@
-**Code health** (starter version 2)
+**Code health** (starter version 3)
 
 Code that is hard to read is slow and risky to change. These rules keep each function small and plain, so that new code passes the common analysers' out-of-the-box gates and code a change touches never gets worse.
 
@@ -42,9 +42,9 @@ Code that is hard to read is slow and risky to change. These rules keep each fun
 
 ### 5. An exception is explained in a commit body
 
-> An exception is named in a commit body with its file and function and why its shape is inherent, a todo to split it later being no explanation, and the review judges the explanation.
+> An exception is named in a commit body with why its shape is inherent, a function in one paragraph or list item that names the path of its file, its own name and the name of each limit it is past, a todo to split it later being no explanation, and the review judges the explanation.
 
-An exception is named in a commit body: its file and function, and why its shape is inherent, such as a table, a parser's dispatch with one branch per token, or generated code. A todo to split it later is no explanation. The review judges the explanation.
+An exception is named in a commit body, with why its shape is inherent, such as a table, a parser's dispatch with one branch per token, or generated code. A limit is named by its name in the Limits table's Smell column, such as "complexity" or "nesting", in capitals or not. A function is named in one paragraph or list item of a commit message that gives the path of its file, its own name and the name of each limit it is past. A file is named in one commit message by its path and the name of each limit it is past, and a duplicated block by the path of any block in its group and "duplicated lines". A path alone names nothing, and a function with no name of its own is never explained, since naming it is the fix. A todo to split it later is no explanation. The review judges the explanation.
 
 ### 6. The platform's reading measures every change
 

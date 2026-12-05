@@ -2,7 +2,7 @@
  * AFK-10367's Verify cases (R5 of AFK-10351's code-health plan): one change
  * to Dovetail, DOVE-7's config file that sets the order of the sections, in
  * four forms, each judged by a Verify against a Verification standard that
- * carries the Code health section as signed (starter version 2). Each form's
+ * carries the Code health section as signed (starter version 3). Each form's
  * reading is the one afk's reading gave over it, in the words its run
  * records, and `code-health-cases.test.ts` holds each to a fresh reading:
  * - clean: small functions, and the reading finds nothing;
@@ -19,7 +19,7 @@ import { codeHealthStarter } from "../starter-texts";
 import { readingStopped } from "../code-health/reading";
 import { adoptedStarter } from "./world";
 
-/** Dovetail's Verification standard with the Code health section, as a product adopts starter version 2 (AFK-10363, AFK-12739). */
+/** Dovetail's Verification standard with the Code health section, as a product adopts starter version 3 (AFK-10363, AFK-12739, AFK-13162). */
 export function codeHealthStandard(world: string): string {
   return [world.trimEnd(), "", "## Code health", "", adoptedStarter(codeHealthStarter().text, ["Dovetail's *Code health files list* holds no file yet."])].join("\n");
 }

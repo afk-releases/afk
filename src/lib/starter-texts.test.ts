@@ -276,6 +276,78 @@ The platform's reading measures every change against these limits. A function in
 > This product may tighten a limit here, never loosen one.
 `;
 
+/** Version 3, rule 5 naming an exception as the reading counts it, as AFK-13162 put it to Laurence, who signed it on 8 Dec 2026 (answer 16d98d41). */
+const CODE_HEALTH_V3 = `
+**Code health** (starter version 3)
+
+Code that is hard to read is slow and risky to change. These rules keep each function small and plain, so that new code passes the common analysers' out-of-the-box gates and code a change touches never gets worse.
+
+**Measures.** These rules serve one measure, which the codebase pass reads and this product's Quality register targets: the share of new or changed functions landed each week that carry no Code health smell, a smell a commit body explains counted as a miss.
+
+**Limits.** A function, or a file where the table says so, carries a smell where a figure is past its limit. Each limit is the most that CodeScene, SonarQube and Qlty all let pass with the rules they run out of the box.
+
+| Smell | What it counts | Limit |
+|---|---|---|
+| complexity | a function's cyclomatic complexity | 8 (Clojure 7) |
+| cognitive complexity | a function's cognitive complexity | 15 |
+| lines | a function's lines of code | 69 (Clojure 49; Go and Perl 79) |
+| arguments | a function's arguments | 4 (a constructor's 5) |
+| nesting | how deep a function's control flow nests | 3 |
+| bumps | a function's separate chunks of conditional logic nested 2 deep or more | 1 |
+| operators in a condition | the logical operators in one condition | 1 |
+| average complexity | the mean cyclomatic complexity of a file's functions | 3.9 (Go and Perl 4.9) |
+| duplicated lines | the lines of a block repeated elsewhere | 9 |
+| returns | a function's return statements | 5 |
+| assertion blocks | a test file's blocks of 4 or more asserts in a row (in Clojure, 6) | 3 |
+| file lines | a new file's lines of code | 999 (Clojure 399; Kotlin, Python, Ruby and Scala 599) |
+| file complexity | a new file's total cognitive complexity | 49 |
+
+**Files not yet meeting these rules** are listed in this product's *Code health files list*, each with its findings, and its todo or *when touched*.
+
+### 1. New code carries no smell
+
+> A new function carries no smell, and a new file none.
+
+### 2. A function a change touches gets no worse
+
+> A function a change touches gains no smell and gets no worse on any it had, and is put right where the fix is small.
+
+### 3. A function already past a limit is split before it gets worse
+
+> A change that would make worse a function already past a limit splits it first.
+
+### 4. Code a change doesn't touch is left alone
+
+> Code a change doesn't touch is left alone, and file lines and file complexity are held only in a new file.
+
+### 5. An exception is explained in a commit body
+
+> An exception is named in a commit body with why its shape is inherent, a function in one paragraph or list item that names the path of its file, its own name and the name of each limit it is past, a todo to split it later being no explanation, and the review judges the explanation.
+
+An exception is named in a commit body, with why its shape is inherent, such as a table, a parser's dispatch with one branch per token, or generated code. A limit is named by its name in the Limits table's Smell column, such as "complexity" or "nesting", in capitals or not. A function is named in one paragraph or list item of a commit message that gives the path of its file, its own name and the name of each limit it is past. A file is named in one commit message by its path and the name of each limit it is past, and a duplicated block by the path of any block in its group and "duplicated lines". A path alone names nothing, and a function with no name of its own is never explained, since naming it is the fix. A todo to split it later is no explanation. The review judges the explanation.
+
+### 6. The platform's reading measures every change
+
+> The platform's reading measures every change against these limits, and a function in a language the reading can't measure is read by eye against the same limits.
+
+The platform's reading measures every change against these limits. A function in a language the reading can't measure is read by eye against the same limits.
+
+### 7. Primitive obsession is read by the review
+
+> Primitive obsession, where bare strings and numbers stand for the domain's own things, and string-heavy arguments are read by the review, not measured.
+
+### 8. A limit may be tightened, never loosened
+
+> This product may tighten a limit here, never loosen one.
+`;
+
+/** A Code health text cut around its rule 5: the words before it, the rule, and the words after it. */
+function aroundRule5(text: string): { before: string; rule: string; after: string } {
+  const start = text.indexOf("### 5.");
+  const end = text.indexOf("### 6.");
+  return { before: text.slice(0, start), rule: text.slice(start, end), after: text.slice(end) };
+}
+
 describe("the Test shape starter text", () => {
   it("is version 4, word for word as the user signed it", () => {
     const starter = testShapeStarter();
@@ -313,16 +385,28 @@ describe("the Dependency direction starter text", () => {
 });
 
 describe("the Code health starter text (AFK-10363)", () => {
-  it("is version 2, word for word as the user signed it", () => {
+  it("is version 3, word for word as the user signed it", () => {
     const starter = codeHealthStarter();
-    expect(starter.version).toBe(2);
-    expect(starter.text).toBe(CODE_HEALTH_V2.slice(1));
+    expect(starter.version).toBe(3);
+    expect(starter.text).toBe(CODE_HEALTH_V3.slice(1));
   });
 
-  it("keeps every rule of version 1 word for word under its number, and says what version 2 changed", () => {
-    expectRulesKept(CODE_HEALTH_V1, codeHealthStarter().text);
+  it("keeps every word of version 2 but its version line and rule 5, and says what versions 2 and 3 changed", () => {
+    const v2 = aroundRule5(CODE_HEALTH_V2.slice(1).replace("(starter version 2)", "(starter version 3)"));
+    const v3 = aroundRule5(codeHealthStarter().text);
+    expect(v3.before).toBe(v2.before);
+    expect(v3.after).toBe(v2.after);
+    expect(v3.rule).not.toBe(v2.rule);
+    expect(v3.rule.split("\n")[0]).toBe(v2.rule.split("\n")[0]);
     expect(CODE_HEALTH_CHANGES[2]).toBeTruthy();
+    expect(CODE_HEALTH_CHANGES[3]).toBeTruthy();
   });
+
+  it("keeps every rule of version 1 but rule 5 word for word under its number", () => {
+    const v1 = CODE_HEALTH_V1.replace(/^5\. .+$/m, "5. An exception is named in a commit body");
+    expectRulesKept(v1, codeHealthStarter().text);
+  });
+
 
   it("carries the limits' decider's table, so neither restates the other", () => {
     const { text } = codeHealthStarter();

@@ -2,7 +2,7 @@ import type { Account } from "./domain/clients";
 import type { DocVersionMeta } from "./domain/documents";
 import { getDocVersion, listTodoVersions } from "./store/bound/doc-versions";
 import { getDoc } from "./store/bound/docs";
-import { lineRuns } from "./doc-delta";
+import { lineRuns, type LineRun } from "./doc-delta";
 import { sentencesIn } from "./sweep-sentences";
 import { log } from "./log";
 import { isPlatformProduct } from "./history/reach";
@@ -181,33 +181,11 @@ export async function addedLines(todoId: string): Promise<AddedLines[]> {
  * added as well as one that stood before them.
  */
 export function passagesAdded(mine: readonly number[], textAt: (version: number) => string, now: string): Passage[] {
-  const ordered = [...mine].sort((a, b) => a - b);
-  const before = textAt(ordered[0] - 1);
-  const hadSentences = new Set(before.split("\n").flatMap((l) => sentencesIn(l.trim())));
-  const ours = new Set<string>();
-  const unNewlined = (l: string) => (l.endsWith("\n") ? l.slice(0, -1) : l);
-  for (const v of ordered) {
-    for (const r of lineRuns(textAt(v - 1), textAt(v))) {
-      if (r.kind !== "change") continue;
-      const replaced = new Set(r.removed.flatMap((l) => sentencesIn(unNewlined(l).trim())));
-      for (const l of r.added) {
-        const line = unNewlined(l);
-        if (!line.trim()) continue;
-        for (const s of sentencesIn(line.trim())) if (!replaced.has(s) && !hadSentences.has(s)) ours.add(s);
-      }
-    }
-  }
-  // What of each line of `now` is the todo's: the whole line, only some of its sentences, or nothing.
-  const lettered = (s: string) => /[A-Za-z]/.test(s);
-  const shown = new Map<string, { text: string; whole: boolean; older?: string }>();
-  for (const line of new Set(now.split("\n"))) {
-    if (!line.trim()) continue;
-    const sentences = sentencesIn(line.trim());
-    if (!sentences.some((s) => ours.has(s))) continue;
-    // A fragment with no letter, as a list's "3.", is the line's own and never another's sentence.
-    if (sentences.every((s) => ours.has(s) || !lettered(s))) shown.set(line, { text: line, whole: true });
-    else shown.set(line, { text: sentences.filter((s) => ours.has(s)).join(" "), whole: false, older: sentences.map((s) => (ours.has(s) ? "…" : s)).join(" ") });
-  }
+  const ours = sentencesWritten([...mine].sort((a, b) => a - b), textAt);
+  const shown = new Map([...new Set(now.split("\n"))].flatMap((line) => {
+    const part = shownOf(line, ours);
+    return part ? [[line, part] as const] : [];
+  }));
   const lines = now.split("\n");
   const passages: Passage[] = [];
   let from = -1;
@@ -216,15 +194,54 @@ export function passagesAdded(mine: readonly number[], textAt: (version: number)
       if (from < 0) from = i;
       continue;
     }
-    if (from >= 0) {
-      const run = lines.slice(from, i);
-      const older = run.map((l) => shown.get(l)!.older).filter((l) => l !== undefined).map(cap);
-      const context = [passageContext(lines, from), ...older].filter(Boolean).join("\n\n");
-      passages.push({ text: run.map((l) => shown.get(l)!.text).join("\n"), context });
-    }
+    if (from >= 0) passages.push(passageOf(lines, from, i, shown));
     from = -1;
   }
   return passages;
+}
+
+/** The sentences of `lines`, each line read without its newline. */
+const sentencesOfLines = (lines: readonly string[]) => lines.flatMap((l) => sentencesIn(l.trim()));
+
+/**
+ * The sentences the versions `ordered` wrote: each sentence of a line a
+ * version added that neither the lines it replaced nor the text before the
+ * first version held.
+ */
+function sentencesWritten(ordered: readonly number[], textAt: (version: number) => string): Set<string> {
+  const had = new Set(sentencesOfLines(textAt(ordered[0] - 1).split("\n")));
+  const written = (r: LineRun & { kind: "change" }) => {
+    const replaced = new Set(sentencesOfLines(r.removed));
+    return sentencesOfLines(r.added).filter((s) => !replaced.has(s) && !had.has(s));
+  };
+  return new Set(ordered.flatMap((v) => lineRuns(textAt(v - 1), textAt(v)).flatMap((r) => (r.kind === "change" ? written(r) : []))));
+}
+
+/** What a passage shows of one line: its text, and the line's other sentences as context where it shows only some. */
+interface Shown {
+  text: string;
+  older?: string;
+}
+
+/**
+ * What of `line` is the todo's (`ours`): the whole line where every
+ * sentence on it with a letter is, only those sentences where some are,
+ * with the line's others as `older`, and nothing where none is. A fragment
+ * with no letter, as a list's "3.", is the line's own and never another's
+ * sentence.
+ */
+function shownOf(line: string, ours: ReadonlySet<string>): Shown | undefined {
+  const sentences = sentencesIn(line.trim());
+  if (!line.trim() || !sentences.some((s) => ours.has(s))) return undefined;
+  if (sentences.every((s) => ours.has(s) || !/[A-Za-z]/.test(s))) return { text: line };
+  return { text: sentences.filter((s) => ours.has(s)).join(" "), older: sentences.map((s) => (ours.has(s) ? "…" : s)).join(" ") };
+}
+
+/** The passage of `lines` from `from` up to `to`: what each line shows, and its context with the lines' older sentences after it. */
+function passageOf(lines: readonly string[], from: number, to: number, shown: ReadonlyMap<string, Shown>): Passage {
+  const run = lines.slice(from, to).map((l) => shown.get(l)!);
+  const older = run.flatMap((part) => (part.older === undefined ? [] : [cap(part.older)]));
+  return { text: run.map((part) => part.text).join("\n"), context: [passageContext(lines, from), ...older].filter(Boolean).join("\n\n") };
 }
 
 /**

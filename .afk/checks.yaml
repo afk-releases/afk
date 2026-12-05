@@ -128,9 +128,13 @@
 # last of its landing's checks in 39 of 71 landings, 72 s past the latest
 # other on average (AFK-11527's split, the document beside that todo): 355
 # to 365 s before `clock-skew` whatever the change, while a suite narrowed to
-# under 300 files ended at 174 s. Split in two, pod `quick` models at about
-# 260 s and pod `charts-skew` at about 135 s and `clock-skew`'s own time (a
-# median of 23 s, 196 s at p90). Each pod asks its members' largest
+# under 300 files ended at 174 s. Split in two, over the 83 landings from
+# 14:20 UTC on 4 Dec to 12:28 on 5 Dec, pod `quick` ended at 255 s at the
+# median and pod `charts-skew` at 188 s (368 s at p90, `clock-skew`'s tail).
+# They ended before the suite in 19 of the 21 that ran it whole, 268 s
+# before it at the median, but last in 22 of the 26 whose suite ran under 300
+# files and ended at 117 s: last in 28 of the 83, 69 s past the latest other
+# on average. Each pod asks its members' largest
 # `memory:` (pod `quick` `types`' 5g, since AFK-8638; pod `charts-skew`
 # `clock-skew`'s 6400m, AFK-3207 and AFK-10668) and `cpu:` (1250m) for the
 # sum of their timeouts (45 and 60 minutes), and holds each check to its own

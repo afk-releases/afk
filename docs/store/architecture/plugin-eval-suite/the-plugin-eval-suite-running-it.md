@@ -236,7 +236,7 @@ sha256 over the case's directory, its command-mode twin, `evals/mocks/` and
 left out, since git ignores it and the digest reads the shared catalogue and
 the case's `tools-overlay.json` it is assembled from), and writes the digests of the cases the
 report holds into `aggregate-result.json` as `afkCaseDigests` before it posts.
-From the `hub` delivery that carries AFK-12226's change, `run_eval` then
+From the `hub` delivery that carried AFK-12226's change at 03:38 UTC on 5 Dec 2026, `run_eval` then
 writes an `eval_ended` event on the session for a run that
 ends with a report and no error: the run, its repo and commit, its state, and
 each case the report held with its digest. A Verify ask reads those events

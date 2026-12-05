@@ -10,7 +10,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 
 | File | Minutes a landing | What breaks | Home |
 |---|---|---|---|
-| `src/lib/lander-landing.test.ts` | 1.529 | edge (store, git); clock (two cases, the requeue hold's gaps, kept); calls (1) | AFK-13114 |
+| `src/lib/lander-landing.test.ts` | 1.529 | edge (store, git); calls (1); since AFK-13114's 44477c8 the requeue hold's gap and bound cases run on a clock they move by hand, 92.3-96.0 s to 77.8-79.4 s in a Do's pod (116 tests both), the minutes to re-read from the cell's runs; the lander's own git, about 60% of what is left, is AFK-13130's | AFK-13130 |
 | `src/lib/lander-record.test.ts` | 0.535 | edge (store, git); calls (2); since AFK-13115's a429f3e the worlds' git is about half (5.5-6.4 s to 2.7-3.2 s in a Do's pod), the minutes to re-read from the cell's runs | AFK-13130 |
 | `src/lib/lander-checks.test.ts` | 0.526 | edge (store, git); since AFK-13116's 175a7bc the fake cell's teardown wakes its held poll and `cellWorld` pulls nothing, a 24% fall in a Do's pod (33.5 to 25.4 s), which the next sweep reads in the cell; shared worlds declined, as they would cut at most 3.6 s and share a moving main | *when touched* |
 | `src/lib/lander-published.test.ts` | 0.365 | edge (store, git); clock (one case jumps `Date` an hour and wakes `holdLanding`'s waiters rather than wait out its 5 s poll, 1 s of real waits, AFK-13117); 31.2 s median over the cell's nine runs since AFK-13117's 44befdb, against 42.5 s at the reading | *when touched* |

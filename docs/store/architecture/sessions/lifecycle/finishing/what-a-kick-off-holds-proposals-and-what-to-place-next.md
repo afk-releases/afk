@@ -115,7 +115,12 @@ given on each, its conversation, where *What to place next* put it
   amendment, since a redraft replaces the amendment row. It is refused
   unless the architect is on with its Architecture accepted
   (`rolesTakingQuestions`) and the trust todo of this product carries an
-  Architecture change still waiting. The pane's read
+  Architecture change still waiting. From the `hub` delivery that carries
+  AFK-13156's change, `propose`'s `architecture`, and `propose_shape`'s, is
+  refused too where that change is in an amendment set
+  (`proposalSetRefusal` in `amendment-sets.ts`), and filing refuses a set
+  holding a change an open proposal carries, so a proposal's answer never
+  settles one member of a set alone. The pane's read
   (`GET .../proposals/<id>`) adds `architecture` (`ProposalArchitecture`):
   the change's trust todo, whether it waits, was accepted with the proposal
   or was settled otherwise, and the Architecture before and after, the edit

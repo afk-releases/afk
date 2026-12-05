@@ -54,11 +54,11 @@ What is below is what no leased iPhone simulator has settled: a stand-in such as
    - **Steps**:
      - In Safari on the Mac, open stg-hub and sign in.
      - In the switcher at the top left, choose the Fixture product, then choose Docs in the sidebar.
-     - Open *Fixture design*.
+     - Under Designs, open *Fixture design*.
      - Scroll down to board 1, *Fixture*, and put the pointer over it.
-     - Spread two fingers apart on the trackpad. Look for the board growing inside its frame, the percentage beside its title rising, and the sidebar, the header and the text around the board staying the size they were.
+     - Spread two fingers apart on the trackpad. Look for the board growing inside its frame, the percentage at the right of its title row rising, and the sidebar, the header and the text around the board staying the size they were.
      - Pinch two fingers together on the trackpad until the percentage stops falling. Look for the board filling its frame again and *Fit* greyed out.
-     - Put the pointer on the page's notes, away from every board, and spread two fingers apart. Look for the whole page zooming, as Safari zooms any page.
+     - Put the pointer on the text under the board, away from every board, and spread two fingers apart. Look for the whole page zooming, as Safari zooms any page, then pinch it back.
    - **Surface**: AFK-11928
    - **Commit**: e33bc2a (AFK-11928 landed it as e33bc2a).
    - **Needs a real device**: Safari's trackpad pinch on a Mac reaches a page only as WebKit's gesture events, and no leased device runs Safari on a Mac with a trackpad; Playwright's WebKit sends no trackpad gesture, so only a person with a Mac in hand can make one.

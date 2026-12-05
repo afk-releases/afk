@@ -859,10 +859,17 @@ function podEndRead(v: unknown): CheckPodEnd | undefined {
 function clampedRead(v: unknown): CheckClamp | undefined {
   const o = objectOf(v);
   if (!o) return undefined;
-  const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
-  const memory = ok(o.declaredBytes) && ok(o.askedBytes) && o.askedBytes < o.declaredBytes ? { declaredBytes: o.declaredBytes, askedBytes: o.askedBytes } : null;
-  const cpu = ok(o.declaredMillis) && ok(o.askedMillis) && o.askedMillis < o.declaredMillis ? { declaredMillis: o.declaredMillis, askedMillis: o.askedMillis } : null;
+  const memory = clampPairRead(o, "declaredBytes", "askedBytes");
+  const cpu = clampPairRead(o, "declaredMillis", "askedMillis");
   return memory || cpu ? { ...memory, ...cpu } : undefined;
+}
+
+/** One pair of a clamp's sizes, both positive and the asked below the declared, else null. */
+function clampPairRead<D extends keyof CheckClamp, A extends keyof CheckClamp>(o: Record<string, unknown>, declared: D, asked: A): Pick<CheckClamp, D | A> | null {
+  const d = o[declared];
+  const a = o[asked];
+  const ok = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+  return ok(d) && ok(a) && a < d ? ({ [declared]: d, [asked]: a } as Pick<CheckClamp, D | A>) : null;
 }
 
 /** A check task's answer, read through a table of every key it declares (AFK-2014). */

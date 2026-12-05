@@ -6587,18 +6587,34 @@ const base=process.env.BAO;
       const [nodes, daemonSets, workloads] = await this.checkRoomReads();
       // The cluster's own workloads unread, the room isn't known, so nothing is clamped, as on the session side.
       if (!workloads) return null;
-      const sandboxed = !!this.cfg.sandbox && pod.spec?.runtimeClassName === this.cfg.sandbox.runtimeClass;
-      const room = podRoomBytes(pod, { nodes, daemonSets, workloads, overhead: sandboxed ? await this.sandboxOverheadBytes() : 0 }, bytesOf);
-      const memory = room === null ? null : clampPodMemory(pod, room, bytesOf);
-      if (memory) log(`${pod.metadata?.name}: its memory request clamped to ${Math.round(memory.askedBytes! / 2 ** 20)} MiB of the ${Math.round(memory.declaredBytes! / 2 ** 20)} MiB it declares, the most a node it lands on gives`);
-      const millis = podRoom(pod, { nodes, daemonSets, workloads, overhead: sandboxed ? await this.sandboxOverheadMillis() : 0 }, CPU);
-      const cpu = millis === null ? null : clampPodCpu(pod, millis, cpuMillisOf((this.cfg.limits ?? CLIENT_LIMITS).defaultRequest.cpu));
-      if (cpu) log(`${pod.metadata?.name}: its CPU request clamped to ${cpu.askedMillis}m of the ${cpu.declaredMillis}m it declares, the most a node it lands on gives`);
+      const memory = await this.fitCheckMemory(pod, { nodes, daemonSets, workloads });
+      const cpu = await this.fitCheckCpu(pod, { nodes, daemonSets, workloads });
       return memory || cpu ? { ...memory, ...cpu } : null;
     } catch (e) {
       log(`${pod.metadata?.name}: its room wasn't read, so its requests stand as declared: ${(e as Error).message}`, "warn");
       return null;
     }
+  }
+
+  /** Whether a check's pod runs under the cell's sandbox, whose RuntimeClass overhead its node pays too. */
+  private sandboxedPod(pod: Record<string, any>): boolean {
+    return !!this.cfg.sandbox && pod.spec?.runtimeClassName === this.cfg.sandbox.runtimeClass;
+  }
+
+  /** A check pod's memory request clamped by {@link clampPodMemory}, logged where it was. */
+  private async fitCheckMemory(pod: Record<string, any>, read: RoomRead): Promise<CheckClamp | null> {
+    const room = podRoomBytes(pod, { ...read, overhead: this.sandboxedPod(pod) ? await this.sandboxOverheadBytes() : 0 }, bytesOf);
+    const clamp = room === null ? null : clampPodMemory(pod, room, bytesOf);
+    if (clamp) log(`${pod.metadata?.name}: its memory request clamped to ${Math.round(clamp.askedBytes! / 2 ** 20)} MiB of the ${Math.round(clamp.declaredBytes! / 2 ** 20)} MiB it declares, the most a node it lands on gives`);
+    return clamp;
+  }
+
+  /** A check pod's CPU request clamped by {@link clampPodCpu} (AFK-13231), a container naming none counted at its namespace's default, logged where it was. */
+  private async fitCheckCpu(pod: Record<string, any>, read: RoomRead): Promise<CheckClamp | null> {
+    const room = podRoom(pod, { ...read, overhead: this.sandboxedPod(pod) ? await this.sandboxOverheadMillis() : 0 }, CPU);
+    const clamp = room === null ? null : clampPodCpu(pod, room, cpuMillisOf((this.cfg.limits ?? CLIENT_LIMITS).defaultRequest.cpu));
+    if (clamp) log(`${pod.metadata?.name}: its CPU request clamped to ${clamp.askedMillis}m of the ${clamp.declaredMillis}m it declares, the most a node it lands on gives`);
+    return clamp;
   }
 
   /** Each check pod's clamp as it was last made (AFK-10860), by its run's name, until its run's answer takes it. */
@@ -11477,7 +11493,7 @@ export function podRoom(pod: Record<string, any>, cluster: RoomRead, res: Counte
   if (landing.length === 0) return null;
   const counted = { key: res.key, of: res.of };
   const daemons = daemonRequestsByNode(daemonSets, nodes, names, counted);
-  const held = workloadRequestsByNode(workloads, nodes, names, counted, daemons);
+  const held = workloadRequestsByNode(workloads, nodes, names, { res: counted, daemons });
   const room = (n: Record<string, any>) => res.of(String(n?.status?.allocatable?.[res.key] ?? "0")) - (daemons.get(n.metadata.name) ?? 0) - (held.get(n.metadata.name) ?? 0);
   return Math.max(...landing.map(room)) - overhead;
 }
@@ -11606,7 +11622,7 @@ export const CONTROL_PLANE_MILLIS = 650;
  * the largest node is never left holding pods that another could take.
  */
 export function workloadBytesByNode(workloads: Workload[], nodes: Record<string, any>[], names: Iterable<string>, bytes: (q: string) => number, daemons: Map<string, number> = new Map()): Map<string, number> {
-  return workloadRequestsByNode(workloads, nodes, names, memoryIn(bytes), daemons);
+  return workloadRequestsByNode(workloads, nodes, names, { res: memoryIn(bytes), daemons });
 }
 
 /**
@@ -11615,17 +11631,10 @@ export function workloadBytesByNode(workloads: Workload[], nodes: Record<string,
  * that resource, a control-plane node holding its static pods'
  * ({@link CONTROL_PLANE_MILLIS} of CPU).
  */
-export function workloadRequestsByNode(workloads: Workload[], nodes: Record<string, any>[], names: Iterable<string>, res: Counted, daemons: Map<string, number> = new Map()): Map<string, number> {
+export function workloadRequestsByNode(workloads: Workload[], nodes: Record<string, any>[], names: Iterable<string>, by: { res: Counted; daemons?: Map<string, number> }): Map<string, number> {
+  const { res } = by;
   const wanted = new Set(names);
-  const free = new Map<string, number>();
-  const held = new Map<string, number>();
-  for (const n of nodes) {
-    const name = n?.metadata?.name;
-    if (typeof name !== "string") continue;
-    const etcd = "node-role.kubernetes.io/control-plane" in (n?.metadata?.labels ?? {}) ? (res.key === "cpu" ? CONTROL_PLANE_MILLIS : CONTROL_PLANE_BYTES) : 0;
-    free.set(name, res.of(String(n?.status?.allocatable?.[res.key] ?? "0")) - (daemons.get(name) ?? 0) - etcd);
-    held.set(name, etcd);
-  }
+  const { free, held } = nodesBeforeWorkloads(nodes, res, by.daemons ?? new Map());
   const pods = workloads
     .map((w) => ({ w, bytes: templateRequest(w.template, res), on: nodes.filter((n) => daemonLands(w.template, n)).map((n) => n?.metadata?.name) }))
     .filter((p) => p.bytes > 0 && p.on.length > 0)
@@ -11637,6 +11646,21 @@ export function workloadRequestsByNode(workloads: Workload[], nodes: Record<stri
     held.set(to, (held.get(to) ?? 0) + p.bytes);
   }
   return new Map([...held].filter(([name]) => wanted.has(name)));
+}
+
+/** Each node's room of a resource before the cluster's own workloads, and what a control plane's static pods hold of it (AFK-10742, AFK-13231). */
+function nodesBeforeWorkloads(nodes: Record<string, any>[], res: Counted, daemons: Map<string, number>): { free: Map<string, number>; held: Map<string, number> } {
+  const free = new Map<string, number>();
+  const held = new Map<string, number>();
+  const plane = res.key === "cpu" ? CONTROL_PLANE_MILLIS : CONTROL_PLANE_BYTES;
+  for (const n of nodes) {
+    const name = n?.metadata?.name;
+    if (typeof name !== "string") continue;
+    const etcd = "node-role.kubernetes.io/control-plane" in (n?.metadata?.labels ?? {}) ? plane : 0;
+    free.set(name, res.of(String(n?.status?.allocatable?.[res.key] ?? "0")) - (daemons.get(name) ?? 0) - etcd);
+    held.set(name, etcd);
+  }
+  return { free, held };
 }
 
 /** What a cluster report says, its time aside, to tell whether it changed. */

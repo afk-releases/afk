@@ -10,6 +10,8 @@ import { soakEvidence, type SoakWorld } from "./soak";
 import type { Resoak } from "../store/resoaks";
 import type { SoakEvent } from "../store/soak-events";
 import { resoakDue, soakFree, soakTargetsCrossed, type StagingTargetsStep, type StagingTargetsWorld } from "./staging-targets";
+import { soakFigures } from "../soak-read";
+import { countLongStalls, noteStallSpell } from "../store/bound/stall-readings";
 
 /**
  * Whether a staging candidate's soak crossed the register's targets, which
@@ -332,8 +334,8 @@ describe("a crash or stall in the place's maintenance window set aside, each cou
     });
   });
 
-  it("counts a stall where the stalls total falls, as a spell started again at one, and a rise after it", async () => {
-    // Saturday 28 Nov 2026, outside every window: 3, then a spell started again at 1 (a fall), then 2.
+  it("counts a stall where the stalls total falls, as the store's prune can lower it, and a rise after it", async () => {
+    // Saturday 28 Nov 2026, outside every window: 3, then 1 (a fall), then 2.
     const from = Date.parse("2026-11-28T08:00:00.000Z");
     const events = [0, 3, 1, 2].map((n, i) => run(i + 1, from + i * 22 * M, { stalls: n }));
     const candidate = { version: "c830e4620bac", finishedAt: new Date(from - 5 * M).toISOString() };
@@ -341,15 +343,64 @@ describe("a crash or stall in the place's maintenance window set aside, each cou
     expect([stalls.label, stalls.detail]).toEqual(["stalls: 5 on stg-hub", ["after round 2: 3", "after round 3: 1", "after round 4: 1"]]);
   });
 
-  it("misses a stall whose holder's one-stall spell starts again at one, the total unchanged, until AFK-13296", async () => {
-    // Sunday 6 Dec 2026: a stall in the 12:00 window, set aside, then its holder stalls again after 16:00, its spell back at one.
-    const from = Date.parse("2026-12-06T12:30:00.000Z");
-    const events = Array.from({ length: 15 }, (_, i) => run(i + 1, from + i * 29 * M, { stalls: i === 0 ? 0 : 1 }));
-    const candidate = { version: "c830e4620bac", finishedAt: new Date(from - 5 * M).toISOString() };
-    const at = new Date("2026-12-06T19:50:00.000Z");
-    const stalls = await lineOf("soak:stalls", candidate, events, at);
-    expect([stalls.label, stalls.met]).toEqual(["stalls: none on stg-hub over 15 runs, 1 set aside for its maintenance window", true]);
-    expect((await free(candidate, events, at)).free).toBeNull();
+  /**
+   * The stalls total staging's `/api/status/soak` reports at each run's end
+   * (AFK-13296): each long stall noted in the store as the stall flush notes
+   * it, in time order, and the version's figure read after each run.
+   */
+  async function stallTotals(version: string, stalls: { holder: string; at: number }[], runs: SoakEvent[], since: number): Promise<SoakEvent[]> {
+    const sinceIso = new Date(since).toISOString();
+    const left = [...stalls].sort((a, b) => a.at - b.at);
+    const out: SoakEvent[] = [];
+    for (const r of runs) {
+      while (left.length > 0 && left[0].at <= Date.parse(r.endedAt!)) {
+        const s = left.shift()!;
+        await noteStallSpell({ holder: `${version}/${s.holder}`, at: new Date(s.at).toISOString(), ms: 6_000, version, role: "leader" });
+      }
+      out.push({ ...r, stalls: soakFigures(version, sinceIso, [], [], await countLongStalls(version, sinceIso)).stalls });
+    }
+    return out;
+  }
+  /** Sunday 6 Dec 2026: 15 runs 29 minutes apart from 12:30, the first three inside the 12:00 window, the candidate delivered at 12:25. */
+  const SUNDAY = Date.parse("2026-12-06T12:30:00.000Z");
+  const sundayRuns = Array.from({ length: 15 }, (_, i) => run(i + 1, SUNDAY + i * 29 * M));
+  const sundayCandidate = { version: "c830e4620bac", finishedAt: new Date(SUNDAY - 5 * M).toISOString() };
+  const sundayAt = new Date("2026-12-06T19:50:00.000Z");
+  const hm = (t: string) => Date.parse(`2026-12-06T${t}:00.000Z`);
+
+  it("counts a stall that starts its holder's spell again at one, after its one stall was set aside in the window", async () => {
+    // The clock stalls at 12:35, in the window, then at 16:50, quiet past its two hours: its spell holds one stall both times.
+    const version = `stall-once-${Math.random()}`;
+    const events = await stallTotals(version, [{ holder: "clock", at: hm("12:35") }, { holder: "clock", at: hm("16:50") }], sundayRuns, hm("12:00"));
+    expect(events.map((e) => e.stalls)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+    const stalls = await lineOf("soak:stalls", sundayCandidate, events, sundayAt);
+    expect([stalls.label, stalls.met, stalls.detail]).toEqual([
+      "stalls: 1 on stg-hub, 1 set aside for its maintenance window",
+      false,
+      ["set aside: 1 after round 1, read over 2026-12-06 12:25 UTC to 2026-12-06 12:45 UTC, in its maintenance window Sun 12:00 4h", "after round 10: 1"],
+    ]);
+    expect(await free(sundayCandidate, events, sundayAt)).toMatchObject({
+      free: "stg-hub's soak of c830e46 can't meet its soak:stalls line: stalls: 1 on stg-hub, 1 set aside for its maintenance window",
+      line: { key: "soak:stalls" },
+    });
+  });
+
+  it("counts both stalls of a run where one holder's spell of two starts again at one as another's rises by one", async () => {
+    // The clock stalls twice in the window and again at 16:50, quiet past its two hours, so its spell falls from two to one;
+    // the sweep stalls at 15:30, in the window, and again at 16:55, within its two hours, so its spell rises from one to two.
+    const version = `stall-reset-${Math.random()}`;
+    const stalls = [
+      { holder: "clock", at: hm("12:35") },
+      { holder: "clock", at: hm("12:50") },
+      { holder: "sweep", at: hm("15:30") },
+      { holder: "clock", at: hm("16:50") },
+      { holder: "sweep", at: hm("16:55") },
+    ];
+    const events = await stallTotals(version, stalls, sundayRuns, hm("12:00"));
+    expect(events.map((e) => e.stalls)).toEqual([1, 2, 2, 2, 2, 2, 3, 3, 3, 5, 5, 5, 5, 5, 5]);
+    const line = await lineOf("soak:stalls", sundayCandidate, events, sundayAt);
+    expect([line.label, line.met, line.detail?.at(-1)]).toEqual(["stalls: 2 on stg-hub, 3 set aside for its maintenance window", false, "after round 10: 2"]);
+    expect((await free(sundayCandidate, events, sundayAt)).free).toBe("stg-hub's soak of c830e46 can't meet its soak:stalls line: stalls: 2 on stg-hub, 3 set aside for its maintenance window");
   });
 
   it("sets aside the first run's crash where the stretch from the delivery overlaps a window, and never a run with no end recorded", async () => {

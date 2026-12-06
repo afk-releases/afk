@@ -198,6 +198,7 @@ DECLARE
     'door_causes',
     'stall_readings',
     'stall_spells',
+    'long_stalls',
     'held_wakes',
     'role_holds',
     'server_readings',

@@ -490,16 +490,15 @@ interface RunCount {
 /**
  * Each passed run's new crashes or stalls (AFK-13289): the place reports a
  * running total for the version, so a run counts its rise over the run
- * before's total, never the total again. A stalls total falls where a stall
- * after a quiet spell starts its holder's spell again at one
- * (`stall-readings.ts`), so a fall counts one. The stretch a run read over
- * runs from the run before's end, the delivery's finish for the first, to
- * its own end; a window that overlaps it sets the run's count aside, so a
- * crash up to one stretch before a window opens or after it closes is set
- * aside too. A run with no end recorded counts as read. A spell that held
- * one stall and starts again at one leaves the total where it was, so that
- * new stall goes uncounted, as after a stall set aside in a window; the
- * figure a reset can't lower is AFK-13296's.
+ * before's total, never the total again. The place counts each long stall
+ * once from a row of its own (`long_stalls`, AFK-13296), so its total rises
+ * at every new stall; only its 30-day prune can lower it, under a version
+ * soaking that long, and a fall counts one, holding the place rather than
+ * reading none. The stretch a run read over runs from the run before's end,
+ * the delivery's finish for the first, to its own end; a window that
+ * overlaps it sets the run's count aside, so a crash up to one stretch
+ * before a window opens or after it closes is set aside too. A run with no
+ * end recorded counts as read.
  */
 function runCounts(q: Pick<ReadingsInput, "maintenance" | "since">, runs: SoakEvent[], k: "crashes" | "stalls"): RunCount[] {
   let before = 0;

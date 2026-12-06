@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { writeServerReading } from "@/lib/store/bound/server-readings";
-import { noteStallSpell } from "@/lib/store/bound/stall-readings";
+import { noteStallSpell, pruneStallReadings } from "@/lib/store/bound/stall-readings";
 import type { ServerReadingWrite } from "@/lib/store/server-readings";
 import { API_ROUTES } from "./route-manifest";
 import { driverReaches } from "./sign-in";
@@ -49,6 +49,23 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     await noteStallSpell({ holder: `clock-${other}`, at: at(12), ms: 9_000, version: other, role: "leader" });
     const figures = await readSoakFigures(new Date(at(31)), v);
     expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, crashes: 1, stalls: 2, proof: null, proofSpend: null, build: null });
+  });
+
+  it("counts each long stall once, where its holder's spell starts again at one and where a put-back flush notes it again (AFK-13296)", async () => {
+    const v = `soak-${Math.random()}`;
+    await write({ holder: `${v}/a`, version: v, started: at(0), readAt: at(300) });
+    const stall = (min: number) => noteStallSpell({ holder: `clock-${v}`, at: at(min), ms: 6_000, version: v, role: "leader" });
+    await stall(10);
+    // Three hours on, past the spell's two quiet hours: the spell holds one stall again, and the figure rises.
+    await stall(190);
+    await stall(190);
+    expect((await readSoakFigures(new Date(at(300)), v)).stalls).toBe(2);
+    // A stall before the version's first start isn't its own.
+    await noteStallSpell({ holder: `sweep-${v}`, at: at(-5), ms: 6_000, version: v, role: "leader" });
+    expect((await readSoakFigures(new Date(at(300)), v)).stalls).toBe(2);
+    // The stall check's prune drops a stall past its keep.
+    await pruneStallReadings(at(100));
+    expect((await readSoakFigures(new Date(at(300)), v)).stalls).toBe(1);
   });
 
   it("reads no memory where the leader hasn't written lately, and every figure missing for a version that never wrote", async () => {

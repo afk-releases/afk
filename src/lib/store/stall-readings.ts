@@ -107,6 +107,12 @@ export function makeStallReadings(db: PgDb) {
        version = CASE WHEN excluded.last_at >= stall_spells.last_at THEN excluded.version ELSE stall_spells.version END,
        role = CASE WHEN excluded.last_at >= stall_spells.last_at THEN excluded.role ELSE stall_spells.role END`,
   );
+  // Every long stall once, whatever its spell (AFK-13296): a spell starts
+  // again at one, so only these rows count a version's stalls. A flush put
+  // back after a failed write brings the same holder and time again.
+  const keep = prepareQuietly(db, "INSERT INTO long_stalls (holder, at, ms, version, role) VALUES (?, ?, ?, ?, ?) ON CONFLICT (holder, at) DO NOTHING");
+  const counted = db.prepare("SELECT count(*) AS n FROM long_stalls WHERE version = ? AND at >= ?");
+  const pruneLong = prepareQuietly(db, "DELETE FROM long_stalls WHERE at < ?");
   const untold = db.prepare("SELECT * FROM stall_spells WHERE woken_at IS NULL ORDER BY since, holder");
   const standing = db.prepare("SELECT * FROM stall_spells WHERE last_at >= ? ORDER BY since, holder");
   return {
@@ -125,9 +131,18 @@ export function makeStallReadings(db: PgDb) {
       return ((await between.all(fromIso, toIso)) as ReadingRow[]).map(toReading);
     },
 
-    /** A long stall, into its holder's spell: a new one where the holder had gone quiet two hours. */
+    /** A long stall, kept as a row of its own and into its holder's spell: a new one where the holder had gone quiet two hours. */
     async noteStallSpell(s: { holder: string; at: string; ms: number; gcMs?: number | null; version: string; role: string }): Promise<void> {
-      await note.run(s.holder, s.at, s.at, Math.round(s.ms), s.gcMs == null ? null : Math.round(s.gcMs), Math.round(s.ms), s.version, s.role);
+      await db.transaction(async () => {
+        await keep.run(s.holder, s.at, Math.round(s.ms), s.version, s.role);
+        await note.run(s.holder, s.at, s.at, Math.round(s.ms), s.gcMs == null ? null : Math.round(s.gcMs), Math.round(s.ms), s.version, s.role);
+      })();
+    },
+
+    /** How many long stalls of `version` came at or after `sinceIso`, each once (AFK-13296). */
+    async countLongStalls(version: string, sinceIso: string): Promise<number> {
+      const row = (await counted.get(version, sinceIso)) as { n: number | string } | undefined;
+      return Number(row?.n ?? 0);
     },
 
     /** The spells never yet told, oldest first. */
@@ -151,9 +166,10 @@ export function makeStallReadings(db: PgDb) {
       await found.unclaim(holders.map((holder) => ({ holder })), role, at);
     },
 
-    /** Drop hours before `beforeIso`, and spells quiet since before it. */
+    /** Drop hours and long stalls before `beforeIso`, and spells quiet since before it. */
     async pruneStallReadings(beforeIso: string): Promise<void> {
       await prune.run(beforeIso);
+      await pruneLong.run(beforeIso);
       await found.prune(beforeIso);
     },
   };

@@ -8,6 +8,7 @@ export const {
   addStallTallies,
   stallReadingsBetween,
   noteStallSpell,
+  countLongStalls,
   untoldStallSpells,
   standingStallSpells,
   claimStallSpells,

@@ -1,12 +1,11 @@
 import { firstServerStart, newestServerReadings, uncleanServerEnds } from "./store/bound/server-readings";
-import { standingStallSpells } from "./store/bound/stall-readings";
+import { countLongStalls } from "./store/bound/stall-readings";
 import { getSetting } from "./store/bound/settings";
 import { listProducts } from "./store/bound/products";
 import { listPoolMembers } from "./store/bound/pools";
 import { spendTotals } from "./store/bound/spend";
 import { PROOF_SETTING, SOAK_BUILD_CAUSES, SOAK_BUILD_SETTING, type ProofCause, type ReleaseProof, type SoakBuild, type SoakBuildCause } from "./domain/chrome-status";
 import type { ServerReading } from "./store/server-readings";
-import type { StallSpell } from "./domain/delivery-chains";
 import type { Sight } from "./sight";
 
 /**
@@ -25,8 +24,10 @@ import type { Sight } from "./sight";
  *   its first process started: each a process killed, crashed or that lost
  *   its lease with no stop mark. A restart by `rollout restart` stops cleanly
  *   and counts none.
- * - **Stalls**: the long stalls (5 s or more, `stall_spells`) of this
- *   version since then.
+ * - **Stalls**: the long stalls (5 s or more) of this version since then,
+ *   each counted once from its own row (`long_stalls`, AFK-13296), so the
+ *   figure never falls or stands still where a holder's spell in
+ *   `stall_spells` starts again at one.
  *
  * - **Proof** (AFK-5519): this board's own release proof of the version it
  *   runs, where its chart has it prove one (`release-proof.ts`, staging's
@@ -188,7 +189,7 @@ function wholeBytes(n: unknown): number | null {
 export const FRESH_MS = 10 * 60_000;
 
 /** The figures from what the store keeps. Pure, for the suite. */
-export function soakFigures(version: string, since: string | null, newest: ServerReading[], unclean: ServerReading[], spells: StallSpell[], proof: SoakFigureProof | null = null): SoakFigures {
+export function soakFigures(version: string, since: string | null, newest: ServerReading[], unclean: ServerReading[], longStalls: number, proof: SoakFigureProof | null = null): SoakFigures {
   if (!since) return { version, since: null, memoryMib: null, crashes: null, stalls: null, proof };
   const mine = newest.filter((r) => r.version === version);
   const leader = mine.find((r) => r.role === "leader") ?? (mine.length === 1 ? mine[0] : null);
@@ -198,7 +199,7 @@ export function soakFigures(version: string, since: string | null, newest: Serve
     since,
     memoryMib: bytes === null ? null : Math.round(bytes / 1024 / 1024),
     crashes: unclean.filter((r) => r.version === version).length,
-    stalls: spells.filter((s) => s.version === version && s.lastAt >= since).reduce((n, s) => n + s.stalls, 0),
+    stalls: longStalls,
     proof,
   };
 }
@@ -211,13 +212,13 @@ export async function readSoakFigures(now = new Date(), version = process.env.NE
     readProofSpend(now).catch(() => null),
     getSetting(SOAK_BUILD_SETTING).then((raw) => buildFigure(raw, version)),
   ]);
-  if (!since) return { ...soakFigures(version, null, [], [], [], proof), proofSpend, build };
-  const [newest, unclean, spells] = await Promise.all([
+  if (!since) return { ...soakFigures(version, null, [], [], 0, proof), proofSpend, build };
+  const [newest, unclean, longStalls] = await Promise.all([
     newestServerReadings(new Date(now.getTime() - FRESH_MS).toISOString()),
     uncleanServerEnds(since),
-    standingStallSpells(since),
+    countLongStalls(version, since),
   ]);
-  return { ...soakFigures(version, since, newest, unclean, spells, proof), proofSpend, build };
+  return { ...soakFigures(version, since, newest, unclean, longStalls, proof), proofSpend, build };
 }
 
 /** The figures as a reader sees them: whole to anyone holding a role, a staging place's replay driver among them; blank to anyone else. */

@@ -412,7 +412,7 @@ words, so a todo's own row keeps its ref whole as any row does (*Not placed
 yet · AFK-n, filed by hand*, no space before the comma); before it that ref
 went unfound and the line truncated inside it at 320. From that delivery a
 todo whose row a person iced on Plan reads *Iced · ⟨row's name⟩*, waiting on
-you, with the title *Its row is iced in the Plan, so nothing starts it until
+you, with the title *The row is iced in the Plan, so nothing starts it until
 someone thaws the row*, never *Not placed yet*. Each step links to what owns it and carries its absolute moment as its
 title. Where the line can't hold a step, as in a todo pane at 1024 with the
 sidebar open, the step takes the line's width and its words are cut to an

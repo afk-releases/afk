@@ -505,16 +505,37 @@ const PLACE_NEXT_SHELL = placeNextShell({ change: true, close: false });
 const PLACE_NEXT_AGAIN_SHELL = placeNextShell({ change: false, close: true });
 
 /**
+ * Where the close places its milestone (AFK-13293), from read_roadmap's
+ * answer once the epic is in it: `place_epic`'s input, or nothing. A
+ * milestone already placed stays where it is. Otherwise it goes just ahead
+ * of its epic where the epic has a placed row, with a why, since that row
+ * may be one a person moved last; an epic a milestone held already, as on a
+ * rethink, has no row, and the milestone is left unplaced.
+ */
+const CLOSE_PLACE_JS = [
+  'const rows=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")||"{}").rows??[];',
+  "const [epic,milestone,why]=process.argv.slice(2);",
+  'const placed=rows.filter((r)=>r.state==="placed");',
+  'if(placed.some((r)=>r.kind==="milestone"&&r.ref===milestone))process.exit(0);',
+  'if(!placed.some((r)=>r.kind==="epic"&&r.epic===epic))process.exit(0);',
+  "console.log(JSON.stringify({epic:milestone,before:epic,why}));",
+].join("");
+
+const CLOSE_PLACE_WHY = "The kick-off's milestone goes just ahead of the epic it now holds.";
+
+/**
  * Proof session's kick-off closed on a fixture board (AFK-12524), as the
  * close's rules have a model do it: the roadmap slide's milestone filed on
  * Plan with its criteria, or after a rethink the open milestone of that name
  * given them again (AFK-12915), its drawing moved onto it and its roadmap
- * position written. Where Proof session accepted the proposal, its build is
- * filed as an epic and recorded on the proposal, which the platform places,
- * and the epic goes into the milestone before the milestone is placed just
- * ahead of it; with no accepted proposal the milestone holds no work and
- * stays unplaced. Read through afk-tool, since a sitting's session holds no
- * id of the preparing one's.
+ * position written. Where Proof session accepted the proposal this deck's
+ * proposal slide showed (AFK-13293), its build is filed as an epic and
+ * recorded on the proposal, which the platform places, and the epic goes
+ * into the milestone before the milestone is placed just ahead of it where
+ * the epic has a row ({@link CLOSE_PLACE_JS}); with no proposal accepted on
+ * this deck, the milestone holds no work of it and stays as it was. Read
+ * through afk-tool, since a sitting's session holds no id of the preparing
+ * one's.
  */
 const CLOSE_SHELL = [
   "set -e",
@@ -523,6 +544,7 @@ const CLOSE_SHELL = [
   "afk-tool read_deck > \"$out\" <<'JSON'",
   "{}",
   "JSON",
+  'cp "$out" "$out.deck"',
   // Its name alone: Plan's Flag says it is a milestone, so no \"Milestone 1:\" before it.
   'title=$(field \'v.slides.filter((s)=>s.kind==="roadmap").at(-1).title.replace(/^Milestone \\d+: */,"").replace(/^./,(c)=>c.toUpperCase())\')',
   'design=$(field \'v.slides.filter((s)=>s.kind==="roadmap").at(-1).design??""\' || true)',
@@ -558,14 +580,20 @@ const CLOSE_SHELL = [
   "afk-tool place_epic <<JSON",
   '{"epic":"$milestone","roadmap_position":1}',
   "JSON",
+  // Only a proposal this deck's slide showed (AFK-13293): one an earlier kick-off's accepted is settled, and its list names no slide.
   "afk-tool read_proposal > \"$out\" <<'JSON'",
   "{}",
   "JSON",
-  "proposal=$(field 'v.find((p)=>p.state===\"accepted\")?.id' || true)",
-  'if [ -z "$proposal" ]; then exit 0; fi',
-  "afk-tool read_proposal > \"$out\" <<JSON",
-  '{"proposal":"$proposal"}',
+  "accepted=$(field 'v.filter((p)=>p.state===\"accepted\").map((p)=>p.id).join(\" \")' || true)",
+  'proposal=""',
+  'for id in $accepted; do',
+  "afk-tool read_proposal > \"$out.proposal\" <<JSON",
+  '{"proposal":"$id"}',
   "JSON",
+  `if ${nodeRun(`const fs=require("fs");const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const p=JSON.parse(fs.readFileSync(process.argv[2],"utf8"));if(!d.slides.some((s)=>s.kind==="proposal"&&s.id===p.slideId))process.exit(1)`, '"$out.deck" "$out.proposal"')}; then proposal=$id; break; fi`,
+  "done",
+  'if [ -z "$proposal" ]; then exit 0; fi',
+  'cp "$out.proposal" "$out"',
   "epic=$(field 'v.epic?.split(\" \")[0]' || true)",
   'if [ -z "$epic" ]; then',
   "ptitle=$(field 'v.title')",
@@ -583,9 +611,12 @@ const CLOSE_SHELL = [
   "afk-tool place_epic <<JSON",
   '{"epic":"$epic","into":"$milestone"}',
   "JSON",
-  "afk-tool place_epic <<JSON",
-  '{"epic":"$milestone","before":"$epic"}',
+  // The order as it stands with the epic in the milestone: where the epic has a row, and whether the milestone is placed already.
+  "afk-tool read_roadmap > \"$out.roadmap\" <<'JSON'",
+  "{}",
   "JSON",
+  `${nodeRun(CLOSE_PLACE_JS, `"$out.roadmap" "$epic" "$milestone" ${shellJson(CLOSE_PLACE_WHY)}`)} > "$out.place"`,
+  'if [ -s "$out.place" ]; then afk-tool place_epic < "$out.place"; fi',
 ].join("\n");
 
 /**

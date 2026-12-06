@@ -93,8 +93,11 @@ describe("the journeys' product on a hub's fixture board (AFK-6584)", () => {
     for (const task of everyWakeTask()) expect(own.filter((words) => task.includes(words)), task).toEqual([]);
   });
 
-  /** A stand-in afk-tool answering a kick-off's reads as a board would, each call logged with its input: read_todo by the todo it names. */
-  const kickOffTool = (name: string, answers: { roadmap?: unknown; journeys?: unknown; todos?: Record<string, unknown>; deck?: unknown; proposals?: unknown }) => {
+  /**
+   * A stand-in afk-tool under `dir/<name>/bin`, logging each call with its input and then running `answering`, a
+   * script that reads `tool` and `input` and prints the answer; with the calls it logged.
+   */
+  const standInTool = (name: string, answering: string) => {
     const bin = path.join(dir, name, "bin");
     mkdirSync(bin, { recursive: true });
     const calls = path.join(dir, name, "calls.jsonl");
@@ -105,13 +108,18 @@ const fs = require("fs");
 const tool = process.argv[2];
 const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
-const todos = ${JSON.stringify(answers.todos ?? {})};
-const answers = { publish_design: { design: "design:d-9@1#desk.html" }, add_slide: { id: "s-7" }, read_roadmap: ${JSON.stringify(answers.roadmap ?? { rows: [] })}, list_journeys: ${JSON.stringify(answers.journeys ?? { journeys: [] })}, read_todo: todos[input.todo_id], read_deck: ${JSON.stringify(answers.deck ?? { slides: [] })}, read_proposal: ${JSON.stringify(answers.proposals ?? [])} };
-console.log(JSON.stringify(answers[tool] ?? {}));
-`,
+${answering}`,
     );
     chmodSync(path.join(bin, "afk-tool"), 0o755);
     return { bin, calls: () => readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> }) };
+  };
+
+  /** A stand-in afk-tool answering a kick-off's reads as a board would, each call logged with its input: read_todo by the todo it names. */
+  const kickOffTool = (name: string, answers: { roadmap?: unknown; journeys?: unknown; todos?: Record<string, unknown>; deck?: unknown; proposals?: unknown }) => {
+    return standInTool(name, `const todos = ${JSON.stringify(answers.todos ?? {})};
+const answers = { publish_design: { design: "design:d-9@1#desk.html" }, add_slide: { id: "s-7" }, read_roadmap: ${JSON.stringify(answers.roadmap ?? { rows: [] })}, list_journeys: ${JSON.stringify(answers.journeys ?? { journeys: [] })}, read_todo: todos[input.todo_id], read_deck: ${JSON.stringify(answers.deck ?? { slides: [] })}, read_proposal: ${JSON.stringify(answers.proposals ?? [])} };
+console.log(JSON.stringify(answers[tool] ?? {}));
+`);
   };
   const kickOffTurn = async () => {
     const scripts = path.join(dir, "kick-off-shells", "scripts.json");
@@ -225,22 +233,9 @@ console.log(JSON.stringify(answers[tool] ?? {}));
 
   /** A stand-in afk-tool answering What to place next's reads as a board would, each call logged with its input. */
   const placeNextTool = (name: string, answers: { now?: unknown; proposals?: unknown; roadmap?: unknown }) => {
-    const bin = path.join(dir, name, "bin");
-    mkdirSync(bin, { recursive: true });
-    const calls = path.join(dir, name, "calls.jsonl");
-    writeFileSync(
-      path.join(bin, "afk-tool"),
-      `#!/usr/bin/env node
-const fs = require("fs");
-const tool = process.argv[2];
-const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
-const answers = { read_proposal: ${JSON.stringify(answers.proposals ?? [])}, read_roadmap: ${JSON.stringify(answers.roadmap ?? { rows: [] })}, create_epic: { ref: "JRN-31" } };
+    return standInTool(name, `const answers = { read_proposal: ${JSON.stringify(answers.proposals ?? [])}, read_roadmap: ${JSON.stringify(answers.roadmap ?? { rows: [] })}, create_epic: { ref: "JRN-31" } };
 console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length === 0 ? ${JSON.stringify(answers.now ?? { state: "none" })} : answers[tool] ?? {}));
-`,
-    );
-    chmodSync(path.join(bin, "afk-tool"), 0o755);
-    return { bin, calls: () => readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> }) };
+`);
   };
   const runShell = (shell: string, bin: string) => execFileSync("/bin/sh", ["-c", shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
 
@@ -440,52 +435,82 @@ console.log(JSON.stringify(tool === "read_deck" ? deck : tool === "add_slide" ? 
 
   // AFK-12524: Proof session's Finish has the scripted product manager put the kick-off's milestone on Plan, as the close's rules say.
   describe("closes Proof session's kick-off by putting its milestone on Plan", () => {
-    const fake = (name: string, accepted: boolean, journeysAdded: { ref: string; title: string }[] | null = null, onPlan: { roadmap: unknown; todo: unknown } | null = null) => {
-      const bin = path.join(dir, name, "bin");
-      mkdirSync(bin, { recursive: true });
-      const calls = path.join(dir, name, "calls.jsonl");
-      // A stand-in afk-tool: each call logged with its input, and answered as the board would.
-      writeFileSync(
-        path.join(bin, "afk-tool"),
-        `#!/usr/bin/env node
-const fs = require("fs");
-const tool = process.argv[2];
-const input = JSON.parse(fs.readFileSync(0, "utf8") || "{}");
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ tool, input }) + "\\n");
-const answers = {
-  read_deck: { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public", design: "design:d-1@1#desk.html"${journeysAdded ? `, journeysAdded: ${JSON.stringify(journeysAdded)}` : ""} }, { kind: "proposal", title: "A launch checklist" }] },
+    // `onPlan.proposals` are read_proposal's list, each answered in full with the slide it was shown on: this deck's proposal slide is s-3.
+    const fake = (
+      name: string,
+      accepted: boolean,
+      journeysAdded: { ref: string; title: string }[] | null = null,
+      onPlan: { roadmap: unknown; todo: unknown; proposals?: { id: string; state: string; slideId: string }[] } | null = null,
+    ) => {
+      const proposals = onPlan?.proposals ?? [{ id: "p-1", state: accepted ? "accepted" : "rejected", slideId: "s-3" }];
+      return standInTool(name, `const answers = {
+  read_deck: { slides: [{ id: "s-1", kind: "note", title: "What this kick-off proposes" }, { id: "s-2", kind: "roadmap", title: "Milestone 1: the fixture opens to the public", design: "design:d-1@1#desk.html"${journeysAdded ? `, journeysAdded: ${JSON.stringify(journeysAdded)}` : ""} }, { id: "s-3", kind: "proposal", title: "A launch checklist" }] },
   add_todo: { ref: input.milestone ? "JRN-20" : "JRN-22" },
   create_epic: { ref: "JRN-21" },
   read_roadmap: ${JSON.stringify(onPlan?.roadmap ?? { rows: [] })},
   read_todo: ${JSON.stringify(onPlan?.todo ?? {})},
-  read_proposal: input.proposal ? { id: input.proposal, title: "A launch checklist on the status page", epic: null } : [{ id: "p-1", state: ${accepted ? '"accepted"' : '"rejected"'} }],
+  read_proposal: input.proposal ? { id: input.proposal, title: "A launch checklist on the status page", epic: null, slideId: ${JSON.stringify(Object.fromEntries(proposals.map((p) => [p.id, p.slideId])))}[input.proposal] } : ${JSON.stringify(proposals.map(({ id, state }) => ({ id, state })))},
 };
 console.log(JSON.stringify(answers[tool] ?? {}));
-`,
-      );
-      chmodSync(path.join(bin, "afk-tool"), 0o755);
-      return { bin, calls: () => readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { tool: string; input: Record<string, unknown> }) };
+`);
     };
     const end = String(prefaced(sittingPreface(true, [], [], false, true), sittingEndMessage(4, [], true)));
+
+    // The order once the accepted proposal's epic is in the milestone: the epic's row placed, behind a lone todo.
+    const epicPlaced = (also: unknown[]) => ({ roadmap: { rows: [{ kind: "todo", ref: "JRN-9", title: "A lone todo", state: "placed" }, { kind: "epic", epic: "JRN-21", title: "A launch checklist", state: "placed" }, ...also] }, todo: {} });
+    const shellOf = (turn: Record<string, unknown>[]) => (turn.find((s) => "shell" in s) as { shell: string }).shell;
+    const play = (turn: Record<string, unknown>[], bin: string) => execFileSync("/bin/sh", ["-c", shellOf(turn)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
 
     it("files the milestone, moves its drawing, puts the accepted proposal's epic into it, then places it ahead of the epic", async () => {
       const scripts = path.join(dir, "close", "scripts.json");
       await ensureJourneys(openStore(TEST_DB), scripts);
       const [turn] = containedScript(end, scripts)!;
       expect(turn.at(-1)).toEqual({ rest: { state: "finished", line: "Scripted kick-off closed" } });
-      const { bin, calls } = fake("close-accepted", true);
-      execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      const { bin, calls } = fake("close-accepted", true, null, epicPlaced([]));
+      play(turn, bin);
       const made = calls();
-      expect(made.map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal", "read_proposal", "create_epic", "add_todo", "propose", "place_epic", "place_epic"]);
+      expect(made.map((c) => c.tool)).toEqual(["read_deck", "read_roadmap", "add_todo", "set_acceptance", "move_design", "place_epic", "read_proposal", "read_proposal", "create_epic", "add_todo", "propose", "place_epic", "read_roadmap", "place_epic"]);
       expect(made[2].input).toMatchObject({ title: "The fixture opens to the public", milestone: true });
       expect(made[3].input).toEqual({ on: "JRN-20", text: expect.stringMatching(/^1\. [^]*\nJourney: [^]*no journey was added at the kick-off/) });
       expect(made[4].input).toEqual({ design: "design:d-1@1#desk.html", todo_id: "JRN-20" });
       expect(made[5].input).toEqual({ epic: "JRN-20", roadmap_position: 1 });
+      expect(made[7].input).toEqual({ proposal: "p-1" });
       expect(made[9].input).toMatchObject({ epic: "JRN-21" });
       expect(made[10].input).toEqual({ proposal: "p-1", epic: "JRN-21" });
-      // The epic goes into the milestone before the milestone is placed, just ahead of it.
+      // The epic goes into the milestone before the milestone is placed, just ahead of it, with a why for a row a person moved.
       expect(made[11].input).toEqual({ epic: "JRN-21", into: "JRN-20" });
-      expect(made[12].input).toEqual({ epic: "JRN-20", before: "JRN-21" });
+      expect(made[13].input).toEqual({ epic: "JRN-20", before: "JRN-21", why: expect.stringMatching(/just ahead of the epic it now holds/) });
+    });
+
+    // AFK-13293: `before` names only a placed row, and a milestone placed already keeps its place.
+    it("leaves the milestone unplaced where its epic has no row, and where it is when it is placed already", async () => {
+      const [turn] = containedScript(end, path.join(dir, "close", "scripts.json"))!;
+      const held = fake("close-held", true, null, { roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", state: "unplaced" }] }, todo: {} });
+      play(turn, held.bin);
+      expect(held.calls().slice(-2)).toEqual([
+        { tool: "place_epic", input: { epic: "JRN-21", into: "JRN-20" } },
+        { tool: "read_roadmap", input: {} },
+      ]);
+      const placed = fake("close-placed", true, null, epicPlaced([{ kind: "milestone", ref: "JRN-20", title: "JRN-20 Other", state: "placed" }]));
+      play(turn, placed.bin);
+      expect(placed.calls().slice(-2).map((c) => c.tool)).toEqual(["place_epic", "read_roadmap"]);
+    });
+
+    // AFK-13293: on a rethink, an earlier kick-off's accepted proposal is settled, and only the one this deck's slide showed is built.
+    it("takes only the proposal accepted on this deck's proposal slide", async () => {
+      const [turn] = containedScript(end, path.join(dir, "close", "scripts.json"))!;
+      const earlier = { id: "p-0", state: "accepted", slideId: "s-old" };
+      const only = fake("close-earlier", false, null, { roadmap: { rows: [] }, todo: {}, proposals: [earlier] });
+      play(turn, only.bin);
+      expect(only.calls().slice(6)).toEqual([
+        { tool: "read_proposal", input: {} },
+        { tool: "read_proposal", input: { proposal: "p-0" } },
+      ]);
+      const both = fake("close-both", true, null, { ...epicPlaced([]), proposals: [earlier, { id: "p-1", state: "accepted", slideId: "s-3" }] });
+      play(turn, both.bin);
+      const made = both.calls();
+      expect(made.filter((c) => c.tool === "read_proposal").map((c) => c.input)).toEqual([{}, { proposal: "p-0" }, { proposal: "p-1" }]);
+      expect(made.find((c) => c.tool === "propose")!.input).toEqual({ proposal: "p-1", epic: "JRN-21" });
     });
 
     it("leaves the milestone unplaced where no proposal was accepted", async () => {

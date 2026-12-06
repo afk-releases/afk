@@ -12,11 +12,11 @@ import { openStore } from "./store";
 import { TEST_DB } from "./store/test-store";
 import { PRODUCT_MANAGER_SCRIPTS } from "../../e2e/journeys-seed";
 import { fromResults } from "../../runner/scripted-cli.mts";
-import { HOLD_KICK_OFF_TASK, proofSessionKickOff } from "./wakes";
-import { createDeck, getDeck, listSlidesForDeck } from "./store/bound/decks";
+import { HOLD_KICK_OFF_TASK, prefaced, proofSessionKickOff, sittingEndMessage, sittingPreface } from "./wakes";
+import { answerSlide, createDeck, getDeck, listSlidesForDeck, reachSittingEnd } from "./store/bound/decks";
 import { publishDesign } from "./store/bound/designs";
 import { createProduct, setProductRole } from "./store/bound/products";
-import { getProposal } from "./store/bound/proposals";
+import { answerProposal, getProposal } from "./store/bound/proposals";
 import { createSession } from "./store/bound/sessions";
 import { addJourney, addSlideJourneys, getJourney } from "./store/bound/journeys";
 import { currentPlaceNext, requestPlaceNext } from "./store/bound/place-next";
@@ -71,6 +71,11 @@ describe("What to place next asked on a hub's fixture board (AFK-11171)", () => 
  * browser draws, is the store's own publish. Its steps' results, in order.
  */
 async function playKickOff(product: { id: string }, session: { id: string }): Promise<unknown[]> {
+  return await playTurn(product, session, String(proofSessionKickOff(HOLD_KICK_OFF_TASK)));
+}
+
+/** The scripted product manager's turn for `prompt`, played as {@link playKickOff} plays the kick-off. */
+async function playTurn(product: { id: string }, session: { id: string }, prompt: string): Promise<unknown[]> {
   const tools = await productTools(product.id, session.id);
   const call = async (name: string, input: unknown): Promise<string> => {
     if (name === "publish_design") {
@@ -104,7 +109,6 @@ fetch("http://127.0.0.1:${(server.address() as AddressInfo).port}/" + tool, { me
 `,
   );
   chmodSync(path.join(bin, "afk-tool"), 0o755);
-  const prompt = String(proofSessionKickOff(HOLD_KICK_OFF_TASK));
   const turn = Object.entries(PRODUCT_MANAGER_SCRIPTS).find(([key]) => prompt.includes(key.slice("contains:".length)))![1];
   const results: unknown[] = [];
   try {
@@ -174,5 +178,59 @@ describe("Proof session's scripted kick-off, played through the product manager'
     expect(yes.rewritten.map((j) => [j.ref, j.title])).toEqual([[reads.ref, "A visitor reads what is left before the fixture opens, on the status page"]]);
     expect(yes.added.map((j) => j.title)).toEqual(["An organiser shares what is left before the fixture opens"]);
     expect((await getJourney(ticks.ref))!.title).toBe(ticks.title);
+  });
+
+  // AFK-13293: the close places the milestone ahead of the epic it holds, and a rethink's close builds nothing from an
+  // earlier kick-off's accepted proposal, whose epic the milestone holds already, with no row of its own.
+  describe("its close", () => {
+    const close = String(prefaced(sittingPreface(true, [], [], false, true), sittingEndMessage(4, [], true)));
+    const by = { id: "p-1", name: "Proof session" };
+    const order = async (product: { id: string }, session: { id: string }) => {
+      const tools = await productTools(product.id, session.id);
+      const rows = JSON.parse((await tools.find((t) => t.name === "read_roadmap")!.run({} as never)) as string).rows as { kind: string; epic: string | null; ref?: string; state: string }[];
+      return rows.filter((r) => r.state === "placed").map((r) => r.epic ?? r.ref);
+    };
+    // A first kick-off whose proposal Proof session accepted on its slide, behind an epic placed before it, then closed.
+    const closedOnce = async () => {
+      const { product, session, deck } = await fresh();
+      const tools = await productTools(product.id, session.id);
+      const call = async (name: string, input: unknown) => JSON.parse((await tools.find((t) => t.name === name)!.run(input as never)) as string);
+      const results = await playKickOff(product, session);
+      const proposal = (results[3] as { proposal: string }).proposal;
+      const slide = (await listSlidesForDeck(deck.id)).find((s) => s.kind === "proposal")!;
+      await answerSlide(slide.id, "accepted", null, by);
+      await answerProposal(proposal, "accepted", null, by);
+      await reachSittingEnd(deck.id);
+      const ahead = await call("create_epic", { title: "Already placed", label: "Ahead" });
+      await call("add_todo", { title: "Build what is already placed", body: "Work placed before the kick-off closed.", epic: ahead.ref });
+      await call("place_epic", { epic: ahead.ref });
+      const played = await playTurn(product, session, close);
+      return { product, session, proposal, ahead: ahead.ref as string, played };
+    };
+
+    it("puts the accepted proposal's epic into the milestone, placed where the epic stood", async () => {
+      const { product, session, proposal, ahead, played } = await closedOnce();
+      expect(played[1]).toMatchObject({ code: 0 });
+      const tools = await productTools(product.id, session.id);
+      const epic = (JSON.parse((await tools.find((t) => t.name === "read_proposal")!.run({ proposal } as never)) as string) as { epic: string }).epic.split(" ")[0];
+      const rows = JSON.parse((await tools.find((t) => t.name === "read_roadmap")!.run({} as never)) as string).rows as { kind: string; epic: string | null; ref?: string; openTodos: number }[];
+      const milestone = rows.find((r) => r.kind === "milestone")!;
+      // Placed where the epic stood, the milestone holds its work, so the epic has no row of its own.
+      expect(await order(product, session)).toEqual([ahead, milestone.ref]);
+      expect(milestone.openTodos).toBe(2); // Its own, and the epic's one.
+      expect(rows.map((r) => r.epic)).not.toContain(epic);
+    });
+
+    it("ends with exit 0 on a rethink whose board holds an earlier kick-off's accepted proposal, changing nothing of it", async () => {
+      const { product, session, ahead } = await closedOnce();
+      const before = await order(product, session);
+      const deck = await createDeck(product.id, { sessionId: session.id });
+      await playKickOff(product, session);
+      expect((await listSlidesForDeck(deck.id)).map((s) => s.kind)).toEqual(["note", "roadmap", "proposal", "note"]);
+      const played = await playTurn(product, session, close);
+      expect(played[1]).toMatchObject({ code: 0 });
+      expect(before[0]).toBe(ahead);
+      expect(await order(product, session)).toEqual(before);
+    });
   });
 });

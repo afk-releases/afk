@@ -168,8 +168,14 @@ design 377d1762) has these cards, in order:
   held and none is open. From the `hub` delivery that carried AFK-12522's
   change at 12:05 UTC on 1 Dec 2026, the card first lists the roadmap's milestones above the folded
   prose (`RoadmapMilestones`), or says *No milestones yet. The product
-  manager files the roadmap's milestones when you finish a kick-off.* Each
-  row is Plan's Flag, the ref and title opening the milestone, where it
+  manager files the roadmap's milestones when you finish a kick-off.* From
+  the `hub` delivery that carries AFK-13313's change, the card says one true
+  thing in each of its four states: with milestones and no document it lists
+  them and says nothing of a roadmap, and with neither it reads only *No
+  roadmap yet. The product manager proposes one from the goals at the
+  kick-off.*, with no *No milestones yet* above it; before that delivery it
+  read *No roadmap yet* under listed milestones, and both lines where it
+  held neither. Each row is Plan's Flag, the ref and title opening the milestone, where it
   stands (*Reached {moment}*, *Under way*, *Placed*, *Not placed yet*,
   *Iced*, *Waiting for work*), Plan's bar of its todos or *No work in it
   yet*, and the count and standing of the journeys its `Journey:` line
@@ -182,7 +188,10 @@ design 377d1762) has these cards, in order:
   and the journeys' standings from Journeys' own read, remembered per
   product and read only where a milestone names one.
 - **Since you last answered** (`GET /api/products/[id]/managers`,
-  `productManagerActivity`), described below.
+  `productManagerActivity`), described below. From the `hub` delivery that
+  carries AFK-13313's change, each of its lines is a link 44pt tall and
+  wide below `lg` (`min-h-11 min-w-11`, `TodoLink` in `RoleTab.tsx`), and
+  as tall as its words from `lg`.
 - **Past decks**, as history.
 
 The demo cadence's schedule, Prepare now, *Start without a deck* and the

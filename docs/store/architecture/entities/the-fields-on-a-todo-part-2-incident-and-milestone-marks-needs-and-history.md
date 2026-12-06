@@ -105,8 +105,15 @@ left and how that moved, worked out once per milestone for every tab
 - **What's left**, beside a sparkline of what was left at the end of each of
   the last seven board days (`board-calendar.ts`), yesterday's last.
 - **The movement line:** *Up from* or *Down from N a week ago*, a week ago
-  being the first bar's day end, or *when it became a milestone* (the earliest
-  `added_at` of its own edges) where that is later; what closed and joined
+  being the first bar's day end, or *when it became a milestone* where that
+  is later. From the `hub` delivery that carries AFK-13313's change, that
+  moment is the milestone mark (`milestoneAt`, written once at marking,
+  passed to `standingOf` as `markedAt`), else the earliest `added_at` of its
+  own edges, and with neither the line reads from a week ago with no such
+  clause; before that delivery it was the earliest `added_at` of its own
+  edges, else now, so a milestone with no needs read *earlier today*. From
+  that delivery a level line says the day without its *on* (*Level at 0
+  since Friday, when it became a milestone*). Then what closed and joined
   since, so N + joined − closed is what's left; then how many are on Activity
   (*in flight*), and what waits on you: the user's stored questions held by a
   todo in the closure, its open asks (linking to the Inbox), and needs a
@@ -141,6 +148,16 @@ left and how that moved, worked out once per milestone for every tab
   last; else the closure's first in line in another product's start order,
   named. A next todo on a product the reader can't see is said without its
   ref.
+
+From the `hub` delivery that carries AFK-13313's change, a milestone's
+line under its title, on its page and in its pane, says where its row
+stands, from `row` on each line of `GET …/plan?milestones` (`milestoneRow`
+in `milestones.ts`, over Plan's own `waitingForWork`): *Milestone in the
+Plan* while it is placed, *Milestone, not placed yet in the Plan* or
+*Milestone, iced in the Plan*, each with Plan linked, and *Milestone waiting
+for work*, with no link, where the product manager is on and it never held
+a need, as Plan's page leaves it out. Before that delivery the line read
+*Milestone in the Plan* whatever its row.
 
 A milestone's own page shows **Where it stands** under its milestone line
 (`WhereItStands.tsx`, from `GET …/plan?milestones&standing=<ref>`, the same

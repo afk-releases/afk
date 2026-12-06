@@ -315,6 +315,7 @@ installation, are left out.
 - [Design system: epic, exploration and todo panes, washes, Mermaid and radii](architecture/design-system/design-system-epic-exploration-and-todo-panes-washes-mermaid-and-radii.md)
 - [Design system: loading states](architecture/design-system/design-system-loading-states.md)
 - [Design system: local divergences from upstream shadcn](architecture/design-system/design-system-local-divergences-from-upstream-shadcn.md)
+- [Design system: Mermaid, C4 views and boards that zoom](architecture/design-system/design-system-mermaid-c4-views-and-boards-that-zoom.md)
 - [Design system: navigation, the sidebar harness](architecture/design-system/design-system-navigation-the-sidebar-harness.md)
 - [Design system: not yet checked on a real device](architecture/design-system/design-system-not-yet-checked-on-a-real-device.md)
 - [Design system: popovers, menus, containers and glances](architecture/design-system/design-system-popovers-menus-containers-and-glances.md)

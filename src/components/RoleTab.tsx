@@ -778,6 +778,29 @@ function SessionRow({
 }
 
 /**
+ * What the Roadmap card's two lines draw (AFK-13313), so each of its four
+ * states says one true thing: the milestones for its list or *No milestones
+ * yet*, none where neither milestones nor a document are kept, when one line
+ * says so for both; and *No roadmap yet* only where no list stands for the
+ * roadmap in its place.
+ */
+function roadmapSays(loaded: boolean, document: boolean, milestones: ManagersPayload["milestones"]): { milestones: ManagersPayload["milestones"]; noRoadmap: boolean } {
+  const neither = loaded && !document && milestones?.length === 0;
+  return { milestones: neither ? null : milestones, noRoadmap: !((milestones?.length ?? 0) > 0) };
+}
+
+/** *No roadmap yet*, where the card keeps no document and no list stands for one. */
+function NoRoadmap({ shown }: { shown: boolean }) {
+  if (!shown) return null;
+  return (
+    <p className="text-sm text-muted-foreground">
+      No roadmap yet. The {ROLE_LABEL.product_manager.toLowerCase()} proposes one from the
+      goals at the kick-off.
+    </p>
+  );
+}
+
+/**
  * The Roadmap: the roadmap's milestones as a list (AFK-12522), then the
  * product manager's own document (AFK-374), read-only here,
  * and folded to about a screen's height (AFK-461) so the cards under it stay
@@ -809,6 +832,7 @@ function RoadmapCard({
   const [overflows, setOverflows] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const content = roadmap?.content;
+  const says = roadmapSays(loaded, !!roadmap, milestones);
 
   // Whether the fold hides anything: measured folded, and kept while open,
   // or while a ref inside has keyboard focus and the fold opens for it
@@ -837,7 +861,7 @@ function RoadmapCard({
         )
       }
     >
-      <RoadmapMilestonesOrNone milestones={milestones} />
+      <RoadmapMilestonesOrNone milestones={says.milestones} />
       {!loaded ? (
         <Loading failure={failure} />
       ) : roadmap ? (
@@ -871,10 +895,7 @@ function RoadmapCard({
           )}
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No roadmap yet. The {ROLE_LABEL.product_manager.toLowerCase()} proposes one from the
-          goals at the kick-off.
-        </p>
+        <NoRoadmap shown={says.noRoadmap} />
       )}
       <p className="text-xs text-muted-foreground">
         The {ROLE_LABEL.product_manager.toLowerCase()} owns this and rewrites it. Redirect it from What to
@@ -1037,9 +1058,10 @@ function TodoLink({ productId, line }: { productId: string; line: ManagerTodoLin
   // A Roadmap row with no epic or todo of its own to open (a journey's) is named alone.
   if (!line.ref) return <span className="truncate">{line.title}</span>;
   return (
+    // Below `lg` the line is a control at its floor however short its words, by a minimum size (AFK-13313).
     <Link
       href={line.href ?? `/todos/${encodeURIComponent(line.ref)}`}
-      className="flex min-w-0 items-baseline gap-2 hover:underline"
+      className="flex min-h-11 min-w-11 items-center gap-2 hover:underline lg:min-h-0 lg:items-baseline"
     >
       <RefChip refId={line.ref} />
       <span className="truncate">{line.title}</span>

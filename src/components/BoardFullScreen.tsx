@@ -10,6 +10,7 @@ import Markdown from "./Markdown";
 import { ScrollRegion } from "./ScrollRegion";
 import { BoardZoomTools, useBoardZoom, type BoardZoom } from "./BoardZoom";
 import { BoardFrame, boardSrc } from "./DesignBoardFrame";
+import TabTitle from "./TabTitle";
 
 /**
  * A board full screen over the whole window (AFK-11930, P3 of AFK-11895's
@@ -50,6 +51,9 @@ export default function BoardFullScreen({ data, base, open, onGo, onClose, final
     onClose();
   };
   return (
+    <>
+    {/* While a board is open the tab names it, then its design (AFK-13313). */}
+    {open && <TabTitle selected={`${open.title} · ${data.title}`} />}
     <Dialog open={open !== null} onOpenChange={change}>
       {shown && (
         <DialogContent showCloseButton={false} finalFocus={finalFocus} className={WHOLE_WINDOW}>
@@ -57,6 +61,7 @@ export default function BoardFullScreen({ data, base, open, onGo, onClose, final
         </DialogContent>
       )}
     </Dialog>
+    </>
   );
 }
 

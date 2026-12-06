@@ -37,7 +37,7 @@ vi.mock("./StatusProvider", () => ({ useAppStatus: () => status }));
 vi.mock("./journey-hold", () => ({ useJourneyHold: () => false }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/activity", useSearchParams: () => new URLSearchParams("todo=FIX-9") }));
 
-const { default: TodoJourney, JourneyInPane, ThingsList } = await import("./TodoJourney");
+const { default: TodoJourney, JourneyInPane, NowWords, ThingsList } = await import("./TodoJourney");
 
 afterEach(() => {
   cleanup();
@@ -277,6 +277,77 @@ describe("what a screen reader hears of each step (AFK-10668)", () => {
     journey = { ...base, landings: [{ id: "l1", repo: "app", sha: "abc1234", at: "2026-10-20T11:16:00.000Z", sessionId: null }] };
     render(<TodoJourney todo={todo({ state: "closed", outcome: "done", closedAt: "2026-10-20T12:00:00.000Z" })} reading={reading} />);
     expect(desk().at(-1)).toBe("ReleasedLoading…,");
+  });
+});
+
+/* AFK-13313: the Path row on a phone and the full path's rows never cut inside a ref. */
+describe("a ref on a phone's path", () => {
+  const placing = { ...NO_PLACING, row: { key: "milestone:m1", name: "FIX-12345 Launch the shop", state: "held" as const, place: null } };
+  /** Whether a box carries every one of those classes. */
+  const has = (el: Element, ...classes: string[]) => classes.every((c) => el.className.split(" ").includes(c));
+  /** No box between the ref and the line truncates, or clips it but the one-line box it wraps out of whole. */
+  const cutters = (el: Element, top: Element) => {
+    const found: string[] = [];
+    for (let at = el.parentElement; at && at !== top.parentElement; at = at.parentElement) if (/\btruncate\b|text-ellipsis/.test(at.className)) found.push(at.className);
+    return found;
+  };
+
+  it("keeps the label whole beside a row's name, its ref whole in a one-line box it wraps out of, and lets the title give way first", () => {
+    journey = base;
+    const { container } = render(<TodoJourney todo={todo()} reading={{ ...reading, placing }} filedAtOnly now />);
+    const row = container.querySelector('[data-now="row"]')!;
+    const [label, box] = [...row.children];
+    const [first, , title] = [...box.children];
+    const ref = box.querySelector("[data-ref-whole]")!;
+    expect({
+      text: row.textContent,
+      label: [label.textContent, has(label, "shrink-0", "whitespace-pre")],
+      box: has(box, "h-[1lh]", "flex-wrap", "overflow-hidden"),
+      // An empty first item a line tall, so the ref can leave the line whole and its line sits below the box.
+      first: [first.textContent, has(first, "h-[1lh]")],
+      ref: [ref.textContent, has(ref, "shrink-0"), cutters(ref, row)],
+      title: has(title, "truncate", "basis-0", "grow"),
+    }).toEqual({
+      text: "Not placed yet · FIX-12345 Launch the shop, waits on you,",
+      label: ["Not placed yet", true],
+      box: true,
+      first: ["", true],
+      ref: [" · FIX-12345 ", true, []],
+      title: true,
+    });
+  });
+
+  it("keeps the ref whole where it is the label's own object, the words after it giving way first, then those before", () => {
+    const { container } = render(<NowWords step={{ key: "waits", tone: "info", label: "With milestone FIX-12345", words: "starts Mon 09:00", title: null, href: null, ref: "FIX-12345" }} />);
+    const line = container.querySelector('[data-now="object"]')!;
+    const [before, ref, after] = [...line.children];
+    expect({
+      text: line.textContent,
+      before: [before.textContent, has(before, "shrink-[100]")],
+      ref: [ref.textContent, has(ref, "shrink-0"), cutters(ref.firstElementChild!, line)],
+      after: has(after, "shrink-[100]"),
+    }).toEqual({
+      text: "With milestone FIX-12345 · starts Mon 09:00,",
+      before: ["With milestone ", false],
+      ref: ["FIX-12345", true, []],
+      after: true,
+    });
+  });
+
+  it("truncates a line with no ref as before", () => {
+    const { container } = render(<NowWords step={{ key: "do", tone: "working", label: "Do", words: "working", title: null, href: null }} />);
+    expect(container.firstElementChild!.className.split(" ")).toContain("truncate");
+  });
+
+  it("lets a full path's row wrap on a phone, each ref whole in mono with its icon", () => {
+    journey = base;
+    render(<TodoJourney todo={todo()} reading={{ ...reading, placing }} />);
+    const phone = screen.getAllByRole("navigation", { name: "Where FIX-9 is" })[1];
+    const step = [...phone.children].find((c) => c.textContent?.startsWith("Not placed yet"))!;
+    expect(step.textContent).toBe("Not placed yet · FIX-12345 Launch the shop, waits on you,");
+    expect(step.querySelectorAll(".truncate")).toHaveLength(0);
+    const ref = [...step.querySelectorAll(".whitespace-nowrap")].find((e) => e.textContent === "FIX-12345");
+    expect(ref?.className.split(" ")).toContain("font-mono");
   });
 });
 

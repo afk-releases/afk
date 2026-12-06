@@ -50,9 +50,9 @@ class Board {
     return id;
   }
 
-  standing() {
+  standing(markedAt: string | null = null) {
     const edges = [...this.edges].sort((a, b) => Date.parse(a.addedAt) - Date.parse(b.addedAt));
-    return standingOf({ milestoneId: M, edges, todos: this.todos, now: NOW, zone: ZONE });
+    return standingOf({ milestoneId: M, markedAt, edges, todos: this.todos, now: NOW, zone: ZONE });
   }
 }
 
@@ -159,6 +159,28 @@ describe("what counts", () => {
     b.need({ added: 10, iced: true });
     b.need({ added: 10, hold: "ask", onActivity: true });
     expect(b.standing()).toMatchObject({ left: 2, inFlight: 1, iced: 1 });
+  });
+});
+
+/* AFK-13313: the movement line never names a moment it didn't become one. */
+describe("when it became a milestone", () => {
+  it("is its mark, days ago, where it has no needs at all", () => {
+    const s = new Board().standing(ago(2));
+    expect(s.movement).toEqual({ became: { day: day(-2), daysAgo: 2 }, was: 0, closed: 0, joined: 0 });
+    // The bars before its mark are blank, and from it level at nothing.
+    expect(s.spark.map((b) => b.left)).toEqual([null, null, null, null, null, 0, 0]);
+  });
+
+  it("is its mark, ahead of a need added before it was marked", () => {
+    const b = new Board();
+    b.need({ added: 4 });
+    expect(b.standing(ago(2)).movement.became).toEqual({ day: day(-2), daysAgo: 2 });
+  });
+
+  it("is not said where it has neither a mark nor a need: the line reads from a week ago", () => {
+    const s = new Board().standing();
+    expect(s.movement.became).toBeNull();
+    expect(s.spark.every((b) => b.left === 0)).toBe(true);
   });
 });
 

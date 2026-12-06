@@ -66,6 +66,8 @@ export interface Standing {
 
 export interface StandingInput {
   milestoneId: string;
+  /** When it was marked a milestone (`milestoneAt`), which the movement line dates from ahead of any edge (AFK-13313). */
+  markedAt?: string | null;
   edges: readonly ClosureEdge[];
   todos: ReadonlyMap<string, StandingTodo>;
   now: number;
@@ -98,8 +100,19 @@ export function joinTimes(milestoneId: string, edges: readonly ClosureEdge[]): M
   return best;
 }
 
+/**
+ * When it became a milestone (AFK-13313): its mark, else the first edge of
+ * its own. With neither nobody knows, and it reads as long ago, so the
+ * movement line reads from a week ago and names no moment.
+ */
+function becameAtOf(milestoneId: string, markedAt: string | null, edges: readonly ClosureEdge[]): number {
+  if (markedAt) return ms(markedAt);
+  const directs = edges.filter((e) => e.parent === milestoneId).map((e) => ms(e.addedAt));
+  return directs.length > 0 ? Math.min(...directs) : Number.NEGATIVE_INFINITY;
+}
+
 /** Where one milestone stands at `now`. */
-export function standingOf({ milestoneId, edges, todos, now, zone = boardTimeZone() }: StandingInput): Standing {
+export function standingOf({ milestoneId, markedAt = null, edges, todos, now, zone = boardTimeZone() }: StandingInput): Standing {
   const at = new Date(now);
   const joins = joinTimes(milestoneId, edges);
 
@@ -132,8 +145,7 @@ export function standingOf({ milestoneId, edges, todos, now, zone = boardTimeZon
   // The day ends: the first bar's is the end of the day a week back, and that is "a week ago".
   const ends = Array.from({ length: 7 }, (_, k) => addDays(at, k - 6, zone).getTime());
   const weekAgo = ends[0];
-  const directs = edges.filter((e) => e.parent === milestoneId).map((e) => ms(e.addedAt));
-  const becameAt = directs.length > 0 ? Math.min(...directs) : now;
+  const becameAt = becameAtOf(milestoneId, markedAt, edges);
   const from = becameAt > weekAgo ? becameAt : weekAgo;
   const spark = ends.map((end) => ({
     day: dayKey(new Date(end - 1), zone),

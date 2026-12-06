@@ -324,6 +324,7 @@ const AMENDMENT = {
 const STANDING = {
   ref: "FIX-40",
   title: "The fixture opens",
+  row: "placed",
   left: 1,
   spark: [],
   movement: { became: null, was: 3, closed: 2, joined: 0 },
@@ -486,6 +487,28 @@ describe("an ask's, a trust todo's and a milestone's own pages", () => {
     expect(main).toContain(line);
     expect(main.indexOf(line)).toBeLessThan(main.indexOf("Where it stands"));
     await expectAccessible(document.body, "A milestone's page with an old reading");
+  });
+
+  /* AFK-13313: the line under its title says it is in the Plan only while placed, and the movement line dates from its mark. */
+  it.each([
+    ["placed", "Milestone in the Plan", true],
+    ["not_placed", "Milestone, not placed yet in the Plan", true],
+    ["iced", "Milestone, iced in the Plan", true],
+    ["waiting", "Milestone waiting for work", false],
+  ] as const)("says a milestone whose row is %s reads %s under its title", async (row, words, linked) => {
+    // Marked two days back with no needs: level since that day, never earlier today.
+    const became = { day: "2026-12-04", daysAgo: 2 };
+    const standing = { ...STANDING, row, left: 0, movement: { became, was: 0, closed: 0, joined: 0 }, joined: [] };
+    details = { "/plan?milestones": { milestones: [standing], slug: "fixture-shop", standing } };
+    render(<TodoAlone refId="FIX-40" scope={scope} todosHref="/p/fixture-shop/todos/FIX-40" />);
+    const header = document.querySelector("header")!.parentElement!;
+    const line = within(header).getByText((_, el) => el?.tagName === "SPAN" && el.textContent === words);
+    expect(within(line).queryByRole("link", { name: "Plan" })?.getAttribute("href") ?? null).toBe(linked ? "/p/fixture-shop/plan" : null);
+    for (const other of ["Milestone in the Plan", "Milestone, not placed yet in the Plan", "Milestone, iced in the Plan", "Milestone waiting for work"].filter((w) => w !== words))
+      expect(document.body.textContent).not.toContain(other);
+    const main = screen.getByRole("article").textContent ?? "";
+    expect(main).toContain("Level at 0 since Friday, when it became a milestone.");
+    expect(main).not.toContain("earlier today");
   });
 
   // AFK-8506: a milestone's Where it stands reads Loading… until /plan?milestones answers, never nothing.

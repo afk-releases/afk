@@ -20,6 +20,7 @@ import { remember } from "./read-memo";
 import type { ClosureEdge } from "./store/needs";
 import { sessionFor } from "./ref-sight";
 import { startableNow } from "./start-order";
+import { waitingForWork, type OrderRow } from "./order";
 import { sessionsNamed } from "./todo-maps";
 import { EVERYTHING, seesProduct, type Sight } from "./sight";
 
@@ -35,6 +36,12 @@ import { EVERYTHING, seesProduct, type Sight } from "./sight";
 export interface MilestoneLine extends Omit<Standing, "joined" | "apart"> {
   ref: string;
   title: string;
+  /**
+   * Where its row stands in the order (AFK-13313), as the line under its
+   * title says it: placed, held in *Not placed yet*, iced, or kept off
+   * Plan's page while it waits for work (`waitingForWork`, AFK-12521).
+   */
+  row: MilestoneRow;
   /** When the schedule finishes it, or why it never does. */
   date: MilestoneDate;
   /** The user's stored questions held by a todo under it. */
@@ -49,6 +56,16 @@ export interface MilestoneLine extends Omit<Standing, "joined" | "apart"> {
    * see it.
    */
   next: { ref: string | null; title: string | null; product: string | null } | null;
+}
+
+/** Where a milestone's row stands in its product's order. */
+export type MilestoneRow = "placed" | "not_placed" | "iced" | "waiting";
+
+/** Where a milestone's row stands: Plan's row state, or waiting for work where Plan's page keeps it off. */
+export function milestoneRow(row: Pick<OrderRow, "kind" | "state" | "todoId"> | undefined, waiting: (r: Pick<OrderRow, "kind" | "state" | "todoId">) => boolean): MilestoneRow {
+  if (!row) return "not_placed";
+  if (waiting(row)) return "waiting";
+  return row.state === "placed" ? "placed" : row.state === "iced" ? "iced" : "not_placed";
 }
 
 /** Where a need stands, as a row on the milestone's page says it. */
@@ -121,7 +138,7 @@ export async function rememberedMilestones(productId: string): Promise<{ slug: s
     `milestones ${productId}`,
     async () => {
       const product = await getProduct(productId);
-      return product ? { slug: product.slug, milestones: await keptMilestones(productId) } : null;
+      return product ? { slug: product.slug, milestones: await keptMilestones(productId, Date.now(), product.rolesOn) } : null;
     },
     { keep: (v) => v !== null },
   );
@@ -198,7 +215,7 @@ export function datedMilestones(
  * milestone's walk is read once here, for every tab and every pace: its
  * date is read off a schedule afterwards (`datedMilestones`).
  */
-export async function keptMilestones(productId: string, now: number = Date.now()): Promise<KeptMilestone[]> {
+export async function keptMilestones(productId: string, now: number = Date.now(), rolesOn: readonly string[] = []): Promise<KeptMilestone[]> {
   const ids = await listMilestoneIds(productId);
   if (ids.length === 0) return [];
   const edges = await closureEdges(ids);
@@ -227,10 +244,11 @@ export async function keptMilestones(productId: string, now: number = Date.now()
     return order ? order.sequence.filter((t) => startableNow(order, t, now)) : [];
   };
   const own = orders.byProduct.get(productId);
+  const waiting = waitingForWork(rolesOn, orders.heldWork);
   const ownReady = new Set(ready(productId).map((t) => t.id));
   const sequences = [...productIds].filter((id) => id !== productId).map(ready);
 
-  const standings = new Map(ids.map((id) => [id, standingOf({ milestoneId: id, edges: edges.get(id) ?? [], todos, now })]));
+  const standings = new Map(ids.map((id) => [id, standingOf({ milestoneId: id, markedAt: todos.get(id)?.milestoneAt ?? null, edges: edges.get(id) ?? [], todos, now })]));
   const adders = await sessionsNamed([
     ...new Set([...standings.values()].flatMap((s) => [...s.joined, ...s.apart].flatMap((j) => (j.adder?.sessionId ? [j.adder.sessionId] : [])))),
   ]);
@@ -248,7 +266,8 @@ export async function keptMilestones(productId: string, now: number = Date.now()
     const closure = closures.get(id) ?? [];
     const under = new Set([id, ...closure.map((t) => t.id)]);
     // The first its own row holds that the sweep could start (AFK-3591); else, on another product, the first under it there.
-    const lane = own?.rows.find((r) => r.key === `milestone:${id}`)?.todos ?? [];
+    const ownRow = own?.rows.find((r) => r.key === `milestone:${id}`);
+    const lane = ownRow?.todos ?? [];
     const first = lane.find((t) => ownReady.has(t.id));
     let next: KeptMilestone["next"] = first ? { ref: first.ref, title: first.title, product: null, productId } : null;
     for (const sequence of next ? [] : sequences) {
@@ -275,6 +294,7 @@ export async function keptMilestones(productId: string, now: number = Date.now()
       {
         ref: milestone.ref,
         title: milestone.title,
+        row: milestoneRow(ownRow, waiting),
         ...standing,
         ...closureWaits(closure, questionsByTodo),
         next,

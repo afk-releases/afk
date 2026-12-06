@@ -341,7 +341,8 @@ function DriftLines({ drift }: { drift: NonNullable<ArchitectPayload["drift"]> }
   return (
     <div className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm">
       <p className="font-medium">The last check found the views and the repos apart.</p>
-      <ul className="mt-1 flex flex-col gap-0.5 font-mono text-xs">
+      {/* A key is a value afk prints as the repo gives it, so it breaks anywhere rather than run past the page's column (AFK-13313). */}
+      <ul className="mt-1 flex flex-col gap-0.5 font-mono text-xs wrap-anywhere">
         {drift.undrawn.map((k) => (
           <li key={`u${k}`}>not drawn: {k}</li>
         ))}

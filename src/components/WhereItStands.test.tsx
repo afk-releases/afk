@@ -28,6 +28,7 @@ const row = (n: number, over: Partial<NeedRow> = {}): NeedRow => ({
 const STANDING: MilestoneStanding = {
   ref: "FIX-40",
   title: "The fixture opens to the public",
+  row: "placed",
   left: 11,
   spark: ["2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-25"].map((day, i) => ({ day, left: [6, 3, 16, 7, 5, 9, 10][i] })),
   movement: { became: null, was: 6, closed: 31, joined: 36 },

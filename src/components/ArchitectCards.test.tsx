@@ -217,6 +217,14 @@ describe("the architect's cards", () => {
     await expectAccessible(document.body, "ArchitectCards");
   });
 
+  it("breaks a key anywhere inside the drift box, so the page's column never scrolls sideways (AFK-13313)", () => {
+    const key = "compose:fixture/.devcontainer/compose.yml#workspace";
+    view.data = payload({ drift: { gone: [], undrawn: [key] } });
+    render(<ArchitectureCard productId="p1" productName="Fixture shop" onOpenDoc={() => {}} />);
+    const line = screen.getByText(`not drawn: ${key}`);
+    expect(line.closest("ul")!.className.split(" ")).toContain("wrap-anywhere");
+  });
+
   it("says a full lane with no clean boundary calls for the cheaper relief first, and the repos that change together (AFK-2434)", async () => {
     const lane = { repo: "app", busyHours: 20, over: 8, peak: 14, holdMs: 7.3 * 60_000, queue: null, pressed: true };
     view.data = payload({ lane: { at: new Date().toISOString(), lane, changes: 120, split: [], relief: true, parts: [] }, pairs: [{ a: "app", b: "ops", either: 30, both: 12 }] });

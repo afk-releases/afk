@@ -16,7 +16,10 @@ import { useScope } from "./ScopeProvider";
  * `document.title` reads the first. Next's metadata `<title>` — the server's
  * name for a page, there on first paint — is never written to, so when no
  * name is held it reads again as it was, and React's reconciliation of it
- * stays true.
+ * stays true. Ours carries `itemprop`, which React reads as not the
+ * document's title, so a metadata `<title>` React hydrates late makes one of
+ * its own rather than taking ours, the first in the head, and writing the
+ * server's name into it (AFK-13313); the observer puts ours back ahead of it.
  */
 
 /** A page's own name, what is selected on it, and a doc opened over either. */
@@ -43,6 +46,7 @@ function apply() {
   if (!element) {
     element = document.createElement("title");
     element.dataset.afkTab = "";
+    element.setAttribute("itemprop", "name");
   }
   if (element.textContent !== top.text) element.textContent = top.text;
   // Next hoists a `<title>` of its own into `<head>` on navigation; keep ours

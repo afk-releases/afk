@@ -125,6 +125,20 @@ describe("a board full screen", () => {
     expect(window.history.length).toBe(length);
   });
 
+  /* AFK-13313: the tab names the board, then its design, on a cold load and from board to board. */
+  it("names the tab by the open board then its design, cold and walking, and lets it go on leaving", async () => {
+    window.history.replaceState(null, "", "/designs/plan-7/boards/phone/pay.html?v=3");
+    render(<DesignView data={data} />);
+    expect(document.title).toBe("Pay · Checkout");
+    fireEvent.click(screen.getByRole("button", { name: "Next board" }));
+    expect(document.title).toBe("Receipt · Checkout");
+    fireEvent.click(screen.getByRole("button", { name: "Previous board" }));
+    expect(document.title).toBe("Pay · Checkout");
+    fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0]);
+    await settle();
+    expect(document.title).not.toContain("Checkout");
+  });
+
   it("hides and shows the notes, and keeps them hidden from board to board", () => {
     render(<DesignView data={data} />);
     fireEvent.click(opener("Cart"));

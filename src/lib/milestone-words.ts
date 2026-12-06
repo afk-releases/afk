@@ -27,10 +27,11 @@ export function becameWords(became: { day: string; daysAgo: number }): string {
   return `on ${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]}`;
 }
 
-/** The movement's lead: "Up from 6 a week ago", "Down from 9 on Sunday, when it became a milestone". */
+/** The movement's lead: "Up from 6 a week ago", "Down from 9 on Sunday, when it became a milestone", "Level at 0 since Friday, when it became a milestone". */
 export function movementLead(left: number, movement: { became: { day: string; daysAgo: number } | null; was: number }): string {
   const when = movement.became ? `${becameWords(movement.became)}, when it became a milestone` : "a week ago";
-  if (left === movement.was) return `Level at ${left} since ${when}`;
+  // "since Friday", never "since on Friday" (AFK-13313).
+  if (left === movement.was) return `Level at ${left} since ${when.replace(/^on /, "")}`;
   return `${left > movement.was ? "Up" : "Down"} from ${movement.was} ${when}`;
 }
 

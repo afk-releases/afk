@@ -5,8 +5,8 @@ import { SIGHT_HEADER } from "@/lib/access";
 import { deferQuestion } from "@/lib/store/bound/deferred-questions";
 import { createEpic, setTodoEpic } from "@/lib/store/bound/epics";
 import { addTodoNeed } from "@/lib/store/bound/needs";
-import { createProduct, getTodo, setTodoIced, setTodoOnActivity } from "@/lib/store/bound/products";
-import { setPace } from "@/lib/store/bound/roadmap";
+import { createProduct, getTodo, setProductRole, setTodoIced, setTodoOnActivity } from "@/lib/store/bound/products";
+import { setMilestone, setPace } from "@/lib/store/bound/roadmap";
 import { createSession } from "@/lib/store/bound/sessions";
 import { createTodo, fileHold, setTodoState } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
@@ -78,6 +78,10 @@ describe("the Milestones strip", () => {
     await addTodoNeed(BY_PLATFORM, done.id, underDone.id);
     await addTodoNeed(BY_PLATFORM, dropped.id, belowDropped.id);
     await addTodoNeed(BY_PLATFORM, open.id, theirs.id);
+    expect((await strip(p.id)).milestones).toEqual([]);
+    // Marked before its needs close, so their closing counts since it became one (AFK-13313).
+    expect((await mark(milestone.id, true)).data.todo?.milestoneAt).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 5));
     await setTodoState(BY_PLATFORM, underDone.id, "closed", "done");
     await setTodoState(BY_PLATFORM, done.id, "closed", "done");
     await setTodoState(BY_PLATFORM, dropped.id, "closed", "wont_do");
@@ -96,8 +100,6 @@ describe("the Milestones strip", () => {
       forTodos: [open.ref],
     });
 
-    expect((await strip(p.id)).milestones).toEqual([]);
-    expect((await mark(milestone.id, true)).data.todo?.milestoneAt).not.toBeNull();
     const [line] = (await strip(p.id)).milestones;
     // open, dropped and theirs are left; done and underDone closed; the ask is counted apart;
     // belowDropped isn't needed by anything any more (AFK-2905).
@@ -188,12 +190,12 @@ describe("the Milestones strip", () => {
     const ours = await createTodo(p.id, "The landing page", BY_HUMAN);
     const theirs = await createTodo(other.id, "The relay", BY_HUMAN);
     const theirDo = await createSession("todo", theirs.id, "Do", "do");
-    // It became a milestone with its first need; the two after it joined since then.
+    // It became a milestone once its first need was in; the two after it joined since then.
     await addTodoNeed(BY_PLATFORM, milestone.id, (await createTodo(p.id, "The brief", BY_HUMAN)).id);
+    await mark(milestone.id, true);
     await new Promise((r) => setTimeout(r, 5));
     await addTodoNeed(byPerson({ id: "person:ada", name: "Ada" }), milestone.id, ours.id, undefined);
     await addTodoNeed(bySession(theirDo.id), milestone.id, theirs.id, undefined);
-    await mark(milestone.id, true);
 
     const whole = (await strip(p.id, undefined, milestone.ref)).standing!;
     expect(whole.left).toBe(3);
@@ -227,6 +229,33 @@ describe("the Milestones strip", () => {
     const rows = ((await placed.json()) as { rows: { key: string; state: string }[] }).rows;
     expect(rows.find((r) => r.key === epicKey(e.id))?.state).toBe("placed");
     expect((await roadmap()).rows.find((r) => r.key === epicKey(e.id))?.state).toBe("placed");
+  });
+
+  /* AFK-13313: the line under a milestone's title says where its row stands, waiting for work as Plan's page decides it. */
+  it("says where each milestone's row stands: placed, not placed, iced, or waiting for work only where the product manager is on", async () => {
+    const on = await product("Rows");
+    await setProductRole(on.id, "product_manager", true);
+    const off = await product("Rows");
+    const milestoneOn = async (productId: string, title: string) => {
+      const m = await createTodo(productId, title, BY_HUMAN);
+      await setMilestone(BY_PLATFORM, m.id, true);
+      return m;
+    };
+    const waiting = await milestoneOn(on.id, "Takes orders");
+    const met = await milestoneOn(on.id, "Ships");
+    const label = await createTodo(on.id, "Shipping labels", BY_HUMAN);
+    await addTodoNeed(BY_PLATFORM, met.id, label.id);
+    await setTodoState(BY_PLATFORM, label.id, "closed", "done");
+    const placed = await milestoneOn(on.id, "Opens");
+    const iced = await milestoneOn(on.id, "Closes");
+    expect((await post(on.id, { place: [`milestone:${placed.id}`] })).status).toBe(200);
+    expect((await post(on.id, { ice: [`milestone:${iced.id}`], on: true })).status).toBe(200);
+    const elsewhere = await milestoneOn(off.id, "Boots");
+
+    const rows = async (productId: string) => Object.fromEntries((await strip(productId)).milestones.map((m) => [m.ref, m.row]));
+    expect(await rows(on.id)).toEqual({ [waiting.ref]: "waiting", [met.ref]: "not_placed", [placed.ref]: "placed", [iced.ref]: "iced" });
+    // Where the product manager is off, Plan's page lists it under Not placed yet.
+    expect(await rows(off.id)).toEqual({ [elsewhere.ref]: "not_placed" });
   });
 
   it("dates each milestone from the schedule, at the product's own pace (AFK-3146)", async () => {

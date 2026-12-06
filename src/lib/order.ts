@@ -143,6 +143,17 @@ export function parseRowKey(key: RowKey): RowIdentity | null {
   return null;
 }
 
+/**
+ * Where the product manager is on, a milestone waiting for work stays off
+ * Plan's page until work is put into it (AFK-12521): held, with no need at
+ * all, met or not (`Orders.heldWork`). The order's rows keep it, for Place,
+ * and a milestone's own page says it waits for work (AFK-13313).
+ */
+export function waitingForWork(rolesOn: readonly string[], heldWork: ReadonlySet<string>) {
+  const on = rolesOn.includes("product_manager");
+  return (r: Pick<OrderRow, "kind" | "state" | "todoId">) => on && r.kind === "milestone" && r.state === "held" && !!r.todoId && !heldWork.has(r.todoId);
+}
+
 /** Whether a todo is a milestone (AFK-2676): its order is its row's since AFK-3591. */
 export function isMilestone(todo: Pick<ListedTodo, "milestoneAt">): boolean {
   return todo.milestoneAt !== null && todo.milestoneAt !== undefined;

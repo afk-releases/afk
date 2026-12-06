@@ -303,6 +303,16 @@ describe("a manager's place", () => {
     expect(link.textContent).toContain("FIX-5");
   });
 
+  it("gives every line of Since you last answered a box 44pt tall and wide below lg, by a minimum size, desk-sized from lg (AFK-13313)", () => {
+    view("product_manager");
+    for (const name of [/Fixture checkout/, /Fixture export/, /Acme sign-in/, /Fixture receipts/, /A guest books a table/]) {
+      const link = screen.getByRole("link", { name });
+      const classes = link.className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(["min-h-11", "min-w-11", "items-center", "lg:min-h-0", "lg:items-baseline"]));
+      expect(classes.some((c) => /^(max-lg:)?p[ytb]?-/.test(c))).toBe(false);
+    }
+  });
+
   it("says work on products the reader can't see as a count, with nothing to open and no tag (AFK-3786)", () => {
     view("product_manager");
     const count = screen.getByText("2 epics on products you can't see");
@@ -545,6 +555,54 @@ describe("the Roadmap card's milestones", () => {
       managers.milestones = listed;
     }
   });
+});
+
+/* AFK-13313: the Roadmap card's words are true of each of its four states,
+   with one line where it holds nothing. */
+describe("the Roadmap card's four states", () => {
+  const NO_MILESTONES = "No milestones yet. The product manager files the roadmap's milestones when you finish a kick-off.";
+  const NO_ROADMAP = "No roadmap yet. The product manager proposes one from the goals at the kick-off.";
+  const LIST = "Milestones, in the roadmap's order";
+  const withCard = (over: Partial<ManagersPayload>, check: () => void) => {
+    const kept = { roadmap: managers.roadmap, milestones: managers.milestones };
+    Object.assign(managers, over);
+    try {
+      view("product_manager");
+      check();
+    } finally {
+      Object.assign(managers, kept);
+    }
+  };
+
+  it("milestones and a document: the list, then the document, and neither line", () =>
+    withCard({}, () => {
+      screen.getByRole("list", { name: LIST });
+      screen.getByTestId("roadmap-body");
+      expect(screen.queryByText(NO_MILESTONES)).toBeNull();
+      expect(screen.queryByText(NO_ROADMAP)).toBeNull();
+    }));
+
+  it("milestones alone: the list, with no line saying there is no roadmap", () =>
+    withCard({ roadmap: null }, () => {
+      screen.getByRole("list", { name: LIST });
+      expect(screen.queryByTestId("roadmap-body")).toBeNull();
+      expect(screen.queryByText(NO_ROADMAP)).toBeNull();
+      expect(screen.queryByText(NO_MILESTONES)).toBeNull();
+    }));
+
+  it("a document alone: no milestones yet, then the document", () =>
+    withCard({ milestones: [] }, () => {
+      screen.getByText(NO_MILESTONES);
+      screen.getByTestId("roadmap-body");
+      expect(screen.queryByText(NO_ROADMAP)).toBeNull();
+    }));
+
+  it("neither: one line, no roadmap yet, said once", () =>
+    withCard({ roadmap: null, milestones: [] }, () => {
+      expect(screen.getAllByText(NO_ROADMAP)).toHaveLength(1);
+      expect(screen.queryByText(NO_MILESTONES)).toBeNull();
+      expect(screen.queryByRole("list", { name: LIST })).toBeNull();
+    }));
 });
 
 /* AFK-7857: the Roadmap folds to max-h-96, and a link under the fold opens

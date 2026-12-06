@@ -169,15 +169,84 @@ function Now({ steps }: { steps: JourneyStep[] }) {
   const step = stepNow(steps);
   if (!step) return null;
   const tone = step.tone === "done" ? "text-muted-foreground" : TONE[step.tone].split(" ").find((c) => c.startsWith("text-"));
-  // The Path row sits inside its row's link, so its hidden words come after all it shows.
   return (
     <span className={`flex min-w-0 items-center gap-1.5 ${tone ?? ""}`}>
       <Mark tone={step.tone} className="size-3.5 shrink-0" />
+      <NowWords step={step} />
+    </span>
+  );
+}
+
+/** A ref at the head of a row's name in a step's words, as `rowName` writes it: "AFK-7 The shop opens". */
+const ROW_REF = /^[A-Z][A-Z0-9]*-\d+(?= |$)/;
+
+/** The ref a step's line names: its own, else the one heading a row's name in its words. */
+function lineRef(step: Pick<JourneyStep, "ref" | "words">): string | undefined {
+  return step.ref ?? (step.words ? ROW_REF.exec(step.words)?.[0] : undefined);
+}
+
+/**
+ * The Path row's one line (AFK-13313), which never cuts inside a ref. Where
+ * the ref heads a row's name in its words (*Not placed yet · AFK-n Title*),
+ * the label stays whole, the title gives way first, and the ref with its
+ * *·* sits in a box one line tall after an empty first item a line tall, so
+ * it wraps out of sight whole where it can't fit beside the label. Elsewhere, as where
+ * the ref is the label's own object (*With milestone AFK-n*), what follows
+ * the ref gives way first, then the words before it, never the ref. The
+ * Path row sits inside its row's link, so its hidden words come after all
+ * it shows.
+ */
+export function NowWords({ step }: { step: JourneyStep }) {
+  const line = step.words ? `${step.label} · ${step.words}` : step.label;
+  const ref = lineRef(step);
+  const at = ref ? line.indexOf(ref) : -1;
+  if (!ref || at < 0) {
+    return (
       <span className="min-w-0 truncate">
-        {withRef(step.label, step.ref)}
-        {step.words && <> · {withRef(step.words, step.ref)}</>}
+        {line}
         <StateAfter step={step} />
       </span>
+    );
+  }
+  const after = line.slice(at + ref.length);
+  if (step.words && at === step.label.length + 3) {
+    return (
+      <span data-now="row" className="flex min-w-0 flex-1 items-center">
+        <span className="shrink-0 whitespace-pre">{step.label}</span>
+        <span className="flex h-[1lh] min-w-0 flex-1 flex-wrap overflow-hidden">
+          <span aria-hidden className="h-[1lh] w-0" />
+          <span data-ref-whole className="shrink-0 whitespace-pre">
+            {" · "}
+            <RefWords refId={ref} />{" "}
+          </span>
+          <span className="min-w-0 grow basis-0 truncate">
+            {after.trimStart()}
+            <StateAfter step={step} />
+          </span>
+        </span>
+      </span>
+    );
+  }
+  return (
+    <span data-now="object" className="flex min-w-0 items-center">
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-pre">{line.slice(0, at)}</span>
+      <span data-ref-whole className="shrink-0 whitespace-nowrap">
+        <RefWords refId={ref} />
+      </span>
+      <span className="min-w-0 shrink-[100] overflow-hidden text-ellipsis whitespace-pre">
+        {after}
+        <StateAfter step={step} />
+      </span>
+    </span>
+  );
+}
+
+/** A ref led by the icon for what it names, in mono (AFK-1838). */
+function RefWords({ refId }: { refId: string }) {
+  return (
+    <span className="whitespace-nowrap font-mono">
+      <ChipIcon refId={refId} className={INLINE_ICON} />
+      {refId}
     </span>
   );
 }
@@ -316,10 +385,7 @@ function withRef(text: string, ref: string | undefined): ReactNode {
   return (
     <>
       {text.slice(0, at)}
-      <span className="whitespace-nowrap font-mono">
-        <ChipIcon refId={ref} className={INLINE_ICON} />
-        {ref}
-      </span>
+      <RefWords refId={ref} />
       {text.slice(at + ref.length)}
     </>
   );
@@ -371,23 +437,25 @@ function DeskStep({ step }: { step: JourneyStep }) {
   );
 }
 
+/** A step of the full path on a phone, whose words wrap, each ref whole with its icon, since a person reads the step whole there (AFK-13313). */
 function PhoneStep({ step }: { step: JourneyStep }) {
   const plain = !step.href;
+  const ref = lineRef(step);
   const inner: ReactNode = (
     <>
       <Mark tone={step.tone} className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">
+      <span className="min-w-0">
         <b className={`font-medium ${step.tone === "done" ? "text-foreground" : ""}`}>
           {withRef(step.label, step.ref)}
           {plain && <StateAfterName step={step} />}
         </b>
-        {step.words && <> · {withRef(step.words, step.ref)}</>}
+        {step.words && <> · {withRef(step.words, ref)}</>}
         <StateAfter step={step} plain={plain} />
       </span>
       {step.href && <ChevronRight aria-hidden className="ml-auto size-4 shrink-0" />}
     </>
   );
-  const shape = `flex min-h-11 items-center gap-2.5 border-b border-border px-3 text-sm last:border-b-0 ${TONE[step.tone]}`;
+  const shape = `flex min-h-11 items-center gap-2.5 border-b border-border px-3 py-2 text-sm last:border-b-0 ${TONE[step.tone]}`;
   return step.href ? (
     <Link href={step.href} className={shape} title={step.title ?? undefined}>
       {inner}

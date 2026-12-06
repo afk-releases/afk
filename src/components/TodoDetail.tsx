@@ -5,7 +5,7 @@ import type { ScheduleAge } from "@/lib/domain/route-contracts";
 import { useRef, useState, type ReactNode } from "react";
 import { Calendar, Flag, LoaderCircle, Maximize2, Play, ShieldCheck, Siren, Snowflake } from "lucide-react";
 import IncidentBadge from "./IncidentBadge";
-import type { MilestoneLine, MilestoneStanding as Standing } from "@/lib/milestones";
+import type { MilestoneLine, MilestoneRow, MilestoneStanding as Standing } from "@/lib/milestones";
 import WhereItStands from "./WhereItStands";
 import Link from "next/link";
 import { type TodoReading } from "@/lib/domain/activity";
@@ -1146,10 +1146,34 @@ function TodoDesigns({ todoId }: { todoId: string }) {
   );
 }
 
+/** Before Plan's link, by where the milestone's row stands (AFK-13313): in the Plan only while it is placed. */
+const MILESTONE_ROW_WORDS: Record<Exclude<MilestoneRow, "waiting">, string> = {
+  placed: "Milestone in the",
+  not_placed: "Milestone, not placed yet in the",
+  iced: "Milestone, iced in the",
+};
+
 /**
- * Where a milestone stands (AFK-2676): that it is one, an item in the
- * Plan (AFK-3591, AFK-3592), then *Where it stands* (AFK-2905), dated at the
- * product's own pace (AFK-3146). Until the milestones' read answers a pane's
+ * The line under a milestone's title (AFK-13313): where its row stands, as
+ * Plan and the path say it. One waiting for work is kept off Plan's page
+ * (AFK-12521), so its line names no Plan to go to.
+ */
+function MilestoneRowLine({ row, slug }: { row: MilestoneRow; slug: string }) {
+  if (row === "waiting") return <span className="min-w-0">Milestone waiting for work</span>;
+  return (
+    <span className="min-w-0">
+      {MILESTONE_ROW_WORDS[row]}{" "}
+      <Link href={`/p/${encodeURIComponent(slug)}/plan`} className="underline underline-offset-2">
+        Plan
+      </Link>
+    </span>
+  );
+}
+
+/**
+ * Where a milestone stands (AFK-2676): that it is one, and where its row
+ * stands in the Plan (AFK-3591, AFK-3592, AFK-13313), then *Where it
+ * stands* (AFK-2905), dated at the product's own pace (AFK-3146). Until the milestones' read answers a pane's
  * line and the page's *Where it stands* read Loading…, and the shared line
  * once that read fails (AFK-8506); the page's head line and *Joined* come with it.
  */
@@ -1175,7 +1199,8 @@ function MilestoneStanding({
     return <Loading className={part === "all" ? "mt-0.5 text-xs" : undefined} failure={failure} name="Where it stands" />;
   }
   const lines = data?.milestones ?? [];
-  if (!lines.some((m) => m.ref === todoRef)) return null;
+  const line = lines.find((m) => m.ref === todoRef);
+  if (!line) return null;
   // Its date's schedule, said with its age once past its backstop (AFK-5094), above *Where it stands*.
   const age = <ScheduleAgeLine age={data?.age} shows="this date is from the last reading" className="mt-1" />;
   if (part === "joined") return data?.standing ? <WhereItStands standing={data.standing} part={part} /> : null;
@@ -1190,12 +1215,7 @@ function MilestoneStanding({
     <>
       <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs font-medium text-primary">
         <Flag aria-hidden className="size-3.5 shrink-0" />
-        <span className="min-w-0">
-          Milestone in the{" "}
-          <Link href={`/p/${encodeURIComponent(data.slug)}/plan`} className="underline underline-offset-2">
-            Plan
-          </Link>
-        </span>
+        <MilestoneRowLine row={line.row} slug={data.slug} />
       </p>
       {part === "all" && data?.standing && (
         <>

@@ -18,7 +18,7 @@ import { waitsOnWords } from "./wait-kinds";
 import { stoppedWords } from "./stop-words";
 import { epicHref } from "./session-where";
 import { liveTodoSessionsFor } from "./todo-maps";
-import { isMilestone, ownerElsewhere, rowName, rowOf, rowOwner, upkeepLane, UPKEEP, type OrderRow, type RowKey } from "./order";
+import { isMilestone, ownerElsewhere, rowName, rowOf, rowOwner, upkeepLane, UPKEEP, waitingForWork, type RowKey } from "./order";
 import { sharedOrders } from "./order-read";
 import { drawn, projectionAverages } from "./projection";
 import {
@@ -133,16 +133,6 @@ function foldsOf(todos: readonly PlanTodoRow[], now: number): Map<RowKey, PlanDo
   }
   for (const done of folds.values()) done.sort((a, b) => (a.closedAt < b.closedAt ? 1 : a.closedAt > b.closedAt ? -1 : 0));
   return folds;
-}
-
-/**
- * Where the product manager is on, a milestone waiting for work stays off
- * the page until work is put into it (AFK-12521): held, with no need at all,
- * met or not. The order's rows keep it, for Place and the milestone's own page.
- */
-function waitingForWork(rolesOn: readonly string[], heldWork: ReadonlySet<string>) {
-  const on = rolesOn.includes("product_manager");
-  return (r: Pick<OrderRow, "kind" | "state" | "todoId">) => on && r.kind === "milestone" && r.state === "held" && !!r.todoId && !heldWork.has(r.todoId);
 }
 
 /** A wait's words in an unfolded row and a waiting row's sub-line. */

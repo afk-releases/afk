@@ -130,7 +130,7 @@ async function readingFailed(q: SoakFreeInput, events: SoakEvent[], reads: Reads
   const carried = events.filter((e) => e.kind === "restart" && e.state === "passed").length;
   const restartsOwed = !!line.restarts && carried < line.restarts.count;
   const name = q.step.staging.name;
-  for (const l of readingLines({ events, floorMs: line.floorMs, where: name, loadWhy: null, restartsOwed, at: q.at })) {
+  for (const l of readingLines({ events, floorMs: line.floorMs, where: name, loadWhy: null, restartsOwed, at: q.at, maintenance: line.maintenance, since: new Date(q.candidate.finishedAt) })) {
     if (l.final && !(await reads.overridden(l.item.key))) {
       return { why: `${name}'s soak of ${q.candidate.version.slice(0, 7)} can't meet its ${l.item.key} line: ${l.item.label}`, line: { key: l.item.key, detail: l.item.detail ?? [] } };
     }

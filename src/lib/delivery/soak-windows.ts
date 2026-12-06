@@ -8,7 +8,9 @@ import type { MaintenanceWindow } from "../ops-schedule-types";
  * an hour a window overlaps counts for nothing ({@link outsideWindows}), and
  * the soak's targets line says how many whole hours of readings that set
  * aside ({@link readingsAside}). The floor counts only time outside the
- * windows, so it sets aside the windows' own time ({@link floorAside}).
+ * windows, so it sets aside the windows' own time ({@link floorAside}). A
+ * crash or stall a load run read over a stretch a window overlaps counts for
+ * nothing either ({@link windowOver}, AFK-13289).
  */
 
 const HOUR_MS = 3_600_000;
@@ -84,4 +86,10 @@ export function readingsAside(windows: readonly MaintenanceWindow[] | undefined,
 export function outsideWindows(kept: RouteReading[], windows: readonly MaintenanceWindow[] | undefined): RouteReading[] {
   if (!windows?.length) return kept;
   return kept.filter((r) => occurrences(windows, Date.parse(r.hour), Date.parse(r.hour) + HOUR_MS).length === 0);
+}
+
+/** The newest time a window falls that overlaps [from, to), the one nearest the stretch's end, or null: a crash or stall read over that stretch counts for nothing (AFK-13289). */
+export function windowOver(windows: readonly MaintenanceWindow[] | undefined, from: Date, to: Date): AsideSpell | null {
+  if (!windows?.length || to <= from) return null;
+  return occurrences(windows, from.getTime(), to.getTime()).at(-1) ?? null;
 }

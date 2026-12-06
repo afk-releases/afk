@@ -2,14 +2,14 @@ import type { EvidenceItem } from "../domain/declared-tools";
 import type { DeliveryTarget } from "../domain/releases";
 import type { Product } from "../domain/products";
 import type { RouteReading } from "../domain/delivery-chains";
-import type { SoakLine } from "../ops-schedule-types";
+import type { MaintenanceWindow, SoakLine } from "../ops-schedule-types";
 import type { QualityTargets, TargetsReading } from "../quality-targets";
 import { judged, MIN_FOR_TARGET, percentile, type RouteCondition } from "../route-judge";
 import type { PlaceProbeRow } from "../store/place-readings";
 import type { Resoak } from "../store/resoaks";
 import type { SoakBuildReport, SoakEvent } from "../store/soak-events";
 import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
-import { floorAside, outsideWindows, readingsAside, type SetAside } from "./soak-windows";
+import { floorAside, outsideWindows, readingsAside, windowOver, type AsideSpell, type SetAside } from "./soak-windows";
 import type { Round } from "./rounds";
 import { span } from "./span";
 import { utcWords } from "../moment-words";
@@ -32,7 +32,7 @@ import { utcWords } from "../moment-words";
  *   `soak:stalls`: the readings, always read, and a missing one holds;
  *   memory against the candidate's own warm run ({@link memoryItem}). One
  *   that can no longer be met, memory rising past its window or any crash
- *   or stall, frees staging for a newer build (`stagingHold`, AFK-12789);
+ *   or stall counted, frees staging for a newer build (`stagingHold`, AFK-12789);
  * - `soak:proof`: the place's own release proof of the candidate, where a
  *   load run reported one (AFK-5519, {@link proofItem}). A failed one also
  *   frees staging for a newer build (`stagingHold`, AFK-10322).
@@ -54,7 +54,9 @@ import { utcWords } from "../moment-words";
  * 4h`, AFK-12236): a reading kept in an hour a window overlaps counts for
  * nothing in `soak:targets` and the free and re-soak judgements, and the floor
  * counts only time outside the windows, each line saying what it set aside
- * (`soak-windows.ts`).
+ * (`soak-windows.ts`). A crash or stall a load run read over a stretch a
+ * window overlaps counts for nothing in `soak:crashes` and `soak:stalls`
+ * either (AFK-13289, {@link readingLines}).
  *
  * A line still counting ends "to go", which Releases marks under way. What
  * a count can't reach there (a place that isn't on staging runs no round or
@@ -242,7 +244,7 @@ export async function soakEvidence(q: SoakInput, world: SoakWorld): Promise<Evid
   out.push(targetsItem(where, verdict));
   out.push(await probesItem(q, verdict, world));
   const restartsOwed = !!line.restarts && events.filter((e) => e.kind === "restart" && e.state === "passed").length < line.restarts.count;
-  out.push(...readingLines({ events, floorMs: line.floorMs, where, loadWhy, restartsOwed, at }).map((l) => l.item));
+  out.push(...readingLines({ events, floorMs: line.floorMs, where, loadWhy, restartsOwed, at, maintenance: line.maintenance, since }).map((l) => l.item));
   out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(q, passedLoads, world)));
   return out;
 }
@@ -434,6 +436,10 @@ export interface ReadingsInput {
   /** Whether a restart the line names is still owed: fewer carried than its count, so memory's window may yet start again. */
   restartsOwed: boolean;
   at: Date;
+  /** The place's declared maintenance windows (AFK-13289): a crash or stall read over a stretch one overlaps counts for nothing. */
+  maintenance?: readonly MaintenanceWindow[];
+  /** When the candidate's delivery to the place finished, where the first run's stretch starts; its own start where absent. */
+  since?: Date | null;
 }
 
 /**
@@ -444,7 +450,9 @@ export interface ReadingsInput {
  * final. Memory is final once it reads rising and its window has ended: past
  * the floor from its warm run, no load started inside it still running, and
  * no restart owed, since a carried one starts the window again. Crashes and
- * stalls are summed over every run, so any is final.
+ * stalls are counted run by run ({@link runCounts}), and any counted is final;
+ * one read over a stretch a maintenance window overlaps is set aside, the
+ * line saying how many (AFK-13289).
  */
 export function readingLines(q: ReadingsInput): ReadingLine[] {
   const passedLoads = q.events.filter((e) => e.kind === "load" && e.state === "passed");
@@ -459,11 +467,50 @@ export function readingLines(q: ReadingsInput): ReadingLine[] {
       out.push({ item: item(`soak:${k}`, r.missing, false), final: false });
       continue;
     }
-    const n = r.runs.reduce((s, e) => s + (e[k] ?? 0), 0);
-    const said = r.runs.filter((e) => (e[k] ?? 0) > 0).map((e) => `after round ${e.round}: ${e[k]}`);
-    out.push({ item: item(`soak:${k}`, n === 0 ? `${word}: none on ${q.where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}` : `${word}: ${n} on ${q.where}`, n === 0, said), final: n > 0 });
+    const counts = runCounts(q, r.runs, k).filter((c) => c.n > 0);
+    const n = counts.filter((c) => !c.aside).reduce((s, c) => s + c.n, 0);
+    const setAside = counts.filter((c) => c.aside).reduce((s, c) => s + c.n, 0);
+    const asideWords = setAside > 0 ? `, ${setAside} set aside for its maintenance window` : "";
+    const said = counts.map((c) => (c.aside ? `set aside: ${c.n} after round ${c.run.round}, read over ${utcWords(c.from)} to ${utcWords(c.to)}, in its maintenance window ${c.aside.window}` : `after round ${c.run.round}: ${c.n}`));
+    const label = n === 0 ? `${word}: none on ${q.where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}${asideWords}` : `${word}: ${n} on ${q.where}${asideWords}`;
+    out.push({ item: item(`soak:${k}`, label, n === 0, said), final: n > 0 });
   }
   return out;
+}
+
+/** What one passed run newly read of crashes or stalls, over the stretch from the run before's end to its own, and the window that sets it aside, where one does. */
+interface RunCount {
+  run: SoakEvent;
+  n: number;
+  from: number;
+  to: number;
+  aside: AsideSpell | null;
+}
+
+/**
+ * Each passed run's new crashes or stalls (AFK-13289): the place reports a
+ * running total for the version, so a run counts its rise over the run
+ * before's total, never the total again. A stalls total falls where a stall
+ * after a quiet spell starts its holder's spell again at one
+ * (`stall-readings.ts`), so a fall counts one. The stretch a run read over
+ * runs from the run before's end, the delivery's finish for the first, to
+ * its own end; a window that overlaps it sets the run's count aside, so a
+ * crash up to one stretch before a window opens or after it closes is set
+ * aside too. A run with no end recorded counts as read.
+ */
+function runCounts(q: Pick<ReadingsInput, "maintenance" | "since">, runs: SoakEvent[], k: "crashes" | "stalls"): RunCount[] {
+  let before = 0;
+  let from: number | null = q.since ? q.since.getTime() : null;
+  return runs.map((run) => {
+    const total = run[k] ?? 0;
+    const n = total >= before ? total - before : 1;
+    const start = from ?? Date.parse(run.startedAt);
+    const to = run.endedAt ? Date.parse(run.endedAt) : null;
+    const aside = to === null ? null : windowOver(q.maintenance, new Date(start), new Date(to));
+    before = total;
+    from = to ?? Date.parse(run.startedAt);
+    return { run, n, from: start, to: to ?? start, aside };
+  });
 }
 
 /** The passed load runs that reported a reading, or why it is missing: no load runs there, none has reported yet, or a run printed no line for it. */

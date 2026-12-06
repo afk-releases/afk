@@ -232,12 +232,13 @@ describe("a staging candidate's soak reading that can no longer be met (AFK-1278
 
   it("frees staging at any crash or stall, whatever the window, unless an override of that line stands", async () => {
     const inside = new Date(DELIVERED + 100 * M);
-    const crashed = series(STEADY).map((e, i) => (i === 2 ? { ...e, crashes: 1 } : e));
+    // Each run reports the version's running total, so the runs after the third report its crash again (AFK-13289).
+    const crashed = series(STEADY).map((e, i) => (i >= 2 ? { ...e, crashes: 1 } : e));
     expect((await read(crashed, {}, inside)).free).toBe("stg-hub's soak of 18f91fc can't meet its soak:crashes line: crashes: 1 on stg-hub");
     // The line that freed it, and what each run reported, for the ops manager's *Staging freed* wake (AFK-12803).
     expect((await read(crashed, {}, inside)).line).toEqual({ key: "soak:crashes", detail: ["after round 3: 1"] });
     expect((await read(crashed, { overrides: [{ gate: "soak:crashes" }] }, inside)).free).toBeNull();
-    const stalled = series(STEADY).map((e, i) => (i === 4 ? { ...e, stalls: 3 } : e));
+    const stalled = series(STEADY).map((e, i) => (i >= 4 ? { ...e, stalls: 3 } : e));
     expect((await read(stalled, {}, inside)).free).toBe("stg-hub's soak of 18f91fc can't meet its soak:stalls line: stalls: 3 on stg-hub");
     expect((await read(stalled, {}, inside)).line).toEqual({ key: "soak:stalls", detail: ["after round 5: 3"] });
     expect((await read(stalled, { overrides: [{ gate: "soak:stalls" }] }, inside)).free).toBeNull();
@@ -254,5 +255,101 @@ describe("a staging candidate's soak reading that can no longer be met (AFK-1278
     const events = series(RISING);
     const lines = await soakEvidence({ product, line: LINE, place, version: candidate.version, since: new Date(DELIVERED), probeUrls: [URL], at: past }, makeWorld({ readings: hours(past.getTime(), BLIP, 0), events }));
     expect(lines.find((e) => e.key === "soak:memory")).toMatchObject({ met: false, label: memoryWhy.replace(/^.*line: /, "") });
+  });
+});
+
+describe("a crash or stall in the place's maintenance window set aside, each counted once (AFK-13289)", () => {
+  const M = 60_000;
+  const WINDOWS = [
+    { day: 0, minute: 480, hours: 4, text: "Sun 08:00 4h" },
+    { day: 0, minute: 720, hours: 4, text: "Sun 12:00 4h" },
+  ];
+  const WINDOWED: SoakLine = { ...LINE, maintenance: WINDOWS, text: `${LINE.text}, maintenance Sun 08:00 4h, maintenance Sun 12:00 4h` };
+  const place = { name: "stg-hub", spec: { place: { installation: "Acme's staging", rung: "staging", group: "acme" } } } as unknown as DeliveryTarget;
+  /** A load run reporting the version's running totals, from `startMs` for 15 minutes. */
+  const run = (i: number, startMs: number, over: Partial<SoakEvent> = {}): SoakEvent => ({
+    id: `l${i}`,
+    productId: "p1",
+    target: "stg-hub",
+    version: "c830e4620bac",
+    kind: "load",
+    round: i,
+    state: "passed",
+    load: 2,
+    memoryMib: 700,
+    crashes: 0,
+    stalls: 0,
+    proof: null,
+    toolCallId: null,
+    error: null,
+    startedAt: new Date(startMs).toISOString(),
+    endedAt: new Date(startMs + 15 * M).toISOString(),
+    ...over,
+  });
+  /** c830e46 on 5 and 6 Dec 2026: 85 runs from 03:55 UTC with no crash, then run 86 from 12:07:54 to 12:22:46 in the node-OS window, at 1. */
+  const C830_FROM = Date.parse("2026-12-05T03:55:00.000Z");
+  const c830 = (crashAt = 86): SoakEvent[] => [
+    ...Array.from({ length: 85 }, (_, i) => run(i + 1, C830_FROM + Math.round(i * 22.6 * M), { crashes: i + 1 >= crashAt ? 1 : 0 })),
+    run(86, Date.parse("2026-12-06T12:07:54.000Z"), { crashes: 1, endedAt: "2026-12-06T12:22:46.000Z" }),
+  ];
+  const c830Candidate = { version: "c830e4620bac", finishedAt: new Date(C830_FROM - 5 * M).toISOString() };
+  const c830At = new Date("2026-12-06T12:23:00.000Z");
+  /** d8b7e24 on Friday 27 Nov 2026: runs 6 to 9 reported 1, 2, 2 and 2, its servers ending uncleanly twice. */
+  const D8B_FROM = Date.parse("2026-11-27T08:00:00.000Z");
+  const d8b = [0, 0, 0, 0, 0, 1, 2, 2, 2].map((n, i) => run(i + 1, D8B_FROM + i * 22 * M, { crashes: n, version: "d8b7e2400000" }));
+  const d8bCandidate = { version: "d8b7e2400000", finishedAt: new Date(D8B_FROM - 5 * M).toISOString() };
+  const d8bAt = new Date(D8B_FROM + 4 * H);
+  const free = (candidate: { version: string; finishedAt: string }, events: SoakEvent[], at: Date, line: SoakLine = WINDOWED) =>
+    soakFree({ product, step, candidate, at }, makeWorld({ readings: hours(at.getTime(), BLIP, 0), events, line }));
+  /** The line under `key` that the soak's evidence reads for the candidate under the windowed line. */
+  const lineOf = async (key: string, candidate: { version: string; finishedAt: string }, events: SoakEvent[], at: Date) =>
+    (await soakEvidence({ product, line: WINDOWED, place, version: candidate.version, since: new Date(candidate.finishedAt), probeUrls: [URL], at }, makeWorld({ readings: hours(at.getTime(), BLIP, 0), events, line: WINDOWED }))).find((e) => e.key === key)!;
+  const C830_ASIDE = "set aside: 1 after round 86, read over 2026-12-06 11:48 UTC to 2026-12-06 12:22 UTC, in its maintenance window Sun 12:00 4h";
+
+  it("reads c830e46's crash in the node-OS window as met, one set aside, and holds staging", async () => {
+    expect(await lineOf("soak:crashes", c830Candidate, c830(), c830At)).toEqual({
+      key: "soak:crashes",
+      label: "crashes: none on stg-hub over 86 runs, 1 set aside for its maintenance window",
+      met: true,
+      overridable: true,
+      detail: [C830_ASIDE],
+    });
+    expect((await free(c830Candidate, c830(), c830At)).free).toBeNull();
+  });
+
+  it("frees staging at the same crash outside the windows, or where the line declares none", async () => {
+    // The crash first reported by run 40, on Saturday 5 Dec at 18:36, every run after it reporting it again.
+    expect((await free(c830Candidate, c830(40), c830At)).free).toBe("stg-hub's soak of c830e46 can't meet its soak:crashes line: crashes: 1 on stg-hub");
+    expect((await free(c830Candidate, c830(40), c830At)).line).toEqual({ key: "soak:crashes", detail: ["after round 40: 1"] });
+    expect((await free(c830Candidate, c830(), c830At, LINE)).free).toBe("stg-hub's soak of c830e46 can't meet its soak:crashes line: crashes: 1 on stg-hub");
+  });
+
+  it("reads d8b7e24's running totals on a Friday as two crashes, final, never summed", async () => {
+    expect((await lineOf("soak:crashes", d8bCandidate, d8b, d8bAt)).label).toBe("crashes: 2 on stg-hub");
+    expect(await free(d8bCandidate, d8b, d8bAt)).toMatchObject({
+      free: "stg-hub's soak of d8b7e24 can't meet its soak:crashes line: crashes: 2 on stg-hub",
+      line: { key: "soak:crashes", detail: ["after round 6: 1", "after round 7: 1"] },
+    });
+  });
+
+  it("counts a stall where the stalls total falls, as a spell started again at one, and a rise after it", async () => {
+    // Saturday 28 Nov 2026, outside every window: 3, then a spell started again at 1 (a fall), then 2.
+    const from = Date.parse("2026-11-28T08:00:00.000Z");
+    const events = [0, 3, 1, 2].map((n, i) => run(i + 1, from + i * 22 * M, { stalls: n }));
+    const candidate = { version: "c830e4620bac", finishedAt: new Date(from - 5 * M).toISOString() };
+    const stalls = await lineOf("soak:stalls", candidate, events, new Date(from + 2 * H));
+    expect([stalls.label, stalls.detail]).toEqual(["stalls: 5 on stg-hub", ["after round 2: 3", "after round 3: 1", "after round 4: 1"]]);
+  });
+
+  it("sets aside the first run's crash where the stretch from the delivery overlaps a window, and never a run with no end recorded", async () => {
+    // Delivered at 15:50 on Sunday 6 Dec, ten minutes before the window closes: the first run, from 16:30, read over 15:50 to 16:45.
+    const delivered = Date.parse("2026-12-06T15:50:00.000Z");
+    const candidate = { version: "c830e4620bac", finishedAt: new Date(delivered).toISOString() };
+    const at = new Date(delivered + 2 * H);
+    const first = await lineOf("soak:crashes", candidate, [run(1, delivered + 40 * M, { crashes: 1 })], at);
+    expect([first.label, first.met]).toEqual(["crashes: none on stg-hub over 1 run, 1 set aside for its maintenance window", true]);
+    expect((await free(candidate, [run(1, delivered + 40 * M, { crashes: 1 })], at)).free).toBeNull();
+    const unended = await lineOf("soak:crashes", candidate, [run(1, delivered + 40 * M, { crashes: 1, endedAt: null })], at);
+    expect([unended.label, unended.met]).toEqual(["crashes: 1 on stg-hub", false]);
   });
 });

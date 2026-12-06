@@ -407,6 +407,8 @@ export const SOURCE_DECLARATIONS: [string, string[]][] = [
   // What a Kiro session's browser call is answered with where the browser its runner hosts isn't up (AFK-10252).
   ["src/lib/browser-host.ts", ["browserNotRunning", "browserEnded", "browserNoAnswer"]],
   ["src/lib/afk-tool-note.ts", ["AFK_TOOL_NOTE"]],
+  // The ops manager's paragraph on the `hub` deliveries past its mark (AFK-13266).
+  ["src/lib/ops-hub-briefing.ts", ["opsHubClause", "LATER_TELL"]],
   // What a stored card's call hands back, and what a role reads of afk's call on its accepted Delivery item (AFK-891, AFK-12333).
   ["src/lib/stored-card.ts", ["formatCardStored", "formatCardWaiting", "STORED_AFTER", "WAITING_AFTER", "AFK_AFTER", "formatCardAnswer", "formatAfkCallAnswer"]],
   ["src/lib/afk-call-answers.ts", ["madeTelling", "putEnded"]],

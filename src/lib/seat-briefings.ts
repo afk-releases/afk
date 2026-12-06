@@ -32,6 +32,27 @@ import type { HarnessTool } from "@/lib/harness-tool";
 import { NO_CLICK_OPS, handRule } from "@/lib/walls";
 import { CLICK_OPS_ON_FACTS as CLICK_OPS_ON } from "@/lib/click-op-platforms";
 import { READINESS_CHECK_CLICK_OPS_TASK, readinessCheckWakeTask } from "@/lib/wakes";
+import { opsHubClause, type OpsHubFacts } from "@/lib/ops-hub-briefing";
+
+/** The ops manager's paragraph on `hub` deliveries past its mark (AFK-13266), as a session hears it: two listed and more before them. */
+const OPS_HUB_READ_AT = "2026-12-06T12:00:00.000Z";
+const OPS_HUB_LISTED: OpsHubFacts = {
+  readAt: OPS_HUB_READ_AT,
+  mark: "2026-12-06T08:00:00.000Z",
+  since: "2026-12-06T08:00:00.000Z",
+  hub: [
+    { version: "0123456789abcdef0123456789abcdef01234567", deliveredAt: "2026-12-06T09:00:00.000Z" },
+    { version: "89abcdef0123456789abcdef0123456789abcdef", deliveredAt: "2026-12-06T11:00:00.000Z" },
+  ],
+  more: 3,
+};
+
+/** Its other forms: none past the mark, no mark yet, and a read that failed. */
+const OPS_HUB_OTHERS: [string, OpsHubFacts][] = [
+  ["no hub delivery past its mark", { ...OPS_HUB_LISTED, hub: [], more: 0 }],
+  ["no mark yet", { ...OPS_HUB_LISTED, mark: null, since: "2026-12-05T12:00:00.000Z", hub: OPS_HUB_LISTED.hub.slice(0, 1), more: 0 }],
+  ["its hub read failed", { readAt: OPS_HUB_READ_AT, unread: "the store is away" }],
+];
 
 /** Click ops on with declared platforms on too (AFK-11818), one declared, as a seat spawned on such a board reads them. */
 const DECLARED_ON = { ...CLICK_OPS_ON, declared: ["Fixture tickets"] };
@@ -234,7 +255,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
               role: ROLE_COPY.ops_manager,
               served: new Set(tools.map((t) => t.name)),
               self: self(`TODO-${4 + ROLE_JOBS.indexOf("ops_manager")}`, "role"),
-              extra: `${opsSourcingClause(CLICK_OPS_ON)} ${OPS_POLICY_PEOPLE_RULE}`,
+              extra: `${opsSourcingClause(CLICK_OPS_ON)} ${OPS_POLICY_PEOPLE_RULE}\n${opsHubClause(OPS_HUB_LISTED)}`,
               reference: (await roleReference(product.id, "ops_manager")) ?? undefined,
             }),
           },
@@ -292,7 +313,7 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
               job === "product_manager"
                 ? await productManagerExtra(product.id, SERVING_POLICY)
                 : job === "ops_manager"
-                  ? `${OPS_SOURCING_CLAUSE} ${OPS_POLICY_PEOPLE_RULE}`
+                  ? `${OPS_SOURCING_CLAUSE} ${OPS_POLICY_PEOPLE_RULE}\n${opsHubClause(OPS_HUB_LISTED)}`
                   : undefined,
             reference: (await roleReference(product.id, job)) ?? undefined,
           }),
@@ -300,6 +321,8 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
         // A router's words on a routed `hand` question with the switch on (AFK-11239), held to a router's
         // tools, which are narrower than the ops manager's with click ops on.
         ...(job === "tech_lead" ? [{ name: `${ROLE_COPY[job].self}, a hand question with click ops on`, text: handRouterRule(CLICK_OPS_ON) }] : []),
+        // The ops manager's other forms of its paragraph on the `hub` deliveries past its mark (AFK-13266).
+        ...(job === "ops_manager" ? OPS_HUB_OTHERS.map(([name, facts]) => ({ name: `${ROLE_COPY[job].self}, ${name}`, text: opsHubClause(facts) ?? "" })) : []),
       ],
       skills: JOB_PROFILE[job].skills,
       tools,

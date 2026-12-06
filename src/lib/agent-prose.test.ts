@@ -137,6 +137,12 @@ describe("the corpus is whole", () => {
     const briefing = (seat: string) => texts.filter((t) => t.seat === seat && t.kind === "briefing").map((t) => t.text).join("\n");
     // ROLE_COPY's own words, which only a composed role briefing carries (AFK-1988's pass).
     expect(briefing("ops")).toContain("You own this product's expiry register");
+    // AFK-13266: the paragraph on the `hub` deliveries past its mark reaches the guard in every form a session hears.
+    expect(briefing("ops")).toContain("which no session of your role has read:");
+    expect(briefing("ops")).toContain("- and 3 more before them, which read_sweep lists");
+    expect(briefing("ops")).toContain("so this wake needs no read_sweep call for one");
+    expect(briefing("ops")).toContain("your role kept no sweep mark on this product");
+    expect(briefing("ops")).toContain("afk couldn't read which `hub` deliveries are past your role's sweep mark");
     // The lessons document, named as read before trust, asks and leaks (AFK-1968).
     expect(briefing("ops")).toContain("titled Ops lessons");
     expect(briefing("ops")).toContain("Read it before you write any file_trust, any file_ask, or any todo about a leaked secret.");
@@ -1048,9 +1054,9 @@ describe("the context budget", () => {
     // afk's UX manager off afk, served no staging_reads (AFK-10329).
     "ux-off": 3715,
     tech: 5150,
-    ops: 6810,
+    ops: 6915,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
-    "ops-click-ops": 7365,
+    "ops-click-ops": 7470,
     security: 4680,
     delivery: 4610,
     architect: 4720,

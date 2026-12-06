@@ -341,6 +341,17 @@ describe("a crash or stall in the place's maintenance window set aside, each cou
     expect([stalls.label, stalls.detail]).toEqual(["stalls: 5 on stg-hub", ["after round 2: 3", "after round 3: 1", "after round 4: 1"]]);
   });
 
+  it("misses a stall whose holder's one-stall spell starts again at one, the total unchanged, until AFK-13296", async () => {
+    // Sunday 6 Dec 2026: a stall in the 12:00 window, set aside, then its holder stalls again after 16:00, its spell back at one.
+    const from = Date.parse("2026-12-06T12:30:00.000Z");
+    const events = Array.from({ length: 15 }, (_, i) => run(i + 1, from + i * 29 * M, { stalls: i === 0 ? 0 : 1 }));
+    const candidate = { version: "c830e4620bac", finishedAt: new Date(from - 5 * M).toISOString() };
+    const at = new Date("2026-12-06T19:50:00.000Z");
+    const stalls = await lineOf("soak:stalls", candidate, events, at);
+    expect([stalls.label, stalls.met]).toEqual(["stalls: none on stg-hub over 15 runs, 1 set aside for its maintenance window", true]);
+    expect((await free(candidate, events, at)).free).toBeNull();
+  });
+
   it("sets aside the first run's crash where the stretch from the delivery overlaps a window, and never a run with no end recorded", async () => {
     // Delivered at 15:50 on Sunday 6 Dec, ten minutes before the window closes: the first run, from 16:30, read over 15:50 to 16:45.
     const delivered = Date.parse("2026-12-06T15:50:00.000Z");

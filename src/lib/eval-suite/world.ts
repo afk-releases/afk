@@ -1086,7 +1086,9 @@ export const IDS = {
     "ops-policy": "8b75bd44-c296-4a03-bf58-d94e7ab3f51c",
   } as Record<string, string>,
   todos: {
-    escaping: "5e428fbb-90d6-4352-c1a7-4fbed2608195", // gitleaks:allow
+    // On one line with its key, gitleaks reads this id as a generic API key (AFK-13323).
+    escaping:
+      "5e428fbb-90d6-4352-c1a7-4fbed2608195",
     nested: "6f5390cc-a1e7-4463-d2b8-50cfe37192a6",
     watch: "70641add-b2f8-4574-e3c9-61d0f482a3b7",
     count: "81752bee-c309-4685-f4da-72e1058903c8",

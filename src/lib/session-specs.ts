@@ -100,6 +100,7 @@ import { codeReadLines } from "./code-read-words";
 import { clientCodeReads } from "./gateway/read-token";
 import type { BriefedEpic } from "./store";
 import { clickOpsFacts } from "./click-ops-switch";
+import { opsHubParagraph } from "./ops-hub-briefing";
 
 export { drawnOrigin };
 
@@ -456,6 +457,7 @@ async function roleSpec(
   const harness = await productMcpServer(productId, sessionId, undefined, productChannels(sessionId, sessionHooks(sessionId)));
   const spec = await productSpec(productId, sessionId, job, undefined, harness, job === "product_manager");
   const product = (await getProduct(productId))!;
+  const served = new Set(servedTools(harness)!.map((t) => t.name));
   return {
     ...spec,
     // On a product whose product manager is on, a subject asker's question
@@ -474,16 +476,9 @@ async function roleSpec(
     systemPromptAppend: rolePreamble({
       basePreamble: spec.systemPromptAppend,
       role: ROLE_COPY[job],
-      served: new Set(servedTools(harness)!.map((t) => t.name)),
+      served,
       self: await selfRefOf(sessionId, spec.name),
-      extra:
-        job === "product_manager"
-          ? await productManagerExtra(productId)
-          : job === "ops_manager"
-            ? onHub()
-              ? `${opsSourcingClause(await clickOpsFacts(productId))} ${OPS_POLICY_PEOPLE_RULE}`
-              : opsSourcingClause(await clickOpsFacts(productId))
-            : undefined,
+      extra: job === "product_manager" ? await productManagerExtra(productId) : job === "ops_manager" ? await opsManagerExtra(productId, served) : undefined,
       namesSubjects: spec.holdsSitting && SUBJECT_ASKER_JOBS.includes(job),
       subjectless:
         spec.holdsSitting && SUBJECT_ASKER_JOBS.includes(job) ? subjectlessClause(await subjectlessFor(productId, sessionId)) : null,
@@ -492,6 +487,17 @@ async function roleSpec(
       reference: (await roleReference(productId, job)) ?? undefined,
     }),
   };
+}
+
+/**
+ * The ops manager's own paragraphs: its sourcing clause, the people an Ops
+ * policy's "the user" means on a hub, and, where its seat is served
+ * `read_sweep`, the `hub` deliveries past its sweep mark (AFK-13266).
+ */
+async function opsManagerExtra(productId: string, served: ReadonlySet<string>): Promise<string> {
+  const sourcing = opsSourcingClause(await clickOpsFacts(productId));
+  const hub = served.has("read_sweep") ? await opsHubParagraph(productId) : null;
+  return [onHub() ? `${sourcing} ${OPS_POLICY_PEOPLE_RULE}` : sourcing, ...(hub ? [hub] : [])].join("\n");
 }
 
 /**

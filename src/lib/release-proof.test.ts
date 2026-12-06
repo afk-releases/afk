@@ -15,6 +15,18 @@ vi.mock("./session-pick", async (actual) => {
   const real = await actual<typeof import("./session-pick")>();
   return { ...real, spawnedAccountOf: (id: string) => (accountOf.get ? accountOf.get(id) : real.spawnedAccountOf(id)) };
 });
+// A Check's model call, where a test gives its answer (AFK-13262); the real one otherwise. What a Check stamps is the real `stampFrom`'s.
+const checkCall = vi.hoisted(() => ({ signedIn: null as null | boolean }));
+vi.mock("./account-check", async (actual) => {
+  const real = await actual<typeof import("./account-check")>();
+  return {
+    ...real,
+    checkAccount: (...a: Parameters<typeof real.checkAccount>) =>
+      checkCall.signedIn === null
+        ? real.checkAccount(...a)
+        : Promise.resolve({ signedIn: checkCall.signedIn, error: checkCall.signedIn ? null : "usage limit", refused: false, problems: [], rows: [], checkedAt: new Date().toISOString() }),
+  };
+});
 vi.mock("./store/bound/spend", async (actual) => {
   const real = await actual<typeof import("./store/bound/spend")>();
   return {
@@ -287,16 +299,18 @@ describe("a proof skipped for the day's count (AFK-10322)", () => {
 
 describe("a proof that couldn't run on the key's cap (AFK-10322, AFK-11646)", () => {
   it("is started again within the hour of a raise in the middle of a UTC day, and the todo it left open is closed as won't do", async () => {
-    const db = { ...(await import("./store/bound/products")), ...(await import("./store/bound/settings")), ...(await import("./store/bound/todo-writes")) };
+    const db = { ...(await import("./store/bound/products")), ...(await import("./store/bound/settings")), ...(await import("./store/bound/todo-writes")), ...(await import("./store/bound/sessions")) };
     const product = await db.createProduct(`Proof ${Math.random().toString(36).slice(2)}`);
     const commit = "1234567890abcdef";
     // Found by the proof it stored, never by its title (AFK-11295).
     const left = await db.createTodo(product.id, proofTitle(commit), { creator: "agent" });
+    // Its Do's row, whose pool's pick is read where it spawned on nothing (AFK-13262).
+    const refused = await db.createSession("todo", left.id, "Do", "do");
     vi.doMock("./session-starts", () => ({ sessionStarts: { startTodoSession: async () => Promise.reject(new Error("no cell here")) } }));
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const { step } = await import("./release-proof");
-      const kept: ReleaseProof = { commit, state: "skipped", todo: left.ref, sessionId: "s1", why: "the Do ended without closing it: Credit balance is too low", startedAt: "2026-11-29T08:55:00.000Z", endedAt: "2026-11-29T09:00:00.000Z", cause: "cap" };
+      const kept: ReleaseProof = { commit, state: "skipped", todo: left.ref, sessionId: refused.id, why: "the Do ended without closing it: Credit balance is too low", startedAt: "2026-11-29T08:55:00.000Z", endedAt: "2026-11-29T09:00:00.000Z", cause: "cap" };
       await db.setSetting("release_proof", JSON.stringify(kept));
       // Within the hour: it stands, due again an hour after it ended.
       vi.setSystemTime(new Date("2026-11-29T09:30:00.000Z"));
@@ -418,6 +432,114 @@ describe("a proof that couldn't run on the key's cap (AFK-10322, AFK-11646)", ()
       vi.doUnmock("./account-checks");
       accountOf.get = null;
       sessionOf.get = null;
+    }
+  });
+
+  // AFK-13262: a Do the provider's stop held at the pick spawned on nothing, so the account Checked is the one its pool passes over as stopped.
+  async function heldAtPick(commit: string, hold: "provider" | "credential" = "provider") {
+    const db = {
+      ...(await import("./store/bound/products")),
+      ...(await import("./store/bound/settings")),
+      ...(await import("./store/bound/todo-writes")),
+      ...(await import("./store/bound/accounts")),
+      ...(await import("./store/bound/clients")),
+      ...(await import("./store/bound/pools")),
+      ...(await import("./store/bound/sessions")),
+    };
+    const n = Math.random().toString(36).slice(2);
+    const client = await db.createClient(`Proof ${n}`);
+    const account = await db.createAccount(`fixture-staging ${n}`, `/tokens/fixture-staging-${n}.token`, { provider: "anthropic" });
+    await db.setPool({ kind: "client", id: client.id }, [{ accountId: account.id }]);
+    const product = await db.createProduct(`Proof ${n}`, { clientId: client.id });
+    if (hold === "provider") await db.markProviderStop(account.id, "You have reached your specified workspace API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.");
+    else await db.markCredentialUnreadable(account.id, "the token file isn't there");
+    const left = await db.createTodo(product.id, proofTitle(commit), { creator: "agent" });
+    // The refused try's Do: a session on the proof's todo with no spawn account.
+    const refused = await db.createSession("todo", left.id, "Do", "do");
+    const { STARTS_SETTING } = await import("./release-proof");
+    const why = `${left.ref}'s Do erred: every model account in its pool is held until 2027-01-01T00:00:00.000Z: ${account.name}'s provider stopped it`;
+    const kept: ReleaseProof = { commit, state: "skipped", todo: left.ref, sessionId: refused.id, why, startedAt: "2026-12-05T23:00:00.000Z", endedAt: "2026-12-05T23:00:20.000Z", cause: "cap" };
+    await db.setSetting("release_proof", JSON.stringify(kept));
+    await db.setSetting(STARTS_SETTING, JSON.stringify(["2026-12-05T22:00:00.000Z"]));
+    // The refused try's row is the store's own, which its scope is read from; the new Do runs.
+    const store = await vi.importActual<typeof import("./store/bound/sessions")>("./store/bound/sessions");
+    sessionOf.get = async (id) => (id === "s-after-check" ? { id, status: "running" } : store.getSession(id));
+    vi.doMock("./session-starts", () => ({ sessionStarts: { startTodoSession: async () => ({ id: "s-after-check" }) } }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-06T00:00:30.000Z"));
+    const read = async () => ({
+      proof: JSON.parse((await db.getSetting("release_proof"))!) as ReleaseProof,
+      refs: (await db.listTodosForProduct(product.id)).map((t) => t.ref),
+      starts: JSON.parse((await db.getSetting(STARTS_SETTING))!) as string[],
+      stop: (await db.getAccount(account.id))?.providerStop ?? null,
+    });
+    return { db, account, product, left, read };
+  }
+
+  /** A proof kept skipped, due again within the hour, with nothing filed and no start counted. */
+  function stillSkipped(got: Awaited<ReturnType<Awaited<ReturnType<typeof heldAtPick>>["read"]>>, left: { ref: string }) {
+    expect(got.proof).toMatchObject({ state: "skipped", cause: "cap", todo: left.ref, endedAt: "2026-12-06T00:00:30.000Z" });
+    expect(got.refs).toEqual([left.ref]);
+    expect(got.starts).toEqual(["2026-12-05T22:00:00.000Z"]);
+  }
+
+  function undo() {
+    vi.useRealTimers();
+    vi.doUnmock("./session-starts");
+    checkCall.signedIn = null;
+    sessionOf.get = null;
+    accountOf.get = null;
+  }
+
+  for (const passes of [false, true]) {
+    it(`${passes ? "starts a new proof once the Check passes" : "files nothing and waits the hour on a failed Check"} where the refused try's Do was held at the pick and never spawned`, async () => {
+      const commit = passes ? "13262abcdef01234" : "13262fedcba98765";
+      const { db, left, product, read } = await heldAtPick(commit);
+      checkCall.signedIn = passes;
+      try {
+        const { step } = await import("./release-proof");
+        const next = await step(product.slug, commit, 6);
+        const got = await read();
+        if (passes) {
+          expect({ next, stop: got.stop, proof: got.proof }).toMatchObject({ next: 0, stop: null, proof: { commit, state: "running", sessionId: "s-after-check", startedAt: "2026-12-06T00:00:30.000Z" } });
+          expect(got.refs.sort()).toEqual([left.ref, got.proof.todo].sort());
+          expect(await db.getTodo(left.id)).toMatchObject({ state: "closed", outcome: "wont_do" });
+        } else {
+          expect(next).toBe(Date.parse("2026-12-06T01:00:30.000Z"));
+          expect(got.stop).toBeTruthy();
+          stillSkipped(got, left);
+        }
+      } finally {
+        undo();
+      }
+    });
+  }
+
+  it("runs no Check and starts nothing where the pool is held some other way, or the refused try's account or scope can't be read", async () => {
+    const { step } = await import("./release-proof");
+    // A Check that would pass: anything it ran would start the proof.
+    checkCall.signedIn = true;
+    try {
+      const credential = await heldAtPick("13262aaaabbbbcccc", "credential");
+      expect(await step(credential.product.slug, "13262aaaabbbbcccc", 6)).toBe(Date.parse("2026-12-06T01:00:30.000Z"));
+      stillSkipped(await credential.read(), credential.left);
+      undo();
+      checkCall.signedIn = true;
+      const unread = await heldAtPick("13262ddddeeeeffff");
+      accountOf.get = async () => Promise.reject(new Error("the store is away"));
+      expect(await step(unread.product.slug, "13262ddddeeeeffff", 6)).toBe(Date.parse("2026-12-06T01:00:30.000Z"));
+      const got = await unread.read();
+      stillSkipped(got, unread.left);
+      expect(got.stop).toBeTruthy();
+      undo();
+      checkCall.signedIn = true;
+      // A refused try whose session row is gone: its scope can't be read, and All clients' pool is never asked in its place.
+      const gone = await heldAtPick("13262gggghhhhiiii");
+      await gone.db.setSetting("release_proof", JSON.stringify({ ...(await gone.read()).proof, sessionId: "s-gone" }));
+      expect(await step(gone.product.slug, "13262gggghhhhiiii", 6)).toBe(Date.parse("2026-12-06T01:00:30.000Z"));
+      stillSkipped(await gone.read(), gone.left);
+    } finally {
+      undo();
     }
   });
 });

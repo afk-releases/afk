@@ -1,5 +1,6 @@
 import type { ClockSpec } from "./clock";
-import { spawnedAccountOf } from "./session-pick";
+import { pickForSession, spawnedAccountOf } from "./session-pick";
+import { getAccount } from "./store/bound/accounts";
 import { getTodo, listProducts } from "./store/bound/products";
 import { getSession, listSessionEvents } from "./store/bound/sessions";
 import { getSetting, setSetting } from "./store/bound/settings";
@@ -36,7 +37,9 @@ import { providerStopNow } from "./provider-stop";
  *   (AFK-10322), so a skip holds the soak's proof line a day at most, and
  *   its `cause` says where it was the day's count or the key's cap. One on
  *   the key's cap is tried again every hour too (AFK-11646), first Checking
- *   its account where the refusal left it stopped by its provider, so a
+ *   its account where the refusal left it stopped by its provider (the one
+ *   its Do spawned on, or where the pick held the Do, those its pool passes
+ *   over as stopped, AFK-13262), so a
  *   person's raise of the limit acts within the hour, and a try the key refused
  *   before its session spent anything gives its start back to the day's.
  *
@@ -314,6 +317,10 @@ async function start(slug: string, commit: string, perDay: number, before: Relea
   return proof;
 }
 
+/** Whether the key has room for a proof skipped on its cap, and where it hasn't, why, as the log says it. */
+type Room = { room: true } | { room: false; why: string };
+const ROOM: Room = { room: true };
+
 /**
  * Whether the key has room for a proof skipped on its cap (AFK-11646): the
  * refused try left its account stopped by its provider, which the board
@@ -321,29 +328,69 @@ async function start(slug: string, commit: string, perDay: number, before: Relea
  * and only its pass, which lifts the stop, lets the proof start again. A
  * usage limit's refusal fails the Check without stamping anything, so the
  * proof waits another hour. Any other skip, or an account not stopped, has room.
+ *
+ * Where the refused try's Do was held at the pick, it spawned on nothing
+ * (AFK-13262), so the accounts Checked are those its pool's pick passes over
+ * now as stopped by their provider; a pick that finds an account has room. A
+ * pool held some other way runs no Check and waits the hour, saying what
+ * holds it, and so does a read that fails: it never counts as room.
  */
-async function keyHasRoom(proof: ReleaseProof): Promise<boolean> {
-  if (proof.cause !== "cap" || !proof.sessionId) return true;
-  const account = await spawnedAccountOf(proof.sessionId).catch(() => null);
-  if (!account || !providerStopNow(account.providerStop, Date.now())) return true;
+async function keyHasRoom(proof: ReleaseProof): Promise<Room> {
+  if (proof.cause !== "cap" || !proof.sessionId) return ROOM;
+  const found = await stoppedFor(proof.sessionId).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+  if (found instanceof Error) return { room: false, why: `the key's account couldn't be read: ${found.message}` };
+  if (!found) return ROOM;
+  if (found.stopped.length === 0) return { room: false, why: `its pool is held with no account stopped by its provider to Check: ${found.held}` };
+  return (await anyCheckPasses(found.stopped)) ? ROOM : { room: false, why: "the key's account failed its Check" };
+}
+
+/**
+ * What holds the refused try's session: null where nothing does, else the
+ * accounts stopped by their provider now, which may be none, and the pick's
+ * words on what holds its pool. Throws where a read fails.
+ */
+async function stoppedFor(sessionId: string): Promise<{ stopped: Account[]; held: string } | null> {
+  const spawned = await spawnedAccountOf(sessionId);
+  if (spawned) return providerStopNow(spawned.providerStop, Date.now()) ? { stopped: [spawned], held: "" } : null;
+  // Its scope read here, since the pick's own read falls back to All clients' pool where it fails.
+  const { scopeOfSession } = await import("./scope-of");
+  const level = await scopeOfSession(sessionId);
+  if (!level) throw new Error("its session's scope wasn't found");
+  const pick = await pickForSession(sessionId, { level });
+  if (pick.account) return null;
+  // Every member passed over, since one held on its credential too is passed over under that first.
+  const passed = await Promise.all(pick.passed.map((p) => getAccount(p.accountId)));
+  return {
+    stopped: passed.filter((a): a is Account => !!a && !!providerStopNow(a.providerStop, Date.now())),
+    held: pick.passed.map((p) => p.why).join("; ") || "its pool is empty",
+  };
+}
+
+/** Whether a Check of any of these accounts passes, which lifts its stop; Checked one at a time, stopping at the first pass. */
+async function anyCheckPasses(accounts: Account[]): Promise<boolean> {
   const { startAccountCheck } = await import("./account-checks");
-  const check = await startAccountCheck(account);
-  return check.state === "done" && check.report.signedIn;
+  for (const account of accounts) {
+    const check = await startAccountCheck(account);
+    if (check.state === "done" && check.report.signedIn) return true;
+  }
+  return false;
 }
 
 /** A skipped proof due again: started where the key has room, else kept skipped from now, due again within the hour. */
 async function again(slug: string, commit: string, perDay: number, proof: ReleaseProof): Promise<ReleaseProof> {
-  if (await keyHasRoom(proof)) return await start(slug, commit, perDay, proof);
+  const room = await keyHasRoom(proof);
+  if (room.room) return await start(slug, commit, perDay, proof);
   const still = { ...proof, endedAt: new Date().toISOString() };
   await keep(still);
-  log.info("release-proof", `afk ${commit.slice(0, 7)}'s proof stays skipped: the key's account failed its Check, so it still has no room`);
+  log.info("release-proof", `afk ${commit.slice(0, 7)}'s proof stays skipped: ${room.why}, so it still has no room`);
   return still;
 }
 
 /**
  * One step: start the Do where it hasn't started, or start it again where it
  * couldn't run on an earlier UTC day (AFK-10322) or, on the key's cap, an
- * hour ago once a Check finds the key has room (AFK-11646), or judge it. Null once it
+ * hour ago once a Check finds the key has room (AFK-11646), its Do spawned
+ * or held at the pick (AFK-13262), or judge it. Null once it
  * is judged for good; else the time before which no step is needed.
  */
 export async function step(slug: string, commit: string, perDay: number): Promise<number | null> {

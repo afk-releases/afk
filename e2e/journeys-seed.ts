@@ -280,9 +280,12 @@ const RETITLE_JS = [
 /** A milestone's name as a roadmap slide's title gives it: no "Milestone 1:" before it, as Plan's Flag says it is one. */
 const MILESTONE_NAME_JS = 'const nameOf=(t)=>t.replace(/^Milestone \\d+: */,"").replace(/^./,(c)=>c.toUpperCase());';
 
-/** The open milestone on Plan a name matches, as place_next matches a title: `onPlan(rows, name)`, from read_roadmap's rows, whose titles start with the ref. */
+/**
+ * The open milestone on Plan a name matches, as place_next matches a title: `onPlan(rows, name)`, from read_roadmap's rows, whose titles start with the ref.
+ * `unref(title)` is a row's title with that ref cut.
+ */
 const ON_PLAN_JS =
-  'const norm=(t)=>t.replace(/^[A-Z][A-Z0-9]*-\\d+ +/,"").trim().replace(/\\s+/g," ").toLowerCase();const onPlan=(rows,name)=>(rows??[]).find((r)=>r.kind==="milestone"&&norm(r.title)===norm(name));';
+  'const unref=(t)=>t.replace(/^[A-Z][A-Z0-9]*-\\d+ +/,"");const norm=(t)=>unref(t).trim().replace(/\\s+/g," ").toLowerCase();const onPlan=(rows,name)=>(rows??[]).find((r)=>r.kind==="milestone"&&norm(r.title)===norm(name));';
 
 /** The refs a todo's criteria name on their `Journey:` line, from read_todo's answer: `journeyRefs(todo)`. */
 const JOURNEY_REFS_JS = 'const journeyRefs=(t)=>(/^Journey:(.*)$/m.exec(t.acceptance??"")?.[1]??"").match(/[A-Z][A-Z0-9]*-\\d+/g)??[];';
@@ -435,11 +438,13 @@ const PLACE_NEXT_EPIC = {
  * What to place next prepared by the scripted product manager (AFK-12526),
  * read through afk-tool since a later session holds no id: its one row an
  * epic not placed yet, or else the product's open proposal, in a milestone
- * the item adds with a journey. An epic comes first since a proposal row
+ * the item adds with a journey, or names by ref where Plan holds one of that
+ * title already (AFK-13291). An epic comes first since a proposal row
  * waits on an Accept nothing scripted gives, and only an epic's row puts
  * work into the added milestone (AFK-12916). After Proof session's Redirect
  * (`change`) it files that epic, with one todo, where none is held, and also
- * changes the product's first Plan milestone, which only a Redirect lets it.
+ * changes the product's first other Plan milestone, which only a Redirect
+ * lets it.
  * At a close (`close`) it files nothing and prepares only one the platform
  * asked for again, having withdrawn the open one since the kick-off wins,
  * and withdraws that where nothing is left to list.
@@ -449,6 +454,7 @@ function placeNextShell(mode: { change: boolean; close: boolean }): string {
   // Run three times: `file` prints create_epic's input where an epic is to be filed, `member` add_todo's for it, `row` place_next's.
   const script = [
     'const fs=require("fs");const b=process.argv[1];const cfg=JSON.parse(process.argv[2]);const phase=process.argv[3];',
+    ON_PLAN_JS,
     'const read=(n)=>JSON.parse(fs.readFileSync(b+"."+n,"utf8")||"{}");',
     'if(cfg.close&&read("now").state!=="preparing")process.exit(0);',
     'const rows=read("roadmap").rows??[];',
@@ -460,10 +466,11 @@ function placeNextShell(mode: { change: boolean; close: boolean }): string {
     "const e=held??filed;",
     "const row=e?{epic:e}:p?{proposal:p.id}:null;",
     "if(!row){if(cfg.close){console.log(JSON.stringify({withdraw:cfg.withdraw}));process.exit(0);}process.exit(1);}",
-    'const m=rows.find((r)=>r.kind==="milestone");',
-    "const milestones=[cfg.added];",
-    "if(cfg.change&&m)milestones.push({ref:m.ref,title:m.title,...cfg.changed});",
-    "console.log(JSON.stringify({rows:[{...row,milestone:cfg.added.title,line:cfg.line}],milestones}));",
+    "const kept=onPlan(rows,cfg.added.title);",
+    'const m=rows.find((r)=>r.kind==="milestone"&&r!==kept);',
+    "const milestones=kept?[]:[cfg.added];",
+    "if(cfg.change&&m)milestones.push({ref:m.ref,title:unref(m.title),...cfg.changed});",
+    "console.log(JSON.stringify({rows:[{...row,milestone:kept?kept.ref:cfg.added.title,line:cfg.line}],milestones}));",
   ].join("");
   const run = (phase: string) => `node -e '${script.replace(/'/g, "'\\''")}' "$out" '${JSON.stringify(cfg).replace(/'/g, "'\\''")}' ${phase}`;
   return [

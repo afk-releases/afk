@@ -257,7 +257,7 @@ console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length ==
     // proposal, whose row would wait on an Accept nothing scripted gives (AFK-12916), and lists it in the milestone it adds by name.
     const { bin, calls } = placeNextTool("place-next", {
       proposals: [{ id: "p-done", state: "accepted" }, { id: "p-open", state: "open" }],
-      roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", state: "placed" }] },
+      roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", state: "placed" }] },
     });
     runShell((turn.find((s) => "shell" in s) as { shell: string }).shell, bin);
     const made = calls();
@@ -274,7 +274,7 @@ console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length ==
   });
 
   /** An order with the kick-off's milestone placed and an epic not placed yet. */
-  const heldEpic = { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", state: "placed" }, { kind: "epic", epic: "JRN-25", title: "A launch checklist", state: "held" }] };
+  const heldEpic = { rows: [{ kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", state: "placed" }, { kind: "epic", epic: "JRN-25", title: "A launch checklist", state: "held" }] };
 
   // AFK-12916: an epic not placed yet is the row ahead of an open proposal, and nothing is filed.
   it("lists an epic not placed yet ahead of the open proposal after Proof session's Redirect, filing none", async () => {
@@ -288,6 +288,30 @@ console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length ==
     expect(made[3].input).toEqual({
       rows: [{ epic: "JRN-25", milestone: "The fixture takes its first visitors", line: expect.any(String) }],
       milestones: [expect.objectContaining({ title: "The fixture takes its first visitors" }), expect.objectContaining({ ref: "JRN-20" })],
+    });
+  });
+
+  /** An order whose Plan already holds the milestone the item would add, as read_roadmap titles it: its ref ahead of its name (AFK-13291). */
+  const heldMilestone = {
+    rows: [
+      { kind: "milestone", ref: "JRN-27", title: "JRN-27 The fixture takes its first visitors", state: "held" },
+      { kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", state: "placed" },
+      { kind: "epic", epic: "JRN-25", title: "A launch checklist", state: "held" },
+    ],
+  };
+
+  // AFK-13291: place_next refuses a second milestone of a title Plan holds, so the row names the held one by ref and adds none.
+  it("names the milestone Plan already holds by ref after Proof session's Redirect, adding none and changing only the kick-off's", async () => {
+    const scripts = path.join(dir, "place-next-kept", "scripts.json");
+    await ensureJourneys(openStore(TEST_DB), scripts);
+    const [turn] = containedScript(String(placeNextRedirectMessage(2, "Put the checklist first", true)), scripts)!;
+    const { bin, calls } = placeNextTool("place-next-kept", { proposals: [{ id: "p-open", state: "open" }], roadmap: heldMilestone });
+    runShell((turn.find((s) => "shell" in s) as { shell: string }).shell, bin);
+    const made = calls();
+    expect(made.map((c) => c.tool)).toEqual(["place_next", "read_proposal", "read_roadmap", "place_next"]);
+    expect(made[3].input).toEqual({
+      rows: [{ epic: "JRN-25", milestone: "JRN-27", line: expect.any(String) }],
+      milestones: [{ ref: "JRN-20", title: "The fixture opens to the public", delivers: expect.stringContaining("redirect"), done_when: [expect.any(String)] }],
     });
   });
 
@@ -307,7 +331,7 @@ console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length ==
       const { bin, calls } = placeNextTool("close-again-open", {
         now: { state: "preparing" },
         proposals: [{ id: "p-open", state: "open" }],
-        roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", state: "placed" }] },
+        roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", state: "placed" }] },
       });
       runShell(await again(), bin);
       const made = calls();
@@ -321,6 +345,14 @@ console.log(JSON.stringify(tool === "place_next" && Object.keys(input).length ==
       const made = calls();
       expect(made.map((c) => c.tool)).toEqual(["place_next", "read_proposal", "read_roadmap", "place_next"]);
       expect(made[3].input).toEqual({ rows: [{ epic: "JRN-25", milestone: "The fixture takes its first visitors", line: expect.any(String) }], milestones: [expect.objectContaining({ title: "The fixture takes its first visitors" })] });
+    });
+
+    it("names the milestone Plan already holds by ref, adding none (AFK-13291)", async () => {
+      const { bin, calls } = placeNextTool("close-again-kept", { now: { state: "preparing" }, proposals: [{ id: "p-open", state: "open" }], roadmap: heldMilestone });
+      runShell(await again(), bin);
+      const made = calls();
+      expect(made.map((c) => c.tool)).toEqual(["place_next", "read_proposal", "read_roadmap", "place_next"]);
+      expect(made[3].input).toEqual({ rows: [{ epic: "JRN-25", milestone: "JRN-27", line: expect.any(String) }], milestones: [] });
     });
 
     it("withdraws it where nothing is left to list, and prepares nothing where none was asked for again", async () => {

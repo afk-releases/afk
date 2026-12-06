@@ -404,7 +404,16 @@ milestone AFK-n*), the words after it give way first, then the words before
 it, never the ref. From that delivery the full path's rows on a phone
 (`PhoneStep`) wrap their words rather than truncate, each ref whole with its
 icon, the ref heading a row's name included; before it both cut inside a ref
-below about 350px. Each step links to what owns it and carries its absolute moment as its
+below about 350px. From the `hub` delivery that carries AFK-13320's change,
+the step carries the ref heading a row's name as `rowRef` (only where its
+words are that name), taken from the row on the placing (`placing.row.ref`, which
+`rowFor` drops wherever it hides the row's name), never read back out of the
+words, so a todo's own row keeps its ref whole as any row does (*Not placed
+yet · AFK-n, filed by hand*, no space before the comma); before it that ref
+went unfound and the line truncated inside it at 320. From that delivery a
+todo whose row a person iced on Plan reads *Iced · ⟨row's name⟩*, waiting on
+you, with the title *Its row is iced in the Plan, so nothing starts it until
+someone thaws the row*, never *Not placed yet*. Each step links to what owns it and carries its absolute moment as its
 title. Where the line can't hold a step, as in a todo pane at 1024 with the
 sidebar open, the step takes the line's width and its words are cut to an
 ellipsis inside it, never wrapped: the steps' list is `min-w-0 max-w-full`, so

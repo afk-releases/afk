@@ -1038,20 +1038,20 @@ describe("the context budget", () => {
     "ux-pass-afk": 3350,
     do: 5960,
     // A Do with the Click ops switch on (AFK-10228).
-    "do-click-ops": 5960,
+    "do-click-ops": 6000,
     // A Verify of each kind is a seat of its own (AFK-8470).
-    verify: 640,
+    verify: 660,
     "plan-verify": 640,
-    "range-verify": 640,
-    pm: 4290,
-    ux: 3715,
+    "range-verify": 680,
+    pm: 4320,
+    ux: 3765,
     // afk's UX manager off afk, served no staging_reads (AFK-10329).
     "ux-off": 3715,
-    tech: 5120,
-    ops: 6760,
+    tech: 5150,
+    ops: 6810,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
-    "ops-click-ops": 7315,
-    security: 4630,
+    "ops-click-ops": 7365,
+    security: 4680,
     delivery: 4610,
     architect: 4720,
   };

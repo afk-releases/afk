@@ -905,10 +905,14 @@ export function planVerifyPreamble(facts: {
  * variables, and that they are its job's. A client's Do reached a cluster-admin
  * kubeconfig because it was the one it found on disk; naming the scoped one
  * points a session at it first.
+ *
+ * And how to open one (AFK-11587): a Do printed a credential variable's first
+ * characters to learn whether it held a key or a path, and a Verify ran a key
+ * file through `head` and `sed`, which put the whole key in its transcript.
  */
 export function credentialsLine({ vars, job }: { vars: string[]; job: string }): string {
   const named = vars.map((v) => `\`${v}\``).join(", ");
-  return `Your environment contains ${named}, set on this product or its client for ${job} sessions, each naming a credential file. Use ${vars.length === 1 ? "it" : "them"} for what ${vars.length === 1 ? "it reaches" : "they reach"}, never a credential found elsewhere on the machine: files under \`~/.afk/credentials\` are each for particular jobs, and one your environment does not name was not granted to you.`;
+  return `Your environment contains ${named}, set on this product or its client for ${job} sessions, each naming a credential file. Use ${vars.length === 1 ? "it" : "them"} for what ${vars.length === 1 ? "it reaches" : "they reach"}, never a credential found elsewhere on the machine: files under \`~/.afk/credentials\` are each for particular jobs, and one your environment does not name was not granted to you. Only the program that uses a credential opens its file, never \`cat\`, \`head\` or a filter of yours; read a credential's shape as lengths and booleans, never as a printed prefix or line.`;
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   PRODUCT_BOUNDARY_RULE,
   rangeVerifyPreamble,
   verifyPreamble,
+  credentialsLine,
   SPEAKER_RULE,
   whosWhoClause,
   DO_ON_THE_BOARD_RULE,
@@ -1900,6 +1901,32 @@ describe("the product boundary", () => {
     expect(paragraphs(planVerifyPreamble({ ...verify, ref: "TODO-41" }))).toContain(PRODUCT_BOUNDARY_RULE);
     expect(paragraphs(rangeVerifyPreamble({ ...verify, target: "prd" }))).toContain(PRODUCT_BOUNDARY_RULE);
     expect(productPreamble({ ...productBase, builds: false, commitsSinceArchPass: 0 })).not.toContain(PRODUCT_BOUNDARY_RULE);
+  });
+});
+
+/* AFK-11587: a session handed credentials hears how to open one — by the
+   program that uses it, its shape read as lengths and booleans — wherever it
+   is a Do or any kind of Verify. */
+describe("the credentials line", () => {
+  const credentials = { vars: ["FIXTURE_API_KEY"], job: "Do" };
+  const verify = { workspacePath: "/w", name: "widget/verify/TODO-42", credentials, context: CONTEXT };
+
+  it("says a credential file is opened only by its program, and its shape read without printing it", () => {
+    const line = credentialsLine(credentials);
+    expect(line).toContain("Only the program that uses a credential opens its file, never `cat`, `head` or a filter of yours");
+    expect(line).toContain("read a credential's shape as lengths and booleans");
+    expect(line).toContain("never as a printed prefix or line");
+  });
+
+  it("is heard by a Do and by every Verify handed credentials", () => {
+    const briefings = {
+      do: productPreamble({ ...productBase, credentials, commitsSinceArchPass: 0 }),
+      verify: verifyPreamble(verify),
+      "plan verify": planVerifyPreamble({ ...verify, ref: "TODO-41" }),
+      "range verify": rangeVerifyPreamble({ ...verify, target: "prd" }),
+    };
+    const without = Object.entries(briefings).filter(([, text]) => !paragraphs(text).includes(credentialsLine(credentials)));
+    expect(without.map(([seat]) => seat)).toEqual([]);
   });
 });
 

@@ -16,7 +16,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/lander-published.test.ts` | 0.365 | edge (store, git); clock (one case jumps `Date` an hour and wakes `holdLanding`'s waiters rather than wait out its 5 s poll, 1 s of real waits, AFK-13117); 31.2 s median over the cell's nine runs since AFK-13117's 44befdb, against 42.5 s at the reading | *when touched* |
 | `src/lib/lander-pulls-later.test.ts` | 0.337 | edge (store, git), the lander's own git about 67% of the file's time; clock (since AFK-13118's f5d2daa the stand-in stamps by one clock, and the case that waited 1.1 s waits only until afk's clock passes push 1's second, under 1 s), 38.4 s to a median of 32.8 s over six of the cell's suite runs | AFK-13130 |
 | `src/lib/lander-accepts.test.ts` | 0.270 | edge (store, git); AFK-13120 found the rise since 26 Nov was the code-health reading each landing and Verify ask runs (AFK-10365), and since AFK-13152's 731dae5 moved its git onto the relay the file reads a median of 24.3 s over the cell's first 16 suite runs at the head (11 tests, 2,208 ms a test), against 30.3 s at the reading, and 3.4 times five untouched control files against 4.0; the reading's own git on each landing, what is left, is AFK-13130's | AFK-13130 |
-| `src/lib/lander-pulls-duties.test.ts` | 0.224 | edge (store, git); since AFK-13121's 96df983 the eight cases that waited out the requeue hold's real gaps (300 ms to 1.5 s) wait on `requeueClock` in lander-pulls-testing.ts, 27.7 s to a median of 20.9 s (1,495 ms a test, 14 tests) over the cell's first seven suite runs at the head; what is left is the landings' own git, store and stand-in HTTP | AFK-13121 |
+| `src/lib/lander-pulls-duties.test.ts` | 0.224 | edge (store, git); since AFK-13121's 96df983 the eight cases that waited out the requeue hold's real gaps (300 ms to 1.5 s) wait on `requeueClock` in lander-pulls-testing.ts, 27.7 s to a median of 20.9 s (1,495 ms a test, 14 tests) over the cell's first seven suite runs at the head; what is left is the landings' own git, store and stand-in HTTP | *when touched* |
 | `deploy/local/up.test.ts` | 0.290 | edge (git); since AFK-13122's feb8338 the crictl stand-in starts python3 only where a case wrote its images and an openssl stand-in hands out two keys made once, 32.9 s to 22.7-25.5 s (214 to 240 ms a test, 106 tests) over the cell's first three suite runs, so the row goes once five runs hold it under 250 ms a test; up.sh's own python3 starts are what is left | *when touched* |
 | `src/lib/ready-sweep.test.ts` | 0.251 | loads (lander, harness-mcp, ready-sweep); calls (1) | *when touched* |
 | `src/lib/lander-cell.test.ts` | 0.229 | edge (store, git) | *when touched* |
@@ -157,7 +157,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/versions-window.test.ts` | 0.031 | edge (store, git) | *when touched* |
 | `src/lib/gateway/read-use.test.ts` | 0.031 | calls (2) | *when touched* |
 | `src/lib/repo-relocation.test.ts` | 0.031 | loads (lander, harness-mcp, ready-sweep) | *when touched* |
-| `src/lib/slow-stages.test.ts` | 0.031 | calls (3) | *when touched* |
+| `src/lib/slow-stages.test.ts` | 0.031 | calls (4) | *when touched* |
 | `src/lib/delivery/openbao-restore-restart.test.ts` | 0.030 | edge (process) | *when touched* |
 | `src/lib/contract-watch.test.ts` | 0.030 | edge (store, git) | *when touched* |
 | `src/lib/environments/stuck-sweep.test.ts` | 0.030 | edge (git) | *when touched* |
@@ -231,7 +231,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/delivery/also-reach.test.ts` | 0.019 | loads (lander) | *when touched* |
 | `src/lib/question-routes-unanswered.test.ts` | 0.019 | edge (store, git); loads (session-manager) | *when touched* |
 | `src/lib/sweep-starts.test.ts` | 0.019 | loads (ready-sweep) | *when touched* |
-| `src/lib/hub-seed-place-next.test.ts` | 0.019 | edge (store); loads (lander, harness-mcp, ready-sweep) | *when touched* |
+| `src/lib/hub-seed-place-next.test.ts` | 0.019 | edge (store, process); loads (lander, harness-mcp, ready-sweep) | *when touched* |
 | `src/lib/environments/following.test.ts` | 0.019 | calls (2) | *when touched* |
 | `src/lib/park-sweep.test.ts` | 0.019 | calls (2) | *when touched* |
 | `src/lib/trust-titles.test.ts` | 0.019 | loads (lander, harness-mcp, ready-sweep) | *when touched* |

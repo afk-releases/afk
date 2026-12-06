@@ -280,9 +280,9 @@ const RETITLE_JS = [
 /** A milestone's name as a roadmap slide's title gives it: no "Milestone 1:" before it, as Plan's Flag says it is one. */
 const MILESTONE_NAME_JS = 'const nameOf=(t)=>t.replace(/^Milestone \\d+: */,"").replace(/^./,(c)=>c.toUpperCase());';
 
-/** The open milestone on Plan a name matches, as place_next matches a title: `onPlan(rows, name)`, from read_roadmap's rows. */
+/** The open milestone on Plan a name matches, as place_next matches a title: `onPlan(rows, name)`, from read_roadmap's rows, whose titles start with the ref. */
 const ON_PLAN_JS =
-  'const norm=(t)=>t.trim().replace(/\\s+/g," ").toLowerCase();const onPlan=(rows,name)=>(rows??[]).find((r)=>r.kind==="milestone"&&norm(r.title)===norm(name));';
+  'const norm=(t)=>t.replace(/^[A-Z][A-Z0-9]*-\\d+ +/,"").trim().replace(/\\s+/g," ").toLowerCase();const onPlan=(rows,name)=>(rows??[]).find((r)=>r.kind==="milestone"&&norm(r.title)===norm(name));';
 
 /** The refs a todo's criteria name on their `Journey:` line, from read_todo's answer: `journeyRefs(todo)`. */
 const JOURNEY_REFS_JS = 'const journeyRefs=(t)=>(/^Journey:(.*)$/m.exec(t.acceptance??"")?.[1]??"").match(/[A-Z][A-Z0-9]*-\\d+/g)??[];';
@@ -325,7 +325,7 @@ function milestoneSlideShell(): string {
     'const journeys=new Map((read("journeys").journeys??[]).filter((j)=>j.state!=="retired").map((j)=>[j.ref,j]));',
     'const rows=read("roadmap").rows??[];',
     'const found=(process.argv[3]??"").split(" ").filter(Boolean).map((ref)=>({m:rows.find((r)=>r.ref===ref),named:journeyRefs(read("todo."+ref)).filter((j)=>journeys.has(j))})).find((x)=>x.m&&x.named.length>0);',
-    'const slide=found?{kind:"roadmap",title:"Milestone 1: "+found.m.title.replace(/^./,(c)=>c.toLowerCase()),line:cfg.rethink.line,points:cfg.rethink.points,',
+    'const slide=found?{kind:"roadmap",title:"Milestone 1: "+read("todo."+found.m.ref).title.replace(/^./,(c)=>c.toLowerCase()),line:cfg.rethink.line,points:cfg.rethink.points,',
     "journeys:[...found.named.map((ref,i)=>i===0?{ref,title:retitle(journeys.get(ref).title)}:{ref}),cfg.rethink.journey]}:cfg.first;",
     "console.log(JSON.stringify({...slide,...(design?{design}:{})}));",
   ].join("");

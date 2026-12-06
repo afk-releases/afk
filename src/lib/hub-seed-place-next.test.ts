@@ -159,6 +159,8 @@ describe("Proof session's scripted kick-off, played through the product manager'
     const results = await playKickOff(product, session);
     const slides = await listSlidesForDeck(deck.id);
     expect(slides.map((s) => s.kind)).toEqual(["note", "roadmap", "proposal", "note"]);
+    // Titled from the milestone, never from its Plan row, which starts with the ref.
+    expect(slides[1].title).toBe("Milestone 1: the fixture opens to the public");
     expect(slides[1].journeys).toEqual([
       { ref: reads.ref, title: "A visitor reads what is left before the fixture opens, on the status page", roles: ["Visitor"], why: "Knows when it opens.", changed: true },
       { ref: ticks.ref, title: ticks.title, roles: ["Organiser"], why: "Done shows at once." },

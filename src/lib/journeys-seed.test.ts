@@ -162,14 +162,14 @@ console.log(JSON.stringify(answers[tool] ?? {}));
       roadmap: {
         rows: [
           { kind: "epic", ref: "JRN-50", title: "An epic" },
-          { kind: "milestone", ref: "JRN-40", title: "Later", roadmapPosition: 2 },
-          { kind: "milestone", ref: "JRN-41", title: "No journeys", roadmapPosition: null },
-          { kind: "milestone", ref: "JRN-20", title: "The fixture opens to the public", roadmapPosition: 1 },
-          { kind: "milestone", ref: "JRN-42", title: "Also no journeys" },
+          { kind: "milestone", ref: "JRN-40", title: "JRN-40 Later", roadmapPosition: 2 },
+          { kind: "milestone", ref: "JRN-41", title: "JRN-41 No journeys", roadmapPosition: null },
+          { kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", roadmapPosition: 1 },
+          { kind: "milestone", ref: "JRN-42", title: "JRN-42 Also no journeys" },
         ],
       },
       todos: {
-        "JRN-20": { ref: "JRN-20", acceptance: "1. The status page lists it.\nJourney: JRN-30, JRN-31, JRN-32, OTHER-5" },
+        "JRN-20": { ref: "JRN-20", title: "The fixture opens to the public", acceptance: "1. The status page lists it.\nJourney: JRN-30, JRN-31, JRN-32, OTHER-5" },
         "JRN-40": { ref: "JRN-40", acceptance: "1. Later.\nJourney: JRN-33" },
         "JRN-41": { ref: "JRN-41", acceptance: "1. Nothing named." },
         "JRN-42": { ref: "JRN-42" },
@@ -206,7 +206,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
     const turn = await kickOffTurn();
     const deck = { slides: [{ kind: "note", title: "What this kick-off proposes" }, { kind: "roadmap", title: "Milestone 1: the fixture opens to the public" }] };
     const proposals = [{ id: "p-new", state: "open" }, { id: "p-old", state: "open" }, { id: "p-done", state: "accepted" }];
-    const onPlan = kickOffTool("place-next-on-plan", { deck, proposals, roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "The fixture  opens to the Public" }] } });
+    const onPlan = kickOffTool("place-next-on-plan", { deck, proposals, roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture  opens to the Public" }] } });
     runStep(turn, 9, onPlan.bin);
     expect(onPlan.calls().map((c) => c.tool)).toEqual(["read_deck", "read_proposal", "read_roadmap", "place_next"]);
     expect(onPlan.calls().at(-1)!.input).toEqual({ rows: [{ proposal: "p-new", milestone: "JRN-20", line: expect.any(String) }] });
@@ -478,7 +478,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
       const scripts = path.join(dir, "close", "scripts.json");
       const [turn] = containedScript(end, scripts)!;
       const { bin, calls } = fake("close-rethink", false, [{ ref: "JRN-30", title: "A visitor reads" }, { ref: "JRN-33", title: "An organiser shares" }], {
-        roadmap: { rows: [{ kind: "epic", ref: "JRN-50", title: "The fixture opens to the public" }, { kind: "milestone", ref: "JRN-25", title: "the fixture opens to the public " }] },
+        roadmap: { rows: [{ kind: "epic", ref: "JRN-50", title: "The fixture opens to the public" }, { kind: "milestone", ref: "JRN-25", title: "JRN-25 the fixture opens to the public " }] },
         todo: { ref: "JRN-25", acceptance: "1. The status page lists it.\nJourney: JRN-30, JRN-31" },
       });
       execFileSync("/bin/sh", ["-c", (turn.find((s) => "shell" in s) as { shell: string }).shell], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });

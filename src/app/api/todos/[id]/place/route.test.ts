@@ -73,7 +73,8 @@ describe("POST /api/todos/[id]/place", () => {
     await setTodoEpic(BY_PLATFORM, b.id, epic.id);
     const { status, data } = await press(a.ref, { with: [] });
     expect(status).toBe(200);
-    expect(data.placing).toMatchObject({ queued: true, row: { key: epicKey(epic.id), state: "placed", place: 2 } });
+    // The row carries the ref heading its name (AFK-13320).
+    expect(data.placing).toMatchObject({ queued: true, row: { key: epicKey(epic.id), ref: epic.ref, state: "placed", place: 2 } });
     expect(await keys(p.id)).toEqual([rowKeyOf(first), epicKey(epic.id)]);
     // The epic's other member came with its row.
     expect((await readOrders()).byProduct.get(p.id)!.inOrder.has(b.id)).toBe(true);
@@ -234,7 +235,9 @@ describe("POST /api/todos/[id]/place", () => {
     const p = await product();
     const t = await alone(p.id, "t");
     await press(t.ref, { with: [] });
-    expect((await press(t.ref, { ice: true })).data.placing.row.state).toBe("iced");
+    const iced = (await press(t.ref, { ice: true })).data.placing.row;
+    // The ref heading the row's name rides beside it (AFK-13320).
+    expect([iced.state, iced.name]).toEqual(["iced", `${iced.ref} t`]);
     expect((await press(t.ref, { ice: false })).data.placing.row.state).toBe("placed");
     const res = await DELETE(new Request(`http://x/api/todos/${t.ref}/place`, { method: "DELETE" }), {
       params: Promise.resolve({ id: t.ref }),

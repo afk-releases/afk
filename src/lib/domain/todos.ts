@@ -1266,9 +1266,11 @@ export interface TodoPlacing {
    * Its row: its key, its name, and its state; null for a todo outside every
    * order (a hold). `owner` is where what names the row is (AFK-2033): the
    * product of the epic or the milestone it is named by, set only where that
-   * is not the todo's own product, so a reader's cut needs no lookup.
+   * is not the todo's own product, so a reader's cut needs no lookup. `ref`
+   * is the ref heading its name (AFK-13320), absent on a fallback's and on a
+   * row the reader can't see.
    */
-  row: { key: string; name: string; state: PlacingState; place: number | null; owner?: RoleScope } | null;
+  row: { key: string; name: string; ref?: string; state: PlacingState; place: number | null; owner?: RoleScope } | null;
   /** In the order now: its row placed, or in upkeep's order. */
   queued: boolean;
   /** A person stopped or reopened it, and it waits for their Start (`stoppedAt`). */

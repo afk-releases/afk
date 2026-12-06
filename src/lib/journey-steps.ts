@@ -59,6 +59,8 @@ export interface JourneyStep {
   rounds?: JourneyVerifyRound[];
   /** The ref its label or words name — the Filed step's filer, the need it waits for — drawn with its icon (AFK-1838). */
   ref?: string;
+  /** The ref heading the row's name its words give (AFK-13320), so a phone keeps it whole without reading it back out of the words. */
+  rowRef?: string;
 }
 
 type Reading = Pick<TodoReading, "filedBy" | "needs" | "session" | "placing">;
@@ -428,16 +430,26 @@ function waitsNow(todo: Todo, { needs, placing }: Reading, journey: (TodoJourney
           ),
           ref: placing.milestone,
         };
-      return step(
+      const plan = step(
         "info",
         "Plan",
         queued ?? (start ? `starts ${journeyWhen(start, now)}` : (placing.row?.name ?? "in upkeep")),
         journey?.roadmapHref ?? null,
         queued ?? (placing.row ? `In ${placing.row.name}` : "In upkeep's order"),
       );
+      // Only where its words are the row's name does the step carry the row's ref.
+      return !queued && !start ? withRowRef(plan, placing.row) : plan;
     }
   }
-  return step("you", "Not placed yet", placing.row ? placing.row.name : null, journey?.roadmapHref ?? null, "Nothing starts it until it is placed in the Plan");
+  // Its own item iced on Plan leaves it out of the order (AFK-13320): that is no want of a place.
+  if (placing.row?.state === "iced")
+    return withRowRef(step("you", "Iced", placing.row.name, journey?.roadmapHref ?? null, "The row is iced in the Plan, so nothing starts it until someone thaws the row"), placing.row);
+  return withRowRef(step("you", "Not placed yet", placing.row ? placing.row.name : null, journey?.roadmapHref ?? null, "Nothing starts it until it is placed in the Plan"), placing.row);
+}
+
+/** A step whose words are its row's name, with the ref heading that name. */
+function withRowRef(step: JourneyStep, row: Reading["placing"]["row"]): JourneyStep {
+  return row?.ref ? { ...step, rowRef: row.ref } : step;
 }
 
 function doneDo(todo: Todo, dos: NonNullable<TodoJourney["dos"]>): JourneyStep {

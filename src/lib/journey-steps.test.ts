@@ -382,6 +382,42 @@ describe("journeySteps", () => {
     expect(steps[1].href).toBe("/p/acme/plan");
   });
 
+  /* AFK-13320: a row a person iced on Plan leaves the todo out of the order, which is no want of a place. */
+  it("says Iced with the row's name where its row is iced on Plan, never Not placed yet, and carries the row's ref", () => {
+    const notPlaced = journey({ standing: { kind: "not_placed" } });
+    const t = todo({ createdAt: at(20, 8) });
+    const rows = [
+      { key: "todo:id-ACME-12345", name: "ACME-12345, filed by hand", ref: "ACME-12345" },
+      { key: "epic:e1", name: "ACME-7 Releases", ref: "ACME-7" },
+      { key: "milestone:id-ACME-9", name: "ACME-9 Launch the shop", ref: "ACME-9" },
+    ];
+    for (const row of rows) {
+      const steps = journeySteps(t, reading({ placing: { ...NO_PLACING, row: { ...row, state: "iced", place: null } } }), notPlaced, null, NOW);
+      expect({ said: said(steps)[1], rowRef: steps[1].rowRef, href: steps[1].href, title: steps[1].title }).toEqual({
+        said: `you:Iced ${row.name}`,
+        rowRef: row.ref,
+        href: "/p/acme/plan",
+        title: "The row is iced in the Plan, so nothing starts it until someone thaws the row",
+      });
+    }
+    // A held row still wants placing, and carries its ref too; a fallback's name carries none.
+    const held = journeySteps(t, reading({ placing: { ...NO_PLACING, row: { ...rows[0], state: "held", place: null } } }), notPlaced, null, NOW);
+    expect([said(held)[1], held[1].rowRef]).toEqual(["you:Not placed yet ACME-12345, filed by hand", "ACME-12345"]);
+    const fallback = journeySteps(t, reading({ placing: { ...NO_PLACING, row: { key: "epic:gone", name: "An epic", state: "held", place: null } } }), notPlaced, null, NOW);
+    expect([said(fallback)[1], "rowRef" in fallback[1]]).toEqual(["you:Not placed yet An epic", false]);
+  });
+
+  it("carries the row's ref on a Plan step only where its words are the row's name (AFK-13320)", () => {
+    const placed = reading({ placing: { ...NO_PLACING, queued: true, row: { key: "e1", name: "ACME-7 Releases", ref: "ACME-7", state: "placed", place: 1 } } });
+    const t = todo({ createdAt: at(20, 8) });
+    const named = journeySteps(t, placed, journey({ projectedStart: null, standing: { kind: "queued" } }), null, NOW, false, null);
+    expect([said(named)[1], named[1].rowRef]).toEqual(["info:Plan ACME-7 Releases", "ACME-7"]);
+    const starts = journeySteps(t, placed, journey({ projectedStart: at(21, 7, 30), standing: { kind: "queued" } }), null, NOW, false, null);
+    expect([said(starts)[1], "rowRef" in starts[1]]).toEqual(["info:Plan starts 07:30 tomorrow", false]);
+    const room = journeySteps(t, placed, journey({ projectedStart: null, standing: { kind: "queued" } }), null, NOW, false, { next: t.ref, cell: "Staging's cell", ahead: 1 });
+    expect([said(room)[1], "rowRef" in room[1]]).toEqual(["info:Plan Queued, waiting for room in Staging's cell, 1 ahead", false]);
+  });
+
   it("says a queued todo waits for room in place of a start, as Plan's row does (AFK-7962)", () => {
     const placed = reading({ placing: { ...NO_PLACING, queued: true, row: { key: "e1", name: "Releases", state: "placed", place: 1 } } });
     const queued = journey({ projectedStart: at(20, 8, 30), standing: { kind: "queued" } });

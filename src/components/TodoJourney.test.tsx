@@ -282,7 +282,7 @@ describe("what a screen reader hears of each step (AFK-10668)", () => {
 
 /* AFK-13313: the Path row on a phone and the full path's rows never cut inside a ref. */
 describe("a ref on a phone's path", () => {
-  const placing = { ...NO_PLACING, row: { key: "milestone:m1", name: "FIX-12345 Launch the shop", state: "held" as const, place: null } };
+  const placing = { ...NO_PLACING, row: { key: "milestone:m1", name: "FIX-12345 Launch the shop", ref: "FIX-12345", state: "held" as const, place: null } };
   /** Whether a box carries every one of those classes. */
   const has = (el: Element, ...classes: string[]) => classes.every((c) => el.className.split(" ").includes(c));
   /** No box between the ref and the line truncates, or clips it but the one-line box it wraps out of whole. */
@@ -348,6 +348,68 @@ describe("a ref on a phone's path", () => {
     expect(step.querySelectorAll(".truncate")).toHaveLength(0);
     const ref = [...step.querySelectorAll(".whitespace-nowrap")].find((e) => e.textContent === "FIX-12345");
     expect(ref?.className.split(" ")).toContain("font-mono");
+  });
+});
+
+/* AFK-13320: a row iced on Plan reads Iced, and a todo's own row keeps its ref whole, the ref carried on the step rather than read out of its words. */
+describe("an iced row and a todo's own row on a phone's path", () => {
+  const rows = {
+    own: { key: "todo:id-FIX-12345", name: "FIX-12345, filed by hand", ref: "FIX-12345" },
+    epic: { key: "epic:e1", name: "FIX-12346 Releases", ref: "FIX-12346" },
+    milestone: { key: "milestone:id-FIX-12347", name: "FIX-12347 Launch the shop", ref: "FIX-12347" },
+  };
+  const placed = (row: (typeof rows)[keyof typeof rows], state: "iced" | "held") => ({ ...reading, placing: { ...NO_PLACING, row: { ...row, state, place: null } } });
+  /** The Path row: its label, its ref's box and the words after it, and whether anything but that box's one-line wrap can cut the ref. */
+  const pathRow = (container: HTMLElement) => {
+    const row = container.querySelector('[data-now="row"]')!;
+    const [label, box] = [...row.children];
+    const [, ref, rest] = [...box.children];
+    return { text: row.textContent, label: label.textContent, ref: ref.textContent, rest: rest.textContent, whole: ref.className.split(" ").includes("shrink-0") };
+  };
+  const phoneStep = (label: string) => [...screen.getAllByRole("navigation", { name: "Where FIX-9 is" })[1].children].find((c) => c.textContent?.startsWith(label))!;
+
+  it.each(Object.entries(rows))("reads Iced with the %s row's name and its ref whole, never Not placed yet", (kind, row) => {
+    journey = base;
+    const path = render(<TodoJourney todo={todo()} reading={placed(row, "iced")} filedAtOnly now />);
+    const after = row.name.slice(row.ref.length);
+    expect(pathRow(path.container)).toEqual({
+      text: `Iced · ${row.name}, waits on you,`,
+      label: "Iced",
+      // A todo's own row reads *FIX-n, filed by hand*: no space before the comma.
+      ref: kind === "own" ? ` · ${row.ref}` : ` · ${row.ref} `,
+      rest: `${after.trimStart()}, waits on you,`,
+      whole: true,
+    });
+    expect(path.container.textContent).not.toContain("Not placed yet");
+    path.unmount();
+    render(<TodoJourney todo={todo()} reading={placed(row, "iced")} />);
+    const step = phoneStep("Iced");
+    expect(step.textContent).toBe(`Iced · ${row.name}, waits on you,`);
+    expect(step.querySelectorAll(".truncate")).toHaveLength(0);
+    expect([...step.querySelectorAll(".font-mono")].map((e) => e.textContent)).toEqual([row.ref]);
+    expect(step.getAttribute("title")).toBe("The row is iced in the Plan, so nothing starts it until someone thaws the row");
+  });
+
+  it("keeps a todo's own five-digit ref whole beside Not placed yet, as beside Iced", () => {
+    journey = base;
+    const path = render(<TodoJourney todo={todo()} reading={placed(rows.own, "held")} filedAtOnly now />);
+    expect(pathRow(path.container)).toEqual({
+      text: "Not placed yet · FIX-12345, filed by hand, waits on you,",
+      label: "Not placed yet",
+      ref: " · FIX-12345",
+      rest: ", filed by hand, waits on you,",
+      whole: true,
+    });
+    path.unmount();
+    render(<TodoJourney todo={todo()} reading={placed(rows.own, "held")} />);
+    const step = phoneStep("Not placed yet");
+    expect(step.textContent).toBe("Not placed yet · FIX-12345, filed by hand, waits on you,");
+    expect([...step.querySelectorAll(".font-mono")].map((e) => e.textContent)).toEqual(["FIX-12345"]);
+  });
+
+  it("reads no ref out of a row's words the step doesn't carry one for", () => {
+    const { container } = render(<NowWords step={{ key: "waits", tone: "you", label: "Not placed yet", words: "FIX-12345 Launch the shop", title: null, href: null }} />);
+    expect([container.querySelector("[data-ref-whole]"), container.firstElementChild!.className.split(" ").includes("truncate")]).toEqual([null, true]);
   });
 });
 

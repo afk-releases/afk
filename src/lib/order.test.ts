@@ -12,6 +12,7 @@ import {
   startLane,
   productOrder,
   rowName,
+  rowRef,
   todoKey,
   UPKEEP,
   upkeepLane,
@@ -682,6 +683,16 @@ describe("the order holds items: milestones, epics, journeys and a person's own 
     expect(rowName(parseRowKey(journeyKey("j1"))!, world)).toBe("J-1 An idea explored and filed as a todo");
     expect(rowName(parseRowKey(epicKey("e1"))!, world)).toBe("E-e1 Epic e1");
     expect(rowName(parseRowKey(todoKey(m.id))!, world)).toBe(`${m.ref}, filed by hand`);
+    // The ref heading each name, carried apart so nothing reads it back out of the words (AFK-13320).
+    expect([milestoneKey(m.id), journeyKey("j1"), epicKey("e1"), todoKey(m.id)].map((k) => rowRef(parseRowKey(k)!, world))).toEqual([m.ref, "J-1", "E-e1", m.ref]);
+    // A fallback name, with nothing to name it by, has none.
+    const none = { epics: new Map(), journeys: new Map(), todos: new Map() };
+    expect([milestoneKey("gone"), journeyKey("gone"), epicKey("gone"), todoKey("gone")].map((k) => [rowName(parseRowKey(k)!, none), rowRef(parseRowKey(k)!, none)])).toEqual([
+      ["A milestone", undefined],
+      ["A journey", undefined],
+      ["An epic", undefined],
+      ["Filed by hand", undefined],
+    ]);
   });
 
   it("still starts an incident first, and holds it in no item's lane", () => {

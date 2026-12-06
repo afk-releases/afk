@@ -177,17 +177,15 @@ function Now({ steps }: { steps: JourneyStep[] }) {
   );
 }
 
-/** A ref at the head of a row's name in a step's words, as `rowName` writes it: "AFK-7 The shop opens". */
-const ROW_REF = /^[A-Z][A-Z0-9]*-\d+(?= |$)/;
-
-/** The ref a step's line names: its own, else the one heading a row's name in its words. */
-function lineRef(step: Pick<JourneyStep, "ref" | "words">): string | undefined {
-  return step.ref ?? (step.words ? ROW_REF.exec(step.words)?.[0] : undefined);
+/** The ref a step's line names: its own, else the one heading the row's name in its words, as the step carries it (AFK-13320). */
+function refOf(step: Pick<JourneyStep, "ref" | "rowRef">): string | undefined {
+  return step.ref ?? step.rowRef;
 }
 
 /**
  * The Path row's one line (AFK-13313), which never cuts inside a ref. Where
- * the ref heads a row's name in its words (*Not placed yet · AFK-n Title*),
+ * the step carries the ref heading a row's name in its words (`rowRef`,
+ * AFK-13320: *Not placed yet · AFK-n Title*),
  * the label stays whole, the title gives way first, and the ref with its
  * *·* sits in a box one line tall after an empty first item a line tall, so
  * it wraps out of sight whole where it can't fit beside the label. Elsewhere, as where
@@ -198,7 +196,7 @@ function lineRef(step: Pick<JourneyStep, "ref" | "words">): string | undefined {
  */
 export function NowWords({ step }: { step: JourneyStep }) {
   const line = step.words ? `${step.label} · ${step.words}` : step.label;
-  const ref = lineRef(step);
+  const ref = refOf(step);
   const at = ref ? line.indexOf(ref) : -1;
   if (!ref || at < 0) {
     return (
@@ -217,7 +215,9 @@ export function NowWords({ step }: { step: JourneyStep }) {
           <span aria-hidden className="h-[1lh] w-0" />
           <span data-ref-whole className="shrink-0 whitespace-pre">
             {" · "}
-            <RefWords refId={ref} />{" "}
+            <RefWords refId={ref} />
+            {/* A todo's own row reads *AFK-n, filed by hand*: no space before its comma. */}
+            {after.startsWith(",") ? null : " "}
           </span>
           <span className="min-w-0 grow basis-0 truncate">
             {after.trimStart()}
@@ -440,7 +440,7 @@ function DeskStep({ step }: { step: JourneyStep }) {
 /** A step of the full path on a phone, whose words wrap, each ref whole with its icon, since a person reads the step whole there (AFK-13313). */
 function PhoneStep({ step }: { step: JourneyStep }) {
   const plain = !step.href;
-  const ref = lineRef(step);
+  const ref = refOf(step);
   const inner: ReactNode = (
     <>
       <Mark tone={step.tone} className="size-3.5 shrink-0" />

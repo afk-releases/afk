@@ -29,7 +29,7 @@ import { activityWord } from "./domain/activity";
 import { isLiveStatus } from "./domain/sessions";
 import { isStalled, liveTodoSessions, readyClosuresOver, type ReadyClosure } from "./ready";
 import { sharedOrders, type Orders } from "./order-read";
-import { ownerElsewhere, rowName, rowOwner, UPKEEP } from "./order";
+import { ownerElsewhere, rowName, rowOwner, rowRef, UPKEEP } from "./order";
 import { fixHoldsFor } from "./range-hold";
 import { NO_NEEDS, NO_PLACING, listedMaps, readingOf, yieldPlacing, type ReadingMaps } from "./todo-reading";
 import { todoRevivesFor } from "./todo-revive";
@@ -242,7 +242,8 @@ export async function todoPlacingFor(
       row = { key, name: "Upkeep", state: todo.upkeepPosition !== null ? "upkeep" : "upkeep_unordered", place: null };
     } else {
       const r = order.rows.find((x) => x.key === key)!;
-      row = { key, name: rowName(r, orders, todo.ref), state: r.state, place: r.place, ...ownerElsewhere(rowOwner(r, orders), todo.productId) };
+      const ref = rowRef(r, orders, todo.ref);
+      row = { key, name: rowName(r, orders, todo.ref), ...(ref ? { ref } : {}), state: r.state, place: r.place, ...ownerElsewhere(rowOwner(r, orders), todo.productId) };
     }
     out[todo.ref] = {
       row,

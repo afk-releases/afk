@@ -108,11 +108,13 @@ export const HIDDEN_MILESTONE_ROW = "A milestone on a product you can't see";
  * that names a row as a reader may see it: a todo's placing, the Todos
  * tab's and Pace's placed rows.
  */
-export function rowFor<R extends { key: string; name: string; owner?: RoleScope }>(row: R, sight: Sight): R {
+export function rowFor<R extends { key: string; name: string; ref?: string; owner?: RoleScope }>(row: R, sight: Sight): R {
   if (!row.owner) return row;
   const { owner, ...rest } = row;
   if (seesOwner(sight, owner)) return rest as R;
-  return { ...rest, key: hiddenKey(row.key), name: row.key.startsWith("milestone:") ? HIDDEN_MILESTONE_ROW : HIDDEN_EPIC_ROW } as R;
+  // Its ref names what the reader can't see, as its name did (AFK-13320).
+  const { ref: _ref, ...unnamed } = rest;
+  return { ...unnamed, key: hiddenKey(row.key), name: row.key.startsWith("milestone:") ? HIDDEN_MILESTONE_ROW : HIDDEN_EPIC_ROW } as R;
 }
 
 /** A placing with its row as the reader may see it. */

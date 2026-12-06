@@ -882,6 +882,24 @@ export function rowName(
   }
 }
 
+/** The ref a row is named by (AFK-13320): its milestone's, epic's, journey's or own todo's, none for a fallback `rowName` words without one. */
+export function rowRef(
+  row: Pick<RowIdentity, "kind" | "epicId" | "todoId" | "journeyId">,
+  world: Parameters<typeof rowName>[1],
+  todoRef?: string,
+): string | undefined {
+  switch (row.kind) {
+    case "milestone":
+      return row.todoId ? world.todos?.get(row.todoId)?.ref : undefined;
+    case "epic":
+      return row.epicId ? world.epics.get(row.epicId)?.ref : undefined;
+    case "journey":
+      return row.journeyId ? world.journeys?.get(row.journeyId)?.ref : undefined;
+    case "todo":
+      return todoRef ?? (row.todoId ? world.todos?.get(row.todoId)?.ref : undefined);
+  }
+}
+
 /**
  * Whether a todo has a place in its product's order, on Activity or not
  * (AFK-5675): a placed row holds it, upkeep's order does, or a placed row

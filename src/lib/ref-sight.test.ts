@@ -576,8 +576,8 @@ describe("a row's reading and its wait, cut together (AFK-2033)", () => {
 });
 
 describe("a Place row named by work elsewhere (AFK-2033)", () => {
-  const epicRow = { key: "epic:e-fix", name: "FIX-2 Fixture epic", state: "placed" as const, place: 1, owner: { kind: "product" as const, id: "fixture" } };
-  const milestoneRow = { key: "milestone:id-FIX-4", name: "FIX-4 Fixture's launch", state: "placed" as const, place: 2, owner: { kind: "product" as const, id: "fixture" } };
+  const epicRow = { key: "epic:e-fix", name: "FIX-2 Fixture epic", ref: "FIX-2", state: "placed" as const, place: 1, owner: { kind: "product" as const, id: "fixture" } };
+  const milestoneRow = { key: "milestone:id-FIX-4", name: "FIX-4 Fixture's launch", ref: "FIX-4", state: "placed" as const, place: 2, owner: { kind: "product" as const, id: "fixture" } };
 
   it("says only what kind of row it is, under an opaque key, where the reader can't see its epic or milestone", () => {
     const cut = [rowFor(epicRow, tom), rowFor(milestoneRow, tom)];
@@ -586,13 +586,16 @@ describe("a Place row named by work elsewhere (AFK-2033)", () => {
     expect(cut[0]).toMatchObject({ name: "An epic on a product you can't see", state: "placed", place: 1 });
     expect(cut[0].key).toMatch(/^hidden:/);
     expect(cut[1]).toMatchObject({ name: "A milestone on a product you can't see", place: 2 });
+    // Its ref names what its name hid (AFK-13320).
+    expect(cut.map((r) => "ref" in r)).toEqual([false, false]);
   });
 
   it("keeps a row whose epic the reader sees, and one named by nothing elsewhere, as it is but for its owner", () => {
     const fixtureReader: Sight = { all: null, clients: {}, products: { fixture: "viewer" } };
     const { owner: _owner, ...seen } = epicRow;
     expect(rowFor(epicRow, fixtureReader)).toEqual(seen);
-    const own = { key: "todo:t-1", name: "OTH-1, filed by hand", state: "placed" as const, place: 3 };
+    expect(rowFor(epicRow, fixtureReader).ref).toBe("FIX-2");
+    const own = { key: "todo:t-1", name: "OTH-1, filed by hand", ref: "OTH-1", state: "placed" as const, place: 3 };
     expect(rowFor(own, tom)).toBe(own);
   });
 

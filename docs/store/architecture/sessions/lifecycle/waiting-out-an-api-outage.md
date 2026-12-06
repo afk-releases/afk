@@ -105,7 +105,7 @@ or a clock:
   passing the spent account over, its pool changing, or the product moving
   to another client. Where the whole pool is held, it holds, and a Do's
   window rest is brought forward to when the pool's first account comes
-  back. A Do whose window rest still sits at its mark's reset, and whose
+  back. From the `hub` delivery that carries AFK-13269's change, a mark whose session's scope can't be read holds too, and its window rest stays, since nothing picks for it (`unlessScopeUnread` in `session-pick.ts`); `bringClearedRestsForward` and `moveOffOldPicks` skip such a session and go on to the rest. A Do whose window rest still sits at its mark's reset, and whose
   pick has moved, has that rest brought forward to now before the survey
   (`bringMovedRestsForward`), so it is revived on that tick. A Do whose
   window rest outlived its mark, still resting at the reset its newest

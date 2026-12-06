@@ -639,6 +639,26 @@ describe("a session on an account that names its provider", () => {
     expect(await session.startOutcome).toMatchObject({ up: false });
   });
 
+  it("fails the start, spawning nothing, where the session's scope can't be read (AFK-13269)", async () => {
+    const { product } = await onAccount("anthropic");
+    const cli = new ScriptedCli();
+    const { id, session } = await makeSession(cli, { attachId: product.id });
+    const scopeOf = await import("./scope-of");
+    const real = scopeOf.scopeOfSession;
+    const failing = vi.spyOn(scopeOf, "scopeOfSession").mockImplementation(async (sid: string) => {
+      if (sid === id) throw new Error("the store went away");
+      return await real(sid);
+    });
+    try {
+      await session.start({ text: "do the thing" });
+      expect(await session.startOutcome).toMatchObject({ up: false, why: expect.stringMatching(/scope couldn't be read.*the store went away/) });
+      expect(session.status).toBe("error");
+      expect(await sessionSpawnAccount(id)).toBeNull();
+    } finally {
+      failing.mockRestore();
+    }
+  });
+
   it("runs on an API key that signed in through its helper", async () => {
     const { product } = await onAccount("anthropic");
     const cli = new ScriptedCli();

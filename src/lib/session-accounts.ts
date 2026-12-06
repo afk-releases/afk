@@ -13,7 +13,7 @@ import { type PoolWorld, readPools } from "./pool-read";
 import { notifyProviderStop } from "./push";
 import { type ReachResult, type ReachRun, reachRun } from "./reach-run";
 import { providerStopNow } from "./provider-stop";
-import { pickForSession, sessionLevel } from "./session-pick";
+import { isScopeUnread, pickForSession, sessionLevel, unlessScopeUnread } from "./session-pick";
 import { pinOfSession } from "./todo-account";
 import { WOKEN_TEXT_LIMIT } from "./session-turn-ends";
 import { accountOfSessionRecord, clearCredentialUnreadable, clearProviderStop, clearTokenRefused, clearUsageLimit, getAccount, markProviderStop, markTokenRefused, markUsageLimit } from "./store/bound/accounts";
@@ -68,8 +68,9 @@ export class SessionAccounts {
     const live = this.live.get(sessionId);
     if (!live || !isLiveStatus(live.status)) return true;
     const running = live.runningAccountId;
-    // The pick for its next spawn (AFK-2754): with the whole pool held there is nowhere to take it, so it stays.
-    const next = (await pickForSession(sessionId, { holder: false, room: {} })).account;
+    // The pick for its next spawn (AFK-2754): with the whole pool held there is nowhere to take it, so it stays,
+    // as it does where its scope can't be read (AFK-13269).
+    const next = (await unlessScopeUnread(pickForSession(sessionId, { holder: false, room: {} })))?.account;
     if (!next) return false;
     if (!running || running === next.id) return true;
     if (live.status !== "idle") return false;
@@ -105,7 +106,10 @@ export class SessionAccounts {
       if (!running) continue;
       // A Do pinned to an account (AFK-7264) never follows its client's pick.
       if (await pinOfSession(live.id).catch(() => null)) continue;
-      const client = pools.clientOf(await sessionLevel(live.id));
+      // One whose scope can't be read stays where it is, and the rest still move (AFK-13269).
+      const level = await unlessScopeUnread(sessionLevel(live.id));
+      if (!level) continue;
+      const client = pools.clientOf(level);
       if (!client || !pools.perClient(client)) continue;
       const pick = pools.pickAt({ kind: "client", id: client }).account;
       if (!pick || pick.id === running) continue;
@@ -185,8 +189,14 @@ export class SessionAccount {
   async accountId(): Promise<string> {
     const spawned = (this.session.account ?? (await this.spawnedAccount())).id;
     if (!onHub()) return spawned;
-    const client = await (this.clientIdForSlot ??= sessionLevel(this.session.id).then(async (level) =>
-      level.kind === "all" ? null : level.kind === "client" ? level.id : ((await getProduct(level.id))?.clientId ?? null),
+    const client = await (this.clientIdForSlot ??= sessionLevel(this.session.id).then(
+      async (level) => (level.kind === "all" ? null : level.kind === "client" ? level.id : ((await getProduct(level.id))?.clientId ?? null)),
+      // A scope that can't be read stamps the spawned account, and the next reading reads it again (AFK-13269).
+      (e: unknown) => {
+        if (!isScopeUnread(e)) throw e;
+        this.clientIdForSlot = null;
+        return null;
+      },
     ));
     if (!client) return spawned;
     const { perClientSlotAccount } = await import("./gateway/slots");

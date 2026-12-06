@@ -19,11 +19,42 @@ import { pinnedHeldLine, pinnedKiroModel, pinnedPick, pinOfSession, type TodoPin
  * picks for it while it lives.
  */
 
-/** A session's level: its todo's product, its product, its client, or All clients. */
+/**
+ * A session's level: its todo's product, its product, its client, or All
+ * clients where no session is named. A session whose scope can't be read
+ * (a store error, its row gone, or a todo that isn't there) throws
+ * `ScopeUnread`, so its pick refuses rather than run its client's work on
+ * All clients' pool (AFK-13269).
+ */
 export async function sessionLevel(sessionId: string | null | undefined): Promise<PoolLevel> {
   if (!sessionId) return { kind: "all" };
   const { scopeOfSession } = await import("./scope-of");
-  return (await scopeOfSession(sessionId).catch(() => null)) ?? { kind: "all" };
+  const scope = await scopeOfSession(sessionId).catch((e: unknown) => {
+    throw new ScopeUnread(sessionId, e instanceof Error ? e.message : String(e));
+  });
+  if (!scope) throw new ScopeUnread(sessionId, "its session or its todo isn't there");
+  return scope;
+}
+
+/** A session whose scope couldn't be read, so no pool is picked for it (AFK-13269). */
+export class ScopeUnread extends Error {
+  readonly scopeUnread = true;
+  constructor(sessionId: string, why: string) {
+    super(`session ${sessionId}'s scope couldn't be read, so no pool picks for it: ${why}`);
+  }
+}
+
+/** Whether this is `ScopeUnread`, by its field, since a sweep and a route each bundle their own copy of the class (Verification standard 2.15). */
+export function isScopeUnread(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { scopeUnread?: unknown }).scopeUnread === true;
+}
+
+/** What a read gives, or null where it met a scope that can't be read: for a sweep that skips that session and goes on (AFK-13269). */
+export async function unlessScopeUnread<T>(read: Promise<T>): Promise<T | null> {
+  return await read.catch((e: unknown) => {
+    if (isScopeUnread(e)) return null;
+    throw e;
+  });
 }
 
 /** The role world, read at its first call and kept for the rest. */

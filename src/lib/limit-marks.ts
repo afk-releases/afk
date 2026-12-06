@@ -4,7 +4,7 @@ import { accountStopLine, credentialStop } from "./account-stop";
 import { paidAccountsAtLimit } from "./account-budgets";
 import type { Account } from "./domain/clients";
 import type { PoolWorld } from "./pool-read";
-import { pickForSession } from "./session-pick";
+import { pickForSession, unlessScopeUnread } from "./session-pick";
 
 /**
  * The Claude accounts held now, each with the line that says why: a subscription whose own seven-day window is at or past
@@ -65,7 +65,9 @@ export async function markHolds(
   pools: PoolWorld,
   now: number,
 ): Promise<{ holds: boolean; moved: boolean; accountNow: Account | null; backAt: string | null }> {
-  const pick = await pickForSession(mark.id, { pools, now, holder: false, room: {} });
+  // A session whose scope can't be read keeps its mark: nothing picks for it (AFK-13269).
+  const pick = await unlessScopeUnread(pickForSession(mark.id, { pools, now, holder: false, room: {} }));
+  if (!pick) return { holds: true, moved: false, accountNow: null, backAt: null };
   if (!pick.account) return { holds: true, moved: false, accountNow: null, backAt: pick.backAt };
   const moved = pick.account.id !== mark.limitedAccountId;
   return { holds: !moved && Date.parse(mark.limitedUntil) > now, moved, accountNow: pick.account, backAt: null };

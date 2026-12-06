@@ -2203,6 +2203,63 @@ describe("a hub client's one Claude slot", () => {
     session.end();
   });
 
+  /** The store failing to read one session's scope, every other read as it is (AFK-13269). */
+  async function scopeUnreadFor(sessionId: string) {
+    const scopeOf = await import("./scope-of");
+    const real = scopeOf.scopeOfSession;
+    return vi.spyOn(scopeOf, "scopeOfSession").mockImplementation(async (id: string) => {
+      if (id === sessionId) throw new Error("the store went away");
+      return await real(id);
+    });
+  }
+
+  it("leaves a session whose scope can't be read where it is, and still moves the rest (AFK-13269)", async () => {
+    const unread = await aClientOnTwo();
+    const moving = await aClientOnTwo();
+    const oldOf = (c: Awaited<ReturnType<typeof aClientOnTwo>>) => (c.session.runningAccountId === c.a.id ? c.a : c.b);
+    for (const c of [unread, moving]) {
+      c.cli.push(resultMessage());
+      expect(await until(() => c.session.status === "idle")).toBe(true);
+    }
+    process.env.AFK_HUB = "1";
+    await setSetting(
+      "gateway_credentials",
+      JSON.stringify(Object.fromEntries([unread, moving].map((c) => [slotKey(c.client.id), { client: c.client.id, remoteKey: "k", property: "value", account: oldOf(c).id, provider: "anthropic" }]))),
+    );
+    const was = unread.session.runningAccountId;
+    for (const c of [unread, moving]) await markProviderStop(oldOf(c).id, "spend limit reached");
+    const failing = await scopeUnreadFor(unread.row.id);
+    try {
+      expect(await sessionAccounts.moveOffOldPicks(await readPools())).toEqual([moving.row.id]);
+      // Nor does a revive's own move take it, as `wakeAfterLimit` asks.
+      expect(await sessionAccounts.offOldAccount(unread.row.id)).toBe(false);
+      expect(unread.session.runningAccountId).toBe(was);
+      expect(isLiveStatus(unread.session.status)).toBe(true);
+    } finally {
+      failing.mockRestore();
+      for (const c of [unread, moving]) {
+        await clearProviderStop(oldOf(c).id);
+        live.get(c.row.id)?.end();
+      }
+    }
+  });
+
+  it("stamps the spawn's account while a session's scope can't be read, and reads it again at the next reading (AFK-13269)", async () => {
+    const { a, b, client, row, session } = await aClientOnTwo();
+    const spawnedOn = session.runningAccountId!;
+    const slot = spawnedOn === a.id ? b : a;
+    process.env.AFK_HUB = "1";
+    await writeSlot(client.id, slot.id);
+    const failing = await scopeUnreadFor(row.id);
+    try {
+      expect(await session.accounts.accountId()).toBe(spawnedOn);
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await session.accounts.accountId()).toBe(slot.id);
+    session.end();
+  });
+
   it("lifts once the client's cell routes by account (AFK-2758): nobody is moved, and readings carry the spawn's account", async () => {
     const { a, b, client, row, cli, session } = await aClientOnTwo();
     const spawnedOn = session.runningAccountId!;

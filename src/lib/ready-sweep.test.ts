@@ -2956,6 +2956,25 @@ describe("a window rest whose mark was lifted", () => {
     expect(Date.parse((await getTodo(todo.id))!.restAt!)).toBe(Date.parse(until));
   });
 
+  it("leaves the rest of a Do whose scope can't be read, and still brings another forward (AFK-13269)", async () => {
+    const unread = await aClearedWait("spent and spare");
+    const read = await aClearedWait("spent and spare");
+    const scopeOf = await import("./scope-of");
+    const real = scopeOf.scopeOfSession;
+    const failing = vi.spyOn(scopeOf, "scopeOfSession").mockImplementation(async (id: string) => {
+      if (id === unread.doRow.id) throw new Error("the store went away");
+      return await real(id);
+    });
+    try {
+      const { w, revived } = world();
+      await sweep(w);
+      expect(revived).toEqual([read.todo.ref]);
+      expect(Date.parse((await getTodo(unread.todo.id))!.restAt!)).toBe(Date.parse(unread.until));
+    } finally {
+      failing.mockRestore();
+    }
+  });
+
   it("leaves a rest that is no longer the window's alone", async () => {
     const { todo } = await aClearedWait("spent and spare");
     const later = new Date(Date.now() + 9 * 3_600_000).toISOString();

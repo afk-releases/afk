@@ -96,6 +96,28 @@ describe("a session's research (AFK-1007)", () => {
     expect(asked.map((a) => a.resume)).toEqual([null, "cli-r1"]);
   });
 
+  it("refuses, running nothing, where its parent's scope can't be read (AFK-13269)", async () => {
+    const { session } = await parentDo();
+    const scopeOf = await import("../scope-of");
+    const real = scopeOf.scopeOfSession;
+    const failing = vi.spyOn(scopeOf, "scopeOfSession").mockImplementation(async (id: string) => {
+      if (id === session.id) throw new Error("the store went away");
+      return await real(id);
+    });
+    const asked: Asked[] = [];
+    try {
+      const out = await research(session.id, "How does Envoy's dynamic forward proxy handle CONNECT?", {
+        judge: async () => "VERDICT: ALLOW",
+        inCell: pod(asked),
+        parentModel: async () => "opus",
+      });
+      expect(out).toMatchObject({ research_output: true, status: "refused", reason: expect.stringMatching(/scope couldn't be read/) });
+      expect(asked).toEqual([]);
+    } finally {
+      failing.mockRestore();
+    }
+  });
+
   it("refuses a request carrying a seeded secret before anything runs, and records why", async () => {
     const { session } = await parentDo();
     const asked: Asked[] = [];

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createAccount } from "./store/bound/accounts";
 import { createClient } from "./store/bound/clients";
 import { PERSONAL_CLIENT_ID } from "./store/clients";
@@ -6,7 +6,10 @@ import { recordLimitReading } from "./store/bound/limit-readings";
 import { setPool } from "./store/bound/pools";
 import { createProduct } from "./store/bound/products";
 import { appendSessionEvent, createSession, setSessionSpawnAccount } from "./store/bound/sessions";
-import { accountAtLevel, ownCallAccount, pickForSession, readSpawnWorld } from "./session-pick";
+import { accountAtLevel, accountForSession, isScopeUnread, ownCallAccount, pickForSession, readSpawnWorld } from "./session-pick";
+import { markHolds } from "./limit-marks";
+import { readPools } from "./pool-read";
+import * as storeSessions from "./store/bound/sessions";
 import { sessionAccountHold } from "./account-holds";
 import { countStatements } from "./store/connection";
 import { connection } from "./store/bound/connection";
@@ -181,5 +184,77 @@ describe("a Kiro account in a pool (AFK-6738)", () => {
     // A model the seat doesn't map leaves the call with no account, as a held pool does, rather than the client's Claude.
     const none = await accountAtLevel(at, { model: "claude-fable-5-1" });
     expect(none).toBeNull();
+  });
+});
+
+/*
+ * AFK-13269: a session whose scope can't be read, by a store error or a todo
+ * that isn't there, has nothing picked for it, where it once took All
+ * clients' pool; a pick naming no session still takes All clients'.
+ */
+describe("a session whose scope can't be read (AFK-13269)", () => {
+  async function aWorld() {
+    const n = Math.random().toString(36).slice(2);
+    const own = await createAccount(`Own ${n}`, `/tokens/own-${n}`, { provider: "anthropic" });
+    const everyone = await createAccount(`Everyone ${n}`, `/tokens/everyone-${n}`, { provider: "anthropic" });
+    await setPool({ kind: "all" }, [{ accountId: everyone.id }]);
+    const client = await createClient(`Unread ${n}`);
+    await setPool({ kind: "client", id: client.id }, [{ accountId: own.id }]);
+    const product = await createProduct(`Unread ${n}`, { clientId: client.id });
+    return { own, everyone, product, n };
+  }
+
+  /** The store failing to read this one session's row, every other read as it is. */
+  function failingRead(sessionId: string) {
+    const real = storeSessions.getSession;
+    return vi.spyOn(storeSessions, "getSession").mockImplementation(async (id: string) => {
+      if (id === sessionId) throw new Error("the store went away");
+      return await real(id);
+    });
+  }
+
+  it("refuses the pick, the spawn's account and afk's own calls where the scope read throws", async () => {
+    const { product } = await aWorld();
+    const session = await createSession("product", product.id, "Explore");
+    const read = failingRead(session.id);
+    try {
+      const refused = await pickForSession(session.id, { warm: false }).catch((e: unknown) => e);
+      expect(isScopeUnread(refused)).toBe(true);
+      expect((refused as Error).message).toMatch(/scope couldn't be read.*the store went away/);
+      expect(isScopeUnread(await accountForSession(session.id).catch((e: unknown) => e))).toBe(true);
+      expect(isScopeUnread(await readSpawnWorld(session.id).catch((e: unknown) => e))).toBe(true);
+      expect(await ownCallAccount(session.id)).toBeNull();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("refuses the pick for a Do whose todo isn't there", async () => {
+    const { n } = await aWorld();
+    const session = await createSession("todo", `gone-${n}`, "Do", "do");
+    const refused = await pickForSession(session.id, { warm: false }).catch((e: unknown) => e);
+    expect(isScopeUnread(refused)).toBe(true);
+    expect((refused as Error).message).toMatch(/isn't there/);
+    expect(await ownCallAccount(session.id)).toBeNull();
+  });
+
+  it("keeps a usage window's mark holding rather than moving it onto All clients' pool", async () => {
+    const { own, product } = await aWorld();
+    const session = await createSession("product", product.id, "Explore");
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const read = failingRead(session.id);
+    try {
+      const mark = { id: session.id, limitedUntil: until, limitedAccountId: own.id };
+      expect(await markHolds(mark, await readPools(), Date.now())).toEqual({ holds: true, moved: false, accountNow: null, backAt: null });
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it("still picks from All clients' pool where no session is named, and from the client's where the read passes", async () => {
+    const { own, everyone, product } = await aWorld();
+    expect((await pickForSession(null, { warm: false })).account?.id).toBe(everyone.id);
+    const session = await createSession("product", product.id, "Explore");
+    expect((await pickForSession(session.id, { warm: false })).account?.id).toBe(own.id);
   });
 });

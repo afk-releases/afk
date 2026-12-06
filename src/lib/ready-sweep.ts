@@ -51,7 +51,7 @@ import { refreshReadings } from "./reading-refresh";
 import type { UsageRead } from "./account-check";
 import { pushBudgetCrossings } from "./budget-crossings";
 import { markHolds } from "./limit-marks";
-import { pickForSession } from "./session-pick";
+import { pickForSession, unlessScopeUnread } from "./session-pick";
 import { roomKeptLine } from "./hold-words";
 import { pendPick, reservedNow, roomAsk, warmDoOf } from "./room-reading";
 import { readPools, type PoolWorld } from "./pool-read";
@@ -517,7 +517,9 @@ async function bringMovedRestsForward(pools: PoolWorld, now: number): Promise<vo
  */
 async function bringClearedRestsForward(pools: PoolWorld, now: number): Promise<void> {
   for (const r of await listUnmarkedWindowRests(new Date(now).toISOString())) {
-    const pick = await pickForSession(r.sessionId, { pools, now, holder: false });
+    // A session whose scope can't be read keeps resting: nothing picks for it (AFK-13269).
+    const pick = await unlessScopeUnread(pickForSession(r.sessionId, { pools, now, holder: false }));
+    if (!pick) continue;
     const at = pick.account ? new Date(now).toISOString() : pick.backAt;
     if (!at || Date.parse(at) >= Date.parse(r.until)) continue;
     const todo = await getTodo(r.todoId);

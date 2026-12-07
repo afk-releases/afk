@@ -393,8 +393,9 @@ a button the state comes after every word the step shows (*Released, not
 yet,*), and on a plain step right after its name (*Closed, not yet, changes
 no code,*). From that delivery, the phone's rows, the Path row of a phone's
 summary and the places in the Released popover read the same way. From the
-`hub` delivery that carries AFK-13313's change, the Path row (`NowWords`)
-never cuts inside a ref. Where a ref heads a row's name in the step's words
+`hub` delivery that carries AFK-13320's change, the Path row (`NowWords`)
+never cuts inside a ref (AFK-13313 began it; AFK-13320 keeps a row's own ref
+whole too). Where a ref heads a row's name in the step's words
 (*Not placed yet · AFK-n Title*, *Plan · AFK-n Title*), the label stays whole,
 the title gives way first, and the ref with its *·* sits in a box one line
 tall (`h-[1lh]`, `flex-wrap`, `overflow-hidden`) after an empty first item a

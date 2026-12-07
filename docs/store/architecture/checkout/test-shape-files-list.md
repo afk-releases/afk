@@ -231,7 +231,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/delivery/also-reach.test.ts` | 0.019 | loads (lander) | *when touched* |
 | `src/lib/question-routes-unanswered.test.ts` | 0.019 | edge (store, git); loads (session-manager) | *when touched* |
 | `src/lib/sweep-starts.test.ts` | 0.019 | loads (ready-sweep) | *when touched* |
-| `src/lib/hub-seed-place-next.test.ts` | 0.019 | edge (store, process); loads (lander, harness-mcp, ready-sweep) | *when touched* |
+| `src/lib/hub-seed-place-next.test.ts` | 0.19 | edge (store, process); loads (lander, harness-mcp, ready-sweep); since AFK-13293's 8ac0ef9 its close cases play whole kick-offs and closes through the product manager's real tools, 1.6 s to a median of 15.6 s over the cell's seven whole suite runs after it | *when touched* |
 | `src/lib/environments/following.test.ts` | 0.019 | calls (2) | *when touched* |
 | `src/lib/park-sweep.test.ts` | 0.019 | calls (2) | *when touched* |
 | `src/lib/trust-titles.test.ts` | 0.019 | loads (lander, harness-mcp, ready-sweep) | *when touched* |

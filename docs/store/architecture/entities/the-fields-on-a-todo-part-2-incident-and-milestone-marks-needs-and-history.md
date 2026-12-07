@@ -175,8 +175,11 @@ cold at N, 2N and 3N milestones on a tier and removes its rows.
 
 Up next shows a milestone's todos where the sweep starts them, each card
 naming the milestone as the item it starts with; a todo's trail reads *With
-milestone X · starts …*; and a milestone's own page says *Milestone, a row of
-the Roadmap*.
+milestone X · starts …*; and from the `hub` delivery that carries AFK-13313's change a milestone's own
+page says where its row stands (`MilestoneRowLine` in `TodoDetail.tsx`):
+*Milestone in the Plan*, *Milestone, not placed yet in the Plan*, *Milestone,
+iced in the Plan*, or *Milestone waiting for work* where Plan's page keeps it
+off (`waitingForWork` in `order.ts`).
 
 `keptMilestones` works the milestones out once for every reader and every pace,
 with everything in sight, and the read memo keeps it until a table it read is

@@ -63,10 +63,19 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`);
 }
 
+/**
+ * Whether a manifest's patterns hold a path, `ALWAYS_GUARDED` always held:
+ * the patterns compiled once, for a caller that asks of many paths in turn
+ * (AFK-13355).
+ */
+export function guardedBy(patterns: string[]): (path: string) => boolean {
+  const res = patterns.map(globToRegExp);
+  return (p) => ALWAYS_GUARDED.includes(p) || res.some((r) => r.test(p));
+}
+
 /** The paths among `paths` a manifest's patterns hold, `ALWAYS_GUARDED` always among them. */
 export function guardedAmong(paths: string[], patterns: string[]): string[] {
-  const res = patterns.map(globToRegExp);
-  return paths.filter((p) => ALWAYS_GUARDED.includes(p) || res.some((r) => r.test(p)));
+  return paths.filter(guardedBy(patterns));
 }
 
 /**

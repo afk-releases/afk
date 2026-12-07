@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, parseModule, resolveImport, runtimeImports } from "./imports";
-import { GUARDRAILS_PATH, guardedAmong, parseGuardrails } from "./manifest";
+import { ALWAYS_GUARDED, GUARDRAILS_PATH, globToRegExp, guardedAmong, guardedBy, parseGuardrails } from "./manifest";
 
 /**
  * What afk's guardrail files import is held to the manifest (AFK-2036).
@@ -45,15 +45,28 @@ function sourceFiles(dir = ROOT, out: string[] = []): string[] {
   return out;
 }
 
+/** Every file of the checkout, whatever its kind, by repo-relative path: past node_modules and git's own. */
+function everyFile(dir = ROOT, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === ".git") continue;
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) everyFile(full, out);
+    else out.push(path.relative(ROOT, full));
+  }
+  return out;
+}
+
 /** Each unlisted module a listed file imports at runtime, with the listed files that import it. */
 export function unlistedImports(patterns: string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  for (const file of guardedAmong(sourceFiles(), patterns)) {
+  // The globs compiled once for the whole walk, not once a target (AFK-13355).
+  const held = guardedBy(patterns);
+  for (const file of sourceFiles().filter(held)) {
     const from = path.join(ROOT, file);
     for (const specifier of runtimeImports(parseModule(from))) {
       const target = resolveImport(specifier, from);
       // A package resolves to its own name, and is not afk's code to hold.
-      if (!existsSync(path.join(ROOT, target)) || guardedAmong([target], patterns).length > 0) continue;
+      if (!existsSync(path.join(ROOT, target)) || held(target)) continue;
       const importers = out.get(target) ?? [];
       if (!importers.includes(file)) importers.push(file);
       out.set(target, importers);
@@ -77,15 +90,30 @@ export function baselineFaults(imports: Map<string, string[]>, baseline: Record<
 describe("what afk's guardrail files import (AFK-2036)", () => {
   const patterns = parseGuardrails(readFileSync(path.join(ROOT, GUARDRAILS_PATH), "utf8"));
   const baseline = JSON.parse(readFileSync(BASELINE, "utf8")) as Record<string, string>;
+  // The real tree's reading, taken once for the file's run and shared by its cases (AFK-13355); a case that changes it changes a copy.
+  let read: Map<string, string[]> | null = null;
+  const realImports = () => (read ??= unlistedImports(patterns));
+
+  it("compiles the globs once and holds exactly what each glob does, over every file of the checkout (AFK-13355)", () => {
+    // The hold's own reading (hold.ts), as guardedAmong was before it shared the compiled matcher.
+    const res = patterns.map(globToRegExp);
+    const each = (p: string) => ALWAYS_GUARDED.includes(p) || res.some((r) => r.test(p));
+    const paths = [...everyFile(), ...realImports().keys(), ...ALWAYS_GUARDED, "no/glob/holds/this.txt"];
+    const held = guardedBy(patterns);
+    expect(paths.filter((p) => held(p) !== each(p))).toEqual([]);
+    expect(guardedAmong(paths, patterns)).toEqual(paths.filter(each));
+    expect(paths.filter(held).length).toBeGreaterThan(ALWAYS_GUARDED.length);
+    expect(held("no/glob/holds/this.txt")).toBe(false);
+  });
 
   it("reads the listed files' imports", () => {
-    const imports = unlistedImports(patterns);
+    const imports = realImports();
     // The products area's binding is the commonest import of all (AFK-5228); finding it says the walk reached the listed files.
     expect(imports.get("src/lib/store/bound/products.ts")?.length).toBeGreaterThan(20);
   });
 
   it("names every unlisted module a listed file imports, with why it decides nothing", () => {
-    expect(baselineFaults(unlistedImports(patterns), baseline), HOW).toEqual([]);
+    expect(baselineFaults(realImports(), baseline), HOW).toEqual([]);
   });
 
   it("keeps the baseline sorted, so a new entry is a one-line diff", () => {
@@ -94,13 +122,13 @@ describe("what afk's guardrail files import (AFK-2036)", () => {
   });
 
   it("fails on a new unlisted import from a listed file", () => {
-    const imports = new Map(unlistedImports(patterns));
+    const imports = new Map(realImports());
     imports.set("src/lib/new-decider.ts", ["src/lib/lander.ts"]);
     expect(baselineFaults(imports, baseline)).toContain("src/lib/new-decider.ts is imported by src/lib/lander.ts with no reason");
   });
 
   it("fails once a module leaves the listed files' imports, or is listed", () => {
-    const imports = new Map(unlistedImports(patterns));
+    const imports = new Map(realImports());
     imports.delete("src/lib/store/bound/products.ts");
     expect(baselineFaults(imports, baseline)).toContain(
       "src/lib/store/bound/products.ts is in the baseline, but no listed file imports it unlisted: take it out",
@@ -110,7 +138,7 @@ describe("what afk's guardrail files import (AFK-2036)", () => {
   it("follows dynamic imports and re-exports, and erases type-only ones", () => {
     // scripts/kill-switch.mts loads the store only by `await import`, and
     // cell-agent/templates.mts takes only a type from pod-peaks.ts.
-    const imports = unlistedImports(patterns);
+    const imports = realImports();
     expect(imports.get("src/lib/store/bound/sessions.ts")).toContain("scripts/kill-switch.mts");
     expect(imports.has("src/lib/pod-peaks.ts")).toBe(false);
   });

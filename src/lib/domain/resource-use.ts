@@ -13,9 +13,14 @@ export type ResourceSource = "session" | "services";
 export interface ResourceSample {
   /** When it was taken, ISO. */
   at: string;
-  /** The seconds it covers: since the sample before, or {@link SAMPLE_MS} for the first. */
+  /** The seconds it covers: since the sample before, the runner's unreported baseline for the first (AFK-13337). */
   intervalS: number;
-  /** CPU-seconds used over that interval, summed over the tree. */
+  /**
+   * CPU-seconds used over that interval: the change in its container's
+   * cgroup `usage_usec` in a cell pod, elsewhere summed over the tree, a
+   * process counted from its second sample (AFK-13337). Capped at the
+   * container's `cpu.max` over the interval, where it has one.
+   */
   cpuS: number;
   /** Resident memory at `at`, summed over the tree. */
   rssBytes: number;
@@ -45,6 +50,16 @@ export interface ResourceSample {
   throttledS?: number;
   cpuSomeS?: number;
   cpuFullS?: number;
+}
+
+/**
+ * A container's CPU as its cgroup reads it (AFK-13337): `cpu.stat`'s
+ * cumulative `usage_usec`, and `cpu.max`'s quota over its period in cores.
+ * Each is null where unread, the limit also where `cpu.max` says `max`.
+ */
+export interface CgroupCpu {
+  usageUsec: number | null;
+  limitCores: number | null;
 }
 
 /** The CPU-wait fields a sample may carry (AFK-5531). */

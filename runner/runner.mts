@@ -33,9 +33,9 @@ import { keepTranscript } from "../src/lib/transcript-keep.ts";
 import { makeRules, redactText, redactValue } from "../src/lib/redaction.ts";
 import { memoryTroubleMessage } from "../src/lib/memory-sync.ts";
 import { claimSession, reap, treeReadings, watch, type Tracked } from "../src/lib/process-tree.ts";
-import { readCgroupCpuWaits, readCgroupHeld, readMemoryPressure, readPodPeaks } from "../src/lib/pod-peaks.ts";
+import { readCgroupCpu, readCgroupCpuWaits, readCgroupHeld, readMemoryPressure, readPodPeaks } from "../src/lib/pod-peaks.ts";
 import { DiskWatch, readPodDisk } from "../src/lib/pod-disk.ts";
-import { CpuWaitSampler, REPORT_MS, SAMPLE_MS, TreeSampler, type ResourceSample } from "../src/lib/resource-use.ts";
+import { CpuWaitSampler, REPORT_MS, SAMPLE_MS, UseSampler, type ProcessReading, type ResourceSample } from "../src/lib/resource-use.ts";
 import { LIST_CHANGED_EVENT, ToolListNews } from "../src/lib/tool-list-news.ts";
 import { InputOrder, McpMend, mcpMendMessage, mendable } from "../src/lib/mcp-mend.ts";
 import { replayUuid, takenFrame, TakenLedger, takenUuid } from "../src/lib/engine-taken.ts";
@@ -833,7 +833,9 @@ async function hello(): Promise<void> {
  * report ever drops the oldest (AFK-8997).
  */
 const run = randomUUID();
-const sampler = new TreeSampler();
+// A runner booted by ticket is a cell pod's, alone in its container, so its
+// cgroup's CPU is the session's; one booted over stdin shares a server's (AFK-13337).
+const sampler = new UseSampler(Boolean(ticket));
 const waits = new CpuWaitSampler();
 const samples: ResourceSample[] = [];
 const SAMPLES_KEPT = Math.ceil(UNHEARD_MS / SAMPLE_MS);
@@ -844,13 +846,13 @@ let reporting: Promise<void> | null = null;
 // The band its disk's last reading was in, so it walks the disk only at a crossing (AFK-9717).
 const diskWatch = new DiskWatch();
 
-function sampleTree() {
+function readingsNow(): ProcessReading[] {
   const self = process.cpuUsage();
-  const readings = [
-    { key: `runner@${process.pid}`, cpuS: (self.user + self.system) / 1e6, rssBytes: process.memoryUsage.rss() },
-    ...treeReadings(tracked),
-  ];
-  const sample = sampler.sample(readings, Date.now());
+  return [{ key: `runner@${process.pid}`, cpuS: (self.user + self.system) / 1e6, rssBytes: process.memoryUsage.rss() }, ...treeReadings(tracked)];
+}
+
+function sampleTree() {
+  const sample = sampler.sample(readingsNow(), readCgroupCpu(), Date.now());
   // In a cell's pod, what its container holds now (AFK-2625), with its
   // working set and what the kernel can't reclaim (AFK-11422), which the
   // hub's learned sizes read window by window.
@@ -889,6 +891,7 @@ function report(): Promise<void> {
   return reporting;
 }
 
+sampler.baseline(readingsNow(), readCgroupCpu(), Date.now());
 const sampleTimer = setInterval(sampleTree, SAMPLE_MS);
 const reportTimer = setInterval(() => void report(), REPORT_MS);
 sampleTimer.unref();

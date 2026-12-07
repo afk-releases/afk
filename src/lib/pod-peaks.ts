@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { CpuWaitReading } from "./domain/resource-use.ts";
+import type { CgroupCpu, CpuWaitReading } from "./domain/resource-use.ts";
 
 /**
  * A cell session pod's memory peaks (AFK-1291), as its runner reads them.
@@ -122,6 +122,38 @@ export function readCgroupHeld(read: (f: string) => string = (f) => readFileSync
     ...(inactive === undefined ? {} : { workingSetBytes: Math.max(0, cgroupBytes - inactive) }),
     ...(file === undefined ? {} : { unreclaimableBytes: Math.min(cgroupBytes, Math.max(0, cgroupBytes - file + shmem)) }),
   };
+}
+
+/**
+ * What this container's cgroup reads of its CPU now (AFK-13337): `cpu.stat`'s
+ * `usage_usec`, and `cpu.max`'s quota over its period as cores, null for
+ * `max`. Null outside a cgroup v2 container, where neither file reads.
+ */
+export function readCgroupCpu(read: (f: string) => string = (f) => readFileSync(/*turbopackIgnore: true*/ f, "utf8"), dir: string = CGROUP_DIR): CgroupCpu | null {
+  const text = (file: string) => {
+    try {
+      return read(path.join(/*turbopackIgnore: true*/ dir, file));
+    } catch {
+      return null;
+    }
+  };
+  const stat = text("cpu.stat");
+  const max = text("cpu.max");
+  if (stat === null && max === null) return null;
+  return { usageUsec: usageOf(stat), limitCores: limitOf(max) };
+}
+
+/** `cpu.stat`'s `usage_usec`, or null where unread. */
+function usageOf(stat: string | null): number | null {
+  const usage = Number(/^usage_usec (\d+)$/m.exec(stat ?? "")?.[1]);
+  return Number.isFinite(usage) ? usage : null;
+}
+
+/** `cpu.max`'s quota over its period, in cores: null for `max`, or where unread. */
+function limitOf(max: string | null): number | null {
+  const m = /^(\d+) (\d+)\s*$/.exec(max ?? "");
+  const limit = m ? Number(m[1]) / Number(m[2]) : NaN;
+  return Number.isFinite(limit) && limit > 0 ? limit : null;
 }
 
 /**

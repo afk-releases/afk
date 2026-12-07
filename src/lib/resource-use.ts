@@ -1,5 +1,5 @@
-import { CPU_WAIT_FIELDS, type ResourceSample, type CpuWaitField, type ResourceSummary, type CpuWaitReading } from "./domain/resource-use.ts";
-export { CPU_WAIT_FIELDS, type ResourceSource, type ResourceSample, type CpuWaitField, type ResourceSummary, type CpuWaitReading } from "./domain/resource-use.ts";
+import { CPU_WAIT_FIELDS, type CgroupCpu, type ResourceSample, type CpuWaitField, type ResourceSummary, type CpuWaitReading } from "./domain/resource-use.ts";
+export { CPU_WAIT_FIELDS, type CgroupCpu, type ResourceSource, type ResourceSample, type CpuWaitField, type ResourceSummary, type CpuWaitReading } from "./domain/resource-use.ts";
 
 /**
  * What a session uses, measured (AFK-739): the arithmetic, shared by the
@@ -10,8 +10,10 @@ export { CPU_WAIT_FIELDS, type ResourceSource, type ResourceSample, type CpuWait
  * pod lives as long as one runner. So the unit here is a **runner life**,
  * not a session: a session that rests and is revived is a new runner, and a
  * new pod. Every ~10 s the runner adds up its own process and every process
- * its tracker has seen beneath the CLI and still alive (`process-tree.ts`):
- * resident memory, and CPU time used since the last sample. The server
+ * its tracker has seen beneath the CLI and still alive (`process-tree.ts`)
+ * for resident memory, and takes the CPU time used since the last sample,
+ * from its container's cgroup in a cell pod or from that tree elsewhere
+ * ({@link UseSampler}). The server
  * keeps those samples for a week and, once the runner life has ended, a
  * summary of it for good: peak memory, p95 and peak CPU over one-minute
  * windows, CPU-seconds and live time.
@@ -57,36 +59,82 @@ export interface ProcessReading {
 }
 
 /**
- * Turns cumulative counters into samples. A process seen before counts what
- * it used since; one seen for the first time counts all it has used, which
- * for a child of the session is what it used since it started. A process
- * that died between samples takes its last interval with it: at a ten-second
- * period that is noise, not a bias worth a second mechanism.
+ * Turns cumulative counters into samples (AFK-13337), from a baseline the
+ * runner reads at its start and never reports, so its first sample covers a
+ * real interval rather than its own start-up and the CLI's.
+ *
+ * CPU comes from one of two sources for a whole runner life. Where the
+ * container is the session's own (a cell pod, `own`) and its cgroup's
+ * `cpu.stat` reads `usage_usec`, it is that counter's change: everything in
+ * the container, counted by the kernel. Once it has read, a failed read
+ * counts nothing and the next delta runs from the last good reading, never
+ * the tree. Elsewhere (a Mac, or a server's container its other sessions
+ * share) it is the process tree: a process seen before counts what it used
+ * since, and one first seen counts nothing until its second sample, so a
+ * process joining with a long life behind it adds none of it. That leaves
+ * out each process's first interval, so a child shorter than a sample counts
+ * nothing; a process that died between samples takes its last interval with
+ * it too.
+ *
+ * Wherever `cpu.max` reads a quota, a sample's CPU is capped at it over the
+ * interval the sample reports: no sample reads more cores than the container
+ * may use. Memory is the tree's either way.
  */
-export class TreeSampler {
+export class UseSampler {
+  readonly own: boolean;
   last = new Map<string, number>();
+  /** The last `usage_usec` read, null until one is. */
+  usage: number | null = null;
   lastAt: number | null = null;
 
-  sample(readings: ProcessReading[], now: number): ResourceSample {
+  constructor(own: boolean) {
+    this.own = own;
+  }
+
+  /** The reading at the runner's start: nothing reported, everything after counted from here. */
+  baseline(readings: ProcessReading[], cgroup: CgroupCpu | null, now: number): void {
+    this.sample(readings, cgroup, now);
+  }
+
+  sample(readings: ProcessReading[], cgroup: CgroupCpu | null, now: number): ResourceSample {
+    const { treeS, rssBytes, next } = this.treeOf(readings);
+    const intervalS = this.lastAt === null ? SAMPLE_MS / 1000 : Math.max(0.001, (now - this.lastAt) / 1000);
+    const usedS = this.cpuOf(treeS, cgroup);
+    const limit = cgroup?.limitCores ?? null;
+    const cpuS = limit === null ? usedS : Math.min(usedS, limit * intervalS);
+    this.last = next;
+    this.lastAt = now;
+    return { at: new Date(now).toISOString(), intervalS: round(intervalS), cpuS: round(cpuS), rssBytes };
+  }
+
+  /** The tree's memory, and the CPU its processes seen at the last sample used since. */
+  treeOf(readings: ProcessReading[]): { treeS: number; rssBytes: number; next: Map<string, number> } {
     const next = new Map<string, number>();
-    let cpuS = 0;
+    let treeS = 0;
     let rssBytes = 0;
     for (const r of readings) {
       if (next.has(r.key) || !Number.isFinite(r.cpuS)) continue;
       next.set(r.key, r.cpuS);
-      cpuS += Math.max(0, r.cpuS - (this.last.get(r.key) ?? 0));
+      const before = this.last.get(r.key);
+      if (before !== undefined) treeS += Math.max(0, r.cpuS - before);
       rssBytes += r.rssBytes;
     }
-    const intervalS = this.lastAt === null ? SAMPLE_MS / 1000 : Math.max(0.001, (now - this.lastAt) / 1000);
-    this.last = next;
-    this.lastAt = now;
-    return { at: new Date(now).toISOString(), intervalS: round(intervalS), cpuS: round(cpuS), rssBytes };
+    return { treeS, rssBytes, next };
+  }
+
+  /** The cgroup's CPU since its last good reading where it reads for this life, else the tree's. */
+  cpuOf(treeS: number, cgroup: CgroupCpu | null): number {
+    const usage = this.own ? (cgroup?.usageUsec ?? null) : null;
+    if (usage === null) return this.usage === null ? treeS : 0;
+    const before = this.usage;
+    this.usage = usage;
+    return before === null ? 0 : Math.max(0, usage - before) / 1e6;
   }
 }
 
 /**
  * Turns a container's cumulative CPU-wait counters into each sample's change
- * (AFK-5531), as {@link TreeSampler} does a process's CPU time. The first
+ * (AFK-5531), as {@link UseSampler} does the container's CPU time. The first
  * reading counts everything since the container started, which is the pod's
  * own time. A counter that went backwards counts nothing.
  */

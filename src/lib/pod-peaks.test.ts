@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { cleanPeaks, cleanPressure, mergePeaks, readCgroupCpuWaits, readCgroupCurrent, readCgroupHeld, readMemoryPressure, readNodeCpuSome, readPodPeaks, withOomKill } from "./pod-peaks";
+import { cleanPeaks, cleanPressure, mergePeaks, readCgroupCpu, readCgroupCpuWaits, readCgroupCurrent, readCgroupHeld, readMemoryPressure, readNodeCpuSome, readPodPeaks, withOomKill } from "./pod-peaks";
 
 const files = (held: Record<string, string>) => (f: string) => {
   if (f in held) return held[f];
   throw Object.assign(new Error(`ENOENT: ${f}`), { code: "ENOENT" });
 };
+
+describe("a container's CPU (AFK-13337)", () => {
+  it("reads cpu.stat's usage_usec and cpu.max's quota as cores", () => {
+    const stat = "usage_usec 27400000\nuser_usec 20000000\nsystem_usec 7400000\nnr_periods 10\nnr_throttled 2\nthrottled_usec 50000\n";
+    expect(readCgroupCpu(files({ "/sys/fs/cgroup/cpu.stat": stat, "/sys/fs/cgroup/cpu.max": "150000 100000\n" }))).toEqual({ usageUsec: 27_400_000, limitCores: 1.5 });
+  });
+
+  it("reads no limit for max, each part null where unread, and null outside a cgroup", () => {
+    expect(readCgroupCpu(files({ "/sys/fs/cgroup/cpu.stat": "usage_usec 5\n", "/sys/fs/cgroup/cpu.max": "max 100000\n" }))).toEqual({ usageUsec: 5, limitCores: null });
+    expect(readCgroupCpu(files({ "/sys/fs/cgroup/cpu.max": "200000 100000\n" }))).toEqual({ usageUsec: null, limitCores: 2 });
+    expect(readCgroupCpu(files({}))).toBeNull();
+  });
+});
 
 describe("a cell pod's peaks (AFK-1291)", () => {
   it("reads its own cgroup's peak and each named sidecar's copy, unknown where none came", () => {

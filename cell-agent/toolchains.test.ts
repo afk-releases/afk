@@ -209,7 +209,7 @@ describe("a Do's toolchain in its Sandbox", () => {
     mise: true,
   };
 
-  it("runs on its product's toolchain, with its services as native sidecars on the pod's loopback", () => {
+  it("runs on its product's toolchain, with its services as native sidecars on the pod's loopback", async () => {
     const pod = sessionSandbox(cfg, client, args).spec.podTemplate.spec;
     expect(pod.containers[0].image).toBe(`zot.fixture.example.test/products/fixture/toolchain@sha256:${"a".repeat(64)}`);
     const svc = pod.initContainers.find((c: { name: string }) => c.name === "svc-cache");
@@ -220,8 +220,9 @@ describe("a Do's toolchain in its Sandbox", () => {
       resources: { requests: { cpu: "50m", memory: String(128 * 1024 ** 2) }, limits: { memory: String(128 * 1024 ** 2) } },
     });
     expect(svc.startupProbe.exec.command).toEqual(["redis-cli", "ping"]);
-    // Its pod asks the session's CPU and each service's 50m, the hub's SIDECAR_MILLIS, which a Do's request is carved for (AFK-13336).
-    expect(templateRequest({ spec: pod }, CPU)).toBe(250 + 50);
+    // Its pod asks the session's CPU and each service's SIDECAR_MILLIS, the hub's figure, which a Do's request is carved for (AFK-13336).
+    const { SIDECAR_MILLIS } = await import("../src/lib/cells/toolchains.ts");
+    expect(templateRequest({ spec: pod }, CPU)).toBe(250 + args.services!.length * SIDECAR_MILLIS);
     expect(svc.volumeMounts).toContainEqual({ name: "toolchain-files", mountPath: "/usr/local/etc/redis/redis.conf", subPath: "f0", readOnly: true });
     expect(pod.hostAliases).toEqual([{ ip: "127.0.0.1", hostnames: ["cache", "redis"] }]);
     expect(pod.volumes).toContainEqual({ name: "toolchain-files", configMap: { name: "toolchain-files-fixture-aaaaaaaaaaaa" } });

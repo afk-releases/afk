@@ -16,6 +16,7 @@ import type { CellCluster, CellClusterNode, CellPoolsReport, CellResized, Resize
 const GiB = 1024 ** 3;
 const NODE = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
 const bytes = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+const counted = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined);
 const flag = (v: unknown) => (typeof v === "boolean" ? v : null);
 
 const CLUSTER_NODE = {
@@ -24,8 +25,11 @@ const CLUSTER_NODE = {
   kubelet: (v) => (typeof v === "string" && /^v?\d+\.\d+\.\d+[\w.+-]{0,40}$/.test(v) ? v : null),
   capacityBytes: bytes,
   allocatableBytes: bytes,
-  daemonBytes: (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined),
-  workloadBytes: (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined),
+  daemonBytes: counted,
+  workloadBytes: counted,
+  allocatableMillis: counted,
+  daemonMillis: counted,
+  workloadMillis: counted,
   swapBytes: bytes,
   kernel: (v) => (typeof v === "string" && /^\d+\.\d+[\w.+~-]{0,60}$/.test(v) ? v : undefined),
 } satisfies Fields<CellClusterNode>;
@@ -106,6 +110,20 @@ export function liveRoom(cluster: CellCluster | null | undefined, pools: CellClu
     bytes: Math.max(...nodes.map((n) => Math.max(0, n.allocatableBytes - (n.daemonBytes ?? 0) - (n.workloadBytes ?? 0)))),
     daemons: nodes.every((n) => n.daemonBytes !== undefined),
   };
+}
+
+/**
+ * The CPU a node of these pools can give one session's pod now (AFK-13336),
+ * in millicores, as {@link liveRoom} reads memory: the most of its nodes'
+ * allocatable less what the DaemonSets and the cluster's own workloads
+ * request there. Null where none of them has a node now, or any came
+ * without its allocatable CPU or its DaemonSets' read, as from an agent
+ * before, so what a pod can get isn't known.
+ */
+export function liveCpuRoom(cluster: CellCluster | null | undefined, pools: CellClusterNode["pool"][]): number | null {
+  const nodes = (cluster?.nodes ?? []).filter((n) => pools.includes(n.pool) && n.allocatableBytes > 0);
+  if (nodes.length === 0 || nodes.some((n) => n.allocatableMillis === undefined || n.daemonMillis === undefined)) return null;
+  return Math.max(...nodes.map((n) => Math.max(0, (n.allocatableMillis ?? 0) - (n.daemonMillis ?? 0) - (n.workloadMillis ?? 0))));
 }
 
 /**

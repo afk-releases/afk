@@ -78,7 +78,7 @@ export function pooledAgent(env = pooledEnv()): Agent {
   const kube: Kube = {
     async get(p) {
       if (p.endsWith("/resourcequotas/afk-cell")) return { spec: { hard: { pods: "7" } }, status: { hard: { pods: "7" }, used: { pods: "3" } } };
-      return p.includes("/runtimeclasses/") ? { overhead: { podFixed: { memory: "600Mi" } } } : null;
+      return p.includes("/runtimeclasses/") ? { overhead: { podFixed: { memory: "600Mi", cpu: "250m" } } } : null;
     },
     async apply(_p, b) {
       return b;

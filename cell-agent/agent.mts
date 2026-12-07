@@ -4510,6 +4510,7 @@ export class Agent {
       const held = workloadBytesByNode(workloads, raw, nodes.map((n) => n.name), bytesOf, new Map(nodes.map((n) => [n.name, n.daemonBytes ?? 0])));
       nodes = nodes.map((n) => ({ ...n, workloadBytes: held.get(n.name) ?? 0 }));
     }
+    nodes = withNodeCpu(nodes, raw, daemonSets, workloads);
     const was = this.cluster;
     this.cluster = {
       version,
@@ -10655,6 +10656,8 @@ const base=process.env.BAO;
       reserveBytes: sessions.reserveBytes,
       // A sandboxed pod's overhead (AFK-1135), which the hub adds to each session.
       ...(this.cfg.sandbox ? { overheadBytes: await this.sandboxOverheadBytes() } : {}),
+      // And its CPU (AFK-13336), which the hub takes off what a node gives a session's CPU request.
+      ...(this.cfg.sandbox ? await this.sandboxOverheadMillis().then((m) => (m > 0 ? { overheadMillis: m } : {})) : {}),
       // Its client pools' nodes (AFK-1292), which the hub admits by.
       ...(this.cfg.pools ? { pools: await this.poolsReport(this.cfg.pools) } : {}),
     };
@@ -11661,6 +11664,26 @@ function nodesBeforeWorkloads(nodes: Record<string, any>[], res: Counted, daemon
     held.set(name, etcd);
   }
   return { free, held };
+}
+
+/**
+ * The cluster's nodes with their CPU in millicores (AFK-13336), counted as
+ * their memory is: each one's allocatable, and, where they were read, its
+ * DaemonSets' requests and its share of the cluster's own workloads', from
+ * the same lists, so the hub can cut a session's CPU request to what a node
+ * gives it.
+ */
+export function withNodeCpu(nodes: CellClusterNode[], raw: Record<string, any>[], daemonSets: Record<string, any>[] | null, workloads: Workload[] | null): CellClusterNode[] {
+  const names = nodes.map((n) => n.name);
+  const allocatable = new Map(raw.map((n) => [n?.metadata?.name, cpuMillisOf(n?.status?.allocatable?.cpu)]));
+  const daemons = daemonSets ? daemonRequestsByNode(daemonSets, raw, names, CPU) : null;
+  const held = workloads ? workloadRequestsByNode(workloads, raw, names, { res: CPU, daemons: daemons ?? new Map() }) : null;
+  return nodes.map((n) => ({
+    ...n,
+    allocatableMillis: allocatable.get(n.name) ?? 0,
+    ...(daemons ? { daemonMillis: daemons.get(n.name) ?? 0 } : {}),
+    ...(held ? { workloadMillis: held.get(n.name) ?? 0 } : {}),
+  }));
 }
 
 /** What a cluster report says, its time aside, to tell whether it changed. */

@@ -48,8 +48,9 @@ export interface LearnedSize {
 /**
  * A reading as a size: memory rounded up to 256 MiB and CPU to 50m, never
  * below the installation's floor, the default where it had too few lives.
- * The CPU limit stays the job's (it sets `cpu.max`, which holds vitest to its
- * workers), or the request where that is higher.
+ * The CPU limit stays the job's, or the installation's where that is higher
+ * (it sets `cpu.max`, which holds vitest to its workers), and the request
+ * never goes past it (AFK-13336).
  */
 export function sizeFromReading(
   reading: { lives: number; memoryBytes: number | null; cores: number | null },
@@ -60,12 +61,15 @@ export function sizeFromReading(
     return { size: floor ?? base, lives: reading.lives, learned: false };
   }
   const memoryBytes = Math.max(Math.ceil(reading.memoryBytes / MEMORY_STEP) * MEMORY_STEP, floor?.memoryBytes ?? 0);
-  const cpuRequestMillis = Math.max(
-    CPU_STEP_MILLIS,
-    Math.ceil(((reading.cores ?? 0) * 1000) / CPU_STEP_MILLIS) * CPU_STEP_MILLIS,
-    floor?.cpuRequestMillis ?? 0,
+  // A session can't use more CPU than its limit lets it, so a reading past
+  // the limit is a miscount, and asking it would leave the pod Pending on a
+  // node that has less (AFK-13336); raising the limit to it would let the
+  // next lives read more again.
+  const cpuLimitMillis = Math.max(base.cpuLimitMillis, floor?.cpuLimitMillis ?? 0);
+  const cpuRequestMillis = Math.min(
+    cpuLimitMillis,
+    Math.max(CPU_STEP_MILLIS, Math.ceil(((reading.cores ?? 0) * 1000) / CPU_STEP_MILLIS) * CPU_STEP_MILLIS, floor?.cpuRequestMillis ?? 0),
   );
-  const cpuLimitMillis = Math.max(base.cpuLimitMillis, floor?.cpuLimitMillis ?? 0, cpuRequestMillis);
   return { size: { cpuRequestMillis, cpuLimitMillis, memoryBytes }, lives: reading.lives, learned: true };
 }
 

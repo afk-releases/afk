@@ -394,6 +394,13 @@ export const SIDECAR_MEMORY = 768 * MiB;
  */
 export const SESSION_FLOOR = 2048 * MiB;
 /**
+ * What each sidecar asks of CPU, in millicores, as the cell agent writes it
+ * (`sidecars` in `cell-agent/templates.mts`, whose pod `cell-agent/toolchains.test.ts`
+ * pins to this). A Do's request is carved for them as its memory is
+ * (AFK-13336), so a pod clamped at its node's CPU still fits it.
+ */
+export const SIDECAR_MILLIS = 50;
+/**
  * The least a sidecar is given, as the cell agent floors it (`sidecars` in
  * `cell-agent/templates.mts`, which pins its copy to this one's type).
  * Carving less than that would make the pod ask more than admission counted,

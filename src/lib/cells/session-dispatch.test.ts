@@ -703,3 +703,19 @@ describe("what a cell's starts tell its start watch (AFK-4410)", () => {
     await expect(admit(p, undefined, 50)).rejects.toBeInstanceOf(sessions.AdmitTimedOut);
   });
 });
+
+describe("a Do's pod with services (AFK-13336)", () => {
+  it("carves its services' CPU from its session's request as their memory is, so the pod asks its size whole", async () => {
+    const { sessionShare } = await import("./session-dispatch");
+    const { SIDECAR_MILLIS } = await import("./toolchains");
+    const size = { cpuRequestMillis: 2000, cpuLimitMillis: 2000, memoryBytes: 4 * GiB, memoryLimitBytes: 12 * GiB };
+    const services = [{ memoryBytes: GiB }, { memoryBytes: GiB }] as never[];
+    const share = sessionShare(size, { services, sessionBytes: 2 * GiB });
+    expect(share).toEqual({ cpuRequestMillis: 2000 - 2 * SIDECAR_MILLIS, cpuLimitMillis: 2000, memoryBytes: 2 * GiB, memoryLimitBytes: 10 * GiB });
+    expect(share.cpuRequestMillis + services.length * SIDECAR_MILLIS).toBe(size.cpuRequestMillis);
+    // None, and the size stands; never under one sidecar's.
+    expect(sessionShare(size, { services: [], sessionBytes: 4 * GiB })).toEqual(size);
+    expect(sessionShare({ ...size, cpuRequestMillis: 100 }, { services, sessionBytes: 2 * GiB }).cpuRequestMillis).toBe(SIDECAR_MILLIS);
+  });
+});
+

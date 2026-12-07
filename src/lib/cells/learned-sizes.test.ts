@@ -80,13 +80,14 @@ describe("a reading, as a size", () => {
     expect(sizeFromReading({ lives: 0, memoryBytes: null, cores: null }, base, floor)).toEqual({ size: floor, lives: 0, learned: false });
   });
 
-  it("rounds memory up to 256 MiB and CPU up to 50m, keeping the job's CPU limit unless the request is past it", () => {
+  it("rounds memory up to 256 MiB and CPU up to 50m, keeping the job's CPU limit", () => {
     expect(sizeFromReading({ lives: 24, memoryBytes: 1.8 * GiB, cores: 0.79 }, base, null)).toEqual({
       size: { memoryBytes: 2 * GiB, cpuRequestMillis: 800, cpuLimitMillis: 2000 },
       lives: 24,
       learned: true,
     });
-    expect(sizeFromReading({ lives: 24, memoryBytes: 300 * MiB, cores: 2.96 }, base, null).size).toEqual({ memoryBytes: 512 * MiB, cpuRequestMillis: 3000, cpuLimitMillis: 3000 });
+    // A reading past the job's limit is cut to it (AFK-13336): until then it asked 3000m and raised the limit to match, though a session held to 2000m can't have used 2.96 cores.
+    expect(sizeFromReading({ lives: 24, memoryBytes: 300 * MiB, cores: 2.96 }, base, null).size).toEqual({ memoryBytes: 512 * MiB, cpuRequestMillis: 2000, cpuLimitMillis: 2000 });
     expect(sizeFromReading({ lives: 24, memoryBytes: 300 * MiB, cores: 0 }, base, null).size.cpuRequestMillis).toBe(50);
   });
 
@@ -94,6 +95,13 @@ describe("a reading, as a size", () => {
     const floor = { cpuRequestMillis: 500, cpuLimitMillis: 4000, memoryBytes: 12 * GiB };
     expect(sizeFromReading({ lives: 50, memoryBytes: 11.3 * GiB, cores: 3 }, base, floor).size).toEqual({ memoryBytes: 12 * GiB, cpuRequestMillis: 3000, cpuLimitMillis: 4000 });
     expect(sizeFromReading({ lives: 50, memoryBytes: 14.1 * GiB, cores: 0.2 }, base, floor).size).toEqual({ memoryBytes: 14.25 * GiB, cpuRequestMillis: 500, cpuLimitMillis: 4000 });
+  });
+
+  it("never asks or is let use more CPU than its job's limit before learning, the installation's where higher (AFK-13336)", () => {
+    expect(sizeFromReading({ lives: 50, memoryBytes: 3 * GiB, cores: 7.05 }, base, null).size).toEqual({ memoryBytes: 3 * GiB, cpuRequestMillis: 2000, cpuLimitMillis: 2000 });
+    expect(sizeFromReading({ lives: 50, memoryBytes: 1 * GiB, cores: 7.05 }, SESSION_SIZES.conversation, null).size).toMatchObject({ cpuRequestMillis: 1000, cpuLimitMillis: 1000 });
+    const floor = { cpuRequestMillis: 500, cpuLimitMillis: 4000, memoryBytes: 12 * GiB };
+    expect(sizeFromReading({ lives: 50, memoryBytes: 11.3 * GiB, cores: 7.05 }, base, floor).size).toEqual({ memoryBytes: 12 * GiB, cpuRequestMillis: 4000, cpuLimitMillis: 4000 });
   });
 });
 
@@ -170,3 +178,63 @@ describe("what a session asks of its cell", () => {
     expect(db.reads).toBe(1);
   });
 });
+
+describe("a learned CPU ask past its node (AFK-13336)", () => {
+  const at = () => new Date().toISOString();
+  const kind = (cpu: Partial<{ allocatableMillis: number; daemonMillis: number; workloadMillis: number }>) => ({ name: "afk-local-control-plane", pool: "burst" as const, kubelet: "v1.36.4", capacityBytes: 20 * GiB, allocatableBytes: 19.5 * GiB, daemonBytes: 0, workloadBytes: 0, swapBytes: 0, ...cpu });
+  const onNode = async (node: ReturnType<typeof kind>, overheadMillis?: number) => {
+    reportSessions("c1", { budget: { memoryBytes: 19.5 * GiB, reserveBytes: 1.5 * GiB, ...(overheadMillis ? { overheadMillis } : {}) }, server: "http://x", sandboxes: [] });
+    noteCellCluster("c1", { version: "1.36.4", nodes: [node], swap: "none", throttling: false, resize: false, unread: null, at: at() });
+  };
+  const none = () => noteCellCluster("c1", { version: "1.36.4", nodes: [], swap: "none", throttling: false, resize: false, unread: null, at: at() });
+
+  it("asks at most a Do's and a conversation's limit of a product that read 7.05 cores, and each fits a node of 6 CPUs", async () => {
+    await onNode(kind({ allocatableMillis: 6000, daemonMillis: 100, workloadMillis: 1650 }));
+    db.reading = { lives: 50, memoryBytes: 3 * GiB, cores: 7.05 };
+    try {
+      const d = await placementOf("s1");
+      expect(podResources(d.size)).toMatchObject({ requests: { cpu: "2000m" }, limits: { cpu: "2000m" } });
+      db.job = "explore";
+      const c = await placementOf("e1");
+      expect(podResources(c.size)).toMatchObject({ requests: { cpu: "1000m" }, limits: { cpu: "1000m" } });
+      for (const p of [d, c]) expect(p.size.cpuRequestMillis).toBeLessThanOrEqual(6000 - 100 - 1650);
+      // Memory learned and clamped as before.
+      expect(d.size.memoryBytes).toBe(3 * GiB);
+    } finally {
+      none();
+    }
+  });
+
+  it("cuts a request past what the largest node of its pool gives to it, its limit kept, so the session starts", async () => {
+    await onNode(kind({ allocatableMillis: 1800, daemonMillis: 100, workloadMillis: 200 }));
+    db.reading = { lives: 50, memoryBytes: 3 * GiB, cores: 7.05 };
+    try {
+      expect(podResources((await placementOf("s1")).size)).toMatchObject({ requests: { cpu: "1500m" }, limits: { cpu: "2000m" } });
+      // A sandboxed pod's RuntimeClass CPU comes off it too.
+      await onNode(kind({ allocatableMillis: 1800, daemonMillis: 100, workloadMillis: 200 }), 250);
+      expect((await placementOf("s1")).size).toMatchObject({ cpuRequestMillis: 1250, cpuLimitMillis: 2000 });
+      // A request that fits is left as it is.
+      db.reading = { lives: 50, memoryBytes: 3 * GiB, cores: 0.79 };
+      forgetReadings();
+      expect((await placementOf("s1")).size).toMatchObject({ cpuRequestMillis: 800, cpuLimitMillis: 2000 });
+    } finally {
+      none();
+    }
+  });
+
+  it("clamps nothing by the node where its agent sent no node's CPU, or no DaemonSets' read, as one from before", async () => {
+    db.reading = { lives: 50, memoryBytes: 3 * GiB, cores: 7.05 };
+    try {
+      await onNode(kind({}));
+      expect((await placementOf("s1")).size).toMatchObject({ cpuRequestMillis: 2000, cpuLimitMillis: 2000 });
+      await onNode(kind({ allocatableMillis: 1000 }));
+      expect((await placementOf("s1")).size).toMatchObject({ cpuRequestMillis: 2000, cpuLimitMillis: 2000 });
+      // Nor where its DaemonSets and workloads leave the node nothing to give.
+      await onNode(kind({ allocatableMillis: 1000, daemonMillis: 400, workloadMillis: 600 }));
+      expect((await placementOf("s1")).size).toMatchObject({ cpuRequestMillis: 2000, cpuLimitMillis: 2000 });
+    } finally {
+      none();
+    }
+  });
+});
+

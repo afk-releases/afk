@@ -23,7 +23,7 @@ import { isLostTask, LostTaskError } from "../dial-out/mailbox";
 import type { CellPodEnd, SessionArgs, SessionSize, SidecarArgs } from "./types";
 import { moveReason } from "./moves";
 import { agentOutageOf } from "./agent-restarts";
-import { cellBuilderImage, cellToolchain, sidecarsFor, toolchainBuild, type CellToolchain } from "./toolchains";
+import { SIDECAR_MILLIS, cellBuilderImage, cellToolchain, sidecarsFor, toolchainBuild, type CellToolchain } from "./toolchains";
 import { log } from "../log";
 import { type Placement, booting, cellGateway, onBootLoss, reportedHere, startedAt, state, unbound, warmHeld } from "./session-state";
 import { doesDoWork, forStart, placementOf, podResources, warmSizeIn } from "./session-sizes";
@@ -408,8 +408,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
         product: p.productSlug,
         runnerImage: images.runner,
         toolchain: own ? { image: own.image, uid: own.uid, gid: own.gid, path: own.path, musl: own.musl } : images.toolchain,
-        // Its services' share comes off its limit as off its request.
-        resources: podResources(pod ? { ...p.size, memoryBytes: pod.sessionBytes, ...(p.size.memoryLimitBytes ? { memoryLimitBytes: p.size.memoryLimitBytes - (p.size.memoryBytes - pod.sessionBytes) } : {}) } : p.size),
+        resources: podResources(pod ? sessionShare(p.size, pod) : p.size),
         memoryBytes: p.size.memoryBytes,
         ticket,
         warm: start === "warm" ? p.warm : null,
@@ -778,6 +777,21 @@ export async function sidecarBytes(p: Placement): Promise<number> {
   const product = await getProduct(p.productId);
   const t = product ? await cellToolchain(product, p.cellId) : null;
   return t ? p.size.memoryBytes - podToolchain(t, p).sessionBytes : 0;
+}
+
+/**
+ * What a pod's session container asks beside its services: its size less
+ * their memory, off its limit as off its request, and less their CPU
+ * (AFK-13336), never under one sidecar's, so the pod asks its size whole.
+ */
+export function sessionShare(size: SessionSize, pod: { services: SidecarArgs[]; sessionBytes: number }): SessionSize {
+  const taken = size.memoryBytes - pod.sessionBytes;
+  return {
+    ...size,
+    memoryBytes: pod.sessionBytes,
+    cpuRequestMillis: Math.max(SIDECAR_MILLIS, size.cpuRequestMillis - pod.services.length * SIDECAR_MILLIS),
+    ...(size.memoryLimitBytes ? { memoryLimitBytes: size.memoryLimitBytes - taken } : {}),
+  };
 }
 
 /** A pod's part of its toolchain: a Do's services carved from its size, and a Verify's; none for a conversation. */

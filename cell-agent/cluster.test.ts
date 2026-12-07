@@ -276,7 +276,7 @@ describe("what its nodes' DaemonSets take of them (AFK-6479)", () => {
   it("reports each node's figure on its cluster, and nothing of the DaemonSets but it", async () => {
     const c = fakeCluster({ nodes: [tainted("n1")], daemonSets: [ds("kube-proxy", { tolerations: [{ operator: "Exists" }], containers: [{ ...box("768Mi"), env: [{ name: "TOKEN", value: "s3cret" }] }] })] });
     const found = await settle(new Agent(cfg, c.kube));
-    expect(found.nodes).toEqual([{ name: "n1", pool: "burst", kubelet: "v1.36.4", capacityBytes: 12 * GiB, allocatableBytes: 11 * GiB, daemonBytes: 768 * 1024 ** 2, workloadBytes: 0, swapBytes: 0 }]);
+    expect(found.nodes).toEqual([{ name: "n1", pool: "burst", kubelet: "v1.36.4", capacityBytes: 12 * GiB, allocatableBytes: 11 * GiB, daemonBytes: 768 * 1024 ** 2, workloadBytes: 0, swapBytes: 0, allocatableMillis: 0, daemonMillis: 0, workloadMillis: 0 }]);
     expect(JSON.stringify(found)).not.toMatch(/s3cret|kube-proxy/);
     // As the hub reads it off the wire: the figure where read, unread where refused.
     const { readCellCluster } = await import("../src/lib/cells/cluster.ts");
@@ -357,6 +357,35 @@ describe("what the cluster's own workloads take of its nodes (AFK-10742)", () =>
     const { CELL_SESSIONS: _, ...rest } = env;
     await settle(new Agent(readConfig(rest), sessionless.kube));
     expect(sessionless.calls.some((x) => /deployments|statefulsets|cnpg/.test(x.path))).toBe(false);
+  });
+});
+
+describe("what CPU its nodes give a session (AFK-13336)", () => {
+  const cpuBox = (cpu: string) => ({ name: "c", resources: { requests: { cpu, memory: "64Mi" } } });
+  const deployment = (namespace: string, name: string, cpu: string) => ({ metadata: { namespace, name }, spec: { template: { spec: { containers: [cpuBox(cpu)] } } } });
+  const kind = (over: Record<string, any> = {}) =>
+    k8sNode("afk-local-control-plane", { ...POOL, "node-role.kubernetes.io/control-plane": "" }, { status: { capacity: { memory: "20Gi", cpu: "6" }, allocatable: { memory: "19Gi", cpu: "6" }, nodeInfo: { kubeletVersion: "v1.36.4", swap: { capacity: 0 } } }, ...over });
+
+  it("reports each node's allocatable CPU, its DaemonSets' requests and its share of the cluster's own workloads, a control plane's static pods among them", async () => {
+    const c = fakeCluster({
+      nodes: [kind()],
+      daemonSets: [{ metadata: { name: "kindnet" }, spec: { template: { spec: { tolerations: [{ operator: "Exists" }], containers: [cpuBox("100m")] } } } }],
+      deployments: [deployment("afk", "afk-hub", "1"), deployment("afk-c-fixture-env", "shop", "2")],
+      clientNamespaces: ["afk-c-fixture-env"],
+    });
+    const found = await settle(new Agent(cfg, c.kube));
+    expect(found.nodes.map((n) => [n.allocatableMillis, n.daemonMillis, n.workloadMillis])).toEqual([[6000, 100, 1000 + 650]]);
+    const { readCellCluster, liveCpuRoom } = await import("../src/lib/cells/cluster.ts");
+    const read = readCellCluster(JSON.parse(JSON.stringify(found)))!;
+    expect(read.nodes.map((n) => [n.allocatableMillis, n.daemonMillis, n.workloadMillis])).toEqual([[6000, 100, 1650]]);
+    expect(liveCpuRoom(read, ["burst"])).toBe(6000 - 100 - 1650);
+  });
+
+  it("leaves the DaemonSets' and workloads' CPU unread where its fence refuses the read, so the hub clamps nothing by it", async () => {
+    const refused = await settle(new Agent(cfg, fakeCluster({ nodes: [kind()], refuse: /^LIST \/apis\/apps\/v1\/(daemonsets|deployments|statefulsets)/ }).kube));
+    expect(refused.nodes.map((n) => [n.allocatableMillis, n.daemonMillis, n.workloadMillis])).toEqual([[6000, undefined, undefined]]);
+    const { readCellCluster, liveCpuRoom } = await import("../src/lib/cells/cluster.ts");
+    expect(liveCpuRoom(readCellCluster(JSON.parse(JSON.stringify(refused))), ["burst"])).toBeNull();
   });
 });
 

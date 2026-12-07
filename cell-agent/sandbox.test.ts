@@ -189,6 +189,11 @@ describe("a sandboxed cell's report", () => {
     const r = await new Agent(kata, kube({ overhead: { podFixed: { memory: "600Mi" } } })).sessionReport();
     expect(r!.budget).toEqual({ memoryBytes: 9 * 1024 ** 3, reserveBytes: 1536 * 1024 ** 2, overheadBytes: 600 * 1024 ** 2 });
     expect(r!.sandbox).toBe("kata-vm-isolation");
+    // Its CPU too, where the RuntimeClass names one (AFK-13336).
+    const cpu = await new Agent(kata, kube({ overhead: { podFixed: { memory: "600Mi", cpu: "250m" } } })).sessionReport();
+    expect(cpu!.budget).toEqual({ memoryBytes: 9 * 1024 ** 3, reserveBytes: 1536 * 1024 ** 2, overheadBytes: 600 * 1024 ** 2, overheadMillis: 250 });
+    const { sessionReport } = await import("../src/lib/cells/session-report.ts");
+    expect(sessionReport(JSON.parse(JSON.stringify(cpu)))!.budget.overheadMillis).toBe(250);
   });
 
   it("counts Kata's figure until its RuntimeClass reads, and nothing where it isn't sandboxed", async () => {

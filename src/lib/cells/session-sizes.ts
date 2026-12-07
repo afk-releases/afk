@@ -5,7 +5,7 @@ import { getSession, sessionMovedBytes, sessionPreemptions } from "../store/boun
 import { verificationOfSession } from "../store/bound/verifications";
 import { isCodebasePass, type HarnessSession } from "../domain/sessions";
 import { learnedSize, type LearnedSize } from "./learned-sizes";
-import { lastRoom, liveRoom } from "./cluster";
+import { lastRoom, liveCpuRoom, liveRoom } from "./cluster";
 import type { CellClusterNode, CellSessionReport, SessionSize } from "./types";
 import { log } from "../log";
 import { type Placement, type Worker, freshTodo, jobOf, reportedHere, state } from "./session-state";
@@ -440,7 +440,8 @@ export function doRoomKept(report: CellSessionReport): number | null {
  * still fit beside it. Null on a cell that admits, where the cell hasn't
  * reported, or where its
  * nodes came without their DaemonSets read, so what a pod can get isn't
- * known (AFK-6479): nothing is clamped there.
+ * known (AFK-6479): nothing is clamped there. Its CPU's is
+ * {@link sessionCpuCap}.
  */
 export function sessionCap(cellId: string, w: Worker): number | null {
   const report = state.reports.get(cellId);
@@ -466,13 +467,33 @@ function keptBeside(report: CellSessionReport, w: Worker): number {
 }
 
 /**
- * A size as a session asks it of a cell that places by Kubernetes
- * (AFK-10860): its request at most {@link sessionCap}, and its limit what
- * it was, so it starts and can still use what its node has. Unchanged where
- * it fits, or where the cap is nothing, which {@link neverHeld} holds.
+ * The most CPU, in millicores, one session of this job may ask of a cell
+ * that places by Kubernetes (AFK-13336): what the largest node of its pool
+ * can give its pod now ({@link liveCpuRoom}), less a sandboxed pod's
+ * RuntimeClass overhead. Null where its agent sent no node's CPU, as one
+ * from before, where no node of its pool is up, or where that leaves
+ * nothing: nothing is clamped there.
+ */
+export function sessionCpuCap(cellId: string, w: Worker): number | null {
+  const report = state.reports.get(cellId);
+  const room = report ? liveCpuRoom(state.clusters.get(cellId), poolsOf(w)) : null;
+  if (!report || room === null) return null;
+  const cap = room - (report.budget.overheadMillis ?? 0);
+  return cap > 0 ? cap : null;
+}
+
+/**
+ * A size as a session asks it of a cell that places by Kubernetes: its
+ * memory request at most {@link sessionCap} (AFK-10860) and its CPU request
+ * at most {@link sessionCpuCap} (AFK-13336), each limit what it was, so it
+ * starts and can still use what its node has. Each is unchanged where it
+ * fits, or where its cap is nothing, which {@link neverHeld} holds for
+ * memory.
  */
 export function clampedSize(cellId: string, w: Worker, size: SessionSize): SessionSize {
   const cap = sessionCap(cellId, w) ?? 0;
-  if (cap <= 0 || size.memoryBytes <= cap) return size;
-  return { ...size, memoryBytes: cap, memoryLimitBytes: Math.max(size.memoryBytes, size.memoryLimitBytes ?? 0) };
+  const cpuCap = sessionCpuCap(cellId, w);
+  const cpu = cpuCap !== null && size.cpuRequestMillis > cpuCap ? { ...size, cpuRequestMillis: cpuCap } : size;
+  if (cap <= 0 || size.memoryBytes <= cap) return cpu;
+  return { ...cpu, memoryBytes: cap, memoryLimitBytes: Math.max(size.memoryBytes, size.memoryLimitBytes ?? 0) };
 }

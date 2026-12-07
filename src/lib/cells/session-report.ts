@@ -33,6 +33,7 @@ const BUDGET = {
   memoryBytes: (v) => v as number,
   reserveBytes: (v) => (typeof v === "number" ? v : 0),
   overheadBytes: (v) => (typeof v === "number" && v > 0 ? Math.floor(v) : undefined),
+  overheadMillis: (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined),
   // No burst pool, no pools: the hub admits by `memoryBytes`.
   pools: (v): CellPoolsReport | undefined => {
     const p = objectOf(v) ? readFields(POOLS, v) : undefined;

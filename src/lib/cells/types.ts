@@ -170,6 +170,15 @@ export interface CellClusterNode {
    * parts, which no session moves. Absent where its agent can't read them.
    */
   workloadBytes?: number;
+  /**
+   * Its CPU in millicores, as the three memory figures above (AFK-13336):
+   * its allocatable, its DaemonSets' requests and its share of the cluster's
+   * own workloads' requests. Absent from an agent before, and the last two
+   * where it can't read DaemonSets or workloads.
+   */
+  allocatableMillis?: number;
+  daemonMillis?: number;
+  workloadMillis?: number;
   /** The swap the node reports (`nodeInfo.swap.capacity`), 0 where none. */
   swapBytes: number;
   /** Its kernel, `5.15.0-125-generic` (AFK-6628); absent where it wasn't read. */
@@ -1471,9 +1480,10 @@ export interface CellSessionReport {
   /**
    * The sessions' budget, from the chart: memory, and the reserve only a
    * conversation may use. A sandboxed cell (AFK-1135) adds what each of its
-   * pods costs beyond its limits, which the hub counts on every session.
+   * pods costs beyond its limits, which the hub counts on every session: its
+   * memory, and its CPU in millicores (AFK-13336) from an agent since.
    */
-  budget: { memoryBytes: number; reserveBytes: number; overheadBytes?: number; pools?: CellPoolsReport };
+  budget: { memoryBytes: number; reserveBytes: number; overheadBytes?: number; overheadMillis?: number; pools?: CellPoolsReport };
   /** Where a pod reaches the agent's runner forwarder. */
   server: string;
   /**

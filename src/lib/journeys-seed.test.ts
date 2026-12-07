@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ensureJourneys, GO_AHEAD_SCRIPTS, HAND_ON_SCRIPTS, JOURNEYS_STANDARD, ONE_TURN_SCRIPTS, PASS_SCRIPTS, PRODUCT_MANAGER_SCRIPTS, SCRIPTED_ONE_TURN, STAND_IN_SCRIPTS } from "../../e2e/journeys-seed";
 import { containedScript, fromResults } from "../../runner/scripted-cli.mts";
 import { PASS_KINDS, SCHEDULED_PASS_KINDS } from "./domain/sessions";
@@ -163,7 +163,7 @@ console.log(JSON.stringify(answers[tool] ?? {}));
     expect(fromResults((turn[8] as { input: unknown }).input, results)).toEqual({ slides: ["s-1", "s-7", "s-8", "s-9"] });
   });
 
-  // AFK-12915: a rethink's milestone slide names the first milestone's journeys by ref, the first retitled, and brings one new.
+  // AFK-12915: a rethink's milestone slide names the first milestone's journeys by ref, the first retitled, and brings one new where the product has none of its title (AFK-13357).
   it("redraws the first milestone with journeys as a rethink's slide, naming them by ref and retitling the first", async () => {
     const turn = await kickOffTurn();
     const { bin, calls } = kickOffTool("rethink-slide", {
@@ -206,6 +206,51 @@ console.log(JSON.stringify(answers[tool] ?? {}));
         { ref: "JRN-31" },
         { title: "An organiser shares what is left before the fixture opens", roles: ["Organiser", "Visitor"], why: expect.any(String) },
       ],
+    });
+  });
+
+  // AFK-13357: a rethink brings its journey new only once; one of its title already on the product is named by ref, or left as the milestone names it.
+  describe("a rethink's journey already on the product", () => {
+    const shared = "An organiser shares what is left before the fixture opens";
+    const rethinkSlide = (name: string, named: string, journeys: unknown[]) => {
+      const { bin, calls } = kickOffTool(name, {
+        roadmap: { rows: [{ kind: "milestone", ref: "JRN-20", title: "JRN-20 The fixture opens to the public", roadmapPosition: 1 }] },
+        todos: { "JRN-20": { ref: "JRN-20", title: "The fixture opens to the public", acceptance: `1. The status page lists it.\nJourney: ${named}` } },
+        journeys: { journeys },
+      });
+      return { bin, slide: () => calls().at(-1)!.input };
+    };
+    let turn: unknown[];
+    beforeAll(async () => {
+      turn = await kickOffTurn();
+    });
+    const visitor = { ref: "JRN-30", title: "A visitor reads what is left before the fixture opens, and shares it", roles: ["Visitor"], why: "Knows.", state: "being_built" };
+
+    it("adds nothing where the milestone already names one of that title, even the second of two", async () => {
+      const { bin, slide } = rethinkSlide("rethink-kept", "JRN-30, JRN-35", [
+        visitor,
+        { ref: "JRN-34", title: shared, roles: ["Organiser", "Visitor"], why: "Hears.", state: "being_built" },
+        { ref: "JRN-35", title: ` ${shared.toLowerCase()} `, roles: ["Organiser", "Visitor"], why: "Hears.", state: "complete" },
+      ]);
+      expect(runStep(turn, 5, bin)).toBe("s-7");
+      expect(slide()).toMatchObject({
+        line: "The fixture's launch, rethought: one journey retitled.",
+        journeys: [{ ref: "JRN-30", title: "A visitor reads what is left before the fixture opens, on the status page" }, { ref: "JRN-35" }],
+      });
+    });
+
+    it("names the first of that title by ref where the milestone names none, passing over a retired one", async () => {
+      const { bin, slide } = rethinkSlide("rethink-named", "JRN-30", [
+        visitor,
+        { ref: "JRN-33", title: shared, roles: ["Organiser"], why: "Gone.", state: "retired" },
+        { ref: "JRN-34", title: shared, roles: ["Organiser", "Visitor"], why: "Hears.", state: "being_built" },
+        { ref: "JRN-35", title: shared, roles: ["Organiser", "Visitor"], why: "Hears.", state: "being_built" },
+      ]);
+      expect(runStep(turn, 5, bin)).toBe("s-7");
+      expect(slide()).toMatchObject({
+        line: "The fixture's launch, rethought: one journey retitled and one named again.",
+        journeys: [{ ref: "JRN-30", title: "A visitor reads what is left before the fixture opens, on the status page" }, { ref: "JRN-34" }],
+      });
     });
   });
 

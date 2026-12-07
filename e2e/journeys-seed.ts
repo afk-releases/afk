@@ -291,9 +291,10 @@ const ON_PLAN_JS =
 const JOURNEY_REFS_JS = 'const journeyRefs=(t)=>(/^Journey:(.*)$/m.exec(t.acceptance??"")?.[1]??"").match(/[A-Z][A-Z0-9]*-\\d+/g)??[];';
 
 /**
- * The journey a scripted rethink's milestone slide brings new (AFK-12915),
- * beside the journeys its milestone already names, so a yes to it both adds
- * a journey and rewrites one.
+ * The journey a scripted rethink's milestone slide brings (AFK-12915),
+ * beside the journeys its milestone already names: new only where the
+ * product has no journey of its title that isn't retired, and otherwise
+ * that one by ref, so rethinks never file it twice (AFK-13357).
  */
 const RETHINK_JOURNEY = { title: "An organiser shares what is left before the fixture opens", roles: ["Organiser", "Visitor"], why: "Visitors hear of each check done without asking." };
 
@@ -305,13 +306,21 @@ const RETHINK_JOURNEY = { title: "An organiser shares what is left before the fi
  * Plan holds an open milestone whose criteria's `Journey:` line names
  * journeys of the product, first in the roadmap's order, the slide redraws
  * that milestone, naming each of them by ref, the first retitled (add_slide
- * marks it changed), with {@link RETHINK_JOURNEY} new beside them; otherwise
- * it is a first kick-off's slide, its journeys all new.
+ * marks it changed), with {@link RETHINK_JOURNEY} beside them: left out where
+ * the milestone already names a journey of its title, the first of that title
+ * in list_journeys' order by ref where it names none, and new where the
+ * product has none (AFK-13357), the slide's line and points saying which;
+ * otherwise it is a first kick-off's slide, its journeys all new.
  */
 function milestoneSlideShell(): string {
   const cfg = {
     first: { kind: "roadmap", title: KICK_OFF_MILESTONE, line: "The fixture's launch, as one milestone.", points: ["Its first feature is the proposal on the next slide."], journeys: KICK_OFF_JOURNEYS },
-    rethink: { line: "The fixture's launch, rethought: one journey retitled and one added.", points: ["Its journeys carry on, the first retitled.", "Its first feature is the proposal on the next slide."], journey: RETHINK_JOURNEY },
+    rethink: {
+      lines: { added: "The fixture's launch, rethought: one journey retitled and one added.", named: "The fixture's launch, rethought: one journey retitled and one named again.", kept: "The fixture's launch, rethought: one journey retitled." },
+      points: { added: "Its journeys carry on, the first retitled, and one is new.", named: "Its journeys carry on, the first retitled, and one more is named by ref.", kept: "Its journeys carry on, the first retitled." },
+      feature: "Its first feature is the proposal on the next slide.",
+      journey: RETHINK_JOURNEY,
+    },
   };
   const pick = [
     'const fs=require("fs");',
@@ -328,8 +337,12 @@ function milestoneSlideShell(): string {
     'const journeys=new Map((read("journeys").journeys??[]).filter((j)=>j.state!=="retired").map((j)=>[j.ref,j]));',
     'const rows=read("roadmap").rows??[];',
     'const found=(process.argv[3]??"").split(" ").filter(Boolean).map((ref)=>({m:rows.find((r)=>r.ref===ref),named:journeyRefs(read("todo."+ref)).filter((j)=>journeys.has(j))})).find((x)=>x.m&&x.named.length>0);',
-    'const slide=found?{kind:"roadmap",title:"Milestone 1: "+read("todo."+found.m.ref).title.replace(/^./,(c)=>c.toLowerCase()),line:cfg.rethink.line,points:cfg.rethink.points,',
-    "journeys:[...found.named.map((ref,i)=>i===0?{ref,title:retitle(journeys.get(ref).title)}:{ref}),cfg.rethink.journey]}:cfg.first;",
+    'const norm=(t)=>t.trim().replace(/\\s+/g," ").toLowerCase();',
+    'const same=found?[...journeys.values()].filter((j)=>norm(j.title)===norm(cfg.rethink.journey.title)).map((j)=>j.ref):[];',
+    'const how=!found?null:same.some((ref)=>found.named.includes(ref))?"kept":same.length>0?"named":"added";',
+    'const extra=how==="kept"?[]:how==="named"?[{ref:same[0]}]:[cfg.rethink.journey];',
+    'const slide=found?{kind:"roadmap",title:"Milestone 1: "+read("todo."+found.m.ref).title.replace(/^./,(c)=>c.toLowerCase()),line:cfg.rethink.lines[how],points:[cfg.rethink.points[how],cfg.rethink.feature],',
+    "journeys:[...found.named.map((ref,i)=>i===0?{ref,title:retitle(journeys.get(ref).title)}:{ref}),...extra]}:cfg.first;",
     "console.log(JSON.stringify({...slide,...(design?{design}:{})}));",
   ].join("");
   return [

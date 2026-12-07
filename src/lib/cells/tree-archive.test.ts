@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Each child treeArchive spawns, so a test can see how many ran and whether one is gone. */
@@ -166,6 +167,42 @@ describe("a tree archive", () => {
     withdrawTree(t);
     expect(existsSync(path.join(dir(), files[0]))).toBe(false);
     expect((await whole(reader)).equals(tar)).toBe(true);
+  });
+
+  it("asked gzipped (AFK-13362), gives the same files gzipped from an archive of its own, started only by the first gzip ask", async () => {
+    offer();
+    const tar = await whole(treeArchive(repo, sha));
+    expect(children).toHaveLength(1);
+    const asks = Array.from({ length: 3 }, () => treeArchive(repo, sha, "gzip"));
+    expect(children).toHaveLength(2);
+    const gzips = await Promise.all(asks.map(whole));
+    for (const g of gzips) {
+      expect(g.subarray(0, 2).toString("hex")).toBe("1f8b");
+      expect(gunzipSync(g).equals(tar)).toBe(true);
+    }
+    expect((await whole(treeArchive(repo, sha))).equals(tar)).toBe(true);
+    expect(children).toHaveLength(2);
+    expect(readdirSync(dir()).map((f) => f.replace(/^[0-9a-f]+/, "")).sort()).toEqual([".tar", ".tar.gz"]);
+  });
+
+  it("failed by git while gzipping, errors only the gzip's readers, and only the last withdraw removes both archives", async () => {
+    const [t, other] = [offer(), offer()];
+    const plain = treeArchive(repo, sha);
+    stand.in = "head -c 100 /dev/zero; echo 'fatal: gzip gone' >&2; exit 3";
+    const warned = vi.spyOn(log, "warn").mockImplementation(() => {});
+    try {
+      await expect(whole(treeArchive(repo, sha, "gzip"))).rejects.toThrow("git archive exited 3: fatal: gzip gone");
+    } finally {
+      warned.mockRestore();
+    }
+    stand.in = null;
+    expect(listed(await whole(plain))).toEqual(["blob", "small"]);
+    expect(gunzipSync(await whole(treeArchive(repo, sha, "gzip"))).equals(await whole(treeArchive(repo, sha)))).toBe(true);
+    expect(readdirSync(dir())).toHaveLength(2);
+    withdrawTree(other);
+    expect(readdirSync(dir())).toHaveLength(2);
+    withdrawTree(t);
+    expect(readdirSync(dir())).toEqual([]);
   });
 });
 

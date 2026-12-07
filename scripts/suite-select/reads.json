@@ -94,6 +94,7 @@
   "cell-agent/throwaway-store.test.ts",
   "cell-agent/toolchains.test.ts",
   "cell-agent/tree-cut.test.ts",
+  "cell-agent/tree-gzip.test.ts",
   "cell-agent/upstream-builds.test.ts",
   "cell-agent/vcluster-pull.test.ts",
   "cell-agent/way-out.test.ts",
@@ -2106,6 +2107,7 @@
   "cell-agent/throwaway-store.test.ts",
   "cell-agent/toolchains.test.ts",
   "cell-agent/tree-cut.test.ts",
+  "cell-agent/tree-gzip.test.ts",
   "cell-agent/upstream-builds.test.ts",
   "cell-agent/upstream-chart.test.ts",
   "cell-agent/vcluster-pull.test.ts",
@@ -2500,6 +2502,7 @@
   "src/components/StillPane.test.tsx",
   "src/components/Switcher.test.tsx",
   "src/components/TabBar.test.tsx",
+  "src/components/TabTitle.test.tsx",
   "src/components/TerminalDrawer.no-image.test.tsx",
   "src/components/TerminalDrawer.test.tsx",
   "src/components/TerminalSheet.test.tsx",
@@ -3401,6 +3404,8 @@
   "src/lib/metrics-speed.test.ts",
   "src/lib/milestone-date.test.ts",
   "src/lib/milestone-eta.test.ts",
+  "src/lib/milestone-row.test.ts",
+  "src/lib/milestone-words.test.ts",
   "src/lib/minor-notes.test.ts",
   "src/lib/mirror.test.ts",
   "src/lib/mise-arch.test.ts",
@@ -4461,6 +4466,9 @@
   "cell-agent/__snapshots__/tree-cut.test.ts.snap": [
    "cell-agent/tree-cut.test.ts"
   ],
+  "cell-agent/__snapshots__/tree-gzip.test.ts.snap": [
+   "cell-agent/tree-gzip.test.ts"
+  ],
   "cell-agent/__snapshots__/upstream-builds.test.ts.snap": [
    "cell-agent/upstream-builds.test.ts"
   ],
@@ -4576,6 +4584,7 @@
    "cell-agent/throwaway-store.test.ts",
    "cell-agent/toolchains.test.ts",
    "cell-agent/tree-cut.test.ts",
+   "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
    "cell-agent/way-out.test.ts",
@@ -4874,6 +4883,7 @@
    "cell-agent/throwaway-store.test.ts",
    "cell-agent/toolchains.test.ts",
    "cell-agent/tree-cut.test.ts",
+   "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
    "cell-agent/way-out.test.ts",
@@ -5083,6 +5093,7 @@
    "cell-agent/throwaway-store.test.ts",
    "cell-agent/toolchains.test.ts",
    "cell-agent/tree-cut.test.ts",
+   "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
    "cell-agent/way-out.test.ts",
@@ -5340,6 +5351,7 @@
    "cell-agent/throwaway-store.test.ts",
    "cell-agent/toolchains.test.ts",
    "cell-agent/tree-cut.test.ts",
+   "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
    "cell-agent/way-out.test.ts",
@@ -5538,6 +5550,7 @@
    "cell-agent/throwaway-store.test.ts",
    "cell-agent/toolchains.test.ts",
    "cell-agent/tree-cut.test.ts",
+   "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
    "cell-agent/way-out.test.ts",
@@ -5678,6 +5691,7 @@
    "cell-agent/throwaway-store.test.ts",
    "cell-agent/toolchains.test.ts",
    "cell-agent/tree-cut.test.ts",
+   "cell-agent/tree-gzip.test.ts",
    "cell-agent/upstream-builds.test.ts",
    "cell-agent/vcluster-pull.test.ts",
    "cell-agent/way-out.test.ts",
@@ -16665,6 +16679,9 @@
   "cell-agent/throwaway-store.test.ts": [],
   "cell-agent/toolchains.test.ts": [],
   "cell-agent/tree-cut.test.ts": [],
+  "cell-agent/tree-gzip.test.ts": [
+   ""
+  ],
   "cell-agent/upstream-builds.test.ts": [],
   "cell-agent/vcluster-pull.test.ts": [],
   "cell-agent/way-out.test.ts": [],

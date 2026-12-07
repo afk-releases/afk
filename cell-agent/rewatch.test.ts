@@ -152,6 +152,16 @@ describe("a check pod an agent's restart left running (AFK-4200)", () => {
     expect(rewatchOf(running({ report: "test-results/vitest.json" }, TOKEN))).toMatchObject({ tree: args.tree, report: TOKEN });
   });
 
+  it("reads its tree's offer whether its pod asked for the tree gzipped or, made by an agent before AFK-13362, plain", () => {
+    const pod = running();
+    const tree = pod.spec.initContainers.find((c: Record<string, any>) => c.name === "tree");
+    expect(tree.command[2]).toContain(`/trees/${args.tree}?packed=gzip"`);
+    const older = { ...pod, spec: { ...pod.spec, initContainers: pod.spec.initContainers.map((c: Record<string, any>) => (c === tree ? { ...c, command: [c.command[0], c.command[1], c.command[2].replaceAll("?packed=gzip", "")] } : c)) } };
+    expect(rewatchOf(older)).toMatchObject({ tree: args.tree });
+    const other = { ...pod, spec: { ...pod.spec, initContainers: pod.spec.initContainers.map((c: Record<string, any>) => (c === tree ? { ...c, command: [c.command[0], c.command[1], c.command[2].replaceAll("?packed=gzip", "?packed=zstd")] } : c)) } };
+    expect(rewatchOf(other)).toMatchObject({ why: "its tree's offer can't be read from it" });
+  });
+
   it("carries the candidate the hub named, from its annotation, and nothing but a tree hash (AFK-5010)", () => {
     expect(rewatchOf(running())).toMatchObject({ candidate: args.candidate });
     expect(rewatchOf(running({ candidate: undefined }))).toMatchObject({ candidate: null });

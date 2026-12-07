@@ -2501,7 +2501,8 @@ export function rewatchOf(pod: Record<string, any>): Rewatch | { why: string } {
     if (inits.some((c) => c.name === name) && statusOf(pod, name)?.state?.terminated?.exitCode !== 0) return { why: `its ${name} hadn't fetched on a token of the agent's last life` };
   }
   const fetch = String(inits.find((c) => c.name === "tree")?.command?.[2] ?? "");
-  const tree = /\/trees\/([A-Za-z0-9_-]+)"/.exec(fetch)?.[1];
+  // A pod rendered since AFK-13362 asks for its tree gzipped; one an agent before it rendered doesn't.
+  const tree = /\/trees\/([A-Za-z0-9_-]+)(?:\?packed=gzip)?"/.exec(fetch)?.[1];
   if (!tree) return { why: "its tree's offer can't be read from it" };
   const reportUrl = env("REPORT_URL");
   const report = reportUrl ? (/\/reports\/([A-Za-z0-9_-]+)$/.exec(reportUrl)?.[1] ?? null) : null;
@@ -8098,14 +8099,16 @@ const base=process.env.BAO;
   /**
    * A tree the hub offered this cell (AFK-812), as a tar stream: the
    * candidate a check checks, or another repo it mounts. The token is all the
-   * cell names; the hub decided which commit it is.
+   * cell names; the hub decided which commit it is. Asked `gzip`, a hub that
+   * gzips trees sends the tar gzipped (AFK-13362), and one older sends it
+   * plain, so whatever reads it reads either.
    */
-  fetchTree(token: string): Promise<IncomingMessage> {
+  fetchTree(token: string, packing: "tar" | "gzip" = "tar"): Promise<IncomingMessage> {
     if (!TOKEN.test(token)) return Promise.reject(new Error("that is not a tree's token"));
     return new Promise((resolve, reject) => {
       let body: IncomingMessage | null = null;
       const req = httpsRequest(
-        new URL(`/api/cells/agent/tree/${token}`, this.cfg.machines),
+        new URL(`/api/cells/agent/tree/${token}${packing === "gzip" ? "?packed=gzip" : ""}`, this.cfg.machines),
         { method: "GET", agent: this.https ?? undefined, timeout: this.treeIdleMs, headers: this.identity ? { authorization: `Bearer ${this.identity.token}` } : {} },
         (res) => {
           if ((res.statusCode ?? 0) >= 300) {
@@ -8288,11 +8291,13 @@ const base=process.env.BAO;
    * (AFK-2585), `/reports/<token>`, its declared test report (AFK-3178),
    * `/recordings/<token>`, a record run's recording (AFK-3519), and GET or
    * POST `/keeps/<token>`, what a check keeps of its setup (AFK-4099), each
-   * under a token this agent minted for that pod. Nothing else.
+   * under a token this agent minted for that pod. Nothing else. A tree
+   * asked for with exactly `?packed=gzip` is asked of the hub gzipped
+   * (AFK-13362); no other query reaches the hub.
    */
   treeForwarder(port = TREE_PORT): Server {
     const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-      const url = (req.url ?? "").split("?")[0];
+      const [url, query] = (req.url ?? "").split("?");
       const back = /^\/hand-backs\/([A-Za-z0-9_-]+)$/.exec(url);
       if (req.method === "POST" && back) {
         this.receiveHandBack(back[1], req, res);
@@ -8321,9 +8326,9 @@ const base=process.env.BAO;
         res.end("the cell agent serves only a check's trees here\n");
         return;
       }
-      this.fetchTree(m[1]).then(
+      this.fetchTree(m[1], treePackingOf(query)).then(
         (up) => {
-          res.writeHead(200, { "content-type": "application/x-tar" });
+          res.writeHead(200, { "content-type": treeTypeOf(up) });
           // A cut download cuts the pod's too, rather than throw with nobody listening (AFK-4722).
           up.on("error", (e) => {
             log(`a check's tree was cut: ${e.message}`, "warn");
@@ -12304,6 +12309,16 @@ export function podEndReasonOf(
   if (pod.status?.reason === "NodeLost" || pod.status?.reason === "Terminated") return end("node_lost", undefined);
   if (pod.metadata?.deletionTimestamp) return end("deleted", pod.metadata.deletionTimestamp);
   return null;
+}
+
+/** What a check pod's query asks of its tree (AFK-13362): the gzip on exactly `packed=gzip`, and a plain tar on anything else. */
+function treePackingOf(query: string | undefined): "tar" | "gzip" {
+  return query === "packed=gzip" ? "gzip" : "tar";
+}
+
+/** The content-type a tree is forwarded under: the hub's gzip, or a tar, which is all an older hub sends. */
+function treeTypeOf(up: IncomingMessage): string {
+  return up.headers["content-type"] === "application/gzip" ? "application/gzip" : "application/x-tar";
 }
 
 /**

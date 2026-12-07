@@ -2881,7 +2881,9 @@ function keepUrl(p: CheckParts, token: string): string {
 function treeContainer(p: CheckParts): Record<string, any> {
   const { cfg, args } = p;
   const forwarder = `http://${cfg.serviceHost}:${TREE_PORT}/trees`;
-  const fetchOf = (token: string, dir: string) => [`wget -qO /scratch/t.tar "${forwarder}/${token}"`, `tar -xf /scratch/t.tar -C ${dir}`];
+  // Each asked gzipped (AFK-13362): a hub older than that sends a plain tar,
+  // and busybox's tar reads either from a file.
+  const fetchOf = (token: string, dir: string) => [`wget -qO /scratch/t.tar "${forwarder}/${token}?packed=gzip"`, `tar -xf /scratch/t.tar -C ${dir}`];
   const fetch = [
     "set -e",
     ...fetchOf(args.tree, "/work"),

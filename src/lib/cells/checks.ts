@@ -123,7 +123,9 @@ const READ_BYTES = 1 << 20;
  * withdraw or expiry of the tree's tokens, and git with it where it still
  * runs. Nothing caps the files' bytes: there is one a tree on offer, so the
  * landings, builds and deploys in flight bound them, and each is no larger
- * than the lander's own checkout of the same tree.
+ * than the lander's own checkout of the same tree. A tree's gzip, which a
+ * check's pod asks for through its cell agent (AFK-13362), is an archive of
+ * its own beside the plain tar, started by the first ask for it.
  */
 type Archive = {
   file: string;
@@ -137,6 +139,8 @@ type Archive = {
   child: ChildProcess | null;
   /** Readers waiting on the next write or the end. */
   waiters: Set<() => void>;
+  /** How git packs it. */
+  packing: TreePacking;
 };
 
 // On globalThis, beside the offers, since the tree route and the lander load
@@ -144,7 +148,18 @@ type Archive = {
 // one clear of the directory a process.
 const ga = globalThis as unknown as { __afkCellArchives?: Map<string, Archive>; __afkCellArchiveDir?: string };
 const archives: Map<string, Archive> = (ga.__afkCellArchives ??= new Map());
-const keyOf = (gitDir: string, sha: string) => `${gitDir}\0${sha}`;
+const treeOf = (gitDir: string, sha: string) => `${gitDir}\0${sha}`;
+const keyOf = (gitDir: string, sha: string, packing: TreePacking) => `${treeOf(gitDir, sha)}\0${packing}`;
+/** The tree an archive's key names, whatever its packing. */
+const treeOfKey = (key: string) => key.slice(0, key.lastIndexOf("\0"));
+
+/** How a tree's archive is packed: a plain tar, or that tar gzipped at level 1 (AFK-13362), which a cell carries in a third of the bytes. */
+export type TreePacking = "tar" | "gzip";
+
+/** The packing a cell agent's ask for a tree names: the gzip on `?packed=gzip`, which an agent before AFK-13362 never sends, and a plain tar otherwise. */
+export function askedPacking(url: string): TreePacking {
+  return new URL(url).searchParams.get("packed") === "gzip" ? "gzip" : "tar";
+}
 
 /** A process's archives sit in a directory of its own, named for its pid. */
 const DIR_PREFIX = "afk-cell-trees-";
@@ -187,9 +202,9 @@ function wake(a: Archive): void {
 function dropUnoffered(now: number): void {
   if (archives.size === 0) return;
   const offered = new Set<string>();
-  for (const o of trees.values()) if ("gitDir" in o && o.expires >= now) offered.add(keyOf(o.gitDir, o.sha));
+  for (const o of trees.values()) if ("gitDir" in o && o.expires >= now) offered.add(treeOf(o.gitDir, o.sha));
   for (const [key, a] of archives) {
-    if (offered.has(key)) continue;
+    if (offered.has(treeOfKey(key))) continue;
     archives.delete(key);
     if (!a.done && !a.failure) {
       a.failure = new Error("the tree's offer ended before its archive did");
@@ -201,10 +216,10 @@ function dropUnoffered(now: number): void {
 }
 
 /** Start the one archive of a tree: its file exists once this returns, and git writes into it outside the asking request (2.44). */
-function startArchive(gitDir: string, sha: string, key: string): Archive {
-  const file = path.join(/*turbopackIgnore: true*/ archiveDir(), `${randomBytes(8).toString("hex")}.tar`);
+function startArchive(gitDir: string, sha: string, packing: TreePacking, key: string): Archive {
+  const file = path.join(/*turbopackIgnore: true*/ archiveDir(), `${randomBytes(8).toString("hex")}.${packing === "gzip" ? "tar.gz" : "tar"}`);
   const fd = openSync(/*turbopackIgnore: true*/ file, "w");
-  const a: Archive = { file, written: 0, done: false, failure: null, child: null, waiters: new Set() };
+  const a: Archive = { file, written: 0, done: false, failure: null, child: null, waiters: new Set(), packing };
   archives.set(key, a);
   void outsideRequest(() => runArchive(a, key, gitDir, sha, fd)).catch((e: unknown) => log.warn("cells", `the tree of ${sha.slice(0, 12)} could not be archived: ${e instanceof Error ? e.message : String(e)}`));
   return a;
@@ -214,8 +229,10 @@ function startArchive(gitDir: string, sha: string, key: string): Archive {
 function runArchive(a: Archive, key: string, gitDir: string, sha: string, fd: number): Promise<void> {
   return new Promise((resolve) => {
     // Archiving the tree rather than the commit leaves out git's pax header,
-    // which busybox's tar would unpack as a file.
-    const child = spawn("git", ["-C", gitDir, "archive", "--format=tar", `${sha}^{tree}`], { cwd: tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
+    // which busybox's tar would unpack as a file. git gzips in its own
+    // process, so the gzip costs the server's thread nothing.
+    const format = a.packing === "gzip" ? ["--format=tar.gz", "-1"] : ["--format=tar"];
+    const child = spawn("git", ["-C", gitDir, "archive", ...format, `${sha}^{tree}`], { cwd: tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
     a.child = child;
     // Counted with the server's other git children (AFK-3957), and given back
     // once, on the first of its exit, close or error (2.31).
@@ -288,16 +305,17 @@ function runArchive(a: Archive, key: string, gitDir: string, sha: string, fd: nu
 }
 
 /**
- * A commit's files as a tar stream, from the one archive of that tree the
- * server keeps while it is offered (AFK-9651), started by the first ask. A
+ * A commit's files as a tar stream, or that tar gzipped where `packing` asks
+ * (AFK-13362), from the one archive of that tree in that packing the server
+ * keeps while it is offered (AFK-9651), started by the first ask for it. A
  * reader's cancel closes its own fd and nothing else, so one pod's cut
  * download leaves every other whole (2.31), and an archive git fails errors
  * every reader still following it, with git's reason, rather than ending
  * as an empty, whole tar.
  */
-export function treeArchive(gitDir: string, sha: string): ReadableStream<Uint8Array> {
-  const key = keyOf(gitDir, sha);
-  const a = archives.get(key) ?? startArchive(gitDir, sha, key);
+export function treeArchive(gitDir: string, sha: string, packing: TreePacking = "tar"): ReadableStream<Uint8Array> {
+  const key = keyOf(gitDir, sha, packing);
+  const a = archives.get(key) ?? startArchive(gitDir, sha, packing, key);
   let fd: number | null = null;
   let at = 0;
   let reading = false;

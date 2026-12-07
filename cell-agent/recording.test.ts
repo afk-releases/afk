@@ -56,7 +56,7 @@ describe("a record run's pod (AFK-3519)", () => {
     const tree = pod.spec.initContainers[0];
     // A record run keeps the small request and no CPU limit: it runs on the cell's pool, not beside a landing's checks (AFK-4435).
     expect(check.resources).toEqual({ requests: { cpu: "250m", memory: String(2 * 1024 ** 3) }, limits: { memory: String(2 * 1024 ** 3) } });
-    expect(tree.command[2]).toContain(`wget -qO /scratch/t.tar "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${"k".repeat(32)}"\ntar -xf /scratch/t.tar -C /afk-kit`);
+    expect(tree.command[2]).toContain(`wget -qO /scratch/t.tar "http://afk-cell-agent.afk-cell-fixture.svc:8082/trees/${"k".repeat(32)}?packed=gzip"\ntar -xf /scratch/t.tar -C /afk-kit`);
     expect(tree.volumeMounts).toContainEqual({ name: "kit", mountPath: "/afk-kit" });
     expect(check.volumeMounts).toEqual(expect.arrayContaining([{ name: "kit", mountPath: "/afk-kit", readOnly: true }, { name: "record", mountPath: "/afk-record" }]));
     // The check writes its exit code for compose and hand-back alike, and holds no file of theirs.

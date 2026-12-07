@@ -3849,18 +3849,18 @@ export function makeProducts(
 
   /**
    * Open todos never read for their waits, or read as waiting on an event
-   * nothing offers any more (AFK-3576), oldest first (AFK-3166): what the
-   * boot's backfill reads.
+   * nothing offers any more (AFK-3576), oldest first (AFK-3166), each with
+   * its product: what the boot's backfill reads.
    */
-  async function todosUnreadForWaits(limit = 1000): Promise<string[]> {
+  async function todosUnreadForWaits(limit = 1000): Promise<{ id: string; productId: string }[]> {
     const rows = (await db
       .prepare(
-        `SELECT id FROM todos WHERE state = 'open'
+        `SELECT id, product_id FROM todos WHERE state = 'open'
            AND (wait_read_at IS NULL OR wait_reading::json->>'event' IN (SELECT json_array_elements_text(?::json)))
          ORDER BY created_at LIMIT ?`,
       )
-      .all(JSON.stringify(RETIRED_WAIT_EVENTS), limit)) as { id: string }[];
-    return rows.map((r) => r.id);
+      .all(JSON.stringify(RETIRED_WAIT_EVENTS), limit)) as { id: string; product_id: string }[];
+    return rows.map((r) => ({ id: r.id, productId: r.product_id }));
   }
 
   /**
@@ -3884,7 +3884,8 @@ export function makeProducts(
   }
 
   /**
-   * The todos the kind backfill reads (AFK-3404), oldest first: those
+   * The todos the kind backfill reads (AFK-3404), oldest first, each with
+   * its product: those
    * missing an answer within its scope. The scope is every todo whose kind
    * AFK-3404's migration nulled, every open todo, every todo closed done on or after
    * 10 Oct 2026, and every todo closed on or after 24 Oct 2026 whatever its
@@ -3892,10 +3893,10 @@ export function makeProducts(
    * size, or, open, no lands-code answer. Asks and trust todos are never
    * read, since each wears its hold's mark.
    */
-  async function todosUnreadForKind(limit = 5000): Promise<string[]> {
+  async function todosUnreadForKind(limit = 5000): Promise<{ id: string; productId: string }[]> {
     const rows = (await db
       .prepare(
-        `SELECT id FROM todos
+        `SELECT id, product_id FROM todos
           WHERE hold IS NULL
             AND (kind IS NULL OR size IS NULL
                  OR (state = 'open' AND lands_code IS NULL))
@@ -3906,8 +3907,8 @@ export function makeProducts(
                  OR closed_at >= '2026-10-24')
           ORDER BY created_at LIMIT ?`,
       )
-      .all(limit)) as { id: string }[];
-    return rows.map((r) => r.id);
+      .all(limit)) as { id: string; product_id: string }[];
+    return rows.map((r) => ({ id: r.id, productId: r.product_id }));
   }
 
   /**

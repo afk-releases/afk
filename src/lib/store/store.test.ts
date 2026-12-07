@@ -60,10 +60,12 @@ describe("openStore", () => {
       await store.rawQuery("UPDATE todos SET closed_at = '2026-09-01' WHERE id IN ($1, $2, $3)", [doneLong.id, wontLong.id, retired.id]);
       // What the migration leaves of a retired kind: none, with its read's time kept.
       await store.rawQuery("UPDATE todos SET kind = NULL, kind_at = '2026-08-30' WHERE id = $1", [retired.id]);
-      expect((await store.todosUnreadForKind()).sort()).toEqual([open.id, unsized.id, doneLately.id, retired.id].sort());
+      // Each with its product, whose pool the backfill reads once (AFK-12673).
+      expect(await store.todosUnreadForKind()).toEqual(expect.arrayContaining([{ id: open.id, productId: product.id }]));
+      expect((await store.todosUnreadForKind()).map((t) => t.id).sort()).toEqual([open.id, unsized.id, doneLately.id, retired.id].sort());
       // A closed todo needs no lands-code answer, so a read one drops out.
       await store.setTodoReading(doneLately.id, READ);
-      expect(await store.todosUnreadForKind()).not.toContain(doneLately.id);
+      expect((await store.todosUnreadForKind()).map((t) => t.id)).not.toContain(doneLately.id);
     });
 
     it("says nothing about a todo that is not there", async () => {
@@ -83,7 +85,9 @@ describe("openStore", () => {
       const closedDeck = await store.createTodo(product.id, "Closed, waited on the deck", BY_HUMAN);
       await store.setWaitReading(closedDeck.id, { ...none, event: "deck" }, "sonnet");
       await store.setTodoState(BY_PLATFORM, closedDeck.id, "closed", "done");
-      expect((await store.todosUnreadForWaits()).sort()).toEqual([unread.id, deck.id].sort());
+      expect((await store.todosUnreadForWaits()).sort((a, b) => a.id.localeCompare(b.id))).toEqual(
+        [unread.id, deck.id].sort().map((id) => ({ id, productId: product.id })),
+      );
       expect((await store.getTodo(deck.id))!.waitReading).toEqual({ ...none, event: "deck" });
     });
   });

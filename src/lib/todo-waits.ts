@@ -8,6 +8,7 @@ import { mapModel } from "./account-token";
 // handed in by `todo-readers-wire.ts`, which imports both (AFK-5227).
 import type { ClassifierCall, ClassifierCost, ModelUsageBlob } from "./domain/spend";
 import { log } from "./log";
+import { editTakesOver, queueBackfill, type Unread } from "./reading-backfill";
 
 /**
  * What a todo's proof will wait for once it lands, read by a model from its
@@ -136,21 +137,26 @@ interface Board {
   setWaitReading: (id: string, reading: WaitReading, model: string) => Promise<unknown>;
   recordClassifierSpend: (call: ClassifierCall) => Promise<unknown>;
   accountForProduct: (productId: string, model?: string) => Promise<Account | null>;
-  /** Open todos not yet read, for the boot's backfill. */
-  unread: () => Promise<string[]>;
+  /** Open todos not yet read, with their products, for the boot's backfill. */
+  unread: () => Promise<Unread[]>;
 }
 
 interface Queue {
   settling: Map<string, ReturnType<typeof setTimeout>>;
   pending: Set<string>;
   waiting: string[];
-  /** Ids the boot's backfill queued, read behind every edit (AFK-8989); absent on a queue made before it. */
+  /**
+   * Ids whose boot backfill reading waits for its place in the one-turn
+   * line, behind every edit's (AFK-8989), until an edit takes it over
+   * (AFK-12673); absent on a queue made before it.
+   */
   backfill?: Set<string>;
 }
 
 const gq = globalThis as unknown as { __afkWaitQueue?: Queue; __afkWaitBoard?: Board };
 const queue: Queue = (gq.__afkWaitQueue ??= { settling: new Map(), pending: new Set(), waiting: [] });
 queue.backfill ??= new Set();
+const backfillQueue = queue as Required<Queue>;
 
 export function wireWaitReader(board: Board) {
   gq.__afkWaitBoard = board;
@@ -162,12 +168,18 @@ export function readWaitsLater(todoId: string) {
   clearTimeout(queue.settling.get(todoId));
   const timer = setTimeout(() => {
     queue.settling.delete(todoId);
-    if (queue.pending.has(todoId)) return;
-    queue.pending.add(todoId);
-    queue.waiting.push(todoId);
-    pump();
+    readEdited(todoId);
   }, SETTLE_MS);
   queue.settling.set(todoId, timer);
+}
+
+/** Read an edited todo whose words have settled: exported for its tests, which drive it with no timer (AFK-12673). */
+export function readEdited(todoId: string) {
+  // A todo the backfill holds in line is read now, as this edit's (AFK-12673).
+  if (!editTakesOver(backfillQueue, todoId)) return;
+  queue.pending.add(todoId);
+  queue.waiting.push(todoId);
+  pump();
 }
 
 /**
@@ -178,32 +190,33 @@ export function readWaitsLater(todoId: string) {
  * or edited there is still read.
  */
 export async function backfillWaitReadings(): Promise<number> {
-  const board = gq.__afkWaitBoard;
-  if (!board || process.env.VITEST || process.env.AFK_TIER) return 0;
-  const ids = await board.unread();
-  for (const id of ids) {
-    if (queue.pending.has(id)) continue;
-    queue.pending.add(id);
-    queue.waiting.push(id);
-    queue.backfill!.add(id);
-  }
-  pump();
-  return ids.length;
+  if (process.env.VITEST || process.env.AFK_TIER) return 0;
+  return await backfillNow();
 }
 
-/** Start every queued reading: each waits for its place in afk's one-turn line (AFK-8989), and reads the todo once it holds one. */
+/** The backfill past its guards (`queueBackfill`, AFK-12673): exported for its tests. */
+export async function backfillNow(): Promise<number> {
+  const board = gq.__afkWaitBoard;
+  if (!board) return 0;
+  return await queueBackfill(backfillQueue, await board.unread(), {
+    accountFor: async (productId) => await board.accountForProduct(productId, WAIT_READER_MODEL),
+    place: async (account) => await (await import("./one-turn")).oneTurnPlace("todo-waits", account, { backfill: true }),
+    read: async (todoId, account, place) => await readOnce(board, todoId, account, place),
+  });
+}
+
+/** Start every queued edit's reading: each waits for its place in afk's one-turn line (AFK-8989), and reads the todo once it holds one. */
 function pump() {
   while (queue.waiting.length > 0) {
     const todoId = queue.waiting.shift()!;
-    const backfill = queue.backfill!.delete(todoId);
-    void readQueued(todoId, backfill)
+    void readQueued(todoId)
       .catch(() => undefined)
       .finally(() => queue.pending.delete(todoId));
   }
 }
 
-/** One queued reading, as the pump starts it: exported for its tests, which drive it with no pump (AFK-8989). */
-export async function readQueued(todoId: string, backfill: boolean) {
+/** One queued edit's reading, as the pump starts it: exported for its tests, which drive it with no pump (AFK-8989). */
+export async function readQueued(todoId: string) {
   const board = gq.__afkWaitBoard;
   if (!board) return;
   const queued = await board.getTodo(todoId);
@@ -211,7 +224,7 @@ export async function readQueued(todoId: string, backfill: boolean) {
   const account = await board.accountForProduct(queued.productId, WAIT_READER_MODEL);
   if (!account) return;
   const { oneTurnPlace } = await import("./one-turn");
-  const place = await oneTurnPlace("todo-waits", account, { backfill });
+  const place = await oneTurnPlace("todo-waits", account);
   if (!place) return;
   try {
     await readOnce(board, todoId, account, place);

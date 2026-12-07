@@ -66,18 +66,32 @@ async function until(check: () => boolean) {
 /** A todo on `fixture`, open, with `body`. */
 const aTodo = (id: string, body: string): Todo => ({ id, ref: `FIX-${id}`, productId: "fixture", title: `Todo ${id}`, body, state: "open", hold: null }) as unknown as Todo;
 
-/** A board holding `todos` by id, which a test may rewrite while a reading waits. */
-function aBoard(todos: Map<string, Todo>) {
+/**
+ * A board holding `todos` by id, which a test may rewrite while a reading
+ * waits. Its unread list is every todo it holds, and `held` names products
+ * whose pool is held. `reads` counts its todo and account reads, each taking
+ * a moment as a statement does, and the most in flight at once.
+ */
+function aBoard(todos: Map<string, Todo>, held: string[] = []) {
+  const reads = { todos: 0, accounts: 0, inFlight: 0, most: 0 };
+  async function read<T>(count: "todos" | "accounts", value: T): Promise<T> {
+    reads[count] += 1;
+    reads.most = Math.max(reads.most, ++reads.inFlight);
+    await new Promise((r) => setTimeout(r, 1));
+    reads.inFlight -= 1;
+    return value;
+  }
   return {
-    getTodo: async (id: string) => todos.get(id) ?? null,
+    reads,
+    getTodo: async (id: string) => await read("todos", todos.get(id) ?? null),
     getProduct: async () => null,
     targetsOf: async () => [],
     setTodoReading: async () => undefined,
     setWaitReading: async () => undefined,
     filedText: async (t: Todo) => ({ title: t.title, body: t.body }),
-    unread: async () => [],
+    unread: async () => [...todos.values()].map((t) => ({ id: t.id, productId: t.productId })),
     recordClassifierSpend: async () => undefined,
-    accountForProduct: async () => account,
+    accountForProduct: async (productId: string) => await read("accounts", held.includes(productId) ? null : account),
   };
 }
 
@@ -125,7 +139,7 @@ describe.each([
     const todos = new Map([["1", aTodo("1", "as filed")]]);
     wire(aBoard(todos));
     const held = await fillLine();
-    const reading = reader.readQueued("1", false);
+    const reading = reader.readQueued("1");
     await until(() => lineLoad().waiting === 1);
     todos.set("1", aTodo("1", "as edited while it waited"));
     held[0]();
@@ -137,21 +151,81 @@ describe.each([
   });
 
   it(`reads a backfilled todo at rank ${BACKFILL_RANK}, after a live edit queued behind it`, async () => {
-    const todos = new Map([
-      ["old", aTodo("old", "backfilled")],
-      ["new", aTodo("new", "just edited")],
-    ]);
+    const todos = new Map([["old", aTodo("old", "backfilled")]]);
     wire(aBoard(todos));
     const held = await fillLine();
-    const backfilled = reader.readQueued("old", true);
+    expect(await reader.backfillNow()).toBe(1);
     await until(() => lineLoad().waiting === 1);
-    const edited = reader.readQueued("new", false);
+    todos.set("new", aTodo("new", "just edited"));
+    const edited = reader.readQueued("new");
     await until(() => lineLoad().waiting === 2);
     held[0]();
     await edited;
     expect(sdk.prompts.map((p) => (p.includes("just edited") ? "edit" : "backfill"))).toEqual(["edit"]);
     held[1]();
-    await backfilled;
+    await until(() => sdk.prompts.length === 2);
     expect(sdk.prompts.map((p) => (p.includes("just edited") ? "edit" : "backfill"))).toEqual(["edit", "backfill"]);
+    await until(() => lineLoad().running === 0);
+  });
+
+  it("reads each product's account once and no todo before its place, however many it queues (AFK-12673)", async () => {
+    const todos = new Map(Array.from({ length: 300 }, (_, i) => [`${i}`, { ...aTodo(`${i}`, "backfilled"), productId: `product-${i % 3}` } as Todo]));
+    const board = aBoard(todos);
+    wire(board);
+    const held = await fillLine();
+    expect(await reader.backfillNow()).toBe(300);
+    await until(() => lineLoad().waiting === 300);
+    // The 300 wait in the line having read three accounts, one at a time, and no todo.
+    expect(board.reads).toEqual({ todos: 0, accounts: 3, inFlight: 0, most: 1 });
+    held.forEach((release) => release());
+    await until(() => sdk.prompts.length === 300 && lineLoad().running === 0);
+    // Each todo is read once it holds its place, and only as many at once as the line lets in.
+    expect(board.reads.todos).toBe(300);
+    expect(board.reads.most).toBeLessThanOrEqual(UNREAD_AT_ONCE);
+  });
+
+  it("queues none of a product's todos where its pool is held (AFK-12673)", async () => {
+    const todos = new Map([
+      ["a", { ...aTodo("a", "on a held pool"), productId: "held" } as Todo],
+      ["b", { ...aTodo("b", "on a held pool"), productId: "held" } as Todo],
+      ["c", aTodo("c", "on a pool with room")],
+    ]);
+    const board = aBoard(todos, ["held"]);
+    wire(board);
+    const held = await fillLine();
+    expect(await reader.backfillNow()).toBe(1);
+    await until(() => lineLoad().waiting === 1);
+    expect(board.reads).toMatchObject({ todos: 0, accounts: 2 });
+    held.forEach((release) => release());
+    await until(() => sdk.prompts.length === 1 && lineLoad().running === 0);
+    expect(sdk.prompts[0]).toContain("on a pool with room");
+    // Read, the todo is no longer pending, so the board stops drawing it read and its next edit is read.
+    if (reader === kind) expect(kind.todosBeingClassified().size).toBe(0);
+    reader.readEdited("c");
+    await until(() => sdk.prompts.length === 2 && lineLoad().running === 0);
+  });
+
+  it("reads an edit at once beside a queued backfill, and takes over a todo the backfill holds (AFK-12673)", async () => {
+    const todos = new Map([
+      ["old", aTodo("old", "backfilled, then edited")],
+      ["other", aTodo("other", "backfilled alone")],
+    ]);
+    wire(aBoard(todos));
+    const held = await fillLine();
+    expect(await reader.backfillNow()).toBe(2);
+    await until(() => lineLoad().waiting === 2);
+    // The edit's reading joins the line ahead of both backfilled ones.
+    reader.readEdited("old");
+    await until(() => lineLoad().waiting === 3);
+    // One place: the edit's reading takes it, then the backfill's reading of
+    // the same todo gives it up, so the other backfilled todo is read in it.
+    held[0]();
+    await until(() => sdk.prompts.length === 2);
+    expect(sdk.prompts[0]).toContain("backfilled, then edited");
+    expect(sdk.prompts[1]).toContain("backfilled alone");
+    held.slice(1).forEach((release) => release());
+    await until(() => lineLoad().running === 0 && lineLoad().waiting === 0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sdk.prompts).toHaveLength(2);
   });
 });

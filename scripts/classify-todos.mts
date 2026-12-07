@@ -90,7 +90,7 @@ const next = (() => {
 async function main() {
   // The kind backfill's own scope (AFK-3404), read as filed is the server's
   // part: this reads each todo's text as it stands.
-  const todos = (await Promise.all((await store.todosUnreadForKind()).map((id) => store.getTodo(id)))).filter((t) => t !== null);
+  const todos = (await Promise.all((await store.todosUnreadForKind()).map(({ id }) => store.getTodo(id)))).filter((t) => t !== null);
   work = limit > 0 ? todos.slice(0, limit) : todos;
   console.log(
     `${work.length} todos missing a kind, size or lands-code answer${limit > 0 ? ` (of ${todos.length})` : ""} · model ${model} · rubric ${rubricFile ?? "in use"} · ${

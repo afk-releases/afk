@@ -6,6 +6,7 @@ import { minimalLaunchReady } from "./shell-env";
 import { mapModel } from "./account-token";
 import { isScriptedProvider, type Account } from "./domain/clients";
 import { log } from "./log";
+import { editTakesOver, queueBackfill, type Unread } from "./reading-backfill";
 // Types only, so nothing here imports the store at runtime: the board is
 // handed in by `todo-readers-wire.ts`, which imports both (AFK-5227).
 import type { ClassifierCall, ClassifierCost, ModelUsageBlob } from "./domain/spend";
@@ -310,7 +311,11 @@ interface Queue {
   pending: Set<string>;
   /** Ids queued, oldest first, until the pump starts them. */
   waiting: string[];
-  /** Ids the boot's backfill queued, read behind every edit (AFK-8989); absent on a queue made before it. */
+  /**
+   * Ids whose boot backfill reading waits for its place in the one-turn
+   * line, behind every edit's (AFK-8989), until a live edit takes it over
+   * (AFK-12673); absent on a queue made before it.
+   */
   backfill?: Set<string>;
 }
 
@@ -321,6 +326,7 @@ const queue: Queue = (gq.__harnessKindQueue ??= {
   waiting: [],
 });
 queue.backfill ??= new Set();
+const backfillQueue = queue as Required<Queue>;
 
 /**
  * Which todos are being classified right now, by id.
@@ -348,8 +354,8 @@ interface Board {
    * `add_todo` call, else its body with the dated lines added since cut off.
    */
   filedText: (todo: Todo) => Promise<{ title: string; body: string }>;
-  /** The todos the boot's backfill reads (`todosUnreadForKind`). */
-  unread: () => Promise<string[]>;
+  /** The todos the boot's backfill reads, with their products (`todosUnreadForKind`). */
+  unread: () => Promise<Unread[]>;
   /**
    * Put what the call cost on the spend ledger (AFK-319). On this seam rather
    * than imported, for the reason the whole seam exists: the store must not
@@ -388,56 +394,64 @@ export function classifyLater(todoId: string) {
   clearTimeout(queue.settling.get(todoId));
   const timer = setTimeout(() => {
     queue.settling.delete(todoId);
-    if (queue.pending.has(todoId)) return;
-    queue.pending.add(todoId);
-    queue.waiting.push(todoId);
-    // The set below is read by three endpoints and is in memory, so the
-    // browser hears about it only if it is told (AFK-274, ADR 0032). The
-    // write that triggered this classification nudged a moment ago, before
-    // the row was in the set — so without this the shimmer would wait on the
-    // fallback poll.
-    nudge();
-    pump();
+    readEdited(todoId);
   }, SETTLE_MS);
   queue.settling.set(todoId, timer);
 }
 
-/**
- * Read every todo in the backfill's scope that lacks an answer (AFK-3404),
- * through the same queue, its calls behind every live edit's in afk's one-turn
- * line (`one-turn-line.ts`, AFK-8989). Idempotent: a todo answered is out of scope, so a second run
- * finds nothing and calls nothing. Once at boot, as `backfillWaitReadings`
- * is. Not on a tier unless `AFK_TIER_KIND_BACKFILL=1` asks, as a rehearsal
- * tier proving it does: a tier's seed reads every fresh seed's todos on its
- * default account, the real one. Returns how many it queued.
- */
-export async function backfillKindReadings(): Promise<number> {
-  const board = gb.__harnessKindBoard;
-  if (!board || process.env.VITEST || (process.env.AFK_TIER && process.env.AFK_TIER_KIND_BACKFILL !== "1")) return 0;
-  const ids = await board.unread();
-  let queued = 0;
-  for (const id of ids) {
-    if (queue.pending.has(id)) continue;
-    queue.pending.add(id);
-    queue.waiting.push(id);
-    queue.backfill!.add(id);
-    queued += 1;
-  }
+/** Read an edited todo whose body has settled: exported for its tests, which drive it with no timer (AFK-12673). */
+export function readEdited(todoId: string) {
+  // A todo the backfill holds in line is read now, as this edit's (AFK-12673).
+  if (!editTakesOver(backfillQueue, todoId)) return;
+  queue.pending.add(todoId);
+  queue.waiting.push(todoId);
+  // The set below is read by three endpoints and is in memory, so the
+  // browser hears about it only if it is told (AFK-274, ADR 0032). The
+  // write that triggered this classification nudged a moment ago, before
+  // the row was in the set — so without this the shimmer would wait on the
+  // fallback poll.
   nudge();
   pump();
+}
+
+/**
+ * Read every todo in the backfill's scope that lacks an answer (AFK-3404),
+ * its calls behind every live edit's in afk's one-turn line
+ * (`one-turn-line.ts`, AFK-8989). Idempotent: a todo answered is out of
+ * scope, so a second run finds nothing and calls nothing. Once at boot, as
+ * `backfillWaitReadings` is. Not on a tier unless `AFK_TIER_KIND_BACKFILL=1`
+ * asks, as a rehearsal tier proving it does: a tier's seed reads every fresh
+ * seed's todos on its default account, the real one. Returns how many it
+ * queued.
+ */
+export async function backfillKindReadings(): Promise<number> {
+  if (process.env.VITEST || (process.env.AFK_TIER && process.env.AFK_TIER_KIND_BACKFILL !== "1")) return 0;
+  return await backfillNow();
+}
+
+/** The backfill past its guards (`queueBackfill`, AFK-12673): exported for its tests. */
+export async function backfillNow(): Promise<number> {
+  const board = gb.__harnessKindBoard;
+  if (!board) return 0;
+  const queued = await queueBackfill(backfillQueue, await board.unread(), {
+    accountFor: async (productId) => await board.accountForProduct(productId, CLASSIFIER_MODEL),
+    place: async (account) => await (await import("./one-turn")).oneTurnPlace("todo-kind", account, { backfill: true }),
+    read: async (todoId, account, place) => await readOnce(board, todoId, account, place),
+    settled: nudge,
+  });
+  nudge();
   return queued;
 }
 
 /**
- * Start every queued reading: each waits for its place in afk's one-turn
- * line, which sizes how many CLIs run at once from the container's memory
- * (AFK-8989), and reads the todo only once it holds one.
+ * Start every queued edit's reading: each waits for its place in afk's
+ * one-turn line, which sizes how many CLIs run at once from the container's
+ * memory (AFK-8989), and reads the todo only once it holds one.
  */
 function pump() {
   while (queue.waiting.length > 0) {
     const todoId = queue.waiting.shift()!;
-    const backfill = queue.backfill!.delete(todoId);
-    void readQueued(todoId, backfill).finally(() => {
+    void readQueued(todoId).finally(() => {
       queue.pending.delete(todoId);
       // A classification that answered has written a kind and nudged
       // already; one that failed or was refused has not.
@@ -446,8 +460,8 @@ function pump() {
   }
 }
 
-/** One queued reading, as the pump starts it: exported for its tests, which drive it with no pump (AFK-8989). */
-export async function readQueued(todoId: string, backfill: boolean) {
+/** One queued edit's reading, as the pump starts it: exported for its tests, which drive it with no pump (AFK-8989). */
+export async function readQueued(todoId: string) {
   const board = gb.__harnessKindBoard;
   if (!board) return;
   const queued = await board.getTodo(todoId);
@@ -458,7 +472,7 @@ export async function readQueued(todoId: string, backfill: boolean) {
   // Every account in its pool is held: it is read on a later edit or boot, as a failed call would be.
   if (!account) return;
   const { oneTurnPlace } = await import("./one-turn");
-  const place = await oneTurnPlace("todo-kind", account, { backfill });
+  const place = await oneTurnPlace("todo-kind", account);
   if (!place) return;
   try {
     await readOnce(board, todoId, account, place);

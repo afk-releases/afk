@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseChecks, type Check } from "../checks";
+import { fakeDate } from "../fake-date.fixture";
 import { memberTimes, podCheck, podDir, podLive, podPreamble, podResults, podScript } from "./pod-checks";
 
 /** Checks that share a pod in a cell (AFK-5293): the one command a pod runs, and how its end splits into a run per member. */
@@ -19,7 +20,7 @@ afterEach(() => {
 });
 
 /** Run a pod's command in `sh` in a directory of its own, as its pod would at /work: what it printed, its exit and its bundle. */
-function runPod(checks: Check[], o: { stopsAtFailure: boolean }, files: Record<string, string> = {}) {
+function runPod(checks: Check[], o: { stopsAtFailure: boolean }, files: Record<string, string> = {}, env: NodeJS.ProcessEnv = process.env) {
   const root = mkdtempSync(path.join(tmpdir(), "afk-pod-"));
   dirs.push(root);
   for (const [f, text] of Object.entries(files)) {
@@ -29,7 +30,7 @@ function runPod(checks: Check[], o: { stopsAtFailure: boolean }, files: Record<s
   let printed = "";
   let code = 0;
   try {
-    printed = execFileSync("sh", ["-c", podScript("quick", checks, { ...o, root })], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    printed = execFileSync("sh", ["-c", podScript("quick", checks, { ...o, root })], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env });
   } catch (e) {
     const err = e as { status: number; stdout: string };
     code = err.status;
@@ -105,6 +106,19 @@ describe("a pod's command", () => {
     const r = podResults(2, bundle, printed);
     expect(r.get(0)!.state).toBe("timed_out");
     expect(r.get(1)).toMatchObject({ state: "passed", output: "after\n" });
+  }, 20_000);
+
+  it("leave a check that exits 124 by itself failed where its run crosses a second boundary, and time one out where date reads whole seconds alone (AFK-13437)", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-pod-date-"));
+    dirs.push(bin);
+    const run = (mode: "cross" | "nonano", yaml: string) => {
+      rmSync(path.join(bin, "date-reads"), { force: true });
+      fakeDate(bin, mode);
+      const { bundle, printed } = runPod(members(yaml), { stopsAtFailure: false }, {}, { ...process.env, PATH: `${bin}:${process.env.PATH}` });
+      return podResults(1, bundle, printed).get(0)!.state;
+    };
+    expect(run("cross", `  a: { run: "exit 124", pod: quick, timeout: 1s }\n`)).toBe("failed");
+    expect(run("nonano", `  a: { run: "sleep 30", pod: quick, timeout: 1s }\n`)).toBe("timed_out");
   }, 20_000);
 });
 

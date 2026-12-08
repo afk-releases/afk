@@ -16969,6 +16969,9 @@
   "src/lib/check-place/cell-steps.test.ts": [],
   "src/lib/check-place/cell-train.test.ts": [],
   "src/lib/check-place/cell.test.ts": [],
+  "src/lib/check-readings.test.ts": [
+   ""
+  ],
   "src/lib/child-output.test.ts": [],
   "src/lib/cli-peak.test.ts": [
    ""

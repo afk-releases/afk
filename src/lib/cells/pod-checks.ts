@@ -1,7 +1,7 @@
 import type { Check } from "../checks";
 import type { CheckTimes } from "./types";
 import { OUTPUT_TAIL } from "../output-tail";
-import { carriedCheck } from "../check-readings";
+import { BOUND_CLOCK_SH, carriedCheck, pastBoundSh } from "../check-readings";
 
 /**
  * Checks that share a pod in a cell (AFK-5293): the gating checks of a file
@@ -110,12 +110,12 @@ export function podScript(pod: string, members: Check[], o: { stopsAtFailure: bo
       `c=`,
       ...needs.map((j) => `[ -z "$c" ] && [ "$ok_${j}" != 1 ] && c=k${j}`),
       `[ -n "$stop" ] && c=s`,
-      `s=$(now); t0=$(date +%s)`,
+      `s=$(now); ${BOUND_CLOCK_SH}`,
       `if [ -z "$c" ]; then`,
       `  echo "${POD_MARK} ${i} started $s"`,
       `  ( ( ${exports}; cd ${shWord(root)}; if [ -n "$to" ]; then exec timeout -k 10 ${secs} sh -c ${shWord(m.run!)}; else exec sh -c ${shWord(m.run!)}; fi ); echo $? > "$d/${i}.code" ) 2>&1 | tee "$d/${i}.out"`,
       `  c=$(cat "$d/${i}.code" 2>/dev/null || echo 1)`,
-      `  if [ -n "$to" ] && { [ "$c" = 124 ] || [ "$c" = 137 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then c=t; fi`,
+      `  if [ -n "$to" ] && { [ "$c" = 124 ] || [ "$c" = 137 ]; } && ${pastBoundSh(secs)}; then c=t; fi`,
       `fi`,
       `e=$(now)`,
       `if [ "$c" = 0 ]; then ok_${i}=1; else all=1; ${o.stopsAtFailure ? `stop=1; ` : ""}fi`,

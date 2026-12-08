@@ -64,6 +64,19 @@ export const READING_UNIT_MAX = 40;
  * the share of {@link CARRY_GRACE_MS} the cell's pod spends before the copies.
  */
 export const CARRY_KILL_GRACE_S = 10;
+
+/**
+ * Starts the clock a step's run reads to tell whether `timeout` ended it
+ * (AFK-13437): in nanoseconds where the image's `date` prints `%N` as
+ * digits, so a step that exits 124 by itself under its bound never reads as
+ * ended at it because its run crossed a second boundary, and in whole
+ * seconds where it can't. It sets `t0`, `tf`, the format `date` reads it in,
+ * and `tu`, its units in a second, for {@link pastBoundSh}.
+ */
+export const BOUND_CLOCK_SH = `tf=%s%N; t0=$(date +$tf 2>/dev/null); case "$t0" in ''|*[!0-9]*) tf=%s;; *) [ \${#t0} -gt 10 ] || tf=%s;; esac; if [ "$tf" = %s ]; then t0=$(date +%s); tu=1; else tu=1000000000; fi`;
+
+/** A shell test of whether `secs` have passed since {@link BOUND_CLOCK_SH} started its clock. */
+export const pastBoundSh = (secs: number) => `[ $(( $(date +$tf) - t0 )) -ge $(( ${secs} * tu )) ]`;
 /**
  * How long a carried check's pod runs past the check's own bound: the kill
  * grace above, then the carry's two copies of a report of up to the 64 MiB a
@@ -157,7 +170,7 @@ export function carryScript(o: { name: string; run: string; readings: string; re
   const run =
     secs === null
       ? `sh -c ${shWord(o.run)}; c=$?`
-      : `t0=$(date +%s); if command -v timeout >/dev/null 2>&1; then timeout -k ${CARRY_KILL_GRACE_S} ${secs} sh -c ${shWord(o.run)}; c=$?; if { [ "$c" = 124 ] || [ "$c" = 137 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then t=t; fi; else sh -c ${shWord(o.run)}; c=$?; fi`;
+      : `${BOUND_CLOCK_SH}; if command -v timeout >/dev/null 2>&1; then timeout -k ${CARRY_KILL_GRACE_S} ${secs} sh -c ${shWord(o.run)}; c=$?; if { [ "$c" = 124 ] || [ "$c" = 137 ]; } && ${pastBoundSh(secs)}; then t=t; fi; else sh -c ${shWord(o.run)}; c=$?; fi`;
   return [
     `d=${shWord(dir)}; rm -rf "$d"; mkdir -p "$d"; t=`,
     run,

@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { fromCarry, parseReadings, READINGS_MAX } from "./check-readings";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { carryDir, carryScript, fromCarry, parseReadings, READINGS_MAX } from "./check-readings";
+import { fakeDate } from "./fake-date.fixture";
 
 /**
  * A readings file read whole (AFK-10240), and a carry taken apart: the
@@ -68,4 +73,29 @@ describe("a check's carry (AFK-10240)", () => {
       missing: "the check's pod handed back no carry of it (the check wrote no report at .afk-carry/x/carry)",
     });
   });
+});
+
+describe("a carried check's own timeout (AFK-13437)", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** Runs a carried check's command in `sh` under a 1s bound, with `date` held as `mode` says: its exit and whether its carry says it timed out. */
+  function runCarried(run: string, mode: "cross" | "nonano") {
+    const root = mkdtempSync(path.join(tmpdir(), "afk-carry-"));
+    dirs.push(root);
+    fakeDate(root, mode);
+    const r = spawnSync("sh", ["-c", carryScript({ name: "c", run, readings: "r.json", report: null, timeoutMs: 1000, root })], { env: { ...process.env, PATH: `${root}:${process.env.PATH}` } });
+    const text = readFileSync(path.join(root, carryDir("c"), "carry"), "utf8");
+    return { code: r.status, timedOut: fromCarry({ text }, { readings: "r.json", report: null }).timedOut };
+  }
+
+  it("leaves a check that exits 124 by itself untimed where its run crosses a second boundary", () => {
+    expect(runCarried("exit 124", "cross")).toEqual({ code: 124, timedOut: false });
+  });
+
+  it("says a check past its bound timed out where the image's date reads whole seconds alone", () => {
+    expect(runCarried("exec sleep 30", "nonano")).toEqual({ code: 124, timedOut: true });
+  }, 20_000);
 });

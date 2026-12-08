@@ -10,6 +10,7 @@ import { REPORT_PACKED_MAX_BYTES as AGENT_PACKED_MAX, REPORT_MAX_BYTES as AGENT_
 import { SCALE_WORD_MESSAGE_MAX as AGENT_SCALE_WORD_MAX } from "../../../cell-agent/agent.mts";
 import { MACHINE_BODY_MAX } from "../capped-body";
 import { HAND_BACK_MAX_UNPACKED_BYTES as AGENT_UNPACKED_MAX } from "../../../cell-agent/templates.mts";
+import { fakeDate } from "../fake-date.fixture";
 import { cellOutcome, cellRunOf, checkArgs, ownBoundRun, checkResultOf, literalEnv, NO_TIMEOUT_LINE, podDeadlineS, CHECK_PAYLOAD_BYTES, CHECK_RESULT_RESERVE_BYTES, HAND_BACK_MAX_FILE_BYTES, HAND_BACK_MAX_POSTED_BYTES, HAND_BACK_MAX_UNPACKED_BYTES, HAND_BACK_TOO_LARGE, holdArgs, notInCells, offeredTree, offerTree, REPORT_PACKED_MAX_BYTES, reportFromCell, SCALE_WORD_MESSAGE_MAX, withdrawTree } from "./checks";
 
 /** The lander's checks in cells (AFK-812): what a hub sends a cell, and how it reads the answer. */
@@ -83,6 +84,22 @@ describe("a lone check in a cell, held to its own timeout (AFK-12211)", () => {
     expect(r.code).toBe(124);
     expect(cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s)).toMatchObject({ state: "failed", output: "own", code: 124 });
   });
+
+  it("leaves a command that exits 124 by itself failed where its run crosses a second boundary (AFK-13437)", () => {
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-cross-date-"));
+    dirs.push(bin);
+    fakeDate(bin, "cross");
+    const r = runLone("echo own; exit 124", { PATH: `${bin}:${process.env.PATH}` });
+    expect(cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s)).toMatchObject({ state: "failed", output: "own", code: 124 });
+  });
+
+  it.each(["nonano", "bare"] as const)("ends a command past its own timeout timed out where the image's date reads whole seconds alone (%s, AFK-13437)", (mode) => {
+    const bin = mkdtempSync(path.join(tmpdir(), "afk-whole-date-"));
+    dirs.push(bin);
+    fakeDate(bin, mode);
+    const r = runLone("echo started; sleep 30", { PATH: `${bin}:${process.env.PATH}` });
+    expect(cellOutcome({ setup: null, check: { code: r.code, reason: "Error", output: r.output }, error: null }, at1s)).toMatchObject({ state: "timed_out", output: "started\n[afk] timed out after 1s, its own timeout:" });
+  }, 20_000);
 
   it("reads a command that ignores the TERM, KILLed after its grace, as timed out and never a memory kill", () => {
     // A 1 s grace rather than the cell's 10 s, so the KILL comes after 2 s.

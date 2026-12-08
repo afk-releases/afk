@@ -14,7 +14,7 @@ import { objectOf, readFields, type Fields, type Read } from "../wire-read";
 import { REPORT_MAX_BYTES } from "../test-report";
 import { plainTar } from "./plain-tar";
 import { killedWords, sized } from "../memory-peak";
-import { CARRY_KILL_GRACE_S } from "../check-readings";
+import { BOUND_CLOCK_SH, CARRY_KILL_GRACE_S, pastBoundSh } from "../check-readings";
 import { shWord } from "./pod-checks";
 import type { CheckAdopted, CheckArgs, CheckBeside, CheckClamp, CheckPressure, PressureDelta, PressureSet, CheckHandBack, CheckKeep, CheckKeepBack, CheckOutputs, CheckOutputsBack, CheckPodEnd, CheckRecordingBack, CheckReportBack, CheckReportMissing, CheckResult, CheckStep, CheckTimes, PodEndReason, RunGateway, ScaleWordReason } from "./types";
 export { runGateway, runGatewayLifeMs } from "../gateway/token";
@@ -957,8 +957,8 @@ export function ownBoundRun(run: string, timeoutMs: number, killGraceS = CARRY_K
   const secs = ownSeconds(timeoutMs);
   return [
     `if command -v timeout >/dev/null 2>&1; then`,
-    `  t0=$(date +%s); timeout -k ${killGraceS} ${secs} sh -c ${shWord(run)}; c=$?`,
-    `  if { [ "$c" = 124 ] || [ "$c" = 137 ] || [ "$c" = 143 ]; } && [ $(( $(date +%s) - t0 )) -ge ${secs} ]; then echo ${shWord(ownTimeoutLine(timeoutMs))}; exit 124; fi`,
+    `  ${BOUND_CLOCK_SH}; timeout -k ${killGraceS} ${secs} sh -c ${shWord(run)}; c=$?`,
+    `  if { [ "$c" = 124 ] || [ "$c" = 137 ] || [ "$c" = 143 ]; } && ${pastBoundSh(secs)}; then echo ${shWord(ownTimeoutLine(timeoutMs))}; exit 124; fi`,
     `  exit $c`,
     `fi`,
     `echo ${shWord(NO_TIMEOUT_LINE)}`,

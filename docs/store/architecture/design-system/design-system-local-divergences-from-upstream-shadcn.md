@@ -87,8 +87,8 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
 - **`dialog.tsx`** — the popup is a bottom sheet below `sm` and a centred panel
   above it; the scrim is a solid `black/60`, not a blurred `black/10`; the
   footer is a plain right-aligned row, not a full-bleed bar. This is the shape
-  the hand-rolled overlays already had. From the `hub` delivery that carries
-  AFK-13161's change, `DialogContent` also makes the page beneath inert while
+  the hand-rolled overlays already had. From the `hub` delivery that carried
+  AFK-13161's change at 18:33 UTC on 8 Dec 2026, `DialogContent` also makes the page beneath inert while
   its popup is mounted (`useInertPopupRef` in `inert-beneath.ts`): Base UI
   marks the page `aria-hidden` only, and Tab past the popup's last control
   reached it. Everything beside the popup's portal, and beside each ancestor
@@ -97,7 +97,7 @@ Re-running `shadcn add <name>` overwrites these. Each is deliberate:
   page back only once the last goes, and an element other code made inert is
   left as it was. From the same delivery, C4Frame's Full screen calls the
   same `inertBeneath` in place of its own loop.
-- **`sheet.tsx`** — from the `hub` delivery that carries AFK-13161's change,
+- **`sheet.tsx`** — from the `hub` delivery that carried AFK-13161's change at 18:33 UTC on 8 Dec 2026,
   `SheetContent` makes the page beneath inert while its popup is mounted, as
   `dialog.tsx` does, since it is the same Base UI Dialog.
 - **`card.tsx`** — `rounded-lg border border-border bg-secondary` rather than

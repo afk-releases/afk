@@ -233,7 +233,7 @@ over the login shell's and under afk's own, and `readEnvVar` refuses
 missing or empty file fails the spawn, naming the variable, the job and the
 file, with no fallback to the shell's. A variable no credential gives the
 job is the shell's, as before. A session on no product gets nothing. The
-briefing names the variables and the job, never a path (`credentialsLine` in `preambles.ts`, which every Do and every kind of Verify handed credentials hears). From the `hub` delivery that carries AFK-11587's change, that line also tells the session that only the program using a credential opens its file, never `cat`, `head` or a filter of its own, and that a credential's shape is read as lengths and booleans, never as a printed prefix or line. Until AFK-1010 the
+briefing names the variables and the job, never a path (`credentialsLine` in `preambles.ts`, which every Do and every kind of Verify handed credentials hears). From the `hub` delivery that carried AFK-11587's change at 18:33 UTC on 8 Dec 2026, that line also tells the session that only the program using a credential opens its file, never `cat`, `head` or a filter of its own, and that a credential's shape is read as lengths and booleans, never as a printed prefix or line. Until AFK-1010 the
 classifier was told whose file is whose (`PLATFORM_CREDENTIALS_ENVIRONMENT`),
 a backstop on the M5, where every session ran as one OS user. In a cell, each session's files are in its own pod's memory
 (`/afk-secrets`), and no route from one pod reaches another's: AFK-1934 holds

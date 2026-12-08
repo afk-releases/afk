@@ -393,7 +393,7 @@ a button the state comes after every word the step shows (*Released, not
 yet,*), and on a plain step right after its name (*Closed, not yet, changes
 no code,*). From that delivery, the phone's rows, the Path row of a phone's
 summary and the places in the Released popover read the same way. From the
-`hub` delivery that carries AFK-13320's change, the Path row (`NowWords`)
+`hub` delivery that carried AFK-13320's change at 18:33 UTC on 8 Dec 2026, the Path row (`NowWords`)
 never cuts inside a ref (AFK-13313 began it; AFK-13320 keeps a row's own ref
 whole too). Where a ref heads a row's name in the step's words
 (*Not placed yet · AFK-n Title*, *Plan · AFK-n Title*), the label stays whole,
@@ -405,7 +405,7 @@ milestone AFK-n*), the words after it give way first, then the words before
 it, never the ref. From that delivery the full path's rows on a phone
 (`PhoneStep`) wrap their words rather than truncate, each ref whole with its
 icon, the ref heading a row's name included; before it both cut inside a ref
-below about 350px. From the `hub` delivery that carries AFK-13320's change,
+below about 350px. From the `hub` delivery that carried AFK-13320's change at 18:33 UTC on 8 Dec 2026,
 the step carries the ref heading a row's name as `rowRef` (only where its
 words are that name), taken from the row on the placing (`placing.row.ref`, which
 `rowFor` drops wherever it hides the row's name), never read back out of the

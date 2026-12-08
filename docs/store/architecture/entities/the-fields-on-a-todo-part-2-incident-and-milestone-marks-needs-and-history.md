@@ -106,7 +106,7 @@ left and how that moved, worked out once per milestone for every tab
   the last seven board days (`board-calendar.ts`), yesterday's last.
 - **The movement line:** *Up from* or *Down from N a week ago*, a week ago
   being the first bar's day end, or *when it became a milestone* where that
-  is later. From the `hub` delivery that carries AFK-13313's change, that
+  is later. From the `hub` delivery that carried AFK-13313's change at 18:33 UTC on 8 Dec 2026, that
   moment is the milestone mark (`milestoneAt`, written once at marking,
   passed to `standingOf` as `markedAt`), else the earliest `added_at` of its
   own edges, and with neither the line reads from a week ago with no such
@@ -149,7 +149,7 @@ left and how that moved, worked out once per milestone for every tab
   named. A next todo on a product the reader can't see is said without its
   ref.
 
-From the `hub` delivery that carries AFK-13313's change, a milestone's
+From the `hub` delivery that carried AFK-13313's change at 18:33 UTC on 8 Dec 2026, a milestone's
 line under its title, on its page and in its pane, says where its row
 stands, from `row` on each line of `GET …/plan?milestones` (`milestoneRow`
 in `milestones.ts`, over Plan's own `waitingForWork`): *Milestone in the
@@ -175,7 +175,7 @@ cold at N, 2N and 3N milestones on a tier and removes its rows.
 
 Up next shows a milestone's todos where the sweep starts them, each card
 naming the milestone as the item it starts with; a todo's trail reads *With
-milestone X · starts …*; and from the `hub` delivery that carries AFK-13313's change a milestone's own
+milestone X · starts …*; and from the `hub` delivery that carried AFK-13313's change at 18:33 UTC on 8 Dec 2026 a milestone's own
 page says where its row stands (`MilestoneRowLine` in `TodoDetail.tsx`):
 *Milestone in the Plan*, *Milestone, not placed yet in the Plan*, *Milestone,
 iced in the Plan*, or *Milestone waiting for work* where Plan's page keeps it

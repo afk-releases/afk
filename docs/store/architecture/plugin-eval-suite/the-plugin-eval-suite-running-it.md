@@ -204,8 +204,8 @@ above, and the suite it scores.
 
 **The wrapper writes the suite from the tree before it runs** (AFK-5365).
 After the credential and sandbox checks, and before the by-command twins'
-mocks are copied out, it runs `scripts/gen-eval-suite.mts` as `copies` does
-(`node --no-wasm-code-gc --import tsx`). A failed generation exits **5**
+mocks are copied out, it runs `scripts/gen-eval-suite.mts`
+(`node --no-wasm-code-gc --import tsx`, the flag every node that opens PGlite carries). A failed generation exits **5**
 (`GENERATE_EXIT`) before the CLI starts, and nothing is spent or posted. The
 generator prints one line a root, `[afk] generated plugin/afk/evals: rewrote
 N: <paths>` (relative to the root, with `removed N:` for orphans), or

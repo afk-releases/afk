@@ -37,6 +37,7 @@ async function placed(): Promise<Partial<Record<HubWideKind, string[]>>> {
   for (const s of await listAlertSources()) {
     if ((HUB_WIDE_KINDS as readonly string[]).includes(s.kind)) (out[s.kind as HubWideKind] ??= []).push(s.productId);
   }
+  for (const ids of Object.values(out)) ids.sort();
   return out;
 }
 
@@ -133,6 +134,17 @@ describe("afk's hub-wide alert sources with no afk product (AFK-13422)", () => {
     expect((await listAlertSources(standing.id)).find((s) => s.kind === "hub_pg_disk")!.enabled).toBe(false);
   });
 
+  it("make a second where the one standing is enabled on a product whose ops manager was turned off", async () => {
+    const acme = await client("Acme");
+    const first = await product(acme, true);
+    await ensureAll();
+    await setProductRole(first.id, "ops_manager", false);
+    const second = await product(acme, true);
+    forgetHubWideSources();
+    await ensureAll();
+    expect(await placed()).toEqual(Object.fromEntries(HUB_WIDE_KINDS.map((k) => [k, [first.id, second.id].sort()])));
+  });
+
   it("stop reaching the ops manager they were placed for once a second client's product is active", async () => {
     const acme = await client("Acme");
     const home = await product(acme, true);
@@ -185,8 +197,8 @@ describe("holdsHubWide and opsHomeFor (AFK-13422)", () => {
 
   it("counts a source only where it stands on an active product", () => {
     const a = p("a", "c1", ["ops_manager"]);
-    expect(opsHomeFor("cell_disk", [a], [{ productId: "archived", kind: "cell_disk" }], null)).toEqual({ place: a });
-    expect(opsHomeFor("cell_disk", [a], [{ productId: "a", kind: "cell_disk" }], null)).toEqual({ stands: true });
+    expect(opsHomeFor("cell_disk", [a], [{ productId: "archived", kind: "cell_disk", enabled: true }], null)).toEqual({ place: a });
+    expect(opsHomeFor("cell_disk", [a], [{ productId: "a", kind: "cell_disk", enabled: true }], null)).toEqual({ stands: true });
   });
 
   it("holds nothing on an empty board", () => {

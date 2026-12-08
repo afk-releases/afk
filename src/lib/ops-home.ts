@@ -19,9 +19,11 @@ import { isPlatformProduct } from "./history/reach";
  *    Dev Squad's hub does;
  * 3. on an installation whose active products all belong to one client, the
  *    oldest of them with the ops manager on, and only where no active
- *    product already holds a source of that kind, enabled or disabled, so a
- *    restart or an ops manager turned on elsewhere makes no second one and a
- *    source someone disabled stays disabled.
+ *    product already holds a source of that kind that is disabled or that
+ *    its ops manager hears, so a restart or an ops manager turned on
+ *    elsewhere makes no second one and a source someone disabled stays
+ *    disabled; one whose product's ops manager was turned off gets a second
+ *    on a product whose ops manager is on, since nobody hears the first.
  *
  * Where several clients share the installation and nothing names one, no
  * product holds them, since the readings name every client's cells. The
@@ -50,12 +52,13 @@ export function holdsHubWide(product: Pick<Candidate, "slug">, active: readonly 
 
 /**
  * Where a hub-wide kind's source goes now: `place` names the product to
- * upsert it on, `stands` says one already does on an active product that
- * the fallback leaves alone, and `none` that no product may hold it yet.
+ * upsert it on, `stands` says one already does on an active product, heard
+ * or disabled, that the fallback leaves alone, and `none` that no product
+ * may hold it yet.
  */
 export type OpsHome = { place: Candidate } | { stands: true } | { none: true };
 
-export function opsHomeFor(kind: HubWideKind, active: readonly Candidate[], sources: readonly Pick<AlertSourceRow, "productId" | "kind">[], setting: string | null = opsHomeSetting()): OpsHome {
+export function opsHomeFor(kind: HubWideKind, active: readonly Candidate[], sources: readonly Pick<AlertSourceRow, "productId" | "kind" | "enabled">[], setting: string | null = opsHomeSetting()): OpsHome {
   if (setting) {
     const named = active.find((p) => p.slug === setting);
     return named ? { place: named } : { none: true };
@@ -64,8 +67,10 @@ export function opsHomeFor(kind: HubWideKind, active: readonly Candidate[], sour
   if (platform) return { place: platform };
   if (!oneClient(active)) return { none: true };
   const ids = new Set(active.map((p) => p.id));
-  if (sources.some((s) => s.kind === kind && ids.has(s.productId))) return { stands: true };
-  const oldest = active.filter((p) => p.rolesOn.includes("ops_manager")).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+  const hearing = active.filter((p) => p.rolesOn.includes("ops_manager"));
+  const heard = new Set(hearing.map((p) => p.id));
+  if (sources.some((s) => s.kind === kind && ids.has(s.productId) && (!s.enabled || heard.has(s.productId)))) return { stands: true };
+  const oldest = hearing.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
   return oldest ? { place: oldest } : { none: true };
 }
 

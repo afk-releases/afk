@@ -104,7 +104,11 @@ function sectionBehind(standard: string, { starter, version, text }: StarterRead
 }
 
 /** The sections a standard is behind on among the starters the wave can bring, with those starters, or why none is due. */
-function dueSections(standard: string, all: readonly StarterRead[], held: ViewsWait | null) {
+function dueSections(
+  standard: string,
+  all: readonly StarterRead[],
+  held: ViewsWait | null,
+): { sections: StarterWaveSection[]; starters: readonly StarterRead[] } | { waits: ViewsWait | "adopted" } {
   const starters = held ? all.filter((s) => !s.starter.needsViews) : all;
   const sections = starters.map((s) => sectionBehind(standard, s)).filter((s) => s !== null);
   if (sections.length > 0) return { sections, starters };

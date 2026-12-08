@@ -283,6 +283,7 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   FIRST_STANDARD_PASS_TASK: { seats: ["tech"] },
   starterSectionPart: { seats: ["tech"] },
   starterWaveTask: { seats: ["tech"] },
+  codeHealthSteps: { seats: ["tech"] },
   DELIVERY_LEAD_DAILY_TASK: { seats: ["delivery"] },
   DELIVERY_LEAD_LIKELIHOOD_TASK: { seats: ["delivery"] },
   DELIVERY_LEAD_ASKED_FOR_TASK: { seats: ["delivery"] },

@@ -203,6 +203,24 @@ describe("the corpus is whole", () => {
     for (const file of ["findings.ts", "reading.ts", "repo.ts"]) expect([file, texts.some((t) => t.kind === "source" && t.path.includes(`code-health/${file}`))]).toEqual([file, true]);
   });
 
+  /* pinned_copy's refusals of a move's step or a delivery into a full copy,
+     which copy-moves.ts throws from refuseAsked, refuseDelivery and runAsked
+     (AFK-13430). The list reads them by name, whatever the follow from
+     land.ts reaches, so each is pinned here as a source text. */
+  it("reads copy-moves.ts's refusals of a move or a delivery by name (AFK-13430)", () => {
+    const said = texts.filter((t) => t.kind === "source" && t.path.includes("src/lib/environments/copy-moves.ts")).map(({ text }) => text);
+    for (const words of [
+      // refuseAsked
+      "only an import takes a spoil",
+      "a kind copy's sample joins its own cell: afk runs no rejoin on one",
+      // refuseDelivery
+      "only a delivery takes a commit",
+      "a delivery names the commit it delivers",
+      // runAsked
+      "a call runs a move's step or a delivery, not both",
+    ]) expect(said.some((text) => text.includes(words)), words).toBe(true);
+  });
+
   /* An install wait's words (AFK-11130): a Do hears them as wait_for's or
      update_todo's refusal or as its revival, and the Delivery lead in a stuck
      item. Each tells the agent what to wait on instead, so each is pinned as

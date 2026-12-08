@@ -420,8 +420,8 @@ export const SOURCE_DECLARATIONS: [string, string[]][] = [
   // The heading a Claude Code session's system prompt gives each repo's own instructions (AFK-9193).
   ["src/lib/repo-instructions.ts", ["withRepoInstructions"]],
   ["src/lib/environments/own.ts", ["ownEnvironment"]],
-  // What pinned_copy answers of an installation's move, and its refusals (AFK-10068).
-  ["src/lib/environments/copy-moves.ts", ["reportOf", "NEXT", "CUT_OFF_RUNNING", "CUT_OFF", "startMove", "planRun", "RUNNERS"]],
+  // What pinned_copy answers of an installation's move or a delivery into a full copy, and its refusals (AFK-10068, AFK-13430).
+  ["src/lib/environments/copy-moves.ts", ["reportOf", "NEXT", "CUT_OFF_RUNNING", "CUT_OFF", "startMove", "planRun", "RUNNERS", "refuseAsked", "refuseDelivery", "runAsked"]],
   ["src/lib/tools/voice.ts", ["BACKSLASHED", "MEANT", "backslashFix", "backslashRedo", "BACKSLASH_REWRITES", "UNSTORED", "CHECKED_AGAIN"]],
   // The shape gate's notice in wait_for's answer to a Verify ask (AFK-7110).
   ["src/lib/shape-notice.ts", ["shapeNoticeWords", "relationshipWords"]],

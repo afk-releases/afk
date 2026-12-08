@@ -25,6 +25,7 @@ import { hubBackupsReadings } from "./hub-backups";
 import { isOpenBaoOutage } from "./openbao";
 import { openBaoOut } from "./openbao-watch";
 import { log } from "./log";
+import { holdsHubWide, isHubWideKind } from "./ops-home";
 export { ALERT_PERSISTENCE_MS, isPersistentBad, needsWake, recoveryHearer, wakeLost, wakeState } from "./alert-poll-logic";
 
 /**
@@ -422,6 +423,11 @@ async function pollSource(
  * clears, and a group whose session ended with it still set was never told,
  * so it joins the next word (`wakeLost`, `wakeState`).
  *
+ * A hub-wide source (`ops-home.ts`) is read only on a product that may hold
+ * it now, so one placed while the installation had a single client stops
+ * reaching that client's ops manager once a second client's product is
+ * active (AFK-13422).
+ *
  * A product without the ops manager switched on is skipped before it is
  * polled at all, not polled and then discarded at the wake — the same
  * "should not run for such a product at all" AFK-334 gave AFK-343's
@@ -442,9 +448,11 @@ export async function sweepAlertPoll(
     log("alert poll: OpenBao is out, so this tick reads nothing and wakes no one");
     return;
   }
-  for (const product of await world.listActiveProducts()) {
+  const active = await world.listActiveProducts();
+  for (const product of active) {
     if (!product.rolesOn.includes("ops_manager")) continue;
-    const sources = (await world.listAlertSources(product.id)).filter((s) => s.enabled);
+    const hubWide = holdsHubWide(product, active);
+    const sources = (await world.listAlertSources(product.id)).filter((s) => s.enabled && (hubWide || !isHubWideKind(s.kind)));
     if (sources.length === 0) continue;
 
     for (const source of sources) {

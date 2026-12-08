@@ -2,6 +2,7 @@ import type { AlertReading } from "../store/alert-poll";
 import type { ImageState } from "../domain/delivery-chains";
 import type { Product } from "../domain/products";
 import { makeRules, redactText } from "../redaction";
+import { ensureHubWideSource } from "../ops-home";
 
 /**
  * A hub's builds that keep failing (AFK-2140): a product's toolchain in its
@@ -200,22 +201,5 @@ export async function buildFailureReadings(world: BuildFailuresWorld): Promise<A
   return out;
 }
 
-/** The `build_failures` source on the hub's own product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureBuildFailuresSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("../store/bound/alert-poll");
-const { listProducts } = await import("../store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "build_failures", label: BUILD_FAILURES_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next hello.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `build_failures` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureBuildFailuresSource = (): Promise<boolean> => ensureHubWideSource("build_failures", BUILD_FAILURES_SOURCE_LABEL);

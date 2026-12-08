@@ -4,7 +4,7 @@ import type { Cell, CellWebhookPath } from "./types";
 
 const upserts = vi.hoisted(() => [] as { kind: string; label: string }[]);
 vi.mock("../store/bound/products", () => ({ listProducts: async () => [{ id: "p-afk", slug: "afk" }] }));
-vi.mock("../store/bound/alert-poll", () => ({ upsertAlertSource: async (s: { kind: string; label: string }) => void upserts.push(s) }));
+vi.mock("../store/bound/alert-poll", () => ({ listAlertSources: async () => [], upsertAlertSource: async (s: { kind: string; label: string }) => void upserts.push(s) }));
 
 const T0 = Date.parse("2026-11-27T08:00:00.000Z");
 const MIN = 60_000;

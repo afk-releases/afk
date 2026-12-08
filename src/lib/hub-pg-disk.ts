@@ -2,6 +2,7 @@ import type { ClockSpec } from "./clock";
 import type { AlertReading } from "./store/alert-poll";
 import { growthWords } from "./disk-growth";
 import { log } from "./log";
+import { ensureHubWideSource } from "./ops-home";
 
 /**
  * The hub's afk-pg disks, watched (AFK-2740). From the cutover the board's
@@ -274,25 +275,12 @@ export function hubPgDiskReadings(state: HubPgDiskState | null = hubPgDisk(), no
   return out;
 }
 
-/** The `hub_pg_disk` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureHubPgDiskSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { renameAlertSource, upsertAlertSource } = await import("./store/bound/alert-poll");
-const { listProducts } = await import("./store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await renameAlertSource(product.id, "hub_pg_disk", HUB_PG_DISK_SOURCE_WAS, HUB_PG_DISK_SOURCE_LABEL);
-      await upsertAlertSource({ productId: product.id, kind: "hub_pg_disk", label: HUB_PG_DISK_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next tick.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
+/** The `hub_pg_disk` source on the product that holds afk's hub-wide sources (`ops-home.ts`), its old label renamed first; a source someone disabled stays disabled. */
+export function ensureHubPgDiskSource(): Promise<boolean> {
+  return ensureHubWideSource("hub_pg_disk", HUB_PG_DISK_SOURCE_LABEL, async (productId) => {
+    const { renameAlertSource } = await import("./store/bound/alert-poll");
+    await renameAlertSource(productId, "hub_pg_disk", HUB_PG_DISK_SOURCE_WAS, HUB_PG_DISK_SOURCE_LABEL);
+  });
 }
 
 /** The sweep's clock, a hub leader's, where the chart names the reader. */

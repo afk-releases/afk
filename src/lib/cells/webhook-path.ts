@@ -2,6 +2,7 @@ import type { AlertReading } from "../store/alert-poll";
 import { log } from "@/lib/log";
 import { objectOf } from "@/lib/wire-read";
 import type { Cell, CellWebhookPath } from "./types";
+import { ensureHubWideSource } from "../ops-home";
 
 /**
  * Each cell's webhook path, watched (AFK-10973). Where a cell's values name
@@ -124,25 +125,8 @@ export function webhookPathReadings(cellList: Cell[], now = Date.now()): AlertRe
   return out;
 }
 
-/** The `webhook_path` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureWebhookPathSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("../store/bound/alert-poll");
-      const { listProducts } = await import("../store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "webhook_path", label: WEBHOOK_PATH_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next hello that reads a path.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `webhook_path` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureWebhookPathSource = (): Promise<boolean> => ensureHubWideSource("webhook_path", WEBHOOK_PATH_SOURCE_LABEL);
 
 /** Forget a cell's record: for tests, and a forgotten cell. */
 export function forgetWebhookPaths(cellId?: string): void {

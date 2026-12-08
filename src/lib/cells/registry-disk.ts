@@ -3,6 +3,7 @@ import type { AlertReading } from "../store/alert-poll";
 import type { BuildkitDisk, Cell, CellDisk } from "./types";
 import { growthWords } from "../disk-growth";
 import { log } from "../log";
+import { ensureHubWideSource } from "../ops-home";
 
 /**
  * Each cell's Zot disk, watched (AFK-1813). Dev Squad's cell Zot filled
@@ -158,25 +159,8 @@ export function buildkitDiskReadings(cells: Cell[], now: Date = new Date()): Ale
   return out;
 }
 
-/** The `cell_disk` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureCellDiskSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("../store/bound/alert-poll");
-const { listProducts } = await import("../store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "cell_disk", label: CELL_DISK_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next hello that says a disk.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `cell_disk` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureCellDiskSource = (): Promise<boolean> => ensureHubWideSource("cell_disk", CELL_DISK_SOURCE_LABEL);
 
 /**
  * The hub's own Zot disk, watched the same way (AFK-1817). Every hub

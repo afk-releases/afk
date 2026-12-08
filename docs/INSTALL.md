@@ -345,6 +345,17 @@ product, todo, session or person.
 what it means, a starter set of alerts, and a collector's set-up for CloudWatch
 and for Azure Monitor.
 
+afk also watches itself for a product's ops manager: the cells' and the hub's
+disks, the hub's server and its nightly backups, builds that keep failing, and
+the cells' gateways, agents and webhooks. These readings cover the whole
+installation, every client's cells included, so they go to one product's ops
+manager. While every product on the board belongs to one client, that is the
+oldest product with its ops manager on. Where several clients share the hub,
+none hears them until you name the product: set `opsHome.product` in the hub
+chart's values to its slug, which the chart renders as
+`AFK_CELL_DISK_PRODUCT`. Once set, only the product it names hears them, and
+a slug no active product has means nobody does.
+
 ### 7. A git of record
 
 Products' repos live on the hub, in afk's own remote. A git of record is the

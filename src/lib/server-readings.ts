@@ -9,6 +9,7 @@ import { gitChildren, putBackGitPeak, takeGitPeak } from "./git-children";
 import { HOLDER } from "./leader-holder";
 import { log } from "./log";
 import { countSpawnHolds, putBackSpawnTallies, takeSpawnTallies, type SpawnTally } from "./spawn-holds";
+import { ensureHubWideSource } from "./ops-home";
 
 /**
  * The hub's server processes, read by the ops manager (AFK-3957). A hub runs
@@ -363,23 +364,8 @@ export function startServerReadings(): void {
   setInterval(() => void tick().catch((e) => log.warn("server-readings", "a sample could not be written", e)), SAMPLE_MS).unref();
 }
 
-/** The `hub_server` source on its product, made once per process; a source someone disabled stays disabled. */
-let made: Promise<boolean> | null = null;
-export function ensureHubServerSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  if (!made) {
-    made = (async () => {
-      const { upsertAlertSource } = await import("./store/bound/alert-poll");
-const { listProducts } = await import("./store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "hub_server", label: HUB_SERVER_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next tick.
-    made.then((ok) => void (ok || (made = null)), () => void (made = null));
-  }
-  return made;
-}
+/** The `hub_server` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureHubServerSource = (): Promise<boolean> => ensureHubWideSource("hub_server", HUB_SERVER_SOURCE_LABEL);
 
 /* ---------------------------------------------------------------------------
  * The Admins' item where no ops manager hears the source (AFK-10712).
@@ -400,9 +386,10 @@ export interface KeptEnd {
 /**
  * What the clock last read of the unclean ends, for the Admins' item. The
  * `hub_server` source reaches an ops manager only where it sits on a product
- * with the ops manager on, which `ensureHubServerSource` puts on afk's alone,
- * so on a client's installation, the local sample among them, nobody heard a
- * server that kept ending (AFK-10712). Where none hears it, the Inbox lists
+ * with the ops manager on, which `ensureHubServerSource` puts on the product
+ * that holds afk's hub-wide sources (`ops-home.ts`, AFK-13422); until then a
+ * client's installation, the local sample among them, had none, and nobody
+ * heard a server that kept ending (AFK-10712). Where none hears it, the Inbox lists
  * the ends of the last {@link UNCLEAN_MS} to the installation's Admins
  * (`unclean-end-words.ts`), as it lists the node's disk (AFK-10028).
  */

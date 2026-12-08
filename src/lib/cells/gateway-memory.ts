@@ -1,5 +1,6 @@
 import type { AlertReading } from "../store/alert-poll";
 import type { Cell, GatewayReplicaMemory } from "./types";
+import { ensureHubWideSource } from "../ops-home";
 
 /**
  * Each cell's gateway's memory, watched (AFK-6687). Every session in a cell
@@ -122,25 +123,8 @@ export function gatewayMemoryReadings(cellList: Cell[], now = Date.now()): Alert
   return out;
 }
 
-/** The `gateway_memory` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureGatewayMemorySource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("../store/bound/alert-poll");
-      const { listProducts } = await import("../store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "gateway_memory", label: GATEWAY_MEMORY_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next poll that reports a gateway.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `gateway_memory` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureGatewayMemorySource = (): Promise<boolean> => ensureHubWideSource("gateway_memory", GATEWAY_MEMORY_SOURCE_LABEL);
 
 /** Forget a cell's report: for tests, and a forgotten cell. */
 export function forgetGatewayMemory(cellId?: string): void {

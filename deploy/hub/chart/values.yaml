@@ -86,6 +86,17 @@ image:
 release:
   target: ""
 
+# The slug of the product whose ops manager hears afk's hub-wide alert
+# sources (AFK-13422): the cells' and the hub's disks, its server, its
+# backups, its builds that keep failing, the cells' gateways, agents and
+# webhooks. Rendered as AFK_CELL_DISK_PRODUCT, which then decides alone: a
+# slug no active product has places none. Empty: afk's own product where the
+# board has one, else, where every active product belongs to one client, the
+# oldest with its ops manager on, and on a hub several clients share, none,
+# since these readings name every client's cells. Name one there.
+opsHome:
+  product: ""
+
 # Whether this hub's board is the real one (AFK-1930), rendered as
 # AFK_REAL_BOARD. False on a fixture hub; true once the real board is
 # restored onto it at the cutover (AFK-815), where the store's address no

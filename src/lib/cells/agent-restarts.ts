@@ -1,6 +1,7 @@
 import type { AlertReading } from "../store/alert-poll";
 import { objectOf, readFields, type Fields } from "@/lib/wire-read";
 import type { Cell, CellAgentEnd, CellAgentPod } from "./types";
+import { ensureHubWideSource } from "../ops-home";
 
 /**
  * Each cell's agent restarting in a loop, watched (AFK-5351). On 5 Nov 2026
@@ -210,25 +211,8 @@ export function agentRestartsReadings(cellList: Cell[], wasBad: (groupKey: strin
   return out;
 }
 
-/** The `agent_restarts` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureAgentRestartsSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("../store/bound/alert-poll");
-      const { listProducts } = await import("../store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "agent_restarts", label: AGENT_RESTARTS_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next hello that reads its pod.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `agent_restarts` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureAgentRestartsSource = (): Promise<boolean> => ensureHubWideSource("agent_restarts", AGENT_RESTARTS_SOURCE_LABEL);
 
 /**
  * How long the store keeps a pod record once a newer one superseded it

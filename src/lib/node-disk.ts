@@ -37,8 +37,8 @@ import { shellImage, shellNamespace } from "./shell-pods/pods";
  *
  * The group reaches an ops manager only where the `hub_server` source sits
  * on a product with the ops manager on, which `ensureHubServerSource` puts
- * on the product slugged `afk` alone. Where none hears it, as on a client's
- * local sample, the Inbox lists the reading to the installation's Admins
+ * on the product that holds afk's hub-wide sources (`ops-home.ts`). Where
+ * none hears it, as on an installation with no ops manager on, the Inbox lists the reading to the installation's Admins
  * while it reads full ({@link nodeDiskListed}, AFK-10028), pushed like any
  * new item, and drops it once the disk is under the threshold again. The
  * tick reads which it is, so the Inbox reads only what the sweep kept.
@@ -150,12 +150,14 @@ export const isFull = (f: DiskFigures) => bytesPercent(f) >= NODE_DISK_ALERT_PCT
 /**
  * Whether an ops manager hears the `hub_server` source, the node's disk and
  * the server's unclean ends among it (AFK-10712): an enabled source on an
- * active product with the ops manager on, as the alert poll reads them
- * (`sweepAlertPoll`).
+ * active product with the ops manager on that may hold a hub-wide source
+ * (`holdsHubWide`), as the alert poll reads them (`sweepAlertPoll`).
  */
 export async function opsManagerHears(): Promise<boolean> {
   const [{ listAlertSources }, { listProducts }] = await Promise.all([import("./store/bound/alert-poll"), import("./store/bound/products")]);
-  const on = new Set((await listProducts("active")).filter((p) => p.rolesOn.includes("ops_manager")).map((p) => p.id));
+  const { holdsHubWide } = await import("./ops-home");
+  const active = await listProducts("active");
+  const on = new Set(active.filter((p) => p.rolesOn.includes("ops_manager") && holdsHubWide(p, active)).map((p) => p.id));
   return (await listAlertSources()).some((s) => s.kind === "hub_server" && s.enabled && on.has(s.productId));
 }
 

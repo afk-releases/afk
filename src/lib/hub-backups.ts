@@ -5,6 +5,7 @@ import { kube, ownNamespace } from "./cells/kube";
 import { nudge } from "./live";
 import { log } from "./log";
 import { makeRules, redactText } from "./redaction";
+import { ensureHubWideSource } from "./ops-home";
 
 /**
  * The hub's backups, watched (AFK-5072): afk-pg's nightly base backup,
@@ -565,25 +566,8 @@ export function hubExportAlert(
   };
 }
 
-/** The `hub_backups` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureHubBackupsSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("./store/bound/alert-poll");
-      const { listProducts } = await import("./store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "hub_backups", label: HUB_BACKUPS_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next tick.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `hub_backups` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureHubBackupsSource = (): Promise<boolean> => ensureHubWideSource("hub_backups", HUB_BACKUPS_SOURCE_LABEL);
 
 /** The sweep's clock, a hub leader's, where the chart names the reader or a scheduled export. */
 export const hubBackupsClock: ClockSpec = {

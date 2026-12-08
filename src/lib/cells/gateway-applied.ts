@@ -3,6 +3,7 @@ import type { AlertReading } from "../store/alert-poll";
 import type { Cell, GatewayOrders, GatewayPending, GatewayRejected, GatewayServed } from "./types";
 import { gatewayStanding } from "../kill-switch-reach";
 import type { CellGateway, Sent } from "./gateway-applied-types";
+import { ensureHubWideSource } from "../ops-home";
 export type { Applied, CellGateway, Sent } from "./gateway-applied-types";
 
 /**
@@ -316,25 +317,8 @@ export function gatewayBehindReadings(
   return out;
 }
 
-/** The `gateway_behind` source on its product, made once per process; a source someone disabled stays disabled. */
-const made = new Map<string, Promise<boolean>>();
-export function ensureGatewayBehindSource(slug = process.env.AFK_CELL_DISK_PRODUCT ?? "afk"): Promise<boolean> {
-  let p = made.get(slug);
-  if (!p) {
-    p = (async () => {
-      const { upsertAlertSource } = await import("../store/bound/alert-poll");
-const { listProducts } = await import("../store/bound/products");
-      const product = (await listProducts("active")).find((x) => x.slug === slug);
-      if (!product) return false;
-      await upsertAlertSource({ productId: product.id, kind: "gateway_behind", label: GATEWAY_BEHIND_SOURCE_LABEL });
-      return true;
-    })();
-    // Not made, or failed: tried again at the next poll that reports a gateway.
-    p.then((ok) => void (ok || made.delete(slug)), () => void made.delete(slug));
-    made.set(slug, p);
-  }
-  return p;
-}
+/** The `gateway_behind` source on the product that holds afk's hub-wide sources (`ops-home.ts`); a source someone disabled stays disabled. */
+export const ensureGatewayBehindSource = (): Promise<boolean> => ensureHubWideSource("gateway_behind", GATEWAY_BEHIND_SOURCE_LABEL);
 
 /** Forget a cell's orders: for tests, and a forgotten cell. */
 export function forgetGatewayApplied(cellId?: string): void {

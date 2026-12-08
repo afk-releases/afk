@@ -50,6 +50,12 @@
 # the machine goes through that proxy and trusts that CA. A CA alone is a
 # network that re-signs TLS with no proxy to name (AFK-3817): everything
 # goes straight out, trusting it. docs/INSTALL-local.md says what each is.
+#
+# afk's hub-wide alert sources, the disks, the server, its backups and the
+# cells' gateways and agents (AFK-13422), go to the oldest product with its
+# ops manager on while every product belongs to one client. To name another,
+# set opsHome.product in hub/values.yaml to its slug: the hub chart renders
+# it as AFK_CELL_DISK_PRODUCT (docs/INSTALL.md, Monitoring).
 set -Eeuo pipefail
 # Where a command stops it, the line and the command, since set -e says nothing.
 trap 'echo "✗ $(basename "$0"):$LINENO: $BASH_COMMAND" >&2' ERR

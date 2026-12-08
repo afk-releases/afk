@@ -175,6 +175,10 @@ postgres://afk@afk-pg-rw.{{ .Release.Namespace }}.svc:5432/{{ .Values.postgres.d
 - { name: AFK_HISTORY_CLIENT_PASSWORD_FILE, value: /etc/afk-pg-history-client/password }
 {{- end }}
 - { name: AFK_HUB, value: "1" }
+{{- with (.Values.opsHome | default dict).product }}
+# The product whose ops manager hears afk's hub-wide alert sources (AFK-13422).
+- { name: AFK_CELL_DISK_PRODUCT, value: {{ . | quote }} }
+{{- end }}
 - { name: AFK_REAL_BOARD, value: {{ ternary "true" "false" (.Values.realBoard | default false) | quote }} }
 {{- with .Values.timeZone }}
 - { name: TZ, value: {{ . | quote }} }

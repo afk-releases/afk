@@ -14728,15 +14728,18 @@
    "scripts/check-reach.test.ts"
   ],
   "src/lib/starter-texts/code-health.md": [
-   "src/lib/starter-texts.test.ts"
+   "src/lib/starter-texts.test.ts",
+   "src/lib/starter-wave.test.ts"
   ],
   "src/lib/starter-texts/dependency-direction.md": [
    "src/lib/eval-suite-stand-ins.test.ts",
-   "src/lib/starter-texts.test.ts"
+   "src/lib/starter-texts.test.ts",
+   "src/lib/starter-wave.test.ts"
   ],
   "src/lib/starter-texts/test-shape.md": [
    "src/lib/eval-suite-stand-ins.test.ts",
-   "src/lib/starter-texts.test.ts"
+   "src/lib/starter-texts.test.ts",
+   "src/lib/starter-wave.test.ts"
   ],
   "src/lib/still-blob.ts": [
    "src/lib/job-compose.test.ts",

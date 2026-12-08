@@ -4,7 +4,7 @@ import { preparedState } from "./store/prepared-state";
 import { TEST_DB } from "./store/test-store";
 import { putBackLostTells } from "./lost-tells";
 import type { OpsSaid, OpsSettled, OpsTell } from "./ops-tell";
-import type { Starter } from "./starter-texts";
+import { STARTERS, type Starter } from "./starter-texts";
 import { readWave, retryGapMs, sweepStarterWaves, versionsStamp, waveFailedKey, waveToldKey, type StarterWaveWorld } from "./starter-wave";
 
 /** One store for the file, put back to its migrated state before each case (AFK-3332). */
@@ -16,8 +16,15 @@ beforeAll(async () => {
 });
 beforeEach(async () => await restore());
 
-const TEST_SHAPE: Starter = { title: "Test shape", read: () => ({ version: 2, text: "**Test shape** (starter version 2)\n\nRules." }), changes: { 2: "adds a ninth rule." } };
-const DEPENDENCY: Starter = { title: "Dependency direction", read: () => ({ version: 1, text: "**Dependency direction** (starter version 1)\n\nLayers." }), changes: {} };
+const TEST_SHAPE: Starter = { title: "Test shape", read: () => ({ version: 2, text: "**Test shape** (starter version 2)\n\nRules." }), changes: { 2: "adds a ninth rule." }, needsViews: true };
+const DEPENDENCY: Starter = { title: "Dependency direction", read: () => ({ version: 1, text: "**Dependency direction** (starter version 1)\n\nLayers." }), changes: {}, needsViews: true };
+const CODE_HEALTH: Starter = {
+  title: "Code health",
+  read: () => ({ version: 3, text: "**Code health** (starter version 3)\n\nLimits." }),
+  changes: { 2: "gives each rule a heading.", 3: "names an exception as the gate counts it." },
+  needsViews: false,
+};
+const ALL = [TEST_SHAPE, DEPENDENCY, CODE_HEALTH];
 
 const VIEWS = (edges: boolean) =>
   [
@@ -49,7 +56,7 @@ async function product(opts: { techLead?: boolean; standard?: string | null; vie
   return (await store.getProduct(p.id))!;
 }
 
-function world(starters: Starter[] = [TEST_SHAPE, DEPENDENCY]) {
+function world(starters: readonly Starter[] = ALL) {
   const heard: OpsSaid[] = [];
   const answer: { r: OpsSettled; thenFails?: boolean } = { r: { woke: "s-1" } };
   const tell: OpsTell = async (_productId, _how, say, settled) => {
@@ -101,19 +108,17 @@ describe("the retrofit wave (AFK-3338)", () => {
       sections: [
         { title: "Test shape", from: null, to: 2 },
         { title: "Dependency direction", from: null, to: 1 },
+        { title: "Code health", from: null, to: 3 },
       ],
-      told: { kind: "setting", key: waveToldKey(p.id), value: "Dependency direction 1; Test shape 2" },
+      told: { kind: "setting", key: waveToldKey(p.id), value: "Code health 3; Dependency direction 1; Test shape 2" },
     });
 
     await sweepStarterWaves(w);
     expect(heard.filter((h) => String(h.message).includes(p.name))).toHaveLength(1);
   });
 
-  it("wakes nobody where the views aren't accepted, or mark no edges, or there is no standard or tech lead", async () => {
+  it("wakes nobody where there is no standard or tech lead", async () => {
     const waits = [
-      [await product({ views: "waiting" }), "views not accepted"],
-      [await product({ views: "none" }), "views not accepted"],
-      [await product({ views: "plain" }), "edges unmarked"],
       [await product({ standard: null }), "no standard"],
       [await product({ techLead: false }), "tech lead off"],
     ] as const;
@@ -123,10 +128,63 @@ describe("the retrofit wave (AFK-3338)", () => {
     for (const [p] of waits) expect(heard.some((h) => String(h.message).includes(`${p.name}'s`))).toBe(false);
   });
 
+  // Until AFK-10370 these products waited whole for their views: Code health
+  // needs none, so each is now told it alone, and the starters needing the
+  // views wait for them.
+  it("tells Code health alone where the views aren't accepted or mark no edges, naming no Architecture", async () => {
+    const held = [await product({ views: "waiting" }), await product({ views: "none" }), await product({ views: "plain" })];
+    const { w, heard } = world();
+    for (const p of held) {
+      const r = await readWave(p, w);
+      expect(r).toMatchObject({ wave: { architecture: null, sections: [{ title: "Code health", from: null, to: 3 }] }, stamp: "Code health 3" });
+    }
+    await sweepStarterWaves(w);
+    for (const p of held) {
+      const words = heard.filter((h) => String(h.message).includes(p.name)).map((h) => String(h.message));
+      expect(words).toHaveLength(1);
+      expect(words[0]).toContain("**Code health, starter version 3:** not yet adopted.");
+      expect(words[0]).not.toMatch(/Test shape|Dependency direction|Architecture/);
+    }
+  });
+
+  it("gives the views' wait, not adopted, where Code health is adopted and a text waiting for the views is behind", async () => {
+    const standard = "# Verification standard\n\n## Code health\n\nAdopted from afk's starter version 3.\n";
+    const { w } = world();
+    expect(await readWave(await product({ standard, views: "waiting" }), w)).toEqual({ waits: "views not accepted" });
+    expect(await readWave(await product({ standard, views: "plain" }), w)).toEqual({ waits: "edges unmarked" });
+    const all = `${standard}\n## Test shape\n\nAdopted from afk's starter version 2.\n\n## Dependency direction\n\nAdopted from afk's starter version 1.\n`;
+    expect(await readWave(await product({ standard: all, views: "waiting" }), w)).toEqual({ waits: "adopted" });
+  });
+
+  it("tells a product told Code health alone again once its views are accepted, with only the two that waited", async () => {
+    const p = await product({ views: "none" });
+    const { w, heard } = world();
+    await sweepStarterWaves(w);
+    const standard = (await store.policyDocsFor(p.id)).find((d) => d.title === "Verification standard")!;
+    await store.updateDoc(standard.id, { content: "# Verification standard\n\n## Code health\n\nAdopted from afk's starter version 3.\n" });
+    await sweepStarterWaves(w);
+    expect(heard.filter((h) => String(h.message).includes(p.name))).toHaveLength(1);
+
+    const views = await store.createDoc({ productId: p.id, roleJob: "architect" }, "Architecture", VIEWS(true));
+    await store.setDocAccepted(views.id, true);
+    await sweepStarterWaves(w);
+    const ours = heard.filter((h) => String(h.message).includes(p.name));
+    expect(ours).toHaveLength(2);
+    expect(ours[1].event.payload).toMatchObject({
+      sections: [
+        { title: "Test shape", from: null, to: 2 },
+        { title: "Dependency direction", from: null, to: 1 },
+      ],
+      told: { value: "Code health 3; Dependency direction 1; Test shape 2" },
+    });
+    const words = String(ours[1].message);
+    expect({ views: words.includes(`(doc ${views.id})`), codeHealth: words.includes("For Code health") }).toEqual({ views: true, codeHealth: false });
+  });
+
   it("wakes again on a raised version, with only what is behind and what changed since the version adopted", async () => {
-    const standard = "# Verification standard\n\n## Test shape\n\nAdopted from afk's starter version 1.\n\n## Dependency direction\n\nAdopted from afk's starter version 1.\n";
+    const standard = "# Verification standard\n\n## Test shape\n\nAdopted from afk's starter version 1.\n\n## Dependency direction\n\nAdopted from afk's starter version 1.\n\n## Code health\n\nAdopted from afk's starter version 3.\n";
     const p = await product({ standard });
-    await store.setSetting(waveToldKey(p.id), versionsStamp([{ title: "Test shape", version: 1 }, { title: "Dependency direction", version: 1 }]));
+    await store.setSetting(waveToldKey(p.id), versionsStamp([{ title: "Test shape", version: 1 }, { title: "Dependency direction", version: 1 }, { title: "Code health", version: 3 }]));
     const { w, heard } = world();
     await sweepStarterWaves(w);
     const ours = heard.filter((h) => String(h.message).includes(p.name));
@@ -135,10 +193,22 @@ describe("the retrofit wave (AFK-3338)", () => {
     expect(words).toContain("**Test shape, from starter version 1 to 2:** version 2 adds a ninth rule.");
     expect(words).not.toContain("Dependency direction, ");
     expect(words).not.toContain("For Dependency direction");
+    expect(words).not.toContain("Code health");
+  });
+
+  it("wakes a standard at Code health 1, as afk's is, with what versions 2 and 3 changed and no retrofit steps", async () => {
+    const standard = "# Verification standard\n\n## Test shape\n\nAdopted from afk's starter version 2.\n\n## Dependency direction\n\nAdopted from afk's starter version 1.\n\n## Code health\n\nAdopted from afk's starter version 1.\n";
+    const p = await product({ standard });
+    const { w, heard } = world();
+    await sweepStarterWaves(w);
+    const words = String(heard.find((h) => String(h.message).includes(p.name))!.message);
+    expect(words).toContain("**Code health, from starter version 1 to 3:** version 2 gives each rule a heading. version 3 names an exception as the gate counts it.");
+    expect(words).toContain("For Code health: bring the section to version 3 and mark it adopted at 3.");
+    expect(words).not.toMatch(/read_code_health|Test shape, /);
   });
 
   it("is quiet once every section names afk's version", async () => {
-    const standard = "# Verification standard\n\n## Test shape (starter version 2)\n\nRules.\n\n## Dependency direction\n\n*Adopted from afk's starter version 1.*\n";
+    const standard = "# Verification standard\n\n## Test shape (starter version 2)\n\nRules.\n\n## Dependency direction\n\n*Adopted from afk's starter version 1.*\n\n## Code health\n\nAdopted from afk's starter version 3.\n";
     const p = await product({ standard });
     expect(await readWave(p, world().w)).toEqual({ waits: "adopted" });
   });
@@ -194,5 +264,24 @@ describe("the retrofit wave (AFK-3338)", () => {
     expect(mine()).toBe(3);
     expect(await store.getSetting(waveFailedKey(p.id))).toBeNull();
     expect(await store.getSetting(waveToldKey(p.id))).not.toBeNull();
+  });
+
+  it("carries afk's Code health text whole in a first adoption's wake, with the retrofit steps", async () => {
+    const p = await product({ views: "none" });
+    const { w, heard } = world(STARTERS);
+    const health = STARTERS.find((s) => s.title === "Code health")!.read();
+    await sweepStarterWaves(w);
+    const words = String(heard.find((h) => String(h.message).includes(p.name))!.message);
+    expect(words).toContain(`**Code health, starter version ${health.version}:** not yet adopted.`);
+    const quoted = health.text.trim().split("\n").map((l) => (l ? `> ${l}` : ">")).join("\n");
+    expect(words).toContain(quoted);
+    for (const step of [
+      "with read_code_health",
+      "titled `Code health files list`, one row per file that changed in the last four weeks and carries findings: its findings, its landings in those four weeks (from git), then its todo or *when touched*",
+      "count the other files carrying findings without listing them",
+      "Link the list from the section's last paragraph",
+      "at tier 5, each with add_todo's `apart` naming this wave, and leave the rest *when touched*",
+    ])
+      expect(words).toContain(step);
   });
 });

@@ -56,15 +56,14 @@ export function dependencyDirectionStarter(dir = STARTER_TEXTS_DIR): StarterText
 
 /**
  * The Code health section's starter text (the code-health plan's R1,
- * AFK-10363). Not in `STARTERS` yet: the wave brings it only after afk has
- * run under it for a week (R8), with `CODE_HEALTH_CHANGES`. Its Limits table
- * is held to `code-health-limits.ts`, the limits' one decider.
+ * AFK-10363), which the wave brings to every product (R8, AFK-10370). Its
+ * Limits table is held to `code-health-limits.ts`, the limits' one decider.
  */
 export function codeHealthStarter(dir = STARTER_TEXTS_DIR): StarterText {
   return readStarterText("code-health.md", "Code health", dir);
 }
 
-/** What each Code health version after the first changed, kept ready for its place in `STARTERS` (AFK-10370). */
+/** What each Code health version after the first changed, which its place in `STARTERS` carries (AFK-10370). */
 export const CODE_HEALTH_CHANGES: Readonly<Record<number, string>> = {
   2: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence, and moves the Files paragraph above rule 1. No rule is added, dropped or changed.",
   3: "rule 5 says how a commit body names an exception, as the platform's reading counts it: a function in one paragraph or list item by the path of its file, its own name and the name of each limit it is past; a file by its path and each limit's name; a duplicated block by a path in its group and \"duplicated lines\"; a limit by its name in the Limits table's Smell column. A function with no name is never explained. Every other word and every limit is kept.",
@@ -81,6 +80,12 @@ export interface Starter {
   read: (dir?: string) => StarterText;
   /** What each version changed from the one before, by version. */
   changes: Readonly<Record<number, string>>;
+  /**
+   * Whether the wave waits for the product's accepted views marking its
+   * edges before it brings this text, as Test shape's links them. Code
+   * health's needs none, so it waits only for the tech lead and a standard.
+   */
+  needsViews: boolean;
 }
 
 export const STARTERS: readonly Starter[] = [
@@ -92,6 +97,7 @@ export const STARTERS: readonly Starter[] = [
       3: "rule 4 adds making a file's edge cheaper to reach while it stays real, where the file's time goes to reaching the edge rather than to its fixtures, and has a cheaper way that starts processes of its own name in its proof what they add to the check's memory peak. Rule 9 decides each file's fix from a split of its time by cause, adds the cheaper edge among the fixes, and has a todo filed for a file ask for that split first. The other rules are unchanged.",
       4: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence, and moves the Files paragraph above rule 1. No rule is added, dropped or changed.",
     },
+    needsViews: true,
   },
   {
     title: "Dependency direction",
@@ -99,7 +105,9 @@ export const STARTERS: readonly Starter[] = [
     changes: {
       2: "gives each rule a `###` heading numbered as before, opening with a one-sentence `>` statement of what it requires, and keeps every rule's words beneath where they are more than that sentence. No rule is added, dropped or changed.",
     },
+    needsViews: true,
   },
+  { title: "Code health", read: codeHealthStarter, changes: CODE_HEALTH_CHANGES, needsViews: false },
 ];
 
 const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t#]*$/;

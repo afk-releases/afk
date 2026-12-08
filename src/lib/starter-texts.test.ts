@@ -414,16 +414,18 @@ describe("the Code health starter text (AFK-10363)", () => {
     expect(table).toBe(limitsTable());
   });
 
-  it("names no product, and waits for the wave's part to join the starters", () => {
+  // Until AFK-10370 the text waited outside STARTERS for afk's week; the wave now brings it, needing no views.
+  it("names no product, and is among the starters the wave brings, with what each version changed", () => {
     const { text } = codeHealthStarter();
     expect(text).not.toMatch(/\bafk\b/i);
-    expect(STARTERS.map((s) => s.title)).not.toContain("Code health");
+    expect(STARTERS.find((s) => s.title === "Code health")).toMatchObject({ read: codeHealthStarter, changes: CODE_HEALTH_CHANGES, needsViews: false });
+    expect(STARTERS.filter((s) => s.needsViews).map((s) => s.title)).toEqual(["Test shape", "Dependency direction"]);
   });
 });
 
 describe("every starter text's rules (AFK-12739)", () => {
   it("are headings that each open with a one-sentence statement, as policyShape reads them", () => {
-    for (const { title, read } of [...STARTERS, { title: "Code health", read: codeHealthStarter }]) {
+    for (const { title, read } of STARTERS) {
       const { rules, quoted } = adopted(title, read().text);
       expect(rules.length, title).toBeGreaterThan(0);
       for (const r of rules) {

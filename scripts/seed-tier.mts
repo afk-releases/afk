@@ -1073,7 +1073,8 @@ await store.setSetting(`guardrail-hold:${product.id}`, "on");
   await store.setDocAccepted(architecture.id, true);
   // Its tech lead and a Verification standard with neither starter section, so the
   // retrofit wave (AFK-3338) is due on Fixture: its Containers view marks edges.
-  // Fixture chain has a tech lead and a standard but no views, so it waits.
+  // Fixture chain has a tech lead and a standard but no views, so it is told
+  // Code health alone, which needs none, and the other two wait (AFK-10370).
   await store.setProductRole(product.id, "tech_lead", true);
   await store.createDoc(
     { productId: product.id, roleJob: "tech_lead" },

@@ -18,18 +18,22 @@ import { starterWaveTask, type StarterWave, type StarterWaveSection } from "./wa
  * adapts the section and brings existing code in line file by file. Adopting
  * a text's first version is every product's first wave.
  *
- * A product's wave waits for three things: its tech lead on, a Verification
- * standard to write the sections into (a first pass drafts one,
- * `FIRST_STANDARD_PASS_TASK`), and its architect's accepted views marking
- * its edges, an Edge column in their tables (Decided 10; AFK-3284's answer
- * of 9 Nov 2026), since the Test shape section links them.
+ * A product's wave waits for its tech lead on and a Verification standard to
+ * write the sections into (a first pass drafts one,
+ * `FIRST_STANDARD_PASS_TASK`). Test shape and Dependency direction wait too
+ * for its architect's accepted views marking its edges, an Edge column in
+ * their tables (Decided 10; AFK-3284's answer of 9 Nov 2026), since the Test
+ * shape section links them; Code health needs no views (AFK-10370), so a
+ * product without them is told Code health alone, and the rest once its
+ * views are accepted.
  *
- * Told once for each set of afk's versions: the stamp is the versions told,
- * so a raised version tells again with whatever is then behind. A refusal
- * stamps nothing and the next tick tries again; a session that never comes
- * up puts the stamp back, here or at a restart's boot (AFK-5305). A start
- * that failed here holds the next try off for longer each time, to a day
- * (`retryGapMs`, rule 2.35), until a wake comes up.
+ * Told once for each set of afk's versions: the stamp is the versions of the
+ * starters the wave could bring, so a raised version, or views accepted,
+ * tells again with whatever is then behind. A refusal stamps nothing and the
+ * next tick tries again; a session that never comes up puts the stamp back,
+ * here or at a restart's boot (AFK-5305). A start that failed here holds the
+ * next try off for longer each time, to a day (`retryGapMs`, rule 2.35),
+ * until a wake comes up.
  */
 
 /** An hour: a version lands with an install, and nobody waits on the wave by the minute. */
@@ -76,29 +80,53 @@ export interface StarterWaveWorld {
 }
 
 /** Why a product's tech lead isn't woken now, or the wave it is due. */
-export type WaveReading = { waits: "tech lead off" | "no standard" | "views not accepted" | "edges unmarked" | "adopted" } | { wave: StarterWave; stamp: string };
+export type WaveReading = { waits: "tech lead off" | "no standard" | ViewsWait | "adopted" } | { wave: StarterWave; stamp: string };
 
-/** What a product's wave would say now, with no stamp read. */
+/** Why the starters needing the views wait for them. */
+type ViewsWait = "views not accepted" | "edges unmarked";
+
+type StarterRead = ReturnType<StarterWaveWorld["starters"]>[number];
+
+/** The product's accepted views marking its edges, which Test shape links, or why the starters needing them wait. */
+async function readViews(productId: string, world: StarterWaveWorld): Promise<{ docId: string } | { waits: ViewsWait }> {
+  const architecture = await world.architectureOf(productId);
+  if (!architecture) return { waits: "views not accepted" };
+  if (!readArchitecture(architecture.content).edgeColumn) return { waits: "edges unmarked" };
+  return { docId: architecture.id };
+}
+
+/** A starter's section where the standard adopted an older version or none, with what changed since; null where it adopted afk's. */
+function sectionBehind(standard: string, { starter, version, text }: StarterRead): StarterWaveSection | null {
+  const from = adoptedVersion(standard, starter.title);
+  if (from !== null && from >= version) return null;
+  const since = from === null ? [] : Array.from({ length: version - from }, (_, i) => from + 1 + i);
+  return { title: starter.title, from, to: version, text, changes: since.map((v) => starter.changes[v] ?? "changed (no line on what).") };
+}
+
+/** The sections a standard is behind on among the starters the wave can bring, with those starters, or why none is due. */
+function dueSections(standard: string, all: readonly StarterRead[], held: ViewsWait | null) {
+  const starters = held ? all.filter((s) => !s.starter.needsViews) : all;
+  const sections = starters.map((s) => sectionBehind(standard, s)).filter((s) => s !== null);
+  if (sections.length > 0) return { sections, starters };
+  return { waits: held && all.some((s) => sectionBehind(standard, s)) ? held : ("adopted" as const) };
+}
+
+/**
+ * What a product's wave would say now, with no stamp read. A starter that
+ * needs the views waits for them; the rest go without, so a product whose
+ * views aren't accepted is still told Code health. The stamp counts only the
+ * starters the wave could bring, so accepting the views tells again.
+ */
 export async function readWave(product: Product, world: StarterWaveWorld): Promise<WaveReading> {
   if (!product.rolesOn.includes("tech_lead")) return { waits: "tech lead off" };
   const standard = await world.standardOf(product.id);
   if (!standard) return { waits: "no standard" };
-  const architecture = await world.architectureOf(product.id);
-  if (!architecture) return { waits: "views not accepted" };
-  if (!readArchitecture(architecture.content).edgeColumn) return { waits: "edges unmarked" };
-  const starters = world.starters();
-  const sections: StarterWaveSection[] = [];
-  for (const { starter, version, text } of starters) {
-    const from = adoptedVersion(standard.content, starter.title);
-    if (from !== null && from >= version) continue;
-    const changes: string[] = [];
-    if (from !== null) for (let v = from + 1; v <= version; v++) changes.push(starter.changes[v] ?? "changed (no line on what).");
-    sections.push({ title: starter.title, from, to: version, text, changes });
-  }
-  if (sections.length === 0) return { waits: "adopted" };
+  const views = await readViews(product.id, world);
+  const due = dueSections(standard.content, world.starters(), "waits" in views ? views.waits : null);
+  if ("waits" in due) return { waits: due.waits };
   return {
-    wave: { product: { id: product.id, name: product.name }, standard: { docId: standard.id }, architecture: { docId: architecture.id }, sections },
-    stamp: versionsStamp(starters.map((s) => ({ title: s.starter.title, version: s.version }))),
+    wave: { product: { id: product.id, name: product.name }, standard: { docId: standard.id }, architecture: "docId" in views ? views : null, sections: due.sections },
+    stamp: versionsStamp(due.starters.map((s) => ({ title: s.starter.title, version: s.version }))),
   };
 }
 

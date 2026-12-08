@@ -202,7 +202,8 @@ export interface StarterWaveSection {
 export interface StarterWave {
   product: { id: string; name: string };
   standard: { docId: string };
-  architecture: { docId: string };
+  /** The accepted views marking its edges, or null where they aren't yet, when only the starters needing none are in the wave. */
+  architecture: { docId: string } | null;
   sections: StarterWaveSection[];
 }
 
@@ -216,6 +217,18 @@ function starterSectionPart(s: StarterWaveSection): string {
     .split("\n")
     .map((l) => (l ? `> ${l}` : ">"))
     .join("\n")}`;
+}
+
+/**
+ * Code health's steps in the wave (AFK-10370, R8 of the code-health plan):
+ * a first adoption takes the retrofit reading and lists the files it finds,
+ * and a raise only brings the section to the new version.
+ */
+function codeHealthSteps(p: string, s: StarterWaveSection): string {
+  if (s.from !== null) {
+    return `For Code health: bring the section to version ${s.to} and mark it adopted at ${s.to}. Take the reading again and bring ${p}'s Code health files list up to date only where the new version moves a limit.`;
+  }
+  return `For Code health: take the retrofit reading of each of ${p}'s repos at main with read_code_health. Write the list as a document of its own with create_doc on ${p}, titled \`Code health files list\`, one row per file that changed in the last four weeks and carries findings: its findings, its landings in those four weeks (from git), then its todo or *when touched*. Below the rows, count the other files carrying findings without listing them, since read_code_health lists them on demand. Link the list from the section's last paragraph with a \`doc:\` link; where the list already exists, bring it up to date instead. File a todo on ${p}'s list for each of the files the most landings touch, at tier 5, each with add_todo's \`apart\` naming this wave, and leave the rest *when touched*, for the change that next touches each to put right under the fold-in rule. Where a file already has an open todo (search_todos), that todo stays its home.`;
 }
 
 /**
@@ -237,7 +250,7 @@ export function starterWaveTask(w: StarterWave): PlatformText {
   ];
   if (has("Test shape")) {
     parts.push(
-      `For Test shape: link the edges ${p}'s accepted Architecture marks (doc ${w.architecture.docId}) from its Edges paragraph rather than copying them. Then take a retrofit reading: each test file not meeting the rules now, with its measured cost per landing, from read_landing_speed's per-file times and its minutes per place. Write the list as a document of its own with create_doc on ${p}, titled \`Test shape files list\`, one row per file: its cost in minutes per landing (its time in each run, times the share of landings it runs in, in each place, summed), then its todo or *when touched*. Link it from the section's last paragraph with a \`doc:\` link; where the list already exists, bring it up to date instead. File a todo on ${p}'s list for each of the costliest files, at tier 5, and leave the rest *when touched*, for the change that next touches each to put right under the fold-in rule. Where a file already has an open todo (search_todos), that todo stays its home.`,
+      `For Test shape: link the edges ${p}'s accepted Architecture marks (doc ${w.architecture!.docId}) from its Edges paragraph rather than copying them. Then take a retrofit reading: each test file not meeting the rules now, with its measured cost per landing, from read_landing_speed's per-file times and its minutes per place. Write the list as a document of its own with create_doc on ${p}, titled \`Test shape files list\`, one row per file: its cost in minutes per landing (its time in each run, times the share of landings it runs in, in each place, summed), then its todo or *when touched*. Link it from the section's last paragraph with a \`doc:\` link; where the list already exists, bring it up to date instead. File a todo on ${p}'s list for each of the costliest files, at tier 5, and leave the rest *when touched*, for the change that next touches each to put right under the fold-in rule. Where a file already has an open todo (search_todos), that todo stays its home.`,
     );
   }
   if (has("Dependency direction")) {
@@ -245,6 +258,8 @@ export function starterWaveTask(w: StarterWave): PlatformText {
       `For Dependency direction: name ${p}'s layers in its Layers paragraph, lowest first, each with the paths it holds. Where ${p}'s own tooling has no dependency check holding rules 1 to 4 on every landing, file one todo on ${p}'s list to add one in its own tooling, at tier 5, listing today's breaches as the check's first entries: a product never needs afk to build, run or test itself.`,
     );
   }
+  const codeHealth = w.sections.find((s) => s.title === "Code health");
+  if (codeHealth) parts.push(codeHealthSteps(p, codeHealth));
   return platformText(parts.join("\n\n"));
 }
 

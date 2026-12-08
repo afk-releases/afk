@@ -807,6 +807,7 @@ checks:
       - src/lib/moved-mark.ts
       - src/lib/node-imports.ts
       - src/lib/openbao.ts
+      - src/lib/ops-home.ts
       - src/lib/output-tail.ts
       - src/lib/own-sign-in.ts
       - src/lib/path-match.ts

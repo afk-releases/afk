@@ -16,6 +16,15 @@
 #                        cell joined to the imported hub again, as a first
 #                        install's join (AFK-10931), run by afk's `rejoin`
 #                        move Job (src/lib/environments/copy-moves.ts)
+#   AFK_COPY_PHASE=deliver on a copy installed at another commit, once afk
+#                        has copied this commit's images into the hub's
+#                        Zot: this commit delivered into it as afk's
+#                        deliveries change a hub and a cell (AFK-13415),
+#                        cluster-base, then the hub, each diffed, applied
+#                        and checked, the cell agent's own upgrade to the
+#                        chart the new hub names waited for, then the
+#                        cell's fence, as its fence delivery runs; run by
+#                        afk's `deliver` Job (copy-moves.ts)
 #
 # What the Job hands it: KUBECONFIG (context `copy`), AFK_COPY_SOURCES (the
 # packed charts and manifests deploy/copy/sources.json names, each under a
@@ -121,6 +130,22 @@ fi
 # What afk copied into the hub's Zot: each image's reference there, by name.
 image() { python3 -I -c 'import json,sys; e={i["name"]: i for i in json.loads(sys.argv[1])}[sys.argv[2]]; print(e[sys.argv[3]])' "$AFK_COPY_IMAGES" "$1" "$2"; }
 
+# The cell's values as this copy's cluster reads them: the cell's agent
+# reaches the API server at its private address alone, which denyCidrs
+# holds, so the values name it, and the sandbox's egress appliance is let
+# out of the range that holds it. A join and a fence delivery read them.
+cell_values() {
+  API_SERVER=$(k -n default get endpointslices -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}')
+  [[ "$API_SERVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ the kubernetes Service has no endpoint address: '$API_SERVER'"; exit 1; }
+  sed -i "s|__API_SERVER__|$API_SERVER|" "$COPY/cells/copy/values.yaml"
+  [ -z "${AFK_COPY_EGRESS:-}" ] || egress_out "$COPY/cells/copy/values.yaml" "$AFK_COPY_EGRESS"
+}
+
+# Lines an agent or the hub said, shaped like a token or a PEM body cut to
+# <cut>, and none naming a password or a secret. busybox's sed has no I, so
+# grep drops the lines.
+quiet() { sed -E 's/[A-Za-z0-9_+\/=-]{24,}(\.[A-Za-z0-9_+\/=-]{8,})*/<cut>/g' | grep -viE 'password|secret|bearer' | cut -c1-400 || true; }
+
 # The cell, joined to the hub (AFK-3161): its chart, at version $1, pulled
 # from the hub's Zot, installed by deploy/cell/install.sh with a join token
 # it mints in the hub's pod, and checked joined. The rest phase's last step,
@@ -134,12 +159,7 @@ join_cell() {
   for _ in $(seq 1 30); do case "$(curl -sk -o /dev/null -w '%{http_code}' "https://127.0.0.1:$PORT/v2/" || true)" in [1-4][0-9][0-9]) break ;; esac; sleep 1; done
   helm pull "oci://127.0.0.1:$PORT/afk/charts/afk-cell" --version "$1" --insecure-skip-tls-verify --destination "$STATE" >/dev/null
   kill $PF 2>/dev/null || true
-  # The cell's agent reaches the API server at its private address alone,
-  # which denyCidrs holds, so the cell's values name it.
-  API_SERVER=$(k -n default get endpointslices -l kubernetes.io/service-name=kubernetes -o jsonpath='{.items[0].endpoints[0].addresses[0]}')
-  [[ "$API_SERVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ the kubernetes Service has no endpoint address: '$API_SERVER'"; exit 1; }
-  sed -i "s|__API_SERVER__|$API_SERVER|" "$COPY/cells/copy/values.yaml"
-  [ -z "${AFK_COPY_EGRESS:-}" ] || egress_out "$COPY/cells/copy/values.yaml" "$AFK_COPY_EGRESS"
+  cell_values
   CELL_CHART="$STATE/afk-cell-$1.tgz"
   # The agent's own image (AFK-4677) reaches the new cell's Zot through
   # install.sh, which mints the Zot's builder password into this file for the
@@ -155,9 +175,6 @@ join_cell() {
   # with anything shaped like a token cut and no line naming a password or a
   # secret.
   if ! k -n afk-cell-copy get secret afk-cell-identity >/dev/null 2>&1; then
-    # Anything shaped like a token or a PEM body goes as <cut>.
-    # busybox's sed has no I, so grep drops the lines.
-    quiet() { sed -E 's/[A-Za-z0-9_+\/=-]{24,}(\.[A-Za-z0-9_+\/=-]{8,})*/<cut>/g' | grep -viE 'password|secret|bearer' | cut -c1-400 || true; }
     echo "✗ the cell's agent hasn't joined. Its pods:"
     k -n afk-cell-copy get pods -o wide 2>&1 | cut -c1-200
     echo "the namespace's newest warnings:"
@@ -171,6 +188,72 @@ join_cell() {
   fi
   "$ROOT/deploy/cell/check.sh" "$COPY/cells/copy" joined
 }
+
+# The hub's values, from the images afk copied in.
+hub_values() {
+  sed -e "s|__HUB_DIGEST__|$(image hub digest)|" \
+    -e "s|__RUNNER__|afk/runner:$(image runner tag)|" \
+    -e "s|__BUILDER__|afk/builder:$(image builder tag)|" \
+    -e "s|__TOOLCHAIN__|afk/default:$(image default tag)@$(image default digest)|" \
+    -e "s|__CHART_VERSION__|$(image chart version)|" \
+    -e "s|__CHART_DIGEST__|sha256:$(image chart sha256)|" \
+    "$COPY/hub/values.yaml" > "$STATE/hub-values.yaml"
+}
+
+# deliver_part NAME SCRIPT DIRECTORY: one part delivered as afk's helm
+# target delivers it (AFK-13415, deploy/delivery.sh): the script in diff
+# mode, of which only the `### afk-` lines are printed, since a --lookup
+# render holds Secrets; then applied with the removals that diff named;
+# then its check, where the diff declared one.
+deliver_part() {
+  local name=$1 script=$2 dir=$3 diff="$STATE/diff.out" removes
+  export AFK_DELIVERY_ID="copy@${AFK_COPY_SHA:0:12}"
+  step "$name: the change set"
+  AFK_DELIVERY_MODE=diff "$script" "$dir" > "$diff"
+  grep '^### afk-' "$diff" | cut -c1-300 || echo "(no ### afk- line)"
+  removes=$(sed -n 's/^### afk-remove \([^ ]*\) \([^ ]*\) .*/\1 \2/p' "$diff")
+  step "$name: applied"
+  AFK_DELIVERY_MODE=apply AFK_DELIVERY_REMOVES="$removes" "$script" "$dir"
+  if grep -qx '### afk-check' "$diff"; then
+    step "$name: its check"
+    AFK_DELIVERY_MODE=check "$script" "$dir"
+  fi
+  rm -f "$diff"
+  echo "✓ $name delivered"
+}
+
+# The chart the cell's release runs, and its state: afk-cell-<version> deployed.
+cell_release() { h history afk-cell --namespace afk-cell-copy --max 1 --output json | python3 -I -c 'import json,sys; r=json.load(sys.stdin)[-1]; print(r["chart"], r["status"])'; }
+
+if [ "$AFK_COPY_PHASE" = deliver ]; then
+  # This commit into a copy installed at another (AFK-13415), in the order a
+  # release goes out: the cluster base, the hub, the cell agent's own
+  # upgrade to the chart the new hub names, then the cell's fence, which a
+  # fence delivery runs only once the agent has upgraded (AFK-2015).
+  hub_values
+  WAS=$(cell_release)
+  deliver_part "The cluster base" "$ROOT/deploy/cluster-base/install.sh" "$COPY/hub"
+  deliver_part "The hub" "$ROOT/deploy/hub/install.sh" "$COPY/hub"
+  rollout afk deployment/afk-hub 15m
+  VERSION=$(image chart version)
+  step "The cell agent's own upgrade"
+  echo "the cell's release read '$WAS'; the hub names afk-cell $VERSION"
+  for _ in $(seq 1 "${AFK_COPY_UPGRADE_READS:-120}"); do
+    [ "$(cell_release)" = "afk-cell-$VERSION deployed" ] && break
+    sleep "${AFK_COPY_UPGRADE_SLEEP:-10}"
+  done
+  NOW=$(cell_release)
+  if [ "$NOW" != "afk-cell-$VERSION deployed" ]; then
+    echo "✗ the cell's release reads '$NOW', not afk-cell-$VERSION deployed: its agent hasn't upgraded itself. Its last lines:"
+    k -n afk-cell-copy logs deploy/afk-cell-agent -c agent --tail=40 2>&1 | quiet
+    exit 1
+  fi
+  echo "✓ the cell's release reads '$NOW', which its agent upgraded itself to"
+  cell_values
+  deliver_part "The cell's fence" "$ROOT/deploy/cell/install.sh" "$COPY/cells/copy"
+  echo "✓ afk at ${AFK_COPY_SHA:0:12} is delivered into the copy"
+  exit 0
+fi
 
 if [ "$AFK_COPY_PHASE" = cell ]; then
   # A rejoin after an installation's move (AFK-10931): the imported hub knows
@@ -251,15 +334,7 @@ YAML
   echo "✓ Dex at https://dex.afk.localhost:5556/dex"
 fi
 
-# The hub's values, from the images afk copied in.
-HUB_DIGEST=$(image hub digest)
-sed -e "s|__HUB_DIGEST__|$HUB_DIGEST|" \
-  -e "s|__RUNNER__|afk/runner:$(image runner tag)|" \
-  -e "s|__BUILDER__|afk/builder:$(image builder tag)|" \
-  -e "s|__TOOLCHAIN__|afk/default:$(image default tag)@$(image default digest)|" \
-  -e "s|__CHART_VERSION__|$(image chart version)|" \
-  -e "s|__CHART_DIGEST__|sha256:$(image chart sha256)|" \
-  "$COPY/hub/values.yaml" > "$STATE/hub-values.yaml"
+hub_values
 
 step "The hub"
 "$ROOT/deploy/hub/install.sh" "$COPY/hub"

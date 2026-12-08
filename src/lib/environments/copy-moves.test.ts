@@ -720,3 +720,74 @@ exit 0
     expect(r.stderr).toContain("AFK_MOVE_NS");
   });
 });
+
+describe("a delivery into a copy (AFK-13415)", () => {
+  const D = "d".repeat(40);
+  const entries = [{ name: "hub", from: "afk/hub", digest: `sha256:${"1".repeat(64)}`, to: "afk/hub", tag: "t" }];
+
+  /** A world whose deliver run's build, image copy, packing, guard and health are stood in: what each was handed. */
+  function delivering(copies = [copy(A), copy(B)], o: { notReady?: string } = {}) {
+    const w = world(copies);
+    const did: string[] = [];
+    moveDeps.buildOnce = (async (_p: unknown, sha: string) => (did.push(`build ${sha.slice(0, 4)}`), { entries })) as never;
+    moveDeps.copyImages = (async (_p: unknown, c: FullCopy, e: unknown[], line: (l: string) => void) => (did.push(`images ${c.group} ${e.length}`), line("copied afk/hub"))) as never;
+    moveDeps.packInstall = (async (_p: unknown, _s: unknown, at: { sha: string }) => (did.push(`pack ${at.sha.slice(0, 4)}`), ["copy-src-a", "copy-src-b"])) as never;
+    moveDeps.guard = (async (_p: unknown, _s: unknown, c: FullCopy) => (did.push(`guard ${c.group}`), true)) as never;
+    moveDeps.ready = (async (c: FullCopy) => (did.push(`ready ${c.group}`), o.notReady ?? null)) as never;
+    w.job.out = () => "✓ The hub delivered\n✓ afk at dddddddddddd is delivered into the copy";
+    return { ...w, did };
+  }
+
+  it("builds the commit's images, copies them into the copy, runs the commit's install in its deliver phase, then guards and reads the copy", async () => {
+    const w = delivering();
+    await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    const r = await ended(A);
+    expect({ state: r.state, commit: r.commit, did: w.did }).toEqual({ state: "succeeded", commit: D, did: ["build dddd", `images ${A} 1`, "pack dddd", `guard ${A}`, `ready ${A}`] });
+    // The delivered commit's tree and images, on the copy's API host, with nothing beside its admin credential.
+    expect(w.jobs).toMatchObject([{ phase: `${A}:move-deliver`, files: {}, env: { AFK_COPY_SHA: D, AFK_COPY_API: "host", AFK_COPY_IMAGES: JSON.stringify(entries), AFK_MOVE_NS: r.ns } }]);
+    expect(w.jobs[0].script).toMatch(/\/src\/copy-src-a\/tree\.tgz \/src\/copy-src-b\/tree\.tgz [\s\S]*AFK_COPY_PHASE=deliver bash deploy\/copy\/install\.sh/);
+    const read = await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    expect(read).toMatchObject({ run: "deliver", commit: D, state: "succeeded", next: expect.stringMatching(/^delivered: /) });
+    expect(read.output).toContain(`✓ dddddddddddd delivered into ${A}, which keeps its own commit 777777777777`);
+  });
+
+  it("reads the last delivery where the call names its commit again, and delivers where it names another or asks again", async () => {
+    const w = delivering();
+    await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    await ended(A);
+    await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    expect(w.jobs).toHaveLength(1);
+    await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: "e".repeat(40) });
+    await ended(A);
+    await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: "e".repeat(40), again: true });
+    await ended(A);
+    expect(w.jobs.map((j) => j.env.AFK_COPY_SHA.slice(0, 1))).toEqual(["d", "e", "e"]);
+  });
+
+  it("fails where the copy isn't healthy after it, saying so after the run's own output", async () => {
+    delivering([copy(A), copy(B)], { notReady: "the copy's cell agent isn't ready" });
+    await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    const r = await ended(A);
+    expect(r.state).toBe("failed");
+    expect(r.output).toMatch(/^delivered, but the copy's cell agent isn't ready\n[\s\S]*afk-no-metadata held$/);
+  });
+
+  it("refuses a delivery into a kind copy, one with no commit, and a commit on any other run", async () => {
+    const w = delivering([copy(A, { kind: { memoryGiB: 16, cpus: 6 } }), copy(B)]);
+    await expect(startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D })).rejects.toThrow(/a kind copy holds the local sample, which takes no delivery/);
+    await expect(startMove(product, { holder: "session:s7", ref: "AFK-7", second: true, run: "deliver" })).rejects.toThrow(/a delivery names the commit it delivers/);
+    const refusal = await startMove(product, { holder: "session:s7", ref: "AFK-7", second: true, run: "rejoin", commit: D }).catch((e: Error) => e.message);
+    expect({ refusal, jobs: w.jobs }).toEqual({ refusal: "only a delivery takes a commit", jobs: [] });
+  });
+
+  it("is a move Job of its copy, so a restart's cut-off waits for it as for a move's step", async () => {
+    const w = delivering();
+    w.job.active = 1;
+    await setSettingQuietly("copy_move_runs", JSON.stringify({ [A]: { group: A, product: "p", ref: "AFK-7", holder: "session:s7", run: "deliver", commit: D, state: "running", startedAt: "t", output: "" } }));
+    const read = await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    expect(read).toMatchObject({ state: "running", next: CUT_OFF_RUNNING });
+    w.job.active = 0;
+    const after = await startMove(product, { holder: "session:s7", ref: "AFK-7", second: false, run: "deliver", commit: D });
+    expect(after).toMatchObject({ state: "failed", output: CUT_OFF });
+  });
+});

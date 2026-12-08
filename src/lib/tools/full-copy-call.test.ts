@@ -3,7 +3,7 @@ import * as fc from "../environments/full-copies";
 import * as moves from "../environments/copy-moves";
 import * as products from "../store/bound/products";
 import * as verifications from "../store/bound/verifications";
-import { besideOnlyWithKind, fullCopyCall, kindSizeOnlyWithKind } from "./land";
+import { besideOnlyWithKind, deliverOnlyWithFull, fullCopyCall, kindSizeOnlyWithKind } from "./land";
 
 // pinned_copy's full path (AFK-3161): a ready copy's answer names the board's
 // sign-in, written for its holder on each call; one still being made has none.
@@ -96,6 +96,36 @@ describe("pinned_copy's second copy and an installation's move (AFK-10068)", () 
   });
 });
 
+describe("pinned_copy's delivery into a full copy (AFK-13415)", () => {
+  it("resolves the commit as a copy's own is resolved, and runs the delivery on the copy `second` names", async () => {
+    const { commitFor } = stub("ready");
+    commitFor.mockResolvedValue({ sha: "d".repeat(40) });
+    const asked: unknown[] = [];
+    vi.spyOn(moves, "startMove").mockImplementation(async (_p, o) => (asked.push(o), { copy: "afk-tw-afk-1-copy2", run: "deliver", commit: o.commit, state: "succeeded", output: "", next: "" }));
+    const answer = await fullCopyCall(product, { holder, sessionId: "s1", isDo: true, ref: "AFK-1", end: false, second: true, deliver: "s/AFK-1/branch" });
+    expect(answer).toMatchObject({ run: "deliver", commit: "d".repeat(40) });
+    expect(asked).toEqual([{ holder, ref: "AFK-1", second: true, run: "deliver", spoil: undefined, times: undefined, commit: "d".repeat(40), again: undefined }]);
+  });
+
+  it("refuses a delivery to a Verify, into a kind copy, and beside a move's step", async () => {
+    stub("ready");
+    vi.spyOn(verifications, "runningVerifications").mockResolvedValue([{ sessionId: "v1", todoId: "t1" }] as never);
+    vi.spyOn(products, "getTodo").mockResolvedValue({ ref: "AFK-1" } as never);
+    await expect(fullCopyCall(product, { holder, sessionId: "v1", isDo: false, ref: null, end: false, deliver: "main" })).rejects.toThrow(/only a Do holds a second full copy, or has afk run an installation's move or a delivery/);
+    await expect(fullCopyCall(product, { holder, sessionId: "s1", isDo: true, ref: "AFK-1", end: false, deliver: "main", kind: {} })).rejects.toThrow(/takes no delivery/);
+  });
+
+  it("asks for a move's step or a delivery, never both", () => {
+    expect(() => moves.runAsked({ move: "rejoin", deliver: "main" })).toThrow(/a move's step or a delivery, not both/);
+    expect([moves.runAsked({ deliver: "main" }), moves.runAsked({ move: "keys" }), moves.runAsked({})]).toEqual(["deliver", "keys", undefined]);
+  });
+
+  it("takes deliver with full alone, refusing it beside a pinned copy", () => {
+    expect(() => deliverOnlyWithFull({ deliver: "main" })).toThrow(/deliver delivers into a full copy: add full: true/);
+    expect(() => deliverOnlyWithFull({ full: true, deliver: "main" })).not.toThrow();
+  });
+});
+
 describe("pinned_copy's answer for a kind copy (AFK-6948)", () => {
   it("asks for the holder's size at the kind copy's group, and names no board sign-in once it is ready", async () => {
     const signIn = stub("ready");
@@ -121,8 +151,8 @@ describe("pinned_copy's answer for a kind copy (AFK-6948)", () => {
     stub("ready");
     const start = vi.spyOn(fc, "startFullCopy").mockResolvedValue(report("ready"));
     const group = vi.spyOn(fc, "groupFor").mockResolvedValue("afk-tw-afk-1-kind");
-    await expect(fullCopyCall(product, { holder, sessionId: "s1", isDo: true, ref: "AFK-1", commit: "main", end: false, second: true, kind: {} })).rejects.toThrow(/has no second and runs no move/);
-    await expect(fullCopyCall(product, { holder, sessionId: "s1", isDo: true, ref: "AFK-1", commit: "main", end: false, move: "export", kind: {} } as never)).rejects.toThrow(/has no second and runs no move/);
+    await expect(fullCopyCall(product, { holder, sessionId: "s1", isDo: true, ref: "AFK-1", commit: "main", end: false, second: true, kind: {} })).rejects.toThrow(/has no second, runs no move/);
+    await expect(fullCopyCall(product, { holder, sessionId: "s1", isDo: true, ref: "AFK-1", commit: "main", end: false, move: "export", kind: {} } as never)).rejects.toThrow(/has no second, runs no move/);
     expect(start).not.toHaveBeenCalled();
     expect(group).not.toHaveBeenCalled();
   });

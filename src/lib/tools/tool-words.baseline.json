@@ -5014,6 +5014,10 @@
           "A Do may hold a second full copy beside it, with `second: true` on each call about it (`end: \"copy2\"` ends it), for an installation's move between the two (AFK-10068): `full: true, move` has afk run one step of the move on the copy `second` names, as a Job on afk's executor with that copy's admin credential, and answers with the run's state and the tail of its log, calling again with the same move reading it. ",
           "`keys` makes the move's keys on that copy (afk keeps the archive key; the copy's hub renders its export), `export` exports it into afk's keeping, `import` brings that archive into another copy of yours, the exported one still running or ended, so a fresh copy made once it ends takes it (AFK-10307) (`spoil: \"tampered\"` or `\"foreign\"` has it refused, for a proof of the refusal), `nightly` forces its nightly export `times` times and reads how many archives it kept, and `rejoin` joins that copy's cell to its hub again after an import, which leaves the hub knowing only the exported copy's cell (AFK-10931): afterwards its cell reads Connected, and you put each client in it on the copy's board. ",
           "The archive, its keys and the copies' OpenBao recovery keys never reach you, and go when your todo closes, or a week after the export; `again: true` runs a finished step again. ",
+          "`full: true, deliver` (AFK-13415) delivers a second commit, on main or your todo's own branches as `commit` must be, into the ready full copy `second` names, as afk's deliveries change a hub and a cell: the cell builds that commit's images and afk copies them into the copy's hub Zot, then a Job with the copy's admin credential runs that commit's deploy/copy/install.sh in its deliver phase, which diffs, applies and checks cluster-base and then the hub, waits for the cell agent to upgrade itself to the chart the new hub names, and diffs, applies and checks the cell's fence; afk then puts the metadata block back and reads the copy's health. ",
+          "Install at main, then deliver your branch, to prove a chart, fence, cell-agent or install change as it rolls. ",
+          "It answers as a move's step does, and calling again with the same commit reads it; `again: true` delivers it again. ",
+          "The copy keeps its own commit, so asking for it again keeps it. ",
           "The document *Driving and proving features on a pinned copy* says how to drive one. ",
           "`kind: true` asks instead for a kind copy (AFK-6948), for a proof of the local sample (`deploy/local/`) on a real machine: made, queued, held and ended as a full copy is, but holding one privileged pod in namespace `kind` with Docker, where you run `deploy/local/up.sh` at the commit by exec, with kind, the charts and the images the cell built at the commit handed in, so nothing is built or fetched from off the sandbox's list. ",
           "Its memory_gib (4 to 24, 16 unless named) and cpus (2 to 8, 6 unless named) size its Docker. ",
@@ -5049,7 +5053,10 @@
           "With move: \"nightly\": how many times the copy's nightly export is forced"
         ],
         "$.again": [
-          "With move: run a step that has ended again, rather than read it"
+          "With move or deliver: run a step that has ended again, rather than read it"
+        ],
+        "$.deliver": [
+          "With full: a second commit to deliver into your ready full copy, as afk's deliveries do (AFK-13415): a sha, main, or your branch s/<ref>/<branch>"
         ],
         "$.kind": [
           "afk only: a kind copy, the local sample's privileged pod at the commit on a throwaway AKS cluster of its own (AFK-6948)"

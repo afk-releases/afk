@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -77,7 +77,10 @@ describe("the copy's cell agent and its API server (AFK-3161)", () => {
     expect(values).toMatch(/^ {2}denyCidrs: \[.*10\.98\.0\.0\/16/m);
     expect(values).toMatch(/^ {2}apiServerCidrs: \[__API_SERVER__\/32, 10\.0\.0\.1\/32\]$/m);
     expect(INSTALL).toContain("endpointslices -l kubernetes.io/service-name=kubernetes");
-    expect(INSTALL).toMatch(/sed -i "s\|__API_SERVER__\|\$API_SERVER\|" "\$COPY\/cells\/copy\/values\.yaml"\n *\[ -z "\$\{AFK_COPY_EGRESS:-\}" \] \|\| egress_out "\$COPY\/cells\/copy\/values\.yaml" "\$AFK_COPY_EGRESS"\n *CELL_CHART=/);
+    expect(fn("cell_values")).toMatch(/sed -i "s\|__API_SERVER__\|\$API_SERVER\|" "\$COPY\/cells\/copy\/values\.yaml"\n *\[ -z "\$\{AFK_COPY_EGRESS:-\}" \] \|\| egress_out "\$COPY\/cells\/copy\/values\.yaml" "\$AFK_COPY_EGRESS"\n\}/);
+    // A join reads them before it installs the cell, and a delivery before the fence (AFK-13415).
+    expect(INSTALL).toMatch(/\n *cell_values\n *CELL_CHART=/);
+    expect(INSTALL).toMatch(/\n *cell_values\n *deliver_part "The cell's fence"/);
   });
 });
 
@@ -194,5 +197,107 @@ exit 0`);
     expect(INSTALL.match(/^join_cell /gm)).toHaveLength(1);
     expect(INSTALL).toContain('join_cell "$(image chart version)"\necho "✓ the copy is up"');
     expect(INSTALL).toContain('  join_cell "$VERSION"\n');
+  });
+});
+
+// The deliver phase (AFK-13415), the whole script from a tree of its own,
+// with stand-ins for kubectl, helm and curl, and for the three installs a
+// delivery runs: what a `deliver` run has it do on a copy installed at
+// another commit.
+describe("the deliver phase, a second commit delivered into a copy (AFK-13415)", () => {
+  const images = JSON.stringify([
+    { name: "hub", digest: "sha256:" + "1".repeat(64) },
+    { name: "runner", tag: "r1" },
+    { name: "builder", tag: "b1" },
+    { name: "default", tag: "d1", digest: "sha256:" + "2".repeat(64) },
+    { name: "chart", version: "0.3.900", sha256: "3".repeat(64) },
+  ]);
+
+  function deliverPhase(o: { upgradesAfter: number; failCheck?: string }) {
+    const root = mkdtempSync(path.join(tmpdir(), "afk-copy-deliver-"));
+    dirs.push(root);
+    const log = path.join(root, "calls.log");
+    const reads = path.join(root, "history-reads");
+    writeFileSync(reads, "0");
+    for (const d of ["cell", "hub", "cluster-base"]) spawnSync("mkdir", ["-p", path.join(root, "deploy", d)]);
+    spawnSync("mkdir", ["-p", path.join(root, "bin")]);
+    spawnSync("cp", ["-R", __dirname, path.join(root, "deploy", "copy")]);
+    // The sources are another test's (sources.test.ts): here none are packed.
+    writeFileSync(path.join(root, "deploy", "copy", "sources.sh"), "unpack_sources() { :; }\n");
+    const stub = (file: string, body: string) => writeFileSync(file, `#!/usr/bin/env bash\necho "$(basename "$0") $*" >> ${log}\n${body}\n`, { mode: 0o755 });
+    stub(path.join(root, "bin", "kubectl"), `case "$*" in
+  *endpointslices*) echo 10.0.0.7 ;;
+  *"logs deploy/afk-cell-agent"*) echo "upgrading: token eyJhbGciOiJSUzI1NiIsImtpZCI6IjEyMzQ1Njc4OTAifQ.payloadpayload" ;;
+esac
+exit 0`);
+    // The cell's release: the copy's own chart until the agent has read the new hub's this many times.
+    stub(path.join(root, "bin", "helm"), `case "$*" in
+  *"history afk-cell"*) n=$(cat ${reads}); echo $((n + 1)) > ${reads}
+    if [ "$n" -gt ${o.upgradesAfter} ]; then echo '[{"chart":"afk-cell-0.3.900","status":"deployed"}]'; else echo '[{"chart":"afk-cell-0.3.800","status":"deployed"}]'; fi ;;
+esac
+exit 0`);
+    // Each install as delivery.sh drives it: diff on fd 3 (stdout), apply and check on their own.
+    const part = (name: string) =>
+      stub(path.join(root, "deploy", name, "install.sh"), `echo "${name} $AFK_DELIVERY_MODE id=$AFK_DELIVERY_ID removes=[$AFK_DELIVERY_REMOVES]" >> ${log}
+if [ "$AFK_DELIVERY_MODE" = diff ]; then
+  printf '### afk-release afk-${name} ns chart 1.0\nkind: Secret\nstringData: { note: rendered-secret-body }\n### afk-remove ns${name} Deployment/old-${name} gone at this commit\n### afk-check\n'
+fi
+[ "$AFK_DELIVERY_MODE" != check ] || [ "${name}" != "${o.failCheck ?? ""}" ] || { echo "${name}'s check failed" >&2; exit 1; }
+exit 0`);
+    part("cluster-base");
+    part("hub");
+    part("cell");
+    const r = spawnSync("bash", [path.join(root, "deploy", "copy", "install.sh")], {
+      encoding: "utf8",
+      env: {
+        PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
+        HOME: root,
+        AFK_COPY_PHASE: "deliver",
+        AFK_COPY_SHA: "ab".repeat(20),
+        AFK_COPY_IMAGES: images,
+        AFK_COPY_CREDENTIAL: root,
+        AFK_COPY_UPGRADE_READS: "5",
+        AFK_COPY_UPGRADE_SLEEP: "0",
+      } as unknown as NodeJS.ProcessEnv,
+    });
+    return { r, calls: readFileSync(log, "utf8").split("\n").filter(Boolean), root };
+  }
+
+  it("diffs, applies and checks the cluster base, then the hub, waits for the agent's own upgrade, then delivers the fence", () => {
+    const { r, calls, root } = deliverPhase({ upgradesAfter: 2 });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    const parts = calls.filter((c) => / (diff|apply|check) id=/.test(c)).map((c) => c.split(" ").slice(0, 2).join(" "));
+    expect(parts).toEqual(["cluster-base diff", "cluster-base apply", "cluster-base check", "hub diff", "hub apply", "hub check", "cell diff", "cell apply", "cell check"]);
+    // Each run is a delivery's, so refuse_direct lets it through, and its apply removes what its diff named.
+    expect(calls).toContain("hub apply id=copy@abababababab removes=[nshub Deployment/old-hub]");
+    // The fence waits for the agent: no cell run until the release reads the hub's chart.
+    const reads = calls.flatMap((c, i) => (/^helm .*history afk-cell/.test(c) ? [i] : []));
+    const at = { hubChecked: calls.findIndex((x) => /^hub check/.test(x)), fenceDiffed: calls.findIndex((c) => /^cell diff/.test(c)) };
+    expect({ reads: reads.length, afterHub: reads[1] > at.hubChecked, fenceAfterUpgrade: at.fenceDiffed > reads.at(-1)! }).toEqual({ reads: 5, afterHub: true, fenceAfterUpgrade: true });
+    const said = [
+      "the cell's release read 'afk-cell-0.3.800 deployed'; the hub names afk-cell 0.3.900",
+      "✓ the cell's release reads 'afk-cell-0.3.900 deployed', which its agent upgraded itself to",
+      "### afk-release afk-hub ns chart 1.0",
+      "✓ afk at abababababab is delivered into the copy",
+    ];
+    expect(said.filter((l) => !r.stdout.includes(l))).toEqual([]);
+    // The hub's values carry the commit's images, and the fence's the copy's API server.
+    const state = path.join(root, "deploy", "copy", ".state");
+    expect(readFileSync(path.join(state, "hub-values.yaml"), "utf8") + readFileSync(path.join(root, "deploy", "copy", "cells", "copy", "values.yaml"), "utf8")).toMatch(new RegExp(`${"1".repeat(64)}[\\s\\S]*10\\.0\\.0\\.7`));
+    // A render's Secret never reaches the log, and no diff is left behind.
+    expect({ secret: (r.stdout + r.stderr).includes("rendered-secret-body"), diffLeft: existsSync(path.join(state, "diff.out")) }).toEqual({ secret: false, diffLeft: false });
+  });
+
+  it("stops before the fence where the agent never upgrades, with its last lines cut", () => {
+    const { r, calls } = deliverPhase({ upgradesAfter: 99 });
+    expect({ status: r.status, fence: calls.some((c) => /^cell /.test(c)) }).toEqual({ status: 1, fence: false });
+    expect(r.stdout).toContain("✗ the cell's release reads 'afk-cell-0.3.800 deployed', not afk-cell-0.3.900 deployed");
+    expect(r.stdout).toContain("upgrading: token <cut>");
+  });
+
+  it("stops at a part whose check fails, delivering nothing after it", () => {
+    const { r, calls } = deliverPhase({ upgradesAfter: 0, failCheck: "hub" });
+    expect({ status: r.status, fence: calls.some((c) => /^cell /.test(c)), delivered: r.stdout.includes("delivered into the copy") }).toEqual({ status: 1, fence: false, delivered: false });
+    expect(r.stderr).toContain("hub's check failed");
   });
 });

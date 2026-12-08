@@ -19,10 +19,10 @@ import { newSigningPair } from "../move-archive";
 import { log } from "../log";
 import type { ClockSpec } from "../clock";
 import type { CopyHolder } from "./copies";
-import { asCopy, copyNameFor, credentialOf, fullCopies, fullCopyDeps, keepRecovery, runOnCopy, sealArg, type SandboxReach, treeArchives, withoutSealed } from "./full-copies";
+import { asCopy, buildOnce, commitFor, copyNameFor, credentialOf, fullCopies, fullCopyDeps, installEnv, keepRecovery, runOnCopy, sealArg, type SandboxReach, treeArchives, withoutSealed } from "./full-copies";
 import type { FullCopy } from "./full-copy-lines";
 import { claimCopyMap } from "./copy-maps";
-import { MOVE_RUNS, SPOILS, type MoveRun, type Spoil } from "./move-runs";
+import { MOVE_RUNS, SPOILS, type CopyRun, type MoveRun, type Spoil } from "./move-runs";
 
 /**
  * An installation's move between two full copies one Do holds (AFK-10068):
@@ -69,9 +69,21 @@ import { MOVE_RUNS, SPOILS, type MoveRun, type Spoil } from "./move-runs";
  *
  * Refused: a run on a copy the caller doesn't hold, and an import of an
  * archive another holder's copy made, or into the copy it came from.
+ *
+ * One more run shares the record, the one-at-a-time rule and the restart's
+ * handling (AFK-13415): **deliver**, a second commit delivered into a ready
+ * copy, as afk's deliveries change a hub and a cell. The cell builds the
+ * commit's images, afk copies them into the copy's hub Zot, and a Job of
+ * the same shape runs that commit's deploy/copy/install.sh in its deliver
+ * phase from that commit's tree and sources: cluster-base, then the hub,
+ * each diffed, applied and checked; then a wait for the cell agent's own
+ * upgrade to the chart the new hub names; then the cell's fence, as a
+ * fence delivery runs it. afk then puts back the metadata block and reads
+ * the copy's health, as after an install. The copy keeps its own commit,
+ * so asking for it again keeps it.
  */
 
-export { MOVE_RUNS, SPOILS, type MoveRun, type Spoil };
+export { MOVE_RUNS, SPOILS, type CopyRun, type MoveRun, type Spoil };
 
 /** The largest archive afk keeps for a move: a fixture board's is megabytes. */
 export const MOVE_ARCHIVE_CAP = 2 * 1024 ** 3;
@@ -91,9 +103,11 @@ export interface MoveRecord {
   product: string;
   ref: string;
   holder: CopyHolder;
-  run: MoveRun;
+  run: CopyRun;
   spoil?: Spoil;
   times?: number;
+  /** A deliver run's commit, which the copy takes (AFK-13415). */
+  commit?: string;
   state: "running" | "succeeded" | "failed";
   startedAt: string;
   /** The run's own namespace in the copy, for its hold and work pods (AFK-10931); absent on a record from before. */
@@ -214,13 +228,20 @@ export const moveDeps = {
   pollMs: 5_000,
   productOf: async (id: string): Promise<Product | undefined> => (await listProducts()).find((p) => p.id === id),
   activeMoveJobs,
+  /** What a deliver run takes from a copy's making (AFK-13415): through fullCopyDeps, so a test standing either in stands in both. */
+  buildOnce: (p: Product, sha: string) => buildOnce(p, sha),
+  copyImages: (...a: Parameters<typeof fullCopyDeps.copyImages>) => fullCopyDeps.copyImages(...a),
+  packInstall: (...a: Parameters<typeof fullCopyDeps.packInstall>) => fullCopyDeps.packInstall(...a),
+  guard: (...a: Parameters<typeof fullCopyDeps.guard>) => fullCopyDeps.guard(...a),
+  ready: (copy: FullCopy) => fullCopyDeps.ready(copy),
 };
 
 /** A run as its holder reads it. */
 export interface MoveReport {
   copy: string;
-  run: MoveRun;
+  run: CopyRun;
   spoil?: Spoil;
+  commit?: string;
   state: MoveRecord["state"];
   output: string;
   next: string;
@@ -233,6 +254,8 @@ function reportOf(r: MoveRecord): MoveReport {
     copy: r.group,
     run: r.run,
     ...(r.spoil ? { spoil: r.spoil } : {}),
+    // Absent but on a delivery: JSON leaves out a key that holds nothing.
+    commit: r.commit,
     state: r.state,
     output: r.output.split("\n").slice(-30).join("\n"),
     next:
@@ -252,16 +275,17 @@ function reportOf(r: MoveRecord): MoveReport {
 export const CUT_OFF_RUNNING = "the hub restarted during this step, and its Job still runs: afk fails the step once that Job ends, and then you call again with again: true.";
 export const CUT_OFF = "the hub restarted during this step, so afk lost its own part of it: call again with again: true to run it again.";
 
-const NEXT: Record<MoveRun, string> = {
+const NEXT: Record<CopyRun, string> = {
   keys: 'the move\'s keys are made and the hub\'s export is set: next, move: "export" on this copy.',
   export: 'afk holds the archive: next, move: "import" into another copy of yours (second: true, or without it), this one still running or ended and made again.',
   import: "imported: the copy's board is the exported one's. Drive it with your kubeconfig and board sign-in.",
   nightly: "the output names the archives the nightly export kept.",
   rejoin: "the copy's cell is joined to its hub again: Settings › Cells on the copy's board shows it Connected. The exported copy's cell is still there, holding the clients: put each client in this cell there before a Do runs.",
+  deliver: "delivered: the output shows each part's change set, its check, and the cell agent's chart before and after its own upgrade. Drive the copy with your kubeconfig and board sign-in; deliver another commit, or this one again with again: true.",
 };
 
 /** A holder's run on one of its copies: started, or read where it is the run that copy last had. */
-export async function startMove(product: Product, o: { holder: CopyHolder; ref: string; second: boolean; run: MoveRun; spoil?: Spoil; times?: number; again?: boolean }): Promise<MoveReport> {
+export async function startMove(product: Product, o: { holder: CopyHolder; ref: string; second: boolean; run: CopyRun; spoil?: Spoil; times?: number; commit?: string; again?: boolean }): Promise<MoveReport> {
   const sandbox = await moveDeps.sandboxOf(product);
   const group = groupOf(sandbox.config, o.ref, copyNameFor(false, o.second));
   const copies = await moveDeps.copies();
@@ -278,12 +302,12 @@ export async function startMove(product: Product, o: { holder: CopyHolder; ref: 
       if (last.run !== o.run) throw new Error(`${group} is running its ${last.run} run: one run at a time on a copy`);
       return { report: reportOf(last) };
     }
-    if (last && !o.again && last.run === o.run && last.spoil === o.spoil && last.holder === o.holder) return { report: reportOf(last) };
+    if (last && !o.again && askOf(last) === askOf(o)) return { report: reportOf(last) };
     if (copy.state !== "ready") throw new Error(`${group} is ${copy.state}, not ready: a move runs on a ready copy`);
     const held = (await readSetting<MoveHeld>(HELD))[heldId(o.ref)];
     await planRun(copy, held, copies, o);
     const startedAt = new Date().toISOString();
-    const record: MoveRecord = { group, product: product.id, ref: o.ref, holder: o.holder, run: o.run, ...(o.spoil ? { spoil: o.spoil } : {}), ...(o.times ? { times: o.times } : {}), state: "running", startedAt, ns: moveNamespace(startedAt), output: "" };
+    const record: MoveRecord = { group, product: product.id, ref: o.ref, holder: o.holder, run: o.run, ...(o.spoil ? { spoil: o.spoil } : {}), ...(o.times ? { times: o.times } : {}), ...(o.commit ? { commit: o.commit } : {}), state: "running", startedAt, ns: moveNamespace(startedAt), output: "" };
     movesHere().add(group);
     await setSettingQuietly(RUNS, JSON.stringify({ ...runs, [group]: record }));
     return { report: reportOf(record), record };
@@ -292,18 +316,46 @@ export async function startMove(product: Product, o: { holder: CopyHolder; ref: 
   return claimed.report;
 }
 
-/** What a run's own words refuse, before anything is read: a spoil off an import, a nightly run's bound, a rejoin on a kind copy. */
-function refuseAsked(copy: FullCopy, o: { run: MoveRun; spoil?: Spoil; times?: number }): void {
+/** What a run's own words refuse, before anything is read: a spoil off an import, a nightly run's bound, a rejoin or a delivery on a kind copy, a delivery with no commit. */
+function refuseAsked(copy: FullCopy, o: { run: CopyRun; spoil?: Spoil; times?: number; commit?: string }): void {
   if (o.spoil && o.run !== "import") throw new Error("only an import takes a spoil");
   if (o.run === "nightly" && !(Number.isInteger(o.times) && o.times! >= 1 && o.times! <= NIGHTLY_MOST)) throw new Error(`a nightly run takes times, 1 to ${NIGHTLY_MOST}`);
   if (o.run === "rejoin" && copy.kind) throw new Error("a kind copy's sample joins its own cell: afk runs no rejoin on one");
+  refuseDelivery(copy, o);
 }
+
+/** A delivery into a copy (AFK-13415): of a commit, into a full copy, never a kind copy, whose sample is no install afk delivers to; and a commit given no other run. */
+function refuseDelivery(copy: FullCopy, o: { run: CopyRun; commit?: string }): void {
+  if (o.run !== "deliver") {
+    if (o.commit) throw new Error("only a delivery takes a commit");
+    return;
+  }
+  if (copy.kind) throw new Error("a kind copy holds the local sample, which takes no delivery: afk delivers only into a full copy");
+  if (!o.commit) throw new Error("a delivery names the commit it delivers");
+}
+
+/** The run a full copy call asks afk for: a move's step, or a delivery into the copy (AFK-13415), never both. */
+export function runAsked(o: { move?: CopyRun; deliver?: string }): CopyRun | undefined {
+  if (o.move && o.deliver) throw new Error("a call runs a move's step or a delivery, not both");
+  return o.deliver ? "deliver" : o.move;
+}
+
+/** A delivery's commit, held to the reach a copy's own commit is (AFK-13415): main or the holder's todo's own branches. */
+export async function deliveredCommit(product: Product, deliver: string | undefined, ref: string): Promise<string | undefined> {
+  return deliver ? (await commitFor(product, deliver, ref)).sha : undefined;
+}
+
+/** What a holder asked of a run, to read whether a call asks the run a copy last had again: its step, spoil, commit and holder. */
+const askOf = (r: Pick<MoveRecord, "run" | "spoil" | "commit" | "holder">) => [r.run, r.spoil ?? "", r.commit ?? "", r.holder].join(" ");
 
 /** A run's own namespace in its copy: its start, and a few random bytes, so two runs never share one. */
 export const moveNamespace = (startedAt: string) => `${MOVE_NS}-${Date.parse(startedAt).toString(36)}-${randomBytes(3).toString("hex")}`;
 
+/** The runs that need nothing but the copy's admin credential. */
+const ADMIN_ALONE: ReadonlySet<CopyRun> = new Set(["rejoin", "deliver"]);
+
 /** What a run needs before it starts, refused where it can't. */
-async function planRun(copy: FullCopy, held: MoveHeld | undefined, copies: FullCopy[], o: { holder: CopyHolder; run: MoveRun }): Promise<void> {
+async function planRun(copy: FullCopy, held: MoveHeld | undefined, copies: FullCopy[], o: { holder: CopyHolder; run: CopyRun }): Promise<void> {
   const recovery = async (c: FullCopy) => {
     const keys = (await moveDeps.credentialOf(c.group)).recovery;
     if (!keys) throw new Error(`${c.group}'s install handed afk no OpenBao recovery keys (a copy made before AFK-10068, or one whose install was taken up after a restart): ask for a new copy`);
@@ -314,8 +366,8 @@ async function planRun(copy: FullCopy, held: MoveHeld | undefined, copies: FullC
     if (held && !isFrom(held, copy) && copies.some((c) => isFrom(held, c))) throw new Error(`the move's keys are already made on ${held.from}: export from there`);
     return;
   }
-  // A rejoin needs only the copy's admin, which every run holds.
-  if (o.run === "rejoin") return;
+  // A rejoin and a delivery need only the copy's admin, which every run holds.
+  if (ADMIN_ALONE.has(o.run)) return;
   if (o.run === "export" || o.run === "nightly") {
     if (!held || !isFrom(held, copy)) throw new Error(`make the move's keys on ${copy.group} first (move: "keys")`);
     return;
@@ -567,12 +619,42 @@ echo "== The cell joined to the imported hub (deploy/copy/install.sh, its cell p
 AFK_COPY_PHASE=cell bash deploy/copy/install.sh
 `;
 
+// The delivered commit's own install, in its deliver phase (AFK-13415): it makes no move namespace.
+const DELIVER_SCRIPT = String.raw`
+echo "== The commit delivered into the copy (deploy/copy/install.sh, its deliver phase)"
+AFK_COPY_PHASE=deliver bash deploy/copy/install.sh
+`;
+
 /** Each run's script, after {@link MOVE_PRELUDE}. */
-export const MOVE_SCRIPTS: Record<MoveRun, string> = { keys: KEYS_SCRIPT, export: EXPORT_SCRIPT, import: IMPORT_SCRIPT, nightly: NIGHTLY_SCRIPT, rejoin: REJOIN_SCRIPT };
+export const MOVE_SCRIPTS: Record<CopyRun, string> = { keys: KEYS_SCRIPT, export: EXPORT_SCRIPT, import: IMPORT_SCRIPT, nightly: NIGHTLY_SCRIPT, rejoin: REJOIN_SCRIPT, deliver: DELIVER_SCRIPT };
 
 type Runner = (product: Product, sandbox: SandboxReach, copy: FullCopy, r: MoveRecord) => Promise<string>;
 
-const RUNNERS: Record<MoveRun, Runner> = {
+/**
+ * A delivery into a copy (AFK-13415): the commit's images built and copied
+ * into the copy's hub Zot, the commit's tree and sources packed, its
+ * install's deliver phase run as a Job on the copy, then the metadata block
+ * put back and the copy's health read.
+ */
+async function deliverInto(product: Product, sandbox: SandboxReach, copy: FullCopy, r: MoveRecord): Promise<string> {
+  const sha = r.commit!;
+  const lines: string[] = [];
+  const { entries } = await moveDeps.buildOnce(product, sha);
+  lines.push(`built ${entries.map((e) => `${e.name}@${e.digest.slice(7, 19)}`).join(", ")} at ${sha.slice(0, 12)}`);
+  await moveDeps.copyImages(product, copy, entries, (l) => void lines.push(l));
+  const sources = await moveDeps.packInstall(product, sandbox, { sha });
+  const env = { AFK_MOVE_NS: nsOf(r) };
+  const out = await moveDeps.runOnCopy(product, sandbox, copy, "move-deliver", {}, (name, secret, host) =>
+    copyMoveJob({ job: name, namespace: sandbox.config.namespace, group: copy.group, image: COPY_TOOLS_IMAGE, sources, secret, env: { ...env, ...installEnv({ ...copy, sha }, host, entries) }, script: MOVE_PRELUDE + DELIVER_SCRIPT }),
+  );
+  const held = await moveDeps.guard(product, sandbox, copy);
+  const notReady = await moveDeps.ready(copy);
+  const end = [held ? "afk-no-metadata held" : "the delivery lifted afk-no-metadata; it is put back"];
+  if (notReady) throw Object.assign(new Error(`delivered, but ${notReady}`), { output: [...lines, out, ...end].join("\n") });
+  return [...lines, out, ...end, `✓ ${sha.slice(0, 12)} delivered into ${copy.group}, which keeps its own commit ${copy.sha.slice(0, 12)}`].join("\n");
+}
+
+const RUNNERS: Record<CopyRun, Runner> = {
   async keys(product, sandbox, copy, r) {
     // Made off the server's thread: an RSA-4096 pair takes hundreds of milliseconds.
     const { privateKey, publicKey } = await promisify(generateKeyPair)("rsa", { modulusLength: 4096 });
@@ -653,6 +735,8 @@ const RUNNERS: Record<MoveRun, Runner> = {
     // The sandbox's egress appliance, which the cell's values let it reach, as at the install.
     return job(product, sandbox, copy, r, MOVE_PRELUDE + REJOIN_SCRIPT, {}, copy.egress ? { AFK_COPY_EGRESS: copy.egress } : {});
   },
+
+  deliver: deliverInto,
 };
 
 /** kubectl against a copy, by afk's own code, through a kubeconfig file of the copy's own (asCopy): its exit and stderr's tail. */

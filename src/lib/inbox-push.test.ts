@@ -6,10 +6,12 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getInboxPush, inboxReadsOf, keepInboxSights, listInboxHistory, openInboxStayRow, recordInboxArrival } from "@/lib/store/bound/inbox-pushes";
+import { listPushLog } from "@/lib/store/bound/push-log";
 import { countStatements } from "@/lib/store/connection";
 import { INBOX_BOARD_READER, INBOX_STUCK_COOL_MS, type InboxItem, type InboxPayload } from "./domain/activity";
 import { type TodoNeed } from "./domain/todos";
 import { inboxPushTick, itemPush, markOpened, markSeen, RETURN_MS, WINDOW_MS, windowPush, type InboxPushWorld } from "./inbox-push";
+import { inboxWithheld } from "./push";
 import { BY_EYE_SET_UP_BOUND_MS, setUpStateOf } from "./by-eye-set-up";
 import { EVERYTHING, type Sight } from "./sight";
 
@@ -675,22 +677,104 @@ describe("History's stays (AFK-790)", () => {
   });
 });
 
+type WithheldRow = { key: string; reason: string | null; person: string | null };
+/** Rows in one order: rows written in the same millisecond come back in no order of their own. */
+const sorted = (rows: WithheldRow[]) => [...rows].sort((a, b) => `${a.key} ${a.person}`.localeCompare(`${b.key} ${b.person}`));
+/** The withheld rows `push_log` keeps for these items since `since`: each item, why and whom, `sorted`. */
+async function withheldRows(since: string, items: InboxItem[]): Promise<WithheldRow[]> {
+  const keys = new Set(items.map((i) => i.key));
+  return sorted((await listPushLog(since))
+    .filter((e) => e.kind === "inbox" && !e.sent && e.keys?.some((k) => keys.has(k)))
+    .map((e) => ({ key: e.keys![0], reason: e.reason, person: e.personId })));
+}
+
 describe("the push record of an item never pushed (AFK-456)", () => {
   it("keeps an item that left never pushed, seen first or gone before its minute", async () => {
+    const since = new Date().toISOString();
     const [seen, quick, pushed] = [question(), question(), question()];
     const { state, w } = world([seen, quick, pushed]);
-    const withheld = vi.fn(async (_key: string, _reason: "seen" | "gone") => {});
-    w.withheld = withheld;
+    w.withheld = inboxWithheld;
     await inboxPushTick(w, at(0));
     await markSeen([seen.key], at(1_000));
     state.items = [seen, pushed];
     await inboxPushTick(w, at(2_000));
-    expect(withheld.mock.calls).toEqual([[quick.key, "gone"]]);
+    expect(await withheldRows(since, [seen, quick, pushed])).toEqual([{ key: quick.key, reason: "gone", person: null }]);
     await inboxPushTick(w, at(WINDOW_MS));
     state.items = [];
     await inboxPushTick(w, at(WINDOW_MS * 2));
     // The pushed one is in the record as a push already.
-    expect(withheld.mock.calls).toEqual([[quick.key, "gone"], [seen.key, "seen"]]);
+    expect(await withheldRows(since, [seen, quick, pushed])).toEqual(sorted([
+      { key: quick.key, reason: "gone", person: null },
+      { key: seen.key, reason: "seen", person: null },
+    ]));
+  });
+});
+
+// AFK-13420: a hub's window is claimed pushed before its addressees are
+// read, so each addressee it leaves out is kept withheld there, by name.
+describe("the push record of each addressee a window leaves out (AFK-13420)", () => {
+  const to = (people: string[]) => ({ kind: "steer" as const, owner: null, group: null, scope: "afk", unowned: true, people });
+  /** A window's world, every addressee's reads the store's own, and `watching` the session's viewers. */
+  function addressed(items: InboxItem[], watching: string[]) {
+    const made = world(items);
+    made.w.readsOf = inboxReadsOf;
+    made.w.watchers = (session) => (items.some((i) => i.question?.sessionId === session) ? watching : []);
+    made.w.withheld = inboxWithheld;
+    return made;
+  }
+  const pushedTo = (notify: ReturnType<typeof world>["notify"]) => notify.mock.calls.map(([push, people]) => ({ keys: push.keys, people }));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("keeps a withheld row, on a hub, for each addressee who had seen the item or had its session on screen, and pushes the one left", async () => {
+    vi.stubEnv("AFK_HUB", "1");
+    const since = new Date().toISOString();
+    const item = question({ to: to(["sam", "jo", "kim"]) });
+    const { state, notify, w } = addressed([item], ["kim"]);
+    await markSeen([item.key], at(0), "jo");
+    await inboxPushTick(w, at(1_000));
+    await inboxPushTick(w, at(WINDOW_MS * 2));
+    expect(pushedTo(notify)).toEqual([{ keys: [item.key], people: ["sam"] }]);
+    expect(await withheldRows(since, [item])).toEqual(sorted([
+      { key: item.key, reason: "seen", person: "jo" },
+      { key: item.key, reason: "viewer", person: "kim" },
+    ]));
+    // Leaving, it was pushed, so nothing more is kept.
+    state.items = [];
+    await inboxPushTick(w, at(WINDOW_MS * 3));
+    expect(await withheldRows(since, [item])).toHaveLength(2);
+  });
+
+  it("keeps a withheld row, on a hub, for every addressee of a window that pushes nobody", async () => {
+    vi.stubEnv("AFK_HUB", "1");
+    const since = new Date().toISOString();
+    const [seen, watched] = [question({ to: to(["jo", "kim"]) }), question({ to: to(["jo"]) })];
+    const { state, notify, w } = addressed([seen, watched], ["jo"]);
+    await markSeen([seen.key], at(0), "jo");
+    await markSeen([seen.key], at(0), "kim");
+    await inboxPushTick(w, at(1_000));
+    await inboxPushTick(w, at(WINDOW_MS * 2));
+    expect(notify).not.toHaveBeenCalled();
+    expect(await withheldRows(since, [seen, watched])).toEqual(sorted([
+      { key: seen.key, reason: "seen", person: "jo" },
+      { key: watched.key, reason: "viewer", person: "jo" },
+      { key: seen.key, reason: "seen", person: "kim" },
+    ]));
+    state.items = [];
+    await inboxPushTick(w, at(WINDOW_MS * 3));
+    expect(await withheldRows(since, [seen, watched])).toHaveLength(3);
+  });
+
+  it("keeps no row, on a Mac's board, for its one person left out of a window, as before", async () => {
+    const since = new Date().toISOString();
+    const [seen, watched] = [question({ to: to(["sam"]) }), question({ to: to(["sam"]) })];
+    const { state, w } = addressed([seen, watched], ["sam"]);
+    // The person's own sight, as a hub's would read, so the window still claims both and leaves Sam out of each.
+    w.readsOf = async () => new Map([[seen.key, { seenAt: at(0).toISOString(), openedAt: null }]]);
+    await inboxPushTick(w, at(1_000));
+    await inboxPushTick(w, at(WINDOW_MS * 2));
+    state.items = [];
+    await inboxPushTick(w, at(WINDOW_MS * 3));
+    expect(await withheldRows(since, [seen, watched])).toEqual([]);
   });
 });
 

@@ -1232,7 +1232,9 @@ export type PushKind =
  * pushes instead), a `waiting` verdict, a `finished` report already read,
  * every addressee is watching it or has read it, nobody is addressed, or
  * the session is gone. An Inbox item's, when it leaves never pushed: seen
- * first, or gone before its window closed.
+ * first, or gone before its window closed; and on a hub, each addressee a
+ * pushed window leaves out (AFK-13420): `seen` where they had seen it, or
+ * `viewer` where they had its session on screen.
  */
 export type PushWithheld =
   | "moved_on"
@@ -1268,6 +1270,8 @@ export interface PushLogEntry {
   title: string | null;
   url: string | null;
   sessionId: string | null;
+  /** The person a withheld push was kept from, on a hub's Inbox push (AFK-13420); null on every other row. */
+  personId: string | null;
   /** The Inbox items it carried, or withheld. */
   keys: string[] | null;
   coalesced: boolean;

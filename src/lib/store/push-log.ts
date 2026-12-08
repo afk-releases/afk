@@ -12,6 +12,7 @@ interface PushLogRow {
   title: string | null;
   url: string | null;
   session_id: string | null;
+  person_id: string | null;
   keys: string[] | string | null;
   coalesced: boolean;
   devices: PushLogEntry["devices"] | string;
@@ -30,6 +31,7 @@ const toEntry = (r: PushLogRow): PushLogEntry => ({
   title: r.title,
   url: r.url,
   sessionId: r.session_id,
+  personId: r.person_id,
   keys: r.keys === null ? null : json(r.keys),
   coalesced: r.coalesced,
   devices: json(r.devices),
@@ -47,8 +49,8 @@ const toEntry = (r: PushLogRow): PushLogEntry => ({
 export function makePushLog(db: PgDb) {
   const insert = prepareQuietly(
     db,
-    `INSERT INTO push_log (id, at, kind, sent, reason, tag, title, url, session_id, keys, coalesced, devices, error)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?)`,
+    `INSERT INTO push_log (id, at, kind, sent, reason, tag, title, url, session_id, person_id, keys, coalesced, devices, error)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?)`,
   );
   const since = db.prepare("SELECT * FROM push_log WHERE at >= ? ORDER BY at, id");
   return {
@@ -63,6 +65,7 @@ export function makePushLog(db: PgDb) {
         entry.title,
         entry.url,
         entry.sessionId,
+        entry.personId,
         entry.keys === null ? null : JSON.stringify(entry.keys),
         entry.coalesced,
         JSON.stringify(entry.devices),

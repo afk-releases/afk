@@ -208,7 +208,7 @@ async function keep(entry: Parameters<typeof recordPush>[0]): Promise<void> {
 async function withhold(
   log: Logged,
   reason: PushWithheld,
-  what: { tag?: string; title?: string; url?: string; keys?: string[] } = {},
+  what: { tag?: string; title?: string; url?: string; keys?: string[]; personId?: string } = {},
 ): Promise<void> {
   await keep({
     at: new Date().toISOString(),
@@ -219,6 +219,7 @@ async function withhold(
     title: what.title ?? null,
     url: what.url ?? null,
     sessionId: log.sessionId ?? null,
+    personId: what.personId ?? null,
     keys: what.keys ?? null,
     coalesced: (what.keys?.length ?? 0) > 1,
     devices: [],
@@ -295,6 +296,7 @@ async function broadcast(
       title: shown?.title ?? null,
       url: shown?.url ?? null,
       sessionId: log.sessionId ?? null,
+      personId: null,
       keys: shown?.keys ?? null,
       coalesced: (shown?.keys?.length ?? 0) > 1,
       devices: outcomes,
@@ -743,11 +745,16 @@ export async function notifyInbox(
 /**
  * An Inbox item left never pushed (AFK-456): seen first, or gone before its
  * window closed. Kept per item, so a week's items can be counted after
- * `inbox_pushes` has forgotten them. Never throws.
+ * `inbox_pushes` has forgotten them. On a hub, a pushed window keeps one
+ * for each addressee it left out (AFK-13420), naming them: `seen`, or
+ * `viewer` where they had its session on screen. Never throws.
  */
-export async function inboxWithheld(key: string, reason: "seen" | "gone"): Promise<void> {
-  await withhold({ kind: "inbox" }, reason, { keys: [key] });
+export async function inboxWithheld(key: string, reason: InboxWithheld, personId?: string): Promise<void> {
+  await withhold({ kind: "inbox" }, reason, { keys: [key], ...(personId ? { personId } : {}) });
 }
+
+/** Why an Inbox item's push was withheld: seen first, gone before its window closed, or, for one person, on screen in its session. */
+export type InboxWithheld = "seen" | "gone" | "viewer";
 
 /**
  * Whether a device is Apple's (Safari on iOS or macOS). Safari revokes the

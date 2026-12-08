@@ -7,7 +7,7 @@ import { CLICK_OP_LABEL } from "./click-op";
 import { NOT_SET_UP } from "./by-eye-words";
 import { NEW_DECISION } from "./domain/amendments";
 import { onNudge } from "./live";
-import { closeInboxNotification, inboxWithheld, notifyInbox } from "./push";
+import { closeInboxNotification, inboxWithheld, notifyInbox, type InboxWithheld } from "./push";
 import { hereNow } from "./here-now";
 import { onHub } from "./hub";
 import { log } from "./log";
@@ -97,8 +97,12 @@ export interface InboxPushWorld {
   /** What one person has seen of the Inbox (AFK-1040); absent, nobody's own is kept. */
   readsOf?: (personId: string) => Promise<Map<string, InboxRead>>;
   close: (tag: string) => Promise<void>;
-  /** Keep an item that left never pushed (AFK-456), with why: seen first, or gone before its window closed. */
-  withheld?: (key: string, reason: "seen" | "gone") => Promise<void>;
+  /**
+   * Keep an item that left never pushed (AFK-456), with why: seen first, or
+   * gone before its window closed. On a hub, also each addressee a pushed
+   * window left out (AFK-13420), named: `seen`, or `viewer` with its session on screen.
+   */
+  withheld?: (key: string, reason: InboxWithheld, personId?: string) => Promise<void>;
   /** History's rows for the items leaving Needs you (`settledRows`), written onto their stays (AFK-790). */
   settle?: (gone: InboxPush[]) => Promise<InboxItem[]>;
 }
@@ -499,22 +503,42 @@ async function stillOpen(world: InboxPushWorld, items: InboxItem[]): Promise<Inb
  * one push carrying only the items that reach them (`itemReaches`, AFK-2031),
  * and none of what they have seen or have on screen. A sight from before an
  * item's current appearance is not one of it (AFK-2806). Items addressed to nobody go to every device, as
- * before there were people.
+ * before there were people. On a hub, each addressee an item reaches and
+ * leaves out is kept withheld, naming them (AFK-13420): the window's claim
+ * already set its pushed, so its leaving keeps nothing.
  */
 async function notifyAddressees(world: InboxPushWorld, items: InboxItem[]): Promise<void> {
   const people = [...new Set(items.flatMap((i) => i.to?.people ?? []))];
   const unaddressed = items.filter((i) => !i.to);
   if (unaddressed.length > 0) await world.notify(windowPush(unaddressed), null);
+  const hub = onHub();
   for (const id of people) {
-    const reads = (await world.readsOf?.(id)) ?? new Map<string, InboxRead>();
-    const sight = await world.sightOf(id);
-    const mine = items.filter((i) => {
-      if (!itemReaches(reachFactsOf(i), id, sight) || seenSince(i, reads.get(i.key)?.seenAt)) return false;
-      const session = sessionOf(i);
-      return !(session && world.watchers?.(session).includes(id));
-    });
+    const { mine, left } = await sortFor(world, items, id);
+    if (hub) for (const [key, reason] of left) await world.withheld?.(key, reason, id);
     if (mine.length > 0) await world.notify(windowPush(mine), [id]);
   }
+}
+
+/** One addressee's share of a window: the items pushed to them, and those that reach them but leave them out, with why. */
+async function sortFor(world: InboxPushWorld, items: InboxItem[], id: string): Promise<{ mine: InboxItem[]; left: [string, "seen" | "viewer"][] }> {
+  const reads = (await world.readsOf?.(id)) ?? new Map<string, InboxRead>();
+  const sight = await world.sightOf(id);
+  const mine: InboxItem[] = [];
+  const left: [string, "seen" | "viewer"][] = [];
+  for (const i of items) {
+    if (!itemReaches(reachFactsOf(i), id, sight)) continue;
+    const why = leftOut(world, i, id, reads);
+    if (why) left.push([i.key, why]);
+    else mine.push(i);
+  }
+  return { mine, left };
+}
+
+/** Why an addressee is left out of an item's push: they have seen it, or have its session on screen; null where they are pushed it. */
+function leftOut(world: InboxPushWorld, item: InboxItem, id: string, reads: Map<string, InboxRead>): "seen" | "viewer" | null {
+  if (seenSince(item, reads.get(item.key)?.seenAt)) return "seen";
+  const session = sessionOf(item);
+  return session && world.watchers?.(session).includes(id) ? "viewer" : null;
 }
 
 /** History's rows for what is leaving; none where they cannot be read, so the stays keep the rows they arrived with. */

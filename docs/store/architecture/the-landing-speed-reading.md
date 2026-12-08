@@ -125,7 +125,7 @@ Three figures say whether a product's suite stays cheap as it grows, on any stac
 
 The first two ride the checks' statement (a lookup by `test_file_times`' key per passing run) and the files `read_landing_speed` already reads, so only the third is a statement of its own (`changedFileWindows`). On PGlite under load on 29 Oct 2026, at the busy day's rate above (8,260 landed landings and timed runs of 730 files), it read the default three windows in about 1.6 to 1.9 s, against 10 to 13 s for the per-file medians on the same sample. Only `read_landing_speed` reads it, never the hourly tick or a page.
 
-The codebase pass calls it for its *slow landings and tests* look, one of four in its skill's question on where change is expensive (`plugin/afk/skills/improve-codebase-architecture/EXPENSIVE.md`, AFK-2362), and puts the figures in its review record, or says there are none. It reads a file's conflicts as its evidence for a split, and its overlaps alone as a notice. Its *Change reach* look (`REACH.md`, AFK-3337) reads the same tool's test-shape figures, `loading` and `allFiles` (below).
+The codebase pass calls it for its *slow landings and tests* look, one of four in its skill's question on where change is expensive (one of five from the `hub` delivery that carries AFK-10371's change, which adds a *Code health* look, `CODE-HEALTH.md`) (`plugin/afk/skills/improve-codebase-architecture/EXPENSIVE.md`, AFK-2362), and puts the figures in its review record, or says there are none. It reads a file's conflicts as its evidence for a split, and its overlaps alone as a notice. Its *Change reach* look (`REACH.md`, AFK-3337) reads the same tool's test-shape figures, `loading` and `allFiles` (below).
 
 ## Change reach (AFK-3337)
 

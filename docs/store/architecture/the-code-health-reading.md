@@ -115,6 +115,8 @@ It reads one repo of the session's own product, either at main whole or as a bra
 
 The answer has a head, which counts the files and functions read and those past a limit and says that duplicates are read only on a change. Then come the finding's lines, one file at a time, the files with the most findings first on a whole read. The lines are capped at `most` (300 unless named), with `and N more` last, and `path` narrows them to one directory.
 
+From the `hub` delivery that carries AFK-10371's change, a reading of main whole adds two parts between the head and the lines, for the codebase pass's Code health look (`plugin/afk/skills/improve-codebase-architecture/CODE-HEALTH.md`). The first is the landed line: the share of new or changed functions landed in the last whole week, Monday to Monday in the board's zone as Metrics bounds it (`lastWeek` in `answer.ts`), summed by `landedWeek` over the product's own rows of `codeHealthLandedBetween`, across its repos, and worded by `shareWords` beside the target `codeHealthFactsOf` reads from an accepted register. The second is the hotspots: the files with a finding that changed in the 28 days, then the first ten (`ANSWER_HOTSPOTS`) by `hotspotsOf` over `landingsByPath` on the repo's bare, the ranking the daily reading keeps, narrowed by `path`. A part that can't be read says why, and the reading stands. A branch's reading adds neither.
+
 ## The daily reading of main (`main-sweep.ts`, `hotspots.ts`)
 
 From the `hub` delivery that carried AFK-11278's change at 02:30 UTC on 28 Nov 2026, the hub's leader reads each repo of every active product at main whole once a day, for Metrics' Code health section (the code-health plan's C3), as follows.

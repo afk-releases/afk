@@ -6625,6 +6625,49 @@
       }
     },
     {
+      "name": "read_copy_log",
+      "description": "Read the newest lines of your own environment's log: a copy you hold (pinned_copy) or the one own_environment keeps at your branch, by its name, once deployed; any other is refused. The agent in its cell reads each container of each of its pods, or of those whose name holds `pod` (afk-hub for a copy of afk's server, as the pod is named inside its virtual cluster), since `minutes` ago (60 unless named, at most 1440), the newest 5,000 lines of each. Each line comes back led by its timestamp, then `<pod>/<container>`, in time order across them. `grep` is a text every line must contain, case-blind, matched on the line as it is returned, and `lines` how many of the newest matching lines come back (100 unless named, at most 500, and at most 256 KB). `unread` names each container whose window held more than its 5,000, so narrow `minutes` to reach older lines. Secrets are taken out as afk's redaction rules now read them, and People is masked as [person]; a line either fails on is withheld and counted in `dropped`. A cell whose agent predates this tool gives each container's last 4,000 characters, without timestamps, and the answer's `older` says so. Every call is recorded, refusals included.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Your environment's name: do-copy-<sha7>-<hex>"
+          },
+          "pod": {
+            "description": "Only pods whose name holds this, e.g. afk-hub",
+            "type": "string",
+            "pattern": "^[a-z0-9][-a-z0-9.]{0,252}$"
+          },
+          "minutes": {
+            "description": "How far back from now, in minutes (60)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          "lines": {
+            "description": "How many of the newest matching lines (100)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "grep": {
+            "description": "A text each line must contain, case-blind, e.g. starter wave",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "environment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "add_todo",
       "description": "Add a todo — a product's list of unfinished intent, and the only place it lives: never a TODO.md, never a code comment, never a line of findings prose. Filing it does not set when it starts: the product's Plan sets that, and Up next on Activity shows its head. Plan's rows are items: milestones, epics and journeys, and a todo a person made an item of its own. A todo starts with the highest placed item that contains it (a milestone contains its needs, an epic its members, a journey the open todos that refer to it); an item nobody has placed sits under *Not placed yet*. A todo in no item is upkeep, whoever filed it — a loose end, a finding, an exploration's or a person's lone todo — and does not start until the Delivery lead or a person orders it. A todo is a claim on a future session and stays open until someone triages it, so file one only for work genuinely being left undone that someone wants done; what you could just do now is cheaper done. A decision not to do something, or a caveat about how work was verified, goes in the body of the todo being closed, not here. The title is the headline; the body contains what a session starting on the todo needs. On a product afk doesn't manage, it files an issue in that team's own tracker instead, through the reach gate, the Working agreement's terms, afk's judge and the tracker, and makes a linked todo there standing for it, with the issue's key: the issue leaves afk and can't be taken back, so write it for that team, as their agreement says they like issues written. Lands on this session's own product unless you name another with product_id (`list_products` for the ids).",
       "inputSchema": {

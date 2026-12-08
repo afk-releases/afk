@@ -202,6 +202,8 @@ export const RESPONDERS: Record<string, Responder> = {
   run_in_copy: { body: j({ error: "a command runs in a copy through the cell that serves its client, and this product's client is served by no cell" }) },
   // Values into a Secret of a Do's own copy (AFK-7610) go through its cell too.
   put_in_copy: { body: j({ error: "values go into a copy through the cell that serves its client, and this product's client is served by no cell" }) },
+  // A copy's log (AFK-13434) is read through its cell too.
+  read_copy_log: { body: j({ error: "read_copy_log: a copy's log is read through the cell that serves its client, and this product's client is served by no cell" }) },
   read_session: { body: j({ error: "read_session: no session, exploration or todo {{input.session}}" }) },
   list_explorations: { body: j({ product: "Fixture", explorations: [] }) },
   read_spend: { body: j({ product: { name: "Fixture" }, accounts: 0, totalUsd: 0, todos: { usd: 0, count: 0, list: [] }, noTodo: { usd: 0 } }) },

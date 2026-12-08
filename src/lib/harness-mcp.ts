@@ -25,6 +25,7 @@ import { gitOfRecordTools } from "./tools/git-of-record";
 import { landTools, ownEnvironmentTools, pinnedCopyTools } from "./tools/land";
 import { pullReplyTools } from "./tools/pull-reply";
 import { envCommandTools } from "./tools/env-command";
+import { copyLogTools } from "./tools/copy-log";
 import { stagingClusterTools, stagingReadsTools, stagingWalkTools } from "./tools/staging-reads";
 import { azureReadsTools } from "./tools/azure-reads";
 import { awsSpendTools } from "./tools/aws-spend";
@@ -347,10 +348,10 @@ const GRANTS = [
   {
     // A copy at one commit (AFK-1851): a Do's, or the Verify of its change, whose call refuses anyone else (AFK-2567),
     // a plan's or a range's Verify included, so neither is served it (AFK-6332); and a command in a workload of one's
-    // own copy (AFK-4977), which refuses an environment the session doesn't hold.
+    // own copy (AFK-4977), which refuses an environment the session doesn't hold, and the log of one (AFK-13434).
     key: "pinned-copy",
     servedWhen: (seat) => narrowed(seat) || seat.verifyKind === "change",
-    tools: ({ productId, sessionId }) => [...pinnedCopyTools({ productId, sessionId }), ...envCommandTools({ productId, sessionId })],
+    tools: ({ productId, sessionId }) => [...pinnedCopyTools({ productId, sessionId }), ...envCommandTools({ productId, sessionId }), ...copyLogTools({ productId, sessionId })],
   },
   {
     key: "todos",

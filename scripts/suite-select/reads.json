@@ -28,6 +28,7 @@
   "cell-agent/env-door.test.ts",
   "cell-agent/env-exec.test.ts",
   "cell-agent/env-hold.test.ts",
+  "cell-agent/env-logs.test.ts",
   "cell-agent/env-secret.test.ts",
   "cell-agent/environment-binding.test.ts",
   "cell-agent/environment-fence.test.ts",
@@ -791,6 +792,7 @@
   "src/lib/consultations.test.ts",
   "src/lib/context.test.ts",
   "src/lib/contract-watch.test.ts",
+  "src/lib/copy-log.test.ts",
   "src/lib/credential-files.test.ts",
   "src/lib/credential-lapse.test.ts",
   "src/lib/credential-probe.test.ts",
@@ -1843,6 +1845,7 @@
   "src/lib/tools/click-op.test.ts",
   "src/lib/tools/code-health.test.ts",
   "src/lib/tools/command.test.ts",
+  "src/lib/tools/copy-log.test.ts",
   "src/lib/tools/credential-reach-moved.test.ts",
   "src/lib/tools/credential-reach.test.ts",
   "src/lib/tools/delivery-batches.test.ts",
@@ -2022,6 +2025,7 @@
   "cell-agent/env-door.test.ts",
   "cell-agent/env-exec.test.ts",
   "cell-agent/env-hold.test.ts",
+  "cell-agent/env-logs.test.ts",
   "cell-agent/env-secret.test.ts",
   "cell-agent/environment-binding.test.ts",
   "cell-agent/environment-dns.test.ts",
@@ -2851,6 +2855,7 @@
   "src/lib/consultations.test.ts",
   "src/lib/context.test.ts",
   "src/lib/contract-watch.test.ts",
+  "src/lib/copy-log.test.ts",
   "src/lib/credential-files.test.ts",
   "src/lib/credential-lapse.test.ts",
   "src/lib/credential-probe.test.ts",
@@ -2968,6 +2973,7 @@
   "src/lib/delivery/import-home.test.ts",
   "src/lib/delivery/job-sources.test.ts",
   "src/lib/delivery/journeys-gates.test.ts",
+  "src/lib/delivery/local-dex-chart.test.ts",
   "src/lib/delivery/minted.test.ts",
   "src/lib/delivery/openbao-board.test.ts",
   "src/lib/delivery/openbao-drop-app.test.ts",
@@ -4001,6 +4007,7 @@
   "src/lib/tools/click-op.test.ts",
   "src/lib/tools/code-health.test.ts",
   "src/lib/tools/command.test.ts",
+  "src/lib/tools/copy-log.test.ts",
   "src/lib/tools/credential-reach-moved.test.ts",
   "src/lib/tools/credential-reach.test.ts",
   "src/lib/tools/delivery-batches.test.ts",
@@ -4318,6 +4325,9 @@
   "cell-agent/__snapshots__/env-hold.test.ts.snap": [
    "cell-agent/env-hold.test.ts"
   ],
+  "cell-agent/__snapshots__/env-logs.test.ts.snap": [
+   "cell-agent/env-logs.test.ts"
+  ],
   "cell-agent/__snapshots__/env-secret.test.ts.snap": [
    "cell-agent/env-secret.test.ts"
   ],
@@ -4540,6 +4550,7 @@
    "cell-agent/env-door.test.ts",
    "cell-agent/env-exec.test.ts",
    "cell-agent/env-hold.test.ts",
+   "cell-agent/env-logs.test.ts",
    "cell-agent/env-secret.test.ts",
    "cell-agent/environment-binding.test.ts",
    "cell-agent/environment-fence.test.ts",
@@ -4839,6 +4850,7 @@
    "cell-agent/env-door.test.ts",
    "cell-agent/env-exec.test.ts",
    "cell-agent/env-hold.test.ts",
+   "cell-agent/env-logs.test.ts",
    "cell-agent/env-secret.test.ts",
    "cell-agent/environment-binding.test.ts",
    "cell-agent/environment-fence.test.ts",
@@ -5049,6 +5061,7 @@
    "cell-agent/env-door.test.ts",
    "cell-agent/env-exec.test.ts",
    "cell-agent/env-hold.test.ts",
+   "cell-agent/env-logs.test.ts",
    "cell-agent/env-secret.test.ts",
    "cell-agent/environment-binding.test.ts",
    "cell-agent/environment-fence.test.ts",
@@ -5307,6 +5320,7 @@
    "cell-agent/env-door.test.ts",
    "cell-agent/env-exec.test.ts",
    "cell-agent/env-hold.test.ts",
+   "cell-agent/env-logs.test.ts",
    "cell-agent/env-secret.test.ts",
    "cell-agent/environment-binding.test.ts",
    "cell-agent/environment-fence.test.ts",
@@ -5506,6 +5520,7 @@
    "cell-agent/env-door.test.ts",
    "cell-agent/env-exec.test.ts",
    "cell-agent/env-hold.test.ts",
+   "cell-agent/env-logs.test.ts",
    "cell-agent/env-secret.test.ts",
    "cell-agent/environment-binding.test.ts",
    "cell-agent/environment-fence.test.ts",
@@ -5647,6 +5662,7 @@
    "cell-agent/env-door.test.ts",
    "cell-agent/env-exec.test.ts",
    "cell-agent/env-hold.test.ts",
+   "cell-agent/env-logs.test.ts",
    "cell-agent/env-secret.test.ts",
    "cell-agent/environment-binding.test.ts",
    "cell-agent/environment-fence.test.ts",
@@ -10910,6 +10926,9 @@
   "src/lib/__snapshots__/contract-watch.test.ts.snap": [
    "src/lib/contract-watch.test.ts"
   ],
+  "src/lib/__snapshots__/copy-log.test.ts.snap": [
+   "src/lib/copy-log.test.ts"
+  ],
   "src/lib/__snapshots__/credential-files.test.ts.snap": [
    "src/lib/credential-files.test.ts"
   ],
@@ -16010,6 +16029,7 @@
    "src/lib/tools/click-op.test.ts",
    "src/lib/tools/code-health.test.ts",
    "src/lib/tools/command.test.ts",
+   "src/lib/tools/copy-log.test.ts",
    "src/lib/tools/credential-reach-moved.test.ts",
    "src/lib/tools/credential-reach.test.ts",
    "src/lib/tools/delivery-batches.test.ts",
@@ -16144,6 +16164,9 @@
   ],
   "src/lib/tools/__snapshots__/command.test.ts.snap": [
    "src/lib/tools/command.test.ts"
+  ],
+  "src/lib/tools/__snapshots__/copy-log.test.ts.snap": [
+   "src/lib/tools/copy-log.test.ts"
   ],
   "src/lib/tools/__snapshots__/credential-reach-moved.test.ts.snap": [
    "src/lib/tools/credential-reach-moved.test.ts"

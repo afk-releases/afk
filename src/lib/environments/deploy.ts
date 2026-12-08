@@ -445,6 +445,16 @@ export async function execInEnvironment(
   return execInCell(cell.names, product, env, { ...run, virtual: cell.virtual });
 }
 
+/** Its pods' logs (AFK-13434), as its cell's agent reads them: whose environment it is, the caller has checked. */
+export async function environmentLogs(
+  product: Product,
+  env: EnvironmentName,
+  ask: { pod?: string; sinceSeconds: number; tailLines: number },
+): Promise<Record<string, unknown>> {
+  const cell = await inCell(product, env);
+  return actInCell(cell.names, product, env, "env-logs", { ...ask, virtual: cell.virtual });
+}
+
 /** Values into one Secret of a Do's own copy, in its cell (AFK-7610). */
 export async function putSecretInEnvironment(
   product: Product,

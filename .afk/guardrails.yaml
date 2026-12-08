@@ -699,6 +699,13 @@ paths:
   # names, is in cell-agent/templates.mts, held above.
   - src/lib/cell-read.ts
   - src/lib/tools/cell-read.ts
+  # The same for a Do's or Verify's own copy's log through read_copy_log
+  # (AFK-13434): redaction, People masking and the filter after them,
+  # failing closed, on what the copy's cell's agent answers, and the record
+  # of each call, which keeps no line. Whose copy it is stays
+  # copy-holder.ts's, held above.
+  - src/lib/copy-log.ts
+  - src/lib/tools/copy-log.ts
   # Who is let in at all (AFK-1284): the sign-in gate and what a runner token
   # reaches (runnerReaches), a person's ID token, roles and the route
   # manifest with the scopes it checks at, query_history's roles and grants,

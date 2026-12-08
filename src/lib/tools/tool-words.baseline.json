@@ -5866,6 +5866,41 @@
       }
     }
   ],
+  "read_copy_log": [
+    {
+      "on": [
+        "do",
+        "do (afk)"
+      ],
+      "words": {
+        "": [
+          "Read the newest lines of your own environment's log: a copy you hold (pinned_copy) or the one own_environment keeps at your branch, by its name, once deployed; any other is refused. ",
+          "The agent in its cell reads each container of each of its pods, or of those whose name holds `pod` (afk-hub for a copy of afk's server, as the pod is named inside its virtual cluster), since `minutes` ago (60 unless named, at most 1440), the newest 5,000 lines of each. ",
+          "Each line comes back led by its timestamp, then `<pod>/<container>`, in time order across them. ",
+          "`grep` is a text every line must contain, case-blind, matched on the line as it is returned, and `lines` how many of the newest matching lines come back (100 unless named, at most 500, and at most 256 KB). ",
+          "`unread` names each container whose window held more than its 5,000, so narrow `minutes` to reach older lines. ",
+          "Secrets are taken out as afk's redaction rules now read them, and People is masked as [person]; a line either fails on is withheld and counted in `dropped`. ",
+          "A cell whose agent predates this tool gives each container's last 4,000 characters, without timestamps, and the answer's `older` says so. ",
+          "Every call is recorded, refusals included."
+        ],
+        "$.environment": [
+          "Your environment's name: do-copy-<sha7>-<hex>"
+        ],
+        "$.pod": [
+          "Only pods whose name holds this, e.g. afk-hub"
+        ],
+        "$.minutes": [
+          "How far back from now, in minutes (60)"
+        ],
+        "$.lines": [
+          "How many of the newest matching lines (100)"
+        ],
+        "$.grep": [
+          "A text each line must contain, case-blind, e.g. starter wave"
+        ]
+      }
+    }
+  ],
   "read_deck": [
     {
       "on": [

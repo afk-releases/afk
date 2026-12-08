@@ -173,6 +173,7 @@ import type {
   RoomResources,
   EnvDoorArgs,
   EnvExecArgs,
+  EnvLogsResult,
   EnvExecResult,
   EnvSecretArgs,
   EnvSecretResult,
@@ -4013,6 +4014,47 @@ export function envHoldAsked(images: EnvHoldArgs["images"], slug: string, host: 
     else elsewhere.push(ref);
   }
   return { asked, elsewhere };
+}
+
+/**
+ * Most bytes read of one container's log for `read_copy_log` (AFK-13434):
+ * 5,000 lines (`CELL_READ_LINES`, read_cell's own most) at about 200 bytes,
+ * a hub server's usual line, so a whole tail comes back while a container
+ * writing long lines can't grow the answer past this.
+ */
+export const ENV_LOG_BYTES = 1024 * 1024;
+/**
+ * Most bytes of an `env-logs` answer, newest kept: two containers' worth,
+ * since a copy's hub and its Postgres write most of its lines, and the hub
+ * keeps 256 KB of it at most once it has filtered them.
+ */
+export const ENV_LOGS_ANSWER_BYTES = 2 * ENV_LOG_BYTES;
+
+/** What `envLogs` gathers from each pod before it keeps the newest. */
+interface EnvPodLogs {
+  lines: { stamp: string; line: string }[];
+  scanFull: string[];
+  errors: EnvLogsResult["errors"];
+}
+
+/** A pod's name as its environment knows it: inside a virtual cluster, the name its syncer recorded, else its own. */
+export function envPodName(p: Record<string, any>): string {
+  const inside = p.metadata?.annotations?.["vcluster.loft.sh/object-name"];
+  return typeof inside === "string" && inside.length > 0 ? inside : String(p.metadata?.name ?? "");
+}
+
+/** The newest lines in time order, at most `CELL_READ_LINES` and `ENV_LOGS_ANSWER_BYTES`, and how many were left out. */
+export function newestLogLines(lines: { stamp: string; line: string }[]): { kept: string[]; cut: number } {
+  const sorted = [...lines].sort((a, b) => (a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : 0));
+  const kept: string[] = [];
+  let bytes = 0;
+  for (let i = sorted.length - 1; i >= 0 && kept.length < CELL_READ_LINES; i--) {
+    const size = Buffer.byteLength(sorted[i].line) + 1;
+    if (bytes + size > ENV_LOGS_ANSWER_BYTES) break;
+    bytes += size;
+    kept.push(sorted[i].line);
+  }
+  return { kept: kept.reverse(), cut: sorted.length - kept.length };
 }
 
 export class Agent {
@@ -10144,17 +10186,7 @@ const base=process.env.BAO;
       return { removed: ns };
     }
     if (!(await this.kube.get(`/api/v1/namespaces/${ns}`))) return action === "env-status" ? { services: [] } : action === "env-report" ? { report: null } : { missing: ns };
-    if (action === "env-logs") {
-      const pods = await this.kube.list(`/api/v1/namespaces/${ns}/pods`);
-      const out: string[] = [];
-      for (const p of pods) {
-        for (const c of (p.spec?.containers ?? []) as { name: string }[]) {
-          const r = await this.kube.get(`/api/v1/namespaces/${ns}/pods/${p.metadata.name}/log?container=${c.name}&tailLines=${Math.max(1, Math.min(Number(args.lines) || 100, 500))}`).catch((e) => ({ message: (e as Error).message }));
-          out.push(`── ${p.metadata.name}/${c.name} ──`, ...String(typeof r === "string" ? r : r?.message ?? "").split("\n").filter(Boolean));
-        }
-      }
-      return { lines: out.length ? out : [`(no pods in ${ns})`] };
-    }
+    if (action === "env-logs") return this.envLogs(ns, args);
     const dir = mkdtempSync(path.join(tmpdir(), "afk-env-act-"));
     try {
       let kc = await this.deployerKubeconfig(ns, dir);
@@ -10190,6 +10222,44 @@ const base=process.env.BAO;
       throw new Error(`no such task: ${action}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * Its pods' logs, for the Do or Verify the hub found holds it
+   * (`read_copy_log`, AFK-13434): each container of each pod in the
+   * namespace computed here, or of those whose name holds `pod`, read as
+   * this agent's own account since `sinceSeconds` ago, at most `tailLines`
+   * of its newest and `ENV_LOG_BYTES` of it, each line led by its timestamp
+   * and `<pod>/<container>`, by the name the pod has inside a virtual
+   * cluster where it runs in one. Nothing is filtered by its text here: the
+   * hub redacts every line before any text filter (AFK-4102's terms).
+   */
+  async envLogs(ns: string, args: EnvActArgs): Promise<EnvLogsResult> {
+    const sinceSeconds = Math.min(Math.max(Math.round(Number(args.sinceSeconds) || 3600), 60), 24 * 3600);
+    const tailLines = Math.min(Math.max(Math.round(Number(args.tailLines) || 2000), 1), CELL_READ_LINES);
+    const want = typeof args.pod === "string" ? args.pod : "";
+    const read: EnvPodLogs = { lines: [], scanFull: [], errors: [] };
+    for (const p of await this.kube.list(`/api/v1/namespaces/${ns}/pods`)) {
+      if (envPodName(p).includes(want)) await this.envPodLogs(ns, p, { sinceSeconds, tailLines }, read);
+    }
+    const { kept, cut } = newestLogLines(read.lines);
+    return { logs: true, lines: kept, cut, scanFull: read.scanFull, errors: read.errors };
+  }
+
+  /** Each container's log of one of an environment's pods, into `read`, for `envLogs`. */
+  private async envPodLogs(ns: string, p: Record<string, any>, window: { sinceSeconds: number; tailLines: number }, read: EnvPodLogs): Promise<void> {
+    const name = envPodName(p);
+    for (const c of [...(p.spec?.initContainers ?? []), ...(p.spec?.containers ?? [])].map((c: Record<string, any>) => String(c?.name ?? "")).filter(Boolean)) {
+      const where = `${name}/${c}`;
+      const q = new URLSearchParams({ container: c, sinceSeconds: String(window.sinceSeconds), tailLines: String(window.tailLines), timestamps: "true", limitBytes: String(ENV_LOG_BYTES) });
+      try {
+        const lines = logLinesOf(await this.kube.text(`/api/v1/namespaces/${ns}/pods/${encodeURIComponent(String(p.metadata?.name))}/log?${q}`), where);
+        if (lines.length >= window.tailLines) read.scanFull.push(where);
+        read.lines.push(...lines);
+      } catch (e) {
+        read.errors.push({ where, error: (e as Error).message.slice(0, 500) });
+      }
     }
   }
 

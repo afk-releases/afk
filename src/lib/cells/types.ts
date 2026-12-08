@@ -964,8 +964,31 @@ export interface EnvActArgs {
   product: string;
   env: string;
   virtual?: boolean;
-  lines?: number;
+  /** `env-logs` alone (AFK-13434): only pods whose name, inside a virtual cluster where it runs in one, holds this text. */
+  pod?: string;
+  /** `env-logs` alone: how far back each container's log is read, in seconds. */
+  sinceSeconds?: number;
+  /** `env-logs` alone: most lines read from each container, its newest. */
+  tailLines?: number;
 }
+
+/**
+ * An environment's pods' logs (AFK-13434): each line led by its timestamp
+ * and `<pod>/<container>`, in time order, the newest kept where they
+ * outgrew the agent's most, and `cut` counts those it didn't send.
+ * `scanFull` names each container whose read stopped at `tailLines`, so its
+ * older lines in the window weren't read. `logs` tells this answer from an
+ * agent's before AFK-13434, whose `lines` held each container's last 4,000
+ * characters under a `── <pod>/<container> ──` line, or `missing` where
+ * the namespace was gone.
+ */
+export type EnvLogsResult = {
+  logs: true;
+  lines: string[];
+  cut: number;
+  scanFull: string[];
+  errors: { where: string; error: string }[];
+};
 
 /**
  * One command in a workload of a running environment (AFK-4977): `kubectl

@@ -277,7 +277,7 @@ export function actInCell(
   product: Pick<Product, "clientId" | "slug">,
   env: string,
   action: Exclude<EnvironmentAction, "env-build" | "env-install" | "env-exec" | "env-secret" | "env-hold">,
-  extra: { virtual?: boolean; lines?: number } = {},
+  extra: { virtual?: boolean; pod?: string; sinceSeconds?: number; tailLines?: number } = {},
 ): Promise<Record<string, unknown>> {
   if (names.place.kind !== "cell") throw new Error("not in a cell");
   return askCell(names.place.cellId, { action, args: { clientId: product.clientId, product: product.slug, env, ...extra } }, ACT_MS);

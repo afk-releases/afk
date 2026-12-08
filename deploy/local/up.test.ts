@@ -1,5 +1,6 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFile, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -805,7 +806,7 @@ describe("deploy/local", () => {
     const r = run(sb, "up.sh");
     expect(r.status, r.out).toBe(0);
     expect(tsCalls(sb)).toEqual([]);
-    expect(dexInstalls(sb)).toEqual(["helm --kube-context kind-afk-local upgrade --install dex " + path.join(sb.local, "dex") + " --namespace dex --wait --timeout 5m --reset-values --set priorityClassName=afk-platform"]);
+    expect(dexInstalls(sb)).toEqual(["helm --kube-context kind-afk-local upgrade --install dex " + path.join(sb.local, "dex") + " --namespace dex --wait --timeout 5m --reset-values --set priorityClassName=afk-platform -f " + path.join(sb.state, "dex-people.yaml")]);
     const hub = readFileSync(path.join(sb.state, "hub-values.yaml"), "utf8");
     expect(hub).toContain("  board: afk.localhost\n");
     expect(hub).not.toContain("listeners:");
@@ -1302,6 +1303,116 @@ describe("deploy/local: a kind cluster gone with .state kept", () => {
  * moves its secrets into OpenBao; or, with no export set up, stays a fixture
  * board until told.
  */
+describe("deploy/local's colleagues (AFK-13408)", () => {
+  let dir = "";
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const ADA = "ada@acme.example";
+  const GRACE = "grace@globex.example";
+  const sample = () => {
+    const sb = sandbox({ cluster: true, node: true });
+    dir = sb.dir;
+    ca(sb, 300);
+    return sb;
+  };
+  const listed = (sb: { state: string }) => {
+    const f = path.join(sb.state, "people");
+    return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : null;
+  };
+  const dexPeople = (sb: { state: string }) => parse(readFileSync(path.join(sb.state, "dex-people.yaml"), "utf8")).people;
+  const digest = (sb: { state: string }) => parse(readFileSync(path.join(sb.state, "hub-values.yaml"), "utf8")).shells.image.digest;
+  // The Secret the chart names for a colleague: the first 10 hex of the email's sha256.
+  const secretOf = (email: string) => `dex-person-${createHash("sha256").update(email).digest("hex").slice(0, 10)}`;
+  const shellCalls = (sb: { calls: string }) => calls(sb).filter((c) => c.startsWith("kubectl") && c.includes("afk-shells"));
+
+  it("keeps the list in .state/people at mode 600, lowercased and once each, and hands it to both of Dex's installs", () => {
+    const sb = sample();
+    writeFileSync(path.join(sb.state, "tailnet"), "mac.tail1234.ts.net\n");
+    writeFileSync(path.join(sb.dir, "door-holds-dex"), "");
+    exe(path.join(sb.dir, "deploy", "hub", "install.sh"), `echo "hub install.sh $*" >> "${sb.calls}"\nrm -f "${path.join(sb.dir, "door-holds-dex")}"`);
+    const r = run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: `Ada@Acme.example, ${GRACE} ${ADA}` });
+    expect(r.status, r.out).toBe(0);
+    expect(listed(sb)).toEqual([ADA, GRACE]);
+    expect(statSync(path.join(sb.state, "people")).mode & 0o777).toBe(0o600);
+    expect(dexPeople(sb)).toEqual([ADA, GRACE]);
+    const dex = calls(sb).filter((c) => c.startsWith("helm") && c.includes("upgrade --install dex"));
+    expect(dex).toHaveLength(2);
+    for (const d of dex) expect(d).toContain(`-f ${path.join(sb.state, "dex-people.yaml")}`);
+  });
+
+  it("keeps the list on a run without the setting and on up.sh --start, replaces it with a list, and empties it with none", () => {
+    const sb = sample();
+    expect(run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: `${ADA},${GRACE}` }).status).toBe(0);
+    expect(run(sb, "up.sh").status).toBe(0);
+    expect(listed(sb)).toEqual([ADA, GRACE]);
+    expect(dexPeople(sb)).toEqual([ADA, GRACE]);
+    const r = run(sb, "up.sh", ["--start"], { AFK_LOCAL_PEOPLE: "none" });
+    expect(r.status, r.out).toBe(0);
+    expect(listed(sb)).toEqual([ADA, GRACE]);
+    expect(run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: GRACE }).status).toBe(0);
+    expect(listed(sb)).toEqual([GRACE]);
+    expect(dexPeople(sb)).toEqual([GRACE]);
+    expect(run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: "none" }).status).toBe(0);
+    expect(listed(sb)).toEqual([]);
+    expect(dexPeople(sb)).toEqual([]);
+  });
+
+  it.each([
+    ["something that isn't an email", `${ADA} grace`, "not grace"],
+    ["the Admin", `${ADA},admin@afk.localhost`, "never admin@afk.localhost"],
+  ])("refuses %s before changing anything, keeping the list", (_, given, says) => {
+    const sb = sample();
+    writeFileSync(path.join(sb.state, "people"), `${GRACE}\n`);
+    const r = run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: given });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(says);
+    expect(r.out).not.toContain("== ");
+    expect(calls(sb).filter((c) => /^(kind|kubectl|helm)/.test(c) || BUILDS.test(c))).toEqual([]);
+    expect(listed(sb)).toEqual([GRACE]);
+  });
+
+  it("prints the command that reads each colleague's password, and reads none itself", () => {
+    const sb = sample();
+    const r = run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: `${ADA} ${GRACE}` });
+    expect(r.status, r.out).toBe(0);
+    for (const email of [ADA, GRACE]) {
+      expect(r.out).toContain(`    ${email}\n      kubectl --context kind-afk-local -n dex get secret ${secretOf(email)} -o jsonpath='{.data.password}' | base64 -d; echo\n`);
+    }
+    expect(calls(sb).filter((c) => c.includes("dex-person-") || c.includes("secret dex-admin"))).toEqual([]);
+    expect(secretOf(ADA)).toBe("dex-person-2a1322415f");
+    // Prints nothing of colleagues where there are none.
+    const none = run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: "none" });
+    expect(none.out).not.toContain("dex-person-");
+  });
+
+  it("takes the terminal away while anyone is listed, deleting afk-shells' pods once the hub is upgraded, and puts it back once the list is emptied", () => {
+    const sb = sample();
+    const r = run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: ADA });
+    expect(r.status, r.out).toBe(0);
+    expect(digest(sb)).toBe("");
+    expect(r.out).toContain("no terminal of anyone's own while colleagues are on the sample");
+    const made = calls(sb);
+    const shells = shellCalls(sb);
+    expect(shells).toEqual([
+      "kubectl --context kind-afk-local -n afk-shells delete pods --all --ignore-not-found",
+      "kubectl --context kind-afk-local wait --for=delete namespace/afk-shells --timeout=300s",
+    ]);
+    const install = made.findIndex((c) => c.startsWith("install.sh") && c.endsWith(path.join(sb.local, "hub")));
+    const rollout = made.findIndex((c) => c.includes("rollout status deployment/afk-hub"));
+    expect(install).toBeGreaterThan(-1);
+    expect(rollout).toBeGreaterThan(install);
+    expect(made.indexOf(shells[0])).toBeGreaterThan(rollout);
+    expect(made.indexOf(shells[1])).toBeGreaterThan(made.indexOf(shells[0]));
+
+    rmSync(sb.calls);
+    const back = run(sb, "up.sh", [], { AFK_LOCAL_PEOPLE: "none" });
+    expect(back.status, back.out).toBe(0);
+    expect(digest(sb)).toBe("sha256:5e11");
+    expect(shellCalls(sb)).toEqual([]);
+    expect(back.out).not.toContain("no terminal of anyone's own");
+  });
+});
+
 describe("deploy/local's real board", () => {
   let dir = "";
   afterEach(() => rmSync(dir, { recursive: true, force: true }));

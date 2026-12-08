@@ -22,6 +22,13 @@
 # halves a restore needs that once. Unlike the tailnet, a run without it
 # keeps the export as it was: only AFK_LOCAL_BACKUPS=0 turns it off.
 #
+# AFK_LOCAL_PEOPLE names colleagues by email, separated by commas or spaces
+# (AFK-13408): each signs in as a Dex user of their own beside the Admin,
+# with a password made at their first install, and up.sh prints the command
+# that reads it. Like backups, a run without it keeps the list as it was
+# (.state/people), and only AFK_LOCAL_PEOPLE=none empties it. While anyone is
+# on it, the hub has no terminal of anyone's own (ADR 0083).
+#
 # Idempotent: rerun it after a failure, or after a commit, to rebuild the
 # images and upgrade the hub and the cell to them. Either way it starts the
 # node if stop.sh stopped it, and signs the sample's CA again, with its own
@@ -33,7 +40,8 @@
 # CA, DNS, a registry the node trusts, and an identity provider.
 #
 # It writes deploy/local/.state (ignored): the CA's certificate, OpenBao's
-# recovery keys, the values it filled in and the export's public halves.
+# recovery keys, the values it filled in, the export's public halves and the
+# colleagues' emails.
 # Nothing it makes is printed but the export's keys, as above.
 #
 # Behind a company's proxy (AFK-2633), hub/hub.env's AFK_PROXY, AFK_NO_PROXY
@@ -442,6 +450,35 @@ REMAKE
 save_backups() {
   ( umask 077; printf 'LOCAL_BACKUPS=%s\nLOCAL_ARCHIVE_KEY="%s"\nLOCAL_SIGNING_KEY="%s"\n' "$LOCAL_BACKUPS" "$LOCAL_ARCHIVE_KEY" "$LOCAL_SIGNING_KEY" > "$BACKUPS_ENV" )
 }
+# The colleagues (AFK-13408), kept mode 600 in .state/people, one lowercased
+# email a line, never in the repo, which is public. A run without the
+# setting, and up.sh --start, keep the list; a list replaces it, and none
+# empties it. Checked before anything changes.
+PEOPLE_FILE="$STATE/people"
+if [ "$MODE" = up ] && [ -n "${AFK_LOCAL_PEOPLE:-}" ]; then
+  people=$(python3 -I - "$AFK_LOCAL_PEOPLE" <<'PY'
+import re, sys
+given = sys.argv[1].strip()
+listed = []
+for email in ([] if given == "none" else re.split(r"[\s,]+", given.lower())):
+    if not email:
+        continue
+    if not re.fullmatch(r"[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+", email):
+        sys.exit(f"AFK_LOCAL_PEOPLE names colleagues by email, separated by commas or spaces, or is none: not {email}")
+    if email == "admin@afk.localhost":
+        sys.exit("AFK_LOCAL_PEOPLE names the colleagues beside the Admin, so never admin@afk.localhost")
+    if email not in listed:
+        listed.append(email)
+print("\n".join(listed))
+PY
+  ) || exit 1
+  ( umask 077; [ -z "$people" ] && : > "$PEOPLE_FILE" || printf '%s\n' "$people" > "$PEOPLE_FILE" )
+fi
+PEOPLE=()
+if [ -s "$PEOPLE_FILE" ]; then
+  while IFS= read -r p; do [ -z "$p" ] || PEOPLE+=("$p"); done < "$PEOPLE_FILE"
+fi
+PEOPLE_N=${#PEOPLE[@]}
 # What goes past the proxy inside the cluster: the sample's own names, then the installation's list.
 CLUSTER_NO_PROXY=".localhost${AFK_NO_PROXY:+,$AFK_NO_PROXY}"
 if [ -n "${AFK_PROXY:-}" ]; then
@@ -724,6 +761,11 @@ step "The cluster base"
 # in afk-platform beside the rest, so the kubelet evicts sessions before the
 # sample's only sign-in and its disks (AFK-10872).
 DEX_CLASS=(--set priorityClassName=afk-platform)
+# Dex's colleagues (AFK-13408), in a values file of their own beside the rest.
+{
+  if [ "$PEOPLE_N" -eq 0 ]; then echo "people: []"; else echo "people:"; printf '  - "%s"\n' "${PEOPLE[@]}"; fi
+} > "$STATE/dex-people.yaml"
+DEX_CLASS+=(-f "$STATE/dex-people.yaml")
 k -n local-path-storage patch deployment local-path-provisioner --type merge \
   -p '{"spec":{"template":{"spec":{"priorityClassName":"afk-platform"}}}}' >/dev/null
 
@@ -756,6 +798,7 @@ elif [ -n "$DEX_PORT_LATER" ]; then
 else
   echo "✓ Dex at https://dex.afk.localhost:5556/dex"
 fi
+[ "$PEOPLE_N" -eq 0 ] || echo "  with $PEOPLE_N colleague(s) beside the Admin, each a user of their own"
 
 # ---------------------------------------------------------------------------
 step "afk's images, from $(git -C "$ROOT" rev-parse --short=12 HEAD)"
@@ -765,6 +808,10 @@ step "afk's images, from $(git -C "$ROOT" rev-parse --short=12 HEAD)"
 
 # The cell's chart runs the agent from the image images.sh built (AFK-7337).
 read -r CHART_VERSION CHART_DIGEST < <(AFK_AGENT_IMAGE="$AGENT_IMAGE" "$ROOT/deploy/cell/package.sh")
+# While colleagues are on the sample, no terminal of anyone's own (AFK-13408):
+# a shell pod shares the one node with the cell's sessions only on a
+# one-person sample (ADR 0083), so the digest is the chart's own empty one.
+[ "$PEOPLE_N" -eq 0 ] || SHELL_DIGEST='""'
 sed -e "s|__HUB_DIGEST__|$HUB_DIGEST|" -e "s|__SHELL_DIGEST__|$SHELL_DIGEST|" -e "s|__RUNNER__|$RUNNER|" -e "s|__TOOLCHAIN__|$TOOLCHAIN|" \
   -e "s|__CHART_VERSION__|$CHART_VERSION|" -e "s|__CHART_DIGEST__|$CHART_DIGEST|" \
   "$LOCAL/hub/values.yaml" > "$STATE/hub-values.yaml"
@@ -773,8 +820,9 @@ sed -e "s|__HUB_DIGEST__|$HUB_DIGEST|" -e "s|__SHELL_DIGEST__|$SHELL_DIGEST|" -e
 if [ -n "$EGRESS" ]; then
   awk -v way="$EGRESS/32" '{ print } /^shells:$/ { print "  wayOut: \"" way "\"" }' "$STATE/hub-values.yaml" > "$STATE/hub-values.yaml.new" \
     && mv "$STATE/hub-values.yaml.new" "$STATE/hub-values.yaml"
-  echo "✓ a person's terminal reaches $EGRESS on 443, this machine's way out"
+  [ "$PEOPLE_N" -gt 0 ] || echo "✓ a person's terminal reaches $EGRESS on 443, this machine's way out"
 fi
+[ "$PEOPLE_N" -eq 0 ] || echo "  no terminal of anyone's own while colleagues are on the sample (docs/INSTALL-local.md, Colleagues)"
 # The nightly export (AFK-2636), once both public halves are named: at 03:00
 # (AFK_EXPORT_SCHEDULE), into the backups folder, keeping the last seven.
 [ -z "$SWITCH" ] || save_backups
@@ -838,13 +886,14 @@ fi
 # the sessions, kube-system's and Dex's among them, AFK-6901, and 1 GiB more
 # for the server's 3 GiB, AFK-10249, and Calico's 288 MiB in place of
 # kindnet's 50, AFK-10529; with the 256 MiB a person's terminal asks for,
-# AFK-8591: one for the sample's one person, with no priority of its own, so
-# counted beside the Dos), and nothing more, so the hub hands over no more
-# than the scheduler places. A VM that leaves no room for one conversation
-# there is refused. AFK_LOCAL_MEMORY_GIB and AFK_LOCAL_CPUS count less than
-# Docker reports, and the kubelet holds back the rest (above). query_history's
-# pools add nothing: their backends are held within afk-pg's memory limit,
-# whose request is its limit (AFK-10248).
+# AFK-8591: one for the Admin's, with no priority of its own, so counted
+# beside the Dos; with colleagues there is none, AFK-13408), and nothing
+# more, so the hub hands over no more than the scheduler places. A VM that
+# leaves no room for one conversation there is refused. AFK_LOCAL_MEMORY_GIB
+# and AFK_LOCAL_CPUS count less than Docker reports, and the kubelet holds
+# back the rest (above). query_history's pools add nothing: their backends
+# are held within afk-pg's memory limit, whose request is its limit
+# (AFK-10248).
 read -r VM_BYTES VM_CPUS < <(docker info --format '{{.MemTotal}} {{.NCPU}}')
 python3 -I - "$LOCAL/cells/local/values.yaml" "$STATE/cell-values.yaml" \
   "${AFK_LOCAL_MEMORY_GIB:-}" "${AFK_LOCAL_CPUS:-}" "$VM_BYTES" "$VM_CPUS" "$EGRESS" "${AFK_PROXY:-}" <<'PY'
@@ -986,6 +1035,14 @@ if [ -n "$DEX_PORT_LATER" ]; then
   h upgrade --install dex "$LOCAL/dex" --namespace dex --wait --timeout 5m --reset-values ${DEX_CLASS[@]+"${DEX_CLASS[@]}"} >/dev/null
   echo "✓ Dex back at https://dex.afk.localhost:5556/dex"
 fi
+# With the terminal off, the hub's upgrade above takes afk-shells away, and
+# its pods with it; any pod the old server made before it stopped goes too,
+# and the run waits for the namespace to go, so the run that puts the
+# terminal back never meets it still terminating (AFK-13408).
+if [ "$PEOPLE_N" -gt 0 ]; then
+  k -n afk-shells delete pods --all --ignore-not-found >/dev/null
+  k wait --for=delete namespace/afk-shells --timeout=300s >/dev/null
+fi
 history_roles
 
 # OpenBao, initialised once: on a hub these are a person's commands, because
@@ -1111,6 +1168,21 @@ if [ -n "$MOVE" ]; then
   fi
 fi
 
+# Each colleague's email and the command that reads their password, never
+# the password itself (AFK-13408).
+colleagues() {
+  [ "$PEOPLE_N" -gt 0 ] || return 0
+  echo
+  echo "  Each colleague signs in by their email, with a password this reads; give it"
+  echo "  them yourself, and their roles on People (docs/INSTALL-local.md, Colleagues):"
+  local email secret
+  for email in "${PEOPLE[@]}"; do
+    secret=dex-person-$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:10])' "$email")
+    echo "    $email"
+    echo "      kubectl --context $CTX -n dex get secret $secret -o jsonpath='{.data.password}' | base64 -d; echo"
+  done
+}
+
 # ---------------------------------------------------------------------------
 URL=https://afk.localhost:9443
 if [ -n "$TAILNET" ]; then
@@ -1131,6 +1203,7 @@ cat <<DONE
   Then open $URL and sign in as admin@afk.localhost, whose
   password is:
     kubectl --context $CTX -n dex get secret dex-admin -o jsonpath='{.data.password}' | base64 -d; echo
+$(colleagues)
 
   A cell starts paused at its first hello, until its fence is probed. Assign
   the client to it (docs/INSTALL-local.md, step 4.1), then run, from this

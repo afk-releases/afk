@@ -41,10 +41,11 @@ hub/cluster-issuers.yaml  cert-manager's issuer: the sample's own CA
 hub/openbao-values.yaml OpenBao on a static seal
 cells/local/            the one cell's cell.env and the afk-cell chart's values,
                         which up.sh sizes to the VM
-dex/                    the sign-in: Dex, with one static user
+dex/                    the sign-in: Dex, with static users
 .state/                 what up.sh writes (ignored): the CA's certificate,
                         OpenBao's recovery keys, filled-in values, image builds,
-                        and backups.env, the export switch and its public halves
+                        backups.env, the export switch and its public halves,
+                        and people, the colleagues' emails (AFK_LOCAL_PEOPLE)
 ~/afk-local-backups/    the nightly export's archives (AFK_LOCAL_BACKUPS), outside
                         Docker's VM, mounted into the node at /afk-backups
 ```

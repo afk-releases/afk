@@ -42,8 +42,8 @@ identityProvider:
   backendRefs:
     - { group: "", kind: Service, name: dex, namespace: dex, port: 5556 }
 
-# Dex's static user, by the subject Dex gives it: its userID `admin` on its
-# `local` connector.
+# The Admin's Dex static user, by the subject Dex gives it: its userID
+# `admin` on its `local` connector. Colleagues (AFK-13408) get no role here.
 admins:
   - label: admin@afk.localhost
     subject: CgVhZG1pbhIFbG9jYWw
@@ -130,7 +130,9 @@ zot:
 # afk-shells, from the shell image images.sh builds. The chart requires a
 # node for it, the hub's own; the sample has one node, kind's, which is the
 # cell's pool too, as the Security lead accepted for the sample alone
-# (AFK-8571). up.sh counts its memory request among the sample's own parts.
+# (AFK-8571), and only while its Admin is alone on it: with colleagues, up.sh
+# empties the digest, and the hub has no terminal (AFK-13408). up.sh counts
+# its memory request among the sample's own parts.
 shells:
   image:
     digest: __SHELL_DIGEST__

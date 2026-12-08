@@ -1,9 +1,10 @@
 # The local sample's identity provider (AFK-1427): Dex, serving its own TLS
 # on a NodePort the kind cluster maps to the host's 127.0.0.1:5556, so the
-# browser and the cluster reach it at one issuer URL. One static user, the
-# hub's first Admin, and one client, the hub's door. Its password and the
-# client's secret are generated here at the first install and kept; nothing
-# about them is in the repo.
+# browser and the cluster reach it at one issuer URL. A static user for the
+# hub's first Admin, one for each colleague `people` names (AFK-13408), and
+# one client, the hub's door. Each password and the client's secret are
+# generated here at the first install and kept; nothing about them is in the
+# repo.
 # v2.45.1, not v2.46.x: on sqlite3, whose one connection Dex holds, v2.46.0
 # and v2.46.1 deadlock at the first refresh grant (dexidp/dex#5017), which
 # the door makes about a day after a sign-in. Every request then hangs while
@@ -44,12 +45,20 @@ storageClass: standard
 # here. A kept password stays whatever this says.
 password: ""
 
-# The one user. Dex makes its subject from userID and the connector
+# The Admin. Dex makes its subject from userID and the connector
 # (`local`), which deploy/local/hub/values.yaml names as the first Admin.
 user:
   email: admin@afk.localhost
   username: admin
   userID: admin
+
+# The colleagues beside the Admin (AFK-13408): lowercased emails, as up.sh
+# keeps them in .state/people, never in the repo. Each is a static user whose
+# userID is the email, so the same afk person at every install, and whose
+# password is made at their first install into a Secret of its own,
+# dex-person-<the first 10 hex of the email's sha256>; Dex's config holds only
+# its hash. One taken off the list loses both. Empty: the Admin alone.
+people: []
 
 # cert-manager's issuer for its certificate, and the ConfigMap of that
 # issuer's CA (ca.crt) the door validates it with.

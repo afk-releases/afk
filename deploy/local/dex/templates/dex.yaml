@@ -9,6 +9,14 @@
   browser only ever reaches Dex's paths, which Dex redirects between by path. */}}
 {{- $callbacks := list (printf "https://%s/oauth2/callback" .Values.board) }}
 {{- if $tailnet }}{{ $callbacks = append $callbacks (printf "https://%s/oauth2/callback" $tailnet) }}{{ end }}
+{{- /* The colleagues (AFK-13408): each password kept from their first install,
+  in a Secret named by the email's hash, so no resource name shows an email. */}}
+{{- $people := list }}
+{{- range $email := .Values.people }}
+{{- $name := printf "dex-person-%s" ($email | sha256sum | trunc 10) }}
+{{- $was := (lookup "v1" "Secret" $ns $name) | default dict }}
+{{- $people = append $people (dict "email" $email "secret" $name "password" (dig "data" "password" "" $was | b64dec | default (randAlphaNum 24))) }}
+{{- end }}
 # What this install made once and keeps (AFK-1427): the user's password,
 # read with the command docs/INSTALL-local.md gives, and the client's secret.
 apiVersion: v1
@@ -21,6 +29,20 @@ stringData:
   email: {{ .Values.user.email | quote }}
   password: {{ $password | quote }}
   client-secret: {{ $client | quote }}
+{{- range $people }}
+---
+# A colleague's password (AFK-13408), made at their first install and kept
+# while up.sh names them, read with the command up.sh prints.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .secret }}
+  labels: {{- include "afk-local-dex.labels" $ | nindent 4 }}
+type: Opaque
+stringData:
+  email: {{ .email | quote }}
+  password: {{ .password | quote }}
+{{- end }}
 ---
 # The door's half of the client (deploy/hub/chart door.yaml's SecurityPolicy).
 apiVersion: v1
@@ -67,6 +89,12 @@ stringData:
         username: {{ .Values.user.username | quote }}
         userID: {{ .Values.user.userID | quote }}
         hash: {{ htpasswd "u" $password | trimPrefix "u:" | quote }}
+      {{- range $people }}
+      - email: {{ .email | quote }}
+        username: {{ .email | quote }}
+        userID: {{ .email | quote }}
+        hash: {{ htpasswd "u" .password | trimPrefix "u:" | quote }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -113,7 +141,9 @@ spec:
         app: dex
         {{- include "afk-local-dex.labels" . | nindent 8 }}
       annotations:
-        checksum/config: {{ printf "%s%s%s%s" $issuer $client .Values.user.email $tailnet | sha256sum | trunc 16 | quote }}
+        {{- /* Dex reads its users only as it starts, so the list restarts it;
+          never a hash, which htpasswd salts afresh at every render. */}}
+        checksum/config: {{ printf "%s%s%s%s%s" $issuer $client .Values.user.email $tailnet (join "," .Values.people) | sha256sum | trunc 16 | quote }}
     spec:
       automountServiceAccountToken: false
       # A hung Dex waits forever on its hung request when told to stop, so the

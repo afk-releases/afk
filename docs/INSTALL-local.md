@@ -78,7 +78,7 @@ no identity provider of your own.
 | **kind**, not k3d | kind runs upstream Kubernetes (here 1.37, the newest kind publishes, which afk's version matrix passes), so the cell's fence and admission policies behave as they do on a hub. It needs nothing but Docker, it runs on macOS (Apple silicon and Intel) and on Linux, and it publishes a node's ports on the host's loopback. k3d's k3s is lighter, but it bundles Traefik and its own load balancer, which this sample would have to switch off to put afk's own door in front. |
 | Hostnames under **`afk.localhost`** | Browsers send every `*.localhost` name to your own machine, so no DNS change is needed. Inside the cluster, CoreDNS answers the same names, so a pod reaches the door and the sign-in at the URLs your browser uses. |
 | **A CA of the sample's own** | The CA signs every certificate here. It may sign names under `afk.localhost` and nothing else (its name constraints), so trusting it in your browser trusts no other site. Trusting it is the one manual step. |
-| **Dex** for sign-in | A small OpenID Connect provider with one static user, `admin@afk.localhost`, whose password is generated at install. That user is the hub's first Admin. It is a fixture identity, never a person's. afk takes any OIDC issuer, so a real installation names its own provider instead. |
+| **Dex** for sign-in | A small OpenID Connect provider with a static user, `admin@afk.localhost`, whose password is generated at install. That user is the hub's first Admin. Colleagues you name get a user each, by their email (*Colleagues, each as themselves*, below). afk takes any OIDC issuer, so a real installation names its own provider instead. |
 | **OpenBao on a static seal** | The cell's egress gateway reads the Claude key from OpenBao, which is what keeps the key out of the session's pod. OpenBao therefore runs as it does on a hub, with recovery keys and `init.py`, `board.py` and `cells.py` as they are, and holds the board's own secrets too. Only the seal differs: a key in the cluster rather than a cloud key vault. Running without OpenBao would have meant a cell with no gateway, whose sessions hold their key. |
 | **The cluster's own storage** | kind's `standard` local-path class. Everything is gone at teardown. |
 | **The hub's own git remote** | Products' repos live on the hub, and work lands on their main there. There is no git of record and no GitHub App. |
@@ -510,18 +510,17 @@ has its own sign-in, so signing out at one leaves the other signed in.
 
 **Who it exposes the sample to.** Anyone in your tailnet whose access
 rules reach the Mac on those ports reaches the sign-in page. Only Dex lets
-them in, as the sample's one user, with its password. Serve also sends
+them in, as one of its users, with that user's password. Serve also sends
 each request's tailnet login in `Tailscale-User-*` headers, and on a hub
 afk ignores those: the ID token from the door's sign-in is the only thing
 that says who someone is.
 
-**The sample keeps one person**, its fixture Admin, however many devices
-sign in as them. Its one node is both the hub's and the cell's, so a
-person's terminal there shares a node with the code sessions write. That
-is safe only while the one person whose terminal it is also owns all that
-code. If you add a second person, the rule in ADR 0083 that a person's
-terminal never shares a node with session code applies to the sample
-again.
+**A terminal only while you're alone on it.** The sample's one node is
+both the hub's and the cell's, so a person's terminal there shares a node
+with the code sessions write. That is safe only while the one person whose
+terminal it is also owns all that code. So while colleagues are on the
+sample, it has no terminal of anyone's own (*Colleagues, each as
+themselves*, below), as ADR 0083 rules.
 
 **On an iPhone**, notifications reach afk only once you've added it to the
 Home Screen. Open `https://<name>` in Safari, press Share, then **Add to
@@ -537,6 +536,78 @@ alone, keeping everything. `stop.sh` and
 on a sample served on the tailnet. To take them off by hand, run
 `tailscale serve --https=443 off`, `tailscale serve --https=8443 off` and
 `tailscale serve --https=5556 off`.
+
+### Colleagues, each as themselves
+
+Colleagues can sign in to the sample as themselves, each with a Dex user of
+their own beside the Admin (AFK-13408). They reach it from their own
+tailnets, through Tailscale's node sharing, so the sample must be on the
+tailnet first (above).
+
+**Naming them.** Run `up.sh` with their emails, separated by commas or spaces:
+
+```bash
+AFK_LOCAL_TAILNET=1 AFK_LOCAL_PEOPLE="ada@acme.example grace@globex.example" deploy/local/up.sh
+```
+
+- `up.sh` keeps the list in `deploy/local/.state/people`, never in the
+  repo. Like `AFK_LOCAL_BACKUPS`, a run without the setting keeps the list
+  as it was, and so does `up.sh --start`.
+- A new list replaces the old one, so name everyone each time you change it.
+- `AFK_LOCAL_PEOPLE=none` empties the list.
+- `up.sh` refuses something that isn't an email, and `admin@afk.localhost`,
+  before it changes anything.
+
+**Their passwords.** Each colleague's password is generated at the run that
+first names them, and kept while they stay on the list. Dex's config holds
+only its hash. `up.sh` never prints a password. At the end of each run it
+prints, for each colleague, the command that reads theirs:
+
+```bash
+kubectl --context kind-afk-local -n dex get secret dex-person-<id> -o jsonpath='{.data.password}' | base64 -d; echo
+```
+
+Send each colleague their password yourself. They sign in with their email
+at `https://<name>`.
+
+**Sharing the Mac.** In Tailscale's admin console, on the Machines page,
+share the Mac with each colleague by their email (**Share…** on the Mac's
+row). They accept the invitation in their own tailnet. Your tailnet's access
+rules then decide what they reach. A shared-in user is
+`autogroup:shared`, and the policy should let them reach the sample's
+three ports on the Mac and nothing else. With the Mac named in `hosts`:
+
+```json
+"hosts": { "afk-mac": "100.x.y.z" },
+"acls": [
+  { "action": "accept", "src": ["autogroup:shared"], "dst": ["afk-mac:443,8443,5556"] }
+]
+```
+
+Replace `100.x.y.z` with the Mac's tailnet address. Check that no wider
+rule also matches them, such as the default `"src": ["*"], "dst": ["*:*"]`.
+
+**Their roles.** A colleague arrives with no role, on a page that says so.
+As the Admin, grant each one their roles on **People**.
+
+**No terminal while they're here.** While the list names anyone, `up.sh`
+installs the hub with no terminal of anyone's own. It deletes any shell pod
+left in `afk-shells`, and the drawer says *This hub has no terminal of
+yours.* A session's own terminal, behind **+** on its page, still opens.
+The reason: the sample's one node is both the hub's and the cell's, so a
+session someone else steers that escaped its container would reach the
+sign-ins in your terminal (ADR 0083). The first run after the list is
+emptied puts the terminal back.
+
+**Taking someone off.** Run `up.sh` with the list without them. Remove
+their roles on People first: that takes effect at once, while `up.sh` only
+stops their next sign-in. Their Dex user and the Secret holding their
+password go with that run.
+
+**Resetting a password.** Dex has no page for changing one. Run `up.sh`
+once with the colleague taken off the list and once with them back on. That
+run generates a new password, and `up.sh` prints the command that reads it.
+They keep their place in afk, since Dex knows them by their email.
 
 ## 3. Add a model account
 
@@ -618,6 +689,9 @@ command card a session sends you can run there.
   Behind a company's proxy (*Behind a company's proxy*, above) it reaches
   the internet through that proxy alone, and trusts `AFK_CA_BUNDLE`'s CA, so
   it reaches whatever the proxy forwards.
+
+While colleagues are on the sample, there is no terminal of your own at all
+(*Colleagues, each as themselves*, above).
 
 **A sign-in made there is within reach of the sample's sessions.** On a
 hosted hub a person's terminal runs on the hub's own node, apart from the

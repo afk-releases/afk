@@ -6,6 +6,7 @@ import { createSession } from "@/lib/store/bound/sessions";
 import { QUALITY_REGISTER_TITLE } from "@/lib/domain/sessions";
 import { settlePendingAmendment } from "@/lib/amendments";
 import { REGISTER_CELL_MAX, registerBreaches, registerShapeRefusal } from "./register-shape";
+import { codeHealthTarget } from "./code-health/policies";
 import { ROLE_COPY, firstDraftRule } from "./role-copy";
 import { roleDocsTools } from "./tools/docs";
 import type { ApprovePolicy } from "./session-channels";
@@ -135,7 +136,7 @@ describe("what the brief says a register row's quality and target are", () => {
 /** AFK-5235: every register has a Change reach row beside its Developer experience row, its four targets in the Target cell. */
 describe("the Change reach row the brief asks of every register", () => {
   const brief = ROLE_COPY.tech_lead.docShape!;
-  const sentence = brief.slice(brief.indexOf("Every register also has a Change reach row"), brief.indexOf("A register you draft includes both rows."));
+  const sentence = brief.slice(brief.indexOf("Every register also has a Change reach row"), brief.indexOf("Every register also has a Code health row"));
 
   it("names the four measures at their targets, off the targets: line, and its reference row who holds and reads them", () => {
     expect(sentence).toContain("its targets in the Target cell, off the `targets:` line");
@@ -146,7 +147,7 @@ describe("the Change reach row the brief asks of every register", () => {
     expect(reference).toContain("names the product's own dependency check once its checks run one, and none yet for the rest");
     expect(reference).toContain("the codebase pass's Change reach look, which reads all four");
     expect(sentence).toContain("Propose it with file_trust where missing, as you do the Developer experience row, numbered after the last row");
-    expect(brief).toContain("A register you draft includes both rows.");
+    expect(brief).toContain("A register you draft includes all three rows.");
     expect(brief).toContain('one line of pointers opening "**Not rows here, by pointer:**"');
   });
 
@@ -159,6 +160,49 @@ describe("the Change reach row the brief asks of every register", () => {
       "| Q3 | Change reach | Counting lazy imports, the largest cyclic group under 5% of modules and propagation cost under 6%. The median change reaches under 20% of the suite's time; loading modules under 10% of it. | None yet | The codebase pass's Change reach look | Tech lead |";
     const both = REGISTER.replace("| Tech lead |\n\ntargets:", `| Tech lead |\n${row}\n\ntargets:`);
     expect(both).toContain(row);
+    expect(registerBreaches(both)).toEqual([]);
+  });
+});
+
+/** AFK-10371: drafted from the brief, the Developer experience row's Target ran past a cell while it said only that the cell lists its parts. */
+describe("the Developer experience row's example", () => {
+  it("names the row's parts in a few words that fit a cell", () => {
+    const brief = ROLE_COPY.tech_lead.docShape!;
+    const example = /the Target cell names those parts in a few words, such as "([^"]+)"/.exec(brief)?.[1];
+    expect(example).toBeDefined();
+    expect(example!.length).toBeLessThanOrEqual(REGISTER_CELL_MAX);
+    const row = `| Q2 | Developer experience | ${example} | Tech lead |`;
+    const split = "Fixture's qualities.\n\n| # | Quality | Target | Owner |\n|---|---|---|---|\n| Q1 | Page speed | First content under 1 s at p95. | Tech lead |\n" + `${row}\n\ntargets: Q1 1 s p95; Q2 1 s p95; Q5 1% of a route's requests\n\n**Not rows here, by pointer:** the Quality reference.\n`;
+    expect(registerBreaches(split)).toEqual([]);
+  });
+});
+
+/** AFK-10371: every register has a Code health row, its target the share of new or changed functions landed without a smell. */
+describe("the Code health row the brief asks of every register", () => {
+  const brief = ROLE_COPY.tech_lead.docShape!;
+  const sentence = brief.slice(brief.indexOf("Every register also has a Code health row"), brief.indexOf("A register you draft includes all three rows."));
+  const target = "98% of new or changed functions landed each week carry no Code health smell, an explained one counted as a miss";
+
+  it("names its target, off the targets: line, proposed with file_trust where missing, and its reference row who holds and reads it", () => {
+    expect(sentence).toContain(`its Quality cell exactly "Code health", its Target "${target}", off the \`targets:\` line`);
+    expect(sentence).toContain("Propose it with file_trust where missing, numbered after the last row");
+    const reference = brief.slice(brief.indexOf("In the Code health row, the Held at landing by cell"));
+    const names = ["afk's code-health reading before each Verify round", "the lander's `code-health` run on every landing", "Metrics' Code health section", "the codebase pass's Code health look"];
+    expect(names.filter((name) => !reference.includes(name))).toEqual([]);
+  });
+
+  it("states no character cap, which the refusal names when it trips", () => {
+    expect(sentence).not.toMatch(/\b200\b|characters/);
+  });
+
+  it("fits a cell, and Metrics reads its target from it", () => {
+    const row = `| Q3 | Code health | ${target}. | Tech lead |`;
+    const split = "Fixture's qualities.\n\n| # | Quality | Target | Owner |\n|---|---|---|---|\n| Q1 | Page speed | First content under 1 s at p95. | Tech lead |\n" + `${row}\n\ntargets: Q1 1 s p95; Q2 1 s p95; Q5 1% of a route's requests\n\n**Not rows here, by pointer:** the Quality reference.\n`;
+    expect(registerBreaches(split)).toEqual([]);
+    expect(codeHealthTarget(split)).toBe(0.98);
+    const full = `| Q3 | Code health | ${target}. | afk's code-health reading before each Verify round; the lander's \`code-health\` run | Metrics' Code health section; the codebase pass's Code health look | Tech lead |`;
+    const both = REGISTER.replace("| Tech lead |\n\ntargets:", `| Tech lead |\n${full}\n\ntargets:`);
+    expect(both).toContain(full);
     expect(registerBreaches(both)).toEqual([]);
   });
 });

@@ -248,7 +248,7 @@ describe("the two briefs", () => {
     const register = tech.slice(0, tech.indexOf("What holds and reads each quality goes in"));
     expect(register).toContain("one table (#, Quality, Target, Owner)");
     expect(register).toContain(`which links your ${QUALITY_REFERENCE_TITLE}`);
-    expect(register).toContain("In this row, the Target cell lists those parts, and the landing and check figures go on the `targets:` line only");
+    expect(register).toContain("In this row, the Target cell names those parts in a few words, such as \"Landing, check times and lost runs on the targets: line; a fresh clone runnable in 5 min; no file past 2,000 lines\", and the landing and check figures go on the `targets:` line only");
     expect(register).toContain("its targets in the Target cell, off the `targets:` line");
     expect(register).toContain("The targets delivery gate reads the signed register's `targets:` line alone.");
     for (const moved of ["that check's todo, or none yet", "long-file finding", "read_landing_speed", "dependency check", "Change reach look", "replayed journey steps"]) {

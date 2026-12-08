@@ -27,7 +27,7 @@ The rows carry numbers and error messages, never a row's content or a secret. Th
 
 ## What the ops manager reads
 
-The leader (or a hub's one server) makes a `hub_server` alert source on afk's product, *The hub's server processes*. `read_alerts` shows its groups, from each role's newest row:
+The leader (or a hub's one server) makes a `hub_server` alert source on afk's product, *The hub's server processes*. From the `hub` delivery that carries AFK-13422's change, it goes on the product that holds afk's hub-wide sources (`src/lib/ops-home.ts`): the one whose slug the hub chart's `opsHome.product` names, rendered as `AFK_CELL_DISK_PRODUCT`, else afk's own, else a one-client board's oldest product with its ops manager on, as for `cell_disk`. `read_alerts` shows its groups, from each role's newest row:
 
 | Group | Bad while |
 |---|---|

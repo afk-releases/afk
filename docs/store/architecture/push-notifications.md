@@ -426,7 +426,14 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
   `no_addressees` or `session_gone`. An Inbox item that leaves never pushed
   is kept per item: `seen` where it was seen first, and `gone` where it left
   before its window closed. On a hub, an item seen per person
-  (`inbox_reads`) and never pushed reads `gone`.
+  (`inbox_reads`) and never pushed reads `gone`. From the `hub` delivery
+  that carries AFK-13420's change, a hub's window, once claimed pushed,
+  also keeps a withheld row for each addressee an item reaches and
+  `notifyAddressees` leaves out, naming them in `person_id`: `seen` where
+  they had seen its current appearance, `viewer` where they had its session
+  on screen. The claim already set the item pushed, so its leaving keeps
+  nothing more. `person_id` is null on every other row, a sent row naming
+  its people in `devices`; a Mac's board writes no such row.
 
 A rest that AFK-457 leaves standing never schedules a push, so it has no row
 here. Its `rest` event is its record. Recording a push never changes whether

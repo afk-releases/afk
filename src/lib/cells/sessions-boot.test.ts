@@ -266,3 +266,56 @@ describe("each repo's own instructions at a pod's launch (AFK-9193)", () => {
     }
   });
 });
+
+describe("a re-asked start's silence (AFK-13385)", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("says how far its last ask got, never its first pod's trade", async () => {
+    const { LostTaskError } = await import("../dial-out/mailbox");
+    const { NoWaitStood } = await import("../first-turn");
+    const spy = vi.spyOn(token, "accountLaunch").mockReturnValue({ env: { CLAUDE_CODE_OAUTH_TOKEN: "t" }, settings: {} });
+    try {
+      const { cell, product } = await shop();
+      const session = await db.createSession("product", product.id, "Explore");
+      let asked = 0;
+      let answered!: () => void;
+      const second = new Promise<void>((r) => (answered = r));
+      // Its first pod's runner takes its boot, then the agent's restart loses the task; the second ask is answered and its runner stays silent.
+      vi.mocked(askCell).mockImplementation(async (_cell, task) => {
+        asked++;
+        const ticket = (task as { args: { ticket: string } }).args.ticket;
+        if (asked === 1) {
+          const tickets = (globalThis as unknown as { __afkBootTickets: Map<string, { hold?: { handed?: () => void } }> }).__afkBootTickets;
+          tickets.get(ticket)!.hold?.handed?.();
+          throw new LostTaskError("lost as the agent restarted");
+        }
+        answered();
+        return { applied: "applied" };
+      });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const failed = dispatchToCell({
+        sessionId: session.id,
+        prompt: (async function* () {})(),
+        options: { cwd: "/data/products/shop" },
+        account,
+        credentials: {},
+        cwd: "/data/products/shop",
+        memoryDir: null,
+        plugin: "/opt/afk/plugin/afk",
+        repoRoot: "/opt/afk",
+      }).then(
+        () => new Error("it said hello"),
+        (e: Error) => e,
+      );
+      await second;
+      reportSessions(cell.id, { budget: { memoryBytes: 256 * GiB, reserveBytes: GiB }, server: "", sandboxes: [] });
+      await vi.advanceTimersByTimeAsync(21 * 60_000);
+      const e = await failed;
+      expect(asked).toBe(2);
+      expect(e).toBeInstanceOf(NoWaitStood);
+      expect(e.message).toBe("its runner in Boot cell did not say hello within 20 min; no report from Boot cell listed its Sandbox");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

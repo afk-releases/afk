@@ -396,11 +396,17 @@ export const TRADE_HOLD_MS = 25_000;
  * What holds a ticket's trade (AFK-4498): its session's gateway route, which
  * its pod is asked for beside. `until` settles once every replica carries it
  * or the wait gives up; `tried` hears the runner's first try, which is when
- * its pod came up.
+ * its pod came up; `handed` hears the boot handed over, `refused` a trade
+ * that reached the hub and was refused, in the words it was refused in, and
+ * `released` the hold lifting, for the words of a start whose runner then
+ * stays silent (AFK-13385).
  */
 export interface BootHold {
   until: Promise<unknown>;
   tried?: () => void;
+  handed?: () => void;
+  refused?: (why: string) => void;
+  released?: () => void;
 }
 
 interface KeptBoot {
@@ -442,7 +448,10 @@ export function issueBootTicket(boot: RunnerBoot, cellId: string, lifeMs = TICKE
   if (hold) {
     kept.hold = hold;
     kept.held = true;
-    const lift = () => void (kept.held = false);
+    const lift = () => {
+      kept.held = false;
+      hold.released?.();
+    };
     hold.until.then(lift, lift);
   }
   tickets.set(ticket, kept);
@@ -460,8 +469,16 @@ export function keepBootTicket(ticket: string, lifeMs: number, capMs: number, no
   kept.expires = Math.max(kept.expires, Math.min(now + lifeMs, kept.issued + capMs));
 }
 
+const SPENT = "that boot ticket is spent, expired or no session's";
+const OTHER_CELL = "that ticket is for a session in another cell";
+
 function findTicket(ticket: string): [string, KeptBoot] | null {
-  for (const [t, kept] of tickets) if (kept.expires < Date.now()) tickets.delete(t);
+  for (const [t, kept] of tickets)
+    if (kept.expires < Date.now()) {
+      // Its own runner's trade, come after its end (AFK-13385).
+      if (t.length === ticket.length && timingSafeEqual(Buffer.from(t), Buffer.from(ticket))) kept.hold?.refused?.(SPENT);
+      tickets.delete(t);
+    }
   const match = [...tickets.keys()].find((t) => t.length === ticket.length && timingSafeEqual(Buffer.from(t), Buffer.from(ticket)));
   const kept = match ? tickets.get(match) : undefined;
   return match && kept ? [match, kept] : null;
@@ -487,11 +504,14 @@ export async function tradeBootTicket(ticket: string, cellToken: string | null, 
     const was = [...spent.keys()].find((t) => t.length === ticket.length && timingSafeEqual(Buffer.from(t), Buffer.from(ticket)));
     const by = was ? spent.get(was) : undefined;
     if (by && cellToken && (await cellInPool(cellToken)) === by.cellId) retraded.get(by.sessionId)?.();
-    return { refused: "that boot ticket is spent, expired or no session's" };
+    return { refused: SPENT };
   }
   const [, kept] = found;
   const cellId = cellToken ? await cellInPool(cellToken) : null;
-  if (cellId !== kept.cellId) return { refused: "that ticket is for a session in another cell" };
+  if (cellId !== kept.cellId) {
+    kept.hold?.refused?.(OTHER_CELL);
+    return { refused: OTHER_CELL };
+  }
   if (kept.hold && kept.held) {
     kept.hold.tried?.();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -504,9 +524,13 @@ export async function tradeBootTicket(ticket: string, cellToken: string | null, 
   } else kept.hold?.tried?.();
   // Found again: a trade beside this one, or the ticket's end, may have taken it while it waited.
   const now = findTicket(ticket);
-  if (!now || now[1] !== kept) return { refused: "that boot ticket is spent, expired or no session's" };
+  if (!now || now[1] !== kept) {
+    kept.hold?.refused?.(SPENT);
+    return { refused: SPENT };
+  }
   tickets.delete(now[0]);
   spent.set(now[0], { sessionId: kept.boot.sessionId, cellId: kept.cellId, expires: kept.expires });
+  kept.hold?.handed?.();
   return { boot: kept.boot };
 }
 

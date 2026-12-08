@@ -96,6 +96,9 @@ export { freshTodo } from "../domain/todos";
 // ---------------------------------------------------------------------------
 // What each cell said at its last poll, and what is starting in it.
 
+/** What a booting session hears at each report of its cell (AFK-5797): what its pod waits for, and its Sandbox as listed there, absent where it isn't (AFK-13385). */
+export type PodWaitTell = (waiting: "node" | "room" | null, now: number, sandbox?: CellSessionReport["sandboxes"][number]) => void;
+
 interface State {
   /** Each cell's last report of its sessions (AFK-639): its budget and its Sandboxes. */
   reports: Map<string, CellSessionReport & { at: number }>;
@@ -145,9 +148,10 @@ interface State {
    * for a node its pool or the autoscaler is making, or, under Kubernetes
    * placement (AFK-2627), for room on the nodes there are. Each start in a
    * cell hears every report of that cell, `null` where its pod waits for
-   * nothing or isn't in it (AFK-5797).
+   * nothing or isn't in it (AFK-5797), and its Sandbox as listed there,
+   * absent where it isn't (AFK-13385).
    */
-  nodeWaits: Map<string, { cellId: string; tell: (waiting: "node" | "room" | null, now: number) => void }>;
+  nodeWaits: Map<string, { cellId: string; tell: PodWaitTell }>;
   /**
    * Booting sessions told when their cell says a pod of their start ended
    * before its runner said hello (AFK-9367), with their cell and when it
@@ -318,8 +322,7 @@ export function reportSessions(cellId: string, report: CellSessionReport): void 
   }
   // Each start in this cell hears what its pod waits for at this report, and only this cell's report (AFK-5797).
   const now = Date.now();
-  const waits = new Map(report.sandboxes.map((s) => [s.session, heardWait(podWaitIn(report, s))] as const));
-  for (const [id, w] of state.nodeWaits) if (w.cellId === cellId) w.tell(waits.get(id) ?? null, now);
+  tellStarts(cellId, report, now);
   // A Do's pod no longer in its cell, nor on its way, is forgotten (AFK-4037).
   const there = new Set(report.sandboxes.map((s) => s.session));
   for (const [id, cell] of state.backPods!) if (cell === cellId && !there.has(id) && !state.starting.has(id)) state.backPods!.delete(id);
@@ -329,6 +332,15 @@ export function reportSessions(cellId: string, report: CellSessionReport): void 
     return wait ? [[s.session, wait] as const] : [];
   })));
   wakeWaiting();
+}
+
+/** Each start booting in a cell hears what its pod waits for at its report, and its Sandbox as listed there (AFK-5797, AFK-13385). */
+function tellStarts(cellId: string, report: CellSessionReport, now: number): void {
+  const listed = new Map(report.sandboxes.map((s) => [s.session, s] as const));
+  for (const [id, w] of state.nodeWaits) {
+    const s = listed.get(id);
+    if (w.cellId === cellId) w.tell(s ? heardWait(podWaitIn(report, s)) : null, now, s);
+  }
 }
 
 /** Said once per cell while its reports run past the Sandboxes the hub reads (AFK-4375), and again once it falls back under. */

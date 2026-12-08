@@ -18,14 +18,15 @@ import { askCell, awaitGatewayRoute, GATEWAY_WAIT_MS } from "./ask";
 import { NoWaitStood } from "../first-turn";
 import { durationWords, startAsked, startDropped, startFailed, startHelloed, watchFirstTurn } from "./start-watch";
 import { kiroStubbed } from "../kiro-stub";
-import { issueBootTicket, keepBootTicket, kiroEngineOf, onTicketRetraded, POD, podBoot, podLaunch, scriptedScripts, type PodGateway } from "./pod-boot";
+import { issueBootTicket, keepBootTicket, kiroEngineOf, onTicketRetraded, POD, podBoot, podLaunch, scriptedScripts, type BootHold, type PodGateway } from "./pod-boot";
 import { isLostTask, LostTaskError } from "../dial-out/mailbox";
 import type { CellPodEnd, SessionArgs, SessionSize, SidecarArgs } from "./types";
 import { moveReason } from "./moves";
+import { BootTrail } from "./boot-trail";
 import { agentOutageOf } from "./agent-restarts";
 import { SIDECAR_MILLIS, cellBuilderImage, cellToolchain, sidecarsFor, toolchainBuild, type CellToolchain } from "./toolchains";
 import { log } from "../log";
-import { type Placement, booting, cellGateway, onBootLoss, reportedHere, startedAt, state, unbound, warmHeld } from "./session-state";
+import { type Placement, type PodWaitTell, booting, cellGateway, onBootLoss, reportedHere, startedAt, state, unbound, warmHeld } from "./session-state";
 import { doesDoWork, forStart, placementOf, podResources, warmSizeIn } from "./session-sizes";
 import { ADMIT_WAIT_MS, AdmitTimedOut, StartEnded, admit, cellReported, released, startEnded } from "./session-room";
 import { cellImages } from "./session-warm";
@@ -298,6 +299,8 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
   // When its pod was first asked for, and when its runner first tried its ticket.
   let askedAt: number | null = null;
   let triedAt: number | null = null;
+  // Its last ask's trail to its hello (AFK-13385), each ask's ticket telling its own.
+  let trail: BootTrail | null = null;
   // When its cell last answered its pod's ask: a pod end before it is the earlier pod's (AFK-9367).
   let answeredAt: number | null = null;
   let refusal = null as ReturnType<typeof podRefusal> | null;
@@ -399,7 +402,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
       };
       // It lasts the hub's whole wait for the runner, so a pod that waits for
       // its pool to make a node still trades it (AFK-1292).
-      const ticket = issueBootTicket(boot, p.cellId, BOOT_LIFE_MS, { until: routed ?? Promise.resolve(), tried: () => void (triedAt ??= Date.now()) });
+      const ticket = issueBootTicket(boot, p.cellId, BOOT_LIFE_MS, trailedHold((trail = new BootTrail()), routed, () => void (triedAt ??= Date.now())));
       const args: SessionArgs = {
         clientId: p.clientId,
         session: d.sessionId,
@@ -429,7 +432,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
       p.asked = true;
       // Its pod Pending for a node its pool is making, or for room: waiting,
       // not failing. Told from the pod's own state, each line once.
-      onPodWaits(d.sessionId, p.cellId, podWaits(d.sessionId, ticket, room, (waiting) => void note(waiting === "node" ? `waiting for a node in ${p.cellName}` : `waiting for room in ${p.cellName}`)));
+      onPodWaits(d.sessionId, p.cellId, trailedWaits(trail, podWaits(d.sessionId, ticket, room, (waiting) => void note(waiting === "node" ? `waiting for a node in ${p.cellName}` : `waiting for room in ${p.cellName}`))));
       askedAt ??= Date.now();
       startAsked(p.cellId, p.cellName, d.sessionId, Date.now(), p.job);
       try {
@@ -482,6 +485,7 @@ export async function dispatchToCell(d: CellDispatch): Promise<RunnerLink> {
         waitMs: HELLO_WAIT_MS,
         room: () => room.held(),
         standing: () => room.standing(),
+        stage: () => trail?.words(p.cellName) ?? null,
         roomCapMs: ROOM_WAIT_MS,
         // Its session ended first (AFK-7395): the wait ends as a refusal does, and its pod's boot with it.
         refused: () => Promise.race([refused.failed, ended]),
@@ -585,8 +589,30 @@ export function podWaits(sessionId: string, ticket: string, room: RoomClock, say
   };
 }
 
+/** A boot ticket's hold (AFK-4498), held by `routed`, that tells `trail` each trade and its lifting (AFK-13385), and `tried` its first try. */
+export function trailedHold(trail: BootTrail, routed: Promise<unknown> | null, tried: () => void): BootHold {
+  return {
+    until: routed ?? Promise.resolve(),
+    tried: () => {
+      tried();
+      trail.tried();
+    },
+    handed: () => trail.handed(),
+    refused: (why) => trail.refused(why),
+    released: () => trail.released(),
+  };
+}
+
+/** What a booting session does at each report of its cell, its trail first hearing its Sandbox as listed there (AFK-13385). */
+export function trailedWaits(trail: BootTrail, waits: ReturnType<typeof podWaits>): PodWaitTell {
+  return (waiting, now, sandbox) => {
+    trail.report(sandbox);
+    waits(waiting, now);
+  };
+}
+
 /** Have a booting session hear each report of its own cell, and only of it (AFK-5797), until its hello or its failure. */
-export function onPodWaits(sessionId: string, cellId: string, tell: (waiting: "node" | "room" | null, now: number) => void): void {
+export function onPodWaits(sessionId: string, cellId: string, tell: PodWaitTell): void {
   state.nodeWaits.set(sessionId, { cellId, tell });
 }
 
@@ -662,6 +688,8 @@ export async function untilHello(o: {
   room?: () => number;
   /** What its cell's latest report showed its pod waiting for (AFK-9300), null where none did. */
   standing?: () => "node" | "room" | null;
+  /** How far its last ask got before the hello (AFK-13385), said where no wait stood. */
+  stage?: () => string | null;
   roomCapMs?: number;
   /**
    * Rejects where its cell says its pod was refused (AFK-4374), which ends
@@ -724,14 +752,7 @@ export async function untilHello(o: {
         throw new AdmitTimedOut(`no room came free in ${o.cellName} in ${Math.round(cap / 3600_000)} h`);
       }
       o.timedOut("hello");
-      const gone = lastLost as CellPodEnd | null;
-      const words = `its runner in ${o.cellName} did not say hello within ${o.waitMs / 60_000} min${gone ? `; its pod went ${lost === 1 ? "once" : `${lost} times`} before the hello, the last ${moveReason(gone.reason, gone.message)}` : ""}`;
-      // A wait its cell still reports is what the start was doing (AFK-9300):
-      // its words take the cell's waiting line. Where none stands, they are
-      // whole, saying any room it waited for first.
-      if (o.standing?.()) throw new Error(words);
-      const waited = room();
-      throw new NoWaitStood(waited > 0 ? `it waited ${durationWords(waited)} for room in ${o.cellName}, then ${words}` : words);
+      throw silentFailure(o, room(), lost, lastLost);
     }
     if (typeof outcome === "object") {
       await o.again(outcome.lost);
@@ -744,6 +765,22 @@ export async function untilHello(o: {
     asked.n++;
     await o.again();
   }
+}
+
+/**
+ * A silent runner's failure, `lost` its pods that went before the hello and
+ * `gone` the last. A wait its cell still reports is what the start was doing
+ * (AFK-9300): its words take the cell's waiting line. Where none stands, they
+ * are whole, a {@link NoWaitStood} saying any room it waited for first and
+ * how far its last ask got (AFK-13385).
+ */
+function silentFailure(o: { cellName: string; waitMs: number; standing?: () => "node" | "room" | null; stage?: () => string | null }, waited: number, lost: number, gone: CellPodEnd | null): Error {
+  const went = gone ? `; its pod went ${lost === 1 ? "once" : `${lost} times`} before the hello, the last ${moveReason(gone.reason, gone.message)}` : "";
+  const words = `its runner in ${o.cellName} did not say hello within ${o.waitMs / 60_000} min${went}`;
+  if (o.standing?.()) return new Error(words);
+  const stage = o.stage?.();
+  const whole = stage ? `${words}; ${stage}` : words;
+  return new NoWaitStood(waited > 0 ? `it waited ${durationWords(waited)} for room in ${o.cellName}, then ${whole}` : whole);
 }
 
 // ---------------------------------------------------------------------------

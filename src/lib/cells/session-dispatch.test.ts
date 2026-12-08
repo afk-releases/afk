@@ -4,6 +4,8 @@ import { sessions, podBootModule, sessionState, admit, reportSessions, sizeFor, 
 import { NoWaitStood } from "../first-turn";
 import type { Placement } from "./sessions";
 import * as agentRestarts from "./agent-restarts";
+import { BootTrail } from "./boot-trail";
+const dispatch = await import("./session-dispatch");
 
 /**
  * Sessions in cells (AFK-639), off-cluster: a start across its cell agent's
@@ -672,6 +674,111 @@ describe("a start whose pod waits for room past its hello's wait (AFK-5797)", ()
     // Spent, it is kept no more.
     keepBootTicket(kept, 10_000, 10_000);
     expect("refused" in (await tradeBootTicket(kept, "afkcell.c1"))).toBe(true);
+  });
+});
+
+describe("says how far a silent runner's last ask got, where no wait stood (AFK-13385)", () => {
+  const boot = (sessionId: string) => ({ sessionId, token: "afkrun.tok" }) as never;
+  const silence = `its runner in Dev Squad's cell did not say hello within ${40 / 60_000} min`;
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const report = (session: string, node: string | null) =>
+    reportSessions("c1", { budget, server: "", sandboxes: [{ session, job: "do", mode: "Running", memoryBytes: GiB, node }] });
+  const unlisted = () => reportSessions("c1", { budget, server: "", sandboxes: [] });
+  /** A start in c1 whose hello waits 40 ms, its ticket's trades and its cell's reports heard by its trail through dispatchToCell's own wiring; `route` holds its boot back until it settles. */
+  const start = (session: string, route?: Promise<unknown>) => {
+    const { issueBootTicket } = podBootModule;
+    const { trailedHold, trailedWaits } = dispatch;
+    const trail = new BootTrail();
+    const ticket = issueBootTicket(boot(session), "c1", 60_000, trailedHold(trail, route ?? null, () => {}));
+    const room = new sessions.RoomClock();
+    sessions.onPodWaits(session, "c1", trailedWaits(trail, sessions.podWaits(session, ticket, room, () => {})));
+    const waiting = sessions
+      .untilHello({ sessionId: session, losses: { n: 0 }, cellName: "Dev Squad's cell", link: () => ({ helloed: new Promise(() => {}) }) as never, waitMs: 40, room: () => room.held(), standing: () => room.standing(), stage: () => trail.words("Dev Squad's cell"), timedOut: () => {}, again: async () => {} })
+      .then(
+        () => new Error("it said hello"),
+        (e: Error) => e,
+      );
+    return { ticket, waiting };
+  };
+
+  it("says no report listed its Sandbox, where none did", async () => {
+    const s = start("bt-1");
+    unlisted();
+    await sleep(50);
+    const e = await s.waiting;
+    expect(e).toBeInstanceOf(NoWaitStood);
+    expect(e.message).toBe(`${silence}; no report from Dev Squad's cell listed its Sandbox`);
+  });
+
+  it("names its pod's node, where its runner never asked for its boot", async () => {
+    const s = start("bt-2");
+    report("bt-2", "workshop-0");
+    await sleep(50);
+    expect((await s.waiting).message).toBe(`${silence}; its pod was on node workshop-0, and its runner never asked for its boot`);
+  });
+
+  it("says its Sandbox left the reports, where a later report no longer listed it", async () => {
+    const s = start("bt-3");
+    report("bt-3", "workshop-0");
+    unlisted();
+    await sleep(50);
+    expect((await s.waiting).message).toBe(`${silence}; its Sandbox had left the reports from Dev Squad's cell, and its runner never asked for its boot`);
+  });
+
+  it("says its runner took its boot and said nothing after, once the hub handed it over", async () => {
+    const s = start("bt-4");
+    report("bt-4", "workshop-0");
+    expect("boot" in (await podBootModule.tradeBootTicket(s.ticket, "afkcell.c1"))).toBe(true);
+    await sleep(50);
+    expect((await s.waiting).message).toBe(`${silence}; its runner took its boot 0 s after its pod was asked for and said nothing after`);
+  });
+
+  it("says its gateway never carried its route, where the route held its boot back", async () => {
+    const s = start("bt-5", new Promise(() => {}));
+    report("bt-5", "workshop-0");
+    const traded = podBootModule.tradeBootTicket(s.ticket, "afkcell.c1", 5);
+    await sleep(10);
+    expect("held" in (await traded)).toBe(true);
+    await sleep(40);
+    expect((await s.waiting).message).toBe(`${silence}; its runner asked for its boot 0 s after its pod was asked for, but the gateway in Dev Squad's cell never carried its route`);
+  });
+
+  it("says its runner never took its boot, where the route was carried after a held try", async () => {
+    let carry!: () => void;
+    const s = start("bt-6", new Promise<void>((r) => (carry = r)));
+    const traded = podBootModule.tradeBootTicket(s.ticket, "afkcell.c1", 5);
+    await sleep(10);
+    expect("held" in (await traded)).toBe(true);
+    carry();
+    await sleep(40);
+    expect((await s.waiting).message).toBe(`${silence}; its runner asked for its boot 0 s after its pod was asked for and never took it`);
+  });
+
+  it("says its trade was refused, in the hub's words, where it reached the hub as another cell's", async () => {
+    const s = start("bt-7");
+    expect(await podBootModule.tradeBootTicket(s.ticket, "afkcell.c2")).toEqual({ refused: "that ticket is for a session in another cell" });
+    await sleep(50);
+    expect((await s.waiting).message).toBe(`${silence}; its runner asked for its boot 0 s after its pod was asked for and was refused (that ticket is for a session in another cell)`);
+  });
+
+  it("says its trade was refused where its ticket had expired, though the hub no longer holds it", async () => {
+    const { issueBootTicket, tradeBootTicket } = podBootModule;
+    const trail = new BootTrail();
+    const ticket = issueBootTicket(boot("bt-8"), "c1", 10, dispatch.trailedHold(trail, null, () => {}));
+    await sleep(20);
+    expect(await tradeBootTicket(ticket, "afkcell.c1")).toEqual({ refused: "that boot ticket is spent, expired or no session's" });
+    expect(trail.words("Dev Squad's cell")).toBe("its runner asked for its boot 0 s after its pod was asked for and was refused (that boot ticket is spent, expired or no session's)");
+  });
+
+  it("keeps a wait's words as they were, the stage left to no-wait failures", async () => {
+    const s = start("bt-9");
+    reportSessions("c1", { budget, server: "", sandboxes: [{ session: "bt-9", job: "do", mode: "Running", memoryBytes: GiB, node: null, waiting: "node" }] });
+    await sleep(50);
+    const e = await s.waiting;
+    expect(e).not.toBeInstanceOf(NoWaitStood);
+    expect(e.message).toBe(silence);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adoptsCodeHealth, codeHealthTarget } from "./policies";
+import { adoptsCodeHealth, codeHealthFactsOf, codeHealthTarget } from "./policies";
 
 /** Where a product stands on Code health, read from its policies (AFK-11279). */
 describe("adoptsCodeHealth", () => {
@@ -27,5 +27,15 @@ describe("codeHealthTarget", () => {
   it("reads the six-column table a register kept before its Quality reference was split off", () => {
     const six = "| # | Quality | Target | Held at landing by | Read in production by | Owner |\n|---|---|---|---|---|---|\n| Q15 | Code health | 99% each week | code-health | Metrics | Tech lead |\n";
     expect(codeHealthTarget(six)).toBe(0.99);
+  });
+});
+
+/** The one decider of a product's Code health facts (AFK-10371), which Metrics and `read_code_health` both ask. */
+describe("codeHealthFactsOf", () => {
+  it("takes a target only from a register a person accepted, and adoption only from the standard", () => {
+    expect(codeHealthFactsOf({ standard: true, register: { parsed: 0.98, accepted: true } })).toEqual({ adopted: true, target: 0.98 });
+    expect(codeHealthFactsOf({ standard: false, register: { parsed: 0.98, accepted: false } })).toEqual({ adopted: false, target: null });
+    expect(codeHealthFactsOf({ standard: null, register: null })).toEqual({ adopted: false, target: null });
+    expect(codeHealthFactsOf(undefined)).toEqual({ adopted: false, target: null });
   });
 });

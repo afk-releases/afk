@@ -427,7 +427,7 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
   is kept per item: `seen` where it was seen first, and `gone` where it left
   before its window closed. On a hub, an item seen per person
   (`inbox_reads`) and never pushed reads `gone`. From the `hub` delivery
-  that carries AFK-13420's change, a hub's window, once claimed pushed,
+  that carried AFK-13420's change at 23:01 UTC on 8 Dec 2026, a hub's window, once claimed pushed,
   also keeps a withheld row for each addressee an item reaches and
   `notifyAddressees` leaves out, naming them in `person_id`: `seen` where
   they had seen its current appearance, `viewer` where they had its session

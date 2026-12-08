@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Agent, ENV_LOG_BYTES, envPodName, newestLogLines, readConfig, type Kube } from "./agent.mts";
 import { CELL_READ_LINES, environmentNamespace } from "./templates.mts";
+import { MAX_MINUTES, SCAN_LINES } from "../src/lib/copy-log.ts";
 
 /** The i-th second after 20:00 UTC on 8 Dec 2026, as a log's timestamp. */
 const at = (i: number) => new Date(Date.UTC(2026, 11, 8, 20) + i * 1000).toISOString();
@@ -101,6 +102,14 @@ describe("env-logs (AFK-13434)", () => {
     const q = new URLSearchParams(asked[0].split("?")[1]);
     expect(q.get("tailLines")).toBe(String(CELL_READ_LINES));
     expect(q.get("sinceSeconds")).toBe(String(24 * 3600));
+  });
+
+  it("reads the whole window and tail the hub asks for, unclamped", async () => {
+    const { agent, asked } = cluster({});
+    await agent.envAct("env-logs", { ...ARGS, pod: "afk-hub", sinceSeconds: MAX_MINUTES * 60, tailLines: SCAN_LINES });
+    const q = new URLSearchParams(asked[0].split("?")[1]);
+    expect(q.get("tailLines")).toBe(String(SCAN_LINES));
+    expect(q.get("sinceSeconds")).toBe(String(MAX_MINUTES * 60));
   });
 
   it("says the namespace is missing, as every act does, where it is gone", async () => {

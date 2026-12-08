@@ -4,7 +4,7 @@ import { getSession } from "../store/bound/sessions";
 import { finishToolCall, recordToolCall } from "../store/bound/tools";
 import { sessionPushScope } from "../push-scope";
 import { callerOf } from "../tool-callers";
-import { COPY_LOG_TOOL, MAX_LINES, MAX_MINUTES, readCopyLog, type CopyLogAsk, type CopyLogDeps } from "../copy-log";
+import { COPY_LOG_TOOL, MAX_LINES, MAX_MINUTES, readCopyLog, SCAN_LINES, type CopyLogAsk, type CopyLogDeps } from "../copy-log";
 import { notYours, type RunCommandCaller } from "../environments/copy-holder";
 import { environmentLogs } from "../environments/deploy";
 import type { EnvironmentName } from "../environments/spec";
@@ -23,7 +23,7 @@ import { defTool, type HarnessTool } from "../harness-tool";
  * line.
  */
 
-export const READ_COPY_LOG_DESCRIPTION = `Read the newest lines of your own environment's log: a copy you hold (pinned_copy) or the one own_environment keeps at your branch, by its name, once deployed; any other is refused. The agent in its cell reads each container of each of its pods, or of those whose name holds \`pod\` (afk-hub for a copy of afk's server, as the pod is named inside its virtual cluster), since \`minutes\` ago (60 unless named, at most ${MAX_MINUTES}), the newest 5,000 lines of each. Each line comes back led by its timestamp, then \`<pod>/<container>\`, in time order across them. \`grep\` is a text every line must contain, case-blind, matched on the line as it is returned, and \`lines\` how many of the newest matching lines come back (100 unless named, at most ${MAX_LINES}, and at most 256 KB). \`unread\` names each container whose window held more than its 5,000, so narrow \`minutes\` to reach older lines. Secrets are taken out as afk's redaction rules now read them, and People is masked as [person]; a line either fails on is withheld and counted in \`dropped\`. A cell whose agent predates this tool gives each container's last 4,000 characters, without timestamps, and the answer's \`older\` says so. Every call is recorded, refusals included.`;
+export const READ_COPY_LOG_DESCRIPTION = `Read the newest lines of your own environment's log: a copy you hold (pinned_copy) or the one own_environment keeps at your branch, by its name, once deployed; any other is refused. The agent in its cell reads each container of each of its pods, or of those whose name holds \`pod\` (afk-hub for a copy of afk's server, as the pod is named inside its virtual cluster), since \`minutes\` ago (60 unless named, at most ${MAX_MINUTES}), the newest ${SCAN_LINES.toLocaleString("en-GB")} lines of each. Each line comes back led by its timestamp, then \`<pod>/<container>\`, in time order across them. \`grep\` is a text every line must contain, case-blind, matched on the line as it is returned, and \`lines\` how many of the newest matching lines come back (100 unless named, at most ${MAX_LINES}, and at most 256 KB). \`unread\` names each container whose window held more than its ${SCAN_LINES.toLocaleString("en-GB")}, so narrow \`minutes\` to reach older lines. Secrets are taken out as afk's redaction rules now read them, and People is masked as [person]; a line either fails on is withheld and counted in \`dropped\`. A cell whose agent predates this tool gives each container's last 4,000 characters, without timestamps, and the answer's \`older\` says so. Every call is recorded, refusals included.`;
 
 export interface CopyLogToolDeps {
   holds(product: Product, env: string, caller: RunCommandCaller): Promise<string | null>;

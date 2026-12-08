@@ -1,5 +1,6 @@
 import type { EnvLogsResult } from "./cells/types";
-import { MAX_BYTES, personMasker } from "./hub-log";
+import { SCAN_LINES } from "./cell-read";
+import { MAX_BYTES, MAX_LINES, MAX_MINUTES, personMasker, YIELD_EVERY } from "./hub-log";
 import { redactText, type Rules } from "./redaction";
 
 /**
@@ -17,10 +18,21 @@ import { redactText, type Rules } from "./redaction";
 
 /** The record's tool name, as run_in_copy's is: no declared tool's name has a colon. */
 export const COPY_LOG_TOOL = "afk:read_copy_log";
-export const MAX_MINUTES = 24 * 60;
-export const MAX_LINES = 500;
-/** Lines the agent reads from each container, newest kept: read_cell's own most, which the agent holds every log read to. */
-export const SCAN_LINES = 5_000;
+/**
+ * The window, the lines answered and the lines the agent reads from each
+ * container are read_hub_log's and read_cell's own, taken from them rather
+ * than copied: a copy's log is read as the hub's is, and the agent holds
+ * every log read to read_cell's `SCAN_LINES` (`CELL_READ_LINES`, which a test
+ * of `env-logs` runs on this value).
+ */
+export { MAX_LINES, MAX_MINUTES, SCAN_LINES };
+/**
+ * The most a stretch of cleaning runs before it yields to the event loop
+ * (AFK-4102's masking is quadratic on a long run of an email's characters,
+ * about 60 ms on an 8 KiB line), so a 2 MiB answer never holds the server's
+ * thread near `AFK_STALL_MS`'s 500 ms. `YIELD_EVERY` lines bounds it too.
+ */
+export const YIELD_MS = 20;
 /** What an agent from before AFK-13434 gives, said on its answer. */
 export const OLDER_AGENT =
   "this cell's agent predates AFK-13434: it gave each container's last 4,000 characters, with no timestamps and minutes not applied, until a hub delivery's self-upgrade reaches the cell";
@@ -98,8 +110,20 @@ function cleaner(rules: Rules, people: string[]) {
       return null;
     }
   };
-  /** Each text cleaned, those withheld left out. */
-  const each = <T>(items: T[], one: (item: T) => T | null): T[] => items.flatMap((i) => one(i) ?? []);
+  /** Each text cleaned, those withheld left out, yielding every `YIELD_EVERY` texts or `YIELD_MS`, whichever comes first. */
+  const each = async <T>(items: T[], one: (item: T) => T | null): Promise<T[]> => {
+    const out: T[] = [];
+    let since = performance.now();
+    for (let i = 0; i < items.length; i++) {
+      if (i % YIELD_EVERY === YIELD_EVERY - 1 || performance.now() - since >= YIELD_MS) {
+        await new Promise((r) => setImmediate(r));
+        since = performance.now();
+      }
+      const c = one(items[i]);
+      if (c !== null) out.push(c);
+    }
+    return out;
+  };
   return { clean, each, counts };
 }
 
@@ -120,14 +144,14 @@ function newest(out: string[], lines: number): string[] {
 const named = (text: string | undefined) => text?.trim() || null;
 
 /** What the cell answered, cleaned: its lines through `clean` then the filter, and what it left unread or couldn't read. */
-function cleaned(answer: EnvLogsResult, grep: string | null, c: ReturnType<typeof cleaner>) {
+async function cleaned(answer: EnvLogsResult, grep: string | null, c: ReturnType<typeof cleaner>) {
   // The filter reads each line as it is returned, after redaction and masking.
-  const out = c.each(answer.lines.map(String), c.clean).filter((l) => !grep || l.toLowerCase().includes(grep));
-  const errors = c.each(answer.errors, (e) => {
+  const out = (await c.each(answer.lines.map(String), c.clean)).filter((l) => !grep || l.toLowerCase().includes(grep));
+  const errors = await c.each(answer.errors, (e) => {
     const [where, error] = [c.clean(String(e.where)), c.clean(String(e.error))];
     return where === null || error === null ? null : { where, error };
   });
-  const containers = c.each(answer.scanFull.map(String), c.clean);
+  const containers = await c.each(answer.scanFull.map(String), c.clean);
   const lines = Math.max(0, Math.round(Number(answer.cut) || 0));
   return { out, errors, unread: lines || containers.length ? { unread: { lines, containers } } : {} };
 }
@@ -142,7 +166,7 @@ export async function readCopyLog(ask: CopyLogAsk, deps: CopyLogDeps): Promise<C
   if ("missing" in got && typeof got.missing === "string") throw new Error(`${ask.environment} has no namespace in its cell: it may have ended`);
   const answer = answerOf(got, pod);
   const c = cleaner(rules, people);
-  const { out, errors, unread } = cleaned(answer, grep, c);
+  const { out, errors, unread } = await cleaned(answer, grep, c);
   const kept = newest(out, clamp(ask.lines, 1, MAX_LINES, 100));
   return { environment: ask.environment, lines: kept, cut: out.length - kept.length, ...unread, ...c.counts, errors, ...(answer.older ? { older: OLDER_AGENT } : {}) };
 }

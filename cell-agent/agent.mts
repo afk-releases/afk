@@ -10236,6 +10236,8 @@ const base=process.env.BAO;
    * hub redacts every line before any text filter (AFK-4102's terms).
    */
   async envLogs(ns: string, args: EnvActArgs): Promise<EnvLogsResult> {
+    // The hub always names both, within read_copy_log's window of a day and read_cell's SCAN_LINES, which the env-logs
+    // test runs here unclamped; the bounds and defaults are cellRead's, so a log read here is held as read_cell's is.
     const sinceSeconds = Math.min(Math.max(Math.round(Number(args.sinceSeconds) || 3600), 60), 24 * 3600);
     const tailLines = Math.min(Math.max(Math.round(Number(args.tailLines) || 2000), 1), CELL_READ_LINES);
     const want = typeof args.pod === "string" ? args.pod : "";

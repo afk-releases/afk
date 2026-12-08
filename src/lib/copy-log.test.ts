@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EnvLogsResult } from "./cells/types";
 import { OLDER_AGENT, readCopyLog, SCAN_LINES, type CopyLogDeps } from "./copy-log";
+import { YIELD_EVERY } from "./hub-log";
 import { makeRules } from "./redaction";
 
 /**
@@ -72,6 +73,23 @@ describe("read_copy_log's lines (AFK-13434)", () => {
     const got = await readCopyLog({ environment: "e" }, deps(fresh(["2026-12-08T20:00:01Z afk-hub-1/afk a line long enough"]), { rules: async () => throwing }).d);
     expect(got.lines).toEqual([]);
     expect(got.dropped).toBe(1);
+  });
+
+  it("gives the event loop turns while it cleans a long answer", async () => {
+    const lines = Array.from({ length: SCAN_LINES }, (_, i) => `2026-12-08T20:00:00.${String(i).padStart(4, "0")}Z afk-hub-1/afk line ${i}`);
+    let turns = 0;
+    let ticking = true;
+    const tick = () => {
+      if (!ticking) return;
+      turns++;
+      setImmediate(tick);
+    };
+    setImmediate(tick);
+    const got = await readCopyLog({ environment: "e", lines: 1 }, deps(fresh(lines)).d);
+    ticking = false;
+    expect(got.lines).toEqual([lines.at(-1)]);
+    // A pass that never yields lets the ticker run once at most, after the read resolves.
+    expect(turns).toBeGreaterThanOrEqual(SCAN_LINES / YIELD_EVERY - 1);
   });
 
   it("asks the cell nothing without the rules or the people", async () => {

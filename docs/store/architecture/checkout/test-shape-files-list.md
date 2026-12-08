@@ -33,7 +33,7 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/delivery/range-review.test.ts` | 0.139 | edge (store, git); loads (lander) | *when touched* |
 | `src/lib/afk-tools/afk-tools.test.ts` | 0.138 | loads (lander); calls (3) | *when touched* |
 | `src/lib/lander-pulls-follow.test.ts` | 0.136 | edge (store, git) | *when touched* |
-| `src/lib/journeys-seed.test.ts` | 0.41 | edge (store, process); since AFK-12915's 70853a4 and AFK-13293's 8ac0ef9 each new close case runs the close's shell twice, spawning node for every afk-tool call, 9.2 s to a median of 27.9 s over the cell's seven whole suite runs after 8ac0ef9 | *when touched* |
+| `src/lib/journeys-seed.test.ts` | 0.57 | edge (store, process); since AFK-12915's 70853a4 and AFK-13293's 8ac0ef9 each new close case runs the close's shell twice, spawning node for every afk-tool call, 9.2 s to a median of 27.9 s over the cell's seven whole suite runs after 8ac0ef9, and 35.7 to 39.8 s over the seven after AFK-13357's 2369219; 14 cases each open a store of their own, about a fifth of the file's time in a 2-CPU pod | AFK-13405 |
 | `src/lib/overview-read.test.ts` | 0.135 | edge (store) | *when touched* |
 | `src/lib/harness-mcp.test.ts` | 0.135 | calls (29) | *when touched* |
 | `src/lib/session-manager-route-bounds.test.ts` | 0.133 | loads (all four); calls (1) | *when touched* |

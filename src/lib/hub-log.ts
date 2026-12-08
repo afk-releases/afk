@@ -40,6 +40,12 @@ export const MAX_LINES = 500;
 export const MAX_BYTES = 256 * 1024;
 /** Lines redacted between yields to the event loop, so a big read never holds the server's thread for long. */
 export const YIELD_EVERY = 1_000;
+/**
+ * The most a stretch of cleaning runs before it yields to the event loop
+ * (AFK-13449), so a read of long lines never holds the server's thread near
+ * `AFK_STALL_MS`'s 500 ms. `YIELD_EVERY` lines bounds it too.
+ */
+export const YIELD_MS = 20;
 /** Most lines read from each pod, newest first: the window's older lines past it are not read, and `scanned` says so. */
 export const SCAN_LINES = 20_000;
 
@@ -101,16 +107,45 @@ export interface HubLogResult {
   dropped: number;
 }
 
-/** By pattern: an email address, a tailnet login without a domain (`name@github`), and a push service's endpoint. */
-const PATTERNS = [
-  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g,
-  /[A-Za-z0-9._%+-]+@(?:github|passkey)\b/g,
-  /https:\/\/(?:fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*\.notify\.windows\.com)\/[^\s"'\\]*/g,
-];
+/**
+ * By pattern, after `@` (each sticky, read from just past it): an email's
+ * domain, and a tailnet login's provider (`name@github`). What stands before
+ * the `@` is a run of `LOCAL` characters, found by `maskAts`.
+ */
+const AT_PATTERNS = [/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/y, /(?:github|passkey)\b/y];
+/** By pattern: a push service's endpoint. */
+const ENDPOINT = /https:\/\/(?:fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*\.notify\.windows\.com)\/[^\s"'\\]*/g;
 /** Below this an exact name would mask ordinary words. */
 const MIN_PERSON = 3;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A character an email's local part or a tailnet login's name is a run of. */
+const LOCAL = /[A-Za-z0-9._%+-]/;
+
+/**
+ * `text` with each `<local>@<after>` replaced by `mark()`, exactly as
+ * `/[A-Za-z0-9._%+-]+@<after>/g` would replace them, in time linear in the
+ * text (AFK-13449): that regex retries every start in a run of local
+ * characters with no `@`, each scanning to the run's end. Here each `@` is
+ * found once, the run before it walked back to no further than the last
+ * mark's end, and `after` read from just past it; neither crosses the
+ * neighbouring `@`, since neither holds one.
+ */
+function maskAts(text: string, after: RegExp, mark: () => string): string {
+  let out = "";
+  let last = 0;
+  for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
+    let start = at;
+    while (start > last && LOCAL.test(text[start - 1])) start--;
+    if (start === at) continue;
+    after.lastIndex = at + 1;
+    if (!after.test(text)) continue;
+    out += text.slice(last, start) + mark();
+    last = after.lastIndex;
+  }
+  return out + text.slice(last);
+}
 
 /** A masker for People: emails, tailnet logins and push endpoints by pattern, and the exact strings afk holds, longest first, case-blind. */
 export function personMasker(known: string[]): (line: string) => { text: string; count: number } {
@@ -118,9 +153,22 @@ export function personMasker(known: string[]): (line: string) => { text: string;
   const exact = keys.length > 0 ? new RegExp(keys.map(escape).join("|"), "gi") : null;
   return (line) => {
     let count = 0;
-    let text = exact ? line.replace(exact, () => (count++, PERSON)) : line;
-    for (const re of PATTERNS) text = text.replace(re, () => (count++, PERSON));
+    const mark = () => (count++, PERSON);
+    let text = exact ? line.replace(exact, mark) : line;
+    for (const after of AT_PATTERNS) text = maskAts(text, after, mark);
+    text = text.replace(ENDPOINT, mark);
     return { text, count };
+  };
+}
+
+/** A pause to await before each text cleaned: it yields to the event loop every `YIELD_EVERY` calls or `YIELD_MS`, whichever comes first. */
+export function cleaningPause(): () => Promise<void> {
+  let n = 0;
+  let since = performance.now();
+  return async () => {
+    if (++n % YIELD_EVERY !== 0 && performance.now() - since < YIELD_MS) return;
+    await new Promise((r) => setImmediate(r));
+    since = performance.now();
   };
 }
 
@@ -192,10 +240,11 @@ export async function readHubLog(ask: HubLogAsk, deps: HubLogDeps): Promise<HubL
   let dropped = 0;
   const out: HubLogPod[] = [];
   const kept: { stamp: string; line: string }[] = [];
+  const pause = cleaningPause();
   const take = async (p: HubPod, raw: string, previous: boolean) => {
     const read = raw.split("\n").filter((l) => l.length > 0);
     for (let i = 0; i < read.length; i++) {
-      if (i > 0 && i % YIELD_EVERY === 0) await new Promise((r) => setImmediate(r));
+      await pause();
       const l = pg ? pgRecordLine(read[i]) : read[i];
       if (l === null) {
         dropped++;

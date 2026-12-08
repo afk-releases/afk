@@ -1,5 +1,5 @@
 import type { Cell, CellEvent, CellPodState, CellReadArgs, CellReadKind, CellReadResult } from "./cells/types";
-import { MAX_BYTES, personMasker } from "./hub-log";
+import { cleaningPause, MAX_BYTES, personMasker } from "./hub-log";
 import { redactText, type Rules } from "./redaction";
 
 /**
@@ -100,6 +100,22 @@ function cleanPod(p: CellPodState, clean: (text: string) => string | null): Cell
   return { ...p, name, namespace, labels };
 }
 
+/** `clean` for a text that may be absent: null stays null, and a text `clean` withholds is false. */
+const orWithheld = (clean: (text: string) => string | null) => (text: string | null): string | null | false => (text === null ? null : (clean(text) ?? false));
+
+/** The newest `lines` of what matched, within the byte cap. */
+function newest<T>(items: T[], lines: number): { kept: T[]; cut: number } {
+  const kept: T[] = [];
+  let bytes = 0;
+  for (let i = items.length - 1; i >= 0 && kept.length < lines; i--) {
+    const size = Buffer.byteLength(typeof items[i] === "string" ? (items[i] as string) : JSON.stringify(items[i])) + 1;
+    if (bytes + size > MAX_BYTES) break;
+    bytes += size;
+    kept.push(items[i]);
+  }
+  return { kept: kept.reverse(), cut: items.length - kept.length };
+}
+
 export async function readCell(ask: CellReadAsk, readerClientId: string, deps: CellReadDeps): Promise<CellReadAnswer> {
   const minutes = clamp(ask.minutes, 1, MAX_MINUTES, 60);
   const lines = clamp(ask.lines, 1, MAX_ITEMS, 100);
@@ -136,24 +152,9 @@ export async function readCell(ask: CellReadAsk, readerClientId: string, deps: C
       return null;
     }
   };
-  const cleanOr = (text: string | null): string | null | false => {
-    if (text === null) return null;
-    const c = clean(text);
-    return c === null ? false : c;
-  };
+  const cleanOr = orWithheld(clean);
+  const pause = cleaningPause();
   const matches = (...texts: (string | null)[]) => !grep || texts.some((t) => t !== null && t.toLowerCase().includes(grep));
-  /** The newest `lines` of what matched, within the byte cap. */
-  const newest = <T>(items: T[]): { kept: T[]; cut: number } => {
-    const kept: T[] = [];
-    let bytes = 0;
-    for (let i = items.length - 1; i >= 0 && kept.length < lines; i--) {
-      const size = Buffer.byteLength(typeof items[i] === "string" ? (items[i] as string) : JSON.stringify(items[i])) + 1;
-      if (bytes + size > MAX_BYTES) break;
-      bytes += size;
-      kept.push(items[i]);
-    }
-    return { kept: kept.reverse(), cut: items.length - kept.length };
-  };
 
   const errors = (got.errors ?? []).flatMap((e) => {
     const where = clean(String(e.where));
@@ -166,21 +167,23 @@ export async function readCell(ask: CellReadAsk, readerClientId: string, deps: C
   if (ask.read === "agent-log" || ask.read === "pod-log") {
     const out: string[] = [];
     for (const l of got.lines ?? []) {
+      await pause();
       const c = clean(String(l));
       if (c === null) dropped++;
       else if (matches(c)) out.push(c);
     }
-    const { kept, cut } = newest(out);
+    const { kept, cut } = newest(out, lines);
     const containers = (got.scanFull ?? []).flatMap((c) => {
       const named = clean(String(c));
       return named === null ? (dropped++, []) : [named];
     });
-    const lines = Math.max(0, Math.round(Number(got.cut) || 0));
-    return { ...base, lines: kept, cut, ...(lines || containers.length ? { unread: { lines, containers } } : {}), redacted, masked, dropped };
+    const unread = Math.max(0, Math.round(Number(got.cut) || 0));
+    return { ...base, lines: kept, cut, ...(unread || containers.length ? { unread: { lines: unread, containers } } : {}), redacted, masked, dropped };
   }
   if (ask.read === "events") {
     const out: CellEvent[] = [];
     for (const e of got.events ?? []) {
+      await pause();
       const parts = [cleanOr(e.namespace), cleanOr(e.name), cleanOr(e.reason), cleanOr(e.message)];
       if (parts.some((p) => p === false)) {
         dropped++;
@@ -190,19 +193,16 @@ export async function readCell(ask: CellReadAsk, readerClientId: string, deps: C
       const event = { ...e, namespace: namespace ?? "", name, reason, message: message ?? "" };
       if (matches(event.kind, name, event.type, reason, message)) out.push(event);
     }
-    const { kept, cut } = newest(out);
+    const { kept, cut } = newest(out, lines);
     return { ...base, events: kept, cut, redacted, masked, dropped };
   }
   const out: CellPodState[] = [];
   for (const p of got.pods ?? []) {
+    await pause();
     const pod = cleanPod(p, clean);
-    if (pod === null) {
-      dropped++;
-      continue;
-    }
-    const { name, namespace } = pod;
-    if (matches(name, namespace, p.phase, p.reason, p.node, p.priorityClass, ...p.containers.flatMap((c) => [c.name, c.reason, c.lastReason]))) out.push(pod);
+    if (pod === null) dropped++;
+    else if (matches(pod.name, pod.namespace, p.phase, p.reason, p.node, p.priorityClass, ...p.containers.flatMap((c) => [c.name, c.reason, c.lastReason]))) out.push(pod);
   }
-  const { kept, cut } = newest(out);
+  const { kept, cut } = newest(out, lines);
   return { ...base, pods: kept, cut, redacted, masked, dropped };
 }

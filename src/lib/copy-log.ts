@@ -1,6 +1,6 @@
 import type { EnvLogsResult } from "./cells/types";
 import { SCAN_LINES } from "./cell-read";
-import { MAX_BYTES, MAX_LINES, MAX_MINUTES, personMasker, YIELD_EVERY } from "./hub-log";
+import { cleaningPause, MAX_BYTES, MAX_LINES, MAX_MINUTES, personMasker } from "./hub-log";
 import { redactText, type Rules } from "./redaction";
 
 /**
@@ -26,13 +26,6 @@ export const COPY_LOG_TOOL = "afk:read_copy_log";
  * of `env-logs` runs on this value).
  */
 export { MAX_LINES, MAX_MINUTES, SCAN_LINES };
-/**
- * The most a stretch of cleaning runs before it yields to the event loop
- * (AFK-4102's masking is quadratic on a long run of an email's characters,
- * about 60 ms on an 8 KiB line), so a 2 MiB answer never holds the server's
- * thread near `AFK_STALL_MS`'s 500 ms. `YIELD_EVERY` lines bounds it too.
- */
-export const YIELD_MS = 20;
 /** What an agent from before AFK-13434 gives, said on its answer. */
 export const OLDER_AGENT =
   "this cell's agent predates AFK-13434: it gave each container's last 4,000 characters, with no timestamps and minutes not applied, until a hub delivery's self-upgrade reaches the cell";
@@ -110,16 +103,13 @@ function cleaner(rules: Rules, people: string[]) {
       return null;
     }
   };
-  /** Each text cleaned, those withheld left out, yielding every `YIELD_EVERY` texts or `YIELD_MS`, whichever comes first. */
+  /** Each text cleaned, those withheld left out, pausing as `cleaningPause` says. */
   const each = async <T>(items: T[], one: (item: T) => T | null): Promise<T[]> => {
     const out: T[] = [];
-    let since = performance.now();
-    for (let i = 0; i < items.length; i++) {
-      if (i % YIELD_EVERY === YIELD_EVERY - 1 || performance.now() - since >= YIELD_MS) {
-        await new Promise((r) => setImmediate(r));
-        since = performance.now();
-      }
-      const c = one(items[i]);
+    const pause = cleaningPause();
+    for (const item of items) {
+      await pause();
+      const c = one(item);
       if (c !== null) out.push(c);
     }
     return out;

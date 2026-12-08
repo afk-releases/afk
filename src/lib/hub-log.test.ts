@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { AFK_PG, MAX_BYTES, personMasker, pgInstanceNames, pgRecordLine, PREVIOUS, readHubLog, type HubLogDeps } from "./hub-log";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AFK_PG, MAX_BYTES, personMasker, pgInstanceNames, pgRecordLine, PREVIOUS, readHubLog, YIELD_EVERY, YIELD_MS, type HubLogDeps } from "./hub-log";
 import { makeRules } from "./redaction";
 
 /**
@@ -260,5 +260,90 @@ describe("personMasker", () => {
 
   it("masks case-blind, the longest name first", () => {
     expect(personMasker(["Ada", "Ada Lovelace"])("ADA LOVELACE and ada").text).toBe("[person] and [person]");
+  });
+});
+
+describe("personMasker's patterns, linear (AFK-13449)", () => {
+  /** The patterns as they were before AFK-13449, applied in the same order, to read the scanner against. */
+  const BEFORE = [
+    /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g,
+    /[A-Za-z0-9._%+-]+@(?:github|passkey)\b/g,
+    /https:\/\/(?:fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*\.notify\.windows\.com)\/[^\s"'\\]*/g,
+  ];
+  const before = (known: string, line: string) => {
+    let count = 0;
+    let text = line.replace(new RegExp(known, "gi"), () => (count++, "[person]"));
+    for (const re of BEFORE) text = text.replace(re, () => (count++, "[person]"));
+    return { text, count };
+  };
+
+  it("masks what the old patterns masked, text and count, on fixed cases", () => {
+    const mask = personMasker(["Ada Fixture"]);
+    for (const line of [
+      "a@b-c.d_e@f.com",
+      "x@github_y",
+      "x@github-y",
+      "x@githubs",
+      "x@github",
+      "x@passkey.",
+      "Ada Fixture@github and ada fixture@example.com",
+      "@a.b a@ @@x.y a@b@c.d",
+      "mail ada@example.com, then bob+x@sub.example.co.uk; and %@a.b",
+      "a@b.c@d.e",
+      "https://web.push.apple.com/QGx1yZ-abc?u=ada@example.com",
+      "x@-.-",
+      "",
+    ]) {
+      expect(mask(line), line).toEqual(before("Ada Fixture", line));
+    }
+  });
+
+  it("masks what the old patterns masked, text and count, on a generated corpus", () => {
+    const mask = personMasker(["Ada Fixture"]);
+    const pieces = ["@", ".", "_", "-", "%", "+", "a", "Z", "7", " ", "github", "passkey", "Ada Fixture", ",", "com"];
+    // A fixed linear congruential sequence, so a failing line is the same on every run.
+    let seed = 13449;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31);
+    for (let n = 0; n < 5_000; n++) {
+      let line = "";
+      for (let k = next() % 24; k > 0; k--) line += pieces[next() % pieces.length];
+      expect(mask(line), line).toEqual(before("Ada Fixture", line));
+    }
+  });
+
+  it("masks 2 MiB of 8 KiB lines with no '@' in well under a second, and as long of '@'s with no domain", () => {
+    const mask = personMasker(["Ada Fixture"]);
+    const kib8 = (s: string) => s.repeat(Math.ceil((8 * 1024) / s.length)).slice(0, 8 * 1024);
+    for (const line of [kib8("a.b-c_d%e+f"), kib8("a@"), kib8("a@b-")]) {
+      const start = performance.now();
+      for (let i = 0; i < 256; i++) expect(mask(line).count).toBe(0);
+      expect(performance.now() - start, line.slice(0, 12)).toBeLessThan(500);
+    }
+  });
+});
+
+describe("readHubLog's pauses (AFK-13449)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("gives the event loop a turn once cleaning has run YIELD_MS, before YIELD_EVERY lines", async () => {
+    const n = 50;
+    expect(n).toBeLessThan(YIELD_EVERY);
+    const lines = Array.from({ length: n }, (_, i) => `2026-12-08T20:00:00.${String(i).padStart(4, "0")}Z line ${i}`).join("\n");
+    // Each reading of the clock is YIELD_MS past the last, as if every line took that long to clean.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += YIELD_MS));
+    let turns = 0;
+    let ticking = true;
+    const tick = () => {
+      if (!ticking) return;
+      turns++;
+      setImmediate(tick);
+    };
+    setImmediate(tick);
+    const got = await readHubLog({ pod: "leader", lines: 1 }, deps({ read: async () => lines }));
+    ticking = false;
+    expect(got.lines).toHaveLength(1);
+    // A pass that never yields lets the ticker run once at most, after the read resolves.
+    expect(turns).toBeGreaterThanOrEqual(n - 1);
   });
 });

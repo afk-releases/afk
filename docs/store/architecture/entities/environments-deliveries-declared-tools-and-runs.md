@@ -325,6 +325,20 @@ up to five minutes each for them to be ready; a workload that isn't fails
 the call, written. The Secret goes with the copy. A redeploy whose chart
 renders that Secret puts it back as the chart has it, so a Do calls again.
 
+**The log of a session's own copy** (`read_copy_log`, AFK-13434,
+`src/lib/copy-log.ts` and `tools/copy-log.ts`) is recorded the same way
+from the `hub` delivery that carries AFK-13434's change, under tool
+`afk:read_copy_log`, its step the copy's name, its arguments the `pod`,
+`minutes`, `lines` and `grep` asked, and its output only how many lines came
+back, how many more matched and how many were withheld: never a line. It
+refuses and records the refusal under the same `notYours`, then asks the
+copy's cell for `env-logs` ([Environments](../cells/environments.md))
+and, on read_hub_log's terms (AFK-4102), redacts each line and masks People
+before its `grep` is matched, keeping the newest 500 lines and 256 KB at
+most. A cell that couldn't be asked within its minute fails the row, with
+its words redacted. Both files are guardrail files beside `hub-log.ts` and
+`cell-read.ts`.
+
 ### What is left of runs
 
 `production_action_runs` keeps the history of the production actions

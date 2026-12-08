@@ -20,6 +20,9 @@ repo:
   2,000, and the files that crossed since the last pass, or none;
 - the four Change reach measures and test shape's figures, with the seam
   behind each of the slowest test files, as [REACH.md](./REACH.md) says.
+- the code at main past a Code health limit, the share of last week's
+  landed functions that kept to the limits, and the hotspots to split, as
+  [CODE-HEALTH.md](./CODE-HEALTH.md) says.
 
 **A fresh clone.** For each repo, make a fresh clone into `$AFK_SCRATCH`
 from the remote your briefing names for it, and make it runnable using only
@@ -68,5 +71,6 @@ no seam to split on, decline it in the record with why.
 files they took past 2,000 lines, and the open landing-speed flags. Make a
 clone only where those commits touch a manifest, a lockfile,
 `.afk/checks.yaml`, or where the documents on making a checkout runnable
-changed since the last pass, and take the [Change reach](./REACH.md) look
-whole. **Attended**, do all four over the whole product.
+changed since the last pass, and take the [Change reach](./REACH.md) and
+[Code health](./CODE-HEALTH.md) looks whole. **Attended**, do all five over
+the whole product.

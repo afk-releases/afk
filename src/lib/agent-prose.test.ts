@@ -797,6 +797,11 @@ describe("each seat names only tools it is served (AFK-2019)", () => {
       quote: "Where you are served `read_landing_speed`",
       why: "the architecture skill is offered to every exploration, pass and role, and only some of them read landing speed (AFK-2362)",
     },
+    {
+      tool: "read_code_health",
+      quote: "Where you are served `read_code_health`",
+      why: "the architecture skill is offered to every exploration, pass and role, and only the codebase pass, the tech lead and explorations read code health (AFK-10371)",
+    },
     { tool: "query_history", seats: ["plan-verify"], quote: "and `query_history` where you are served it", why: "a Verify reads history on afk alone (`readsHistory`, AFK-2567)" },
     { tool: "query_history", seats: ["verify"], quote: ", which query_history shows", why: "verifyTask says it, in verifyArgumentLines, only where the Verify reads history (`history`, AFK-2567)" },
     { tool: "query_history", seats: ["plan-verify"], quote: "; query_history on its session shows the same conversation as rows", why: "PLAN_VERIFY_HISTORY says it only where the Verify is served query_history (`history`, AFK-2567, AFK-10522)" },
@@ -1071,7 +1076,7 @@ describe("the context budget", () => {
     ux: 3765,
     // afk's UX manager off afk, served no staging_reads (AFK-10329).
     "ux-off": 3715,
-    tech: 5150,
+    tech: 5270,
     ops: 6915,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
     "ops-click-ops": 7470,

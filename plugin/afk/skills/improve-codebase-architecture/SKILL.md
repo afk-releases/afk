@@ -75,7 +75,7 @@ Then explore the code organically and note friction:
 - Where do tightly-coupled modules leak across their seams?
 - **Where is change expensive?** A slow fresh clone, slow landings and
   tests, changes that reach far, and files too long to read in one go.
-  [EXPENSIVE.md](./EXPENSIVE.md) has the four looks and what each adds to
+  [EXPENSIVE.md](./EXPENSIVE.md) has the five looks and what each adds to
   the record; read it now.
 
 ### 2. Present candidates

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type Manifest, type Outside, Registry, sha256 } from "./registry-client";
-import { CHUNK, planOf, Refused, type Side, Zot } from "./zot-copy";
+import { planOf, Refused, type Side, Zot } from "./zot-copy";
 
 /**
  * A released version of afk copied to an outside OCI registry (AFK-12419):
@@ -46,6 +46,15 @@ export const MANIFEST = "application/vnd.oci.image.manifest.v1+json";
 /** cosign's tag for a signature of `digest`: `sha256-<hex>.sig`, as release-signing.ts names it. */
 export const sigTag = (digest: string) => `${digest.replace(":", "-")}.sig`;
 
+/**
+ * The most one PATCH of an upload carries: ghcr.io refuses a body over
+ * 4 MiB with a 416, and OCI's distribution spec gives a registry no header
+ * to name its maximum, so every registry gets ghcr's (AFK-13441). The hub's
+ * Zot is read in ranges of the same size; a Zot copy (zot-copy.ts) keeps
+ * its CHUNK.
+ */
+export const PATCH_MAX = 4 << 20;
+
 /** A tag the registry holds at another digest: refused, never moved. */
 export class Moved extends Refused {}
 
@@ -69,7 +78,7 @@ interface BlobMove {
 /** A range of a blob read from the hub's Zot, held to the length asked; a blob it no longer holds is named. */
 async function readRange(b: BlobMove, offset: number, end: number): Promise<Buffer> {
   const { src } = b.c;
-  const r = await src.req(`get ${b.digest.slice(0, 19)} at ${offset}`, "GET", `/v2/${b.from}/blobs/${b.digest}`, { Range: `bytes=${offset}-${end}` }, undefined, CHUNK + 1);
+  const r = await src.req(`get ${b.digest.slice(0, 19)} at ${offset}`, "GET", `/v2/${b.from}/blobs/${b.digest}`, { Range: `bytes=${offset}-${end}` }, undefined, PATCH_MAX + 1);
   if (r.status === 404) throw new Refused(`${src.side.name}'s Zot no longer holds ${b.from}@${b.digest}, which the release names`);
   const ranged = r.status === 206 || offset === 0;
   if (!ranged || r.status >= 300) throw new Refused(`${src.side.name}'s Zot answered ${r.status} to a range of ${b.digest.slice(0, 19)}`);
@@ -86,12 +95,12 @@ async function pushRange(b: BlobMove, loc: string, offset: number, data: Buffer)
   return dst.abs(p.headers.get("location") ?? loc);
 }
 
-/** A blob read in ranges and pushed as a chunked upload, at most CHUNK in memory, its bytes hashed as they pass. */
+/** A blob read in ranges and pushed as a chunked upload, at most PATCH_MAX in memory, its bytes hashed as they pass. */
 async function uploadBlob(b: BlobMove): Promise<void> {
   let loc = await b.c.dst.startUpload(b.repo);
   const hash = createHash("sha256");
   for (let offset = 0; offset < b.size; ) {
-    const data = await readRange(b, offset, Math.min(offset + CHUNK, b.size) - 1);
+    const data = await readRange(b, offset, Math.min(offset + PATCH_MAX, b.size) - 1);
     loc = await pushRange(b, loc, offset, data);
     hash.update(data);
     offset += data.length;

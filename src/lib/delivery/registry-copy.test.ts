@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createServer as createTlsServer } from "node:https";
@@ -48,6 +48,8 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const sha = (b: Buffer | string) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
 const INDEX = "application/vnd.oci.image.index.v1+json";
 const MANIFEST = "application/vnd.oci.image.manifest.v1+json";
+/** The most ghcr.io takes in one PATCH of an upload: 4 MiB. */
+const GHCR_PATCH_MAX = 4 << 20;
 /** The push account's token, which only the copy's process may hold. */
 const TOKEN = "ghp_standintoken0000000000000000000000";
 
@@ -108,24 +110,25 @@ function signed(zot: StandInRegistry, key: KeyObject, a: { repo: string; digest:
   return zot.manifest(repo, signatureTag(digest), body, MANIFEST);
 }
 
-/** An image of `archs` platforms under `repo`, its index tagged: the index's digest. */
-function image(zot: StandInRegistry, repo: string, tag: string, archs: string[]): string {
-  const shared = zot.blob(repo, Buffer.from(`a layer of ${repo} both platforms share`));
+/** An image of `archs` platforms under `repo`, its index tagged: the index's digest. A `big` layer, where given, is one more layer every platform shares. */
+function image(zot: StandInRegistry, repo: string, tag: string, o: { archs: string[]; big?: Buffer }): string {
+  const { archs, big } = o;
+  const shared = [zot.blob(repo, Buffer.from(`a layer of ${repo} both platforms share`)), ...(big ? [zot.blob(repo, big)] : [])];
   const platforms = archs.map((arch) => {
     const config = zot.blob(repo, Buffer.from(`{"architecture":"${arch}","config":{"Labels":{}}}`));
     const layer = zot.blob(repo, Buffer.from(`${repo}'s layer for ${arch}`.repeat(1000)));
-    const body = Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: MANIFEST, config: { mediaType: "application/vnd.oci.image.config.v1+json", ...config }, layers: [shared, layer].map((l) => ({ mediaType: "application/vnd.oci.image.layer.v1.tar+gzip", ...l })) }));
+    const body = Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: MANIFEST, config: { mediaType: "application/vnd.oci.image.config.v1+json", ...config }, layers: [...shared, layer].map((l) => ({ mediaType: "application/vnd.oci.image.layer.v1.tar+gzip", ...l })) }));
     return { mediaType: MANIFEST, digest: zot.manifest(repo, sha(body), body, MANIFEST), size: body.length, platform: { architecture: arch, os: "linux" } };
   });
   return zot.manifest(repo, tag, Buffer.from(JSON.stringify({ schemaVersion: 2, mediaType: INDEX, manifests: platforms })), INDEX);
 }
 
-/** A release the hub's Zot holds, signed: hub on one platform, runner and agent on two, and the cell chart. */
-function release(zot: StandInRegistry, key: KeyObject, commit: string) {
+/** A release the hub's Zot holds, signed: hub on one platform, runner and agent on two, and the cell chart; `big`, where given, a layer of the hub's. */
+function release(zot: StandInRegistry, key: KeyObject, commit: string, big?: Buffer) {
   const short = commit.slice(0, 12);
   const out = {} as Record<"hub" | "runner" | "agent" | "chart", { digest: string; signature: string }>;
   for (const [name, archs] of [["hub", ["arm64"]], ["runner", ["arm64", "amd64"]], ["agent", ["arm64", "amd64"]]] as const) {
-    const digest = image(zot, `afk/${name}`, short, [...archs]);
+    const digest = image(zot, `afk/${name}`, short, { archs: [...archs], big: name === "hub" ? big : undefined });
     out[name] = { digest, signature: signed(zot, key, { repo: `afk/${name}`, digest, commit }) };
   }
   const pkg = zot.blob("afk/charts/afk-cell", Buffer.from("the cell chart's archive"));
@@ -142,8 +145,10 @@ function release(zot: StandInRegistry, key: KeyObject, commit: string) {
  * outside registry; and `public-repo`, whose mirror has published the
  * release's afk commit. `chartIn` puts the chart in the release file, else
  * the hub's values name it alone, as a release that didn't move the chart.
+ * `patchMax` has the outside registry refuse a PATCH body over it, as
+ * ghcr.io does, and gives the hub image a layer of `big` bytes.
  */
-async function world(o: { chartIn?: boolean; anonymousReads?: boolean } = {}) {
+async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?: number; big?: Buffer } = {}) {
   const p = await db.createProduct(`registry ${Math.random().toString(36).slice(2)}`);
   const afkRepo = await db.createProductRepo(p.id, "afk");
   const deployRepo = await db.createProductRepo(p.id, "afk-deploy");
@@ -167,7 +172,7 @@ async function world(o: { chartIn?: boolean; anonymousReads?: boolean } = {}) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const pem = publicKey.export({ type: "spki", format: "pem" }).toString();
   const zot = new StandInRegistry();
-  const rel = release(zot, privateKey, afk[1]);
+  const rel = release(zot, privateKey, afk[1], o.big);
   const entry = (name: "hub" | "runner" | "agent", tag = rel.short) => ({ from: `release/${name}`, digest: rel[name].digest, to: `afk/${name}`, tag, signature: rel[name].signature });
   mkdirSync(path.join(deployRepo.localPath, "hub"), { recursive: true });
   git(deployRepo.localPath, "init", "-q", "-b", "main");
@@ -193,7 +198,7 @@ async function world(o: { chartIn?: boolean; anonymousReads?: boolean } = {}) {
   const later = git(deployRepo.localPath, "rev-parse", "HEAD");
   await prepareBare(bareRepoPath(product.slug, "afk-deploy"), deployRepo.localPath);
 
-  const outside = new StandInRegistry({ login: { user: "afk-releases-push", token: TOKEN }, anonymousReads: o.anonymousReads ?? true, base: () => `http://127.0.0.1:${outsidePort}` });
+  const outside = new StandInRegistry({ login: { user: "afk-releases-push", token: TOKEN }, anonymousReads: o.anonymousReads ?? true, base: () => `http://127.0.0.1:${outsidePort}`, patchMax: o.patchMax });
   const outsidePort = await listen(createServer(outside.handler));
   const zotPort = await listen(createTlsServer(selfSigned(), zot.handler));
   const k = fakeKubectl(mkdtempSync(path.join(sandbox.home, "kube-")), zotPort);
@@ -334,6 +339,32 @@ describe("a released version copied to an outside registry (AFK-12419)", { timeo
     // The scan read the images from the hub's Zot the copy read them from, by the digests copied.
     expect(w.scan.mock.calls[0][2].images.map((i: { name: string; digest: string }) => [i.name, i.digest])).toEqual([["hub", w.rel.hub.digest], ["runner", w.rel.runner.digest], ["agent", w.rel.agent.digest]]);
     expect(w.scan.mock.calls[0][2].source.namespace).toBe("afk");
+  });
+
+  it("pushes a blob over ghcr.io's 4 MiB PATCH limit in bodies within it, and the registry holds it whole at its digest (AFK-13441)", async () => {
+    const big = randomBytes(9 << 20);
+    const w = await world({ chartIn: true, patchMax: GHCR_PATCH_MAX, big });
+    const { log } = await deliver(w);
+    const repo = "afk-releases/afk/hub";
+    expect(w.outside.tagged(repo, w.afk[1].slice(0, 12))).toBe(w.rel.hub.digest);
+    const held = w.outside.blobs.get(repo)!.get(sha(big))!;
+    expect(held.length).toBe(big.length);
+    expect(sha(held)).toBe(sha(big));
+    // Three PATCHes for the big layer, two of them at the limit; none over it.
+    expect(w.outside.patches.filter((n) => n === GHCR_PATCH_MAX)).toHaveLength(2);
+    expect(Math.max(...w.outside.patches)).toBeLessThanOrEqual(GHCR_PATCH_MAX);
+    expect(log.join("\n")).toMatch(/read back from 127\.0\.0\.1:\d+ at the digests copied/);
+  });
+
+  it("has the stand-in refuse a PATCH body over its limit as ghcr.io does, and take one at it (AFK-13441)", async () => {
+    const r = new StandInRegistry({ patchMax: GHCR_PATCH_MAX });
+    const base = `http://127.0.0.1:${await listen(createServer(r.handler))}`;
+    const at = async () => (await fetch(`${base}/v2/fixture/blobs/uploads/`, { method: "POST" })).headers.get("location")!;
+    const patch = async (n: number) => fetch(`${base}${await at()}`, { method: "PATCH", body: Buffer.alloc(n) });
+    const over = await patch(GHCR_PATCH_MAX + 1);
+    expect(over.status).toBe(416);
+    expect(await over.json()).toEqual({ errors: [{ code: "REQUESTED_RANGE_NOT_SATISFIABLE", message: "the request body is too large and exceeds the maximum permissible limit of 4.00MiB" }] });
+    expect((await patch(GHCR_PATCH_MAX)).status).toBe(202);
   });
 
   it("copies nothing for a version whose every tag the registry holds at its digest already, and writes the same index", async () => {

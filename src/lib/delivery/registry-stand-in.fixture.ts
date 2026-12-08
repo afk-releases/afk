@@ -8,10 +8,16 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  * ghcr.io asks for it: a 401 with a Bearer challenge naming its `/token`
  * realm, which takes the login and token as Basic auth for a push, and
  * gives an anonymous reader a token only where `anonymousReads` is on.
- * Served from a test's own process, over HTTP or HTTPS.
+ * Given a `patchMax`, it refuses a PATCH body over it as ghcr.io refuses one
+ * over 4 MiB, with a 416 and ghcr's words (AFK-13441); without one it takes
+ * a PATCH of any size. Served from a test's own process, over HTTP or HTTPS.
  */
 
 const sha = (b: Uint8Array) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
+
+/** ghcr.io's refusal of a PATCH body over its limit, word for word. */
+const TOO_LARGE = (max: number) =>
+  JSON.stringify({ errors: [{ code: "REQUESTED_RANGE_NOT_SATISFIABLE", message: `the request body is too large and exceeds the maximum permissible limit of ${(max / 2 ** 20).toFixed(2)}MiB` }] });
 
 /** One request as the stand-in reads it. */
 interface Asked {
@@ -29,6 +35,8 @@ export class StandInRegistry {
   uploads = new Map<string, { repo: string; data: Buffer }>();
   /** Every request, `<method> <path>`, and the Authorization it carried, so a test reads what reached it. */
   seen: { line: string; auth: string | null }[] = [];
+  /** The length of each PATCH body it took or refused. */
+  patches: number[] = [];
   /** Each manifest put, `<repo>:<ref>`. */
   puts: string[] = [];
   /** A manifest read answering another digest than it holds, for a read-back that doesn't match. */
@@ -36,7 +44,7 @@ export class StandInRegistry {
   private next = 0;
   private issued = new Map<string, "push" | "pull">();
 
-  constructor(readonly o: { login?: { user: string; token: string }; anonymousReads?: boolean; base?: () => string } = {}) {}
+  constructor(readonly o: { login?: { user: string; token: string }; anonymousReads?: boolean; base?: () => string; patchMax?: number } = {}) {}
 
   blob(repo: string, data: Buffer): { digest: string; size: number } {
     if (!this.blobs.has(repo)) this.blobs.set(repo, new Map());
@@ -157,13 +165,22 @@ export class StandInRegistry {
     }
     const up = this.uploads.get(id);
     if (!up) return a.reply(404);
+    if (a.method === "PATCH") return this.patch(a, up, `/v2/${repo}/blobs/uploads/${id}`);
     up.data = Buffer.concat([up.data, a.body]);
-    if (a.method === "PATCH") return a.reply(202, { Location: `/v2/${repo}/blobs/uploads/${id}`, Range: `0-${up.data.length - 1}` });
     if (sha(up.data) !== a.url.searchParams.get("digest")) return a.reply(400, {}, Buffer.from("digest"));
     this.blob(repo, up.data);
     this.uploads.delete(id);
     a.reply(201);
   };
+
+  /** A PATCH into an upload, its body's length counted: refused with ghcr.io's 416 where it runs past `patchMax`, else added to the upload. */
+  private patch(a: Asked, up: { data: Buffer }, loc: string): void {
+    this.patches.push(a.body.length);
+    const max = this.o.patchMax;
+    if (max !== undefined && a.body.length > max) return a.reply(416, { "Content-Type": "application/json" }, Buffer.from(TOO_LARGE(max)));
+    up.data = Buffer.concat([up.data, a.body]);
+    a.reply(202, { Location: loc, Range: `0-${up.data.length - 1}` });
+  }
 
   private blobRoute = (a: Asked, repo: string, digest: string): void => {
     if (!this.may(a, false)) return this.challenge(a, repo, false);

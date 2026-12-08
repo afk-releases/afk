@@ -1,5 +1,6 @@
 import type { CodeHealthLanded, MainReading } from "./domain/code-health";
 import { READING_NAMES } from "./code-health/record";
+import type { CodeHealthFacts } from "./code-health/policies";
 import { cleanShare } from "./code-health/share";
 import type { CodeHealthLandedWeek, CodeHealthProductRow } from "./domain/metrics-code-health";
 import type { Product } from "./domain/products";
@@ -14,10 +15,7 @@ import type { Store } from "./store";
  */
 
 /** What a product's policies say of Code health. */
-export interface ProductFacts {
-  adopted: boolean;
-  target: number | null;
-}
+export type ProductFacts = CodeHealthFacts;
 
 interface ProductReads {
   facts: Map<string, ProductFacts>;

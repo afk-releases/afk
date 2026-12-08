@@ -16,6 +16,28 @@ export function adoptsCodeHealth(standard: string): boolean {
   return adoptedVersion(standard, "Code health") !== null;
 }
 
+/** What a product's policies say of Code health: whether its standard adopted the section, and the share its accepted register targets. */
+export interface CodeHealthFacts {
+  adopted: boolean;
+  target: number | null;
+}
+
+/** A product's policies as `codeHealthPolicyReadings` reads them through `adoptsCodeHealth` and `codeHealthTarget`. */
+export interface CodeHealthPolicies {
+  standard: boolean | null;
+  register: { parsed: number | null; accepted: boolean } | null;
+}
+
+/**
+ * Where a product stands on Code health, from its policies as read: a
+ * target only from a register a person accepted (AFK-10371). The one
+ * decider (rule 2.8): Metrics and `read_code_health` both ask it, so the
+ * share they set beside a target is set beside the same one.
+ */
+export function codeHealthFactsOf(p: CodeHealthPolicies | undefined): CodeHealthFacts {
+  return { adopted: p?.standard === true, target: p?.register?.accepted ? p.register.parsed : null };
+}
+
 const cellsOf = (line: string) =>
   line
     .trim()

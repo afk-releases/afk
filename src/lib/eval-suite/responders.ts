@@ -223,7 +223,13 @@ export const RESPONDERS: Record<string, Responder> = {
   remove_tool: { body: j({ error: "this product declares no tool {{input.name}}" }) },
   list_egress: { body: j({ reading_ci: false, entries: [], siblings: [], base: ["api.anthropic.com", "github.com", "registry.npmjs.org"], suggestions: [] }) },
   read_shape: { body: j({ repos: [{ repo: "app", commit: "0000000000000000000000000000000000000000", unread: [] }], items: [] }) },
-  read_code_health: { body: "`app` at main 0000000, read whole: 3 files and 12 functions read; nothing past a Code health limit. Duplicated blocks are read only on a change, so none is listed." },
+  read_code_health: {
+    body: [
+      "`app` at main 0000000, read whole: 3 files and 12 functions read; nothing past a Code health limit. Duplicated blocks are read only on a change, so none is listed.",
+      "Landed in the week of Mon 2 Feb 2026, across Dovetail's repos: no new or changed function landed, so there is no share to read.",
+      "Hotspots: 0 of the 0 files with a finding changed in the 28 days before this reading.",
+    ].join("\n"),
+  },
   /* What Dovetail relies on Tide Tables for (AFK-2659): a `timezone` in each
      answer, which the mirror's code doesn't send, so the architect's case on
      Tide Tables finds a relationship it provides broken. */

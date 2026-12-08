@@ -1,5 +1,5 @@
 import { addWeeks, dayKey } from "./board-calendar";
-import { adoptsCodeHealth, codeHealthTarget } from "./code-health/policies";
+import { adoptsCodeHealth, codeHealthFactsOf, codeHealthTarget } from "./code-health/policies";
 import type { CodeHealthBegan, CodeHealthLanded, MainReading } from "./domain/code-health";
 import type { CodeHealthMetrics, CodeHealthWeek } from "./domain/metrics-code-health";
 import type { VerifyAskMark } from "./domain/verify-asks";
@@ -69,10 +69,7 @@ async function readAll(deps: CodeHealthDeps, opts: CodeHealthOpts): Promise<Read
   ]);
   const ours = began.filter((b) => opts.inScope(b) && earliest([b.counts, b.asks, b.readings]) !== null);
   const facts = new Map(
-    ours.map((b): [string, ProductFacts] => {
-      const p = policies[b.productId];
-      return [b.productId, { adopted: p?.standard === true, target: p?.register?.accepted ? p.register.parsed : null }];
-    }),
+    ours.map((b): [string, ProductFacts] => [b.productId, codeHealthFactsOf(policies[b.productId])]),
   );
   return { landed: landed.filter(opts.inScope), asks: asks.filter((a) => facts.get(a.productId)?.adopted), readings: readings.filter(opts.inScope), began: ours, facts };
 }

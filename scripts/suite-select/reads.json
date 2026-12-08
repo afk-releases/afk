@@ -999,6 +999,7 @@
   "src/lib/eval-suite-stand-ins.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
   "src/lib/eval-suite/digest.test.ts",
+  "src/lib/eval-suite/hand-back.test.ts",
   "src/lib/eval-suite/kick-off-journeys.test.ts",
   "src/lib/eval-suite/trace-graders.test.ts",
   "src/lib/eval-summary.test.ts",
@@ -3109,6 +3110,7 @@
   "src/lib/eval-suite/catalogue-overlay.test.ts",
   "src/lib/eval-suite/code-health-cases.test.ts",
   "src/lib/eval-suite/digest.test.ts",
+  "src/lib/eval-suite/hand-back.test.ts",
   "src/lib/eval-suite/kick-off-journeys.test.ts",
   "src/lib/eval-suite/trace-graders.test.ts",
   "src/lib/eval-summary.test.ts",
@@ -14225,6 +14227,9 @@
   ],
   "src/lib/eval-suite/__snapshots__/digest.test.ts.snap": [
    "src/lib/eval-suite/digest.test.ts"
+  ],
+  "src/lib/eval-suite/__snapshots__/hand-back.test.ts.snap": [
+   "src/lib/eval-suite/hand-back.test.ts"
   ],
   "src/lib/eval-suite/__snapshots__/kick-off-journeys.test.ts.snap": [
    "src/lib/eval-suite/kick-off-journeys.test.ts"

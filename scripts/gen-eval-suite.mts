@@ -7,7 +7,9 @@
  *   npx tsx scripts/gen-eval-suite.mts --check   # fail if it is stale
  *   npx tsx scripts/gen-eval-suite.mts --hand-back "$AFK_HANDS_BACK"
  *       # write what is stale into a check's hand-back directory, for the
- *       # lander to land (AFK-2564, `src/lib/hand-back.ts`), and leave the tree
+ *       # lander to land (AFK-2564, `src/lib/hand-back.ts`), and leave the tree;
+ *       # the `copies` check writes the same from `eval-suite.test.ts`, which
+ *       # generates the suite once (`src/lib/eval-suite/hand-back.ts`, AFK-13378)
  *   npx tsx scripts/gen-eval-suite.mts --assemble
  *       # write only each case's whole tool catalogue, from the shared one and
  *       # the case's committed tools-overlay.json, for a `claude plugin eval`
@@ -41,8 +43,8 @@
  *    finished with them.
  */
 
-import { appendFileSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
@@ -67,9 +69,9 @@ process.env.AFK_HOME = FIXTURE_AFK_HOME;
 process.env.AFK_URL = FIXTURE_AFK_URL;
 
 const { generateSuite, EVALS_DIR, AUTHORED_DIR } = await import("../src/lib/eval-suite/suite");
-const { isCaseCatalogue } = await import("../src/lib/eval-suite/catalogue-overlay");
+const { handBackSuite, readRoots } = await import("../src/lib/eval-suite/hand-back");
 const { BY_COMMAND_DIR } = await import("../src/lib/eval-suite/by-command");
-const { generatedLine, handedBackLines } = await import("../src/lib/eval-token");
+const { generatedLine } = await import("../src/lib/eval-token");
 
 const check = process.argv.includes("--check");
 const handBackAt = process.argv.indexOf("--hand-back");
@@ -85,48 +87,11 @@ if (handBackAt >= 0 && !handBack) {
   process.exit(2);
 }
 
-/**
- * Every file under a generated directory that the generator claims to own.
- * `results/` is where a run puts its reports, and in the suite `graders/` is
- * written by hand, so neither is the generator's to compare or to delete; a
- * twin's graders are generated (AFK-7506), so `authored` is the suite's alone.
- * A case's whole catalogue in the suite is assembled, never generated, so it
- * is left out too (AFK-12919).
- */
-function generatedOnDisk(out: string, authored: string | null): Map<string, string> {
-  const found = new Map<string, string>();
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      const rel = relative(out, path);
-      if (entry.isDirectory()) {
-        if (entry.name !== authored && entry.name !== "results") walk(path);
-        continue;
-      }
-      if (authored !== null && isCaseCatalogue(rel)) continue;
-      found.set(rel, readFileSync(path, "utf8"));
-    }
-  };
-  try {
-    if (statSync(out).isDirectory()) walk(out);
-  } catch {
-    /* nothing generated yet */
-  }
-  return found;
-}
-
 const generated = await generateSuite();
-const roots = [
+const roots = readRoots(ROOT, [
   { dir: EVALS_DIR, wanted: generated.suite, authored: AUTHORED_DIR },
   { dir: BY_COMMAND_DIR, wanted: generated.byCommand, authored: null },
-].map((r) => {
-  const onDisk = generatedOnDisk(join(ROOT, r.dir), r.authored);
-  return {
-    ...r,
-    stale: [...r.wanted].filter(([path, text]) => onDisk.get(path) !== text).map(([p]) => p),
-    orphaned: [...onDisk.keys()].filter((path) => !r.wanted.has(path)),
-  };
-});
+]);
 
 if (check) {
   let clean = true;
@@ -145,18 +110,8 @@ if (check) {
 }
 
 if (handBack) {
-  // Only what is stale, each at its path in the repo, and the orphans as
-  // removed: the generator's own list is what goes, never what it left out.
-  for (const { dir, wanted, stale, orphaned } of roots) {
-    for (const path of stale) {
-      const target = join(handBack, "files", dir, path);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, wanted.get(path)!);
-    }
-    if (orphaned.length > 0) appendFileSync(join(handBack, "removed"), orphaned.map((p) => `${dir}/${p}\n`).join(""));
-  }
-  // With the two commands that hand nothing back, for the day a cell refuses it for its size (AFK-12596).
-  for (const line of handedBackLines(roots)) console.log(line);
+  // The same hand-back `eval-suite.test.ts` writes on a landing's `copies` check (AFK-13378).
+  for (const line of handBackSuite(handBack, roots)) console.log(line);
   process.exit(0);
 }
 

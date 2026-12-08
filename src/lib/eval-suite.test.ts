@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BY_COMMAND_DIR, BY_COMMAND_TAG, CALL_LOG } from "./eval-suite/by-command";
 import { assembleCatalogue, CATALOGUE, isCaseCatalogue, OVERLAY } from "./eval-suite/catalogue-overlay";
+import type { SuiteRoot } from "./eval-suite/hand-back";
 
 /**
  * The staleness guard: `plugin/afk/evals/` describes the code as it stands.
@@ -27,6 +28,7 @@ const ROOT = resolve(__dirname, "../..");
 
 type Suite = typeof import("./eval-suite/suite");
 let suite: Suite;
+let handBack: typeof import("./eval-suite/hand-back");
 let generated: Map<string, string>;
 let twins: Map<string, string>;
 let catalogues: Map<string, string>;
@@ -55,34 +57,28 @@ beforeAll(async () => {
   } finally {
     vi.useRealTimers();
   }
+  // `hand-back.ts` reaches `repo-path.ts` through `eval-token.ts`, so it too loads after `AFK_HOME` is set.
+  handBack = await import("./eval-suite/hand-back");
+  // On a landing, the hand-back `gen-eval-suite.mts --hand-back` writes, from
+  // the suite generated above rather than a second generation (AFK-13378). Here
+  // and not in a test, which the project's retry could run twice and so append
+  // `removed` twice.
+  if (handingBack) for (const line of handBack.handBackSuite(process.env.AFK_HANDS_BACK!, handBack.readRoots(ROOT, roots()))) console.log(line);
   ({ CASES: cases } = await import("./eval-suite/cases"));
   ({ FIXTURES } = await import("./eval-suite/responders"));
 });
 
-/**
- * Every committed file under `evals/` that the generator claims to own, or
- * under `evals-by-command/`, where it owns the graders too (AFK-7506). A
- * case's whole catalogue under `evals/` is assembled and ignored, never
- * committed, so a run's copy of it is left out (AFK-12919).
- */
+/** The two roots the generator writes: the suite, and its command-mode twins, whose graders it owns too (AFK-7506). */
+function roots(): SuiteRoot[] {
+  return [
+    { dir: suite.EVALS_DIR, wanted: generated, authored: suite.AUTHORED_DIR },
+    { dir: BY_COMMAND_DIR, wanted: twins, authored: null },
+  ];
+}
+
+/** Every committed file under a root that the generator claims to own, as the hand-back reads it. */
 function committed(dir = suite.EVALS_DIR, authored: string | null = suite.AUTHORED_DIR): Map<string, string> {
-  const out = join(ROOT, dir);
-  const found = new Map<string, string>();
-  const assembled = dir === suite.EVALS_DIR;
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== authored && entry.name !== "results") walk(path);
-        continue;
-      }
-      const rel = relative(out, path);
-      if (assembled && isCaseCatalogue(rel)) continue;
-      found.set(rel, readFileSync(path, "utf8"));
-    }
-  };
-  if (statSync(out).isDirectory()) walk(out);
-  return found;
+  return handBack.generatedOnDisk(join(ROOT, dir), authored);
 }
 
 /**
@@ -118,10 +114,10 @@ function isOriginCase(path: string): boolean {
 }
 
 /**
- * In the lander's `copies` check on a landing (AFK-2564), the generator has
- * just handed the stale files back for the lander to land, so what is
- * committed is about to be what it writes: the two byte checks stand aside
- * there, and every invariant below still runs.
+ * In the lander's `copies` check on a landing (AFK-2564), `beforeAll` has
+ * just handed the stale files back for the lander to land (AFK-13378), so
+ * what is committed is about to be what it writes: the byte checks stand
+ * aside there, and every invariant below still runs.
  */
 const handingBack = !!process.env.AFK_HANDS_BACK;
 
@@ -144,6 +140,25 @@ describe("the eval suite is in step with the code", () => {
     const differing = [...twins].filter(([path, text]) => onDisk.get(path) !== text).map(([path]) => path);
     expect(differing, "run `npm run eval:gen`").toEqual([]);
     expect([...onDisk.keys()].filter((path) => !twins.has(path)), "run `npm run eval:gen`").toEqual([]);
+  });
+
+  /**
+   * On a landing, the `copies` check runs no generator of its own (AFK-13378),
+   * so this file's hand-back is the only one: every file the tree holds
+   * otherwise is in it, and every orphan in its `removed`.
+   */
+  it.runIf(handingBack)("hands back every stale file and orphan of both trees", () => {
+    const out = process.env.AFK_HANDS_BACK!;
+    let removed = "";
+    try {
+      removed = readFileSync(join(out, "removed"), "utf8");
+    } catch {
+      /* nothing removed */
+    }
+    for (const { dir, wanted, stale, orphaned } of handBack.readRoots(ROOT, roots())) {
+      for (const path of stale) expect(readFileSync(join(out, "files", dir, path), "utf8"), `${dir}/${path}`).toBe(wanted.get(path));
+      for (const path of orphaned) expect(removed.split("\n"), `${dir}/${path}`).toContain(`${dir}/${path}`);
+    }
   });
 
   /**

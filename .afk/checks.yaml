@@ -409,12 +409,15 @@ checks:
   # The generated copies (AFK-2564): the eval suite's under plugin/afk/evals
   # and the tool inputs' baseline, the `copies` project in vitest.config.mts.
   # On a landing the lander sets AFK_HANDS_BACK, and the check regenerates
-  # both into it rather than refusing a stale copy: the generator hands back
-  # what is stale and the orphans it removes, and the baseline's write still
-  # refuses a change that breaks a call the baseline took (ADR 0065). The
-  # eval suite's other invariants (a stand-in for every tool, graders beside
-  # every case, the real briefing) run in both modes: only its two byte
-  # checks stand aside while it hands back. The lander lands what it hands
+  # both into it rather than refusing a stale copy: eval-suite.test.ts hands
+  # back what is stale and the orphans it removes, from the suite it
+  # generates once for its own invariants, as gen-eval-suite.mts --hand-back
+  # would (src/lib/eval-suite/hand-back.ts, AFK-13378), so the command runs no
+  # generator of its own, and the baseline's write still refuses a change
+  # that breaks a call the baseline took (ADR 0065). The eval suite's other
+  # invariants (a stand-in for every tool, graders beside every case, the
+  # real briefing) run in both modes: only its byte checks stand aside while
+  # it hands back. The lander lands what it hands
   # back as its own commit on top of the change (src/lib/hand-back.ts). Nothing else reads these files, so no other
   # check's result depends on them. Where AFK_HANDS_BACK is unset (a cell,
   # a run by hand) it only checks, as `guards` did. Graders and run reports
@@ -422,13 +425,13 @@ checks:
   # it owns the command-mode twins in plugin/afk/evals-by-command whole,
   # their graders included, since the generator writes those (AFK-7506),
   # and never a run's report there either. The
-  # generator opens PGlite, so it runs as node with tsx loaded and without
-  # wasm code GC, as the suite's workers and seed-tier.test.ts's seed do
-  # (AFK-2614, vitest.config.mts says why and when it goes). It hands files
-  # back, so it has a pod of its own (AFK-5293), and its vitest makes its own
-  # PGlite pool, as a pod's check alone may need `pool`.
+  # generator opens PGlite, so it runs without wasm code GC, as the suite's
+  # workers and seed-tier.test.ts's seed do (AFK-2614, vitest.config.mts says
+  # why and when it goes). It hands files back, so it has a pod of its own
+  # (AFK-5293), and its vitest makes its own PGlite pool, as a pod's check
+  # alone may need `pool`.
   copies:
-    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && if [ -n "$AFK_HANDS_BACK" ]; then node --no-wasm-code-gc --import tsx scripts/gen-eval-suite.mts --hand-back "$AFK_HANDS_BACK" && AFK_TOOLS_BASELINE=write corepack pnpm exec vitest run --maxWorkers=1 --project copies --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/copies.json; else corepack pnpm exec vitest run --maxWorkers=1 --project copies --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/copies.json; fi'
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && if [ -n "$AFK_HANDS_BACK" ]; then AFK_TOOLS_BASELINE=write corepack pnpm exec vitest run --maxWorkers=1 --project copies --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/copies.json; else corepack pnpm exec vitest run --maxWorkers=1 --project copies --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/copies.json; fi'
     report: test-results/copies.json
     hands_back: [plugin/afk/evals, "!plugin/afk/evals/**/graders/**", "!plugin/afk/evals/**/results/**", plugin/afk/evals-by-command, "!plugin/afk/evals-by-command/**/results/**", src/lib/tools/tool-inputs.baseline.json]
     timeout: 5m

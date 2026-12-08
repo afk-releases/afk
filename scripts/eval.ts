@@ -193,9 +193,10 @@ async function evaluate(
 }
 
 /**
- * `scripts/gen-eval-suite.mts` as the lander's `copies` check runs it: this
- * node, with wasm code GC off for the PGlite it opens (AFK-2614). Its output
- * goes to ours as it comes, and is kept for the lines said again after the run.
+ * `scripts/gen-eval-suite.mts`, run by this node with wasm code GC off for
+ * the PGlite it opens, as the lander's checks run every node with it
+ * (AFK-2614). Its output goes to ours as it comes, and is kept for the lines
+ * said again after the run.
  */
 function generateSuite(): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {

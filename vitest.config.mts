@@ -308,7 +308,7 @@ export default defineConfig({
     // week to 28 Oct. Without code GC, wasm code lives until its process
     // ends, which for a test worker or a script is a few minutes at most.
     // Every node a check starts with PGlite in it takes the flag: these
-    // workers, the pool's children, the seed's and `copies`'s
+    // workers, the pool's children, the seed's and `scripts/eval.ts`'s
     // gen-eval-suite. Node rejects it in NODE_OPTIONS, so it goes on each
     // command line. Take it off them all once the node in .afk/checks.yaml's
     // image carries V8's fix.

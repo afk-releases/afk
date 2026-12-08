@@ -234,17 +234,19 @@ export function generatedLines(output: string): { lines: string[]; changed: bool
 }
 
 /**
- * What `gen-eval-suite.mts --hand-back` prints whenever it hands anything
- * back (AFK-12596): the `copies` check's own words for the day a cell refuses
- * the hand-back for its size, which a landing's failure carries above the
- * refusal, since the refusal names no product's command.
+ * What the eval suite's hand-back prints whenever it hands anything back
+ * (AFK-12596), from `gen-eval-suite.mts --hand-back` and from the `copies`
+ * check's `eval-suite.test.ts` alike (`eval-suite/hand-back.ts`, AFK-13378):
+ * the `copies` check's own words for the day a cell refuses the hand-back for
+ * its size, which a landing's failure carries above the refusal, since the
+ * refusal names no product's command.
  */
 export const HAND_BACK_BY_HAND =
   "[afk] if a cell refuses this hand-back for its size, run `pnpm eval:gen` and " +
   "`AFK_TOOLS_BASELINE=write pnpm vitest run src/lib/tools/schema-compat.test.ts`, and commit what they write: the landing then hands nothing back.";
 
 /**
- * What `gen-eval-suite.mts --hand-back` prints of each root it handed back,
+ * What the eval suite's hand-back prints of each root it handed back,
  * and `HAND_BACK_BY_HAND` after them wherever it handed anything back.
  */
 export function handedBackLines(roots: { dir: string; stale: string[]; orphaned: string[] }[]): string[] {

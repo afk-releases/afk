@@ -301,6 +301,21 @@ describe("the eval suite is in step with the code", () => {
   });
 
   /**
+   * AFK-13452: a run sets no `$AFK_SCRATCH`, so an unmanaged case's briefing
+   * clones its mirror into the run's own directory, and names the mirror from
+   * the run's home, so the clone works from whatever directory a run is in.
+   */
+  it("clones an unmanaged case's mirror into the run's own directory", () => {
+    const unmanaged = [...generated].filter(([path]) => path.endsWith("case.yaml") && sideOf(path) === "unmanaged");
+    expect(unmanaged.length).toBe(4);
+    for (const [path, text] of unmanaged) {
+      expect(text, path).toContain('`git clone <afk\'s remote> "./<dir>"`');
+      expect(text, path).not.toContain("$AFK_SCRATCH");
+      expect(text, path).toContain(`afk's remote: ${suite.RUN_MIRROR} — clone from here`);
+    }
+  });
+
+  /**
    * AFK-496: the product manager makes an epic itself, and an exploration
    * still offers one on a card — each case hears its own rule and not the
    * other's, and the catalogue's `create_epic` takes neither side, since one

@@ -465,6 +465,9 @@ const FIXTURE_AFK_REMOTE = afkRemoteUrl(FIXTURE_AFK_URL, PRODUCT_SLUG, REPO_NAME
 /** Tide Tables' mirror on afk's remote, named in every generated file as the bare repo the scaffold makes (AFK-2659). */
 const FIXTURE_MIRROR_REMOTE = afkRemoteUrl(FIXTURE_AFK_URL, UNMANAGED_SLUG, UNMANAGED_REPO);
 
+/** The mirror as an unmanaged case's briefing names it: from the run's home, whose `cwd` is the run's own directory (CLI 2.1.296). */
+export const RUN_MIRROR = `$HOME/cwd/${MIRROR_PATH}`;
+
 /**
  * Every timestamp the store wrote, flattened to one instant.
  *
@@ -846,7 +849,7 @@ async function unmanagedRoleBriefing(seeded: Seeded, served: ReadonlySet<string>
     context: await assembleProductContext(product.id),
   });
   const self = seeded.unmanaged.roles[role];
-  return rolePreamble({
+  const briefing = rolePreamble({
     basePreamble: base,
     role: ROLE_COPY[role],
     served,
@@ -855,6 +858,15 @@ async function unmanagedRoleBriefing(seeded: Seeded, served: ReadonlySet<string>
     unmanaged: true,
     reference: (await roleReference(product.id, role)) ?? undefined,
   });
+  /* A run sets no `$AFK_SCRATCH` (a case's env takes only EVAL_* keys), so
+     the clone goes into the run's own directory, and the mirror is named from
+     the run's home, where the CLI puts that directory: a remote relative to
+     it fails from anywhere else. A run that cd'd to the empty variable or to
+     $TMPDIR took the failed clone for a broken pod, and stamped nothing and
+     filed nothing (AFK-13452). */
+  return briefing
+    .replace('"$AFK_SCRATCH/<dir>"', '"./<dir>"')
+    .replace(`afk's remote: ${FIXTURE_MIRROR_REMOTE} `, `afk's remote: ${RUN_MIRROR} `);
 }
 
 /**

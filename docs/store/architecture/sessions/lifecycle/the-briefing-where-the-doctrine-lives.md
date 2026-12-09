@@ -380,7 +380,7 @@ gives way to the globs this branch's paths matched (`quotedPart`); from the
 quoted at all, and `quotedPart` is gone. A
 part's line may take another part's globs by naming it, `part "<heading>"`
 outside backticks, resolved in `policyShape` once every part is read and
-listed in the briefing as "the paths of part …"; a name no part's heading has
+listed in the briefing as "the paths of part …" until the `hub` delivery that carries AFK-13515's change, which lists each part by heading alone; a name no part's heading has
 takes nothing, and `policyWarning` names it on the write. So its briefing
 lists a shaped policy by its scope and core, with no `Part:` line
 (`assembleProductContext`'s `policiesQuoted`, which `verifySpec` sets for a

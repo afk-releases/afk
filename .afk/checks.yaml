@@ -1183,14 +1183,34 @@ checks:
   # list-at-once 5.0, sandbox 7.2, sessions-kube-claims 4.8,
   # sessions-kube-exec 4.6, sessions-kube-place 5.3 and staging-restarter
   # 4.3, each about 5 s less.
+  # With eleven files (69 tests), each server's start is mostly waiting
+  # (AFK-13517): one start at one CPU took 3.4 s at the median, 2.6 s of it
+  # to kube-apiserver's /readyz, its RBAC bootstrap the last 0.9 s, and
+  # starting from an etcd that already held the CRDs and roles saved 0.9 s
+  # in all, no phase a second, so each file still starts afresh. The files
+  # run two at once instead. In a Do's pod pinned to one CPU (taskset, under
+  # cpu.max 2 CPUs) on 9 Dec at ba6dc632e, one worker took 62 to 68 s
+  # and 27 to 28 s of CPU, two 41 to 44 s and 28 to 30 s, every run passing
+  # with --retry=0. A file at two workers, against one: cell-fence 8.0 to
+  # 12.7 s (5.9 to 10.5), check-record 5.8 to 6.4 (4.0 to 4.4),
+  # configmap-pack 4.0 to 5.9 (4.0 to 4.5), list-at-once 5.8 to 6.8 (5.0 to
+  # 5.6), pg-backup-taker 7.5 to 8.5 (6.0 to 6.3), sandbox 8.8 to 9.5 (8.1 to
+  # 8.4), sessions-kube-claims 4.9 to 6.1 (4.1 to 4.8), sessions-kube-exec
+  # 5.7 to 7.8 (4.8 to 5.3), sessions-kube-place 6.8 to 8.5 (5.3 to 6.0),
+  # staging-restarter 5.1 to 6.2 (4.4 to 4.9) and webhook-path 4.3 to 4.9
+  # (3.9 to 4.8). The run's processes peaked at 1.63 to 1.69 GiB resident
+  # summed (1.36 to 1.42 GiB proportional), against 1.09 to 1.11 at one
+  # worker: a sum that counts shared pages twice, so an upper bound on the
+  # cgroup's anon, and 2200m leaves 27% over it. The pod still asks setup's
+  # 3g, so the header's sums don't move.
   # Its pod asks setup's 3g and 1000m, and 50m and 64Mi more for its report's
   # container.
   kube:
     needs: [kube-bins]
-    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/kube-api.sh /cache/kube-api && PATH="/cache/kube-api/bin:$PATH" AFK_KUBE_API=/cache/kube-api corepack pnpm exec vitest run --maxWorkers=1 --project kube --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/kube.json'
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/kube-api.sh /cache/kube-api && PATH="/cache/kube-api/bin:$PATH" AFK_KUBE_API=/cache/kube-api corepack pnpm exec vitest run --maxWorkers=2 --project kube --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/kube.json'
     report: test-results/kube.json
     timeout: 10m
-    memory: 2g
+    memory: 2200m
     cpu: 1000m
     paths: &kube-paths
       - cell-agent

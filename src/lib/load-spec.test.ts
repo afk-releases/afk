@@ -21,8 +21,11 @@ describe("a product's load (AFK-5515)", () => {
   });
 
   it("reads each figure from its own line, the last of each counting, and leaves out what it never printed", () => {
-    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, crashes: 0, stalls: null, proof: null, proofSpend: null, build: null });
-    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
+    // What the place holds and can't give back (AFK-13490), each on its own line, the last counting.
+    expect(readLoadReport("afk-soak: memory 781\nafk-soak: heap 140\nafk-soak: heap 153\nafk-soak: external 12\nafk-soak: native 386\n")).toMatchObject({ memoryMib: 781, heapMib: 153, externalMib: 12, nativeMib: 386 });
+    expect(readLoadReport("afk-soak: heap 1.5\nafk-soak: native -3\nafk-soak: external x\n")).toMatchObject({ heapMib: null, nativeMib: null, externalMib: null });
     // The place's release proof (AFK-5519): its state and todo, the last line counting.
     expect(readLoadReport("afk-soak: proof running PRF-3\nafk-soak: proof passed PRF-3\n").proof).toEqual({ state: "passed", todo: "PRF-3", cause: null });
     expect(readLoadReport("afk-soak: proof unrun\n").proof).toEqual({ state: "unrun", todo: null, cause: null });

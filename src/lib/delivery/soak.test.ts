@@ -7,7 +7,7 @@ import type { PlaceProbeRow } from "../store/place-readings";
 import type { SoakEvent } from "../store/soak-events";
 import type { Round } from "./rounds";
 import type { Resoak } from "../store/resoaks";
-import { buildItem, memoryItem, proofItem, soakEvidence, soakTargetsVerdict, type SoakInput, type SoakWorld } from "./soak";
+import { buildItem, loadRunLine, memoryItem, proofItem, soakEvidence, soakTargetsVerdict, type SoakInput, type SoakWorld } from "./soak";
 
 /**
  * A place's own soak (AFK-5515): each line of a `soak:` line judged from its
@@ -411,6 +411,58 @@ describe("memory, judged against the candidate's own warm-up (AFK-9106)", () => 
     expect(judge(warmed, [...restarted, warmed[2]])).toEqual(["memory: steady on stg-hub, 520 MiB to 520 MiB over 1 run in the 2h from its warm run", true]);
     // A restart that failed doesn't cool it.
     expect(judge(runs, [runs[0], { ...restart(1, "failed"), startedAt: new Date(T0 + 5 * 60_000).toISOString() }, runs[1]])[1]).toBe(true);
+  });
+});
+
+describe("memory, judged on what the place holds where it says (AFK-13490)", () => {
+  const T0 = Date.parse("2026-12-08T23:23:57.000Z");
+  /** Runs as `minutes:working set:heap:external:native`, a figure left out where its part is empty. */
+  const series = (text: string): SoakEvent[] =>
+    text.split(",").map((run, i) => {
+      const [min, mib, heap, external, native] = run.split(":");
+      const said = (v: string | undefined) => (v === undefined || v === "" ? null : Number(v));
+      return load(i + 1, { memoryMib: Number(mib), heapMib: said(heap), externalMib: said(external), nativeMib: said(native), startedAt: new Date(T0 + Number(min) * 60_000).toISOString() });
+    });
+  /** 12b72cb's runs after its restart at 23:28:57 UTC on 8 Dec 2026, the working set as staging said it. */
+  const restartAt = { ...restart(1), startedAt: new Date(T0 + 5 * 60_000).toISOString() };
+  const judge = (runs: SoakEvent[]) => {
+    const e = memoryItem(runs, [runs[0], restartAt, ...runs.slice(1)], 2 * HOUR, "stg-hub");
+    return [e.label, e.met];
+  };
+
+  it("reads a working set rising on V8's slack alone steady, where heap and external hold flat, whatever native does", () => {
+    // 12b72cb's working set, 607 to 781 MiB from its warm run, which froze staging; heap, external and native as a copy of this change read them (native moving opposite to the heap).
+    const slack = series("0:589:199:10:250,22:562:203:11:250,44:607:203:11:250,70:658:207:12:393,92:601:205:11:239,114:717:206:12:380,139:781:207:12:393");
+    expect(judge(slack)).toEqual(["memory: steady on stg-hub, heap 203 MiB to 207 MiB and external 11 MiB to 12 MiB over 5 runs in the 2h from its warm run, native 250 MiB to 393 MiB and working set 607 MiB to 781 MiB", true]);
+    // The same runs without the new figures read the working set, as a place before AFK-13490 says them.
+    expect(judge(series("0:589,22:562,44:607,70:658,92:601,114:717,139:781"))).toEqual(["memory: rising on stg-hub, 607 MiB to 781 MiB over 5 runs in the 2h from its warm run, more than 25% over the warm run's", false]);
+  });
+
+  it("reads a live heap growing as the read memo's did rising, whatever the working set", () => {
+    // AFK-12742's read memo kept dead answers, its heap climbing with its lead while 04721c0's working set rose 636 to 761 MiB in its window.
+    const memo = series("0:711:180:10:,22:623:182:10:,44:636:190:11:,70:665:205:11:,92:633:214:11:,114:733:228:12:,139:761:247:12:");
+    expect(judge(memo)).toEqual(["memory: rising on stg-hub, heap 190 MiB to 247 MiB over 5 runs in the 2h from its warm run, more than 25% over the warm run's; working set 636 MiB to 761 MiB", false]);
+  });
+
+  it("reads Buffers kept rising once external has risen 25% and 32 MiB, and a few more Buffers at one run steady", () => {
+    const buffers = series("0:589:199:10,22:562:203:11,44:607:203:11,70:658:207:20,92:601:205:30,114:717:206:40,139:781:207:52");
+    expect(judge(buffers)).toEqual(["memory: rising on stg-hub, external 11 MiB to 52 MiB over 5 runs in the 2h from its warm run, more than 25% over the warm run's and by more than 32 MiB; working set 607 MiB to 781 MiB", false]);
+    // 11 to 40 MiB is far past 25%, but short of 32 MiB.
+    expect(judge(series("0:589:199:10,22:562:203:11,44:607:203:11,139:781:207:40"))[1]).toBe(true);
+    // 200 to 249 MiB is past 32 MiB, but short of 25%.
+    expect(judge(series("0:589:199:200,22:562:203:200,44:607:203:200,139:781:207:249"))[1]).toBe(true);
+  });
+
+  it("lists each run's heap, external and native memory beside its working set, where it said them", () => {
+    expect(loadRunLine(load(3, { memoryMib: 781, heapMib: 207, externalMib: 12, nativeMib: 393 }))).toBe("after round 3: load 200, memory 781 MiB, heap 207 MiB, external 12 MiB, native 393 MiB, crashes 0, stalls 0");
+    expect(loadRunLine(load(3, { memoryMib: 781 }))).toBe("after round 3: load 200, memory 781 MiB, crashes 0, stalls 0");
+  });
+
+  it("judges the working set where the warm run or the newest lacks the heap or external", () => {
+    // The warm run came from a place before AFK-13490, the newest from one after it.
+    const mixed = series("0:589,22:562,44:607,70:658,92:601,114:717,139:781:207:12:393");
+    expect(judge(mixed)[0]).toBe("memory: rising on stg-hub, 607 MiB to 781 MiB over 5 runs in the 2h from its warm run, more than 25% over the warm run's");
+    expect(judge(series("0:589:199:10,22:562:203:11,44:607:203:11,139:781:207:"))[0]).toBe("memory: rising on stg-hub, 607 MiB to 781 MiB over 2 runs in the 2h from its warm run, more than 25% over the warm run's");
   });
 });
 

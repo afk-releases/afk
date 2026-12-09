@@ -48,7 +48,17 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     await noteStallSpell({ holder: `clock-${v}`, at: at(12), ms: 7_000, version: v, role: "leader" });
     await noteStallSpell({ holder: `clock-${other}`, at: at(12), ms: 9_000, version: other, role: "leader" });
     const figures = await readSoakFigures(new Date(at(31)), v);
-    expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, crashes: 1, stalls: 2, proof: null, proofSpend: null, build: null });
+    expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, heapMib: null, nativeMib: null, externalMib: null, crashes: 1, stalls: 2, proof: null, proofSpend: null, build: null });
+  });
+
+  it("reads the leader's live heap, external and native memory beside its working set, the newest write's in its hour standing till one says another (AFK-13490)", async () => {
+    const v = `soak-${Math.random()}`;
+    const MiB = 2 ** 20;
+    await write({ holder: `${v}/a`, version: v, started: at(0), readAt: at(500), hour: at(500), cgBytes: 781 * MiB, liveHeapBytes: 150 * MiB, nativeBytes: 380 * MiB, externalBytes: 12 * MiB });
+    expect(await readSoakFigures(new Date(at(501)), v)).toMatchObject({ memoryMib: 781, heapMib: 150, nativeMib: 380, externalMib: 12 });
+    // A write before the process's next mark-compact says no live heap, and the hour's row keeps the last one said.
+    await write({ holder: `${v}/a`, version: v, started: at(0), readAt: at(501), hour: at(500), cgBytes: 790 * MiB, liveHeapBytes: null, nativeBytes: 386 * MiB, externalBytes: null });
+    expect(await readSoakFigures(new Date(at(502)), v)).toMatchObject({ memoryMib: 790, heapMib: 150, nativeMib: 386, externalMib: 12 });
   });
 
   it("counts each long stall once, where its holder's spell starts again at one and where a put-back flush notes it again (AFK-13296)", async () => {
@@ -81,11 +91,11 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
   });
 
   it("sends the figures whole to a reader holding a role anywhere, and blank to one holding none", () => {
-    const figures = { version: "v1", since: at(0), memoryMib: 512, crashes: 0, stalls: 1, proof: { state: "passed" as const, todo: "PRF-3", cause: null } };
+    const figures = { version: "v1", since: at(0), memoryMib: 512, heapMib: 150, nativeMib: 380, externalMib: 12, crashes: 0, stalls: 1, proof: { state: "passed" as const, todo: "PRF-3", cause: null } };
     expect(soakCut(figures, { all: "viewer", clients: {}, products: {} })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: {}, products: { p1: "viewer" } })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: { c1: "member" }, products: {} })).toEqual(figures);
-    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
   });
 });
 

@@ -64,10 +64,10 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(landed({ work: [{ kind: "session" }, { kind: "landing", landingState: "landed" }] })).toBe(true);
     expect(landed({ work: [{ kind: "landing", landingState: "failed" }] })).toBe(false);
     expect(landed(null)).toBe(false);
-    const all = reportLines(2, { memoryMib: 812, crashes: 0, stalls: 1 }).join("\n");
-    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null });
-    // A figure the board couldn't give prints no line, so the soak holds on it as missing.
-    expect(readLoadReport(reportLines(1, { memoryMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null });
+    const all = reportLines(2, { memoryMib: 812, heapMib: 153, externalMib: 12, nativeMib: 386, crashes: 0, stalls: 1 }).join("\n");
+    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, heapMib: 153, nativeMib: 386, externalMib: 12, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null });
+    // A figure the board couldn't give prints no line, so the soak holds on it as missing, or, for heap, external and native (AFK-13490), judges the working set.
+    expect(readLoadReport(reportLines(1, { memoryMib: null, heapMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null });
   });
 
   it("prints the board's release proof of its version where it gave one, which the soak reads back (AFK-5519)", () => {

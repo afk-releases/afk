@@ -20,6 +20,14 @@ import type { Sight } from "./sight";
  * - **Memory**: the leader's newest working set (RSS where it has no
  *   cgroup), in MiB, from a row written within {@link FRESH_MS}; null where
  *   none was, so a quiet board reads as missing, never as steady.
+ * - **Heap, external and native** (AFK-13490): from the same row, the old
+ *   generation a mark-compact leaves the leader (`live-heap.ts`), V8's
+ *   `external` (every Buffer and ArrayBuffer), and its native memory, RSS
+ *   less V8's committed heap, each the lowest over the ten minutes before
+ *   the row was written, in MiB; null where the row has none. The soak
+ *   judges the first two where both runs gave them, since the working set
+ *   counts V8's garbage and young generation, which fill for an hour or two
+ *   after a start with nothing kept, and shows native unjudged.
  * - **Crashes**: the unclean ends that processes of this version found since
  *   its first process started: each a process killed, crashed or that lost
  *   its lease with no stop mark. A restart by `rollout restart` stops cleanly
@@ -61,6 +69,12 @@ export interface SoakFigures {
   /** When this version's first process kept here started; null where none has written yet. */
   since: string | null;
   memoryMib: number | null;
+  /** The leader's old generation after a mark-compact, its lowest over ten minutes, in MiB (AFK-13490); null or absent where unread. */
+  heapMib?: number | null;
+  /** The leader's RSS less V8's committed heap, its lowest over ten minutes, in MiB (AFK-13490); null or absent where unread. */
+  nativeMib?: number | null;
+  /** The leader's V8 `external`, its lowest over ten minutes, in MiB (AFK-13490); null or absent where unread. */
+  externalMib?: number | null;
   crashes: number | null;
   stalls: number | null;
   proof: SoakFigureProof | null;
@@ -188,6 +202,11 @@ function wholeBytes(n: unknown): number | null {
 /** How recent the leader's row must be for its memory to count. */
 export const FRESH_MS = 10 * 60_000;
 
+const mib = (bytes: number | null | undefined) => (bytes === null || bytes === undefined ? null : Math.round(bytes / 1024 / 1024));
+
+/** The leader's live heap, native and external memory in MiB (AFK-13490), each null where its row has none. */
+const heldMib = (leader: ServerReading | null) => ({ heapMib: mib(leader?.liveHeapBytes), nativeMib: mib(leader?.nativeBytes), externalMib: mib(leader?.externalBytes) });
+
 /** The figures from what the store keeps. Pure, for the suite. */
 export function soakFigures(version: string, since: string | null, newest: ServerReading[], unclean: ServerReading[], longStalls: number, proof: SoakFigureProof | null = null): SoakFigures {
   if (!since) return { version, since: null, memoryMib: null, crashes: null, stalls: null, proof };
@@ -197,7 +216,8 @@ export function soakFigures(version: string, since: string | null, newest: Serve
   return {
     version,
     since,
-    memoryMib: bytes === null ? null : Math.round(bytes / 1024 / 1024),
+    memoryMib: mib(bytes),
+    ...heldMib(leader),
     crashes: unclean.filter((r) => r.version === version).length,
     stalls: longStalls,
     proof,
@@ -224,5 +244,5 @@ export async function readSoakFigures(now = new Date(), version = process.env.NE
 /** The figures as a reader sees them: whole to anyone holding a role, a staging place's replay driver among them; blank to anyone else. */
 export function soakCut(figures: SoakFigures, sight: Sight): SoakFigures {
   const holds = sight.all !== null || Object.keys(sight.clients).length > 0 || Object.keys(sight.products).length > 0;
-  return holds ? figures : { version: figures.version, since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
+  return holds ? figures : { version: figures.version, since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
 }

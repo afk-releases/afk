@@ -277,9 +277,20 @@ async function tryLoad(product: Product, ask: LoadAsk, event: SoakEvent): Promis
 /** What a run that ended after the line lost its earlier pods says of them, or null where it lost none. */
 const ranAgain = (lost: string[]) => (lost.length === 0 ? null : `run again after the line lost ${lost.length === 1 ? "its first pod" : `its first ${lost.length} pods`}: ${lost.at(-1)}`);
 
+/** The heap, external and native memory a run reported (AFK-13490), as its log line says them. */
+const heldWords = (report: ReturnType<typeof readLoadReport>) =>
+  [
+    ["heap", report.heapMib],
+    ["external", report.externalMib],
+    ["native", report.nativeMib],
+  ]
+    .filter(([, n]) => n !== null)
+    .map(([word, n]) => `, ${word} ${n} MiB`)
+    .join("");
+
 /** A load run's report, as its log line says it. */
 const reportWords = (report: ReturnType<typeof readLoadReport>) =>
-  `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}${report.build ? `, build ${report.build.state}` : ""}`;
+  `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB${heldWords(report)}, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}${report.build ? `, build ${report.build.state}` : ""}`;
 
 /**
  * One load run to its end. A pod the line loses runs again on the same row

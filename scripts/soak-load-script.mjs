@@ -84,9 +84,25 @@ function proofSpendLines(spend) {
   return [`afk-soak: proof-spend ${spend.month} usd=${spend.usd.toFixed(2)} last72h=${spend.last72hUsd.toFixed(2)} proofs-usd=${spend.proofsUsd.toFixed(2)} proofs=${spend.proofs} limit=${spend.limitUsd.toFixed(2)}`];
 }
 
+/**
+ * What the board holds and can't give back (AFK-13490): its live heap and
+ * V8's external, which the soak judges where both runs gave them, and its
+ * native memory, shown unjudged; each only where the board gave it.
+ */
+function heldLines(figures) {
+  return [
+    ["heap", figures?.heapMib],
+    ["external", figures?.externalMib],
+    ["native", figures?.nativeMib],
+  ]
+    .filter(([, n]) => Number.isInteger(n))
+    .map(([word, n]) => `afk-soak: ${word} ${n}`);
+}
+
 export function reportLines(load, figures) {
   const lines = [`afk-soak: load ${load}`];
   if (Number.isInteger(figures?.memoryMib)) lines.push(`afk-soak: memory ${figures.memoryMib}`);
+  lines.push(...heldLines(figures));
   if (Number.isInteger(figures?.crashes)) lines.push(`afk-soak: crashes ${figures.crashes}`);
   if (Number.isInteger(figures?.stalls)) lines.push(`afk-soak: stalls ${figures.stalls}`);
   const proof = figures?.proof;

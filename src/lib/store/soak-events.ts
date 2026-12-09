@@ -37,6 +37,10 @@ export interface SoakEvent {
   /** What a load run's output reported, each null where it printed none. */
   load: number | null;
   memoryMib: number | null;
+  /** What the place's heap keeps, its memory outside it, and its Buffers and ArrayBuffers, in MiB, as a load run reported them (AFK-13490); null or absent where it printed none. */
+  heapMib?: number | null;
+  nativeMib?: number | null;
+  externalMib?: number | null;
   crashes: number | null;
   stalls: number | null;
   /** The place's release proof of the version, as a load run reported it (AFK-5519); null where it printed none. */
@@ -61,6 +65,9 @@ interface Row {
   state: string;
   load: number | null;
   memory_mib: number | null;
+  heap_mib?: number | null;
+  native_mib?: number | null;
+  external_mib?: number | null;
   crashes: number | null;
   stalls: number | null;
   proof: string | null;
@@ -76,7 +83,7 @@ interface Row {
 }
 
 const iso = (v: string | Date) => (v instanceof Date ? v : new Date(v)).toISOString();
-const num = (v: number | string | null) => (v === null ? null : Number(v));
+const num = (v: number | string | null | undefined) => (v === null || v === undefined ? null : Number(v));
 
 const STATES = new Set<string>(["running", "passed", "lost"]);
 /** A row's state: one a later release writes reads as failed, never as a pass. */
@@ -86,6 +93,9 @@ const BUILD_STATES = new Set<string | null>(["passed", "failed", "running", "unr
 
 /** A row's build, as a load run reported it (AFK-12618); null where it printed none, or a word a later release writes. */
 const buildOf = (r: Row): SoakBuildReport | null => (BUILD_STATES.has(r.build) ? { state: r.build as SoakBuildReport["state"], limitBytes: num(r.build_limit_bytes), peakMib: num(r.build_peak_mib) } : null);
+
+/** A passed end's live heap, native and external memory, as their three columns (AFK-13490). */
+const heldColumns = (p: { heapMib?: number | null; nativeMib?: number | null; externalMib?: number | null } | null) => [p?.heapMib ?? null, p?.nativeMib ?? null, p?.externalMib ?? null];
 
 /** A passed end's build, as its three columns. */
 const buildColumns = (b: SoakBuildReport | null | undefined) => [b?.state ?? null, b?.limitBytes ?? null, b?.peakMib ?? null];
@@ -100,6 +110,9 @@ const toEvent = (r: Row): SoakEvent => ({
   state: stateOf(r.state),
   load: num(r.load),
   memoryMib: num(r.memory_mib),
+  heapMib: num(r.heap_mib),
+  nativeMib: num(r.native_mib),
+  externalMib: num(r.external_mib),
   crashes: num(r.crashes),
   stalls: num(r.stalls),
   proof:
@@ -115,7 +128,7 @@ const toEvent = (r: Row): SoakEvent => ({
 
 /** What a soak event ended with. */
 export type SoakEventEnd =
-  | { state: "passed"; load?: number | null; memoryMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; build?: SoakBuildReport | null; toolCallId?: string | null; note?: string | null }
+  | { state: "passed"; load?: number | null; memoryMib?: number | null; heapMib?: number | null; nativeMib?: number | null; externalMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; build?: SoakBuildReport | null; toolCallId?: string | null; note?: string | null }
   | { state: "failed" | "lost"; error: string; toolCallId?: string | null };
 
 /**
@@ -144,13 +157,14 @@ export function makeSoakEvents(db: PgDb) {
       const p = end.state === "passed" ? end : null;
       const r = await db
         .prepare(
-          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, build = ?, build_limit_bytes = ?, build_peak_mib = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
+          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, heap_mib = ?, native_mib = ?, external_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, build = ?, build_limit_bytes = ?, build_peak_mib = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
             WHERE id = ? AND state = 'running'`,
         )
         .run(
           end.state,
           p?.load ?? null,
           p?.memoryMib ?? null,
+          ...heldColumns(p),
           p?.crashes ?? null,
           p?.stalls ?? null,
           p?.proof?.state ?? null,

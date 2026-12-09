@@ -147,6 +147,18 @@ const firstLine = (text: string) => text.split("\n")[0].slice(0, 200);
 /** A passed run's note, where the line lost its earlier pods (AFK-12657). */
 const noteOf = (e: SoakEvent) => (e.error ? `; ${firstLine(e.error)}` : "");
 
+/** The heap, external and native memory a run said (AFK-13490), each where it said it. */
+const heldSaid = (e: SoakEvent): string[] =>
+  (
+    [
+      ["heap", e.heapMib],
+      ["external", e.externalMib],
+      ["native", e.nativeMib],
+    ] as const
+  )
+    .filter(([, n]) => typeof n === "number")
+    .map(([word, n]) => `${word} ${n} MiB`);
+
 /** One load run, as a soak line's detail says it. */
 export function loadRunLine(e: SoakEvent): string {
   if (e.state === "running") return `after round ${e.round}: running since ${when(e.startedAt)}`;
@@ -154,6 +166,7 @@ export function loadRunLine(e: SoakEvent): string {
   const said = [
     `load ${e.load ?? "not said"}`,
     `memory ${e.memoryMib === null ? "not said" : `${e.memoryMib} MiB`}`,
+    ...heldSaid(e),
     `crashes ${e.crashes ?? "not said"}`,
     `stalls ${e.stalls ?? "not said"}`,
   ];
@@ -396,6 +409,10 @@ export function proofItem(passedLoads: SoakEvent[], where: string): EvidenceItem
  * window ends, so a slow creep every release shows past the floor holds
  * nothing, and a rise inside it holds the line for good, which frees staging
  * once the window has ended (`readingLines`, AFK-12789).
+ * Where both runs reported the place's live heap and V8's `external`
+ * (AFK-13490), those are judged in the working set's place, and either
+ * rising reads rising ({@link heldFigures}); its native memory and working
+ * set are shown beside them, unjudged.
  */
 export function memoryItem(runs: SoakEvent[], events: SoakEvent[], floorMs: number, where: string): EvidenceItem {
   return memoryRead(runs, events, floorMs, where).item;
@@ -412,12 +429,62 @@ function memoryRead(runs: SoakEvent[], events: SoakEvent[], floorMs: number, whe
   const warm = after[WARM_RUN - 1];
   const from = Date.parse(warm.startedAt);
   const inWindow = after.slice(WARM_RUN - 1).filter((e) => Date.parse(e.startedAt) - from <= floorMs);
+  const newest = inWindow.at(-1)!;
   const base = warm.memoryMib!;
-  const last = inWindow.at(-1)!.memoryMib!;
-  const steady = last <= base * (1 + MEMORY_RISE);
+  const last = newest.memoryMib!;
   const runsWord = `over ${inWindow.length} run${inWindow.length === 1 ? "" : "s"} in the ${span(floorMs)} from its warm run`;
+  const held = heldFigures(warm, newest);
+  if (held) return { item: heldItem(held, { warm, newest }, runsWord, where), from };
+  const steady = last <= base * (1 + MEMORY_RISE);
   const label = steady ? `memory: steady on ${where}, ${base} MiB to ${last} MiB ${runsWord}` : `memory: rising on ${where}, ${base} MiB to ${last} MiB ${runsWord}, more than ${MEMORY_RISE * 100}% over the warm run's`;
   return { item: item("soak:memory", label, steady), from };
+}
+
+/** Memory's line on what the place holds (AFK-13490): either held figure risen reads rising, and native and the working set are shown beside them. */
+function heldItem(held: HeldFigure[], { warm, newest }: { warm: SoakEvent; newest: SoakEvent }, runsWord: string, where: string): EvidenceItem {
+  const rising = held.filter(risen);
+  const words = (fs: HeldFigure[]) => fs.map((f) => `${f.word} ${f.base} MiB to ${f.last} MiB`).join(" and ");
+  const native = typeof warm.nativeMib === "number" && typeof newest.nativeMib === "number" ? [`native ${warm.nativeMib} MiB to ${newest.nativeMib} MiB`] : [];
+  const shown = [...native, `working set ${warm.memoryMib} MiB to ${newest.memoryMib} MiB`].join(" and ");
+  if (rising.length === 0) return item("soak:memory", `memory: steady on ${where}, ${words(held)} ${runsWord}, ${shown}`, true);
+  const past = rising.some((f) => f.word === "external") ? ` and by more than ${EXTERNAL_RISE_MIB} MiB` : "";
+  return item("soak:memory", `memory: rising on ${where}, ${words(rising)} ${runsWord}, more than ${MEMORY_RISE * 100}% over the warm run's${past}; ${shown}`, false);
+}
+
+/** A figure of what the place holds and can't give back, at the warm run and the newest. */
+interface HeldFigure {
+  word: "heap" | "external";
+  base: number;
+  last: number;
+}
+
+/**
+ * How far past the warm run's `external` must also rise, in MiB, to read
+ * rising (AFK-13490): it reads about 10 MiB on a server at rest, so a few
+ * Buffers alive at one run and not the other would pass 25% alone.
+ */
+export const EXTERNAL_RISE_MIB = 32;
+
+/** Whether a figure rose past the line: 25% over the warm run's, and for `external` past {@link EXTERNAL_RISE_MIB} as well. */
+const risen = (f: HeldFigure) => f.last > f.base * (1 + MEMORY_RISE) && (f.word !== "external" || f.last - f.base > EXTERNAL_RISE_MIB);
+
+/**
+ * What the place holds and can't give back (AFK-13490), where the warm run
+ * and the newest both reported it: its live heap and V8's `external`, each
+ * judged in place of the working set, which counts the garbage and young
+ * generation V8 fills for an hour or two after a start with nothing kept.
+ * Its native memory, RSS less V8's committed heap, is shown and never
+ * judged, since RSS keeps the pages V8 gives back and so moves opposite to
+ * the heap. Null where either run lacks either, as a place running a
+ * release before AFK-13490 does, and the working set is judged as before.
+ */
+function heldFigures(warm: SoakEvent, newest: SoakEvent): HeldFigure[] | null {
+  const pairs = [
+    ["heap", warm.heapMib, newest.heapMib],
+    ["external", warm.externalMib, newest.externalMib],
+  ] as const;
+  if (pairs.some(([, a, b]) => typeof a !== "number" || typeof b !== "number")) return null;
+  return pairs.map(([word, a, b]) => ({ word, base: a as number, last: b as number }));
 }
 
 /** A reading's line, and whether its unmet verdict is final: no later run, restart or wait can meet it (AFK-12789). */

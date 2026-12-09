@@ -10,6 +10,7 @@ import { HOLDER } from "./leader-holder";
 import { log } from "./log";
 import { countSpawnHolds, putBackSpawnTallies, takeSpawnTallies, type SpawnTally } from "./spawn-holds";
 import { ensureHubWideSource } from "./ops-home";
+import { keepReading, liveHeapBytes, lowestReading, observeLiveHeap, type Kept } from "./live-heap";
 
 /**
  * The hub's server processes, read by the ops manager (AFK-3957). A hub runs
@@ -36,6 +37,16 @@ import { ensureHubWideSource } from "./ops-home";
  *   server's own work since the last write (`bySource`, `store/dispatch.ts`),
  *   added into the hour's row, so query_history reads who held the
  *   connections in an hour and install.
+ * - **What it holds and can't give back** (AFK-13490): the old generation
+ *   a mark-compact leaves (`live-heap.ts`) and V8's `external`, every Buffer
+ *   and ArrayBuffer, each at its lowest over the last ten minutes, which
+ *   staging's soak judges where the working set would read V8's slack as
+ *   growth; and its native memory, RSS less V8's committed heap, at its low
+ *   too, which it shows unjudged. RSS stays put while V8 commits and gives
+ *   back heap it keeps resident (807 MiB against a heap of 382 to 458 within
+ *   two minutes on a pinned copy, 9 Dec 2026), so RSS less heap moves
+ *   opposite to the heap, and even its ten-minute low jumped 239 to 393 MiB
+ *   as one dip left the window.
  * - **What its heap holds, keep by keep** (AFK-12742): each in-process
  *   keep's count, read at each write (`heap-keeps.ts`), and the hour's peak
  *   of each kept here and written whole, so a heap that climbs across a lead
@@ -94,6 +105,10 @@ export const GIT_SLOTS_STUCK_MS = 11 * 60_000;
 export interface Sample {
   rss: number;
   heap: number;
+  /** V8's committed heap, `heapTotal`: RSS less this is native memory; absent where it wasn't read. */
+  heapTotal?: number;
+  /** V8's `external`, every Buffer and ArrayBuffer among it; absent where it wasn't read. */
+  external?: number;
   heapLimit: number;
   cg: CgroupMemory | null;
 }
@@ -117,6 +132,10 @@ interface State {
   before: { read: boolean; unclean: UncleanEnd | null };
   /** The store's counts as the last write took them, and what writes that failed took since. */
   sources: { base: StoreSources | null; carry: StoreSources | null };
+  /** Each sample's RSS less V8's committed heap over the last ten minutes, whose low each write carries (AFK-13490). */
+  natives: Kept[];
+  /** Each sample's `external` over the last ten minutes, whose low each write carries (AFK-13490). */
+  externals: Kept[];
   /** Each keep's peak count in `hour`, which every write of the hour carries whole (AFK-12742). */
   keeps: { hour: string | null; peaks: Record<string, number> };
 }
@@ -133,6 +152,8 @@ const state = (): State =>
     before: { read: false, unclean: null },
     sources: { base: null, carry: null },
     keeps: { hour: null, peaks: {} },
+    natives: [],
+    externals: [],
   });
 
 /** When this process's readings began: its start, as the hub's server readings count it up. */
@@ -156,9 +177,11 @@ export function noteLeaseFailure(message: string, at = new Date()): void {
 }
 
 /** Take a sample into the peaks; true where it is the first past the line since memory was last under it. */
-export function takeSample(sample: Sample): boolean {
+export function takeSample(sample: Sample, at: number = Date.now()): boolean {
   const s = state();
   s.last = sample;
+  if (sample.heapTotal !== undefined) keepReading(s.natives, at, Math.max(0, sample.rss - sample.heapTotal));
+  if (sample.external !== undefined) keepReading(s.externals, at, sample.external);
   s.peaks.rss = Math.max(s.peaks.rss, sample.rss);
   s.peaks.heap = Math.max(s.peaks.heap, sample.heap);
   if (sample.cg) s.peaks.cg = Math.max(s.peaks.cg ?? 0, sample.cg.bytes);
@@ -170,7 +193,7 @@ export function takeSample(sample: Sample): boolean {
 
 async function sampleHere(read: Read = readText): Promise<Sample> {
   const mem = process.memoryUsage();
-  return { rss: mem.rss, heap: mem.heapUsed, heapLimit: getHeapStatistics().heap_size_limit, cg: await readCgroupMemory(read) };
+  return { rss: mem.rss, heap: mem.heapUsed, heapTotal: mem.heapTotal, external: mem.external, heapLimit: getHeapStatistics().heap_size_limit, cg: await readCgroupMemory(read) };
 }
 
 /** `a` with each of `b`'s counts added, `sign` times; the pool's size is `a`'s, or `b`'s where `a` is none. */
@@ -223,6 +246,9 @@ export function takeWrite(role: string, now: Date, extra: Partial<ServerReadingW
     cgBytes: last.cg?.bytes ?? null,
     cgPeak: last.cg ? Math.max(s.peaks.cg ?? 0, last.cg.bytes) : null,
     cgMax: last.cg?.max ?? null,
+    liveHeapBytes: liveHeapBytes(now.getTime()),
+    nativeBytes: lowestReading(s.natives, now.getTime()),
+    externalBytes: lowestReading(s.externals, now.getTime()),
     gitChildren: gitChildren(),
     gitChildrenPeak: takeGitPeak(),
     leaseFailures: s.lease.failures,
@@ -355,6 +381,7 @@ export function startServerReadings(): void {
   g.__afkServerSampling = true;
   state();
   countSpawnHolds();
+  observeLiveHeap();
   const tick = async () => {
     if (!takeSample(await sampleHere())) return;
     log.warn("server-readings", `memory past ${MEMORY_ALERT_PCT}% of its limit`);

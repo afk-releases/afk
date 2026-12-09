@@ -11,6 +11,8 @@ import { timeRequest } from "./route-timings";
 import { collectFromCredentials, sweepAlertPoll, type AlertPollWorld } from "./alert-poll-sweep";
 import { Slots } from "./git-remote";
 import { gitChildEnded, gitChildStarted } from "./git-children";
+import { constants } from "node:perf_hooks";
+import { noteGc, resetLiveHeap } from "./live-heap";
 import {
   GIT_SLOTS_GROUP_KEY,
   GIT_SLOTS_STUCK_MS,
@@ -39,6 +41,7 @@ const min = (m: number) => m * 60_000;
 
 const g = globalThis as unknown as { __afkServerReadings?: unknown; __afkGitChildren?: unknown };
 afterEach(() => {
+  resetLiveHeap();
   delete g.__afkServerReadings;
   delete g.__afkGitChildren;
   vi.useRealTimers();
@@ -133,6 +136,33 @@ describe("the sampler", () => {
     expect(w).toMatchObject({ role: "standby", rssBytes: GiB, rssPeak: 2 * GiB, cgBytes: 2 * GiB, cgPeak: 3 * GiB, cgMax: 4 * GiB, leaseFailures: 1, leaseError: "connection refused", gitChildren: 1, gitChildrenPeak: 2 });
     expect(w.hour).toBe("2026-11-01T18:00:00.000Z");
     expect(takeWrite("standby", at(min(2)))).toMatchObject({ rssPeak: GiB, cgPeak: 2 * GiB, leaseFailures: 0, leaseError: null, gitChildren: 1, gitChildrenPeak: 1 });
+  });
+
+  it("hands a write the lowest old generation a mark-compact left, external, and RSS less the committed heap, over the last ten minutes (AFK-13490)", () => {
+    const MiB = 2 ** 20;
+    const t = (m: number) => at(min(m)).getTime();
+    const sample = (heapTotal: number, external = 12) => ({ rss: 807 * MiB, heap: 300 * MiB, heapTotal: heapTotal * MiB, external: external * MiB, heapLimit: 2 * GiB, cg: null });
+    const major = (oldSpace: number, m: number) =>
+      noteGc({ detail: { kind: constants.NODE_PERFORMANCE_GC_MAJOR } }, () => [
+        { space_name: "new_space", space_used_size: 24 * MiB },
+        { space_name: "old_space", space_used_size: oldSpace * MiB },
+        { space_name: "code_space", space_used_size: 19 * MiB },
+      ], t(m));
+    // The branch's copy on 9 Dec 2026: RSS flat at 807 MiB while V8's committed heap swung 382 to 458 MiB.
+    takeSample(sample(401), t(0));
+    expect(takeWrite("leader", at(min(1)))).toMatchObject({ liveHeapBytes: null, nativeBytes: 406 * MiB, externalBytes: 12 * MiB });
+    takeSample(sample(458, 10), t(2));
+    takeSample(sample(382, 14), t(3));
+    major(240, 2);
+    major(202, 3);
+    major(249, 4);
+    expect(takeWrite("leader", at(min(4)))).toMatchObject({ liveHeapBytes: 221 * MiB, nativeBytes: 349 * MiB, externalBytes: 10 * MiB });
+    // Past ten minutes the window has let the lows go, keeping the newest where nothing new came.
+    takeSample(sample(420, 13), t(13));
+    expect(takeWrite("leader", at(min(14)))).toMatchObject({ liveHeapBytes: 268 * MiB, nativeBytes: 387 * MiB, externalBytes: 13 * MiB });
+    // A sample that read no committed heap or external adds nothing to either low.
+    takeSample({ rss: 900 * MiB, heap: 300 * MiB, heapLimit: 2 * GiB, cg: null }, t(15));
+    expect(takeWrite("leader", at(min(15)))).toMatchObject({ nativeBytes: 387 * MiB, externalBytes: 13 * MiB });
   });
 
   it("hands a write the store's counts since the last write took them (AFK-4277)", () => {

@@ -32,6 +32,19 @@ describe("a load run's report of the place's release proof (AFK-5519)", () => {
   });
 });
 
+describe("a load run's report of what the place holds (AFK-13490)", () => {
+  it("keeps the live heap, external and native memory a passed run reported, and none where it reported none", async () => {
+    const productId = `p-${Math.random()}`;
+    const one = (await claimSoakEvent({ productId, target: "stg", version: "v1", kind: "load", round: 1 }))!;
+    const two = (await claimSoakEvent({ productId, target: "stg", version: "v1", kind: "load", round: 2 }))!;
+    await endSoakEvent(one.id, { state: "passed", load: 2, memoryMib: 781, heapMib: 153, nativeMib: 386, externalMib: 12, crashes: 0, stalls: 0 });
+    await endSoakEvent(two.id, { state: "passed", load: 2, memoryMib: 607, crashes: 0, stalls: 0 });
+    const [a, b] = await soakEventsOf(productId, "stg", "v1");
+    expect([a.memoryMib, a.heapMib, a.nativeMib, a.externalMib]).toEqual([781, 153, 386, 12]);
+    expect([b.memoryMib, b.heapMib, b.nativeMib, b.externalMib]).toEqual([607, null, null, null]);
+  });
+});
+
 describe("a version's events read by its commit, whole or abbreviated (AFK-12718)", () => {
   const whole = "0f4f22a1b2c3d4e5f60718293a4b5c6d7e8f9012";
 

@@ -40,6 +40,12 @@ export interface ServerReadingWrite {
   cgPeak: number | null;
   /** The container's memory limit; null where it has none. */
   cgMax: number | null;
+  /** The old generation after a mark-compact, its lowest over the ten minutes before the write (`live-heap.ts`, AFK-13490); null before the first, or on a row the release before wrote. */
+  liveHeapBytes?: number | null;
+  /** RSS less V8's committed heap, its lowest over the ten minutes before the write: Buffers, external and malloc (AFK-13490); null on a row the release before wrote. */
+  nativeBytes?: number | null;
+  /** V8's `external`, every Buffer and ArrayBuffer, its lowest over the ten minutes before the write (AFK-13490); null on a row the release before wrote. */
+  externalBytes?: number | null;
   gitChildren: number;
   gitChildrenPeak: number;
   /** Lease reads and renewals failed since the last write, and the last one's time and message. */
@@ -103,6 +109,9 @@ interface Row extends Partial<Record<Counted, number | string | null>> {
   cg_bytes: number | string | null;
   cg_peak: number | string | null;
   cg_max: number | string | null;
+  live_heap_bytes?: number | string | null;
+  native_bytes?: number | string | null;
+  external_bytes?: number | string | null;
   git_children: number | string;
   git_children_peak: number | string;
   lease_failures: number | string;
@@ -141,8 +150,8 @@ const countedOf = (s: StoreSources | null): (number | null)[] =>
 const WRITE_SQL = `INSERT INTO server_readings (hour, holder, role, pod, version, started, read_at, rss_bytes, rss_peak, heap_bytes, heap_peak, heap_limit,
      cg_bytes, cg_peak, cg_max, git_children, git_children_peak, lease_failures, lease_failed_at, lease_error, stopped_at, stop_code,
      unclean_holder, unclean_role, unclean_last_at, unclean_cg_bytes, unclean_cg_max, unclean_rss_bytes, unclean_lease_failed_at, unclean_lease_error,
-     store_pool, ${COUNTED.join(", ")}, keeps)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${COUNTED.map(() => "?").join(", ")}, ?::jsonb)
+     store_pool, ${COUNTED.join(", ")}, keeps, live_heap_bytes, native_bytes, external_bytes)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${COUNTED.map(() => "?").join(", ")}, ?::jsonb, ?, ?, ?)
    ON CONFLICT (hour, holder, role) DO UPDATE SET
      read_at = GREATEST(server_readings.read_at, excluded.read_at),
      rss_bytes = excluded.rss_bytes,
@@ -170,10 +179,13 @@ const WRITE_SQL = `INSERT INTO server_readings (hour, holder, role, pod, version
      unclean_lease_error = COALESCE(server_readings.unclean_lease_error, excluded.unclean_lease_error),
      store_pool = COALESCE(excluded.store_pool, server_readings.store_pool),
      keeps = COALESCE(excluded.keeps, server_readings.keeps),
+     live_heap_bytes = COALESCE(excluded.live_heap_bytes, server_readings.live_heap_bytes),
+     native_bytes = COALESCE(excluded.native_bytes, server_readings.native_bytes),
+     external_bytes = COALESCE(excluded.external_bytes, server_readings.external_bytes),
      ${COUNTED.map((c) => `${c} = COALESCE(server_readings.${c} + excluded.${c}, excluded.${c}, server_readings.${c})`).join(",\n       ")}`;
 
 const iso = (t: string | null) => (t ? new Date(t).toISOString() : null);
-const num = (n: number | string | null) => (n === null ? null : Number(n));
+const num = (n: number | string | null | undefined) => (n === null || n === undefined ? null : Number(n));
 
 const sourcesOf = (r: Row): StoreSources | null => {
   if (r.store_pool === null || r.store_pool === undefined) return null;
@@ -182,6 +194,9 @@ const sourcesOf = (r: Row): StoreSources | null => {
   for (const s of SOURCES) out[s] = { sent: n(r[`${s}_sent`]), waited: n(r[`${s}_waited`]), waitMs: n(r[`${s}_wait_ms`]), heldMs: n(r[`${s}_held_ms`]) };
   return out;
 };
+
+/** A write's live heap, native and external memory as the statement binds them (AFK-13490), each null where it has none. */
+const heldParams = (w: ServerReadingWrite) => [w.liveHeapBytes, w.nativeBytes, w.externalBytes].map((n) => whole(n ?? null));
 
 /** A write's keeps as the statement binds them: JSON text, or null. */
 const keepsParam = (keeps: Record<string, number> | null | undefined) => (keeps ? JSON.stringify(keeps) : null);
@@ -207,6 +222,9 @@ const toReading = (r: Row): ServerReading => ({
   cgBytes: num(r.cg_bytes),
   cgPeak: num(r.cg_peak),
   cgMax: num(r.cg_max),
+  liveHeapBytes: num(r.live_heap_bytes),
+  nativeBytes: num(r.native_bytes),
+  externalBytes: num(r.external_bytes),
   gitChildren: Number(r.git_children),
   gitChildrenPeak: Number(r.git_children_peak),
   leaseFailures: Number(r.lease_failures),
@@ -281,7 +299,7 @@ export function makeServerReadings(db: PgDb) {
         u?.holder ?? null, u?.role ?? null, u?.lastAt ?? null, whole(u?.cgBytes ?? null), whole(u?.cgMax ?? null), whole(u?.rssBytes ?? null),
         u?.leaseFailedAt ?? null, u?.leaseError ?? null,
         w.sources?.pool ?? null, ...countedOf(w.sources ?? null),
-        keepsParam(w.keeps),
+        keepsParam(w.keeps), ...heldParams(w),
       );
     },
 

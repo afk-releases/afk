@@ -261,7 +261,7 @@ describe("a role's question on a sitting product", () => {
   it("names a plan Verify by the exploration whose draft it reads, with the plan skill (AFK-1750)", async () => {
     const product = await createProduct(`A planned product ${++n}`, { clientId: PERSONAL_CLIENT_ID });
     const exploration = await createSession("product", product.id, "Plan it");
-    // A shaped policy (AFK-8819): a plan Verify is quoted no rules, so its briefing keeps each part's globs.
+    // A shaped policy (AFK-8819): a plan Verify is quoted no rules, so its briefing keeps each part, by heading alone (AFK-13515).
     await createDoc({ productId: product.id, roleJob: "tech_lead" }, "Verification standard", "## Core\nEvery change.\n## The store\nApplies to: `src/lib/store/**`\nEach one.");
     const v = await createPlanVerification({
       productId: product.id,
@@ -279,7 +279,8 @@ describe("a role's question on a sitting product", () => {
     const spec = await PRODUCT_JOBS.verify(product.id, row.id);
     expect(spec.name).toMatch(new RegExp(`(^|/)${product.slug}/verify/${exploration.ref}$`));
     expect(spec.skills).toEqual(["afk:verify-plan"]);
-    expect(spec.systemPromptAppend).toContain("  - Part: The store, for `src/lib/store/**`");
+    expect(spec.systemPromptAppend).toContain("  - Part: The store\n");
+    expect(spec.systemPromptAppend).not.toContain("`src/lib/store/**`");
     expect(spec.systemPromptAppend).toContain(`You are the plan Verify for ${exploration.ref}`);
     expect(spec.systemPromptAppend).toContain("`record_verify` is your one write");
     expect(spec.systemPromptAppend).not.toContain("SendMessage all of them a one-line plan");

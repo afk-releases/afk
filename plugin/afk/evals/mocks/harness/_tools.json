@@ -8486,6 +8486,23 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "paths": {
+            "description": "Repo paths, as a branch changes them: on a policy read by part, which the briefing's Policies block lists by its core and parts, this answers in place of the text whether the policy applies to these paths, the headings of its core, and the parts they meet, which a change Verify on them is quoted. Refused on any other document, and beside `section` or `version`.",
+            "minItems": 1,
+            "maxItems": 5000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 400
+            }
+          },
+          "repo": {
+            "description": "With `paths`: the repo they are in, as the product names it. Needed where the product has more than one.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           }
         },
         "required": [

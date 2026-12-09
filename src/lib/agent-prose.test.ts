@@ -1377,6 +1377,11 @@ describe("the context budget", () => {
       expect(text()).toContain("Hold each surface to its **siblings** too: a control, layout or pattern they share that it lacks or does another way.");
     });
 
+    /* AFK-13515: the briefing lists a part by heading alone, so the skill says what names the parts a change touches. */
+    it("says read_doc with paths names the parts a change touches", () => {
+      expect(text()).toContain("a session reads it by part: the core and the parts its change touches, which `read_doc` with `paths` names.");
+    });
+
     it("keeps a Rotation table in the record, carried forward, built on the first pass with every surface unwalked", () => {
       expect(text()).toContain("The table, a row per surface with the date it was last walked, comes forward from the newest record; the first builds it with every surface unwalked.");
       expect(text()).toContain("Woken on the schedule, it carries the **Rotation** table, each surface walked dated today.");

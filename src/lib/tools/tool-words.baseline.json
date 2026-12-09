@@ -6030,6 +6030,14 @@
         "$.version": [
           "Read the document as it stood at this version, which doc_history lists: a deleted document's versions too. ",
           "Held to the reach of the owner it was written under, and its text redacted as a transcript's is."
+        ],
+        "$.paths": [
+          "Repo paths, as a branch changes them: on a policy read by part, which the briefing's Policies block lists by its core and parts, this answers in place of the text whether the policy applies to these paths, the headings of its core, and the parts they meet, which a change Verify on them is quoted. ",
+          "Refused on any other document, and beside `section` or `version`."
+        ],
+        "$.repo": [
+          "With `paths`: the repo they are in, as the product names it. ",
+          "Needed where the product has more than one."
         ]
       }
     }

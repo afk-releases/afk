@@ -1367,6 +1367,134 @@ describe("read_doc by section", () => {
   });
 });
 
+/* AFK-13515: the briefing lists a policy's parts by heading alone, so a
+   session asks which parts its paths meet, and is told what a change Verify
+   on them would be quoted. */
+describe("read_doc with paths", () => {
+  const standard = [
+    "Applies to: `src/**`, `afk-deploy:**/*.tf`",
+    "# Verification standard",
+    "## Proof every change carries",
+    "What you ran.",
+    "## The store",
+    "Applies to: `src/lib/store/**`",
+    "Reversible.",
+    "## Pages",
+    "Applies to: `src/app/**`",
+    "## Charts and infrastructure",
+    "Applies to: `afk-deploy:**/*.tf`, `afk:deploy/**`",
+  ].join("\n");
+
+  /** A product with repos `afk` and `afk-deploy` (or those named), its standard, and a todo's tools. */
+  async function aStandard(repos = ["afk", "afk-deploy"]) {
+    const { product, todo } = await aTodo();
+    const { createProductRepo } = await import("@/lib/store/bound/products");
+    for (const r of repos) await createProductRepo(product.id, r);
+    const doc = await createDoc({ productId: product.id, roleJob: "tech_lead" }, "Verification standard", standard);
+    const read = async (args: Record<string, unknown>) => JSON.parse(await tool(await todoDocsTools(product.id, todo.id), "read_doc").run({ doc_id: doc.id, ...args } as never));
+    return { product, todo, doc, read };
+  }
+
+  it("names the core and the one part a path meets, in place of the text", async () => {
+    const { doc, read } = await aStandard();
+    const met = await read({ paths: ["src/lib/store/todos.ts"], repo: "afk" });
+    expect(met).toEqual({
+      id: doc.id,
+      title: "Verification standard",
+      repo: "afk",
+      applies: true,
+      core: ["Proof every change carries"],
+      parts: ["The store"],
+      otherParts: ["Pages", "Charts and infrastructure"],
+      note: "A change touching these paths in afk meets this policy's core and the parts in `parts`: what a change Verify on it is quoted. Read any of them with `read_doc`, its heading as `section`.",
+    });
+  });
+
+  it("names no part for a path the policy reaches that meets none", async () => {
+    const { read } = await aStandard();
+    const met = await read({ paths: ["src/lib/clock.ts"], repo: "afk" });
+    expect(met).toMatchObject({ applies: true, parts: [], otherParts: ["The store", "Pages", "Charts and infrastructure"] });
+    expect(met.note).toContain("meets this policy's core and no part");
+  });
+
+  it("says the policy doesn't apply to paths outside its scope", async () => {
+    const { read } = await aStandard();
+    const met = await read({ paths: ["README.md"], repo: "afk" });
+    expect(met).toMatchObject({ applies: false, core: ["Proof every change carries"], parts: [] });
+    expect(met.note).toBe("This policy doesn't apply to these paths in afk: none is a path its opening `Applies to:` line names, so neither its core nor any part holds for a change touching only them.");
+  });
+
+  it("reads a glob prefixed with a repo in that repo alone", async () => {
+    const { read } = await aStandard();
+    expect(await read({ paths: ["terraform/main.tf"], repo: "afk-deploy" })).toMatchObject({ applies: true, parts: ["Charts and infrastructure"] });
+    expect(await read({ paths: ["terraform/main.tf"], repo: "afk" })).toMatchObject({ applies: false, parts: [] });
+    expect(await read({ paths: ["deploy/hub/values.yaml", "src/app/page.tsx"], repo: "afk" })).toMatchObject({ applies: true, parts: ["Pages", "Charts and infrastructure"] });
+  });
+
+  it("takes the product's only repo where none is named", async () => {
+    const { read } = await aStandard(["app"]);
+    expect(await read({ paths: ["src/app/page.tsx"] })).toMatchObject({ repo: "app", parts: ["Pages"] });
+  });
+
+  it("refuses a repo the product doesn't have, and a repo left out where it has several", async () => {
+    const { read, product } = await aStandard();
+    await expect(read({ paths: ["src/a.ts"], repo: "nosuchrepo" })).rejects.toThrow(
+      `\`nosuchrepo\` isn't one of ${product.name}'s repos, which are \`afk\`, \`afk-deploy\`: name one of them as \`repo\`. Nothing was matched.`,
+    );
+    await expect(read({ paths: ["src/a.ts"] })).rejects.toThrow(`${product.name} has more than one repo (\`afk\`, \`afk-deploy\`): name the one these paths are in as \`repo\`. Nothing was matched.`);
+  });
+
+  it("refuses a product with no repo", async () => {
+    const { read, product } = await aStandard([]);
+    await expect(read({ paths: ["src/a.ts"] })).rejects.toThrow(`${product.name} has no repo for \`paths\` to be read in. Nothing was matched.`);
+  });
+
+  it("refuses beside section or version, and repo without paths", async () => {
+    const { read } = await aStandard();
+    const words = "`paths` names the parts of a policy as it stands, so it takes no `section` or `version`: ask with `paths` alone, then read each part it names by `section`. Nothing was read.";
+    await expect(read({ paths: ["src/a.ts"], repo: "afk", section: "Pages" })).rejects.toThrow(words);
+    await expect(read({ paths: ["src/a.ts"], repo: "afk", version: 1 })).rejects.toThrow(words);
+    await expect(read({ repo: "afk" })).rejects.toThrow("`repo` says which repo `paths` are in: give `paths` with it. Nothing was read.");
+  });
+
+  it("refuses a document that isn't a policy, and says why", async () => {
+    const { product, todo } = await aTodo();
+    const notes = await createDoc({ productId: product.id }, "Notes", "Applies to: `src/**`\n## A");
+    const tools = await todoDocsTools(product.id, todo.id);
+    await expect(tool(tools, "read_doc").run({ doc_id: notes.id, paths: ["src/a.ts"] } as never)).rejects.toThrow(
+      '"Notes" isn\'t one of a product\'s policies, so `paths` has no parts to name: it answers on a policy the briefing\'s Policies block lists by its core and parts. Read this document without `paths`. Nothing was matched.',
+    );
+    // A todo's attachment titled as a policy isn't the product's.
+    const attached = await createDoc({ todoId: todo.id }, "Verification standard", standard);
+    await expect(tool(tools, "read_doc").run({ doc_id: attached.id, paths: ["src/a.ts"] } as never)).rejects.toThrow("isn't one of a product's policies");
+  });
+
+  it("refuses a second copy of a policy's title, naming the one the briefing lists", async () => {
+    const { product, todo, doc } = await aStandard();
+    const copy = await createDoc({ productId: product.id }, "Verification standard", standard);
+    const tools = await todoDocsTools(product.id, todo.id);
+    await expect(tool(tools, "read_doc").run({ doc_id: copy.id, paths: ["src/a.ts"], repo: "afk" } as never)).rejects.toThrow(
+      `This "Verification standard" isn't the product's policy of that title: the briefing lists ${doc.id}, the one a change Verify is quoted from. Ask \`read_doc\` with \`paths\` on that id. Nothing was matched.`,
+    );
+  });
+
+  it("answers on the policy it is asked on, beside the product's others", async () => {
+    const { product, doc, read } = await aStandard();
+    await createDoc({ productId: product.id, roleJob: "security_lead" }, "Security standard", "## Secrets\nNone in a log.");
+    expect(await read({ paths: ["src/app/page.tsx"], repo: "afk" })).toMatchObject({ id: doc.id, parts: ["Pages"] });
+  });
+
+  it("refuses a policy with no shape, which applies whole", async () => {
+    const { product, todo } = await aTodo();
+    const { createProductRepo } = await import("@/lib/store/bound/products");
+    await createProductRepo(product.id, "app");
+    const ux = await createDoc({ productId: product.id }, "UX standard", "## Principles\nPlain words.");
+    await expect(tool(await todoDocsTools(product.id, todo.id), "read_doc").run({ doc_id: ux.id, paths: ["src/a.ts"] } as never)).rejects.toThrow(
+      "The UX standard isn't read by part: it has no `Applies to:` line, so no part for `paths` to name, and all of it applies to every change. Read it whole, or by `section`. Nothing was matched.",
+    );
+  });
+});
+
 describe("another client's names in a published document (AFK-1728)", () => {
   /** A product with a public repo, its todo, and another client whose product's name it must not publish. */
   async function published() {

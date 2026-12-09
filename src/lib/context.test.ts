@@ -536,12 +536,23 @@ describe("the briefing's policies", () => {
     const doc = await createDoc({ productId: product.id, roleJob: "tech_lead" }, "Verification standard", body);
     const text = await assembleProductContext(product.id);
     const block = text.slice(text.indexOf("### Policies"), text.indexOf("### Product (canonical)"));
-    expect(block).toContain(`- Verification standard (doc_id: ${doc.id}, the tech lead's). It applies to changes touching \`src/**\`, \`afk:deploy/**\`. Read it by part`);
+    expect(block).toContain(
+      `- Verification standard (doc_id: ${doc.id}, the tech lead's). It applies to the paths its opening \`Applies to:\` line names. Read it by part: \`read_doc\` with \`section\` naming a heading reads that section, and \`read_doc\` with \`paths\` (and \`repo\`, where the product has more than one) names the parts those paths meet.`,
+    );
     expect(block).toContain("  - Core: Principles\n");
-    expect(block).toContain("  - Part: The store, for `src/lib/store/**`, `migrations/**`\n");
-    expect(block).toContain("  - Part: Pages, for `src/app/**`");
+    expect(block).toContain("  - Part: The store\n");
+    expect(block).toContain("  - Part: Pages");
     expect(block).not.toContain("Each one.");
     expect(block).not.toMatch(/characters/);
+  });
+
+  it("says an unscoped policy applies to every change", async () => {
+    const product = await createProduct(`Unscoped${Math.round(performance.now() * 1000)}`);
+    const doc = await createDoc({ productId: product.id }, "UX standard", ["## Principles", "A.", "## Settings", "Applies to: `src/app/settings/**`", "B."].join("\n"));
+    const block = await assembleProductContext(product.id);
+    expect(block).toContain(`- UX standard (doc_id: ${doc.id}). It applies to every change. Read it by part`);
+    expect(block).toContain("  - Part: Settings");
+    expect(block).not.toContain("`src/app/settings/**`");
   });
 
   /* AFK-8819 */
@@ -558,10 +569,50 @@ describe("the briefing's policies", () => {
     const doc = await createDoc({ productId: product.id, roleJob: "tech_lead" }, "Verification standard", body);
     const text = await assembleProductContext(product.id, { policiesQuoted: true });
     const block = text.slice(text.indexOf("### Policies"), text.indexOf("### Product (canonical)"));
-    expect(block).toContain(`- Verification standard (doc_id: ${doc.id}, the tech lead's). It applies to changes touching \`src/**\`. Read it by part`);
+    // Its brief quotes the parts its change touches, so it isn't sent to find them.
+    expect(block).toContain(
+      `- Verification standard (doc_id: ${doc.id}, the tech lead's). It applies to the paths its opening \`Applies to:\` line names. Read it by part: \`read_doc\` with \`section\` naming a heading reads that section. Its core holds`,
+    );
     expect(block).toContain("  - Core: Principles");
     expect(block).not.toContain("Part:");
-    expect(block).not.toContain("`src/lib/store/**`");
+    expect(block).not.toContain("`src/**`");
+  });
+
+  /* AFK-13515: every job's briefing carried every part's globs, 32,000 characters of them on afk. */
+  it("names no glob in the Policies block of a Do, a role, a plan Verify or a change Verify", async () => {
+    const product = await createProduct(`Globs${Math.round(performance.now() * 1000)}`);
+    const verification = [
+      "Applies to: `src/**`, `afk-deploy:**/*.tf`",
+      "## Proof every change carries",
+      "### 1.2 The Do's proof",
+      "> What you ran.",
+      "## The store and migrations",
+      "Applies to: `src/lib/store/**`, `k8s/afk-pg/**`",
+      "### 2.3 Reversible",
+      "## Reads a page makes on every nudge",
+      "Applies to: `src/app/api/**`, `src/lib/*-read.ts`",
+      "## How a nudge's read is made",
+      'Applies to: part "Reads a page makes on every nudge"',
+      "## Charts and infrastructure",
+      "Applies to: `afk:deploy/**`, `afk-deploy:**/values*.yaml`",
+    ].join("\n");
+    const ux = ["Applies to: `src/components/**`, `src/app/**/page.tsx`", "# UX standard", "## Principles", "### Plain words", "## Settings", "Applies to: `src/app/**/settings/**`, `src/components/*Settings*.tsx`"].join("\n");
+    await createDoc({ productId: product.id, roleJob: "tech_lead" }, "Verification standard", verification);
+    await createDoc({ productId: product.id, roleJob: "ux_manager" }, "UX standard", ux);
+    // As session-specs.ts and seat-briefings.ts brief each.
+    const briefings = {
+      do: await assembleProductContext(product.id, { epics: false }),
+      role: await assembleProductContext(product.id, { epics: true }),
+      planVerify: await assembleProductContext(product.id, { epics: false, counts: false, policiesQuoted: false }),
+      changeVerify: await assembleProductContext(product.id, { epics: false, counts: false, policiesQuoted: true }),
+    };
+    const globs = [...`${verification}\n${ux}`.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    expect(globs).toHaveLength(12);
+    for (const [job, text] of Object.entries(briefings)) {
+      expect(text, job).toContain("### Policies");
+      for (const glob of globs) expect(text, `${job}: ${glob}`).not.toContain(glob);
+      if (job !== "changeVerify") expect(text, job).toContain("  - Part: How a nudge's read is made");
+    }
   });
 
   it("says nothing where the product has none", async () => {

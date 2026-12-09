@@ -195,11 +195,12 @@ describe("a policy's shape", () => {
     expect(policyWarning(doc.replace("Reads on every nudge", "Reads a page makes on every nudge"), ["afk"])).toBeNull();
   });
 
-  it("lists a part that takes another by that part's name in the briefing, not its globs again", () => {
+  // AFK-13515: by heading alone, as every part is; `read_doc` with `paths` reads what it takes.
+  it("lists a part that takes another by its heading alone in the briefing", () => {
     const doc = ["Applies to: `src/**`", "## Core", "C.", "## Nudge", "Applies to: `src/app/api/**`", "## Memo", 'Applies to: part "Nudge", `src/lib/read-memo.ts`'].join("\n");
     const block = policiesBlock([{ id: "d", title: "Verification standard", roleJob: "tech_lead", content: doc }]).join("\n");
-    expect(block).toContain('  - Part: Memo, for `src/lib/read-memo.ts`, the paths of part "Nudge"');
-    expect(block).toContain("  - Part: Nudge, for `src/app/api/**`");
+    expect(block).toContain("  - Part: Nudge\n  - Part: Memo");
+    expect(block).not.toContain("src/");
   });
 
   it("has none where nothing says what it applies to", () => {

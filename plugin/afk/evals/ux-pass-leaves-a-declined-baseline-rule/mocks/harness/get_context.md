@@ -21,11 +21,11 @@ Open, and delivered within the last 14 days; `epic` on add_todo or update_todo p
 - DOVE-11 [provenance]: Say where the digest came from
 ### Policies
 The documents a change here is judged against. Work from them, and expect your change to be verified against them before it lands. Read them from the store with `read_doc`, never from a repo's copy, which can lag.
-- Verification standard (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa). It applies to changes touching `src/**`, `scripts/**`, `test/**`. Read it by part: `read_doc` with `section` naming a heading reads that section. Its core holds for every change it applies to, and a part where your change touches its paths.
+- Verification standard (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa). It applies to the paths its opening `Applies to:` line names. Read it by part: `read_doc` with `section` naming a heading reads that section, and `read_doc` with `paths` (and `repo`, where the product has more than one) names the parts those paths meet. Its core holds for every change it applies to, and a part where your change touches its paths.
   - Core: Proof every change carries; What a review reads every change for; Dependency direction; Test shape
 - Quality register (doc_id: c4e85ab0-73a2-4df9-a26a-a57d4e3b2c7b, the tech lead's)
   - Beside it: its Quality reference (doc_id: d5f96bc1-84b3-4e0a-b37b-b68e5f4c3d8c), what holds each of its qualities at landing and what reads it in production. Read both; where they disagree, the Quality register holds.
-- UX standard (doc_id: e2a6d3c8-fb0a-4f71-cae4-c5debf2d6f4b). It applies to changes touching `scripts/serve.js`, `src/**`. Read it by part: `read_doc` with `section` naming a heading reads that section. Its core holds for every change it applies to, and a part where your change touches its paths.
+- UX standard (doc_id: e2a6d3c8-fb0a-4f71-cae4-c5debf2d6f4b). It applies to the paths its opening `Applies to:` line names. Read it by part: `read_doc` with `section` naming a heading reads that section, and `read_doc` with `paths` (and `repo`, where the product has more than one) names the parts those paths meet. Its core holds for every change it applies to, and a part where your change touches its paths.
   - Core: Principles; Patterns on every page; Terms
 ### Product (canonical) documents
 - Architecture (doc_id: 7a64ac33-b185-4f92-ae47-c83d69a2f40b)

@@ -134,7 +134,7 @@ this pass found" goes anywhere past this step:
 
 The UX manager role owns it, or it sits in the tree; either way it is canonical and
 present-tense, and a session reads it by part: the core and
-the parts its change touches.
+the parts its change touches, which `read_doc` with `paths` names.
 
 - **Scope.** `Applies to:` and globs in backticks, comma-separated, on a
   line above the `# UX standard` title: the paths a screen is drawn from

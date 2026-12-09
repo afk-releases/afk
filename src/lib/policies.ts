@@ -173,12 +173,13 @@ const ROLE_NAMES: Record<string, string> = {
 
 /**
  * The briefing's Policies block: empty where the product has none. A shaped
- * policy is listed by what it applies to, its core's headings and each part
- * with its globs, and read by part; one with no shape as before, by its
- * contents where it is too long to read whole. No line states a size
- * (AFK-3345). `quoted` is for a change Verify, whose brief quotes the parts
- * its change touches (`verifyRulesBlock`): a shaped policy is listed without
- * its parts and their globs (AFK-8819).
+ * policy is listed by whether it has a scope, its core's headings and each
+ * part's heading, with no glob, and read by part: `read_doc` with `paths`
+ * names the parts a set of paths meets (AFK-13515). One with no shape as
+ * before, by its contents where it is too long to read whole. No line states
+ * a size (AFK-3345). `quoted` is for a change Verify, whose brief quotes the
+ * parts its change touches (`verifyRulesBlock`): a shaped policy is listed
+ * without its parts (AFK-8819).
  */
 export function policiesBlock(policies: PolicyDoc[], { quoted = false }: { quoted?: boolean } = {}): string[] {
   if (policies.length === 0) return [];
@@ -203,11 +204,12 @@ function policyLines(p: PolicyDoc, quoted: boolean): string[] {
   const owner = p.roleJob ? `, ${ROLE_NAMES[p.roleJob] ?? p.roleJob}` : "";
   const shape = policyShape(p.content);
   if (shape) {
+    // A change Verify's brief quotes the parts its change touches, so it isn't sent to find them (AFK-8819).
+    const find = quoted ? "" : ", and `read_doc` with `paths` (and `repo`, where the product has more than one) names the parts those paths meet";
     return [
-      `- ${p.title} (doc_id: ${p.id}${owner}). It applies to ${scopeOf(shape.appliesTo)}. Read it by part: \`read_doc\` with \`section\` naming a heading reads that section. Its core holds for every change it applies to, and a part where your change touches its paths.`,
+      `- ${p.title} (doc_id: ${p.id}${owner}). ${briefedScope(shape.appliesTo)} Read it by part: \`read_doc\` with \`section\` naming a heading reads that section${find}. Its core holds for every change it applies to, and a part where your change touches its paths.`,
       `  - Core: ${shape.core.length ? shape.core.map((c) => c.heading).join("; ") : "none"}`,
-      // A change Verify's brief quotes the parts its change touches, so its list stops at the core (AFK-8819).
-      ...(quoted ? [] : shape.parts.map((part) => `  - Part: ${part.heading}, for ${partScope(part)}`)),
+      ...(quoted ? [] : shape.parts.map((part) => `  - Part: ${part.heading}`)),
     ];
   }
   if (p.content.length <= POLICY_WHOLE_LIMIT) return [`- ${p.title} (doc_id: ${p.id}${owner})`];
@@ -465,15 +467,34 @@ export function policyReach(shape: PolicyShape, repo: string, paths: string[] | 
   return { applies, touched, untouched: shape.parts.filter((p) => !touched.includes(p)) };
 }
 
+/** What `read_doc` with `paths` answers on a shaped policy in place of its text (AFK-13515). */
+export interface PartsMet {
+  repo: string;
+  applies: boolean;
+  core: string[];
+  /** The parts the paths meet, by heading: those a change Verify on them is quoted beside the core. */
+  parts: string[];
+  otherParts: string[];
+  note: string;
+}
+
+/** Whether a shaped policy applies to `paths` in `repo`, its core and the parts they meet, by `policyReach`, as a change Verify's quoting decides it. */
+export function partsMet(shape: PolicyShape, repo: string, paths: string[]): PartsMet {
+  const reach = policyReach(shape, repo, paths);
+  const core = shape.core.map((c) => c.heading);
+  const note = reach.applies
+    ? `A change touching these paths in ${repo} meets this policy's core and ${reach.touched.length ? "the parts in \`parts\`" : "no part"}: what a change Verify on it is quoted. Read any of them with \`read_doc\`, its heading as \`section\`.`
+    : `This policy doesn't apply to these paths in ${repo}: none is a path its opening \`Applies to:\` line names, so neither its core nor any part holds for a change touching only them.`;
+  return { repo, applies: reach.applies, core, parts: reach.touched.map((t) => t.heading), otherParts: reach.untouched.map((u) => u.heading), note };
+}
+
 function globList(globs: string[]): string {
   return globs.length ? globs.map((g) => `\`${g}\``).join(", ") : "no path";
 }
 
-/** What a part applies to as the briefing lists it: its own globs, and each part it takes by name rather than that part's globs again (AFK-11679). */
-function partScope(part: PolicyPart): string {
-  if (part.takes.length === 0) return globList(part.own);
-  const taken = part.takes.map((t) => `the paths of part "${t}"`);
-  return [...part.own.map((g) => `\`${g}\``), ...taken].join(", ");
+/** What a shaped policy applies to as the briefing says it, naming no glob, which `read_doc` with `paths` reads in its place (AFK-13515). */
+function briefedScope(appliesTo: string[] | null): string {
+  return appliesTo === null ? "It applies to every change." : "It applies to the paths its opening `Applies to:` line names.";
 }
 
 function scopeOf(appliesTo: string[] | null): string {

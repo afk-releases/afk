@@ -507,6 +507,7 @@ installation, are left out.
 
 ## architecture/sessions/lifecycle/states-and-the-rest-verdict
 
+- [The hour's ceiling tells a Do before it parks it](architecture/sessions/lifecycle/states-and-the-rest-verdict/the-hours-ceiling-tells-a-do-before-it-parks-it.md)
 - [The rest verdict: why a session stopped](architecture/sessions/lifecycle/states-and-the-rest-verdict/the-rest-verdict-why-a-session-stopped.md)
 - [What the surfaces do with the rest verdict](architecture/sessions/lifecycle/states-and-the-rest-verdict/what-the-surfaces-do-with-the-rest-verdict.md)
 

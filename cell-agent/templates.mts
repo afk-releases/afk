@@ -2802,10 +2802,29 @@ function checkPodNet(p: CheckParts): Record<string, any> {
 
 function checkPlacement(p: CheckParts): Record<string, any> {
   if (p.evals) return placementSpec(p.evals.pool);
-  if (p.onPool) return checksPoolSpec(p.onPool);
+  if (p.onPool) return { ...checksPoolSpec(p.onPool), topologySpreadConstraints: [checksSpread(p.cfg)] };
   // Moved to the environments' pool for its architecture (AFK-12688), or a journey's record run sent there (AFK-12776): its taint's label selected, as the fence places a pod there, so that pool's room counts it while it waits.
   const pool = p.toEnvironments && p.cfg.environmentsPool ? p.cfg.environmentsPool : recordPool(p.cfg, p.args);
   return archPinned(placementSpec(pool === p.cfg.environmentsPool ? labelled(pool) : pool), p.args.arch);
+}
+
+/**
+ * A check pod on the checks pool leans away from the nodes already running
+ * its client's check pods (AFK-13505): each pod copies the kept tree onto
+ * its node's one disk, and copies at once on one node share its write
+ * throughput. `ScheduleAnyway` only scores nodes the pod already fits, so it
+ * never holds a pod, never scales the pool, and never changes what reads a
+ * pod as fitting no node. A spread's selector counts only pods in the pod's
+ * own namespace, so it covers the client's checks namespace alone; its
+ * labels are ones `checkLabels` gives every check's pod.
+ */
+function checksSpread(cfg: Pick<Config, "cell">): Record<string, any> {
+  return {
+    maxSkew: 1,
+    topologyKey: "kubernetes.io/hostname",
+    whenUnsatisfiable: "ScheduleAnyway",
+    labelSelector: { matchLabels: { [CELL_LABEL]: cfg.cell, [TASK_LABEL]: "check" } },
+  };
 }
 
 /** A pool's placement selecting its nodes by its taint's key and value where it names no labels of its own. */

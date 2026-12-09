@@ -105,6 +105,8 @@ describe("the cell's eval pool (AFK-4320)", () => {
     const spec = checkPod(both, client, run, { net, gatewayCa: null, handBack, keep: null, outputs: null, onPool: both.checksPool }).spec;
     expect(spec.nodeSelector).toEqual({ "afk.dev-squad.com/evals": "fixture" });
     expect(spec.tolerations).toEqual([{ key: "afk.dev-squad.com/evals", operator: "Equal", value: "fixture", effect: "NoSchedule" }]);
+    // Nor does it spread as a check on the checks pool does (AFK-13505).
+    expect(spec.topologySpreadConstraints).toBeUndefined();
   });
 
   it("puts its token in a Secret beside it in the sessions namespace", () => {

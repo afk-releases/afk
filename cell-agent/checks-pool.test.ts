@@ -19,7 +19,7 @@ import { stampStandIn } from "./chart-image.fixture";
 vi.stubEnv("CELL_CHECK_POLL_MS", "10");
 vi.stubEnv("CELL_CHECKS_POOL_WAIT_MS", "60");
 vi.stubEnv("CELL_CHECK_ROOM_GRACE_MS", "0");
-const { Agent, checkPod, checkPodWaitOf, keepKey, placementPatch, readConfig, scaleWordOf, unscheduledOf } = await import("./agent.mts");
+const { Agent, checkPod, checkPodWaitOf, checksPoolFor, keepKey, placementPatch, readConfig, scaleWordOf, unscheduledOf } = await import("./agent.mts");
 const { checkResultOf } = await import("../src/lib/cells/checks.ts");
 const { unplacedOf } = await import("../src/lib/cells/check-unplaced.ts");
 type Kube = import("./agent.mts").Kube;
@@ -389,6 +389,40 @@ describe("the agent's check task on a cell with a checks pool (AFK-4739)", () =>
     const held = agentWith(pooled, () => ENDED);
     await held.agent.check({ ...args, hold: true }).catch(() => null);
     for (const pod of held.made) expect(pod.spec.tolerations ?? []).not.toContainEqual(TOLERATION);
+  });
+});
+
+describe("a check pod on the checks pool spreads from its client's others (AFK-13505)", () => {
+  const SPREAD = {
+    maxSkew: 1,
+    topologyKey: "kubernetes.io/hostname",
+    whenUnsatisfiable: "ScheduleAnyway",
+    labelSelector: { matchLabels: { "afk.dev-squad.com/cell": "sp", "afk.dev-squad.com/task": "check" } },
+  };
+
+  it("leans away from nodes running the client's check pods, by labels the pod itself carries, and only scores", () => {
+    const on = checkPod(pooled, client, args, { net: null, gatewayCa: null, handBack: null, keep: null, outputs: null, onPool: pooled.checksPool });
+    expect(on.spec.topologySpreadConstraints).toEqual([SPREAD]);
+    // A selector its own pod didn't match would count nothing, and spread nothing.
+    expect(on.metadata.labels).toMatchObject(SPREAD.labelSelector.matchLabels);
+  });
+
+  it("leaves a pod off the checks pool unspread: a cell with none, one fallen back to the cell's pool, a held pod and a record run", async () => {
+    expect(checkPod(plain, client, args).spec.topologySpreadConstraints).toBeUndefined();
+    expect(checkPod(pooled, client, args).spec.topologySpreadConstraints).toBeUndefined();
+    let gone = false;
+    const fell = agentWith(pooled, (m) => (m.length === 1 ? (gone ? null : PENDING) : ENDED));
+    const remove = fell.agent["kube"].remove;
+    fell.agent["kube"].remove = async (p: string) => {
+      gone = true;
+      await remove(p);
+    };
+    await fell.agent.check(args);
+    expect(fell.made.map((p) => p.spec.topologySpreadConstraints)).toEqual([[SPREAD], undefined]);
+    const held = agentWith(pooled, () => ENDED);
+    await held.agent.check({ ...args, hold: true }).catch(() => null);
+    for (const pod of held.made) expect(pod.spec.topologySpreadConstraints).toBeUndefined();
+    expect(checksPoolFor(pooled.checksPool, { record: "r".repeat(32) })).toBeNull();
   });
 });
 

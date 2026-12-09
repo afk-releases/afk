@@ -17,6 +17,7 @@ import {
   keptBefore,
   keptRangesBefore,
   keptWeekly,
+  MERGED_UNUSED_MS,
   METRICS_KEEP_MS,
   type WeeklyReads,
   metricsLook,
@@ -773,19 +774,31 @@ describe("the merges kept across hours (AFK-13541)", () => {
     expect(merges().get(`rest ${from} now`)!.rows).toEqual(rests.filter((e) => e.at >= from && e.at < at("2026-10-01", 23)));
   });
 
+  it("lets a merge go once a day has passed without a look at it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.parse(NOW);
+    const past = "2026-09-28T00:00:00.000Z";
+    await lookAt(now, "2026-09-21T00:00:00.000Z", past);
+    await lookAt(now, "2026-09-22T00:00:00.000Z", past);
+    await lookAt(now + MERGED_UNUSED_MS - 60_000, "2026-09-22T00:00:00.000Z", past);
+    expect([...merges().keys()]).toEqual([`rest 2026-09-21T00:00:00.000Z ${past}`, `rest 2026-09-22T00:00:00.000Z ${past}`]);
+    await lookAt(now + MERGED_UNUSED_MS, "2026-09-22T00:00:00.000Z", past);
+    expect([...merges().keys()]).toEqual([`rest 2026-09-22T00:00:00.000Z ${past}`]);
+  });
+
   it("keeps 64 merges at most, the least recently used going first", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const now = Date.parse(NOW);
     const froms = Array.from({ length: 80 }, (_, i) => new Date(Date.parse("2026-09-21T00:00:00.000Z") + i * H).toISOString());
     await lookAt(now, froms[0], "2026-10-05T00:00:00.000Z");
-    const first = merges().get(`rest ${froms[0]} now`);
+    const first = merges().get(`rest ${froms[0]} now`)!.rows;
     for (const from of froms.slice(1)) {
       await lookAt(now, from, "2026-10-05T00:00:00.000Z");
       // The first look's merge is used again each time, so it stays while the others go.
       await lookAt(now, froms[0], "2026-10-05T00:00:00.000Z");
     }
     expect(merges().size).toBe(64);
-    expect(merges().get(`rest ${froms[0]} now`)).toBe(first);
+    expect(merges().get(`rest ${froms[0]} now`)!.rows).toBe(first);
     expect(merges().has(`rest ${froms[1]} now`)).toBe(false);
   });
 });

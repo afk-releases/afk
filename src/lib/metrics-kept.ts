@@ -416,6 +416,14 @@ const byTime = <T extends { at: string }>(a: T, b: T) => (a.at < b.at ? -1 : a.a
 const MAX_MERGED = 64;
 
 /**
+ * How long a merge stands unused before it goes, whatever the count
+ * (AFK-13541): its rows hold the events of the day parts it merged, so one
+ * kept past `WEEKS_KEEP_MS`, when `kept` reads those parts afresh, holds a
+ * day's copy of them that nothing else does.
+ */
+export const MERGED_UNUSED_MS = WEEKS_KEEP_MS;
+
+/**
  * The kept days' events of each type, cut to the range asked and in time
  * order, as the store sorts them: worked out again only once a part is read
  * afresh, since a look at All merges tens of thousands of rows (AFK-3862).
@@ -423,17 +431,22 @@ const MAX_MERGED = 64;
  * one now (AFK-13541), so a merge up to now takes its last hour's place
  * rather than sitting beside it.
  */
-function merged<T extends { at: string }>(key: string, parts: T[][], keep: (row: T) => boolean): T[] {
+function merged<T extends { at: string }>(key: string, parts: T[][], keep: (row: T) => boolean, now = Date.now()): T[] {
   const m = (g.__afkMetricsMerged ??= new Map());
-  const had = m.get(key) as { parts: T[][]; rows: T[] } | undefined;
+  const had = m.get(key) as { parts: T[][]; rows: T[]; at: number } | undefined;
   m.delete(key);
+  // Least recently used first, so the unused stop at the first one used within its stand.
+  for (const [k, e] of m as Map<string, { at: number }>) {
+    if (now - e.at < MERGED_UNUSED_MS) break;
+    m.delete(k);
+  }
   if (had && had.parts.length === parts.length && had.parts.every((p, i) => p === parts[i])) {
-    m.set(key, had);
+    m.set(key, { ...had, at: now });
     return had.rows;
   }
   const rows = parts.flat().filter(keep).sort(byTime);
   while (m.size >= MAX_MERGED) m.delete(m.keys().next().value!);
-  m.set(key, { parts, rows });
+  m.set(key, { parts, rows, at: now });
   return rows;
 }
 

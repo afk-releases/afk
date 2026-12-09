@@ -163,6 +163,80 @@ describe("a session's research (AFK-1007)", () => {
 });
 
 /*
+ * AFK-13540: a parent's research resumes only a conversation its pod still
+ * holds. A pod that ends forgets it, and a resumed turn that failed before
+ * fetching anything, as one whose conversation went with its pod does, runs
+ * once more, fresh, in the same request.
+ */
+describe("research after its pod has gone (AFK-13540)", () => {
+  const deps = (inCell: NonNullable<Parameters<typeof research>[2]>["inCell"]) => ({ judge: async () => "VERDICT: ALLOW", inCell, parentModel: async () => "sonnet" });
+  const lost: ResearchOutcome = { ...answered, answer: "", sources: [], fetches: [], transcript: [{ type: "result", subtype: "error_during_execution" }], costUsd: 0, error: "it stopped: error_during_execution" };
+
+  it("starts a fresh conversation, and answers, once the pod that held the last has ended", async () => {
+    const { session } = await parentDo();
+    const asked: Asked[] = [];
+    const answers = pod(asked);
+    let ended = false;
+    const stand = deps(async (...a) => {
+      if (ended) return answers(...a);
+      if (asked.length === 1) {
+        ended = true;
+        throw new Error("the research pod ended: the pod of its parent session is no longer running");
+      }
+      return answers(...a);
+    });
+    expect((await research(session.id, "First question about TLS?", stand)).status).toBe("answered");
+    expect(await research(session.id, "And a follow-up?", stand)).toMatchObject({ status: "failed", reason: expect.stringMatching(/research pod ended/) });
+    expect((await research(session.id, "And another?", stand)).status).toBe("answered");
+    expect(asked.map((a) => a.resume)).toEqual([null, null]);
+  });
+
+  it("runs a resumed turn that failed before fetching again, fresh, and answers in the same request", async () => {
+    const { session } = await parentDo();
+    const asked: Asked[] = [];
+    const fresh = { ...answered, cliSessionId: "cli-r2", costUsd: 0.03 };
+    const stand = deps(pod(asked, (a) => (a.resume === "cli-r1" ? { ...lost, cliSessionId: "cli-r1", costUsd: 0.01 } : asked.length === 1 ? answered : fresh)));
+    await research(session.id, "First question about TLS?", stand);
+    const out = await research(session.id, "And a follow-up?", stand);
+    expect(out, out.reason).toMatchObject({ status: "answered", answer: answered.answer });
+    expect(asked.map((a) => a.resume)).toEqual([null, "cli-r1", null]);
+    const runs = (await storeResearch.listResearchRuns(session.id)).filter((r) => r.question === "And a follow-up?");
+    expect(runs.map((r) => r.verdict).sort()).toEqual(["answered", "failed"]);
+    const [failed, retried] = [runs.find((r) => r.verdict === "failed")!, runs.find((r) => r.verdict === "answered")!];
+    expect(out.run).toBe(retried.id);
+    expect(failed.id).not.toBe(retried.id);
+    // Each row carries its own turn's cost: the judge passes nothing here, so the failed one 0.01 and the retry 0.03.
+    expect([failed.costUsd, retried.costUsd]).toEqual([0.01, 0.03]);
+    await research(session.id, "A third?", stand);
+    expect(asked.at(-1)!.resume).toBe("cli-r2");
+  });
+
+  it("stores no id from a failed resume, and the next request starts fresh", async () => {
+    const { session } = await parentDo();
+    const asked: Asked[] = [];
+    // A resume that fails twice over: the retry fails too, so nothing is kept.
+    const stand = deps(pod(asked, (a) => (asked.length === 1 ? answered : asked.length <= 3 ? { ...lost, cliSessionId: a.resume ?? "cli-new" } : answered)));
+    await research(session.id, "First question about TLS?", stand);
+    expect((await research(session.id, "And a follow-up?", stand)).status).toBe("failed");
+    await research(session.id, "A third?", stand);
+    expect(asked.map((a) => a.resume)).toEqual([null, "cli-r1", null, null]);
+  });
+
+  it("doesn't run again a resumed turn that fetched before it failed, nor a fresh turn that failed", async () => {
+    const { session } = await parentDo();
+    const asked: Asked[] = [];
+    const fetched = { ...lost, fetches: answered.fetches, error: "it stopped: error_max_turns" };
+    // The fresh one fails before fetching anything, which runs again only where it resumed.
+    const stand = deps(pod(asked, () => (asked.length === 1 ? answered : asked.length === 2 ? fetched : asked.length === 3 ? lost : answered)));
+    await research(session.id, "First question about TLS?", stand);
+    expect((await research(session.id, "A long one?", stand)).status).toBe("failed");
+    expect((await research(session.id, "A short one that failed?", stand)).status).toBe("failed");
+    await research(session.id, "A short one?", stand);
+    expect(asked.map((a) => a.resume)).toEqual([null, "cli-r1", null, null]);
+  });
+});
+
+/*
  * AFK-7049: research runs on the account of its parent, whatever its engine
  * (the plan 8e923f6d's decision 10): a Do on a Kiro account researches on
  * that account, its judge included, and its spend is booked there.

@@ -39,7 +39,11 @@ import { log } from "../log";
  * 4. Its cost, the judge's included, is the parent's: spend rows on the
  *    parent session. It has no session row, card or ref of its own.
  *
- * A parent's research is one conversation: each request resumes the last.
+ * A parent's research is one conversation: each request resumes the last
+ * that answered, in the pod that still holds it. A pod that ends, or a turn
+ * that fails, starts the next request afresh, and a resumed turn that failed
+ * before fetching anything runs once more, fresh, in the same request
+ * (AFK-13540).
  */
 
 /** A tier below the parent's: research is reading, not judgement. */
@@ -164,49 +168,101 @@ async function researchNow(parentId: string, question: string, deps: Deps): Prom
   }
 
   const model = researchModelFor(deps.parentModel ? await deps.parentModel() : await modelOfParent(parentId));
+  const turn = (id: string, resume: string | null, from: number) =>
+    researchTurnOnce({ parentId, account, model, question, deps, base: { ...base, id }, charge, costUsd: () => costUsd, now, from }, resume);
   const resume = kept.resume.get(parentId) ?? null;
-  let outcome: ResearchOutcome;
-  let place: string | null = null;
-  let podId: string | null = null;
-  let memoryBytes: number | null = null;
+  const first = await turn(runId, resume, started);
+  // A resumed turn that failed before it fetched anything never got going: most
+  // likely its conversation is gone with the pod that held it, so it runs once
+  // more as a fresh conversation (AFK-13540). The request passed its check once.
+  if (!(resume && first.retry)) return first.result;
+  costUsd = 0;
+  return (await turn(randomUUID(), null, now())).result;
+}
+
+interface TurnAsk {
+  parentId: string;
+  account: Account;
+  model: string;
+  question: string;
+  deps: Deps;
+  /** The run's row as it stands before the turn, its id this attempt's own. */
+  base: Omit<NewResearchRun, "verdict">;
+  charge: (label: string, c: { model: string; cumUsd: number; modelUsage: ModelUsageBlob | null }) => Promise<void>;
+  /** What this attempt has cost so far, read after its charge. */
+  costUsd: () => number;
+  now: () => number;
+  from: number;
+}
+
+/**
+ * One research turn in the parent's research pod, recorded as its own run.
+ * Only an answer keeps its CLI session for the next request: a turn that
+ * failed, or a pod that ended under it, leaves the parent's next request to
+ * start afresh (AFK-13540). `retry` says a failed turn fetched nothing.
+ */
+async function researchTurnOnce(t: TurnAsk, resume: string | null): Promise<{ result: ResearchResult; retry: boolean }> {
+  let ran: InPod;
   try {
-    // A scripted account calls no model (AFK-1369), so it runs no research.
-    if (account && isScriptedProvider(account.provider)) throw new Error("this session is on a scripted account, which calls no model");
-    if (liveLink(parentId)?.pull || deps.inCell) {
-      const inCell = deps.inCell ?? (await import("../cells/research")).researchInCell;
-      const r = await inCell(parentId, account, model, question, resume);
-      ({ outcome, place, podId, memoryBytes } = r);
-    } else if (onHub()) {
-      throw new Error("this session runs in no cell, so it has no research pod");
-    } else {
-      // The dev server runs no research turn of its own (AFK-2282): only a cell has a research pod.
-      throw new Error(NEEDS_A_CELL);
-    }
+    ran = await podTurn(t, resume);
   } catch (e) {
+    keepConversation(t.parentId, null);
     const reason = `the research session failed: ${(e as Error).message}`;
-    await record({ ...base, verdict: "failed", reason, model, place, podId, memoryBytes, costUsd, ms: now() - started });
-    return { research_output: true, note: RESEARCH_NOTE, status: "failed", reason, run: runId };
+    await record({ ...t.base, verdict: "failed", reason, model: t.model, place: null, podId: null, memoryBytes: null, costUsd: t.costUsd(), ms: t.now() - t.from });
+    return { result: { research_output: true, note: RESEARCH_NOTE, status: "failed", reason, run: t.base.id }, retry: false };
   }
-  if (outcome.cliSessionId) kept.resume.set(parentId, outcome.cliSessionId);
-  await charge("research", { model, cumUsd: outcome.costUsd, modelUsage: (outcome.modelUsage as ModelUsageBlob | null) ?? null });
+  return await turnRecorded(t, ran);
+}
+
+/** A turn the pod ran, charged and recorded; its session kept only where it answered. */
+async function turnRecorded(t: TurnAsk, { outcome, place, podId, memoryBytes }: InPod): Promise<{ result: ResearchResult; retry: boolean }> {
   const failed = Boolean(outcome.error) && !outcome.answer;
+  keepConversation(t.parentId, failed ? null : outcome.cliSessionId);
+  await t.charge("research", { model: t.model, cumUsd: outcome.costUsd, modelUsage: (outcome.modelUsage as ModelUsageBlob | null) ?? null });
   const run = await record({
-    ...base,
+    ...t.base,
     verdict: failed ? "failed" : "answered",
     reason: outcome.error ? `the research session ${outcome.error}` : null,
     answer: outcome.answer || null,
     sources: outcome.sources,
     fetches: outcome.fetches,
     transcript: outcome.transcript,
-    model,
+    model: t.model,
     place,
     podId,
     memoryBytes,
-    costUsd,
-    ms: now() - started,
+    costUsd: t.costUsd(),
+    ms: t.now() - t.from,
   });
-  if (failed) return { research_output: true, note: RESEARCH_NOTE, status: "failed", reason: run.reason ?? "it gave no answer", fetches: outcome.fetches, run: runId };
-  return { research_output: true, note: RESEARCH_NOTE, status: "answered", answer: outcome.answer, sources: outcome.sources, fetches: outcome.fetches, run: runId };
+  return failed ? turnFailed(outcome, run) : { result: { research_output: true, note: RESEARCH_NOTE, status: "answered", answer: outcome.answer, sources: outcome.sources, fetches: outcome.fetches, run: run.id }, retry: false };
+}
+
+/** A turn that came back without an answer: run again only where it never fetched, as one whose conversation was gone. */
+function turnFailed(outcome: ResearchOutcome, run: ResearchRun): { result: ResearchResult; retry: boolean } {
+  const result: ResearchResult = { research_output: true, note: RESEARCH_NOTE, status: "failed", reason: run.reason ?? "it gave no answer", fetches: outcome.fetches, run: run.id };
+  return { result, retry: outcome.fetches.length === 0 };
+}
+
+type InPod = { outcome: ResearchOutcome; place: string; podId: string; memoryBytes: number };
+
+/** The turn itself, in the parent's research pod: throws where there is none to run it in. */
+async function podTurn(t: TurnAsk, resume: string | null): Promise<InPod> {
+  const { parentId, account, model, question, deps } = t;
+  // A scripted account calls no model (AFK-1369), so it runs no research.
+  if (account && isScriptedProvider(account.provider)) throw new Error("this session is on a scripted account, which calls no model");
+  if (liveLink(parentId)?.pull || deps.inCell) {
+    const inCell = deps.inCell ?? (await import("../cells/research")).researchInCell;
+    return await inCell(parentId, account, model, question, resume);
+  }
+  if (onHub()) throw new Error("this session runs in no cell, so it has no research pod");
+  // The dev server runs no research turn of its own (AFK-2282): only a cell has a research pod.
+  throw new Error(NEEDS_A_CELL);
+}
+
+/** Keep the CLI session a turn answered in for the parent's next request; null forgets it, so the next starts afresh. */
+function keepConversation(parentId: string, cliSessionId: string | null): void {
+  if (cliSessionId) kept.resume.set(parentId, cliSessionId);
+  else kept.resume.delete(parentId);
 }
 
 async function record(run: NewResearchRun): Promise<ResearchRun> {

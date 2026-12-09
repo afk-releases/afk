@@ -376,8 +376,9 @@ describe("a message to a manager or an exploration that isn't mid-turn (AFK-7385
   /*
    * AFK-13478: a sender whose reach edits another client's todo (`mayEdit`:
    * afk's own sessions on a todo an afk session filed, or an editing grant)
-   * leaves its parked Do a message, logged in that client's log, on the
-   * security lead's terms: a parked Do only, and nothing back across.
+   * leaves its parked Do a message, logged in that client's log once it is
+   * saved (AFK-13493), on the security lead's terms: a parked Do only, and
+   * nothing back across.
    */
   describe("across clients, where the sender's reach edits the todo (AFK-13478)", () => {
     const platformWas = process.env.AFK_HISTORY_PLATFORM;
@@ -453,6 +454,8 @@ describe("a message to a manager or an exploration that isn't mid-turn (AFK-7385
       await liveAs(liveOne.doRow, liveOne.name);
       expect(await peerMessages.deliverToParked(from, liveOne.name, "Across.", platformClient.id, filer.id)).toBe(false);
       expect(await peerMessages.send(sender, from, liveOne.name, "Across.")).toMatch(/^Not delivered\./);
+      // Nothing was sent, so that client's log says nothing was (AFK-13493).
+      expect(await afkReadsOf(other.id)).toEqual([]);
       // Their role and their exploration, as before.
       expect(await peerMessages.send(sender, from, theirs.nameOf(theirs.role), "Across.")).toMatch(/^Not delivered\./);
       expect(await peerMessages.send(sender, from, theirs.nameOf(theirs.exploration), "Across.")).toMatch(/^Not delivered\./);

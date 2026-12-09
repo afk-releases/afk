@@ -165,11 +165,17 @@ export async function placeOf(owner: Owner): Promise<Place | null> {
   return session ? sessionPlace(session) : null;
 }
 
-/** What a log line says, and of which kind. */
+/**
+ * What a log line says, and of which kind. `later`, honoured by `mayEdit`
+ * alone (`mayRead` writes at once), takes the line's write instead of
+ * writing it, for a caller to run once the act it records has happened
+ * (AFK-13493).
+ */
 export interface Note {
   what: string;
   kind?: AfkReadKind;
   detail?: string | null;
+  later?: (() => Promise<void>)[];
 }
 
 /** Whether the caller reads this place without the hub's terms: its own, a sibling's, a grant's. */
@@ -225,9 +231,15 @@ export async function mayEdit(caller: Caller, place: Place | null, note: Note, c
   const clientId = await clientOf(place);
   if (!clientId) return false;
   if (clientId !== caller.clientId) {
-    await recordAfkRead({ sessionId: caller.sessionId, clientId, kind: "edit", what: note.what });
+    await logOrHold(note, () => recordAfkRead({ sessionId: caller.sessionId, clientId, kind: "edit", what: note.what }));
   }
   return true;
+}
+
+/** Writes a log line now, or holds its write on `note.later` for the caller to run once the act has happened (AFK-13493). */
+async function logOrHold(note: Note, write: () => Promise<void>): Promise<void> {
+  if (note.later) note.later.push(write);
+  else await write();
 }
 
 /** What a session is told when its reach stops short of a piece of work. */

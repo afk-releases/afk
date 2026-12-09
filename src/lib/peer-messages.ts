@@ -199,15 +199,32 @@ function liveEntry(id: string): LiveSessionFace | undefined {
 }
 
 /**
- * Whether a sender of another client may leave a message for the parked Do
- * on `todo` (AFK-13478): where its reach edits that todo, as `edit_todo`
- * would, logged in that client's log of afk's acts by `mayEdit` itself.
+ * Whether a sender may leave a message for the parked Do on `todo`, a
+ * product of `todoClient`, given the sender's own `client`: always where
+ * the two match, or the sender's can't be read; across clients, where its
+ * reach edits that todo, as `edit_todo` would, as `mayEdit` decides
+ * (AFK-13478). Null where it may not; otherwise the writes of the line
+ * `mayEdit` holds for that client's log of afk's acts, which the caller
+ * runs once the message is saved (AFK-13493).
  */
-async function wakesAcross(senderId: string | null | undefined, todo: { ref: string; productId: string; creatorSessionId: string | null }): Promise<boolean> {
-  if (!senderId) return false;
+async function wakesAcross(
+  senderId: string | null | undefined,
+  todo: { ref: string; productId: string; creatorSessionId: string | null },
+  client: string | null | undefined,
+  todoClient: string,
+): Promise<(() => Promise<void>)[] | null> {
+  if (!client || client === todoClient) return [];
+  if (!senderId) return null;
   const caller = await callerFor(senderId);
-  if (caller.kind !== "session") return false;
-  return await mayEdit(caller, { productId: todo.productId }, { what: `Sent a message to the parked Do on ${todo.ref}` }, todo.creatorSessionId);
+  if (caller.kind !== "session") return null;
+  const later: (() => Promise<void>)[] = [];
+  const may = await mayEdit(caller, { productId: todo.productId }, { what: `Sent a message to the parked Do on ${todo.ref}`, later }, todo.creatorSessionId);
+  return may ? later : null;
+}
+
+/** Runs the log lines `wakesAcross` held, in order. */
+async function writeHeld(logs: (() => Promise<void>)[]): Promise<void> {
+  for (const write of logs) await write();
 }
 
 export class PeerMessages {
@@ -471,8 +488,10 @@ export class PeerMessages {
    * Given the sender's `client`, a Do on another client's product is false
    * too, so the relay answers the name as one it doesn't reach (AFK-7385),
    * unless the sender, `senderId`, may edit that Do's todo (`mayEdit`: an
-   * editing grant, or an afk session on a todo an afk session filed), which
-   * writes the message into that client's log of afk's acts (AFK-13478).
+   * editing grant, or an afk session on a todo an afk session filed)
+   * (AFK-13478); the message goes into that client's log of afk's acts
+   * once it is saved or the Do stamped due, and not where it reaches no
+   * Do (AFK-13493).
    * Only a parked Do is reached so: a live one, a role and an exploration
    * of another client stay refused, and so does any reply back across.
    * A sender whose client can't be read is let through, as before.
@@ -495,7 +514,8 @@ export class PeerMessages {
     if (product?.slug !== slug) return false;
     // A sender's own client only, as the relay reaches (AFK-805's decision 8, AFK-7385),
     // bar one whose reach edits the todo (AFK-13478).
-    if (client && product.clientId !== client && !(await wakesAcross(senderId, todo))) return false;
+    const logs = await wakesAcross(senderId, todo, client, product.clientId);
+    if (!logs) return false;
     const event = { type: "peer_message_revived", payload: { todo: todo.ref, from, text: text.slice(0, WOKEN_TEXT_LIMIT) } };
     // A live Do is left to the CLI's own send. One a lost runner's revive is
     // bringing back hears it from that revive, after the words of the loss (AFK-9330).
@@ -513,8 +533,12 @@ export class PeerMessages {
         saves: { sender: from },
       },
     );
-    if ("saved" in reached) return { holding: await needsHolding(todo.id), until: reached.saved };
+    if ("saved" in reached) {
+      await writeHeld(logs);
+      return { holding: await needsHolding(todo.id), until: reached.saved };
+    }
     if (!("due" in reached)) return false;
+    await writeHeld(logs);
     // Read after the save stamped it due, so the row is listed whatever it waits on.
     return { holding: await needsHolding(todo.id) };
   }

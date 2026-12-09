@@ -216,7 +216,7 @@ async function killSwitchActedAt(): Promise<number | null> {
 export async function hello(cellId: string, report: Omit<CellHello, "tasks">, held?: string[], began = Date.now()): Promise<(CellOrders | CellRefusal) & { cellId: string }> {
   const known = await getCell(cellId);
   if (!stillJoined(known)) throw new Error("this cell was forgotten by its hub: join it again with Add a cell…");
-  // A poll still held for it is a dead agent's (AFK-1794): it ends here, handed nothing.
+  // A poll still held for it is a dead agent's (AFK-1794), or the live agent's extra poll, which its hello let go (AFK-13521): it ends here, handed nothing.
   box.hello(cellId);
   // Heard (AFK-7770): its runners' silence while it was away was its gap.
   agentHeard(cellId);
@@ -260,8 +260,9 @@ export async function hello(cellId: string, report: Omit<CellHello, "tasks">, he
  * `held` is the tasks the agent holds as it polls (AFK-1794). The agent
  * starts a poll's tasks before it polls again, so a task it was handed and
  * still runs is always in the list. One it never held went in an answer
- * that never reached it (a dead agent's poll took it, or the agent gave up
- * on a slow answer), and is handed again (AFK-4589); one it held and
+ * that never reached it (a dead agent's poll took it, the agent gave up on
+ * a slow answer, or it went to an extra poll its round let go, AFK-13521),
+ * and is handed again (AFK-4589); one it held and
  * doesn't now fails, as at a hello, rather than waiting out its timeout.
  *
  * An agent below the oldest chart this hub serves (AFK-3358) is held as long

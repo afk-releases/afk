@@ -6063,6 +6063,7 @@ export class Agent {
    */
   async task(cmd: CellCommand): Promise<void> {
     this.held.add(cmd.taskId);
+    let answered: CellTaskReport | null = null;
     try {
       let report: CellTaskReport;
       try {
@@ -6074,6 +6075,7 @@ export class Agent {
       }
       try {
         await this.sendReport(cmd.action, report);
+        answered = report;
       } catch (e) {
         if (e instanceof ReportGaveUp) {
           log(`${cmd.action} ${cmd.taskId}: ${e.message}`, "error");
@@ -6085,6 +6087,68 @@ export class Agent {
     } finally {
       this.held.delete(cmd.taskId);
     }
+    // A check that made no pod (AFK-13521): the hub asks for what needs it as its answer arrives, so the agent polls for that at once.
+    if (madeNoPod(cmd.action, answered)) this.pollAgain();
+  }
+
+  /**
+   * The extra poll (AFK-13521): one outside the round, sent once a check
+   * answered without a pod, since the hub asks for the checks that need it
+   * as that answer arrives, while the round polls again only after its
+   * orders, its reads and a second's sleep. It carries only the tasks the
+   * agent holds, so the hub judges no Sandbox and orders no resize, and
+   * only the tasks its answer brings are started: every other order comes
+   * again with the round's next poll. None goes from the moment a hello
+   * or the round's poll is sent until the tasks its answer brings have all
+   * started (`ordersOpen`), since its list of tasks held would miss them
+   * and the hub would hand them again, to run twice: one wanted then goes
+   * once they have. One at a time, and none while the agent is being
+   * replaced. The round's hello and poll end it first (`ordersOf`): its
+   * answer, whenever it comes, starts nothing, and a task the hub handed
+   * into it is one no poll listed as held, which the hub hands again.
+   */
+  extraPoll: { ended: boolean; done: Promise<void> } | null = null;
+  ordersOpen = false;
+  extraWanted = false;
+
+  pollAgain(): void {
+    if (this.ordersOpen) {
+      this.extraWanted = true;
+      return;
+    }
+    this.extraWanted = false;
+    if (this.extraPoll || holdsOff(this.replacing, Date.now())) return;
+    const body: CellPoll = { tasks: [...this.held] };
+    const extra: { ended: boolean; done: Promise<void> } = { ended: false, done: Promise.resolve() };
+    extra.done = this.call(this.cfg.machines, "/api/cells/agent/poll", body, true, POLL_TIMEOUT_MS)
+      .then(
+        (orders: Partial<CellOrders> | null) => {
+          // Ended by the round, or being replaced, it starts nothing: the hub hands what no poll listed as held again (AFK-4589).
+          if (extra.ended || this.replacing !== null) return;
+          for (const cmd of orders?.commands ?? []) if (cmd.type === "task") void this.task(cmd);
+        },
+        (e: Error) => {
+          if (!extra.ended) log(`its extra poll: ${e.message}`, "warn");
+        },
+      )
+      .finally(() => {
+        if (this.extraPoll === extra) this.extraPoll = null;
+      });
+    this.extraPoll = extra;
+  }
+
+  /** Orders asked of the hub by a hello or the round's poll, once any extra poll is ended (AFK-13521): open until `apply` starts their tasks. */
+  async ordersOf<T>(ask: () => Promise<T>): Promise<T> {
+    if (this.extraPoll) this.extraPoll.ended = true;
+    this.extraPoll = null;
+    this.ordersOpen = true;
+    return await ask();
+  }
+
+  /** The tasks of the orders asked all started, or never to be (AFK-13521): an extra poll wanted meanwhile goes now. */
+  tasksStarted(): void {
+    this.ordersOpen = false;
+    if (this.extraWanted) this.pollAgain();
   }
 
   /** Every report waits on this hold while the hub fails to take them (AFK-6104). */
@@ -11236,6 +11300,7 @@ const base=process.env.BAO;
       if (orders.clients) await this.reconcile(orders.clients, orders.released, orders.releasedAt);
     } catch (e) {
       for (const cmd of orders.commands ?? []) if (cmd.type === "task") void this.task(cmd);
+      this.tasksStarted();
       // The chart still (AFK-6062): one the hub names to fix what threw is taken, and the round still ends without its mark.
       if (orders.chart !== undefined) await this.upgradeTo(orders.chart);
       throw e;
@@ -11248,6 +11313,7 @@ const base=process.env.BAO;
       });
     }
     for (const cmd of orders.commands ?? []) if (cmd.type === "task") void this.task(cmd);
+    this.tasksStarted();
     if (orders.sandboxes) await this.applyVerdicts(orders.sandboxes).catch((e) => log(`sessions: ${(e as Error).message}`, "warn"));
     if (orders.resizes) await this.applyResizes(orders.resizes);
     await this.releaseOrphanClaims().catch((e) => log(`warm claims: ${(e as Error).message}`, "warn"));
@@ -11348,10 +11414,19 @@ const base=process.env.BAO;
    * throws ends the round without its mark.
    */
   async round(): Promise<void> {
+    try {
+      await this.oneRound();
+    } finally {
+      // Its orders' tasks that never started are the hub's to hand again (AFK-4589), so an extra poll may go.
+      if (this.ordersOpen) this.tasksStarted();
+    }
+  }
+
+  async oneRound(): Promise<void> {
     await this.renewIfDue();
     void this.readWebhookPathIfDue();
     if (this.helloDue()) {
-      await this.apply(await this.hello());
+      await this.apply(await this.ordersOf(() => this.hello()));
       await this.syncWildcard().catch((e) => log(`wildcard: ${(e as Error).message}`, "warn"));
       // Before the first sweep, and before the first poll brings a hub's asks again (AFK-4200).
       if (!this.rewatched) {
@@ -11374,9 +11449,11 @@ const base=process.env.BAO;
       log(`sessions: ${(e as Error).message}`);
       return null;
     });
-    // The tasks it holds (AFK-1794): one it was handed and doesn't hold, its hub fails as lost.
-    const body: CellPoll = { ...(sessions ? { sessions } : {}), tasks: [...this.held] };
-    const orders = await this.call(this.cfg.machines, "/api/cells/agent/poll", body, true, POLL_TIMEOUT_MS);
+    // The tasks it holds (AFK-1794), read once no extra poll is out: one it was handed and doesn't hold, its hub fails as lost.
+    const orders = await this.ordersOf(() => {
+      const body: CellPoll = { ...(sessions ? { sessions } : {}), tasks: [...this.held] };
+      return this.call(this.cfg.machines, "/api/cells/agent/poll", body, true, POLL_TIMEOUT_MS);
+    });
     if (sessions?.oomKills) this.oomKillsTaken(sessions.oomKills.map((k) => k.key));
     if (sessions?.resized) for (const r of sessions.resized) this.resizedPending.delete(r.key);
     await this.sendPodEnds();
@@ -11432,6 +11509,11 @@ const RESIZE_WATCH_MS = 15 * 60_000;
 /** What starts a probe again: the version, each node's kubelet and kernel (AFK-6628), and whether its pool has a node. */
 export function probeKey(version: string | null, nodes: CellClusterNode[]): string {
   return JSON.stringify([version, nodes.map((n) => `${n.pool}:${n.kubelet}${n.kernel ? `:${n.kernel}` : ""}`).sort().filter((v, i, a) => a.indexOf(v) === i)]);
+}
+
+/** Whether a task answered as a check that made no pod (AFK-13521): one reused, whose needers the hub asks for at once. */
+export function madeNoPod(action: string, answered: CellTaskReport | null): boolean {
+  return action === "check" && !!answered?.ok && !!(answered.result as { reused?: unknown } | undefined)?.reused;
 }
 
 // ---------------------------------------------------------------------------

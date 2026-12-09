@@ -26,8 +26,9 @@ import { log } from "../log";
  * peer it was asked of.
  *
  * A peer holds one poll at a time, and none while it says hello, so a poll
- * still held at its hello or its next poll is a dead instance's, whose
- * answer nobody reads (AFK-1794): it ends there, handed nothing, rather than
+ * still held at its hello or its next poll is a dead instance's, or one the
+ * live instance let go, as a cell agent does its extra poll (AFK-13521),
+ * whose answer nobody reads (AFK-1794): it ends there, handed nothing, rather than
  * taking the next command into a closed connection.
  *
  * Its state lives on `globalThis` by name, so a route bundle and the server
@@ -109,15 +110,15 @@ export interface Mailbox<C> {
   /**
    * The peer's queued commands, after whatever `more` adds first, held up to
    * `holdMs` while both are empty and nothing wakes it. It ends any poll the
-   * peer still holds, which is a dead instance's (AFK-1794): that one answers
-   * empty.
+   * peer still holds, which is a dead instance's (AFK-1794) or one it let go
+   * (AFK-13521): that one answers empty.
    */
   poll(peer: string, holdMs: number, more?: () => Promise<C[]>): Promise<C[]>;
   /** Wake the peer's held poll, so it answers now. */
   wake(peer: string): void;
   /**
-   * The peer said hello: a poll still held for it is a dead instance's, so it
-   * ends, handed nothing (AFK-1794).
+   * The peer said hello: a poll still held for it is a dead instance's, or
+   * one it let go (AFK-13521), so it ends, handed nothing (AFK-1794).
    */
   hello(peer: string): void;
   /** The peers holding a poll now. */

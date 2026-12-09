@@ -66,6 +66,18 @@ describe("a tree archive", () => {
   });
 
   const listed = (tar: Buffer) => execFileSync("tar", ["-t"], { input: tar, encoding: "utf8" }).trim().split("\n").sort();
+  /**
+   * Two archives of the tree hold the same files, byte for byte, though not
+   * the same tar: git stamps a tree's archive with the second it starts, so
+   * two started a second apart differ in every entry's mtime (AFK-13529).
+   */
+  const sameFiles = (a: Buffer, b: Buffer) => {
+    expect(listed(a)).toEqual(listed(b));
+    for (const name of listed(a)) {
+      const file = (tar: Buffer) => execFileSync("tar", ["-xO", name], { input: tar, maxBuffer: 16 << 20 });
+      expect(file(a).equals(file(b)), name).toBe(true);
+    }
+  };
 
   it("streams whole when nobody cancels it", async () => {
     offer();
@@ -178,7 +190,7 @@ describe("a tree archive", () => {
     const gzips = await Promise.all(asks.map(whole));
     for (const g of gzips) {
       expect(g.subarray(0, 2).toString("hex")).toBe("1f8b");
-      expect(gunzipSync(g).equals(tar)).toBe(true);
+      sameFiles(gunzipSync(g), tar);
     }
     expect((await whole(treeArchive(repo, sha))).equals(tar)).toBe(true);
     expect(children).toHaveLength(2);
@@ -197,7 +209,7 @@ describe("a tree archive", () => {
     }
     stand.in = null;
     expect(listed(await whole(plain))).toEqual(["blob", "small"]);
-    expect(gunzipSync(await whole(treeArchive(repo, sha, "gzip"))).equals(await whole(treeArchive(repo, sha)))).toBe(true);
+    sameFiles(gunzipSync(await whole(treeArchive(repo, sha, "gzip"))), await whole(treeArchive(repo, sha)));
     expect(readdirSync(dir())).toHaveLength(2);
     withdrawTree(other);
     expect(readdirSync(dir())).toHaveLength(2);

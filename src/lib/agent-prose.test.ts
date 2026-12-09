@@ -1080,7 +1080,7 @@ describe("the context budget", () => {
     ops: 6915,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
     "ops-click-ops": 7470,
-    security: 4680,
+    security: 4735,
     delivery: 4610,
     architect: 4720,
   };

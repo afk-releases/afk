@@ -3242,14 +3242,15 @@
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Security standard is accepted first, it settles at once as not written and you are told."
         ],
         "$.narrowing": [
-          "true where the change only narrows what the Security standard allows: a tightening, a retired exception, or a dropped name that grants nothing. ",
+          "true where the change only narrows what the Security standard allows: a tightening, an exception taken out whole that carries no condition or refusal of its own, or a dropped name that grants nothing. ",
           "Taken only as one old_string → new_string edit. ",
           "afk's judge reads it against the whole standard, never your title, body or why. ",
           "Found narrowing, it is written at once as a new version, reaches the user as a notice with Undo, in the History tab of the Inbox, and the trust todo closes itself; otherwise it files as an ordinary amendment and the answer says why. ",
           "Never mark a widening, an accepted risk, or a change to the standard's opening exception for narrowing. ",
           "Where one change narrows and also rewrites, file the narrowing alone with this mark and the rest as an ordinary amendment without it. ",
           "A correction that renames, re-homes or rewords a rule is not narrowing unless the new words allow nothing the old ones didn't: a new kind of data, a wider set of hosts or a new reading of an image allows more. ",
-          "Three more shapes are never narrowing, so file each without this mark: a rule that says when it may later be relaxed (\"accepted only where…\") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there."
+          "Three more shapes are never narrowing, so file each without this mark: a rule that says when it may later be relaxed (\"accepted only where…\") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there. ",
+          "Nor is retiring an exception that carries a condition or refusal or sits under Limits, since code holds any of those taken out, or a gap's \"open until AFK-n lands\" marker, since nothing in the change shows its control is live: file each without this mark."
         ],
         "$.with": [
           "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",

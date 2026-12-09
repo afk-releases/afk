@@ -239,6 +239,10 @@ describe("file_trust's narrowing field (AFK-7945)", () => {
     expect(said).toContain("A correction that renames, re-homes or rewords a rule is not narrowing unless the new words allow nothing the old ones didn't: a new kind of data, a wider set of hosts or a new reading of an image allows more.");
     // AFK-9614: three more shapes were flagged narrowing and refused.
     expect(said).toContain(`Three more shapes are never narrowing, so file each without this mark: a rule that says when it may later be relaxed ("accepted only where…") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there.`);
+    // AFK-13473: retired conditional exceptions and open-gap markers were flagged narrowing, then refused.
+    expect(said).toContain("a tightening, an exception taken out whole that carries no condition or refusal of its own, or a dropped name that grants nothing.");
+    expect(said).not.toContain("a retired exception");
+    expect(said).toContain(`Nor is retiring an exception that carries a condition or refusal or sits under Limits, since code holds any of those taken out, or a gap's "open until AFK-n lands" marker, since nothing in the change shows its control is live: file each without this mark.`);
     expect(narrowingOf("tech_lead")).toBeUndefined();
   });
 });

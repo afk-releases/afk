@@ -1525,6 +1525,10 @@ describe("a standing role", () => {
     expect(text).toContain("A correction that renames, re-homes or rewords a rule is not narrowing unless the new words allow nothing the old ones didn't: a new kind of data, a wider set of hosts or a new reading of an image allows more.");
     // AFK-9614: a relax-later rule, a change of control and a new-subject rule were flagged narrowing.
     expect(text).toContain(`Three more shapes are never narrowing, so file each as an amendment: a rule that says when it may later be relaxed ("accepted only where…") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there.`);
+    // AFK-13473: retired conditional exceptions and open-gap markers were flagged narrowing, then refused.
+    expect(text).toContain("(a tightening, an exception taken out whole that carries no condition or refusal of its own, a dropped name that grants nothing)");
+    expect(text).not.toContain("a retired exception");
+    expect(text).toContain(`Nor is retiring an exception that carries a condition or refusal or sits under Limits, since code holds any of those taken out, or a gap's "open until AFK-n lands" marker, since nothing in the change shows its control is live: file each as an amendment.`);
     expect(text).toContain("An Undo reaches you with the user's reason: take it as their word against the change.");
     expect(text).toContain("While the user is away, an amendment, or a narrowing afk's judge writes as a notice, is the only way the standard changes.");
     for (const other of ["ops_manager", "tech_lead", "architect", "delivery_lead"] as const) {

@@ -1301,8 +1301,15 @@ export function makeSessions(db: PgDb, identity: Identity) {
         .all(sessionId, sessionId, seq, seq)) as { status: string | null }[];
       turnsSinceNoWake = turnsBegun(statuses.map((r) => r.status ?? ""));
     }
+    // Told by the ceiling since it last rested on anything but a real task (AFK-13477).
+    const ceilingTold = !!(await db
+      .prepare(
+        `SELECT 1 FROM session_events WHERE session_id = ? AND type = 'ceiling_told' AND seq > COALESCE((SELECT MAX(seq) FROM session_events
+          WHERE session_id = ? AND type = 'rest' AND NOT (payload ->> 'state' = 'waiting' AND COALESCE((payload ->> 'realTasks')::int, 0) > 0)), 0) LIMIT 1`,
+      )
+      .get(sessionId, sessionId));
     const at = rested?.created_at;
-    return { restedAt: at == null ? null : new Date(at).toISOString(), turnsSinceNudge, carriedSinceAnswer, turnsSinceNoWake };
+    return { restedAt: at == null ? null : new Date(at).toISOString(), turnsSinceNudge, carriedSinceAnswer, turnsSinceNoWake, ceilingTold };
   }
 
   /**

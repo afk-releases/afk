@@ -145,6 +145,11 @@ describe("simple events", () => {
     expect(bare(t.items)).toEqual([{ kind: "info", text: "model changed · claude-opus-5" }]);
   });
 
+  it("says a Do waited an hour on its task and was told before afk parks it (AFK-13477)", () => {
+    const t = replay([ev("ceiling_told", { todo: "AFK-7" })]);
+    expect(bare(t.items)).toEqual([{ kind: "info", text: "AFK-7 waited an hour on a background task · told before afk parks it" }]);
+  });
+
   it("says a batch asked again came back from what its holder had already settled (AFK-7558)", () => {
     const t = replay([
       ev("settled_answers_returned", { origin: "AFK-12", originSessionId: "s-1", questions: ["Columns?"] }),

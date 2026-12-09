@@ -1508,6 +1508,20 @@ export function noWakeMessage(todo: { ref: string; title: string }): PlatformTex
   return platformText(`**Nothing will wake this session.** You are working ${ref} ${JSON.stringify(title)}, and it holds no wait or rest, so once afk parks this session nothing brings it back: words in a message name nothing the platform can wake you on. ${NO_WAKE_ACTS} If you do none of these, afk parks this session after your reply, and ${ref} reaches the user's Inbox as parked with nothing to wake it.`);
 }
 
+/**
+ * What a Do resting on its own background task reads once the task has run
+ * an hour, before afk parks it (AFK-13477): the hour ceiling's first firing
+ * on a Do it would park. AFK-12980's Do sat on its own whole suite run, and
+ * the ceiling parked it straight into the Inbox as nothing will wake it.
+ * It says what afk reads and the Do can check: whether the task still runs
+ * or hangs, and that a second hour parks it. Sent once, as a platform
+ * message, since nobody typed it.
+ */
+export function ceilingToldMessage(todo: { ref: string; title: string }): PlatformText {
+  const { ref, title } = todo;
+  return platformText(`**You have waited an hour on your background task.** You are working ${ref} ${JSON.stringify(title)}, and you have rested on a background task of yours for an hour. Read its output now. If it hangs, or finished without telling you, stop it and carry on with your work. If it is still making progress, end your turn and leave it running: afk parks this session if it is still waiting on it an hour from now, and the task ends with the park. If you are waiting on something other than your own task, wait on it: \`wait_for\` the todo, delivery, landing or condition, or \`rest_until\` a time.`);
+}
+
 /** The ways out a Do with nothing to wake it is offered, in `noWakeMessage` and `end_session`'s refusal alike. */
 const NO_WAKE_ACTS =
   "If you are waiting on something, wait on it: `wait_for` the todo, delivery, landing or condition, or `rest_until` a time. If the work is done, `close_todo` it. If you need the user, ask them with `ask_questions`.";

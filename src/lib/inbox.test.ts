@@ -677,6 +677,7 @@ describe("a stuck item's History row (AFK-861)", () => {
     expect(wokenHow([e("sitting_answered")])).toEqual({ how: "Resumed with the answers" });
     expect(wokenHow([e("ask_nudged")])).toEqual({ how: "Resumed by afk's nudge" });
     expect(wokenHow([e("no_wake_told", { todo: "AFK-1" })])).toEqual({ how: "Resumed by afk's nudge" });
+    expect(wokenHow([e("ceiling_told", { todo: "AFK-1" })])).toEqual({ how: "Resumed by afk's nudge" });
     expect(wokenHow([e("session_ended", { by: "you" })])).toEqual({ how: "Ended by you" });
     expect(wokenHow([e("session_ended", { by: "finished" })])).toEqual({ how: "Finished" });
     expect(wokenHow([e("status", { status: "running" })])).toBeNull();

@@ -1115,6 +1115,22 @@ describe("the rest verdict", function restVerdict() {
   }
 
   /**
+   * A Do past its first hour on the task (AFK-13477): told once, with no
+   * lift and no park, and back to rest on the same task after its reply.
+   */
+  async function toldAndStillWaiting(cli: ScriptedCli, session: LiveSession, id: string, ref: string) {
+    await vi.advanceTimersByTimeAsync(WAITING_CEILING_MS + 60_000);
+    expect(await payloads(id, "ceiling_told")).toEqual([{ todo: ref }]);
+    expect(await payloads(id, "session_ended")).toEqual([]);
+    expect((await payloads(id, "rest")).some((r) => r.ceiling)).toBe(false);
+    expect(session.status).toBe("running");
+    cli.push(said("The run is still going; leaving it to finish."));
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(session.restVerdict?.state).toBe("waiting");
+  }
+
+  /**
    * The whole of AFK-569: a task that hangs never wakes the session, so after
    * an hour afk stops believing `waiting` and says it needs you, keeping the
    * model's line behind "Still waiting after an hour".
@@ -1481,16 +1497,18 @@ describe("the rest verdict", function restVerdict() {
    * until a person noticed, since the ceiling only told them. Now the
    * ceiling parks it, and its slot is free for the next queued Verify.
    */
-  it("parks a Do the ceiling lifts on a real task, and it leaves the live count", async () => {
+  it("parks a Do the ceiling lifts on a real task an hour after telling it, and it leaves the live count", async () => {
     const cli = new ScriptedCli();
-    const { id, session } = await makeDo(cli);
+    const { id, session, todo } = await makeDo(cli);
     await waitingOn(cli, session);
+    await toldAndStillWaiting(cli, session, id, todo.ref);
 
     await vi.advanceTimersByTimeAsync(WAITING_CEILING_MS - 60_000);
     expect(cli.promptStreamEnded).toBe(false);
     expect(isLiveStatus((await getSession(id))!.status)).toBe(true);
 
     await vi.advanceTimersByTimeAsync(120_000);
+    expect(await payloads(id, "ceiling_told")).toEqual([{ todo: todo.ref }]);
     expect((await payloads(id, "rest")).at(-1)).toMatchObject({ state: "needs_you", said: "waiting", ceiling: true, realTasks: 1 });
     expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", parked: "waiting" }]);
     await parkedAndGone(cli, session, id);
@@ -1558,6 +1576,7 @@ describe("the rest verdict", function restVerdict() {
     const { id, session, todo } = await makeDo(cli);
     const doc = await createDoc({ productId: todo.productId }, "Testing", "A new e2e helper.", "", id);
     await waitingOn(cli, session);
+    await toldAndStillWaiting(cli, session, id, todo.ref);
 
     await vi.advanceTimersByTimeAsync(WAITING_CEILING_MS + 60_000);
     const ahead = { branches: [], docs: [{ id: doc.id, title: "Testing", version: 1 }], moreDocs: 0 };
@@ -1579,11 +1598,16 @@ describe("the rest verdict", function restVerdict() {
     expect(cli.promptStreamEnded).toBe(false);
   });
 
-  /* And across a restart: `adopt` re-arms the ceiling for what is left, and it parks then. */
-  it("parks an adopted Do for what is left of the ceiling", async () => {
+  /*
+   * And across a restart: `adopt` re-arms the ceiling for what is left, and
+   * it parks then, the telling read back from the log (AFK-13477) so the Do
+   * is not told twice.
+   */
+  it("parks an adopted Do for what is left of the ceiling after the telling", async () => {
     const cli = new ScriptedCli();
-    const { id, session } = await makeDo(cli);
+    const { id, session, todo } = await makeDo(cli);
     await waitingOn(cli, session);
+    await toldAndStillWaiting(cli, session, id, todo.ref);
     await drain();
 
     await vi.advanceTimersByTimeAsync(40 * 60_000);
@@ -1592,8 +1616,23 @@ describe("the rest verdict", function restVerdict() {
     expect(await payloads(id, "session_ended")).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(await payloads(id, "ceiling_told")).toEqual([{ todo: todo.ref }]);
     expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", parked: "waiting" }]);
     expect(adopted.restVerdict).toMatchObject({ state: "needs_you", said: "waiting" });
+  });
+
+  /* One adopted before any telling is told, as a live one is (AFK-13477). */
+  it("tells an adopted Do the ceiling never told", async () => {
+    const cli = new ScriptedCli();
+    const { id, session, todo } = await makeDo(cli);
+    await waitingOn(cli, session);
+    await drain();
+
+    await vi.advanceTimersByTimeAsync(40 * 60_000);
+    await adoptedAfterRestart(session);
+    await vi.advanceTimersByTimeAsync(21 * 60_000);
+    expect(await payloads(id, "ceiling_told")).toEqual([{ todo: todo.ref }]);
+    expect(await payloads(id, "session_ended")).toEqual([]);
   });
 
   /* AFK-804 ends a live Do the moment its todo closes; this is the rest that

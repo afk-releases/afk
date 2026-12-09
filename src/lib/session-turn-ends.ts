@@ -12,7 +12,7 @@ import { JOB_PROFILE } from "./job-profiles";
 import type { LiveSessionFace, SessionIdentity, TurnRecord } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
-import { ASK_NUDGE_MESSAGE, closeNudgeMessage, noWakeMessage } from "./preambles";
+import { ASK_NUDGE_MESSAGE, ceilingToldMessage, closeNudgeMessage, noWakeMessage } from "./preambles";
 import { noteAheadAtPark } from "./park-ahead";
 import { notifySessionWaiting, sessionWarrant } from "./push";
 import { CLOSE_GRACE_MS } from "./runner-link";
@@ -383,7 +383,7 @@ export class SessionTurnEnds {
         if (all) await markRestRead(this.id);
         else if (people.length > 0) await markRestRead(this.id, people);
       }).catch((e) => log.error("session-manager", `could not keep the read for ${this.id}`, e)),
-    send: (hold) => (hold === "ask_nudge" ? this.sendAskNudge() : hold === "no_wake" ? this.sendNoWake() : this.sendCloseNudge()),
+    send: (hold) => this.sendNudge(hold),
     end: (effect) => this.endOnHold(effect),
     lifted: (waitedMs) => this.liftedWaiting(waitedMs),
     spaced: (at) => spaceAdoptedNudge(at),
@@ -897,6 +897,40 @@ export class SessionTurnEnds {
     if (!todo) return;
     await this.session.sendPlatformMessage(closeNudgeMessage({ ref: todo.ref, title: todo.title }), {
       type: "close_nudged",
+      payload: { todo: todo.ref },
+    });
+  }
+
+  /** A hold's message into the session, each named. */
+  private async sendNudge(hold: "close_nudge" | "ask_nudge" | "no_wake" | "ceiling_told"): Promise<void> {
+    switch (hold) {
+      case "ask_nudge":
+        return this.sendAskNudge();
+      case "no_wake":
+        return this.sendNoWake();
+      case "close_nudge":
+        return this.sendCloseNudge();
+      case "ceiling_told":
+        return this.sendCeilingTold();
+    }
+  }
+
+  /**
+   * The hour ceiling's first firing on a Do it would park (AFK-13477): one
+   * whose own sandbox copy holds it is parked on that copy as the ceiling's
+   * park would (AFK-10914), since no Inbox item comes of that park; any
+   * other is told its task has run an hour.
+   */
+  private async sendCeilingTold(): Promise<void> {
+    if (await this.parkedOnOwnCopy()) {
+      this.session.endAfterTurn();
+      return;
+    }
+    const record = await this.session.identity();
+    const todo = record?.altitude === "todo" ? await getTodo(record.attachId) : null;
+    if (!todo) return;
+    await this.session.sendPlatformMessage(ceilingToldMessage({ ref: todo.ref, title: todo.title }), {
+      type: "ceiling_told",
       payload: { todo: todo.ref },
     });
   }

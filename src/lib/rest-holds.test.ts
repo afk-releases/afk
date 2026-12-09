@@ -248,11 +248,11 @@ describe("fired: each hold asks again before it acts", () => {
     { name: "not one that is no longer waiting", f: facts(), effects: [] },
     { name: "not one on its way out", f: facts({ verdict: WAITING, finishing: true }), effects: [] },
     { name: "not one ended by hand", f: facts({ verdict: WAITING, endedByHand: true }), effects: [] },
-    // AFK-2973: a Do lifted there gives its slot back, its hung task with it.
+    // AFK-13477: a Do the ceiling would park hears first, with no lift.
     {
-      name: "parks a Do on a real task as it lifts it",
+      name: "tells a Do on a real task once, neither lifting nor parking it",
       f: facts({ verdict: WAITING, realTask: true, parkable: true, todoOpen: true }),
-      effects: [{ type: "lift", waitedMs: WAITING_CEILING_MS }, ...parked("waiting")],
+      effects: [{ type: "send", hold: "ceiling_told" }],
     },
     { name: "lifts but parks no Do in a turn the user started", f: facts({ verdict: WAITING, realTask: true, parkable: true, todoOpen: true, userTurn: true }), effects: [{ type: "lift", waitedMs: WAITING_CEILING_MS }] },
     { name: "lifts but parks no Do a Do is asking", f: facts({ verdict: WAITING, realTask: true, parkable: true, todoOpen: true, asked: true }), effects: [{ type: "lift", waitedMs: WAITING_CEILING_MS }] },
@@ -262,6 +262,53 @@ describe("fired: each hold asks again before it acts", () => {
   ] as { name: string; f: RestFacts; effects: HoldEffect[] }[])("ceiling: $name", ({ f, effects }) => {
     const out = fired("ceiling", f, state({ waitingSince: NOW - WAITING_CEILING_MS, due: { ceiling: NOW } }));
     expect(out.effects).toEqual(effects);
+  });
+
+  /*
+   * AFK-13477: the hour ceiling tells a Do it would park once, and parks it
+   * at the next firing. AFK-2973's park, a Do lifted giving its slot back
+   * with its hung task, now comes an hour after the telling.
+   */
+  describe("told first (AFK-13477)", () => {
+    const onTask = facts({ verdict: WAITING, realTask: true, parkable: true, todoOpen: true });
+    const told = () => fired("ceiling", onTask, state({ waitingSince: NOW - WAITING_CEILING_MS, due: { ceiling: NOW } }));
+
+    it("marks the Do told and starts its clock again from the telling", () => {
+      const out = told();
+      expect(out.state.ceilingTold).toBe(true);
+      expect(out.state.waitingSince).toBe(NOW);
+    });
+
+    it("parks it as it lifts it at the next firing", () => {
+      const from = state({ ceilingTold: true, waitingSince: NOW - WAITING_CEILING_MS, due: { ceiling: NOW } });
+      expect(fired("ceiling", onTask, from).effects).toEqual([{ type: "lift", waitedMs: WAITING_CEILING_MS }, ...parked("waiting")]);
+    });
+
+    it("keeps the mark through a peer's message and the rest it carries, which keeps the telling's clock", () => {
+      const began = step(told().state, { type: "turnBegan", fresh: true }, NOW + 60_000);
+      expect(began.state.ceilingTold).toBe(true);
+      const carried: HoldEvent = { type: "rested", how: "carried", stands: { answered: false }, verdict: WAITING, doTodo: true, endsOnFinish: false, facts: onTask };
+      const rested = step(began.state, carried, NOW + 61_000);
+      expect(rested.state.ceilingTold).toBe(true);
+      expect(rested.state.due.ceiling).toBe(NOW + WAITING_CEILING_MS);
+      expect(step(rested.state, { type: "fired", hold: "ceiling", facts: onTask }, NOW + WAITING_CEILING_MS).effects).toEqual([
+        { type: "lift", waitedMs: WAITING_CEILING_MS },
+        ...parked("waiting"),
+      ]);
+    });
+
+    it("forgets the mark once a rest waits on no real task, so its task ending normally parks nothing", () => {
+      const ended = step(told().state, { type: "rested", how: "judged", verdict: NEEDS_YOU, doTodo: true, endsOnFinish: false, facts: facts({ parkable: true, todoOpen: true }) }, NOW + 60_000);
+      expect(ended.state.ceilingTold).toBe(false);
+      expect(ended.state.due.ceiling).toBeUndefined();
+      expect(ended.effects).not.toContainEqual(parked("waiting")[0]);
+    });
+
+    it("tells a Do again on a later wait, once the told one ended", () => {
+      const ended = step(told().state, { type: "rested", how: "judged", verdict: NEEDS_YOU, doTodo: true, endsOnFinish: false, facts: facts({ parkable: true, todoOpen: true }) }, NOW + 60_000);
+      const waits = step(ended.state, { type: "rested", how: "judged", verdict: WAITING, doTodo: true, endsOnFinish: false, facts: onTask }, NOW + 120_000);
+      expect(step(waits.state, { type: "fired", hold: "ceiling", facts: onTask }, NOW + 120_000 + WAITING_CEILING_MS).effects).toEqual([{ type: "send", hold: "ceiling_told" }]);
+    });
   });
 });
 
@@ -312,6 +359,22 @@ describe("adoption (AFK-862, AFK-998, AFK-1088, AFK-1136)", () => {
     expect(out.state.askNudge).toBe(askNudge);
     expect(out.state.noWake).toBe("noWake" in rest ? rest.noWake : null);
     expect(out.effects).toEqual(effects);
+  });
+
+  /*
+   * AFK-13477: a Do the ceiling told before a restart is parked at the next
+   * firing after it, never told again, and one never told is told.
+   */
+  it.each([
+    { name: "a Do the ceiling told is parked at its next firing, not told again", ceilingTold: true, effects: [{ type: "lift", waitedMs: 2 * WAITING_CEILING_MS }, { type: "end", by: "parked", why: "waiting" }] },
+    { name: "a Do it never told is told", ceilingTold: false, effects: [{ type: "send", hold: "ceiling_told" }] },
+  ] as const)("$name", ({ ceilingTold, effects }) => {
+    const onTask = facts({ verdict: WAITING, realTask: true, parkable: true, todoOpen: true });
+    const read = step(NO_HOLDS, nudge({ ceilingTold, facts: onTask }), NOW);
+    expect(read.state.ceilingTold).toBe(ceilingTold);
+    const armed = step(read.state, adopted({ restedAt: NOW - 2 * WAITING_CEILING_MS, facts: onTask }), NOW);
+    expect(armed.state.due.ceiling).toBe(NOW);
+    expect(step(armed.state, { type: "fired", hold: "ceiling", facts: onTask }, NOW).effects).toEqual(effects);
   });
 
   const adopted = (over: Partial<Extract<HoldEvent, { type: "adopted" }>> = {}): HoldEvent => ({

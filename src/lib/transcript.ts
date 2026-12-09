@@ -1482,6 +1482,11 @@ export class Transcript {
       case "no_wake_told":
         this.push({ kind: "info", text: `${p.todo} holds no wait or rest · told nothing will wake it` });
         break;
+      // A Do had rested an hour on its own background task, and was told
+      // so before afk parks it (AFK-13477).
+      case "ceiling_told":
+        this.push({ kind: "info", text: `${p.todo} waited an hour on a background task · told before afk parks it` });
+        break;
       // A turn the user did not start read as asking them, and the platform
       // asked the session first whether it needs them (AFK-803).
       case "ask_nudged":

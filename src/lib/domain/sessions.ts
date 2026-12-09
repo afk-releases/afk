@@ -493,6 +493,13 @@ export interface AskNudgeRecord {
    * Do must not send again.
    */
   turnsSinceNoWake?: number | null;
+  /**
+   * A `ceiling_told` written since the session's newest rest that waited on
+   * no real task (AFK-13477): the hour ceiling told this Do its task had run
+   * an hour, and it has rested on a real task since, so its next firing
+   * parks it rather than telling it again.
+   */
+  ceilingTold?: boolean;
 }
 
 /**

@@ -856,6 +856,7 @@ export class SessionRunner {
       carriedSinceAnswer: record.carriedSinceAnswer,
       restedAt: record.restedAt ? Date.parse(record.restedAt) : null,
       turnsSinceNoWake: record.turnsSinceNoWake ?? null,
+      ceilingTold: record.ceilingTold ?? false,
       doTodo: this.session.rest?.said === "finished" && (await sessionKind(this.session.id)) === "do/todo",
     });
   }

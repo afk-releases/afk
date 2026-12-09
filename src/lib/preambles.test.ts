@@ -42,6 +42,7 @@ import {
   LOOSE_END_READ_RULE,
   closeNudgeMessage,
   noWakeMessage,
+  ceilingToldMessage,
   noWakeRefusal,
   routedQuestionsMessage,
   roleRoutedQuestionsMessage,
@@ -1023,6 +1024,17 @@ describe("the exploration", () => {
     expect(message).toContain('AFK-407 "Land the thing"');
     for (const tool of ["`wait_for`", "`rest_until`", "`close_todo`", "`ask_questions`"]) expect(message).toContain(tool);
     expect(message).toContain("Inbox");
+  });
+
+  /* AFK-13477: a Do resting an hour on its own task is told once before the
+     ceiling parks it, so a long run and a hung one each get their way out. */
+  it("tells a Do its task has run an hour, and names each way on", () => {
+    const message = ceilingToldMessage({ ref: "AFK-407", title: "Land the thing" });
+    expect(message).toContain("**You have waited an hour on your background task.**");
+    expect(message).toContain('AFK-407 "Land the thing"');
+    expect(message).toContain("Read its output now. If it hangs, or finished without telling you, stop it and carry on with your work.");
+    expect(message).toContain("If it is still making progress, end your turn and leave it running: afk parks this session if it is still waiting on it an hour from now, and the task ends with the park.");
+    expect(message).toContain("If you are waiting on something other than your own task, wait on it: `wait_for` the todo, delivery, landing or condition, or `rest_until` a time.");
   });
 
   /* AFK-7134: end_session refuses a Do with nothing to wake it, in the no-wake message's words. */

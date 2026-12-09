@@ -38,7 +38,7 @@ export interface RestPort {
   /** Mark the reading read on the row (AFK-752): by everyone, or by these people. */
   markRead(all: boolean, people: string[]): void;
   /** Send a nudge's message into the session. */
-  send(hold: "close_nudge" | "ask_nudge" | "no_wake"): Promise<void>;
+  send(hold: "close_nudge" | "ask_nudge" | "no_wake" | "ceiling_told"): Promise<void>;
   /** End it, as the hold that fired says. */
   end(effect: Extract<HoldEffect, { type: "end" }>): Promise<void>;
   /** The ceiling has turned the verdict (AFK-569): say so, and push. */

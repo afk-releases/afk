@@ -59,6 +59,14 @@ export const FINISH_HOLD_MS = 10 * 60_000;
  * that hangs never does, and nothing produces an event to react to: AFK-416 sat 31 minutes until the user asked "Something
  * gone wrong here?". So the premise gets a clock that returns it to the safe
  * state. The reasoning is on `ceiling` below.
+ *
+ * A Do the ceiling would park is told first and waits it a second time
+ * (AFK-13477), so a hung task holds a Do slot two hours rather than one.
+ * The second wait is the same hour, not a shorter one: the telling is for
+ * a run that really is that long, such as a whole suite, and the waits past
+ * an hour AFK-569 counted ran 69 to 105 minutes, which a second hour
+ * covers; a Do whose task hangs stops it when told, since the message asks
+ * it to read the task's output, and gives its slot back sooner itself.
  */
 export const WAITING_CEILING_MS = 60 * 60_000;
 
@@ -137,9 +145,18 @@ export interface HoldState {
    * an answer's rest it finds, which costs one nudge at most.
    */
   answered?: boolean;
+  /**
+   * The ceiling told this Do its task has run an hour (AFK-13477), and the
+   * `waiting` rest it told it on has not ended: the next firing parks it.
+   * Cleared only where a rest stops waiting on a real task
+   * (`armCeiling`), never by a turn beginning, so a peer's message every
+   * few minutes can't tell a hung task's Do again and again. Read back on an
+   * adoption from its `ceiling_told` event.
+   */
+  ceilingTold?: boolean;
 }
 
-export const NO_HOLDS: HoldState = { due: {}, askNudge: null, noWake: null, waitingSince: null, wordlessSince: null, answered: false };
+export const NO_HOLDS: HoldState = { due: {}, askNudge: null, noWake: null, waitingSince: null, wordlessSince: null, answered: false, ceilingTold: false };
 
 /**
  * How long after the close nudge is due a park that would have fired before
@@ -252,6 +269,8 @@ export type HoldEvent =
       doTodo: boolean;
       /** Turns begun since a `no_wake_told` after the newest nudge (AFK-3840), or null for none. */
       turnsSinceNoWake?: number | null;
+      /** A `ceiling_told` stands since the Do last rested on anything but a real task (AFK-13477). */
+      ceilingTold?: boolean;
       facts: RestFacts;
     }
   /**
@@ -271,7 +290,7 @@ export type HoldEffect =
   | { type: "arm"; hold: Hold; at: number; spaced?: boolean }
   | { type: "cancel"; hold: Hold }
   /** Send the nudge's message into the session. */
-  | { type: "send"; hold: "close_nudge" | "ask_nudge" | "no_wake" }
+  | { type: "send"; hold: "close_nudge" | "ask_nudge" | "no_wake" | "ceiling_told" }
   /**
    * End the session: held `finished` (AFK-265), parked `stalled` or
    * `asking` (AFK-892) or `waiting` past the ceiling (AFK-2973), or a Do
@@ -339,6 +358,16 @@ function sparedFromRoom(f: RestFacts): boolean {
   return [f.realTask, f.asked, f.idleHeld !== false, f.viewers > 0].some(Boolean);
 }
 
+/** Whether the ceiling's firing finds the rest it armed on: idle, waiting, neither finishing nor ended by hand. */
+function liftsOnCeiling(f: RestFacts): boolean {
+  return [f.status === "idle", !f.finishing, !f.endedByHand, f.rest?.state === "waiting"].every(Boolean);
+}
+
+/** Whether the ceiling parks this session (AFK-2973): a Do on an open todo, not in a turn the user started, not asked. */
+function parksOnCeiling(f: RestFacts): boolean {
+  return [!f.userTurn, !f.asked, f.parkable, f.todoOpen === true].every(Boolean);
+}
+
 /** Whether a Do is at a rest the park may act on, whatever the verdict (`parksOnRest`). */
 function parksOnRest(f: RestFacts): boolean {
   if (f.status !== "idle" || f.finishing || f.endedByHand || f.userTurn) return false;
@@ -360,6 +389,7 @@ class Stepper {
       waitingSince: from.waitingSince,
       wordlessSince: from.wordlessSince ?? null,
       answered: from.answered ?? false,
+      ceilingTold: from.ceilingTold ?? false,
     };
   }
 
@@ -464,6 +494,7 @@ class Stepper {
     this.cancel("ceiling");
     if (f.status !== "idle" || f.rest?.state !== "waiting" || !f.realTask) {
       this.state.waitingSince = null;
+      this.state.ceilingTold = false;
       return;
     }
     if (!keep || this.state.waitingSince === null) this.state.waitingSince = since;
@@ -730,31 +761,9 @@ class Stepper {
         this.effects.push({ type: "end", by: "parked", why });
         return;
       }
-      case "ceiling": {
-        if (f.status !== "idle" || f.finishing || f.endedByHand) return;
-        if (f.rest?.state !== "waiting") return;
-        const since = this.state.waitingSince ?? this.now;
-        this.state.waitingSince = null;
-        this.effects.push({ type: "lift", waitedMs: this.now - since });
-        // A Do lifted here gives its slot back (AFK-2973). The lift tells
-        // you, but the Do stays live, so a hung task held a Do slot until a
-        // person noticed, and the ready sweep admits a queued Verify only
-        // into a free one: on 26 Oct a dead poller held the last of four
-        // for over two hours, with four Verifies queued behind it.
-        //
-        // **On the ceiling alone**, not also on the task falling silent:
-        // afk never sees a task's output (a `BackgroundTask` is its type,
-        // description and ambient flag), so silence can't be read, and the
-        // waits past an hour AFK-569 counted were silent pollers anyway.
-        // A wrong park costs one Revive, which keeps the conversation.
-        //
-        // **Spared** as `armPark` spares them: a turn the user started, an
-        // origin a Do is still asking, any job but Do, and a todo no longer
-        // open. A Do on a card is not idle, so the ceiling never lifts it.
-        if (f.userTurn || f.asked || !f.parkable || f.todoOpen !== true) return;
-        this.effects.push({ type: "end", by: "parked", why: "waiting" });
+      case "ceiling":
+        this.fireCeiling(f);
         return;
-      }
       case "idle": {
         if (!idleRest(f)) return;
         if (f.asked || f.idleHeld !== false || f.viewers > 0) {
@@ -765,6 +774,48 @@ class Stepper {
         return;
       }
     }
+  }
+
+  /**
+   * The ceiling's firing (AFK-569): a `waiting` rest it still finds lifted
+   * to needing you, and a Do it may park told first, then parked.
+   */
+  private fireCeiling(f: RestFacts) {
+    if (!liftsOnCeiling(f)) return;
+    const parks = parksOnCeiling(f);
+    // **Told first** (AFK-13477), as `armPark` tells a Do nothing will
+    // wake it (AFK-3840): a Do the ceiling would park hears once that
+    // its task has run an hour, with no lift, which would list it in
+    // the Inbox. AFK-12980's Do sat on its own whole suite run, said
+    // "No overlap. Waiting." to peers' messages, and was parked into
+    // the Inbox as nothing will wake it. Its clock starts again from
+    // the telling, so a rest the reply carries gets a whole
+    // `WAITING_CEILING_MS` more; the next firing lifts and parks it.
+    if (parks && !this.state.ceilingTold) {
+      this.state.ceilingTold = true;
+      this.state.waitingSince = this.now;
+      this.effects.push({ type: "send", hold: "ceiling_told" });
+      return;
+    }
+    const since = this.state.waitingSince ?? this.now;
+    this.state.waitingSince = null;
+    this.effects.push({ type: "lift", waitedMs: this.now - since });
+    // A Do lifted here gives its slot back (AFK-2973). The lift tells
+    // you, but the Do stays live, so a hung task held a Do slot until a
+    // person noticed, and the ready sweep admits a queued Verify only
+    // into a free one: on 26 Oct a dead poller held the last of four
+    // for over two hours, with four Verifies queued behind it.
+    //
+    // **On the ceiling alone**, not also on the task falling silent:
+    // afk never sees a task's output (a `BackgroundTask` is its type,
+    // description and ambient flag), so silence can't be read, and the
+    // waits past an hour AFK-569 counted were silent pollers anyway.
+    // A wrong park costs one Revive, which keeps the conversation.
+    //
+    // **Spared** as `armPark` spares them: a turn the user started, an
+    // origin a Do is still asking, any job but Do, and a todo no longer
+    // open. A Do on a card is not idle, so the ceiling never lifts it.
+    if (parks) this.effects.push({ type: "end", by: "parked", why: "waiting" });
   }
 }
 
@@ -839,6 +890,7 @@ export function step(state: HoldState, event: HoldEvent, now: number): Step {
     }
     case "adoptedNudge": {
       const f = event.facts;
+      s.state.ceilingTold = event.ceilingTold === true;
       // Told nothing will wake it since the nudge (AFK-3840), its answer not
       // yet over: the ask nudge stays answered, and the message is not sent
       // again. A turn after the answer ended that round live, so falls through.

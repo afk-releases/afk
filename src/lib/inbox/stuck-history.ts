@@ -33,6 +33,7 @@ const WAKE_EVENTS = [
   "ask_nudged",
   "close_nudged",
   "no_wake_told",
+  "ceiling_told",
   "phantom_cancel",
   "questions_routed",
   "work_review",
@@ -165,6 +166,7 @@ function starterWords(type: string, p: Record<string, unknown>): string {
     case "ask_nudged":
     case "close_nudged":
     case "no_wake_told":
+    case "ceiling_told":
       return "Resumed by afk's nudge";
     case "phantom_cancel":
       return "Resumed by afk: nobody declined the cancelled call";

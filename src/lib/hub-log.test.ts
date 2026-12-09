@@ -261,23 +261,46 @@ describe("personMasker", () => {
   it("masks case-blind, the longest name first", () => {
     expect(personMasker(["Ada", "Ada Lovelace"])("ADA LOVELACE and ada").text).toBe("[person] and [person]");
   });
+
+  it("masks an address whose local part is a name as one mark, domain and all (AFK-13535)", () => {
+    expect(personMasker(["alice"])("alice@example.com")).toEqual({ text: "[person]", count: 1 });
+    expect(personMasker(["alice"])("mail bob.alice@example.com, alice@github and alice")).toEqual({
+      text: "mail [person], [person] and [person]",
+      count: 3,
+    });
+    expect(personMasker(["Ada Fixture"])("Ada Fixture@github")).toEqual({ text: "[person]", count: 1 });
+  });
+
+  it("reads a stand-in character the line already holds as the line's own, not a name", () => {
+    expect(personMasker([])("x\uE000@a.com")).toEqual({ text: "x\uE000@a.com", count: 0 });
+    expect(personMasker(["alice"])("\uE000 alice@a.com \uE000")).toEqual({ text: "\uE000 [person] \uE000", count: 1 });
+  });
 });
 
 describe("personMasker's patterns, linear (AFK-13449)", () => {
-  /** The patterns as they were before AFK-13449, applied in the same order, to read the scanner against. */
-  const BEFORE = [
-    /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g,
-    /[A-Za-z0-9._%+-]+@(?:github|passkey)\b/g,
-    /https:\/\/(?:fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*\.notify\.windows\.com)\/[^\s"'\\]*/g,
+  /**
+   * The masking as regexes, read the scanner against: the exact name as a
+   * stand-in, the patterns as they were before AFK-13449 with the stand-in a
+   * local character, then the names no address swallowed (AFK-13535).
+   */
+  const NAME = "\uE000";
+  const REGEX = [
+    /[A-Za-z0-9._%+\uE000-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g,
+    /[A-Za-z0-9._%+\uE000-]+@(?:github|passkey)\b/g,
   ];
+  const ENDPOINT = /https:\/\/(?:fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*\.notify\.windows\.com)\/[^\s"'\\]*/g;
   const before = (known: string, line: string) => {
+    let names = 0;
     let count = 0;
-    let text = line.replace(new RegExp(known, "gi"), () => (count++, "[person]"));
-    for (const re of BEFORE) text = text.replace(re, () => (count++, "[person]"));
+    let text = line.replace(new RegExp(known, "gi"), () => (names++, NAME));
+    for (const re of REGEX) text = text.replace(re, (m) => ((names -= m.split(NAME).length - 1), count++, "[person]"));
+    text = text.split(NAME).join("[person]");
+    count += names;
+    text = text.replace(ENDPOINT, () => (count++, "[person]"));
     return { text, count };
   };
 
-  it("masks what the old patterns masked, text and count, on fixed cases", () => {
+  it("masks what the regexes mask, text and count, on fixed cases", () => {
     const mask = personMasker(["Ada Fixture"]);
     for (const line of [
       "a@b-c.d_e@f.com",
@@ -298,7 +321,7 @@ describe("personMasker's patterns, linear (AFK-13449)", () => {
     }
   });
 
-  it("masks what the old patterns masked, text and count, on a generated corpus", () => {
+  it("masks what the regexes mask, text and count, on a generated corpus", () => {
     const mask = personMasker(["Ada Fixture"]);
     const pieces = ["@", ".", "_", "-", "%", "+", "a", "Z", "7", " ", "github", "passkey", "Ada Fixture", ",", "com"];
     // A fixed linear congruential sequence, so a failing line is the same on every run.

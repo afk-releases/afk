@@ -110,7 +110,7 @@ export interface HubLogResult {
 /**
  * By pattern, after `@` (each sticky, read from just past it): an email's
  * domain, and a tailnet login's provider (`name@github`). What stands before
- * the `@` is a run of `LOCAL` characters, found by `maskAts`.
+ * the `@` is a run of `LOCAL` characters and exact names, found by `maskAts`.
  */
 const AT_PATTERNS = [/[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/y, /(?:github|passkey)\b/y];
 /** By pattern: a push service's endpoint. */
@@ -124,39 +124,62 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LOCAL = /[A-Za-z0-9._%+-]/;
 
 /**
- * `text` with each `<local>@<after>` replaced by `mark()`, exactly as
- * `/[A-Za-z0-9._%+-]+@<after>/g` would replace them, in time linear in the
- * text (AFK-13449): that regex retries every start in a run of local
- * characters with no `@`, each scanning to the run's end. Here each `@` is
- * found once, the run before it walked back to no further than the last
- * mark's end, and `after` read from just past it; neither crosses the
- * neighbouring `@`, since neither holds one.
+ * `text` with each `<local>@<after>` replaced by `mark(local)`, exactly as
+ * `/<local>+@<after>/g` would replace them, `<local>` the characters `local`
+ * passes, in time linear in the text (AFK-13449): that regex retries every
+ * start in a run of local characters with no `@`, each scanning to the run's
+ * end. Here each `@` is found once, the run before it walked back to no
+ * further than the last mark's end, and `after` read from just past it;
+ * neither crosses the neighbouring `@`, since neither holds one.
  */
-function maskAts(text: string, after: RegExp, mark: () => string): string {
+function maskAts(text: string, after: RegExp, local: (c: string) => boolean, mark: (run: string) => string): string {
   let out = "";
   let last = 0;
   for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
     let start = at;
-    while (start > last && LOCAL.test(text[start - 1])) start--;
+    while (start > last && local(text[start - 1])) start--;
     if (start === at) continue;
     after.lastIndex = at + 1;
     if (!after.test(text)) continue;
-    out += text.slice(last, start) + mark();
+    out += text.slice(last, start) + mark(text.slice(start, at));
     last = after.lastIndex;
   }
   return out + text.slice(last);
 }
 
-/** A masker for People: emails, tailnet logins and push endpoints by pattern, and the exact strings afk holds, longest first, case-blind. */
+/** A private-use character `line` doesn't hold, to stand for an exact name until the addresses are read. */
+function freeMark(line: string): string {
+  let c = 0xe000;
+  while (line.includes(String.fromCharCode(c))) c++;
+  return String.fromCharCode(c);
+}
+
+/**
+ * A masker for People: the exact strings afk holds, longest first, case-blind,
+ * then emails and tailnet logins, then push endpoints, by pattern. An exact
+ * name stands as a stand-in character until the addresses are read, and
+ * counts as a local character, so an address whose local part holds a name is
+ * one mark, domain and all (AFK-13535); each address counts once, however many
+ * names it swallowed.
+ */
 export function personMasker(known: string[]): (line: string) => { text: string; count: number } {
   const keys = [...new Set(known.map((k) => k.trim()).filter((k) => k.length >= MIN_PERSON))].sort((a, b) => b.length - a.length);
   const exact = keys.length > 0 ? new RegExp(keys.map(escape).join("|"), "gi") : null;
   return (line) => {
+    const name = freeMark(line);
+    let names = 0;
     let count = 0;
-    const mark = () => (count++, PERSON);
-    let text = exact ? line.replace(exact, mark) : line;
-    for (const after of AT_PATTERNS) text = maskAts(text, after, mark);
-    text = text.replace(ENDPOINT, mark);
+    let text = exact ? line.replace(exact, () => (names++, name)) : line;
+    const local = (c: string) => c === name || LOCAL.test(c);
+    const address = (run: string) => {
+      names -= run.split(name).length - 1;
+      count++;
+      return PERSON;
+    };
+    for (const after of AT_PATTERNS) text = maskAts(text, after, local, address);
+    text = text.split(name).join(PERSON);
+    count += names;
+    text = text.replace(ENDPOINT, () => (count++, PERSON));
     return { text, count };
   };
 }

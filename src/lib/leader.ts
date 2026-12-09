@@ -740,6 +740,7 @@ export async function standForLeaderHere(lead: Lead, readings: Required<Pick<Lea
   // Loaded now, so an exit can end its window at once (AFK-6139).
   const { startServerProfile, endServerProfile } = await import("./stall-profile");
   const { preWarm, warmBeforeServing } = await import("./warm-up");
+  const { readReleasesAhead } = await import("./releases-warm");
   const { clearReady, markReady } = await import("./ready-mark");
   // Not Ready until this process has stood and warmed (AFK-7701).
   try {
@@ -788,8 +789,8 @@ export async function standForLeaderHere(lead: Lead, readings: Required<Pick<Lea
       log: (line) => log.info("leader", line),
       leaseFailed: readings.leaseFailed,
       stopping: readings.stopping,
-      warm: (until, holds) => warmBeforeServing(until, holds),
-      preWarm: () => preWarm(),
+      warm: (until, holds) => warmBeforeServing(until, holds, readReleasesAhead),
+      preWarm: () => preWarm(readReleasesAhead),
       ready: () => {
         try {
           markReady();

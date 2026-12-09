@@ -235,7 +235,8 @@ export async function register() {
 async function warmFirst(): Promise<void> {
   try {
     const { WARM_HOLD_MS, warmBeforeServing } = await import("./lib/warm-up");
-    void warmBeforeServing(Date.now() + WARM_HOLD_MS)
+    const { readReleasesAhead } = await import("./lib/releases-warm");
+    void warmBeforeServing(Date.now() + WARM_HOLD_MS, true, readReleasesAhead)
       .catch((e: unknown) => log.error("boot", "the warm-up failed", e))
       .finally(startOverviewMinuteOnce);
   } catch (e) {

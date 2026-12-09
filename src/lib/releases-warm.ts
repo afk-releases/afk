@@ -49,6 +49,11 @@ export function warmKeptOnce(world: KeptWarmWorld = platformKeptWarm): Promise<v
   return g.__afkKeptWarmV1;
 }
 
+/** Start the read ahead, unawaited: what a warm-up's callers hand it (`warm-up.ts`). */
+export function readReleasesAhead(): void {
+  void warmKeptOnce();
+}
+
 /** Forget that this process warmed: for tests. */
 export function forgetKeptWarm(): void {
   g.__afkKeptWarmV1 = undefined;

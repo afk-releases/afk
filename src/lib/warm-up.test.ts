@@ -133,20 +133,16 @@ describe("the hold while it warms (AFK-4636)", () => {
     }
   });
 
-  it("on a standby, reads Releases ahead once after the routes, and its readiness waits on none of it (AFK-13204)", async () => {
+  it("on a standby, starts the read ahead of Releases once, after the routes (AFK-13204)", async () => {
     const env = process.env.NODE_ENV;
     (process.env as Record<string, string>).NODE_ENV = "production";
     let asked = 0;
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => (asked++, new Response("ok")));
     try {
       const ahead: number[] = [];
-      let readAhead = () => {};
-      const reading = new Promise<void>((r) => (readAhead = r));
-      // A read ahead that never ends by itself: the pre-warm ends regardless.
-      await preWarm(() => void (ahead.push(asked), reading));
+      await preWarm(() => void ahead.push(asked));
       expect(asked).toBe(WARM_ROUTES.length);
       expect(ahead).toEqual([WARM_ROUTES.length]);
-      readAhead();
     } finally {
       fetch.mockRestore();
       (process.env as Record<string, string | undefined>).NODE_ENV = env;

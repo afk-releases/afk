@@ -141,10 +141,12 @@ export function warmsHere(): boolean {
  * `until`. Where `holds` is false, as on a leader whose standby pre-warm
  * ended (AFK-10628), it warms without holding anyone: those routes are warm
  * already, and the requests the handover held were let through at serving.
- * Then `ahead` starts the read ahead of Releases (AFK-13204), once the gate
- * is let go, and nothing waits on it.
+ * Then `ahead` starts the read ahead of Releases (AFK-13204,
+ * `readReleasesAhead` in `releases-warm.ts`, which every caller passes,
+ * since this module is read where the store's modules aren't), once the
+ * gate is let go, and nothing waits on it.
  */
-export async function warmBeforeServing(until: number, holds = true, ahead: () => void = readReleasesAhead): Promise<void> {
+export async function warmBeforeServing(until: number, holds: boolean, ahead: () => void): Promise<void> {
   if (!warmsHere()) return;
   const hold = holds ? holdForWarmUp(until) : null;
   try {
@@ -160,14 +162,10 @@ export async function warmBeforeServing(until: number, holds = true, ahead: () =
  * readiness waits (AFK-7701). `ahead`, as in `warmBeforeServing`, starts
  * the read ahead of Releases and is never waited on.
  */
-export async function preWarm(ahead: () => void = readReleasesAhead): Promise<void> {
+export async function preWarm(ahead: () => void): Promise<void> {
   if (!warmsHere()) return;
   const world = hereWorld();
   await warmRoutes(world, world.now() + PRE_WARM_MS);
   ahead();
 }
 
-/** Releases' kept readings, read once after the routes and off the gate (AFK-13204, `releases-warm.ts`): nothing waits on it. */
-function readReleasesAhead(): void {
-  void import("./releases-warm").then(({ warmKeptOnce }) => warmKeptOnce()).catch((e: Error) => log.warn("warm-up", `reading Releases ahead failed: ${e.message}`));
-}

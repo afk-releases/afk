@@ -355,7 +355,18 @@ wake task to its jobs' skills, which turns AFK-393's bug into an assertion.
 store's `policyDocsFor`). A policy with a shape (AFK-3345: an `Applies to:`
 line before its first heading, or `##` parts whose first line is one) is listed
 by what it applies to, its core's headings and each part with its globs, and
-the session reads the core and each part its change touches by `section`. One
+the session reads the core and each part its change touches by `section`. From
+the `hub` delivery that carries AFK-13515's change, the briefing names no glob
+of a shaped policy: its line says it applies to every change, or to the paths
+its opening `Applies to:` line names, and each part is a `Part:` line by
+heading alone, a part that takes another's paths included. In their place,
+`read_doc` with `paths` (and `repo`, where the product has more than one) on
+the policy `policyDocsFor` picks answers whether it applies to those paths,
+the headings of its core, and the parts they meet, by `policyReach`, as a change
+Verify's quote is decided (`policyPartsMet` in `tools/docs.ts`, `partsMet` in
+`policies.ts`); on any other document, beside `section` or `version`, or with
+a repo the product lacks, it is refused. The globs ran to about 32,000
+characters on afk by 9 Dec 2026. One
 with no shape is listed by id, and by its headings where it is too long to
 read whole. No line states a size. A change Verify gets the rules themselves
 instead: its first message (`verifyTask`, from `briefOf`) quotes, in a fence

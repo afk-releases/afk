@@ -60,7 +60,9 @@ a role owns each or it sits in the tree, because a change is judged against
 them and a session that writes the code has to see them. The Ops policy and the
 Balance standard stay out of it: they license acts and order upkeep. A policy
 with a shape (AFK-3345) is listed by what it applies to, its core's headings and
-each part with its globs, and read by part; one with no shape too long to read
+each part with its globs, and read by part (from the `hub` delivery that
+carries AFK-13515's change, each part by heading alone, and `read_doc` with
+`paths` names the parts a set of paths meets); one with no shape too long to read
 whole is listed with its headings. Either way `read_doc`'s `section` reads one,
 and no line states a size.
 

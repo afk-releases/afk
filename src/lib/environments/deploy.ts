@@ -23,9 +23,9 @@ import { placeOfClientNow } from "./place";
 import { isCopy, type ClusterSpec, type EnvironmentName } from "./spec";
 import { log as serverLog } from "../log";
 import { tailKeepingPeaks } from "../build-memory";
-import { readTroubles } from "./troubles";
+import { readStatus, type EnvironmentStatus } from "./troubles";
 import { takenDown } from "./taken-down";
-import type { EnvExecResult, EnvSecretArgs, EnvSecretResult, EnvironmentTrouble } from "../cells/types";
+import type { EnvExecResult, EnvSecretArgs, EnvSecretResult } from "../cells/types";
 import { OUTPUT_TAIL } from "../output-tail";
 
 /**
@@ -468,15 +468,16 @@ export async function putSecretInEnvironment(
 /**
  * Each of its pods that can't come up by itself (AFK-4808), as its cell's
  * agent reads them: an image that won't pull, a container that keeps
- * crashing. Null where it can't be said: an environment in no cell, which
- * holds no cell's room, a cell that couldn't be asked, or an agent older
- * than the field.
+ * crashing; and how many Deployments and StatefulSets it still runs
+ * (AFK-13556). Null where it can't be said: an environment in no cell, which
+ * holds no cell's room, or a cell that couldn't be asked; each field null
+ * where an agent older than it sent none.
  */
-export async function environmentTroubles(product: Product, env: EnvironmentName): Promise<EnvironmentTrouble[] | null> {
+export async function environmentStatus(product: Product, env: EnvironmentName): Promise<EnvironmentStatus | null> {
   const cell = await inCell(product, env).catch(() => null);
   if (!cell) return null;
   const r = await actInCell(cell.names, product, env, "env-status", { virtual: cell.virtual }).catch(() => null);
-  return r ? readTroubles(r.trouble) : null;
+  return r ? readStatus(r) : null;
 }
 
 /** How long a cell's report of an environment stands before a read asks again. */

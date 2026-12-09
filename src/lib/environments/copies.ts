@@ -17,7 +17,7 @@ import { declaredEnvironment, environmentUrl } from "./declared";
 import { deployEnvironment, environmentsEnabled, gitDirOf, removeEnvironmentNow, resolveSha } from "./deploy";
 import { cellBudgetRoom } from "./cell-budget";
 import { callAheadOf, joinLine, leaveLine, placeWords } from "./room-line";
-import { takenDown, takenDownWhy } from "./stuck-sweep";
+import { takeDownIfStuck, takenDown, takenDownWhy } from "./stuck-sweep";
 import { withPoolRoom } from "./pool-room";
 import { placeOfClientNow } from "./place";
 import { COPY_PREFIX, isCopy, type EnvironmentName } from "./spec";
@@ -54,7 +54,7 @@ const exec = promisify(execFile);
  * or `part:<name>`, a part of afk. The copies clock ends one once its holder
  * has ended for good (a Do's todo closed or off Activity, a Verify's round
  * over), or once nothing has used it for `COPY_IDLE_MS`; a rest keeps it.
- * A pinned copy that failed, unless taken down as stuck, goes `COPY_FAILED_MS` after it failed, so it
+ * A pinned copy that failed, unless taken down as stuck or emptied, goes `COPY_FAILED_MS` after it failed, so it
  * gives its cell's place back within minutes (AFK-6295): its holder already
  * had the failure's output in the reply that saw it fail, and the holder's
  * next start at the same commit ends it there and then.
@@ -115,7 +115,7 @@ export interface PinnedCopy {
   taken?: Record<string, string>;
   release?: ImagesAnswer["release"];
   neither?: Record<string, string>;
-  /** Why afk took this holder's last copy at the commit down as stuck (AFK-4808), told once, as this call starts another. */
+  /** Why afk took this holder's last copy at the commit down, stuck (AFK-4808) or emptied (AFK-13556), told once, as this call starts another. */
   earlier?: string;
   /** The branch a following copy follows (AFK-5508), `s/<ref>/<branch>`. */
   follows?: string;
@@ -176,6 +176,18 @@ async function budgetPlace(cellId: string, budget: number, holder: CopyHolder, w
 }
 
 /**
+ * The holder's pinned copies at `sha`. A deployed one a drain emptied, or
+ * stuck past the bound, is taken down first rather than handed back, so the
+ * call asking makes it afresh (AFK-13556).
+ */
+async function pinnedCopiesOf(product: Product, holder: CopyHolder, sha: string): Promise<ProductEnvironment[]> {
+  const ours = async () => (await copiesOf(product.id)).filter((e) => e.holder === holder && e.sha === sha && !e.follows);
+  const mine = await ours();
+  const live = mine.find((e) => e.state === "deployed");
+  return live && (await takeDownIfStuck(product, live, Date.now())) ? ours() : mine;
+}
+
+/**
  * Start a copy of `product` at `commit` for `holder`, and wait up to `waitMs`
  * for it to answer its health. The same holder asking for the same commit
  * again gets the copy it already has. A part of afk waits up to `roomWaitMs`
@@ -196,9 +208,9 @@ export async function startCopy(
   if (!d?.spec) throw new Error(`${product.name} has no copy to give: ${d?.error ?? "it declares no environment (.afk/environment.yaml)"}`);
   const sha = await resolveSha(product, d.repo, commit);
   // A following copy is never handed back for a pinned one, even at the same commit.
-  const mine = (await copiesOf(product.id)).filter((e) => e.holder === holder && e.sha === sha && !e.follows);
+  const mine = await pinnedCopiesOf(product, holder, sha);
   const held = mine.find((e) => e.state !== "failed");
-  // A failed copy is ended as another starts, so one holder at one commit holds one place (AFK-6295); one taken down as stuck (AFK-4808) is told once, then forgotten.
+  // A failed copy is ended as another starts, so one holder at one commit holds one place (AFK-6295); one taken down as stuck (AFK-4808) or emptied is told once, then forgotten.
   const failed = held ? [] : mine;
   const stuck = failed.flatMap((e) => (takenDownWhy(e) ? [{ row: e, why: takenDownWhy(e)! }] : []));
   for (const f of failed) await endCopy(product, f.name).catch((e) => log.warn("environments", `${product.slug} ${f.name} wasn't ended: ${(e as Error).message}`));

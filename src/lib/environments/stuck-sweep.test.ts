@@ -18,13 +18,21 @@ const world = vi.hoisted(() => ({
   deployed: [] as string[],
   gitDir: "",
   budget: 1,
+  /** What each environment's cell answers `env-status`, by name, for startCopy's own look (AFK-13556). */
+  status: new Map<string, { troubles: EnvironmentTrouble[] | null; workloads: number | null } | Error>(),
+  removed: [] as string[],
 }));
 
 vi.mock("../store/bound/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../store/bound/environments")>()),
   listEnvironments: async (id: string) => world.rows.get(id) ?? [],
   getEnvironment: async (id: string, name: string) => (world.rows.get(id) ?? []).find((r) => r.name === name) ?? null,
-  updateEnvironment: vi.fn(),
+  updateEnvironment: vi.fn(async (id: string, patch: Partial<ProductEnvironment>, opts: { onlyAt?: string } = {}) => {
+    // Written only while the row still names `onlyAt`, as the store does (AFK-7942).
+    const r = [...world.rows.values()].flat().find((x) => x.id === id && (opts.onlyAt ?? x.sha) === x.sha);
+    if (r) Object.assign(r, patch);
+    return !!r;
+  }),
 }));
 vi.mock("../store/bound/products", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../store/bound/products")>()),
@@ -47,6 +55,15 @@ vi.mock("./deploy", () => ({
   gitDirOf: () => world.gitDir,
   resolveSha: async (_p: Product, _r: unknown, commit: string) => commit,
   removeEnvironmentNow: async (p: Product, env: string) => world.rows.set(p.id, (world.rows.get(p.id) ?? []).filter((r) => r.name !== env)),
+  environmentStatus: async (_p: Product, env: string) => {
+    const s = world.status.get(env);
+    if (s instanceof Error) throw s;
+    return s ?? null;
+  },
+  takeDownEnvironment: async (p: Product, env: string) => {
+    world.removed.push(env);
+    return null;
+  },
   deployEnvironment: async (p: Product, env: string, o: { sha: string; holder?: string; follows?: string }) => {
     world.deployed.push(env);
     let row = (world.rows.get(p.id) ?? []).find((r) => r.name === env);
@@ -56,8 +73,8 @@ vi.mock("./deploy", () => ({
   },
 }));
 
-const { STUCK_MS, TAKEN_DOWN, stuckPast, sweepStuckEnvironments, takenDown, takenDownWhy } = await import("./stuck-sweep");
-const { readTroubles } = await import("./troubles");
+const { EMPTIED_WORDS, STUCK_MS, TAKEN_DOWN, stuckPast, sweepStuckEnvironments, takenDown, takenDownWhy } = await import("./stuck-sweep");
+const { readStatus, readTroubles } = await import("./troubles");
 const { cellBudgetFull, liveInCell, ownEnvironment } = await import("./own");
 const { judgeRoom } = await import("./pool-room");
 const { startCopy } = await import("./copies");
@@ -80,19 +97,21 @@ function rowOf(p: Product, name: string, state: ProductEnvironment["state"] = "d
 }
 const row = rowOf;
 
-/** The cell as the clock reaches it: each environment's troubles, and what it takes down. */
-function cell(troubles: Map<string, EnvironmentTrouble[] | null>) {
+/** The cell as the clock reaches it: each environment's troubles and how many workloads it lists, and what it takes down. */
+function cell(troubles: Map<string, EnvironmentTrouble[] | null>, workloads = new Map<string, number | null>()) {
   const takenDownNow: string[] = [];
   return {
     takenDownNow,
     reach: {
       products: async () => world.products,
-      rows: async (id: string) => world.rows.get(id) ?? [],
-      troubles: async (_p: Product, env: string) => troubles.get(env) ?? [],
+      // Read as the store reads them, each a row of its own, so a write after the read shows only on the next.
+      rows: async (id: string) => (world.rows.get(id) ?? []).map((r) => ({ ...r })),
+      row: async (id: string, env: string) => (world.rows.get(id) ?? []).find((r) => r.name === env) ?? null,
+      status: async (_p: Product, env: string) => ({ troubles: troubles.get(env) ?? [], workloads: workloads.get(env) ?? 1 }),
       takeDown: async (p: Product, env: string) => takenDownNow.push(`${p.slug}/${env}`),
-      fail: async (id: string, output: string) => {
+      fail: async (id: string, output: string, sha: string | null) => {
         const r = [...world.rows.values()].flat().find((x) => x.id === id)!;
-        Object.assign(r, { state: "failed", step: null, output });
+        if (r.sha === sha) Object.assign(r, { state: "failed", step: null, output });
       },
     },
   };
@@ -103,6 +122,8 @@ beforeEach(() => {
   world.products.length = 0;
   world.rows.clear();
   world.deployed.length = 0;
+  world.status.clear();
+  world.removed.length = 0;
 });
 
 describe("a stuck copy gives its cell's place back (AFK-4808)", () => {
@@ -259,6 +280,123 @@ describe("its Do hears why (AFK-4808)", () => {
     expect(own.earlier).toBeUndefined();
     expect(world.deployed).toEqual([own.name]);
     expect(own.name).toMatch(new RegExp(`^do-copy-${head.slice(0, 7)}-[0-9a-f]{4}$`));
+  });
+});
+
+describe("a copy a node drain emptied (AFK-13556)", () => {
+  /** A deploy's output as the cell agent's rollout writes it, then the hub's own last lines. */
+  const ROLLED_OUT = '▶ rolling out\ndeployment "afk-hub" successfully rolled out\nstatefulset rolling update complete 1 pods at revision afk-integration-pg-6d5f\n✓ do-copy-fc15a35-1218 runs fc15a35';
+  /** A deploy of bare Pods or a DaemonSet: its rollout waited on nothing. */
+  const NOTHING_ROLLED = "▶ rolling out\n✓ do-copy-fc15a35-1218 runs fc15a35";
+
+  function heldCopy(p: Product, output: string, state: ProductEnvironment["state"] = "deployed") {
+    const r = row(p, "do-copy-fc15a35-1218", state);
+    Object.assign(r, { holder: "session:a", sha: "fc15a35", output });
+    return r;
+  }
+
+  it("takes a deployed copy that lists none of the workloads it rolled out down at once, its row failed with why", async () => {
+    const p = product("afk");
+    heldCopy(p, ROLLED_OUT);
+    const { reach, takenDownNow } = cell(new Map(), new Map([["do-copy-fc15a35-1218", 0]]));
+    expect(await sweepStuckEnvironments(T0, reach)).toBe(1);
+    expect(takenDownNow).toEqual(["afk/do-copy-fc15a35-1218"]);
+    const r = world.rows.get(p.id)![0];
+    expect(r.state).toBe("failed");
+    expect(takenDownWhy(r)).toBe(EMPTIED_WORDS);
+    expect(r.output).toContain('deployment "afk-hub" successfully rolled out');
+  });
+
+  it("keeps one that still lists its workloads, a failed one, one still deploying, and one whose deploy rolled out none", async () => {
+    const p = product("afk");
+    row(p, "do-copy-aaaaaaa-0001").output = ROLLED_OUT;
+    row(p, "do-copy-bbbbbbb-0002", "failed").output = ROLLED_OUT;
+    row(p, "do-copy-ccccccc-0003", "deploying").output = ROLLED_OUT;
+    row(p, "do-copy-ddddddd-0004").output = NOTHING_ROLLED;
+    const { reach, takenDownNow } = cell(
+      new Map(),
+      new Map([
+        ["do-copy-aaaaaaa-0001", 2],
+        ["do-copy-bbbbbbb-0002", 0],
+        ["do-copy-ccccccc-0003", 0],
+        ["do-copy-ddddddd-0004", 0],
+      ]),
+    );
+    expect(await sweepStuckEnvironments(T0, reach)).toBe(0);
+    expect(takenDownNow).toEqual([]);
+    expect(world.rows.get(p.id)!.map((r) => r.state)).toEqual(["deployed", "failed", "deploying", "deployed"]);
+  });
+
+  it("judges nothing where the cell can't be asked, or its answer lists no services at all", async () => {
+    expect(readStatus({}).workloads).toBeNull();
+    expect(readStatus({ services: "none" }).workloads).toBeNull();
+    expect(readStatus({ services: [] }).workloads).toBe(0);
+    expect(readStatus({ services: [{ name: "afk-hub", ready: 1, desired: 1 }] }).workloads).toBe(1);
+    const p = product("afk");
+    heldCopy(p, ROLLED_OUT);
+    const { reach, takenDownNow } = cell(new Map(), new Map([["do-copy-fc15a35-1218", null]]));
+    expect(await sweepStuckEnvironments(T0, reach)).toBe(0);
+    reach.status = async () => {
+      throw new Error("the cell's agent didn't answer");
+    };
+    expect(await sweepStuckEnvironments(T0, reach)).toBe(0);
+    expect(takenDownNow).toEqual([]);
+    expect(world.rows.get(p.id)![0].state).toBe("deployed");
+  });
+
+  it("keeps a row redeployed or re-aimed while the cell answered", async () => {
+    const p = product("afk");
+    const r = heldCopy(p, ROLLED_OUT);
+    const { reach, takenDownNow } = cell(new Map(), new Map([["do-copy-fc15a35-1218", 0]]));
+    const asked = reach.status;
+    reach.status = async (prod: Product, env: string) => {
+      Object.assign(r, { state: "deploying" });
+      return asked(prod, env);
+    };
+    expect(await sweepStuckEnvironments(T0, reach)).toBe(0);
+    Object.assign(r, { state: "deployed" });
+    reach.status = async (prod: Product, env: string) => {
+      Object.assign(r, { sha: "9e8d7c6" });
+      return asked(prod, env);
+    };
+    expect(await sweepStuckEnvironments(T0, reach)).toBe(0);
+    expect(takenDownNow).toEqual([]);
+    expect(r.state).toBe("deployed");
+  });
+
+  it("pinned_copy's next call takes it down and makes the copy afresh at the same commit, saying why", async () => {
+    world.budget = 2;
+    const p = product("afk");
+    heldCopy(p, ROLLED_OUT);
+    world.status.set("do-copy-fc15a35-1218", { troubles: [], workloads: 0 });
+    const again = await startCopy(p, "fc15a35", "session:a", { waitMs: 1000 });
+    expect(world.removed).toEqual(["do-copy-fc15a35-1218"]);
+    expect(again.state).toBe("deployed");
+    expect(again.sha).toBe("fc15a35");
+    expect(again.name).not.toBe("do-copy-fc15a35-1218");
+    expect(again.earlier).toBe(`afk took your last copy at fc15a35 (do-copy-fc15a35-1218) down, since ${EMPTIED_WORDS}`);
+    expect(world.deployed).toEqual([again.name]);
+    expect((world.rows.get(p.id) ?? []).map((r) => r.name)).toEqual([again.name]);
+  });
+
+  it("pinned_copy hands back a copy that still runs its workloads, one whose deploy rolled out none, and one its cell can't be asked of", async () => {
+    world.budget = 2;
+    const cases: [string, { troubles: EnvironmentTrouble[]; workloads: number } | Error][] = [
+      [ROLLED_OUT, { troubles: [], workloads: 2 }],
+      [NOTHING_ROLLED, { troubles: [], workloads: 0 }],
+      [ROLLED_OUT, new Error("the cell's agent didn't answer")],
+    ];
+    for (const [output, status] of cases) {
+      world.rows.clear();
+      const p = product("afk");
+      heldCopy(p, output);
+      world.status.set("do-copy-fc15a35-1218", status);
+      const same = await startCopy(p, "fc15a35", "session:a", { waitMs: 1000 });
+      expect(same).toMatchObject({ name: "do-copy-fc15a35-1218", state: "deployed" });
+      expect(same.earlier).toBeUndefined();
+    }
+    expect(world.removed).toEqual([]);
+    expect(world.deployed).toEqual([]);
   });
 });
 

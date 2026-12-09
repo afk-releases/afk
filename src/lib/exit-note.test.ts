@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -116,6 +116,13 @@ describe("a server's exit note (AFK-13589)", () => {
     expect(existsSync(path.join(dir, "afk-hub-a.json"))).toBe(false);
   });
 
+  it("never throws where the note can't be removed, as where a directory stands at its name", () => {
+    const dir = aDir();
+    mkdirSync(path.join(dir, "afk-hub-a.json", "inside"), { recursive: true });
+    expect(takeExitNote("afk-hub-a", "afk-hub-a/1/aaaa", Date.now(), dir)).toBeNull();
+    expect(existsSync(path.join(dir, "afk-hub-a.json"))).toBe(true);
+  });
+
   it("words a lost lease apart from a stop that couldn't finish", () => {
     expect(exitWords(note())).toBe("it lost its lease (refused): another server holds the lease now");
     expect(exitWords(note({ cause: "stop-deadline", reason: "the lease was not given up within its hold" }))).toBe(
@@ -142,6 +149,19 @@ describe("the next process in the pod, at its first write (AFK-13589)", () => {
     const found = await startIn(pod);
     expect(found?.unclean).toMatchObject({ holder: `${pod}/2/crashed`, exitNote: null });
     expect(existsSync(path.join(exitNotesDir(), `${pod}.json`))).toBe(false);
+  });
+
+  it("still records the end, with no note, where the note can't be read or removed", async () => {
+    const pod = `afk-hub-${Math.random().toString(36).slice(2)}`;
+    await writeServerReading(row(pod, `${pod}/1/fenced`));
+    const stuck = path.join(exitNotesDir(), `${pod}.json`);
+    mkdirSync(path.join(stuck, "inside"), { recursive: true });
+    try {
+      const found = await startIn(pod);
+      expect(found?.unclean).toMatchObject({ holder: `${pod}/1/fenced`, exitNote: null });
+    } finally {
+      rmSync(stuck, { recursive: true, force: true });
+    }
   });
 
   it("finds no end after a clean stop, and drops whatever note stands in the pod", async () => {

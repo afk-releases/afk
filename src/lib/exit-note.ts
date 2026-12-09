@@ -63,9 +63,18 @@ export function writeExitNote(pod: string, note: ExitNote, dir: string = exitNot
 export function takeExitNote(pod: string, holder: string | null, now: number = Date.now(), dir: string = exitNotesDir()): ExitNote | null {
   const file = notePath(dir, pod);
   const note = readNote(file);
-  rmSync(file, { force: true });
+  drop(file);
   sweep(dir, now);
   return holder !== null && note?.holder === holder ? note : null;
+}
+
+/** A note removed where the home lets this process remove it; one it can't stays, a missed note and nothing worse, since its holder never matches a later end's. */
+function drop(file: string): void {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // Not this process's to remove, or not a file: the next take reads it as none.
+  }
 }
 
 /** A note's file, its fields checked; null where there is none, or none that reads. */
@@ -91,7 +100,7 @@ function sweep(dir: string, now: number): void {
   for (const name of names) {
     const file = path.join(/*turbopackIgnore: true*/ dir, name);
     try {
-      if (now - statSync(file).mtimeMs > NOTE_KEEP_MS) rmSync(file, { force: true });
+      if (now - statSync(file).mtimeMs > NOTE_KEEP_MS) drop(file);
     } catch {
       // Gone already, or another process's sweep took it.
     }

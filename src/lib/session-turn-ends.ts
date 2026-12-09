@@ -1398,8 +1398,10 @@ export class SessionTurnEnds {
     peer: PeerMessage | null,
     ownUsers: boolean,
   ) {
-    // An unjudged rest (AFK-10855) told nobody anything, so it stands for nothing.
-    const stood = standing?.line === UNJUDGED_LINE ? null : standing;
+    // An unjudged rest (AFK-10855) told nobody anything, so it stands for nothing;
+    // nor does a wordless stall (AFK-13478), which read "ended before it said
+    // anything" over a Do that had. A turn that again said nothing rests so again.
+    const stood = standing?.line === UNJUDGED_LINE || standing?.line === WORDLESS_LINE ? null : standing;
     if (!peer || !stood) {
       await this.judgeTurn(turn, peer ?? undefined);
       return;

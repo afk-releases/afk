@@ -2041,6 +2041,37 @@ describe("the rest verdict", function restVerdict() {
   });
 
   /*
+   * AFK-13478: a wordless stall says the last turn said nothing, so a peer's
+   * turn that said something is judged rather than carrying it. A Do back
+   * from a restart without a word, then running its suite between peers'
+   * plans, read "ended before it said anything" in the Inbox until one came.
+   */
+  it("judges a peer's turn that said something over a wordless stall, rather than carrying the stall", async () => {
+    const cli = new ScriptedCli();
+    const { id, session } = await makeDo(cli);
+    await session.start({ text: "go" });
+    cli.push(initMessage("cli-1"));
+    expect(await until(() => session.status === "running")).toBe(true);
+    vi.useFakeTimers();
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(session.restVerdict).toEqual({ state: "stalled", line: WORDLESS_LINE });
+    vi.mocked(classifyRest).mockResolvedValue({ state: "waiting", line: "the suite is still running" });
+
+    await session.receivePeerMessage("afk/do/AFK-1", "AFK-1 plan: src/lib/x.ts");
+    expect(await until(() => session.status === "running")).toBe(true);
+    cli.push(said("The suite is still running; AFK-1's files don't meet mine."));
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(restCalls()).toHaveLength(1);
+    expect(restCalls()[0][0].peer).toMatchObject({ from: "afk/do/AFK-1" });
+    expect(session.restVerdict).toEqual({ state: "waiting", line: "the suite is still running" });
+    const rests = await payloads(id, "rest");
+    expect(rests.at(-1)).toMatchObject({ state: "waiting", startedBy: "peer", from: "afk/do/AFK-1" });
+    expect(rests.at(-1)).not.toHaveProperty("carried");
+  });
+
+  /*
    * A role left with no rest by such a turn before the turn end gave it one
    * is given it at its adoption, and the hold the adoption arms ends it,
    * whether or not the turn compacted (AFK-9269); and one left with none by

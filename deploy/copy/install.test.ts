@@ -210,7 +210,8 @@ describe("the deliver phase, a second commit delivered into a copy (AFK-13415)",
     { name: "runner", tag: "r1" },
     { name: "builder", tag: "b1" },
     { name: "default", tag: "d1", digest: "sha256:" + "2".repeat(64) },
-    { name: "chart", version: "0.3.900", sha256: "3".repeat(64) },
+    // The chart's package digest as the cell agent names it (pushChart), prefix and all.
+    { name: "chart", version: "0.3.900", sha256: "sha256:" + "3".repeat(64) },
   ]);
 
   function deliverPhase(o: { upgradesAfter: number; failCheck?: string }) {
@@ -284,6 +285,8 @@ exit 0`);
     // The hub's values carry the commit's images, and the fence's the copy's API server.
     const state = path.join(root, "deploy", "copy", ".state");
     expect(readFileSync(path.join(state, "hub-values.yaml"), "utf8") + readFileSync(path.join(root, "deploy", "copy", "cells", "copy", "values.yaml"), "utf8")).toMatch(new RegExp(`${"1".repeat(64)}[\\s\\S]*10\\.0\\.0\\.7`));
+    // The chart's digest is named once prefixed, as the agent compares it before it upgrades itself.
+    expect(readFileSync(path.join(state, "hub-values.yaml"), "utf8").match(/digest: \S*3{64}/g)).toEqual([`digest: sha256:${"3".repeat(64)}`]);
     // A render's Secret never reaches the log, and no diff is left behind.
     expect({ secret: (r.stdout + r.stderr).includes("rendered-secret-body"), diffLeft: existsSync(path.join(state, "diff.out")) }).toEqual({ secret: false, diffLeft: false });
   });

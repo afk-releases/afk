@@ -196,7 +196,7 @@ hub_values() {
     -e "s|__BUILDER__|afk/builder:$(image builder tag)|" \
     -e "s|__TOOLCHAIN__|afk/default:$(image default tag)@$(image default digest)|" \
     -e "s|__CHART_VERSION__|$(image chart version)|" \
-    -e "s|__CHART_DIGEST__|sha256:$(image chart sha256)|" \
+    -e "s|__CHART_DIGEST__|$(image chart sha256)|" \
     "$COPY/hub/values.yaml" > "$STATE/hub-values.yaml"
 }
 

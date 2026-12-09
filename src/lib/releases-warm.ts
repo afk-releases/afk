@@ -14,12 +14,22 @@ import { outsideRequest } from "./request-note";
  * - **Off the gate:** nothing waits on it, neither the people the warm-up
  *   held nor a standby's readiness, and it never throws.
  * - **One product at a time,** each read to its end or `WARM_READ_MS`, so
- *   the reads never pile onto the store at once.
+ *   the reads overlap on the store only where one runs past that.
  * - **Once per process:** a leader whose standby pre-warm read them reads
  *   none again, since what it kept is still kept.
  */
 
-/** How long one product's readings are waited for before the next is read. */
+/**
+ * How long one product's readings are waited for before the next is read.
+ * It keeps the read ahead's reads from overlapping on the store, and a
+ * product whose read sticks from holding the rest back. The longest cold
+ * Releases read the hub has logged is 2,740 ms (request afe9d7f2, 17:17
+ * UTC on 9 Dec 2026), and the slowest first look before it 4,074 ms (4 Dec
+ * 2026, AFK-13204's readings); 30 s is seven times that, room for a busy
+ * store and git without lapsing in the ordinary run. Reaching it, the next
+ * product's read starts beside the late one, which runs on and is kept
+ * when it ends.
+ */
 export const WARM_READ_MS = 30_000;
 
 export interface KeptWarmWorld {

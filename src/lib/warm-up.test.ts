@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isAutomated } from "./automated";
 import { WARM_ROUTES, WARM_UP_HEADER } from "./warm-up-key";
-import { WARM_UP_AGENT, holdForWarmUp, waitForWarmUp, warmBeforeServing, warmRoutes, type WarmWorld } from "./warm-up";
+import { WARM_UP_AGENT, holdForWarmUp, preWarm, waitForWarmUp, warmBeforeServing, warmRoutes, type WarmWorld } from "./warm-up";
 
 function aWorld(answer: (url: string, init: RequestInit) => Promise<Response>) {
   const asked: { url: string; init: RequestInit }[] = [];
@@ -96,15 +96,19 @@ describe("the hold while it warms (AFK-4636)", () => {
   it("on a single server, holds from the moment it starts, before its first request is sent", async () => {
     const env = process.env.NODE_ENV;
     (process.env as Record<string, string>).NODE_ENV = "production";
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("ok"));
+    let asked = 0;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => (asked++, new Response("ok")));
     try {
-      const warming = warmBeforeServing(Date.now() + 5_000);
+      const ahead: string[] = [];
+      const warming = warmBeforeServing(Date.now() + 5_000, true, () => void ahead.push(`ahead after ${asked} routes`));
       // Synchronously: anything the gate sees from now waits.
       expect(waitForWarmUp()).not.toBeNull();
       await warming;
       expect(fetch).toHaveBeenCalledTimes(WARM_ROUTES.length);
       await Promise.resolve();
       expect(waitForWarmUp()).toBeNull();
+      // Releases is read ahead once, after the routes, with the gate let go (AFK-13204).
+      expect(ahead).toEqual([`ahead after ${WARM_ROUTES.length} routes`]);
     } finally {
       fetch.mockRestore();
       (process.env as Record<string, string | undefined>).NODE_ENV = env;
@@ -114,12 +118,35 @@ describe("the hold while it warms (AFK-4636)", () => {
   it("warms without holding anyone where it holds nothing, as a pre-warmed leader does (AFK-10628)", async () => {
     const env = process.env.NODE_ENV;
     (process.env as Record<string, string>).NODE_ENV = "production";
-    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("ok"));
+    let asked = 0;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => (asked++, new Response("ok")));
     try {
-      const warming = warmBeforeServing(Date.now() + 5_000, false);
+      const ahead: number[] = [];
+      const warming = warmBeforeServing(Date.now() + 5_000, false, () => void ahead.push(asked));
       expect(waitForWarmUp()).toBeNull();
       await warming;
       expect(fetch).toHaveBeenCalledTimes(WARM_ROUTES.length);
+      expect(ahead).toEqual([WARM_ROUTES.length]);
+    } finally {
+      fetch.mockRestore();
+      (process.env as Record<string, string | undefined>).NODE_ENV = env;
+    }
+  });
+
+  it("on a standby, reads Releases ahead once after the routes, and its readiness waits on none of it (AFK-13204)", async () => {
+    const env = process.env.NODE_ENV;
+    (process.env as Record<string, string>).NODE_ENV = "production";
+    let asked = 0;
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => (asked++, new Response("ok")));
+    try {
+      const ahead: number[] = [];
+      let readAhead = () => {};
+      const reading = new Promise<void>((r) => (readAhead = r));
+      // A read ahead that never ends by itself: the pre-warm ends regardless.
+      await preWarm(() => void (ahead.push(asked), reading));
+      expect(asked).toBe(WARM_ROUTES.length);
+      expect(ahead).toEqual([WARM_ROUTES.length]);
+      readAhead();
     } finally {
       fetch.mockRestore();
       (process.env as Record<string, string | undefined>).NODE_ENV = env;
@@ -129,9 +156,12 @@ describe("the hold while it warms (AFK-4636)", () => {
   it("warms nothing and holds nothing under next dev", async () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     try {
-      await warmBeforeServing(Date.now() + 5_000);
+      const ahead: string[] = [];
+      await warmBeforeServing(Date.now() + 5_000, true, () => void ahead.push("serving"));
+      await preWarm(() => void ahead.push("pre-warm"));
       expect(fetch).not.toHaveBeenCalled();
       expect(waitForWarmUp()).toBeNull();
+      expect(ahead).toEqual([]);
     } finally {
       fetch.mockRestore();
     }

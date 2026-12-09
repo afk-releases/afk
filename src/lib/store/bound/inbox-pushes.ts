@@ -13,6 +13,7 @@ export const {
   getInboxPush,
   recordInboxArrival,
   keepInboxStayRow,
+  replaceInboxItem,
   openInboxStayRow,
   setInboxAppearance,
   markInboxOpened,

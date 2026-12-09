@@ -37,4 +37,5 @@ export const {
   markNoticeOpened,
   listUnreadNotices,
   amendmentsByIds,
+  supersededSince,
 } = amendmentsArea;

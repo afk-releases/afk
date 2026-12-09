@@ -113,6 +113,22 @@ export function makeInboxPushes(db: PgDb) {
     `INSERT INTO inbox_stays (id, key, arrived_at, gone_at, row)
      SELECT ?, key, arrived_at, ?, ? FROM inbox_pushes WHERE key = ?`,
   );
+  // An item that replaces another takes over its record, its newest stay and its sights (AFK-13479).
+  const movePush = prepareQuietly(
+    db,
+    "UPDATE inbox_pushes SET key = ? WHERE key = ? AND NOT EXISTS (SELECT 1 FROM inbox_pushes WHERE key = ?)",
+  );
+  const moveStay = prepareQuietly(
+    db,
+    "UPDATE inbox_stays SET key = ? WHERE id = (SELECT id FROM inbox_stays WHERE key = ? ORDER BY arrived_at DESC, id DESC LIMIT 1)",
+  );
+  const copyReads = prepareQuietly(
+    db,
+    `INSERT INTO inbox_reads (key, person_id, seen_at, opened_at) SELECT ?, person_id, seen_at, opened_at FROM inbox_reads WHERE key = ?
+     ON CONFLICT (key, person_id) DO UPDATE SET seen_at = GREATEST(inbox_reads.seen_at, excluded.seen_at), opened_at = GREATEST(inbox_reads.opened_at, excluded.opened_at)`,
+  );
+  const dropReads = prepareQuietly(db, "DELETE FROM inbox_reads WHERE key = ?");
+  const standAgain = prepareQuietly(db, "UPDATE inbox_pushes SET appearance = ?, gone_at = NULL WHERE key = ?");
   // The row History shows for a key's newest ended stay, rewritten where its source has moved on since it left (AFK-3318).
   const lastGoneStay = db.prepare(
     "SELECT * FROM inbox_stays WHERE key = ? AND gone_at IS NOT NULL AND row IS NOT NULL ORDER BY gone_at DESC, id DESC LIMIT 1",
@@ -203,6 +219,27 @@ export function makeInboxPushes(db: PgDb) {
     async recordInboxArrival(key: string, appearance: string | null, at: string, seenAt: string | null = null, row: string | null = null): Promise<void> {
       await arrive.run(key, appearance, at, seenAt);
       if ((await restay.run(row, key)).changes === 0) await startStay.run(randomUUID(), key, at, row, key);
+    },
+
+    /**
+     * An item standing in for one that left or was replaced (AFK-13479): the
+     * earlier item's record, newest stay and sights become this key's, and
+     * it stands again, with this appearance and row. Its push, its sight and
+     * its open carry over, so it never pushes a second time, and it reads
+     * unread where it is newer than the open. False where this key already
+     * has a record of its own, which is left as it is.
+     */
+    async replaceInboxItem(from: string, key: string, appearance: string | null, row: string): Promise<boolean> {
+      if (from !== key) {
+        if ((await movePush.run(key, from, key)).changes === 0) return false;
+        await moveStay.run(key, from);
+        await copyReads.run(key, from);
+        await dropReads.run(from);
+      }
+      await standAgain.run(appearance, key);
+      await reopenStay.run(key, key);
+      await restay.run(row, key);
+      return true;
     },
 
     async keepInboxStayRow(key: string, row: string): Promise<void> {

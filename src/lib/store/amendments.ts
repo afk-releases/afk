@@ -861,6 +861,19 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     return new Map(rows.map((r) => [r.id, amendmentOf(r)]));
   }
 
+  /** The amendments a redraft replaced on these trust todos since then, newest first (AFK-13479): what a redraft's Inbox item stands in for. */
+  async function supersededSince(trustTodoIds: string[], since: string): Promise<string[]> {
+    if (trustTodoIds.length === 0) return [];
+    return (await db
+      .prepare(
+        `SELECT id FROM policy_amendments
+          WHERE trust_todo_id IN (SELECT value FROM json_array_elements_text(?::json) AS value) AND outcome = 'superseded' AND answered_at >= ?::timestamptz
+          ORDER BY answered_at DESC, rowid DESC`,
+      )
+      .pluck()
+      .all(JSON.stringify([...new Set(trustTodoIds)]), since)) as string[];
+  }
+
   return {
     getAmendment,
     pendingAmendmentFor,
@@ -893,5 +906,6 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     markNoticeOpened,
     listUnreadNotices,
     amendmentsByIds,
+    supersededSince,
   };
 }

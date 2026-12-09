@@ -203,12 +203,38 @@ export function questionSettled(
     return q.answeredBy ? { how: "Answered", by: q.answeredBy, at: q.answeredAt, then } : { how: "Answered by you", at: q.answeredAt, then };
   }
   const reason = q.withdrawnReason?.trim() ?? "";
-  if (!reason) return { how: "Withdrawn", at: q.withdrawnAt, then: "" };
-  if (reason.startsWith("it assumed ")) return { how: "Dropped", at: null, then: `: ${reason}` };
-  if (reason.includes("its todo closed")) return { how: "The todo closed", at: q.withdrawnAt, then: "" };
-  if (reason === "the user ended the session that asked it") return { how: "Withdrawn when the session was ended", at: q.withdrawnAt, then: "" };
-  if (reason === "the session that asked it is gone") return { how: "Withdrawn", at: q.withdrawnAt, then: ": the session is gone" };
-  return { how: `Withdrawn by the ${byDo ? "Do" : "asker"}`, at: q.withdrawnAt, then: `: ${reason}` };
+  return WITHDRAWN[withdrawal(reason)](q.withdrawnAt, reason, byDo);
+}
+
+type Withdrawal = "unsaid" | "dropped" | "todo_closed" | "ended" | "gone" | "asker";
+
+/** How each kind of withdrawal reads as settled. */
+const WITHDRAWN: Record<Withdrawal, (at: string | null, reason: string, byDo: boolean) => InboxSettled> = {
+  unsaid: (at) => ({ how: "Withdrawn", at, then: "" }),
+  dropped: (_at, reason) => ({ how: "Dropped", at: null, then: `: ${reason}` }),
+  todo_closed: (at) => ({ how: "The todo closed", at, then: "" }),
+  ended: (at) => ({ how: "Withdrawn when the session was ended", at, then: "" }),
+  gone: (at) => ({ how: "Withdrawn", at, then: ": the session is gone" }),
+  asker: (at, reason, byDo) => ({ how: `Withdrawn by the ${byDo ? "Do" : "asker"}`, at, then: `: ${reason}` }),
+};
+
+/** The platform's own reasons for taking a question back, word for word. */
+const PLATFORM_REASONS = new Map<string, Withdrawal>([
+  ["the user ended the session that asked it", "ended"],
+  ["the session that asked it is gone", "gone"],
+]);
+
+/** Who took a question back, from its reason: the platform's own reasons are fixed, and any other is its asker's. */
+function withdrawal(reason: string): Withdrawal {
+  if (!reason) return "unsaid";
+  if (reason.startsWith("it assumed ")) return "dropped";
+  if (reason.includes("its todo closed")) return "todo_closed";
+  return PLATFORM_REASONS.get(reason) ?? "asker";
+}
+
+/** Whether its asker withdrew a question with a reason of its own (AFK-13479): a batch it asks next may be that question reworded. */
+export function askerWithdrew(q: Pick<DeferredQuestion, "answeredAt" | "withdrawnAt" | "withdrawnReason">): boolean {
+  return !q.answeredAt && q.withdrawnAt !== null && withdrawal(q.withdrawnReason?.trim() ?? "") === "asker";
 }
 
 /** Stored questions (AFK-588), from the stored cards `readInbox` read once; History's row is an asker's record gone. */

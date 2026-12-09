@@ -973,6 +973,13 @@ export const INBOX_SETTLED_MS = 24 * 60 * 60_000;
 export const INBOX_RETURN_MS = 10 * 60_000;
 
 /**
+ * How soon a redraft, or a question asked again, must follow what it
+ * replaces to stand in its Inbox item rather than arrive as another
+ * (AFK-13479).
+ */
+export const INBOX_REPLACE_MS = 60_000;
+
+/**
  * How long an item must stay stuck, without a break, before it is listed or
  * pushed (AFK-791, Decided 19). A session the user is not talking to reads
  * as asking from the end of its turn until its rest verdict lands, 10 to 45

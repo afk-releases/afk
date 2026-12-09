@@ -1,7 +1,7 @@
 import { nudgeClock, type ClockSpec } from "./clock";
-import { claimInboxPush, listInboxPushes, markInboxCleared, markInboxOpened, markInboxSeen, markInboxSeenBy, markInboxOpenedBy, inboxReadsOf, keepInboxSights, pruneInboxPushes, recordInboxArrival, recordInboxGone, keepInboxStayRow, recordInboxReturn, setInboxAppearance } from "./store/bound/inbox-pushes";
+import { claimInboxPush, listInboxPushes, markInboxCleared, markInboxOpened, markInboxSeen, markInboxSeenBy, markInboxOpenedBy, inboxReadsOf, keepInboxSights, pruneInboxPushes, recordInboxArrival, recordInboxGone, keepInboxStayRow, recordInboxReturn, replaceInboxItem, setInboxAppearance } from "./store/bound/inbox-pushes";
 import { getSetting, setSetting } from "./store/bound/settings";
-import { INBOX_BOARD_READER, INBOX_RETURN_MS, INBOX_SETTLED_MS, INBOX_STUCK_COOL_MS, beingSetUp, openInboxItems, stuckCause, type InboxItem, type InboxPayload, type InboxPush, type InboxRead, type InboxStayRow } from "./domain/activity";
+import { INBOX_BOARD_READER, INBOX_REPLACE_MS, INBOX_RETURN_MS, INBOX_SETTLED_MS, INBOX_STUCK_COOL_MS, beingSetUp, openInboxItems, stuckCause, type InboxItem, type InboxPayload, type InboxPush, type InboxRead, type InboxStayRow } from "./domain/activity";
 import { fromLine } from "./inbox-format";
 import { CLICK_OP_LABEL } from "./click-op";
 import { NOT_SET_UP } from "./by-eye-words";
@@ -105,6 +105,8 @@ export interface InboxPushWorld {
   withheld?: (key: string, reason: InboxWithheld, personId?: string) => Promise<void>;
   /** History's rows for the items leaving Needs you (`settledRows`), written onto their stays (AFK-790). */
   settle?: (gone: InboxPush[]) => Promise<InboxItem[]>;
+  /** The items a newly arrived one may stand in for, most likely first (`replacedKeys`, AFK-13479); absent, none. */
+  replaced?: (item: InboxItem) => Promise<string[]>;
 }
 
 /** What a stay keeps of an item for History (AFK-790): its words, its session and how it settled, and none of its pane's payload. */
@@ -393,7 +395,7 @@ export async function inboxPushTick(world: InboxPushWorld, now: Date = new Date(
     const appearance = appearanceOf(item);
     if (!row || isNewAppearance(item, row)) {
       // A new appearance without a time of its own counts only sights from now on.
-      await arrive(item, iso, appearanceInstant(item) ?? (row ? iso : null));
+      await arriveAnew(world, item, { rows, present, now }, appearanceInstant(item) ?? (row ? iso : null));
       continue;
     }
     // A carried-over record adopts its appearance; an older one is not news.
@@ -485,6 +487,46 @@ export async function inboxPushTick(world: InboxPushWorld, now: Date = new Date(
     await pruneInboxPushes(new Date(forget).toISOString());
   }
   return next === null ? null : Math.max(0, next - now.getTime());
+}
+
+/** What a tick has read so far: the records by key, which an item standing in another takes from, and what the Inbox lists. */
+interface TickRead {
+  rows: Map<string, InboxPush>;
+  present: Map<string, InboxItem>;
+  now: Date;
+}
+
+/** Record an item's arrival, unless it is a redraft or a question asked again, which stands in the item it replaces (AFK-13479). */
+async function arriveAnew(world: InboxPushWorld, item: InboxItem, read: TickRead, since: string | null): Promise<void> {
+  if (await standsIn(world, item, read)) return;
+  await arrive(item, read.now.toISOString(), since);
+}
+
+/**
+ * Stand a new item in the one it replaces (AFK-13479), where the world names
+ * one `replaceable` takes: that item's push, sight, open and stay become this
+ * one's, so it neither pushes again nor adds a stay, and its record leaves
+ * the tick's read. Whether it stood in one.
+ */
+async function standsIn(world: InboxPushWorld, item: InboxItem, read: TickRead): Promise<boolean> {
+  if (!world.replaced) return false;
+  const since = Math.min(Date.parse(item.at), read.now.getTime()) - INBOX_REPLACE_MS;
+  for (const key of await world.replaced(item)) {
+    if (!replaceable(key, item, read, since)) continue;
+    if (!(await replaceInboxItem(key, item.key, appearanceOf(item), stayRow(item)))) continue;
+    await keepInboxSights(item.key, null, INBOX_BOARD_READER);
+    read.rows.delete(key);
+    return true;
+  }
+  return false;
+}
+
+/** An item a new one may take over: recorded, no longer listed under a key of its own, and standing or gone since `since`. */
+function replaceable(key: string, item: InboxItem, read: TickRead, since: number): boolean {
+  const earlier = read.rows.get(key);
+  if (!earlier) return false;
+  if (key !== item.key && read.present.has(key)) return false;
+  return !earlier.goneAt || Date.parse(earlier.goneAt) >= since;
 }
 
 /**
@@ -601,7 +643,12 @@ const NUDGE_DELAY_MS = 3_000;
 export const INBOX_PUSH_SWEEP_MS = 30_000;
 
 async function managerWorld(): Promise<InboxPushWorld> {
-  const [{ sharedInbox, settledRows }, { livePresence }, { keptRoleWorld, sightIn }] = await Promise.all([import("./inbox"), import("./live-presence"), import("./roles")]);
+  const [{ sharedInbox, settledRows }, { livePresence }, { keptRoleWorld, sightIn }, { replacedKeys }] = await Promise.all([
+    import("./inbox"),
+    import("./live-presence"),
+    import("./roles"),
+    import("./inbox-replaces"),
+  ]);
   // One role world a tick (AFK-2031), read only where somebody is to be pushed or marked seen.
   let roles: ReturnType<typeof keptRoleWorld> | undefined;
   return {
@@ -616,6 +663,7 @@ async function managerWorld(): Promise<InboxPushWorld> {
     close: closeInboxNotification,
     withheld: inboxWithheld,
     settle: settledRows,
+    replaced: replacedKeys,
   };
 }
 

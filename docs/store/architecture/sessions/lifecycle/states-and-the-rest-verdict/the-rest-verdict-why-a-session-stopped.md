@@ -93,7 +93,7 @@ read-only, cannot write a row by driving the same function.
     last turn's judgement inside the settle, or it failed — it is judged by the
     full rubric as any turn, with the sender named in the prompt. From the
     `hub` delivery that carried AFK-10855's change at 19:16 UTC on 27 Nov 2026, a rest on `UNJUDGED_LINE`
-    (below) counts as nothing standing, since it told nobody anything.
+    (below) counts as nothing standing, since it told nobody anything. From the `hub` delivery that carries AFK-13478's change, so does a rest on `WORDLESS_LINE`. A peer's turn after it is judged, and one that again said nothing rests on it again; carried, it read *Stalled* over a Do that spoke (AFK-12976).
   - *Everything else* — the user's words, the user's act as a platform message
     (slide answers, demo feedback, an override, `sitting_opened`), and the
     session's own work (a close nudge, a scheduled revive, a background task, a
@@ -227,7 +227,7 @@ read-only, cannot write a row by driving the same function.
   `guardOwnWord` reads, below. AFK-426 sat in the Inbox for hours as "Asking you" because
   its reading took a mention of another session's ask as its own; only the
   session can tell. While armed or sent, `asksFirst` (on `listLive`) keeps
-  the Inbox from listing it. The nudge's own turn and the rest after it are
+  the Inbox from listing it. From the `hub` delivery that carries AFK-13478's change, it also holds while a Do's close nudge, which the ask nudge stands aside for, is due. The nudge's own turn and the rest after it are
   `answering` and never armed again, so at most one nudge per rest; any
   other turn beginning cancels it through `turnBegan`. **A rest with no
   verdict is never nudged** (AFK-9961): its verdict call failed or

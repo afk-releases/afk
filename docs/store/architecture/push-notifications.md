@@ -104,6 +104,18 @@ and when a window closes.
   that moment is its appearance, so it arrives anew and pushes once though it never
   left, while a check being set up stays listed with its stay open but never pushes
   and is never marked seen ([Device checks in the Inbox](inbox/device-checks-in-the-inbox.md)).
+  From the `hub` delivery that carries AFK-13479's change, an item that replaces
+  another within `INBOX_REPLACE_MS` (a minute, `domain/activity.ts`) stands in
+  it rather than arriving: an amendment redrafted on its trust todo, or a set
+  member's, takes over the replaced draft's item, and a batch an asker sends
+  within a minute of withdrawing a question with a reason of its own
+  (`askerWithdrew`) takes over its own item. The tick asks `replacedKeys`
+  (`inbox-replaces.ts`) only as an item arrives, and only where the replaced
+  item's record still stands or left within that minute and its key is no
+  longer listed; `replaceInboxItem` then moves its record, newest stay and
+  sights to the new key and stands it again. So it never pushes a second
+  time, adds no stay and no second History row, and reads unread where it is
+  newer than the last open.
   A gone item's record is forgotten after a
   day, and only what needs you ever pushes.
 - **Each stay is kept for History** (AFK-790, SQLite migration 115, Postgres
@@ -179,7 +191,7 @@ and when a window closes.
   carrying AFK-9961's 1fcc531, on Dev Squad's hub, also no verdict yet) is not listed when its cool-down ends: afk sends it one
   platform message instead (the `ask_nudge` hold, `ask_nudged`), telling it to ask
   with `ask_questions`, file an ask, or say it doesn't need you. While that is
-  pending `listLive`'s `asksFirst` keeps it off the Inbox. Its stored card is
+  pending `listLive`'s `asksFirst` keeps it off the Inbox, as it does, from the `hub` delivery that carries AFK-13478's change, while a Do's close nudge is due. Its stored card is
   then the item; a session that still ends on asking after the nudge's turn
   is listed as stuck, once, after the cool-down, and never nudged again in
   that rest.

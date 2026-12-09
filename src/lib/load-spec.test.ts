@@ -21,8 +21,8 @@ describe("a product's load (AFK-5515)", () => {
   });
 
   it("reads each figure from its own line, the last of each counting, and leaves out what it never printed", () => {
-    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: null, proof: null, proofSpend: null, build: null });
-    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(readLoadReport("starting\nafk-soak: load 40\nafk-soak: load 120\n  afk-soak: memory 312  \nafk-soak: crashes 0\nsomething afk-soak: stalls 9\n")).toEqual({ load: 120, memoryMib: 312, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: null, proof: null, proofSpend: null, build: null, ends: null });
+    expect(readLoadReport("")).toEqual({ load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null, ends: null });
     // What the place holds and can't give back (AFK-13490), each on its own line, the last counting.
     expect(readLoadReport("afk-soak: memory 781\nafk-soak: heap 140\nafk-soak: heap 153\nafk-soak: external 12\nafk-soak: native 386\n")).toMatchObject({ memoryMib: 781, heapMib: 153, externalMib: 12, nativeMib: 386 });
     expect(readLoadReport("afk-soak: heap 1.5\nafk-soak: native -3\nafk-soak: external x\n")).toMatchObject({ heapMib: null, nativeMib: null, externalMib: null });
@@ -36,5 +36,27 @@ describe("a product's load (AFK-5515)", () => {
     expect(readLoadReport("afk-soak: proof passed PRF-4\nafk-soak: proof-cause cap\n").proof).toEqual({ state: "passed", todo: "PRF-4", cause: null });
     expect(readLoadReport("afk-soak: proof unrun\nafk-soak: proof-cause broke\n").proof).toEqual({ state: "unrun", todo: null, cause: null });
     expect(readLoadReport("afk-soak: proof-cause cap\n").proof).toBeNull();
+  });
+
+  it("reads the place's ends after its `ends` line, the last ten, each field checked, and none given without that line (AFK-13579)", () => {
+    const end = (i: number, over: object = {}) => `afk-soak: end ${JSON.stringify({ holder: `pod/${i}/x`, role: "leader", foundAt: "2026-12-09T16:39:12.443Z", lastAt: "2026-12-09T16:38:40Z", cgBytes: 1, cgMax: 2, rssBytes: 3, heapBytes: 4, heapLimit: 5, liveHeapBytes: 6, leaseFailedAt: null, leaseError: null, ...over })}`;
+    expect(readLoadReport(end(1)).ends).toBeNull();
+    const twelve = readLoadReport(["afk-soak: ends 12", ...Array.from({ length: 12 }, (_, i) => end(i))].join("\n")).ends!;
+    expect(twelve.map((e) => e.holder)).toEqual(Array.from({ length: 10 }, (_, i) => `pod/${i + 2}/x`));
+    expect(twelve[0]).toEqual({ holder: "pod/2/x", role: "leader", foundAt: "2026-12-09T16:39:12.443Z", lastAt: "2026-12-09T16:38:40Z", cgBytes: 1, cgMax: 2, rssBytes: 3, heapBytes: 4, heapLimit: 5, liveHeapBytes: 6, leaseFailedAt: null, leaseError: null });
+    const odd = readLoadReport(
+      [
+        "afk-soak: ends 6",
+        "afk-soak: end {not json}",
+        "afk-soak: end [1, 2]",
+        end(1, { holder: "" }),
+        end(2, { lastAt: "yesterday" }),
+        end(3, { cgBytes: -1, cgMax: 1.5, rssBytes: "3", foundAt: "16:39", leaseFailedAt: "2026-12-09T16:38:30Z", leaseError: `lost\u0001${"e".repeat(600)}` }),
+      ].join("\n"),
+    ).ends!;
+    expect(odd).toHaveLength(1);
+    expect(odd[0]).toMatchObject({ holder: "pod/3/x", cgBytes: null, cgMax: null, rssBytes: null, foundAt: null, leaseFailedAt: "2026-12-09T16:38:30Z" });
+    expect(odd[0].leaseError).toBe(`lost ${"e".repeat(495)}`);
+    expect(readLoadReport("afk-soak: ends 0").ends).toEqual([]);
   });
 });

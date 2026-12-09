@@ -15,13 +15,13 @@ import { nudge } from "../live";
 import { LOAD_PATH, readLoadReport, type LoadFile } from "../load-spec";
 import { log } from "../log";
 import { soakLineFor } from "../ops-wakes";
-import { redactText } from "../redaction";
+import { redactText, redactValue, type Rules } from "../redaction";
 import { currentRules } from "../redaction-rules";
 import { removeTree } from "../remove-tree";
 import { LANDER_ROOT } from "../repo-path";
 import { getClient } from "../store/bound/clients";
 import { claimSoakEvent, endSoakEvent, interruptSoakEvents, soakEventsOf } from "../store/bound/soak-events";
-import type { SoakEvent } from "../store/soak-events";
+import type { SoakEndReport, SoakEvent } from "../store/soak-events";
 import type { InFlightKind } from "../takeover-types";
 import { ROUND_GAP_MS, type Round } from "./rounds";
 import { loadFileOf, restartRefusal, show, type LoadAt } from "./soak-reads";
@@ -292,6 +292,11 @@ const heldWords = (report: ReturnType<typeof readLoadReport>) =>
 const reportWords = (report: ReturnType<typeof readLoadReport>) =>
   `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB${heldWords(report)}, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}${report.build ? `, build ${report.build.state}` : ""}`;
 
+/** A run's ends as the hub keeps them (AFK-13579): every field read against afk's redaction, a lease error above all, since it crosses from the place's store. */
+export function keptEnds(ends: SoakEndReport[] | null, rules: Rules): SoakEndReport[] | null {
+  return ends ? redactValue(ends, rules).value : null;
+}
+
 /**
  * One load run to its end. A pod the line loses runs again on the same row
  * (AFK-12657), as the module's comment says, and past its tries the row
@@ -313,7 +318,7 @@ export async function runLoadEvent(product: Product, ask: LoadAsk, event: SoakEv
       return;
     }
     const report = readLoadReport(r.output);
-    await endSoakEvent(event.id, { state: "passed", ...report, note: again });
+    await endSoakEvent(event.id, { state: "passed", ...report, ends: keptEnds(report.ends, await currentRules()), note: again });
     log.info("soak", `${product.slug}'s load run after round ${event.round} on ${event.target} reported ${reportWords(report)}`);
     // The proof's key near its month's limit, where the place said (AFK-11646).
     await tellProofSpend(product, event.target, report.proofSpend);

@@ -1,6 +1,7 @@
 import { parse as parseYaml } from "yaml";
 import type { SoakBuildCause } from "./domain/chrome-status";
 import { parseDuration } from "./checks";
+import type { SoakEndReport } from "./store/soak-events";
 
 /**
  * `.afk/load.yaml`: a product's own load (AFK-5515, part 5 of AFK-5244's
@@ -65,6 +66,15 @@ import { parseDuration } from "./checks";
  * in MiB, each where the place knew it. An `unrun` one may follow with
  * `afk-soak: build-cause agent`, what kept it from a verdict (`staging`,
  * `quiet`, `agent` or `commit`, `SoakBuildCause`). The newest run's counts.
+ *
+ * `ends` (AFK-13579) says what the place's store keeps of each crash it
+ * counts: `afk-soak: ends 1`, how many it counted, then a line for each it
+ * shows, at most {@link ENDS_READ}, `afk-soak: end {"holder":…,"role":…,
+ * "lastAt":…}`, one JSON object with `SoakEndReport`'s fields: the process
+ * that ended, when its finder started, its last write's time, working set,
+ * limit, RSS and heap, and its last lease failure and error, which afk cuts
+ * to {@link END_ERROR_CHARS} characters. A run with no `ends` line gave
+ * none, which afk reads apart from none counted.
  */
 
 export const LOAD_PATH = ".afk/load.yaml";
@@ -154,6 +164,8 @@ export interface LoadReport {
   proof: LoadProof | null;
   proofSpend: LoadProofSpend | null;
   build: LoadBuild | null;
+  /** What the place keeps of each crash it showed (AFK-13579); null where the run printed no `ends` line. */
+  ends: SoakEndReport[] | null;
 }
 
 const REPORT = /^\s*afk-soak:\s*(load|memory|heap|native|external|crashes|stalls)\s+(\d{1,9})\s*$/;
@@ -163,6 +175,30 @@ const BUILD = /^\s*afk-soak:\s*build\s+(passed|failed|running|unrun)(?:\s+limit=
 const BUILD_CAUSE = /^\s*afk-soak:\s*build-cause\s+(staging|quiet|agent|commit)\s*$/;
 const USD = String.raw`(\d{1,7}(?:\.\d{1,2})?)`;
 const PROOF_SPEND = new RegExp(String.raw`^\s*afk-soak:\s*proof-spend\s+(\d{4}-\d{2})\s+usd=${USD}\s+last72h=${USD}\s+proofs-usd=${USD}\s+proofs=(\d{1,6})\s+limit=${USD}\s*$`);
+
+const ENDS = /^\s*afk-soak:\s*ends\s+(\d{1,9})\s*$/;
+const END = /^\s*afk-soak:\s*end\s+(\{.*\})\s*$/;
+/**
+ * The most `end` lines a run's report keeps, its last: it bounds what one
+ * run puts in `soak_events.ends` to ten ends of at most ~1,000 characters,
+ * about 10 KB a row, whatever a product's load prints. afk's own load prints
+ * five (`ENDS_SHOWN` in `scripts/soak-load-script.mjs`, held by the pod's
+ * 16,000-character tail); twice that lets a load at a later commit print
+ * more without the hub dropping any of what fits the tail, while staging
+ * frees a candidate on its first crash, so a run past ten is a place
+ * crashing over and over, whose newest ten say it.
+ */
+export const ENDS_READ = 10;
+/**
+ * The longest lease error an end keeps, and the longest holder or role: the
+ * same as afk's load prints (`END_ERROR_CHARS` and `END_NAME_CHARS` in
+ * `scripts/soak-load-script.mjs`, which say how they follow), so the hub
+ * cuts nothing afk's load printed and holds another product's load to the
+ * same row size.
+ */
+export const END_ERROR_CHARS = 500;
+const END_NAME_CHARS = 120;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 /** The report's field each `afk-soak:` count line fills. */
 const REPORT_FIELD = {
@@ -177,7 +213,7 @@ const REPORT_FIELD = {
 
 /** A run's report, read from its output: the last line of each kind counts. */
 export function readLoadReport(output: string): LoadReport {
-  const out: LoadReport = { load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
+  const out: LoadReport = { load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null, ends: null };
   let cause: LoadProofCause | null = null;
   for (const line of output.split("\n")) {
     const p = PROOF.exec(line);
@@ -195,7 +231,49 @@ export function readLoadReport(output: string): LoadReport {
     out[REPORT_FIELD[m[1] as keyof typeof REPORT_FIELD]] = Number(m[2]);
   }
   if (out.proof?.state === "unrun") out.proof.cause = cause;
-  return { ...out, proofSpend: proofSpendOf(output), build: buildOf(output) };
+  return { ...out, proofSpend: proofSpendOf(output), build: buildOf(output), ends: endsOf(output) };
+}
+
+/** The ends a run showed (AFK-13579), its last {@link ENDS_READ}, where it printed an `ends` line; null where it printed none. A line that isn't an end is passed over. */
+function endsOf(output: string): SoakEndReport[] | null {
+  const lines = output.split("\n");
+  if (!lines.some((line) => ENDS.test(line))) return null;
+  return lines
+    .map((line) => END.exec(line))
+    .filter((m) => m !== null)
+    .map((m) => endOf(m[1]))
+    .filter((e) => e !== null)
+    .slice(-ENDS_READ);
+}
+
+const bytesOr = (n: unknown): number | null => (Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null);
+const timeOr = (t: unknown): string | null => (typeof t === "string" && ISO_TIME.test(t) ? t : null);
+const textOr = (t: unknown, max: number): string | null => (typeof t === "string" && t.trim() ? t.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : null);
+
+/** One `end` line's object, its fields checked one by one; null where it names no process or last write. */
+function endOf(json: string): SoakEndReport | null {
+  let e: Record<string, unknown>;
+  try {
+    const v: unknown = JSON.parse(json);
+    if (!v || typeof v !== "object") return null;
+    e = v as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const named = { holder: textOr(e.holder, END_NAME_CHARS), role: textOr(e.role, END_NAME_CHARS), lastAt: timeOr(e.lastAt) };
+  if (Object.values(named).includes(null)) return null;
+  return {
+    ...(named as Pick<SoakEndReport, "holder" | "role" | "lastAt">),
+    foundAt: timeOr(e.foundAt),
+    cgBytes: bytesOr(e.cgBytes),
+    cgMax: bytesOr(e.cgMax),
+    rssBytes: bytesOr(e.rssBytes),
+    heapBytes: bytesOr(e.heapBytes),
+    heapLimit: bytesOr(e.heapLimit),
+    liveHeapBytes: bytesOr(e.liveHeapBytes),
+    leaseFailedAt: timeOr(e.leaseFailedAt),
+    leaseError: textOr(e.leaseError, END_ERROR_CHARS),
+  };
 }
 
 /** The last `build` line a run printed (AFK-12618), or null. */

@@ -1,4 +1,4 @@
-import { firstServerStart, newestServerReadings, uncleanServerEnds } from "./store/bound/server-readings";
+import { firstServerStart, lastServerReading, newestServerReadings, uncleanServerEnds } from "./store/bound/server-readings";
 import { countLongStalls } from "./store/bound/stall-readings";
 import { getSetting } from "./store/bound/settings";
 import { listProducts } from "./store/bound/products";
@@ -6,6 +6,7 @@ import { listPoolMembers } from "./store/bound/pools";
 import { spendTotals } from "./store/bound/spend";
 import { PROOF_SETTING, SOAK_BUILD_CAUSES, SOAK_BUILD_SETTING, type ProofCause, type ReleaseProof, type SoakBuild, type SoakBuildCause } from "./domain/chrome-status";
 import type { ServerReading } from "./store/server-readings";
+import type { SoakEndReport } from "./store/soak-events";
 import type { Sight } from "./sight";
 
 /**
@@ -30,8 +31,14 @@ import type { Sight } from "./sight";
  *   after a start with nothing kept, and shows native unjudged.
  * - **Crashes**: the unclean ends that processes of this version found since
  *   its first process started: each a process killed, crashed or that lost
- *   its lease with no stop mark. A restart by `rollout restart` stops cleanly
- *   and counts none.
+ *   its lease with no stop mark, counted once however many hours' rows its
+ *   finder wrote. A restart by `rollout restart` stops cleanly and counts
+ *   none.
+ * - **Ends** (AFK-13579): each of those ends as the store keeps it, so the
+ *   hub reads a crash's figures whatever replaces the pod after it: the
+ *   process (holder and role), when its finder started, its last write's
+ *   time, working set and limit, RSS and heap (`lastServerReading`), and its
+ *   last lease failure with the error. Numbers and error messages only.
  * - **Stalls**: the long stalls (5 s or more) of this version since then,
  *   each counted once from its own row (`long_stalls`, AFK-13296), so the
  *   figure never falls or stands still where a holder's spell in
@@ -76,6 +83,8 @@ export interface SoakFigures {
   /** The leader's V8 `external`, its lowest over ten minutes, in MiB (AFK-13490); null or absent where unread. */
   externalMib?: number | null;
   crashes: number | null;
+  /** Each end `crashes` counts, oldest first (AFK-13579); null or absent where unread. */
+  ends?: SoakEnd[] | null;
   stalls: number | null;
   proof: SoakFigureProof | null;
   /** The board's build of its own release in its cell, where it builds one (AFK-12618). */
@@ -83,6 +92,9 @@ export interface SoakFigures {
   /** The proof key's month, where this board proves releases and knows its limit (AFK-11646). */
   proofSpend?: ProofSpend | null;
 }
+
+/** A process of the version that ended with no stop mark, as the store keeps it (AFK-13579). */
+export type SoakEnd = SoakEndReport;
 
 /** The proof's account's month on this board's ledger, against the key's limit (AFK-11646). Dollars. */
 export interface ProofSpend {
@@ -207,6 +219,30 @@ const mib = (bytes: number | null | undefined) => (bytes === null || bytes === u
 /** The leader's live heap, native and external memory in MiB (AFK-13490), each null where its row has none. */
 const heldMib = (leader: ServerReading | null) => ({ heapMib: mib(leader?.liveHeapBytes), nativeMib: mib(leader?.nativeBytes), externalMib: mib(leader?.externalBytes) });
 
+/** This version's unclean ends, once each: a finder writes one row an hour and role, each naming the end it found. */
+export function endsOf(version: string, unclean: ServerReading[]): ServerReading[] {
+  return [...new Map(unclean.filter((r) => r.version === version && r.unclean).map((r) => [r.unclean!.holder, r] as const)).values()];
+}
+
+/** An end's figures: its finder's record of it, with the heap of the last row it wrote itself, where one is kept. Pure, for the suite. */
+export function soakEnd(r: ServerReading, last: ServerReading | null): SoakEnd {
+  const u = r.unclean!;
+  return {
+    holder: u.holder,
+    role: u.role,
+    foundAt: r.started,
+    lastAt: u.lastAt,
+    cgBytes: u.cgBytes,
+    cgMax: u.cgMax,
+    rssBytes: u.rssBytes,
+    heapBytes: last?.heapBytes ?? null,
+    heapLimit: last?.heapLimit ?? null,
+    liveHeapBytes: last?.liveHeapBytes ?? null,
+    leaseFailedAt: u.leaseFailedAt,
+    leaseError: u.leaseError,
+  };
+}
+
 /** The figures from what the store keeps. Pure, for the suite. */
 export function soakFigures(version: string, since: string | null, newest: ServerReading[], unclean: ServerReading[], longStalls: number, proof: SoakFigureProof | null = null): SoakFigures {
   if (!since) return { version, since: null, memoryMib: null, crashes: null, stalls: null, proof };
@@ -218,7 +254,7 @@ export function soakFigures(version: string, since: string | null, newest: Serve
     since,
     memoryMib: mib(bytes),
     ...heldMib(leader),
-    crashes: unclean.filter((r) => r.version === version).length,
+    crashes: endsOf(version, unclean).length,
     stalls: longStalls,
     proof,
   };
@@ -232,17 +268,18 @@ export async function readSoakFigures(now = new Date(), version = process.env.NE
     readProofSpend(now).catch(() => null),
     getSetting(SOAK_BUILD_SETTING).then((raw) => buildFigure(raw, version)),
   ]);
-  if (!since) return { ...soakFigures(version, null, [], [], 0, proof), proofSpend, build };
+  if (!since) return { ...soakFigures(version, null, [], [], 0, proof), ends: null, proofSpend, build };
   const [newest, unclean, longStalls] = await Promise.all([
     newestServerReadings(new Date(now.getTime() - FRESH_MS).toISOString()),
     uncleanServerEnds(since),
     countLongStalls(version, since),
   ]);
-  return { ...soakFigures(version, since, newest, unclean, longStalls, proof), proofSpend, build };
+  const ends = await Promise.all(endsOf(version, unclean).map(async (r) => soakEnd(r, await lastServerReading(r.pod, r.unclean!.holder))));
+  return { ...soakFigures(version, since, newest, unclean, longStalls, proof), ends, proofSpend, build };
 }
 
 /** The figures as a reader sees them: whole to anyone holding a role, a staging place's replay driver among them; blank to anyone else. */
 export function soakCut(figures: SoakFigures, sight: Sight): SoakFigures {
   const holds = sight.all !== null || Object.keys(sight.clients).length > 0 || Object.keys(sight.products).length > 0;
-  return holds ? figures : { version: figures.version, since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null };
+  return holds ? figures : { version: figures.version, since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null };
 }

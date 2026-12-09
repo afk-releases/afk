@@ -70,7 +70,8 @@ const PROOF_CAUSES = ["spent", "cap"];
  * (`proof-spend`, AFK-11646), which the hub tells its ops manager of; and
  * the board's build of its own release, with the memory limit of the agent
  * it built under in bytes and its peak in MiB, where the board builds one
- * (`build`, AFK-12618).
+ * (`build`, AFK-12618); and what the board's store keeps of each crash it
+ * counts (`ends` and `end`, AFK-13579), where it gives them.
  */
 const isUsd = (n) => Number.isFinite(n) && n >= 0;
 const isCount = (n) => Number.isInteger(n) && n >= 0;
@@ -104,6 +105,7 @@ export function reportLines(load, figures) {
   if (Number.isInteger(figures?.memoryMib)) lines.push(`afk-soak: memory ${figures.memoryMib}`);
   lines.push(...heldLines(figures));
   if (Number.isInteger(figures?.crashes)) lines.push(`afk-soak: crashes ${figures.crashes}`);
+  lines.push(...endLines(figures?.ends));
   if (Number.isInteger(figures?.stalls)) lines.push(`afk-soak: stalls ${figures.stalls}`);
   const proof = figures?.proof;
   if (proof && PROOF_STATES.includes(proof.state)) {
@@ -113,6 +115,55 @@ export function reportLines(load, figures) {
   lines.push(...proofSpendLines(figures?.proofSpend));
   lines.push(...buildLines(figures?.build));
   return lines;
+}
+
+/** The most ends a run prints, its newest: each line is at most about 1,500 characters, an error of quotes escaped included, so they stay well inside the 16,000 a pod hands back (`OUTPUT_TAIL`). */
+export const ENDS_SHOWN = 5;
+/**
+ * The longest lease error an end line carries, and the longest holder or
+ * role: they keep each `end` line within the ~1,500 characters
+ * {@link ENDS_SHOWN} budgets against the pod's tail. The place keeps a
+ * lease error cut to 500 already (`noteLeaseFailure` in
+ * src/lib/server-readings.ts), so 500 cuts nothing it keeps; doubled by
+ * JSON's escaping of quotes it is 1,000. A holder (`<pod>/<pid>/<8 hex>`) is under 80
+ * characters, a pod's name being at most 63, and a role one word, so 120
+ * cuts neither; two of them and the numbers and times take the other ~500.
+ */
+export const END_ERROR_CHARS = 500;
+const END_NAME_CHARS = 120;
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const bytesOr = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
+const isoOr = (t) => (typeof t === "string" && ISO.test(t) ? t : null);
+/** A string on one line, cut to `max`: control characters become spaces, so JSON never escapes one six-fold. */
+const oneLine = (t, max) => (typeof t === "string" ? t.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : null);
+
+/**
+ * The board's unclean ends of the version (AFK-13579): `ends <n>`, how many
+ * it gave, so a hub reads none given apart from none, then its newest
+ * {@link ENDS_SHOWN}, each as `end <JSON>` with the store's figures for it.
+ * None where the board gave no list, as one before AFK-13579 gives none.
+ */
+function endLines(ends) {
+  if (!Array.isArray(ends)) return [];
+  const shown = ends
+    .slice(-ENDS_SHOWN)
+    .map((e) => ({
+      holder: oneLine(e?.holder, END_NAME_CHARS),
+      role: oneLine(e?.role, END_NAME_CHARS),
+      foundAt: isoOr(e?.foundAt),
+      lastAt: isoOr(e?.lastAt),
+      cgBytes: bytesOr(e?.cgBytes),
+      cgMax: bytesOr(e?.cgMax),
+      rssBytes: bytesOr(e?.rssBytes),
+      heapBytes: bytesOr(e?.heapBytes),
+      heapLimit: bytesOr(e?.heapLimit),
+      liveHeapBytes: bytesOr(e?.liveHeapBytes),
+      leaseFailedAt: isoOr(e?.leaseFailedAt),
+      leaseError: oneLine(e?.leaseError, END_ERROR_CHARS),
+    }))
+    .filter((e) => e.holder && e.role && e.lastAt);
+  return [`afk-soak: ends ${ends.length}`, ...shown.map((e) => `afk-soak: end ${JSON.stringify(e)}`)];
 }
 
 const BUILD_STATES = ["passed", "failed", "running", "unrun"];

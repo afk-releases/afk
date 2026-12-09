@@ -24,7 +24,8 @@
  *   soak rather than passing it, and `afk-soak: proof`, the board's own
  *   release proof of that version, where it gave one (AFK-5519), and
  *   `afk-soak: build`, its build of its own release in its cell, where it
- *   builds one (AFK-12618).
+ *   builds one (AFK-12618), and `afk-soak: ends` and `end`, what its store
+ *   keeps of each crash it counts (AFK-13579).
  *
  * Where the board is building that release, or waiting to, it waits for the
  * build's end before it files anything, as long as the load's own `timeout:`

@@ -1,0 +1,48 @@
+import type { SoakEndReport, SoakEvent } from "../store/soak-events";
+
+/**
+ * The crashes a soak's load runs showed, each as the place's store kept it
+ * (AFK-13579), in the words `soak:crashes` lists beneath its count and the
+ * ops manager's *Staging freed* wake carries: so a crash on staging reads
+ * from the hub whatever replaced the place's pod after it, the soak's own
+ * restart included. A run reports every end of the version so far, so each
+ * is said once, after the first run that showed it.
+ */
+
+const MiB = 2 ** 20;
+const mib = (bytes: number | null) => (bytes === null ? null : `${Math.round(bytes / MiB)} MiB`);
+const second = (iso: string) => `${iso.slice(0, 19).replace("T", " ")} UTC`;
+
+/** A size and the limit it is of, where one is kept. */
+const ofLimit = (word: string, bytes: number | null, limit: number | null) => (bytes === null ? null : `${word} ${mib(bytes)}${limit === null ? "" : ` of ${mib(limit)}`}`);
+
+/** What an end's last write and last row held, or that nothing was kept. */
+function memoryWords(e: SoakEndReport): string {
+  const said = [ofLimit("working set", e.cgBytes, e.cgMax), ofLimit("RSS", e.rssBytes, null), ofLimit("heap", e.heapBytes, e.heapLimit), ofLimit("live heap", e.liveHeapBytes, null)].filter(Boolean);
+  return said.length ? said.join(", ") : "no memory kept";
+}
+
+/** An end's last lease failure, or that its last row holds none. */
+function leaseWords(e: SoakEndReport): string {
+  if (!e.leaseFailedAt && !e.leaseError) return "no lease failure in its last row";
+  const at = e.leaseFailedAt ? ` at ${second(e.leaseFailedAt)}` : "";
+  return `last lease failure${at}: ${e.leaseError ?? "no message"}`;
+}
+
+/** One end, in words: the process, its last write, its memory, and its last lease failure. */
+export function endWords(e: SoakEndReport): string {
+  const found = e.foundAt ? `, found by the process after it at ${second(e.foundAt)}` : "";
+  return `the ${e.role} ${e.holder} ended with no stop mark after its last write at ${second(e.lastAt)}${found}: ${memoryWords(e)}; ${leaseWords(e)}`;
+}
+
+/** Each run's ends that no run before it showed, in words, keyed by the run's id. */
+export function newEnds(runs: SoakEvent[]): Map<string, string[]> {
+  const seen = new Set<string>();
+  const out = new Map<string, string[]>();
+  for (const run of runs) {
+    const fresh = (run.ends ?? []).filter((e) => !seen.has(e.holder));
+    for (const e of fresh) seen.add(e.holder);
+    if (fresh.length) out.set(run.id, fresh.map(endWords));
+  }
+  return out;
+}

@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
-import { building, buildWaitMs, doScript, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, TIMEOUT_MS, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
+import { building, buildWaitMs, doScript, ENDS_SHOWN, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, TIMEOUT_MS, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
 import { isCode } from "./close-live-check";
 import { soakVerify } from "../../e2e/stories";
 import { LOAD_PATH, parseLoad, readLoadReport } from "./load-spec";
+import { OUTPUT_TAIL, tail } from "./output-tail";
 import { verifyTask } from "./wakes";
 
 /**
@@ -60,14 +61,51 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(readFileSync(file, "utf8")).toContain(VERIFY_KEY);
   });
 
+  it("prints the board's newest ends, each error at its longest, inside the tail a pod hands back beside every other line (AFK-13579)", () => {
+    const ends = Array.from({ length: 50 }, (_, i) => ({
+      holder: `${i}/afk-hub-${"x".repeat(200)}`,
+      role: "leader",
+      foundAt: "2026-12-09T16:39:12.443Z",
+      lastAt: "2026-12-09T16:38:40.100Z",
+      cgBytes: 2 ** 31,
+      cgMax: 2 ** 31,
+      rssBytes: 2 ** 31,
+      heapBytes: 2 ** 30,
+      heapLimit: 2 ** 31,
+      liveHeapBytes: 2 ** 30,
+      leaseFailedAt: "2026-12-09T16:38:30.000Z",
+      // Quotes JSON escapes two-fold, and control characters it would six-fold.
+      leaseError: `"\\\u0001${'"'.repeat(2000)}`,
+    }));
+    const figures = { memoryMib: 545, heapMib: 210, externalMib: 8, nativeMib: 139, crashes: 50, ends, stalls: 0, proof: { state: "passed", todo: "PRF-150" }, build: { state: "passed", limitBytes: 2 ** 30, peakMib: 172 } };
+    const lines = reportLines(2, figures);
+    const endLines = lines.filter((l) => l.startsWith("afk-soak: end "));
+    expect(endLines).toHaveLength(ENDS_SHOWN);
+    for (const l of endLines) expect(l.length).toBeLessThanOrEqual(1_500);
+    // No control character reaches a line, so JSON escapes none six-fold.
+    for (const l of endLines) expect(l).not.toMatch(/\\u000/);
+    // As `reportLast` hands it back: the run's own output first, the report last, then the pod's tail of it.
+    const output = tail([..."noise ".repeat(5_000).match(/.{1,100}/g)!, ...lines].join("\n"), OUTPUT_TAIL);
+    const report = readLoadReport(output);
+    expect(report).toMatchObject({ load: 2, memoryMib: 545, crashes: 50, stalls: 0, proof: { state: "passed", todo: "PRF-150", cause: null } });
+    expect(report.ends).toHaveLength(ENDS_SHOWN);
+    expect(report.ends!.map((e) => e.holder.split("/")[0])).toEqual(["45", "46", "47", "48", "49"]);
+    expect(report.ends![0].leaseError).toHaveLength(500);
+    expect(report.ends![0].holder).toHaveLength(120);
+    // An end the board gave with no holder, role or last write prints no line, while `ends` still says how many it counted.
+    const bare = reportLines(1, { crashes: 2, ends: [{ ...ends[0], holder: null }, { ...ends[1], lastAt: "late" }] });
+    expect(bare.filter((l) => l.startsWith("afk-soak: end"))).toEqual(["afk-soak: ends 2"]);
+    expect(report.ends![0].leaseError).not.toMatch(/[\u0000-\u001f]/);
+  });
+
   it("prints load as the todos closed done whose landing landed, and only the figures the board gave", () => {
     expect(landed({ work: [{ kind: "session" }, { kind: "landing", landingState: "landed" }] })).toBe(true);
     expect(landed({ work: [{ kind: "landing", landingState: "failed" }] })).toBe(false);
     expect(landed(null)).toBe(false);
     const all = reportLines(2, { memoryMib: 812, heapMib: 153, externalMib: 12, nativeMib: 386, crashes: 0, stalls: 1 }).join("\n");
-    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, heapMib: 153, nativeMib: 386, externalMib: 12, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null });
+    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, heapMib: 153, nativeMib: 386, externalMib: 12, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null, ends: null });
     // A figure the board couldn't give prints no line, so the soak holds on it as missing, or, for heap, external and native (AFK-13490), judges the working set.
-    expect(readLoadReport(reportLines(1, { memoryMib: null, heapMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null });
+    expect(readLoadReport(reportLines(1, { memoryMib: null, heapMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null, ends: null });
   });
 
   it("prints the board's release proof of its version where it gave one, which the soak reads back (AFK-5519)", () => {

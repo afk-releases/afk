@@ -809,8 +809,9 @@ const utcMinute = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
  * (AFK-12803): each free not yet told, with what its load runs reported and
  * the build staged in its place, and the run of frees on the same line since
  * the step after staging last took a version, so a cause every build carries
- * reads as one. The unclean ends behind a staging crash or stall are in
- * staging's own store, which the hub's `server_readings` doesn't hold.
+ * reads as one. Beneath a crash, each unclean end as staging's own store
+ * kept it, where the load run gave them (AFK-13579); a stall's spell is
+ * only in that store, which the hub's `server_readings` doesn't hold.
  */
 export function stagingFreedTask(c: { productName: string; steps: { staging: string; next: string | null; nextTookAt: string | null; cap: number | null; fresh: FreedCandidate[]; frees: FreedCandidate[] }[] }): PlatformText {
   const each = c.steps.flatMap((s) =>
@@ -830,7 +831,7 @@ export function stagingFreedTask(c: { productName: string; steps: { staging: str
     [
       `Staging on ${c.productName}'s chain freed a candidate for a newer build on a soak reading. Where afk prepares, it stages a newer build in its place by itself, so no *Candidate held* wake comes for the candidate:`,
       each.join("\n\n"),
-      `Read each reading: the store keeps the candidate's load runs in its soak events table, by place and version, which query_history reads. A load run reports only the counts above. The unclean ends behind a crash or a stall are in the staging place's own store, which the hub's server readings don't hold and your kubeconfig doesn't reach, so say so where you file it. File each defect of the build once on ${c.productName}'s list, or add a dated Seen again line where a todo already holds it.`,
+      `Read each reading: the store keeps the candidate's load runs in its soak events table, by place and version, which query_history reads. A load run reports the counts above and, beneath a crash, each unclean end as the staging place's own store kept it, where the run gave them: the process and its role, the time and memory of its last write, its heap, and its last lease failure, which the soak events table keeps with the run. Read a crash's cause from those first. What a run didn't give, and the spell behind a stall, are only in the staging place's own store, which the hub's server readings don't hold and your kubeconfig doesn't reach, so say so where you file it. File each defect of the build once on ${c.productName}'s list, or add a dated Seen again line where a todo already holds it.`,
       `While frees on one line keep coming, ${next} takes no release: staging frees each newer build in turn until the cause is fixed on main, or a Production approver overrides that line on ${next}. Deliver nothing past a gate. You are told of each candidate and line once.`,
     ].join("\n\n"),
   );

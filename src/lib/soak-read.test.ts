@@ -48,7 +48,21 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     await noteStallSpell({ holder: `clock-${v}`, at: at(12), ms: 7_000, version: v, role: "leader" });
     await noteStallSpell({ holder: `clock-${other}`, at: at(12), ms: 9_000, version: other, role: "leader" });
     const figures = await readSoakFigures(new Date(at(31)), v);
-    expect(figures).toEqual({ version: v, since: at(0), memoryMib: 2048, heapMib: null, nativeMib: null, externalMib: null, crashes: 1, stalls: 2, proof: null, proofSpend: null, build: null });
+    expect(figures).toEqual({
+      version: v,
+      since: at(0),
+      memoryMib: 2048,
+      heapMib: null,
+      nativeMib: null,
+      externalMib: null,
+      crashes: 1,
+      // Each process here has a pod of its own, so no row of the ended one's is in its finder's pod.
+      ends: [{ ...unclean, foundAt: at(6), heapBytes: null, heapLimit: null, liveHeapBytes: null }],
+      stalls: 2,
+      proof: null,
+      proofSpend: null,
+      build: null,
+    });
   });
 
   it("reads the leader's live heap, external and native memory beside its working set, the newest write's in its hour standing till one says another (AFK-13490)", async () => {
@@ -82,7 +96,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     const v = `soak-${Math.random()}`;
     await write({ holder: `${v}/a`, version: v, started: at(100), readAt: at(100), hour: at(100) });
     expect(await readSoakFigures(new Date(Date.parse(at(100)) + FRESH_MS + 60_000), v)).toMatchObject({ memoryMib: null, crashes: 0, stalls: 0 });
-    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null });
   });
 
   it("is gated as /api/status is, and a staging place's replay driver reaches it", () => {
@@ -95,7 +109,24 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     expect(soakCut(figures, { all: "viewer", clients: {}, products: {} })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: {}, products: { p1: "viewer" } })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: { c1: "member" }, products: {} })).toEqual(figures);
-    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null });
+  });
+
+  it("gives each unclean end once, with the heap of the ended process's own last row, however many rows its finder wrote (AFK-13579)", async () => {
+    const v = `soak-${Math.random()}`;
+    const MiB = 2 ** 20;
+    // The process that ends: its last row holds its heap and live heap.
+    await write({ holder: `${v}/a`, pod: `${v}-pod`, version: v, started: at(0), readAt: at(20), hour: at(0), heapBytes: 270 * MiB, heapLimit: 1090 * MiB, liveHeapBytes: 210 * MiB });
+    const unclean = { holder: `${v}/a`, role: "leader", lastAt: at(20), cgBytes: 580 * MiB, cgMax: 2 * GiB, rssBytes: 700 * MiB, leaseFailedAt: at(19), leaseError: "renewal refused" };
+    // Its finder, in the same pod, writes a row as standby, then as leader, then in the next hour, each naming the end it found.
+    await write({ holder: `${v}/b`, pod: `${v}-pod`, version: v, role: "standby", started: at(21), readAt: at(22), hour: at(0), unclean });
+    await write({ holder: `${v}/b`, pod: `${v}-pod`, version: v, started: at(21), readAt: at(59), hour: at(0), unclean });
+    await write({ holder: `${v}/b`, pod: `${v}-pod`, version: v, started: at(21), readAt: at(61), hour: at(60), unclean });
+    const figures = await readSoakFigures(new Date(at(62)), v);
+    expect(figures.crashes).toBe(1);
+    expect(figures.ends).toEqual([{ ...unclean, foundAt: at(21), heapBytes: 270 * MiB, heapLimit: 1090 * MiB, liveHeapBytes: 210 * MiB }]);
+    // A reader holding no role gets none of them.
+    expect(soakCut(figures, { all: null, clients: {}, products: {} }).ends).toBeNull();
   });
 });
 

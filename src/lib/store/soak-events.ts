@@ -22,6 +22,30 @@ export interface SoakBuildReport {
   peakMib: number | null;
 }
 
+/**
+ * A process of the candidate that ended with no stop mark on the place, as a
+ * load run reported the place's store keeping it (AFK-13579): `UncleanEnd`
+ * in `server-readings.ts`, with the heap of the last row it wrote itself.
+ * Numbers, times and its last lease error only.
+ */
+export interface SoakEndReport {
+  holder: string;
+  role: string;
+  /** When the process after it in its pod started, and found it ended; null where the run didn't say. */
+  foundAt: string | null;
+  /** Its last write of its readings. */
+  lastAt: string;
+  cgBytes: number | null;
+  cgMax: number | null;
+  rssBytes: number | null;
+  /** V8's used heap and its limit at its last write, and its live heap there (AFK-13490); null where the place keeps no row of its own. */
+  heapBytes: number | null;
+  heapLimit: number | null;
+  liveHeapBytes: number | null;
+  leaseFailedAt: string | null;
+  leaseError: string | null;
+}
+
 /** One soak event on a staging place, as `soak_events` keeps it. */
 export interface SoakEvent {
   id: string;
@@ -47,6 +71,8 @@ export interface SoakEvent {
   proof: SoakProof | null;
   /** The place's build of its own release, as a load run reported it (AFK-12618); null where it printed none. */
   build?: SoakBuildReport | null;
+  /** What the place keeps of each crash the run showed (AFK-13579), oldest first; null or absent where it printed no `ends` line. */
+  ends?: SoakEndReport[] | null;
   /** A restart's declared tool call. */
   toolCallId: string | null;
   /** Why it failed or was lost, or a passed run's note. */
@@ -76,6 +102,7 @@ interface Row {
   build: string | null;
   build_limit_bytes: number | string | null;
   build_peak_mib: number | null;
+  ends?: SoakEndReport[] | string | null;
   tool_call_id: string | null;
   error: string | null;
   started_at: string | Date;
@@ -100,6 +127,15 @@ const heldColumns = (p: { heapMib?: number | null; nativeMib?: number | null; ex
 /** A passed end's build, as its three columns. */
 const buildColumns = (b: SoakBuildReport | null | undefined) => [b?.state ?? null, b?.limitBytes ?? null, b?.peakMib ?? null];
 
+/** A passed end's ends as the statement binds them: JSON text, or null where the run printed none. */
+const endsParam = (p: { ends?: SoakEndReport[] | null } | null) => (p?.ends ? JSON.stringify(p.ends) : null);
+
+/** A row's ends, which a driver hands back as JSON text or parsed; null where the run printed none. */
+const endsOf = (r: Row): SoakEndReport[] | null => {
+  const v: unknown = typeof r.ends === "string" ? JSON.parse(r.ends) : (r.ends ?? null);
+  return Array.isArray(v) ? (v as SoakEndReport[]) : null;
+};
+
 const toEvent = (r: Row): SoakEvent => ({
   id: r.id,
   productId: r.product_id,
@@ -120,6 +156,7 @@ const toEvent = (r: Row): SoakEvent => ({
       ? { state: r.proof, todo: r.proof_todo, cause: r.proof === "unrun" && (r.proof_cause === "spent" || r.proof_cause === "cap") ? r.proof_cause : null }
       : null,
   build: buildOf(r),
+  ends: endsOf(r),
   toolCallId: r.tool_call_id,
   error: r.error,
   startedAt: iso(r.started_at),
@@ -128,7 +165,7 @@ const toEvent = (r: Row): SoakEvent => ({
 
 /** What a soak event ended with. */
 export type SoakEventEnd =
-  | { state: "passed"; load?: number | null; memoryMib?: number | null; heapMib?: number | null; nativeMib?: number | null; externalMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; build?: SoakBuildReport | null; toolCallId?: string | null; note?: string | null }
+  | { state: "passed"; load?: number | null; memoryMib?: number | null; heapMib?: number | null; nativeMib?: number | null; externalMib?: number | null; crashes?: number | null; stalls?: number | null; proof?: SoakProof | null; build?: SoakBuildReport | null; ends?: SoakEndReport[] | null; toolCallId?: string | null; note?: string | null }
   | { state: "failed" | "lost"; error: string; toolCallId?: string | null };
 
 /**
@@ -157,7 +194,7 @@ export function makeSoakEvents(db: PgDb) {
       const p = end.state === "passed" ? end : null;
       const r = await db
         .prepare(
-          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, heap_mib = ?, native_mib = ?, external_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, build = ?, build_limit_bytes = ?, build_peak_mib = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
+          `UPDATE soak_events SET state = ?, load = ?, memory_mib = ?, heap_mib = ?, native_mib = ?, external_mib = ?, crashes = ?, stalls = ?, proof = ?, proof_todo = ?, proof_cause = ?, build = ?, build_limit_bytes = ?, build_peak_mib = ?, ends = ?, tool_call_id = ?, error = ?, ended_at = statement_timestamp()
             WHERE id = ? AND state = 'running'`,
         )
         .run(
@@ -171,6 +208,7 @@ export function makeSoakEvents(db: PgDb) {
           p?.proof?.todo ?? null,
           p?.proof?.cause ?? null,
           ...buildColumns(p?.build),
+          endsParam(p),
           end.toolCallId ?? null,
           end.state === "passed" ? (end.note ?? null) : end.error,
           id,

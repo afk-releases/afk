@@ -12,6 +12,7 @@ import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
 import { floorAside, outsideWindows, readingsAside, windowOver, type AsideSpell, type SetAside } from "./soak-windows";
 import type { Round } from "./rounds";
 import { span } from "./span";
+import { newEnds } from "./soak-ends";
 import { utcWords } from "../moment-words";
 
 /**
@@ -538,7 +539,12 @@ export function readingLines(q: ReadingsInput): ReadingLine[] {
     const n = counts.filter((c) => !c.aside).reduce((s, c) => s + c.n, 0);
     const setAside = counts.filter((c) => c.aside).reduce((s, c) => s + c.n, 0);
     const asideWords = setAside > 0 ? `, ${setAside} set aside for its maintenance window` : "";
-    const said = counts.map((c) => (c.aside ? `set aside: ${c.n} after round ${c.run.round}, read over ${utcWords(c.from)} to ${utcWords(c.to)}, in its maintenance window ${c.aside.window}` : `after round ${c.run.round}: ${c.n}`));
+    // Each crash as the place kept it, beneath the run that first showed it (AFK-13579).
+    const ends = k === "crashes" ? newEnds(r.runs) : new Map<string, string[]>();
+    const said = counts.flatMap((c) => [
+      c.aside ? `set aside: ${c.n} after round ${c.run.round}, read over ${utcWords(c.from)} to ${utcWords(c.to)}, in its maintenance window ${c.aside.window}` : `after round ${c.run.round}: ${c.n}`,
+      ...(ends.get(c.run.id) ?? []).map((w) => `after round ${c.run.round}, ${w}`),
+    ]);
     const label = n === 0 ? `${word}: none on ${q.where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}${asideWords}` : `${word}: ${n} on ${q.where}${asideWords}`;
     out.push({ item: item(`soak:${k}`, label, n === 0, said), final: n > 0 });
   }

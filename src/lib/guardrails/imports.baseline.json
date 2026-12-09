@@ -67,6 +67,7 @@
   "src/lib/delivery/release-json.ts": "where a hub install keeps its release.json",
   "src/lib/delivery/retention.ts": "which delivered copies afk's Zot frees after a delivery verifies, keeping what the target runs and its rollbacks",
   "src/lib/delivery/secrets.ts": "reads a delivery's secret values, so redaction can match them exactly",
+  "src/lib/delivery/soak-ends.ts": "a crash's figures in words, beneath the soak's crashes line, for the ops manager to read; nothing is decided by it (AFK-13579)",
   "src/lib/delivery/soak-world.ts": "the facts a soak's lines are judged on, read from the store and git; soak.ts judges them",
   "src/lib/delivery/span.ts": "a gate's time in words, for the line it shows; nothing is decided by it (AFK-5217)",
   "src/lib/delivery/spec-run.ts": "starts one of afk's scripts beside the server with its spec on stdin and reads its lines back: transport",

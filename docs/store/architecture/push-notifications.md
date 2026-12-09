@@ -191,7 +191,7 @@ and when a window closes.
   carrying AFK-9961's 1fcc531, on Dev Squad's hub, also no verdict yet) is not listed when its cool-down ends: afk sends it one
   platform message instead (the `ask_nudge` hold, `ask_nudged`), telling it to ask
   with `ask_questions`, file an ask, or say it doesn't need you. While that is
-  pending `listLive`'s `asksFirst` keeps it off the Inbox, as it does, from the `hub` delivery that carries AFK-13478's change, while a Do's close nudge is due. Its stored card is
+  pending `listLive`'s `asksFirst` keeps it off the Inbox, as it does, from the `hub` delivery that carried AFK-13478's change at 07:31 UTC on 9 Dec 2026, while a Do's close nudge is due. Its stored card is
   then the item; a session that still ends on asking after the nudge's turn
   is listed as stuck, once, after the cool-down, and never nudged again in
   that rest.
@@ -323,7 +323,7 @@ line>"*. It is written as a `rest` event marked `ceiling: true`, and
 the user started that sends this buzz; otherwise the session becomes a stuck
 Inbox item, which pushes as one. Outside a user's turn a Do is also parked
 then (AFK-2973), which gives back its Do slot: its Inbox item is a parked
-Do, "the Do parked by afk …, after waiting an hour on a background task". From the `hub` delivery that carried AFK-10914's change at 16:58 UTC on 27 Nov 2026, a Do holding its own full or kind copy in the sandbox, still queued or being made, is parked on that copy instead, with no Inbox item and so no push: the park sweep revives it once the copy is ready, has failed or is gone.
+Do, "the Do parked by afk …, after waiting an hour on a background task". From the `hub` delivery that carried AFK-13477's change at 07:31 UTC on 9 Dec 2026, the clock's first run-out tells a Do it would park instead, with no `needs_you` rest, no push and no Inbox item, and the clock starts again, so the lift and the park come an hour later ([The hour's ceiling tells a Do before it parks it](sessions/lifecycle/states-and-the-rest-verdict/the-hours-ceiling-tells-a-do-before-it-parks-it.md)). From the `hub` delivery that carried AFK-10914's change at 16:58 UTC on 27 Nov 2026, a Do holding its own full or kind copy in the sandbox, still queued or being made, is parked on that copy instead, with no Inbox item and so no push: the park sweep revives it once the copy is ready, has failed or is gone.
 Any turn that begins cancels the clock. A
 restart doesn't: the task outlives the server with its runner, so `adopt`
 arms the clock again for what is left of the hour (AFK-1136).

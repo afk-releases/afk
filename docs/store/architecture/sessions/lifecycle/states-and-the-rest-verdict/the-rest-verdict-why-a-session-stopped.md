@@ -93,7 +93,7 @@ read-only, cannot write a row by driving the same function.
     last turn's judgement inside the settle, or it failed — it is judged by the
     full rubric as any turn, with the sender named in the prompt. From the
     `hub` delivery that carried AFK-10855's change at 19:16 UTC on 27 Nov 2026, a rest on `UNJUDGED_LINE`
-    (below) counts as nothing standing, since it told nobody anything. From the `hub` delivery that carries AFK-13478's change, so does a rest on `WORDLESS_LINE`. A peer's turn after it is judged, and one that again said nothing rests on it again; carried, it read *Stalled* over a Do that spoke (AFK-12976).
+    (below) counts as nothing standing, since it told nobody anything. On the hub since 07:31 UTC on 9 Dec 2026 (AFK-13478), so does a rest on `WORDLESS_LINE`. A peer's turn after it is judged, and one that again said nothing rests on it again; carried, it read *Stalled* over a Do that spoke (AFK-12976).
   - *Everything else* — the user's words, the user's act as a platform message
     (slide answers, demo feedback, an override, `sitting_opened`), and the
     session's own work (a close nudge, a scheduled revive, a background task, a
@@ -227,7 +227,7 @@ read-only, cannot write a row by driving the same function.
   `guardOwnWord` reads, below. AFK-426 sat in the Inbox for hours as "Asking you" because
   its reading took a mention of another session's ask as its own; only the
   session can tell. While armed or sent, `asksFirst` (on `listLive`) keeps
-  the Inbox from listing it. From the `hub` delivery that carries AFK-13478's change, it also holds while a Do's close nudge, which the ask nudge stands aside for, is due. The nudge's own turn and the rest after it are
+  the Inbox from listing it. On the hub since 07:31 UTC on 9 Dec 2026 (AFK-13478), it also holds while a Do's close nudge, which the ask nudge stands aside for, is due. The nudge's own turn and the rest after it are
   `answering` and never armed again, so at most one nudge per rest; any
   other turn beginning cancels it through `turnBegan`. **A rest with no
   verdict is never nudged** (AFK-9961): its verdict call failed or
@@ -530,7 +530,7 @@ read-only, cannot write a row by driving the same function.
   Verify only into a free slot. On 26 Oct a dead poller held the last of
   four slots for over two hours. In the same step as the lift, the hold
   writes `session_ended` `{ by: "afk", parked: "waiting" }` and ends the
-  process, and the hung task ends with it. From the `hub` delivery that carries AFK-13477's change, it first tells a Do an hour has passed ([how](the-hours-ceiling-tells-a-do-before-it-parks-it.md)). From the `hub` delivery that carried AFK-10914's change at 16:58 UTC on 27 Nov 2026, a Do holding its own full or kind copy in the sandbox, still queued or being made, is parked on that copy instead: the hold writes the wait `wait_for({ copy })` writes, on the copy the Do asked for first, with the why "parked by afk after an hour of waiting" (`COPY_CEILING_WHY`), and no `session_ended` (`parkedOnOwnCopy` in `session-turn-ends.ts`), so the park sweep revives the Do once the copy is ready, has failed or is gone. From the `hub` delivery that carried AFK-11117's change at 21:31 UTC on 27 Nov 2026, a Do holding only ready copies of its own there is rested on the clock instead, as `rest_until` writes it: 30 minutes on (`CEILING_REST_MS`), for `proving`, with the why "rested by afk after an hour of waiting, its ready sandbox copy and the run in it kept; a longer rest is rest_until's to set" (`ceilingReadyRest` in `environments/copy-wait.ts`), and no `session_ended`, so its ready copies and the run inside them are kept and the ready sweep revives it. It spares a turn the user
+  process, and the hung task ends with it. On the hub since 07:31 UTC on 9 Dec 2026 (AFK-13477), it first tells a Do an hour has passed ([how](the-hours-ceiling-tells-a-do-before-it-parks-it.md)). From the `hub` delivery that carried AFK-10914's change at 16:58 UTC on 27 Nov 2026, a Do holding its own full or kind copy in the sandbox, still queued or being made, is parked on that copy instead: the hold writes the wait `wait_for({ copy })` writes, on the copy the Do asked for first, with the why "parked by afk after an hour of waiting" (`COPY_CEILING_WHY`), and no `session_ended` (`parkedOnOwnCopy` in `session-turn-ends.ts`), so the park sweep revives the Do once the copy is ready, has failed or is gone. From the `hub` delivery that carried AFK-11117's change at 21:31 UTC on 27 Nov 2026, a Do holding only ready copies of its own there is rested on the clock instead, as `rest_until` writes it: 30 minutes on (`CEILING_REST_MS`), for `proving`, with the why "rested by afk after an hour of waiting, its ready sandbox copy and the run in it kept; a longer rest is rest_until's to set" (`ceilingReadyRest` in `environments/copy-wait.ts`), and no `session_ended`, so its ready copies and the run inside them are kept and the ready sweep revives it. It spares a turn the user
   started, a Do another Do is asking (`revivedBy`), any job but Do, and a
   todo that is no longer open. A Do on a card is not idle, so the ceiling
   never reaches it. So the ceiling's timer reads the todo and job facts, as

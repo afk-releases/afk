@@ -327,7 +327,7 @@ renders that Secret puts it back as the chart has it, so a Do calls again.
 
 **The log of a session's own copy** (`read_copy_log`, AFK-13434,
 `src/lib/copy-log.ts` and `tools/copy-log.ts`) is recorded the same way
-from the `hub` delivery that carries AFK-13434's change, under tool
+from the `hub` delivery that carried AFK-13434's change at 07:31 UTC on 9 Dec 2026, under tool
 `afk:read_copy_log`, its step the copy's name, its arguments the `pod`,
 `minutes`, `lines` and `grep` asked, and its output only how many lines came
 back, how many more matched and how many were withheld: never a line. It

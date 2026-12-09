@@ -439,7 +439,7 @@ pass. Add one the same way.
 hears it. A seat's own words come from `seat-briefings.ts`, which composes every
 seat's briefing with the builders the specs call on a fixture product: the
 front door, a client exploration, an exploration, both passes, a Do with the
-Click ops switch off and one with it on (`do`, `do-click-ops`, AFK-10228), a
+Click ops switch off and one with it on (`do`, `do-click-ops`, AFK-10228), a Do on afk with the go-ahead check and `staging_steps` (`do-afk`, AFK-13477), a
 Verify of each kind as a seat of its own (`verify` for a change, `plan-verify`,
 `range-verify`), each on the tools its kind is served, with its one skill and
 its own wake (AFK-8470), each role, and the ops manager with the switch on

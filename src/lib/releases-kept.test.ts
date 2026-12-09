@@ -647,7 +647,7 @@ describe("a look that waits says on what (AFK-13204)", () => {
     const fill = (i: number) => keep({ key: `fill:${i}`, ttlMs: 60_000, read: async () => i });
     for (let i = 0; i <= 500; i++) await fill(i);
     expect(await waits(() => fill(0))).toEqual(["fill evicted cold ×1"]);
-    // A key seen once no longer reads as let go once it is kept again.
+    // Keeping fill:0 again let go the oldest, fill:1, so it too reads as evicted.
     expect(await waits(() => fill(1))).toEqual(["fill evicted cold ×1"]);
     expect(await waits(() => keep({ key: "fill:new", ttlMs: 60_000, read: async () => 0 }))).toEqual(["fill never-read cold ×1"]);
   });
@@ -700,6 +700,19 @@ describe("a look that waits says on what (AFK-13204)", () => {
     expect(await waits(() => keep(spec, 5))).toEqual(["versions dropped cold joined ×1"]);
     release();
     await pressed;
+  });
+
+  it("names a reading a press dropped while a read was on its way, to a look that joins before the press's own read", async () => {
+    const g = gated([1, 2]);
+    const spec = { key: "versions:p1", ttlMs: 60_000, tags: ["releases:p1"], read: g.read };
+    expect(await waits(() => keep(spec, 5))).toEqual(["versions never-read cold ×1"]);
+    const pressed = refreshKept("releases:p1");
+    expect(await waits(() => keep(spec, 5))).toEqual(["versions dropped cold joined ×1"]);
+    g.release();
+    await new Promise((r) => setTimeout(r, 0));
+    g.release();
+    await pressed;
+    expect(await keep(spec)).toMatchObject({ value: 2, refreshing: false });
   });
 
   it("names what the look holds outside the store moving", async () => {

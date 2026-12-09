@@ -607,7 +607,11 @@ export async function refreshKept(tag: string): Promise<void> {
     }
   }
   const readAgain = async (group: Entry[]) => {
-    for (const e of group) e.drops++;
+    for (const e of group) {
+      e.drops++;
+      // A look that joins a flight begun before the drop waits for the press's read after it (AFK-13204).
+      if (e.flight) e.flightWhy = "dropped";
+    }
     await Promise.all(
       group.map(async (e) => {
         // A flight begun before the drop reads what it read then: read once more after it.

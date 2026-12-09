@@ -24,6 +24,11 @@ import { WARM_ROUTES, WARM_UP_HEADER, warmUpKey } from "./warm-up-key";
  *   (`waitForWarmUp`), so `/api/version`, a copy's health, answers only
  *   once afk is warm.
  *
+ * - **Releases' kept readings are read after it,** once a process, off the
+ *   gate and outside readiness (`releases-warm.ts`, AFK-13204): no route
+ *   above reads them, and a product's first look at Releases would
+ *   otherwise wait for them cold.
+ *
  * Every warm-up stops at its bound, `WARM_HOLD_MS` at most, and what it
  * held is served then, warm or not: a stuck warm-up never keeps anyone
  * longer than a cold start would. Route timings count its requests as
@@ -145,6 +150,7 @@ export async function warmBeforeServing(until: number, holds = true): Promise<vo
   } finally {
     hold?.end();
   }
+  readReleasesAhead();
 }
 
 /** A standby's warm-up, while another leads: nothing is held, and only its readiness waits (AFK-7701). */
@@ -152,4 +158,10 @@ export async function preWarm(): Promise<void> {
   if (!warmsHere()) return;
   const world = hereWorld();
   await warmRoutes(world, world.now() + PRE_WARM_MS);
+  readReleasesAhead();
+}
+
+/** Releases' kept readings, read once after the routes and off the gate (AFK-13204, `releases-warm.ts`): nothing waits on it. */
+function readReleasesAhead(): void {
+  void import("./releases-warm").then(({ warmKeptOnce }) => warmKeptOnce()).catch((e: Error) => log.warn("warm-up", `reading Releases ahead failed: ${e.message}`));
 }

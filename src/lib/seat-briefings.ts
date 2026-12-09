@@ -12,6 +12,7 @@ import {
   FRONT_DOOR_PREAMBLE,
   OPS_POLICY_PEOPLE_RULE,
   OPS_SOURCING_CLAUSE,
+  STAGING_STEPS_ASK_RULE,
   handRouterRule,
   opsHandMoves,
   opsSourcingClause,
@@ -223,6 +224,32 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
       skills: JOB_PROFILE.do.skills,
       tools: await productSurface({ productId: product.id, ...probeOf("do").seat, ...(clickOps.on ? { clickOps } : {}) }, probeOf("do").channels),
     })),
+    // A Do on afk, served staging_steps (AFK-7224) and told its routes (AFK-13477), with its go-ahead check (AFK-10942).
+    (async () => ({
+      seat: "do-afk",
+      briefings: [
+        {
+          name: "Do, on afk",
+          text: todoPreamble({
+            productPreamble: builds,
+            sessionName: `${SESSION_NAME}do/TODO-1`,
+            todo: { ref: "TODO-1", title: "t", body: "b" },
+            onActivity: true,
+            attachments: [],
+            epic: { ref: "TODO-9", title: "e" },
+            origin: { name: "TODO-2", kind: "exploration" },
+            filerPlans: { name: "TODO-2", plans: [{ id: "p", title: "Plan" }], designs: [] },
+            onRoleProduct: true,
+            draftsOn: true,
+            clickOps: CLICK_OPS_ON,
+            goAhead: true,
+            stagingSteps: true,
+          }),
+        },
+      ],
+      skills: JOB_PROFILE.do.skills,
+      tools: await productSurface({ productId: product.id, ...probeOf("do").seat, clickOps: CLICK_OPS_ON, platform: true }, probeOf("do").channels),
+    }))(),
     // A Verify of each kind, served the verify probe's tools for that kind (AFK-6332), so a plan's or a range's
     // words are held to what it is served rather than a change's (AFK-8470). `verify` is the change Verify's.
     ...(
@@ -255,7 +282,8 @@ export async function seatBriefings(): Promise<SeatBriefing[]> {
               role: ROLE_COPY.ops_manager,
               served: new Set(tools.map((t) => t.name)),
               self: self(`TODO-${4 + ROLE_JOBS.indexOf("ops_manager")}`, "role"),
-              extra: `${opsSourcingClause(CLICK_OPS_ON)} ${OPS_POLICY_PEOPLE_RULE}\n${opsHubClause(OPS_HUB_LISTED)}`,
+              // afk's own ops manager, which hears that a step on staging's board is a Do's (AFK-13477).
+              extra: `${opsSourcingClause(CLICK_OPS_ON)} ${OPS_POLICY_PEOPLE_RULE}\n${STAGING_STEPS_ASK_RULE}\n${opsHubClause(OPS_HUB_LISTED)}`,
               reference: (await roleReference(product.id, "ops_manager")) ?? undefined,
             }),
           },

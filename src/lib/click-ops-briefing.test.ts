@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createProduct, setProductRole } from "@/lib/store/bound/products";
+import { createProduct, getProduct, setProductRole } from "@/lib/store/bound/products";
 import { createSession, getSession } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import { setClickOps } from "@/lib/click-ops-switch";
+import { PROOF_STEPS_RULE, STAGING_STEPS_ASK_RULE, stagingStepsClause } from "./preambles";
 import { resolveSeat } from "@/lib/harness-mcp";
 import { specFor } from "./session-specs";
 import "./session-wire";
@@ -47,5 +48,46 @@ describe("the briefs as a spawn reads the Click ops switch", () => {
     expect(doText).toContain("(4) A click op in afk's browser");
     expect(doText).toMatch(/A person signs in only on a click op/);
     expect((await resolveSeat(s.product.id, s.ops)).clickOps).toEqual({ on: true, platforms: ["GitHub", "Vercel"], deviceCode: ["Azure", "GitHub", "AWS", "Google"] });
+  });
+});
+
+/*
+ * AFK-13477: every Do hears that a proof's steps are its own, and on afk's
+ * own product a Do hears staging_steps' routes and the ops manager hears
+ * that a step on staging's board is never an ask, as the spawn finds the
+ * product: `isPlatformProduct`, read through `AFK_HISTORY_PLATFORM`.
+ */
+describe("the briefs on a proof's own steps", () => {
+  const was = process.env.AFK_HISTORY_PLATFORM;
+  afterEach(() => {
+    if (was === undefined) delete process.env.AFK_HISTORY_PLATFORM;
+    else process.env.AFK_HISTORY_PLATFORM = was;
+  });
+
+  async function briefings() {
+    const product = await createProduct(`Proof steps briefs ${Math.random().toString(36).slice(2)}`);
+    await setProductRole(product.id, "ops_manager", true);
+    const todo = await createTodo(product.id, "Check the page", BY_HUMAN);
+    const ops = await createSession("product", product.id, "Ops", "ops_manager");
+    const doRow = await createSession("todo", todo.id, "Do", "do");
+    const briefing = async (id: string) => (await specFor((await getSession(id))!)).systemPromptAppend;
+    return { slug: (await getProduct(product.id))!.slug!, ops: () => briefing(ops.id), do: () => briefing(doRow.id) };
+  }
+
+  it("tells a Do on any product its proof's steps are its own, and nothing of staging's board", async () => {
+    const b = await briefings();
+    const doText = await b.do();
+    expect(doText).toContain(PROOF_STEPS_RULE);
+    expect(doText).not.toContain(stagingStepsClause(true));
+    expect(await b.ops()).not.toContain(STAGING_STEPS_ASK_RULE);
+  });
+
+  it("tells a Do on afk staging_steps' routes, and afk's ops manager that a step on staging's board is never an ask", async () => {
+    const b = await briefings();
+    process.env.AFK_HISTORY_PLATFORM = b.slug;
+    const doText = await b.do();
+    expect(doText).toContain(PROOF_STEPS_RULE);
+    expect(doText).toContain(stagingStepsClause(true));
+    expect(await b.ops()).toContain(STAGING_STEPS_ASK_RULE);
   });
 });

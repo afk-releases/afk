@@ -43,6 +43,9 @@ import {
   closeNudgeMessage,
   noWakeMessage,
   ceilingToldMessage,
+  PROOF_STEPS_RULE,
+  STAGING_STEPS_ASK_RULE,
+  stagingStepsClause,
   noWakeRefusal,
   routedQuestionsMessage,
   roleRoutedQuestionsMessage,
@@ -1035,6 +1038,21 @@ describe("the exploration", () => {
     expect(message).toContain("Read its output now. If it hangs, or finished without telling you, stop it and carry on with your work.");
     expect(message).toContain("If it is still making progress, end your turn and leave it running: afk parks this session if it is still waiting on it an hour from now, and the task ends with the park.");
     expect(message).toContain("If you are waiting on something other than your own task, wait on it: `wait_for` the todo, delivery, landing or condition, or `rest_until` a time.");
+  });
+
+  /* AFK-13477: a proof's steps are the Do's own, its routes on afk, and afk's ops manager's line on staging's board. */
+  it("words each route a Do would otherwise hand the user", () => {
+    expect(PROOF_STEPS_RULE).toContain("A proof's steps, and a live check's reading, are your own work wherever software can take them.");
+    expect(PROOF_STEPS_RULE).toContain("Where you can't see a page, read what it shows from the stored rows behind it, or make that state on a copy of your own and look there;");
+    expect(PROOF_STEPS_RULE).toContain("where a reading only needs an act people make in the ordinary course of their work, such as opening a page or a terminal, wait for that act rather than asking someone to make it;");
+    expect(PROOF_STEPS_RULE).toContain("a word meant for another session goes to it from you, with `SendMessage`, never through a person.");
+    expect(PROOF_STEPS_RULE).toContain("A step only a person can take, which nobody takes in the ordinary course, stays a question to them: a sign-in, a run on their own machine or on a board no session reaches, or a decision their calls keep.");
+    const afk = stagingStepsClause(true);
+    expect(afk).toContain("`staging_steps` takes those steps on staging's board: a fixture product's pages, a session started on a fixture product, and a message to a fixture session, each told as Proof session's, a peer's.");
+    expect(afk).toContain("is `wait_for` an `occurrence` of that `route`, such as `POST /api/terminal` for a terminal opened or `GET /api/metrics` for a look at Metrics.");
+    expect(stagingStepsClause(false)).toBe("");
+    expect(STAGING_STEPS_ASK_RULE).toContain("a step on staging's board is never an ask, nor a question for the user");
+    expect(STAGING_STEPS_ASK_RULE).toContain("Answer the Do so, rather than filing it.");
   });
 
   /* AFK-7134: end_session refuses a Do with nothing to wake it, in the no-wake message's words. */

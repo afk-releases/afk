@@ -2622,6 +2622,45 @@ export function proofPlaceClause(place: ProofPlace): string {
   return "Before you land, prove your change on a copy of your branch nothing else changes: " + proofPlaceLine(place) + " Where the repo lands through `land`, hand `wait_for`'s `verify` that proof: where it ran and at which commit; a repo with no Verify you land by its route once the copy has shown the change.";
 }
 
+/**
+ * A proof's steps are the Do's own (AFK-13477), heard by every Do. In
+ * Laurence's Inbox from 2 to 9 Dec 2026 three Questions were a Do's own
+ * proof handed to him: look at Metrics on the hub "since only a person
+ * signed in to the hub can see the page", open a cold terminal that day so
+ * a live check could read its log line, and pass a corrected click op on to
+ * staging's ops manager. Each had a route of its own: the stored rows the
+ * page reads, the open people make anyway, and a message from the Do. Kept
+ * to what holds on any product (rule 2.10); `stagingStepsClause` adds
+ * afk's own routes. Its last sentence keeps what is still theirs: replayed
+ * on that week's items without it, stand-ins for the Do stopped asking for
+ * the AWS rehearsal's sittings and for a run of the break-glass kit, both
+ * Laurence's own hand.
+ */
+export const PROOF_STEPS_RULE =
+  "A proof's steps, and a live check's reading, are your own work wherever software can take them. Where you can't see a page, read what it shows from the stored rows behind it, or make that state on a copy of your own and look there; where a reading only needs an act people make in the ordinary course of their work, such as opening a page or a terminal, wait for that act rather than asking someone to make it; and a word meant for another session goes to it from you, with `SendMessage`, never through a person. A step only a person can take, which nobody takes in the ordinary course, stays a question to them: a sign-in, a run on their own machine or on a board no session reaches, or a decision their calls keep.";
+
+/**
+ * `PROOF_STEPS_RULE`'s routes on afk's own product (AFK-13477), where a Do is
+ * served `staging_steps` (AFK-7224) and a `route` occurrence reads this
+ * board's own route readings (AFK-11802). Proof session starts a session on
+ * a fixture product (AFK-12497) and messages one (AFK-9601), each told as a
+ * peer's, so neither is a person's word to ask for.
+ */
+export function stagingStepsClause(on: boolean | undefined): string {
+  if (!on) return "";
+  return "On afk's own product, `staging_steps` takes those steps on staging's board: a fixture product's pages, a session started on a fixture product, and a message to a fixture session, each told as Proof session's, a peer's. A reading that waits on a person's act on this board is `wait_for` an `occurrence` of that `route`, such as `POST /api/terminal` for a terminal opened or `GET /api/metrics` for a look at Metrics.";
+}
+
+/**
+ * The ops manager on afk's own product (AFK-13477): a step on staging's
+ * board is a Do's own, through `staging_steps`, never an ask. Worded
+ * without the tool's name, which the ops manager is not served. AFK-13342
+ * filed AFK-13343, an ask for Laurence to start a conversation on staging's
+ * board as a fixture client's team, twice in a week.
+ */
+export const STAGING_STEPS_ASK_RULE =
+  "On afk's own product, a step on staging's board is never an ask, nor a question for the user: a Do on afk takes it itself, through its own lease on that board's steps, answering a fixture item as Proof session and starting or messaging a session on a fixture product as Proof session's, a peer's. Answer the Do so, rather than filing it.";
+
 /** A Verify's half of `ProofPlace`: where it checks the Do's proof. */
 export function verifyProofPlaceLine(place: ProofPlace): string {
   if (place === "branch-copy") return "a `pinned_copy` of the Do's branch, yours alone (`s/<ref>/<branch>`)";
@@ -2693,6 +2732,8 @@ export function todoPreamble(facts: {
   clickOps?: ClickOpsFacts;
   /** Its first batch goes to afk's go-ahead check (AFK-10942): a Do on the platform's own product. Absent reads as false. */
   goAhead?: boolean;
+  /** Served `staging_steps` (AFK-7224): a Do on the platform's own product, told its routes (AFK-13477). Absent reads as false. */
+  stagingSteps?: boolean;
 }): string {
   const { ref, title, body } = facts.todo;
   return [
@@ -2706,6 +2747,8 @@ export function todoPreamble(facts: {
     facts.onActivity ? DO_ON_THE_BOARD_RULE : "",
     unmetNeedsClause(ref, facts.unmetNeeds),
     proofPlaceClause(facts.proofPlace ?? "dev-server"),
+    PROOF_STEPS_RULE,
+    stagingStepsClause(facts.stagingSteps),
     roleProductClause(facts.onRoleProduct ?? false),
     goAheadClause(facts.goAhead),
     ORIGIN_ANSWER_RULE,

@@ -43,6 +43,7 @@ import {
   landingRoutes,
   OPS_POLICY_PEOPLE_RULE,
   opsSourcingClause,
+  STAGING_STEPS_ASK_RULE,
   PRODUCT_MANAGER_INBOX_CLAUSE,
   productPreamble,
   rolePreamble,
@@ -497,7 +498,9 @@ async function roleSpec(
 async function opsManagerExtra(productId: string, served: ReadonlySet<string>): Promise<string> {
   const sourcing = opsSourcingClause(await clickOpsFacts(productId));
   const hub = served.has("read_sweep") ? await opsHubParagraph(productId) : null;
-  return [onHub() ? `${sourcing} ${OPS_POLICY_PEOPLE_RULE}` : sourcing, ...(hub ? [hub] : [])].join("\n");
+  // afk's own product, whose Dos take steps on staging's board (AFK-13477).
+  const staging = await getProduct(productId).then((p) => (p && isPlatformProduct(p) ? STAGING_STEPS_ASK_RULE : null));
+  return [onHub() ? `${sourcing} ${OPS_POLICY_PEOPLE_RULE}` : sourcing, ...(staging ? [staging] : []), ...(hub ? [hub] : [])].join("\n");
 }
 
 /**
@@ -908,6 +911,8 @@ async function todoSpec(todoId: string, sessionId: string): Promise<SessionSpec>
       clickOps: await clickOpsFacts(todo.productId),
       // As the route wires it, from the same product (AFK-10942).
       goAhead: isPlatformProduct(product),
+      // As `staging-reads` serves it (`stagingReadsTools`, AFK-7224).
+      stagingSteps: isPlatformProduct(product),
     }),
   };
 }

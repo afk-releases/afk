@@ -26,10 +26,10 @@ vi.mock("../check-place", async (orig) => ({
     record: async (ctx: { clone: string; sha: string }, _checks: unknown, check: { run: string; timeoutMs: number }, opts: { replay?: boolean }) => {
       asked.replay.push(opts.replay);
       asked.timeouts.push(check.timeoutMs);
-      // The line losing the pod, as a cell's agent restarting under it hands it back (AFK-4200).
+      // The line losing the pod, as a cell's agent restarting under it hands it back (AFK-4200); a kill at its memory limit keeps the run's own state (AFK-13468).
       if (asked.lose > 0) {
         asked.lose--;
-        return { state: "interrupted", output: `warming\n[afk] lost to the line: ${asked.lostAs}`, lineLost: { why: asked.lostAs, oom: asked.oom } };
+        return { state: asked.oom ? "failed" : "interrupted", output: `warming\n[afk] lost to the line: ${asked.lostAs}`, lineLost: { why: asked.lostAs, oom: asked.oom } };
       }
       const { execFile, execFileSync: x } = await import("node:child_process");
       const { tail } = await import("../check-place/shared");
@@ -356,6 +356,17 @@ describe("a load run the line loses (AFK-12657)", () => {
       const [e] = await w.events();
       expect(e).toMatchObject({ kind: "load", state: "passed", load: 120 });
       expect(e.error).toBe("run again after the line lost its first pod: its cell's agent restarted while it ran, and lost it");
+      // A pod the line removed under it, as a Spot node's eviction deletes it, is lost too (AFK-13468).
+      asked.lose = 1;
+      asked.replay = [];
+      asked.lostAs = "its pod was removed before it finished (a node drained, or deleted under it)";
+      const removed = await world({ soak: "stg 2h, load 500", url, files });
+      expect(await removed.tick(ended(1))).toBe("busy");
+      await soakRunsSettled();
+      expect(asked.replay).toEqual([true, true]);
+      const [again] = await removed.events();
+      expect(again).toMatchObject({ kind: "load", state: "passed", load: 120 });
+      expect(again.error).toBe(`run again after the line lost its first pod: ${asked.lostAs}`);
       // A kill at its memory limit is the command's own, and a run again meets it too: failed, tried once.
       asked.lose = 1;
       asked.replay = [];

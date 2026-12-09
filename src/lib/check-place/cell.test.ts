@@ -123,6 +123,42 @@ describe("a journey's slow run in a cell (AFK-3519)", () => {
     expect((await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test })).lineLost).toBeUndefined();
   });
 
+  it("hands back a line loss where the line removed its pod before its recording came back, and the run's own failure where its limit killed it (AFK-13468)", async () => {
+    const w = world();
+    // The cell's answer as soak load run cbd2be18's pod met it on 5 Dec 2026.
+    const removed = { check: null, error: "the check's pod was removed before it finished", recording: { error: "the check never ran, so it recorded nothing" } };
+    for (const [reason, why] of [
+      ["deleted", "its pod was removed before it finished (a node drained, or deleted under it)"],
+      ["evicted", "its pod was evicted from its node"],
+      ["preempted", "its pod was preempted for another"],
+      ["node_lost", "its pod was lost with its node"],
+    ] as const) {
+      answer = async () => ({ ...removed, podEnd: { reason } });
+      const r = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test });
+      expect(r).toMatchObject({ state: "interrupted", result: null, lineLost: { why, oom: false } });
+      expect(r.output).toContain("[afk] its recording never reached the hub; its cell said: the check never ran, so it recorded nothing");
+      expect(r.output).toContain(`[afk] lost to the line: ${why}`);
+    }
+    // Killed at its memory limit: the run's own end, as it was, saying so.
+    answer = async () => ({ setup: null, check: { code: 137, reason: "OOMKilled", output: "<--- Last few GCs --->" }, error: null, recording: { error: "its recording never reached the cell's agent: compose said OOMKilled" }, podEnd: { reason: "oom_killed", container: "check", limitBytes: 2 * 1024 ** 3 } });
+    const killed = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test });
+    expect(killed).toMatchObject({ state: "failed", result: null, lineLost: { why: "its check was killed at its memory limit of 2g", oom: true } });
+    expect(killed.output).not.toContain("lost to the line");
+    // A run that passed keeps its pass, whatever its pod's end, as a landing's check does.
+    answer = async () => ({ recording: { error: "its recording never reached the cell's agent" }, podEnd: { reason: "deleted" } });
+    const passedGone = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: w.out, test });
+    expect(passedGone).toMatchObject({ state: "passed", result: null });
+    expect(passedGone.lineLost).toBeUndefined();
+    // A recording that came back is read as ever, whatever ended the pod after.
+    answer = async (cellId, args) => {
+      await receiveRecording(cellId, args.record!, bundleOf([{ path: "clip.mp4", data: "c" }, { path: "result.json", data: JSON.stringify({ kind: "failed", failedStep: "1. Pay", error: "boom", steps: [] }) }]));
+      return { check: { code: 1, reason: "Error", output: "1 failed" }, recording: { sent: true }, podEnd: { reason: "deleted" } };
+    };
+    const back = await cellPlace.record(w.ctx, file, check, { kit: w.kit, out: world().out, test });
+    expect(back).toMatchObject({ state: "failed", result: { kind: "failed" } });
+    expect(back.lineLost).toBeUndefined();
+  });
+
   it("brings back no result where nothing came, where the cell's agent is older, or where compose said why", async () => {
     const w = world();
     answer = async () => ({ recording: { error: "its recording never reached the cell's agent: compose said OOMKilled" } });

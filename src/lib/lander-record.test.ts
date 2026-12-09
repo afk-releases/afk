@@ -1662,7 +1662,8 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
     await vi.waitFor(async () => expect(await storeJourneyRecordings.recordingsOf(pays.id)).toHaveLength(1));
     const why = "its cell's agent restarted while it ran, and lost it: this agent didn't watch its pod again after its restart";
     let lineLost: { why: string; oom: boolean; last?: boolean } = { why, oom: false };
-    const lose = async () => ({ state: "interrupted" as const, output: `[afk] lost to the line: ${lineLost.why}`, result: null, lineLost });
+    // A kill at its memory limit keeps the run's own state, as a cell hands it back (AFK-13468).
+    const lose = async () => ({ state: lineLost.oom ? ("failed" as const) : ("interrupted" as const), output: `[afk] lost to the line: ${lineLost.why}`, result: null, lineLost });
     const record = async (_ctx: unknown, _file: unknown, _check: unknown, mounts: { out: string }) => {
       writeFileSync(path.join(mounts.out, "clip.mp4"), "composed in the cell");
       return { state: "passed" as const, output: "1 passed", result: { kind: "recorded" as const, durationMs: 9000, steps: [{ title: "Pay", offsetMs: 1000 }] } };
@@ -1706,6 +1707,8 @@ describe("journeys at landing (AFK-1852)", { timeout: 60_000 }, () => {
       const [now] = await tick();
       expect(now).toMatchObject({ state: "failed" });
       expect(now.error).toContain(ended.why);
+      // The kill is the product's failure, never afk's loss (AFK-13468).
+      expect(afkFaultOf(now.error)).toBe(ended.oom ? null : "lost");
     }
   });
 

@@ -767,6 +767,20 @@ function heldLost<T extends Pick<CheckOutcome, "state" | "output" | "lineLost">>
   return lost ? { ...ran, state: "interrupted", output: `${ran.output}\n[afk] lost to the line: ${lost.why}`, lineLost: lost } : ran;
 }
 
+/**
+ * A record run's end where its recording never reached the hub (AFK-3519).
+ * Where the line ended its pod (AFK-13468), a pod removed, evicted,
+ * preempted or lost with its node is lost to the line, for its caller to run
+ * again or count as lost, as a landing's check is (AFK-4200); one killed at
+ * its memory limit keeps the run's own end, saying so. Otherwise it keeps its
+ * own end, lost only where no node took its pod (AFK-12806).
+ */
+function recordUnheard<R extends { state: CheckOutcome["state"] }>(r: R, said: string, podEnd: CheckPodEnd | undefined): Pick<CheckOutcome, "state" | "output" | "lineLost"> {
+  const lost = podEnd && r.state !== "passed" ? podEndWords(podEnd) : null;
+  if (!lost) return { state: r.state, output: said, ...lostIfUnplaced(r) };
+  return lost.oom ? { state: r.state, output: said, lineLost: lost } : { state: "interrupted", output: tail(`${said}\n[afk] lost to the line: ${lost.why}`), lineLost: lost };
+}
+
 /** How the line ends a held pod under its Mac job that loses the run (AFK-12688): never the removal its check-stop makes. */
 const HELD_LOST = new Set<CheckPodEnd["reason"]>(["evicted", "preempted", "node_lost"]);
 
@@ -1454,7 +1468,7 @@ async function runPodCheck(
     // Not run: a landed run's copy, published under its key, is what its needers get (AFK-4128).
     if ("reused" in r && r.reused) return { name: check.name, state: "passed", output: tail([...notes, reusedNote(r.reused.from)].join("\n")), reusedFrom: r.reused.from };
     const output = tail([...notes, r.output].join("\n"));
-    // Ended by the line, not by its check (AFK-4200): its row ends lost, saying why, and a landing runs it again once.
+    // Ended by the line, not by its check (AFK-4200): its row ends lost, saying why, and a landing runs it again once. A record run's is read once its recording didn't come back (AFK-13468).
     const podEnd = "podEnd" in r ? r.podEnd : undefined;
     if (podEnd && r.state !== "passed" && !record) {
       const lost = podEndWords(podEnd);
@@ -1466,7 +1480,7 @@ async function runPodCheck(
       recording = undefined;
       if ("error" in got) {
         const agent = "recording" in r && r.recording && "error" in r.recording ? `; its cell said: ${r.recording.error}` : "recording" in r && !r.recording ? "; its cell's agent is older than the afk-cell that hands a recording back (AFK-3519)" : "";
-        return { name: check.name, state: r.state, output: tail(`${output}\n[afk] ${got.error}${agent}`), recording: null, still: null, ...lostIfUnplaced(r) };
+        return { name: check.name, recording: null, still: null, ...recordUnheard(r, tail(`${output}\n[afk] ${got.error}${agent}`), podEnd) };
       }
       const came = await composedResult(record.out, !!record.attachment, !!kinds);
       const note = `[afk] its recording came back from the cell: ${got.received.files} file(s), ${Math.round(got.received.bytes / 1024)} KiB`;

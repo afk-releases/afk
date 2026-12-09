@@ -9,6 +9,7 @@ import type { LiveSessionFace } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
 import { relayAmbiguousReason, relayDeliveredReason, relayHeldForEndReason, relayNoPeerReason, relayRoster, relayTarget, type RelayPeer } from "./peer-relay";
+import { callerFor, mayEdit } from "./reach";
 import { reachRun, roleWarm } from "./reach-run";
 import { liveRoles } from "./role-sessions";
 import { endedForGood } from "./start-failure";
@@ -197,6 +198,18 @@ function liveEntry(id: string): LiveSessionFace | undefined {
   return entry && isLiveStatus(entry.status) ? entry : undefined;
 }
 
+/**
+ * Whether a sender of another client may leave a message for the parked Do
+ * on `todo` (AFK-13478): where its reach edits that todo, as `edit_todo`
+ * would, logged in that client's log of afk's acts by `mayEdit` itself.
+ */
+async function wakesAcross(senderId: string | null | undefined, todo: { ref: string; productId: string; creatorSessionId: string | null }): Promise<boolean> {
+  if (!senderId) return false;
+  const caller = await callerFor(senderId);
+  if (caller.kind !== "session") return false;
+  return await mayEdit(caller, { productId: todo.productId }, { what: `Sent a message to the parked Do on ${todo.ref}` }, todo.creatorSessionId);
+}
+
 export class PeerMessages {
   /**
    * A peer's message, wherever afk carries it: to a parked Do, saved for
@@ -259,7 +272,7 @@ export class PeerMessages {
     client: string | null,
     deadline: number,
   ): Promise<string | null> {
-    const saved = await this.deliverToParked(from, to, text, client);
+    const saved = await this.deliverToParked(from, to, text, client, sender.id);
     if (saved) return peerSavedReason(to, isDoName(from), saved.holding, saved.until);
     const explored = await this.deliverToEndedExploration(from, to, text, client, deadline);
     if (explored) {
@@ -456,7 +469,12 @@ export class PeerMessages {
    * `until` says which, so the sender expects no reply before then.
    *
    * Given the sender's `client`, a Do on another client's product is false
-   * too, so the relay answers the name as one it doesn't reach (AFK-7385).
+   * too, so the relay answers the name as one it doesn't reach (AFK-7385),
+   * unless the sender, `senderId`, may edit that Do's todo (`mayEdit`: an
+   * editing grant, or an afk session on a todo an afk session filed), which
+   * writes the message into that client's log of afk's acts (AFK-13478).
+   * Only a parked Do is reached so: a live one, a role and an exploration
+   * of another client stay refused, and so does any reply back across.
    * A sender whose client can't be read is let through, as before.
    */
   async deliverToParked(
@@ -464,6 +482,7 @@ export class PeerMessages {
     to: string,
     text: string,
     client?: string | null,
+    senderId?: string | null,
   ): Promise<false | { holding: string[]; until?: "landing" | "verify" }> {
     const name = to.replace(/\s*\[[^\]]*\]\s*$/, "").trim();
     const within = withinScope(name);
@@ -474,8 +493,9 @@ export class PeerMessages {
     if (!todo || todo.state !== "open" || todo.onActivityAt === null) return false;
     const product = await getProduct(todo.productId);
     if (product?.slug !== slug) return false;
-    // A sender's own client only, as the relay reaches (AFK-805's decision 8, AFK-7385).
-    if (client && product.clientId !== client) return false;
+    // A sender's own client only, as the relay reaches (AFK-805's decision 8, AFK-7385),
+    // bar one whose reach edits the todo (AFK-13478).
+    if (client && product.clientId !== client && !(await wakesAcross(senderId, todo))) return false;
     const event = { type: "peer_message_revived", payload: { todo: todo.ref, from, text: text.slice(0, WOKEN_TEXT_LIMIT) } };
     // A live Do is left to the CLI's own send. One a lost runner's revive is
     // bringing back hears it from that revive, after the words of the loss (AFK-9330).

@@ -30,6 +30,7 @@ import { productSessionName } from "@/lib/session-name";
 import { createClient } from "@/lib/store/bound/clients";
 import { recordPeerSend, savedPeerMessagesFor } from "@/lib/store/bound/peer-messages";
 import { createProduct, getProduct, setProductRole, setTodoOnActivity } from "@/lib/store/bound/products";
+import { afkReadsOf } from "@/lib/store/bound/reach";
 import { appendSessionEvent, createSession, getSession, lastSessionEnd, listSessionsFor, setSessionCliId } from "@/lib/store/bound/sessions";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { PERSONAL_CLIENT_ID } from "@/lib/store/clients";
@@ -370,6 +371,106 @@ describe("a message to a manager or an exploration that isn't mid-turn (AFK-7385
     expect(await peerMessages.deliverToParked(from, doName, "Across.", PERSONAL_CLIENT_ID)).toBe(false);
     expect(await peerMessages.deliverToParked(from, doName, "Within.", other.id)).not.toBe(false);
     expect(spawned).toEqual([]);
+  });
+
+  /*
+   * AFK-13478: a sender whose reach edits another client's todo (`mayEdit`:
+   * afk's own sessions on a todo an afk session filed, or an editing grant)
+   * leaves its parked Do a message, logged in that client's log, on the
+   * security lead's terms: a parked Do only, and nothing back across.
+   */
+  describe("across clients, where the sender's reach edits the todo (AFK-13478)", () => {
+    const platformWas = process.env.AFK_HISTORY_PLATFORM;
+    afterEach(() => {
+      if (platformWas === undefined) delete process.env.AFK_HISTORY_PLATFORM;
+      else process.env.AFK_HISTORY_PLATFORM = platformWas;
+    });
+
+    /** afk's own product on a client of its own, another client's product, and a parked Do there on a todo `filer` filed. */
+    async function across() {
+      const platformClient = await createClient(`Platform ${++n}`);
+      const platform = (await getProduct((await createProduct(`Platform ${n}`, { clientId: platformClient.id })).id))!;
+      process.env.AFK_HISTORY_PLATFORM = platform.slug;
+      const filer = await createSession("product", platform.id, "An exploration");
+      const other = await createClient(`Another client ${++n}`);
+      const theirs = await aProduct(other.id);
+      const parked = async (filedBy: { creator: "agent"; sessionId: string } | { creator: "human" }) => {
+        const todo = await createTodo(theirs.product.id, `Parked work ${++n}`, filedBy);
+        await setTodoOnActivity(BY_PLATFORM, todo.id, true);
+        const doRow = await createSession("todo", todo.id, "Do", "do");
+        await setSessionCliId(doRow.id, `cli-${doRow.id}`);
+        await appendSessionEvent(doRow.id, "session_ended", { by: "finished" });
+        return { todo, doRow, name: `${theirs.product.slug}/do/${todo.ref}` };
+      };
+      return { platformClient, platform, filer, other, theirs, parked };
+    }
+
+    /** A live face for a real session row, in a pod on `clientId`'s side of the relay. */
+    const faceOf = (id: string, name: string, clientId: string) =>
+      ({ id, asRelayPeer: async () => ({ id, name, clientId, pull: true, busy: true }), clientId: async () => clientId }) as unknown as LiveSessionFace;
+
+    it("saves an afk session's message for a parked Do on a todo an afk session filed, and logs it for that client", async () => {
+      const { platformClient, platform, filer, other, parked } = await across();
+      const { todo, name } = await parked({ creator: "agent", sessionId: filer.id });
+      const from = `${platform.slug}/explore/${filer.ref}`;
+
+      expect(await peerMessages.send(faceOf(filer.id, from, platformClient.id), from, name, "The fix you wait on is live.")).not.toMatch(/^Not delivered/);
+      const log = await afkReadsOf(other.id);
+      expect(log.map((l) => [l.sessionId, l.kind, l.what])).toEqual([[filer.id, "edit", `Sent a message to the parked Do on ${todo.ref}`]]);
+      expect(await afkReadsOf(platformClient.id)).toEqual([]);
+
+      // Any afk session may, as it may edit that todo: another afk todo's Do.
+      const afkTodo = await createTodo(platform.id, "afk's own work", { creator: "human" });
+      const afkDo = await createSession("todo", afkTodo.id, "Do", "do");
+      expect(await peerMessages.deliverToParked(`${platform.slug}/do/${afkTodo.ref}`, name, "And again.", platformClient.id, afkDo.id)).not.toBe(false);
+      expect((await afkReadsOf(other.id)).map((l) => l.sessionId)).toEqual([afkDo.id, filer.id]);
+    });
+
+    it("refuses where the sender's reach doesn't edit the todo, or no sender is named", async () => {
+      const { platformClient, platform, filer, other, parked } = await across();
+      const from = `${platform.slug}/explore/${filer.ref}`;
+      // Filed by a person of that client, so no afk session may edit it.
+      const byHand = await parked({ creator: "human" });
+      expect(await peerMessages.deliverToParked(from, byHand.name, "Across.", platformClient.id, filer.id)).toBe(false);
+      // A third client's session, not afk's, may edit nothing of theirs.
+      const third = await createClient(`A third client ${++n}`);
+      const thirds = await aProduct(third.id);
+      const stranger = await createSession("product", thirds.product.id, "An exploration");
+      const filed = await parked({ creator: "agent", sessionId: filer.id });
+      expect(await peerMessages.deliverToParked(`${thirds.product.slug}/explore/${stranger.ref}`, filed.name, "Across.", third.id, stranger.id)).toBe(false);
+      // No sender to read the reach of.
+      expect(await peerMessages.deliverToParked(from, filed.name, "Across.", platformClient.id)).toBe(false);
+      expect(await afkReadsOf(other.id)).toEqual([]);
+      expect(spawned).toEqual([]);
+    });
+
+    it("reaches no live Do, role or exploration of that client, and nothing comes back across", async () => {
+      const { platformClient, platform, filer, other, theirs, parked } = await across();
+      const from = `${platform.slug}/explore/${filer.ref}`;
+      const sender = faceOf(filer.id, from, platformClient.id);
+      // A live Do on a todo afk filed: left to the relay, which reaches only the sender's own client.
+      const liveOne = await parked({ creator: "agent", sessionId: filer.id });
+      await liveAs(liveOne.doRow, liveOne.name);
+      expect(await peerMessages.deliverToParked(from, liveOne.name, "Across.", platformClient.id, filer.id)).toBe(false);
+      expect(await peerMessages.send(sender, from, liveOne.name, "Across.")).toMatch(/^Not delivered\./);
+      // Their role and their exploration, as before.
+      expect(await peerMessages.send(sender, from, theirs.nameOf(theirs.role), "Across.")).toMatch(/^Not delivered\./);
+      expect(await peerMessages.send(sender, from, theirs.nameOf(theirs.exploration), "Across.")).toMatch(/^Not delivered\./);
+      expect(await savedPeerMessagesFor(theirs.roleKey)).toEqual([]);
+      expect(await savedPeerMessagesFor(theirs.exploreKey)).toEqual([]);
+
+      // Their parked Do, messaged: its reply to the afk exploration, or to a parked afk Do, reaches neither.
+      const parkedOne = await parked({ creator: "agent", sessionId: filer.id });
+      expect(await peerMessages.deliverToParked(from, parkedOne.name, "Across.", platformClient.id, filer.id)).not.toBe(false);
+      const back = faceOf(parkedOne.doRow.id, parkedOne.name, other.id);
+      expect(await peerMessages.send(back, parkedOne.name, from, "Thanks, recording again.")).toMatch(/^Not delivered\./);
+      const afkTodo = await createTodo(platform.id, "afk's parked work", { creator: "agent", sessionId: filer.id });
+      await setTodoOnActivity(BY_PLATFORM, afkTodo.id, true);
+      const afkDo = await createSession("todo", afkTodo.id, "Do", "do");
+      await setSessionCliId(afkDo.id, `cli-${afkDo.id}`);
+      await appendSessionEvent(afkDo.id, "session_ended", { by: "finished" });
+      expect(await peerMessages.deliverToParked(parkedOne.name, `${platform.slug}/do/${afkTodo.ref}`, "Back.", other.id, parkedOne.doRow.id)).toBe(false);
+    });
   });
 });
 

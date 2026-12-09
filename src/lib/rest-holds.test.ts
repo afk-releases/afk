@@ -192,15 +192,16 @@ describe("fired: each hold asks again before it acts", () => {
     { name: "waits, still armed, while it is on screen", f: facts({ viewers: 1 }), from: armedAsk, askNudge: "armed", send: false },
     { name: "drops it once the rest reads otherwise", f: facts({ verdict: WAITING }), from: armedAsk, askNudge: null, send: false },
     { name: "drops it on a stall, which has Revive", f: facts({ verdict: STALLED }), from: armedAsk, askNudge: null, send: false },
-    { name: "drops it where the close nudge is armed", f: facts(), from: state({ askNudge: "armed", due: { ask_nudge: NOW, close_nudge: NOW + 1 } }), askNudge: null, send: false },
+    // Off the Inbox still, while the close nudge is due (AFK-13478).
+    { name: "drops it where the close nudge is armed", f: facts(), from: state({ askNudge: "armed", due: { ask_nudge: NOW, close_nudge: NOW + 1 } }), askNudge: null, send: false, asks: true },
     { name: "drops it once the user's turn", f: facts({ userTurn: true }), from: armedAsk, askNudge: null, send: false },
     { name: "drops it on one ended by hand", f: facts({ endedByHand: true }), from: armedAsk, askNudge: null, send: false },
     { name: "does nothing where it is no longer armed", f: facts(), from: state({ askNudge: "answering", due: { ask_nudge: NOW } }), askNudge: "answering", send: false },
-  ] as const)("ask_nudge: $name", ({ f, from, askNudge, send }) => {
+  ] as const)("ask_nudge: $name", ({ f, from, askNudge, send, ...rest }) => {
     const out = fired("ask_nudge", f, from);
     expect(out.state.askNudge).toBe(askNudge);
     expect(out.effects).toEqual(send ? [{ type: "send", hold: "ask_nudge" }] : []);
-    expect(asksFirst(out.state)).toBe(askNudge === "armed" || askNudge === "sent");
+    expect(asksFirst(out.state)).toBe("asks" in rest ? rest.asks : askNudge === "armed" || askNudge === "sent");
   });
 
   const parked = (why: ParkedWhy) => [{ type: "end", by: "parked", why }];
@@ -409,6 +410,30 @@ describe("one nudge per rest, end to end", () => {
     go({ type: "settled", facts: facts() });
     expect(s.askNudge).toBe("answering");
     expect(s.due).toEqual({});
+  });
+
+  it("keeps a Do that said it finished off the Inbox until its close nudge has asked it (AFK-13478)", () => {
+    let s = NO_HOLDS;
+    let effects: HoldEffect[] = [];
+    const f = facts({ verdict: DEMOTED, todoOpen: true });
+    const go = (e: HoldEvent, at = NOW) => ({ state: s, effects } = step(s, e, at));
+    go({ type: "settled", facts: f });
+    go({ type: "rested", how: "judged", verdict: DEMOTED, doTodo: true, endsOnFinish: false, facts: f });
+    expect(asksFirst(s)).toBe(true);
+    // The ask nudge stands aside at the cool-down, and the close nudge still holds it.
+    go({ type: "fired", hold: "ask_nudge", facts: f }, NOW + INBOX_STUCK_COOL_MS);
+    expect(s.askNudge).toBe(null);
+    expect(asksFirst(s)).toBe(true);
+    go({ type: "fired", hold: "close_nudge", facts: f }, NOW + CLOSE_NUDGE_HOLD_MS);
+    expect(effects).toEqual([{ type: "send", hold: "close_nudge" }]);
+    expect(asksFirst(s)).toBe(false);
+  });
+
+  it("lets go of a Do whose close nudge found its todo closed, sending nothing (AFK-13478)", () => {
+    const f = facts({ verdict: DEMOTED, todoOpen: false });
+    const out = step(state({ due: { close_nudge: NOW } }), { type: "fired", hold: "close_nudge", facts: f }, NOW);
+    expect(out.effects).toEqual([]);
+    expect(asksFirst(out.state)).toBe(false);
   });
 
   it("tells a Do nothing will wake it once, and parks it at the rest after its answer (AFK-3840)", () => {

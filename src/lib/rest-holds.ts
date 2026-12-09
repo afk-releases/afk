@@ -874,7 +874,13 @@ export function step(state: HoldState, event: HoldEvent, now: number): Step {
   return { state: s.state, effects: s.effects };
 }
 
-/** Whether afk is still asking a session before listing it as asking you (AFK-803). */
+/**
+ * Whether afk is still asking a session before listing it as asking you
+ * (AFK-803): its ask nudge is pending, or its close nudge is due, which the
+ * ask nudge stands aside for (AFK-13478). Without the second, a Do that said
+ * it finished with its todo open reached the Inbox at the cool-down, eight
+ * minutes before afk's own nudge asked it.
+ */
 export function asksFirst(state: HoldState): boolean {
-  return state.askNudge === "armed" || state.askNudge === "sent";
+  return state.askNudge === "armed" || state.askNudge === "sent" || state.due.close_nudge !== undefined;
 }

@@ -73,7 +73,9 @@ import type { SoakEndReport } from "./store/soak-events";
  * "lastAt":…}`, one JSON object with `SoakEndReport`'s fields: the process
  * that ended, when its finder started, its last write's time, working set,
  * limit, RSS and heap, and its last lease failure and error, which afk cuts
- * to {@link END_ERROR_CHARS} characters. A run with no `ends` line gave
+ * to {@link END_ERROR_CHARS} characters, and why it exited where it left a
+ * note (`exitCause` and `exitReason`, AFK-13589), the reason cut to
+ * {@link END_REASON_CHARS}. A run with no `ends` line gave
  * none, which afk reads apart from none counted.
  */
 
@@ -180,8 +182,8 @@ const ENDS = /^\s*afk-soak:\s*ends\s+(\d{1,9})\s*$/;
 const END = /^\s*afk-soak:\s*end\s+(\{.*\})\s*$/;
 /**
  * The most `end` lines a run's report keeps, its last: it bounds what one
- * run puts in `soak_events.ends` to ten ends of at most ~1,000 characters,
- * about 10 KB a row, whatever a product's load prints. afk's own load prints
+ * run puts in `soak_events.ends` to ten ends of at most ~1,300 characters,
+ * about 13 KB a row, whatever a product's load prints. afk's own load prints
  * five (`ENDS_SHOWN` in `scripts/soak-load-script.mjs`, held by the pod's
  * 16,000-character tail); twice that lets a load at a later commit print
  * more without the hub dropping any of what fits the tail, while staging
@@ -194,9 +196,12 @@ export const ENDS_READ = 10;
  * same as afk's load prints (`END_ERROR_CHARS` and `END_NAME_CHARS` in
  * `scripts/soak-load-script.mjs`, which say how they follow), so the hub
  * cuts nothing afk's load printed and holds another product's load to the
- * same row size.
+ * same row size. An exit's reason (AFK-13589) is cut to
+ * {@link END_REASON_CHARS}, as `END_REASON_CHARS` there and the place's note
+ * (`REASON_CHARS` in `exit-note.ts`) keep it.
  */
 export const END_ERROR_CHARS = 500;
+export const END_REASON_CHARS = 300;
 const END_NAME_CHARS = 120;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
@@ -273,6 +278,8 @@ function endOf(json: string): SoakEndReport | null {
     liveHeapBytes: bytesOr(e.liveHeapBytes),
     leaseFailedAt: timeOr(e.leaseFailedAt),
     leaseError: textOr(e.leaseError, END_ERROR_CHARS),
+    exitCause: textOr(e.exitCause, END_NAME_CHARS),
+    exitReason: textOr(e.exitReason, END_REASON_CHARS),
   };
 }
 

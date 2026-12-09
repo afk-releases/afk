@@ -259,6 +259,30 @@ describe("hubServerReadings", () => {
     ]);
     expect(byKey(hubServerReadings(both(), found, ROLES, at(UNCLEAN_MS + 1), 0))[UNCLEAN_GROUP_KEY].bad).toBe(false);
   });
+
+  it("names a lost lease or a stop that couldn't finish, with its line, where the ended process left a note, apart from an end with none (AFK-13589)", () => {
+    const base = { role: "leader", lastAt: T0.toISOString(), cgBytes: GiB, cgMax: 4 * GiB, rssBytes: GiB, leaseFailedAt: null, leaseError: null };
+    const fenced = { ...base, holder: "afk-hub-a/1/old", exitNote: { cause: "refused", reason: "another server holds the lease now", at: T0.toISOString() } };
+    const r = byKey(hubServerReadings(both(), [row({ role: "standby", unclean: fenced })], ROLES, now, 0));
+    expect(r[UNCLEAN_GROUP_KEY].label).toBe(
+      "The hub's leader in pod afk-hub-a ended with no stop mark after 2026-11-01 18:00 UTC: it lost its lease (refused): another server holds the lease now",
+    );
+    expect((r[UNCLEAN_GROUP_KEY].details as { ended: { exit: unknown }[] }).ended[0].exit).toEqual({
+      words: "it lost its lease (refused): another server holds the lease now",
+      cause: "refused",
+      reason: "another server holds the lease now",
+      at: T0.toISOString(),
+    });
+
+    const stop = { ...base, holder: "afk-hub-a/1/old", exitNote: { cause: "stop-deadline", reason: "the lease was not given up within its hold", at: T0.toISOString() } };
+    expect(byKey(hubServerReadings(both(), [row({ role: "standby", unclean: stop })], ROLES, now, 0))[UNCLEAN_GROUP_KEY].label).toMatch(
+      /: its stop couldn't finish \(stop-deadline\): the lease was not given up within its hold$/,
+    );
+
+    const crashed = byKey(hubServerReadings(both(), [row({ role: "standby", unclean: { ...base, holder: "afk-hub-a/1/old", exitNote: null } })], ROLES, now, 0));
+    expect(crashed[UNCLEAN_GROUP_KEY].label).toBe("The hub's leader in pod afk-hub-a ended with no stop mark after 2026-11-01 18:00 UTC");
+    expect((crashed[UNCLEAN_GROUP_KEY].details as { ended: { exit: unknown }[] }).ended[0].exit).toBeNull();
+  });
 });
 
 describe("repackReading (AFK-4407)", () => {
@@ -391,8 +415,18 @@ describe("server_readings", () => {
 
   it("lists the processes that found an unclean end since a time", async () => {
     const holder = `p/${Math.random()}`;
-    const unclean = { holder: "gone", role: "leader", lastAt: H, cgBytes: null, cgMax: null, rssBytes: GiB, leaseFailedAt: H, leaseError: "timeout" };
+    const unclean = { holder: "gone", role: "leader", lastAt: H, cgBytes: null, cgMax: null, rssBytes: GiB, leaseFailedAt: H, leaseError: "timeout", exitNote: null };
     await writeServerReading(w({ holder, pod: holder, unclean }));
+    expect((await uncleanServerEnds(H)).find((r) => r.holder === holder)?.unclean).toEqual(unclean);
+  });
+
+  it("keeps why the process before exited, where it left a note, through every write of its finder's hour (AFK-13589)", async () => {
+    const holder = `p/${Math.random()}`;
+    const exitNote = { cause: "refused", reason: "another server holds the lease now", at: "2026-01-05T09:59:58.000Z" };
+    const unclean = { holder: "fenced", role: "leader", lastAt: H, cgBytes: null, cgMax: null, rssBytes: GiB, leaseFailedAt: null, leaseError: null, exitNote };
+    await writeServerReading(w({ holder, pod: holder, unclean }));
+    // A later write of the hour that carries none never takes it off.
+    await writeServerReading(w({ holder, pod: holder, readAt: "2026-01-05T10:01:00.000Z", unclean: null }));
     expect((await uncleanServerEnds(H)).find((r) => r.holder === holder)?.unclean).toEqual(unclean);
   });
 });

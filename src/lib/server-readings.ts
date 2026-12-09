@@ -1,5 +1,4 @@
 import { MEMORY_ALERT_PCT, readCgroupMemory, readText, SAMPLE_MS, type CgroupMemory, type Read } from "./cgroup-memory";
-import { hostname } from "node:os";
 import { getHeapStatistics } from "node:v8";
 import type { ClockSpec } from "./clock";
 import type { AlertReading } from "./store/alert-poll";
@@ -7,6 +6,7 @@ import type { ServerReading, ServerReadingWrite, StoreSources, UncleanEnd } from
 import type { RepackState, SlotsLoad } from "./git-remote-types";
 import { gitChildren, putBackGitPeak, takeGitPeak } from "./git-children";
 import { HOLDER } from "./leader-holder";
+import { exitWords, takeExitNote, thisPod } from "./exit-note";
 import { log } from "./log";
 import { countSpawnHolds, putBackSpawnTallies, takeSpawnTallies, type SpawnTally } from "./spawn-holds";
 import { ensureHubWideSource } from "./ops-home";
@@ -56,13 +56,15 @@ import { keepReading, liveHeapBytes, lowestReading, observeLiveHeap, type Kept }
  * - **How the process before it ended.** A process stopped by SIGTERM
  *   writes a stop mark before it gives the lease up (`markServerStopped`, from
  *   `leader.ts`). A leader that loses its lease exits at once with none, so
- *   it reads as an unclean end too. A lease error on its last row shows a
- *   lost lease where one was written, but its absence doesn't rule one out:
- *   failures reach the store only at the next write, and a renewal that
- *   hangs records none. The container's last state tells them apart.
- *   At its first write, a process reads the last holder of its pod's name:
- *   one with no stop mark was killed, crashed, or lost its lease, and that is
- *   recorded on the new process's row.
+ *   it reads as an unclean end too, as does a stop that ran out its hold or
+ *   couldn't give the lease up; but each of those first leaves a note in its
+ *   pod saying why (`exit-note.ts`, AFK-13589). At its first write, a process
+ *   reads the last holder of its pod's name: one with no stop mark was
+ *   killed, crashed, lost its lease or couldn't finish its stop, and that is
+ *   recorded on the new process's row, with the note's cause and line where
+ *   that holder left one. An end with no note was a crash or a kill, which
+ *   the container's last state tells apart; its last row's lease error, the
+ *   failures written before it, is kept beside.
  *
  * The leader's alert poll reads them as the `hub_server` source on afk's
  * product: memory and lease groups per role, and one group for an unclean
@@ -218,7 +220,7 @@ function takeSources(counted: StoreSources | null): StoreSources | null {
 }
 
 const hourOf = (at: Date) => new Date(Math.floor(at.getTime() / 3_600_000) * 3_600_000).toISOString();
-const podName = () => process.env.POD_NAME ?? hostname();
+const podName = thisPod;
 
 /**
  * What the next write says, the peaks, failures and the store's counts since
@@ -325,9 +327,8 @@ export async function writeServerReadings(now = new Date(), extra: Partial<Serve
   const db = { ...(await import("./store/bound/server-readings")) };
   const s = state();
   if (!s.before.read) {
-    s.before.unclean = await db.uncleanServerBefore(podName(), HOLDER);
+    s.before.unclean = endBefore(await db.uncleanServerBefore(podName(), HOLDER));
     s.before.read = true;
-    if (s.before.unclean) log.warn("server-readings", `the last server in this pod (${s.before.unclean.holder}, ${s.before.unclean.role}) ended with no stop mark`);
   }
   const { processRole } = await import("./stall-log");
   const role = extra.role ?? (await processRole());
@@ -343,6 +344,15 @@ export async function writeServerReadings(now = new Date(), extra: Partial<Serve
     throw e;
   }
   await writeSpawnHolds(w.hour, role, db.writeSpawnReading);
+}
+
+/** The end the store found before this process in its pod, with the note its holder left as it exited, where it left one; any other note in the pod is stale, and goes (AFK-13589). */
+function endBefore(unclean: UncleanEnd | null): UncleanEnd | null {
+  const note = takeExitNote(podName(), unclean?.holder ?? null);
+  if (!unclean) return null;
+  const end = note ? { ...unclean, exitNote: { cause: note.cause, reason: note.reason, at: note.at } } : unclean;
+  log.warn("server-readings", `the last server in this pod (${end.holder}, ${end.role}) ended with no stop mark${note ? `: ${exitWords(note)}` : ""}`);
+  return end;
 }
 
 /** The holds of the processes this server started since the last write (AFK-7713); what a failed write took goes back. */
@@ -408,6 +418,8 @@ export interface KeptEnd {
   cgMax: number | null;
   /** When the process that found it started: the restart. */
   foundAt: string;
+  /** Why it exited, where it left a note (AFK-13589); null where it left none. */
+  exitNote?: { cause: string; reason: string; at: string } | null;
 }
 
 /**
@@ -463,7 +475,7 @@ export async function keepUncleanEnds(
   const rows = await r.ends(new Date(now.getTime() - UNCLEAN_MS).toISOString());
   // A process carries what it found onto each hour's row: one end a process, as hubServerReadings counts them.
   const ends = [...new Map(rows.filter((x) => x.unclean).map((x) => [x.holder, x])).values()]
-    .map((x): KeptEnd => ({ pod: x.pod, holder: x.unclean!.holder, role: x.unclean!.role, lastAt: x.unclean!.lastAt, cgBytes: x.unclean!.cgBytes, cgMax: x.unclean!.cgMax, foundAt: x.started }))
+    .map((x): KeptEnd => ({ pod: x.pod, holder: x.unclean!.holder, role: x.unclean!.role, lastAt: x.unclean!.lastAt, cgBytes: x.unclean!.cgBytes, cgMax: x.unclean!.cgMax, foundAt: x.started, exitNote: x.unclean!.exitNote ?? null }))
     .sort((a, b) => a.foundAt.localeCompare(b.foundAt));
   const newest = ends.at(-1);
   const row = newest ? await r.last(newest.pod, newest.holder) : null;
@@ -530,7 +542,7 @@ const LEASE_RUNBOOK =
 const SILENT_RUNBOOK =
   "Every hub server process writes its readings each minute from boot, so silence means the process isn't running or can't write to afk-pg. With the lease on there should be two afk-hub pods in the hub's namespace, one leading: `kubectl get pods -l app=afk-hub` and the Deployment's events. A missing standby means nothing takes over when the leader goes.";
 const UNCLEAN_RUNBOOK =
-  "A server stopped by SIGTERM writes a stop mark before it gives the lease up. One whose container restarted in the same pod without one was killed, crashed, or was a leader that lost its lease, which exits at once. A lease error in the details shows a lost lease where one was written, but its absence doesn't rule one out. The tell is the container's last state in `kubectl describe pod <pod>`, until the pod is replaced: `OOMKilled` with exit code 137 is a kill at the memory limit; exit code 1 is a lost lease (`lose` exits 1) or a crash, so don't count it as an OOM kill. Its last working set against its limit is in the details, and the memory groups' peaks and git children say what took it there.";
+  "A server stopped by SIGTERM writes a stop mark before it gives the lease up. One whose container restarted in the same pod without one was killed, crashed, was a leader that lost its lease, which exits at once, or was a stop that ran out its hold or couldn't give the lease up. A leader that lost its lease, and such a stop, leaves a note in its pod as it exits (src/lib/exit-note.ts, AFK-13589), which the details carry as `exit`: its cause and the line it logged. An end with no `exit` was a crash or a kill, or came from a release before AFK-13589. A lease error in the details is the last failure its rows wrote, not why it exited. The tell is the container's last state in `kubectl describe pod <pod>`, until the pod is replaced: `OOMKilled` with exit code 137 is a kill at the memory limit; exit code 1 is a lost lease (`lose` exits 1) or a crash, so don't count it as an OOM kill. Its last working set against its limit is in the details, and the memory groups' peaks and git children say what took it there.";
 
 const REPACK_RUNBOOK =
   "The leader repacks a bare repo on afk's remote (afk-home's git/<slug>/<repo>.git) once it holds more than 8 packs, inside a bounded heap (`ulimit -d`, src/lib/git-remote.ts, AFK-4407, AFK-7670). A repack whose server ended mid-repack (`killed`: its lock went stale) or whose git failed (`failed`, with the step, prune or repack, and git's last line) leaves afk-repack.held in the repo, and the repo is not repacked again until a change to the bound or to the repack's commands: a repack that killed its server once would kill it on every try. A held repo still serves, but its packs pile up, so each clone of it takes more memory: a clone of afk from about 50 packs took ~117 MiB against ~10 MiB from one pack (AFK-4244). Only a release whose bound or commands change (`repackBoundKey`), or a new memory limit on the hub's server, whose quarter is the bound (`repackMemoryKb`), clears a hold, so find what the repack needed (the repo's size, its biggest objects) and change the bound or the repo by a change to afk; never delete the file by hand. A repack still running when an older afk (before AFK-4407) was stopped by SIGTERM leaves its lock too, so the first install carrying this may hold a repo that was never killed: its why reads `killed` all the same.";
@@ -653,33 +665,41 @@ export function hubServerReadings(
       },
     });
   }
+  out.push(uncleanReading(unclean, now));
+  return out;
+}
+
+/** An unclean end's last figures and why it exited, where it left a note (AFK-13589), for the group's details. */
+const endedDetails = (r: ServerReading) => {
+  const u = r.unclean!;
+  return {
+    pod: r.pod,
+    holder: u.holder,
+    role: u.role,
+    lastReadAt: u.lastAt,
+    lastWorkingSet: gb(u.cgBytes),
+    limit: gb(u.cgMax),
+    lastRss: gb(u.rssBytes),
+    lastLeaseFailedAt: u.leaseFailedAt,
+    lastLeaseError: u.leaseError,
+    // Null where it left no note, as a crash or a kill leaves none.
+    exit: u.exitNote ? { words: exitWords(u.exitNote), ...u.exitNote } : null,
+    restartedAs: r.holder,
+    restartedAt: r.started,
+  };
+};
+
+/** The unclean-end group, from the ends processes found in the last {@link UNCLEAN_MS}. */
+function uncleanReading(unclean: ServerReading[], now: Date): AlertReading {
   // A process carries what it found onto each hour's row: one entry a process.
   const ended = [...new Map(unclean.filter((r) => r.unclean && now.getTime() - Date.parse(r.started) < UNCLEAN_MS).map((r) => [r.holder, r])).values()];
   const last = ended.at(-1);
-  out.push({
+  return {
     groupKey: UNCLEAN_GROUP_KEY,
     label: last
-      ? `The hub's ${last.unclean!.role} in pod ${last.pod} ended with no stop mark after ${at(last.unclean!.lastAt)}`
+      ? `The hub's ${last.unclean!.role} in pod ${last.pod} ended with no stop mark after ${at(last.unclean!.lastAt)}${last.unclean!.exitNote ? `: ${exitWords(last.unclean!.exitNote)}` : ""}`
       : "No hub server ended uncleanly in the last hour",
     bad: !!last,
-    details: last
-      ? {
-          ended: ended.map((r) => ({
-            pod: r.pod,
-            holder: r.unclean!.holder,
-            role: r.unclean!.role,
-            lastReadAt: r.unclean!.lastAt,
-            lastWorkingSet: gb(r.unclean!.cgBytes),
-            limit: gb(r.unclean!.cgMax),
-            lastRss: gb(r.unclean!.rssBytes),
-            lastLeaseFailedAt: r.unclean!.leaseFailedAt,
-            lastLeaseError: r.unclean!.leaseError,
-            restartedAs: r.holder,
-            restartedAt: r.started,
-          })),
-          runbook: UNCLEAN_RUNBOOK,
-        }
-      : null,
-  });
-  return out;
+    details: last ? { ended: ended.map(endedDetails), runbook: UNCLEAN_RUNBOOK } : null,
+  };
 }

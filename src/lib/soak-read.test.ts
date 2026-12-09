@@ -57,7 +57,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
       externalMib: null,
       crashes: 1,
       // Each process here has a pod of its own, so no row of the ended one's is in its finder's pod.
-      ends: [{ ...unclean, foundAt: at(6), heapBytes: null, heapLimit: null, liveHeapBytes: null }],
+      ends: [{ ...unclean, foundAt: at(6), heapBytes: null, heapLimit: null, liveHeapBytes: null, exitCause: null, exitReason: null }],
       stalls: 2,
       proof: null,
       proofSpend: null,
@@ -124,7 +124,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     await write({ holder: `${v}/b`, pod: `${v}-pod`, version: v, started: at(21), readAt: at(61), hour: at(60), unclean });
     const figures = await readSoakFigures(new Date(at(62)), v);
     expect(figures.crashes).toBe(1);
-    expect(figures.ends).toEqual([{ ...unclean, foundAt: at(21), heapBytes: 270 * MiB, heapLimit: 1090 * MiB, liveHeapBytes: 210 * MiB }]);
+    expect(figures.ends).toEqual([{ ...unclean, foundAt: at(21), heapBytes: 270 * MiB, heapLimit: 1090 * MiB, liveHeapBytes: 210 * MiB, exitCause: null, exitReason: null }]);
     // A reader holding no role gets none of them.
     expect(soakCut(figures, { all: null, clients: {}, products: {} }).ends).toBeNull();
   });

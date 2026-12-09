@@ -1,3 +1,4 @@
+import { exitWords } from "../exit-note";
 import type { SoakEndReport, SoakEvent } from "../store/soak-events";
 
 /**
@@ -6,7 +7,9 @@ import type { SoakEndReport, SoakEvent } from "../store/soak-events";
  * ops manager's *Staging freed* wake carries: so a crash on staging reads
  * from the hub whatever replaced the place's pod after it, the soak's own
  * restart included. A run reports every end of the version so far, so each
- * is said once, after the first run that showed it.
+ * is said once, after the first run that showed it. An end that left a note
+ * as it exited (AFK-13589) reads as a lost lease or a stop that couldn't
+ * finish, with the line it logged, apart from one that left none.
  */
 
 const MiB = 2 ** 20;
@@ -29,10 +32,16 @@ function leaseWords(e: SoakEndReport): string {
   return `last lease failure${at}: ${e.leaseError ?? "no message"}`;
 }
 
-/** One end, in words: the process, its last write, its memory, and its last lease failure. */
+/** Why an end exited, from its note, or that it left none, as a crash or a kill leaves none. */
+function exitNoteWords(e: SoakEndReport): string {
+  if (!e.exitCause) return "no note of why it exited";
+  return exitWords({ cause: e.exitCause, reason: e.exitReason ?? "no line" });
+}
+
+/** One end, in words: the process, its last write, why it exited, its memory, and its last lease failure. */
 export function endWords(e: SoakEndReport): string {
   const found = e.foundAt ? `, found by the process after it at ${second(e.foundAt)}` : "";
-  return `the ${e.role} ${e.holder} ended with no stop mark after its last write at ${second(e.lastAt)}${found}: ${memoryWords(e)}; ${leaseWords(e)}`;
+  return `the ${e.role} ${e.holder} ended with no stop mark after its last write at ${second(e.lastAt)}${found}: ${exitNoteWords(e)}; ${memoryWords(e)}; ${leaseWords(e)}`;
 }
 
 /** Each run's ends that no run before it showed, in words, keyed by the run's id. */

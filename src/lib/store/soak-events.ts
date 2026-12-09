@@ -26,7 +26,8 @@ export interface SoakBuildReport {
  * A process of the candidate that ended with no stop mark on the place, as a
  * load run reported the place's store keeping it (AFK-13579): `UncleanEnd`
  * in `server-readings.ts`, with the heap of the last row it wrote itself.
- * Numbers, times and its last lease error only.
+ * Numbers, times, its last lease error, and why it exited where it left a
+ * note in its pod (AFK-13589).
  */
 export interface SoakEndReport {
   holder: string;
@@ -44,6 +45,9 @@ export interface SoakEndReport {
   liveHeapBytes: number | null;
   leaseFailedAt: string | null;
   leaseError: string | null;
+  /** Why it exited, from the note it left in its pod (`exit-note.ts`, AFK-13589): its cause and the line it logged; null or absent where it left none, or the run didn't say. */
+  exitCause?: string | null;
+  exitReason?: string | null;
 }
 
 /** One soak event on a staging place, as `soak_events` keeps it. */

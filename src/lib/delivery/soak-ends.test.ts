@@ -1,4 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { takeExitNote, writeExitNote } from "../exit-note";
+import { soakEnd } from "../soak-read";
+import type { ServerReading } from "../store/server-readings";
 import { reportLines } from "../../../scripts/soak-load-script.mjs";
 import { readLoadReport } from "../load-spec";
 import { makeRules } from "../redaction";
@@ -34,6 +40,8 @@ const end = (over: Partial<SoakEndReport> = {}): SoakEndReport => ({
   liveHeapBytes: 210 * MiB,
   leaseFailedAt: "2026-12-09T16:38:30.000Z",
   leaseError: `renewal refused for ${SECRET}`,
+  exitCause: null,
+  exitReason: null,
   ...over,
 });
 
@@ -56,13 +64,45 @@ describe("a staging crash's figures, from the place's store to the Staging freed
     expect(crashes.item.label).toBe("crashes: 1 on stg");
     expect(crashes.item.detail).toEqual(["after round 1: 1", `after round 1, ${endWords(kept.ends![0])}`]);
     expect(crashes.item.detail![1]).toContain(
-      "the leader afk-hub-tf4n4/1/abcd1234 ended with no stop mark after its last write at 2026-12-09 16:38:40 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: working set 594 MiB of 2048 MiB, RSS 700 MiB, heap 276 MiB of 1116 MiB, live heap 210 MiB; last lease failure at 2026-12-09 16:38:30 UTC: renewal refused for [redacted",
+      "the leader afk-hub-tf4n4/1/abcd1234 ended with no stop mark after its last write at 2026-12-09 16:38:40 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: no note of why it exited; working set 594 MiB of 2048 MiB, RSS 700 MiB, heap 276 MiB of 1116 MiB, live heap 210 MiB; last lease failure at 2026-12-09 16:38:30 UTC: renewal refused for [redacted",
     );
 
     const free = { staging: "stg", version: "df3dfbff93f4", line: "soak:crashes", why: "crashes: 1 on stg", detail: crashes.item.detail!, at: AT.toISOString(), placed: null };
     const words = stagingFreedTask({ productName: "Acme", steps: [{ staging: "stg", next: "prd", nextTookAt: null, cap: null, fresh: [free], frees: [free] }] });
     expect(words).toContain(`  - after round 1, the leader afk-hub-tf4n4/1/abcd1234 ended with no stop mark after its last write at 2026-12-09 16:38:40 UTC`);
     expect(words).not.toContain(SECRET);
+  });
+
+  it("carries why a fenced leader exited from the note it wrote to the wake's words, apart from an end that left none (AFK-13589)", async () => {
+    // The leader writes its note as it exits; the next process in its pod takes it onto the end it found.
+    const dir = mkdtempSync(path.join(tmpdir(), "afk-soak-exit-"));
+    try {
+      const holder = "afk-hub-tf4n4/1/abcd1234";
+      writeExitNote("afk-hub-tf4n4", { holder, cause: "unrenewed", reason: `the lease has not been renewed for 10 s (${SECRET})`, at: "2026-12-09T16:39:11.900Z" }, dir);
+      const note = takeExitNote("afk-hub-tf4n4", holder, Date.now(), dir)!;
+      const unclean = { holder, role: "leader", lastAt: "2026-12-09T16:38:40.100Z", cgBytes: 594 * MiB, cgMax: 2048 * MiB, rssBytes: 700 * MiB, leaseFailedAt: null, leaseError: null, exitNote: { cause: note.cause, reason: note.reason, at: note.at } };
+      // The place's `GET /api/status/soak` gives it, afk's load prints it, and the hub reads and keeps it, redacted.
+      const sent = soakEnd({ started: "2026-12-09T16:39:12.443Z", unclean } as ServerReading, null);
+      const report = readLoadReport(reportLines(2, { memoryMib: 545, crashes: 2, ends: [sent, end({ holder: "afk-hub-tf4n4/2/crashed" })], stalls: 0 }).join("\n"));
+      expect(report.ends!.map((e) => [e.exitCause, e.exitReason])).toEqual([
+        ["unrenewed", `the lease has not been renewed for 10 s (${SECRET})`],
+        [null, null],
+      ]);
+      const productId = `p-${Math.random()}`;
+      const e = (await claimSoakEvent({ productId, target: "stg", version: "v1", kind: "load", round: 1 }))!;
+      await endSoakEvent(e.id, { state: "passed", ...report, ends: keptEnds(report.ends, makeRules([[SECRET, "fixture key"]])) });
+      const [kept] = await soakEventsOf(productId, "stg", "v1");
+      const crashes = readingLines({ events: [kept], floorMs: 3_600_000, where: "stg", loadWhy: null, restartsOwed: false, at: AT }).find((l) => l.item.key === "soak:crashes")!;
+      const free = { staging: "stg", version: "df3dfbff93f4", line: "soak:crashes", why: "crashes: 2 on stg", detail: crashes.item.detail!, at: AT.toISOString(), placed: null };
+      const words = stagingFreedTask({ productName: "Acme", steps: [{ staging: "stg", next: "prd", nextTookAt: null, cap: null, fresh: [free], frees: [free] }] });
+      expect(words).toContain(
+        "  - after round 1, the leader afk-hub-tf4n4/1/abcd1234 ended with no stop mark after its last write at 2026-12-09 16:38:40 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: it lost its lease (unrenewed): the lease has not been renewed for 10 s ([redacted",
+      );
+      expect(words).toContain("  - after round 1, the leader afk-hub-tf4n4/2/crashed ended with no stop mark after its last write at 2026-12-09 16:38:40 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: no note of why it exited; ");
+      expect(words).not.toContain(SECRET);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("names each end once, beneath the first run that showed it", async () => {
@@ -77,7 +117,7 @@ describe("a staging crash's figures, from the place's store to the Staging freed
       "after round 1: 1",
       `after round 1, ${endWords(end())}`,
       "after round 2: 1",
-      "after round 2, the leader afk-hub-tf4n4/2/ef567890 ended with no stop mark after its last write at 2026-12-09 16:55:00 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: working set 594 MiB of 2048 MiB, RSS 700 MiB; no lease failure in its last row",
+      "after round 2, the leader afk-hub-tf4n4/2/ef567890 ended with no stop mark after its last write at 2026-12-09 16:55:00 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: no note of why it exited; working set 594 MiB of 2048 MiB, RSS 700 MiB; no lease failure in its last row",
     ]);
   });
 

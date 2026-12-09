@@ -117,7 +117,7 @@ export function reportLines(load, figures) {
   return lines;
 }
 
-/** The most ends a run prints, its newest: each line is at most about 1,500 characters, an error of quotes escaped included, so they stay well inside the 16,000 a pod hands back (`OUTPUT_TAIL`). */
+/** The most ends a run prints, its newest: each line is at most about 2,200 characters, an error and an exit's reason of quotes escaped included, so five stay inside the 16,000 a pod hands back (`OUTPUT_TAIL`). */
 export const ENDS_SHOWN = 5;
 /**
  * The longest lease error an end line carries, and the longest holder or
@@ -128,8 +128,12 @@ export const ENDS_SHOWN = 5;
  * JSON's escaping of quotes it is 1,000. A holder (`<pod>/<pid>/<8 hex>`) is under 80
  * characters, a pod's name being at most 63, and a role one word, so 120
  * cuts neither; two of them and the numbers and times take the other ~500.
+ * An exit's reason (AFK-13589) is cut to {@link END_REASON_CHARS}, as the
+ * place's note keeps it (`REASON_CHARS` in src/lib/exit-note.ts), 600
+ * escaped, and its cause is one word: so a line runs to about 2,200.
  */
 export const END_ERROR_CHARS = 500;
+export const END_REASON_CHARS = 300;
 const END_NAME_CHARS = 120;
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
@@ -161,6 +165,8 @@ function endLines(ends) {
       liveHeapBytes: bytesOr(e?.liveHeapBytes),
       leaseFailedAt: isoOr(e?.leaseFailedAt),
       leaseError: oneLine(e?.leaseError, END_ERROR_CHARS),
+      exitCause: oneLine(e?.exitCause, END_NAME_CHARS),
+      exitReason: oneLine(e?.exitReason, END_REASON_CHARS),
     }))
     .filter((e) => e.holder && e.role && e.lastAt);
   return [`afk-soak: ends ${ends.length}`, ...shown.map((e) => `afk-soak: end ${JSON.stringify(e)}`)];

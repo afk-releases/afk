@@ -143,6 +143,23 @@ describe("the Admins' item for afk's server restarting in its pod (AFK-10712)", 
     expect(notify).toHaveBeenCalledOnce();
   });
 
+  it("says why the process before the last restart exited, where it left a note, and nothing of a note where it left none (AFK-13589)", async () => {
+    await noOpsManager();
+    const pod = `afk-hub-${Math.random().toString(36).slice(2)}`;
+    const fenced = `${pod}/1/a`;
+    await writeServerReading(write(pod, fenced, at(day(4)), at(day(4))));
+    // The next process carries the note its holder left onto the end it found, as `writeServerReadings` does.
+    const exitNote = { cause: "unrenewed", reason: "the lease has not been renewed for 10 s", at: at(day(4) + min(1)).toISOString() };
+    const unclean = { ...(await uncleanServerBefore(pod, `${pod}/2/b`))!, exitNote };
+    await writeServerReading(write(pod, `${pod}/2/b`, at(day(4) + min(2)), at(day(4) + min(2)), { unclean }));
+    const body = uncleanEndAlert(await keepUncleanEnds(at(day(4) + min(3))), at(day(4) + min(3)))!.alert!.body;
+    expect(body).toContain("It left a note as it exited at 2026-11-30 10:01 UTC: it lost its lease (unrenewed): the lease has not been renewed for 10 s.");
+
+    await start(pod, `${pod}/3/c`, at(day(4) + min(4)));
+    const next = uncleanEndAlert(await keepUncleanEnds(at(day(4) + min(5))), at(day(4) + min(5)))!.alert!.body;
+    expect(next.join("\n")).not.toContain("left a note");
+  });
+
   it("names any hub's namespace off the local sample", async () => {
     await noOpsManager();
     vi.stubEnv("NODE_NAME", "aks-system-0");

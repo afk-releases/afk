@@ -1,4 +1,5 @@
 import type { InboxItem } from "./domain/activity";
+import { exitWords } from "./exit-note";
 import { LOCAL_SAMPLE_NODE } from "./node-disk-words";
 import { endsWithin, uncleanEndsKept, uncleanEndsListed, UNCLEAN_MS, type UncleanEndsKept } from "./server-readings";
 
@@ -7,7 +8,9 @@ import { endsWithin, uncleanEndsKept, uncleanEndsListed, UNCLEAN_MS, type Unclea
  * (AFK-10712), which the Inbox lists while `uncleanEndsListed` says so. A
  * hub with one server writes no stop mark (AFK-10272), so the item counts
  * every restart inside a pod, whatever ended it: it says restart, never
- * crash. Where the server runs on the local sample's node, the item names
+ * crash. Where the process before the last restart left a note as it exited
+ * (`exit-note.ts`, AFK-13589), the item says why: a lost lease, or a stop
+ * that couldn't finish. Where the server runs on the local sample's node, the item names
  * the sample's own `kubectl` context, as the node disk's item does.
  */
 
@@ -57,6 +60,7 @@ export function uncleanEndAlert(k: UncleanEndsKept | null = uncleanEndsKept(), n
       body: [
         `${restarted}, inside its pod ${last.pod}: the last restart at ${at(last.foundAt)}. While each restart runs, the board answers 503.`,
         `The process before the last restart last wrote its readings at ${at(last.lastAt)}${memory.length ? `, with ${memory.join(" and ")}` : ""}.`,
+        ...(last.exitNote ? [`It left a note as it exited at ${at(last.exitNote.at)}: ${exitWords(last.exitNote)}.`] : []),
         exitCodeWords(k.node === LOCAL_SAMPLE_NODE, last.pod),
         `This leaves the Inbox an hour after the last restart, at ${at(leaves)}, unless another comes.`,
       ],

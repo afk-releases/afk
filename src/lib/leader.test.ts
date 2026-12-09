@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterOutside, everyOutside, HANDOVER_MS, HOLD_MAX, HOLD_MS, HOLD_POLL_MS, LATE_GRACE_MS, READY_BY_MS, RENEW_MS, STANDBY_MS, TTL_MS, WARM_BY_MS, WITHDRAW_MS, WITHDRAW_TRIES, standForLeader, type LeaderWorld } from "./leader";
+import { afterOutside, DRAIN_CAP_MS, everyOutside, HANDOVER_MS, HOLD_MAX, HOLD_MS, HOLD_POLL_MS, LATE_GRACE_MS, READY_BY_MS, RENEW_MS, STANDBY_MS, TTL_MS, WARM_BY_MS, WITHDRAW_MS, WITHDRAW_TRIES, standForLeader, type LeaderWorld } from "./leader";
 import { leaderEndpoints, pointsAt, publishLeader } from "./leader-slice";
 import type { Kube } from "./cells/kube";
 import { PRE_WARM_MS, holdForWarmUp, waitForWarmUp } from "./warm-up";
@@ -835,3 +835,154 @@ describe("a warm standby's hold (AFK-8527)", () => {
   });
 });
 
+
+describe("why a server exits, noted for the next process in its pod (AFK-13589)", () => {
+  /**
+   * A world whose store answers nothing it needn't: the stop mark, the
+   * release and the tallies never settle unless a case says so. Each note
+   * and exit goes on `seen` in order, an exit saying whether a microtask
+   * has run since the note, so a case reads the write and the exit in one
+   * tick, with nothing awaited between them.
+   */
+  function noting(opts: Parameters<typeof aWorld>[0] = {}) {
+    const w = aWorld(opts);
+    const seen: string[] = [];
+    let ticked = true;
+    w.world.stopping = () => new Promise<void>(() => {});
+    w.world.flush = () => new Promise<void>(() => {});
+    w.world.exiting = (cause, reason) => {
+      seen.push(`note ${cause}: ${reason}`);
+      ticked = false;
+      queueMicrotask(() => (ticked = true));
+    };
+    w.world.exit = (code) => {
+      seen.push(`exit ${code}${ticked ? " a tick later" : ""}`);
+      w.exits.push(code);
+    };
+    return { ...w, seen };
+  }
+
+  it("notes a renewal refused, then exits in the same tick", async () => {
+    let mine = true;
+    const w = noting({ takes: () => mine });
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    mine = false;
+    await w.advance(RENEW_MS);
+    expect(w.seen).toEqual(["note refused: another server holds the lease now", "exit 1"]);
+  });
+
+  it("notes the hold's deadline passed with a renewal waiting on the store, then exits in the same tick", async () => {
+    let hung = false;
+    const w = noting({ takes: () => (hung ? "hang" : true) });
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    await w.advance(RENEW_MS);
+    hung = true;
+    await w.advance(TTL_MS - RENEW_MS);
+    expect(w.seen).toEqual(["note unrenewed: the lease has not been renewed for 10 s", "exit 1"]);
+  });
+
+  it("notes a pool that answered nothing past the hold, though the lease's own connection renewed it", async () => {
+    const w = noting();
+    // The pool last answered at the takeover, and never since.
+    w.world.answeredAt = async () => 0;
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    await w.advance(TTL_MS);
+    expect(w.seen).toEqual(["note unrenewed: the store's pool has answered nothing for 10 s, though the lease's own connection renewed it", "exit 1"]);
+  });
+
+  it("notes a renewal that failed past the deadline, sent late by a hold of the thread, then exits in the same tick", async () => {
+    let n = 0;
+    const w = noting({ takes: () => (++n <= 2 ? true : new Error("CONNECT_TIMEOUT")) });
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    await w.advance(RENEW_MS); // renewed at 5 s: the deadline is 15 s
+    await w.advance(RENEW_MS - 1_000);
+    // Held from 9 s to 16 s: the renewal due at 10 s goes out late and fails once the deadline has passed.
+    await w.hold(7_000);
+    expect(w.seen).toEqual(["note renewal-failed: the lease could not be renewed for 11 s (CONNECT_TIMEOUT)", "exit 1"]);
+  });
+
+  it("notes the door left unpointed for a hold, then exits in the same tick", async () => {
+    let reachable = true;
+    const w = noting({ publishes: () => reachable });
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    reachable = false;
+    await w.advance(TTL_MS);
+    expect(w.seen).toEqual(["note unpointed: the door could not be pointed here for 15 s", "exit 1"]);
+  });
+
+  it("notes a stop whose mark and release never settle at the hold's deadline, then exits in the same tick", async () => {
+    const w = noting();
+    w.world.release = () => new Promise<void>(() => {});
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    await w.term();
+    await w.advance(TTL_MS - RENEW_MS);
+    expect(w.seen).toEqual(["note stop-deadline: the lease was not given up within its hold, so the standby waits out the rest of it", "exit 143"]);
+  });
+
+  it("notes a stop whose release the store refused, before its mark settled, then exits in the same tick", async () => {
+    const w = noting();
+    w.world.stopping = async () => {};
+    w.world.release = async () => {
+      throw new Error("connection refused");
+    };
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    await w.term();
+    expect(w.seen).toEqual(["note release-failed: giving the lease up failed, so the standby waits out its hold: connection refused", "exit 143"]);
+  });
+
+  it("notes a handover whose hand and release both failed, then exits in the same tick", async () => {
+    const w = noting();
+    w.world.stopping = async () => {};
+    w.world.successor = async () => ({ holder: "pod-b/1/b", ip: "10.0.0.2" });
+    w.world.pointAt = async () => {};
+    w.world.hand = async () => false;
+    w.world.release = async () => {
+      throw new Error("connection refused");
+    };
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    await w.flush();
+    await w.term();
+    await w.advance(DRAIN_CAP_MS);
+    expect(w.seen).toEqual(["note release-failed: giving the lease up failed, so the standby waits out its hold: connection refused", "exit 143"]);
+  });
+
+  it("notes nothing on a clean stop, whether it gave the lease up, handed it on, or stood by", async () => {
+    const gave = noting();
+    gave.world.stopping = async () => {};
+    gave.world.flush = async () => {};
+    standForLeader(gave.world, idle, "me");
+    await gave.flush();
+    await gave.term();
+    expect(gave.seen).toEqual(["exit 0 a tick later"]);
+
+    const standby = noting({ takes: () => false });
+    standby.world.stopping = async () => {};
+    standby.world.flush = async () => {};
+    standForLeader(standby.world, idle, "me");
+    await standby.flush();
+    await standby.term();
+    expect(standby.seen).toEqual(["exit 0 a tick later"]);
+  });
+
+  it("exits all the same where the note can't be written, saying so", async () => {
+    let mine = true;
+    const w = noting({ takes: () => mine });
+    w.world.exiting = () => {
+      throw new Error("EROFS: read-only file system");
+    };
+    standForLeader(w.world, idle, "me");
+    await w.flush();
+    mine = false;
+    await w.advance(RENEW_MS);
+    expect(w.exits).toEqual([1]);
+    expect(w.log).toContain("why this server exits could not be noted for the next process in its pod: EROFS: read-only file system");
+  });
+});

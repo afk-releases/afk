@@ -76,12 +76,15 @@ describe("afk's soak load (AFK-5517)", () => {
       leaseFailedAt: "2026-12-09T16:38:30.000Z",
       // Quotes JSON escapes two-fold, and control characters it would six-fold.
       leaseError: `"\\\u0001${'"'.repeat(2000)}`,
+      // Why it exited (AFK-13589), at its longest.
+      exitCause: "x".repeat(200),
+      exitReason: `"\\\u0001${'"'.repeat(2000)}`,
     }));
     const figures = { memoryMib: 545, heapMib: 210, externalMib: 8, nativeMib: 139, crashes: 50, ends, stalls: 0, proof: { state: "passed", todo: "PRF-150" }, build: { state: "passed", limitBytes: 2 ** 30, peakMib: 172 } };
     const lines = reportLines(2, figures);
     const endLines = lines.filter((l) => l.startsWith("afk-soak: end "));
     expect(endLines).toHaveLength(ENDS_SHOWN);
-    for (const l of endLines) expect(l.length).toBeLessThanOrEqual(1_500);
+    for (const l of endLines) expect(l.length).toBeLessThanOrEqual(2_200);
     // No control character reaches a line, so JSON escapes none six-fold.
     for (const l of endLines) expect(l).not.toMatch(/\\u000/);
     // As `reportLast` hands it back: the run's own output first, the report last, then the pod's tail of it.
@@ -92,6 +95,8 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(report.ends!.map((e) => e.holder.split("/")[0])).toEqual(["45", "46", "47", "48", "49"]);
     expect(report.ends![0].leaseError).toHaveLength(500);
     expect(report.ends![0].holder).toHaveLength(120);
+    expect(report.ends![0].exitReason).toHaveLength(300);
+    expect(report.ends![0].exitCause).toHaveLength(120);
     // An end the board gave with no holder, role or last write prints no line, while `ends` still says how many it counted.
     const bare = reportLines(1, { crashes: 2, ends: [{ ...ends[0], holder: null }, { ...ends[1], lastAt: "late" }] });
     expect(bare.filter((l) => l.startsWith("afk-soak: end"))).toEqual(["afk-soak: ends 2"]);

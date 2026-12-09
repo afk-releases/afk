@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseLoad, readLoadReport } from "./load-spec";
+import { END_REASON_CHARS, parseLoad, readLoadReport } from "./load-spec";
 
 /** `.afk/load.yaml` and what a load run's output reports (AFK-5515). */
 describe("a product's load (AFK-5515)", () => {
@@ -43,7 +43,7 @@ describe("a product's load (AFK-5515)", () => {
     expect(readLoadReport(end(1)).ends).toBeNull();
     const twelve = readLoadReport(["afk-soak: ends 12", ...Array.from({ length: 12 }, (_, i) => end(i))].join("\n")).ends!;
     expect(twelve.map((e) => e.holder)).toEqual(Array.from({ length: 10 }, (_, i) => `pod/${i + 2}/x`));
-    expect(twelve[0]).toEqual({ holder: "pod/2/x", role: "leader", foundAt: "2026-12-09T16:39:12.443Z", lastAt: "2026-12-09T16:38:40Z", cgBytes: 1, cgMax: 2, rssBytes: 3, heapBytes: 4, heapLimit: 5, liveHeapBytes: 6, leaseFailedAt: null, leaseError: null });
+    expect(twelve[0]).toEqual({ holder: "pod/2/x", role: "leader", foundAt: "2026-12-09T16:39:12.443Z", lastAt: "2026-12-09T16:38:40Z", cgBytes: 1, cgMax: 2, rssBytes: 3, heapBytes: 4, heapLimit: 5, liveHeapBytes: 6, leaseFailedAt: null, leaseError: null, exitCause: null, exitReason: null });
     const odd = readLoadReport(
       [
         "afk-soak: ends 6",
@@ -51,12 +51,15 @@ describe("a product's load (AFK-5515)", () => {
         "afk-soak: end [1, 2]",
         end(1, { holder: "" }),
         end(2, { lastAt: "yesterday" }),
-        end(3, { cgBytes: -1, cgMax: 1.5, rssBytes: "3", foundAt: "16:39", leaseFailedAt: "2026-12-09T16:38:30Z", leaseError: `lost\u0001${"e".repeat(600)}` }),
+        end(3, { cgBytes: -1, cgMax: 1.5, rssBytes: "3", foundAt: "16:39", leaseFailedAt: "2026-12-09T16:38:30Z", leaseError: `lost\u0001${"e".repeat(600)}`, exitCause: 7, exitReason: `fenced\u0002${"r".repeat(400)}` }),
       ].join("\n"),
     ).ends!;
     expect(odd).toHaveLength(1);
     expect(odd[0]).toMatchObject({ holder: "pod/3/x", cgBytes: null, cgMax: null, rssBytes: null, foundAt: null, leaseFailedAt: "2026-12-09T16:38:30Z" });
     expect(odd[0].leaseError).toBe(`lost ${"e".repeat(495)}`);
+    // Why it exited (AFK-13589): a cause that isn't text is none, and the reason is cut as the place's note keeps it.
+    expect(odd[0].exitCause).toBeNull();
+    expect(odd[0].exitReason).toBe(`fenced ${"r".repeat(END_REASON_CHARS - 7)}`);
     expect(readLoadReport("afk-soak: ends 0").ends).toEqual([]);
   });
 });

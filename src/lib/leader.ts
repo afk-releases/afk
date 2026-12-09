@@ -2,6 +2,7 @@ import { log } from "./log";
 import { HOLDER, leaseOn } from "./leader-holder";
 import { leadership, setLeadership, type Leadership } from "./leader-gate";
 import { outsideRequest } from "./request-note";
+import type { ExitCause } from "./exit-note";
 
 /**
  * Which of a hub's servers leads (AFK-1066). A hub runs its server as two
@@ -84,6 +85,11 @@ import { outsideRequest } from "./request-note";
  *   process exits once `TTL_MS - RENEW_MS` has passed since its last
  *   renewal, given up or not (AFK-4251). A lost lease writes none, so its
  *   exit stays immediate.
+ *   Every exit but a clean stop's, a lost lease or a stop that ran out its
+ *   hold or couldn't give the lease up, first writes its cause and its line
+ *   where the next process in the pod reads them (`exiting`,
+ *   `exit-note.ts`, AFK-13589): synchronously, to the pod's own note on the
+ *   home, so the exit waits on nothing.
  *   Next's own handler would exit first, the moment its server closes, so
  *   the chart sets `NEXT_MANUAL_SIG_HANDLE=1` and this is the only one.
  * - **On taking it**, the leader first takes over what the last one left in
@@ -179,6 +185,11 @@ export interface LeaderWorld {
   answeredAt?(): Promise<number>;
   /** A lease read or renewal that failed, for the hub's server readings (AFK-3957). */
   leaseFailed?(message: string): void;
+  /**
+   * Just before an exit other than a clean stop's: its cause and the line it logged, for the next process in the pod
+   * (AFK-13589). Synchronous, never the store, so the exit keeps its bound; one that throws is logged and the exit goes on.
+   */
+  exiting?(cause: ExitCause, reason: string): void;
   /** On SIGTERM only, before the lease is given up: the stop mark (AFK-3957), and the running tool calls handed over (AFK-11490). Losing the lease exits at once, with neither. */
   stopping?(code: number): Promise<void>;
   /** On SIGTERM, as a leader: take this pod's address out of the door's slice (AFK-5335). True where it did. */
@@ -259,9 +270,16 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
   };
 
   let exited = false;
-  const exit = (code: number) => {
+  const exit = (code: number, why?: { cause: ExitCause; reason: string }) => {
     if (exited) return;
     exited = true;
+    if (why && world.exiting) {
+      try {
+        world.exiting(why.cause, why.reason);
+      } catch (e) {
+        world.log(`why this server exits could not be noted for the next process in its pod: ${(e as Error).message}`);
+      }
+    }
     world.exit(code);
   };
 
@@ -275,14 +293,14 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
     waiters.clear();
   };
 
-  const lose = (why: string) => {
+  const lose = (cause: ExitCause, why: string) => {
     if (leaving && !draining) return;
     leaving = true;
     draining = false;
     endHolds(false);
     renewing?.stop();
     world.log(`${why}, so this server stops and comes back as a standby`);
-    exit(1);
+    exit(1, { cause, reason: why });
   };
 
   // The hold began no earlier than the renewal was sent, so this process
@@ -306,7 +324,7 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
       const bound = lastRenewed + LATE_GRACE_MS;
       if (lateInFlight !== null && world.now() < bound) return void world.after(bound - world.now(), check);
       const s = Math.round((world.now() - lastRenewed) / 1000);
-      lose(poolHeld ? `the store's pool has answered nothing for ${s} s, though the lease's own connection renewed it` : `the lease has not been renewed for ${s} s`);
+      lose("unrenewed", poolHeld ? `the store's pool has answered nothing for ${s} s, though the lease's own connection renewed it` : `the lease has not been renewed for ${s} s`);
     };
     world.after(Math.max(0, at - world.now()), check);
   };
@@ -324,7 +342,7 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
       lastPublished = world.now();
     } catch (e) {
       world.log(`pointing the door here failed: ${(e as Error).message}`);
-      if (world.now() - lastPublished >= TTL_MS) lose(`the door could not be pointed here for ${Math.round((world.now() - lastPublished) / 1000)} s`);
+      if (world.now() - lastPublished >= TTL_MS) lose("unpointed", `the door could not be pointed here for ${Math.round((world.now() - lastPublished) / 1000)} s`);
     }
   };
 
@@ -334,7 +352,7 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
     if (lastTick > 0 && sent - lastTick > RENEW_MS + LATE_MS) lateInFlight = sent;
     lastTick = sent;
     try {
-      if (!(await world.take(holder, TTL_MS))) return lose("another server holds the lease now");
+      if (!(await world.take(holder, TTL_MS))) return lose("refused", "another server holds the lease now");
       if (leaving && !draining) return;
       const from = await heldFrom(sent);
       if (leaving && !draining) return;
@@ -347,7 +365,7 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
       world.leaseFailed?.(`the lease could not be renewed: ${(e as Error).message}`);
       // The store didn't answer. Keep leading while the hold may still be
       // ours; past it, a standby may have taken over.
-      if (world.now() >= deadline()) lose(`the lease could not be renewed for ${Math.round((world.now() - lastRenewed) / 1000)} s (${(e as Error).message})`);
+      if (world.now() >= deadline()) lose("renewal-failed", `the lease could not be renewed for ${Math.round((world.now() - lastRenewed) / 1000)} s (${(e as Error).message})`);
     } finally {
       if (lateInFlight === sent) lateInFlight = null;
     }
@@ -590,9 +608,17 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
   const exitByDeadline = () =>
     world.after(Math.max(0, deadline() - world.now()), () => {
       if (exited) return;
-      world.log(`the lease was not given up within its hold, so the standby waits out the rest of it`);
-      exit(143);
+      const why = "the lease was not given up within its hold, so the standby waits out the rest of it";
+      world.log(why);
+      exit(143, { cause: "stop-deadline", reason: why });
     });
+
+  // A release the store refused: the standby waits out the hold, and the exit says why (AFK-13589).
+  const releaseFailed = (e: unknown) => {
+    const why = `giving the lease up failed, so the standby waits out its hold: ${(e as Error).message}`;
+    world.log(why);
+    exit(143, { cause: "release-failed", reason: why });
+  };
 
   // Today's way down, where there is no warm standby to hand to or the door
   // can't be pointed at one: the door's slice stops naming this pod, so
@@ -608,10 +634,7 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
       world.log(`stopping, so the lease is given up for the standby`);
       void world.release(holder).then(
         () => void withdrawn.finally(() => flushThenExit(0)),
-        (e: unknown) => {
-          world.log(`giving the lease up failed, so the standby waits out its hold: ${(e as Error).message}`);
-          exit(143);
-        },
+        releaseFailed,
       );
     });
   };
@@ -676,10 +699,7 @@ export function standForLeader(world: LeaderWorld, { takeOver, lead }: Lead, hol
     world.log(`the lease wasn't handed over, so it is given up for the standby`);
     void world.release(holder).then(
       () => flushThenExit(0),
-      (e: unknown) => {
-        world.log(`giving the lease up failed, so the standby waits out its hold: ${(e as Error).message}`);
-        exit(143);
-      },
+      releaseFailed,
     );
   };
 
@@ -739,6 +759,7 @@ export async function standForLeaderHere(lead: Lead, readings: Required<Pick<Lea
   const ip = process.env.POD_IP;
   // Loaded now, so an exit can end its window at once (AFK-6139).
   const { startServerProfile, endServerProfile } = await import("./stall-profile");
+  const { thisPod, writeExitNote } = await import("./exit-note");
   const { preWarm, warmBeforeServing } = await import("./warm-up");
   const { readReleasesAhead } = await import("./releases-warm");
   const { clearReady, markReady } = await import("./ready-mark");
@@ -781,6 +802,8 @@ export async function standForLeaderHere(lead: Lead, readings: Required<Pick<Lea
         endServerProfile(`it exits (${code})`);
         process.exit(code);
       },
+      // Why it exits, for the next process in this pod, before the profile's line and the exit (AFK-13589).
+      exiting: (cause, reason) => writeExitNote(thisPod(), { holder: HOLDER, cause, reason, at: new Date().toISOString() }),
       led: () => startServerProfile(`${HOLDER} leads`),
       now: () => Date.now(),
       every: everyOutside,

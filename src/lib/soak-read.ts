@@ -240,6 +240,8 @@ export function soakEnd(r: ServerReading, last: ServerReading | null): SoakEnd {
     liveHeapBytes: last?.liveHeapBytes ?? null,
     leaseFailedAt: u.leaseFailedAt,
     leaseError: u.leaseError,
+    exitCause: u.exitNote?.cause ?? null,
+    exitReason: u.exitNote?.reason ?? null,
   };
 }
 

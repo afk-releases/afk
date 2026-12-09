@@ -18,6 +18,7 @@ import {
   keptRangesBefore,
   keptWeekly,
   METRICS_KEEP_MS,
+  type WeeklyReads,
   metricsLook,
   WEEKS_KEEP_MS,
   withinLookWait,
@@ -738,6 +739,54 @@ describe("kept", () => {
     for (const k of ["a", "b", "c", "d"]) expect(await kept(k, read(2))).toBe(1);
     await vi.waitFor(async () => expect(await kept("d", read(3))).toBe(2));
     expect(most).toBe(1);
+  });
+});
+
+describe("the merges kept across hours (AFK-13541)", () => {
+  const today = dayStart(new Date(NOW)).toISOString();
+  const merges = () => (globalThis as unknown as { __afkMetricsMerged: Map<string, { parts: unknown[][]; rows: unknown[] }> }).__afkMetricsMerged;
+  /** A rest event in every hour from 20 Sep to 2 Oct, read as the store reads a range: by type and time. */
+  const rests: DoEvent[] = [];
+  for (let t = Date.parse("2026-09-20T00:30:00.000Z"); t < Date.parse("2026-10-02T00:00:00.000Z"); t += H)
+    rests.push({ sessionId: "s", todoId: "t", productId: "p", type: "rest", at: new Date(t).toISOString() });
+  const deps: WeeklyReads = {
+    doEndsSince: async () => [],
+    doEndsBetween: async () => [],
+    liveDoSessionIds: async () => [],
+    doEventsBetween: async (types, from, to) => rests.filter((e) => types.includes(e.type) && e.at >= from && e.at < to),
+  };
+  const lookAt = (now: number, from: string, to: string) => {
+    vi.setSystemTime(now);
+    return keptWeekly(deps, today, now).doEventsBetween(["rest"], from, to);
+  };
+
+  it("keeps one merge up to now, in its last hour's place, and a past range's beside it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const from = "2026-09-21T00:00:00.000Z";
+    for (let h = 13; h <= 23; h++) {
+      const now = Date.parse(at("2026-10-01", h)) + 5 * 60 * 1000;
+      expect(await lookAt(now, from, "2026-10-05T00:00:00.000Z")).toEqual(rests.filter((e) => e.at >= from));
+      expect(await lookAt(now, from, "2026-09-28T00:00:00.000Z")).toHaveLength(7 * 24);
+    }
+    expect([...merges().keys()].sort()).toEqual([`rest ${from} 2026-09-28T00:00:00.000Z`, `rest ${from} now`]);
+    // The merge up to now is 23:00's, which the earlier hours' merges were replaced by.
+    expect(merges().get(`rest ${from} now`)!.rows).toEqual(rests.filter((e) => e.at >= from && e.at < at("2026-10-01", 23)));
+  });
+
+  it("keeps 64 merges at most, the least recently used going first", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const now = Date.parse(NOW);
+    const froms = Array.from({ length: 80 }, (_, i) => new Date(Date.parse("2026-09-21T00:00:00.000Z") + i * H).toISOString());
+    await lookAt(now, froms[0], "2026-10-05T00:00:00.000Z");
+    const first = merges().get(`rest ${froms[0]} now`);
+    for (const from of froms.slice(1)) {
+      await lookAt(now, from, "2026-10-05T00:00:00.000Z");
+      // The first look's merge is used again each time, so it stays while the others go.
+      await lookAt(now, froms[0], "2026-10-05T00:00:00.000Z");
+    }
+    expect(merges().size).toBe(64);
+    expect(merges().get(`rest ${froms[0]} now`)).toBe(first);
+    expect(merges().has(`rest ${froms[1]} now`)).toBe(false);
   });
 });
 

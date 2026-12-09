@@ -402,17 +402,37 @@ export async function keptHours<T>(name: string, from: string, cut: string, read
 const byTime = <T extends { at: string }>(a: T, b: T) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
 
 /**
+ * The merges kept at once, past which the least recently used goes
+ * (AFK-13541). Each holds a rows array over every event its range reads, six
+ * to eight weeks of Do events, and the parts it merged, so one kept past its
+ * use holds the days it read even after `kept` reads them again. A merge is
+ * wanted while its look is: one for Overview's minute (`HANDS_OFF_EVENTS`),
+ * and one for each scope Metrics shows (`DO_EVENT_TYPES`), whose `since`
+ * is its own (`metrics-screen.ts`), for the running week and each week a
+ * person steps back to (rule 2.47). The hub shows 14 scopes (All, 4 clients
+ * and 9 products on 9 Dec 2026), so 64 holds each of them at the running
+ * week and three weeks back; a merge beyond that is worked out again.
+ */
+const MAX_MERGED = 64;
+
+/**
  * The kept days' events of each type, cut to the range asked and in time
  * order, as the store sorts them: worked out again only once a part is read
  * afresh, since a look at All merges tens of thousands of rows (AFK-3862).
+ * `key` names the range without the hour it runs to while that hour is the
+ * one now (AFK-13541), so a merge up to now takes its last hour's place
+ * rather than sitting beside it.
  */
 function merged<T extends { at: string }>(key: string, parts: T[][], keep: (row: T) => boolean): T[] {
   const m = (g.__afkMetricsMerged ??= new Map());
   const had = m.get(key) as { parts: T[][]; rows: T[] } | undefined;
-  if (had && had.parts.length === parts.length && had.parts.every((p, i) => p === parts[i])) return had.rows;
-  const rows = parts.flat().filter(keep).sort(byTime);
   m.delete(key);
-  if (m.size >= MAX_ENTRIES) m.delete(m.keys().next().value!);
+  if (had && had.parts.length === parts.length && had.parts.every((p, i) => p === parts[i])) {
+    m.set(key, had);
+    return had.rows;
+  }
+  const rows = parts.flat().filter(keep).sort(byTime);
+  while (m.size >= MAX_MERGED) m.delete(m.keys().next().value!);
   m.set(key, { parts, rows });
   return rows;
 }
@@ -465,7 +485,7 @@ export function keptWeekly(deps: WeeklyReads, split: string, now = Date.now()): 
         return parts;
       });
       chain.catch(() => undefined);
-      const past = merged(`${types.join(",")} ${from} ${end}`, await bounded(chain), (e) => e.at >= from && e.at < to);
+      const past = merged(`${types.join(",")} ${from} ${to < hour ? to : "now"}`, await bounded(chain), (e) => e.at >= from && e.at < to);
       const live = to > hour ? await deps.doEventsBetween(types, from > hour ? from : hour, to) : [];
       return [...past, ...live];
     },

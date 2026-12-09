@@ -167,6 +167,54 @@ async function sendToFilers(
 const JUDGE_NEXT =
   "their filers can't be woken, so these are yours to judge as their filer would, as your briefing describes: read each todo and the code, act on it, then answer with answer_stale. None goes to the user unless the call is only theirs.";
 
+/** What a todo a part of afk filed comes back with (AFK-13476): nobody else to ask, and a single todo is the lead's own. */
+const PART_FILED_NEXT =
+  "A part of afk filed each todo listed here that has no filer session (the lander, the journey recorder, the release train and their kin, all but the still taker), so there is nobody else to ask, and whether it still applies is your own call: read it and the code, and judge it yourself.";
+
+/**
+ * A todo a part of afk filed (AFK-13476), whose ask is the lead's own call:
+ * all but the still taker's, whose stills are the user's to accept.
+ */
+const partFiled = (todo: Pick<Todo, "creatorSessionId" | "filerPart">): boolean =>
+  todo.creatorSessionId === null && todo.filerPart !== null && todo.filerPart !== "still_taker";
+
+/** An ask_filers item: which todo, of what kind, and why. */
+type AskItem = { ref: string; kind: StaleAskKind; why: string };
+/** A todo put to someone, with the kind and why of the ask. */
+type Asked = { todo: Todo; kind: StaleAskKind; why: string };
+
+/**
+ * Where each todo `ask_filers` names goes: to its filer's batch, refused
+ * where that filer had today's, to the user where nobody filed it, or the
+ * lead's own judgement where a part of afk filed it (AFK-13476).
+ */
+async function sortAsks(productId: string, todos: AskItem[], askedToday: Set<string | null>) {
+  const byFiler = new Map<string, Asked[]>();
+  const forUser: { ref: string; title: string; kind: string; why: string }[] = [];
+  const own: Asked[] = [];
+  const refused: string[] = [];
+  for (const item of todos) {
+    const todo = await openTodoHere(productId, item.ref);
+    const filer = todo.creatorSessionId;
+    const asked = { todo, kind: item.kind, why: item.why };
+    if (partFiled(todo)) own.push(asked);
+    else if (filer === null) forUser.push({ ref: todo.ref, title: todo.title, kind: item.kind, why: item.why });
+    else if (askedToday.has(filer)) refused.push(todo.ref);
+    else byFiler.set(filer, [...(byFiler.get(filer) ?? []), asked]);
+  }
+  return { byFiler, forUser, own, refused };
+}
+
+/**
+ * The asks on todos a part of afk filed (AFK-13476), recorded with the
+ * Delivery lead's own session as the filer, so it answers them with
+ * answer_stale as its role, they name the lead on its page, and none counts
+ * as the user's batch for the day.
+ */
+async function recordOwnAsks(productId: string, sessionId: string, own: { todo: Todo; kind: StaleAskKind; why: string }[], batch: string): Promise<void> {
+  await recordStaleAsks(productId, sessionId, own.map((o) => ({ todoId: o.todo.id, filerSessionId: sessionId, batch, kind: o.kind, why: o.why })));
+}
+
 /**
  * The Delivery lead's own tools (AFK-1189), gated in `harness-mcp.ts` as the
  * security lead's are: a delivery-lead session, on a product with the role
@@ -471,7 +519,7 @@ export function deliveryLeadTools(productId: string, sessionId: string): Harness
     ),
     defTool(
       "check_incident",
-      `Record your check of an open incident: whether what it reports as live and broken is still so, and one line on why (at most ${WHY_MAX} characters) — why it goes first, or why you judge it no longer live. You change nothing on the filer's behalf: an incident you judge no longer live stays marked, and the filer is asked at once whether to clear it (outside the daily batch, since a false incident jumps everything). One with no filer is yours to put to the user. Refused until your Balance standard is accepted.`,
+      `Record your check of an open incident: whether what it reports as live and broken is still so, and one line on why (at most ${WHY_MAX} characters) — why it goes first, or why you judge it no longer live. You change nothing on the filer's behalf: an incident you judge no longer live stays marked, and the filer is asked at once whether to clear it (outside the daily batch, since a false incident jumps everything). One a part of afk filed (the lander, the journey recorder and their kin, but not the still taker) is yours to judge, since there is nobody else to ask; one with no filer at all is yours to put to the user. Refused until your Balance standard is accepted.`,
       {
         ref: z.string().min(1),
         live: z.boolean().describe("Still live and broken now"),
@@ -483,6 +531,11 @@ export function deliveryLeadTools(productId: string, sessionId: string): Harness
         if (!todo.incidentAt) throw new Error(`${todo.ref} is not marked an incident`);
         const check = await recordIncidentCheck(productId, todo.id, sessionId, live, why);
         if (live) return JSON.stringify({ ref: todo.ref, live, at: check.createdAt });
+        if (partFiled(todo)) {
+          // A part of afk filed it (AFK-13476): nobody else can be asked, so it is the lead's own.
+          await recordOwnAsks(productId, sessionId, [{ todo, kind: "incident", why }], `incident:${check.id}`);
+          return JSON.stringify({ ref: todo.ref, live, at: check.createdAt, filer: null, judge: [todo.ref], next: `${PART_FILED_NEXT} Clear the mark (update_todo's \`incident: null\`) or leave it, then answer with answer_stale.` });
+        }
         if (!todo.creatorSessionId) {
           return JSON.stringify({
             ref: todo.ref,
@@ -509,7 +562,7 @@ export function deliveryLeadTools(productId: string, sessionId: string): Harness
     ),
     defTool(
       "ask_filers",
-      `Ask whoever filed each todo about it, changing nothing yourself. \`stale\`: whether a todo that has sat unmoved for about two weeks, or that a landing or a delivered or dropped epic touched, still applies — say in \`why\` what makes you ask (at most ${WHY_MAX} characters). \`wait\`: ask the filer to set a wait (update_todo's \`wait\`) where the condition is only written in prose — say which wait in \`why\`. \`stuck\`: ask the filer of a todo read_upkeep lists under \`stuck\` whether the filer will move what blocks it, re-date it or close it — say the leaf and why in \`why\`; an answer quiets the todo for a week. The platform groups them by filer and sends each filer one batch, which it answers with answer_stale; each filer gets at most one batch a day, so name every todo for a filer in one call, and a filer already asked today is refused (ask tomorrow). Todos nobody filed come back as \`forUser\`: put them to the user on one ask_questions card, then record each answer with answer_stale. Todos whose filer can't be woken — gone from the store, with no conversation to resume, or a role switched off — come back as \`judge\`, and so, in read_upkeep, do those whose filer fails to revive: they are yours to judge, never the user's. Refused until your Balance standard is accepted.`,
+      `Ask whoever filed each todo about it, changing nothing yourself. \`stale\`: whether a todo that has sat unmoved for about two weeks, or that a landing or a delivered or dropped epic touched, still applies — say in \`why\` what makes you ask (at most ${WHY_MAX} characters). \`wait\`: ask the filer to set a wait (update_todo's \`wait\`) where the condition is only written in prose — say which wait in \`why\`. \`stuck\`: ask the filer of a todo read_upkeep lists under \`stuck\` whether the filer will move what blocks it, re-date it or close it — say the leaf and why in \`why\`; an answer quiets the todo for a week. The platform groups them by filer and sends each filer one batch, which it answers with answer_stale; each filer gets at most one batch a day, so name every todo for a filer in one call, and a filer already asked today is refused (ask tomorrow). Todos a part of afk filed (the lander, the journey recorder and their kin, but not the still taker, whose stills are the user's) come back as \`judge\`, since there is nobody else to ask and a single todo is your own call. Todos nobody filed at all come back as \`forUser\`: put them to the user on one ask_questions card, then record each answer with answer_stale. Todos whose filer can't be woken — gone from the store, with no conversation to resume, or a role switched off — come back as \`judge\`, and so, in read_upkeep, do those whose filer fails to revive: they are yours to judge, never the user's. Refused until your Balance standard is accepted.`,
       {
         todos: z
           .array(z.object({ ref: z.string().min(1), kind: z.enum(["stale", "wait", "stuck"]), why: z.string().min(1).max(WHY_MAX) }))
@@ -522,23 +575,10 @@ export function deliveryLeadTools(productId: string, sessionId: string): Harness
         // Two days back: the installation's day can be longer than 24 hours.
         const asks = await listStaleAsks(productId, dayBefore(new Date(now.getTime() - 24 * 3_600_000)));
         const askedToday = filersAskedToday(asks, now);
-        const byFiler = new Map<string, { todo: Todo; kind: StaleAskKind; why: string }[]>();
-        const forUser: { ref: string; title: string; kind: string; why: string }[] = [];
-        const refused: string[] = [];
-        for (const item of todos) {
-          const todo = await openTodoHere(productId, item.ref);
-          const filer = todo.creatorSessionId;
-          if (filer === null) {
-            forUser.push({ ref: todo.ref, title: todo.title, kind: item.kind, why: item.why });
-            continue;
-          }
-          if (askedToday.has(filer)) {
-            refused.push(todo.ref);
-            continue;
-          }
-          byFiler.set(filer, [...(byFiler.get(filer) ?? []), { todo, kind: item.kind, why: item.why }]);
-        }
+        const { byFiler, forUser, own, refused } = await sortAsks(productId, todos, askedToday);
         const { asked, judge } = await sendToFilers(productId, sessionId, byFiler, `day:${boardDay(now)}`);
+        if (own.length > 0) await recordOwnAsks(productId, sessionId, own, `day:${boardDay(now)}`);
+        judge.push(...own.map((o) => o.todo.ref));
         let userAsks: StaleAsk[] = [];
         if (forUser.length > 0 && !askedToday.has(null)) {
           userAsks = await recordStaleAsks(
@@ -558,7 +598,7 @@ export function deliveryLeadTools(productId: string, sessionId: string): Harness
         return JSON.stringify({
           asked: [...byFiler.values()].flat().filter((i) => asked.some((a) => a.todoId === i.todo.id)).map((i) => i.todo.ref),
           ...(refused.length > 0 ? { refused, why: "their filers already had today's batch: ask tomorrow" } : {}),
-          ...(judge.length > 0 ? { judge, judgeNext: JUDGE_NEXT } : {}),
+          ...(judge.length > 0 ? { judge, judgeNext: own.length > 0 ? `${PART_FILED_NEXT} ${JUDGE_NEXT}` : JUDGE_NEXT } : {}),
           ...(asked.length > 0 ? { revives: "a filer whose revive fails to start comes back in read_upkeep's `judge` within a minute: read it again before you finish" } : {}),
           ...(forUser.length > 0
             ? userAsks.length > 0

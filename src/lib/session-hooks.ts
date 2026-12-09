@@ -19,7 +19,7 @@ import type { RoleJob } from "./domain/jobs";
 import type { Product } from "./domain/products";
 import { isLiveStatus, isQuestionKind, isRoleJob, OPS_POLICY_TITLE, QUALITY_REGISTER_TITLE, QUESTION_KIND_ROLE } from "./domain/sessions";
 import { getProduct, getTodo, listProducts, todosByIds } from "./store/bound/products";
-import { getSession, sessionsByIds, todoHasEventOf } from "./store/bound/sessions";
+import { getSession, originForwardedKinds, sessionsByIds, todoHasEventOf } from "./store/bound/sessions";
 import { isPlatformProduct } from "./history/reach";
 import { QUESTION_EVENTS } from "./plan-hold";
 import { isRoleAsker, namesADoc, type AcrossTarget, type Asker } from "./route-policy";
@@ -113,6 +113,7 @@ export function routeHooks(
         looseEnd: async (findings) => await questionRoutes.routeLooseEndToProductManager(sessionId, todo.id, findings),
         classify: async (head) => await questionRoutes.classifyKind(product.id, head),
         passedBy: async (questions) => await questionRoutes.originPassedBy(todo.id, questions),
+        forwardedKinds: async () => await originForwardedKinds(sessionId),
         unanswered: async (questions) => await questionRoutes.unansweredBy(todo.id, questions),
         // A filer that is the role already holds its own document's questions (AFK-7439).
         ownDoc: async (head, job) =>

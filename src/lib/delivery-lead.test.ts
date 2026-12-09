@@ -759,6 +759,35 @@ describe("its tools", () => {
     expect(await listStaleAsks(product.id, "2000-01-01T00:00:00.000Z")).toHaveLength(3);
   });
 
+  /* AFK-13476: a todo afk's journey recorder filed reached the user as "nobody filed it but the recorder, so the call on it is yours". */
+  it("judges a todo a part of afk filed itself, beside one nobody filed, and none of it is the user's batch", async () => {
+    const { product, lead, tools } = await setUp();
+    await accept(product.id);
+    reaches();
+    const recorded = await createTodo(product.id, "Recorder found a lost run", { creator: "agent", part: "journey_recorder" });
+    const nobody = await createTodo(product.id, "Nobody filed", { creator: "agent", sessionId: null });
+    // A still the still taker owes stays the user's to accept.
+    const still = await createTodo(product.id, "A still wasn't taken", { creator: "agent", part: "still_taker" });
+    const out = JSON.parse(
+      await call(tools, "ask_filers", {
+        todos: [
+          { ref: recorded.ref, kind: "stale", why: "its fix landed and its live check passed" },
+          { ref: nobody.ref, kind: "stale", why: "unmoved" },
+          { ref: still.ref, kind: "stale", why: "unmoved" },
+        ],
+      }),
+    );
+    expect(out).toMatchObject({ asked: [], judge: [recorded.ref], judgeNext: expect.stringMatching(/A part of afk filed/), forUser: [{ ref: nobody.ref }, { ref: still.ref }] });
+    expect(out.refusedForUser).toBeUndefined();
+
+    // The lead's own answer, recorded as its role's, and named on its page as the lead.
+    await setTodoState(BY_PLATFORM, recorded.id, "closed", "done");
+    expect(JSON.parse(await answerStale(lead.id, recorded.ref, "no_longer", "its live check passed")).answer).toBe("no_longer");
+    const day = await deliveryLeadDay(product.id);
+    expect(day.asks.find((g) => g.filerSessionId === lead.id)?.todos.map((t) => t.ref)).toEqual([recorded.ref]);
+    expect(day.asks.find((g) => g.filerSessionId === null)?.todos.map((t) => t.ref).sort()).toEqual([nobody.ref, still.ref].sort());
+  });
+
   it("lists a stuck wait in read_upkeep, and asks its filer about it as `stuck` (AFK-1537)", async () => {
     const { product, filer, tools } = await setUp();
     await accept(product.id);
@@ -881,6 +910,17 @@ describe("its tools", () => {
     // An incident ask is outside the daily batch: the filer can still be asked today.
     const other = await createTodo(product.id, "Old one", { creator: "agent", sessionId: filer.id });
     expect(JSON.parse(await call(tools, "ask_filers", { todos: [{ ref: other.ref, kind: "stale", why: "old" }] })).asked).toEqual([other.ref]);
+  });
+
+  it("judges an incident a part of afk filed that is no longer live itself, and answers it as its own (AFK-13476)", async () => {
+    const { product, lead, tools } = await setUp();
+    await accept(product.id);
+    reaches();
+    const t = await createTodo(product.id, "Every landing stuck", { creator: "agent", part: "lander" });
+    await setTodoIncident(BY_PLATFORM, t.id, "every landing waits");
+    const out = JSON.parse(await call(tools, "check_incident", { ref: t.ref, live: false, why: "landings moved again at 09:02" }));
+    expect(out).toMatchObject({ judge: [t.ref], next: expect.stringMatching(/A part of afk filed[\s\S]*incident: null/) });
+    expect(JSON.parse(await answerStale(lead.id, t.ref, "applies", "kept: still marked until the queue drains")).answer).toBe("applies");
   });
 
   it("lists a parked card on Activity whose rest never revived it, for its filer (AFK-1924)", async () => {

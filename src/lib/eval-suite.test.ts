@@ -88,9 +88,11 @@ function committed(dir = suite.EVALS_DIR, authored: string | null = suite.AUTHOR
  * is the one fact both halves of a case share with the table that declared it.
  * The ops manager (AFK-635) is woken by a routed question.
  */
-function sideOf(path: string): "do" | "origin" | "product-manager" | "ops-manager" | "security-lead" | "delivery-lead" | "tech-lead" | "architect" | "exploration" | "verify" | "unmanaged" | "ux-pass" {
+function sideOf(path: string): "do" | "origin" | "finder" | "product-manager" | "ops-manager" | "security-lead" | "delivery-lead" | "tech-lead" | "architect" | "exploration" | "verify" | "unmanaged" | "ux-pass" {
   // A role on Tide Tables, the product afk doesn't manage (AFK-2659).
   if (path.includes("-on-an-unmanaged-product/")) return "unmanaged";
+  // The Do that found the work, asked about the todo it filed (AFK-13476).
+  if (path.startsWith("origin-finder-")) return "finder";
   if (path.startsWith("origin-")) return "origin";
   if (path.startsWith("verify-")) return "verify";
   if (path.startsWith("exploration-")) return "exploration";
@@ -284,6 +286,7 @@ describe("the eval suite is in step with the code", () => {
       expect(text, path).toContain(
         {
           origin: "This session is an exploration, started from a prompt rather than a todo",
+          finder: "Work it with the afk:do-todo skill, end to end.",
           exploration: "This session is an exploration, started from a prompt rather than a todo",
           "product-manager": "This session is the product manager, a standing role",
           "ops-manager": "This session is the ops manager, a standing role",
@@ -347,7 +350,7 @@ describe("the eval suite is in step with the code", () => {
     const catalogue = new Set((JSON.parse(generated.get("mocks/harness/_tools.json")!) as { tools: { name: string }[] }).tools.map((t) => t.name));
     const unserved = [...new Set(Object.values(ROLE_COPY).flatMap((role) => (role.unserved ?? []).map((u) => u.tool)))].filter((name) => !catalogue.has(name));
     expect(unserved).toContain("query_history");
-    const roleCases = [...generated].filter(([path]) => path.endsWith("case.yaml") && !["do", "origin", "exploration", "verify", "ux-pass"].includes(sideOf(path)));
+    const roleCases = [...generated].filter(([path]) => path.endsWith("case.yaml") && !["do", "origin", "finder", "exploration", "verify", "ux-pass"].includes(sideOf(path)));
     expect(roleCases.length).toBeGreaterThan(5);
     for (const [path, text] of roleCases) {
       const list = /Your tools are an exploration's — (.*?) — and you answer/.exec(text.replace(/\n\s*/g, " "));

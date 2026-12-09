@@ -321,6 +321,13 @@ export interface OriginAnswerItem {
    * its own todo, told the epic in the answer's words.
    */
   epic?: string | null;
+  /**
+   * Whose call a forward is (AFK-13476): the kind of the role it goes to
+   * for its one look, over the Do's own mark, so a filer that reads a
+   * question as the tech lead's sends it there rather than to the user.
+   * Only with `forward`, never on a loose end.
+   */
+  kind?: QuestionKind;
   why: string;
 }
 

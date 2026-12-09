@@ -85,6 +85,7 @@ export const {
   sessionEventKinds,
   listOriginAnswerEvents,
   originForwardedBy,
+  originForwardedKinds,
   routeHolder,
   routesUnsettled,
   routedTo,

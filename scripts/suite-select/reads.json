@@ -1576,6 +1576,7 @@
   "src/lib/session-manager-accounts.test.ts",
   "src/lib/session-manager-capacity.test.ts",
   "src/lib/session-manager-driver-idle.test.ts",
+  "src/lib/session-manager-forward-kind.test.ts",
   "src/lib/session-manager-gateway-readings.test.ts",
   "src/lib/session-manager-go-ahead.test.ts",
   "src/lib/session-manager-held-sessions.test.ts",
@@ -3732,6 +3733,7 @@
   "src/lib/session-manager-accounts.test.ts",
   "src/lib/session-manager-capacity.test.ts",
   "src/lib/session-manager-driver-idle.test.ts",
+  "src/lib/session-manager-forward-kind.test.ts",
   "src/lib/session-manager-gateway-readings.test.ts",
   "src/lib/session-manager-go-ahead.test.ts",
   "src/lib/session-manager-held-sessions.test.ts",
@@ -12565,6 +12567,9 @@
   "src/lib/__snapshots__/session-manager-driver-idle.test.ts.snap": [
    "src/lib/session-manager-driver-idle.test.ts"
   ],
+  "src/lib/__snapshots__/session-manager-forward-kind.test.ts.snap": [
+   "src/lib/session-manager-forward-kind.test.ts"
+  ],
   "src/lib/__snapshots__/session-manager-gateway-readings.test.ts.snap": [
    "src/lib/session-manager-gateway-readings.test.ts"
   ],
@@ -15846,6 +15851,7 @@
    "src/lib/session-manager-accounts.test.ts",
    "src/lib/session-manager-capacity.test.ts",
    "src/lib/session-manager-driver-idle.test.ts",
+   "src/lib/session-manager-forward-kind.test.ts",
    "src/lib/session-manager-gateway-readings.test.ts",
    "src/lib/session-manager-go-ahead.test.ts",
    "src/lib/session-manager-held-sessions.test.ts",
@@ -17604,6 +17610,7 @@
   "src/lib/session-manager-accounts.test.ts": [],
   "src/lib/session-manager-capacity.test.ts": [],
   "src/lib/session-manager-driver-idle.test.ts": [],
+  "src/lib/session-manager-forward-kind.test.ts": [],
   "src/lib/session-manager-gateway-readings.test.ts": [],
   "src/lib/session-manager-go-ahead.test.ts": [],
   "src/lib/session-manager-held-sessions.test.ts": [],

@@ -104,6 +104,12 @@ export interface RouteReach {
    */
   passedBy?: (questions: AskQuestionSpec[]) => Promise<RoleJob | null>;
   /**
+   * Whose call the todo's filer said each question it sent on is
+   * (AFK-13476), by question, from a forward held for it or made before an
+   * adoption: asked again, the role rung reads that kind over the Do's mark.
+   */
+  forwardedKinds?: () => Promise<Map<string, QuestionKind>>;
+  /**
    * Whether a Do's head names a document `job` owns on its product, a
    * policy or a role document, where the todo's filer isn't that role
    * (AFK-7439); a role's, a document the asking role owns (AFK-8175).
@@ -494,3 +500,45 @@ export function namesADoc(text: string, docs: readonly { id: string; title: stri
     return lower.includes(id) || new RegExp(`(^|[^0-9a-f])${id.slice(0, 8)}($|[^0-9a-f])`).test(lower);
   });
 }
+
+/**
+ * Whose call an origin said each forwarded question is (AFK-13476), by
+ * question: the kind on its forward, which the role rung reads over the
+ * Do's own mark.
+ */
+export function forwardKinds(named: readonly { question: string; kind?: QuestionKind }[] | undefined): Map<string, QuestionKind> {
+  return new Map((named ?? []).flatMap((n) => (n.kind ? [[n.question, n.kind] as const] : [])));
+}
+
+/** Specs with the kind each was given (AFK-13476), the rest as they are. */
+export function withKinds<Q extends { question: string; kind?: unknown }>(specs: readonly Q[], kinds: ReadonlyMap<string, QuestionKind>): Q[] {
+  return specs.map((q) => (kinds.has(q.question) ? { ...q, kind: kinds.get(q.question)! } : q));
+}
+
+/** A forward's kind as its item carries it, or nothing (AFK-13476). */
+export const kindOf = (f: { kind?: QuestionKind }): { kind?: QuestionKind } => (f.kind ? { kind: f.kind } : {});
+
+/** The `kinds` an `origin_forwarded` event records (AFK-13476), or nothing where none was named. */
+export const kindsPayload = (kinds: ReadonlyMap<string, QuestionKind>): { kinds?: Record<string, QuestionKind> } =>
+  kinds.size > 0 ? { kinds: Object.fromEntries(kinds) } : {};
+
+/**
+ * The forwarded questions whose named kind gets no look from its role
+ * (AFK-13476): the role rung goes to one role for the whole batch, by its
+ * head, and to none where the holder was itself the hop, the role is off
+ * or is the one forwarding. These go on as any forward does.
+ */
+export function kindsUnheard(
+  facts: RouteFacts,
+  specs: readonly { question: string }[],
+  kinds: ReadonlyMap<string, QuestionKind>,
+): string[] {
+  if (kinds.size === 0) return [];
+  const job = facts.head && !facts.hopped && roleReach(facts.seat) ? roleFor(facts) : null;
+  const looks = job && job !== facts.forwarderJob ? job : null;
+  return specs.filter((q) => kinds.has(q.question) && QUESTION_KIND_ROLE[kinds.get(q.question)!] !== looks).map((q) => q.question);
+}
+
+/** What `answer_questions` says of a forward's kind that no role heard (AFK-13476). */
+export const KIND_UNHEARD =
+  "the role the kind names gets no look at these: it is off, it is you, or a role past you already had the one look a forward gets, so they went on to the user as any forward does";

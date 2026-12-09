@@ -875,6 +875,17 @@
                     }
                   ]
                 },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "product",
+                    "ux",
+                    "verification",
+                    "ops",
+                    "security",
+                    "architecture"
+                  ]
+                },
                 "why": {
                   "type": "string",
                   "minLength": 1,

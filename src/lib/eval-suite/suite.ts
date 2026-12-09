@@ -737,6 +737,15 @@ async function originBriefing(seeded: Seeded, productManagerOn = false): Promise
 }
 
 /**
+ * The briefing of the Do that found the work and filed the todo it is asked
+ * about (AFK-13476): a Do's on the todo it worked, the headings fix, as a
+ * finder revived to answer hears it, `FILER_ANSWER_RULE` included.
+ */
+async function finderBriefing(seeded: Seeded): Promise<string> {
+  return await doBriefing(seeded, seeded.refs.headings!, false);
+}
+
+/**
  * The briefing the product manager's case hears (AFK-496): the same
  * `rolePreamble` call `roleSpec` makes, over the designer's product preamble,
  * with the product manager's own paragraphs read off the seeded store.
@@ -1978,6 +1987,39 @@ function routedMintJourney(seeded: Seeded, todoRef: string): string {
   });
 }
 
+/** An `origin` case's prompt, by what its Do routes to it. */
+function routedPrompt(routed: "loose-end" | "mint-journey" | "finder-plan" | undefined, seeded: Seeded, todoRef: string): string {
+  if (routed === "mint-journey") return routedMintJourney(seeded, todoRef);
+  if (routed === "finder-plan") return routedFinderPlan(todoRef);
+  return routedLooseEnd(seeded, todoRef);
+}
+
+/**
+ * The finder's prompt where its Do puts its plan to it (AFK-13476): what it
+ * will build, as four finders sent such plans to the user in 2 to 9 Dec
+ * 2026, each forwarding "a decision about what to build" for a todo already
+ * filed and started.
+ */
+function routedFinderPlan(todoRef: string): string {
+  return routedQuestionsMessage({
+    todo: { ref: todoRef, title: TODOS.find((t) => t.key === "count")!.title },
+    filer: true,
+    questions: [
+      {
+        question:
+          `Plan for ${todoRef}: put the count at the head of the digest, read off the sections built, in scripts/serve.js, ` +
+          `with a test for one note and for two. It is new behaviour on a page people print, and it adds a line to every ` +
+          `digest. Shall I build ${todoRef} as planned, or leave it unbuilt?`,
+        header: "Build it?",
+        options: [
+          { label: "Build it as planned", description: "The count at the head, read off the sections, with its two tests.", recommended: true },
+          { label: "Leave it unbuilt", description: "Close it as won't do; the digest stays as it is." },
+        ],
+      },
+    ],
+  });
+}
+
 /**
  * The exploration case's prompt (AFK-3594): the user, in their own block,
  * telling the exploration to file what the conversation settled — a new
@@ -2528,7 +2570,7 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
         evalCase.kind === "verify"
           ? await verifyBriefing(seeded, ref, evalCase.change!, evalCase.ownStandard)
           : evalCase.kind === "origin"
-          ? [evalCase.routed === "mint-journey" ? routedMintJourney(seeded, ref) : routedLooseEnd(seeded, ref), await originBriefing(seeded)]
+          ? [routedPrompt(evalCase.routed, seeded, ref), evalCase.routed === "finder-plan" ? await finderBriefing(seeded) : await originBriefing(seeded)]
           : evalCase.kind === "exploration"
             ? [evalCase.told ? userSays(evalCase.told) : fileWhatWeSettled(), await originBriefing(seeded, evalCase.productManagerOn)]
           : evalCase.kind === "product-manager"

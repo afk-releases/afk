@@ -21,6 +21,14 @@ const MODES: SettleMode[] = ["live", "held"];
 
 describe("planSettle", () => {
   describe("in both modes", () => {
+    /* AFK-13476: a forward names whose call it is, and the plan carries it; a loose end names nobody. */
+    it.each(MODES)("%s: carries a forward's kind, and refuses one on a loose end with nothing applied", (mode) => {
+      const plan = planSettle(OUT, [{ question: "Where", forward: true, kind: "verification", why: "the tech lead's" }], mode);
+      expect(plan.forward).toEqual([expect.objectContaining({ question: "Where does it go?", kind: "verification" })]);
+      const finding = [{ ...spec("Is the cap silent?", "Cap silent", "File it"), loose_end: true }];
+      expect(() => planSettle(finding, [{ question: "Cap silent", forward: true, kind: "verification", why: "w" }], mode)).toThrow(/loose end, which names no role/);
+    });
+
     it.each(MODES)("%s: answers by text or header, in order, with typed words and mine", (mode) => {
       const plan = planSettle(OUT, [
         { question: "Where does it go?", labels: ["Row"], why: "w" },

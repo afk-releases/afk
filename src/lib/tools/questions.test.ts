@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { askQuestionsSchema, askQuestionsTool, HEADER_MAX, QUESTION_MAX, validateAskQuestions, validateOriginAnswers } from "./questions";
+import { answerQuestionsSchema, askQuestionsSchema, askQuestionsTool, HEADER_MAX, QUESTION_MAX, validateAskQuestions, validateOriginAnswers } from "./questions";
 import { formatAskAnswers, formatAskDeclined, formatAskStoreCheck, validateAskOrder, handsAsOps } from "../ask-results";
 import type { AskQuestionsInput } from "../question-types";
 import { overrideMessage } from "../wakes";
@@ -361,6 +361,16 @@ describe("validateOriginAnswers", () => {
       validateOriginAnswers([{ question: "Q1", labels: ["yes"], forward: true, why: "w" }]),
     ).toThrow(/both/);
     expect(() => validateOriginAnswers([{ question: "Q1", why: "w" }])).toThrow(/neither/);
+  });
+
+  /* AFK-13476: a forward names whose call it is; an answer sends nothing on, so it names nobody. */
+  it("takes a kind only with a forward", () => {
+    expect(() => validateOriginAnswers([{ question: "Q1", forward: true, kind: "verification", why: "w" }])).not.toThrow();
+    expect(() => validateOriginAnswers([{ question: "Q1", labels: ["yes"], kind: "verification", why: "w" }])).toThrow(/names a kind without forwarding/);
+    expect(() => validateOriginAnswers([{ question: "Q1", mine: true, kind: "security", why: "w" }])).toThrow(/names a kind without forwarding/);
+    const items = z.object(answerQuestionsSchema).shape.answers;
+    expect(items.safeParse([{ question: "Q1", forward: true, kind: "verification", why: "w" }]).success).toBe(true);
+    expect(items.safeParse([{ question: "Q1", forward: true, kind: "delivery", why: "w" }]).success).toBe(false);
   });
 
   /* AFK-296: taking a loose end over is adr/0035's second move, and it is an

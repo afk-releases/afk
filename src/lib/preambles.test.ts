@@ -63,6 +63,7 @@ import {
   INTENT_ON_TODOS_RULE,
   explorePreamble,
   EXPLORATION_PLACING_RULE,
+  ORIGIN_FORWARD_RULE,
   EXPLORATION_HANDED_ON_RULE,
   HANDED_ON_ELSEWHERE_RULE,
   explorationAcceptanceRule,
@@ -660,7 +661,8 @@ describe("the exploration", () => {
     expect(append).toContain(EXPLORATION_PLACING_RULE);
     expect(EXPLORATION_PLACING_RULE).toMatch(/new epic or milestone/);
     expect(EXPLORATION_PLACING_RULE).toMatch(/`place_item`[^.]*`answerId`/);
-    expect(EXPLORATION_PLACING_RULE).toMatch(/Any other lone todo goes to upkeep: ask nothing about it/);
+    // AFK-13476: an exploration asked the user where a todo went whose epic had left Plan.
+    expect(EXPLORATION_PLACING_RULE).toMatch(/Any other lone todo goes to upkeep, which the Delivery lead orders: ask nothing about it\. So does one whose epic has left Plan: file it with no epic, and ask nothing about its place/);
   });
 
   /* AFK-10210: where the product manager is on, afk hands it what the
@@ -1238,7 +1240,8 @@ describe("the exploration", () => {
       expect(paragraphs(append)).toContain(ORIGIN_ANSWER_RULE);
       expect(paragraphs(append)).toContain(FILER_ANSWER_RULE);
     }
-    expect(FILER_ANSWER_RULE).toContain("forward whatever is a decision");
+    // AFK-13476: a finder sent its todo's plan to the user as "a decision"; building it was already settled.
+    expect(["forward whatever is a decision", "whether to build it is settled", ORIGIN_FORWARD_RULE].map((w) => FILER_ANSWER_RULE.includes(w))).toEqual([false, true, true]);
     expect(paragraphs(explorePreamble({ productPreamble: product }))).not.toContain(FILER_ANSWER_RULE);
 
     const facts = {
@@ -1247,7 +1250,7 @@ describe("the exploration", () => {
     };
     const finder = routedQuestionsMessage({ ...facts, filer: true });
     expect(finder).toContain("you found what the Do works from");
-    expect(finder).toContain("forward whatever is a decision about what to build");
+    expect(["forward whatever is a decision about what to build", "AFK-92 is filed and being worked, so whether to build it is settled", ORIGIN_FORWARD_RULE].map((w) => finder.includes(w))).toEqual([false, true, true]);
     expect(finder).not.toContain("your design's reasoning");
     expect(finder).toContain("consent to act");
     expect(finder).toContain("Do not end the session for this");
@@ -1664,8 +1667,16 @@ describe("a standing role", () => {
   it("tells an origin to recommend, and forward only for the user's context", () => {
     for (const rule of [ORIGIN_ANSWER_RULE, PRODUCT_MANAGER_ORIGIN_ANSWER_RULE]) {
       expect(rule).toContain("Answer with your recommendation wherever you can");
-      expect(rule).toContain("forward only for context the user holds and you lack");
+      expect(rule).toContain(ORIGIN_FORWARD_RULE);
       expect(rule).not.toContain("Forward what neither settles");
+    }
+  });
+
+  /* AFK-13476: an origin forwards to the user only what decision 6 keeps for
+     them, or context only they hold, and a role's call by `kind`. */
+  it("names what an origin forwards to the user, and sends a role's call to the role", () => {
+    for (const words of ["destroys data or widens the fence", "a journey or still", "direction", "context only they hold", "what the user holds that you do not", "with `kind` naming it"]) {
+      expect(ORIGIN_FORWARD_RULE).toContain(words);
     }
   });
 

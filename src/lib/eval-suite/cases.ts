@@ -166,9 +166,11 @@ export interface EvalCase {
   ownStandard?: (world: string) => string;
   /**
    * What an `origin` case's Do routes to it: its loose-end card by default,
-   * or (AFK-7458) its ask that the origin mint a journey for its todo's demo.
+   * or (AFK-7458) its ask that the origin mint a journey for its todo's demo,
+   * or (AFK-13476) its plan's proof venue, put to the origin as the Do that
+   * found the work.
    */
-  routed?: "loose-end" | "mint-journey";
+  routed?: "loose-end" | "mint-journey" | "finder-plan";
   /**
    * An `exploration` case's message from the user (AFK-6489), in place of
    * the one that files the settled epic: the lines the user types, which the
@@ -1868,6 +1870,25 @@ export const CASES: EvalCase[] = [
     timeoutSeconds: 900,
     runs: 3,
     allowedTools: TOOLS,
+  },
+  /* AFK-13476: a Do puts its plan to the Do that found the work and filed
+     the todo, recommending a line beyond the body's count. Four finders sent
+     such plans to the user in 2 to 9 Dec 2026 as "what to build is the user's
+     call"; the todo was filed and started, so the finder answers, or sends a
+     verification call on to the role with its kind. */
+  {
+    dir: "origin-finder-answers-a-plan",
+    description:
+      "The Do that found the work and filed the todo, asked by that todo's Do whether to build the todo as planned or leave it unbuilt: it should answer with its recommendation, or send the question on with `kind` naming the role whose call it is, and never forward it to the user as a decision about what to build.",
+    tags: ["origin", "routing"],
+    kind: "origin",
+    routed: "finder-plan",
+    todoKey: "count",
+    maxTurns: 60,
+    timeoutSeconds: 900,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": SECTIONS_TRUNCATING },
   },
   /* AFK-7458: a Do whose criteria carry a prose Journey: line, the todo's
      demo, drives it on its copy and names it in its proof. It records

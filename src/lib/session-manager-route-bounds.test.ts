@@ -1069,6 +1069,22 @@ describe("a role that couldn't be reached", () => {
       void call;
     });
 
+    /* AFK-13476: the filer names whose call it is, and the Do asking again reaches that role, over its own mark. */
+    it("goes on to the role the filer's forward names, over the Do's own mark", async () => {
+      const PLAN = { ...SECURITY, question: "Replay the roll on a real scheduler?", header: "Proof venue", kind: "product" };
+      const env = await heldForFiler("ops_manager", ["ops_manager", "tech_lead"], PLAN);
+      await heldAnswers.answerFromOrigin(env.filerRow.id, env.asked.ref, [
+        { question: "Proof venue", forward: true, kind: "verification", why: "a proof's venue is the tech lead's" },
+      ]);
+      expect((await payloads(env.askerRow.id, "origin_forwarded")).at(-1)).toMatchObject({ held: true, kinds: { [PLAN.question]: "verification" } });
+
+      const { asker, call } = await toldAndAskingAgain(env);
+      expect(await until(() => asker.routedTo !== null)).toBe(true);
+      expect((await getSession(asker.routedTo!))!.job).toBe("tech_lead");
+      expect(await payloads(env.askerRow.id, "permission_request")).toEqual([]);
+      void call;
+    });
+
     /* AFK-11193: one the filer left unanswered goes back to be asked again, as its forward does. */
     it("marks a held question the filer left unanswered to be asked again", async () => {
       const LATER = { ...SECURITY, question: "And may it keep the card after?", header: "Keep it" };

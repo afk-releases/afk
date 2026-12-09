@@ -26,6 +26,7 @@ import { cantStartParkLine } from "./role-start-dos";
 import { isReviving } from "./revives-in-flight";
 import { originRef } from "./session-rows";
 import { deferQuestion, holdQuestion, heldQuestionsFor, cardHeldQuestion, getDeferredQuestion, undeliveredHeldQuestions, withdrawDeferredQuestion, markHeldDelivered, rehold, heldQuestionsDeliveredTo, settleHeldQuestion, dropHeld, goneHolders } from "./store/bound/deferred-questions";
+import { forwardKinds, kindOf, kindsPayload } from "./route-policy";
 import { getEpic } from "./store/bound/epics";
 import { getTodo, setTodoWait, getProduct } from "./store/bound/products";
 import { appendSessionEvent, getSession, getSessionByRef, listLimitedSessions, listSessionsFor, routeHolder, routedTo, settledLiveSince } from "./store/bound/sessions";
@@ -117,6 +118,14 @@ function heldSpec(q: DeferredQuestion): AskQuestionSpec {
     ...(q.command ? { command: q.command, kind: "ops" as const } : {}),
   };
 }
+
+/** A held row as an origin's answers settle it: a drafted loose end marked so, which names no role (AFK-13476). */
+function settleSpec(q: DeferredQuestion): AskQuestionSpec {
+  return isDraftCard(q) ? { ...heldSpec(q), loose_end: true } : heldSpec(q);
+}
+
+/** The `kinds` a held forward records (AFK-13476), read when the Do asks it again (`forwardedKinds`). */
+const heldKinds = (question: string, forward: SettleForward | undefined) => kindsPayload(forwardKinds([{ question, ...kindOf(forward ?? {}) }]));
 
 export class HeldAnswers {
   private adoptedOrLapsed(sessionId: string, withinMs?: number): Promise<boolean> {
@@ -677,7 +686,7 @@ export class HeldAnswers {
     const label = (await holderOf(rows[0])).label;
     const record = await getSession(originId);
     const originLabel = await originRef(record) ?? record?.title ?? label;
-    const specs = rows.map(heldSpec);
+    const specs = rows.map(settleSpec);
     // The plan's held mode (AFK-1106): every name resolved and every label
     // checked before anything is written, as a live card's are (AFK-285).
     const plan = planSettle(
@@ -756,7 +765,7 @@ export class HeldAnswers {
           originSessionId: originId,
           questions: [question],
           held: true,
-          ...heldForwardFate(row, fate),
+          ...heldForwardFate(row, fate), ...heldKinds(question, step.forward),
           ...(why ? { why } : {}),
         });
       } else {

@@ -1119,7 +1119,9 @@ describe("a todo session as the origin", () => {
     expect(await until(() => originCli.prompts.some((p) => p.includes("asks you first")))).toBe(true);
     const message = originCli.prompts.find((p) => p.includes("asks you first"))!;
     expect(message).toContain("you found what the Do works from");
-    expect(message).toContain("forward whatever is a decision");
+    // AFK-13476: the finder answers its todo's plan, and forwards only what the user's calls keep.
+    expect(message).toContain("whether to build it is settled");
+    expect(message).toContain("with `kind` naming it");
   });
 
   /* AFK-366: the origin is itself grilling, parked on a card of its own — and

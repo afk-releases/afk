@@ -7,7 +7,7 @@ import type { ProductManagerActivity } from "../domain/role-pages";
 import type { AskNudgeRecord, SessionWake, AltitudeJob, HarnessSession, SessionAltitude, SessionPresence, SessionRest, TaskLevel, ExplorationStanding, RestState, SessionStatus, StoredTodoMode, CellSized } from "../domain/sessions";
 import type { SessionScope, SessionCursor } from "../domain/todos";
 import { WAKE_EVENTS } from "../domain/activity";
-import { CELL_SIZED_EVENT, carriedSinceFirstTurn, explorationResumability, explorationWaitsOnYou, isRoleJob, restOf, REST_STATES, OFF_EXPLORATIONS, productJobOf, readersAt, REFLESS_JOBS, turnsBegun, WAKES_PER_SESSION } from "../domain/sessions";
+import { CELL_SIZED_EVENT, isQuestionKind, type QuestionKind, carriedSinceFirstTurn, explorationResumability, explorationWaitsOnYou, isRoleJob, restOf, REST_STATES, OFF_EXPLORATIONS, productJobOf, readersAt, REFLESS_JOBS, turnsBegun, WAKES_PER_SESSION } from "../domain/sessions";
 import { normalizeRef } from "../refs";
 import { VERIFY_KINDS, type VerifyKind } from "../verify-rounds";
 import type { Identity } from "./identity";
@@ -1949,6 +1949,25 @@ export function makeSessions(db: PgDb, identity: Identity) {
       const p = (typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload) as { questions?: unknown } | null;
       if (!Array.isArray(p?.questions)) continue;
       for (const q of p.questions) if (typeof q === "string") out.add(q);
+    }
+    return out;
+  }
+
+  /**
+   * Whose call a session's origin said each question it sent on is
+   * (AFK-13476): the kinds its `origin_forwarded` events name, the newest
+   * winning, so a call asked again after a held or adopted forward gives
+   * that role its look rather than the Do's own mark.
+   */
+  async function originForwardedKinds(sessionId: string): Promise<Map<string, QuestionKind>> {
+    const rows = (await db
+      .prepare(`SELECT payload FROM session_events WHERE session_id = ? AND type = 'origin_forwarded' AND payload->'kinds' IS NOT NULL ORDER BY seq`)
+      .all(sessionId)) as { payload: string | { kinds?: unknown } }[];
+    const out = new Map<string, QuestionKind>();
+    for (const row of rows) {
+      const p = (typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload) as { kinds?: unknown } | null;
+      if (!p?.kinds || typeof p.kinds !== "object") continue;
+      for (const [q, kind] of Object.entries(p.kinds as Record<string, unknown>)) if (isQuestionKind(kind)) out.set(q, kind);
     }
     return out;
   }
@@ -3938,6 +3957,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
     sessionEventKinds,
     listOriginAnswerEvents,
     originForwardedBy,
+    originForwardedKinds,
     routeHolder,
     routesUnsettled,
     routedTo,

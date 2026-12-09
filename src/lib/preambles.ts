@@ -1008,10 +1008,12 @@ export const EXPLORATION_RULE =
  * put ahead of upkeep, is asked about: any other lone todo is upkeep, which
  * the Delivery lead orders, so asking would be a question with one answer.
  * The answer is acted on with `place_item`, naming the answer it rests on,
- * so a placing is always a person's word.
+ * so a placing is always a person's word. A todo whose epic has left Plan
+ * is filed lone (AFK-13476): an exploration asked the user where one went,
+ * which the Delivery lead's order of upkeep settles.
  */
 export const EXPLORATION_PLACING_RULE =
-  "Where filed work goes in the Plan is the user's call: when you file a new epic or milestone, or would put a lone todo ahead of upkeep, ask it as the last question on the filing card. Read `read_plan`, offer At the top, After a named item, At the end, and Into a named milestone where one fits, and recommend one with a one-line reason. On the answer, call `place_item` with the item, the spot and the answer's `answerId`. Any other lone todo goes to upkeep: ask nothing about it.";
+  "Where filed work goes in the Plan is the user's call: when you file a new epic or milestone, or would put a lone todo ahead of upkeep, ask it as the last question on the filing card. Read `read_plan`, offer At the top, After a named item, At the end, and Into a named milestone where one fits, and recommend one with a one-line reason. On the answer, call `place_item` with the item, the spot and the answer's `answerId`. Any other lone todo goes to upkeep, which the Delivery lead orders: ask nothing about it. So does one whose epic has left Plan: file it with no epic, and ask nothing about its place.";
 
 /**
  * What an exploration hears in place of `EPIC_OFFER_RULE` and
@@ -1249,6 +1251,19 @@ export const PRODUCT_MANAGER_MILESTONE_RULE =
   "`place_epic` places a milestone as it places an epic, and its `into` puts an epic into a milestone: the epic's open todos become the milestone's needs, and a todo filed into the epic later joins it too. It refuses to place a milestone that has never held work, so put its epics in first. Given only a milestone's roadmap position, it writes that place in the roadmap's order and places nothing.";
 
 /**
+ * What an origin sends on, and to whom (AFK-13476). In a week of 2 to 9 Dec
+ * 2026, four Do plans reached the user only because the Do that filed each
+ * todo forwarded it as "a decision about what to build", and with no product
+ * manager on nothing gave it a role's look. So an origin forwards to the user
+ * only what the user's calls keep, the list plan c45e90cb's decision 6 drew,
+ * and a call a standing role owns goes on to that role by `kind`. Stated
+ * once, since the briefings and the routed message saying it two ways is
+ * what carded the user before (AFK-451).
+ */
+export const ORIGIN_FORWARD_RULE =
+  "Forward to the user only what is theirs (a production delivery that destroys data or widens the fence, a widening of the Security standard or the Ops policy, a journey or still, direction, terms, an act for their own hand) or needs context only they hold, saying in the why what the user holds that you do not. Forward a call a role owns with `kind` naming it, and that role looks first.";
+
+/**
  * What a session does when a Do session on a todo it filed asks it
  * something (AFK-178). Heard wherever a session files todos, product and
  * client explorations alike, and since AFK-249 a Do, beside
@@ -1271,7 +1286,9 @@ export const PRODUCT_MANAGER_MILESTONE_RULE =
  * (adr/0008).
  */
 export const ORIGIN_ANSWER_RULE =
-  "A Do session on a todo you filed asks you its questions first, in a message naming the todo; answer with `answer_questions`. Re-derive each answer from the code and the design's reasoning, never by quoting your document, which can be wrong, and give each a one-line why. Answer with your recommendation wherever you can; forward only for context the user holds and you lack, naming it in the why. A loose end it found comes the same way, marked `loose_end`: ask whether it changes what you set out to do, then say where it already goes, take it (`mine: true`, then file it, decline it with your reason, or card a decision of the user's, before this session can end), or forward it as not yours. Found work goes to upkeep; where your epic would be undelivered without it, an exploration or the product manager takes it (`mine: true`) and files it there, or forwards a draft with `epic`. No Do files into an epic.";
+  "A Do session on a todo you filed asks you its questions first, in a message naming the todo; answer with `answer_questions`. Re-derive each answer from the code and the design's reasoning, never by quoting your document, which can be wrong, and give each a one-line why. Answer with your recommendation wherever you can. " +
+  ORIGIN_FORWARD_RULE +
+  " A loose end it found comes the same way, marked `loose_end`: ask whether it changes what you set out to do, then say where it already goes, take it (`mine: true`, then file it, decline it with your reason, or card a decision of the user's, before this session can end), or forward it as not yours. Found work goes to upkeep; where your epic would be undelivered without it, an exploration or the product manager takes it (`mine: true`) and files it there, or forwards a draft with `epic`. No Do files into an epic.";
 
 /**
  * `ORIGIN_ANSWER_RULE` as the product manager hears it (AFK-451): the same
@@ -1281,7 +1298,9 @@ export const ORIGIN_ANSWER_RULE =
  * routed message contradicting each other is what made a client's Do card the user.
  */
 export const PRODUCT_MANAGER_ORIGIN_ANSWER_RULE =
-  "A Do session on a todo you filed asks you its questions first, in a message naming the todo; answer with `answer_questions`. Re-derive each answer from the code and the roadmap's reasoning, never by quoting your document, which can be wrong, and give each a one-line why. Answer with your recommendation wherever you can; forward only for context the user holds and you lack, naming it in the why. A loose end it found comes the same way, marked `loose_end`: ask whether it changes what you set out to do, then say where it already goes, take it (`mine: true`, then file it, decline it with your reason, or write it into the roadmap — no card), or forward it as not yours. Found work goes to upkeep; where an epic would be undelivered without it, take it (`mine: true`) and file it there, or forward a draft with `epic`. No Do files into an epic.";
+  "A Do session on a todo you filed asks you its questions first, in a message naming the todo; answer with `answer_questions`. Re-derive each answer from the code and the roadmap's reasoning, never by quoting your document, which can be wrong, and give each a one-line why. Answer with your recommendation wherever you can. " +
+  ORIGIN_FORWARD_RULE +
+  " A loose end it found comes the same way, marked `loose_end`: ask whether it changes what you set out to do, then say where it already goes, take it (`mine: true`, then file it, decline it with your reason, or write it into the roadmap — no card), or forward it as not yours. Found work goes to upkeep; where an epic would be undelivered without it, take it (`mine: true`) and file it there, or forward a draft with `epic`. No Do files into an epic.";
 
 /**
  * The three obligations an origin carries wherever the platform wakes it — on
@@ -1316,13 +1335,16 @@ export const FOUND_WORK_FILING_RULE =
 /**
  * The half of the origin rule only a todo session hears (AFK-249). A Do
  * that files a todo found it rather than drew it: what it holds is where
- * it saw the thing and what it meant, so a question that is a decision about
- * what to build is not its to settle. `ORIGIN_ANSWER_RULE`'s "the design's
+ * it saw the thing and what it meant. `ORIGIN_ANSWER_RULE`'s "the design's
  * reasoning" is an exploration's; this is the same rule read at the altitude
- * where there was no design.
+ * where there was no design. It once forwarded "whatever is a decision", and
+ * finders sent their todos' plans to the user as "what to build is the
+ * user's call" (AFK-13476); the todo being worked was already filed and
+ * started, so that call was made, and the plan is the finder's to answer.
  */
 export const FILER_ANSWER_RULE =
-  "You found what you filed rather than designed it: answer what you saw and what the code shows, and forward whatever is a decision.";
+  "You found what you filed rather than designed it: answer what you saw and what the code shows, with your recommendation. A todo being worked is filed and started, so whether to build it is settled, and the plan of the Do on it is yours to answer, not the user's. " +
+  ORIGIN_FORWARD_RULE;
 
 /**
  * What an origin does before it takes a move on a loose end (AFK-8082). The
@@ -1612,12 +1634,12 @@ export function routedQuestionsMessage(facts: {
     ? "you found what the Do works from, and know what the todo body leaves out"
     : "you drew what it works from";
   const derive = facts.filer
-    ? "Answer from what you saw and what the code shows, never by quoting a document: a document can be wrong, and quoting repeats the mistake with confidence. Give each a one-line why. You found this rather than designed it, so forward whatever is a decision about what to build, what neither settles, and anything asking consent to act, which is not yours to give — only those, each with a why saying what the user holds that you do not:"
-    : "Re-derive each answer from the code and your design's reasoning, never by quoting your document: a document can be wrong, and quoting repeats the mistake with confidence. Give each a one-line why. Answer with your recommendation wherever you can, a choice included. Forward only where the user holds context you cannot supply, saying in its why what that context is, and anything asking consent to act, which is not yours to give — only those:";
+    ? `Answer from what you saw and what the code shows, never by quoting a document: a document can be wrong, and quoting repeats the mistake with confidence. Give each a one-line why, and answer with your recommendation wherever you can, a choice included: ${ref} is filed and being worked, so whether to build it is settled, and its plan is yours to answer. Forward anything asking consent to act, which is not yours to give. ${ORIGIN_FORWARD_RULE}`
+    : `Re-derive each answer from the code and your design's reasoning, never by quoting your document: a document can be wrong, and quoting repeats the mistake with confidence. Give each a one-line why. Answer with your recommendation wherever you can, a choice included. Forward anything asking consent to act, which is not yours to give. ${ORIGIN_FORWARD_RULE}`;
   return platformText([
     `**${ref} asks you first.** Its Do session is working ${ref} ${JSON.stringify(title)}, a todo you filed, and put these questions on its card. They come to you before the user because ${why}; the user can see the card meanwhile, and may answer first.`,
     "",
-    `Settle them all in one \`answer_questions\` call (todo: ${ref}), in this order. ${derive} a question after a forward that you can settle comes back to you once the user has answered it. Do not end the session for this: more of its questions may follow, and the platform puts you back once they stop.`,
+    `Settle them all in one \`answer_questions\` call (todo: ${ref}), in this order. ${derive} A question after a forward that you can settle comes back to you once the user has answered it. Do not end the session for this: more of its questions may follow, and the platform puts you back once they stop.`,
     ...routedRules(facts),
     ...passedOnLines(facts.passedOn),
     "",

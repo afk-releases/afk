@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { RoleJob } from "./domain/jobs";
 import type { QuestionKind } from "./domain/sessions";
 import {
+  forwardKinds,
   goAheadBatch,
   headOf,
+  kindsUnheard,
   namesADoc,
   nextHop,
   attendedRouteJob,
@@ -277,5 +279,35 @@ describe("namesADoc (AFK-7439)", () => {
 
   it("counts no title shorter than six characters", () => {
     expect(namesADoc("Notes on the release", docs)).toBe(false);
+  });
+});
+
+/* AFK-13476: a filer's forward names whose call a question is, and the role rung looks there. */
+describe("a forward's kind", () => {
+  const kinds = forwardKinds([{ question: "Q?", kind: "verification" }, { question: "R?" }]);
+
+  it("keeps only the questions a kind was given for", () => {
+    expect(kinds).toEqual(new Map([["Q?", "verification"]]));
+    expect(forwardKinds(undefined).size).toBe(0);
+  });
+
+  it("goes to the role its kind names where the Do's own mark names one that is off", () => {
+    const facts = forward(seat("do", ["tech_lead", "ops_manager"], true), { head: head({ kind: "verification" }) });
+    expect(climb(facts, { role: "reached" })).toEqual(["role:tech_lead"]);
+    // The Do's own `product` mark, with no product manager on, gives the role rung nobody.
+    expect(climb(forward(seat("do", ["tech_lead", "ops_manager"], true), { head: head({ kind: "product" }) }))).toEqual(["store", "card"]);
+  });
+
+  it("says which kinds no role hears: the role off, the forwarder's own, or a hop already spent", () => {
+    const qs = [{ question: "Q?" }];
+    const on = forward(seat("do", ["tech_lead"], true), { head: head({ kind: "verification" }) });
+    const off = forward(seat("do", ["ops_manager"], true), { head: head({ kind: "verification" }) });
+    expect([
+      kindsUnheard(on, qs, kinds),
+      kindsUnheard(off, qs, kinds),
+      kindsUnheard({ ...on, forwarderJob: "tech_lead" }, qs, kinds),
+      kindsUnheard({ ...on, hopped: true }, qs, kinds),
+      kindsUnheard(on, qs, new Map()),
+    ]).toEqual([[], ["Q?"], ["Q?"], ["Q?"], []]);
   });
 });

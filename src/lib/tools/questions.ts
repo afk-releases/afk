@@ -222,6 +222,7 @@ export const answerQuestionsSchema = {
         forward: z.boolean().optional(),
         mine: z.boolean().optional(),
         epic: z.string().trim().min(1).nullable().optional(),
+        kind: z.enum(QUESTION_KINDS).optional(),
         why: cappedText("a why", WHY_MAX).trim().min(1),
       }),
     )
@@ -254,12 +255,23 @@ export function validateOriginAnswers(items: OriginAnswerItem[]): void {
     if (!item.forward && !answers) {
       throw new Error(`answer ${i + 1} neither answers nor forwards — give labels, other, mine, or forward: true`);
     }
-    if (item.epic !== undefined && !item.forward) {
-      throw new Error(
-        `answer ${i + 1} names an epic without forwarding — \`epic\` goes only with \`forward: true\` on a drafted loose end, since an answer or mine files nothing; a finding your epic needs, you take (\`mine: true\`) and file into it yourself`,
-      );
-    }
+    const forwardOnly = forwardOnlyRefusal(item);
+    if (forwardOnly) throw new Error(`answer ${i + 1} ${forwardOnly}`);
   });
+}
+
+/**
+ * What an item may carry only on a forward, named where an answer carries
+ * it, or null: a drafted loose end's `epic` (AFK-1337), and whose call a
+ * forward is, its `kind` (AFK-13476), since an answer sends nothing on.
+ */
+function forwardOnlyRefusal(item: OriginAnswerItem): string | null {
+  if (item.forward) return null;
+  if (item.epic !== undefined) {
+    return "names an epic without forwarding — `epic` goes only with `forward: true` on a drafted loose end, since an answer or mine files nothing; a finding your epic needs, you take (`mine: true`) and file into it yourself";
+  }
+  if (item.kind !== undefined) return "names a kind without forwarding — `kind` goes only with `forward: true`, naming the role whose call the question is";
+  return null;
 }
 
 /**

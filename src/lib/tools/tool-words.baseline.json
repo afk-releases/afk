@@ -634,6 +634,8 @@
           "A role is also asked by another role on its product, and by any session on another product; that message gives the asker's own ref, which goes in `todo` the same way. ",
           "Settle every question in that message in one call, in the order given. ",
           "Name each in `question` verbatim from the message — the full text, or the shorter `header` — and either answer it (option `labels` verbatim, or your own words in `other`) or send it on to the user with `forward: true`, always with a one-line `why` (at most 300 characters). ",
+          "A forward may name whose call the question is with `kind` (product, ux, verification, ops, security, architecture): where that role is on, isn't you, and no role has looked at it yet, it gets that look before the user does, and the result's `kindUnheard`, where present, lists those no role will see. ",
+          "`kind` goes only on a forward, never on an answer or a loose end. ",
           "`labels` takes option labels and nothing else: the card's Other button is not one of them, so your own words go in `other` alone. ",
           "A label that matches no option fails the whole call, with nothing applied. ",
           "Derive each answer from the code and the reasoning behind the todo, never by quoting a document, and answer with your recommendation wherever you can, a choice included. ",
@@ -778,7 +780,8 @@
           "`wait`: ask the filer to set a wait (update_todo's `wait`) where the condition is only written in prose — say which wait in `why`. ",
           "`stuck`: ask the filer of a todo read_upkeep lists under `stuck` whether the filer will move what blocks it, re-date it or close it — say the leaf and why in `why`; an answer quiets the todo for a week. ",
           "The platform groups them by filer and sends each filer one batch, which it answers with answer_stale; each filer gets at most one batch a day, so name every todo for a filer in one call, and a filer already asked today is refused (ask tomorrow). ",
-          "Todos nobody filed come back as `forUser`: put them to the user on one ask_questions card, then record each answer with answer_stale. ",
+          "Todos a part of afk filed (the lander, the journey recorder and their kin, but not the still taker, whose stills are the user's) come back as `judge`, since there is nobody else to ask and a single todo is your own call. ",
+          "Todos nobody filed at all come back as `forUser`: put them to the user on one ask_questions card, then record each answer with answer_stale. ",
           "Todos whose filer can't be woken — gone from the store, with no conversation to resume, or a role switched off — come back as `judge`, and so, in read_upkeep, do those whose filer fails to revive: they are yours to judge, never the user's. ",
           "Refused until your Balance standard is accepted."
         ]
@@ -1027,7 +1030,7 @@
         "": [
           "Record your check of an open incident: whether what it reports as live and broken is still so, and one line on why (at most 300 characters) — why it goes first, or why you judge it no longer live. ",
           "You change nothing on the filer's behalf: an incident you judge no longer live stays marked, and the filer is asked at once whether to clear it (outside the daily batch, since a false incident jumps everything). ",
-          "One with no filer is yours to put to the user. ",
+          "One a part of afk filed (the lander, the journey recorder and their kin, but not the still taker) is yours to judge, since there is nobody else to ask; one with no filer at all is yours to put to the user. ",
           "Refused until your Balance standard is accepted."
         ],
         "$.live": [

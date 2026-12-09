@@ -1,3 +1,4 @@
+import type { QuestionKind } from "./domain/sessions";
 import type { AskQuestionSpec, OriginAnswerItem } from "./question-types";
 
 /** What a `mine` answer reaches the Do as — adr/0035's own words for it. */
@@ -27,7 +28,7 @@ export const MINE_NOW = "mine now";
 export type SettleMode = "live" | "held";
 
 /** A question as the plan reads it: the spec a card was drawn from, or a held row's. */
-export type SettleSpec = Pick<AskQuestionSpec, "question" | "header" | "options" | "for_user">;
+export type SettleSpec = Pick<AskQuestionSpec, "question" | "header" | "options" | "for_user" | "loose_end">;
 
 /** An answer the plan applies: the options picked, and the words typed, `mine now` included. */
 export interface SettleApply {
@@ -50,6 +51,8 @@ export interface SettleForward {
   question: string;
   why?: string;
   passedOver?: true;
+  /** The kind of the role whose call the origin said it is (AFK-13476), which gets the one look. */
+  kind?: QuestionKind;
 }
 
 export interface SettleNotApplied {
@@ -103,6 +106,7 @@ export function planSettle(out: SettleSpec[], items: OriginAnswerItem[], mode: S
   const questions = resolved.map((r) => r.question);
   const named = items.map((item, i) => questions[i] ?? item.question);
   checkLabels(out, items, questions, mode);
+  checkKinds(out, items, questions);
   const plan: SettlePlan = { questions, named, apply: [], forward: [], notApplied: [] };
   const answer = (at: number, question: string): SettleApply => {
     const item = items[at];
@@ -118,7 +122,7 @@ export function planSettle(out: SettleSpec[], items: OriginAnswerItem[], mode: S
         return;
       }
       settled.add(question);
-      if (item.forward) plan.forward.push({ at, question, ...(item.why ? { why: item.why } : {}) });
+      if (item.forward) plan.forward.push({ at, question, ...(item.why ? { why: item.why } : {}), ...(item.kind ? { kind: item.kind } : {}) });
       else plan.apply.push(answer(at, question));
     });
     return plan;
@@ -144,7 +148,7 @@ export function planSettle(out: SettleSpec[], items: OriginAnswerItem[], mode: S
       // Only what the origin itself sent on stays with the user; the rest
       // comes back to it when a refill carries it (AFK-229).
       const rest = items.slice(i);
-      const sentOn = rest.flatMap((r, j) => (r.forward ? [{ question: named[i + j], why: r.why }] : []));
+      const sentOn = rest.flatMap((r, j) => (r.forward ? [{ question: named[i + j], why: r.why, ...(r.kind ? { kind: r.kind } : {}) }] : []));
       // Those it had in front of the one it sent on and passed over stay
       // with the user too, and the head says why it is theirs (AFK-286).
       const passedOver = out
@@ -236,6 +240,21 @@ function checkLabels(out: SettleSpec[], items: OriginAnswerItem[], questions: (s
         .join(", ")}${other}. Give labels verbatim, or your own words in \`other\`. ${NOTHING_APPLIED}`,
     );
   }
+}
+
+/**
+ * A forward's `kind` names whose call a work question is (AFK-13476). A loose
+ * end is the origin's own to weigh, and the product manager's after it, so
+ * naming a role on one is refused, with nothing applied.
+ */
+function checkKinds(out: SettleSpec[], items: OriginAnswerItem[], questions: (string | undefined)[]) {
+  items.forEach((item, i) => {
+    if (!item.kind) return;
+    const spec = out.find((q) => q.question === questions[i]);
+    if (spec?.loose_end) {
+      throw new Error(`${questionName(spec)} is a loose end, which names no role: leave \`kind\` off it. ${NOTHING_APPLIED}`);
+    }
+  });
 }
 
 /** How a refused call ends, from either engine. */

@@ -15,11 +15,17 @@ import type { SessionEvent } from "./domain/chrome-status";
 import type { Actor, RoleJob } from "./domain/jobs";
 import type { QuestionKind } from "./domain/sessions";
 import {
+  KIND_UNHEARD,
   NO_SEAT,
   NOBODY,
+  forwardKinds,
   goAheadBatch,
+  kindOf,
+  kindsPayload,
   headOf,
   isRoleAsker,
+  kindsUnheard,
+  withKinds,
   nextHop,
   reached,
   routes,
@@ -39,7 +45,7 @@ import { formatAskAnswers, formatAskDeclined, validateAskOrder, validateDrafts, 
 import { commandMoveOf, formatCommandOutcome, formatCommandRouted } from "./command-outcome";
 import { commandQuestion, formatCommandStored } from "./command-card";
 import type { RequestCommandCall } from "./session-channels";
-import { behind, ENDED, NOT_OUT, notOnOffer, planSettle } from "./origin-settle";
+import { behind, ENDED, NOT_OUT, notOnOffer, planSettle, type SettlePlan } from "./origin-settle";
 import {
   abandon as abandonGrill,
   answer as answerGrill,
@@ -277,6 +283,8 @@ export class SessionAsking {
    * holder at once, since a shell call can't wait on the route.
    */
   private routeOut: { holderId: string; since: number; bound?: number } | null = null;
+  /** The questions the last forward named a kind for that no role will see (AFK-13476), which `answer_questions` reports. */
+  private kindsUnheard: string[] = [];
 
   /**
    * Last broadcast queue, JSON, so an unchanged one is not written twice —
@@ -597,7 +605,7 @@ export class SessionAsking {
       const settled = await this.answerSettled(requestId, input);
       if (settled) return settled;
     }
-    const questions = held || rejoin ? [] : routable(this.grill);
+    const questions = held || rejoin ? [] : await this.withForwardedKinds(routable(this.grill));
     const subjectFiled = await this.subjectFiled(questions);
     const facts: RouteFacts = {
       seat: this.spec?.route ?? NO_SEAT,
@@ -954,6 +962,23 @@ export class SessionAsking {
     } catch (e) {
       log.error("session-manager", `could not classify ${this.id}'s question`, e);
       return null;
+    }
+  }
+
+  /**
+   * A Do's questions with the kind its todo's filer gave each it sent on
+   * (AFK-13476), while they were held for it or before an adoption cleared
+   * the grill: asked again, the role rung looks where the filer said. As
+   * they are where nothing was named, or it can't be read.
+   */
+  private async withForwardedKinds(questions: AskQuestionSpec[]): Promise<AskQuestionSpec[]> {
+    const read = this.spec?.route?.asker === "do" ? this.spec.reach?.forwardedKinds : undefined;
+    if (!read || questions.length === 0) return questions;
+    try {
+      return withKinds(questions, await read());
+    } catch (e) {
+      log.error("session-manager", `could not read whose call ${this.id}'s filer said its questions are`, e);
+      return questions;
     }
   }
 
@@ -1473,6 +1498,7 @@ export class SessionAsking {
       answered: [] as string[],
       forwarded: [] as string[],
       notApplied: [] as { question: string; reason: string }[],
+      kindUnheard: undefined as { questions: string[]; why: string } | undefined,
     };
     /**
      * The subset of `answered` the origin took over (AFK-296) — the caller's
@@ -1559,14 +1585,9 @@ export class SessionAsking {
       skip(at, ended());
     }
     if (!skipped) {
-      if (plan.forward.length > 0) {
-        // Answers stop at a forward: what follows assumed a pick the user
-        // has yet to make.
-        const named = plan.forward.map((f) =>
-          f.passedOver ? { question: f.question, why: `${origin.label} did not answer it` } : { question: f.question, why: f.why },
-        );
-        outcome.forwarded.push(...(await this.forwardRouted(plan.forwardWhy, false, named)));
-      }
+      // Answers stop at a forward: what follows assumed a pick the user
+      // has yet to make.
+      if (plan.forward.length > 0) await this.forwardFromOrigin(origin, plan, outcome);
       outcome.notApplied.push(...plan.notApplied.map(({ question, reason }) => ({ question, reason })));
     }
     if (outcome.answered.length > 0 && this.grill.routed?.origin.sessionId === origin.sessionId) {
@@ -1575,6 +1596,23 @@ export class SessionAsking {
     await this.emitGrill();
     if (taken.length > 0) await onTaken?.(taken);
     return outcome;
+  }
+
+  /**
+   * What an origin's answers sent on goes on (AFK-178): what it passed over
+   * as not answered, each forward with its why and whose call it named
+   * (AFK-13476), and the outcome says which named kinds no role will see.
+   */
+  private async forwardFromOrigin(
+    origin: Origin,
+    plan: Pick<SettlePlan, "forward" | "forwardWhy">,
+    outcome: { forwarded: string[]; kindUnheard?: { questions: string[]; why: string } },
+  ): Promise<void> {
+    const named = plan.forward.map((f) =>
+      f.passedOver ? { question: f.question, why: `${origin.label} did not answer it` } : { question: f.question, why: f.why, ...kindOf(f) },
+    );
+    outcome.forwarded.push(...(await this.forwardRouted(plan.forwardWhy, false, named)));
+    if (this.kindsUnheard.length > 0) outcome.kindUnheard = { questions: this.kindsUnheard, why: KIND_UNHEARD };
   }
 
   /**
@@ -1593,9 +1631,10 @@ export class SessionAsking {
   async forwardRouted(
     why?: string,
     backstop = false,
-    named?: { question: string; why?: string }[],
+    named?: { question: string; why?: string; kind?: QuestionKind }[],
     open = false,
   ): Promise<string[]> {
+    this.kindsUnheard = [];
     const routed = this.grill.routed;
     if (!routed || this.superseded) return [];
     // The go-ahead check forwards nothing (AFK-10942): what it sends on, or
@@ -1620,6 +1659,9 @@ export class SessionAsking {
       routed.origin.role ?? routed.origin.filedAs,
     );
     why ??= named?.[0]?.why;
+    // Whose call the origin said each is (AFK-13476): that role's kind, over
+    // the Do's own mark, so the role rung gives it the look.
+    const kinds = forwardKinds(named);
     this.grill = state;
     const questions = kept.map((k) => k.question);
     const looseEnds = questions.filter((q) => marked.has(q)).length;
@@ -1630,6 +1672,7 @@ export class SessionAsking {
       ...(looseEnds > 0 ? { looseEnds } : {}),
       ...(why ? { why } : {}),
       ...(backstop ? { backstop: true } : {}),
+      ...kindsPayload(kinds),
     });
     // Told into the call (AFK-9860), one row a question by its place, named
     // by the call parked, where one is (AFK-10649).
@@ -1675,7 +1718,7 @@ export class SessionAsking {
     // recognises the route this leaves in `this.grill.routed` rather than
     // re-deciding or falling through to the user on that refill.
     const work = kept.filter((k) => !marked.has(k.question));
-    const workSpecs = this.grill.queue.filter((q) => work.some((k) => k.question === q.question));
+    const workSpecs = withKinds(this.grill.queue.filter((q) => work.some((k) => k.question === q.question)), kinds);
     const facts: RouteFacts = {
       seat: this.spec?.route ?? NO_SEAT,
       leg: "forward",
@@ -1685,6 +1728,7 @@ export class SessionAsking {
       forwarderJob: open ? null : ((await this.spec?.reach?.jobOf?.(routed.origin.sessionId)) ?? null),
       findings: findings.length === 0 ? "none" : findings.length === kept.length ? "pure" : "mixed",
     };
+    this.kindsUnheard = kindsUnheard(facts, workSpecs, kinds);
     const climbed = await this.climb(facts, workSpecs, {
       findings: findingSpecs,
       // Not the product manager's, or no look to be had — off, the

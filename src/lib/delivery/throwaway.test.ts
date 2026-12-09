@@ -6,8 +6,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { EGRESS_LIST_STALE_MS, egressReadingsIn } from "../egress-list-reading";
 import { type ListedProvider, mirrorFor, throwawayRefusals, type TreeFile } from "./throwaway-checks";
-import { JOB_RESOURCES } from "./delivery-job";
-import { ARM_CALL_RESOURCES, COPY_JOB_RESOURCES } from "./throwaway-job";
+import { ARM_CALL_RESOURCES, COPY_JOB_RESOURCES, TREE_RUN_RESOURCES } from "./throwaway-job";
 import { portPrinted, refusedLoopbackPort } from "../../../cell-agent/free-ports.fixture.ts";
 import {
   COPY_INSTALL_LABEL,
@@ -224,7 +223,7 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
     for (const mode of ["plan", "apply"] as const) {
       expect(of(mode).nodeSelector).toEqual({ "kubernetes.io/arch": "arm64", "kubernetes.azure.com/agentpool": "terraform" });
       expect(of(mode).tolerations).toEqual([{ key: "afk.dev-squad.com/terraform", operator: "Exists", effect: "NoSchedule" }]);
-      expect(of(mode).containers[0].resources).toEqual(JOB_RESOURCES);
+      expect(of(mode).containers[0].resources).toEqual(TREE_RUN_RESOURCES);
     }
     for (const mode of ["list", "delete", "destroy"] as const) {
       expect(of(mode).nodeSelector).toEqual({ "kubernetes.io/arch": "arm64", "kubernetes.azure.com/mode": "system" });

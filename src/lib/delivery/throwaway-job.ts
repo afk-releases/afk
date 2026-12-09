@@ -58,8 +58,7 @@ export const TREE_MODES: readonly ThrowawayMode[] = ["plan", "apply"];
 
 /**
  * Where a run's pod goes. A tree's run: the Terraform pool, where no session
- * runs, arm64 as afk's list is, sized as a Terraform executor Job is
- * (`JOB_RESOURCES`). Any other: the system pool, small, since an Install's
+ * runs, arm64 as afk's list is, at {@link TREE_RUN_RESOURCES}. Any other: the system pool, small, since an Install's
  * surge pod needs room beside it there (AFK-5286), at {@link ARM_CALL_RESOURCES}.
  */
 function placement(mode: ThrowawayMode): { pod: Record<string, unknown>; resources: typeof JOB_RESOURCES } {
@@ -69,7 +68,7 @@ function placement(mode: ThrowawayMode): { pod: Record<string, unknown>; resourc
         nodeSelector: { "kubernetes.io/arch": "arm64", "kubernetes.azure.com/agentpool": "terraform" },
         tolerations: [{ key: "afk.dev-squad.com/terraform", operator: "Exists", effect: "NoSchedule" }],
       },
-      resources: JOB_RESOURCES,
+      resources: TREE_RUN_RESOURCES,
     };
   }
   return {
@@ -77,6 +76,19 @@ function placement(mode: ThrowawayMode): { pod: Record<string, unknown>; resourc
     resources: ARM_CALL_RESOURCES,
   };
 }
+
+/**
+ * A run that carries a tree (a plan or apply of a throwaway root, on Azure):
+ * what the scheduler holds for it on the Terraform pool's one node, beside a
+ * copy's Jobs, and the most it may take of that node's memory. Its
+ * `memory.peak` reads its providers' page cache too (564m to 587m), so it is
+ * sized from the held peak (`START_HELD`): the tree runs on Dev Squad's hub
+ * from 2 to 9 Dec 2026 held at most 237m, and a plan of hub-infra, the
+ * largest root a throwaway may take, 263m on 9 Dec (AFK-9922). The request
+ * is the larger with a fifth to spare (316m), rounded up to 64Mi; the limit
+ * twice that.
+ */
+export const TREE_RUN_RESOURCES = { requests: { cpu: "100m", memory: "320Mi" }, limits: { memory: "640Mi" } };
 
 /**
  * A run that carries no tree (a Do's destroy, the sweep's list and delete),

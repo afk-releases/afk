@@ -143,15 +143,19 @@ export const FINDINGS_BLOCK_CHARS = OUTPUT_TAIL - 2_000;
 const FINDINGS_MAX_BYTES = 4 * 1024 ** 2;
 const SCAN_TIMEOUT_MS = 20 * 60_000;
 /**
- * What a scan's pod may hold, so it can't take its node's memory from what
- * runs beside it. Not sized yet: every scan on Dev Squad's hub from 25 Nov
- * to 2 Dec 2026 (549 image and security scans) said a `memory.peak` of the
- * whole 2 GiB, with none killed at it, since Trivy's database fills the page
- * cache, which the kernel reclaims (AFK-9922). So a scan says its held peak
- * as it ends too (`START_HELD`), the size's reading, and one killed at it
- * fails with words that lead with the kill and name it (`scanResult`, AFK-8998).
+ * What a scan's pod holds and may hold (its request and limit), so it can't
+ * take its node's memory from what runs beside it. Every scan's
+ * `memory.peak` read the whole 2 GiB it had from 25 Nov to 2 Dec 2026, since
+ * Trivy's databases fill the page cache, which the kernel reclaims, so it is
+ * sized from the held peak (`START_HELD`) instead. The 572 image and security
+ * scans on Dev Squad's hub from 2 to 9 Dec 2026 that said one held 331 to
+ * 569 MiB, the largest an image scan of 9 Dec that kept 311 findings
+ * (AFK-9922). The figure is that with a fifth to spare (683 MiB), rounded up
+ * to 64 MiB, and doubled, as a Job's limit is, which leaves Trivy's databases
+ * about 840 MiB of page cache. One killed at it fails with words that lead
+ * with the kill and name it (`scanResult`, AFK-8998).
  */
-const SCAN_MEMORY_BYTES = 2 * 1024 ** 3;
+const SCAN_MEMORY_BYTES = 1408 * 1024 ** 2;
 
 /** Where an image is saved for Trivy to read: under afk's home, which Colima's VM shares. */
 

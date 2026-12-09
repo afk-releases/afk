@@ -30,7 +30,7 @@ describe("a delivery's Job (AFK-2553)", () => {
     expect((jobManifest({ name: "j", namespace: "ns", labels: {}, deadlineS: 60, pod: {}, container: { name: "c" }, ttlS: 604800 }) as { spec: { ttlSecondsAfterFinished: number } }).spec.ttlSecondsAfterFinished).toBe(604800);
     expect(job.spec.template.metadata).toBeUndefined();
     expect(job.spec.template.spec).toMatchObject({ restartPolicy: "Never", serviceAccountName: "sa" });
-    expect(job.spec.template.spec.containers[0].resources).toEqual({ requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "1Gi" } });
+    expect(job.spec.template.spec.containers[0].resources).toEqual({ requests: { cpu: "100m", memory: "768Mi" }, limits: { memory: "1536Mi" } });
   });
 
   it("reads how a Job stands, when it started and whose it is", async () => {

@@ -142,21 +142,23 @@ function largest(binaryData: Record<string, string>): string {
 export const JOB_TTL_S = 86400;
 
 /**
- * A Terraform executor Job's container (and a throwaway's tree run) asks
- * this much, and may use no more memory than this. The request is what the
- * scheduler holds for the Job on the Terraform pool's node, and the limit
- * keeps one Job from taking that node's memory from what runs beside it.
- * Not sized yet: from 24 Nov to 2 Dec 2026 on Dev Squad's hub its Jobs'
- * `memory.peak` read 901m to 1g of the 1Gi (hub-bootstrap, hub-infra,
- * stg-hub-infra, the AWS rehearsal's roots) and, for a client's cell,
- * 175m to 209m, with none killed at it: a cold `terraform init` fills the
- * page cache with its providers, which the kernel reclaims, so those
- * readings show the limit, not the need. So every Job says its held peak
- * as it ends too (`START_HELD`, AFK-9922), the size's reading, and one
- * killed at the limit fails in words naming it, so a delivery past it is
- * told (AFK-8998).
+ * A Terraform executor Job's container asks this much, and may use no more
+ * memory than this. The request is what the scheduler holds for the Job on
+ * its node, and the limit keeps one Job from taking that node's memory from
+ * what runs beside it. Its `memory.peak` read the whole 1Gi on every Azure
+ * and AWS root from 24 Nov to 2 Dec 2026, since a cold `terraform init`
+ * fills the page cache with its providers, which the kernel reclaims, so it
+ * is sized from the held peak (`START_HELD`) instead. On Dev Squad's hub
+ * from 2 to 9 Dec 2026 the AWS rehearsal's roots held 465m to 638m (the
+ * cell root's apply of 5 Dec that destroyed its 51 resources 638m, a plan
+ * of each root on 9 Dec 470m and 535m), hub-infra's plan 263m and
+ * gcp-infra's 223m (AFK-9922). The AWS provider is the most of it. The
+ * request is the largest with a fifth to spare (766m), rounded up to 64Mi;
+ * the limit twice that. One size for every root, since its Jobs are few and
+ * short, though an Azure root's asks about 500Mi more than it holds. One
+ * killed at the limit fails in words naming it (AFK-8998).
  */
-export const JOB_RESOURCES = { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "1Gi" } };
+export const JOB_RESOURCES = { requests: { cpu: "100m", memory: "768Mi" }, limits: { memory: "1536Mi" } };
 
 /**
  * A helm delivery Job's container (`helmJob`): what the scheduler holds for

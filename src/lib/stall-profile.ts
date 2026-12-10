@@ -638,16 +638,22 @@ export function endServerProfile(why: string, opts: { threshold?: number; dir?: 
  * names thousands of frames through hundreds of source maps (686 ms on a
  * pinned copy's boot window, 22,760 nodes), never holds the thread at once.
  */
-export async function endServerProfileAhead(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null } = {}): Promise<void> {
-  const s = stopWindow(why, opts);
-  if (!s) return;
-  if (!s.profile) return writeWindow(s, nameFrame);
-  g.__afkStallProfileNaming = s;
-  const t0 = performance.now();
-  const { name, turns } = await namedAhead(s.profile);
-  if (g.__afkStallProfileNaming !== s) return;
-  g.__afkStallProfileNaming = null;
-  writeWindow(s, name, `, named ahead in ${Math.round(performance.now() - t0)}ms over ${turns} turn${turns === 1 ? "" : "s"}`);
+export async function endServerProfileAhead(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null; name?: Namer } = {}): Promise<void> {
+  // The timer drops this promise, so whatever fails in it is logged here (2.25).
+  try {
+    const s = stopWindow(why, opts);
+    if (!s) return;
+    if (!s.profile) return writeWindow(s, nameFrame);
+    g.__afkStallProfileNaming = s;
+    const t0 = performance.now();
+    const { name, turns } = await namedAhead(s.profile, opts.name);
+    if (g.__afkStallProfileNaming !== s) return;
+    g.__afkStallProfileNaming = null;
+    writeWindow(s, name, `, named ahead in ${Math.round(performance.now() - t0)}ms over ${turns} turn${turns === 1 ? "" : "s"}`);
+  } catch (e) {
+    g.__afkStallProfileNaming = null;
+    log.warn("stall-profile", `the window's line wasn't written: ${(e as Error).message}`);
+  }
 }
 
 /** The longest stretch `namedAhead` names frames for before it yields to the loop. */

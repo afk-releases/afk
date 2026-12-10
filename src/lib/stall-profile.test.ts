@@ -419,6 +419,19 @@ describe("a window ended by its timer, its frames named ahead across turns", () 
     await vi.waitFor(() => expect(lines().at(-1)).toMatch(/^me leads, its window ended: .*; no hold reached 500ms; whole window, named ahead in \d+ms over \d+ turns?, read in \d+ms: .*; by afk's own frame .*\d+ms holdTheThreadTill /), { timeout: 5_000 });
   });
 
+  it("logs what failed where naming its frames throws, and leaves no window being named", async () => {
+    const warned: string[] = [];
+    vi.spyOn(log, "warn").mockImplementation((area, message) => void (area === "stall-profile" && warned.push(String(message))));
+    const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));
+    startServerProfile("me leads", { dir });
+    holdTheThreadSpread(20);
+    await endServerProfileAhead("its window ended", { dir, pending: null, name: () => { throw new Error("a map that won't parse"); } });
+    expect(warned).toEqual(["the window's line wasn't written: a map that won't parse"]);
+    vi.spyOn(log, "info");
+    endServerProfile("it exits (1)", { dir, pending: null });
+    expect(lines()).toEqual([]);
+  });
+
   it("is written at once by a process exiting while its frames are named, and only once", async () => {
     vi.spyOn(log, "info");
     const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));

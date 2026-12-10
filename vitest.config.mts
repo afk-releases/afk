@@ -189,6 +189,7 @@ export const CHART_TESTS = [
   "src/lib/delivery/hub-stand-ins-chart.test.ts",
   "src/lib/delivery/hub-zot-chart.test.ts",
   "src/lib/delivery/local-dex-chart.test.ts",
+  "src/lib/delivery/one-node-charts.test.ts",
   "src/lib/environments/copy-driver-chart.test.ts",
   "src/lib/environments/home-keys-chart.test.ts",
   "src/lib/environments/copy-toolchain-chart.test.ts",

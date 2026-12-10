@@ -96,6 +96,18 @@ vi.mock("./store/bound/sessions", async (real) => {
     },
   };
 });
+/**
+ * A failed start's words are redacted before its row is written
+ * (`startErrorWords`), and gathering the rules walks afk's secrets on disk
+ * (AFK-13621), which can outlast `settled`'s 20 ms while the suite runs.
+ * The patterns alone, at once: the redaction itself is
+ * session-manager-start-error.test.ts's.
+ */
+vi.mock("./redaction-rules", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./redaction-rules")>();
+  const { makeRules } = await import("./redaction");
+  return { ...real, currentRules: async () => makeRules([]) };
+});
 vi.mock("./rest-verdict", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./rest-verdict")>()),
   SETTLE_MS: 20,

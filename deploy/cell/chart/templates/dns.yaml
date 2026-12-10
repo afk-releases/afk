@@ -119,7 +119,10 @@ spec:
       volumes:
         - name: config
           configMap: { name: afk-dns }
+{{- if gt (int (dig "replicas" 2 $dns)) 1 }}
 ---
+# A drain moves one replica at a time; at one replica there is nothing to keep
+# up through it, and a budget would only block the node's drain (AFK-13695).
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -129,6 +132,7 @@ spec:
   minAvailable: 1
   selector:
     matchLabels: { app: afk-dns }
+{{- end }}
 ---
 # Only the cell's sessions', checks' and builds' pods, Dos' own environments
 # and pods in namespaces the sessions' kubectl identities made reach the

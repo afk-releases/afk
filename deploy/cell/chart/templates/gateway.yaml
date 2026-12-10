@@ -155,7 +155,10 @@ spec:
         - name: sessions
           secret: { secretName: afk-gateway-sessions, optional: true, defaultMode: 0440 }
         {{- with include "afk-cell.upstreamVolumes" . }}{{ . | trim | nindent 8 }}{{- end }}
+{{- if gt (int (dig "replicas" 2 $gw)) 1 }}
 ---
+# A drain moves one replica at a time; at one replica there is nothing to keep
+# up through it, and a budget would only block the node's drain (AFK-13695).
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -165,6 +168,7 @@ spec:
   minAvailable: 1
   selector:
     matchLabels: { app: afk-gateway }
+{{- end }}
 ---
 # Only the cell's sessions' pods reach the gateway, on its three ports (the
 # third a Kiro engine's telemetry, AFK-7065, which an eval's pod doesn't reach): the

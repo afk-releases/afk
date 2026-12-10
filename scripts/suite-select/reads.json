@@ -878,6 +878,7 @@
   "src/lib/delivery/job-sources.test.ts",
   "src/lib/delivery/journeys-gates.test.ts",
   "src/lib/delivery/minted.test.ts",
+  "src/lib/delivery/one-node-charts.test.ts",
   "src/lib/delivery/openbao-board.test.ts",
   "src/lib/delivery/openbao-drop-app.test.ts",
   "src/lib/delivery/openbao-init.test.ts",
@@ -2661,6 +2662,7 @@
   "src/lib/automated.test.ts",
   "src/lib/averages-unread.test.ts",
   "src/lib/await-sweep-carries.test.ts",
+  "src/lib/await-sweep-first-tick.test.ts",
   "src/lib/await-sweep.test.ts",
   "src/lib/aws-reader.test.ts",
   "src/lib/back.test.ts",
@@ -2929,6 +2931,7 @@
   "src/lib/delivery/gate.test.ts",
   "src/lib/delivery/git-kept.global.test.ts",
   "src/lib/delivery/helm-job.test.ts",
+  "src/lib/delivery/helm-template.test.ts",
   "src/lib/delivery/hosted.test.ts",
   "src/lib/delivery/hub-aws-seed.test.ts",
   "src/lib/delivery/hub-aws.test.ts",
@@ -2983,6 +2986,7 @@
   "src/lib/delivery/journeys-gates.test.ts",
   "src/lib/delivery/local-dex-chart.test.ts",
   "src/lib/delivery/minted.test.ts",
+  "src/lib/delivery/one-node-charts.test.ts",
   "src/lib/delivery/openbao-board.test.ts",
   "src/lib/delivery/openbao-drop-app.test.ts",
   "src/lib/delivery/openbao-init.test.ts",
@@ -3013,6 +3017,7 @@
   "src/lib/delivery/signing-key.test.ts",
   "src/lib/delivery/soak-build-alone.test.ts",
   "src/lib/delivery/soak-build-tell.test.ts",
+  "src/lib/delivery/soak-ends.test.ts",
   "src/lib/delivery/soak-runs.test.ts",
   "src/lib/delivery/soak-windows.test.ts",
   "src/lib/delivery/soak.test.ts",
@@ -3132,6 +3137,7 @@
   "src/lib/event-compaction.test.ts",
   "src/lib/exec-relay-testing.test.ts",
   "src/lib/exec-relay.test.ts",
+  "src/lib/exit-note.test.ts",
   "src/lib/exploration-details-chain.test.ts",
   "src/lib/exploration-details.test.ts",
   "src/lib/exploration-pill.test.ts",
@@ -3267,10 +3273,12 @@
   "src/lib/inbox-history.test.ts",
   "src/lib/inbox-label-copy.test.ts",
   "src/lib/inbox-push.test.ts",
+  "src/lib/inbox-replaces.test.ts",
   "src/lib/inbox-shared.test.ts",
   "src/lib/inbox-sighting.test.ts",
   "src/lib/inbox-wire.test.ts",
   "src/lib/inbox.test.ts",
+  "src/lib/inbox/question-settled.test.ts",
   "src/lib/install-commit.test.ts",
   "src/lib/install-decider.test.ts",
   "src/lib/job-compose.test.ts",
@@ -3375,6 +3383,8 @@
   "src/lib/line-speed.test.ts",
   "src/lib/live-delivery-items.global.test.ts",
   "src/lib/live-evals.global.test.ts",
+  "src/lib/live-heap.global.test.ts",
+  "src/lib/live-heap.test.ts",
   "src/lib/live.test.ts",
   "src/lib/load-spec.test.ts",
   "src/lib/log.test.ts",
@@ -3514,6 +3524,7 @@
   "src/lib/pod-peaks.test.ts",
   "src/lib/pod-screen.browser.test.ts",
   "src/lib/pod-sockets.test.ts",
+  "src/lib/pod-terminated.test.ts",
   "src/lib/policies.test.ts",
   "src/lib/pool-read.test.ts",
   "src/lib/possessive-chains.test.ts",
@@ -3637,6 +3648,8 @@
   "src/lib/releases-read.test.ts",
   "src/lib/releases-shared.test.ts",
   "src/lib/releases-waiting.test.ts",
+  "src/lib/releases-warm.global.test.ts",
+  "src/lib/releases-warm.test.ts",
   "src/lib/releases.test.ts",
   "src/lib/remove-tree.test.ts",
   "src/lib/removed-names.test.ts",
@@ -3825,6 +3838,7 @@
   "src/lib/stall-check.test.ts",
   "src/lib/stall-gc.test.ts",
   "src/lib/stall-log.test.ts",
+  "src/lib/stall-pressure.test.ts",
   "src/lib/stall-profile.test.ts",
   "src/lib/standing.test.ts",
   "src/lib/start-again.test.ts",
@@ -5926,6 +5940,9 @@
   "deploy/cell/cell_zot_grow.py": [
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/cell/chart": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
   "deploy/cell/chart/.helmignore": [
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -5936,6 +5953,9 @@
    "src/lib/cells/chart-size.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "deploy/cell/chart/**": [
+   "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/cell/chart/Chart.yaml": [
    "cell-agent/wire.test.ts",
@@ -6615,20 +6635,111 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  "deploy/hub/chart": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
   "deploy/hub/chart/*": [
    "scripts/check-reach.test.ts",
+   "src/lib/delivery/one-node-charts.test.ts",
    "src/test-shards.test.ts"
   ],
+  "deploy/hub/chart/Chart.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
   "deploy/hub/chart/templates/_fence.tpl": [
+   "src/lib/delivery/one-node-charts.test.ts",
    "src/lib/door-idle.test.ts"
+  ],
+  "deploy/hub/chart/templates/_helpers.tpl": [
+   "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/chart/templates/*": [
    "scripts/check-reach.test.ts",
+   "src/lib/delivery/one-node-charts.test.ts",
    "src/test-shards.test.ts"
   ],
+  "deploy/hub/chart/templates/aws-reader.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/azure-reader.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/backups-rbac.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/backups.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/deliverer.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
   "deploy/hub/chart/templates/door.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts",
    "src/lib/mac-service/http-hold.test.ts",
    "src/lib/stream-door.test.ts"
+  ],
+  "deploy/hub/chart/templates/down.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/export.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/history.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/home-anchor.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/home-snapshots-rbac.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/home-snapshots.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/network-policy.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/pg-disk-rbac.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/pg-disk.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/postgres.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/prepull.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/seed-secrets.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/server-rbac.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/server.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/shells-rbac.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/shells.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/storage-class.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/terraform-job.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/templates/zot.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
+  "deploy/hub/chart/values.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/hub/cnpg-webhook.test.ts": [
    "src/test-shards.test.ts"
@@ -7714,6 +7825,9 @@
   ],
   "examples/azure/hub/hub.env": [
    "src/lib/delivery/cluster-base-example-env.test.ts"
+  ],
+  "examples/azure/hub/values.yaml": [
+   "src/lib/delivery/one-node-charts.test.ts"
   ],
   "examples/azure/terraform/*": [
    "scripts/check-reach.test.ts",
@@ -13927,6 +14041,9 @@
   "src/lib/delivery/__snapshots__/minted.test.ts.snap": [
    "src/lib/delivery/minted.test.ts"
   ],
+  "src/lib/delivery/__snapshots__/one-node-charts.test.ts.snap": [
+   "src/lib/delivery/one-node-charts.test.ts"
+  ],
   "src/lib/delivery/__snapshots__/openbao-board.test.ts.snap": [
    "src/lib/delivery/openbao-board.test.ts"
   ],
@@ -17305,6 +17422,11 @@
   ],
   "src/lib/delivery/journeys-gates.test.ts": [],
   "src/lib/delivery/minted.test.ts": [],
+  "src/lib/delivery/one-node-charts.test.ts": [
+   "",
+   "deploy/hub/chart",
+   "examples/azure/hub"
+  ],
   "src/lib/delivery/openbao-board.test.ts": [
    "",
    "deploy/hub/openbao",

@@ -45,7 +45,7 @@ import {
 import { VIA_AFK_TOOL, withHarnessCalls } from "./guardrails/afk-tool-harness";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
-import { threadPart } from "./thread-share";
+import { threadPart } from "./thread-part";
 import { HOLDER, leaseOn } from "./leader-holder";
 import type { Delivered } from "./runner-protocol";
 export type { Delivered } from "./runner-protocol";

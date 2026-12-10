@@ -3,7 +3,7 @@ import { Readable } from "node:stream";
 import { boardCsp, boardHeaders, newNonce } from "./board-headers";
 import { log } from "./log";
 import { beforeNext, PROXY_SAYS } from "./runner-events-gate";
-import { threadPart } from "./thread-share";
+import { threadPart } from "./thread-part";
 
 /**
  * Runners' outbox posts, answered by the board's server before Next

@@ -64,8 +64,9 @@
  * **A request's parts** (AFK-13770). A runner's outbox post cost the hub's
  * leader about 12 ms of thread where a Do's pod measured under 1 ms, and the
  * route's one name couldn't say which of its work that was. So a request's
- * code can mark its parts (`threadPart`, and `threadPartNow` for synchronous
- * work, timed in place and taken out of the resume around it): each resume
+ * code can mark its parts (`threadPart` in `thread-part.ts`, and
+ * `threadPartNow` for synchronous work, timed in place and taken out of
+ * the resume around it): each resume
  * of the request inside a part, and of work the part starts, is timed to it,
  * with the thread's own CPU time read at the resume's ends, so a part's
  * figure on a starved server is still its own. A resume of work a part
@@ -99,6 +100,7 @@ import { log } from "./log";
 import type { CpuWaitReading } from "./domain/resource-use";
 import { readCgroupCpuWaits, readNodeCpuSome } from "./pod-peaks";
 import { markNote, requestNote } from "./request-note";
+import { onPartBegun, parts, type Part } from "./thread-part";
 import { collectionsAcross, gcWithin } from "./stall-gc";
 import { profiling } from "./stall-profile";
 
@@ -179,17 +181,9 @@ interface State {
   bornAt: number;
 }
 
-const g = globalThis as unknown as { __afkThreadShareV1?: State; __afkThreadHolderV1?: AsyncLocalStorage<string>; __afkThreadPartV1?: AsyncLocalStorage<Part> };
+const g = globalThis as unknown as { __afkThreadShareV1?: State; __afkThreadHolderV1?: AsyncLocalStorage<string> };
 const state = (): State => (g.__afkThreadShareV1 ??= { looks: [], openedAt: null, window: null, bornAt: Date.now() });
 const holders = (g.__afkThreadHolderV1 ??= new AsyncLocalStorage<string>());
-/** The part of a request running now (AFK-13770). */
-const parts = (g.__afkThreadPartV1 ??= new AsyncLocalStorage<Part>());
-
-/** A part of a request's work (AFK-13770): settled once the work it was given has. */
-interface Part {
-  name: string;
-  settled: boolean;
-}
 
 /** Run `fn` under a holder named `name`, which every resume of the work it starts is timed to, whatever started it, bar a memoised read inside it (AFK-12766). */
 export function asHolder<T>(name: string, fn: () => T): T {
@@ -226,22 +220,6 @@ function partNow(name: string): string | undefined {
 
 /** The name a request's own resumes take, as `holderNow` gives it. */
 const routeName = (note: ReturnType<typeof requestNote>) => (note?.route ? (note.tool ? `${note.route} ${note.tool}` : note.route) : undefined);
-
-/**
- * Run `work` as the part `name` of the request being served (AFK-13770):
- * while a window is open, each resume of the request inside it, and of
- * what it starts, is timed to the part, with its CPU time. Outside a
- * request it marks nothing that is read.
- */
-export async function threadPart<T>(name: string, work: () => Promise<T>): Promise<T> {
-  const part: Part = { name, settled: false };
-  countParted();
-  try {
-    return await parts.run(part, work);
-  } finally {
-    part.settled = true;
-  }
-}
 
 /**
  * Run `fn`, synchronous work inside a resume of a request's part, as a part
@@ -289,6 +267,9 @@ function countParted(): void {
   w.partedSeen.add(note!);
   w.parted.set(route, (w.parted.get(route) ?? 0) + 1);
 }
+
+// Each part `thread-part.ts` begins is counted here (AFK-13770).
+onPartBegun(countParted);
 
 /**
  * A runner's outbox post arrived at `at` (AFK-13770): where no window has

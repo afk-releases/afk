@@ -966,6 +966,7 @@ checks:
       - src/lib/terminal-cast.ts
       - src/lib/terminal-note-words.ts
       - src/lib/test-report.ts
+      - src/lib/thread-part.ts
       - src/lib/todo-people.ts
       - src/lib/turn-subject.ts
       - src/lib/unmanaged.ts

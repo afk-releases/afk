@@ -13,7 +13,8 @@ import { busyHold } from "./stall-log";
 import { startGcWatch } from "./stall-gc";
 import { forgetClocks, startClock } from "./clock";
 import { markContainer } from "./container-cpu";
-import { EVERY_MS, SPELL_MS, UNASKED_EVERY_MS, WINDOW_MS, closeWindow, forgetThreadShare, holderNow, noteHeldLook, noteRunnerPost, sharing, threadPart, threadPartNow, threadShareLine } from "./thread-share";
+import { EVERY_MS, SPELL_MS, UNASKED_EVERY_MS, WINDOW_MS, closeWindow, forgetThreadShare, holderNow, noteHeldLook, noteRunnerPost, sharing, threadPartNow, threadShareLine } from "./thread-share";
+import { threadPart } from "./thread-part";
 
 /** Three held looks of a person's, the spell that opens a window, ending at `at`. */
 const spell = (at: number) => [at - 2_000, at - 1_000, at].forEach((t) => noteHeldLook(t, 1_500, 1_000));
@@ -434,5 +435,26 @@ describe("the thread's shares across two copies of their module", () => {
     expect(copy.sharing()).toBe(true);
     expect(await copy.closeWindow()).not.toBeNull();
     expect(sharing()).toBe(false);
+  });
+
+  // AFK-13770: the runner link marks its parts through one bundle's copy of
+  // thread-part.ts, and the window counts and times them through another's.
+  it("share one request's part between two copies of thread-part.ts, and its count", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    vi.resetModules();
+    const first = await import("./thread-part");
+    vi.resetModules();
+    const second = await import("./thread-part");
+    spell(Date.now());
+    await withRequestNote({ source: "line", route: "POST /api/runner/[id]/events", statements: 0, bytes: null }, () =>
+      first.threadPart("store", async () => {
+        expect(second.parts.getStore()?.name).toBe("store");
+        await Promise.resolve();
+        holdCpu(5);
+      }),
+    );
+    const parts = (await closeWindow())!.routeParts![0];
+    expect(parts.requests).toBe(1);
+    expect(parts.parts.map((p) => p.name)).toContain("store");
   });
 });

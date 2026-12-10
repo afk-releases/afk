@@ -4,7 +4,8 @@ import { liveSessions } from "./live-sessions";
 import type { EventsBatch, EventsReply } from "./runner-protocol";
 import { runnerRoute } from "./runner-routes";
 import { researchRoute } from "./research/routes";
-import { noteRunnerPost, threadPart } from "./thread-share";
+import { threadPart } from "./thread-part";
+import { noteRunnerPost } from "./thread-share";
 
 /**
  * A batch of a runner's outbox (AFK-659). Answered once the session has taken

@@ -242,6 +242,8 @@ export function soakEnd(r: ServerReading, last: ServerReading | null): SoakEnd {
     leaseError: u.leaseError,
     exitCause: u.exitNote?.cause ?? null,
     exitReason: u.exitNote?.reason ?? null,
+    // Its container's exit, never its last lines, which stay on this board (AFK-6322).
+    ...(u.terminated ? { termCode: u.terminated.exitCode, termReason: u.terminated.reason, termSignal: u.terminated.signal, termAt: u.terminated.finishedAt } : {}),
   };
 }
 

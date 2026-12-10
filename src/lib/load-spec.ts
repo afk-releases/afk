@@ -75,7 +75,9 @@ import type { SoakEndReport } from "./store/soak-events";
  * limit, RSS and heap, and its last lease failure and error, which afk cuts
  * to {@link END_ERROR_CHARS} characters, and why it exited where it left a
  * note (`exitCause` and `exitReason`, AFK-13589), the reason cut to
- * {@link END_REASON_CHARS}. A run with no `ends` line gave
+ * {@link END_REASON_CHARS}, and, where the place read it, its
+ * container's exit code, reason, signal and end (`termCode`, `termReason`,
+ * `termSignal`, `termAt`, AFK-6322), never its last lines. A run with no `ends` line gave
  * none, which afk reads apart from none counted.
  */
 
@@ -203,6 +205,8 @@ export const ENDS_READ = 10;
 export const END_ERROR_CHARS = 500;
 export const END_REASON_CHARS = 300;
 const END_NAME_CHARS = 120;
+/** The longest container exit reason an end keeps (AFK-6322), as afk's load prints it (`END_TERM_REASON_CHARS` in `scripts/soak-load-script.mjs`). */
+const END_TERM_REASON_CHARS = 120;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 /** The report's field each `afk-soak:` count line fills. */
@@ -251,6 +255,7 @@ function endsOf(output: string): SoakEndReport[] | null {
     .slice(-ENDS_READ);
 }
 
+const intOr = (n: unknown): number | null => (Number.isSafeInteger(n) ? (n as number) : null);
 const bytesOr = (n: unknown): number | null => (Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null);
 const timeOr = (t: unknown): string | null => (typeof t === "string" && ISO_TIME.test(t) ? t : null);
 const textOr = (t: unknown, max: number): string | null => (typeof t === "string" && t.trim() ? t.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : null);
@@ -280,7 +285,14 @@ function endOf(json: string): SoakEndReport | null {
     leaseError: textOr(e.leaseError, END_ERROR_CHARS),
     exitCause: textOr(e.exitCause, END_NAME_CHARS),
     exitReason: textOr(e.exitReason, END_REASON_CHARS),
+    ...termOf(e),
   };
+}
+
+/** An end's container exit (AFK-6322), where the line gave any of it; nothing where it gave none. */
+function termOf(e: Record<string, unknown>): Pick<SoakEndReport, "termCode" | "termReason" | "termSignal" | "termAt"> {
+  const t = { termCode: intOr(e.termCode), termReason: textOr(e.termReason, END_TERM_REASON_CHARS), termSignal: intOr(e.termSignal), termAt: timeOr(e.termAt) };
+  return Object.values(t).some((v) => v !== null) ? t : {};
 }
 
 /** The last `build` line a run printed (AFK-12618), or null. */

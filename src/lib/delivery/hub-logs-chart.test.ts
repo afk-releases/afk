@@ -32,6 +32,16 @@ describe.skipIf(!helm)("the hub chart's log Role (AFK-4064)", () => {
     expect(binding.subjects).toEqual([{ kind: "ServiceAccount", name: "afk-hub", namespace: "afk" }]);
   });
 
+  it("lets the server get a pod in its own namespace, and never list or watch one (AFK-6322)", () => {
+    const docs = render();
+    const role = docs.find((d) => d.kind === "Role" && d.metadata.name === "afk-hub-pod");
+    expect(role.metadata.namespace).toBeUndefined();
+    expect(role.rules).toEqual([{ apiGroups: [""], resources: ["pods"], verbs: ["get"] }]);
+    const binding = docs.find((d) => d.kind === "RoleBinding" && d.metadata.name === "afk-hub-pod");
+    expect(binding.roleRef).toEqual({ apiGroup: "rbac.authorization.k8s.io", kind: "Role", name: "afk-hub-pod" });
+    expect(binding.subjects).toEqual([{ kind: "ServiceAccount", name: "afk-hub", namespace: "afk" }]);
+  });
+
   it("gives the server's account no other right on pods in its namespace", () => {
     const docs = render();
     const bound = new Set(
@@ -42,6 +52,9 @@ describe.skipIf(!helm)("the hub chart's log Role (AFK-4064)", () => {
     const ownRoles = docs.filter((d) => d.kind === "Role" && !d.metadata.namespace && bound.has(d.metadata.name));
     expect(ownRoles.length).toBeGreaterThan(1);
     const onPods = ownRoles.flatMap((r) => r.rules.filter((rule: any) => rule.resources.some((x: string) => x.startsWith("pods"))));
-    expect(onPods).toEqual([{ apiGroups: [""], resources: ["pods/log"], verbs: ["get"] }]);
+    expect(onPods).toEqual([
+      { apiGroups: [""], resources: ["pods/log"], verbs: ["get"] },
+      { apiGroups: [""], resources: ["pods"], verbs: ["get"] },
+    ]);
   });
 });

@@ -45,6 +45,30 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-logs }
 subjects:
   - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
 ---
+# Why its last container ended (AFK-6322): a server that finds the process
+# before it in its pod ended with no stop mark reads its own pod, by the
+# name the downward API gives it, for the container's lastState.terminated,
+# and keeps those four fields alone. Get on pods and nothing else: no list,
+# no watch, and a pod's random suffix can't be named in resourceNames.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-hub-pod
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-hub-pod
+  labels: {{- include "afk-hub.labels" . | nindent 4 }}
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-hub-pod }
+subjects:
+  - { kind: ServiceAccount, name: afk-hub, namespace: {{ .Release.Namespace }} }
+---
 {{- if include "afk-hub.exportScheduled" . }}
 # The scheduled export (AFK-10245): the leader reads CronJob afk-export's
 # last success into the backups alert and the Inbox. Get on that one

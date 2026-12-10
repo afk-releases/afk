@@ -82,6 +82,18 @@ export interface UncleanEnd {
    * couldn't finish, its cause, the line it logged and when. Null or absent where it left none, as a crash or a kill leaves none.
    */
   exitNote?: { cause: string; reason: string; at: string } | null;
+  /** Its container's `lastState.terminated`, as the process after it read it from its pod (AFK-6322); null or absent where unread. */
+  terminated?: PodTerminated | null;
+  /** Its container's previous log's newest lines, redacted and masked as written (AFK-6322); null or absent where unread. */
+  lastLines?: string[] | null;
+}
+
+/** A container's last termination as Kubernetes keeps it in its pod's status (AFK-6322): each field null where it gave none. */
+export interface PodTerminated {
+  exitCode: number | null;
+  reason: string | null;
+  signal: number | null;
+  finishedAt: string | null;
 }
 
 /** An hour's row of one process in one role. */
@@ -135,6 +147,11 @@ interface Row extends Partial<Record<Counted, number | string | null>> {
   unclean_exit_cause?: string | null;
   unclean_exit_reason?: string | null;
   unclean_exit_at?: string | null;
+  unclean_term_code?: number | string | null;
+  unclean_term_reason?: string | null;
+  unclean_term_signal?: number | string | null;
+  unclean_term_at?: string | null;
+  unclean_last_lines?: string[] | string | null;
   store_pool?: number | string | null;
   keeps?: Record<string, number> | string | null;
 }
@@ -158,8 +175,9 @@ const countedOf = (s: StoreSources | null): (number | null)[] =>
 const WRITE_SQL = `INSERT INTO server_readings (hour, holder, role, pod, version, started, read_at, rss_bytes, rss_peak, heap_bytes, heap_peak, heap_limit,
      cg_bytes, cg_peak, cg_max, git_children, git_children_peak, lease_failures, lease_failed_at, lease_error, stopped_at, stop_code,
      unclean_holder, unclean_role, unclean_last_at, unclean_cg_bytes, unclean_cg_max, unclean_rss_bytes, unclean_lease_failed_at, unclean_lease_error,
-     store_pool, ${COUNTED.join(", ")}, keeps, live_heap_bytes, native_bytes, external_bytes, unclean_exit_cause, unclean_exit_reason, unclean_exit_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${COUNTED.map(() => "?").join(", ")}, ?::jsonb, ?, ?, ?, ?, ?, ?)
+     store_pool, ${COUNTED.join(", ")}, keeps, live_heap_bytes, native_bytes, external_bytes, unclean_exit_cause, unclean_exit_reason, unclean_exit_at,
+     unclean_term_code, unclean_term_reason, unclean_term_signal, unclean_term_at, unclean_last_lines)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${COUNTED.map(() => "?").join(", ")}, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
    ON CONFLICT (hour, holder, role) DO UPDATE SET
      read_at = GREATEST(server_readings.read_at, excluded.read_at),
      rss_bytes = excluded.rss_bytes,
@@ -188,6 +206,11 @@ const WRITE_SQL = `INSERT INTO server_readings (hour, holder, role, pod, version
      unclean_exit_cause = COALESCE(server_readings.unclean_exit_cause, excluded.unclean_exit_cause),
      unclean_exit_reason = COALESCE(server_readings.unclean_exit_reason, excluded.unclean_exit_reason),
      unclean_exit_at = COALESCE(server_readings.unclean_exit_at, excluded.unclean_exit_at),
+     unclean_term_code = COALESCE(server_readings.unclean_term_code, excluded.unclean_term_code),
+     unclean_term_reason = COALESCE(server_readings.unclean_term_reason, excluded.unclean_term_reason),
+     unclean_term_signal = COALESCE(server_readings.unclean_term_signal, excluded.unclean_term_signal),
+     unclean_term_at = COALESCE(server_readings.unclean_term_at, excluded.unclean_term_at),
+     unclean_last_lines = COALESCE(server_readings.unclean_last_lines, excluded.unclean_last_lines),
      store_pool = COALESCE(excluded.store_pool, server_readings.store_pool),
      keeps = COALESCE(excluded.keeps, server_readings.keeps),
      live_heap_bytes = COALESCE(excluded.live_heap_bytes, server_readings.live_heap_bytes),
@@ -213,6 +236,19 @@ const heldParams = (w: ServerReadingWrite) => [w.liveHeapBytes, w.nativeBytes, w
 const exitParams = (u: UncleanEnd | null) => {
   const n = u?.exitNote;
   return n ? [n.cause, n.reason, n.at] : [null, null, null];
+};
+
+/** An unclean end's container exit and last lines as the statement binds them (AFK-6322), each null where unread. */
+const termParams = (u: UncleanEnd | null) => {
+  const t = u?.terminated ?? null;
+  return [t?.exitCode ?? null, t?.reason ?? null, t?.signal ?? null, t?.finishedAt ?? null, u?.lastLines ? JSON.stringify(u.lastLines) : null];
+};
+
+/** A row's unclean end's container exit and last lines (AFK-6322), each left out where the row holds none. */
+const termOf = (r: Row): Pick<UncleanEnd, "terminated" | "lastLines"> => {
+  const t: PodTerminated = { exitCode: num(r.unclean_term_code), reason: r.unclean_term_reason ?? null, signal: num(r.unclean_term_signal), finishedAt: iso(r.unclean_term_at ?? null) };
+  const lines = typeof r.unclean_last_lines === "string" ? (JSON.parse(r.unclean_last_lines) as string[]) : (r.unclean_last_lines ?? null);
+  return { ...(Object.values(t).some((v) => v !== null) ? { terminated: t } : {}), ...(lines ? { lastLines: lines } : {}) };
 };
 
 /** A write's keeps as the statement binds them: JSON text, or null. */
@@ -260,6 +296,7 @@ const toReading = (r: Row): ServerReading => ({
         leaseFailedAt: iso(r.unclean_lease_failed_at),
         leaseError: r.unclean_lease_error,
         exitNote: r.unclean_exit_cause ? { cause: r.unclean_exit_cause, reason: r.unclean_exit_reason ?? "", at: iso(r.unclean_exit_at ?? null)! } : null,
+        ...termOf(r),
       }
     : null,
 });
@@ -319,6 +356,7 @@ export function makeServerReadings(db: PgDb) {
         w.sources?.pool ?? null, ...countedOf(w.sources ?? null),
         keepsParam(w.keeps), ...heldParams(w),
         ...exitParams(u),
+        ...termParams(u),
       );
     },
 

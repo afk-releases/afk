@@ -692,6 +692,12 @@ paths:
   # person's sign-in, to a session.
   - src/lib/hub-log.ts
   - src/lib/tools/hub-log.ts
+  # Who the masking knows, and the pod log read, below the tool, and what
+  # afk's server keeps of its own last container: its pod's four exit fields
+  # alone, and its last lines redacted and People-masked, failing closed
+  # (AFK-6322, on AFK-13592's terms).
+  - src/lib/hub-pod-reads.ts
+  - src/lib/pod-terminated.ts
   # The same for a cell's logs, events and pods through read_cell (AFK-7221,
   # on AFK-7189's terms): the product gate, and redaction, People masking
   # and the filter on what the cell's agent answers, failing closed. The

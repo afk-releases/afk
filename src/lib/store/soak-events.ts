@@ -48,6 +48,11 @@ export interface SoakEndReport {
   /** Why it exited, from the note it left in its pod (`exit-note.ts`, AFK-13589): its cause and the line it logged; null or absent where it left none, or the run didn't say. */
   exitCause?: string | null;
   exitReason?: string | null;
+  /** Its container's exit code, Kubernetes's reason, signal and end, as the process after it read them from its pod (AFK-6322); absent where unread. Never its last lines. */
+  termCode?: number | null;
+  termReason?: string | null;
+  termSignal?: number | null;
+  termAt?: string | null;
 }
 
 /** One soak event on a staging place, as `soak_events` keeps it. */

@@ -172,6 +172,19 @@ describe("the Admins' item for afk's server restarting in its pod (AFK-10712)", 
     expect(body[2]).not.toContain("kind-afk-local");
   });
 
+  it("says the exit the restarted server read from its pod, in place of how to read it (AFK-6322)", async () => {
+    await noOpsManager();
+    const pod = `afk-hub-${Math.random().toString(36).slice(2)}`;
+    await start(pod, `${pod}/1/a`, at(day(5)));
+    const unclean = await uncleanServerBefore(pod, `${pod}/2/b`);
+    const terminated = { exitCode: 137, reason: "OOMKilled", signal: null, finishedAt: at(day(5) + min(1)).toISOString() };
+    await writeServerReading(write(pod, `${pod}/2/b`, at(day(5) + min(1)), at(day(5) + min(1)), { unclean: { ...unclean!, terminated, lastLines: ["a line the item never shows"] } }));
+    await keepUncleanEnds(at(day(5) + min(2)));
+    const body = uncleanEndAlert(uncleanEndsKept(), at(day(5) + min(2)))!.alert!.body;
+    expect(body[2]).toBe("The container ended at 2026-12-01 10:01:00 UTC with exit code 137, Kubernetes's reason OOMKilled. 139 is a segfault, 137 a kill at the memory limit (OOMKilled), and 1 a crash or a leader that lost the lease.");
+    expect(body.join(" ")).not.toContain("a line the item never shows");
+  });
+
   it("lists nothing for an upgrade, whose new pod has no process before it", async () => {
     await noOpsManager();
     const old = `afk-hub-${Math.random().toString(36).slice(2)}`;

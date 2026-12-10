@@ -117,7 +117,7 @@ describe("a staging crash's figures, from the place's store to the Staging freed
       "after round 1: 1",
       `after round 1, ${endWords(end())}`,
       "after round 2: 1",
-      "after round 2, the leader afk-hub-tf4n4/2/ef567890 ended with no stop mark after its last write at 2026-12-09 16:55:00 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: no note of why it exited; working set 594 MiB of 2048 MiB, RSS 700 MiB; no lease failure in its last row",
+      "after round 2, the leader afk-hub-tf4n4/2/ef567890 ended with no stop mark after its last write at 2026-12-09 16:55:00 UTC, found by the process after it at 2026-12-09 16:39:12 UTC: no note of why it exited; working set 594 MiB of 2048 MiB, RSS 700 MiB; no lease failure in its last row; its container's exit unread",
     ]);
   });
 
@@ -132,5 +132,42 @@ describe("a staging crash's figures, from the place's store to the Staging freed
     expect(kept.ends).toBeNull();
     const crashes = readingLines({ events: [kept], floorMs: 3_600_000, where: "stg", loadWhy: null, restartsOwed: false, at: AT }).find((l) => l.item.key === "soak:crashes")!;
     expect(crashes.item.detail).toEqual(["after round 1: 1"]);
+  });
+
+  it("carries a container's exit from the place's row to the wake's words, and never its last lines (AFK-6322)", () => {
+    const LINE = "2026-12-09T16:39:11Z FATAL ERROR: Reached heap limit";
+    const found = {
+      holder: "afk-hub-tf4n4/2/ef567890",
+      pod: "afk-hub-tf4n4",
+      started: "2026-12-09T16:39:12.443Z",
+      unclean: {
+        ...end(),
+        rssBytes: 700 * MiB,
+        terminated: { exitCode: 137, reason: "OOMKilled", signal: 9, finishedAt: "2026-12-09T16:39:11.900Z" },
+        lastLines: [LINE],
+      },
+    } as unknown as ServerReading;
+    const sent = soakEnd(found, null);
+    expect(sent).toMatchObject({ termCode: 137, termReason: "OOMKilled", termSignal: 9, termAt: "2026-12-09T16:39:11.900Z" });
+    expect(JSON.stringify(sent)).not.toContain("FATAL");
+
+    const output = reportLines(2, { memoryMib: 545, crashes: 1, ends: [{ ...sent, lastLines: [LINE] }], stalls: 0 }).join("\n");
+    expect(output).not.toContain("FATAL");
+    const [read] = readLoadReport(output).ends!;
+    expect(read).toMatchObject({ termCode: 137, termReason: "OOMKilled", termSignal: 9, termAt: "2026-12-09T16:39:11.900Z" });
+    expect(endWords(read)).toMatch(/; its container ended at 2026-12-09 16:39:11 UTC with exit code 137, reason OOMKilled, signal 9$/);
+  });
+
+  it("reads an end's exit apart from none, and a stray field as unsaid", () => {
+    const output = [
+      "afk-soak: ends 2",
+      `afk-soak: end ${JSON.stringify({ ...end(), termCode: "137", termReason: 9, termSignal: null, termAt: "16:39" })}`,
+      `afk-soak: end ${JSON.stringify({ ...end(), holder: "afk-hub-tf4n4/3/x", termCode: 1, termReason: "Error" })}`,
+    ].join("\n");
+    const [stray, exited] = readLoadReport(output).ends!;
+    expect(stray).not.toHaveProperty("termCode");
+    expect(endWords(stray)).toMatch(/; its container's exit unread$/);
+    expect(exited).toMatchObject({ termCode: 1, termReason: "Error", termSignal: null, termAt: null });
+    expect(endWords(exited)).toMatch(/; its container ended with exit code 1, reason Error$/);
   });
 });

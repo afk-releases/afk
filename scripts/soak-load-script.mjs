@@ -130,7 +130,9 @@ export const ENDS_SHOWN = 5;
  * cuts neither; two of them and the numbers and times take the other ~500.
  * An exit's reason (AFK-13589) is cut to {@link END_REASON_CHARS}, as the
  * place's note keeps it (`REASON_CHARS` in src/lib/exit-note.ts), 600
- * escaped, and its cause is one word: so a line runs to about 2,200.
+ * escaped, and its cause is one word. A container's exit (AFK-6322) adds
+ * about 250 more, its reason cut to {@link END_TERM_REASON_CHARS}: so a line
+ * runs to about 2,450, and five to about 12,250.
  */
 export const END_ERROR_CHARS = 500;
 export const END_REASON_CHARS = 300;
@@ -141,6 +143,18 @@ const bytesOr = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
 const isoOr = (t) => (typeof t === "string" && ISO.test(t) ? t : null);
 /** A string on one line, cut to `max`: control characters become spaces, so JSON never escapes one six-fold. */
 const oneLine = (t, max) => (typeof t === "string" ? t.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, max) : null);
+const intOr = (n) => (Number.isSafeInteger(n) ? n : null);
+/** The longest container exit reason an end line carries: Kubernetes's are a word (OOMKilled, Error). */
+export const END_TERM_REASON_CHARS = 120;
+/**
+ * An end's container exit (AFK-6322), where the board read one: its code,
+ * Kubernetes's reason, its signal and when it ended. Never its last lines,
+ * which stay on the board that read them.
+ */
+function termOf(e) {
+  const t = { termCode: intOr(e?.termCode), termReason: oneLine(e?.termReason, END_TERM_REASON_CHARS), termSignal: intOr(e?.termSignal), termAt: isoOr(e?.termAt) };
+  return Object.values(t).some((v) => v !== null) ? t : {};
+}
 
 /**
  * The board's unclean ends of the version (AFK-13579): `ends <n>`, how many
@@ -167,6 +181,7 @@ function endLines(ends) {
       leaseError: oneLine(e?.leaseError, END_ERROR_CHARS),
       exitCause: oneLine(e?.exitCause, END_NAME_CHARS),
       exitReason: oneLine(e?.exitReason, END_REASON_CHARS),
+      ...termOf(e),
     }))
     .filter((e) => e.holder && e.role && e.lastAt);
   return [`afk-soak: ends ${ends.length}`, ...shown.map((e) => `afk-soak: end ${JSON.stringify(e)}`)];

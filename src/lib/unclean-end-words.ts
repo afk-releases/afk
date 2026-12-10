@@ -1,7 +1,8 @@
 import type { InboxItem } from "./domain/activity";
 import { exitWords } from "./exit-note";
 import { LOCAL_SAMPLE_NODE } from "./node-disk-words";
-import { endsWithin, uncleanEndsKept, uncleanEndsListed, UNCLEAN_MS, type UncleanEndsKept } from "./server-readings";
+import { endsWithin, uncleanEndsKept, uncleanEndsListed, UNCLEAN_MS, type KeptEnd, type UncleanEndsKept } from "./server-readings";
+import type { PodTerminated } from "./store/server-readings";
 
 /**
  * The words of the Admins' item for afk's server restarting in its pod
@@ -25,6 +26,17 @@ function exitCodeWords(sample: boolean, pod: string): string {
   const read = `\`${kubectl} get pods ${columns}\``;
   return `The container's last exit code says what ended it, until the pod is replaced: ${read} lists each container's restart count and last exit code (pod ${pod} here). 139 is a segfault, 137 a kill at the memory limit (OOMKilled), and 1 a leader that lost its lease or a crash. \`${kubectl} describe pod ${pod}\` shows the same under Last State.`;
 }
+
+/** What the restarted server read of the last exit in its pod (AFK-6322): kept, so it reads after the pod is replaced. */
+function terminatedWords(t: PodTerminated): string {
+  const code = t.exitCode === null ? "an exit code it couldn't read" : `exit code ${t.exitCode}`;
+  const why = [t.reason ? `Kubernetes's reason ${t.reason}` : null, t.signal !== null ? `signal ${t.signal}` : null].filter(Boolean).join(" and ");
+  const when = t.finishedAt ? ` at ${t.finishedAt.slice(0, 19).replace("T", " ")} UTC` : "";
+  return `The container ended${when} with ${code}${why ? `, ${why}` : ""}. 139 is a segfault, 137 a kill at the memory limit (OOMKilled), and 1 a crash or a leader that lost the lease.`;
+}
+
+/** The last end's exit where the restarted server read it (AFK-6322), or how to read it while the pod stands. */
+const lastExitWords = (last: KeptEnd, sample: boolean) => (last.terminated ? terminatedWords(last.terminated) : exitCodeWords(sample, last.pod));
 
 /** The Inbox's item for the Admins while the server's restarts are listed; null otherwise. */
 export function uncleanEndAlert(k: UncleanEndsKept | null = uncleanEndsKept(), now: Date = new Date()): InboxItem | null {
@@ -61,7 +73,7 @@ export function uncleanEndAlert(k: UncleanEndsKept | null = uncleanEndsKept(), n
         `${restarted}, inside its pod ${last.pod}: the last restart at ${at(last.foundAt)}. While each restart runs, the board answers 503.`,
         `The process before the last restart last wrote its readings at ${at(last.lastAt)}${memory.length ? `, with ${memory.join(" and ")}` : ""}.`,
         ...(last.exitNote ? [`It left a note as it exited at ${at(last.exitNote.at)}: ${exitWords(last.exitNote)}.`] : []),
-        exitCodeWords(k.node === LOCAL_SAMPLE_NODE, last.pod),
+        lastExitWords(last, k.node === LOCAL_SAMPLE_NODE),
         `This leaves the Inbox an hour after the last restart, at ${at(leaves)}, unless another comes.`,
       ],
     },

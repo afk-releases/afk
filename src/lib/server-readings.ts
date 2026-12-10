@@ -2,12 +2,13 @@ import { MEMORY_ALERT_PCT, readCgroupMemory, readText, SAMPLE_MS, type CgroupMem
 import { getHeapStatistics } from "node:v8";
 import type { ClockSpec } from "./clock";
 import type { AlertReading } from "./store/alert-poll";
-import type { ServerReading, ServerReadingWrite, StoreSources, UncleanEnd } from "./store/server-readings";
+import type { PodTerminated, ServerReading, ServerReadingWrite, StoreSources, UncleanEnd } from "./store/server-readings";
 import type { RepackState, SlotsLoad } from "./git-remote-types";
 import { gitChildren, putBackGitPeak, takeGitPeak } from "./git-children";
 import { HOLDER } from "./leader-holder";
 import { exitWords, takeExitNote, thisPod } from "./exit-note";
 import { log } from "./log";
+import { redactText, type Rules } from "./redaction";
 import { countSpawnHolds, putBackSpawnTallies, takeSpawnTallies, type SpawnTally } from "./spawn-holds";
 import { ensureHubWideSource } from "./ops-home";
 import { keepReading, liveHeapBytes, lowestReading, observeLiveHeap, type Kept } from "./live-heap";
@@ -322,13 +323,30 @@ function putBack(w: ServerReadingWrite): void {
   s.sources.carry = addSources(s.sources.carry, w.sources ?? null);
 }
 
+/**
+ * Why the pod's last holder ended, from its pod (AFK-6322): read only in a
+ * pod, where the hub runs.
+ */
+async function previousEnd(pod: string): Promise<Pick<UncleanEnd, "terminated" | "lastLines">> {
+  return process.env.KUBERNETES_SERVICE_HOST ? (await import("./pod-terminated")).readPreviousEnd(pod) : {};
+}
+
+/** A container's exit in a line's words: ` (exit 137, OOMKilled, at …)`, or nothing where unread. */
+export function terminatedWords(t: PodTerminated | null | undefined): string {
+  if (!t) return "";
+  const said = [t.exitCode !== null ? `exit ${t.exitCode}` : null, t.signal !== null ? `signal ${t.signal}` : null, t.reason, t.finishedAt ? `at ${t.finishedAt.slice(0, 19).replace("T", " ")} UTC` : null].filter(Boolean);
+  return said.length ? ` (${said.join(", ")})` : "";
+}
+
 /** Write this process's readings once: the first write reads how the pod's last holder ended. */
 export async function writeServerReadings(now = new Date(), extra: Partial<ServerReadingWrite> = {}): Promise<void> {
   const db = { ...(await import("./store/bound/server-readings")) };
   const s = state();
   if (!s.before.read) {
-    s.before.unclean = endBefore(await db.uncleanServerBefore(podName(), HOLDER));
+    const end = endBefore(await db.uncleanServerBefore(podName(), HOLDER));
+    s.before.unclean = end && { ...end, ...(await previousEnd(podName())) };
     s.before.read = true;
+    if (s.before.unclean?.terminated) log.warn("server-readings", `the last server in this pod (${s.before.unclean.holder}) ended its container${terminatedWords(s.before.unclean.terminated)}`);
   }
   const { processRole } = await import("./stall-log");
   const role = extra.role ?? (await processRole());
@@ -420,6 +438,8 @@ export interface KeptEnd {
   foundAt: string;
   /** Why it exited, where it left a note (AFK-13589); null where it left none. */
   exitNote?: { cause: string; reason: string; at: string } | null;
+  /** Its container's exit, as the process that found it read it from the pod (AFK-6322); null or absent where unread. */
+  terminated?: PodTerminated | null;
 }
 
 /**
@@ -475,7 +495,7 @@ export async function keepUncleanEnds(
   const rows = await r.ends(new Date(now.getTime() - UNCLEAN_MS).toISOString());
   // A process carries what it found onto each hour's row: one end a process, as hubServerReadings counts them.
   const ends = [...new Map(rows.filter((x) => x.unclean).map((x) => [x.holder, x])).values()]
-    .map((x): KeptEnd => ({ pod: x.pod, holder: x.unclean!.holder, role: x.unclean!.role, lastAt: x.unclean!.lastAt, cgBytes: x.unclean!.cgBytes, cgMax: x.unclean!.cgMax, foundAt: x.started, exitNote: x.unclean!.exitNote ?? null }))
+    .map((x): KeptEnd => ({ pod: x.pod, holder: x.unclean!.holder, role: x.unclean!.role, lastAt: x.unclean!.lastAt, cgBytes: x.unclean!.cgBytes, cgMax: x.unclean!.cgMax, foundAt: x.started, exitNote: x.unclean!.exitNote ?? null, terminated: x.unclean!.terminated ?? null }))
     .sort((a, b) => a.foundAt.localeCompare(b.foundAt));
   const newest = ends.at(-1);
   const row = newest ? await r.last(newest.pod, newest.holder) : null;
@@ -612,6 +632,17 @@ function memoryDetails(r: ServerReading, ws: number | null, heap: number) {
 }
 
 /**
+ * Rows' unclean ends with their kept last lines redacted again with `rules`,
+ * afk's rules as they are now, as `read_hub_log` redacts on every read: the
+ * lines were redacted as written, under the rules then (AFK-6322).
+ */
+export function linesRedacted(rows: ServerReading[], rules: Rules): ServerReading[] {
+  return rows.map((r) =>
+    r.unclean?.lastLines ? { ...r, unclean: { ...r.unclean, lastLines: r.unclean.lastLines.map((l) => redactText(l, rules).text) } } : r,
+  );
+}
+
+/**
  * The `hub_server` source's readings, from each role's newest row and the
  * unclean ends found in the last hour. `roles` are those a process should be
  * writing as; `upSince` is when the reading process started, before which
@@ -669,7 +700,7 @@ export function hubServerReadings(
   return out;
 }
 
-/** An unclean end's last figures and why it exited, where it left a note (AFK-13589), for the group's details. */
+/** An unclean end's last figures, why it exited where it left a note (AFK-13589), and its container's exit and last lines where the process after it read them (AFK-6322), for the group's details. */
 const endedDetails = (r: ServerReading) => {
   const u = r.unclean!;
   return {
@@ -684,6 +715,9 @@ const endedDetails = (r: ServerReading) => {
     lastLeaseError: u.leaseError,
     // Null where it left no note, as a crash or a kill leaves none.
     exit: u.exitNote ? { words: exitWords(u.exitNote), ...u.exitNote } : null,
+    // Its container's lastState.terminated and last lines, read from its pod by the process after it (AFK-6322).
+    terminated: u.terminated ?? null,
+    lastLines: u.lastLines ?? null,
     restartedAs: r.holder,
     restartedAt: r.started,
   };
@@ -697,7 +731,7 @@ function uncleanReading(unclean: ServerReading[], now: Date): AlertReading {
   return {
     groupKey: UNCLEAN_GROUP_KEY,
     label: last
-      ? `The hub's ${last.unclean!.role} in pod ${last.pod} ended with no stop mark after ${at(last.unclean!.lastAt)}${last.unclean!.exitNote ? `: ${exitWords(last.unclean!.exitNote)}` : ""}`
+      ? `The hub's ${last.unclean!.role} in pod ${last.pod} ended with no stop mark after ${at(last.unclean!.lastAt)}${last.unclean!.exitNote ? `: ${exitWords(last.unclean!.exitNote)}` : ""}${terminatedWords(last.unclean!.terminated)}`
       : "No hub server ended uncleanly in the last hour",
     bad: !!last,
     details: last ? { ended: ended.map(endedDetails), runbook: UNCLEAN_RUNBOOK } : null,

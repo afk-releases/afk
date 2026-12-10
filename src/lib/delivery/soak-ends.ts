@@ -38,10 +38,18 @@ function exitNoteWords(e: SoakEndReport): string {
   return exitWords({ cause: e.exitCause, reason: e.exitReason ?? "no line" });
 }
 
-/** One end, in words: the process, its last write, why it exited, its memory, and its last lease failure. */
+/** An end's container exit, as the process after it read it from the pod (AFK-6322), or that none was read. */
+function containerWords(e: SoakEndReport): string {
+  const fields = [["exit code", e.termCode], ["reason", e.termReason], ["signal", e.termSignal]] as const;
+  const said = fields.filter(([, v]) => v !== null && v !== undefined).map(([word, v]) => `${word} ${v}`);
+  if (!said.length && !e.termAt) return "its container's exit unread";
+  return `its container ended${e.termAt ? ` at ${second(e.termAt)}` : ""}${said.length ? ` with ${said.join(", ")}` : ""}`;
+}
+
+/** One end, in words: the process, its last write, why it exited, its memory, its last lease failure, and its container's exit. */
 export function endWords(e: SoakEndReport): string {
   const found = e.foundAt ? `, found by the process after it at ${second(e.foundAt)}` : "";
-  return `the ${e.role} ${e.holder} ended with no stop mark after its last write at ${second(e.lastAt)}${found}: ${exitNoteWords(e)}; ${memoryWords(e)}; ${leaseWords(e)}`;
+  return `the ${e.role} ${e.holder} ended with no stop mark after its last write at ${second(e.lastAt)}${found}: ${exitNoteWords(e)}; ${memoryWords(e)}; ${leaseWords(e)}; ${containerWords(e)}`;
 }
 
 /** Each run's ends that no run before it showed, in words, keyed by the run's id. */

@@ -748,7 +748,7 @@ describe("the base list's writable hosts (AFK-1561)", () => {
   const routingOf = (open: boolean) => renderGateway(ordersOf(open), new Set(inspected), new Set(["c1-claude"])).routing;
   const baseRoutes = (host: string) => {
     const chain = listenerOf(render(false), routingOf(false).base[`${host}:443`]).filter_chains.find((c: any) => c.filter_chain_match.server_names.includes(host));
-    return chain.filters[0].typed_config.route_config.virtual_hosts[0].routes as any[];
+    return chain.filters[0].typed_config.route_config.virtual_hosts.find((v: any) => v.name === host).routes as any[];
   };
 
   it("lets an enforced product clone and fetch from GitHub, never push", () => {
@@ -791,6 +791,61 @@ describe("the base list's writable hosts (AFK-1561)", () => {
     expect(any.routes.at(-1).direct_response.status).toBe(403);
     // The model listener still reaches api.anthropic.com with the client's own key.
     expect(cds(render(false)).some((c) => c.name === "up-model-anthropic")).toBe(true);
+  });
+
+  it("shares one listener among base-list hosts the same but for their host, each with its own certificate, Host and upstream, the Host held to the SNI (AFK-13747)", () => {
+    const f = render(false);
+    const reads = BASE_LIST.filter((e) => e.mode === "inspect" && JSON.stringify({ ...e, host: "" }) === JSON.stringify({ host: "", mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] })).map((e) => e.host);
+    expect(reads).toEqual(expect.arrayContaining(["pypi.org", "mcr.microsoft.com", "westeurope.data.mcr.microsoft.com", "osv-vulnerabilities.storage.googleapis.com"]));
+    const names = new Set(reads.map((h) => routingOf(false).base[`${h}:443`]));
+    expect(names.size).toBe(1);
+    const l = listenerOf(f, [...names][0]);
+    expect(l.filter_chains).toHaveLength(1);
+    const [chain] = l.filter_chains;
+    expect([...chain.filter_chain_match.server_names].sort()).toEqual([...reads].sort());
+    expect(chain.transport_socket.typed_config.common_tls_context.tls_certificate_sds_secret_configs.map((c: any) => c.name).sort()).toEqual(reads.map((h) => `cert-${certKey(h)}`).sort());
+    const hcm = chain.filters[0].typed_config;
+    const vhosts = hcm.route_config.virtual_hosts as any[];
+    expect(vhosts.map((v) => v.name)).toEqual([...reads, "other-authority"]);
+    expect(vhosts.at(-1).domains).toEqual(["*"]);
+    const ups = vhosts.slice(0, -1).map((v) => v.routes[0].route.cluster);
+    expect(new Set(ups).size).toBe(reads.length);
+    for (const [i, h] of reads.entries()) {
+      expect(vhosts[i].domains).toEqual([h, `${h}:443`]);
+      expect(cds(f).find((c) => c.name === ups[i]).transport_socket.typed_config.sni).toBe(h);
+    }
+    // The RBAC filter first: the SNI is the CONNECT's host, and the Host one of the listener's hosts bare or on 443 with that SNI.
+    const rbac = hcm.http_filters[0];
+    expect(rbac.name).toBe("envoy.filters.http.rbac");
+    const own = rbac.typed_config.rules.policies.own;
+    expect(Object.keys(rbac.typed_config.rules.policies)).toEqual(["own"]);
+    expect(JSON.stringify(own.condition)).toContain("afk.sni");
+    expect(own.permissions.map((p: any) => p.and_rules.rules[0].requested_server_name.exact)).toEqual(reads);
+    expect(own.permissions[0].and_rules.rules[1].or_rules.rules.map((r: any) => r.header.string_match.exact)).toEqual([reads[0], `${reads[0]}:443`]);
+    expect(JSON.stringify(hcm.local_reply_config)).toContain("deny-authority.txt");
+    // One internal cluster for the listener.
+    expect(cds(f).filter((c) => c.name === l.name)).toHaveLength(1);
+  });
+
+  it("keeps a product's own host on a listener of its own, though its entry is a base-list host's but for the host (AFK-13747)", () => {
+    const own = { host: "files.acme.example", mode: "inspect" as const, rules: [{ methods: ["GET", "HEAD"] }] };
+    const o = orders({ base: BASE_LIST, clients: [{ id: "c1", model: null, products: [{ id: "p1", open: false, entries: [own] }] }] });
+    const r = renderGateway(o, new Set([...inspected, own.host]), new Set());
+    const name = verdict(r.routing, "p1", "do", `${own.host}:443`);
+    expect(name).not.toBe(r.routing.base["pypi.org:443"]);
+    const l = listenerOf(r.files, name);
+    expect(l.filter_chains[0].filter_chain_match.server_names).toEqual([own.host]);
+    expect(l.filter_chains[0].filters[0].typed_config.http_filters.map((h: any) => h.name)).not.toContain("envoy.filters.http.rbac");
+    // And the base list's shared listener is the same with the product's host or without it.
+    expect(listenerOf(r.files, r.routing.base["pypi.org:443"])).toEqual(listenerOf(render(false), routingOf(false).base["pypi.org:443"]));
+  });
+
+  it("never shares a Bedrock host's listener, whose meter is its own (AFK-13747)", () => {
+    const bedrock = { host: "bedrock-runtime.eu-west-2.amazonaws.com", mode: "inspect" as const, rules: [{ methods: ["GET", "HEAD"] }] };
+    const o = orders({ base: [bedrock, ...BASE_LIST], clients: [{ id: "c1", model: null, products: [{ id: "p1", open: false, entries: [] }] }] });
+    const r = renderGateway(o, new Set([...inspected, bedrock.host]), new Set());
+    expect(r.routing.base[`${bedrock.host}:443`]).not.toBe(r.routing.base["pypi.org:443"]);
+    expect(listenerOf(r.files, r.routing.base[`${bedrock.host}:443`]).filter_chains[0].filter_chain_match.server_names).toEqual([bedrock.host]);
   });
 
   it("tunnels them for a product that isn't enforced, through the SNI listener as any listed tunnel on 443 (AFK-13667)", () => {

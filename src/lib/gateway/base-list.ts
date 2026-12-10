@@ -48,6 +48,14 @@ const NPM_AUDIT = "^/-/npm/v1/security/(advisories/bulk|audits(/quick)?)$";
  */
 export const CHROME_FOR_TESTING = "^/chrome-for-testing-public(/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)+$";
 
+/**
+ * The regional hosts MCR redirects a blob read to, by where its reader is: each one exact, since afk's CA issues an
+ * inspected host one certificate, and a wildcard tunnel would carry a Host for any other Front Door site (AFK-13747).
+ * Every `<region>.data.mcr.microsoft.com` that resolved on 10 Dec 2026, of 40 Azure regions tried; a region MCR adds
+ * later is refused until it is named here.
+ */
+export const MCR_DATA = ["centralus", "eastasia", "eastus", "northeurope", "southeastasia", "westcentralus", "westeurope", "westus", "westus2"].map((r) => `${r}.data.mcr.microsoft.com`);
+
 export const BASE_LIST: EgressEntry[] = [
   // The CLI's own traffic (AFK-990's capture), less what a routed session doesn't need and an attacker's own sign-in could write to (AFK-1561).
   ...tunnel("statsig.anthropic.com", "downloads.claude.ai"),
@@ -76,9 +84,10 @@ export const BASE_LIST: EgressEntry[] = [
   // Container images. A cell's own pulls go through its Zot's mirrors; these are for a build's own reads (a tag's digest, a devcontainer's base), never a push.
   // Docker Hub redirects a blob read to either of its CDNs, Cloudflare's or CloudFront's (AFK-1525 met CloudFront's from Azure).
   ...readsOnly("registry-1.docker.io", "quay.io"),
-  ...tunnel("auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com", "*.data.mcr.microsoft.com", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io"),
-  // Microsoft's edge serves its other sites for a Host that names them (AFK-13663).
+  ...tunnel("auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io"),
+  // Microsoft's edge serves its other sites for a Host that names them (AFK-13663), MCR's blob hosts too (AFK-13747).
   readOnly("mcr.microsoft.com"),
+  ...readsOnly(...MCR_DATA),
   // OS packages, which toolchain builds' and checks' setup install (AFK-1457). Their mirrors also on :80, since apt's
   // sources and older Alpine images' repositories name http, its signatures guarding what it fetches (AFK-1525).
   // Debian's and Alpine's are on Fastly, which serves another site for a Host that names it (AFK-13663).
@@ -109,7 +118,7 @@ const PUBLIC_REGISTRIES = new Set([
   "registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org",
   "ghcr.io", "pkg-containers.githubusercontent.com", "registry-1.docker.io", "auth.docker.io",
   "production.cloudflare.docker.com", "production.cloudfront.docker.com", "quay.io", "cdn01.quay.io",
-  "cdn02.quay.io", "cdn03.quay.io", "mcr.microsoft.com", "*.data.mcr.microsoft.com", "mirror.gcr.io",
+  "cdn02.quay.io", "cdn03.quay.io", "mcr.microsoft.com", ...MCR_DATA, "mirror.gcr.io",
 ]);
 
 /**

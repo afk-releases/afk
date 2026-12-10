@@ -1062,7 +1062,7 @@ const ID_KEYS = ["session", "client", "product", "job", "account"] as const;
 /**
  * What the proxy hands a listed tunnel's SNI listener (AFK-13667): the host its CONNECT named, which the listener's
  * ClientHello must name, a wildcard entry's included. The Lua sets it beside every listener it names; an inspecting
- * one reads none of it.
+ * one reads it only where base-list hosts share it (AFK-13747), whose ClientHello must name it too.
  */
 const SNI_KEYS = ["sni"] as const;
 const ID_HEADERS = ID_KEYS.map((k) => `x-afk-${k}`).concat("x-afk-open", "x-afk-refuse", "x-afk-action", "x-afk-cluster", ...SNI_KEYS.map((k) => `x-afk-${k}`));
@@ -2255,6 +2255,98 @@ function credentialsOf(e: EgressEntry): string[] {
   );
 }
 
+/** An inspecting listener's one filter chain: its host's SNI, its certificate from afk's CA, and its connection manager. */
+function inspectChain(host: string, upgrades: boolean, net: unknown) {
+  return {
+    filter_chain_match: { server_names: [host] },
+    transport_socket: {
+      name: "envoy.transport_sockets.tls",
+      typed_config: {
+        "@type": T("envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext"),
+        common_tls_context: {
+          alpn_protocols: upgrades ? ["http/1.1"] : ["h2", "http/1.1"],
+          tls_certificate_sds_secret_configs: [sdsRef(`cert-${certKey(host)}`, GATEWAY.certificates)],
+        },
+      },
+    },
+    filters: [net],
+  };
+}
+
+/**
+ * The inspecting listeners base-list entries share (AFK-13747): an entry the same as another but for its host joins
+ * that one's listener, which then names each host on one filter chain, with a certificate for each, a virtual host for
+ * each to its own upstream, and the Host held to the SNI. The base list changes only with afk, so no product's list
+ * ever reshapes, and so drains, a shared listener; a Bedrock host keeps its own, whose meter is its alone.
+ */
+function sharedListeners(baseEntries: Map<string, EgressEntry>) {
+  const base = new Set([...baseEntries.values()].map((e) => JSON.stringify(e)));
+  const groups = new Map<string, Shared>();
+  /** Each listener `own` built, by name, for a group to take as its first. */
+  const built = new Map<string, Omit<Shared, "name" | "hosts">>();
+  const groupOf = (e: EgressEntry) => (base.has(JSON.stringify(e)) && !e.host.toLowerCase().startsWith("bedrock-runtime.") ? JSON.stringify({ ...e, host: "" }) : null);
+  return {
+    built,
+    /** The listener an inspected entry takes: its group's, which `join` adds it to, or the one `own` builds for it, which its group then shares. */
+    inspect(e: EgressEntry, own: (e: EgressEntry) => string, join: (s: Shared, e: EgressEntry) => void): string {
+      const group = groupOf(e);
+      const shared = group ? groups.get(group) : undefined;
+      if (shared) return (join(shared, e), shared.name);
+      const name = own(e);
+      if (group) groups.set(group, { name, ...built.get(name)!, hosts: [{ host: e.host.toLowerCase(), port: e.port }] });
+      return name;
+    },
+  };
+}
+
+/** A host's certificate from afk's CA, as the SDS file an inspecting listener reads it from. */
+const certSecret = (host: string) =>
+  yamlOf({
+    resources: [
+      {
+        "@type": T("envoy.extensions.transport_sockets.tls.v3.Secret"),
+        name: `cert-${certKey(host)}`,
+        tls_certificate: {
+          certificate_chain: { filename: `${GATEWAY.certificates}/${certKey(host)}.crt` },
+          private_key: { filename: `${GATEWAY.certificates}/${certKey(host)}.key` },
+        },
+      },
+    ],
+  });
+
+/** An inspecting listener base-list hosts share (AFK-13747): its filter chain and connection manager, which each host joins. */
+type Shared = { name: string; chain: any; hcm: any; own: Record<string, unknown>; hosts: { host: string; port?: number }[] };
+
+/** A request a shared listener lets through (AFK-13747): its SNI is a host of the listener's, and so is its Host, bare or with its port. */
+function hostIsSni(host: string, port: number | undefined) {
+  const authority = (a: string) => ({ header: { name: ":authority", string_match: { exact: a, ignore_case: true } } });
+  return { and_rules: { rules: [{ requested_server_name: { exact: host, ignore_case: true } }, { or_rules: { rules: [authority(host), authority(`${host}:${port ?? 443}`)] } }] } };
+}
+/** What Envoy's RBAC names a request no policy let through. */
+const RBAC_REFUSED = "rbac_access_denied_matched_policy[none]";
+
+/**
+ * A host joining a shared listener (AFK-13747): its SNI on the filter chain, its certificate, its virtual host before
+ * the catch-all that refuses any other Host, and a permission holding its Host to its SNI, which an RBAC filter, put
+ * in when a second host joins, reads first, beside the SNI listener's own rule that the SNI is the CONNECT's host.
+ * Without them a ClientHello or a Host naming one of the listener's hosts on a CONNECT to another would reach that
+ * other's upstream; with no SNI, none matches the filter chain.
+ */
+function joinShared(s: Shared, host: string, port: number | undefined, own: Record<string, unknown>) {
+  s.chain.filter_chain_match.server_names.push(host);
+  s.chain.transport_socket.typed_config.common_tls_context.tls_certificate_sds_secret_configs.push(sdsRef(`cert-${certKey(host)}`, GATEWAY.certificates));
+  const vhosts = s.hcm.route_config.virtual_hosts as unknown[];
+  vhosts.splice(vhosts.length - 1, 0, pinnedHosts(host, port, own)[0]);
+  s.hosts.push({ host, port });
+  if (s.hosts.length === 2) {
+    // One policy: the SNI is the host the CONNECT named, as the proxy handed it over, and the Host is that SNI.
+    const own = { permissions: [hostIsSni(s.hosts[0].host, s.hosts[0].port)], principals: [{ any: true }], condition: SNI_IS_HOST };
+    s.hcm.http_filters.unshift({ name: "envoy.filters.http.rbac", typed_config: { "@type": T("envoy.extensions.filters.http.rbac.v3.RBAC"), rules: { action: "ALLOW", policies: { own } } } });
+    s.hcm.local_reply_config = { mappers: [...(s.hcm.local_reply_config?.mappers ?? []), { ...replyFor(RBAC_REFUSED, ""), body: { filename: `${GATEWAY.config}/deny-authority.txt` } }] };
+  }
+  s.hcm.http_filters[0].typed_config.rules.policies.own.permissions.push(hostIsSni(host, port));
+}
+
 export function renderGateway(
   given: GatewayOrders,
   certified: Set<string>,
@@ -2312,7 +2404,12 @@ export function renderGateway(
   // every variant whose entry is the same, credential, header and rules and
   // all, shares it, since its filters would be byte for byte the same. So a
   // credential is still only ever in the filters of the entries that name it.
-  const inspecting = new Map<string, string>();
+  const [inspecting, sharing] = [new Map<string, string>(), sharedListeners(baseEntries)];
+  // An inspected host's upstream, through the outer gateway where it goes that way.
+  const upstreamOf = (up: string, e: EgressEntry) => {
+    clusters.push(upstreamCluster(up, e, chained(e.host), bundle));
+    if (outer && chained(e.host)) listeners.push(tunnelListener(up, e.host, e.port ?? 443, outer.token));
+  };
   const listenerOf = (e: EgressEntry): string => {
     const content = JSON.stringify(e);
     const known = inspecting.get(content);
@@ -2321,8 +2418,7 @@ export function renderGateway(
     const name = `inspect-${slugOf(keyOf(e), 40)}-${createHash("sha256").update(content).digest("hex").slice(0, 10)}`;
     inspecting.set(content, name);
     const up = `up-${name.slice("inspect-".length)}`;
-    clusters.push(upstreamCluster(up, e, chained(e.host), bundle));
-    if (outer && chained(e.host)) listeners.push(tunnelListener(up, e.host, e.port ?? 443, outer.token));
+    upstreamOf(up, e);
     const claude = host.startsWith("bedrock-runtime.") && credentialsOf(e).some((c) => claudeCredentials.has(c));
     if (claude) claudeListeners.add(name);
     // A Claude account's Bedrock host is metered as the model listener is (AFK-5730).
@@ -2372,50 +2468,37 @@ export function renderGateway(
       : { request_headers_to_remove: byRule ? [...ID_HEADERS, SEARCH_HEADER] : ID_HEADERS };
     const vh = pinnedHosts(host, e.port, { routes: routesFor(e, up), ...signIn });
     const [held, upgrades] = [heldBody(e, sizes), e.upgrades?.length ? e.upgrades : undefined];
+    const net = normalised(byRule, hcm(name, vh, filters, "inspect", upgrades, undefined, held ? [replyFor("request_payload_too_large", held.words)] : undefined));
+    const chain = inspectChain(host, !!upgrades, net);
+    sharing.built.set(name, { chain, hcm: net.typed_config, own: signIn });
     listeners.push({
       "@type": T("envoy.config.listener.v3.Listener"),
       name,
       internal_listener: {},
       ...(held ? { per_connection_buffer_limit_bytes: held.bytes } : {}),
       listener_filters: [{ name: "envoy.filters.listener.tls_inspector", typed_config: { "@type": T("envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector") } }],
-      filter_chains: [
-        {
-          filter_chain_match: { server_names: [host] },
-          transport_socket: {
-            name: "envoy.transport_sockets.tls",
-            typed_config: {
-              "@type": T("envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext"),
-              common_tls_context: {
-                alpn_protocols: upgrades ? ["http/1.1"] : ["h2", "http/1.1"],
-                tls_certificate_sds_secret_configs: [sdsRef(`cert-${certKey(host)}`, GATEWAY.certificates)],
-              },
-            },
-          },
-          filters: [normalised(byRule, hcm(name, vh, filters, "inspect", upgrades, undefined, held ? [replyFor("request_payload_too_large", held.words)] : undefined))],
-        },
-      ],
+      filter_chains: [chain],
     });
     clusters.push(internalCluster(name, name));
-    files[sdsFile(`cert-${certKey(host)}`)] = yamlOf({
-      resources: [
-        {
-          "@type": T("envoy.extensions.transport_sockets.tls.v3.Secret"),
-          name: `cert-${certKey(host)}`,
-          tls_certificate: {
-            certificate_chain: { filename: `${GATEWAY.certificates}/${certKey(host)}.crt` },
-            private_key: { filename: `${GATEWAY.certificates}/${certKey(host)}.key` },
-          },
-        },
-      ],
-    });
+    files[sdsFile(`cert-${certKey(host)}`)] = certSecret(host);
     return name;
+  };
+  // A base-list host joining the listener its group shares (AFK-13747), once for each entry.
+  const joinBase = (s: Shared, e: EgressEntry) => {
+    const [content, host, up] = [JSON.stringify(e), e.host.toLowerCase(), `up-${slugOf(keyOf(e), 40)}-${s.name.slice(-10)}`];
+    if (inspecting.has(content)) return;
+    upstreamOf(up, e);
+    opened.add(`${GATEWAY.certificates}/${certKey(host)}.crt`).add(`${GATEWAY.certificates}/${certKey(host)}.key`);
+    joinShared(s, host, e.port, { routes: routesFor(e, up), ...s.own });
+    files[sdsFile(`cert-${certKey(host)}`)] = certSecret(host);
+    inspecting.set(content, s.name);
   };
   // What the proxy does with an entry's host: an inspected host short of its
   // certificate or credential is refused (never tunnelled past its rules).
   const verdictOf = (e: EgressEntry): string => {
     if (e.mode !== "inspect") return tunnelVerdict(e, chained(e.host));
     inspectedHosts.add(e.host.toLowerCase());
-    return ready(e) ? listenerOf(e) : "pending";
+    return ready(e) ? sharing.inspect(e, listenerOf, joinBase) : "pending";
   };
 
   // The table the Lua reads each request's verdict from.
@@ -2557,8 +2640,7 @@ export function renderGateway(
     clusters.push(internalCluster(name, name));
     modelRoutes.push({ match: { prefix: "/", headers }, route: { cluster: name, timeout: "0s" } });
   }
-  if (modelUpstream) clusters.push(upstreamCluster("up-model-anthropic", anthropic, chained(anthropic.host), bundle));
-  if (modelUpstream && outer && chained(anthropic.host)) listeners.push(tunnelListener("up-model-anthropic", anthropic.host, 443, outer.token));
+  if (modelUpstream) upstreamOf("up-model-anthropic", anthropic);
   if (outer) clusters.push(outerCluster(outer));
   modelRoutes.push({
     match: { prefix: "/" },
@@ -2589,8 +2671,7 @@ export function renderGateway(
     const up = `up-kiro-telemetry-${slugOf(host, 40)}`;
     if (!collectors.has(host)) {
       collectors.add(host);
-      clusters.push(upstreamCluster(up, { host, mode: "inspect" }, chained(host), bundle));
-      if (outer && chained(host)) listeners.push(tunnelListener(up, host, 443, outer.token));
+      upstreamOf(up, { host, mode: "inspect" });
     }
     const name = `kiro-telemetry-${slugOf(c.id, 36)}-${slugOf(a.account, 36)}`;
     telemetrySlots.push(`${c.id}/${a.account}`);

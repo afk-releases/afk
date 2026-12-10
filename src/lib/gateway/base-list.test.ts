@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE_LIST, CHROME_FOR_TESTING, baseHostsShown, baseListFor } from "./base-list";
+import { BASE_LIST, CHROME_FOR_TESTING, MCR_DATA, baseHostsShown, baseListFor } from "./base-list";
 import type { CellRegistries } from "../cells/types";
 import { openVariant, researchVariant } from "./orders";
 
@@ -30,6 +30,13 @@ describe("afk's base list", () => {
       "mcr.microsoft.com",
     ];
     for (const host of fronting) expect(BASE_LIST.find((e) => e.host === host && !e.port), host).toEqual({ host, mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] });
+  });
+
+  it("reads MCR's blob hosts each by its exact name, GET and HEAD alone, and tunnels none of MCR's edge (AFK-13747)", () => {
+    // MCR's 307 for a blob, a config blob included, names one of these by where its reader is (westeurope from Dev Squad's hub, 10 Dec 2026).
+    expect(MCR_DATA).toContain("westeurope.data.mcr.microsoft.com");
+    for (const host of MCR_DATA) expect(BASE_LIST.find((e) => e.host === host && !e.port), host).toEqual({ host, mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] });
+    expect(BASE_LIST.filter((e) => /(^|\.)mcr\.microsoft\.com$/.test(e.host) && e.mode !== "inspect")).toEqual([]);
   });
 
   it("names kubectl's and helm's release hosts, which afk's own devcontainer fetches (AFK-12862)", () => {
@@ -96,7 +103,7 @@ describe("afk's base list on a cell with registries of its own (AFK-2149)", () =
   const hosts = new Set(list.map((e) => e.host));
 
   it("names no public package or image registry, MCR included", () => {
-    for (const host of ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "ghcr.io", "registry-1.docker.io", "auth.docker.io", "quay.io", "mcr.microsoft.com", "*.data.mcr.microsoft.com", "mirror.gcr.io"]) {
+    for (const host of ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "ghcr.io", "registry-1.docker.io", "auth.docker.io", "quay.io", "mcr.microsoft.com", ...MCR_DATA, "mirror.gcr.io"]) {
       expect(hosts.has(host), host).toBe(false);
     }
   });

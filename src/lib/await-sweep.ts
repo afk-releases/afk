@@ -11,6 +11,7 @@ import { installedVersion } from "./installs";
 import { tick as readyTick } from "./ready-sweep";
 import type { ClockSpec } from "./clock";
 import { log } from "./log";
+import { threadHeld } from "./thread-held";
 
 const exec = promisify(execFile);
 
@@ -47,6 +48,31 @@ export interface AwaitWorld extends ConditionWorld {
   occurrenceGone?: (todo: Todo, wait: ConditionOf<"occurrence">) => Promise<string | null>;
 }
 
+/**
+ * The parts of a process's first tick, each by its wall time and the thread
+ * held inside it (AFK-13609): the first tick after a hub's takeover held
+ * the new leader's thread 6.6 s, its thread off the CPU, and nothing said
+ * which part. The first tick alone, said in one line once it ends, since
+ * later ticks find the modules loaded and the files read. On `globalThis`,
+ * so a second bundle's copy never times a second first tick.
+ */
+const firstTick = globalThis as unknown as { __afkAwaitFirstTick?: string[] | "done" };
+
+/** `work`, timed as one of the first tick's parts while the first tick runs. */
+export async function timedPart<T>(part: string, work: () => Promise<T>): Promise<T> {
+  const parts = firstTick.__afkAwaitFirstTick;
+  if (!Array.isArray(parts)) return await work();
+  const t0 = Date.now();
+  const h0 = threadHeld(t0);
+  try {
+    return await work();
+  } finally {
+    const t1 = Date.now();
+    const h1 = threadHeld(t1);
+    parts.push(`${part} ${t1 - t0}ms${h0 !== null && h1 !== null ? ` (held ${Math.round(h1 - h0)}ms)` : ""}`);
+  }
+}
+
 /** The commit this process runs: its release's or its build's version, or its working directory's HEAD on a dev server. */
 export async function runningCommit(): Promise<string | null> {
   const installed = installedVersion();
@@ -65,7 +91,7 @@ export const platformWorld: AwaitWorld = {
   delivered: async (todo, wait) => {
     const product = await getProduct(todo.productId);
     if (!product) return null;
-    const { readDeliveryWait } = await import("./delivery-wait");
+    const { readDeliveryWait } = await timedPart("delivery-wait's import", () => import("./delivery-wait"));
     const read = await readDeliveryWait(product, wait);
     return read.state === "met" ? read.delivery : null;
   },
@@ -75,8 +101,8 @@ export const platformWorld: AwaitWorld = {
     const result = await runFixedCheck(todo, wait.check);
     return "error" in result ? { passed: false, error: result.error } : { passed: result.passed };
   },
-  occurred: async (todo, wait) => await (await import("./occurrence-wait")).occurredFor(todo, wait),
-  occurrenceGone: async (todo, wait) => await (await import("./occurrence-wait")).occurrenceGoneFor(todo, wait),
+  occurred: async (todo, wait) => await (await timedPart("occurrence-wait's import", () => import("./occurrence-wait"))).occurredFor(todo, wait),
+  occurrenceGone: async (todo, wait) => await (await timedPart("occurrence-wait's import", () => import("./occurrence-wait"))).occurrenceGoneFor(todo, wait),
   lifted: async () => await readyTick(),
 };
 
@@ -95,7 +121,7 @@ function once<T>(read: () => Promise<T>): () => Promise<T> {
 export async function sweepAwaits(world: AwaitWorld = platformWorld, now: Date = new Date()): Promise<string[]> {
   const lifted: string[] = [];
   const tickWorld: ConditionWorld = { ...world, runningCommit: once(world.runningCommit) };
-  const listed = await listAwaiting();
+  const listed = await timedPart("the list", () => listAwaiting());
   for (const todo of listed) {
     const wait = todo.awaits;
     if (!wait) continue;
@@ -103,7 +129,7 @@ export async function sweepAwaits(world: AwaitWorld = platformWorld, now: Date =
     if (!met) continue;
     let found: string | null = null;
     try {
-      found = await met(wait, todo, tickWorld);
+      found = await timedPart(`${todo.ref}'s ${wait.kind} wait`, () => met(wait, todo, tickWorld));
     } catch (e) {
       log.warn("await-sweep", `${todo.ref}'s ${wait.kind} wait could not be read (${e instanceof Error ? e.message : String(e)})`);
     }
@@ -165,12 +191,32 @@ async function markInstallsOffMain(listed: readonly Todo[]): Promise<void> {
   }
 }
 
+/**
+ * One tick of the clock, its parts timed where it is the process's first:
+ * the line it said of them, or null on any later tick.
+ */
+export async function awaitTick(sweep: () => Promise<string[]> = () => sweepAwaits()): Promise<string | null> {
+  const first = firstTick.__afkAwaitFirstTick === undefined;
+  if (first) firstTick.__afkAwaitFirstTick = [];
+  const t0 = Date.now();
+  let line: string | null = null;
+  try {
+    const refs = await sweep();
+    if (refs.length > 0) log.info("await-sweep", `lifted ${refs.join(", ")}`);
+  } finally {
+    if (first) {
+      const parts = firstTick.__afkAwaitFirstTick as string[];
+      firstTick.__afkAwaitFirstTick = "done";
+      line = `this process's first tick took ${Date.now() - t0}ms: ${parts.join(", ") || "no part timed"}`;
+      log.info("await-sweep", line);
+    }
+  }
+  return line;
+}
+
 /** The sweep's clock: started at boot, within seconds and then every five minutes. */
 export const awaitClock: ClockSpec = {
   name: "await sweep",
   everyMs: AWAIT_SWEEP_MS,
-  tick: async () => {
-    const refs = await sweepAwaits();
-    if (refs.length > 0) log.info("await-sweep", `lifted ${refs.join(", ")}`);
-  },
+  tick: async () => void (await awaitTick()),
 };

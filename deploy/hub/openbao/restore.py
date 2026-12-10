@@ -128,7 +128,7 @@ M5_SNAPSHOT_NAME = re.compile(r"\buploaded (openbao/(\d{8}T\d{6}Z)\.snap)\b")
 # How long the M5's snapshot Job may take: its pod, a raft snapshot and an upload.
 M5_SNAPSHOT_WAIT = 600
 # The pod that fetches the snapshot, as the hub's snapshot CronJob runs.
-FETCH_IMAGE = "python:3.13-alpine@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a"
+FETCH_IMAGE = "python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5"
 FETCH_POD = "openbao-restore-fetch"
 # How long openbao-0 has, from its deletion, to run again and answer
 # seal-status: its Key Vault plugin is fetched and its seal read first.

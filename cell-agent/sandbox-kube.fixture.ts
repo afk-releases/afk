@@ -29,11 +29,11 @@ export interface SandboxStore {
 const KINDS = { sandboxes: "/apis/agents.x-k8s.io/v1beta1/", sandboxclaims: "/apis/extensions.agents.x-k8s.io/v1beta1/" } as const;
 
 /**
- * What agent-sandbox v1.0.6's Sandbox CRD defaults at the top of a spec, as
+ * What agent-sandbox v1.0.13's Sandbox CRD defaults at the top of a spec, as
  * the API server fills each in on every write that leaves it out. Its other
  * defaults sit inside pod fields no afk Sandbox sets.
  */
-export const SANDBOX_SPEC_DEFAULTS = { operatingMode: "Running", shutdownPolicy: "Retain" } as const;
+export const SANDBOX_SPEC_DEFAULTS = { operatingMode: "Running", shutdownPolicy: "Retain", failedPodPolicy: "Retain" } as const;
 
 const isMap = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
 

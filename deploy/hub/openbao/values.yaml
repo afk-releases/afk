@@ -24,7 +24,7 @@ ui:
   enabled: false
 server:
   image:
-    tag: "2.7.1"
+    tag: "2.7.3"
   extraLabels:
     azure.workload.identity/use: "true"
   # The identity the bootstrap federated to openbao/openbao. The seal's plugin

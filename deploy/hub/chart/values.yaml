@@ -653,7 +653,7 @@ backup:
     limits: { cpu: 250m, memory: 256Mi }
 
 zot:
-  image: ghcr.io/project-zot/zot-minimal:v2.1.22
+  image: ghcr.io/project-zot/zot-minimal:v2.1.24
   # A fixed ClusterIP, which the zone's zot record names (door.tf).
   clusterIP: ""
   # Five releases of about 3.7 GB each, the next one's copy and what is
@@ -689,7 +689,7 @@ zot:
   fromNodes: true
   # The disk sidecar's and the gate's image (zot.yaml): Node, which reads the
   # volume with `df` and serves the gate.
-  diskImage: docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+  diskImage: docker.io/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 
 # The hub's cells (AFK-811). `chart` is the afk-cell chart every cell runs:
 # a cell whose version differs upgrades itself to it, and installs only a

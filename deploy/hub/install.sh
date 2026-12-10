@@ -51,7 +51,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 CTX="$AFK_KUBE_CONTEXT"
 CLOUD="${AFK_CLOUD:-azure}"
 case "$CLOUD" in azure|aws) ;; *) echo "hub.env: AFK_CLOUD is azure or aws, not $CLOUD" >&2; exit 2 ;; esac
-OPENBAO_CHART_VERSION=0.30.3   # OpenBao v2.7.1
+OPENBAO_CHART_VERSION=0.30.8   # OpenBao v2.7.3
 k() { kubectl --context "$CTX" "$@"; }
 h() { helm --kube-context "$CTX" "$@"; }
 # shellcheck source=../delivery.sh

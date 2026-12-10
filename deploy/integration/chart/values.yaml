@@ -173,18 +173,18 @@ releaseProof:
 accountsSecret: environment-secrets
 
 images:
-  machines: docker.io/library/nginx:1.30-alpine-slim@sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55
-  node: docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
-  helm: docker.io/alpine/helm:4.3.1@sha256:e3f8d5c462d75470fbb1fce79ad5c20063657096d1f98c0fcea869e2600e2e5e
+  machines: docker.io/library/nginx:1.30-alpine-slim@sha256:15f5fb02d6a2d69445635ec1c4caeb155bd536375b1fd23e7fd81cb472df081b
+  node: docker.io/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+  helm: docker.io/alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
   kubectl: docker.io/alpine/kubectl:1.36.4@sha256:a2cd8ee034cbe04d651e565b3373299b31921de5c2af86490559e21b3e197808
   # The slim cell's egress gateway and its sessions' resolver (AFK-1507), at the afk-cell chart's pins.
   envoy: docker.io/envoyproxy/envoy:v1.39.4@sha256:74bd4eb5629708d3fadca1a5e6b85d208f338d7bb54e06b69565905c5294cc01
-  coredns: registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
+  coredns: registry.k8s.io/coredns/coredns:v1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26
 
 # agent-sandbox, which the slim cell's sessions run in, installed inside the
 # virtual cluster by a hook at the cluster-base bundle's pin, checked against
 # the release manifest's digest. The hook copies the manifest from the hub
 # image, whose Dockerfile pins the same version and digest (AFK-5995).
 agentSandbox:
-  version: v1.0.6
-  sha256: e6fa909d82392b201ef80003dd91390450266ba356caa9be04a1c89c3caa65dc
+  version: v1.0.13
+  sha256: 3d474efa7e5b5dae38e912d72ee1da9168ca5accf4c4dd3b029de320c48d7a25

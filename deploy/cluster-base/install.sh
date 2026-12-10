@@ -134,14 +134,14 @@ elif [ -z "$ISSUERS" ]; then
   SUBSCRIPTION_ID="$AFK_SUBSCRIPTION"
 fi
 
-CERT_MANAGER_VERSION=v1.21.2
-CNPG_CHART_VERSION=0.29.1          # operator 1.30.1
-BARMAN_CLOUD_CHART_VERSION=0.8.1   # plugin v0.15.1
-EXTERNAL_SECRETS_CHART_VERSION=2.13.0
+CERT_MANAGER_VERSION=v1.21.3
+CNPG_CHART_VERSION=0.29.2          # operator 1.30.2
+BARMAN_CLOUD_CHART_VERSION=0.9.0   # plugin v0.16.0
+EXTERNAL_SECRETS_CHART_VERSION=2.15.0
 # Its API still changes weekly: move this on purpose, and read the release
 # notes first.
-AGENT_SANDBOX_VERSION=v1.0.6
-ENVOY_GATEWAY_VERSION=v1.9.2
+AGENT_SANDBOX_VERSION=v1.0.13
+ENVOY_GATEWAY_VERSION=v1.9.5
 # On EKS alone (AFK-2143). Named *_CHART, not *_VERSION: images.sh lists
 # what every hub runs from the *_VERSION pins, and what only an EKS hub runs
 # from these, which the hub's vulnerability monitor scans on aws (AFK-3005).

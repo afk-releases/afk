@@ -24,7 +24,7 @@ ui:
   enabled: false
 server:
   image:
-    tag: "2.7.1"
+    tag: "2.7.3"
   # openbao/openbao, which the hub root's Pod Identity association names: EKS
   # gives each of its pods the agent's address and token, the snapshot job's
   # too, with no annotation here.

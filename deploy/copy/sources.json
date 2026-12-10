@@ -1,10 +1,10 @@
 [
-  { "name": "cert-manager-v1.21.2.tgz", "url": "oci://quay.io/jetstack/charts/cert-manager:v1.21.2", "sha256": "73a56e1728edd6c99f1f31082618c3259d279a76b7ebd3d4bdc5475c2442d34a" },
-  { "name": "cloudnative-pg-0.29.1.tgz", "url": "https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v0.29.1/cloudnative-pg-0.29.1.tgz", "sha256": "b53d3991fe84bcf38767e7702cae78666265427a127a26fff168ab4207d2b1df" },
-  { "name": "plugin-barman-cloud-0.8.1.tgz", "url": "https://github.com/cloudnative-pg/charts/releases/download/plugin-barman-cloud-v0.8.1/plugin-barman-cloud-0.8.1.tgz", "sha256": "9ad0b9e56da2777a1a0269feaf7215e18297e9c8b5730e04acb27b5d462e9456" },
-  { "name": "external-secrets-2.13.0.tgz", "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.13.0/external-secrets-2.13.0.tgz", "sha256": "f693a96f0d929a07e000dd39e68b92a1a1343c5bc440ebab091b03da30bcac3a" },
-  { "name": "sandbox-with-extensions-v1.0.6.yaml", "url": "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.6/sandbox-with-extensions.yaml", "sha256": "e6fa909d82392b201ef80003dd91390450266ba356caa9be04a1c89c3caa65dc" },
-  { "name": "gateway-crds-helm-v1.9.2.tgz", "url": "oci://docker.io/envoyproxy/gateway-crds-helm:v1.9.2", "sha256": "8e22afc647f10b0c792ac2ee0180a66c65d9d11d3f2ac36eba8cb3c70197820f" },
-  { "name": "gateway-helm-v1.9.2.tgz", "url": "oci://docker.io/envoyproxy/gateway-helm:v1.9.2", "sha256": "1079cad009e0885f6e10e5f712257d8e5fdaf911d2ceb3fa1b78632c8f29bbf9" },
-  { "name": "openbao-0.30.3.tgz", "url": "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.3/openbao-0.30.3.tgz", "sha256": "d50ed31b8305f430df308c342dd3c1efa877222380e99cb480f74f070d6beaa8" }
+  { "name": "cert-manager-v1.21.3.tgz", "url": "oci://quay.io/jetstack/charts/cert-manager:v1.21.3", "sha256": "9ec67938b2981d8b333af61b3fcf53e26b4f6f5deb7ccda3de4ea116bb373a17" },
+  { "name": "cloudnative-pg-0.29.2.tgz", "url": "https://github.com/cloudnative-pg/charts/releases/download/cloudnative-pg-v0.29.2/cloudnative-pg-0.29.2.tgz", "sha256": "9df3f074ecaa8af10277ad155899470618ea9a565d7c7c48187bdc7887655960" },
+  { "name": "plugin-barman-cloud-0.9.0.tgz", "url": "https://github.com/cloudnative-pg/charts/releases/download/plugin-barman-cloud-v0.9.0/plugin-barman-cloud-0.9.0.tgz", "sha256": "7fb78e89f25c18737e5649ae3c5e840065052f89757d541eaf310a1706ebd7dd" },
+  { "name": "external-secrets-2.15.0.tgz", "url": "https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz", "sha256": "ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d" },
+  { "name": "sandbox-with-extensions-v1.0.13.yaml", "url": "https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.13/sandbox-with-extensions.yaml", "sha256": "3d474efa7e5b5dae38e912d72ee1da9168ca5accf4c4dd3b029de320c48d7a25" },
+  { "name": "gateway-crds-helm-v1.9.5.tgz", "url": "oci://docker.io/envoyproxy/gateway-crds-helm:v1.9.5", "sha256": "7bc3fb6f134e9d8094ad4b74297aafaec1d114314c998268b105032c1739f700" },
+  { "name": "gateway-helm-v1.9.5.tgz", "url": "oci://docker.io/envoyproxy/gateway-helm:v1.9.5", "sha256": "3bbfce55e8c9440554159029e763e27b209044105d33d68d6d99512cb4f087d2" },
+  { "name": "openbao-0.30.8.tgz", "url": "https://github.com/openbao/openbao-helm/releases/download/openbao-0.30.8/openbao-0.30.8.tgz", "sha256": "a1a202d6300de36b3be9d924d52ba7dd24c6a1c7cd5b660b9bbda975f725f02b" }
 ]

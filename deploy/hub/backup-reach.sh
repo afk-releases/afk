@@ -77,7 +77,7 @@ probe() { # namespace, service account, folder, outside, batch
         securityContext: { runAsUser: 65534, runAsNonRoot: true, seccompProfile: { type: "RuntimeDefault" } },
         containers: [{
           name: "probe",
-          image: "python:3.13-alpine@sha256:2d9aefe2fef018a7eb2c13064c89c71929800fd2e5dccdbf52ea5da5bb8d929a",
+          image: "python:3.13-alpine@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5",
           command: ["python3", "-c", $script],
           env: [
             { name: "ACCOUNT", value: $account }, { name: "CONTAINER", value: $container },

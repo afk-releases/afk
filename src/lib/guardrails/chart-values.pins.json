@@ -41,9 +41,9 @@
     "images.binfmt": "docker.io/tonistiigi/binfmt:qemu-v10.0.4@sha256:8f58e6214f4cc9dc83ce8f5acad1ece508eb6b20e696a8c1e9f274481982c541",
     "images.buildkit": "docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585",
     "images.buildkitRootful": "docker.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
-    "images.coredns": "registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286",
+    "images.coredns": "registry.k8s.io/coredns/coredns:v1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26",
     "images.envoy": "docker.io/envoyproxy/envoy:v1.39.4@sha256:74bd4eb5629708d3fadca1a5e6b85d208f338d7bb54e06b69565905c5294cc01",
-    "images.node": "docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f",
+    "images.node": "docker.io/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4",
     "name": "",
     "network.apiServerCidrs": [],
     "network.denyCidrs": [
@@ -206,9 +206,9 @@
     "terraformJob.serviceAccount": "terraform",
     "trust.caConfigMap": "",
     "zot.clusterIP": "",
-    "zot.diskImage": "docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f",
+    "zot.diskImage": "docker.io/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4",
     "zot.fromNodes": true,
-    "zot.image": "ghcr.io/project-zot/zot-minimal:v2.1.22",
+    "zot.image": "ghcr.io/project-zot/zot-minimal:v2.1.24",
     "zot.nodeSelector": {},
     "zot.tolerations": []
   },

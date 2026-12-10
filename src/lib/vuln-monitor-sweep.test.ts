@@ -652,7 +652,7 @@ describe("on a hub (AFK-1028)", () => {
     expect(cellZotPath("ghcr.io/x/y:1.0@sha256:" + "b".repeat(64))).toBe("mirror/ghcr.io/x/y@sha256:" + "b".repeat(64));
     expect(cellZotPath("envoyproxy/envoy:v1")).toBe("mirror/docker.io/envoyproxy/envoy:v1");
     expect(cellZotPath("alpine:3")).toBe("mirror/docker.io/library/alpine:3");
-    expect(cellZotPath("registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.6")).toBe("mirror/registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.6");
+    expect(cellZotPath("registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.13")).toBe("mirror/registry.k8s.io/agent-sandbox/agent-sandbox-controller:v1.0.13");
     expect(() => cellZotPath("registry.example.com/x:1")).toThrow(/doesn't mirror/);
     // Each the bundle pins is one a cell can scan.
     expect(cellZotPath("public.ecr.aws/eks/aws-load-balancer-controller:v3.6.2")).toBe("mirror/public.ecr.aws/eks/aws-load-balancer-controller:v3.6.2");

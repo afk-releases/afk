@@ -39,8 +39,8 @@ ARG NODE_SLIM_IMAGE=node:24.22.2-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d
 # agentSandbox.sha256 there too. images/fetch.sh tries GitHub's 504s again
 # for up to 30 minutes, beside the build stage, which takes longer.
 FROM ${NODE_IMAGE} AS agent-sandbox
-ARG AGENT_SANDBOX_VERSION=v1.0.6
-ARG AGENT_SANDBOX_SHA256=e6fa909d82392b201ef80003dd91390450266ba356caa9be04a1c89c3caa65dc
+ARG AGENT_SANDBOX_VERSION=v1.0.13
+ARG AGENT_SANDBOX_SHA256=3d474efa7e5b5dae38e912d72ee1da9168ca5accf4c4dd3b029de320c48d7a25
 RUN --mount=type=secret,id=afk-ca \
   if [ -s /run/secrets/afk-ca ]; then \
     mkdir -p /usr/local/share/ca-certificates && cp /run/secrets/afk-ca /usr/local/share/ca-certificates/afk-install.crt \

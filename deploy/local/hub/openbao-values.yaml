@@ -15,7 +15,7 @@ ui:
   enabled: false
 server:
   image:
-    tag: "2.7.1"
+    tag: "2.7.3"
   serviceAccount:
     create: true
     name: openbao

@@ -595,14 +595,16 @@ describe("a rule's fixture, Proof session's in its place", () => {
       expect([(await at("PATCH", path, SAM, false)).ok, (await at("PATCH", path, ADA, false)).ok, (await at("PATCH", path, ADA, true)).ok]).toEqual([false, true, true]);
     }
     // A Check's account names no scope, so its route holds Proof session to an account a client of its sight may run on.
-    expect([(await at("POST", "/api/accounts/a1/check", PROOF, true)).ok, (await at("POST", "/api/accounts/a1/check", PROOF, false)).ok]).toEqual([true, false]);
+    for (const m of ["POST", "GET"]) {
+      expect([m, (await at(m, "/api/accounts/a1/check", PROOF, true)).ok, (await at(m, "/api/accounts/a1/check", PROOF, false)).ok]).toEqual([m, true, false]);
+    }
   });
 
   it("puts a fixture only on a route and method the proxy names Proof session for, never asking for less than Admin", () => {
     const withFixture = Object.entries(API_ROUTES).flatMap(([route, methods]) =>
       Object.entries(methods as Record<string, Rule>).filter(([, rule]) => rule.fixture).map(([method, rule]) => ({ route, method, rule: rule.fixture! })),
     );
-    expect(withFixture.map((f) => `${f.method} ${f.route}`).sort()).toEqual(["PATCH /api/todos/[id]/account", "PATCH /api/todos/[id]/tools", "POST /api/accounts/[id]/check"]);
+    expect(withFixture.map((f) => `${f.method} ${f.route}`).sort()).toEqual(["GET /api/accounts/[id]/check", "PATCH /api/todos/[id]/account", "PATCH /api/todos/[id]/tools", "POST /api/accounts/[id]/check"]);
     for (const f of withFixture) {
       expect([f.route, namesProofSession(f.route.replace(/\[[^\]]+\]/g, "x"), f.method), f.rule.need]).toEqual([f.route, true, "admin"]);
     }

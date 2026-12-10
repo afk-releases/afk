@@ -5,7 +5,8 @@ import { ID_TOKEN_HEADER } from "./id-token";
 import { log } from "./log";
 import { BOOT_PATH, CELL_HEADER, JOIN_CODE_HEADER, configuredUser, crossSiteRefusal, displayNameOf, DOOR_HEADER, DOOR_PERSON_HEADER, driverReaches, fromAnotherSite, hashToken, hubSidePortOpens, isLoopbackAddress, namesProofSession, nearestHop, ownerOf, PERSON_HEADER, personOf, tailnetHost, whoIs, type Lookups } from "./sign-in";
 import { cwdStub, tmpdirSeen } from "./child-cwd.fixture";
-import { API_ROUTES, PAGES, PERSON_ONLY_ROUTES } from "./route-manifest";
+import { API_ROUTES, decide, PAGES, PERSON_ONLY_ROUTES, type Lookups as ManifestLookups } from "./route-manifest";
+import type { Sight } from "./sight";
 import { PRESSED_BY_HEADER } from "./proof-session";
 import { POST as answerPress } from "@/app/api/products/[id]/sittings/answer/route";
 import { POST as endPress } from "@/app/api/products/[id]/sittings/end/route";
@@ -759,8 +760,14 @@ describe("whoIs, on a hub behind its front door", () => {
         ]) {
           expect([m, p, namesProofSession(p, m), named(p, m)]).toEqual([m, p, false, false]);
         }
-        // A Check's own read was the steps' already, and stays a machine's.
-        expect([bare("/api/accounts/a1/check"), namesProofSession("/api/accounts/a1/check", "GET")]).toEqual([true, false]);
+        // A Check's read of how it ends (AFK-13737): Proof session's with a ref, held by its route to an account it may check.
+        // Without a ref the door still lets the steps' read through, and the manifest refuses it, the copy driver's sight holding no All clients' Admin.
+        expect([named("/api/accounts/a1/check"), namesProofSession("/api/accounts/a1/check", "GET"), (await as("GET", "/api/accounts/a1/check")).ok]).toEqual([true, true, true]);
+        expect(bare("/api/accounts/a1/check")).toBe(true);
+        const copyDriver: Sight = { all: "member", clients: { c1: "admin" }, products: { p1: "admin" } };
+        const scopes: ManifestLookups = { scopeOf: async () => null, home: async () => null, clientOf: async () => null };
+        const read = (fixture: boolean) => decide("GET", new URL("http://afk.test/api/accounts/a1/check"), copyDriver, scopes, fixture);
+        expect([(await read(false)).ok, (await read(true)).ok]).toEqual([false, true]);
       });
     });
     });

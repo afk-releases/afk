@@ -145,3 +145,35 @@ describe("POST /api/accounts/[id]/check as Proof session (AFK-13307)", () => {
     expect(next.calls - before).toBe(1);
   });
 });
+
+/** Proof session's read of how a background Check ends (AFK-13737): held to the same accounts as its Check, ahead of the memo. */
+describe("GET /api/accounts/[id]/check as Proof session (AFK-13737)", () => {
+  const proofOver = (clientId: string) => ({ [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: { [clientId]: "admin" }, products: {} }), [PRESSED_BY_HEADER]: "AFK-13737" });
+  const get = (id: string, headers: Record<string, string> = {}) => GET(new Request(`http://x/api/accounts/${id}/check`, { headers }), { params: Promise.resolve({ id }) });
+
+  it("reads the end of a Check its steps started on an account a client of its sight may run on", async () => {
+    const client = await createClient(`Proof read ${Math.random()}`);
+    const shared = await fresh();
+    await setAccountShare(shared.id, client.id, 1);
+    const headers = proofOver(client.id);
+    let end!: (r: CheckReport) => void;
+    next.held = new Promise((r) => (end = r));
+    const started = await POST(new Request(`http://x/api/accounts/${shared.id}/check`, { method: "POST", headers, body: JSON.stringify({ background: true }) }), { params: Promise.resolve({ id: shared.id }) });
+    expect(started.status).toBe(202);
+    end(report({ signedIn: true }));
+    await vi.waitFor(async () => expect(((await (await get(shared.id, headers)).json()) as { check: { state: string } }).check.state).toBe("done"));
+    const res = await get(shared.id, headers);
+    expect([res.status, ((await res.json()) as { check: { report: CheckReport } }).check.report.signedIn]).toEqual([200, true]);
+    next.held = null;
+  });
+
+  it("refuses an account no client of its sight may run on, even where a person's read has filled the memo", async () => {
+    const client = await createClient(`Proof read ${Math.random()}`);
+    const elsewhere = await fresh();
+    await check(elsewhere.id, { signedIn: true });
+    // A person's read, which the memo keeps by URL.
+    expect((await get(elsewhere.id)).status).toBe(200);
+    const refused = await get(elsewhere.id, proofOver(client.id));
+    expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([403, "afk refused this request: Proof session reads only the check of an account a fixture client may run on."]);
+  });
+});

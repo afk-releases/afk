@@ -14,23 +14,6 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * The account's check (AFK-4711): the one under way, or the last one, kept
- * ten minutes after it ends (`account-checks.ts`), or null. The dialog reads
- * it back from here while a check runs, so a reload or a second tab shows the
- * same. Memoised: a check moves only by `nudge()`, at its start and its
- * end, which bumps the memory version every memo holds (ADR 0062), so a
- * kept answer never outlives the check it read.
- */
-export const GET = readRoute(
-  async (_req: Request, { params }: Params) => {
-    const { id } = await params;
-    if (!(await getAccount(id))) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json({ check: accountCheck(id) });
-  },
-  { memo: true },
-);
-
-/**
  * Whether Proof session, a proof's steps on staging's fixture board, may
  * check this account (AFK-13307, the Security standard's amendment
  * AFK-13643): one that a client it is Admin of may run on, by the board's
@@ -41,6 +24,37 @@ async function fixtureMayCheck(req: Request, accountId: string): Promise<boolean
   const sight = sightFrom(req);
   const [world, shares] = await Promise.all([readPools(), listAccountShares()]);
   return Object.keys(sight.clients).some((clientId) => may(sight, "admin", { kind: "client", id: clientId }) && mayRunOn(accountId, clientId, world, shares));
+}
+
+/**
+ * The read behind {@link GET}: the account's check (AFK-4711), the one under
+ * way or the last one, kept ten minutes after it ends (`account-checks.ts`),
+ * or null. The dialog reads it back while a check runs, so a reload or a
+ * second tab shows the same. Memoised: a check moves only by `nudge()`, at its start and its
+ * end, which bumps the memory version every memo holds (ADR 0062), so a
+ * kept answer never outlives the check it read.
+ */
+const read = readRoute(
+  async (_req: Request, { params }: Params) => {
+    const { id } = await params;
+    if (!(await getAccount(id))) return NextResponse.json({ error: "not found" }, { status: 404 });
+    return NextResponse.json({ check: accountCheck(id) });
+  },
+  { memo: true },
+);
+
+/**
+ * {@link read}, where Proof session, a proof's steps on staging's fixture
+ * board, reads only the check of an account it may check (`fixtureMayCheck`,
+ * AFK-13737). The hold runs ahead of the memo, which is kept by URL alone,
+ * so an answer a person's read left there never reaches it, and a person's
+ * read takes no more than it did.
+ */
+export async function GET(req: Request, ctx: Params) {
+  if (pressedByFrom(req) && !(await fixtureMayCheck(req, (await ctx.params).id))) {
+    return NextResponse.json({ error: "afk refused this request: Proof session reads only the check of an account a fixture client may run on." }, { status: 403 });
+  }
+  return read(req, ctx);
 }
 
 /**

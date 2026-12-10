@@ -488,6 +488,7 @@ const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "PATCH", path: /^\/api\/settings\/models$/ },
   { method: "GET", path: /^\/api\/todos\/[^/]+\/(account|tools)$/ },
   { method: "PATCH", path: /^\/api\/todos\/[^/]+\/(account|tools)$/ },
+  { method: "GET", path: /^\/api\/accounts\/[^/]+\/check$/ },
   { method: "POST", path: /^\/api\/accounts\/[^/]+\/check$/ },
   // A fixture product's egress list (AFK-13476): an entry afk's own product lists, under the hub's seal, or the removal of one the steps added (`stepsEgress`).
   { method: "POST", path: /^\/api\/products\/[^/]+\/egress$/ },

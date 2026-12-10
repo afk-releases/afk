@@ -122,8 +122,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // Its holder or an Admin at All clients (AFK-1053): the route checks which.
   "/api/accounts/[id]/holder": { PUT: r("read", ANYONE) },
   // A check replies at once and is read back from GET while it runs (AFK-4711).
-  // Proof session's Check is held by its route to an account a client of its sight may use (AFK-13307).
-  "/api/accounts/[id]/check": { GET: r("adminAll", ALL, "scope"), POST: { ...r("adminAll", ALL), fixture: r("admin", BODY) } },
+  // Proof session's Check, and its read of how it ends, are held by the route to an account a client of its sight may use (AFK-13307, AFK-13737).
+  "/api/accounts/[id]/check": { GET: { ...r("adminAll", ALL, "scope"), fixture: r("admin", BODY) }, POST: { ...r("adminAll", ALL), fixture: r("admin", BODY) } },
   "/api/accounts/holds": { GET: r("read", { at: "queryScope", query: "scope" }, "cut") },
   "/api/accounts/check": { GET: r("adminAll", ALL, "scope"), POST: r("adminAll", ALL) },
   "/api/accounts/roles-anywhere-ca": { GET: r("read", ANYONE, "scope") },

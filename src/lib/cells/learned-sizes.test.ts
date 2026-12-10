@@ -14,6 +14,7 @@ const db = vi.hoisted(() => ({
   job: "do",
   title: "Do it",
   readJobs: [] as string[],
+  percentiles: [] as (number | undefined)[],
 }));
 
 vi.mock("../store/bound/kill-switch", () => ({ latestKillSwitchAct: async () => null }));
@@ -35,8 +36,9 @@ vi.mock("../store/bound/products", async (importOriginal) => ({
 }));
 vi.mock("../store/bound/resource-use", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../store/bound/resource-use")>()),
-  sessionUseReading: async (q: { job: string; exceptTitles?: readonly string[] }) => {
+  sessionUseReading: async (q: { job: string; exceptTitles?: readonly string[]; percentile?: number }) => {
     db.reads++;
+    db.percentiles.push(q.percentile);
     db.readJobs.push(q.exceptTitles ? `${q.job} except ${q.exceptTitles.join(", ")}` : q.job);
     return db.reading;
   },
@@ -58,6 +60,7 @@ vi.mock("./joining", () => ({ cellInPool: async () => null }));
 const { LEARN, forgetReadings, sizeFromReading } = await import("./learned-sizes");
 const { noteCellCluster, placementOf, podResources, reportSessions, roomForDo, SESSION_SIZES, sizedOf } = await import("./sessions");
 const { asksWords } = await import("../size-words");
+const { doSizeIn } = await import("./session-sizes");
 
 const pools = { burst: { nodeBytes: 12 * GiB, mostNodes: 2, nodes: ["n1"] } };
 const reported = () => reportSessions("c1", { budget: { memoryBytes: 24 * GiB, reserveBytes: 1.5 * GiB, pools }, server: "http://x", sandboxes: [] });
@@ -68,6 +71,7 @@ beforeEach(() => {
   db.job = "do";
   db.title = "Do it";
   db.readJobs = [];
+  db.percentiles = [];
   db.reading = { lives: 0, memoryBytes: null, cores: null };
 });
 
@@ -106,6 +110,22 @@ describe("a reading, as a size", () => {
 });
 
 describe("what a session asks of its cell", () => {
+  it("reads its products' use at the percentile its cell names, p95 where it names none (AFK-13695)", async () => {
+    db.reading = { lives: 24, memoryBytes: 1.8 * GiB, cores: 0.79 };
+    reported();
+    await placementOf("s1");
+    reportSessions("c1", { budget: { memoryBytes: 24 * GiB, reserveBytes: 1.5 * GiB, pools }, server: "http://x", sandboxes: [], learnedPercentile: 50 });
+    await placementOf("s1");
+    // The reading at 95 is held, and one at 50 is its own, read afresh.
+    await placementOf("s1");
+    expect(db.percentiles).toEqual([95, 50]);
+    // What the ready sweep reckons a Do of the product asks there reads the same one.
+    forgetReadings();
+    await doSizeIn("c1", "p1", "widget");
+    expect(db.percentiles).toEqual([95, 50, 50]);
+    reported();
+  });
+
   it("is the learned reading, limited at a node of its pool", async () => {
     reported();
     db.reading = { lives: 24, memoryBytes: 1.8 * GiB, cores: 0.79 };

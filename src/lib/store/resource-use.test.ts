@@ -180,6 +180,9 @@ describe("a product's job, as its recent lives held it together (AFK-2625)", () 
     expect(await reading(store, product.id, 10)).toEqual({ lives: 10, memoryBytes: GiB / 2, cores: 0.25 });
     // Its p95 over all of them is a heavy window's.
     expect((await reading(store, product.id)).memoryBytes).toBe(6 * GiB);
+    // A cell that sizes at what sessions typically use (AFK-13695) reads its own percentile:
+    // over ten light windows, five of the first and ten heavy ones, the median is a first one's.
+    expect(await store.sessionUseReading({ productId: product.id, job: "do", since: at(-10_000), lives: 50, windowS: 600, percentile: 50 })).toEqual({ lives: 30, memoryBytes: 2 * GiB, cores: 0.5 });
   });
 
   it("reads a pod's working set where a sample has it, its cgroup where it hasn't (AFK-11422)", async () => {

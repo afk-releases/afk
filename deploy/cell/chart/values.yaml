@@ -133,6 +133,12 @@ sessionBudget: 0
 # 12.7 GiB used, and the largest /tmp read 2.3 GiB. It replaces a 16Gi disk
 # with a 4Gi /tmp apart. 16Gi bills at Azure's E3 tier, and 20Gi or more at
 # E4's 32 GiB, twice the price for every session's disk.
+# `learnedPercentile` (AFK-13695) is the percentile of its products' recent
+# use a session here asks, as a whole number from 50 to 99: the agent reports
+# it, and the hub reads each product's job at it. Unset, p95, which leaves room
+# for a session's peaks. A cell whose node swaps rather than reserving for
+# peaks, such as one node with no pool to grow, names a lower one, so
+# sessions ask what they typically use and pack as they would by hand.
 sessions:
   memory: ""
   reserve: 1536Mi
@@ -140,6 +146,7 @@ sessions:
   disk: 16Gi
   # queueDepth: null
   # pods: 40
+  # learnedPercentile: 50
 
 # This chart's own version, which the agent reports and compares with the one
 # its hub names. Stamped with Chart.yaml's where the chart is packaged.

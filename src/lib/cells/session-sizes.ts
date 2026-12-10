@@ -8,7 +8,7 @@ import { learnedSize, type LearnedSize } from "./learned-sizes";
 import { lastRoom, liveCpuRoom, liveRoom } from "./cluster";
 import type { CellClusterNode, CellSessionReport, SessionSize } from "./types";
 import { log } from "../log";
-import { type Placement, type Worker, freshTodo, jobOf, reportedHere, state } from "./session-state";
+import { type Placement, type Worker, freshTodo, jobOf, learnedPercentileOf, reportedHere, state } from "./session-state";
 
 /**
  * Sessions in cells: a session's size and where it runs (AFK-5965, out of
@@ -119,16 +119,17 @@ export function sizeFor(w: Worker, productSlug: string | null): SessionSize {
  * installation's size for it, which is a floor there; the job's default
  * where too few recent lives read.
  * A codebase pass asks a Do's reading (AFK-4571), whose work its clone walk is.
+ * The reading is at the percentile its cell names, p95 where it names none (AFK-13695).
  */
-export async function learnedSizeFor(w: Worker, productId: string | null, productSlug: string | null): Promise<LearnedSize> {
+export async function learnedSizeFor(w: Worker, productId: string | null, productSlug: string | null, percentile?: number): Promise<LearnedSize> {
   const kind = sizeKind(w);
   const reads = typeof w !== "string" && w.codebasePass ? "do" : jobOf(w);
-  return learnedSize(productId, reads, SESSION_SIZES[kind], (productSlug ? PRODUCT_SIZES[productSlug]?.[kind] : undefined) ?? null);
+  return learnedSize(productId, reads, SESSION_SIZES[kind], (productSlug ? PRODUCT_SIZES[productSlug]?.[kind] : undefined) ?? null, { percentile });
 }
 
 /** What a Do of this product asks of its cell now: learned (AFK-2625) once the cell has reported, clamped at what it can get (AFK-10860), today's size before. */
 export async function doSizeIn(cellId: string, productId: string, productSlug: string | null): Promise<SessionSize> {
-  return reportedHere(cellId) ? clampedSize(cellId, "do", (await learnedSizeFor("do", productId, productSlug)).size) : sizeFor("do", productSlug);
+  return reportedHere(cellId) ? clampedSize(cellId, "do", (await learnedSizeFor("do", productId, productSlug, learnedPercentileOf(cellId))).size) : sizeFor("do", productSlug);
 }
 
 /**
@@ -259,7 +260,7 @@ export async function placementOf(sessionId: string): Promise<Placement> {
   // A codebase pass is sized and admitted as a Do (AFK-4571).
   const worker: Worker = isCodebasePass(row) ? { job: row.job, codebasePass: true } : row.job;
   const kubernetes = reportedHere(client.cellId);
-  const learned = kubernetes ? await learnedSizeFor(worker, productId, productSlug) : null;
+  const learned = kubernetes ? await learnedSizeFor(worker, productId, productSlug, learnedPercentileOf(client.cellId)) : null;
   const node = kubernetes ? nodeLimitBytes(client.cellId, worker) : null;
   const sized = learned ? { ...learned.size, ...(node ? { memoryLimitBytes: node } : {}) } : sizeFor(worker, productSlug);
   // A session moved for memory (AFK-2624) asks what its move raised it to,

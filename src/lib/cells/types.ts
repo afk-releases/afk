@@ -1498,6 +1498,9 @@ export interface WarmOrder {
   memoryBytes: number;
 }
 
+/** The percentiles a cell's `sessions.learnedPercentile` may name (AFK-13695): the chart refuses to render past them, and the hub reads none past them. */
+export const LEARNED_PERCENTILE = { least: 50, most: 99 } as const;
+
 /** What a cell's agent says of its sessions at each poll (AFK-639). */
 export interface CellSessionReport {
   /**
@@ -1584,6 +1587,13 @@ export interface CellSessionReport {
   placement?: "kubernetes";
   /** What became of the resizes its hub asked (AFK-2628), each sent until a poll takes it. */
   resized?: CellResized[];
+  /**
+   * The percentile of its products' recent use a session there asks
+   * (AFK-13695), from the cell's `sessions.learnedPercentile`: a whole number
+   * in {@link LEARNED_PERCENTILE}'s bounds. Absent, from an agent from before
+   * or a cell that names none, the hub reads p95.
+   */
+  learnedPercentile?: number;
   /** How many Dos it keeps waiting for a node (AFK-2627): the hub hands over no more. Absent, the hub's own figure, one node's worth of Dos where the pool can grow (AFK-8991). */
   queueDepth?: number;
   /**

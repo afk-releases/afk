@@ -1,6 +1,6 @@
 import { objectOf, readFields, type Fields } from "@/lib/wire-read";
 import { readResized } from "./cluster";
-import { SESSION_PODS_MAX } from "./types";
+import { LEARNED_PERCENTILE, SESSION_PODS_MAX } from "./types";
 import type { CellOomKill, CellPodEnd, CellPodEnds, CellPoolReport, CellPoolsReport, CellSessionReport, GatewayPending, GatewayRejected, GatewayReplicaMemory, GatewayServed, PodEndReason } from "./types";
 
 type Budget = CellSessionReport["budget"];
@@ -188,6 +188,7 @@ const REPORT = {
   placement: (v) => (v === "kubernetes" ? ("kubernetes" as const) : undefined),
   resized: readResized,
   queueDepth: (v) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 100 ? v : undefined),
+  learnedPercentile: (v) => (whole(v, LEARNED_PERCENTILE.least, LEARNED_PERCENTILE.most) ? (v as number) : undefined),
   pods: (v) =>
     Array.isArray(v)
       ? v

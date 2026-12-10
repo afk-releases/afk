@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { podEnds } from "../src/lib/cells/session-report";
-import { Agent, clientManifests, podEndOf, podsOf, podsScalingUp, poolPodsOf, podWait, queueDepthOf, quotaPodsOf, readConfig, sessionSandbox, SESSION_GRACE_S, SESSION_PID1, type Kube, type SandboxArgs } from "./agent.mts";
+import { Agent, clientManifests, podEndOf, podsOf, podsScalingUp, poolPodsOf, podWait, queueDepthOf, learnedPercentileOf, quotaPodsOf, readConfig, sessionSandbox, SESSION_GRACE_S, SESSION_PID1, type Kube, type SandboxArgs } from "./agent.mts";
 
 // A session that stops cleanly and comes back after its pod goes (AFK-2624).
 
@@ -247,6 +247,20 @@ describe("a session pod's wait (AFK-2627)", () => {
   it("takes its queue depth from the cell's values as a whole number from 1 to 100", () => {
     expect([2, "3", 100].map(queueDepthOf)).toEqual([2, 3, 100]);
     expect([0, 101, 2.5, "", "two", null, undefined].map(queueDepthOf)).toEqual([null, null, null, null, null, null, null]);
+  });
+
+  it("keeps in its config the queue depth its values name, and none that isn't one", () => {
+    expect(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ memory: "12Gi", queueDepth: 3 }) }).sessions?.queueDepth).toBe(3);
+    expect(readConfig({ ...env, CELL_SESSIONS: JSON.stringify({ memory: "12Gi", queueDepth: 0 }) }).sessions).not.toHaveProperty("queueDepth");
+  });
+
+  it("takes the percentile its sessions are sized at from the cell's values, from 50 to 99, and reports it to its hub (AFK-13695)", async () => {
+    expect([50, "75", 99].map(learnedPercentileOf)).toEqual([50, 75, 99]);
+    expect([49, 100, 62.5, "", "p95", null, undefined].map(learnedPercentileOf)).toEqual([null, null, null, null, null, null, null]);
+    const kube = { list: async () => [], text: async () => "", watch: () => new Promise(() => {}) } as unknown as Kube;
+    const report = (sessions: object) => new Agent(readConfig({ ...env, CELL_SESSIONS: JSON.stringify(sessions) }), kube).sessionReport();
+    expect((await report({ memory: "12Gi", learnedPercentile: 60 }))?.learnedPercentile).toBe(60);
+    expect((await report({ memory: "12Gi" }))?.learnedPercentile).toBeUndefined();
   });
 
   it("takes its sessions pod limit from the cell's values as a whole number from 1 to 150,000 (AFK-7831, AFK-7852)", () => {

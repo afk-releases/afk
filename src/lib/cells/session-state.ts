@@ -452,6 +452,11 @@ export function reportedHere(cellId: string): boolean {
   return state.reports.has(cellId);
 }
 
+/** The percentile of recent use a session in this cell asks, as its last report named it (AFK-13695); undefined reads p95. */
+export function learnedPercentileOf(cellId: string): number | undefined {
+  return state.reports.get(cellId)?.learnedPercentile;
+}
+
 /**
  * How long after this server starts a running Sandbox is left running though
  * no runner has been heard from it: its runner says hello every two seconds,

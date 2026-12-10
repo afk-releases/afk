@@ -13,7 +13,9 @@ import { CODEBASE_PASS_TITLES, PASS_ROLE } from "../domain/sessions";
  * - **The reading** is the store's (`sessionUseReading`): over the last
  *   {@link LEARN}.lives runner lives ended in the last {@link LEARN}.days,
  *   the p95 of each 10-minute window's summed use over how many ran in it,
- *   for memory and for cores.
+ *   for memory and for cores. A cell's `sessions.learnedPercentile` reads
+ *   another (AFK-13695), so a cell whose node swaps rather than reserving
+ *   for peaks sizes sessions at what they typically use.
  * - **Too few lives** (fewer than {@link LEARN}.fewest) and the job's
  *   default stands: today's fixed sizes, and nothing more.
  * - **An installation's `cells.productSizes`** is a floor the reading never
@@ -30,6 +32,8 @@ export const LEARN = {
   windowS: 600,
   fewest: 10,
   cacheMs: 5 * 60_000,
+  /** The percentile read where a cell names none. */
+  percentile: 95,
 } as const;
 
 const MiB = 1024 ** 2;
@@ -81,8 +85,8 @@ const readings = (g.__afkLearnedReadings ??= new Map());
  * tech lead's leaves out its codebase passes (AFK-4571): each is sized as a
  * Do and asks a Do's reading, so its lives would lift the role's other wakes.
  */
-export function readingOf(productId: string, job: string, now = Date.now()): Promise<{ lives: number; memoryBytes: number | null; cores: number | null }> {
-  const key = `${productId}\u0000${job}`;
+export function readingOf(productId: string, job: string, now = Date.now(), percentile: number = LEARN.percentile): Promise<{ lives: number; memoryBytes: number | null; cores: number | null }> {
+  const key = `${productId}\u0000${job}\u0000${percentile}`;
   const held = readings.get(key);
   if (held && now - held.at < LEARN.cacheMs) return held.reading;
   const reading = sessionUseReading({
@@ -91,6 +95,7 @@ export function readingOf(productId: string, job: string, now = Date.now()): Pro
     since: new Date(now - LEARN.days * 24 * 3600_000).toISOString(),
     lives: LEARN.lives,
     windowS: LEARN.windowS,
+    percentile,
     ...(job === PASS_ROLE.architecture ? { exceptTitles: CODEBASE_PASS_TITLES } : {}),
   }).catch((e: unknown) => {
     // A reading that fails keeps no one from starting: the default stands, and the next asks again.
@@ -107,8 +112,8 @@ export function forgetReadings(): void {
   readings.clear();
 }
 
-/** What a session of this product and job asks for, learned. */
-export async function learnedSize(productId: string | null, job: string, base: SessionSize, floor: SessionSize | null, now = Date.now()): Promise<LearnedSize> {
+/** What a session of this product and job asks for, learned at its cell's percentile. */
+export async function learnedSize(productId: string | null, job: string, base: SessionSize, floor: SessionSize | null, { percentile = LEARN.percentile, now = Date.now() }: { percentile?: number; now?: number } = {}): Promise<LearnedSize> {
   if (!productId) return { size: floor ?? base, lives: 0, learned: false };
-  return sizeFromReading(await readingOf(productId, job, now), base, floor);
+  return sizeFromReading(await readingOf(productId, job, now, percentile), base, floor);
 }

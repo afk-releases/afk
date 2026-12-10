@@ -270,8 +270,8 @@ export function makeResourceUse(db: PgDb) {
         SELECT sum(mem) / count(*) AS mem, sum(cores) / count(*) AS cores FROM uses GROUP BY w
       )
       SELECT (SELECT count(*) FROM lives)::int AS lives,
-             (SELECT percentile_disc(0.95) WITHIN GROUP (ORDER BY mem) FROM windows)::float8 AS "memoryBytes",
-             (SELECT percentile_disc(0.95) WITHIN GROUP (ORDER BY cores) FROM windows)::float8 AS cores
+             (SELECT percentile_disc(@percentile::float8) WITHIN GROUP (ORDER BY mem) FROM windows)::float8 AS "memoryBytes",
+             (SELECT percentile_disc(@percentile::float8) WITHIN GROUP (ORDER BY cores) FROM windows)::float8 AS cores
     `),
     prune: quiet(`
       DELETE FROM resource_samples WHERE id IN (
@@ -365,8 +365,8 @@ export function makeResourceUse(db: PgDb) {
    * the lives of sessions whose titles match one of these `LIKE` patterns:
    * a tech lead's codebase passes, which are sized as Dos (AFK-4571).
    */
-  async function sessionUseReading(q: { productId: string; job: string; since: string; lives: number; windowS: number; exceptTitles?: readonly string[] }): Promise<{ lives: number; memoryBytes: number | null; cores: number | null }> {
-    const row = (await stmts.reading.get({ product: q.productId, job: q.job, since: q.since, lives: q.lives, windowS: q.windowS, exceptTitles: JSON.stringify(q.exceptTitles ?? []) })) as
+  async function sessionUseReading(q: { productId: string; job: string; since: string; lives: number; windowS: number; exceptTitles?: readonly string[]; percentile?: number }): Promise<{ lives: number; memoryBytes: number | null; cores: number | null }> {
+    const row = (await stmts.reading.get({ product: q.productId, job: q.job, since: q.since, lives: q.lives, windowS: q.windowS, exceptTitles: JSON.stringify(q.exceptTitles ?? []), percentile: (q.percentile ?? 95) / 100 })) as
       | { lives: number; memoryBytes: number | null; cores: number | null }
       | undefined;
     return { lives: Number(row?.lives ?? 0), memoryBytes: row?.memoryBytes == null ? null : Number(row.memoryBytes), cores: row?.cores == null ? null : Number(row.cores) };

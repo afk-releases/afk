@@ -139,4 +139,10 @@ describe("a cell's session report", () => {
     expect(r?.sandboxes.map((s) => s.nowhere)).toEqual([undefined, undefined, true, undefined]);
     for (const queueDepth of [0, 2.5, "2", 1000]) expect(sessionReport({ ...base, queueDepth })?.queueDepth).toBeUndefined();
   });
+
+  it("keeps the percentile a cell's sessions ask of their products' use, from 50 to 99, and drops what isn't one (AFK-13695)", () => {
+    for (const learnedPercentile of [50, 75, 99]) expect(sessionReport({ ...base, learnedPercentile })?.learnedPercentile).toBe(learnedPercentile);
+    for (const learnedPercentile of [49, 100, 62.5, "75", null]) expect(sessionReport({ ...base, learnedPercentile })?.learnedPercentile).toBeUndefined();
+    expect(sessionReport(base)?.learnedPercentile).toBeUndefined();
+  });
 });

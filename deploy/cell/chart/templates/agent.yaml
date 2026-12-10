@@ -149,6 +149,9 @@ spec:
               no `sessions` at all (AFK-639): read it as absent then. */}}
             {{- $poolNode := (.Values.pool | default dict).node | default dict }}
             {{- if eq (include "afk-cell.sessions" .) "true" }}
+            {{- with .Values.sessions.learnedPercentile }}
+            {{- if not (and (regexMatch "^[0-9]+$" (toString .)) (ge (int .) 50) (le (int .) 99)) }}{{ fail (printf "sessions.learnedPercentile is %v: name a whole number from 50 to 99 (AFK-13695)" .) }}{{ end }}
+            {{- end }}
             - { name: CELL_SESSIONS, value: {{ toJson .Values.sessions | quote }} }
             {{- end }}
             {{- /* Its pools' nodes (AFK-1292), read through `default` as a self-upgrade's old values may name neither. */}}

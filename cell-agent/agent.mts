@@ -109,6 +109,7 @@ import type {
   INSTALL_WAIT_MAX as HUB_INSTALL_WAIT_MAX,
   INSTALL_WAIT_MINUTES as HUB_INSTALL_WAIT_MINUTES,
   SESSION_PODS_MAX as HUB_SESSION_PODS_MAX,
+  LEARNED_PERCENTILE as HUB_LEARNED_PERCENTILE,
   GATEWAY_LOG_BATCH as HUB_GATEWAY_LOG_BATCH,
   CellAction,
   CellRegistries,
@@ -725,6 +726,8 @@ export interface Config {
     local?: true;
     /** How many Dos it keeps waiting for a node (AFK-2627); absent, the hub's default. */
     queueDepth?: number;
+    /** The percentile of its products' recent use a session asks (AFK-13695); absent, the hub's p95. */
+    learnedPercentile?: number;
     /** The most pods a client's sessions namespace holds (AFK-7831), its `afk-cell` quota; unset, the most pods its pools can run (AFK-7852), else the pods its pools' nodes run (`nodePods`, AFK-8992). */
     pods?: number;
   } | null;
@@ -1239,7 +1242,7 @@ export function bytesOf(q: string | number): number {
 }
 
 function sessionsConfig(
-  v: { memory?: string; reserve?: string; storageClass?: string; disk?: string; local?: boolean; queueDepth?: number | string; pods?: number | string } | null,
+  v: { memory?: string; reserve?: string; storageClass?: string; disk?: string; local?: boolean; queueDepth?: number | string; learnedPercentile?: number | string; pods?: number | string } | null,
   pools: Config["pools"] = null,
   poolPods = 0,
 ): Config["sessions"] {
@@ -1253,12 +1256,19 @@ function sessionsConfig(
     storageClass: v.storageClass || "managed-csi",
     disk: v.disk || "16Gi",
     ...(v.local === true ? { local: true as const } : {}),
-    ...(queueDepthOf(v.queueDepth) ? { queueDepth: queueDepthOf(v.queueDepth)! } : {}),
+    ...countsOf(v),
     // Unset, the pod limit is the most pods the pools can run (AFK-7852), so
     // only a runaway in afk meets it; where the chart sizes no pool, the pods
     // its pools' nodes run, read with the cluster (`nodePods`, AFK-8992).
     ...(podsOf(v.pods) ? { pods: podsOf(v.pods)! } : poolPods > 0 ? { pods: Math.min(poolPods, SESSION_PODS_MAX) } : {}),
   };
+}
+
+/** The counts a cell's sessions values name, each only where it reads as one: its queue depth (AFK-2627) and its learned percentile (AFK-13695). */
+function countsOf(v: { queueDepth?: number | string; learnedPercentile?: number | string }): { queueDepth?: number; learnedPercentile?: number } {
+  const queueDepth = queueDepthOf(v.queueDepth);
+  const learnedPercentile = learnedPercentileOf(v.learnedPercentile);
+  return { ...(queueDepth ? { queueDepth } : {}), ...(learnedPercentile ? { learnedPercentile } : {}) };
 }
 
 /** How many gateway requests one log call ships, as the hub sizes what it takes from it (AFK-8997). */
@@ -1277,6 +1287,15 @@ export function podsOf(v: unknown): number | null {
 export function queueDepthOf(v: unknown): number | null {
   const n = typeof v === "string" && v.trim() ? Number(v) : v;
   return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
+}
+
+/** The percentiles a cell may size its sessions at, as the hub reads them (AFK-13695). */
+const LEARNED_PERCENTILE = { least: 50, most: 99 } as const satisfies typeof HUB_LEARNED_PERCENTILE;
+
+/** A cell's learned percentile as its values give it (AFK-13695): a whole number in {@link LEARNED_PERCENTILE}'s bounds, else none. */
+export function learnedPercentileOf(v: unknown): number | null {
+  const n = typeof v === "string" && v.trim() ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) && n >= LEARNED_PERCENTILE.least && n <= LEARNED_PERCENTILE.most ? n : null;
 }
 
 /** A pool's nodes as the chart sizes them, `{ memory, most }`, or null where it doesn't. */
@@ -10785,6 +10804,8 @@ const base=process.env.BAO;
       // What became of the resizes its hub asked (AFK-2628), sent until a poll takes them.
       ...(await this.resizesReport()),
       ...(sessions.queueDepth ? { queueDepth: sessions.queueDepth } : {}),
+      // The percentile its sessions are sized at (AFK-13695), where its values name one.
+      ...(sessions.learnedPercentile ? { learnedPercentile: sessions.learnedPercentile } : {}),
       // Each client's sessions pod limit and what it holds (AFK-7831), which the hub holds new Dos short of.
       pods: into.quotaPods,
     };

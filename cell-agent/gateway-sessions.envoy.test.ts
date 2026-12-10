@@ -28,6 +28,9 @@ import { ownHeap } from "./gateway.fixture.ts";
  * It needs the gateway's Envoy (v1.39.4) as a binary, named by AFK_ENVOY,
  * and skips anywhere else: the lander's check container has none.
  */
+
+/** The listed hosts' port, other than 443, whose bytes pass unread: a tunnel on 443 carries only a ClientHello naming its host (AFK-13667). */
+const TUNNELLED = 8443;
 const ENVOY = process.env.AFK_ENVOY ?? "";
 const runnable = !!ENVOY && spawnSync(ENVOY, ["--version"], { stdio: "ignore", timeout: 10_000 }).status === 0;
 
@@ -70,7 +73,7 @@ describe.skipIf(!runnable)("a tunnel stays open while a session's own variant co
       const body = `afkgw1.${session}.c1.p1.do.${now - 5}.${now + 3600}`;
       return `${body}.${createSign("sha256").update(body).sign(key).toString("hex")}`;
     };
-    const listed: EgressEntry = { host: "listed.example.com", mode: "tunnel" };
+    const listed: EgressEntry = { host: "listed.example.com", port: TUNNELLED, mode: "tunnel" };
     const orders = (o: { holder?: boolean; more?: boolean }): GatewayOrders => ({
       publicKey: pair.publicKey.export({ type: "spki", format: "pem" }).toString(),
       revoked: {},
@@ -81,8 +84,8 @@ describe.skipIf(!runnable)("a tunnel stays open while a session's own variant co
           id: "c1",
           model: { header: "x-api-key", credential: "c1-claude" },
           products: [
-            { id: "p1", open: false, entries: [listed, ...(o.more ? [{ host: "more.example.com", mode: "tunnel" as const }] : [])] },
-            ...(o.holder ? [{ id: "p1", session: "s-holder", open: false, entries: [listed, { host: "copy.example.com", mode: "tunnel" as const }] }] : []),
+            { id: "p1", open: false, entries: [listed, ...(o.more ? [{ host: "more.example.com", port: TUNNELLED, mode: "tunnel" as const }] : [])] },
+            ...(o.holder ? [{ id: "p1", session: "s-holder", open: false, entries: [listed, { host: "copy.example.com", port: TUNNELLED, mode: "tunnel" as const }] }] : []),
           ],
         },
       ],
@@ -155,7 +158,7 @@ describe.skipIf(!runnable)("a tunnel stays open while a session's own variant co
     // A CONNECT through the proxy as a session: its status, and the tunnel where it opened.
     const connect = (session: string, host: string) =>
       new Promise<{ status: number; socket: Socket }>((resolve, reject) => {
-        const req = request({ agent: false, host: "127.0.0.1", port: proxy, method: "CONNECT", path: `${host}:443`, headers: { host: `${host}:443`, "proxy-authorization": `Basic ${Buffer.from(`s:${token(session)}`).toString("base64")}` } });
+        const req = request({ agent: false, host: "127.0.0.1", port: proxy, method: "CONNECT", path: `${host}:${TUNNELLED}`, headers: { host: `${host}:${TUNNELLED}`, "proxy-authorization": `Basic ${Buffer.from(`s:${token(session)}`).toString("base64")}` } });
         req.on("connect", (res, socket) => resolve({ status: res.statusCode!, socket }));
         req.on("error", reject);
         req.end();

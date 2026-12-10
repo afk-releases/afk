@@ -118,10 +118,13 @@ async function runForwarder(id: string, t: string, model: boolean): Promise<{ pr
   });
 }
 
-/** A CONNECT to `host:443` on `port`, with this Proxy-Authorization or none, and a plain GET through the tunnel where it opens: the CONNECT's status and the tunnel's answer. */
+/** The listed hosts' port: a tunnel on 443 carries only a ClientHello naming its host (AFK-13667), and these carry plain HTTP. */
+const TUNNELLED = 8443;
+
+/** A CONNECT to `host:8443` on `port`, with this Proxy-Authorization or none, and a plain GET through the tunnel where it opens: the CONNECT's status and the tunnel's answer. */
 function tunnel(port: number, host: string, auth: string | null): Promise<{ status: number; answer: string }> {
   return new Promise((resolve, reject) => {
-    const s = netConnect(port, "127.0.0.1", () => s.write(`CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}:443\r\n${auth ? `Proxy-Authorization: ${auth}\r\n` : ""}\r\n`));
+    const s = netConnect(port, "127.0.0.1", () => s.write(`CONNECT ${host}:${TUNNELLED} HTTP/1.1\r\nHost: ${host}:${TUNNELLED}\r\n${auth ? `Proxy-Authorization: ${auth}\r\n` : ""}\r\n`));
     let buf = "";
     let status = 0;
     s.on("data", (d: Buffer) => {
@@ -177,7 +180,7 @@ describe.skipIf(!runnable)("a session's forwarder in front of the gateway's Envo
         {
           id: "c1",
           model: { header: "x-api-key", credential: "c1-claude" },
-          products: [{ id: "p1", open: false, entries: [{ host: "listed.example.com", mode: "tunnel" }, { host: "plain.example.com", mode: "tunnel" }] }],
+          products: [{ id: "p1", open: false, entries: [{ host: "listed.example.com", port: TUNNELLED, mode: "tunnel" }, { host: "plain.example.com", mode: "tunnel" }] }],
           kiro: [{ account: "acct-kiro", entries: [], telemetry: { host: COLLECTOR, credential: KIRO_SLOT } }],
         },
       ],

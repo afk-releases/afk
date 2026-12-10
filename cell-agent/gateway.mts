@@ -810,7 +810,7 @@ function envoy_on_request(h)
       hd:replace("x-afk-action", code)
     elseif code then
       hd:replace("x-afk-action", "inspect")
-      hd:replace("x-afk-cluster", code)
+      hd:replace("x-afk-cluster", code); hd:replace("x-afk-sni", host_of(hd:get(":authority")) or "")
     end
   end
   h:clearRouteCache()
@@ -1059,7 +1059,13 @@ end
 
 const T = (name: string) => `type.googleapis.com/${name}`;
 const ID_KEYS = ["session", "client", "product", "job", "account"] as const;
-const ID_HEADERS = ID_KEYS.map((k) => `x-afk-${k}`).concat("x-afk-open", "x-afk-refuse", "x-afk-action", "x-afk-cluster");
+/**
+ * What the proxy hands a listed tunnel's SNI listener (AFK-13667): the host its CONNECT named, which the listener's
+ * ClientHello must name, a wildcard entry's included. The Lua sets it beside every listener it names; an inspecting
+ * one reads none of it.
+ */
+const SNI_KEYS = ["sni"] as const;
+const ID_HEADERS = ID_KEYS.map((k) => `x-afk-${k}`).concat("x-afk-open", "x-afk-refuse", "x-afk-action", "x-afk-cluster", ...SNI_KEYS.map((k) => `x-afk-${k}`));
 
 const ROUTER = { name: "envoy.filters.http.router", typed_config: { "@type": T("envoy.extensions.filters.http.router.v3.Router") } };
 
@@ -1376,12 +1382,12 @@ function lua(code: string) {
  * shared `ONCE`, with the inner listener alone, so its own upstream pool stays
  * one for every session (AFK-5358).
  */
-function identityState() {
+function identityState(more: readonly string[] = []) {
   return {
     name: "envoy.filters.http.set_filter_state",
     typed_config: {
       "@type": T("envoy.extensions.filters.http.set_filter_state.v3.Config"),
-      on_request_headers: ID_KEYS.map((k) => ({
+      on_request_headers: [...ID_KEYS, ...more].map((k) => ({
         object_key: `afk.${k}`,
         factory_key: "envoy.hashable_string",
         format_string: { text_format_source: { inline_string: `%REQ(x-afk-${k})%` } },
@@ -1797,6 +1803,165 @@ function tunnelListener(cluster: string, host: string, port: number, token: bool
       },
     ],
   };
+}
+
+/** The verdict, and the listeners, of a listed tunnel on 443 (AFK-13667), and of one through the outer gateway. */
+const SNI = "sni";
+const SNI_OUTER = "sni-outer";
+
+/**
+ * A listed tunnel's verdict: on 443 the SNI listener's (AFK-13667), and on any other port `tunnel`, unread, since
+ * what it carries may not open with a ClientHello (SSH, DNS, a STARTTLS database).
+ */
+function tunnelVerdict(e: EgressEntry, viaOuter: boolean): string {
+  if ((e.port ?? 443) !== 443) return "tunnel";
+  return viaOuter ? SNI_OUTER : SNI;
+}
+
+/** The SNI listeners every gateway has, and those through the outer gateway where it has one. */
+function sniPairs(outer: Outer | null, maxHosts: number): { listeners: Record<string, unknown>[]; clusters: Record<string, unknown>[] } {
+  const pairs = [sniListeners(SNI, maxHosts, null), ...(outer ? [sniListeners(SNI_OUTER, maxHosts, outer)] : [])];
+  return { listeners: pairs.flatMap((p) => p.listeners), clusters: pairs.flatMap((p) => p.clusters) };
+}
+
+/**
+ * The SNI listener's one rule, as CEL's syntax tree: the ClientHello's SNI, as bytes, is the host the proxy handed
+ * over as filter state, which CEL reads as bytes and Envoy's CEL can't make a string.
+ */
+const SNI_IS_HOST = {
+  call_expr: {
+    function: "_==_",
+    args: [
+      { call_expr: { function: "bytes", args: [{ select_expr: { operand: { ident_expr: { name: "connection" } }, field: "requested_server_name" } }] } },
+      { call_expr: { function: "_[_]", args: [{ ident_expr: { name: "filter_state" } }, { const_expr: { string_value: "afk.sni" } }] } },
+    ],
+  },
+};
+
+/**
+ * The internal listeners a listed tunnel on 443 passes (AFK-13667), since a CDN serves whatever site the SNI names.
+ * The first takes the connection only where its ClientHello names the host the CONNECT did, as the proxy handed it
+ * over, so a wildcard entry's too. No SNI, any other (an ECH outer name included), bytes that aren't a ClientHello,
+ * and a connection handed no host (an error, to CEL) are refused, and logged with the SNI met. Its RBAC decides on
+ * the ClientHello's bytes, after a filter beside it would already have acted on the connection's opening, so what
+ * reads the SNI to go out (a DNS lookup of it, a CONNECT to it through the outer gateway) is a second listener's,
+ * which the first reaches only with the bytes it took. One pair whatever the hosts, so no list's change touches it.
+ */
+function sniListeners(name: string, maxHosts: number, outer: Outer | null): { listeners: Record<string, unknown>[]; clusters: Record<string, unknown>[] } {
+  const tcp = (cluster: string, more: Record<string, unknown> = {}) => ({
+    name: "envoy.filters.network.tcp_proxy",
+    typed_config: { "@type": T("envoy.extensions.filters.network.tcp_proxy.v3.TcpProxy"), stat_prefix: name, cluster, ...more },
+  });
+  const out = outer
+    ? [tcp("outer", { tunneling_config: { hostname: "%REQUESTED_SERVER_NAME%:443", ...(outer.token ? { headers_to_add: [{ ...OUTER_AUTH, append_action: "OVERWRITE_IF_EXISTS_OR_ADD" }] } : {}) } })]
+    : [
+        {
+          name: "envoy.filters.network.sni_dynamic_forward_proxy",
+          typed_config: { "@type": T("envoy.extensions.filters.network.sni_dynamic_forward_proxy.v3.FilterConfig"), dns_cache_config: dfpCache(maxHosts), port_value: 443 },
+        },
+        tcp("dfp"),
+      ];
+  const rbac = {
+    name: "envoy.filters.network.rbac",
+    typed_config: {
+      "@type": T("envoy.extensions.filters.network.rbac.v3.RBAC"),
+      stat_prefix: name,
+      rules: { action: "ALLOW", policies: { listed: { permissions: [{ any: true }], principals: [{ any: true }], condition: SNI_IS_HOST } } },
+    },
+  };
+  const listener = (n: string, filters: unknown[]) => ({
+    "@type": T("envoy.config.listener.v3.Listener"),
+    name: n,
+    internal_listener: {},
+    listener_filters: [{ name: "envoy.filters.listener.tls_inspector", typed_config: { "@type": T("envoy.extensions.filters.listener.tls_inspector.v3.TlsInspector") } }],
+    filter_chains: [{ filters }],
+  });
+  return {
+    listeners: [listener(name, [rbac, tcp(`${name}-out`, { access_log: SNI_LOG })]), listener(`${name}-out`, out)],
+    clusters: [internalCluster(name, name), internalCluster(`${name}-out`, `${name}-out`)],
+  };
+}
+
+/** A tunnel's connection the SNI listener refused (AFK-13667): who, the SNI sent, and the host the CONNECT named. */
+const SNI_LOG = [
+  {
+    name: "envoy.access_loggers.stdout",
+    filter: {
+      extension_filter: {
+        name: "envoy.access_loggers.extension_filters.cel",
+        typed_config: { "@type": T("envoy.extensions.access_loggers.filters.cel.v3.ExpressionFilter"), expression: "connection.termination_details.startsWith('rbac_')" },
+      },
+    },
+    typed_config: {
+      "@type": T("envoy.extensions.access_loggers.stream.v3.StdoutAccessLog"),
+      log_format: {
+        json_format: {
+          afk: "gateway",
+          layer: "sni",
+          t: "%START_TIME%",
+          ...Object.fromEntries(ID_KEYS.map((k) => [k, `%FILTER_STATE(afk.${k}:PLAIN)%`])),
+          sni: "%REQUESTED_SERVER_NAME%",
+          details: "%CONNECTION_TERMINATION_DETAILS% for CONNECT %FILTER_STATE(afk.sni:PLAIN)%",
+        },
+      },
+    },
+  },
+];
+
+/**
+ * The explicit proxy's virtual hosts: one per listed host and port (`keys`, sorted), each carrying its key for the
+ * Lua, then the catch-all. Every one has the same routes, which act on the verdict the Lua set, but that a host the
+ * installation's no-proxy list names tunnels past its proxy, and a listed host on 80 takes no CONNECT (AFK-13667).
+ */
+function proxyVhosts(keys: string[], outer: Outer | null, chained: (host: string) => boolean): Record<string, unknown>[] {
+  const tunnel = (connect: boolean, direct: boolean): Record<string, unknown> => {
+    if (outer && !direct) {
+      // Forwarded to the outer gateway as it came, CONNECT and all, with the environment's token (AFK-1562),
+      // or to the installation's proxy with none (AFK-2633).
+      const route = connect ? { cluster: "outer", upgrade_configs: [{ upgrade_type: "CONNECT" }], timeout: "0s" } : { cluster: "outer", timeout: "0s" };
+      return outer.token ? { route, request_headers_to_add: [{ ...OUTER_AUTH, append_action: "OVERWRITE_IF_EXISTS_OR_ADD" }] } : { route };
+    }
+    return connect ? { route: { cluster: "dfp", upgrade_configs: CONNECT_UP, timeout: "0s" } } : { route: { cluster: "dfp", timeout: "0s" } };
+  };
+  const action = (a: string) => ({ name: "x-afk-action", string_match: { exact: a } });
+  const refuse = [{ name: "x-afk-refuse", string_match: { exact: "1" } }];
+  // A listed host on 80 takes no CONNECT (AFK-13667): its plain requests are routed by their own Host, where a
+  // tunnel's bytes could name any site its CDN serves.
+  const proxyRoutes = (direct: boolean, plain = false): Record<string, unknown>[] => [
+    // A check's or a build's request for the hub, the cell or a private address (AFK-1457), or a session's for the cell or a private address (AFK-1560), whatever its lists say.
+    { match: { connect_matcher: {}, headers: refuse }, ...DENY_PRIVATE },
+    { match: { prefix: "/", headers: refuse }, ...DENY_PRIVATE },
+    ...(plain ? [] : [{ match: { connect_matcher: {}, headers: [action("tunnel")] }, ...tunnel(true, direct) }]),
+    { match: { prefix: "/", headers: [action("tunnel")] }, ...tunnel(false, direct) },
+    // An inspected host takes only a CONNECT, to the listener the Lua named, and only an inspecting one, or a
+    // listed tunnel's SNI listener (AFK-13667).
+    {
+      match: { connect_matcher: {}, headers: [action("inspect"), { name: "x-afk-cluster", string_match: { safe_regex: { regex: `^(inspect-.+|${SNI}|${SNI_OUTER})$` } } }] },
+      route: { cluster_header: "x-afk-cluster", upgrade_configs: CONNECT_UP, timeout: "0s" },
+    },
+    { match: { connect_matcher: {}, headers: [action("pending")] }, ...PENDING },
+    { match: { prefix: "/", headers: [action("pending")] }, ...PENDING },
+    // No verdict, or one this request can't take: refused.
+    { match: { connect_matcher: {} }, ...DENY_HOST },
+    { match: { prefix: "/" }, ...DENY_HOST },
+  ];
+  const routes = proxyRoutes(false);
+  // A host the no-proxy list names leaves directly (AFK-2633).
+  const direct = outer ? proxyRoutes(true) : routes;
+  const plainRoutes = proxyRoutes(false, true);
+  const plainDirect = outer ? proxyRoutes(true, true) : plainRoutes;
+  const vhosts: Record<string, unknown>[] = [];
+  for (const k of keys) {
+    const [host, port] = [k.slice(0, k.lastIndexOf(":")), k.slice(k.lastIndexOf(":") + 1)];
+    vhosts.push({
+      name: slugOf(k, 60),
+      domains: port === "80" ? [k, host] : [k],
+      metadata: { filter_metadata: { [LUA_FILTER]: { [VHOST_KEY]: k } } },
+      routes: port === "80" ? (chained(host) ? plainRoutes : plainDirect) : chained(host) ? routes : direct,
+    });
+  }
+  vhosts.push({ name: "any", domains: ["*"], routes });
+  return vhosts;
 }
 
 function internalCluster(name: string, listener: string) {
@@ -2248,7 +2413,7 @@ export function renderGateway(
   // What the proxy does with an entry's host: an inspected host short of its
   // certificate or credential is refused (never tunnelled past its rules).
   const verdictOf = (e: EgressEntry): string => {
-    if (e.mode !== "inspect") return "tunnel";
+    if (e.mode !== "inspect") return tunnelVerdict(e, chained(e.host));
     inspectedHosts.add(e.host.toLowerCase());
     return ready(e) ? listenerOf(e) : "pending";
   };
@@ -2307,60 +2472,16 @@ export function renderGateway(
   if (kiroKeys.size > 0) routing.kiro = [...kiroKeys].sort();
   if (claudeListeners.size > 0) routing.claude = [...claudeListeners].sort();
 
-  // The explicit proxy: a virtual host per listed host and port, each carrying
-  // its key for the Lua, then the catch-all. Every one has the same routes,
-  // which act on the verdict the Lua set, but that a host the installation's
-  // no-proxy list names tunnels past its proxy.
-  const tunnel = (connect: boolean, direct: boolean): Record<string, unknown> => {
-    if (outer && !direct) {
-      // Forwarded to the outer gateway as it came, CONNECT and all, with the environment's token (AFK-1562),
-      // or to the installation's proxy with none (AFK-2633).
-      const route = connect ? { cluster: "outer", upgrade_configs: [{ upgrade_type: "CONNECT" }], timeout: "0s" } : { cluster: "outer", timeout: "0s" };
-      return outer.token ? { route, request_headers_to_add: [{ ...OUTER_AUTH, append_action: "OVERWRITE_IF_EXISTS_OR_ADD" }] } : { route };
-    }
-    return connect ? { route: { cluster: "dfp", upgrade_configs: CONNECT_UP, timeout: "0s" } } : { route: { cluster: "dfp", timeout: "0s" } };
-  };
-  const action = (a: string) => ({ name: "x-afk-action", string_match: { exact: a } });
-  const refuse = [{ name: "x-afk-refuse", string_match: { exact: "1" } }];
-  const proxyRoutes = (direct: boolean): Record<string, unknown>[] => [
-    // A check's or a build's request for the hub, the cell or a private address (AFK-1457), or a session's for the cell or a private address (AFK-1560), whatever its lists say.
-    { match: { connect_matcher: {}, headers: refuse }, ...DENY_PRIVATE },
-    { match: { prefix: "/", headers: refuse }, ...DENY_PRIVATE },
-    { match: { connect_matcher: {}, headers: [action("tunnel")] }, ...tunnel(true, direct) },
-    { match: { prefix: "/", headers: [action("tunnel")] }, ...tunnel(false, direct) },
-    // An inspected host takes only a CONNECT, to the listener the Lua named, and only an inspecting one.
-    {
-      match: { connect_matcher: {}, headers: [action("inspect"), { name: "x-afk-cluster", string_match: { prefix: "inspect-" } }] },
-      route: { cluster_header: "x-afk-cluster", upgrade_configs: CONNECT_UP, timeout: "0s" },
-    },
-    { match: { connect_matcher: {}, headers: [action("pending")] }, ...PENDING },
-    { match: { prefix: "/", headers: [action("pending")] }, ...PENDING },
-    // No verdict, or one this request can't take: refused.
-    { match: { connect_matcher: {} }, ...DENY_HOST },
-    { match: { prefix: "/" }, ...DENY_HOST },
-  ];
-  const routes = proxyRoutes(false);
-  // A host the no-proxy list names leaves directly (AFK-2633).
-  const direct = outer ? proxyRoutes(true) : routes;
+  // The explicit proxy's virtual hosts.
   const keys = new Set<string>([...baseEntries.keys(), ...plans.flatMap((p) => [...p.entries.keys()]), ...accountKeys]);
-  const vhosts: Record<string, unknown>[] = [];
-  for (const k of [...keys].sort()) {
-    const [host, port] = [k.slice(0, k.lastIndexOf(":")), k.slice(k.lastIndexOf(":") + 1)];
-    vhosts.push({
-      name: slugOf(k, 60),
-      domains: port === "80" ? [k, host] : [k],
-      metadata: { filter_metadata: { [LUA_FILTER]: { [VHOST_KEY]: k } } },
-      routes: chained(host) ? routes : direct,
-    });
-  }
-  vhosts.push({ name: "any", domains: ["*"], routes });
+  const vhosts = proxyVhosts([...keys].sort(), outer, chained);
   const dfpFilter = {
     name: "envoy.filters.http.dynamic_forward_proxy",
     typed_config: { "@type": T("envoy.extensions.filters.http.dynamic_forward_proxy.v3.FilterConfig"), dns_cache_config: dfpCache(sizes.maxHosts) },
   };
   // The proxy's routes are a file of their own that Envoy reads by RDS (AFK-8921): a session's own
   // hosts come and go with it, and a new route config drains nothing, where a new listener cuts every tunnel through it.
-  const proxy = hcm("proxy", vhosts, [lua(tokenLua(orders, false, hub, routing)), identityState(), dfpFilter], "proxy", ["CONNECT"], ID_HEADERS, [
+  const proxy = hcm("proxy", vhosts, [lua(tokenLua(orders, false, hub, routing)), identityState(SNI_KEYS), dfpFilter], "proxy", ["CONNECT"], ID_HEADERS, [
     replyFor("dns_cache_overflow", hostsFullWords(sizes.maxHosts)),
   ]);
   const { route_config: proxyConfig, ...proxyHcm } = proxy.typed_config;
@@ -2375,6 +2496,9 @@ export function renderGateway(
     filter_chains: [{ filters: [{ ...proxy, typed_config: { ...proxyHcm, rds: { route_config_name: "proxy", config_source: watchedSource(PROXY_ROUTES) } } }] }],
   });
   files[SESSIONS_FILE] = sessionsFile(routing);
+  const sni = sniPairs(outer, sizes.maxHosts);
+  listeners.push(...sni.listeners);
+  clusters.push(...sni.clusters);
   clusters.push({
     "@type": T("envoy.config.cluster.v3.Cluster"),
     name: "dfp",
@@ -2912,6 +3036,32 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** A log line's verdict, read from its status, details and flags. */
+function logVerdict(j: Record<string, unknown>, status: number, details: string | null): GatewayRequest["verdict"] {
+  if (status === 407 || status === 401) return "no-token";
+  if (refusedLine(j, status, details)) return "refused";
+  return failedLine(j, status) ? "failed" : "allowed";
+}
+
+/** The details of the gateway's own 403s. */
+const REFUSALS = new Set(["direct_response", "lua_response"]);
+
+/** Whether a line is the gateway's refusal: its own 403, or the SNI listener's line, which it logs only for a connection it refused (AFK-13667). */
+function refusedLine(j: Record<string, unknown>, status: number, details: string | null): boolean {
+  if (j.layer === "sni") return true;
+  return status === 403 && REFUSALS.has(details ?? "");
+}
+
+function failedLine(j: Record<string, unknown>, status: number): boolean {
+  if (status === 0 || status >= 500) return true;
+  const flags = dash(j.flags) ?? "";
+  // A tunnel the gateway answered 200 always ends with the client hanging
+  // up (DC, downstream_remote_disconnect): that is how a CONNECT closes, not
+  // a failure, so only a request cut off mid-answer reads DC as failed (AFK-1356).
+  if (`${j.method} ${status} ${flags}` === "CONNECT 200 DC") return false;
+  return /U[FHO]|NR|DC|UT/.test(flags);
+}
+
 /**
  * One of Envoy's log lines, as the hub keeps it: the verdict read from its
  * status and details, a tunnel's host from its SNI where the authority is
@@ -2929,20 +3079,8 @@ export function parseLogLine(line: string): GatewayRequest | null {
   if (j.afk !== "gateway") return null;
   const status = num(j.status);
   const details = dash(j.details);
-  // A tunnel the gateway answered 200 always ends with the client hanging
-  // up (DC, downstream_remote_disconnect): that is how a CONNECT closes, not
-  // a failure, so only a request cut off mid-answer reads DC as failed (AFK-1356).
-  const flags = dash(j.flags) ?? "";
-  const closedTunnel = j.method === "CONNECT" && status === 200 && flags === "DC";
   const meter = meterOf(j);
-  const verdict: GatewayRequest["verdict"] =
-    status === 407 || status === 401
-      ? "no-token"
-      : status === 403 && (details === "direct_response" || details === "lua_response")
-        ? "refused"
-        : status === 0 || status >= 500 || (!closedTunnel && flags.match(/U[FHO]|NR|DC|UT/) !== null)
-          ? "failed"
-          : "allowed";
+  const verdict = logVerdict(j, status, details);
   return {
     at: dash(j.t) ?? new Date().toISOString(),
     layer: String(j.layer ?? ""),

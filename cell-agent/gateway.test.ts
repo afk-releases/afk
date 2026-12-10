@@ -97,8 +97,9 @@ describe("the gateway's config (AFK-1000)", () => {
     expect(ops).toMatch(/^inspect-httpbin-org-443-[0-9a-f]{10}$/);
     expect(shut).toMatch(/^inspect-httpbin-org-443-/);
     expect(ops).not.toBe(shut);
-    // The base list's host is the base list's, whoever asks; any other is tunnelled while open, refused once switched.
-    expect(verdict(r, "p-shut", "do", "registry.npmjs.org:443")).toBe("tunnel");
+    // The base list's host is the base list's, whoever asks, a listed tunnel on 443 through the SNI listener (AFK-13667);
+    // any other is tunnelled while open, refused once switched.
+    expect(verdict(r, "p-shut", "do", "registry.npmjs.org:443")).toBe("sni");
     expect(verdict(r, "p-open", "do", "httpbin.org:443", true)).toBe("tunnel");
     expect(verdict(r, "p-shut", "do", null)).toBeNull();
     expect(verdict(r, "p-open", "do", null, true)).toBe("tunnel");
@@ -651,7 +652,7 @@ describe("the gateway's config (AFK-1000)", () => {
     expect(rest[0]).toBe("local OWN = ...");
     expect(text).toContain('return {["p-shut"]={["@s-holder"]={open=false,job=false,own=S[1]}}}');
     // Its table is written on the Lua's own, so only what the session adds is in it.
-    expect(text).toMatch(/S\[1\] = \{d=\{\["example\.org:443"\]="tunnel"\},p=OWN\[\d+\]\}/);
+    expect(text).toMatch(/S\[1\] = \{d=\{\["example\.org:443"\]="sni"\},p=OWN\[\d+\]\}/);
     // The proxy's Lua carries no session's variant, and none at all with no session holding one.
     const lua = tokenLua(o, false, [], r);
     expect(lua).not.toContain("s-holder");
@@ -792,11 +793,11 @@ describe("the base list's writable hosts (AFK-1561)", () => {
     expect(cds(render(false)).some((c) => c.name === "up-model-anthropic")).toBe(true);
   });
 
-  it("tunnels them for a product that isn't enforced, as it tunnels any host", () => {
+  it("tunnels them for a product that isn't enforced, through the SNI listener as any listed tunnel on 443 (AFK-13667)", () => {
     for (const host of inspected) {
       expect(verdict(routingOf(false), "p1", "do", `${host}:443`)).toBe(routingOf(false).base[`${host}:443`]);
       expect(verdict(routingOf(false), "p1", "do", `${host}:443`)).toMatch(/^inspect-/);
-      expect(verdict(routingOf(true), "p1", "do", `${host}:443`, true)).toBe("tunnel");
+      expect(verdict(routingOf(true), "p1", "do", `${host}:443`, true)).toBe("sni");
     }
   });
 });
@@ -1490,7 +1491,7 @@ describe("the gateway's ConfigMap stays under Kubernetes' 1 MiB (AFK-1707)", () 
     // An inspected host goes only to an inspecting listener, by CONNECT, never to a model listener a header names.
     const inspect = forwarding.find((r: any) => r.route.cluster_header);
     expect(inspect.match.connect_matcher).toEqual({});
-    expect(inspect.match.headers).toContainEqual({ name: "x-afk-cluster", string_match: { prefix: "inspect-" } });
+    expect(inspect.match.headers).toContainEqual({ name: "x-afk-cluster", string_match: { safe_regex: { regex: "^(inspect-.+|sni|sni-outer)$" } } });
     expect(routes[0].routes.slice(-2).map((r: any) => [r.match, r.direct_response?.status])).toEqual([
       [{ connect_matcher: {} }, 403],
       [{ prefix: "/" }, 403],
@@ -2059,6 +2060,73 @@ describe("a gateway behind an outer proxy (AFK-1562, AFK-2633)", () => {
 
   it("renders as before with no outer proxy", () => {
     expect(via(null)).toEqual(files(orders()));
+  });
+});
+
+describe("a listed tunnel's SNI held to its host (AFK-13667)", () => {
+  const of = (outer: Parameters<typeof renderGateway>[4] = null) => {
+    const o = orders({ base: [{ host: "registry.npmjs.org", mode: "tunnel" }, { host: "deb.example.org", port: 80, mode: "tunnel" }, { host: "ssh.example.org", port: 22, mode: "tunnel" }] });
+    return renderGateway(o, new Set(["httpbin.org"]), new Set(["c1-claude", "c1-p-ops-token"]), [], outer);
+  };
+  const listener = (f: Record<string, string>, name: string) => lds(f).find((l) => l.name === name);
+  const filters = (l: any) => l.filter_chains[0].filters.map((x: any) => x.name);
+
+  it("sends a listed tunnel on 443 to the SNI listener, and leaves one on any other port unread", () => {
+    const { routing: r } = of();
+    expect(r.base["registry.npmjs.org:443"]).toBe("sni");
+    expect(r.base["ssh.example.org:22"]).toBe("tunnel");
+    expect(r.base["deb.example.org:80"]).toBe("tunnel");
+    // Behind an outer gateway the outer's way, but where the no-proxy list names the host.
+    expect(of("outer-gw.example:3128").routing.base["registry.npmjs.org:443"]).toBe("sni-outer");
+    expect(of({ address: "proxy.corp.example:8080", token: false, noProxy: ["npmjs.org"] }).routing.base["registry.npmjs.org:443"]).toBe("sni");
+  });
+
+  it("refuses by RBAC on the SNI before a second listener resolves it or CONNECTs to it", () => {
+    const f = of().files;
+    const check = listener(f, "sni");
+    expect(check.listener_filters.map((x: any) => x.name)).toEqual(["envoy.filters.listener.tls_inspector"]);
+    expect(check.filter_chains).toHaveLength(1);
+    expect(check.filter_chains[0].filter_chain_match).toBeUndefined();
+    expect(filters(check)).toEqual(["envoy.filters.network.rbac", "envoy.filters.network.tcp_proxy"]);
+    const rbac = check.filter_chains[0].filters[0].typed_config.rules;
+    expect(rbac.action).toBe("ALLOW");
+    expect(JSON.stringify(rbac.policies.listed.condition)).toContain('"requested_server_name"');
+    expect(JSON.stringify(rbac.policies.listed.condition)).toContain('"afk.sni"');
+    expect(check.filter_chains[0].filters[1].typed_config.cluster).toBe("sni-out");
+    expect(filters(listener(f, "sni-out"))).toEqual(["envoy.filters.network.sni_dynamic_forward_proxy", "envoy.filters.network.tcp_proxy"]);
+    expect(listener(f, "sni-out").filter_chains[0].filters[1].typed_config.cluster).toBe("dfp");
+    expect(listener(f, "sni-outer")).toBeUndefined();
+    // The proxy hands the CONNECT's host over, and the route takes the SNI listener as it takes an inspecting one.
+    expect(proxyConfig(f).request_headers_to_remove).toContain("x-afk-sni");
+    expect(tokenLua(orders(), false)).toContain('hd:replace("x-afk-sni", host_of(hd:get(":authority")) or "")');
+  });
+
+  it("goes out through the outer gateway as a CONNECT to the SNI it took, with the environment's token where it takes one", () => {
+    const outers: [Parameters<typeof renderGateway>[4], boolean][] = [["outer-gw.example:3128", true], [{ address: "proxy.corp.example:8080", token: false, noProxy: [] }, false]];
+    for (const [outer, token] of outers) {
+      const out = listener(of(outer).files, "sni-outer-out").filter_chains[0].filters[0].typed_config;
+      expect(out.cluster).toBe("outer");
+      expect(out.tunneling_config.hostname).toBe("%REQUESTED_SERVER_NAME%:443");
+      expect(!!out.tunneling_config.headers_to_add).toBe(token);
+      expect(filters(listener(of(outer).files, "sni-outer"))[0]).toBe("envoy.filters.network.rbac");
+    }
+  });
+
+  it("takes no CONNECT to a listed host on 80, and still routes its plain requests", () => {
+    for (const f of [of().files, of("outer-gw.example:3128").files]) {
+      const v = proxyRoutes(f).find((x) => x.domains.includes("deb.example.org:80"));
+      const tunnelled = (connect: boolean) => v.routes.some((r: any) => !!r.match.connect_matcher === connect && r.match.headers?.[0]?.string_match?.exact === "tunnel");
+      expect(tunnelled(true)).toBe(false);
+      expect(tunnelled(false)).toBe(true);
+      // Any other port's CONNECT is still tunnelled.
+      const ssh = proxyRoutes(f).find((x) => x.domains.includes("ssh.example.org:22"));
+      expect(ssh.routes.some((r: any) => r.match.connect_matcher && r.match.headers?.[0]?.string_match?.exact === "tunnel")).toBe(true);
+    }
+  });
+
+  it("reads the SNI listener's line as a refusal of the SNI it met", () => {
+    const line = JSON.stringify({ afk: "gateway", layer: "sni", t: "2026-12-10T12:00:00.000Z", session: "s1", client: "c1", product: "p1", job: "do", account: "-", sni: "site.globex.example", details: "rbac_access_denied_matched_policy[none] for CONNECT files.acme.example" });
+    expect(parseLogLine(line)).toMatchObject({ layer: "sni", host: "site.globex.example", verdict: "refused", status: 0, details: "rbac_access_denied_matched_policy[none] for CONNECT files.acme.example" });
   });
 });
 

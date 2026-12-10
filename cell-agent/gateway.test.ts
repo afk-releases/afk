@@ -1366,8 +1366,9 @@ describe("the gateway's ConfigMap stays under Kubernetes' 1 MiB (AFK-1707)", () 
   it("grows as hosts plus profiles, and stays well under its warning at integration's orders (AFK-1887)", () => {
     const size = (hosts: number, products: number) => configSize(renderGateway(...integrationOrders(pub, hosts, products)).files).bytes;
     // Integration's on 22 Oct 2026: the base list's 47 hosts and the catch-all, and 84 to 93 profiles.
+    // Under 60% of the warning since AFK-13663 inspected 17 more base-list hosts, about 5.4 KB a listener.
     const at = size(1, 13);
-    expect(at).toBeLessThan(CONFIGMAP_WARN / 2);
+    expect(at).toBeLessThan(CONFIGMAP_WARN * 0.6);
     // A host costs the same however many profiles there are, and a product the same however many hosts.
     const host = (products: number) => (size(41, products) - size(1, products)) / 40;
     expect(host(26)).toBeLessThan(host(13) * 1.25);
@@ -1375,7 +1376,7 @@ describe("the gateway's ConfigMap stays under Kubernetes' 1 MiB (AFK-1707)", () 
     expect(product(41)).toBeLessThan(product(1) * 1.25);
   });
 
-  it("holds Dev Squad-sized orders with 40% of the limit to spare, the revocations in a ConfigMap of their own, each in 21 bytes (AFK-6321, AFK-7821)", () => {
+  it("holds Dev Squad-sized orders with 35% of the limit to spare, the revocations in a ConfigMap of their own, each in 21 bytes (AFK-6321, AFK-7821, AFK-13663)", () => {
     // Integration-shaped orders at about Dev Squad's size, and a 14-day window at two and a half times 17 Nov 2026's rate of about 990 a day.
     const at = (n: number) => {
       const [o, certified, held] = integrationOrders(pub, 41, 13);
@@ -1384,9 +1385,9 @@ describe("the gateway's ConfigMap stays under Kubernetes' 1 MiB (AFK-1707)", () 
     };
     const none = at(0);
     const full = at(34_650);
-    // The config is the same whatever the revocations, and leaves 40% of the limit to spare.
+    // The config is the same whatever the revocations, and leaves 35% of the limit to spare: 40% until AFK-13663 inspected 17 more base-list hosts.
     expect(full.files).toEqual(none.files);
-    expect(configSize(full.files).bytes).toBeLessThan(CONFIGMAP_LIMIT * 0.6);
+    expect(configSize(full.files).bytes).toBeLessThan(CONFIGMAP_LIMIT * 0.65);
     // Their own ConfigMap holds that window under the warning, each revocation in 21 bytes.
     const revoked = configSize({ [REVOKED_FILE]: full.revoked }).bytes;
     expect(revoked).toBeLessThan(CONFIGMAP_WARN);

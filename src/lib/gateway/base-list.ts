@@ -20,7 +20,11 @@ import type { CellRegistries, EgressEntry } from "../cells/types";
  * reads alone allowed (AFK-1561): a product's sessions, checks and
  * builds read GitHub and the registries and write to none of them. A product
  * that has to write names the host itself, with its own rules and its
- * credential, in place of this one. Read-only hosts and CDNs stay tunnelled.
+ * credential, in place of this one. Read-only hosts and CDNs stay tunnelled,
+ * except where they sit on a shared frontend that serves another customer's
+ * site for a Host naming it (Fastly's, Google's, Microsoft's edge): those are
+ * inspected with reads alone, and their listener holds the Host to their own
+ * (AFK-13663).
  * Anthropic's API isn't here: a session reaches its model through the
  * gateway's model listener, which puts its client's own key in, so a key of
  * a session's own reaches nothing.
@@ -50,34 +54,45 @@ export const BASE_LIST: EgressEntry[] = [
   // GitHub: clones, archives, its API and its packages, read only. Its raw content, release downloads and package blobs are served read-only.
   readOnly("github.com", GIT_UPLOAD_PACK),
   ...readsOnly("api.github.com", "codeload.github.com", "ghcr.io"),
-  ...tunnel("*.githubusercontent.com", "pkg-containers.githubusercontent.com"),
+  // GitHub's own frontend sends any other Host to GitHub Pages, which only serves; pkg-containers is on Fastly's shared one (AFK-13663).
+  ...tunnel("*.githubusercontent.com"),
+  readOnly("pkg-containers.githubusercontent.com"),
   // Package registries: installs, never a publish.
   readOnly("registry.npmjs.org", NPM_AUDIT),
   readOnly("registry.yarnpkg.com", NPM_AUDIT),
   ...readsOnly("crates.io", "rubygems.org"),
-  ...tunnel("pypi.org", "files.pythonhosted.org", "proxy.golang.org", "sum.golang.org", "index.rubygems.org", "static.crates.io", "index.crates.io"),
+  // On Fastly's and Google's frontends, which serve another site for a Host that names it (AFK-13663).
+  ...readsOnly("pypi.org", "files.pythonhosted.org", "proxy.golang.org", "sum.golang.org", "index.rubygems.org", "static.crates.io", "index.crates.io"),
   // Toolchains and build-time downloads. containers.dev serves the devcontainer CLI's control manifest, which a toolchain build reads.
   ...tunnel("containers.dev", "nodejs.org", "mise.jdx.dev", "mise-versions.jdx.dev", "cdn.playwright.dev", "playwright.download.prss.microsoft.com", "registry.terraform.io", "releases.hashicorp.com"),
   // kubectl's and helm's releases, which afk's own devcontainer fetches and checks by sha256, so a toolchain build of afk's code
   // works for a client whose lists don't name them (AFK-12862). dl.k8s.io redirects its downloads to cdn.dl.k8s.io.
-  ...tunnel("dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"),
+  // dl.k8s.io is on Fastly, which serves another site for a Host that names it, and its CDN is read the same way (AFK-13663).
+  ...readsOnly("dl.k8s.io", "cdn.dl.k8s.io"),
+  ...tunnel("get.helm.sh"),
   // Playwright's Chrome for Testing, read from Google's shared storage frontend (AFK-12862): inspected, so the gateway holds the
   // Host to this one (AFK-13641) and the path to the one bucket, and GET and HEAD alone, with nothing put in.
   { host: "storage.googleapis.com", mode: "inspect", rules: [{ methods: ["GET", "HEAD"], path: CHROME_FOR_TESTING }] },
   // Container images. A cell's own pulls go through its Zot's mirrors; these are for a build's own reads (a tag's digest, a devcontainer's base), never a push.
   // Docker Hub redirects a blob read to either of its CDNs, Cloudflare's or CloudFront's (AFK-1525 met CloudFront's from Azure).
   ...readsOnly("registry-1.docker.io", "quay.io"),
-  ...tunnel("auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com", "mcr.microsoft.com", "*.data.mcr.microsoft.com", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io"),
+  ...tunnel("auth.docker.io", "production.cloudflare.docker.com", "production.cloudfront.docker.com", "*.data.mcr.microsoft.com", "cdn01.quay.io", "cdn02.quay.io", "cdn03.quay.io"),
+  // Microsoft's edge serves its other sites for a Host that names them (AFK-13663).
+  readOnly("mcr.microsoft.com"),
   // OS packages, which toolchain builds' and checks' setup install (AFK-1457). Their mirrors also on :80, since apt's
   // sources and older Alpine images' repositories name http, its signatures guarding what it fetches (AFK-1525).
-  ...tunnel("deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"),
+  // Debian's and Alpine's are on Fastly, which serves another site for a Host that names it (AFK-13663).
+  ...readsOnly("deb.debian.org", "security.debian.org", "dl-cdn.alpinelinux.org"),
+  ...tunnel("archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com"),
   ...plainHttp("deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"),
   // Fonts: a design's only network (AFK-962's stills and PDFs, AFK-972's note).
-  ...tunnel("fonts.googleapis.com", "fonts.gstatic.com"),
+  ...readsOnly("fonts.googleapis.com", "fonts.gstatic.com"),
   // The security scanners' databases (AFK-992's pass): OSV-Scanner's, Semgrep's rules (read only: a scan's upload is a write), Trivy's database.
   // OSV's bucket is read only and never tunnelled (AFK-13641): Google's storage frontend picks the bucket by Host, which only an inspected listener holds to this one.
-  ...tunnel("api.osv.dev", "mirror.gcr.io"),
+  ...tunnel("api.osv.dev"),
   readOnly("osv-vulnerabilities.storage.googleapis.com"),
+  // Trivy's database, on Google's frontend, which serves another site for a Host that names it (AFK-13663).
+  readOnly("mirror.gcr.io"),
   readOnly("semgrep.dev"),
 ];
 

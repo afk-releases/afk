@@ -15,7 +15,9 @@ import { BASE_LIST } from "../src/lib/gateway/base-list.ts";
  * run as they are, behind a plain listener, with their cluster at a stand-in
  * storage frontend that records each request's Host. A read of OSV's bucket
  * reaches it; a write, and a read naming another bucket by Host or
- * path-style, never does.
+ * path-style, never does. AFK-13663: the same for each host on a shared
+ * frontend that served another site for a Host naming it, each behind an
+ * Envoy of its own.
  *
  * It needs the gateway's Envoy (v1.39.4) as a binary, named by AFK_ENVOY,
  * and skips anywhere else: the lander's check container has none.
@@ -25,6 +27,7 @@ const runnable = !!ENVOY && spawnSync(ENVOY, ["--version"], { stdio: "ignore", t
 
 const OSV = "osv-vulnerabilities.storage.googleapis.com";
 
+const PORTS = 20_000 + Math.floor(Math.random() * 20_000);
 const dirs: string[] = [];
 const envoys: ChildProcess[] = [];
 const upstreams: Server[] = [];
@@ -91,7 +94,8 @@ async function serve(host: string) {
   const hcm = listener.filter_chains[0].filters[0].typed_config;
   const routeConfig = JSON.parse(JSON.stringify(hcm.route_config).replaceAll(GATEWAY.config, config));
   const cluster = routeConfig.virtual_hosts[0].routes[0].route.cluster as string;
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  // A port, and Envoy base id, of its own for each Envoy this file runs at once.
+  const port = PORTS + dirs.length;
   writeFileSync(path.join(dir, "envoy.json"), JSON.stringify(envoyConfig(port, routeConfig, cluster, upstreamPort)));
   envoys.push(spawn(ENVOY, ["-c", path.join(dir, "envoy.json"), "--base-id", String(port), "-l", "warn"], { stdio: "ignore" }));
   const call = (method: string, host: string, url: string) =>
@@ -157,5 +161,25 @@ describe.skipIf(!runnable)("the gateway's Envoy holds an inspected host to its o
     expect(await call("GET", "chrome-for-testing-public.storage.googleapis.com", "/156.0.8078.4/linux64/chrome-linux64.zip")).toEqual(authority);
     expect(seen.length).toBe(reached);
     expect(seen.every((s) => s === `GET ${GCS} ${object}` || s === `HEAD ${GCS} ${object}`)).toBe(true);
+  });
+  it("reads each host on a frontend that served another site for its Host, and refuses that Host and a write (AFK-13663)", { timeout: 120_000 }, async () => {
+    // Fastly's (www.python.org served), Google's (www.google.com, and GCS by storage.googleapis.com) and Microsoft's edge (www.bing.com), probed 10 Dec 2026.
+    const fronting: [string, string][] = [
+      ...["pypi.org", "files.pythonhosted.org", "index.rubygems.org", "static.crates.io", "index.crates.io", "pkg-containers.githubusercontent.com", "deb.debian.org", "security.debian.org", "dl-cdn.alpinelinux.org", "dl.k8s.io", "cdn.dl.k8s.io"].map((h): [string, string] => [h, "www.python.org"]),
+      ...["proxy.golang.org", "sum.golang.org", "fonts.googleapis.com", "fonts.gstatic.com", "mirror.gcr.io"].map((h): [string, string] => [h, "storage.googleapis.com"]),
+      ["mcr.microsoft.com", "www.bing.com"],
+    ];
+    for (const [host, other] of fronting) {
+      const { call, seen } = await serve(host);
+      expect(await until(async () => ((await call("GET", host, "/simple/")).status === 200 ? 200 : undefined), 20_000), host).toBe(200);
+      expect((await call("HEAD", host, "/simple/")).status, host).toBe(200);
+      const reached = seen.length;
+      expect(await call("GET", other, "/"), `${host} as ${other}`).toEqual(authority);
+      expect(await call("PUT", other, "/fixture-bucket/obj"), `${host} as ${other}`).toEqual(authority);
+      expect(await call("PUT", host, "/upload"), host).toEqual(rule);
+      expect(await call("POST", host, "/upload"), host).toEqual(rule);
+      expect(seen.length, host).toBe(reached);
+      expect(seen.every((s) => s.split(" ")[1] === host), host).toBe(true);
+    }
   });
 });

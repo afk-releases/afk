@@ -15,15 +15,25 @@ describe("afk's base list", () => {
     expect(modeOf("containers.dev")).toBe("tunnel");
   });
 
-  it("tunnels the OS mirrors on :80 as well as :443, since apt fetches over plain HTTP (AFK-1525)", () => {
-    for (const host of ["deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"]) {
-      expect(modeOf(host)).toBe("tunnel");
-      expect(modeOf(host, 80)).toBe("tunnel");
-    }
+  it("tunnels the OS mirrors on :80, since apt fetches over plain HTTP, and Ubuntu's on :443 too (AFK-1525)", () => {
+    for (const host of ["deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "dl-cdn.alpinelinux.org"]) expect(modeOf(host, 80)).toBe("tunnel");
+    for (const host of ["archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com"]) expect(modeOf(host)).toBe("tunnel");
   });
 
-  it("tunnels kubectl's and helm's release hosts, which afk's own devcontainer fetches (AFK-12862)", () => {
-    for (const host of ["dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"]) expect(modeOf(host), host).toBe("tunnel");
+  it("reads each host on a frontend that serves another site for its Host through a listener, GET and HEAD alone (AFK-13663)", () => {
+    // Each answered for www.python.org (Fastly), www.google.com or GCS (Google) or www.bing.com (Microsoft) through a tunnel by its own SNI.
+    const fronting = [
+      "pypi.org", "files.pythonhosted.org", "index.rubygems.org", "static.crates.io", "index.crates.io", "pkg-containers.githubusercontent.com",
+      "deb.debian.org", "security.debian.org", "dl-cdn.alpinelinux.org",
+      "dl.k8s.io", "cdn.dl.k8s.io",
+      "proxy.golang.org", "sum.golang.org", "fonts.googleapis.com", "fonts.gstatic.com", "mirror.gcr.io",
+      "mcr.microsoft.com",
+    ];
+    for (const host of fronting) expect(BASE_LIST.find((e) => e.host === host && !e.port), host).toEqual({ host, mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] });
+  });
+
+  it("names kubectl's and helm's release hosts, which afk's own devcontainer fetches (AFK-12862)", () => {
+    for (const host of ["dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"]) expect(modeOf(host), host).toBeDefined();
   });
 
   it("reads OSV's bucket inspected, GET and HEAD alone, and tunnels no host on a shared storage frontend (AFK-13641)", () => {

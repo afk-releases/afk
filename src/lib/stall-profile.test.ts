@@ -133,6 +133,56 @@ describe("the stall profile of a new leader's first minutes (AFK-6139)", () => {
   });
 });
 
+// AFK-13609: a hub takeover's 6.6 s hold took 194 samples of 6,635, so its thread was off the CPU, and the line said neither where nor why.
+describe("a hold the profiler barely sampled", () => {
+  afterEach(() => {
+    endServerProfile("the test ended", { pending: null });
+    vi.restoreAllMocks();
+  });
+
+  const frame = (functionName: string, url: string) => ({ functionName, url, lineNumber: 0, columnNumber: 0, scriptId: "1" });
+  const profile: CpuProfile = {
+    nodes: [
+      { id: 1, callFrame: frame("(root)", ""), children: [2, 5] },
+      { id: 2, callFrame: frame("sweepAwaits", "/app/src/lib/await-sweep.ts"), children: [3] },
+      { id: 3, callFrame: frame("readFileUtf8", "node:fs"), children: [] },
+      { id: 4, callFrame: frame("toTodo", "/app/src/lib/store/products.ts"), children: [] },
+      { id: 5, callFrame: frame("(program)", ""), children: [4] },
+    ],
+    startTime: 1_000_000,
+    endTime: 1_010_000,
+    // Samples at 1, 2 and 3 ms, then none until 9 ms: the thread came back in readFileUtf8.
+    samples: [4, 4, 4, 3, 4],
+    timeDeltas: [1_000, 1_000, 1_000, 6_000, 1_000],
+  };
+
+  it("names its longest gap between samples, and the stacks either side", () => {
+    const wall0 = 50_000;
+    const r = readHold(profile, wall0, wall0 + 1, wall0 + 10);
+    expect(r.gap).toEqual({ ms: 6, from: wall0 + 3, to: wall0 + 9, before: "toTodo /app/src/lib/store/products.ts:1", after: "readFileUtf8 node:fs:1 < sweepAwaits /app/src/lib/await-sweep.ts:1" });
+    const line = holdLine({ ...r, pressure: { throttledMs: 0, cpuMs: 1, ioMs: 6, memoryMs: 0, nodeCpuMs: null } }, "");
+    expect(line).toContain("expected, gc 0%, program 0%, waited=throttled 0ms, cpu 1ms, io 6ms, memory 0ms; top ");
+    expect(line).toMatch(/; longest gap 6ms from \S+ to \S+, after toTodo \/app\/src\/lib\/store\/products\.ts:1 \| then readFileUtf8 node:fs:1 < sweepAwaits \/app\/src\/lib\/await-sweep\.ts:1$/);
+    // A gap that only begins inside the hold counts from where the hold does.
+    expect(readHold(profile, wall0, wall0 + 5, wall0 + 8).gap).toMatchObject({ ms: 3, from: wall0 + 3, to: wall0 + 9 });
+    expect(holdLine({ ...readHold(profile, wall0, wall0 + 20, wall0 + 30), gap: null }, "")).toMatch(/; no sample inside it$/);
+  });
+
+  it("writes what the container waited on across the worst hold, as the stall log noted it", () => {
+    vi.spyOn(log, "info");
+    const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));
+    startServerProfile("me leads", { dir });
+    const from = Date.now();
+    holdTheThreadOnPurpose(600);
+    noteProfiledHold(from, Date.now(), { throttledMs: 0, cpuMs: 12, ioMs: 580, memoryMs: null, nodeCpuMs: null });
+    noteProfiledHold(from, from + 550, { throttledMs: 999, cpuMs: 999, ioMs: 999, memoryMs: null, nodeCpuMs: null });
+    endServerProfile("its window ended", { dir, pending: null });
+    const line = lines().at(-1)!;
+    expect(line).toMatch(/worst hold 6\d\dms .*, waited=throttled 0ms, cpu 12ms, io 580ms; top /);
+    expect(line).toMatch(/; longest gap \d+ms from /);
+  });
+});
+
 describe("a profile after a hold no clock and no collection explains (AFK-6912)", () => {
   const g = globalThis as { __afkStallProfileAfterHold?: number };
   afterEach(() => {

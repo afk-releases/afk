@@ -17,7 +17,10 @@
  * one `[afk] stall: …` line, timestamped so it can be matched against
  * `session_events.created_at`, with what the machine and this process looked
  * like. At most one line a minute: the stalls inside that minute are counted,
- * and the next line says how many and the worst.
+ * and the next line says how many and the worst. A long stall (below)
+ * always writes its line, whatever the minute before wrote (AFK-13609), and
+ * the line says what the container waited on across it, read from its
+ * cgroup (`waited=`, `stall-pressure.ts`).
  *
  * **The tally** (AFK-2295). Every stalled window is also tallied, whether
  * its line is written or held back: per hour, install and process role, how
@@ -45,7 +48,8 @@
  * hold past `UNEXPLAINED_MS` (2 s) that collections took less than half of,
  * on any process but a standby, opens the stall profile's window
  * (`profileUnexplainedHold`), so the next hold of the burst is named by its
- * frames.
+ * frames: one no clock held, or a long one whoever held it (`profileAfter`,
+ * AFK-13609).
  *
  * To see a line on a server of your own, start it with `AFK_STALL_TRIGGER=1`
  * and send it SIGUSR2: a clock named `stall trigger` busy-waits the thread
@@ -59,6 +63,7 @@ import type { StallTally } from "./domain/delivery-chains";
 import { log } from "./log";
 import { gcAcross, gcWords, startGcWatch, type GcTime } from "./stall-gc";
 import { noteProfiledHold, profileUnexplainedHold } from "./stall-profile";
+import { pressureAcross, pressureWords, readPressure, type Pressure } from "./stall-pressure";
 import { noteBeat } from "./thread-held";
 
 export const WINDOW_MS = 1_000;
@@ -118,6 +123,8 @@ export interface StallWindow {
   maxMs: number;
   p99Ms: number;
   gc?: GcTime | null;
+  /** What the container waited on across it (`stall-pressure.ts`, AFK-13609), where the cgroup was read. */
+  pressure?: Pressure | null;
 }
 
 /**
@@ -141,9 +148,11 @@ export interface StallReport extends StallWindow, Partial<StallHeld> {
 /**
  * Whether a window is a stall, and whether it is written or held back: the
  * first stall writes, any other within `RATE_MS` of the last line written is
- * counted for the next.
+ * counted for the next. A long stall, past `tellMs`, always writes, with
+ * what the minute before it held back (AFK-13609): a takeover's hold came
+ * 20 s after the standby's boot had written one, and left no line.
  */
-export function stallGate(thresholdMs: number, rateMs = RATE_MS) {
+export function stallGate(thresholdMs: number, rateMs = RATE_MS, tellMs = Infinity) {
   let lastAt: number | null = null;
   let suppressed = 0;
   let worstSuppressedMs = 0;
@@ -151,7 +160,8 @@ export function stallGate(thresholdMs: number, rateMs = RATE_MS) {
   let gcMs: number | undefined;
   return (w: StallWindow, now: number): StallReport | null => {
     if (w.maxMs < thresholdMs) return null;
-    if (lastAt !== null && now - lastAt < rateMs) {
+    const inMinute = lastAt !== null && now - lastAt < rateMs;
+    if (inMinute && w.maxMs < tellMs) {
       suppressed++;
       worstSuppressedMs = Math.max(worstSuppressedMs, w.maxMs);
       heldMs += w.maxMs;
@@ -186,8 +196,9 @@ export function stallLine(at: Date, r: StallReport, c: StallContext): string {
   // `held="none"` is a route, GC, a starved machine, or a clock's timer or stream callback, which aren't timed: `gc=` says what collections took of it.
   const held = r.held === undefined ? "" : ` held=${JSON.stringify(r.held)} inflight=${JSON.stringify((r.inFlight ?? []).join(", "))}`;
   const gc = r.gc ? ` ${gcWords(r.gc)}` : "";
+  const waited = pressureWords(r.pressure);
   return (
-    `${at.toISOString()} max=${Math.round(r.maxMs)}ms p99=${Math.round(r.p99Ms)}ms${held}${gc}` +
+    `${at.toISOString()} max=${Math.round(r.maxMs)}ms p99=${Math.round(r.p99Ms)}ms${held}${gc}${waited ? ` ${waited}` : ""}` +
     ` role=${c.role} live=${c.live} midTurn=${c.midTurn}` +
     ` load=${c.load.map((l) => l.toFixed(1)).join("/")} free=${c.freeMb}MB rss=${c.rssMb}MB heap=${c.heapMb}MB${since}`
   );
@@ -253,6 +264,27 @@ const hourOf = (at: number) => new Date(Math.floor(at / 3_600_000) * 3_600_000).
  */
 export function holderOf(clock: string | null): string {
   return clock ?? "none";
+}
+
+/**
+ * A stall, handed to the stall profile's window (`profileUnexplainedHold`)
+ * where no clock held it, or where it is long whatever held it, since a
+ * clock's name says whose tick it was and not which of its calls
+ * (AFK-13609). Whether it was handed over.
+ */
+export function profileAfter(
+  hold: { ms: number; endedAt: number; gcMs: number | null; role: string; held: string },
+  tellMs: number,
+  profile: (hold: { ms: number; endedAt: number; gcMs: number | null; role: string }) => unknown = profileUnexplainedHold,
+): boolean {
+  if (hold.held !== "none" && hold.ms < tellMs) return false;
+  profile({ ms: hold.ms, endedAt: hold.endedAt, gcMs: hold.gcMs, role: hold.role });
+  return true;
+}
+
+/** The stall log's gate, by the process's thresholds: `AFK_STALL_MS`, and `AFK_STALL_TELL_MS` past which a stall always writes. */
+export function stallLogGate(env: Record<string, string | undefined> = process.env) {
+  return stallGate(stallThresholdMs(env), RATE_MS, stallTellMs(env));
 }
 
 /** Who held the thread across `[fromMs, toMs]`, read straight after it, before any clock ticks again. */
@@ -375,7 +407,9 @@ export function startStallLog(): void {
   setInterval(() => beat(Date.now()), BEAT_MS).unref();
   const thresholdMs = stallThresholdMs();
   const tellMs = stallTellMs();
-  const gate = stallGate(thresholdMs);
+  const gate = stallLogGate();
+  // The cgroup's counters at the last window's read, so a stall's are the change since (AFK-13609).
+  let counters = readPressure();
   /** A stall found at one window's read, finished at the next's. */
   let waiting: { w: StallWindow & Partial<StallHeld>; endedAt: number; now: number; at: Date } | null = null;
   const finish = ({ w, endedAt, now, at }: NonNullable<typeof waiting>) => {
@@ -385,7 +419,7 @@ export function startStallLog(): void {
     void processRole()
       .then((role) => {
         noteStall({ ms: w.maxMs, endedAt, role, gcMs }, { thresholdMs, tellMs, holder: () => held });
-        if (held === "none") profileUnexplainedHold({ ms: w.maxMs, endedAt, gcMs, role });
+        profileAfter({ ms: w.maxMs, endedAt, gcMs, role, held }, tellMs);
       })
       .catch((e) => log.error("stall", "a stall could not be tallied", e));
     const report = gate(w, now);
@@ -402,6 +436,9 @@ export function startStallLog(): void {
     const histMax = histogram.max / 1e6;
     const w: StallWindow & Partial<StallHeld> = { maxMs: Math.max(histMax, read.maxMs), p99Ms: histogram.percentile(99) / 1e6 };
     histogram.reset();
+    const countersNow = readPressure();
+    const since = counters;
+    counters = countersNow;
     // The window before's stall, its collections handed over by now (AFK-6912).
     const due = waiting;
     waiting = null;
@@ -410,8 +447,9 @@ export function startStallLog(): void {
     // Who held it is read now, before any clock ticks again.
     const endedAt = read.maxMs >= histMax ? read.endedAt : now;
     Object.assign(w, heldAcross(endedAt - w.maxMs, endedAt));
+    w.pressure = pressureAcross(since, countersNow);
     // A profile's window reads its worst (AFK-6139).
-    noteProfiledHold(endedAt - w.maxMs, endedAt);
+    noteProfiledHold(endedAt - w.maxMs, endedAt, w.pressure);
     // Node hands a collection's `gc` entry over by a native immediate and then a JS one after it ends, so a hold's are read at the next window's read.
     waiting = { w, endedAt, now, at: new Date() };
   }, WINDOW_MS).unref();

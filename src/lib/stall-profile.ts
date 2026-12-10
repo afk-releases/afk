@@ -19,7 +19,12 @@
  *   chunk holds at that line;
  * - the statements whose rows the store read inside the hold, by the route
  *   or clock that asked and their rows and bytes, since postgres.js parses
- *   them in a socket callback that names no caller.
+ *   them in a socket callback that names no caller;
+ * - the longest gap between two samples inside it, with the stacks either
+ *   side, and what the container waited on across it (`waited=`,
+ *   `stall-pressure.ts`): a hold sampled only a few times had its thread
+ *   off the CPU, and these say whether a call blocked in the kernel, and
+ *   which, or the container was starved (AFK-13609).
  *
  * A leader that ends inside the window (`lose()`) writes its line first, at
  * once, before it exits (`endServerProfile` from `leader.ts`'s exit). The
@@ -48,6 +53,7 @@ import { AFK_HOME } from "./repo-path";
 import { setAnswerTap } from "./store/answer-tap";
 import { requestNote } from "./request-note";
 import { tickingNow } from "./clock";
+import { pressureWords, type Pressure } from "./stall-pressure";
 
 /** How long after a lead begins the profiler runs. */
 export const PROFILE_MS = 120_000;
@@ -111,6 +117,14 @@ export interface HoldReading {
   programShare: number;
   top: { frame: string; selfMs: number; callers: string[] }[];
   answers: Answer[];
+  /**
+   * The longest stretch of the hold between two samples, and the stacks of
+   * the samples either side (AFK-13609): where the thread was off the CPU,
+   * the sample after it names the call that came back.
+   */
+  gap: { ms: number; from: number; to: number; before: string; after: string } | null;
+  /** What the container waited on across the hold, where the stall log read it. */
+  pressure?: Pressure | null;
 }
 
 const SPECIAL = new Set(["(garbage collector)", "(program)", "(idle)", "(root)"]);
@@ -146,9 +160,8 @@ export function readHold(profile: CpuProfile, wall0: number, from: number, to: n
   const nameAs = opts.name ?? ((f: CallFrame) => `${f.functionName || "(anonymous)"} ${f.url}:${f.lineNumber + 1}`);
   const name = (f: CallFrame) => nameAs({ ...f, functionName: frameFunction(f.functionName) });
   const intervalMs = (opts.intervalUs ?? SAMPLE_US) / 1000;
-  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
-  const parent = new Map<number, number>();
-  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const tree = treeOf(profile, name);
+  const { byId } = tree;
   const self = new Map<number, number>();
   let t = profile.startTime;
   let samples = 0;
@@ -182,23 +195,12 @@ export function readHold(profile: CpuProfile, wall0: number, from: number, to: n
   const top = [...byFrame.entries()]
     .sort((a, b) => b[1].count - a[1].count)
     .slice(0, TOP)
-    .map(([frame, f]) => {
-      const callers: string[] = [];
-      if (!ownFrame(frame)) {
-        for (let p = parent.get(f.heaviest); p !== undefined && callers.length < 6; p = parent.get(p)) {
-          const cf = byId.get(p)!.callFrame;
-          if (SPECIAL.has(cf.functionName)) break;
-          const named = name(cf);
-          callers.push(named);
-          if (ownFrame(named)) break;
-        }
-      }
-      return { frame, selfMs: Math.round(f.count * intervalMs), callers };
-    });
+    .map(([frame, f]) => ({ frame, selfMs: Math.round(f.count * intervalMs), callers: callersOf(tree, f.heaviest, frame) }));
   const answers = (opts.answers ?? [])
     .filter((a) => a.at >= from && a.at <= to + 50)
     .sort((a, b) => b.bytes - a.bytes)
     .slice(0, 3);
+  const gap = longestGap(profile, wall0, from, to);
   return {
     from,
     to,
@@ -209,7 +211,77 @@ export function readHold(profile: CpuProfile, wall0: number, from: number, to: n
     programShare: samples ? program / samples : 0,
     top,
     answers,
+    gap: gap && { ms: Math.round(gap.ms), from: gap.from, to: gap.to, before: stackOf(tree, gap.beforeId), after: stackOf(tree, gap.afterId) },
   };
+}
+
+/** A profile's nodes by id, each node's parent, and how a frame is named. */
+interface Tree {
+  byId: Map<number, CpuProfile["nodes"][number]>;
+  parent: Map<number, number>;
+  name: (f: CallFrame) => string;
+}
+
+function treeOf(profile: CpuProfile, name: (f: CallFrame) => string): Tree {
+  const parent = new Map<number, number>();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  return { byId: new Map(profile.nodes.map((n) => [n.id, n])), parent, name };
+}
+
+/** A node's callers, up to afk's own nearest frame; none where the frame is afk's own. */
+function callersOf(tree: Tree, id: number, frame: string): string[] {
+  const callers: string[] = [];
+  if (ownFrame(frame)) return callers;
+  for (let p = tree.parent.get(id); p !== undefined && callers.length < 6; p = tree.parent.get(p)) {
+    const cf = tree.byId.get(p)!.callFrame;
+    if (SPECIAL.has(cf.functionName)) break;
+    const named = tree.name(cf);
+    callers.push(named);
+    if (ownFrame(named)) break;
+  }
+  return callers;
+}
+
+/** A sample's stack, as the line names it: its frame and its callers, or V8's own name for a sample outside code. */
+function stackOf(tree: Tree, id: number): string {
+  const cf = tree.byId.get(id)?.callFrame;
+  if (!cf) return "unknown";
+  if (SPECIAL.has(cf.functionName)) return cf.functionName;
+  const frame = tree.name(cf);
+  return [frame, ...callersOf(tree, id, frame)].join(" < ");
+}
+
+/** A stretch between two samples. */
+type Gap = { ms: number; from: number; to: number; beforeId: number; afterId: number };
+
+/** Each sample of a profile, by its node and when it was taken on `Date.now()`'s clock. */
+function* samplesOf(profile: CpuProfile, wall0: number): Generator<{ wall: number; id: number }> {
+  let t = profile.startTime;
+  for (let i = 0; i < profile.samples.length; i++) {
+    t += profile.timeDeltas[i] ?? 0;
+    yield { wall: wall0 + (t - profile.startTime) / 1000, id: profile.samples[i] };
+  }
+}
+
+/** The stretch from sample `a` to sample `b`, where more of the hold falls inside it than inside `gap`. */
+function wider(gap: Gap | null, a: { wall: number; id: number }, b: { wall: number; id: number }, hold: { from: number; to: number }): Gap | null {
+  const ms = Math.min(b.wall, hold.to) - Math.max(a.wall, hold.from);
+  return ms > (gap?.ms ?? 0) ? { ms, from: a.wall, to: b.wall, beforeId: a.id, afterId: b.id } : gap;
+}
+
+/**
+ * The longest stretch of `[from, to]` between two samples, measured inside
+ * it, with the samples either side, which may fall outside it: the sample
+ * after it is where the thread came back (AFK-13609).
+ */
+export function longestGap(profile: CpuProfile, wall0: number, from: number, to: number): Gap | null {
+  let gap: Gap | null = null;
+  let prev: { wall: number; id: number } | null = null;
+  for (const sample of samplesOf(profile, wall0)) {
+    if (prev) gap = wider(gap, prev, sample, { from, to });
+    prev = sample;
+  }
+  return gap;
 }
 
 /** The line a hold reads as. */
@@ -217,10 +289,14 @@ export function holdLine(r: HoldReading, extra: string): string {
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const top = r.top.map((t) => `${t.selfMs}ms ${t.frame}${t.callers.length ? ` < ${t.callers.join(" < ")}` : ""}`).join(" | ");
   const answers = r.answers.map((a) => `${a.by} ${a.rows} rows ${Math.round(a.bytes / 1024)}KB "${a.text.replace(/\s+/g, " ").trim().slice(0, 80)}"`).join(" | ");
+  const gap = r.gap
+    ? `; longest gap ${r.gap.ms}ms from ${new Date(r.gap.from).toISOString()} to ${new Date(r.gap.to).toISOString()}, after ${r.gap.before} | then ${r.gap.after}`
+    : "; no sample inside it";
+  const waited = pressureWords(r.pressure);
   return (
     `worst hold ${r.ms}ms from ${new Date(r.from).toISOString()} to ${new Date(r.to).toISOString()}${extra}:` +
-    ` samples ${r.samples} of ${r.expected} expected, gc ${pct(r.gcShare)}, program ${pct(r.programShare)};` +
-    ` top ${top || "none"}; rows read inside it ${answers || "none"}`
+    ` samples ${r.samples} of ${r.expected} expected, gc ${pct(r.gcShare)}, program ${pct(r.programShare)}${waited ? `, ${waited}` : ""};` +
+    ` top ${top || "none"}; rows read inside it ${answers || "none"}${gap}`
   );
 }
 
@@ -299,7 +375,7 @@ interface Window {
   wall0: number;
   started: number;
   why: string;
-  holds: { from: number; to: number }[];
+  holds: { from: number; to: number; pressure?: Pressure | null }[];
   answers: Answer[];
   timer: ReturnType<typeof setTimeout>;
   startMs: number;
@@ -396,9 +472,9 @@ export function profileUnexplainedHold(
   return !!g.__afkStallProfile;
 }
 
-/** A hold the stall log saw, `[from, to]` on `Date.now()`'s clock. */
-export function noteProfiledHold(from: number, to: number): void {
-  g.__afkStallProfile?.holds.push({ from, to });
+/** A hold the stall log saw, `[from, to]` on `Date.now()`'s clock, with what the container waited on across it. */
+export function noteProfiledHold(from: number, to: number, pressure?: Pressure | null): void {
+  g.__afkStallProfile?.holds.push({ from, to, pressure });
 }
 
 /**
@@ -428,7 +504,7 @@ export function endServerProfile(why: string, opts: { threshold?: number; dir?: 
   const stopMs = Math.round(performance.now() - t0);
   const pending = opts.pending === undefined ? pendingHold(threshold) : opts.pending;
   // Only holds that began once the profiler ran: its own start's hold, and any before it, went unsampled (AFK-6912).
-  const holds = [...w.holds, ...(pending ? [pending] : [])].filter((h) => h.from >= w.wall0);
+  const holds: Window["holds"] = [...w.holds, ...(pending ? [pending] : [])].filter((h) => h.from >= w.wall0);
   const worst = holds.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
   const heapMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
   const head = `${w.why}, ${why}: profiled ${Math.round((Date.now() - w.started) / 1000)} s (start ${w.startMs}ms, stop ${stopMs}ms, heap ${heapMb}MB, every ${SAMPLE_US / 1000}ms)`;
@@ -437,7 +513,7 @@ export function endServerProfile(why: string, opts: { threshold?: number; dir?: 
     return;
   }
   const t1 = performance.now();
-  const reading = readHold(profile, w.wall0, worst.from, worst.to, { name: nameFrame, answers: w.answers });
+  const reading = { ...readHold(profile, w.wall0, worst.from, worst.to, { name: nameFrame, answers: w.answers }), pressure: worst.pressure };
   const readMs = Math.round(performance.now() - t1);
   const t2 = performance.now();
   const kept = keep(profile, opts.dir);

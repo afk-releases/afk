@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holderOf, noteStall, stallGate, stallLine, stallMeter, stallTellMs, stallThresholdMs, takeStalls } from "./stall-log";
+import { holderOf, noteStall, profileAfter, stallGate, stallLogGate, stallLine, stallMeter, stallTellMs, stallThresholdMs, takeStalls } from "./stall-log";
 
 describe("stallGate", () => {
   it("writes nothing for a window under the threshold", () => {
@@ -34,6 +34,41 @@ describe("stallGate", () => {
   });
 });
 
+// AFK-13609: a takeover's 6.6 s hold, held by the await sweep, came 20 s after the standby's boot had written a line, and left none.
+describe("a long stall, past AFK_STALL_TELL_MS", () => {
+  it("writes its line whatever the minute before wrote, with what that minute held back", () => {
+    const gate = stallGate(500, 60_000, 5_000);
+    expect(gate({ maxMs: 954, p99Ms: 954 }, 0)).not.toBeNull();
+    expect(gate({ maxMs: 900, p99Ms: 900 }, 10_000)).toBeNull();
+    const r = gate({ maxMs: 6_635, p99Ms: 6_635, held: "await sweep", inFlight: ["git of record"] } as Parameters<typeof gate>[0], 20_000)!;
+    expect(r).toMatchObject({ maxMs: 6_635, suppressed: 1, worstSuppressedMs: 900 });
+    const line = stallLine(new Date(0), r, { role: "leader", live: 0, midTurn: 0, load: [1, 1, 1], freeMb: 1, rssMb: 1, heapMb: 1 });
+    expect(line).toContain(' max=6635ms p99=6635ms held="await sweep" inflight="git of record" role=leader');
+    // The line it wrote starts the minute again, so a short stall straight after is held back.
+    expect(gate({ maxMs: 700, p99Ms: 700 }, 21_000)).toBeNull();
+  });
+
+  it("writes so from the process's own thresholds", () => {
+    const gate = stallLogGate({ AFK_STALL_MS: "500", AFK_STALL_TELL_MS: "5000" });
+    expect(gate({ maxMs: 954, p99Ms: 954 }, 0)).not.toBeNull();
+    expect(gate({ maxMs: 4_999, p99Ms: 4_999 }, 1_000)).toBeNull();
+    expect(gate({ maxMs: 5_000, p99Ms: 5_000 }, 2_000)).toMatchObject({ maxMs: 5_000, suppressed: 1, worstSuppressedMs: 4_999 });
+  });
+
+  it("is profiled whoever held it, as a short one is only where no clock did", () => {
+    const opened: { ms: number; role: string }[] = [];
+    const profile = (h: { ms: number; role: string }) => opened.push({ ms: h.ms, role: h.role });
+    const hold = { endedAt: 0, gcMs: 0, role: "leader" };
+    expect(profileAfter({ ...hold, ms: 2_100, held: "none" }, 5_000, profile)).toBe(true);
+    expect(profileAfter({ ...hold, ms: 4_999, held: "await sweep" }, 5_000, profile)).toBe(false);
+    expect(profileAfter({ ...hold, ms: 6_635, held: "await sweep" }, 5_000, profile)).toBe(true);
+    expect(opened).toEqual([
+      { ms: 2_100, role: "leader" },
+      { ms: 6_635, role: "leader" },
+    ]);
+  });
+});
+
 describe("stallLine", () => {
   const context = { role: "dev", live: 3, midTurn: 1, load: [12.34, 8, 6.5], freeMb: 512, rssMb: 410, heapMb: 220 };
 
@@ -47,6 +82,13 @@ describe("stallLine", () => {
   it("says who held the thread apart from the ticks only in flight", () => {
     const line = stallLine(new Date(0), { maxMs: 600, p99Ms: 500, suppressed: 0, worstSuppressedMs: 0, held: "none", inFlight: ["SIEM export", "park sweep"] }, context);
     expect(line).toContain(' max=600ms p99=500ms held="none" inflight="SIEM export, park sweep" role=dev');
+  });
+
+  it("says what the container waited on across it, where its cgroup was read (AFK-13609)", () => {
+    const pressure = { throttledMs: 0, cpuMs: 120.4, ioMs: 6_104, memoryMs: null, nodeCpuMs: null };
+    const line = stallLine(new Date(0), { maxMs: 6_635, p99Ms: 6_635, suppressed: 0, worstSuppressedMs: 0, gc: { ms: 5, byKind: { minor: 5 } }, pressure }, context);
+    expect(line).toContain(" gc=5ms(minor 5) waited=throttled 0ms, cpu 120ms, io 6104ms role=dev");
+    expect(stallLine(new Date(0), { maxMs: 600, p99Ms: 500, suppressed: 0, worstSuppressedMs: 0, pressure: { throttledMs: null, cpuMs: null, ioMs: null, memoryMs: null, nodeCpuMs: null } }, context)).not.toContain("waited");
   });
 
   it("says what the minute before held back", () => {

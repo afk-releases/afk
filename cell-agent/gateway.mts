@@ -1495,6 +1495,7 @@ export const ANSWERS = {
   "deny-host.txt":
     "afk: this host is not on the session's allow-list. Ask for it with set_egress (the Security lead judges it against the Security standard), or read it through the research session\n",
   "deny-rule.txt": "afk: that method or path is not allowed on this host\n",
+  "deny-authority.txt": "afk: a request on an inspected host names that host alone as its Host\n",
   "deny-private.txt": "afk: a session reaches public hosts only, never the cell or a private address, and a research session, a check, a build or a Do's environment never the hub either\n",
   "pending.txt": "afk: the gateway is still being given this host's certificate or credential; try again in a minute\n",
 } as const;
@@ -1502,6 +1503,16 @@ const deny = (body: string) => ({ direct_response: { status: 403, body: { inline
 const answer = (status: number, file: keyof typeof ANSWERS) => ({ direct_response: { status, body: { filename: `${GATEWAY.config}/${file}` } } });
 const DENY_HOST = answer(403, "deny-host.txt");
 const DENY_RULE = answer(403, "deny-rule.txt");
+const DENY_AUTHORITY = answer(403, "deny-authority.txt");
+/**
+ * An inspecting listener's virtual hosts: its own host alone as Host, bare or with its port (AFK-13641), and any
+ * other refused, since a shared frontend, such as a cloud's storage, picks what it serves by Host, not by the SNI
+ * the listener matched.
+ */
+const pinnedHosts = (host: string, port: number | undefined, own: Record<string, unknown>) => [
+  { name: host, domains: [host, `${host}:${port ?? 443}`], ...own },
+  { name: "other-authority", domains: ["*"], routes: [{ match: { prefix: "/" }, ...DENY_AUTHORITY }] },
+];
 const DENY_PRIVATE = answer(403, "deny-private.txt");
 const OFF = { "@type": T("envoy.config.route.v3.FilterConfig"), disabled: true };
 const BARE = { "envoy.filters.http.credential_injector": OFF, "envoy.filters.http.aws_request_signing": OFF };
@@ -2194,7 +2205,7 @@ export function renderGateway(
           ).map(([key, value]) => ({ header: { key, value }, append_action: "OVERWRITE_IF_EXISTS_OR_ADD" })),
         }
       : { request_headers_to_remove: byRule ? [...ID_HEADERS, SEARCH_HEADER] : ID_HEADERS };
-    const vh = [{ name: host, domains: ["*"], routes: routesFor(e, up), ...signIn }];
+    const vh = pinnedHosts(host, e.port, { routes: routesFor(e, up), ...signIn });
     const [held, upgrades] = [heldBody(e, sizes), e.upgrades?.length ? e.upgrades : undefined];
     listeners.push({
       "@type": T("envoy.config.listener.v3.Listener"),

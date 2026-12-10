@@ -26,6 +26,12 @@ describe("afk's base list", () => {
     for (const host of ["dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"]) expect(modeOf(host), host).toBe("tunnel");
   });
 
+  it("reads OSV's bucket inspected, GET and HEAD alone, and tunnels no host on a shared storage frontend (AFK-13641)", () => {
+    expect(BASE_LIST.find((e) => e.host === "osv-vulnerabilities.storage.googleapis.com")).toEqual({ host: "osv-vulnerabilities.storage.googleapis.com", mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] });
+    const shared = BASE_LIST.filter((e) => /(\.storage\.googleapis\.com|\.blob\.core\.windows\.net|\.s3[.-].*amazonaws\.com)$/.test(e.host));
+    expect(shared.filter((e) => e.mode === "tunnel")).toEqual([]);
+  });
+
   it("names each host and port once", () => {
     const keys = BASE_LIST.map((e) => `${e.host}:${e.port ?? 443}`);
     expect(new Set(keys).size).toBe(keys.length);

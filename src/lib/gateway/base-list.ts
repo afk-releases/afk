@@ -67,7 +67,9 @@ export const BASE_LIST: EgressEntry[] = [
   // Fonts: a design's only network (AFK-962's stills and PDFs, AFK-972's note).
   ...tunnel("fonts.googleapis.com", "fonts.gstatic.com"),
   // The security scanners' databases (AFK-992's pass): OSV-Scanner's, Semgrep's rules (read only: a scan's upload is a write), Trivy's database.
-  ...tunnel("api.osv.dev", "osv-vulnerabilities.storage.googleapis.com", "mirror.gcr.io"),
+  // OSV's bucket is read only and never tunnelled (AFK-13641): Google's storage frontend picks the bucket by Host, which only an inspected listener holds to this one.
+  ...tunnel("api.osv.dev", "mirror.gcr.io"),
+  readOnly("osv-vulnerabilities.storage.googleapis.com"),
   readOnly("semgrep.dev"),
 ];
 

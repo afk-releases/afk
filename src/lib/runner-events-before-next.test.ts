@@ -14,6 +14,8 @@ const route = vi.hoisted(() => ({ seen: [] as { id: string; headers: Record<stri
 vi.mock("./runner-events-gate", async (actual) => ({
   ...(await actual<typeof import("./runner-events-gate")>()),
   beforeNext: async () => {
+    // As the gate's own lookups do, it resumes before it answers.
+    await Promise.resolve();
     if (gate.verdict instanceof Error) throw gate.verdict;
     return gate.verdict;
   },
@@ -28,20 +30,25 @@ vi.mock("./runner-events", () => ({
 }));
 
 const { answerBeforeNext } = await import("./runner-events-before-next");
+const { log } = await import("./log");
+const { withRequestNote } = await import("./request-note");
+const { closeWindow, forgetThreadShare, noteHeldLook } = await import("./thread-share");
 
 let server: http.Server;
 let base: string;
 let nexts = 0;
 
 beforeAll(async () => {
+  // Inside a request's note, as route timings serve it.
+  const note = () => ({ source: "line" as const, route: "POST /api/runner/[id]/events", statements: 0, bytes: null });
   server = http.createServer((req, res) =>
-    answerBeforeNext(req, res, () => {
+    withRequestNote(note(), () => answerBeforeNext(req, res, () => {
       nexts++;
       res.writeHead(299, { "content-type": "text/plain" });
       req.resume();
       req.on("end", () => res.end("next"));
       return true;
-    }),
+    })),
   );
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -101,5 +108,23 @@ describe("a runner's outbox post before Next (AFK-13190)", () => {
     expect((await post("/api/runner/s1/events", {}, "GET")).status).toBe(299);
     expect((await post("/api/todos")).status).toBe(299);
     expect(nexts).toBe(2);
+  });
+});
+
+describe("a post answered before Next in a thread-share window (AFK-13770)", () => {
+  it("times its gate and its answer as parts of its own", async () => {
+    const info = vi.spyOn(log, "info").mockImplementation(() => {});
+    const at = Date.now();
+    [at - 2_000, at - 1_000, at].forEach((t) => noteHeldLook(t, 1_500, 1_000));
+    try {
+      expect((await post("/api/runner/s1/events")).status).toBe(200);
+      const share = await closeWindow();
+      const parts = share!.routeParts!.find((p) => p.route === "POST /api/runner/[id]/events")!;
+      expect(parts.requests).toBe(1);
+      expect(parts.parts.map((p) => p.name)).toEqual(expect.arrayContaining(["gate", "answer"]));
+    } finally {
+      forgetThreadShare();
+      info.mockRestore();
+    }
   });
 });

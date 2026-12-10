@@ -57,8 +57,26 @@
  * tasks waited, off `/proc/pressure/cpu`, which is the host's in a
  * container: each left out where it can't be read, as off Linux. Busy time
  * well past the CPU time is time the thread was off its CPU. Only the window
- * reads them, never a hook: reading the CPU time in each hook took the
- * hooks' own time from about 0.08 to 0.4 µs a resume.
+ * reads them, and a hook only for a request's parts, below: reading the CPU
+ * time in each hook took the hooks' own time from about 0.08 to 0.4 µs a
+ * resume.
+ *
+ * **A request's parts** (AFK-13770). A runner's outbox post cost the hub's
+ * leader about 12 ms of thread where a Do's pod measured under 1 ms, and the
+ * route's one name couldn't say which of its work that was. So a request's
+ * code can mark its parts (`threadPart`, and `threadPartNow` for synchronous
+ * work, timed in place and taken out of the resume around it): each resume
+ * of the request inside a part, and of work the part starts, is timed to it,
+ * with the thread's own CPU time read at the resume's ends, so a part's
+ * figure on a starved server is still its own. A resume of work a part
+ * started, once the part has settled, is named apart (`<part> later`), so
+ * a listener's work a fan-out woke never reads as the fan-out's. The line
+ * gives each such route's parts after the names, over the requests that ran
+ * one, with what no part held as the rest. Runners' outbox posts reach only
+ * the serving leader and come every few seconds, so a post also opens a
+ * window where the process has gone `UNASKED_EVERY_MS` without one
+ * (`noteRunnerPost`): a spell of held looks came about once in two days
+ * from 8 to 10 Dec 2026, and every install took the log with it.
  *
  * **Beyond the thread** (AFK-13692). The thread's CPU time and the
  * container's waits said the thread was starved, not by whom. So the line
@@ -95,13 +113,31 @@ export const EVERY_MS = 600_000;
 export const SPAN_MS = 2;
 /** How many such spans a window keeps, at most: the rest count without their collections taken out. */
 export const MAX_SPANS = 5_000;
+/** A runner's outbox post opens a window where none has opened for this long (AFK-13770). */
+export const UNASKED_EVERY_MS = 6 * 3_600_000;
 /** How many names the line gives, the most first; the rest are summed. */
 const NAMED = 12;
 
 interface Span {
   name: string;
+  /** The request's part it was, where it was one. */
+  part?: string;
   from: number;
   to: number;
+}
+
+/** What one part of a route's requests held, summed over a window. */
+interface PartSum {
+  ms: number;
+  cpuMs: number;
+}
+
+/** The resume running now, and where it is a request's part, which and the thread's CPU time as it began. */
+interface Current {
+  name: string;
+  since: number;
+  part?: string;
+  cpuFrom?: number;
 }
 
 /** What the server's container and its node had waited for CPU, in microseconds, as their counters hold it: null where unread. */
@@ -122,7 +158,13 @@ interface Window {
   waitsFrom: CpuWaits;
   /** The container's CPU reading as the window opened, null where none reads. */
   cpuMark: Mark | null;
-  current: { name: string; since: number } | null;
+  current: Current | null;
+  /** By route, each part's time and CPU time (AFK-13770). */
+  parts: Map<string, Map<string, PartSum>>;
+  /** By route, how many requests ran a part in the window. */
+  parted: Map<string, number>;
+  /** The requests already counted in `parted`. */
+  partedSeen: WeakSet<object>;
   /** Takes the hooks off, and the window's end off the timers. */
   stop: () => void;
 }
@@ -133,11 +175,21 @@ interface State {
   /** When the last window opened. */
   openedAt: number | null;
   window: Window | null;
+  /** When this state was made, as good as when the process began: a runner's post opens no window until `UNASKED_EVERY_MS` after it. */
+  bornAt: number;
 }
 
-const g = globalThis as unknown as { __afkThreadShareV1?: State; __afkThreadHolderV1?: AsyncLocalStorage<string> };
-const state = (): State => (g.__afkThreadShareV1 ??= { looks: [], openedAt: null, window: null });
+const g = globalThis as unknown as { __afkThreadShareV1?: State; __afkThreadHolderV1?: AsyncLocalStorage<string>; __afkThreadPartV1?: AsyncLocalStorage<Part> };
+const state = (): State => (g.__afkThreadShareV1 ??= { looks: [], openedAt: null, window: null, bornAt: Date.now() });
 const holders = (g.__afkThreadHolderV1 ??= new AsyncLocalStorage<string>());
+/** The part of a request running now (AFK-13770). */
+const parts = (g.__afkThreadPartV1 ??= new AsyncLocalStorage<Part>());
+
+/** A part of a request's work (AFK-13770): settled once the work it was given has. */
+interface Part {
+  name: string;
+  settled: boolean;
+}
 
 /** Run `fn` under a holder named `name`, which every resume of the work it starts is timed to, whatever started it, bar a memoised read inside it (AFK-12766). */
 export function asHolder<T>(name: string, fn: () => T): T {
@@ -161,6 +213,98 @@ export function holderNow(): string {
 }
 
 /**
+ * The part of the request a resume now is for, where it is the request's
+ * own and inside one (AFK-13770): `name` is `holderNow()`'s, so a read, a
+ * holder or a clock inside the request has none. A part that has settled
+ * names the work it left behind `<part> later`.
+ */
+function partNow(name: string): string | undefined {
+  const part = parts.getStore();
+  if (!part || name !== routeName(requestNote())) return undefined;
+  return part.settled ? `${part.name} later` : part.name;
+}
+
+/** The name a request's own resumes take, as `holderNow` gives it. */
+const routeName = (note: ReturnType<typeof requestNote>) => (note?.route ? (note.tool ? `${note.route} ${note.tool}` : note.route) : undefined);
+
+/**
+ * Run `work` as the part `name` of the request being served (AFK-13770):
+ * while a window is open, each resume of the request inside it, and of
+ * what it starts, is timed to the part, with its CPU time. Outside a
+ * request it marks nothing that is read.
+ */
+export async function threadPart<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const part: Part = { name, settled: false };
+  countParted();
+  try {
+    return await parts.run(part, work);
+  } finally {
+    part.settled = true;
+  }
+}
+
+/**
+ * Run `fn`, synchronous work inside a resume of a request's part, as a part
+ * of its own (AFK-13770), timed in place: its time and CPU time are taken
+ * out of the part around it, and what it starts is the new part's.
+ */
+export function threadPartNow<T>(name: string, fn: () => T): T {
+  const part: Part = { name, settled: false };
+  const open = partResume();
+  if (!open) {
+    try {
+      return parts.run(part, fn);
+    } finally {
+      part.settled = true;
+    }
+  }
+  const { w, around } = open;
+  countParted();
+  endResume(w, wallNow());
+  w.current = { name: around.name, part: name, cpuFrom: threadCpu(), since: wallNow() };
+  try {
+    return parts.run(part, fn);
+  } finally {
+    part.settled = true;
+    endResume(w, wallNow());
+    w.current = { name: around.name, part: around.part, cpuFrom: threadCpu(), since: wallNow() };
+  }
+}
+
+/** The open window and its resume now, where that resume is a request's part: what `threadPartNow` splits. */
+function partResume(): { w: Window; around: Current & { part: string } } | null {
+  const w = state().window;
+  const around = w?.current;
+  if (around?.part === undefined) return null;
+  return { w: w!, around: around as Current & { part: string } };
+}
+
+/** Count the request being served once among its route's requests that ran a part, while a window is open. */
+function countParted(): void {
+  const w = state().window;
+  if (!w) return;
+  const note = requestNote();
+  const route = routeName(note);
+  if (!route || w.partedSeen.has(note!)) return;
+  w.partedSeen.add(note!);
+  w.parted.set(route, (w.parted.get(route) ?? 0) + 1);
+}
+
+/**
+ * A runner's outbox post arrived at `at` (AFK-13770): where no window has
+ * opened in this process for `UNASKED_EVERY_MS`, nor the stall profile's
+ * is open, it opens one, so the leader's posts are read at least that
+ * often whether or not people's looks are held.
+ */
+export function noteRunnerPost(at = Date.now()): void {
+  const s = state();
+  if (s.window || profiling()) return;
+  const last = s.openedAt ?? s.bornAt;
+  if (at - last < UNASKED_EVERY_MS) return;
+  openWindow(at, `no window for ${UNASKED_EVERY_MS / 3_600_000} h, and a runner's outbox post came`);
+}
+
+/**
  * A person's slow look ended at `at`, `ms` long, its thread held `held` of
  * it: where it was held for half its time or more, the spell it makes may
  * open a window.
@@ -171,7 +315,7 @@ export function noteHeldLook(at: number, ms: number, held: number): void {
   s.looks = [...s.looks.filter((t) => at - t < SPELL_MS), at].slice(-SPELL_LOOKS);
   if (s.looks.length < SPELL_LOOKS || s.window || profiling()) return;
   if (s.openedAt !== null && at - s.openedAt < EVERY_MS) return;
-  openWindow(at);
+  openWindow(at, `${SPELL_LOOKS} people's looks held for half their time within ${SPELL_MS / 1000} s`);
 }
 
 /** Whether a window is open: read by `promote-profile.ts`, which starts no profile beside one (AFK-13771), and by tests. */
@@ -193,10 +337,19 @@ function endResume(w: Window, now: number): void {
   w.current = null;
   const ms = now - c.since;
   w.byName.set(c.name, (w.byName.get(c.name) ?? 0) + ms);
-  if (ms >= SPAN_MS && w.spans.length < MAX_SPANS) w.spans.push({ name: c.name, from: c.since, to: now });
+  if (c.part !== undefined) addToPart(w, c as Current & { part: string }, ms);
+  if (ms >= SPAN_MS && w.spans.length < MAX_SPANS) w.spans.push({ name: c.name, part: c.part, from: c.since, to: now });
 }
 
-function openWindow(at: number): void {
+/** A resume of a request's part, ended now after `ms`: its time, and its CPU time since it began, added to the part's. */
+function addToPart(w: Window, c: Current & { part: string }, ms: number): void {
+  const byPart = w.parts.get(c.name) ?? new Map<string, PartSum>();
+  w.parts.set(c.name, byPart);
+  const sum = byPart.get(c.part) ?? { ms: 0, cpuMs: 0 };
+  byPart.set(c.part, { ms: sum.ms + ms, cpuMs: sum.cpuMs + Math.max(0, threadCpu() - (c.cpuFrom ?? threadCpu())) });
+}
+
+function openWindow(at: number, why: string): void {
   const s = state();
   s.openedAt = at;
   const w: Window = {
@@ -209,12 +362,17 @@ function openWindow(at: number): void {
     waitsFrom: cpuWaitsNow(),
     cpuMark: markAtOrBefore(Date.now()),
     current: null,
+    parts: new Map(),
+    parted: new Map(),
+    partedSeen: new WeakSet(),
     stop: () => {},
   };
   const before = () => {
     const t0 = wallNow();
     endResume(w, t0);
-    w.current = { name: holderNow(), since: wallNow() };
+    const name = holderNow();
+    const part = partNow(name);
+    w.current = part === undefined ? { name, since: wallNow() } : { name, part, cpuFrom: threadCpu(), since: wallNow() };
     w.hooksMs += w.current.since - t0;
   };
   const after = () => {
@@ -235,7 +393,7 @@ function openWindow(at: number): void {
     holdFast(false);
   };
   s.window = w;
-  log.info("thread-share", `${SPELL_LOOKS} people's looks held for half their time within ${SPELL_MS / 1000} s: timing the thread for ${WINDOW_MS / 1000} s`);
+  log.info("thread-share", `${why}: timing the thread for ${WINDOW_MS / 1000} s`);
 }
 
 /** What a window found, as its line says it. */
@@ -253,6 +411,18 @@ export interface ThreadShare {
   waits: { throttledMs?: number; someMs?: number; fullMs?: number; nodeSomeMs?: number };
   /** What the whole container spent over the window, by part, where its `/proc` reads. */
   cpu?: ContainerSpent | null;
+  /** Each route whose requests ran parts (AFK-13770): how many did, and each part's time and CPU time, the most first, collections out. */
+  routeParts?: RouteParts[];
+}
+
+/** One route's requests by part over a window (AFK-13770). */
+export interface RouteParts {
+  route: string;
+  /** Its requests that ran a part. */
+  requests: number;
+  parts: { name: string; ms: number; cpuMs: number }[];
+  /** What none of its parts held of the route's time. */
+  restMs: number;
 }
 
 /**
@@ -315,7 +485,27 @@ function shareOf(w: Window, { to, busyMs, cpuMs, waits }: Pick<ThreadShare, "to"
     .sort((a, b) => b.ms - a.ms);
   const named = names.reduce((sum, n) => sum + n.ms, 0);
   const untimedMs = Math.max(0, busyMs - named - gcMs - w.hooksMs);
-  return { from: w.from, to, busyMs, cpuMs, names, gcMs, hooksMs: w.hooksMs, untimedMs, waits };
+  const share: ThreadShare = { from: w.from, to, busyMs, cpuMs, names, gcMs, hooksMs: w.hooksMs, untimedMs, waits };
+  if (w.parts.size > 0) share.routeParts = routePartsOf(w, collections, names);
+  return share;
+}
+
+/** Each route's parts, the collections inside their long resumes taken out as they are of the route's name. */
+function routePartsOf(w: Window, collections: ReturnType<typeof collectionsAcross>, names: ThreadShare["names"]): RouteParts[] {
+  const inside = new Map<string, number>();
+  for (const span of w.spans) {
+    if (span.part === undefined) continue;
+    const ms = gcWithin(collections, span.from, span.to).ms;
+    const key = `${span.name}\u0000${span.part}`;
+    if (ms > 0) inside.set(key, (inside.get(key) ?? 0) + ms);
+  }
+  return [...w.parts].map(([route, byPart]) => {
+    const parts = [...byPart]
+      .map(([name, sum]) => ({ name, ms: Math.max(0, sum.ms - (inside.get(`${route}\u0000${name}`) ?? 0)), cpuMs: sum.cpuMs }))
+      .sort((a, b) => b.ms - a.ms);
+    const routeMs = names.find((n) => n.name === route)?.ms ?? 0;
+    return { route, requests: w.parted.get(route) ?? 0, parts, restMs: Math.max(0, routeMs - parts.reduce((sum, p) => sum + p.ms, 0)) };
+  });
 }
 
 const whole = (n: number) => Math.round(n).toLocaleString("en-GB");
@@ -344,8 +534,23 @@ export function threadShareLine(r: ThreadShare): string {
   return (
     `${new Date(r.from).toISOString()} for ${whole((r.to - r.from) / 1000)} s, thread busy ${whole(r.busyMs)} ms (${share(r.busyMs, r.to - r.from)}), ${whole(r.cpuMs)} ms on CPU: ` +
     [...shown, part("collections", r.gcMs), part("untimed callbacks", r.untimedMs), part("the hooks", r.hooksMs)].join(", ") +
+    partsTail(r.routeParts) +
     (waits.length === 0 ? "" : `; ${waits.join("; ")}`) +
     cpuTail(r.cpu)
+  );
+}
+
+/** Each route's requests by part, where any ran one, each after a `; ` (AFK-13770). */
+const partsTail = (routeParts: RouteParts[] | undefined) => (routeParts ?? []).map((p) => `; ${routePartsWords(p)}`).join("");
+
+/** A route's requests by part (AFK-13770): how many, their time and CPU time each, then each part's, then the rest. */
+export function routePartsWords(p: RouteParts): string {
+  const ms = p.parts.reduce((sum, part) => sum + part.ms, 0) + p.restMs;
+  const cpuMs = p.parts.reduce((sum, part) => sum + part.cpuMs, 0);
+  const each = (n: number) => (p.requests > 0 ? (n / p.requests).toFixed(2) : "0");
+  return (
+    `${p.route} by part, over ${whole(p.requests)} requests ${each(ms)} ms each, ${each(cpuMs)} ms of it on CPU: ` +
+    [...p.parts.map((part) => `${part.name} ${whole(part.ms)} ms (${whole(part.cpuMs)} ms on CPU)`), `the rest ${whole(p.restMs)} ms`].join(", ")
   );
 }
 
@@ -356,5 +561,5 @@ const cpuTail = (cpu: ContainerSpent | null | undefined) => (cpu ? `; ${containe
 export function forgetThreadShare(): void {
   const s = state();
   s.window?.stop();
-  g.__afkThreadShareV1 = { looks: [], openedAt: null, window: null };
+  g.__afkThreadShareV1 = { looks: [], openedAt: null, window: null, bornAt: Date.now() };
 }

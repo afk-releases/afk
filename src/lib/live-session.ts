@@ -46,6 +46,7 @@ import type { CardVerdict } from "./stored-card";
 import type { RequestCommandCall } from "./session-channels";
 import type { AskQuestionsInput } from "./question-types";
 import { TurnPresence } from "./turn-presence";
+import { threadPartNow } from "./thread-share";
 import { MACS_GIVEN_BACK_EVENT } from "./usage-limit";
 import { cellPausedMessage, macsGivenBackNote, phantomCancelMessage, platformCompact, REST_COMPACT_COMMAND, type PlatformText } from "./wakes";
 
@@ -769,7 +770,10 @@ export class LiveSession implements LiveSessionFace {
   storeDelivery(entries: Delivered, tokenHash: string): Promise<{ seq: number; event: SessionEvent }[]> {
     return this.inOrder(async () => {
       const stored = await appendRunnerDelivery(this.id, tokenHash, entries);
-      for (const { event } of stored) this.emitter.emit("event", event);
+      // Timed in place as the post's own part while the thread's shares are read (AFK-13770).
+      threadPartNow("fan-out", () => {
+        for (const { event } of stored) this.emitter.emit("event", event);
+      });
       return stored;
     });
   }

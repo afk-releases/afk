@@ -45,6 +45,7 @@ import {
 import { VIA_AFK_TOOL, withHarnessCalls } from "./guardrails/afk-tool-harness";
 import { liveSessions } from "./live-sessions";
 import { log } from "./log";
+import { threadPart } from "./thread-share";
 import { HOLDER, leaseOn } from "./leader-holder";
 import type { Delivered } from "./runner-protocol";
 export type { Delivered } from "./runner-protocol";
@@ -575,7 +576,8 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
       }
     }
     if (turn.length > 0) turns.push(turn);
-    const run = this.storing.then(async () => {
+    // The store and the wait for the session timed apart while the thread's shares are read (AFK-13770).
+    const run = threadPart("store", () => this.storing.then(async () => {
       for (const [i, entries] of turns.entries()) {
         // A delivery behind one whose store failed: the runner sends these
         // again, after what failed, since nothing past it was acked.
@@ -595,11 +597,11 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
         // The session takes this turn's end before the next turn is stored.
         if (i < turns.length - 1) await this.taken(entries[entries.length - 1].seq);
       }
-    });
+    }));
     this.storing = run.catch(() => {});
     await run;
     const target = Math.min(last, this.queued);
-    await this.taken(target);
+    await threadPart("taken", () => this.taken(target));
     return this.applied;
   }
 

@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { boardCsp, boardHeaders, newNonce } from "./board-headers";
 import { log } from "./log";
 import { beforeNext, PROXY_SAYS } from "./runner-events-gate";
+import { threadPart } from "./thread-share";
 
 /**
  * Runners' outbox posts, answered by the board's server before Next
@@ -30,7 +31,7 @@ const g = globalThis as unknown as { __afkEventsBeforeNext?: boolean };
 /** The session the gate takes the post for, or null where it goes on to Next. */
 async function taken(req: IncomingMessage): Promise<string | null> {
   try {
-    return await beforeNext(req.method, req.url, req.headers);
+    return await threadPart("gate", () => beforeNext(req.method, req.url, req.headers));
   } catch (e) {
     log.warn("runner-events", `a post to ${req.url} goes on to Next: its gate threw: ${(e as Error).message}`);
     return null;
@@ -67,7 +68,7 @@ async function answer(req: IncomingMessage, res: ServerResponse, id: string): Pr
       g.__afkEventsBeforeNext = true;
       log.info("runner-events", `runners' outbox posts are answered before Next, the first ${id}'s with ${response.status}`);
     }
-    await written(res, response, req.url!);
+    await threadPart("answer", () => written(res, response, req.url!));
   } catch (e) {
     log.error("runner-events", `a post to ${req.url} failed before Next`, e);
     // A body past its cap was answered 413 already (`holdToCap`).

@@ -13,7 +13,7 @@ import { busyHold } from "./stall-log";
 import { startGcWatch } from "./stall-gc";
 import { forgetClocks, startClock } from "./clock";
 import { markContainer } from "./container-cpu";
-import { EVERY_MS, SPELL_MS, WINDOW_MS, closeWindow, forgetThreadShare, holderNow, noteHeldLook, sharing, threadShareLine } from "./thread-share";
+import { EVERY_MS, SPELL_MS, UNASKED_EVERY_MS, WINDOW_MS, closeWindow, forgetThreadShare, holderNow, noteHeldLook, noteRunnerPost, sharing, threadPart, threadPartNow, threadShareLine } from "./thread-share";
 
 /** Three held looks of a person's, the spell that opens a window, ending at `at`. */
 const spell = (at: number) => [at - 2_000, at - 1_000, at].forEach((t) => noteHeldLook(t, 1_500, 1_000));
@@ -319,6 +319,109 @@ describe("a session's pump in the window", () => {
     await ticked;
     expect(pump.seen.map((s) => s.name)).toEqual(["session pump"]);
     expect(read).toBe("read inbox");
+  });
+});
+
+// AFK-13770. A runner's outbox post cost the hub's leader about 12 ms of
+// thread under one name, on a container starved of CPU, so nothing said
+// which of its work that was, or whether it was its own.
+describe("a request's parts in the window", () => {
+  const events = () => ({ source: "line" as const, route: "POST /api/runner/[id]/events", statements: 0, bytes: null });
+  const partsOf = (share: Awaited<ReturnType<typeof closeWindow>>) => {
+    const route = share!.routeParts!.find((p) => p.route === "POST /api/runner/[id]/events")!;
+    return { route, byPart: new Map(route.parts.map((p) => [p.name, p])) };
+  };
+
+  it("times each part's resumes with its own CPU time, counts the requests, and gives the line a clause for them", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    for (let i = 0; i < 2; i++) {
+      await withRequestNote(events(), async () => {
+        await threadPart("store", async () => {
+          await Promise.resolve();
+          holdCpu(20);
+        });
+        await threadPart("taken", async () => {
+          await Promise.resolve();
+          // Off its CPU, as a starved thread is.
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+        });
+      });
+    }
+    const share = await closeWindow();
+    const { route, byPart } = partsOf(share);
+    expect(route.requests).toBe(2);
+    const gc = share!.gcMs;
+    expect(byPart.get("store")!.ms + gc).toBeGreaterThanOrEqual(38);
+    expect(byPart.get("store")!.cpuMs).toBeGreaterThanOrEqual(38);
+    expect(byPart.get("taken")!.ms + gc).toBeGreaterThanOrEqual(55);
+    expect(byPart.get("taken")!.cpuMs).toBeLessThan(20);
+    // The parts and the rest make up the route's own figure.
+    const routeMs = share!.names.find((n) => n.name === "POST /api/runner/[id]/events")!.ms;
+    expect(route.parts.reduce((sum, p) => sum + p.ms, 0) + route.restMs).toBeCloseTo(routeMs, 6);
+    const line = threadShareLine(share!);
+    expect(line).toMatch(/; POST \/api\/runner\/\[id\]\/events by part, over 2 requests [\d.]+ ms each, [\d.]+ ms of it on CPU: (?=.*store [\d,]+ ms \([\d,]+ ms on CPU\))(?=.*taken [\d,]+ ms \([\d,]+ ms on CPU\)).*the rest [\d,]+ ms(;|$)/);
+    expect(line.indexOf("by part")).toBeGreaterThan(line.indexOf("the hooks"));
+  });
+
+  it("takes synchronous work timed in place out of the part around it, and names work it started apart once it settled", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    let woken!: Promise<void>;
+    await withRequestNote(events(), async () => {
+      await threadPart("store", async () => {
+        await Promise.resolve();
+        holdCpu(10);
+        threadPartNow("fan-out", () => {
+          holdCpu(30);
+          // A listener's work, which resumes once the fan-out is over.
+          woken = (async () => {
+            await new Promise((r) => setTimeout(r, 5));
+            holdCpu(25);
+          })();
+        });
+        holdCpu(10);
+      });
+      await woken;
+    });
+    const share = await closeWindow();
+    const { route, byPart } = partsOf(share);
+    expect(route.requests).toBe(1);
+    expect(byPart.get("fan-out")!.cpuMs).toBeGreaterThanOrEqual(28);
+    expect(byPart.get("fan-out")!.cpuMs).toBeLessThan(45);
+    expect(byPart.get("store")!.cpuMs).toBeGreaterThanOrEqual(18);
+    expect(byPart.get("store")!.cpuMs).toBeLessThan(28);
+    expect(byPart.get("fan-out later")!.cpuMs).toBeGreaterThanOrEqual(23);
+  });
+
+  it("marks nothing outside a request, or outside a window", async () => {
+    expect(await threadPart("store", async () => 1)).toBe(1);
+    expect(threadPartNow("fan-out", () => 2)).toBe(2);
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    spell(Date.now());
+    await threadPart("store", async () => {
+      await Promise.resolve();
+      holdCpu(5);
+    });
+    expect((await closeWindow())!.routeParts).toBeUndefined();
+  });
+});
+
+describe("a runner's outbox post", () => {
+  it("opens a window once the process has gone six hours without one, and not while one is open or sooner", async () => {
+    vi.spyOn(log, "info").mockImplementation(() => {});
+    // The state was made in beforeEach, a few ms at most before this.
+    const born = Date.now();
+    noteRunnerPost(born + UNASKED_EVERY_MS - 1_000);
+    expect(sharing()).toBe(false);
+    const opened = born + UNASKED_EVERY_MS + 1_000;
+    noteRunnerPost(opened);
+    expect(sharing()).toBe(true);
+    await closeWindow();
+    noteRunnerPost(opened + UNASKED_EVERY_MS - 1);
+    expect(sharing()).toBe(false);
+    noteRunnerPost(opened + UNASKED_EVERY_MS);
+    expect(sharing()).toBe(true);
   });
 });
 

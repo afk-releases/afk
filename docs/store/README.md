@@ -247,6 +247,7 @@ installation, are left out.
 - [The egress gateway: DNS, checks and builds, and its config](architecture/cells/the-egress-gateway-dns-checks-and-builds-and-its-config.md)
 - [The egress gateway: its memory, the kill switch and what it sits behind](architecture/cells/the-egress-gateway-its-memory-the-kill-switch-and-what-it-sits-behind.md)
 - [The egress gateway: tokens, certificates, credentials, its log and entries](architecture/cells/the-egress-gateway-tokens-certificates-credentials-its-log-and-entries.md)
+- [The k3s node upgrader: its controller, its Plans and its image](architecture/cells/the-k3s-node-upgrader-its-controller-its-plans-and-its-image.md)
 - [What a cell is made of](architecture/cells/what-a-cell-is-made-of.md)
 
 ## architecture/cells/admission

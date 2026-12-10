@@ -73,7 +73,7 @@ export const READERS: Record<string, Reader> = {
   // staging-restarter.kube.test.ts runs install.sh over, and the json reporter.
   kube: {
     vitest: "kube",
-    opens: ["scripts/kube-api.sh", "scripts/helm-bin.sh", "scripts/check-fetch.sh", "deploy/integration/chart/values.yaml", "deploy/cell/chart", "deploy/cluster-base", "deploy/delivery.sh", "scripts/vitest-json-report.mts"],
+    opens: ["scripts/kube-api.sh", "scripts/helm-bin.sh", "scripts/check-fetch.sh", "deploy/integration/chart/values.yaml", "deploy/cell/chart", "deploy/cluster-base", "deploy/delivery.sh", "examples/vm/system/admission.yaml", "scripts/vitest-json-report.mts"],
   },
   // The chart tests (AFK-6789), which also render and run what reach can't see: its paths name those.
   charts: { vitest: "charts" },

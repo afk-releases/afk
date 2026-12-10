@@ -1,0 +1,59 @@
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "../../src/lib/delivery/helm-template.fixture";
+
+// examples/vm's hub and cell values (AFK-13694) as afk's charts render them:
+// the claims the cell's BuildKits and keeps make stay on Azure disks while
+// sessions' homes take TopoLVM's class, no QEMU from the cell chart, evals
+// under Kata, and the door's one proxy on its own address with no NodePort.
+// Where helm is on the machine (not in the lander's container).
+const helm = (() => {
+  try {
+    execFileSync("helm", ["version", "--short"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+const ROOT = path.join(__dirname, "../..");
+const AGENT = `afk/agent:fixture@sha256:${"0".repeat(64)}`;
+const docs = (chart: string, ns: string, values: string, more: string[] = []) =>
+  parseAllDocuments(helmTemplate(["template", "fixture", path.join(ROOT, chart), "-n", ns, "-f", path.join(ROOT, values), ...more]))
+    .map((d) => d.toJS())
+    .filter(Boolean) as any[];
+const cell = (part: "cell" | "fence") => docs("deploy/cell/chart", "afk-cell-example", "examples/vm/cells/example/values.yaml", ["--set", `part=${part}`, "--set", `agentImage=${AGENT}`]);
+const env = (d: any, name: string) => d.spec.template.spec.containers.flatMap((c: any) => c.env ?? []).find((e: any) => e.name === name)?.value;
+
+describe.skipIf(!helm)("examples/vm's cell values (AFK-13694)", () => {
+  it("names managed-csi for BuildKit's, the fenced BuildKits' and the kept outputs' claims, and topolvm-sessions for sessions' homes alone (criterion 8)", () => {
+    const rendered = cell("cell");
+    const claims = Object.fromEntries(rendered.filter((d) => d.kind === "PersistentVolumeClaim").map((d) => [d.metadata.name, d.spec.storageClassName]));
+    expect(claims).toMatchObject({ "afk-cell-keeps": "managed-csi", "buildkit-state": "managed-csi" });
+    const fenced = rendered.find((d) => d.kind === "PodTemplate" && d.metadata.name === "buildkit-fenced");
+    expect(fenced.metadata.annotations["afk.dev-squad.com/storage-class"]).toBe("managed-csi");
+    const agent = rendered.find((d) => d.kind === "Deployment" && d.metadata.name.endsWith("agent"));
+    expect(JSON.parse(env(agent, "CELL_SESSIONS"))).toMatchObject({ storageClass: "topolvm-sessions" });
+    expect(Object.values(claims)).not.toContain("topolvm-sessions");
+  });
+
+  it("renders no QEMU DaemonSet, since the node's own binfmt is a system component", () => {
+    expect([...cell("cell"), ...cell("fence")].filter((d) => d.kind === "DaemonSet").map((d) => d.metadata.name)).not.toContain("binfmt");
+  });
+
+  it("renders the fence with evals under kata-vm-isolation, the eval pod marked by its toleration", () => {
+    const sandbox = cell("fence").find((d) => d.kind === "ConfigMap" && d.metadata.name === "afk-cell-sandbox");
+    expect(sandbox.data).toMatchObject({ CELL_EVALS_RUNTIME_CLASS: "kata-vm-isolation", CELL_EVALS_TOLERATION: JSON.stringify({ key: "afk.dev-squad.com/evals", value: "example" }) });
+  });
+});
+
+describe.skipIf(!helm)("examples/vm's hub values (AFK-13694)", () => {
+  it("runs one door proxy whose Service opens no NodePort, so Cilium's LB-IPAM alone answers 443 (criterion 9)", () => {
+    const proxy = docs("deploy/hub/chart", "afk", "examples/vm/hub/values.yaml").find((d) => d.kind === "EnvoyProxy" && d.metadata.name === "afk-hub-door");
+    expect(proxy.spec.provider.kubernetes.envoyService).toEqual({ allocateLoadBalancerNodePorts: false, externalTrafficPolicy: "Local" });
+    expect(proxy.spec.provider.kubernetes.envoyDeployment.replicas).toBeUndefined();
+    expect(proxy.spec.provider.kubernetes.envoyPDB).toBeUndefined();
+  });
+});

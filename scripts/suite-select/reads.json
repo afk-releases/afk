@@ -120,6 +120,8 @@
   "deploy/local/openbao-keys.test.ts",
   "deploy/local/replay.test.ts",
   "deploy/local/up.test.ts",
+  "examples/vm/node/render.test.ts",
+  "examples/vm/system/components.test.ts",
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
   "images/hub/next-keys.test.ts",
@@ -2155,6 +2157,10 @@
   "deploy/local/openbao-keys.test.ts",
   "deploy/local/replay.test.ts",
   "deploy/local/up.test.ts",
+  "examples/vm/node/render.test.ts",
+  "examples/vm/system/admission.kube.test.ts",
+  "examples/vm/system/components.test.ts",
+  "examples/vm/values.test.ts",
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
   "images/hub/next-keys.test.ts",
@@ -7921,9 +7927,64 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  "examples/vm/cells/example/values.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/node/__snapshots__/render.test.ts.snap": [
+   "examples/vm/node/render.test.ts"
+  ],
+  "examples/vm/node/install.sh": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/node/render.sh": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/__snapshots__/components.test.ts.snap": [
+   "examples/vm/system/components.test.ts"
+  ],
   "examples/vm/system/*": [
+   "examples/vm/system/components.test.ts",
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "examples/vm/system/admission.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/azuredisk-values.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/binfmt.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/cilium-values.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/components.json": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/coredns.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/install.sh": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/kata-values.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/namespaces.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/network.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/sources.json": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/storage.yaml": [
+   "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/topolvm-values.yaml": [
+   "examples/vm/system/components.test.ts"
   ],
   "images": [
    "scripts/github-stand-in/no-image.test.ts"
@@ -17049,6 +17110,11 @@
    "deploy/local"
   ],
   "deploy/local/up.test.ts": [],
+  "examples/vm/node/render.test.ts": [
+   "",
+   "deploy/local",
+   "examples/vm/node"
+  ],
   "images/hub/next-keys.test.ts": [
    "",
    "e2e",

@@ -1280,6 +1280,8 @@ checks:
       - deploy/cluster-base
       - deploy/delivery.sh
       - deploy/integration/chart/values.yaml
+      - examples/vm/system/admission.yaml
+      - examples/vm/system/admission.kube.test.ts
   # What `kube` starts (AFK-7448): scripts/kube-api.sh fetches kube-apiserver
   # at the cells' Kubernetes (v1.36.6), etcd at its pin (v3.6.8) and
   # agent-sandbox's manifest at cluster-base's version, and through

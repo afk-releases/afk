@@ -1,0 +1,53 @@
+# The node's network, past what Cilium's chart makes (AFK-13694):
+# system/install.sh applies this once Cilium is up, with __DOOR_IP__,
+# __ENVIRONMENTS_IP__ and __CELL__ set from system.env.
+#
+# The door and the environments Gateway each answer 443 on an address of
+# their own: the VM's network interface holds both as private addresses,
+# each behind a public one, and Cilium's LB-IPAM gives each Envoy Gateway
+# Service its own, by the labels Envoy Gateway puts on the Service it makes
+# for a Gateway. Cilium answers on that address in place of k3s's ServiceLB,
+# so no NodePort, host listener or host-network pod is opened for either.
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: afk-door
+spec:
+  blocks:
+    - cidr: __DOOR_IP__/32
+  serviceSelector:
+    matchLabels:
+      gateway.envoyproxy.io/owning-gateway-name: afk-hub
+      gateway.envoyproxy.io/owning-gateway-namespace: afk
+---
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: afk-environments
+spec:
+  blocks:
+    - cidr: __ENVIRONMENTS_IP__/32
+  serviceSelector:
+    matchLabels:
+      gateway.envoyproxy.io/owning-gateway-name: environments
+      gateway.envoyproxy.io/owning-gateway-namespace: afk-cell-__CELL__
+---
+# Azure's instance metadata endpoint, and its wire server beside it, which
+# answer any pod on the node with what the VM is: refused to every pod
+# outside the system namespaces, whatever else allows it, while the policy
+# leaves everything else to whatever already holds those pods.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: afk-no-instance-metadata
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: NotIn
+        values: [kube-system, kube-public, kube-node-lease, kata-system, topolvm-system, azure-workload-identity-system, afk-binfmt, system-upgrade]
+  enableDefaultDeny:
+    egress: false
+    ingress: false
+  egressDeny:
+    - toCIDR: [169.254.169.254/32, 168.63.129.16/32]

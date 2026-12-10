@@ -1,0 +1,47 @@
+# QEMU for arm64 on afk's one node (AFK-13694), so BuildKit builds afk's
+# arm64 images on an x86 node: registered in the node's kernel once at each
+# start, then held by a pause container. A system component, in afk-binfmt,
+# in place of the cell chart's (the pack's cell values set buildkit.emulate
+# to []), so nothing in a cell's namespace runs privileged.
+#
+# arm64 alone, from the image the cell chart's images.binfmt pins. It holds
+# no token, mounts nothing, has no Role, and every packet to or from it is
+# refused.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: binfmt
+  namespace: afk-binfmt
+spec:
+  selector:
+    matchLabels: { app: binfmt }
+  template:
+    metadata:
+      labels: { app: binfmt }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      initContainers:
+        - name: install
+          image: docker.io/tonistiigi/binfmt:qemu-v10.0.4@sha256:8f58e6214f4cc9dc83ce8f5acad1ece508eb6b20e696a8c1e9f274481982c541
+          args: [--install, arm64]
+          securityContext: { privileged: true }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+      containers:
+        - name: hold
+          image: docker.io/rancher/mirrored-pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] }, runAsUser: 65535, runAsNonRoot: true }
+          resources:
+            requests: { cpu: 1m, memory: 4Mi }
+            limits: { memory: 16Mi }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nothing
+  namespace: afk-binfmt
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]

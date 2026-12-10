@@ -1,0 +1,29 @@
+# The system namespaces afk's one node adds to Kubernetes' own (AFK-13694),
+# which only the bring-up or a person writes (admission.yaml): the components
+# system/components.json lists run here and in kube-system. system-upgrade is
+# the upgrade controller's (system-upgrade.yaml). Each runs privileged pods,
+# so Pod Security enforces nothing here; admission.yaml's policies and the
+# components' own specs hold them instead.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kata-system
+  labels: { pod-security.kubernetes.io/enforce: privileged }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: topolvm-system
+  labels: { pod-security.kubernetes.io/enforce: privileged }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: azure-workload-identity-system
+  labels: { pod-security.kubernetes.io/enforce: privileged }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-binfmt
+  labels: { pod-security.kubernetes.io/enforce: privileged }

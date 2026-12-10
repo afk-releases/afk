@@ -1,0 +1,65 @@
+# An example cell on afk's one node (AFK-13694), beside its hub:
+# afk/deploy/cell/install.sh cells/example. examples/vm/system/install.sh has
+# the node's system components up first, and system.env's AFK_VM_CELL names
+# this cell.
+name: example
+displayName: "Example cell"
+hub:
+  machines: https://machines.afk.example.com
+  join: https://join.afk.example.com
+provider: Azure VM
+cluster: afk-example · UK South
+poolType: Standard_E8as_v6, one node
+sessionBudget: 2
+sessions:
+  # The largest job profile, a Do's 4608Mi (src/lib/cells/sessions.ts), plus
+  # the 1536Mi reserve: the hub admits a Do only where the budget holds both.
+  memory: 6144Mi
+  reserve: 1536Mi
+  # Each home a thin volume on the workshop disk (system/topolvm-values.yaml),
+  # which only agent-sandbox's controller claims, from this cell's Sandboxes
+  # (system/admission.yaml).
+  storageClass: topolvm-sessions
+# One node, untainted: the cell's pool, its parts and its evals all run on it.
+pool:
+  nodeSelector: { kubernetes.io/os: linux }
+steady:
+  nodeSelector: { kubernetes.io/os: linux }
+# Evals under Kata (system/kata-values.yaml). The node carries no taint, so
+# the toleration only marks an eval's pod, which the fence admits by it.
+evals:
+  runtimeClassName: kata-vm-isolation
+  nodeSelector: { kubernetes.io/os: linux }
+  toleration: { key: afk.dev-squad.com/evals, value: example }
+gateway:
+  replicas: 1
+dns:
+  replicas: 1
+zot:
+  hostname: zot.example.afk.example.com
+  clusterIP: 10.0.200.12
+# The BuildKits' and kept outputs' claims are Azure disks, as the hub's are:
+# topolvm-sessions takes sessions' homes alone. No QEMU from the chart: the
+# node's own is a system component (system/binfmt.yaml).
+buildkit:
+  emulate: []
+  storageClass: managed-csi
+  fenced:
+    storageClass: managed-csi
+keeps:
+  storageClass: managed-csi
+# The node's system namespaces, closed to sessions' kube identities as
+# Kubernetes' own are.
+sessionsKube:
+  alsoClosed: [kata-system, topolvm-system, azure-workload-identity-system, afk-binfmt, system-upgrade]
+network:
+  # The hub shares this node: its pods, its services and the node's subnet are
+  # reached only through its door, and Azure's metadata endpoints never.
+  denyCidrs: [10.244.0.0/16, 10.0.0.0/16, 10.30.0.0/24, 169.254.169.254/32, 168.63.129.16/32]
+  doorPods:
+    namespace: envoy-gateway-system
+    labels:
+      gateway.envoyproxy.io/owning-gateway-name: afk-hub
+      gateway.envoyproxy.io/owning-gateway-namespace: afk
+environments:
+  domain: example.afk.example.com

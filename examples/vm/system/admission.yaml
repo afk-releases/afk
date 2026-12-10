@@ -1,0 +1,252 @@
+# Admission on afk's one node (AFK-13694): the Security standard's terms for
+# everything on one node, held by the API server itself. system/install.sh
+# applies this with __CELL__ set to system.env's AFK_VM_CELL, the one cell
+# the node runs.
+#
+# The system namespaces are the ones only the bring-up or a person writes:
+# kube-system, kube-public, kube-node-lease, kata-system, topolvm-system,
+# azure-workload-identity-system, afk-binfmt and system-upgrade. Each policy
+# names them by name, never by a label a deliverer could add.
+#
+#   afk-vm-system-writes      a write in a system namespace only from a person
+#                             (system:masters, as k3s's admin is), Kubernetes'
+#                             controllers and k3s itself, the node's kubelet,
+#                             a component in its own namespace, and the cell
+#                             fence's one Role in kube-system
+#   afk-vm-no-escalation      (mutating) allowPrivilegeEscalation false on
+#                             every container outside them that leaves it
+#                             unset and asks for nothing that needs it
+#   afk-vm-pods               outside them, every container with
+#                             allowPrivilegeEscalation false, so none runs
+#                             privileged, but an eval's pod under Kata, and no
+#                             pod mounting the node's /dev
+#   afk-vm-session-claims     a claim on topolvm-sessions only from
+#                             agent-sandbox's controller, in the cell's
+#                             sessions namespaces, in Filesystem mode
+#   afk-vm-session-sandboxes  a Sandbox, SandboxTemplate or SandboxClaim naming
+#                             topolvm-sessions only from the cell's agent, or
+#                             a Sandbox from agent-sandbox's controller, which
+#                             makes one from a template or claim
+#
+# Events and leases are left to RBAC, since every component writes its own;
+# k3s's upgrade Plans to the policy that holds them (system-upgrade.yaml).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-vm-system-writes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [kube-system, kube-public, kube-node-lease, kata-system, topolvm-system, azure-workload-identity-system, afk-binfmt, system-upgrade]
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+        resources: ["*", "pods/exec", "pods/attach", "pods/portforward", "pods/ephemeralcontainers", "serviceaccounts/token"]
+    excludeResourceRules:
+      - { apiGroups: [""], apiVersions: ["*"], operations: ["*"], resources: [events] }
+      - { apiGroups: [events.k8s.io], apiVersions: ["*"], operations: ["*"], resources: [events] }
+      - { apiGroups: [coordination.k8s.io], apiVersions: ["*"], operations: ["*"], resources: [leases] }
+      - { apiGroups: [upgrade.cattle.io], apiVersions: ["*"], operations: ["*"], resources: [plans] }
+  # A namespace selector passes every cluster-scoped object but a Namespace,
+  # so this policy reads only what is in a system namespace, and those
+  # namespaces themselves.
+  matchConditions:
+    - name: in-a-system-namespace
+      expression: 'request.resource.resource == "namespaces" || request.namespace != ""'
+  variables:
+    - name: user
+      expression: request.userInfo.username
+    - name: cellRole
+      expression: >-
+        variables.user == "system:serviceaccount:afk-deliver-cell:afk-deliver-cell" &&
+        request.namespace == "kube-system" &&
+        request.resource.group == "rbac.authorization.k8s.io" &&
+        request.resource.resource in ["roles", "rolebindings"] &&
+        request.name == "afk-cell-__CELL__-agent-system-reads"
+  validations:
+    - expression: >-
+        "system:masters" in request.userInfo.groups ||
+        variables.user in ["system:kube-controller-manager", "system:kube-scheduler", "system:apiserver"] ||
+        variables.user.startsWith("system:k3s-") ||
+        variables.user.startsWith("system:node:") ||
+        variables.user.startsWith("system:serviceaccount:kube-system:") ||
+        variables.user.startsWith("system:serviceaccount:" + request.namespace + ":") ||
+        variables.cellRole
+      messageExpression: >-
+        variables.user + " may not write " + request.resource.resource + " in system namespace " + request.namespace +
+        ": only the bring-up or a person, Kubernetes' controllers, the node and the namespace's own components do"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-vm-system-writes
+spec:
+  policyName: afk-vm-system-writes
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: afk-vm-no-escalation
+spec:
+  failurePolicy: Fail
+  reinvocationPolicy: IfNeeded
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, kube-public, kube-node-lease, kata-system, topolvm-system, azure-workload-identity-system, afk-binfmt, system-upgrade]
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods] }
+  # A container that sets it, runs privileged or adds SYS_ADMIN keeps what it
+  # asked for, since the API refuses false beside either; afk-vm-pods judges it.
+  variables:
+    - name: init
+      expression: 'has(object.spec.initContainers) ? object.spec.initContainers : []'
+  matchConditions:
+    - name: some-container-leaves-it-unset
+      expression: >-
+        object.spec.containers.exists(c, !has(c.securityContext) || !has(c.securityContext.allowPrivilegeEscalation)) ||
+        (has(object.spec.initContainers) &&
+         object.spec.initContainers.exists(c, !has(c.securityContext) || !has(c.securityContext.allowPrivilegeEscalation)))
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.filter(c,
+                (!has(c.securityContext) || !has(c.securityContext.allowPrivilegeEscalation)) &&
+                !(has(c.securityContext) && has(c.securityContext.privileged) && c.securityContext.privileged) &&
+                !(has(c.securityContext) && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) &&
+                  c.securityContext.capabilities.add.exists(a, a == "SYS_ADMIN" || a == "CAP_SYS_ADMIN"))
+              ).map(c, Object.spec.containers{name: c.name, securityContext: Object.spec.containers.securityContext{allowPrivilegeEscalation: false}}),
+              initContainers: variables.init.filter(c,
+                (!has(c.securityContext) || !has(c.securityContext.allowPrivilegeEscalation)) &&
+                !(has(c.securityContext) && has(c.securityContext.privileged) && c.securityContext.privileged) &&
+                !(has(c.securityContext) && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) &&
+                  c.securityContext.capabilities.add.exists(a, a == "SYS_ADMIN" || a == "CAP_SYS_ADMIN"))
+              ).map(c, Object.spec.initContainers{name: c.name, securityContext: Object.spec.initContainers.securityContext{allowPrivilegeEscalation: false}})
+            }
+          }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: afk-vm-no-escalation
+spec:
+  policyName: afk-vm-no-escalation
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-vm-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, kube-public, kube-node-lease, kata-system, topolvm-system, azure-workload-identity-system, afk-binfmt, system-upgrade]
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
+  variables:
+    # An eval's pod (src/lib/tools/evals.ts): privileged inside its Kata VM
+    # alone, and the cell's own admission holds which pod that is.
+    - name: eval
+      expression: 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "kata-vm-isolation"'
+  validations:
+    - expression: >-
+        variables.eval || object.spec.containers.all(c, has(c.securityContext) &&
+        has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation)
+      message: outside the node's system namespaces every container sets allowPrivilegeEscalation false, and none runs privileged, but an eval's under Kata
+    - expression: >-
+        variables.eval || !has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.securityContext) &&
+        has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation)
+      message: outside the node's system namespaces every init container sets allowPrivilegeEscalation false, and none runs privileged
+    - expression: >-
+        !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, has(c.securityContext) &&
+        has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation)
+      message: outside the node's system namespaces every ephemeral container sets allowPrivilegeEscalation false, and none runs privileged
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) ||
+        !(v.hostPath.path == "/dev" || v.hostPath.path.startsWith("/dev/")))
+      message: outside the node's system namespaces no pod mounts the node's /dev, /dev/kvm among it
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-vm-pods
+spec:
+  policyName: afk-vm-pods
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-vm-session-claims
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [persistentvolumeclaims] }
+  matchConditions:
+    - name: names-the-sessions-class
+      expression: 'has(object.spec.storageClassName) && object.spec.storageClassName == "topolvm-sessions"'
+  variables:
+    - name: labels
+      expression: 'has(namespaceObject.metadata.labels) ? namespaceObject.metadata.labels : {}'
+  validations:
+    - expression: 'request.userInfo.username == "system:serviceaccount:agent-sandbox-system:agent-sandbox-controller"'
+      message: only agent-sandbox's controller makes a claim on topolvm-sessions, from a session's Sandbox
+    - expression: >-
+        variables.labels[?"afk.dev-squad.com/cell"].orValue("") == "__CELL__" &&
+        variables.labels[?"afk.dev-squad.com/purpose"].orValue("") == "sessions"
+      message: a claim on topolvm-sessions is made only in cell __CELL__'s sessions namespaces
+    - expression: '!has(object.spec.volumeMode) || object.spec.volumeMode == "Filesystem"'
+      message: topolvm-sessions takes Filesystem-mode claims alone, so no pod gets a raw block device
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-vm-session-claims
+spec:
+  policyName: afk-vm-session-claims
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-vm-session-sandboxes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: [agents.x-k8s.io], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [sandboxes] }
+      - { apiGroups: [extensions.agents.x-k8s.io], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [sandboxtemplates, sandboxclaims] }
+  matchConditions:
+    - name: names-the-sessions-class
+      expression: >-
+        has(object.spec) && has(object.spec.volumeClaimTemplates) &&
+        object.spec.volumeClaimTemplates.exists(t, has(t.spec) && has(t.spec.storageClassName) && t.spec.storageClassName == "topolvm-sessions")
+  validations:
+    - expression: >-
+        request.userInfo.username == "system:serviceaccount:afk-cell-__CELL__:afk-cell-agent" ||
+        (request.resource.resource == "sandboxes" &&
+         request.userInfo.username == "system:serviceaccount:agent-sandbox-system:agent-sandbox-controller")
+      message: only cell __CELL__'s agent writes a Sandbox, SandboxTemplate or SandboxClaim naming topolvm-sessions, and agent-sandbox's controller a Sandbox from one
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-vm-session-sandboxes
+spec:
+  policyName: afk-vm-session-sandboxes
+  validationActions: [Deny]

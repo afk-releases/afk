@@ -1,0 +1,48 @@
+# Azure's disk CSI driver on afk's one node (AFK-13694): system/install.sh
+# installs the azuredisk-csi-driver chart into kube-system with these, and
+# workloadIdentity.clientID set to the driver's own identity, which the
+# bootstrap federates to the cluster's issuer for
+# system:serviceaccount:kube-system:csi-azuredisk-controller-sa alone. So
+# StorageClass managed-csi serves the hub's claims as on AKS (storage.yaml).
+#
+# The chart also installs the VolumeSnapshot CRDs and the snapshot
+# controller, which k3s ships neither of, for afk-home's daily snapshots
+# (deploy/cluster-base/home-snapshot-class.yaml, which cluster-base adds
+# once the CRD is there).
+#
+# Neither the controller nor the node plugin shares the node's network. The
+# node plugin reads the node's zone and size from the instance metadata
+# endpoint, which kube-system's pods alone reach (network.yaml), and makes no
+# call to Azure's API.
+image:
+  baseRepo: mcr.microsoft.com
+  azuredisk:
+    tag: v1.36.3@sha256:9c32b75477ebc83b6136457a6c10f235c10a92a50d2523cd4e745ee217d316d4
+  csiProvisioner:
+    tag: v6.4.0@sha256:85b38ad927553ed8738a7a96a33deeaf9d782f7451d0152b665068e143cd9396
+  csiAttacher:
+    tag: v4.13.0@sha256:ba1f983eeebad42a6c03adc0084cf384653ea5ce9fa3ac97e1f0ee3786056057
+  csiResizer:
+    tag: v2.3.0@sha256:81cdfa98fd788c156372d296eb5f047ee4982f9ce50aead188fd90e560a90a9f
+  livenessProbe:
+    tag: v2.20.0@sha256:d15646a2ed3fc8dd67aecb90a1fc25ceb2e59f99110816237c62154dd6039225
+  nodeDriverRegistrar:
+    tag: v2.18.0@sha256:a08d304ee63c38cf6d6bd3ece7101d40b895ce90345a5136e26efbba26a8c8c9
+controller:
+  replicas: 1
+  hostNetwork: false
+  vmType: standard
+linux:
+  hostNetwork: false
+  enablePerfOptimization: false
+windows:
+  enabled: false
+snapshot:
+  enabled: true
+  image:
+    csiSnapshotter:
+      tag: v8.7.0@sha256:bc593ef57dd5c4bd0736d9cd19364c99df34ce8a81c16eebde8ac7867f05c393
+    csiSnapshotController:
+      tag: v8.7.0@sha256:994b6271f84947f4255e85d4cb75b67de4780fe6e9e332c771f15f7cb717c081
+  snapshotController:
+    replicas: 1

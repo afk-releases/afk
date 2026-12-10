@@ -1,0 +1,7 @@
+[
+  { "name": "cilium-1.20.5.tgz", "url": "oci://quay.io/cilium/charts/cilium:1.20.5", "sha256": "0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21" },
+  { "name": "topolvm-17.4.0.tgz", "url": "https://github.com/topolvm/topolvm/releases/download/topolvm-chart-v17.4.0/topolvm-17.4.0.tgz", "sha256": "94e5b039bdc3d4a61f92749bfb4683a3400a39cc7c46bb98e389d30723d81202" },
+  { "name": "kata-deploy-4.4.0.tgz", "url": "oci://ghcr.io/kata-containers/kata-deploy-charts/kata-deploy:4.4.0", "sha256": "eab4e1e75c344d828c932309607014248688fd2e3b76c8e1a57701a93af2d637" },
+  { "name": "azuredisk-csi-driver-1.36.3.tgz", "url": "https://raw.githubusercontent.com/kubernetes-sigs/azuredisk-csi-driver/v1.36.3/charts/v1.36.3/azuredisk-csi-driver-1.36.3.tgz", "sha256": "186b6a5a2fe2d87536d719a5730aef8fd406f802701239101780a2edd0095fb9" },
+  { "name": "azure-wi-webhook-v1.6.3.yaml", "url": "https://github.com/Azure/azure-workload-identity/releases/download/v1.6.3/azure-wi-webhook.yaml", "sha256": "0da47ee45e119ada3e902721d781749ba9fb42d4a2fac2eae6ac78ea1ef40572" }
+]

@@ -119,7 +119,7 @@ const INBOX_SETUP = ["./src/test-setup-inbox.ts"];
 // The cell agent's writes against a real kube-apiserver (AFK-7448): the
 // `kube` project, which the `kube` check runs once scripts/kube-api.sh has
 // fetched the server, and which no other project runs.
-export const KUBE_TESTS = ["cell-agent/**/*.kube.test.ts"];
+export const KUBE_TESTS = ["cell-agent/**/*.kube.test.ts", "examples/vm/**/*.kube.test.ts"];
 
 // The chart tests (AFK-6789): each renders a chart of afk's with `helm
 // template`, or runs a script that does, and skips where helm is missing, as
@@ -133,6 +133,7 @@ export const CHART_TESTS = [
   "src/lib/delivery/helm-template.test.ts",
   "src/lib/stream-door-chart.test.ts",
   "cell-agent/agent-image.test.ts",
+  "examples/vm/values.test.ts",
   "cell-agent/buildkit-pool.test.ts",
   "cell-agent/chart-sizes.test.ts",
   "cell-agent/checks-pool.test.ts",

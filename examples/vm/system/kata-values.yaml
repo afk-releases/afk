@@ -1,0 +1,31 @@
+# Kata Containers on afk's one node (AFK-13694), for evals: system/install.sh
+# installs the kata-deploy chart into kata-system with these.
+#
+# Job mode, the chart's default: no always-on privileged pod. At each install
+# a dispatcher starts one Job on the node, which loads the modules QEMU
+# needs, puts Kata's runtime under /opt/kata, adds its handler to k3s's
+# containerd and restarts it, and labels the node. QEMU opens /dev/kvm from
+# the runtime on the node, so no pod is given it.
+#
+# One shim, QEMU's under Kata's Rust runtime, and one RuntimeClass for it,
+# named as an AKS cluster names its Kata class, so a cell's evals.runtimeClassName
+# reads the same on either.
+k8sDistribution: k3s
+image:
+  reference: quay.io/kata-containers/kata-deploy:4.4.0@sha256:f72fe199568540ced0bab9f593ba6a758afe0b46c4bb523938881df01d5fb873
+kubectlImage:
+  reference: quay.io/kata-containers/kubectl:latest@sha256:235e2f4f14f9abe8d3e424abf92859add14d4650f83ec65ec5896c831b82683d
+imagePullPolicy: IfNotPresent
+job:
+  dispatcherImage:
+    reference: ghcr.io/kata-containers/k8s-job-dispatcher:0.3.0@sha256:b2540bc9c85d52c4ad96b82d4b2579d2169069f2f77725df50e0278373c1927e
+shims:
+  disableAll: true
+  qemu-runtime-rs:
+    enabled: true
+defaultShim:
+  amd64: qemu-runtime-rs
+runtimeClasses:
+  enabled: true
+  createDefault: true
+  defaultName: kata-vm-isolation

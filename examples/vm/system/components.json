@@ -1,6 +1,75 @@
 {
   "components": [
     {
+      "name": "k3s",
+      "namespace": "kube-system",
+      "from": "node/install.sh: the binary at v1.37.3+k3s1 by its sha256, and its pause image (node/render.sh)",
+      "binary": { "url": "https://github.com/k3s-io/k3s/releases/download/v1.37.3%2Bk3s1/k3s", "sha256": "08ff1663d3e1aa392785c3d8928a33b296ccb6753037e00b490ce35a9810ec3c" },
+      "images": ["docker.io/rancher/mirrored-pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"]
+    },
+    {
+      "name": "cilium",
+      "namespace": "kube-system",
+      "from": "the cilium chart 1.20.5 (sources.json) with cilium-values.yaml",
+      "images": [
+        "quay.io/cilium/cilium:v1.20.5@sha256:aa72499f075ad729947ea91b026218aceba24f1a8e4534bf36b8368c7c561526",
+        "quay.io/cilium/operator-generic:v1.20.5@sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4",
+        "quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359@sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7"
+      ]
+    },
+    {
+      "name": "coredns",
+      "namespace": "kube-system",
+      "from": "coredns.yaml",
+      "images": ["docker.io/rancher/mirrored-coredns-coredns:1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26"]
+    },
+    {
+      "name": "workload-identity-webhook",
+      "namespace": "azure-workload-identity-system",
+      "from": "azure-workload-identity's manifest v1.6.3 (sources.json), its image by digest",
+      "images": ["mcr.microsoft.com/oss/v2/azure/workload-identity/webhook:v1.6.3@sha256:0630b94b5ed65b697d72a7ef2fa06fec190582839fc321b55488102ced20c0f2"]
+    },
+    {
+      "name": "disk-csi-driver",
+      "namespace": "kube-system",
+      "from": "the azuredisk-csi-driver chart 1.36.3 (sources.json) with azuredisk-values.yaml, the VolumeSnapshot CRDs and snapshot controller among it",
+      "images": [
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/azuredisk-csi:v1.36.3@sha256:9c32b75477ebc83b6136457a6c10f235c10a92a50d2523cd4e745ee217d316d4",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/csi-provisioner:v6.4.0@sha256:85b38ad927553ed8738a7a96a33deeaf9d782f7451d0152b665068e143cd9396",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/csi-attacher:v4.13.0@sha256:ba1f983eeebad42a6c03adc0084cf384653ea5ce9fa3ac97e1f0ee3786056057",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/csi-resizer:v2.3.0@sha256:81cdfa98fd788c156372d296eb5f047ee4982f9ce50aead188fd90e560a90a9f",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/livenessprobe:v2.20.0@sha256:d15646a2ed3fc8dd67aecb90a1fc25ceb2e59f99110816237c62154dd6039225",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/csi-node-driver-registrar:v2.18.0@sha256:a08d304ee63c38cf6d6bd3ece7101d40b895ce90345a5136e26efbba26a8c8c9",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/csi-snapshotter:v8.7.0@sha256:bc593ef57dd5c4bd0736d9cd19364c99df34ce8a81c16eebde8ac7867f05c393",
+        "mcr.microsoft.com/oss/v2/kubernetes-csi/snapshot-controller:v8.7.0@sha256:994b6271f84947f4255e85d4cb75b67de4780fe6e9e332c771f15f7cb717c081"
+      ]
+    },
+    {
+      "name": "topolvm",
+      "namespace": "topolvm-system",
+      "from": "the topolvm chart 17.4.0 (sources.json) with topolvm-values.yaml",
+      "images": ["ghcr.io/topolvm/topolvm-with-sidecar:0.43.0@sha256:a64761f0f070d9f2f4f20358c7e2b2eb59cbfbdc02815fb6398dd4393a940984"]
+    },
+    {
+      "name": "kata-deploy",
+      "namespace": "kata-system",
+      "from": "the kata-deploy chart 4.4.0 (sources.json) with kata-values.yaml",
+      "images": [
+        "quay.io/kata-containers/kata-deploy:4.4.0@sha256:f72fe199568540ced0bab9f593ba6a758afe0b46c4bb523938881df01d5fb873",
+        "ghcr.io/kata-containers/k8s-job-dispatcher:0.3.0@sha256:b2540bc9c85d52c4ad96b82d4b2579d2169069f2f77725df50e0278373c1927e",
+        "quay.io/kata-containers/kubectl:latest@sha256:235e2f4f14f9abe8d3e424abf92859add14d4650f83ec65ec5896c831b82683d"
+      ]
+    },
+    {
+      "name": "binfmt",
+      "namespace": "afk-binfmt",
+      "from": "binfmt.yaml",
+      "images": [
+        "docker.io/tonistiigi/binfmt:qemu-v10.0.4@sha256:8f58e6214f4cc9dc83ce8f5acad1ece508eb6b20e696a8c1e9f274481982c541",
+        "docker.io/rancher/mirrored-pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"
+      ]
+    },
+    {
       "name": "system-upgrade-controller",
       "namespace": "system-upgrade",
       "images": [

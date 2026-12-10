@@ -1,0 +1,47 @@
+# TopoLVM on afk's one node (AFK-13694), for sessions' homes: system/install.sh
+# installs the topolvm chart into topolvm-system with these.
+#
+# One class, topolvm-sessions, which the pack's cell values name as
+# sessions.storageClass: one thin volume per home claim, of the claim's size,
+# from thin pool afk/sessions on the workshop disk (node/install.sh), whose
+# zeroing hands a new volume none of a deleted one's blocks. Who may claim
+# from it is admission's (system/admission.yaml): the sandbox controller, in
+# a cell's sessions namespace, in Filesystem mode, from a Sandbox or
+# SandboxTemplate the cell agent wrote. The hub's claims never name it.
+#
+# LVM runs inside topolvm-node (lvmdEmbedded), so no lvmd socket is shared
+# between pods and nothing listens on the network but each pod's metrics and
+# health. No scheduler extender and no pod webhook: on one node, capacity
+# tracking is enough.
+image:
+  repository: ghcr.io/topolvm/topolvm-with-sidecar
+  reference: 0.43.0@sha256:a64761f0f070d9f2f4f20358c7e2b2eb59cbfbdc02815fb6398dd4393a940984
+lvmd:
+  managed: false
+  deviceClasses:
+    - name: sessions
+      volume-group: afk
+      default: true
+      type: thin
+      thin-pool:
+        name: sessions
+        overprovision-ratio: 4.0
+node:
+  lvmdEmbedded: true
+controller:
+  replicaCount: 1
+scheduler:
+  enabled: false
+webhook:
+  podMutatingWebhook:
+    enabled: false
+storageClasses:
+  - name: topolvm-sessions
+    storageClass:
+      fsType: ext4
+      reclaimPolicy: Delete
+      isDefaultClass: false
+      volumeBindingMode: WaitForFirstConsumer
+      allowVolumeExpansion: true
+      additionalParameters:
+        topolvm.io/device-class: sessions

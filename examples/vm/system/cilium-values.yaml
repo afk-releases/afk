@@ -1,0 +1,26 @@
+# Cilium on afk's one node (AFK-13694): system/install.sh installs the
+# cilium chart into kube-system with these, and k8sServiceHost set to the
+# node's own address, where k3s's API server answers. The chart names each
+# image by digest (useDigest), so these name none.
+#
+# The CNI, and kube-proxy's replacement: k3s runs neither flannel nor
+# kube-proxy (node/render.sh). Its L7 proxy and DNS proxy are on, since the
+# cell's fenced namespaces hold egress by name (deploy/cell/chart/templates/
+# sessions-kube.yaml refuses to render where enable-l7-proxy isn't true), and
+# its LB-IPAM gives the door and the environments Gateway their addresses
+# (system/network.yaml), in place of k3s's ServiceLB.
+kubeProxyReplacement: true
+k8sServicePort: 6443
+ipam:
+  mode: cluster-pool
+  operator:
+    clusterPoolIPv4PodCIDRList: ["10.244.0.0/16"]
+    clusterPoolIPv4MaskSize: 24
+l7Proxy: true
+bpf:
+  masquerade: true
+# One node: one operator, and no relay or UI to read flows through.
+operator:
+  replicas: 1
+hubble:
+  enabled: false

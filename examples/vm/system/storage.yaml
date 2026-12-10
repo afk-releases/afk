@@ -1,0 +1,33 @@
+# The StorageClasses an AKS cluster gives and afk's charts name (AFK-13694),
+# for Azure's disk CSI driver on afk's one node: system/install.sh applies
+# these with __VOLUMES_RG__ set to system.env's AFK_VM_VOLUMES_RG, the
+# resource group the driver's identity may make disks in. Its snapshots,
+# afk-home's among them, go beside their disks.
+#
+# managed-csi serves the hub's claims (afk-pg, OpenBao, both Zots, afk-home)
+# and the cell's BuildKits and kept outputs; managed-csi-premium is there for
+# a claim that names it. Neither is the default: every claim afk makes names
+# its class.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: managed-csi
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: StandardSSD_LRS
+  resourceGroup: __VOLUMES_RG__
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: managed-csi-premium
+provisioner: disk.csi.azure.com
+parameters:
+  skuName: Premium_LRS
+  resourceGroup: __VOLUMES_RG__
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

@@ -82,6 +82,13 @@ paths:
   - deploy/cell/live-release-key.mts
   - deploy/cell/chart/templates/network-policy.yaml
   - deploy/cell/chart/templates/admission.yaml
+  # The fence of the one node the hub and a cell share (AFK-13694, the
+  # Security standard's terms for everything on one node): who writes in its
+  # system namespaces, escalation and privilege outside them, who claims
+  # sessions' homes on TopoLVM, and the metadata endpoints refused to every
+  # pod outside them.
+  - examples/vm/system/admission.yaml
+  - examples/vm/system/network.yaml
   # Sessions' own kubectl identities, their roles and the policy that holds
   # them (AFK-1933): what they read and write on a cluster (AFK-2708).
   - deploy/cell/chart/templates/sessions-kube.yaml
@@ -316,6 +323,9 @@ paths:
   - deploy/copy/kind/namespace.yaml
   - examples/azure/terraform/bootstrap/job/setup-rbac.sh
   - deploy/local/calico.yaml
+  # The one-node install pack's CoreDNS (AFK-13694), k3s's own manifest with
+  # its ClusterRole to read the Services and EndpointSlices it answers for.
+  - examples/vm/system/coredns.yaml
   # Cloud grants of cluster access in afk's Terraform (AFK-11115), which
   # rbac-listed.test.ts finds beside Kubernetes RBAC: the EKS module's access
   # entries and access policies, each AWS example root's admins with EKS's

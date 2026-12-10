@@ -1,4 +1,6 @@
 [
   { "name": "kind-v0.33.0-linux-arm64", "url": "https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-arm64", "sha256": "20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2" },
-  { "name": "crd.projectcalico.org.v1-v3.33.1.tgz", "url": "https://github.com/projectcalico/calico/releases/download/v3.33.1/crd.projectcalico.org.v1-v3.33.1.tgz", "sha256": "47dc536203e6b68e011bdc46a518bd5c7d8b5fb0a6b97cb84734162d86230db1" }
+  { "name": "crd.projectcalico.org.v1-v3.33.1.tgz", "url": "https://github.com/projectcalico/calico/releases/download/v3.33.1/crd.projectcalico.org.v1-v3.33.1.tgz", "sha256": "47dc536203e6b68e011bdc46a518bd5c7d8b5fb0a6b97cb84734162d86230db1" },
+  { "name": "cilium-1.20.5.tgz", "url": "oci://quay.io/cilium/charts/cilium:1.20.5", "sha256": "0c7592eb75179ecf46dd3ec22145916f0164c4401214ea15afb5b230b1d11a21" },
+  { "name": "topolvm-17.4.0.tgz", "url": "https://github.com/topolvm/topolvm/releases/download/topolvm-chart-v17.4.0/topolvm-17.4.0.tgz", "sha256": "94e5b039bdc3d4a61f92749bfb4683a3400a39cc7c46bb98e389d30723d81202" }
 ]

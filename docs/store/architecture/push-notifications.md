@@ -104,15 +104,15 @@ and when a window closes.
   that moment is its appearance, so it arrives anew and pushes once though it never
   left, while a check being set up stays listed with its stay open but never pushes
   and is never marked seen ([Device checks in the Inbox](inbox/device-checks-in-the-inbox.md)).
-  From the `hub` delivery that carries AFK-13479's change, an item that replaces
+  From the `hub` delivery that carries afk 6bcceecb2, AFK-13479's first landing, an item that replaces
   another within `INBOX_REPLACE_MS` (a minute, `domain/activity.ts`) stands in
   it rather than arriving: an amendment redrafted on its trust todo, or a set
   member's, takes over the replaced draft's item, and a batch an asker sends
   within a minute of withdrawing a question with a reason of its own
   (`askerWithdrew`) takes over its own item. The tick asks `replacedKeys`
   (`inbox-replaces.ts`) only as an item arrives, and only where the replaced
-  item's record still stands or left within that minute and its key is no
-  longer listed; `replaceInboxItem` then moves its record, newest stay and
+  item's record still stands or left within that minute and, unless it is
+  the item's own key (a re-asked question's), its key is no longer listed; `replaceInboxItem` then moves its record, newest stay and
   sights to the new key and stands it again. So it never pushes a second
   time, adds no stay and no second History row, and reads unread where it is
   newer than the last open.

@@ -1,6 +1,6 @@
 import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
-import { type AmendedDocument } from "../domain/amendments";
+import { NOTICE_WORDS, type AmendedDocument, type NoticeDocument } from "../domain/amendments";
 import { type Actor } from "../domain/jobs";
 import { type AmendmentDecision, type AmendmentNotice, type LicensedTool, type AmendmentOutcome, type PolicyAmendment, type StaleEditCheck } from "../domain/policy-amendments";
 import { signedDocTitle, type RelationshipWrite } from "../domain/sessions";
@@ -814,11 +814,13 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
    * Write a narrowing as a notice (AFK-7227): the edit, its amendment
    * recorded as written with nobody's Accept, its version, and its History
    * row, in one transaction, so it never waits in the Inbox for a moment.
-   * `edit` decides the text from the Security standard as it reads it; a
-   * refusal is thrown, and nothing is written.
+   * `edit` decides the text from the document as it reads it, the Security
+   * standard or the Ops policy (AFK-13648); a refusal is thrown, and
+   * nothing is written.
    */
   async function writeNotice(args: {
     productId: string;
+    document: NoticeDocument;
     trustTodoId: string;
     sessionId: string | null;
     oldString: string;
@@ -834,16 +836,16 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
   }): Promise<PolicyAmendment> {
     const id = randomUUID();
     await db.transaction(async () => {
-      const title = signedDocTitle("security_lead", true)!;
-      const policy = (await policyStmt.get(args.productId, "security_lead", title)) as
+      const title = signedDocTitle(args.document, true)!;
+      const policy = (await policyStmt.get(args.productId, args.document, title)) as
         | { id: string; content: string; accepted_at: string | null; accepted_version: number | null }
         | undefined;
       const edited = args.edit(policy ? { id: policy.id, content: policy.content, acceptedAt: policy.accepted_at, acceptedVersion: policy.accepted_version } : null);
       if ("error" in edited) throw new Error(edited.error);
       const write = noticeDocWrite(policy!.id, "notice", policy!.content, edited.content, args.sessionId, null);
       const written = (await db.prepare(write.sql).get(write.params)) as { accepted_version: number | null } | undefined;
-      if (!written) throw new Error("the Security standard changed while the notice was written, so nothing was written");
-      await insertNoticeStmt.run(id, args.productId, args.trustTodoId, args.sessionId, args.oldString, args.newString, "security_lead", written.accepted_version, args.judged, args.before, args.after);
+      if (!written) throw new Error(`the ${NOTICE_WORDS[args.document].document} changed while the notice was written, so nothing was written`);
+      await insertNoticeStmt.run(id, args.productId, args.trustTodoId, args.sessionId, args.oldString, args.newString, args.document, written.accepted_version, args.judged, args.before, args.after);
       await noticeStayStmt.run(randomUUID(), `notice:${id}`, args.row(id));
       // Any rewrite waiting on the version this replaced can no longer be written (AFK-6983),
       // nor any edit of the text this rewrote (AFK-10265).

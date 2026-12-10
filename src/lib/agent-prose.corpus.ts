@@ -331,6 +331,8 @@ export const WAKE_HEARERS: Record<string, { seats: readonly string[]; why?: stri
   securityAmendmentsAnsweredTask: { seats: ["security"] },
   standardAnsweredLine: { seats: ["security"] },
   standardUnwrittenLine: { seats: ["security"] },
+  // AFK-13648: a notice a person undid, told to whichever role keeps the document it narrowed.
+  undoneLine: { seats: ["ops", "security"] },
   // AFK-4481: said inside both amendment answers, to whichever role signs the document.
   noteRuleOnAnswer: { seats: ["ops", "security", "tech"] },
   noteRuleOnAccept: { seats: ["ops", "security", "tech"] },

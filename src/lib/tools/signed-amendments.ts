@@ -2,7 +2,7 @@ import { z } from "zod";
 import { pendingAmendmentFor } from "../store/bound/amendments";
 import { getTodo } from "../store/bound/products";
 import { fileHold } from "../store/bound/todo-writes";
-import { type AmendedDocument } from "../domain/amendments";
+import { NOTICE_WORDS, type AmendedDocument, type NoticeDocument } from "../domain/amendments";
 import { ROLE_JOBS } from "../domain/jobs";
 import { RELATIONSHIP_KINDS, type RelationshipWrite } from "../domain/sessions";
 import { applyAmendment, documentName, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit } from "../amendments";
@@ -144,6 +144,48 @@ export function editOnly<T extends { old_string?: string; new_string?: string; r
   return { old_string: args.old_string, new_string: args.new_string, replace_all: args.replace_all };
 }
 
+/** The `narrowing` mark's words, by the document it narrows (AFK-7227, AFK-13648). */
+const NARROWING_WORDS: Record<NoticeDocument, string> = {
+  security_lead:
+    "true where the change only narrows what the Security standard allows: a tightening, an exception taken out whole that carries no condition or refusal of its own, or a dropped name that grants nothing. Taken only as one old_string → new_string edit. afk's judge reads it against the whole standard, never your title, body or why. Found narrowing, it is written at once as a new version, reaches the user as a notice with Undo, in the History tab of the Inbox, and the trust todo closes itself; otherwise it files as an ordinary amendment and the answer says why. Never mark a widening, an accepted risk, or a change to the standard's opening exception for narrowing. Where one change narrows and also rewrites, file the narrowing alone with this mark and the rest as an ordinary amendment without it. A correction that renames, re-homes or rewords a rule is not narrowing unless the new words allow nothing the old ones didn't: a new kind of data, a wider set of hosts or a new reading of an image allows more. Three more shapes are never narrowing, so file each without this mark: a rule that says when it may later be relaxed (\"accepted only where…\") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there. Nor is retiring an exception that carries a condition or refusal or sits under Limits, since code holds any of those taken out, or a gap's \"open until AFK-n lands\" marker, since nothing in the change shows its control is live: file each without this mark.",
+  ops_manager:
+    "true where the change only narrows what the Ops policy allows: it takes an act away from sessions, adds a condition, a wait, an approval or a check before one, keeps more for the user, or drops a name that licenses nothing. Taken only as one old_string → new_string edit, on a product afk manages. afk's judge reads it against the whole policy, never your title, body or why. Found narrowing, it is written at once as a new version, reaches the user as a notice with Undo, in the History tab of the Inbox, and the trust todo closes itself; otherwise it files as an ordinary amendment, holding the work in for, and the answer says why. Never mark a change that licenses an act, adds a target, raises a money line, widens a window or a reach, or changes the policy's opening exception for narrowing. Code keeps as an amendment any edit of the opening, any change to the schedule block but a soak: line, and any words taken out under Production, Always the user's own hand or Money, or out of a line naming one of them. Where one change narrows and also licenses or rewrites, file the narrowing alone with this mark and the rest as an ordinary amendment without it.",
+};
+
+/** The `narrowing` mark on a keeper's `file_trust`: the Security lead's (AFK-7227) or the ops manager's (AFK-13648). */
+export function narrowingSchema(document: NoticeDocument): z.ZodOptional<z.ZodBoolean> {
+  return z.boolean().optional().describe(NARROWING_WORDS[document]);
+}
+
+/** A `file_trust` call marked narrowing, as `fileNarrowedEdit` takes it. */
+export type NarrowedCall = SetNames & { title: string; body: string; for?: string[]; old_string?: string; new_string?: string; replace_all?: boolean; rewrite?: string; relationships?: unknown[] };
+
+/**
+ * A change marked narrowing (AFK-7227, AFK-13648): judged, then written as a
+ * notice or filed as an amendment, and the answer says which. `forTodos` is
+ * the work its trust todo holds where it stays an amendment.
+ */
+export async function fileNarrowedEdit({ productId, sessionId, document }: { productId: string; sessionId: string; document: NoticeDocument }, raw: NarrowedCall, forTodos: string[]): Promise<string> {
+  if (raw.rewrite !== undefined || raw.relationships?.length) throw new Error("a narrowing is one old_string → new_string edit: pass it without rewrite");
+  // A notice is written at once and never waits, so nothing can be accepted with it (AFK-13045).
+  if (raw.with?.length) throw new Error("a narrowing is written at once as a notice, so it is accepted with nothing: file it without with, or without narrowing");
+  if (raw.tool) throw new Error("a narrowing is written at once as a notice, so it declares no tool: file it without tool, or without narrowing");
+  const args = { ...raw, ...editOnly(raw) };
+  await requireRewordOn({ productId, sessionId, title: args.title, document, change: { oldString: args.old_string, newString: args.new_string }, unchanged: NOTHING_FILED });
+  const edit: AmendmentEdit = { oldString: args.old_string, newString: args.new_string, replaceAll: args.replace_all ?? false };
+  const filed = await fileNarrowing({ productId, sessionId, title: args.title, body: args.body, forTodos, edit, document });
+  const name = NOTICE_WORDS[document].document;
+  return JSON.stringify({
+    ref: filed.trust.ref,
+    amendment: filed.amendment.id,
+    holds: filed.holds.map((t) => t.ref),
+    ...(filed.written
+      ? { written: true, notice: `afk's judge found it only narrows, so it is written into the ${name} and reaches the user as a notice with Undo. ${filed.trust.ref} is closed done.` }
+      : { written: false, amendment_waits: `It waits in the user's Inbox as an ordinary amendment on ${filed.trust.ref}: ${filed.why}` }),
+    ...withTitleNote(voiceOf([{ text: args.title }, { text: args.body }, { text: args.new_string, before: args.old_string }], "trust"), trustTitleNote(args.title, document)),
+  });
+}
+
 /**
  * Amendments to a role's signed document while the user is away, as the ops
  * manager's `file_trust` and `draft_amendment` amend the Ops policy: an exact
@@ -171,18 +213,8 @@ export function signedDocAmendmentTools(
   // An Architecture's pane draws views, so it changes by an edit alone (AFK-6983).
   const rewrite: Record<string, z.ZodType> = document === "architect" ? {} : { rewrite: rewriteSchema(name) };
   const rewriteOf = (raw: object): string | undefined => (raw as { rewrite?: string }).rewrite;
-  // A Security standard change that only narrows may be written as a notice (AFK-7227): the Security lead's file_trust alone takes the mark.
-  const narrowing: Record<string, z.ZodType> =
-    document === "security_lead"
-      ? {
-          narrowing: z
-            .boolean()
-            .optional()
-            .describe(
-              "true where the change only narrows what the Security standard allows: a tightening, an exception taken out whole that carries no condition or refusal of its own, or a dropped name that grants nothing. Taken only as one old_string → new_string edit. afk's judge reads it against the whole standard, never your title, body or why. Found narrowing, it is written at once as a new version, reaches the user as a notice with Undo, in the History tab of the Inbox, and the trust todo closes itself; otherwise it files as an ordinary amendment and the answer says why. Never mark a widening, an accepted risk, or a change to the standard's opening exception for narrowing. Where one change narrows and also rewrites, file the narrowing alone with this mark and the rest as an ordinary amendment without it. A correction that renames, re-homes or rewords a rule is not narrowing unless the new words allow nothing the old ones didn't: a new kind of data, a wider set of hosts or a new reading of an image allows more. Three more shapes are never narrowing, so file each without this mark: a rule that says when it may later be relaxed (\"accepted only where…\") or that a gap stays open until a todo lands; a change to which control counts for a rule; and a new rule on a subject the standard didn't name before, since naming it says what is accepted there. Nor is retiring an exception that carries a condition or refusal or sits under Limits, since code holds any of those taken out, or a gap's \"open until AFK-n lands\" marker, since nothing in the change shows its control is live: file each without this mark.",
-            ),
-        }
-      : {};
+  // A Security standard change that only narrows may be written as a notice (AFK-7227): the Security lead's file_trust alone takes the mark here.
+  const narrowing: Record<string, z.ZodType> = document === "security_lead" ? { narrowing: narrowingSchema("security_lead") } : {};
   const narrowingOf = (raw: object): boolean => (raw as { narrowing?: boolean }).narrowing === true;
   const route = `The amendment is an exact edit of the accepted ${name} (old_string → new_string, edit_doc's contract), checked against it as it stands, or a rewrite, its whole new text. It shows on the trust todo in the user's Inbox word for word, an edit as both versions and a rewrite as its new text, and the user's Accept writes it and stamps it accepted. You are then told the answer: close the trust todo once it is accepted; redraft or close it as won't do where it was declined. That is the only way the ${name} changes when the user is not in your conversation.`;
   const asEdit = (args: { old_string: string; new_string: string; replace_all?: boolean }): AmendmentEdit => ({
@@ -227,26 +259,7 @@ export function signedDocAmendmentTools(
           },
     );
   /** A change marked narrowing (AFK-7227): judged, then written as a notice or filed as an amendment, and the answer says which. */
-  const fileNarrowed = async (raw: { title: string; body: string; for?: string[]; old_string?: string; new_string?: string; replace_all?: boolean }): Promise<string> => {
-    if (rewriteOf(raw) !== undefined || (raw as { relationships?: unknown[] }).relationships?.length) {
-      throw new Error("a narrowing is one old_string → new_string edit: pass it without rewrite");
-    }
-    // A notice is written at once and never waits, so nothing can be accepted with it (AFK-13045).
-    if ((raw as SetNames).with?.length) throw new Error("a narrowing is written at once as a notice, so it is accepted with nothing: file it without with, or without narrowing");
-    if ((raw as SetNames).tool) throw new Error("a narrowing is written at once as a notice, so it declares no tool: file it without tool, or without narrowing");
-    const args = { ...raw, ...editOnly(raw) };
-    await requireRewordOn({ productId, sessionId, title: args.title, document, change: { oldString: args.old_string, newString: args.new_string }, unchanged: NOTHING_FILED });
-    const filed = await fileNarrowing({ productId, sessionId, title: args.title, body: args.body, forTodos: args.for ?? [], edit: asEdit(args) });
-    return JSON.stringify({
-      ref: filed.trust.ref,
-      amendment: filed.amendment.id,
-      holds: filed.holds.map((t) => t.ref),
-      ...(filed.written
-        ? { written: true, notice: `afk's judge found it only narrows, so it is written into the ${name} and reaches the user as a notice with Undo. ${filed.trust.ref} is closed done.` }
-        : { written: false, amendment_waits: `It waits in the user's Inbox as an ordinary amendment on ${filed.trust.ref}: ${filed.why}` }),
-      ...withTitleNote(voiceOf([{ text: args.title }, { text: args.body }, { text: args.new_string, before: args.old_string }], "trust"), trustTitleNote(args.title, document)),
-    });
-  };
+  const fileNarrowed = async (raw: NarrowedCall): Promise<string> => await fileNarrowedEdit({ productId, sessionId, document: "security_lead" }, raw, raw.for ?? []);
   return [
     defTool(
       "file_trust",

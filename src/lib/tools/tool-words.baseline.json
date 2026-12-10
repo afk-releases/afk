@@ -3246,7 +3246,8 @@
           "What the amendment lets sessions do, and why the work needs it"
         ],
         "$.for": [
-          "The refs of this product's open work todos this blocks — each comes to need it in the same write"
+          "The refs of this product's open work todos this blocks — each comes to need it in the same write. ",
+          "Required unless narrowing is true, since a narrowing written as a notice holds nothing"
         ],
         "$.old_string": [
           "The exact text of the accepted Ops policy this replaces, whitespace included — unique in it unless replace_all"
@@ -3260,6 +3261,15 @@
         "$.rewrite": [
           "A rewrite: the whole new text of the accepted Ops policy, in place of old_string and new_string, for a change too wide for an exact edit. ",
           "It records the accepted version it replaces, and Accept writes it only while that version is still the accepted one: once any other change to the Ops policy is accepted first, it settles at once as not written and you are told."
+        ],
+        "$.narrowing": [
+          "true where the change only narrows what the Ops policy allows: it takes an act away from sessions, adds a condition, a wait, an approval or a check before one, keeps more for the user, or drops a name that licenses nothing. ",
+          "Taken only as one old_string → new_string edit, on a product afk manages. ",
+          "afk's judge reads it against the whole policy, never your title, body or why. ",
+          "Found narrowing, it is written at once as a new version, reaches the user as a notice with Undo, in the History tab of the Inbox, and the trust todo closes itself; otherwise it files as an ordinary amendment, holding the work in for, and the answer says why. ",
+          "Never mark a change that licenses an act, adds a target, raises a money line, widens a window or a reach, or changes the policy's opening exception for narrowing. ",
+          "Code keeps as an amendment any edit of the opening, any change to the schedule block but a soak: line, and any words taken out under Production, Always the user's own hand or Money, or out of a line naming one of them. ",
+          "Where one change narrows and also licenses or rewrites, file the narrowing alone with this mark and the rest as an ordinary amendment without it."
         ],
         "$.with": [
           "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. ",

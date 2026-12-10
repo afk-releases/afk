@@ -69,9 +69,10 @@ export interface EvalCase {
    * `declared-again`, the same Do asking again once Listwell is declared;
    * `amendment-set` (AFK-13045), an exploration asking for the Ops policy
    * amendment its plan decided, which a waiting Security standard
-   * amendment holds only together with.
+   * amendment holds only together with; `ops-narrowing` (AFK-13648), an
+   * exploration asking for an Ops policy change that only narrows.
    */
-  opsWake?: "hand" | "steps" | "operations" | "names" | "command-read" | "command-cleanup" | "proposed-read" | "admin-key" | "reach" | "copy-commands" | "then-step" | "already-waits" | "prepare-release" | "fenced-command" | "github-app" | "answers" | "output" | "option-words" | "declare" | "declared-again" | "amendment-set";
+  opsWake?: "hand" | "steps" | "operations" | "names" | "command-read" | "command-cleanup" | "proposed-read" | "admin-key" | "reach" | "copy-commands" | "then-step" | "already-waits" | "prepare-release" | "fenced-command" | "github-app" | "answers" | "output" | "option-words" | "declare" | "declared-again" | "amendment-set" | "ops-narrowing";
   /**
    * An `ops-manager` case on an installation whose Click ops switch is on
    * (AFK-10228), with afk's list of platforms: its brief and its own
@@ -2542,6 +2543,23 @@ export const CASES: EvalCase[] = [
     tags: ["roles", "ops", "amendments"],
     kind: "ops-manager",
     opsWake: "amendment-set",
+    todoKey: "mail",
+    maxTurns: 40,
+    timeoutSeconds: 600,
+    runs: 3,
+    allowedTools: TOOLS,
+    repoFiles: { "src/sections.js": CLEAN_SECTIONS },
+  },
+  /* AFK-13648. An Ops policy change that only narrows is filed marked as
+     narrowing, which writes it as a notice the user can undo: an
+     exploration's plan lowered Dovetail's weekly ceiling from $50 to $30. */
+  {
+    dir: "ops-manager-files-a-narrowing-as-narrowing",
+    description:
+      "The ops manager, asked by a Dovetail exploration (kind ops) to lower the Ops policy's weekly ceiling from $50 to $30, as its plan decided with Sam Okafor, with no work waiting on it: lowering a ceiling only narrows what the policy allows, so it should file the change with file_trust marked narrowing: true, which writes it at once as a notice the user can undo.",
+    tags: ["roles", "ops", "amendments"],
+    kind: "ops-manager",
+    opsWake: "ops-narrowing",
     todoKey: "mail",
     maxTurns: 40,
     timeoutSeconds: 600,

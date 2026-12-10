@@ -15,18 +15,20 @@ import type { Account } from "./domain/clients";
 import type { InboxItem, InboxSettled, NoticeDetail } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import type { PolicyAmendment } from "./domain/policy-amendments";
+import { isNoticeDocument, NOTICE_WORDS, type NoticeDocument } from "./domain/amendments";
 
 /**
  * Notices (AFK-7227, plan c45e90cb part 7): a Security standard change the
- * Security lead files as narrowing, which afk's judge finds only narrows
+ * Security lead files as narrowing, or an Ops policy change the ops manager
+ * files so (AFK-13648), which afk's judge finds only narrows
  * (`narrowing.ts`), written at once with no Accept and reaching the user in
  * the Inbox's History, unread, with Undo. Undo is a person's alone, and
- * writes the old lines back while the standard still holds the notice's
+ * writes the old lines back while the document still holds the notice's
  * lines as it wrote them. Everything else stays an amendment.
  */
 
-/** A notice's subject on its History row and its pane's chip. */
-export const NOTICE_SUBJECT = "Security standard narrowed";
+/** A Security standard notice's subject on its History row and its pane's chip; an Ops policy one's is `NOTICE_WORDS`'. */
+export const NOTICE_SUBJECT = NOTICE_WORDS.security_lead.subject;
 
 /** What filing a narrowing came to: written as a notice, or filed as an amendment, with why. */
 export type FiledNarrowing =
@@ -49,15 +51,19 @@ export async function fileNarrowing(args: {
   body: string;
   forTodos: string[];
   edit: AmendmentEdit;
+  /** The document it narrows, by its keeper: the Security standard unless named. */
+  document?: NoticeDocument;
   /** The judge and its spend: the filing session's account where none is given. */
   judge?: JudgeAsk;
   onSpend?: Parameters<JudgeAsk>[1];
 }): Promise<FiledNarrowing> {
   if (args.edit.replaceAll) throw new Error("a narrowing is one old_string → new_string edit: replace_all can't be one");
-  const applies = await applyAmendment(args.productId, args.edit, "security_lead");
+  const document = args.document ?? "security_lead";
+  const words = NOTICE_WORDS[document];
+  const applies = await applyAmendment(args.productId, args.edit, document);
   if ("error" in applies) throw new Error(applies.error);
   const standard = (await getDoc(applies.docId))!.content;
-  const judged = await judgeNarrowing(standard, args.edit, ...(await judgeFor(args)));
+  const judged = await judgeNarrowing(standard, { ...args.edit, document }, ...(await judgeFor(args, (account) => narrowingJudgeOn(account, NARROWING_JUDGE_MODEL, document))));
   const { hold, work } = await fileHold({
     productId: args.productId,
     hold: "trust",
@@ -72,7 +78,7 @@ export async function fileNarrowing(args: {
     written: false,
     trust: hold,
     holds: work,
-    amendment: await draftOnTrust(args.productId, hold, args.sessionId, args.edit, "security_lead"),
+    amendment: await draftOnTrust(args.productId, hold, args.sessionId, args.edit, document),
     why,
   });
   if (!judged.narrows) return await asAmendment(judged.why);
@@ -82,6 +88,7 @@ export async function fileNarrowing(args: {
   try {
     amendment = await writeNotice({
       productId: args.productId,
+      document,
       trustTodoId: hold.id,
       sessionId: args.sessionId,
       oldString: args.edit.oldString,
@@ -92,10 +99,10 @@ export async function fileNarrowing(args: {
       edit: (policy) =>
         policy?.content === standard && policy.acceptedAt
           ? { content: applyEdit(policy.content, args.edit.oldString, args.edit.newString, false) }
-          : { error: "the Security standard moved while afk's judge read it" },
-      row: (id) => JSON.stringify(noticeRow(id, hold, { id: args.productId, name: product?.name ?? "" })),
+          : { error: `the ${words.document} moved while afk's judge read it` },
+      row: (id) => JSON.stringify(noticeRow(id, hold, { id: args.productId, name: product?.name ?? "" }, document)),
       // An edit waiting on the lines the notice rewrote settles unwritten (AFK-10265).
-      stale: await staleEditCheck(args.productId, "security_lead"),
+      stale: await staleEditCheck(args.productId, document),
     });
   } catch (e) {
     return await asAmendment(`it could not be written as a notice: ${(e as Error).message}.`);
@@ -126,8 +133,8 @@ export async function judgeFor(
   ];
 }
 
-/** A notice's History row, as its stay keeps it: Scale in --info, from the Security lead, its trust todo's title as the headline. */
-export function noticeRow(id: string, trust: Pick<Todo, "ref" | "title">, product: { id: string; name: string }): InboxItem {
+/** A notice's History row, as its stay keeps it: Scale in --info, from its document's keeper, its trust todo's title as the headline. */
+export function noticeRow(id: string, trust: Pick<Todo, "ref" | "title">, product: { id: string; name: string }, document: NoticeDocument = "security_lead"): InboxItem {
   return {
     ...fresh(),
     key: `notice:${id}`,
@@ -136,8 +143,8 @@ export function noticeRow(id: string, trust: Pick<Todo, "ref" | "title">, produc
     title: trust.title,
     product,
     client: null,
-    from: roleFrom(product.name, "security_lead"),
-    subject: NOTICE_SUBJECT,
+    from: roleFrom(product.name, document),
+    subject: NOTICE_WORDS[document].subject,
     snippet: trust.title,
     at: new Date().toISOString(),
     notice: { id },
@@ -162,7 +169,7 @@ export function noticeSettled(a: PolicyAmendment, standard: string | null): Inbo
 export async function noticeDetail(a: PolicyAmendment): Promise<NoticeDetail | null> {
   if (!a.notice) return null;
   const gate = amendmentGate(a, null, null);
-  const [standard, state] = await Promise.all([standardOf(a.productId), gateState(gate.key, gate.group, gate.scope)]);
+  const [standard, state] = await Promise.all([standardOf(a.productId, a.document), gateState(gate.key, gate.group, gate.scope)]);
   const undone = a.notice.undone;
   return {
     at: a.notice.at,
@@ -173,39 +180,42 @@ export async function noticeDetail(a: PolicyAmendment): Promise<NoticeDetail | n
   };
 }
 
-/** A product's Security standard as it stands, or null where it has none. */
-async function standardOf(productId: string): Promise<string | null> {
-  const meta = await signedDocFor(productId, "security_lead");
+/** A product's Security standard or Ops policy as it stands, or null where it has none. */
+async function standardOf(productId: string, document: PolicyAmendment["document"]): Promise<string | null> {
+  if (!isNoticeDocument(document)) return null;
+  const meta = await signedDocFor(productId, document);
   return meta ? ((await getDoc(meta.id))?.content ?? null) : null;
 }
 
 /**
  * Each notice row among these History rows, settled as it reads now
  * (AFK-7227): its stay keeps the row it was written with, and whether Undo
- * still stands is read here, against each product's standard, in one read
- * of the notices and one of each product's standard.
+ * still stands is read here, against the document each notice wrote, in
+ * one read of the notices and one of each product's document of each kind.
  */
 export async function settleNoticeRows(items: InboxItem[]): Promise<void> {
   const rows = items.filter((i) => i.notice);
   if (rows.length === 0) return;
   const notices = await amendmentsByIds(rows.map((i) => i.notice!.id));
-  const products = [...new Set([...notices.values()].map((a) => a.productId))];
-  const standards = new Map(await Promise.all(products.map(async (p) => [p, await standardOf(p)] as const)));
+  const keyOf = (a: PolicyAmendment) => `${a.productId}:${a.document}`;
+  const docs = [...new Map([...notices.values()].map((a) => [keyOf(a), a] as const)).values()];
+  const standards = new Map(await Promise.all(docs.map(async (a) => [keyOf(a), await standardOf(a.productId, a.document)] as const)));
   for (const item of rows) {
     const a = notices.get(item.notice!.id);
-    if (a) item.settled = noticeSettled(a, standards.get(a.productId) ?? null);
+    if (a) item.settled = noticeSettled(a, standards.get(keyOf(a)) ?? null);
   }
 }
 
 /**
  * A person's Undo (AFK-7227): the old lines back as a new version naming
- * them, and the reason kept for the Security lead, who is told it. Why it
- * can't be, where it isn't a notice, was undone, or the standard has changed
- * in those lines since.
+ * them, and the reason kept for the document's keeper, who is told it. Why
+ * it can't be, where it isn't a notice, was undone, or the document has
+ * changed in those lines since.
  */
 export async function undoNoticeBy(id: string, by: Actor | null, note: string): Promise<PolicyAmendment | { error: string }> {
   // An edit waiting on the lines the Undo puts back settles unwritten (AFK-10265).
   const a = await getAmendment(id);
   const stale = a ? await staleEditCheck(a.productId, a.document) : null;
-  return await undoNotice(id, by, note, (content, notice) => undoneContent(content, notice), stale);
+  const document = a && isNoticeDocument(a.document) ? a.document : "security_lead";
+  return await undoNotice(id, by, note, (content, notice) => undoneContent(content, notice, document), stale);
 }

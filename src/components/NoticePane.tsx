@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { format } from "date-fns/format";
 import { Scale, Undo2 } from "lucide-react";
 import type { AmendmentDetail, LeanInboxItem } from "@/lib/domain/activity";
+import { isNoticeDocument, NOTICE_WORDS } from "@/lib/domain/amendments";
 import { fromLine } from "@/lib/inbox-format";
 import { useDetail } from "@/lib/client-data";
 import { Button } from "@/components/ui/button";
@@ -16,11 +17,16 @@ import { TextDiff } from "./TextDiff";
 import { useWrite } from "./useWrite";
 import { useYou } from "./you-context";
 
+/** A notice's words, by the document it wrote: the Security standard's or the Ops policy's (AFK-13648). */
+function wordsOf(a: Pick<AmendmentDetail, "document"> | null) {
+  return NOTICE_WORDS[a && isNoticeDocument(a.document) ? a.document : "security_lead"];
+}
+
 /**
  * A notice's pane (AFK-7227, boards 2 to 5 of design 2a3b018a): a Security
- * standard change afk's judge found only narrows, written at once. The diff
- * whole, the line saying afk's judge found it only narrows, the Security
- * lead's why, and one press, *Undo…*, which opens in place as Decline… does:
+ * standard or Ops policy (AFK-13648) change afk's judge found only narrows,
+ * written at once. The diff whole, the line saying afk's judge found it
+ * only narrows, its keeper's why, and one press, *Undo…*, which opens in place as Decline… does:
  * a reason, then *Undo the change* and *Cancel*. Undone, the pane ends on
  * the settled line. The Inbox marks it read as it opens (`useMarkOpened`).
  */
@@ -48,7 +54,7 @@ export function NoticePane({ item, onActed, back }: { item: LeanInboxItem; onAct
               <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">Notice · {item.subject}</span>
             </div>
             <h2 className="text-[15px] font-medium leading-snug"><RefText text={item.title} /></h2>
-            {a?.notice && <Byline at={a.notice.at} undone={a.notice.undone} />}
+            {a?.notice && <Byline at={a.notice.at} undone={a.notice.undone} keeper={wordsOf(a).keeper} />}
           </div>
           {!a?.notice ? (
             <Loading failure={failure} className="border-t border-border pt-3 text-sm text-muted-foreground" />
@@ -62,13 +68,13 @@ export function NoticePane({ item, onActed, back }: { item: LeanInboxItem; onAct
 }
 
 /** "written by the Security lead · 12 min ago", and once undone "· undone by you · 15:04". */
-function Byline({ at, undone }: { at: string; undone?: NonNullable<AmendmentDetail["notice"]>["undone"] }) {
+function Byline({ at, undone, keeper }: { at: string; undone?: NonNullable<AmendmentDetail["notice"]>["undone"]; keeper: string }) {
   const you = useYou();
   const by = undone ? (undone.by && undone.by.id !== you?.id ? undone.by.name : "you") : null;
   const when = undone ? format(new Date(at), "HH:mm") : ago(at);
   return (
     <p className="text-2xs text-muted-foreground">
-      written by the Security lead · {when}
+      written by {keeper} · {when}
       {undone && ` · undone by ${by} · ${format(new Date(undone.at), "HH:mm")}`}
     </p>
   );
@@ -84,6 +90,7 @@ function ago(iso: string): string {
 /** The change, the judge's line, the why, then Undo… or how it was undone. */
 function NoticeBody({ productId, productName, url, a, onActed }: { productId: string; productName: string; url: string; a: AmendmentDetail; onActed: () => void }) {
   const notice = a.notice!;
+  const words = wordsOf(a);
   const you = useYou();
   return (
     <>
@@ -91,7 +98,7 @@ function NoticeBody({ productId, productName, url, a, onActed }: { productId: st
         <h3 className="text-2xs uppercase tracking-wide text-muted-foreground">The change</h3>
         <TextDiff oldString={a.oldString} newString={a.newString} />
         <p className="text-xs leading-normal text-muted-foreground">
-          Written into the Security standard at {format(new Date(notice.at), "HH:mm")}. afk&apos;s judge found that it only narrows what the standard allows.
+          Written into the {words.document} at {format(new Date(notice.at), "HH:mm")}. afk&apos;s judge found that it only narrows what the {words.noun} allows.
         </p>
       </div>
       {a.why.trim() && (
@@ -101,12 +108,12 @@ function NoticeBody({ productId, productName, url, a, onActed }: { productId: st
       )}
       {notice.undo === "undone" && notice.undone ? (
         <p className="border-t border-border pt-3 text-sm text-muted-foreground">
-          {notice.undone.by && notice.undone.by.id !== you?.id ? `${notice.undone.by.name} undid` : "You undid"} it at {format(new Date(notice.undone.at), "HH:mm")}. The Security standard reads as it
-          did before, and the Security lead has {notice.undone.by && notice.undone.by.id !== you?.id ? "their" : "your"} reason.
+          {notice.undone.by && notice.undone.by.id !== you?.id ? `${notice.undone.by.name} undid` : "You undid"} it at {format(new Date(notice.undone.at), "HH:mm")}. The {words.document} reads as it
+          did before, and {words.keeper} has {notice.undone.by && notice.undone.by.id !== you?.id ? "their" : "your"} reason.
         </p>
       ) : notice.undo === "available" ? (
         you && notice.approvers.some((p) => p.id === you.id) ? (
-          <UndoPress productId={productId} productName={productName} url={url} lines={lineCount(a.oldString)} onActed={onActed} />
+          <UndoPress productId={productId} productName={productName} url={url} lines={lineCount(a.oldString)} words={words} onActed={onActed} />
         ) : (
           <p className="text-xs text-muted-foreground">Only a Policy approver of {productName} can undo it.</p>
         )
@@ -127,7 +134,7 @@ const COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
  * for a Policy approver of its product (AFK-7550), and only where the route
  * manifest lets them undo it: an Admin of its product.
  */
-function UndoPress({ productId, productName, url, lines, onActed }: { productId: string; productName: string; url: string; lines: number; onActed: () => void }) {
+function UndoPress({ productId, productName, url, lines, words, onActed }: { productId: string; productName: string; url: string; lines: number; words: ReturnType<typeof wordsOf>; onActed: () => void }) {
   const send = useWrite("POST", url, productId);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
@@ -144,7 +151,7 @@ function UndoPress({ productId, productName, url, lines, onActed }: { productId:
       </div>
     );
   }
-  const what = lines === 0 ? "Undo takes the added lines back out of the Security standard" : `Undo writes the ${lines <= 10 ? COUNT[lines] : lines} line${lines === 1 ? "" : "s"} back into the Security standard`;
+  const what = lines === 0 ? `Undo takes the added lines back out of the ${words.document}` : `Undo writes the ${lines <= 10 ? COUNT[lines] : lines} line${lines === 1 ? "" : "s"} back into the ${words.document}`;
   async function undo() {
     if (!send) return;
     setBusy(true);
@@ -159,10 +166,10 @@ function UndoPress({ productId, productName, url, lines, onActed }: { productId:
   return (
     <div className="flex flex-col gap-2">
       <label htmlFor="notice-undo-why" className="text-xs text-muted-foreground">
-        Why undo it? The Security lead hears your reason.
+        Why undo it? {words.Keeper} hears your reason.
       </label>
       <Textarea id="notice-undo-why" autoFocus value={note} onChange={(e) => setNote(e.target.value)} />
-      <p className="text-xs text-muted-foreground">{what}, and the Security lead judges by them again.</p>
+      <p className="text-xs text-muted-foreground">{what}, and {words.again}.</p>
       <div className="flex gap-2">
         <Button variant="destructive" onClick={() => void undo()} disabled={busy || !note.trim()} className="max-sm:min-h-11 max-sm:flex-1">
           <Undo2 aria-hidden />

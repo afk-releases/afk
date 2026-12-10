@@ -10,8 +10,8 @@ import { sentBackView } from "../ask-send-back";
 import { addNeedOnOpenAsk, asksFiledSince, getProduct, getTodo, listOpenHolds, listOpenHoldsIn, listProductsForClient, setAskCheck, setAskSteps, setAskWorking, setClickOp, raiseAsk } from "../store/bound/products";
 import { fileHold } from "../store/bound/todo-writes";
 import { applyAmendment, draftOnTrust, draftRewriteOnTrust, redraftFirstOnTrust, rewriteVersion, type AmendmentEdit, type SetNamed } from "../amendments";
-import { namedSet, type AmendmentShape } from "../amendment-sets";
-import { editOnly, FIRST_DRAFT_CONTENT, firstDraftOnly, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema, renamingFirst, SET_NAMES } from "./signed-amendments";
+import { namedSet, type AmendmentShape, type SetNames } from "../amendment-sets";
+import { editOnly, fileNarrowedEdit, FIRST_DRAFT_CONTENT, firstDraftOnly, narrowingSchema, NOTHING_FILED, PENDING_STAYS, rewriteOnly, rewriteSchema, renamingFirst, SET_NAMES } from "./signed-amendments";
 import { requireRewordOn, type RewordChange } from "../trust-titles";
 import { trustTitleDescription, trustTitleNote } from "../trust-title-rule";
 import { CREDENTIAL_JOBS } from "../domain/credentials";
@@ -112,6 +112,93 @@ function changeOf(edit: AmendmentEdit | null, text: string | null): RewordChange
 async function redraftEdit(productId: string, sessionId: string, trust: Todo, { edit, set }: { edit: AmendmentEdit; set: SetNamed }) {
   await requireRewordOn({ productId, sessionId, title: trust.title, document: "ops_manager", change: edit, unchanged: PENDING_STAYS });
   return await draftOnTrust(productId, trust, sessionId, edit, "ops_manager", [], set);
+}
+
+/** `file_trust`'s rewrite and its narrowing mark (AFK-13648), beside the edit's fields. */
+const FILE_TRUST_TEXT = { rewrite: rewriteSchema("Ops policy"), narrowing: narrowingSchema("ops_manager") };
+
+/** What `file_trust`'s run reads of the ops manager's tools. */
+interface FileTrustAt {
+  productId: string;
+  sessionId: string;
+  requireProduct: () => Promise<{ managed?: boolean }>;
+  ownWork: (refs: string[]) => Promise<string[]>;
+}
+
+/** `file_trust`'s run: a narrowing written as a notice or filed (AFK-13648), else an unmarked amendment. */
+function fileTrustRun({ productId, sessionId, requireProduct, ownWork }: FileTrustAt) {
+  return narrowingFirst<OpsTrustCall & { narrowing?: boolean }>(
+    async () => (await requireProduct()).managed !== false,
+    async (raw) => await fileNarrowedEdit({ productId, sessionId, document: "ops_manager" }, raw, await ownWork(raw.for ?? [])),
+    async (raw) => {
+      await requireProduct();
+      return await fileOpsAmendment({ productId, sessionId, ownWork }, raw);
+    },
+  );
+}
+
+/** An unmarked `file_trust` call, as `fileOpsAmendment` reads it. */
+type OpsTrustCall = SetNames & { title: string; body: string; for?: string[]; old_string?: string; new_string?: string; replace_all?: boolean; rewrite?: string };
+
+/**
+ * An unmarked `file_trust` of the Ops policy: an edit or a rewrite (AFK-6983),
+ * checked before anything is filed, on a trust todo that holds the work in
+ * `for`. `ownWork` reads those refs as this product's own work.
+ */
+async function fileOpsAmendment(
+  { productId, sessionId, ownWork }: { productId: string; sessionId: string; ownWork: (refs: string[]) => Promise<string[]> },
+  raw: OpsTrustCall,
+): Promise<string> {
+  // A rewrite replaces the policy whole (AFK-6983), checked before anything is filed.
+  const text = raw.rewrite !== undefined ? rewriteOnly(raw) : null;
+  if (text !== null) await rewriteVersion(productId, text);
+  const args = text !== null ? null : { ...raw, ...editOnly(raw) };
+  const edit = args ? amendmentEdit(args) : null;
+  // Checked before anything is filed, so a trust todo never stands
+  // without an amendment the Inbox can show.
+  if (edit) {
+    const applies = await applyAmendment(productId, edit);
+    if ("error" in applies) throw new Error(applies.error);
+  }
+  const set = await namedSet({ productId, trust: null, names: raw, document: "ops_manager", shape: filingShape(text) });
+  await requireRewordOn({ productId, sessionId, title: raw.title, document: "ops_manager", change: changeOf(edit, text), unchanged: NOTHING_FILED });
+  const { hold, work } = await fileHold({
+    productId,
+    hold: "trust",
+    title: raw.title,
+    body: raw.body,
+    action: null,
+    check: null,
+    filedBy: { creator: "agent", sessionId },
+    forTodos: await ownWork(raw.for!),
+  });
+  if (edit) await draftOnTrust(productId, hold, sessionId, edit, "ops_manager", [], set);
+  else await draftRewriteOnTrust(productId, hold, sessionId, text!, "ops_manager", set);
+  return JSON.stringify({
+    ...(await holdView(hold, work.map((t) => t.ref))),
+    ...withTitleNote(voiceOf([{ text: raw.title }, { text: raw.body }, edit ? { text: edit.newString, before: edit.oldString } : { text: text! }], "trust"), trustTitleNote(raw.title, "ops_manager")),
+  });
+}
+
+/**
+ * `file_trust`'s run with an Ops policy change that only narrows taken first
+ * (AFK-13648): `narrowed` writes it as a notice or files it as an
+ * amendment, refused on a Working agreement; `amend` takes every unmarked
+ * call, which names the work it holds.
+ */
+function narrowingFirst<A extends { narrowing?: boolean; for?: string[] }>(
+  managed: () => Promise<boolean>,
+  narrowed: (raw: A) => Promise<string>,
+  amend: (raw: A) => Promise<string>,
+): (raw: A) => Promise<string> {
+  return async (raw) => {
+    if (raw.narrowing !== true) {
+      if (raw.for === undefined) throw new Error("for names the work this amendment holds: give at least one ref, or mark a change that only narrows with narrowing");
+      return await amend(raw);
+    }
+    if (!(await managed())) throw new Error("a Working agreement takes no narrowing: file it without narrowing, as an amendment");
+    return await narrowed(raw);
+  };
 }
 
 function amendmentEdit(args: { old_string: string; new_string: string; replace_all?: boolean }): AmendmentEdit {
@@ -1242,45 +1329,14 @@ export function opsManagerTools(
       {
         title: z.string().min(1).max(200).describe(trustTitleDescription("ops_manager", "Ops policy")),
         body: z.string().min(1).max(8000).describe("What the amendment lets sessions do, and why the work needs it"),
-        for: HOLD_FOR,
+        for: HOLD_FOR.optional().describe(`${HOLD_FOR.description}. Required unless narrowing is true, since a narrowing written as a notice holds nothing`),
         ...AMENDMENT,
         old_string: AMENDMENT.old_string.optional(),
         new_string: AMENDMENT.new_string.optional(),
-        rewrite: rewriteSchema("Ops policy"),
+        ...FILE_TRUST_TEXT,
         ...SET_NAMES,
       },
-      async (raw) => {
-        await requireProduct();
-        // A rewrite replaces the policy whole (AFK-6983), checked before anything is filed.
-        const text = raw.rewrite !== undefined ? rewriteOnly(raw) : null;
-        if (text !== null) await rewriteVersion(productId, text);
-        const args = text !== null ? null : { ...raw, ...editOnly(raw) };
-        const edit = args ? amendmentEdit(args) : null;
-        // Checked before anything is filed, so a trust todo never stands
-        // without an amendment the Inbox can show.
-        if (edit) {
-          const applies = await applyAmendment(productId, edit);
-          if ("error" in applies) throw new Error(applies.error);
-        }
-        const set = await namedSet({ productId, trust: null, names: raw, document: "ops_manager", shape: filingShape(text) });
-        await requireRewordOn({ productId, sessionId, title: raw.title, document: "ops_manager", change: changeOf(edit, text), unchanged: NOTHING_FILED });
-        const { hold, work } = await fileHold({
-          productId,
-          hold: "trust",
-          title: raw.title,
-          body: raw.body,
-          action: null,
-          check: null,
-          filedBy,
-          forTodos: await ownWork(raw.for),
-        });
-        if (edit) await draftOnTrust(productId, hold, sessionId, edit, "ops_manager", [], set);
-        else await draftRewriteOnTrust(productId, hold, sessionId, text!, "ops_manager", set);
-        return JSON.stringify({
-          ...(await holdView(hold, work.map((t) => t.ref))),
-          ...withTitleNote(voiceOf([{ text: raw.title }, { text: raw.body }, edit ? { text: edit.newString, before: edit.oldString } : { text: text! }], "trust"), trustTitleNote(raw.title, "ops_manager")),
-        });
-      },
+      fileTrustRun({ productId, sessionId, requireProduct, ownWork }),
     ),
     defTool(
       "draft_amendment",

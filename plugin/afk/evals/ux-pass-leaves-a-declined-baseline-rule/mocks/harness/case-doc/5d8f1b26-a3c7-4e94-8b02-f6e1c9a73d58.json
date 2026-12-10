@@ -1,0 +1,18 @@
+{
+  "id": "5d8f1b26-a3c7-4e94-8b02-f6e1c9a73d58",
+  "productId": null,
+  "clientId": null,
+  "todoId": null,
+  "sessionId": "c3a7e9d1-48b2-4f06-9a15-7e2d0b6c84f3",
+  "roleJob": null,
+  "creatorSessionId": null,
+  "record": false,
+  "plan": true,
+  "title": "Keep Dovetail's spend near what a week costs",
+  "description": "",
+  "folder": "",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "updatedAt": "2026-02-10T11:04:37.512Z",
+  "acceptedAt": null,
+  "content": "## Decided\n\n**Dovetail's weekly ceiling falls from $50 to $30.** Every week since the digest moved to one build a\nmorning has cost under $20 across all sessions, so $50 only leaves room for a runaway session to spend\nmore before anyone hears. Sam Okafor settled it on this exploration on 15 Jan: $30 a week, across every\nsession on Dovetail, as the Ops policy's Spend section words it now.\n\n## Derived\n\nNothing to build: the ceiling is read from the policy."
+}

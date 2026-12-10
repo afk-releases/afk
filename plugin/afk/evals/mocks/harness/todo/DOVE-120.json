@@ -1,0 +1,16 @@
+{
+  "ref": "DOVE-120",
+  "names": "exploration",
+  "sessionId": "c3a7e9d1-48b2-4f06-9a15-7e2d0b6c84f3",
+  "title": "Keep Dovetail's spend near what a week costs",
+  "product": "Dovetail",
+  "createdAt": "2026-02-10T11:04:37.512Z",
+  "plans": [
+    {
+      "id": "5d8f1b26-a3c7-4e94-8b02-f6e1c9a73d58",
+      "title": "Keep Dovetail's spend near what a week costs"
+    }
+  ],
+  "epics": [],
+  "filed": []
+}

@@ -1050,11 +1050,14 @@ export interface AnsweredAmendment {
   outcome: AmendmentOutcome;
   note: string | null;
   by?: string | null;
+  /** A notice a person undid (AFK-7227, AFK-13648): told with their reason, never as the Accept it never had. */
+  undone?: { note: string; by: string | null };
 }
 
 /** One answered amendment of the Ops policy, as a line of `amendmentsAnsweredTask`. */
 function opsAnsweredLine(a: AnsweredAmendment): string {
   const on = `${a.trustRef} (${JSON.stringify(a.trustTitle)})`;
+  if (a.undone) return undoneLine(on, a.undone, "Ops policy");
   if (a.outcome === "accepted") {
     const noted = a.note ? ` They said: ${JSON.stringify(a.note)}. ${noteRuleOnAccept(a.by ?? null, "Ops policy")}` : "";
     return `- ${on}: accepted. The platform has written it to the Ops policy word for word and stamped it accepted.${noted}`;
@@ -1083,7 +1086,7 @@ function opsRefusedLine(on: string, a: AnsweredAmendment): string {
  */
 export function amendmentsAnsweredTask(answered: readonly AnsweredAmendment[]): PlatformText {
   const lines = answered.map(opsAnsweredLine);
-  const accepted = answered.filter((a) => a.outcome === "accepted").map((a) => a.trustRef);
+  const accepted = answered.filter((a) => a.outcome === "accepted" && !a.undone).map((a) => a.trustRef);
   const then = accepted.length > 0 ? `\n\nClose ${accepted.join(", ")} with close_todo (outcome done), saying in each body what the accepted policy now licenses.` : "";
   return platformText(`${answeredAmendments(answered, "your Ops policy amendments", ".")}\n${lines.join("\n")}${then}`);
 }
@@ -3981,17 +3984,17 @@ function noteRuleOnAccept(by: string | null, document: string): string {
 }
 
 /** An amendment of a standard the user answered, or a notice they undid (AFK-7227). */
-export interface AnsweredStandardAmendment extends AnsweredAmendment {
-  undone?: { note: string; by: string | null };
+export type AnsweredStandardAmendment = AnsweredAmendment;
+
+/** A notice a person undid (AFK-7227): their reason is their word against the change. */
+function undoneLine(on: string, undone: NonNullable<AnsweredAmendment["undone"]>, document: string): string {
+  return `- ${on}: afk's judge wrote it as a notice, and ${undone.by ?? "the user"} undid it, so its old lines are back in the ${document}. Their reason: ${JSON.stringify(undone.note)}. Take it as their word against the change: never file it as narrowing again. Where you still want it, file it with file_trust as an ordinary amendment that answers their reason.`;
 }
 
 /** One answered amendment of `document`, as a line of `securityAmendmentsAnsweredTask`. */
 function standardAnsweredLine(a: AnsweredStandardAmendment, document: string): string {
   const on = `${a.trustRef} (${a.trustTitle})`;
-  // A notice the user undid (AFK-7227): their reason is their word against the change.
-  if (a.undone) {
-    return `- ${on}: afk's judge wrote it as a notice, and ${a.undone.by ?? "the user"} undid it, so its old lines are back in the ${document}. Their reason: ${JSON.stringify(a.undone.note)}. Take it as their word against the change: never file it as narrowing again. Where you still want it, file it with file_trust as an ordinary amendment that answers their reason.`;
-  }
+  if (a.undone) return undoneLine(on, a.undone, document);
   if (a.outcome === "accepted") {
     const noted = a.note ? ` They said: ${JSON.stringify(a.note)}. ${noteRuleOnAccept(a.by ?? null, document)}` : "";
     return `- ${on}: accepted and written into the ${document}.${noted} Close ${a.trustRef} done.`;

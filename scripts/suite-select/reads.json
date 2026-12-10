@@ -1293,6 +1293,7 @@
   "src/lib/move-archive.test.ts",
   "src/lib/moved-files.global.test.ts",
   "src/lib/moved-mark.test.ts",
+  "src/lib/narrowing-ops.test.ts",
   "src/lib/narrowing.test.ts",
   "src/lib/need-park.test.ts",
   "src/lib/needs.test.ts",
@@ -1310,6 +1311,7 @@
   "src/lib/openbao-watch.test.ts",
   "src/lib/openbao.test.ts",
   "src/lib/ops-hub-briefing.test.ts",
+  "src/lib/ops-notices.test.ts",
   "src/lib/ops-reference.test.ts",
   "src/lib/ops-schedule.test.ts",
   "src/lib/ops-wake-sweep.test.ts",
@@ -3447,6 +3449,7 @@
   "src/lib/move-archive.test.ts",
   "src/lib/moved-files.global.test.ts",
   "src/lib/moved-mark.test.ts",
+  "src/lib/narrowing-ops.test.ts",
   "src/lib/narrowing.test.ts",
   "src/lib/need-park.test.ts",
   "src/lib/needs.test.ts",
@@ -3465,6 +3468,7 @@
   "src/lib/openbao.test.ts",
   "src/lib/ops-home.test.ts",
   "src/lib/ops-hub-briefing.test.ts",
+  "src/lib/ops-notices.test.ts",
   "src/lib/ops-reference.test.ts",
   "src/lib/ops-schedule.test.ts",
   "src/lib/ops-wake-sweep.test.ts",
@@ -11885,6 +11889,9 @@
   "src/lib/__snapshots__/moved-mark.test.ts.snap": [
    "src/lib/moved-mark.test.ts"
   ],
+  "src/lib/__snapshots__/narrowing-ops.test.ts.snap": [
+   "src/lib/narrowing-ops.test.ts"
+  ],
   "src/lib/__snapshots__/narrowing.test.ts.snap": [
    "src/lib/narrowing.test.ts"
   ],
@@ -11935,6 +11942,9 @@
   ],
   "src/lib/__snapshots__/ops-hub-briefing.test.ts.snap": [
    "src/lib/ops-hub-briefing.test.ts"
+  ],
+  "src/lib/__snapshots__/ops-notices.test.ts.snap": [
+   "src/lib/ops-notices.test.ts"
   ],
   "src/lib/__snapshots__/ops-reference.test.ts.snap": [
    "src/lib/ops-reference.test.ts"
@@ -15816,6 +15826,7 @@
    "src/lib/one-turn.test.ts",
    "src/lib/openbao.test.ts",
    "src/lib/ops-hub-briefing.test.ts",
+   "src/lib/ops-notices.test.ts",
    "src/lib/ops-reference.test.ts",
    "src/lib/ops-wake-sweep.test.ts",
    "src/lib/ops-wakes.test.ts",
@@ -17647,6 +17658,7 @@
   "src/lib/one-turn-roles-anywhere.test.ts": [],
   "src/lib/one-turn.test.ts": [],
   "src/lib/openbao.test.ts": [],
+  "src/lib/ops-notices.test.ts": [],
   "src/lib/order-cold.test.ts": [],
   "src/lib/order-horizon.test.ts": [],
   "src/lib/order-shared.test.ts": [],

@@ -14,6 +14,27 @@ export const AMENDMENT_SUBJECT: Record<AmendedDocument, string> = {
   architect: "Architecture change",
 };
 
+/**
+ * The signed documents a change that only narrows may be written into at
+ * once, as a notice the user can undo: the Security standard (AFK-7227)
+ * and the Ops policy (AFK-13648), each by the exception its own opening
+ * sets out.
+ */
+export const NOTICE_DOCUMENTS = ["security_lead", "ops_manager"] as const;
+
+export type NoticeDocument = (typeof NOTICE_DOCUMENTS)[number];
+
+/** Whether an amendment's document takes notices. */
+export function isNoticeDocument(document: string): document is NoticeDocument {
+  return (NOTICE_DOCUMENTS as readonly string[]).includes(document);
+}
+
+/** A notice in words, by its document: the History row's subject, the document's name and short noun, who keeps it, and who goes by its lines once Undo puts them back. */
+export const NOTICE_WORDS: Record<NoticeDocument, { subject: string; document: string; noun: string; keeper: string; Keeper: string; again: string }> = {
+  security_lead: { subject: "Security standard narrowed", document: "Security standard", noun: "standard", keeper: "the Security lead", Keeper: "The Security lead", again: "the Security lead judges by them again" },
+  ops_manager: { subject: "Ops policy narrowed", document: "Ops policy", noun: "policy", keeper: "the ops manager", Keeper: "The ops manager", again: "afk's sessions work by them again" },
+};
+
 /** The chip on an amendment, or a set, that names no earlier decision (AFK-13045): its row, its pane's head and its push. */
 export const NEW_DECISION = "New decision";
 

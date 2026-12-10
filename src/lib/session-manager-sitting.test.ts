@@ -740,6 +740,22 @@ describe("Ops policy amendments, answered in the Inbox", () => {
     expect((await getAmendment(amendment.id))!.toldAt).not.toBeNull();
   });
 
+  /* AFK-13648: an Ops policy notice a person undid reaches the ops manager as their reason, never as an Accept to close. */
+  it("tells the ops manager a notice a person undid, with their reason, and asks it to close nothing", async () => {
+    const { product, policy } = await aProduct();
+    const { fileNarrowing, undoNoticeBy } = await import("@/lib/notices");
+    const ops = await createSession("product", product.id, "Ops", "ops_manager");
+    const filed = await fileNarrowing({ productId: product.id, sessionId: ops.id, title: "Prevent sessions running kubectl get on stg", body: "why", forTodos: [], edit: { oldString: "kubectl logs and get.", newString: "kubectl logs.", replaceAll: false }, document: "ops_manager", judge: async () => "It takes get away.\nVERDICT: NARROWS" });
+    expect(filed.written).toBe(true);
+    const undone = await undoNoticeBy(filed.amendment.id, { id: "person-1", name: "Ada Lovelace" } as never, "Sessions still need get.");
+    expect("error" in undone).toBe(false);
+    expect((await getDoc(policy.id))!.content).toBe(POLICY);
+    await tellOpsOfAmendments(product.id);
+    const [task] = await opsPrompts(product.id);
+    expect(task).toContain(`${filed.trust.ref} ("Prevent sessions running kubectl get on stg"): afk's judge wrote it as a notice, and Ada Lovelace undid it, so its old lines are back in the Ops policy. Their reason: "Sessions still need get."`);
+    expect(task).not.toContain(`Close ${filed.trust.ref}`);
+  });
+
   /* AFK-1906: an answer whose telling never reached the ops manager rode on
      the next deck's start; the amendment retry sweep takes it up on every
      product, a cadence or none. */

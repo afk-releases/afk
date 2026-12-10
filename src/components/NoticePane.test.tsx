@@ -153,3 +153,28 @@ describe("a notice's pane", () => {
     await expectAccessible(document.body, "NoticePane not an approver");
   });
 });
+
+// AFK-13648: an Ops policy notice names the policy and the ops manager wherever a Security standard one names the standard and its lead.
+describe("an Ops policy notice's pane", () => {
+  const ops = { ...item, from: { lead: "afk ops manager", trail: null }, subject: "Ops policy narrowed", title: "Require a release build in staging's soak" } as unknown as LeanInboxItem;
+
+  it("names the Ops policy and the ops manager, and Undo… says who hears the reason", async () => {
+    shown = { ...detail("available"), document: "ops_manager", oldString: "soak: stg-hub 2h", newString: "soak: stg-hub 2h, build" };
+    render(<NoticePane item={ops} onActed={() => {}} />);
+    const text = () => document.body.textContent!;
+    expect(text()).toContain("Notice · Ops policy narrowed");
+    expect(text()).toContain("written by the ops manager");
+    expect(text()).toMatch(/Written into the Ops policy at \d\d:\d\d\. afk's judge found that it only narrows what the policy allows\./);
+    expect(text()).not.toContain("Security");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Undo…" })));
+    expect(text()).toContain("Why undo it? The ops manager hears your reason.");
+    expect(text()).toContain("Undo writes the one line back into the Ops policy, and afk's sessions work by them again.");
+    await expectAccessible(document.body, "NoticePane ops");
+  });
+
+  it("says the ops manager has the reason once undone", () => {
+    shown = { ...detail("undone", { id: "p-laurence", name: "Ada Lovelace" }), document: "ops_manager" };
+    render(<NoticePane item={ops} onActed={() => {}} />);
+    expect(document.body.textContent).toMatch(/You undid it at \d\d:\d\d\. The Ops policy reads as it\s+did before, and the ops manager has your reason\./);
+  });
+});

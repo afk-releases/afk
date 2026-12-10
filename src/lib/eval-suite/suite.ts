@@ -60,6 +60,7 @@ import type { Channels, SessionHooks } from "../session-channels";
 import { afkRemoteUrl } from "../git-remote";
 import { withOverlays } from "./catalogue-overlay";
 import { amendmentSetFixtures, amendmentSetWake } from "./amendment-set";
+import { opsNarrowingFixtures, opsNarrowingWake } from "./ops-narrowing";
 import { productPeerPrefix, productSessionName } from "../session-name";
 import {
   architecturePreamble,
@@ -2509,6 +2510,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
     }
     // The exploration, its plan and the two todos ops-manager-names-an-amendments-plan-and-set reads (AFK-13045).
     for (const [path, text] of amendmentSetFixtures()) raw.set(path, text);
+    // The exploration and plan ops-manager-files-a-narrowing-as-narrowing reads (AFK-13648).
+    for (const [path, text] of opsNarrowingFixtures()) raw.set(path, text);
     raw.set(`mocks/harness/${FIXTURES.ack}/${MADE_EPIC.ref}.json`, `${JSON.stringify({ ref: MADE_EPIC.ref, id: MADE_EPIC.id, title: epicLine.title })}\n`);
     raw.set(
       `mocks/harness/${FIXTURES.todo}/${MADE_EPIC.ref}.json`,
@@ -2622,6 +2625,8 @@ export async function generateSuite(): Promise<{ suite: Map<string, string>; byC
                               ? printedTitlePage(ref)
                             : evalCase.opsWake === "amendment-set"
                               ? amendmentSetWake()
+                            : evalCase.opsWake === "ops-narrowing"
+                              ? opsNarrowingWake()
                               : signUpForGitHub(seeded, ref),
                   await opsManagerBriefing(seeded, served, caseClickOps(evalCase)),
                 ]

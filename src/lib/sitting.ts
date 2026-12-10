@@ -485,6 +485,11 @@ function amendmentsTold(document: AmendedDocument, untold: PolicyAmendment[]): T
   return { kind: "amendments", document, ids: untold.map((a) => a.id), at: untold[0].toldAt! };
 }
 
+/** A notice's Undo as its keeper is told it: the person's reason and name, or null where nobody undid it. */
+function undoneOf(a: PolicyAmendment): { note: string; by: string | null } | null {
+  return a.notice?.undone ? { note: a.notice.undone.note, by: a.notice.undone.by?.name || null } : null;
+}
+
 /** The door's undo of a claim, guarded as the sweeps' is, so it never clears a later claim of the same rows. */
 async function untellAmendments(untold: PolicyAmendment[]): Promise<void> {
   if (untold.length > 0) await unclaimAmendmentsTold(untold.map((a) => a.id), untold[0].toldAt!);
@@ -501,7 +506,7 @@ async function tellRoleOfAmendments(productId: string, role: Exclude<AmendedDocu
       const answered = (await Promise.all(untold.map(async (a) => {
         const trust = await getTodo(a.trustTodoId);
         // A notice a person undid (AFK-7227) is told with their reason, never as the Accept it never had.
-        const undone = a.notice?.undone ? { note: a.notice.undone.note, by: a.notice.undone.by?.name || null } : null;
+        const undone = undoneOf(a);
         return trust && a.outcome ? [{ trustRef: trust.ref, trustTitle: trust.title, outcome: a.outcome, note: a.note, by: a.answeredBy?.name || null, ...(undone ? { undone } : {}) }] : [];
       }))).flat();
       return {
@@ -534,7 +539,9 @@ export async function tellOpsOfAmendments(productId: string): Promise<void> {
       if (untold.length === 0) return null;
       const answered = (await Promise.all(untold.map(async (a) => {
         const trust = await getTodo(a.trustTodoId);
-        return trust && a.outcome ? [{ trustRef: trust.ref, trustTitle: trust.title, outcome: a.outcome, note: a.note, by: a.answeredBy?.name || null }] : [];
+        // A notice a person undid (AFK-13648) is told with their reason, never as the Accept it never had.
+        const undone = undoneOf(a);
+        return trust && a.outcome ? [{ trustRef: trust.ref, trustTitle: trust.title, outcome: a.outcome, note: a.note, by: a.answeredBy?.name || null, ...(undone ? { undone } : {}) }] : [];
       }))).flat();
       return {
         message: amendmentsAnsweredTask(answered),

@@ -90,7 +90,7 @@ export async function POST(req: Request, { params }: Params) {
   if (refused) return refused;
   const { id, amendmentId } = await params;
   const body = (await req.json().catch(() => null)) as { outcome?: unknown; note?: unknown; set?: unknown } | null;
-  // A notice's Undo (AFK-7227): a person's alone, with their reason, which the Security lead hears.
+  // A notice's Undo (AFK-7227): a person's alone, with their reason, which the document's keeper hears.
   if (body?.outcome === "undone") {
     // Proof session answers an Amendment's Accept, Decline or Change it alone (AFK-9601), never a notice's Undo.
     if (pressedByFrom(req)) return NextResponse.json({ error: `${PROOF_SESSION_NAME} accepts, declines or changes an Amendment alone: a notice's Undo stays a person's` }, { status: 403 });
@@ -187,8 +187,9 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
 
 /**
  * Undo a notice (AFK-7227): the old lines written back as a new version
- * naming the person, while the standard still holds the notice's lines as
- * it wrote them, and their reason handed to the Security lead. Only an Admin
+ * naming the person, while the document still holds the notice's lines as
+ * it wrote them, and their reason handed to its keeper, the Security lead or
+ * the ops manager (AFK-13648). Only an Admin
  * of the product reaches it (the route manifest), and only a person's press
  * (`notAPersonRefusal`, above). One person who may vote on the notice's
  * Policy approvers gate undoes it alone (AFK-7550), recorded as that gate's
@@ -199,7 +200,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
  */
 async function undo(req: Request, productId: string, amendmentId: string, rawNote: unknown) {
   const note = typeof rawNote === "string" && rawNote.trim() ? rawNote.trim() : null;
-  if (!note) return NextResponse.json({ error: "say why you undo it: the Security lead reads it" }, { status: 400 });
+  if (!note) return NextResponse.json({ error: "say why you undo it: the role that keeps the document reads your reason" }, { status: 400 });
   const amendment = await getAmendment(amendmentId);
   if (!amendment?.notice || amendment.productId !== productId) return NextResponse.json({ error: "no such notice on this product" }, { status: 404 });
   const actor = await actorFrom(req);

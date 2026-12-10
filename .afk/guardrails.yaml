@@ -250,6 +250,17 @@ paths:
   # it, and the can-i readings after each apply (AFK-12382, rule AFK-12999).
   - deploy/cluster-base/pg-backup-taker.yaml
   - deploy/cluster-base/pg-backup-taker-check.sh
+  # What the node upgrader may do on a one-node installation's cluster:
+  # create k3s's upgrade Plans in system-upgrade and get and patch its two,
+  # minted by afk-hub alone; its policy holding each to a fixed name and spec
+  # naming the upgrade image by digest on the hub's Zot, no other identity
+  # writing a Plan; and the can-i readings after each apply (AFK-13696).
+  - deploy/cluster-base/node-upgrader.yaml
+  - deploy/cluster-base/node-upgrader-check.sh
+  # k3s's system-upgrade-controller on a one-node installation, its RBAC
+  # upstream's less the drainer's, and the default ServiceAccount its Plans'
+  # jobs run as mounting no token (AFK-13696).
+  - examples/vm/system/system-upgrade.yaml
   # afk's Terraform deliverer (AFK-7826): terraform-deliverer.yaml makes its
   # namespace, account and token Secret; terraform-deliverer-role.yaml is its
   # Role in each job namespace, where it may create Jobs that mount any Secret

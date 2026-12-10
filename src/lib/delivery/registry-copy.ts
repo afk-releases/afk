@@ -26,7 +26,8 @@ import { DIGEST, sideOf, type Side } from "./zot-copy";
  * a `registry` target, such as `ghcr` after `hub` in chain `hub`. Its
  * version is a commit of the installation repo `hub` delivers, and the
  * release it copies is the one `from`'s release file names at that commit
- * (`hub/release.json`): every image and its signature, and the cell chart
+ * (`hub/release.json`): every image and its signature but the k3s upgrade
+ * image an installation pins for its own node, and the cell chart
  * the version runs, from the release file where it names one and else from
  * the hub's values (`cells.chart`), read from `from`'s hub Zot by digest
  * and put in the registry unchanged, so each keeps the digest `hub` ran and
@@ -168,9 +169,16 @@ async function chartOfValues(git: string, version: string, hubDir: string): Prom
   return { version: String(chart.version), digest: String(chart.digest ?? ""), agentImage: String(chart.agentImage ?? "") };
 }
 
+/**
+ * What a release file names that an installation runs on its own node and
+ * isn't afk's to publish: the k3s upgrade image its afk-deploy pins
+ * (AFK-13696), which no outside installation pulls.
+ */
+const NOT_PUBLISHED = new Set(["afk/k3s-upgrade"]);
+
 /** Each artefact the version runs, by what names its digest: the release file, else the values for the chart and its agent image. */
 async function wantsOf(git: string, version: string, file: string, rel: ReleaseFile): Promise<{ wants: Want[]; chartVersion: string }> {
-  const wants: Want[] = (rel.images ?? []).map((e) => ({ name: e.to.slice("afk/".length), from: e.to, digest: e.digest, signature: e.signature ?? null, chart: false }));
+  const wants: Want[] = (rel.images ?? []).filter((e) => !NOT_PUBLISHED.has(e.to)).map((e) => ({ name: e.to.slice("afk/".length), from: e.to, digest: e.digest, signature: e.signature ?? null, chart: false }));
   if (rel.chart) return { wants: [...wants, { name: CHART, from: rel.chart.to, digest: rel.chart.digest, signature: rel.chart.signature ?? null, chart: true }], chartVersion: rel.chart.tag };
   // The release didn't move the chart, so the version runs the chart its values name, and the agent image that chart names (AFK-4677).
   const named = await chartOfValues(git, version, path.dirname(file));

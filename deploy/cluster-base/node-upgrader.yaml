@@ -1,0 +1,139 @@
+# The node upgrader (AFK-13696): the identity a delivery to a one-node
+# installation's node target writes k3s's system-upgrade-controller's Plans
+# as, to upgrade the node's k3s or reboot it. Applied only where hub.env says
+# AFK_NODE_UPGRADER=true, with AFK_DELIVERERS_MINTED=true and the hub's Zot
+# host as AFK_HUB_ZOT_HOST, and only once the controller's namespace
+# system-upgrade is there, which the node's bring-up makes
+# (examples/vm/system/system-upgrade.yaml).
+#
+# - afk-node-upgrader may only create Plans in system-upgrade, and get and
+#   patch the two it makes, by name: no delete, no status, no Job, pod,
+#   Secret or node, no other namespace, nothing cluster-wide.
+# - It has no token Secret. Its only tokens are the hour's ones afk's server
+#   mints for each call as afk-hub (the minter Role install.sh renders from
+#   deliverer-minter.yaml beside this file).
+# - The policy afk-node-upgrader admits only two Plans from it, each with a
+#   fixed name and a fixed spec: afk-node-upgrade, which runs the k3s upgrade
+#   image's `upgrade` at a k3s version, and afk-node-reboot, which runs its
+#   `reboot` at a UTC hour (images/k3s-upgrade/node.sh). Each names the
+#   upgrade image by digest on the hub's own Zot, afk/k3s-upgrade, which only
+#   a hub delivery writes, and no tag. Neither cordons or drains the node,
+#   which the hub runs on, mounts a secret or a volume, sets an environment,
+#   a security context, a service account, a toleration or a window, or
+#   carries a label or annotation, which the controller would copy onto its
+#   job. The Plan CRD prunes fields it doesn't name, so a spec whose keys
+#   are these alone is exactly the one below.
+# - The policy afk-node-plans refuses a Plan, made or changed, from any
+#   identity but the upgrader, so no session, cell agent, client or person
+#   writes one; the controller's own status writes go to plans/status, which
+#   it doesn't match. Deleting a Plan stays a person's.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-node-upgrader
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-node-upgrader
+  namespace: afk-node-upgrader
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-node-upgrader
+  namespace: system-upgrade
+rules:
+  - apiGroups: [upgrade.cattle.io]
+    resources: [plans]
+    verbs: [create]
+  - apiGroups: [upgrade.cattle.io]
+    resources: [plans]
+    resourceNames: [afk-node-upgrade, afk-node-reboot]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-node-upgrader
+  namespace: system-upgrade
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-node-upgrader }
+subjects:
+  - { kind: ServiceAccount, name: afk-node-upgrader, namespace: afk-node-upgrader }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-node-upgrader
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [upgrade.cattle.io]
+        apiVersions: ["*"]
+        resources: [plans, plans/*]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+  matchConditions:
+    - name: the-upgrader
+      expression: request.userInfo.username == "system:serviceaccount:afk-node-upgrader:afk-node-upgrader"
+  variables:
+    - name: act
+      expression: 'object.metadata.name == "afk-node-upgrade" ? "upgrade" : object.metadata.name == "afk-node-reboot" ? "reboot" : ""'
+    - name: image
+      expression: '"{{zot}}/afk/k3s-upgrade@sha256:"'
+  validations:
+    - expression: >-
+        (request.operation == "CREATE" || request.operation == "UPDATE") && request.namespace == "system-upgrade"
+        && (has(request.subResource) ? request.subResource : "") == ""
+        && variables.act != "" && !has(object.metadata.generateName)
+        && !has(object.metadata.labels) && !has(object.metadata.annotations)
+        && !has(object.metadata.ownerReferences) && !has(object.metadata.finalizers)
+        && object.spec.all(k, k in ["concurrency", "nodeSelector", "version", "upgrade"])
+        && has(object.spec.concurrency) && object.spec.concurrency == 1
+        && has(object.spec.nodeSelector) && object.spec.nodeSelector.all(k, k == "matchLabels")
+        && has(object.spec.nodeSelector.matchLabels) && object.spec.nodeSelector.matchLabels.size() == 1
+        && "node-role.kubernetes.io/control-plane" in object.spec.nodeSelector.matchLabels
+        && object.spec.nodeSelector.matchLabels["node-role.kubernetes.io/control-plane"] == "true"
+        && has(object.spec.version)
+        && object.spec.version.matches(variables.act == "upgrade" ? "^v1[.][0-9]+[.][0-9]+[+]k3s[0-9]+$" : "^[0-9]{10}$")
+        && object.spec.upgrade.all(k, k in ["image", "args"])
+        && object.spec.upgrade.image.startsWith(variables.image)
+        && object.spec.upgrade.image.size() == variables.image.size() + 64
+        && object.spec.upgrade.image.matches("@sha256:[0-9a-f]{64}$")
+        && has(object.spec.upgrade.args) && object.spec.upgrade.args == [variables.act]
+      message: the node upgrader may only write afk-node-upgrade, which runs the k3s upgrade image's upgrade at a k3s version, or afk-node-reboot, which runs its reboot at a UTC hour, each naming the image by digest on the hub's Zot, with nothing else in the spec, no cordon or drain, and no labels or annotations
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-node-upgrader
+spec:
+  policyName: afk-node-upgrader
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-node-plans
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [upgrade.cattle.io]
+        apiVersions: ["*"]
+        resources: [plans]
+        operations: [CREATE, UPDATE]
+  validations:
+    - expression: request.userInfo.username == "system:serviceaccount:afk-node-upgrader:afk-node-upgrader"
+      message: only the node upgrader, a delivery to the node's target, writes a Plan
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-node-plans
+spec:
+  policyName: afk-node-plans
+  validationActions: [Deny]

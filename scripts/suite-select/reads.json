@@ -124,6 +124,7 @@
   "images/builder/gateway.test.ts",
   "images/hub/next-keys.test.ts",
   "images/hub/strip-maps.test.ts",
+  "images/k3s-upgrade/node.test.ts",
   "images/runner/kiro-cli.test.ts",
   "images/runner/lockfile.test.ts",
   "images/runner/sealed.test.ts",
@@ -653,6 +654,7 @@
   "src/lib/cells/hub-build-failures.test.ts",
   "src/lib/cells/join-token-domain.test.ts",
   "src/lib/cells/joining.test.ts",
+  "src/lib/cells/k3s-pin.test.ts",
   "src/lib/cells/keeps.test.ts",
   "src/lib/cells/kube.test.ts",
   "src/lib/cells/learned-sizes.test.ts",
@@ -2081,6 +2083,7 @@
   "cell-agent/log-reads.test.ts",
   "cell-agent/log.test.ts",
   "cell-agent/node-fence.test.ts",
+  "cell-agent/node-upgrader.kube.test.ts",
   "cell-agent/orders-mark.test.ts",
   "cell-agent/outputs-check.test.ts",
   "cell-agent/outputs.test.ts",
@@ -2155,6 +2158,7 @@
   "images/builder/gateway.test.ts",
   "images/hub/next-keys.test.ts",
   "images/hub/strip-maps.test.ts",
+  "images/k3s-upgrade/node.test.ts",
   "images/pinned-fetches.test.ts",
   "images/runner/kiro-cli.test.ts",
   "images/runner/lockfile.test.ts",
@@ -2723,6 +2727,7 @@
   "src/lib/cells/hub-build-failures.test.ts",
   "src/lib/cells/join-token-domain.test.ts",
   "src/lib/cells/joining.test.ts",
+  "src/lib/cells/k3s-pin.test.ts",
   "src/lib/cells/keeps.test.ts",
   "src/lib/cells/kube.test.ts",
   "src/lib/cells/learned-sizes.test.ts",
@@ -16854,6 +16859,12 @@
    "src/lib/verify-before-round.test.ts",
    "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
+  ],
+  "images/k3s-upgrade/__snapshots__/node.test.ts.snap": [
+   "images/k3s-upgrade/node.test.ts"
+  ],
+  "src/lib/cells/__snapshots__/k3s-pin.test.ts.snap": [
+   "src/lib/cells/k3s-pin.test.ts"
   ]
  },
  "untraced": {
@@ -17874,6 +17885,11 @@
   "src/lib/vuln-monitor-sweep.test.ts": [
    ""
   ],
-  "src/lib/working-agreement-flow.test.ts": []
+  "src/lib/working-agreement-flow.test.ts": [],
+  "images/k3s-upgrade/node.test.ts": [
+   "",
+   "deploy/cluster-base",
+   "images/k3s-upgrade"
+  ]
  }
 }

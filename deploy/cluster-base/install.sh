@@ -100,6 +100,11 @@
 #   taker             identity afk's take-base-backup tool makes afk-pg's
 #                     Backups as, with its minter and its admission policy
 #                     (pg-backup-taker.yaml, AFK-12382)
+#   the node          where hub.env says AFK_NODE_UPGRADER=true, on a one-node
+#   upgrader          installation: the identity a delivery to the node's
+#                     target writes k3s's upgrade Plans as, with its minter and
+#                     the policies holding every Plan to its two
+#                     (node-upgrader.yaml, AFK-13696)
 #   afk-home's        on AKS, the VolumeSnapshotClass afk-home-snapshots the hub
 #   snapshot class    chart's afk-home snapshots name (home-snapshot-class.yaml,
 #                     AFK-4954)
@@ -160,7 +165,9 @@ h() { helm --kube-context "$CTX" "$@"; }
 # AFK-7826), and, where hub.env says AFK_STAGING_READER=true, what the soak's
 # restarter may do (staging-restarter-check.sh, AFK-5517), and, where it
 # says AFK_PG_BACKUP_TAKER=true, what afk-pg's backup taker may do
-# (pg-backup-taker-check.sh, AFK-12382). Every answer goes
+# (pg-backup-taker-check.sh, AFK-12382), and, where it says
+# AFK_NODE_UPGRADER=true, what the node upgrader may do
+# (node-upgrader-check.sh, AFK-13696). Every answer goes
 # in the delivery's output, and a wrong one fails the delivery.
 if checking; then
   swept=()
@@ -188,6 +195,14 @@ if checking; then
       "$DIR/pg-backup-taker-check.sh" "$CTX"
     else
       echo "· no namespace afk yet, so afk-pg's backup taker has no Role to read"
+    fi
+  fi
+  if [ "${AFK_NODE_UPGRADER:-}" = true ]; then
+    upgrade_ns=$(k get namespace system-upgrade --ignore-not-found -o name)
+    if [ -n "$upgrade_ns" ]; then
+      "$DIR/node-upgrader-check.sh" "$CTX"
+    else
+      echo "· no namespace system-upgrade yet, so the node upgrader has no Role to read"
     fi
   fi
   exit 0
@@ -519,6 +534,31 @@ if [ "${AFK_PG_BACKUP_TAKER:-}" = true ]; then
     manifest < "$DIR/pg-backup-taker.yaml"
     sed -e "s/{{namespace}}/afk-pg-backup-taker/g" -e "s/{{account}}/afk-pg-backup-taker/g" "$DIR/deliverer-minter.yaml" | manifest
     echo "✓ afk-pg's backup taker, afk-pg-backup-taker, which may make afk-pg-taken-<hour> alone"
+  fi
+fi
+
+# The node upgrader (AFK-13696), where hub.env says AFK_NODE_UPGRADER=true:
+# the identity a delivery to a one-node installation's node target writes
+# k3s's upgrade Plans as, whose tokens only the hub's server mints, so never
+# without AFK_DELIVERERS_MINTED=true. Its policy admits the upgrade image on
+# the hub's Zot alone, by the host hub.env names as AFK_HUB_ZOT_HOST. Its
+# Role is in the controller's namespace, which the node's bring-up makes.
+case "${AFK_NODE_UPGRADER:-}" in ""|true|false) ;; *) echo "hub.env: AFK_NODE_UPGRADER is true or false, not $AFK_NODE_UPGRADER" >&2; exit 2 ;; esac
+if [ "${AFK_NODE_UPGRADER:-}" = true ]; then
+  if [ "${AFK_DELIVERERS_MINTED:-}" != true ]; then
+    echo "hub.env: AFK_NODE_UPGRADER=true needs AFK_DELIVERERS_MINTED=true, since the upgrader has no token but the hour's ones the hub's server mints" >&2
+    exit 2
+  fi
+  if ! [[ "${AFK_HUB_ZOT_HOST:-}" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]+)?$ ]]; then
+    echo "hub.env: AFK_NODE_UPGRADER=true needs AFK_HUB_ZOT_HOST, the hub's Zot as a registry host, not '${AFK_HUB_ZOT_HOST:-}'" >&2
+    exit 2
+  fi
+  if applying && ! k get namespace system-upgrade >/dev/null 2>&1; then
+    echo "· no namespace system-upgrade yet, so the node upgrader waits for the next delivery after the node's bring-up"
+  else
+    sed -e "s/{{zot}}/$AFK_HUB_ZOT_HOST/g" "$DIR/node-upgrader.yaml" | manifest
+    sed -e "s/{{namespace}}/afk-node-upgrader/g" -e "s/{{account}}/afk-node-upgrader/g" "$DIR/deliverer-minter.yaml" | manifest
+    echo "✓ the node upgrader, afk-node-upgrader, which may write afk-node-upgrade and afk-node-reboot alone"
   fi
 fi
 

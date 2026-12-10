@@ -148,7 +148,7 @@ function release(zot: StandInRegistry, key: KeyObject, commit: string, big?: Buf
  * `patchMax` has the outside registry refuse a PATCH body over it, as
  * ghcr.io does, and gives the hub image a layer of `big` bytes.
  */
-async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?: number; big?: Buffer } = {}) {
+async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?: number; big?: Buffer; k3s?: boolean } = {}) {
   const p = await db.createProduct(`registry ${Math.random().toString(36).slice(2)}`);
   const afkRepo = await db.createProductRepo(p.id, "afk");
   const deployRepo = await db.createProductRepo(p.id, "afk-deploy");
@@ -183,7 +183,7 @@ async function world(o: { chartIn?: boolean; anonymousReads?: boolean; patchMax?
       commit: afk[1],
       cell: "example",
       key: pem,
-      images: [entry("hub"), entry("runner"), ...(o.chartIn ? [entry("agent")] : [])],
+      images: [entry("hub"), entry("runner"), ...(o.chartIn ? [entry("agent")] : []), ...(o.k3s ? [{ from: "release/k3s-upgrade", digest: `sha256:${"6".repeat(64)}`, to: "afk/k3s-upgrade", tag: rel.short, signature: `sha256:${"5".repeat(64)}` }] : [])],
       chart: o.chartIn ? { from: "release/charts/afk-cell", digest: rel.chart.digest, to: "afk/charts/afk-cell", tag: "0.3.7", signature: rel.chart.signature } : null,
     }),
   );
@@ -339,6 +339,16 @@ describe("a released version copied to an outside registry (AFK-12419)", { timeo
     // The scan read the images from the hub's Zot the copy read them from, by the digests copied.
     expect(w.scan.mock.calls[0][2].images.map((i: { name: string; digest: string }) => [i.name, i.digest])).toEqual([["hub", w.rel.hub.digest], ["runner", w.rel.runner.digest], ["agent", w.rel.agent.digest]]);
     expect(w.scan.mock.calls[0][2].source.namespace).toBe("afk");
+  });
+
+  it("leaves out the k3s upgrade image an installation pins for its own node, which the hub's Zot need not even hold (AFK-13696)", async () => {
+    const w = await world({ chartIn: true, k3s: true });
+    const { judged } = await deliver(w);
+    expect([...w.outside.manifests.keys()].filter((r) => r.includes("k3s"))).toEqual([]);
+    const index = "afk-releases/afk/release";
+    const m = JSON.parse(w.outside.manifests.get(index)!.get(w.afk[1].slice(0, 12))!.body.toString());
+    expect(Object.keys(JSON.parse(w.outside.blobs.get(index)!.get(m.layers[0].digest)!.toString()).images).sort()).toEqual(["agent", "hub", "runner"]);
+    expect(judged.items.map((i) => i.what).join("\n")).not.toContain("k3s");
   });
 
   it("pushes a blob over ghcr.io's 4 MiB PATCH limit in bodies within it, and the registry holds it whole at its digest (AFK-13441)", async () => {

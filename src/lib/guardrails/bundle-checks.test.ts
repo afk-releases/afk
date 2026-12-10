@@ -6,11 +6,12 @@ import { ROOT } from "./imports";
 /**
  * The cluster-base bundle still runs its RBAC checks (AFK-10812).
  *
- * `terraform-deliverer-check.sh`, `staging-restarter-check.sh` and
- * `pg-backup-taker-check.sh` (AFK-12382) read what the terraform deliverer,
- * the hub's server, the soak's restarter and afk-pg's backup taker reach on
+ * `terraform-deliverer-check.sh`, `staging-restarter-check.sh`,
+ * `pg-backup-taker-check.sh` (AFK-12382) and `node-upgrader-check.sh`
+ * (AFK-13696) read what the terraform deliverer, the hub's server, the
+ * soak's restarter, afk-pg's backup taker and the node upgrader reach on
  * the bundle's cluster, and fail a `hub-bundle` delivery where one reaches
- * more. All three are listed, but `deploy/cluster-base/install.sh`, which runs
+ * more. All four are listed, but `deploy/cluster-base/install.sh`, which runs
  * them, holds the whole bundle, so listing it would hold every bundle change.
  * So this guard holds the calls instead: install.sh's check mode
  * (AFK-10839), the block under `if checking; then` before the script renders
@@ -57,6 +58,14 @@ export const CHECK_BLOCK = `if checking; then
       "$DIR/pg-backup-taker-check.sh" "$CTX"
     else
       echo "· no namespace afk yet, so afk-pg's backup taker has no Role to read"
+    fi
+  fi
+  if [ "\${AFK_NODE_UPGRADER:-}" = true ]; then
+    upgrade_ns=$(k get namespace system-upgrade --ignore-not-found -o name)
+    if [ -n "$upgrade_ns" ]; then
+      "$DIR/node-upgrader-check.sh" "$CTX"
+    else
+      echo "· no namespace system-upgrade yet, so the node upgrader has no Role to read"
     fi
   fi
   exit 0

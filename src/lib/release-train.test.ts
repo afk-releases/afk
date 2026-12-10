@@ -95,6 +95,16 @@ describe("a release written into the installation", () => {
     expect(plain.images.every((e: Record<string, unknown>) => !("signature" in e))).toBe(true);
   });
 
+  it("publishes the k3s upgrade image as afk/k3s-upgrade where the release built one, and names no other entry for it (AFK-13696)", () => {
+    const r = release("0.1.26");
+    const withK3s = { ...r, images: { ...r.images, "k3s-upgrade": { repository: "zot.cell/release/k3s-upgrade", digest: D("6"), tag: SHA.slice(0, 12), signature: D("5"), signedBy: "PEM" } } };
+    const w = writeRelease(VALUES, withK3s, "devsquad");
+    expect(JSON.parse(w.releaseJson).images).toContainEqual({ from: "release/k3s-upgrade", digest: D("6"), to: "afk/k3s-upgrade", tag: "0123456789ab", signature: D("5") });
+    // The hub's values name nothing of it: only the node's Plans do.
+    expect(w.values).toBe(writeRelease(VALUES, r, "devsquad").values);
+    expect(JSON.parse(writeRelease(VALUES, r, "devsquad").releaseJson).images.map((e: { to: string }) => e.to)).not.toContain("afk/k3s-upgrade");
+  });
+
   it("copies the agent's image the chart names with the chart, exactly where the chart moves or is carried, and never an image the release didn't build (AFK-4677)", () => {
     const r = release("0.1.26");
     const withAgent = { ...r, images: { ...r.images, agent: { repository: "zot.cell/release/agent", digest: D("7"), tag: SHA.slice(0, 12), signature: D("8"), signedBy: "PEM" } } };

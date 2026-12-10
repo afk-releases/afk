@@ -22,6 +22,7 @@ import { type BuildAttempt, failureLine, mayRetry, retryWaitMs } from "./build-f
 import { CHART_PATH, compareVersions, stampedTree } from "./chart-version";
 import { openBaoSigning, signRelease, type SignedRelease } from "../release-signing";
 import { askCell } from "./ask";
+import { readK3sPin, type K3sPin, type K3sPinRead } from "./k3s-pin";
 import { buildInCellImages } from "./images";
 import { BUILDKIT_WAIT_MS, type BuiltImage, type ImageBuildArgs, type ReleaseDropArgs, type ReleaseKeepArgs } from "./types";
 import { log } from "../log";
@@ -95,7 +96,7 @@ const PLATFORMS = ["linux/arm64", "linux/amd64"];
  * takes what Debian has shipped by then, and the rest that day reuse it. Keyed
  * to the commit, as AFK-7781 had it, every release spent minutes upgrading.
  */
-export function releaseImages(sha: string, now = new Date()): ImageBuildArgs["images"] {
+export function releaseImages(sha: string, now = new Date(), k3s: K3sPin | null = null): ImageBuildArgs["images"] {
   const day = aptDay(now);
   return [
     { name: "hub", dockerfile: "images/hub/Dockerfile", context: ".", target: "hub", args: { AFK_BUILD_VERSION: sha.slice(0, 12), AFK_BUILD_COMMIT: sha, AFK_BUILD_SKIP_TYPES: "1", AFK_APT_DAY: day }, platforms: PLATFORMS },
@@ -105,7 +106,37 @@ export function releaseImages(sha: string, now = new Date()): ImageBuildArgs["im
     { name: "shell", dockerfile: "images/shell/Dockerfile", context: ".", target: null, args: { AFK_APT_DAY: day }, platforms: PLATFORMS },
     // From its own directory alone, which afk-cell's version counts, so every change to it moves the chart (AFK-4677).
     { name: "agent", dockerfile: "cell-agent/Dockerfile", context: "cell-agent", target: null, args: {}, platforms: PLATFORMS },
+    ...(k3s ? [k3sUpgradeImage(k3s)] : []),
   ];
+}
+
+/**
+ * The k3s upgrade image (AFK-13696), where the release target's afk-deploy
+ * pins k3s (`readK3sPin`): the pinned binary, fetched and refused unless its
+ * sha256 is the pin's, for each platform the pin gives a sha256.
+ */
+export function k3sUpgradeImage(pin: K3sPin): ImageBuildArgs["images"][number] {
+  return {
+    name: "k3s-upgrade",
+    dockerfile: "images/k3s-upgrade/Dockerfile",
+    context: ".",
+    target: null,
+    args: { K3S_VERSION: pin.version, K3S_SHA256_AMD64: pin.sha256.amd64 ?? "", K3S_SHA256_ARM64: pin.sha256.arm64 ?? "" },
+    platforms: PLATFORMS.filter((p) => !!pin.sha256[p.slice("linux/".length) as keyof K3sPin["sha256"]]),
+  };
+}
+
+/** The pin a release builds its k3s upgrade image from, or none, and the line its output says it in. */
+async function k3sFor(product: Product, read: ReleaseBuildWorld["k3s"]): Promise<{ pin: K3sPin | null; lines: string[] }> {
+  let r: K3sPinRead | null;
+  try {
+    r = read ? await read(product) : null;
+  } catch (e) {
+    return { pin: null, lines: [`✗ k3s-upgrade: the k3s pin couldn't be read, so none is built: ${(e as Error).message.split("\n")[0]}`] };
+  }
+  if (!r) return { pin: null, lines: [] };
+  if ("why" in r) return { pin: null, lines: [`✗ k3s-upgrade: ${r.file}${r.commit ? ` at ${r.commit.slice(0, 12)}` : ""} pins nothing to build: ${r.why}`] };
+  return { pin: r.pin, lines: [`k3s-upgrade: k3s ${r.pin.version} as ${r.file} pins it at ${r.commit.slice(0, 12)}`] };
 }
 
 /** The UTC day an image's `apt-get upgrade` is keyed to, as `YYYY-MM-DD`. */
@@ -188,6 +219,8 @@ export interface ReleaseBuildWorld {
   keep?: (cellId: string, tag: string, release: Pick<ReleaseBuild, "images" | "chart">) => Promise<string>;
   carrier?: (product: Product, repo: ProductRepo, sha: string) => Promise<ReleaseBuild | null>;
   held?: (product: Product, sha: string) => Promise<CellLost | null>;
+  /** The k3s pin the upgrade image is built from (AFK-13696); absent, none is read or built. */
+  k3s?: (product: Product) => Promise<K3sPinRead | null>;
 }
 
 /**
@@ -250,6 +283,7 @@ export async function buildRelease(
     keep: keepInCell,
     carrier: carryingRelease,
     held: (p, s) => cellLostHold(p, s),
+    k3s: readK3sPin,
   },
   resume?: ReleaseBuild,
 ): Promise<ReleaseBuild | null> {
@@ -265,6 +299,8 @@ export async function buildRelease(
     // The cell packages the chart from the tree it is offered, so the hub offers one already stamped.
     const stamped = await (world.stamp ?? stampedTree)(gitDir, sha);
     const image = stamped.image;
+    const k3s = await k3sFor(product, world.k3s);
+    const wanted = releaseImages(sha, new Date(), k3s.pin);
     const r = await world.buildInCellImages(
       cellId,
       {
@@ -274,7 +310,7 @@ export async function buildRelease(
         sha,
         gitDir,
         offer: stamped.tree,
-        images: releaseImages(sha),
+        images: wanted,
         chart: { path: CHART_PATH, files: stamped.files, ...(image ? { image } : {}) },
         ...(resume ? { adopt: true } : {}),
       },
@@ -286,7 +322,7 @@ export async function buildRelease(
       return releaseBuildOf(product.id, sha);
     }
     const images = Object.fromEntries(Object.entries(r.images).map(([name, i]) => [name, { repository: i.repository, digest: i.digest, tag: i.tag, ...(i.config ? { config: i.config } : {}) }]));
-    const missing = releaseImages(sha).map((i) => i.name).filter((n) => !images[n]?.digest);
+    const missing = wanted.map((i) => i.name).filter((n) => !images[n]?.digest);
     if (missing.length > 0 || !r.chart) throw new Error(`the cell built no ${[...missing, ...(r.chart ? [] : ["chart"])].join(", ")}:\n${r.output}`);
     checkStamp(r.chart, image, sha, images, r.output);
     // Signed where this hub can sign, and built unsigned, saying why, where it can't (AFK-1874).
@@ -294,7 +330,7 @@ export async function buildRelease(
     const built = { images: signed?.images ?? images, chart: signed?.chart ?? r.chart };
     // Kept by a tag that only a release built in full carries, so no later build's tags push it out of the cell's Zot (AFK-4096).
     const kept = world.keep ? await world.keep(cellId, builtTag(sha), built) : null;
-    const output = [r.output, ...(signed ? [`${signed.signed ? "✓" : "✗"} ${signed.note}`] : []), ...(kept ? [kept] : [])].join("\n");
+    const output = [r.output, ...k3s.lines, ...(signed ? [`${signed.signed ? "✓" : "✗"} ${signed.note}`] : []), ...(kept ? [kept] : [])].join("\n");
     await finishReleaseBuild(row.id, { state: "built", images: built.images, chart: built.chart, output: tailKeepingPeaks(output, OUTPUT_TAIL) });
     log.info("release", `afk ${sha.slice(0, 12)} built in its cell${signed ? `, ${signed.note.split(":")[0]}` : ""}`);
     if (signed && !signed.signed) log.warn("release", `afk ${sha.slice(0, 12)} is ${signed.note}`);

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ReleaseBuild } from "../domain/delivery-chains";
+import type { ReleaseBuildWorld } from "./release";
 import { agentImageOf, CHART_YAML, countedPaths, shippedFilesOf } from "./chart-version";
 import type { Product, ProductRepo } from "../domain/products";
 
@@ -272,6 +273,42 @@ describe("a release build", () => {
     expect(args).toMatchObject({ purpose: "release", sha: SHA, product: p.slug, offer: stamped.tree, chart: { path: "deploy/cell/chart", files: stamped.files } });
     await buildRelease(p, repo, SHA, world);
     expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("builds the k3s upgrade image from afk-deploy's pin, says the pin in its output, and builds the release without it where the pin is bad (AFK-13696)", async () => {
+    const pin = { version: "v1.37.3+k3s1", sha256: { amd64: "4".repeat(64) } };
+    const run = async (k3s: ReleaseBuildWorld["k3s"]) => {
+      const { product: p, repo } = await product();
+      let asked: string[] = [];
+      const build: ReleaseBuildWorld["buildInCellImages"] = async (_cell, args) => {
+        asked = args.images.map((i) => i.name);
+        const a = answer();
+        for (const n of asked) a.images[n] ??= { ref: `z/release/${n}@${D("d")}`, repository: `z/release/${n}`, digest: D("d"), tag: SHA.slice(0, 12) };
+        return a as Awaited<ReturnType<ReleaseBuildWorld["buildInCellImages"]>>;
+      };
+      return { row: await buildRelease(p, repo, SHA, { buildInCellImages: build, cellOf: async () => "cell-1", stamp: async () => stamped, k3s }), asked };
+    };
+    const pinned = await run(async () => ({ file: "afk-deploy:hub/k3s.env", commit: "d".repeat(40), pin }));
+    expect(pinned.asked).toContain("k3s-upgrade");
+    expect(pinned.row).toMatchObject({ state: "built", images: { "k3s-upgrade": { repository: "z/release/k3s-upgrade", digest: D("d") } } });
+    expect(pinned.row!.output).toContain("k3s-upgrade: k3s v1.37.3+k3s1 as afk-deploy:hub/k3s.env pins it at dddddddddddd");
+    // A pin that doesn't parse, or can't be read, builds the release without the image, and says so.
+    const bad = await run(async () => ({ file: "afk-deploy:hub/k3s.env", commit: "d".repeat(40), why: "K3S_VERSION is a k3s release such as v1.37.3+k3s1, not 'latest'" }));
+    expect(bad.asked).not.toContain("k3s-upgrade");
+    expect(bad.row).toMatchObject({ state: "built" });
+    expect(bad.row!.output).toContain("✗ k3s-upgrade: afk-deploy:hub/k3s.env at dddddddddddd pins nothing to build: K3S_VERSION is a k3s release");
+    const thrown = await run(async () => Promise.reject(new Error("the store is away")));
+    expect(thrown.row).toMatchObject({ state: "built" });
+    expect(thrown.row!.output).toContain("✗ k3s-upgrade: the k3s pin couldn't be read, so none is built: the store is away");
+    // No pin, no image and no line.
+    const none = await run(async () => null);
+    expect(none.asked).not.toContain("k3s-upgrade");
+    expect(none.row!.output).not.toContain("k3s-upgrade");
+    // An image the release asked for and the cell didn't build fails it, as any other.
+    const { product: p, repo } = await product();
+    const short = await buildRelease(p, repo, SHA, { buildInCellImages: async () => answer() as never, cellOf: async () => "cell-1", stamp: async () => stamped, k3s: async () => ({ file: "f", commit: "d".repeat(40), pin }) });
+    expect(short).toMatchObject({ state: "failed" });
+    expect(short!.output).toMatch(/the cell built no k3s-upgrade/);
   });
 
   it("asks every agent for the agent's image in the chart where the chart names it, and keeps only the image this build made (AFK-4677, AFK-7337)", async () => {

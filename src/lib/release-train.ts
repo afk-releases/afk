@@ -130,6 +130,12 @@ class ValuesEdit {
   }
 }
 
+/** The images every release publishes, and the k3s upgrade image where afk-deploy pinned k3s for it (AFK-13696). */
+function publishedImages(release: Pick<ReleaseBuild, "images">): string[] {
+  const pinned = release.images["k3s-upgrade"]?.digest ? ["k3s-upgrade"] : [];
+  return ["hub", "runner", "default", "builder", "shell", ...pinned];
+}
+
 /** The release.json entry of the agent's image a chart names (AFK-4677): the release's own, by the tag and digest the chart was stamped with, signed as its other images are. */
 function agentEntry(release: Pick<ReleaseBuild, "images">, named: string): { from: string; digest: string; to: string; tag: string; signature?: string } {
   const m = /^afk\/([a-z0-9][a-z0-9._-]{0,62}):([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})@(sha256:[0-9a-f]{64})$/.exec(named);
@@ -212,7 +218,7 @@ export function writeRelease(
   const carried = !moved && !!release.chart && release.chart.version === base.version && release.chart.digest === base.digest;
   // A signed release's signatures go with it, copied as cosign's tags beside each digest (AFK-1874).
   const signature = (s: string | undefined) => (s ? { signature: s } : {});
-  const entries = (["hub", "runner", "default", "builder", "shell"] as const).map((name) => ({
+  const entries = publishedImages(release).map((name) => ({
     from: `release/${name}`,
     digest: img(name).digest,
     to: `afk/${name}`,

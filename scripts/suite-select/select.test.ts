@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse as parseYaml } from "yaml";
 import { isModule, readJson, type Readings } from "./graph.mts";
 import { ownedRoots } from "../../src/lib/handed-back-reads.ts";
-import { closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, mapMoved, select, wholeFor, type Edges, type Fallback, type MapFile, type ReadMap, type SelectInput } from "./select.mts";
+import { checksWhole, closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, mapMoved, select, wholeFor, type Edges, type Fallback, type MapFile, type ReadMap, type SelectInput } from "./select.mts";
 
 /** Each module named, as an importer or an import, to what `graph` gives it. */
 function mapOf(graph: Record<string, string[]>): Map<string, string[]> {
@@ -198,6 +199,75 @@ describe("a change to the read map, against main's copy (AFK-13110)", () => {
   });
 });
 
+describe("a change to the checks file, against main's copy (AFK-13496)", () => {
+  const CHECKS = ".afk/checks.yaml";
+  const WHY = "the checks file, with no copy of main's at /repos/afk to diff it against";
+  const fallback: Fallback = { setup: ["src/test-setup.ts"], checks: { path: CHECKS, why: WHY }, paths: [{ glob: "package.json", why: "a package" }] };
+  const reads: ReadMap = { reads: { [CHECKS]: ["src/d.test.ts"], "public/*": ["src/a.test.ts"] }, untraced: {} };
+  const MAIN = [
+    "# the checks",
+    "image: node:24@sha256:aa",
+    "env: { A: '1' }",
+    "setup: corepack pnpm install --frozen-lockfile",
+    "keep: [node_modules]",
+    "shared: [.npmrc]",
+    "checks:",
+    "  suite:",
+    "    run: node scripts/suite-select/run.mts",
+    "    timeout: 15m",
+    "  copies:",
+    "    run: pnpm copies",
+    "    hands_back: [plugin/afk/evals, '!plugin/afk/evals/**/graders/**']",
+    "    timeout: 5m",
+    "",
+  ].join("\n");
+  const edited = (from: string, to: string) => {
+    expect(MAIN).toContain(from);
+    return MAIN.replace(from, to);
+  };
+  const whole = (tree: string) => checksWhole(MAIN, tree, parseYaml);
+
+  it.each([
+    ["moves a hands_back: glob", edited("plugin/afk/evals, ", "plugin/afk/evals-by-command, "), "its hands_back: globs differ from main's"],
+    ["drops a ! negation from hands_back:", edited(", '!plugin/afk/evals/**/graders/**'", ""), "its hands_back: globs differ from main's"],
+    ["moves the image", edited("sha256:aa", "sha256:bb"), "its image differs from main's"],
+    ["moves the env", edited("A: '1'", "A: '2'"), "its env differs from main's"],
+    ["moves the setup", edited("--frozen-lockfile", ""), "its setup differs from main's"],
+    ["moves the keep", edited("[node_modules]", "[node_modules, .next]"), "its keep differs from main's"],
+    ["moves the suite check's run:", edited("run: node scripts", "run: node --inspect scripts"), "its suite check differs from main's"],
+    ["moves the suite check's timeout:", edited("15m", "20m"), "its suite check differs from main's"],
+  ])("runs whole where the change %s", (_, tree, why) => {
+    expect(whole(tree)).toBe(why);
+    expect(select(input([CHECKS], { fallback, reads, checksWhole: whole(tree) })).whole).toEqual({ path: CHECKS, why });
+  });
+
+  it.each([
+    ["changes another check's entry", edited("pnpm copies", "pnpm copies --fast")],
+    ["changes another check's timeout", edited("timeout: 5m", "timeout: 6m")],
+    ["changes shared:", edited("[.npmrc]", "[.npmrc, .env]")],
+    ["changes a comment", edited("# the checks", "# the checks, and why")],
+  ])("selects the files that read it where the change %s", (_, tree) => {
+    expect(whole(tree)).toBeNull();
+    expect(select(input([CHECKS], { fallback, reads, checksWhole: whole(tree) }))).toEqual({ whole: null, files: ["src/d.test.ts"], by: { "src/d.test.ts": "reads" } });
+  });
+
+  it("runs whole where either side doesn't parse, or the tree's is gone", () => {
+    expect(whole("checks: [")).toBe("the tree's copy doesn't parse");
+    expect(whole("")).toBe("the tree's copy doesn't parse");
+    expect(whole("image: x")).toBe("the tree's copy doesn't parse");
+    expect(checksWhole("checks: [", MAIN, parseYaml)).toBe("main's copy doesn't parse");
+  });
+
+  it("runs whole, with the checks file's own why, where main's copy isn't at hand", () => {
+    expect(select(input([CHECKS], { fallback, reads })).whole).toEqual({ path: CHECKS, why: WHY });
+  });
+
+  it("runs whole beside another path the selection can't follow, and adds what the rest of the change reaches", () => {
+    expect(select(input([CHECKS, "package.json"], { fallback, reads, checksWhole: null })).whole).toEqual({ path: "package.json", why: "a package" });
+    expect(select(input([CHECKS, "src/shared.ts"], { fallback, reads, checksWhole: null })).by).toEqual({ "src/d.test.ts": "reads", "src/a.test.ts": "imports", "src/b.test.ts": "imports" });
+  });
+});
+
 describe("the hands_back: roots", () => {
   it("are read as the test setup reads them (ownedRoots)", () => {
     const globs = ["plugin/afk/evals", "!plugin/afk/evals/**/graders/**", "./src/lib/tools/tool-inputs.baseline.json", "src/x/**/*.json", "deploy/a/"];
@@ -274,6 +344,23 @@ describe("the shipped read map's entry on the fall-back list (AFK-13110)", () =>
     const reads = /\bchosen\(|suite-select\/reads\.json"\)/;
     const readers = readdirSync(path.join(root, here)).filter((f) => /\.test\.(ts|mts|tsx)$/.test(f) && reads.test(readFileSync(path.join(root, here, f), "utf8")));
     expect(readers.map((f) => `${here}/${f}`).sort()).toEqual([...fallback.map!.readers].sort());
+  });
+});
+
+describe("the shipped checks file's entry on the fall-back list (AFK-13496)", () => {
+  const root = new URL("../..", import.meta.url).pathname;
+  const fallback = readJson<Fallback>(root, "scripts/suite-select/fallback.json");
+  const shipped = readJson<MapFile>(root, "scripts/suite-select/reads.json");
+
+  it("names the checks file, which no glob of the list holds, so the map records and the recorder holds its readers", () => {
+    expect(fallback.checks?.path).toBe(".afk/checks.yaml");
+    expect(fallback.paths.filter((f) => globMatch(f.glob, ".afk/checks.yaml"))).toEqual([]);
+    expect(shipped.reads[".afk/checks.yaml"]).toEqual(expect.arrayContaining(["src/lib/checks.test.ts"]));
+  });
+
+  it("follows the shipped checks file against itself, which moves nothing", () => {
+    const text = readFileSync(path.join(root, ".afk/checks.yaml"), "utf8");
+    expect(checksWhole(text, `${text}\n# a comment\n`, parseYaml)).toBeNull();
   });
 });
 

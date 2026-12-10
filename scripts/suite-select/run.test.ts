@@ -87,6 +87,44 @@ describe("a change to the read map, diffed against main's mounted copy (AFK-1311
   });
 });
 
+describe("a change to the checks file, diffed against main's mounted copy (AFK-13496)", () => {
+  const CHECKS = ".afk/checks.yaml";
+  const text = readFileSync(path.join(ROOT, CHECKS), "utf8");
+  const tests = JSON.parse(readFileSync(path.join(ROOT, "scripts/suite-select/reads.json"), "utf8")).tests as string[];
+  // Main's tree as the check mounts it, and the landed tree, each outside the repo with a checks file of its own.
+  const main = path.join(dir, "checks-main");
+  mkdirSync(path.join(main, ".afk"), { recursive: true });
+  writeFileSync(path.join(main, CHECKS), text);
+  const treeOf = (name: string, checks: string) => {
+    const tree = path.join(dir, name);
+    mkdirSync(path.join(tree, ".afk"), { recursive: true });
+    mkdirSync(path.join(tree, "src"), { recursive: true });
+    writeFileSync(path.join(tree, "src/a.ts"), "export const a = 1;\n");
+    writeFileSync(path.join(tree, CHECKS), checks);
+    return tree;
+  };
+
+  it("prints selected for a change that leaves the hands_back: globs, image, env, setup, keep and suite alone", () => {
+    const tree = treeOf("checks-comment", `${text}\n# a comment the change adds\n`);
+    const selection = chosen([CHECKS], tests, tree, main);
+    expect(selection.whole).toBeNull();
+    expect(selection.by["src/lib/checks.test.ts"]).toBe("reads");
+    expect(lineOf({ selected: selection.files.length, of: tests.length, why: whyOf(selection) })).toMatch(/^\[afk\] selected: [\d,]+ of [\d,]+ test files$/);
+  });
+
+  it("prints whole for a change that moves the hands_back: globs", () => {
+    expect(text).toContain("hands_back: [plugin/afk/evals, ");
+    const tree = treeOf("checks-hands-back", text.replace("hands_back: [plugin/afk/evals, ", "hands_back: [plugin/afk/evals, plugin/afk/more, "));
+    const selection = chosen([CHECKS], tests, tree, main);
+    expect(lineOf({ selected: null, of: tests.length, why: whyOf(selection) })).toBe(`[afk] whole: ${tests.length.toLocaleString("en-US")} test files, since ${CHECKS} (its hands_back: globs differ from main's)`);
+  });
+
+  it("runs whole, with the checks file's own why, where nothing is mounted", () => {
+    const tree = treeOf("checks-unmounted", `${text}\n# a comment\n`);
+    expect(whyOf(chosen([CHECKS], tests, tree, path.join(dir, "unmounted")))).toBe(`since ${CHECKS} (the checks file, with no copy of main's at /repos/afk to diff it against)`);
+  });
+});
+
 describe("the line it prints first and last (criterion 5)", () => {
   it("says the selected count of the project's files, or that it runs them all and why, as afk reads it", () => {
     const selected = lineOf({ selected: 1050, of: 1988, why: null });

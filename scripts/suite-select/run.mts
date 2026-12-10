@@ -23,7 +23,11 @@
  * tip, so in a train it holds none of the train's earlier landings and the
  * diff takes theirs in too. Without the mount the change runs whole. The
  * selected line counts the files the map's change runs, and the report's
- * `selection` names them as `map`.
+ * `selection` names them as `map`. A change to the checks file is diffed
+ * against main's copy there too (AFK-13496): it runs whole where it moves
+ * the `hands_back:` globs, the top-level `image`, `env`, `setup` or `keep`,
+ * or the `suite` check's entry, or where either side doesn't parse or
+ * nothing is mounted, and otherwise runs the test files that read it.
  *
  * It runs vitest with the options it is given and the chosen files by their
  * full paths. vitest matches a file by the start of its path, so a chosen
@@ -36,7 +40,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { fromRoot, isModule, readJson, treeGraph } from "./graph.mts";
-import { handedBackRootsOf, mapMoved, select, type Edges, type Fallback, type MapFile, type Selection } from "./select.mts";
+import { checksWhole, handedBackRootsOf, mapMoved, select, type Edges, type Fallback, type MapFile, type Selection } from "./select.mts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -100,6 +104,15 @@ export function movedAgainst(changed: string[], fallback: Fallback, after: MapFi
   return existsSync(path.join(main, map.path)) ? mapMoved(readJson<MapFile>(main, map.path), after) : null;
 }
 
+/** Why the checks file's change runs whole against main's copy at `main`, by checksWhole, or null where it moves nothing every test file reads; undefined where the change isn't to it or there is no copy to diff against. */
+export function checksAgainst(changed: string[], fallback: Fallback, tree: string, main: string): string | null | undefined {
+  const file = fallback.checks?.path;
+  if (!file || !changed.includes(file)) return undefined;
+  if (!existsSync(path.join(main, file))) return undefined;
+  const mine = path.join(tree, file);
+  return checksWhole(readFileSync(path.join(main, file), "utf8"), existsSync(mine) ? readFileSync(mine, "utf8") : "", parseYaml);
+}
+
 /** The selection for this run's changed paths, over the landed tree at `tree`: the repo's own but in a test, which gives a fixture's; `main`, main's mounted tree, a fixture's in a test. */
 export function chosen(changed: string[] | null, tests: string[], tree = ROOT, main = MAIN_COPY): Selection {
   if (!changed || changed.length === 0) return { whole: { path: null, why: "no list" }, files: tests, by: {} };
@@ -117,6 +130,7 @@ export function chosen(changed: string[] | null, tests: string[], tree = ROOT, m
     exists: (p) => existsSync(path.join(tree, p)),
     isModule,
     mapMoved: movedAgainst(changed, fallback, reads, main),
+    checksWhole: checksAgainst(changed, fallback, tree, main),
   });
 }
 

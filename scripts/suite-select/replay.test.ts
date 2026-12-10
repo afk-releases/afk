@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GitGraphs } from "./graph.mts";
 import { judgeFile } from "./replay-judge.mts";
-import { FAIL_LINE, failingOf, movedAt, queries, replayFailed, replayLandings, rowsOf, shareOf, summaryOf, withHead, type FailedRun, type Inputs, type Landing } from "./replay.mts";
+import { checksAt, FAIL_LINE, failingOf, movedAt, queries, replayFailed, replayLandings, rowsOf, shareOf, summaryOf, withHead, type FailedRun, type Inputs, type Landing } from "./replay.mts";
 
 /** A run's stored output, as the lander keeps it: its head cut, the failed tests and summary at its tail. */
 const OUTPUT = [
@@ -170,6 +170,25 @@ describe("the replay over fixture landings", () => {
     expect(movedAt(graphs, inputs, { changed: [MAP], base, head: later })).toBeNull();
     const [one] = replayLandings(graphs, withMap, [landing({ id: "l1", base, landed_sha: later, state: "landed", paths: [MAP] })]);
     expect(one).toMatchObject({ whole: null, files: 2 });
+  });
+
+  it("diffs a landing's change to the checks file, its base's against its head's, as the check diffs main's (AFK-13496)", () => {
+    const CHECKS = ".afk/checks.yaml";
+    const withChecks: Inputs = { ...inputs, reads: { reads: { ...inputs.reads.reads, [CHECKS]: ["src/b.test.ts"] }, untraced: {} }, fallback: { ...inputs.fallback, checks: { path: CHECKS, why: "the checks file" } } };
+    const text = (image: string, timeout: string) => `image: ${image}\nchecks:\n  suite:\n    run: x\n  types:\n    run: y\n    timeout: ${timeout}\n`;
+    const files: Record<string, string> = { [base]: text("node:1", "5m"), [later]: text("node:1", "6m") };
+    const git = new GitGraphs(root);
+    const graphs = { at: (commit: string) => git.at(commit), text: (commit: string) => files[commit] ?? null };
+    expect(checksAt(graphs, withChecks, { changed: [CHECKS], base, head: later })).toBeNull();
+    expect(checksAt(graphs, withChecks, { changed: [CHECKS], base, head: null })).toBeUndefined();
+    expect(checksAt(graphs, inputs, { changed: [CHECKS], base, head: later })).toBeUndefined();
+    expect(checksAt(graphs, withChecks, { changed: ["src/a.ts"], base, head: later })).toBeUndefined();
+    const [one] = replayLandings(graphs, withChecks, [landing({ id: "l1", base, landed_sha: later, state: "landed", paths: [CHECKS] })]);
+    expect(one).toMatchObject({ whole: null, files: 1 });
+    files[later] = text("node:2", "6m");
+    expect(checksAt(graphs, withChecks, { changed: [CHECKS], base, head: later })).toBe("its image differs from main's");
+    const [two] = replayLandings(graphs, withChecks, [landing({ id: "l1", base, landed_sha: later, state: "landed", paths: [CHECKS] })]);
+    expect(two).toMatchObject({ whole: { path: CHECKS, why: "its image differs from main's" }, files: 3 });
   });
 
   it("gives every landing its share, and the figures over them", () => {

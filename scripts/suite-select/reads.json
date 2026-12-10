@@ -4200,6 +4200,19 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  ".afk/checks.yaml": [
+   "scripts/check-reach.test.ts",
+   "scripts/clock-skew.test.ts",
+   "scripts/cpu-use.test.ts",
+   "scripts/suite-select/run.test.ts",
+   "scripts/suite-select/select.test.ts",
+   "src/lib/agent-images/toolchain-base.test.ts",
+   "src/lib/checks.test.ts",
+   "src/lib/delivery/terraform-executor.test.ts",
+   "src/lib/tools/eval-room.test.ts",
+   "src/test-shards.test.ts",
+   "src/vitest-workers.test.ts"
+  ],
   ".afk/environment.yaml": [
    "src/lib/environments/deploy-copy-release.test.ts",
    "src/lib/environments/hub.test.ts",

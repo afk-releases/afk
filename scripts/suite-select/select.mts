@@ -16,7 +16,9 @@
  * A change to the read map itself is followed where main's copy of it is at
  * hand (AFK-13110): it runs each test file whose entry the change moved,
  * against main's, and the files that read the map, and runs whole without
- * main's copy.
+ * main's copy. A change to the checks file is followed likewise (AFK-13496):
+ * it runs whole where it moves what reaches every test file, and otherwise
+ * runs the test files the read map records reading it.
  */
 import type { Readings } from "./graph.mts";
 
@@ -57,7 +59,7 @@ export const HAND_BACK = "src/lib/hand-back.ts";
  * its own why where there is none, and `readers`, the test files that read
  * the map itself, which the map can't record of them.
  */
-export type Fallback = { paths: { glob: string; why: string }[]; setup: string[]; map?: { path: string; why: string; readers: string[] } };
+export type Fallback = { paths: { glob: string; why: string }[]; setup: string[]; map?: { path: string; why: string; readers: string[] }; checks?: { path: string; why: string } };
 
 /** The read map as its file holds it: the map, and the test files it was recorded over. */
 export type MapFile = ReadMap & { commit?: string; tests?: string[]; known?: string[] };
@@ -79,6 +81,8 @@ export type SelectInput = {
   exists: (p: string) => boolean;
   /** The test files the read map's change moved, by {@link mapMoved}; null or absent where main's copy isn't at hand, which runs a change to the map whole. */
   mapMoved?: string[] | null;
+  /** Why the checks file's change runs whole, by {@link checksWhole}, or null where it moves nothing that reaches every test file; absent where main's copy isn't at hand, which runs it whole. */
+  checksWhole?: string | null;
   isModule: (p: string) => boolean;
 };
 
@@ -165,6 +169,45 @@ export function mapMoved(before: MapFile, after: MapFile): string[] | null {
   return [...new Set(moved)].sort();
 }
 
+/**
+ * Why a change to the checks file runs the whole project (AFK-13496), main's
+ * text against the tree's, or null where it moves nothing that reaches every
+ * test file: the `hands_back:` globs, flattened raw as vitest.config.mts
+ * hands them to the test setup, the top-level `image`, `env`, `setup` and
+ * `keep`, and the `suite` check's own entry. Either side that doesn't parse
+ * runs whole. The parser is given, so the selection loads nothing of its own.
+ */
+export function checksWhole(before: string, after: string, parse: (text: string) => unknown): string | null {
+  type Checks = { image?: unknown; env?: unknown; setup?: unknown; keep?: unknown; checks: Record<string, { hands_back?: unknown[] } | null> };
+  const read = (text: string): Checks | null => {
+    try {
+      const c = parse(text) as Checks | null;
+      return c && typeof c === "object" && c.checks && typeof c.checks === "object" ? c : null;
+    } catch {
+      return null;
+    }
+  };
+  const [b, a] = [read(before), read(after)];
+  if (!b || !a) return `${!b ? "main's" : "the tree's"} copy doesn't parse`;
+  const fields: [string, (c: Checks) => unknown][] = [
+    ["its hands_back: globs differ", (c) => Object.values(c.checks).flatMap((k) => k?.hands_back ?? [])],
+    ["its image differs", (c) => c.image],
+    ["its env differs", (c) => c.env],
+    ["its setup differs", (c) => c.setup],
+    ["its keep differs", (c) => c.keep],
+    ["its suite check differs", (c) => c.checks.suite],
+  ];
+  const moved = fields.find(([, of]) => JSON.stringify(of(b)) !== JSON.stringify(of(a)));
+  return moved ? `${moved[0]} from main's` : null;
+}
+
+/** For the checks file's path, whether it runs whole: null where its change against main's moves nothing every test file reads; undefined for any other path. */
+function checksWholeFor(input: SelectInput, p: string): Whole | null | undefined {
+  const checks = input.fallback.checks;
+  if (p !== checks?.path) return undefined;
+  return input.checksWhole === null ? null : { path: p, why: input.checksWhole ?? checks.why };
+}
+
 /** For the read map's path, whether it runs whole: null where its change against main's is known; undefined for any other path. */
 function mapWhole(input: SelectInput, p: string): Whole | null | undefined {
   const map = input.fallback.map;
@@ -174,8 +217,8 @@ function mapWhole(input: SelectInput, p: string): Whole | null | undefined {
 
 /** Why a changed path runs the whole project, or null where the selection follows it. */
 export function wholeFor(input: SelectInput, p: string, setupLoads: Set<string>): Whole | null {
-  const map = mapWhole(input, p);
-  if (map !== undefined) return map;
+  const own = p === input.fallback.map?.path ? mapWhole(input, p) : checksWholeFor(input, p);
+  if (own !== undefined) return own;
   const listed = input.fallback.paths.find((f) => globMatch(f.glob, p));
   if (listed) return { path: p, why: listed.why };
   if (setupLoads.has(p)) return { path: p, why: "the test setup loads it" };

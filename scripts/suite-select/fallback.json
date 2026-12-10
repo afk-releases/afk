@@ -1,6 +1,7 @@
 {
  "setup": ["vitest.config.mts", "src/test-setup.ts", "src/test-setup-inbox.ts", "src/test-global-tmp.ts", "src/test-global-pglite.ts", "src/test-pglite-pool.ts"],
  "map": {"path": "scripts/suite-select/reads.json", "why": "the read map, with no copy of main's at /repos/afk to diff it against", "readers": ["scripts/suite-select/enforce.test.ts", "scripts/suite-select/run.test.ts", "scripts/suite-select/select.test.ts"]},
+ "checks": {"path": ".afk/checks.yaml", "why": "the checks file, with no copy of main's at /repos/afk to diff it against"},
  "paths": [
   {"glob": "package.json", "why": "a package"},
   {"glob": "pnpm-lock.yaml", "why": "a package"},
@@ -16,8 +17,7 @@
   {"glob": "tsconfig*.json", "why": "a TypeScript config"},
   {"glob": "**/vitest*.config.*", "why": "a vitest config"},
   {"glob": "scripts/vitest-json-report.mts", "why": "the suite's reporter"},
-  {"glob": ".afk/checks.yaml", "why": "the checks file, which vitest.config.mts reads for hands_back:"},
-  {"glob": "src/lib/store/pg-migrations/**", "why": "the migrations the global setup's pool runs"},
+   {"glob": "src/lib/store/pg-migrations/**", "why": "the migrations the global setup's pool runs"},
   {"glob": "src/lib/read-recorder*", "why": "the read recorder"},
   {"glob": "scripts/suite-select/**", "why": "the selection itself"},
   {"glob": "plugin/afk/skills/improve-codebase-architecture/reach.mjs", "why": "the selection's import graph"}

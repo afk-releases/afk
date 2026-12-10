@@ -251,8 +251,19 @@ An **afk tool** spec (`{ afk, description, config, steps }`, AFK-1001) names one
 
 Each needs a kind of step: `kubernetes`, `terraform`/`terraform-job`, `terraform` alone, or any step name for the tokens and the registry prune. `rollout-restart`, and from the `hub` delivery that carried AFK-12382's change at 20:42 UTC on 4 Dec 2026 `take-base-backup` too (each marked `helm` in `afk-tools/types.ts`), may also sit on a `helm` step, such as `stg-hub` for a soak's restarts (AFK-5517) or `hub` for a base taken after a failed nightly, but only where its declaration names the workload's namespace and a credential of its own: never null, and never the one the step is delivered with, which installs everything there. Its context defaults to the target's. Every other kubernetes-run tool is still refused on a helm step.
 
-Only the user's yes on a card (`set_tool`, `remove_tool`) writes one. On a
-step only the ops manager may deliver to (by the accepted Ops policy's
+Only the user's yes on a card (`set_tool`, `remove_tool`) writes one. From
+the `hub` delivery that carries AFK-13479's change, one other yes does, once:
+a person's Accept of an amendment that carried the declaration in `tool`
+(`file_trust`, `draft_amendment`; the Amendment item shows it in full under
+*The tool it declares*). A `set_tool` by the ops manager or the session that
+filed the amendment, matching its name and spec word for word, writes it with
+no Question of its own, on the Security standard's *Card answers* terms (AFK-13484), which
+`tool-licence.ts` decides from stored records: the Accept a person's, never
+a fixture identity's, under 14 days old, the section it changed unchanged
+since, no write of that name since, and spent once (`tool_spent_at`). Every
+set, change and removal is a `tool_writes` row naming the calling session,
+and for such a write the amendment and the person whose Accept it rests on.
+On a step only the ops manager may deliver to (by the accepted Ops policy's
 `deliver:` line), only `ops_manager` may call it, and that is checked at
 declaration and again at every call. One job no session has stands beside
 it: `afk`, afk itself, which calls a tool to restart a staging place for the

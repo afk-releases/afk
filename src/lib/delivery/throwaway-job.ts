@@ -1,6 +1,7 @@
 import { createHash, generateKeyPairSync, privateDecrypt, randomBytes, constants as cryptoConstants, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { JOB_RESOURCES, jobManifest } from "./delivery-job";
 import type { ListedProvider } from "./throwaway-checks";
 
@@ -56,24 +57,66 @@ export type ThrowawayMode = keyof typeof THROWAWAY_DEADLINE_S;
  */
 export const TREE_MODES: readonly ThrowawayMode[] = ["plan", "apply"];
 
+/** Where a kind of run's pod goes: the nodes it selects, and the taints it tolerates there. */
+export interface RunPlacement {
+  nodeSelector: Record<string, string>;
+  tolerations?: { key: string; operator: "Exists" | "Equal"; value?: string; effect?: string }[];
+}
+
 /**
- * Where a run's pod goes. A tree's run: the Terraform pool, where no session
- * runs, arm64 as afk's list is, at {@link TREE_RUN_RESOURCES}. Any other: the system pool, small, since an Install's
- * surge pod needs room beside it there (AFK-5286), at {@link ARM_CALL_RESOURCES}.
+ * Where each kind of run goes where the hub's values name nothing: AKS's
+ * pools. A tree's run: the Terraform pool, where no session runs, arm64 as
+ * the pool is. Any other: the system pool, small, since an Install's surge
+ * pod needs room beside it there (AFK-5286).
+ */
+export const DEFAULT_PLACEMENT: { tree: RunPlacement; calls: RunPlacement } = {
+  tree: {
+    nodeSelector: { "kubernetes.io/arch": "arm64", "kubernetes.azure.com/agentpool": "terraform" },
+    tolerations: [{ key: "afk.dev-squad.com/terraform", operator: "Exists", effect: "NoSchedule" }],
+  },
+  calls: { nodeSelector: { "kubernetes.io/arch": "arm64", "kubernetes.azure.com/mode": "system" } },
+};
+
+const runPlacement = z
+  .object({
+    nodeSelector: z.record(z.string().min(1), z.string()),
+    tolerations: z
+      .array(z.object({ key: z.string().min(1), operator: z.enum(["Exists", "Equal"]), value: z.string().optional(), effect: z.string().optional() }).strict())
+      .optional(),
+  })
+  .strict();
+
+/**
+ * Where this hub puts each kind of run (AFK-13695): the hub's
+ * `throwaway.placement`, as AFK_THROWAWAY_PLACEMENT, each kind it names in
+ * place of {@link DEFAULT_PLACEMENT}'s, so one node with no pools of AKS's
+ * runs them. Throws, saying why, where the value doesn't parse.
+ */
+export function throwawayPlacement(raw = process.env.AFK_THROWAWAY_PLACEMENT): { tree: RunPlacement; calls: RunPlacement } {
+  if (!raw) return DEFAULT_PLACEMENT;
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    throw new Error("AFK_THROWAWAY_PLACEMENT isn't JSON");
+  }
+  const parsed = z.object({ tree: runPlacement.optional(), calls: runPlacement.optional() }).strict().safeParse(json);
+  if (!parsed.success) throw new Error(`AFK_THROWAWAY_PLACEMENT isn't { tree?, calls? }, each { nodeSelector, tolerations? }: ${parsed.error.issues[0]?.message}`);
+  return { tree: parsed.data.tree ?? DEFAULT_PLACEMENT.tree, calls: parsed.data.calls ?? DEFAULT_PLACEMENT.calls };
+}
+
+/**
+ * Where a run's pod goes, by {@link throwawayPlacement}: a tree's run where
+ * `tree` says, at {@link TREE_RUN_RESOURCES}; any other where `calls` says, at
+ * {@link ARM_CALL_RESOURCES}.
  */
 function placement(mode: ThrowawayMode): { pod: Record<string, unknown>; resources: typeof JOB_RESOURCES } {
-  if (TREE_MODES.includes(mode)) {
-    return {
-      pod: {
-        nodeSelector: { "kubernetes.io/arch": "arm64", "kubernetes.azure.com/agentpool": "terraform" },
-        tolerations: [{ key: "afk.dev-squad.com/terraform", operator: "Exists", effect: "NoSchedule" }],
-      },
-      resources: TREE_RUN_RESOURCES,
-    };
-  }
+  const places = throwawayPlacement();
+  const tree = TREE_MODES.includes(mode);
+  const { nodeSelector, tolerations } = tree ? places.tree : places.calls;
   return {
-    pod: { nodeSelector: { "kubernetes.io/arch": "arm64", "kubernetes.azure.com/mode": "system" } },
-    resources: ARM_CALL_RESOURCES,
+    pod: { nodeSelector, ...(tolerations?.length ? { tolerations } : {}) },
+    resources: tree ? TREE_RUN_RESOURCES : ARM_CALL_RESOURCES,
   };
 }
 
@@ -206,7 +249,8 @@ export function throwawayJob(run: ThrowawayRun): Record<string, unknown> {
     ["AFK_CEILING", run.ceiling === undefined ? undefined : String(run.ceiling)],
     ["AFK_CURRENCY", run.currency],
     ["AFK_MIRROR", run.mirror],
-    ["AFK_PROVIDERS", run.providers ? JSON.stringify(run.providers.map(({ source, filename, sha256 }) => ({ source, filename, sha256 }))) : undefined],
+    // Both arches' builds: the executor takes its own node's (AFK-13695).
+    ["AFK_PROVIDERS", run.providers ? JSON.stringify(run.providers.map(({ source, arch, filename, sha256 }) => ({ source, arch, filename, sha256 }))) : undefined],
     ["AFK_VARS", run.vars ? JSON.stringify(run.vars) : undefined],
     ["AFK_SLOTS", run.slots && Object.keys(run.slots).length ? JSON.stringify(run.slots) : undefined],
     ["AFK_PUBKEY", run.pubkey],

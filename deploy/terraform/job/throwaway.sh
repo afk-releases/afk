@@ -48,6 +48,17 @@ set -euo pipefail
 say() { echo "$*"; }
 refuse() { echo "REFUSED: $*" >&2; exit 3; }
 
+# This node's own builds from afk's list (AFK-13695), which names linux_arm64
+# and linux_amd64 of each: a source with none for the node's arch is refused,
+# never run under emulation. Prints them as one JSON array.
+own_providers() {
+  local arch missing
+  case "$1" in aarch64|arm64) arch=arm64 ;; x86_64|amd64) arch=amd64 ;; *) arch=$1 ;; esac
+  missing=$(jq -r --arg a "$arch" '([.[].source] | unique) - ([.[] | select(.arch == $a) | .source] | unique) | join(", ")' <<<"$2")
+  [ -z "$missing" ] || refuse "afk's list has no linux_$arch build, this node's arch, of $missing"
+  jq -c --arg a "$arch" '[.[] | select(.arch == $a)]' <<<"$2"
+}
+
 say "afk-throwaway: mode=$MODE group=${AFK_GROUP:-} root=${AFK_ROOT:-} commit=${AFK_COMMIT:-} sub=$AFK_SUBSCRIPTION"
 case "$MODE" in plan|apply|destroy|list|delete) ;; *) echo "unknown MODE $MODE" >&2; exit 2 ;; esac
 
@@ -425,7 +436,8 @@ fi
 # else, so init installs from nowhere else.
 MIRROR="$T/mirror"
 mkdir -p "$MIRROR" "$T/bin"
-jq -c '.[]' <<<"$AFK_PROVIDERS" | while read -r p; do
+PROVIDERS=$(own_providers "$(uname -m)" "$AFK_PROVIDERS")
+jq -c '.[]' <<<"$PROVIDERS" | while read -r p; do
   f=$(jq -r .filename <<<"$p")
   "$CURL" -sS --fail --noproxy '*' -o "$T/zip" "$AFK_MIRROR/$f" || { echo "the mirror has no $f" >&2; exit 4; }
   got=$(sha256sum "$T/zip" | cut -d' ' -f1)

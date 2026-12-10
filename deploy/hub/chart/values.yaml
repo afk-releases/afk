@@ -852,6 +852,17 @@ terraformJob:
   namespace: afk-terraform
   serviceAccount: terraform
 
+# Where terraform-throwaway's Jobs and a full copy's install Jobs run on this
+# hub's cluster (AFK-13695), each kind as { nodeSelector, tolerations }:
+# `tree`, a plan or apply of a branch's tree and a copy's install, off the
+# hub's own node where the cluster has another; `calls`, afk's own ARM calls
+# (the sweep's list and delete, a Do's destroy). Unset, AKS's pools: `tree`
+# the arm64 Terraform pool under its taint, `calls` the arm64 system pool
+# (DEFAULT_PLACEMENT in src/lib/delivery/throwaway-job.ts). One node with no
+# pools names its own, as { nodeSelector: { kubernetes.io/arch: amd64 } }.
+throwaway:
+  placement: {}
+
 # The installation's export (AFK-2636, templates/export.yaml): everything the
 # hub owns in one archive, encrypted to the Admin's archive key and signed by
 # this hub's signing key, which deploy/hub/import.sh brings into a fresh hub

@@ -359,6 +359,11 @@ postgres://afk@afk-pg-rw.{{ .Release.Namespace }}.svc:5432/{{ .Values.postgres.d
 {{- end }}
 {{- end }}
 - { name: AFK_CELLS_SCOPE, value: {{ .Values.cells.scope | quote }} }
+{{- with ((.Values.throwaway | default dict).placement | default dict) }}
+# Where throwaway and full copies' Jobs run (AFK-13695): { tree?, calls? },
+# each { nodeSelector, tolerations? }; unset, AKS's pools.
+- { name: AFK_THROWAWAY_PLACEMENT, value: {{ toJson . | quote }} }
+{{- end }}
 {{- with (.Values.cells.productSizes | default dict) }}
 # Products whose own record needs bigger sessions (AFK-1051), per product slug:
 # { do?, conversation? }, each { cpuRequestMillis, cpuLimitMillis, memoryBytes }.

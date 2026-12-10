@@ -2,7 +2,8 @@
 #
 # Writes afk's provider list for throwaway runs (AFK-3162), providers.json
 # beside this file: each provider a throwaway root may use, at one version,
-# for linux_arm64 (the Terraform pool's nodes), with its zip's sha256 taken
+# for linux_arm64 and linux_amd64 (the executor takes its own node's, so an
+# x86 node runs it too, AFK-13695), with each zip's sha256 taken
 # from its publisher's signed SHA256SUMS. Never from a root's lock file: a
 # branch writes its lock file, and a provider is code that runs with the
 # sandbox runner's token, so the sums come only from a signature this script
@@ -29,7 +30,7 @@ declare -A KEYS=(
 )
 
 OS=linux
-ARCH=arm64
+ARCHES=(arm64 amd64)
 OUT="$(cd "$(dirname "$0")" && pwd)/providers.json"
 [ "$#" -gt 0 ] || { echo "usage: $0 <namespace/type=version>..." >&2; exit 2; }
 
@@ -39,7 +40,11 @@ export GNUPGHOME="$WORK/gnupg"
 mkdir -m 700 "$GNUPGHOME"
 
 entries=()
-for want in "$@"; do
+pairs=()
+for want in "$@"; do for arch in "${ARCHES[@]}"; do pairs+=("$want@$arch"); done; done
+for pair in "${pairs[@]}"; do
+  want="${pair%@*}"
+  ARCH="${pair##*@}"
   addr="${want%%=*}"
   version="${want#*=}"
   if [ "$addr" = terraform ]; then
@@ -78,5 +83,5 @@ for want in "$@"; do
     --arg filename "$filename" --arg url "$url" --arg sha256 "$sha" '$ARGS.named')")
 done
 
-printf '%s\n' "${entries[@]}" | jq -s 'sort_by(.source)' > "$OUT"
+printf '%s\n' "${entries[@]}" | jq -s 'sort_by(.source, .arch)' > "$OUT"
 echo "wrote $OUT"

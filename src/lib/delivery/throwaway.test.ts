@@ -26,6 +26,7 @@ import {
   type ThrowawayMode,
   TOKEN_LIFE_S,
   TREE_MODES,
+  throwawayPlacement,
   unseal,
 } from "./throwaway-job";
 
@@ -140,7 +141,13 @@ describe("what afk refuses in a throwaway root before init (AFK-3162)", () => {
 
   it("ships a list whose every entry names its zip's sha256 and the version hub-infra's lock and the job image run", () => {
     const listed = listedProviders();
-    for (const p of listed) expect(p).toMatchObject({ os: "linux", arch: "arm64", sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    for (const p of listed) expect(p).toMatchObject({ os: "linux", arch: expect.stringMatching(/^(arm64|amd64)$/), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    // Each at one version, for both arches (AFK-13695): an x86 node runs its own builds, never the other's under emulation.
+    const sources = [...new Set(listed.map((p) => p.source))];
+    for (const arch of ["arm64", "amd64"]) {
+      expect(listed.filter((p) => p.arch === arch).map((p) => [p.source, p.version])).toEqual(sources.map((s) => [s, listed.find((p) => p.source === s)!.version]));
+      for (const p of listed.filter((p) => p.arch === arch)) expect(p.filename).toContain(`_linux_${arch}.zip`);
+    }
     expect(listed.find((p) => p.source === "terraform")?.version).toBe("1.16.7");
     expect(readFileSync(path.join(process.cwd(), "src/lib/delivery/terraform-executor.ts"), "utf8")).toContain('"hashicorp/terraform:1.16.7@');
   });
@@ -207,7 +214,7 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
 
   it("goes out through the sandbox's proxy, reaches the mirror direct, and runs the pinned image on the Terraform pool", () => {
     expect(env).toMatchObject({ HTTPS_PROXY: "http://192.0.2.20:3128", NO_PROXY: "192.0.2.21,127.0.0.1,localhost", AFK_MIRROR: "http://192.0.2.21:8080", AFK_PUBKEY: "PEM" });
-    expect(JSON.parse(env.AFK_PROVIDERS)).toEqual(LISTED.map(({ source, filename, sha256 }) => ({ source, filename, sha256 })));
+    expect(JSON.parse(env.AFK_PROVIDERS)).toEqual(LISTED.map(({ source, arch, filename, sha256 }) => ({ source, arch, filename, sha256 })));
     expect(pod.spec.containers[0].image).toBe(THROWAWAY_IMAGE);
     expect(THROWAWAY_IMAGE).toMatch(/@sha256:[0-9a-f]{64}$/);
     expect(pod.spec.nodeSelector).toEqual({ "kubernetes.io/arch": "arm64", "kubernetes.azure.com/agentpool": "terraform" });
@@ -230,6 +237,54 @@ describe("terraform-throwaway's Job (AFK-3162)", () => {
       expect(of(mode).tolerations).toBeUndefined();
       expect(of(mode).containers[0].resources).toEqual(ARM_CALL_RESOURCES);
     }
+  });
+
+  it("goes where the hub's throwaway.placement names, each kind it names in place of AKS's pools (AFK-13695)", () => {
+    const was = process.env.AFK_THROWAWAY_PLACEMENT;
+    const of = (mode: ThrowawayMode) =>
+      (throwawayJob({ job: "j", namespace: "n", serviceAccount: "s", mode, src: "x", subscription: "s", stateAccount: "a", stateContainer: "c", proxy: "10.0.0.1:3128", mirror: "http://10.0.0.2:8080" }) as {
+        spec: { template: { spec: { nodeSelector: Record<string, string>; tolerations?: unknown[] } } };
+      }).spec.template.spec;
+    try {
+      // One node of no pool: both kinds on it, by its arch alone.
+      process.env.AFK_THROWAWAY_PLACEMENT = JSON.stringify({ tree: { nodeSelector: { "kubernetes.io/arch": "amd64" } }, calls: { nodeSelector: { "kubernetes.io/arch": "amd64" } } });
+      for (const mode of ["plan", "apply", "list", "delete", "destroy"] as const) {
+        expect(of(mode).nodeSelector).toEqual({ "kubernetes.io/arch": "amd64" });
+        expect(of(mode).tolerations).toBeUndefined();
+      }
+      const copy = copyInstallJob({ job: "c", namespace: "n", group: "g", phase: "base", image: "i", sources: [], secret: "s", env: {} } as unknown as Parameters<typeof copyInstallJob>[0]) as { spec: { template: { spec: { nodeSelector: unknown } } } };
+      expect(copy.spec.template.spec.nodeSelector).toEqual({ "kubernetes.io/arch": "amd64" });
+      // A pool of another label, under its own taint, for trees alone: calls keep AKS's system pool.
+      const tree = { nodeSelector: { "pool.example/name": "terraform" }, tolerations: [{ key: "pool.example/terraform", operator: "Equal", value: "yes", effect: "NoSchedule" }] };
+      process.env.AFK_THROWAWAY_PLACEMENT = JSON.stringify({ tree });
+      expect(of("apply")).toMatchObject(tree);
+      expect(of("list").nodeSelector).toEqual({ "kubernetes.io/arch": "arm64", "kubernetes.azure.com/mode": "system" });
+      // What doesn't parse is refused, saying so, never read as AKS's.
+      for (const bad of ["{", JSON.stringify({ tree: { nodeSelector: "amd64" } }), JSON.stringify({ trees: {} })]) {
+        expect(() => throwawayPlacement(bad)).toThrow(/AFK_THROWAWAY_PLACEMENT isn't/);
+      }
+    } finally {
+      if (was === undefined) delete process.env.AFK_THROWAWAY_PLACEMENT;
+      else process.env.AFK_THROWAWAY_PLACEMENT = was;
+    }
+  });
+
+  it.skipIf(!has("jq"))("takes Terraform and each provider built for its own node's arch, and refuses an arch afk's list lacks (AFK-13695)", () => {
+    const sh = readFileSync(path.join(process.cwd(), "deploy/terraform/job/throwaway.sh"), "utf8");
+    const fn = (name: string) => sh.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?\\n\\}\\n`, "m"))?.[0] ?? "";
+    const list = (arches: string[]) => JSON.stringify(["terraform", "registry.terraform.io/hashicorp/azurerm"].flatMap((source) => arches.map((arch) => ({ source, arch, filename: `${source}_${arch}.zip`, sha256: "a" }))));
+    const run = (machine: string, listed: string) =>
+      spawnSync("bash", ["-c", `set -euo pipefail\nrefuse() { echo "REFUSED: $*" >&2; exit 3; }\n${fn("own_providers")}\nown_providers "$1" "$2"`, "-", machine, listed], { encoding: "utf8" });
+    expect(fn("own_providers")).not.toBe("");
+    for (const [machine, arch] of [["x86_64", "amd64"], ["aarch64", "arm64"]]) {
+      const r = run(machine, list(["arm64", "amd64"]));
+      expect(r.status, r.stderr).toBe(0);
+      expect(JSON.parse(r.stdout).map((p: { filename: string }) => p.filename)).toEqual([`terraform_${arch}.zip`, `registry.terraform.io/hashicorp/azurerm_${arch}.zip`]);
+    }
+    const lacking = run("x86_64", list(["arm64"]));
+    expect(lacking.status).toBe(3);
+    expect(lacking.stderr).toBe("REFUSED: afk's list has no linux_amd64 build, this node's arch, of registry.terraform.io/hashicorp/azurerm, terraform\n");
+    expect(run("riscv64", list(["arm64", "amd64"])).status).toBe(3);
   });
 
   it("gives the runner's token to the auth sidecar alone, and runs branch code as a uid with nothing of it", () => {

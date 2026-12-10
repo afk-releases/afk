@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
-import { KEEP_FILES, endServerProfile, holdLine, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, startServerProfile, type CpuProfile } from "./stall-profile";
+import { KEEP_FILES, endServerProfile, holdLine, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, startServerProfile, type CpuProfile } from "./stall-profile";
 
 /**
  * Busy-waits `ms` on the thread, under a name the line must find. It reads
@@ -285,5 +285,19 @@ describe("a regular expression's frame, whose name carries its source (AFK-7430)
     expect(kept).toContain('"functionName":"RegExp"');
     expect(carries(kept)).toBe(false);
     expect(carries(lines().at(-1)!)).toBe(false);
+  });
+});
+
+describe("a built frame named through a map stripped of its names (AFK-13722)", () => {
+  it("names afk's source and line from an index map's section at its offset, with V8's function name", () => {
+    const server = path.join(mkdtempSync(path.join(tmpdir(), "afk-stall-map-")), ".next", "server", "chunks");
+    mkdirSync(server, { recursive: true });
+    const chunk = path.join(server, "src_lib_0abc._.js");
+    writeFileSync(chunk, "");
+    // As images/hub/strip-maps.mjs leaves it: a section's offset and map, the map's sources and mappings, no names.
+    const map = { version: 3, sections: [{ offset: { line: 2, column: 0 }, map: { version: 3, sources: ["turbopack:///[project]/src/lib/versions-read.ts"], mappings: "AAyCA" } }] };
+    writeFileSync(`${chunk}.map`, JSON.stringify(map));
+    expect(nameFrame({ functionName: "gather", url: `file://${chunk}`, lineNumber: 2, columnNumber: 0 })).toBe("gather src/lib/versions-read.ts:42");
+    expect(nameFrame({ functionName: "gather", url: `file://${chunk}`, lineNumber: 0, columnNumber: 0 })).toBe(`gather file://${chunk}:1:1`);
   });
 });

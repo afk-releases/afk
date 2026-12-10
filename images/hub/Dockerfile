@@ -140,8 +140,11 @@ ARG AFK_BUILD_VERSION=unknown
 RUN NODE_ENV=production HARNESS_DB="pglite:" AFK_BUILD_CPUS=1 AFK_BUILD_CACHE=0 AFK_BUILD_VERSION="${AFK_BUILD_VERSION}" AFK_BUILD_SKIP_TYPES="${AFK_BUILD_SKIP_TYPES}" node images/hub/build-memory.mjs pnpm build
 # The server chunks' source maps beside them in the standalone tree, which
 # traces none: the stall profile names afk's own frames through them
-# (src/lib/stall-profile.ts, AFK-6139).
+# (src/lib/stall-profile.ts, AFK-6139). Each is stripped to the sources and
+# mappings the profile reads, its names and sourcesContent gone, since the
+# release-image scan read a map's names as a key (AFK-13722).
 RUN cd .next && find server -name '*.js.map' -exec cp --parents {} standalone/.next/ \; && echo "server source maps: $(find standalone/.next/server -name '*.js.map' | wc -l)"
+RUN node images/hub/strip-maps.mjs .next/standalone/.next/server
 # The keys next build makes at random, zeroed, so a published release carries none (AFK-12416).
 RUN node images/hub/zero-keys.mjs .next/standalone/.next
 RUN esbuild scripts/hub-seed.mts --bundle --platform=node --format=esm --target=node24 \

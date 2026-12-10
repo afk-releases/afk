@@ -122,6 +122,7 @@
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
   "images/hub/next-keys.test.ts",
+  "images/hub/strip-maps.test.ts",
   "images/runner/kiro-cli.test.ts",
   "images/runner/lockfile.test.ts",
   "images/runner/sealed.test.ts",
@@ -2146,6 +2147,7 @@
   "images/builder/build.test.ts",
   "images/builder/gateway.test.ts",
   "images/hub/next-keys.test.ts",
+  "images/hub/strip-maps.test.ts",
   "images/pinned-fetches.test.ts",
   "images/runner/kiro-cli.test.ts",
   "images/runner/lockfile.test.ts",
@@ -7803,6 +7805,9 @@
   ],
   "images/hub/__snapshots__/next-keys.test.ts.snap": [
    "images/hub/next-keys.test.ts"
+  ],
+  "images/hub/__snapshots__/strip-maps.test.ts.snap": [
+   "images/hub/strip-maps.test.ts"
   ],
   "images/hub/*": [
    "scripts/check-reach.test.ts",

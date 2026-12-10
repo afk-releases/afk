@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -86,6 +86,15 @@ function pod(o: { archiveKey?: string; signingKey?: string } = {}) {
   writeFileSync(path.join(stage, "pg/store.dump"), "PGDMP-the-board");
   mkdirSync(path.join(root, "data/products/acme.git"), { recursive: true });
   writeFileSync(path.join(root, "data/products/acme.git/HEAD"), "ref: refs/heads/main\n");
+  // The server's home: its one-shot calls' CLI logs, which stay out, beside what stays in (AFK-13539).
+  const projects = path.join(root, "data/home/.claude/projects");
+  mkdirSync(path.join(projects, "-data-home/memory"), { recursive: true });
+  mkdirSync(path.join(projects, "-data-home/0f3e/subagents"), { recursive: true });
+  mkdirSync(path.join(projects, "-data-afk-products-acme"), { recursive: true });
+  writeFileSync(path.join(projects, "-data-home/0f3e.jsonl"), "ONE-TURN-LOG");
+  writeFileSync(path.join(projects, "-data-home/0f3e/subagents/agent-1.jsonl"), "ONE-TURN-SUBAGENT");
+  writeFileSync(path.join(projects, "-data-home/memory/MEMORY.md"), "# memory");
+  writeFileSync(path.join(projects, "-data-afk-products-acme/1a2b.jsonl"), "A-SESSION-LOG");
   mkdirSync(path.join(root, "data/secrets"), { recursive: true });
   writeFileSync(path.join(root, "data/secrets/lander-signing-key"), "LANDER-KEY");
   mkdirSync(path.join(root, "secrets/afk-hub-claude-accounts"), { recursive: true });
@@ -164,6 +173,12 @@ describe("move-archive pack and unpack (AFK-2636)", () => {
     expect(read("secrets/afk-hub-claude-accounts/fixture.token")).toBe("ACCOUNT-TOKEN");
     expect(read("home/products/acme.git/HEAD")).toBe("ref: refs/heads/main\n");
     expect(read("home/secrets/lander-signing-key")).toBe("LANDER-KEY");
+    // The one-shot calls' logs are left out, and the same folder's memory and another folder's log kept.
+    const projects = "home/home/.claude/projects";
+    expect(existsSync(path.join(stage, projects, "-data-home/0f3e.jsonl"))).toBe(false);
+    expect(existsSync(path.join(stage, projects, "-data-home/0f3e/subagents/agent-1.jsonl"))).toBe(false);
+    expect(read(`${projects}/-data-home/memory/MEMORY.md`)).toBe("# memory");
+    expect(read(`${projects}/-data-afk-products-acme/1a2b.jsonl`)).toBe("A-SESSION-LOG");
   });
 
   it("refuses an archive signed by another hub, removing the stage it was given", async () => {

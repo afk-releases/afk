@@ -769,6 +769,18 @@ AFK_LOCAL_BACKUPS=1 deploy/local/up.sh
   again with them and prints nothing new.
 - If no archive has been written for 36 hours, the board's Admins get an
   item in their Inbox naming the export and its last success.
+- **The seven kept archives take about seven times one archive's room,
+  and one archive grows as the board does.** It holds the store's dump and
+  the home volume, gzipped. Most of it is the CLI transcripts of the
+  sample's sessions, which are kept until the record's retention (Settings)
+  ages them out, and the store's record of those same sessions. A sample
+  whose sessions had run for two weeks, read on 10 Dec 2026, held a
+  667 MiB dump and about 1.8 GiB to archive on its home volume, 1.5 GiB of
+  it transcripts, which gzip takes to about a third: an archive of about
+  1.4 GB, and seven of them about 10 GB. Each busy day of sessions added
+  roughly 100 to 150 MB to the next archive. An upgrade's own export before
+  it moves (`before-afk-<commit>.afkmove`) is kept beside them until you
+  delete it. `du -sh ~/afk-local-backups` reads yours.
 - **An archive on the same machine survives losing the sample, not the
   machine.** To keep a copy elsewhere, name a folder that a sync client
   copies off the machine.

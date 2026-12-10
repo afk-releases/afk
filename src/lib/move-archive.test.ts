@@ -8,6 +8,7 @@ import {
   archiveName,
   checkPayload,
   newSigningPair,
+  oneTurnLogs,
   partialWriter,
   prune,
   publicLine,
@@ -92,7 +93,7 @@ const record = (key: string, value: string) => {
   return `${len}${rest}`;
 };
 
-async function write(entries: E[] | Buffer, o: { signingKey?: string; archiveKey?: string } = {}) {
+async function write(entries: E[] | Buffer, o: { signingKey?: string; archiveKey?: string; format?: "afk-move/1" } = {}) {
   const file = path.join(scratch(), "fixture.afkmove");
   const w = partialWriter(file);
   const manifest = await seal(Readable.from([Buffer.isBuffer(entries) ? entries : tar(entries)]), w.out, {
@@ -102,6 +103,7 @@ async function write(entries: E[] | Buffer, o: { signingKey?: string; archiveKey
     seal: "static",
     schema: "public",
     secrets: [],
+    ...(o.format ? { format: o.format } : {}),
   });
   w.done();
   return { file, manifest };
@@ -116,12 +118,32 @@ describe("the move archive (AFK-2636)", () => {
   it("unpacks what it sealed, file for file, and is written mode 600", async () => {
     const { file, manifest } = await write(GOOD);
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(manifest).toMatchObject({ format: "afk-move/1", hub: "fixture", cipher: "aes-256-ctr", seal: "static" });
+    expect(manifest).toMatchObject({ format: "afk-move/2", hub: "fixture", cipher: "aes-256-ctr", seal: "static" });
     expect(JSON.stringify(manifest)).not.toContain(archive.privateLine);
     const { stage, run } = unpackInto(file);
     expect((await run).entries).toBe(GOOD.length);
     expect(readFileSync(path.join(stage, "pg/store.dump"), "utf8")).toBe("PGDMP");
     expect(readFileSync(path.join(stage, `home/products/acme/${"deep/".repeat(30)}README.md`), "utf8")).toBe("# acme");
+  });
+
+  it("still unpacks an afk-move/1 archive, whose tar isn't gzipped, file for file (AFK-13539)", async () => {
+    const { file, manifest } = await write(GOOD, { format: "afk-move/1" });
+    expect(manifest.format).toBe("afk-move/1");
+    expect(manifest.payloadBytes).toBe(tar(GOOD).length);
+    const { stage, run } = unpackInto(file);
+    expect((await run).entries).toBe(GOOD.length);
+    expect(readFileSync(path.join(stage, "pg/store.dump"), "utf8")).toBe("PGDMP");
+    expect(readFileSync(path.join(stage, `home/products/acme/${"deep/".repeat(30)}README.md`), "utf8")).toBe("# acme");
+  });
+
+  it("gzips the tar before sealing it: a transcript's repeated lines take a fraction of their size (AFK-13539)", async () => {
+    const transcript = '{"type":"assistant","message":{"role":"assistant","content":"a line of a session"}}\n'.repeat(2000);
+    const entries = [{ name: "home/afk/cells/transcripts/s1/c1.jsonl", body: transcript }];
+    const { file, manifest } = await write(entries);
+    expect(manifest.payloadBytes).toBeLessThan(tar(entries).length / 10);
+    const { stage, run } = unpackInto(file);
+    await run;
+    expect(readFileSync(path.join(stage, "home/afk/cells/transcripts/s1/c1.jsonl"), "utf8")).toBe(transcript);
   });
 
   it("never holds the clear payload: the tar's bytes aren't in the file", async () => {
@@ -293,5 +315,16 @@ describe("the nightly export's folder (AFK-2636)", () => {
 
   it("names an archive by its hub and UTC second", () => {
     expect(archiveName("local", new Date("2026-10-30T03:00:05.123Z"))).toBe("local-20261030T030005Z.afkmove");
+  });
+});
+
+describe("the one-shot calls' CLI logs an export leaves out (AFK-13539)", () => {
+  it("names the logs of Claude Code run in the server's home, as the volume's tar names them", () => {
+    expect(oneTurnLogs("/data/home", "/data")).toBe("./home/.claude/projects/-data-home/*.jsonl");
+  });
+
+  it("names none where the server's home isn't on the volume", () => {
+    expect(oneTurnLogs("/home/node", "/data")).toBeNull();
+    expect(oneTurnLogs("/data", "/data")).toBeNull();
   });
 });

@@ -9,8 +9,9 @@
  *
  *   MAGIC | payload | manifest | signature | manifest length | signature length
  *
- * - **payload:** a tar of the roots below, encrypted with AES-256-CTR under a
- *   key made for this archive alone.
+ * - **payload:** a tar of the roots below, gzipped (afk-move/2; an afk-move/1
+ *   archive's tar is not, and an import still reads one), then encrypted
+ *   with AES-256-CTR under a key made for this archive alone.
  * - **manifest:** JSON naming the format, the hub, the time, the IV, that key
  *   wrapped by RSA-OAEP-SHA256 to the Admin's archive key, the payload's
  *   length and SHA-256, and what the archive holds. No secret.
@@ -45,10 +46,15 @@ import {
 import { closeSync, createReadStream, createWriteStream, existsSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, symlinkSync, writeSync } from "node:fs";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { createGunzip, createGzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
 
 export const MAGIC = Buffer.from("AFKMOVE1\n");
-export const FORMAT = "afk-move/1";
+/** The format an export writes: its tar gzipped before it is encrypted (AFK-13539). */
+export const FORMAT = "afk-move/2";
+/** The formats an import reads: afk-move/1, an uncompressed tar, is what archives before AFK-13539 hold. */
+export const FORMATS = ["afk-move/1", FORMAT] as const;
+export type Format = (typeof FORMATS)[number];
 const TRAILER = 8;
 
 /** The roots an archive's entries may sit under, each restored to a place of its own. */
@@ -56,7 +62,7 @@ export const ROOTS = ["pg", "openbao", "secrets", "home"] as const;
 export type Root = (typeof ROOTS)[number];
 
 export interface Manifest {
-  format: typeof FORMAT;
+  format: Format;
   /** The exporting hub's name, its values' `name`. */
   hub: string;
   createdAt: string;
@@ -123,6 +129,13 @@ export function signingKeyRefusal(privateB64: string, publicB64: string): string
 
 const signed = (manifest: Buffer) => Buffer.concat([MAGIC, manifest]);
 
+/** `tar` through gzip, a failure of the tar's failing the gzip stream read after it. */
+function gzipped(tar: Readable): Readable {
+  const gzip = createGzip();
+  tar.on("error", (e) => gzip.destroy(e));
+  return tar.pipe(gzip);
+}
+
 /**
  * Writes an archive of the tar on `tar` to `out`, reading it from the call's
  * first tick, encrypted to `archiveKey`
@@ -131,8 +144,9 @@ const signed = (manifest: Buffer) => Buffer.concat([MAGIC, manifest]);
 export async function seal(
   tar: Readable,
   out: Writable,
-  o: { archiveKey: string; signingKey: string; hub: string; seal: Manifest["seal"]; schema: string; secrets: string[]; now?: Date },
+  o: { archiveKey: string; signingKey: string; hub: string; seal: Manifest["seal"]; schema: string; secrets: string[]; now?: Date; format?: Format },
 ): Promise<Manifest> {
+  const format = o.format ?? FORMAT;
   const pub = publicKeyFrom(o.archiveKey, "export.archiveKey");
   if (pub.asymmetricKeyType !== "rsa") throw new Refused("export.archiveKey isn't an RSA key");
   const signer = privateKeyFrom(o.signingKey, "the signing key");
@@ -153,10 +167,12 @@ export async function seal(
   // Read from the first tick: a child process's stdout that nobody reads before it
   // exits loses its data on Node 24.22, as a fast GNU tar's did, sealing an empty payload.
   out.write(MAGIC);
-  for await (const chunk of tar as AsyncIterable<Buffer>) await put(cipher.update(chunk));
+  // Transcripts, most of a hub's home volume, gzip to about a third (AFK-13539).
+  const clear = format === "afk-move/1" ? tar : gzipped(tar);
+  for await (const chunk of clear as AsyncIterable<Buffer>) await put(cipher.update(chunk));
   await put(cipher.final());
   const manifest: Manifest = {
-    format: FORMAT,
+    format,
     hub: o.hub,
     createdAt: (o.now ?? new Date()).toISOString(),
     cipher: "aes-256-ctr",
@@ -213,7 +229,7 @@ export async function verifyArchive(file: string, signingPublic: string): Promis
     const sig = readAt(fd, payloadEnd + mLen, sLen);
     if (!verify(null, signed(m), pub, sig)) throw new Refused("the archive's signature doesn't verify: it was changed, or another hub signed it");
     manifest = JSON.parse(m.toString("utf8")) as Manifest;
-    if (manifest.format !== FORMAT || manifest.cipher !== "aes-256-ctr") throw new Refused(`the archive's format ${manifest.format} isn't ${FORMAT}`);
+    if (!(FORMATS as readonly string[]).includes(manifest.format) || manifest.cipher !== "aes-256-ctr") throw new Refused(`the archive's format ${manifest.format} isn't one of ${FORMATS.join(", ")}`);
     if (manifest.payloadBytes !== payloadEnd - MAGIC.length) throw new Refused("the archive's payload isn't the length its manifest signs");
   } finally {
     closeSync(fd);
@@ -227,18 +243,19 @@ export async function verifyArchive(file: string, signingPublic: string): Promis
 const payloadStream = (file: string, m: Manifest) =>
   createReadStream(/*turbopackIgnore: true*/ file, { start: MAGIC.length, end: MAGIC.length + m.payloadBytes - 1 });
 
-/** The payload's clear tar, decrypted with the archive key's private half. Only after verifyArchive. */
+/** The payload's clear tar, decrypted with the archive key's private half and, from afk-move/2, gunzipped. Only after verifyArchive. */
 export function openPayload(file: string, m: Manifest, archivePrivate: string): Readable {
   const priv = privateKeyFrom(archivePrivate, "the archive key's private half");
   if (fingerprint(createPublicKey(priv)) !== m.archiveKey) throw new Refused("the archive key given isn't the one this archive was written to");
   const key = privateDecrypt({ key: priv, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(m.wrappedKey, "base64"));
   const decipher = createDecipheriv("aes-256-ctr", key, Buffer.from(m.iv, "base64"));
   key.fill(0);
-  if (m.payloadBytes === 0) {
-    decipher.end();
-    return decipher;
-  }
-  return payloadStream(file, m).pipe(decipher);
+  const clear = m.payloadBytes === 0 ? (decipher.end(), decipher) : payloadStream(file, m).pipe(decipher);
+  if (m.format === "afk-move/1") return clear;
+  // A cut or corrupt gzip stream fails the walk reading it, as a cut tar does.
+  const gunzip = createGunzip();
+  clear.on("error", (e) => gunzip.destroy(e));
+  return clear.pipe(gunzip);
 }
 
 export interface Entry {
@@ -502,6 +519,22 @@ export async function checkPayload(tar: Readable): Promise<number> {
   const links = new Set(entries.filter((e) => e.type === "symlink").map((e) => clean(e.name)));
   for (const e of entries) checkLinks(e, links);
   return count;
+}
+
+/**
+ * The tar pattern for the CLI logs of afk's server's own one-shot calls
+ * (`one-turn.ts`, `account-check.ts`), which run Claude Code in the server's
+ * home and so log under `~/.claude/projects/<that home, as the CLI names
+ * it>/`. Nothing resumes them, and an export leaves them out (AFK-13539);
+ * the same folder's `memory/`, and every other folder there, it keeps.
+ * `serverHome` is the server's HOME and `mount` where it mounts the volume
+ * the export tars as `.`, both as the server sees them; null where the home
+ * isn't on that volume.
+ */
+export function oneTurnLogs(serverHome: string, mount: string): string | null {
+  const rel = path.posix.relative(mount, serverHome);
+  if (!rel || rel.startsWith("..") || path.posix.isAbsolute(rel)) return null;
+  return `./${rel}/.claude/projects/${serverHome.replace(/[^a-zA-Z0-9]/g, "-")}/*.jsonl`;
 }
 
 /** An archive's name in a folder of them: `<hub>-<UTC stamp>.afkmove`. */

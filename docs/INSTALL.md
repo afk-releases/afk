@@ -490,8 +490,10 @@ afk/deploy/hub/export.sh hub --out ./hub.afkmove
 ```
 
 This runs the hub's export Job once. It dumps the store first, then copies the
-home volume, so no repo is ever behind the board. It takes OpenBao's
-snapshot, then encrypts and signs everything inside the cluster. Only the
+home volume, so no repo is ever behind the board. It leaves out the Claude
+Code logs of afk's server's own one-shot calls (the classifiers and checks
+it runs in its home), which nothing resumes. It takes OpenBao's snapshot,
+then gzips, encrypts and signs everything inside the cluster. Only the
 finished archive reaches your machine, written mode 600. The Job's own copy
 is deleted once fetched. The Job reaches only OpenBao and afk-pg, and holds
 no right in the cluster.
@@ -507,7 +509,11 @@ afk/deploy/hub/import.sh hub ./hub.afkmove
 ```
 
 It asks for the archive key's private half, at a hidden prompt, and the
-signing key's public half. In a pod of its own, it then:
+signing key's public half. It reads an archive an older afk wrote, whose
+payload isn't gzipped (format `afk-move/1`), as well as a gzipped one
+(`afk-move/2`); an import from an afk older than the export refuses a
+gzipped archive as a format it doesn't know, so import with the exporting
+hub's afk or a later one. In a pod of its own, it then:
 
 1. Verifies the signature and the payload's hash. It refuses an unsigned or
    tampered archive, and one another hub signed.

@@ -6,7 +6,8 @@
  *   pack                 the export Job's step (deploy/hub/chart/templates/export.yaml):
  *                        signs in to OpenBao as role `export`, reads its signing key and
  *                        (on a static seal) the seal's key, snapshots it, and seals
- *                        pg/, openbao/, secrets/ and the hub's home into one archive
+ *                        pg/, openbao/, secrets/ and the hub's home into one archive,
+ *                        gzipped, less the server's one-shot calls' CLI logs
  *   unpack               the import pod's: the archive key's private half on stdin;
  *                        verifies, checks every entry, then extracts into --stage
  *   signing-key          beside the server, for export.sh --new-keys: {addr, token} on
@@ -171,9 +172,11 @@ async function pack(): Promise<void> {
       v.on("close", () => resolve(text.includes("GNU")));
       v.on("error", () => resolve(false));
     });
+    // The server's one-shot calls' CLI logs stay out (AFK-13539): the chart's HOME, on the volume it mounts at /data.
+    const logs = archive.oneTurnLogs(process.env.AFK_EXPORT_SERVER_HOME ?? "/data/home", process.env.AFK_EXPORT_SERVER_MOUNT ?? "/data");
     const tar = spawn(
       "tar",
-      ["-c", "-f", "-", "--format=pax", ...(gnu ? ["--transform", "s,^\\.,home,S"] : ["-s", ",^\\.,home,S"]), "-C", stage, "pg", "openbao", "secrets", "-C", home, "."],
+      ["-c", "-f", "-", "--format=pax", ...(logs ? ["--exclude", logs] : []), ...(gnu ? ["--transform", "s,^\\.,home,S"] : ["-s", ",^\\.,home,S"]), "-C", stage, "pg", "openbao", "secrets", "-C", home, "."],
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     // Piped at once: on Node 24.22 a child's stdout nobody reads before it exits loses its data.

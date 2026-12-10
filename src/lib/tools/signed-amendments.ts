@@ -13,7 +13,7 @@ import { voiceOf, withTitleNote } from "./voice";
 import { fileNarrowing } from "../notices";
 import { requireRewordOn } from "../trust-titles";
 import { trustTitleDescription, trustTitleNote } from "../trust-title-rule";
-import { namedSet, renameSet, SET_DECISION_WORDS, SET_WITH_WORDS, type SetNames } from "../amendment-sets";
+import { namedSet, renameSet, SET_DECISION_WORDS, SET_TOOL_WORDS, SET_WITH_WORDS, type SetNames } from "../amendment-sets";
 
 /** What a refused Reword title leaves, by the tool that refused it (AFK-11188). */
 export const NOTHING_FILED = "nothing was filed";
@@ -60,15 +60,23 @@ export const SET_NAMES = {
     .nullable()
     .optional()
     .describe(SET_DECISION_WORDS),
+  tool: z
+    .object({
+      name: z.string().min(1).max(63).describe("The tool's name, as set_tool will take it"),
+      spec: z.record(z.string(), z.unknown()).describe("The declaration, whole, as set_tool's spec will take it"),
+    })
+    .nullable()
+    .optional()
+    .describe(SET_TOOL_WORDS),
 };
 
 /** A `draft_amendment` call as `namesOnly` reads it: its text, if any, beside the set and decision it names. */
 type DraftCall = SetNames & { trust: string; old_string?: string; new_string?: string; replace_all?: boolean; content?: string; rewrite?: string; relationships?: unknown };
 
-/** Whether a `draft_amendment` call names only a set or a decision, and no text (AFK-13045). */
+/** Whether a `draft_amendment` call names only a set, a decision or a tool, and no text (AFK-13045, AFK-13479). */
 export function namesOnly(args: DraftCall): boolean {
   const text = [args.old_string, args.new_string, args.replace_all, args.content, args.rewrite, args.relationships].some((v) => v !== undefined);
-  return !text && (args.with !== undefined || args.decision !== undefined);
+  return !text && (args.with !== undefined || args.decision !== undefined || args.tool !== undefined);
 }
 
 /**
@@ -82,7 +90,7 @@ export function renamingFirst<A extends DraftCall>(productId: string, run: (args
     const trust = await getTodo(args.trust);
     if (!trust || trust.productId !== productId) throw new Error(`no todo ${args.trust} on this product`);
     const marked = await renameSet(productId, trust, args);
-    return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision });
+    return JSON.stringify({ trust: trust.ref, amendment: marked.id, with: marked.with.length, decision: marked.decision, tool: marked.tool?.name ?? null });
   };
 }
 
@@ -225,6 +233,7 @@ export function signedDocAmendmentTools(
     }
     // A notice is written at once and never waits, so nothing can be accepted with it (AFK-13045).
     if ((raw as SetNames).with?.length) throw new Error("a narrowing is written at once as a notice, so it is accepted with nothing: file it without with, or without narrowing");
+    if ((raw as SetNames).tool) throw new Error("a narrowing is written at once as a notice, so it declares no tool: file it without tool, or without narrowing");
     const args = { ...raw, ...editOnly(raw) };
     await requireRewordOn({ productId, sessionId, title: args.title, document, change: { oldString: args.old_string, newString: args.new_string }, unchanged: NOTHING_FILED });
     const filed = await fileNarrowing({ productId, sessionId, title: args.title, body: args.body, forTodos: args.for ?? [], edit: asEdit(args) });
@@ -315,7 +324,7 @@ export function signedDocAmendmentTools(
     ),
     defTool(
       "draft_amendment",
-      `Redraft the ${name} amendment a trust todo of this product contains — after the user declined it or asked for a change, or the ${name} moved under it. It replaces the one the trust todo contained. ${route} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.`,
+      `Redraft the ${name} amendment a trust todo of this product contains — after the user declined it or asked for a change, or the ${name} moved under it. It replaces the one the trust todo contained. ${route} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.`,
       {
         trust: z.string().min(1).describe("The trust todo's ref"),
         ...edit,

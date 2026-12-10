@@ -225,6 +225,7 @@ DECLARE
     'still_answers',
     'stills',
     'tool_calls',
+    'tool_writes',
     'transcript_picks',
     'transcript_review_state',
     'ui_usage',

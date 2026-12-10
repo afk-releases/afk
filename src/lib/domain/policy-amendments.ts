@@ -3,6 +3,7 @@
 import type { AmendedDocument } from "./amendments";
 import type { Actor } from "./jobs";
 import type { RelationshipWrite } from "./sessions";
+import type { DeclaredToolSpec } from "./declared-tools";
 
 /**
  * An amendment's record, above the sessions slice whose relationship writes
@@ -82,6 +83,22 @@ export interface PolicyAmendment {
   decision: AmendmentDecision | null;
   /** The other amendments answered with it, by id, once its set was answered (AFK-13045); empty where it was answered alone, or not yet. */
   answeredWith: string[];
+  /**
+   * The tool declaration it licenses (AFK-13479), shown in full on its
+   * Amendment item, or null where it carries none. A person's Accept of it
+   * covers one later `set_tool` that matches it word for word, on the
+   * Security standard's *Card answers* terms (`tool-licence.ts`). A redraft
+   * keeps it.
+   */
+  tool: LicensedTool | null;
+  /** Once a `set_tool` spent its Accept (AFK-13479): when, and the session that called it; null until then. */
+  toolSpent: { at: string; sessionId: string } | null;
+}
+
+/** A tool declaration an amendment carries (AFK-13479): its name and spec, word for word as `set_tool` takes them. */
+export interface LicensedTool {
+  name: string;
+  spec: DeclaredToolSpec;
 }
 
 /** A decision an amendment carries (AFK-13045): an exploration's plan, by its document id, or a person's answer, by its stored question's id. */

@@ -4,7 +4,8 @@ import { openProposalsCarrying } from "./store/bound/proposals";
 import { waitingSetOf } from "./amendment-set-answers";
 import { decisionRefusal } from "./amendment-decisions";
 import { documentName } from "./amendments";
-import { amendmentSets, type AmendmentDecision, type PolicyAmendment } from "./domain/policy-amendments";
+import { amendmentSets, type AmendmentDecision, type LicensedTool, type PolicyAmendment } from "./domain/policy-amendments";
+import type { DeclaredToolSpec } from "./domain/declared-tools";
 import { type AmendedDocument } from "./domain/amendments";
 import { type Todo } from "./domain/todos";
 
@@ -25,6 +26,8 @@ export type AmendmentShape = "edit" | "rewrite" | "first";
 export interface SetNames {
   with?: string[];
   decision?: { plan?: string; answer?: string } | null;
+  /** The tool declaration it licenses (AFK-13479), as `set_tool` will take it. */
+  tool?: { name: string; spec: Record<string, unknown> } | null;
 }
 
 /** The decision a tool's `decision` names, or null for none; throws where it names both or neither. */
@@ -150,12 +153,29 @@ export interface Naming {
  * named it not, so a redraft keeps what its trust todo named. Throws where a
  * ref, the decision or the set it would join is refused.
  */
-export async function namedSet(n: Naming): Promise<{ with?: string[]; decision?: AmendmentDecision | null }> {
+export async function namedSet(n: Naming): Promise<{ with?: string[]; decision?: AmendmentDecision | null; tool?: LicensedTool | null }> {
   const decision = decisionOf(n.names.decision);
   const withIds = n.names.with === undefined ? undefined : await withTrusts(n.productId, n.names.with, n.trust?.id ?? null);
   const refusal = (decision ? await decisionRefusal(n.productId, decision) : null) ?? (await setRefusal(n.productId, await candidateOf(n, withIds, decision)));
   if (refusal) throw new Error(refusal);
-  return { ...(withIds !== undefined ? { with: withIds } : {}), ...(decision !== undefined ? { decision } : {}) };
+  return namedOnly({ with: withIds, decision, tool: toolOf(n.names.tool) });
+}
+
+/** What a naming names, each left out where the call named it not, so a redraft keeps what its trust todo named. */
+function namedOnly<T extends Record<string, unknown>>(named: T): Partial<{ [K in keyof T]: Exclude<T[K], undefined> }> {
+  return Object.fromEntries(Object.entries(named).filter(([, v]) => v !== undefined)) as Partial<{ [K in keyof T]: Exclude<T[K], undefined> }>;
+}
+
+/**
+ * The tool declaration a filing names (AFK-13479), as the store keeps it, or
+ * null to clear it; undefined where it names none. Its spec is kept as
+ * written, never parsed here: an afk tool's code may reach the server only
+ * after the amendment, and `set_tool` reads both sides through the same
+ * schema when it matches them.
+ */
+function toolOf(raw: SetNames["tool"]): LicensedTool | null | undefined {
+  if (raw === undefined || raw === null) return raw;
+  return { name: raw.name.trim(), spec: raw.spec as unknown as DeclaredToolSpec };
 }
 
 /** The amendment a naming would leave: what it names, and what the trust todo's newest amendment named where it names nothing. */
@@ -181,7 +201,11 @@ export async function renameSet(productId: string, trust: Todo, names: SetNames)
   if (!pending) throw new Error(`${trust.ref} holds no amendment waiting for an answer, so there is nothing to name a set or decision on: redraft it with its text`);
   const shape: AmendmentShape = pending.creates ? "first" : pending.rewrites != null ? "rewrite" : "edit";
   const named = await namedSet({ productId, trust, names, document: pending.document, shape });
-  const marked = await markAmendmentSet(pending.id, named.with ?? pending.with, named.decision !== undefined ? named.decision : pending.decision);
+  const marked = await markAmendmentSet(pending.id, {
+    with: named.with ?? pending.with,
+    decision: named.decision !== undefined ? named.decision : pending.decision,
+    tool: named.tool !== undefined ? named.tool : pending.tool,
+  });
   if (!marked) throw new Error(`${trust.ref}'s amendment was answered meanwhile`);
   return marked;
 }
@@ -189,6 +213,9 @@ export async function renameSet(productId: string, trust: Todo, names: SetNames)
 /** The tools' words for `with` and `decision` (AFK-13045), shared by every role's file_trust and draft_amendment. */
 export const SET_WITH_WORDS =
   "The refs of the other trust todos on this product, each holding a waiting amendment to any signed document, that this amendment must be accepted with, where the change only holds if they all go in, such as a Security standard citation of a section the Ops policy amendment adds. The Inbox shows every amendment linked this way, whichever side named it, as one item with one Accept, which writes all of them or none; Decline and Change it… answer them all alike. Name them here in place of saying so in the body: the body says nothing of how to answer the set, such as accepting both or neither, since the Inbox already holds them together. A redraft that leaves it out keeps what the trust todo named. Never beside a rewrite on the same document.";
+
+export const SET_TOOL_WORDS =
+  "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. Any other spec, or a call past those terms, gets its own Question as now. null clears it; a redraft that leaves it out keeps what the trust todo carried.";
 
 export const SET_DECISION_WORDS =
   "The earlier decision this amendment carries, where a person already made it: { plan: <document id> } for an exploration's plan (read_todo lists a filer's plans), or { answer: <id> } for a person's answer to a stored question, by the whole id of the question. The Inbox item leads with it as a link, so the person accepting checks the words against it. Leave it out only where this amendment is itself the decision: the Inbox marks it New decision. Every amendment in one set names the same decision, or none. null clears it; a redraft that leaves it out keeps what the trust todo named.";

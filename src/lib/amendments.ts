@@ -6,7 +6,7 @@ import { agreementCheckFor } from "./working-agreement-places";
 import { type AmendedDocument, writesAgreement } from "./domain/amendments";
 import { type DemoSlide } from "./domain/demo-deck";
 import { type Actor } from "./domain/jobs";
-import { type AmendmentDecision, type PolicyAmendment, type StaleEditCheck } from "./domain/policy-amendments";
+import { type AmendmentDecision, type LicensedTool, type PolicyAmendment, type StaleEditCheck } from "./domain/policy-amendments";
 import { signedDocTitle, type RelationshipWrite } from "./domain/sessions";
 import { type Todo } from "./domain/todos";
 import { lineLabelRefusal } from "./line-labels";
@@ -32,7 +32,7 @@ import type { Gate } from "./approvals-types";
  */
 
 /** The set and decision a draft names (AFK-13045); each left out keeps what its trust todo's newest amendment named. */
-export type SetNamed = { with?: string[]; decision?: AmendmentDecision | null };
+export type SetNamed = { with?: string[]; decision?: AmendmentDecision | null; tool?: LicensedTool | null };
 
 /** An exact edit of the Ops policy, in Edit's contract. */
 export interface AmendmentEdit {

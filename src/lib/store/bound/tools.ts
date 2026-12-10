@@ -10,6 +10,8 @@ export const {
   listAllDeclaredTools,
   putDeclaredTool,
   removeDeclaredTool,
+  toolWrittenSince,
+  putDeclaredToolUnwrittenSince,
   recordToolCall,
   finishToolCall,
   getToolCall,

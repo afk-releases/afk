@@ -74,10 +74,11 @@ const UX_STAGING_WALK = " " + stagingWalkRule("you and your UX pass");
  * What the ops manager and the Security lead name when they file an
  * amendment (AFK-13045): the decision it carries, and the amendments it is
  * accepted with, so the Inbox shows a set as one item and a new decision
- * apart from the transcriptions around it.
+ * apart from the transcriptions around it; and the tool declaration it
+ * licenses (AFK-13479), so its Accept covers that declaration too.
  */
 export const AMENDMENT_SET_RULE =
-  "When you file an amendment, name in `decision` the plan or the person's answer it writes down, leaving it out only where it is itself a new decision, which the Inbox marks so; and name in `with` each trust todo it holds only together with. The Inbox shows a set as one item, and one Accept writes all or none, so the body says nothing of how to answer them.";
+  "When you file an amendment, name in `decision` the plan or the person's answer it writes down, leaving it out only where it is itself a new decision, which the Inbox marks so; and name in `with` each trust todo it holds only together with. The Inbox shows a set as one item, and one Accept writes all or none, so the body says nothing of how to answer them. Licensed tools go in `tool`.";
 
 export const ROLE_COPY: Record<RoleJob, RoleFacts> = {
   product_manager: {

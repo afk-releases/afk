@@ -13,7 +13,10 @@ import { agreementSections, INTRO_SECTION, parseAgreement, SWITCHED_ROLES, terms
 import type { AgreementCard, AmendmentDecisionView, AmendmentDetail, InboxFrom, InboxItem, InboxSettled } from "../domain/activity";
 import { AGREEMENT_SUBJECT, AMENDMENT_SUBJECT, type AmendedDocument, writesAgreement } from "../domain/amendments";
 import type { Actor } from "../domain/jobs";
-import type { AmendmentDecision, PolicyAmendment } from "../domain/policy-amendments";
+import type { AmendmentDecision, LicensedTool, PolicyAmendment } from "../domain/policy-amendments";
+import type { DeclaredToolSpec } from "../domain/declared-tools";
+import { declaredToolSchema, describeTool } from "../declared-tools";
+import { listDeliveryTargets } from "../store/bound/deliveries";
 import type { Product } from "../domain/products";
 import type { Consultation } from "../domain/sessions";
 import type { Todo } from "../domain/todos";
@@ -147,9 +150,23 @@ async function memberDetail(a: PolicyAmendment): Promise<AmendmentDetail> {
   // A notice's record and whether its Undo stands (AFK-7227), read against the standard as it is now.
   const notice = await noticeDetail(a);
   if (notice) detail.notice = notice;
+  if (a.tool) detail.tool = await toolLines(a.productId, a.tool);
   const product = await getProduct(a.productId);
   if (!writesAgreement(product, a.document)) return detail;
   return { ...detail, agreement: true, agreementCard: await agreementCardOf(a, product!.name, detail.why) };
+}
+
+/**
+ * The tool declaration an amendment licenses as the pane draws it
+ * (AFK-13479): its lines as set_tool's own Question draws them, or, where
+ * this server's schema can't read the spec yet (an afk tool whose code is
+ * still to reach it), the spec as written.
+ */
+async function toolLines(productId: string, tool: LicensedTool): Promise<{ name: string; lines: string[] }> {
+  const parsed = declaredToolSchema.safeParse(tool.spec);
+  if (!parsed.success) return { name: tool.name, lines: JSON.stringify(tool.spec, null, 2).split("\n") };
+  const targets = new Map((await listDeliveryTargets(productId)).map((t) => [t.name, t]));
+  return { name: tool.name, lines: describeTool(tool.name, parsed.data as DeclaredToolSpec, targets) };
 }
 
 /**

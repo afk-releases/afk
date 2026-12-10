@@ -44,6 +44,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { beingSetUp, newestFirstItems, type ByEyeItem, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type AmendmentDecisionView, type AmendmentDetail, type LeanInboxItem, type InboxSettled, type ParkedWhy, type ParkedAhead, type ParkedError } from "@/lib/domain/activity";
+import { AmendmentTool } from "./AmendmentTool";
 import { NEW_DECISION, type AmendedDocument } from "@/lib/domain/amendments";
 import { SIGNED_ROLE_DOCS, WORKING_AGREEMENT_TITLE } from "@/lib/domain/sessions";
 import { andList } from "@/lib/pace-words";
@@ -1918,6 +1919,25 @@ function TogetherWith({ a }: { a: AmendmentDetail }) {
   );
 }
 
+/** What an amendment's Accept writes, by its document, as the pane's line under The change says it. */
+interface AcceptContext {
+  productName: string | undefined;
+  objecting: string;
+  objectingCount: number;
+}
+
+/** ", everywhere it appears" on an edit that replaces every occurrence. */
+const everywhere = (a: AmendmentDetail) => (a.replaceAll ? ", everywhere it appears" : "");
+
+const ACCEPT_WORDS: Record<AmendmentDetail["document"], (a: AmendmentDetail, c: AcceptContext) => string> = {
+  security_lead: (a) => `Accept writes it word for word${everywhere(a)} into the Security standard, and the Security lead judges by it from then on.`,
+  tech_lead: (a) => `Accept writes it word for word${everywhere(a)} into the Quality register, signed by you, and every Verify reads it from then on.`,
+  delivery_lead: (a) => `Accept writes it word for word${everywhere(a)} into the Balance standard, signed by you, and the delivery lead orders upkeep by it from then on.`,
+  architect: (a, c) =>
+    `Accept writes it into ${c.productName ?? "the product"}'s Architecture${(a.relationships?.length ?? 0) > 0 ? " and records the relationships below" : ""}, signed by you, and the weekly check reads it from then on.${c.objecting ? ` It overrules ${c.objecting}, who ${c.objectingCount === 1 ? "objects" : "object"}.` : ""}`,
+  ops_manager: (a) => `Accept writes it word for word${everywhere(a)} into the Ops policy, signed by you, and sessions may act on it from then on.`,
+};
+
 /**
  * Amendments answered together (AFK-13045): each member under its
  * document's name, its ref and its own trust title, drawn as its own pane
@@ -2138,20 +2158,11 @@ function AmendmentLoaded({
           <TextDiff oldString={a.oldString} newString={a.newString} />
         )}
         {settled === undefined && !(a.document === "architect" && a.stale) && <p className="text-xs leading-normal text-muted-foreground">
-          {a.agreementCard
-            ? a.agreementCard.accept
-            : a.document === "security_lead"
-            ? `Accept writes it word for word${a.replaceAll ? ", everywhere it appears" : ""} into the Security standard, and the Security lead judges by it from then on.`
-            : a.document === "tech_lead"
-            ? `Accept writes it word for word${a.replaceAll ? ", everywhere it appears" : ""} into the Quality register, signed by you, and every Verify reads it from then on.`
-            : a.document === "delivery_lead"
-            ? `Accept writes it word for word${a.replaceAll ? ", everywhere it appears" : ""} into the Balance standard, signed by you, and the delivery lead orders upkeep by it from then on.`
-            : a.document === "architect"
-            ? `Accept writes it into ${item.product?.name ?? "the product"}'s Architecture${(a.relationships?.length ?? 0) > 0 ? " and records the relationships below" : ""}, signed by you, and the weekly check reads it from then on.${objecting ? ` It overrules ${objecting}, who ${objectingCount === 1 ? "objects" : "object"}.` : ""}`
-            : `Accept writes it word for word${a.replaceAll ? ", everywhere it appears" : ""} into the Ops policy, signed by you, and sessions may act on it from then on.`}
+          {a.agreementCard ? a.agreementCard.accept : ACCEPT_WORDS[a.document](a, { productName: item.product?.name, objecting, objectingCount })}
         </p>}
       </div>
       {(a.relationships?.length ?? 0) > 0 && <RelationshipWrites rows={a.relationships!} />}
+      <AmendmentTool tool={a.tool} settled={settled !== undefined} />
       {(a.consulted?.length ?? 0) > 0 && <WhoWasAsked asks={a.consulted!} />}
       {(a.held?.length ?? 0) > 0 && (
         <div className="flex flex-col gap-2">

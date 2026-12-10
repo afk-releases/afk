@@ -2,7 +2,7 @@ import { z } from "zod";
 import { refuseUnmanaged } from "../unmanaged";
 import { listDeliveryTargets } from "../store/bound/deliveries";
 import { getProduct } from "../store/bound/products";
-import { getDeclaredTool, getToolCall, listDeclaredTools, listToolCalls, putDeclaredTool, removeDeclaredTool } from "../store/bound/tools";
+import { getDeclaredTool, getToolCall, listDeclaredTools, listToolCalls, putDeclaredTool, putDeclaredToolUnwrittenSince, removeDeclaredTool } from "../store/bound/tools";
 import type { DeclaredToolSpec, ToolCall } from "../domain/declared-tools";
 import type { Product } from "../domain/products";
 import { callerOf } from "../tool-callers";
@@ -12,6 +12,42 @@ import { platformOpsWorld, readOpsPolicy } from "../ops-wakes";
 import { defTool, type HarnessTool } from "../harness-tool";
 import { withHeld } from "../stored-card";
 import { AFK_TOOL_GUIDE } from "../afk-tools/guide";
+import { licensingAmendment, platformLicenceWorld, type LicenceWorld } from "../tool-licence";
+import { spendAmendmentTool } from "../store/bound/amendments";
+import { getTodo } from "../store/bound/products";
+
+/**
+ * Write a declaration on an amendment's Accept (AFK-13479), where one
+ * licenses exactly this call (`licensingAmendment`): its Accept spent once,
+ * then the write recorded with the amendment, the person whose Accept it
+ * rests on and the calling session, made only where nothing wrote the name
+ * since the Accept, read again in the write's own transaction. Null where
+ * none licenses it, another call spent it first, or a write came between,
+ * so the call gets its own Question; the Accept stays spent.
+ */
+async function writeOnLicence(w: LicensedCall, world: LicenceWorld): Promise<string | null> {
+  const { job } = await callerOf(w.sessionId);
+  const a = await licensingAmendment({ productId: w.product.id, name: w.name, spec: w.spec, sessionId: w.sessionId, job }, world);
+  if (!a || !(await spendAmendmentTool(a.id, w.sessionId))) return null;
+  const written = await putDeclaredToolUnwrittenSince(w.product.id, w.name, w.spec, { since: a.answeredAt!, sessionId: w.sessionId, amendmentId: a.id, person: a.answeredBy });
+  if (!written) return null;
+  const trust = (await getTodo(a.trustTodoId))?.ref ?? a.trustTodoId;
+  return JSON.stringify({
+    approved: true,
+    tool: w.name,
+    declared: describeTool(w.name, w.spec, w.targets),
+    note: `Written on ${a.answeredBy!.name}'s Accept of ${trust}, whose amendment carried this declaration word for word; that Accept is now spent.`,
+  });
+}
+
+/** A set_tool call a licence is read for, with the targets its answer describes the declaration by. */
+interface LicensedCall {
+  product: Product;
+  name: string;
+  spec: DeclaredToolSpec;
+  sessionId: string;
+  targets: Map<string, StepTarget>;
+}
 
 /** A call as a tool hands it back. */
 export function reportCall(c: ToolCall) {
@@ -41,7 +77,13 @@ async function stepTargets(product: Product): Promise<Map<string, StepTarget>> {
  * product's declared tools, the one way a delivered environment changes
  * besides a delivery, and the record of every call.
  */
-export function declaredToolTools(opts: { productId: string; sessionId: string; approve?: ApproveToolCard }): HarnessTool[] {
+export function declaredToolTools(opts: {
+  productId: string;
+  sessionId: string;
+  approve?: ApproveToolCard;
+  /** What a licence reads (AFK-13479): afk's own store unless a test hands in another. */
+  licence?: LicenceWorld;
+}): HarnessTool[] {
   const requireProduct = async () => {
     const product = await getProduct(opts.productId);
     if (!product) throw new Error(`no product ${opts.productId}`);
@@ -128,7 +170,7 @@ export function declaredToolTools(opts: { productId: string; sessionId: string; 
     ),
     defTool(
       "set_tool",
-      "Declare or change one of this product's tools: a command afk runs for it inside a step's deployed workload (a `kubernetes` delivery target's), with no shell, as a credential scoped to what it does. Any session may propose one; it is written only when the user accepts it on a card, word for word, because a tool is trust: it sets what can be done to a delivered environment, and by whom. In a turn the user did not start, the card goes to their Inbox and the call returns at once; after their Accept, make the identical call again. The command is an argv: `{name}` puts an argument in, a token for an argument the call leaves out is left out, and a lone `{name}` token for a boolean becomes the flag when true. Mark an argument `ask` where using it is the real act (close-venue's `commit`, not its dry run): a call that supplies it needs the user's yes every time. Each step's `jobs` is who may call it there; on a step only the ops manager may deliver to (prd, by the accepted Ops policy's `deliver:` line) that is the ops manager alone, and an operation on prd, what was a production action, is such a tool. A step's `credential` is a delivery secret holding a kubeconfig whose role allows exactly this (pods/exec on that workload); null runs on afk's own access, allowed only where the step's own target already runs on it (a fixture's, afk's own hub). A tool runs the code already deployed at its step, so landing new code changes what it runs only once a delivery takes it there.\n\nOr declare one of afk's own tools, `{ afk: <tool>, description, config, steps }`: afk's code, run on afk's server as each step's credential, through the same card, jobs and record. The arguments are those of the afk tool. The tools and their config:\n" + AFK_TOOL_GUIDE,
+      "Declare or change one of this product's tools: a command afk runs for it inside a step's deployed workload (a `kubernetes` delivery target's), with no shell, as a credential scoped to what it does. Any session may propose one; it is written only when the user accepts it on a card, word for word, because a tool is trust: it sets what can be done to a delivered environment, and by whom. In a turn the user did not start, the card goes to their Inbox and the call returns at once; after their Accept, make the identical call again. Where a person accepted an amendment carrying exactly this name and spec (file_trust's or draft_amendment's tool) within the last 14 days, and you are the ops manager or the session that filed it, the call writes it at once on that Accept, once, with no Question (AFK-13479). The command is an argv: `{name}` puts an argument in, a token for an argument the call leaves out is left out, and a lone `{name}` token for a boolean becomes the flag when true. Mark an argument `ask` where using it is the real act (close-venue's `commit`, not its dry run): a call that supplies it needs the user's yes every time. Each step's `jobs` is who may call it there; on a step only the ops manager may deliver to (prd, by the accepted Ops policy's `deliver:` line) that is the ops manager alone, and an operation on prd, what was a production action, is such a tool. A step's `credential` is a delivery secret holding a kubeconfig whose role allows exactly this (pods/exec on that workload); null runs on afk's own access, allowed only where the step's own target already runs on it (a fixture's, afk's own hub). A tool runs the code already deployed at its step, so landing new code changes what it runs only once a delivery takes it there.\n\nOr declare one of afk's own tools, `{ afk: <tool>, description, config, steps }`: afk's code, run on afk's server as each step's credential, through the same card, jobs and record. The arguments are those of the afk tool. The tools and their config:\n" + AFK_TOOL_GUIDE,
       {
         name: z.string().min(1).max(63).describe("The tool's name: shop-e2e, close-venue, backup…"),
         spec: declaredToolSchema.describe("The declaration"),
@@ -140,6 +182,9 @@ export function declaredToolTools(opts: { productId: string; sessionId: string; 
         const s = spec as DeclaredToolSpec;
         const problem = toolProblem(product, name, s, targets, await readOpsPolicy(product.id, platformOpsWorld), await listDeclaredTools(product.id));
         if (problem) throw new Error(problem);
+        // An amendment's Accept that licenses exactly this declaration writes it once, with no Question (AFK-13479).
+        const licensed = await writeOnLicence({ product, name, spec: s, sessionId: opts.sessionId, targets }, opts.licence ?? platformLicenceWorld());
+        if (licensed) return licensed;
         const current = await getDeclaredTool(product.id, name);
         return await parkWrite(
           {
@@ -151,7 +196,7 @@ export function declaredToolTools(opts: { productId: string; sessionId: string; 
             spec: s,
           },
           async () => {
-            await putDeclaredTool(product.id, name, s);
+            await putDeclaredTool(product.id, name, s, { sessionId: opts.sessionId });
             return JSON.stringify({ approved: true, tool: name, declared: describeTool(name, s, targets) });
           },
         );
@@ -167,7 +212,7 @@ export function declaredToolTools(opts: { productId: string; sessionId: string; 
         if (!current) throw new Error(`${product.name} declares no tool ${name}`);
         const targets = await stepTargets(product);
         return await parkWrite({ action: "remove", name, current: describeTool(name, current.spec, targets), proposed: null, spec: null, was: current.spec }, async () => {
-          await removeDeclaredTool(product.id, name);
+          await removeDeclaredTool(product.id, name, { sessionId: opts.sessionId });
           return JSON.stringify({ approved: true, removed: name });
         });
       },

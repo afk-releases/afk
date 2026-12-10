@@ -38,4 +38,6 @@ export const {
   listUnreadNotices,
   amendmentsByIds,
   supersededSince,
+  licensingAmendments,
+  spendAmendmentTool,
 } = amendmentsArea;

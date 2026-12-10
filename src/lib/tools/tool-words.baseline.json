@@ -2260,7 +2260,7 @@
           "That is the only way the Quality register changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
           "trust is the trust todo's ref. ",
-          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
+          "With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2300,6 +2300,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -2317,7 +2329,7 @@
           "That is the only way the policy changes when the user is not in your conversation: edit_doc and update_doc on it are refused. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
           "trust is the trust todo's ref. ",
-          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
+          "With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2357,6 +2369,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -2374,7 +2398,7 @@
           "That is the only way the Security standard changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
           "trust is the trust todo's ref. ",
-          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
+          "With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2414,6 +2438,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -2431,7 +2467,7 @@
           "That is the only way the Balance standard changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
           "trust is the trust todo's ref. ",
-          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
+          "With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2471,6 +2507,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -2488,7 +2536,7 @@
           "That is the only way the Architecture changes when the user is not in your conversation. ",
           "Say in the trust todo's body (edit_todo) what changed and why. ",
           "trust is the trust todo's ref. ",
-          "With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
+          "With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed."
         ],
         "$.trust": [
           "The trust todo's ref"
@@ -2570,6 +2618,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     }
@@ -3142,6 +3202,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -3203,6 +3275,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -3274,6 +3358,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -3334,6 +3430,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     },
@@ -3436,6 +3544,18 @@
         ],
         "$.decision|0.answer": [
           "A stored question's whole id, answered by a person"
+        ],
+        "$.tool": [
+          "The tool declaration this amendment licenses, where the change lets a job use a declared tool: { name, spec }, word for word as you or a Do will pass them to set_tool, the spec whole, even where the tool's code has yet to reach the server. ",
+          "The Amendment item shows it in full, and the person's Accept then declares it too: a set_tool with exactly this name and spec, by the ops manager or the session that filed the amendment, within 14 days of the Accept, writes it once with no Question of its own. ",
+          "Any other spec, or a call past those terms, gets its own Question as now. ",
+          "null clears it; a redraft that leaves it out keeps what the trust todo carried."
+        ],
+        "$.tool|0.name": [
+          "The tool's name, as set_tool will take it"
+        ],
+        "$.tool|0.spec": [
+          "The declaration, whole, as set_tool's spec will take it"
         ]
       }
     }
@@ -9744,6 +9864,7 @@
           "Declare or change one of this product's tools: a command afk runs for it inside a step's deployed workload (a `kubernetes` delivery target's), with no shell, as a credential scoped to what it does. ",
           "Any session may propose one; it is written only when the user accepts it on a card, word for word, because a tool is trust: it sets what can be done to a delivered environment, and by whom. ",
           "In a turn the user did not start, the card goes to their Inbox and the call returns at once; after their Accept, make the identical call again. ",
+          "Where a person accepted an amendment carrying exactly this name and spec (file_trust's or draft_amendment's tool) within the last 14 days, and you are the ops manager or the session that filed it, the call writes it at once on that Accept, once, with no Question (AFK-13479). ",
           "The command is an argv: `{name}` puts an argument in, a token for an argument the call leaves out is left out, and a lone `{name}` token for a boolean becomes the flag when true. ",
           "Mark an argument `ask` where using it is the real act (close-venue's `commit`, not its dry run): a call that supplies it needs the user's yes every time. ",
           "Each step's `jobs` is who may call it there; on a step only the ops manager may deliver to (prd, by the accepted Ops policy's `deliver:` line) that is the ops manager alone, and an operation on prd, what was a production action, is such a tool. ",

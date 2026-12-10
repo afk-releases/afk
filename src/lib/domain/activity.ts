@@ -878,6 +878,13 @@ export interface AmendmentDetail extends AmendmentHead {
   decision?: AmendmentDecisionView | null;
   /** Each member of its set, itself included, in filing order (AFK-13045), on the pane's own read; absent where it is answered alone. */
   members?: AmendmentDetail[];
+  /**
+   * The tool declaration it licenses (AFK-13479), on the pane's own read:
+   * its name and its lines as set_tool's own Question draws them, or the
+   * spec as written where this server can't read it yet. Absent where it
+   * carries none.
+   */
+  tool?: { name: string; lines: string[] };
 }
 
 /** A notice as its pane draws it (AFK-7227): when it was written, the judge's line, and whether Undo still stands. */

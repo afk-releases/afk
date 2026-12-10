@@ -2,7 +2,7 @@ import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import { type AmendedDocument } from "../domain/amendments";
 import { type Actor } from "../domain/jobs";
-import { type AmendmentDecision, type AmendmentNotice, type AmendmentOutcome, type PolicyAmendment, type StaleEditCheck } from "../domain/policy-amendments";
+import { type AmendmentDecision, type AmendmentNotice, type LicensedTool, type AmendmentOutcome, type PolicyAmendment, type StaleEditCheck } from "../domain/policy-amendments";
 import { signedDocTitle, type RelationshipWrite } from "../domain/sessions";
 import type { makeRelationships } from "./relationships";
 import { versionedCreate, versionedUpdate } from "./doc-versions";
@@ -60,6 +60,10 @@ interface AmendmentRow {
   accept_with?: string;
   decision?: string | null;
   answered_with?: string | null;
+  /** Absent on a row read before the tool columns' step ran in a test's hand-made store (AFK-13479). */
+  tool?: string | null;
+  tool_spent_at?: string | null;
+  tool_spent_by?: string | null;
 }
 
 function amendmentOf(r: AmendmentRow): PolicyAmendment {
@@ -85,6 +89,15 @@ function amendmentOf(r: AmendmentRow): PolicyAmendment {
     wrote: r.wrote_version ?? null,
     notice: noticeOf(r),
     ...setOf(r),
+    ...toolColumnsOf(r),
+  };
+}
+
+/** Its tool columns (AFK-13479): the declaration it licenses, and the set_tool that spent its Accept. */
+function toolColumnsOf(r: AmendmentRow): Pick<PolicyAmendment, "tool" | "toolSpent"> {
+  return {
+    tool: r.tool ? (JSON.parse(r.tool) as LicensedTool) : null,
+    toolSpent: r.tool_spent_at ? { at: r.tool_spent_at, sessionId: r.tool_spent_by ?? "" } : null,
   };
 }
 
@@ -144,6 +157,11 @@ export type PolicyEdit = { content: string } | { error: string };
 
 const NOW = "statement_timestamp()";
 
+/** A tool declaration as its column holds it: JSON, or null where it carries none (AFK-13479). */
+function toolColumn(tool: LicensedTool | null): string | null {
+  return tool ? JSON.stringify(tool) : null;
+}
+
 /** A decision as its column holds it: JSON, or null where it names none (AFK-13045). */
 function decisionColumn(decision: AmendmentDecision | null): string | null {
   return decision ? JSON.stringify(decision) : null;
@@ -181,8 +199,17 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
   );
   // The newest amendment drafted on this trust todo, whatever its answer: the set and decision a redraft keeps (AFK-13045).
   const newestForTrustStmt = db.prepare("SELECT * FROM policy_amendments WHERE trust_todo_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1");
-  // A waiting amendment's set and decision named again, its text left as it is (AFK-13045).
-  const markSetStmt = db.prepare("UPDATE policy_amendments SET accept_with = ?, decision = ? WHERE id = ? AND outcome IS NULL");
+  // A waiting amendment's set, decision and tool named again, its text left as it is (AFK-13045, AFK-13479).
+  const markSetStmt = db.prepare("UPDATE policy_amendments SET accept_with = ?, decision = ?, tool = ? WHERE id = ? AND outcome IS NULL");
+  // The accepted amendments of a product licensing a tool of this name, unspent, answered since then, newest first (AFK-13479).
+  const licensingStmt = db.prepare(
+    `SELECT * FROM policy_amendments
+      WHERE product_id = ? AND tool IS NOT NULL AND tool_spent_at IS NULL AND outcome = 'accepted'
+        AND tool::jsonb->>'name' = ? AND answered_at >= ?::timestamptz
+      ORDER BY answered_at DESC, rowid DESC`,
+  );
+  // Its Accept spent on one set_tool (AFK-13479): a claim, so two calls never both spend it.
+  const spendToolStmt = db.prepare(`UPDATE policy_amendments SET tool_spent_at = ${NOW}, tool_spent_by = ? WHERE id = ? AND tool_spent_at IS NULL`);
   // The other amendments a set's answer settled with this one (AFK-13045): its History row names the set.
   const answeredWithStmt = db.prepare("UPDATE policy_amendments SET answered_with = ? WHERE id = ?");
   // Every amendment drafted on this trust todo, newest first (AFK-3452).
@@ -196,8 +223,8 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
       ORDER BY answered_at, rowid`,
   );
   const insertStmt = db.prepare(
-    `INSERT INTO policy_amendments (id, product_id, trust_todo_id, session_id, old_string, new_string, replace_all, document_role, relationship_writes, creates, rewrites_version, accept_with, decision)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO policy_amendments (id, product_id, trust_todo_id, session_id, old_string, new_string, replace_all, document_role, relationship_writes, creates, rewrites_version, accept_with, decision, tool)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const settleStmt = db.prepare(
     `UPDATE policy_amendments SET outcome = ?, note = ?, answered_by_person_id = ?, answered_by_person_name = ?, answered_at = ${NOW} WHERE id = ? AND outcome IS NULL`,
@@ -398,6 +425,8 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     with?: string[];
     /** The decision it carries (AFK-13045); where omitted, the one the trust todo's newest amendment named. */
     decision?: AmendmentDecision | null;
+    /** The tool declaration it licenses (AFK-13479); where omitted, the one the trust todo's newest amendment carried. */
+    tool?: LicensedTool | null;
   }): Promise<PolicyAmendment> {
     const id = randomUUID();
     await db.transaction(async () => {
@@ -418,21 +447,25 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
         args.rewrites ?? null,
         JSON.stringify(set.with),
         decisionColumn(set.decision),
+        toolColumn(set.tool),
       );
     })();
     return (await getAmendment(id))!;
   }
 
   /**
-   * The set and decision a draft names (AFK-13045), or, where it leaves one
-   * out, what the trust todo's newest amendment named, so a redraft keeps
-   * them on every path.
+   * The set, decision and tool a draft names (AFK-13045, AFK-13479), or,
+   * where it leaves one out, what the trust todo's newest amendment named,
+   * so a redraft keeps them on every path.
    */
-  async function keptSet(args: { trustTodoId: string; with?: string[]; decision?: AmendmentDecision | null }): Promise<Pick<PolicyAmendment, "with" | "decision">> {
-    if (args.with !== undefined && args.decision !== undefined) return { with: args.with, decision: args.decision };
+  async function keptSet(args: KeptNames): Promise<Pick<PolicyAmendment, "with" | "decision" | "tool">> {
     const newest = (await newestForTrustStmt.get(args.trustTodoId)) as AmendmentRow | undefined;
-    const kept = newest ? setOf(newest) : { with: [], decision: null };
-    return { with: args.with ?? kept.with, decision: args.decision !== undefined ? args.decision : kept.decision };
+    const kept = newest ? amendmentOf(newest) : { with: [], decision: null, tool: null };
+    return {
+      with: args.with ?? kept.with,
+      decision: args.decision !== undefined ? args.decision : kept.decision,
+      tool: args.tool !== undefined ? args.tool : kept.tool,
+    };
   }
 
   /**
@@ -440,9 +473,23 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
    * (AFK-13045): so the first of two can name the second once it is filed.
    * Null where it no longer waits.
    */
-  async function markAmendmentSet(id: string, withTrusts: string[], decision: AmendmentDecision | null): Promise<PolicyAmendment | null> {
-    if ((await markSetStmt.run(JSON.stringify(withTrusts), decisionColumn(decision), id)).changes === 0) return null;
+  async function markAmendmentSet(id: string, named: Pick<PolicyAmendment, "with" | "decision" | "tool">): Promise<PolicyAmendment | null> {
+    if ((await markSetStmt.run(JSON.stringify(named.with), decisionColumn(named.decision), toolColumn(named.tool), id)).changes === 0) return null;
     return await getAmendment(id);
+  }
+
+  /**
+   * The accepted amendments of this product licensing a tool of this name
+   * whose Accept is unspent and answered at or after `since`, newest first
+   * (AFK-13479): what `set_tool` may spend, once the licence's terms hold.
+   */
+  async function licensingAmendments(productId: string, name: string, since: string): Promise<PolicyAmendment[]> {
+    return ((await licensingStmt.all(productId, name, since)) as AmendmentRow[]).map(amendmentOf);
+  }
+
+  /** Spend an amendment's Accept on one `set_tool` (AFK-13479): false where a call already spent it. */
+  async function spendAmendmentTool(id: string, sessionId: string): Promise<boolean> {
+    return (await spendToolStmt.run(sessionId, id)).changes > 0;
   }
 
   /** The newest first draft of this signed document on an open trust todo, pending or answered (AFK-3547), if one is. */
@@ -907,5 +954,15 @@ export function makeAmendments(db: PgDb, relationships: Pick<ReturnType<typeof m
     listUnreadNotices,
     amendmentsByIds,
     supersededSince,
+    licensingAmendments,
+    spendAmendmentTool,
   };
+}
+
+/** What a draft names, each left out where it keeps what the trust todo's newest amendment named. */
+interface KeptNames {
+  trustTodoId: string;
+  with?: string[];
+  decision?: AmendmentDecision | null;
+  tool?: LicensedTool | null;
 }

@@ -3,6 +3,19 @@ import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
 import { refuseUnmanagedById } from "./unmanaged";
 import type { DeclaredTool, DeclaredToolSpec, ToolCall, ToolCallState } from "../domain/declared-tools";
+import type { Actor } from "../domain/jobs";
+
+/**
+ * Who a declaration's write rests on (AFK-13479), as `tool_writes` records
+ * it: the calling session, and, where it was written on an amendment's
+ * Accept, the amendment and the person whose Accept it was. Each is null
+ * where none applies, as on a write afk makes itself.
+ */
+export interface ToolWriter {
+  sessionId?: string | null;
+  amendmentId?: string | null;
+  person?: Actor | null;
+}
 
 export interface DeclaredToolRow {
   id: string;
@@ -92,6 +105,30 @@ export function makeTools(db: PgDb) {
   const toolRow = async (productId: string, name: string) =>
     (await db.prepare("SELECT * FROM declared_tools WHERE product_id = ? AND name = ?").get(productId, name)) as DeclaredToolRow | undefined;
   const callRow = async (id: string) => (await db.prepare("SELECT * FROM tool_calls WHERE id = ?").get(id)) as ToolCallRow | undefined;
+  // Every set, change and removal of a declaration (AFK-13479), with what it rests on, timed on the store's clock, as an amendment's Accept is.
+  const recordWrite = async (productId: string, name: string, action: "set" | "remove", by: ToolWriter) =>
+    await db
+      .prepare(
+        `INSERT INTO tool_writes (id, product_id, name, action, at, session_id, amendment_id, person_id, person_name)
+         VALUES (?, ?, ?, ?, statement_timestamp(), ?, ?, ?, ?)`,
+      )
+      .run(randomUUID(), productId, name, action, by.sessionId ?? null, by.amendmentId ?? null, by.person?.id ?? null, by.person?.name ?? null);
+  // The write itself, in a transaction its caller holds, recorded as it is made.
+  const writeDeclared = async (productId: string, name: string, spec: DeclaredToolSpec, by: ToolWriter): Promise<DeclaredTool> => {
+    const at = now();
+    await recordWrite(productId, name, "set", by);
+    const prior = await toolRow(productId, name);
+    if (prior) await db.prepare("UPDATE declared_tools SET spec = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(spec), at, prior.id);
+    else {
+      await db.prepare("INSERT INTO declared_tools (id, product_id, name, spec, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+        randomUUID(), productId, name, JSON.stringify(spec), at, at,
+      );
+    }
+    return toDeclaredTool((await toolRow(productId, name))!);
+  };
+  /** Whether a declaration of this name was set, changed or removed on the product at or after `since` (AFK-13479): a write in the Accept's own millisecond counts. */
+  const writtenSince = async (productId: string, name: string, since: string): Promise<boolean> =>
+    (await db.prepare("SELECT 1 FROM tool_writes WHERE product_id = ? AND name = ? AND at >= ?::timestamptz LIMIT 1").get(productId, name, since)) !== undefined;
   return {
     async getDeclaredTool(productId: string, name: string): Promise<DeclaredTool | null> {
       const r = await toolRow(productId, name);
@@ -107,22 +144,31 @@ export function makeTools(db: PgDb) {
       return ((await db.prepare("SELECT * FROM declared_tools ORDER BY product_id, name").all()) as DeclaredToolRow[]).map(toDeclaredTool);
     },
 
-    async putDeclaredTool(productId: string, name: string, spec: DeclaredToolSpec): Promise<DeclaredTool> {
+    async putDeclaredTool(productId: string, name: string, spec: DeclaredToolSpec, by: ToolWriter = {}): Promise<DeclaredTool> {
       await refuseUnmanagedById(db, productId, "runs a tool in a workload of it");
-      const at = now();
-      const prior = await toolRow(productId, name);
-      if (prior) await db.prepare("UPDATE declared_tools SET spec = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(spec), at, prior.id);
-      else {
-        await db.prepare("INSERT INTO declared_tools (id, product_id, name, spec, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-          randomUUID(), productId, name, JSON.stringify(spec), at, at,
-        );
-      }
-      return toDeclaredTool((await toolRow(productId, name))!);
+      return await db.transaction(() => writeDeclared(productId, name, spec, by))();
     },
 
-    async removeDeclaredTool(productId: string, name: string): Promise<boolean> {
-      return (await db.prepare("DELETE FROM declared_tools WHERE product_id = ? AND name = ?").run(productId, name)).changes > 0;
+    /**
+     * Write a declaration on an amendment's Accept (AFK-13479) only where no
+     * declaration of the name was written at or after `since`, the Accept,
+     * read again in the write's own transaction, which no other write of a
+     * declaration can interleave: null, writing nothing, where one was.
+     */
+    async putDeclaredToolUnwrittenSince(productId: string, name: string, spec: DeclaredToolSpec, by: ToolWriter & { since: string }): Promise<DeclaredTool | null> {
+      await refuseUnmanagedById(db, productId, "runs a tool in a workload of it");
+      return await db.transaction(async () => ((await writtenSince(productId, name, by.since)) ? null : await writeDeclared(productId, name, spec, by)))();
     },
+
+    async removeDeclaredTool(productId: string, name: string, by: ToolWriter = {}): Promise<boolean> {
+      return await db.transaction(async () => {
+        if ((await db.prepare("DELETE FROM declared_tools WHERE product_id = ? AND name = ?").run(productId, name)).changes === 0) return false;
+        await recordWrite(productId, name, "remove", by);
+        return true;
+      })();
+    },
+
+    toolWrittenSince: writtenSince,
 
     async recordToolCall(input: NewToolCall): Promise<ToolCall> {
       const id = randomUUID();

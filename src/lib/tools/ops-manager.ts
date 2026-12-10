@@ -1284,7 +1284,7 @@ export function opsManagerTools(
     ),
     defTool(
       "draft_amendment",
-      `Redraft the Ops policy amendment on a trust todo of this product — after the user declined it or asked for a change, or the policy moved under it so Accept wrote nothing. It replaces the earlier amendment. ${AMENDMENT_ROUTE} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with or decision, and no text, it names the set or the decision again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.`,
+      `Redraft the Ops policy amendment on a trust todo of this product — after the user declined it or asked for a change, or the policy moved under it so Accept wrote nothing. It replaces the earlier amendment. ${AMENDMENT_ROUTE} Say in the trust todo's body (edit_todo) what changed and why. trust is the trust todo's ref. With only with, decision or tool, and no text, it names the set, the decision or the tool again and leaves the waiting amendment's text as it is: how the first of a set names the others once they are filed.`,
       {
         trust: z.string().min(1).describe("The trust todo's ref"),
         ...AMENDMENT,

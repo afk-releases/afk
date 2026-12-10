@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The door's listeners and origins (AFK-8589): a hosted hub's as they were,
 // and deploy/local's over a tailnet, where the board and designs answer at the
@@ -22,10 +23,7 @@ const NAME = "mac.tail1234.ts.net";
 
 const render = (values: string, more: string[] = []) =>
   parseAllDocuments(
-    execFileSync("helm", ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...more], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }),
+    helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...more]),
   )
     .map((d) => d.toJS())
     .filter(Boolean) as any[];
@@ -204,7 +202,7 @@ describe.skipIf(!helm)("the hub door's listeners (AFK-8589)", () => {
 
 const renderDex = (more: string[] = []) =>
   parseAllDocuments(
-    execFileSync("helm", ["template", "dex", path.join(ROOT, "deploy/local/dex"), "-n", "dex", ...more], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }),
+    helmTemplate(["template", "dex", path.join(ROOT, "deploy/local/dex"), "-n", "dex", ...more]),
   )
     .map((d) => d.toJS())
     .filter(Boolean) as any[];
@@ -212,7 +210,7 @@ const dexConfig = (docs: any[]) => find(docs, "Secret", "dex-config").stringData
 
 describe.skipIf(!helm)("the local sample's Dex over the tailnet (AFK-8589)", () => {
   it("quotes its config's checksum, so a hash of digits alone stays a string to the API server (AFK-6901)", () => {
-    const text = execFileSync("helm", ["template", "dex", path.join(ROOT, "deploy/local/dex"), "-n", "dex"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const text = helmTemplate(["template", "dex", path.join(ROOT, "deploy/local/dex"), "-n", "dex"]);
     expect(text).toMatch(/^ +checksum\/config: "[0-9a-f]{16}"$/m);
   });
 

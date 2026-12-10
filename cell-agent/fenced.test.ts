@@ -30,6 +30,7 @@ import {
 } from "./agent.mts";
 import { PROXY_ROUTES, renderGateway, tokenLua, type GatewayOrders } from "./gateway.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // Check and build pods leave only through the cell's gateway (AFK-1457),
 // as session pods do (AFK-1000): a check runs a branch nobody has reviewed,
@@ -644,7 +645,7 @@ describe.skipIf(!helm)("the cell chart's fenced BuildKit (AFK-1457)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"]);
       return out.split(/\n---\n/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -804,7 +805,7 @@ zot: { hostname: zot.fixture.example.test }
       try {
         cpSync(path.join(__dirname, "../deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
         writeFileSync(path.join(dir, "v.yaml"), values);
-        const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=fence", "--show-only", "templates/admission.yaml"], { encoding: "utf8" });
+        const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=fence", "--show-only", "templates/admission.yaml"]);
         return out.split(/\n---\n/).map((d) => parseYaml(d)).filter((d) => d?.metadata?.name === "afk-cell-fixture-buildkit-grant");
       } finally {
         rmSync(dir, { recursive: true, force: true });

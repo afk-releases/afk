@@ -7,6 +7,7 @@ import { bytesOf, cpuMillisOf, podRequests } from "../../../cell-agent/agent.mts
 import { vclusterValues } from "../../../cell-agent/templates.mts";
 import type { RoomResources } from "../cells/types";
 import { addResources, NO_RESOURCES } from "./room-resources";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * A Do's throwaway environment of afk (env do-*: a pinned copy or a Do's
@@ -30,8 +31,7 @@ const ROOT = path.join(__dirname, "../../..");
 
 /** The chart's objects, rendered for environment `env`. */
 function rendered(env: string): Record<string, any>[] {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-integration",
@@ -40,7 +40,6 @@ function rendered(env: string): Record<string, any>[] {
       `devsquad-afk-${env}`,
       ...[`env=${env}`, "image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain", "installWait=25"].flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out)
     .map((d) => d.toJS())

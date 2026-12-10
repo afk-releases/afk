@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments, stringify } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -71,7 +72,7 @@ describe.skipIf(!helm)("the hub chart's shell kubeconfig (AFK-4805)", () => {
       writeFileSync(file, stringify(kc));
       args.push("--set-file", `shells.kubeconfig=${file}`);
     }
-    const out = execFileSync("helm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = helmTemplate(args);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const refusal = (kc: Record<string, unknown>) => {
@@ -146,7 +147,7 @@ describe.skipIf(!helm)("the hub chart's shells behind the installation's proxy (
     writeFileSync(file, stringify(values));
     const args = ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml")];
     args.push("--set", "shells.image.digest=sha256:aa", "--set-json", 'shells.nodeSelector={"kubernetes.azure.com/agentpool":"system"}', "-f", file);
-    const out = execFileSync("helm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = helmTemplate(args);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const refusal = (values: Record<string, unknown>) => {
@@ -297,7 +298,7 @@ describe.skipIf(!helm)("the hub chart's way out for shell pods (AFK-10884)", () 
     const args = ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml")];
     args.push("--set", "shells.image.digest=sha256:aa", "--set-json", 'shells.nodeSelector={"kubernetes.azure.com/agentpool":"system"}');
     if (wayOut !== undefined) args.push("--set-string", `shells.wayOut=${wayOut}`);
-    const out = execFileSync("helm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = helmTemplate(args);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const refusal = (wayOut: string) => {
@@ -330,7 +331,7 @@ describe.skipIf(!helm)("the hub chart's way out for shell pods (AFK-10884)", () 
     const args = ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml")];
     args.push("--set", "shells.image.digest=sha256:aa", "--set-json", 'shells.nodeSelector={"kubernetes.azure.com/agentpool":"system"}');
     args.push("--set", "proxy.url=http://10.20.0.5:3128", "--set", "shells.proxyEgress.address=10.20.0.5", "--set", "shells.proxyEgress.port=3128", "--set-string", "shells.wayOut=10.100.0.9");
-    const docs = parseAllDocuments(execFileSync("helm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).map((d) => d.toJS()).filter(Boolean) as any[];
+    const docs = parseAllDocuments(helmTemplate(args)).map((d) => d.toJS()).filter(Boolean) as any[];
     expect(egress(docs).slice(2)).toEqual([
       { to: [{ ipBlock: { cidr: "10.20.0.5/32" } }], ports: [{ port: 3128, protocol: "TCP" }] },
       { to: [{ ipBlock: { cidr: "10.100.0.9/32" } }], ports: [{ port: 443, protocol: "TCP" }] },

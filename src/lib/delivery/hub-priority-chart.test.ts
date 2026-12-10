@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub's own parts first (AFK-2626), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -18,11 +19,7 @@ const ROOT = path.join(__dirname, "../../..");
 
 describe.skipIf(!helm)("the hub chart's own parts in afk-platform (AFK-2626, always since AFK-10893)", () => {
   const render = (values: string, ...set: string[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);
@@ -140,10 +137,7 @@ describe.skipIf(!helm)("the hub chart's own parts in afk-platform (AFK-2626, alw
 // The local sample's Dex beside the hub's parts (AFK-10872): up.sh names the class.
 describe.skipIf(!helm)("the local sample's Dex chart's priorityClassName (AFK-10872)", () => {
   const dex = (...set: string[]) => {
-    const out = execFileSync("helm", ["template", "dex", path.join(ROOT, "deploy/local/dex"), "-n", "dex", ...set.flatMap((s) => ["--set", s])], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const out = helmTemplate(["template", "dex", path.join(ROOT, "deploy/local/dex"), "-n", "dex", ...set.flatMap((s) => ["--set", s])]);
     const docs = parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     return docs.find((d) => d.kind === "Deployment" && d.metadata.name === "dex").spec.template.spec;
   };

@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { Agent, agentImageHeldBecause, agentImageOf, agentImageParts, readConfig, stampAgentImage, stampChartImage, stampedValues, type AgentImageZot, type Kube } from "./agent.mts";
 import { COSIGN_TYPE, SIGNATURE_ANNOTATION, SIMPLE_SIGNING, signatureTag } from "./release-verify.mts";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 /**
  * The agent's own release image (AFK-4677): stamped into the chart by the
@@ -205,7 +206,7 @@ zot: { hostname: zot.fixture.example.test }
     if (bundle) writeFileSync(path.join(dir, "c/files/agent.br"), "agent.br");
     const stamped = stamp ? stampChartImage(path.join(dir, "c"), "agent", TAG, { agent: { digest: D("a") } }) : null;
     writeFileSync(path.join(dir, "v.yaml"), `${base}${extra}`);
-    const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"]);
     const docs = parseAllDocuments(out).map((d) => d.toJSON()).filter(Boolean);
     return { docs, stamped, files: readdirSync(path.join(dir, "c/files")) };
   };
@@ -238,7 +239,7 @@ zot: { hostname: zot.fixture.example.test }
     cpSync(path.join(__dirname, "../deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
     writeFileSync(path.join(dir, "v.yaml"), base);
     const template = (...set: string[]) =>
-      parseAllDocuments(execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), ...set.flatMap((x) => ["--set", x])], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }))
+      parseAllDocuments(helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), ...set.flatMap((x) => ["--set", x])]))
         .map((d) => d.toJSON())
         .filter(Boolean);
     expect(template("part=fence").some((d) => d.kind === "ClusterRole")).toBe(true);
@@ -256,7 +257,7 @@ zot: { hostname: zot.fixture.example.test }
     cpSync(path.join(__dirname, "../deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
     const { publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
     writeFileSync(path.join(dir, "v.yaml"), `${base}releaseVerify: { mode: "on", key: ${JSON.stringify(publicKey.export({ type: "spki", format: "pem" }).toString())} }\n`);
-    const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=fence"], { encoding: "utf8" });
+    const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=fence"]);
     const docs = parseAllDocuments(out).map((d) => d.toJSON()).filter(Boolean);
     const verify = docs.find((d) => d.kind === "ValidatingWebhookConfiguration");
     expect(verify, "the fence renders the verifying webhook").toBeDefined();

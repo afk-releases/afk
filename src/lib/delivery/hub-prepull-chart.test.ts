@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // What keeps a node move short (AFK-5764), where helm is on the machine.
 const helm = (() => {
@@ -18,11 +19,7 @@ const ROOT = path.join(__dirname, "../../..");
 describe.skipIf(!helm)("the hub chart through a node move (AFK-5764)", () => {
   // Each `a=b` is a --set; a pair of words is passed as it is (`--set-json`, `a=[…]`).
   const render = (values: string, ...set: (string | string[])[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => (typeof s === "string" ? ["--set", s] : s))],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => (typeof s === "string" ? ["--set", s] : s))]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);

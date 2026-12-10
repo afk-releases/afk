@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -29,11 +30,7 @@ const scriptNow = () => performance.timeOrigin + performance.now();
 
 describe.skipIf(!helm)("the hub chart's afk-home snapshots (AFK-4954)", () => {
   const render = (...set: string[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const on = () => render("server.homeSnapshots.enabled=true");

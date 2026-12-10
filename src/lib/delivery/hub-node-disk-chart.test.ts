@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub node's disk and home volume in the hub chart (AFK-6436, AFK-4669), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -16,8 +17,7 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const render = (...set: string[]) => {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-hub",
@@ -32,7 +32,6 @@ const render = (...set: string[]) => {
       'shells.nodeSelector={"kubernetes.azure.com/agentpool":"system"}',
       ...set.flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };

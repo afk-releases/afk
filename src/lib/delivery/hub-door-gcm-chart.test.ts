@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The door's OAuth cookies stay AES-GCM (AFK-4100, CVE-2026-47775). Envoy
 // Gateway's default bootstrap sets envoy.reloadable_features.oauth2_use_gcm_encryption
@@ -21,11 +22,7 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const render = (values: string, ...set: string[]) => {
-  const out = execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])]);
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };
 

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // helm is on the machine wherever the charts check runs it (scripts/helm-bin.sh).
 const helm = (() => {
@@ -23,11 +24,7 @@ const ROOT = path.join(__dirname, "../../..");
  */
 describe.skipIf(!helm)("the hub chart's memory and disk values (AFK-8994)", () => {
   const render = (...set: string[]): any[] => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean);
   };
   const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);

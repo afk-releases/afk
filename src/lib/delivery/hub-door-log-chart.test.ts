@@ -5,6 +5,7 @@ import { parseAllDocuments } from "yaml";
 import { DOOR_LOG_PORT } from "../door-log";
 import { DOOR_IDLE_MS } from "../door-idle";
 import { DOOR_RETRY } from "../leader-slice";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The door's access log to afk's server (AFK-4641), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -19,8 +20,7 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const render = (...set: string[]) => {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-hub",
@@ -31,7 +31,6 @@ const render = (...set: string[]) => {
       path.join(ROOT, "examples/azure/hub/values.yaml"),
       ...set.flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };

@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
 import { stampStandIn } from "../../../cell-agent/chart-image.fixture";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The charts and scripts on EKS beside AKS (AFK-2143): `cloud: aws`.
 const ROOT = path.join(__dirname, "../../..");
@@ -590,11 +591,7 @@ describe.skipIf(!helm)("the charts on EKS (AFK-2143)", () => {
   ];
   const hub = (...set: string[]) =>
     docs(
-      execFileSync(
-        "helm",
-        ["template", "afk-hub", path.join(DEPLOY, "hub/chart"), "-n", "afk", "-f", path.join(EXAMPLE, "hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-      ),
+      helmTemplate(["template", "afk-hub", path.join(DEPLOY, "hub/chart"), "-n", "afk", "-f", path.join(EXAMPLE, "hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]),
     );
 
   it("keeps the hub on AKS's own where cloud says nothing, and refuses a cloud it doesn't know", () => {
@@ -704,14 +701,12 @@ describe.skipIf(!helm)("the charts on EKS (AFK-2143)", () => {
     const pool = '{"key":"afk.dev-squad.com/environments","value":"example","spot":true}';
     const render = (part: string) =>
       docs(
-        execFileSync(
-          "helm",
+        helmTemplate(
           [
             "template", `afk-cell-${part}`, path.join(dir, "afk-cell"), "-n", "afk-cell-example", "-f", path.resolve(EXAMPLE, values),
             "--set", `part=${part}`, "--set", "chart.version=0.0.0", "--set", "environments.domain=env.example.com",
             "--set-json", `environments.pool=${pool}`, ...set.flatMap((s) => ["--set", s]),
           ],
-          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
         ),
       );
     return { fence: render("fence"), cell: render("cell") };
@@ -769,10 +764,7 @@ describe.skipIf(!helm)("the charts on EKS (AFK-2143)", () => {
   it("renders the AWS sample's hub and cell as EKS's, every disk on a class under its key", () => {
     const sample = path.join(ROOT, "examples/aws");
     const hubDocs = docs(
-      execFileSync("helm", ["template", "afk-hub", path.join(DEPLOY, "hub/chart"), "-n", "afk", "-f", path.join(sample, "hub/values.yaml")], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
+      helmTemplate(["template", "afk-hub", path.join(DEPLOY, "hub/chart"), "-n", "afk", "-f", path.join(sample, "hub/values.yaml")]),
     );
     const { fence, cell: cellDocs } = cell(path.join(sample, "cells/example/values.yaml"));
     for (const all of [hubDocs, fence, cellDocs]) {
@@ -810,11 +802,7 @@ describe.skipIf(!helm)("the charts on EKS (AFK-2143)", () => {
     const sample = path.join(ROOT, "examples/aws");
     const hub = (...set: string[]) =>
       docs(
-        execFileSync(
-          "helm",
-          ["template", "afk-hub", path.join(DEPLOY, "hub/chart"), "-n", "afk", "-f", path.join(sample, "hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-          { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-        ),
+        helmTemplate(["template", "afk-hub", path.join(DEPLOY, "hub/chart"), "-n", "afk", "-f", path.join(sample, "hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]),
       );
     const kept = (all: any[]) => all.filter((d) => d.metadata?.annotations?.["helm.sh/resource-policy"] === "keep").map((d) => `${d.kind}/${d.metadata.name}`);
     const up = hub();

@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { UPLOAD_PACK_WAIT_MS } from "../git-remote";
+import { helmTemplate } from "./helm-template.fixture";
 
 // A machine's git at the hub door (AFK-4287), where helm is on the machine
 // (not in the lander's container).
@@ -18,11 +19,7 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const template = (example: string, ...set: string[]) =>
-  execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, `examples/${example}/hub/values.yaml`), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, `examples/${example}/hub/values.yaml`), ...set.flatMap((s) => ["--set", s])]);
 const docsOf = (out: string) => parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 const routeOf = (docs: any[], name: string) => docs.find((d) => d.kind === "HTTPRoute" && d.metadata.name === name);
 const PREFIX = "/git/";

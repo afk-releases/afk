@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { parseAllDocuments } from "yaml";
 import type { CheckArgs, SessionArgs, ToolchainBuildArgs } from "../src/lib/cells/types.ts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 /**
  * A cell whose sessions and checks share one pool (AFK-5532): sessions pack,
@@ -346,7 +347,7 @@ describe.skipIf(!helm)("the cell chart on a shared pool", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-ws", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-ws", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`]);
       return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

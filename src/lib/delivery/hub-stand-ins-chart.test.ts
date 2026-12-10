@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart's standIns (AFK-10899): a full copy's board serves click ops'
 // stand-ins, and a real board never does. Where helm is on the machine (not
@@ -20,11 +21,7 @@ const ROOT = path.join(__dirname, "../../..");
 const COPY = "deploy/copy/hub/values.yaml";
 
 const template = (values: string, ...set: string[]) =>
-  execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])]);
 const refusal = (values: string, ...set: string[]) => {
   try {
     template(values, ...set);

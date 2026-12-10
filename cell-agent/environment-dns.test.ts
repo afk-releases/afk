@@ -18,6 +18,7 @@ import {
   wayOut,
 } from "./agent.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // A Do's own environment's DNS (AFK-1622): its pods resolve through the
 // cell's resolver, on the environments' port, never the cluster's DNS, which
@@ -222,7 +223,7 @@ describe.skipIf(!helm)("the cell chart's DNS for Dos' environments (AFK-1622)", 
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`]);
       return out.split(/\n---\n/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

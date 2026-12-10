@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { wildcardSecretOf } from "../cells/coordinator";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart's cells' wildcards (AFK-813, AFK-7716), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -17,14 +18,12 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const render = (wildcards: unknown[]) => {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk",
       "-f", path.join(ROOT, "examples/azure/hub/values.yaml"),
       "--set-json", `cells.wildcards=${JSON.stringify(wildcards)}`,
     ],
-    { encoding: "utf8" },
   );
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };

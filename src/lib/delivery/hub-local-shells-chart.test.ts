@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parse, parseAllDocuments, stringify } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -49,10 +50,7 @@ describe.skipIf(!helm)("the hub chart with the local sample's filled values (AFK
   };
 
   const render = (file = filled()) => {
-    const out = execFileSync("helm", ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", file], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", file]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
 

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./delivery/helm-template.fixture";
 
 // The session stream's door rules (AFK-7763) as helm renders them: stream-door.test.ts reads the
 // same templates as text at every landing, and this pins each rule's place, filters and backend.
@@ -18,11 +19,7 @@ const helm = (() => {
 })();
 
 const render = (chart: string, values: string[], set: string[]) => {
-  const out = execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, chart), "-n", "afk", ...values.flatMap((v) => ["-f", path.join(ROOT, v)]), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  const out = helmTemplate(["template", "afk-hub", path.join(ROOT, chart), "-n", "afk", ...values.flatMap((v) => ["-f", path.join(ROOT, v)]), ...set.flatMap((s) => ["--set", s])]);
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };
 const route = (docs: any[], name: string) => docs.find((d) => d.kind === "HTTPRoute" && d.metadata.name === name);

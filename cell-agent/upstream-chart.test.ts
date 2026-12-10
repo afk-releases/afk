@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // The chart, where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -24,7 +25,7 @@ describe.skipIf(!helm)("a cell behind the installation's own proxy (AFK-2633)", 
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"]);
       return out.split(/\n---\n/).map((d) => parseYaml(d)).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

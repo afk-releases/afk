@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // Where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -20,11 +21,7 @@ const ROOT = path.join(__dirname, "../../..");
 describe.skipIf(!helm)("the hub chart's home-dirs init container (AFK-5551)", () => {
   // The AWS sample with a rehearsal's seed beside it, whose init container runs after home-dirs.
   const server = (...set: string[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/aws/hub/values.yaml"), "-f", path.join(__dirname, "hub-aws-seed.values.yaml"), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/aws/hub/values.yaml"), "-f", path.join(__dirname, "hub-aws-seed.values.yaml"), ...set.flatMap((s) => ["--set", s])]);
     const docs = parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     return docs.find((d) => d.kind === "Deployment" && d.metadata.name === "afk-hub").spec.template.spec;
   };
@@ -48,10 +45,7 @@ describe.skipIf(!helm)("the hub chart's home-dirs init container (AFK-5551)", ()
   });
 
   it("makes /data/home on the local sample, which sets no secret mount (AFK-11350)", () => {
-    const out = execFileSync("helm", ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "deploy/local/hub/values.yaml")], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "deploy/local/hub/values.yaml")]);
     const docs = parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     const spec = docs.find((d) => d.kind === "Deployment" && d.metadata.name === "afk-hub").spec.template.spec;
     expect(spec.containers[0].env).toContainEqual({ name: "HOME", value: "/data/home" });

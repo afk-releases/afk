@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { priorityClass, sessionClass, vclusterValues } from "../../../cell-agent/templates.mts";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * A copy's slim cell places its sessions by Kubernetes, as every cell does
@@ -32,7 +33,7 @@ const ROOT = path.join(__dirname, "../../..");
 type Doc = { kind?: string; metadata?: { name?: string }; value?: number; preemptionPolicy?: string };
 
 function classes(chart: string, sets: string[]): Map<string, Doc> {
-  const out = execFileSync("helm", ["template", "x", path.join(ROOT, chart), "-n", "x", ...sets.flatMap((s) => ["--set", s])], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const out = helmTemplate(["template", "x", path.join(ROOT, chart), "-n", "x", ...sets.flatMap((s) => ["--set", s])]);
   const docs = parseAllDocuments(out).map((d) => d.toJS() as Doc | null);
   return new Map(docs.filter((d): d is Doc => d?.kind === "PriorityClass").map((d) => [d.metadata!.name!, d]));
 }

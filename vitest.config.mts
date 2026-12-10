@@ -130,6 +130,7 @@ export const KUBE_TESTS = ["cell-agent/**/*.kube.test.ts"];
 // chart-tools.test.ts fails the check where helm or openssl is missing.
 export const CHART_TESTS = [
   "src/lib/delivery/chart-tools.test.ts",
+  "src/lib/delivery/helm-template.test.ts",
   "src/lib/stream-door-chart.test.ts",
   "cell-agent/agent-image.test.ts",
   "cell-agent/buildkit-pool.test.ts",

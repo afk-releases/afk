@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { afkPgConnections, HISTORY_PODS, HISTORY_POOL, type PgShape, primaryBackendsMi, serverPods } from "../store/connection-budget";
 import { defaultPool } from "../store/driver";
+import { helmTemplate } from "./helm-template.fixture";
 
 // afk-pg's connections as the hub chart renders them (AFK-8993), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -21,11 +22,7 @@ const ROOT = path.join(__dirname, "../../..");
 
 const EXAMPLE = path.join(ROOT, "examples/azure/hub/values.yaml");
 const renderWith = (values: string, ...set: string[]) => {
-  const out = execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", values, ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", values, ...set.flatMap((s) => ["--set", s])]);
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };
 const render = (...set: string[]) => renderWith(EXAMPLE, ...set);
@@ -120,11 +117,7 @@ describe.skipIf(!helm)("afk-pg's connections, as the hub chart renders them (AFK
   it("gives deploy/local/history-roles.py the sample's roles' statements from the chart's render", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-history-"));
     try {
-      const manifest = execFileSync(
-        "helm",
-        ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "deploy/local/hub/values.yaml")],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 },
-      );
+      const manifest = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "deploy/local/hub/values.yaml")]);
       writeFileSync(path.join(dir, "manifest.yaml"), manifest);
       const db = execFileSync("python3", ["-I", path.join(ROOT, "deploy/local/history-roles.py"), path.join(dir, "manifest.yaml"), dir], { encoding: "utf8" });
       expect(db.trim()).toBe("afk");

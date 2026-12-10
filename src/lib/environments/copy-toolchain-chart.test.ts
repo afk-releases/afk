@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { inZot } from "../../../cell-agent/templates.mts";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * A pinned copy of afk that takes `default` from a release is given its
@@ -29,8 +30,7 @@ const DIGEST = `sha256:${"e".repeat(64)}`;
 
 /** The image the slim cell's session pod gets, for the chart rendered with this `cell.toolchain.image`. */
 function sessionImage(toolchain: string): string {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-integration",
@@ -39,7 +39,6 @@ function sessionImage(toolchain: string): string {
       "devsquad-afk-integration",
       ...["env=do-copy-081d33c-3fa9", "image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", `cell.runner=${ZOT}/release/runner@${DIGEST}`, `cell.toolchain.image=${toolchain}`, "installWait=25"].flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   const values = parseAllDocuments(out)
     .map((d) => d.toJS())

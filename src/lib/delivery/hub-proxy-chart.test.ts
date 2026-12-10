@@ -7,6 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm is on the machine (not in the lander's container).
 const has = (bin: string, ...args: string[]) => {
@@ -26,11 +27,7 @@ const ROOTS = "/etc/ssl/certs/ca-certificates.crt";
 
 describe.skipIf(!helm)("the hub's git behind the installation's proxy and its CA (AFK-3816)", () => {
   const render = (...set: string[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8" },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const server = (docs: any[]) => docs.find((d) => d.kind === "Deployment" && d.metadata.name === "afk-hub").spec.template.spec;

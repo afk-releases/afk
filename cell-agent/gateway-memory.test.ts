@@ -7,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { gatewayReplicasOf } from "./agent.mts";
 import { pooledAgent } from "./pooled-cell.fixture.ts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 const pod = (name: string, extra: { phase?: string; limit?: string; terminated?: Record<string, unknown>; deleting?: boolean } = {}) => ({
   metadata: { name, ...(extra.deleting ? { deletionTimestamp: "2026-11-11T18:00:00Z" } : {}) },
@@ -86,7 +87,7 @@ describe.skipIf(!helm)("the cell chart bounds its gateway's memory by what it re
         chart === "cell"
           ? ["-f", path.join(ROOT, "examples/azure/cells/example/values.yaml"), "--set", `part=${part}`]
           : ["env=do-copy-081d33c-3fa9", "image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain", "installWait=25"].flatMap((s) => ["--set", s]);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-example", ...args, "-f", path.join(dir, "v.yaml")], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-example", ...args, "-f", path.join(dir, "v.yaml")]);
       return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

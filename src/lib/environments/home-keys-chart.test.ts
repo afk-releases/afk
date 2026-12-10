@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * A Do's throwaway copy keeps the keys its board signs with across a
@@ -33,8 +34,7 @@ type Doc = {
 };
 
 function rendered(env: string): Doc[] {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-integration",
@@ -43,7 +43,6 @@ function rendered(env: string): Doc[] {
       "devsquad-afk-integration",
       ...[`env=${env}`, "image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain", "installWait=25"].flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out).map((d) => d.toJS() as Doc).filter(Boolean);
 }

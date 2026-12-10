@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart's query_history (AFK-3925), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -16,11 +17,7 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const render = (...set: string[]) => {
-  const out = execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8" },
-  );
+  const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]);
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };
 const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);

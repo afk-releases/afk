@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // Azure's reader in the hub chart (AFK-5537), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -19,8 +20,7 @@ const CLIENT = "00000000-0000-0000-0000-00000000bbbb";
 const SUB = "00000000-0000-0000-0000-00000000cccc";
 
 const render = (...set: string[]) => {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-hub",
@@ -35,7 +35,6 @@ const render = (...set: string[]) => {
       'shells.nodeSelector={"kubernetes.azure.com/agentpool":"system"}',
       ...set.flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };

@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // The cell's BuildKits on a pool of their own (AFK-4299): an afk build holds
 // up to 10 GiB, more than a session node keeps free beside its sessions, so
@@ -30,7 +31,7 @@ describe.skipIf(!helm)("the cell chart's BuildKit pool (AFK-4299)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "extra.yaml"), extra);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "-f", path.join(dir, "extra.yaml"), "--set", "part=cell"], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "-f", path.join(dir, "extra.yaml"), "--set", "part=cell"]);
       const docs = parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
       // Each BuildKit's pod, and binfmt's: by kind and name, its pod template.
       return Object.fromEntries(

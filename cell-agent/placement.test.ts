@@ -27,6 +27,7 @@ import {
   type SessionArgs,
 } from "./agent.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // A cell's steady client pool, and placing its clients' pods where the
 // cluster serves no MutatingAdmissionPolicy (AFK-1290).
@@ -498,7 +499,7 @@ describe.skipIf(!helm)("the cell chart's placement (AFK-1290)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      return execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`], { encoding: "utf8" });
+      return helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

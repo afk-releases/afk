@@ -9,6 +9,7 @@ import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CheckArgs } from "../src/lib/cells/types.ts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 /**
  * What a cell keeps of a check's setup (AFK-4099): the pod's two
@@ -401,7 +402,7 @@ describe.skipIf(!helm)("the cell chart's disk for keeps (AFK-4099)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      return execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"], { encoding: "utf8" }).split(/\n---\n/);
+      return helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"]).split(/\n---\n/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

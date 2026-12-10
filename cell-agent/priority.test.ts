@@ -8,6 +8,7 @@ import { Agent, checkPod, clientManifests, deliveryBuildPod, placementReview, pr
 import { sandboxStore } from "./sandbox-kube.fixture.ts";
 import { CLIENT_LIMITS, NODE_PODS, quotaOf } from "./templates.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // Who goes first when a node runs short (AFK-2626): the cell's own parts,
 // then the sessions a person waits on (AFK-4497), then other conversations,
@@ -424,7 +425,7 @@ describe.skipIf(!helm)("the cell chart's priority (AFK-2626)", () => {
       cpSync(path.join(ROOT, "deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, values), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, values), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])]);
       return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

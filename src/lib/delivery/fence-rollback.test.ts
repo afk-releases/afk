@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { DocMeta } from "../domain/documents";
 import type { HelmTargetSpec } from "../domain/releases";
 import { REFUSED_LINE, REFUSED_RENDER, VALUES_AFTER, VALUES_BEFORE } from "./fence-rollback.fixture";
+import { helmRun } from "./helm-template.fixture";
 
 /**
  * A cell fence's rollback that Helm won't render under the chart the live
@@ -67,7 +68,7 @@ describe("Helm's refusal of a fence's render", () => {
         writeFileSync(path.join(dir, "values.yaml"), values);
         const example = path.join(process.cwd(), "examples/azure/cells/example/values.yaml");
         const args = ["template", "afk-cell-fence", path.join(process.cwd(), "deploy/cell/chart"), "--namespace", "afk-cell-example", "-f", example, "-f", path.join(dir, "values.yaml"), "--set", "part=fence"];
-        return spawnSync("helm", args, { encoding: "utf8" });
+        return helmRun(args);
       };
       const before = render(VALUES_BEFORE);
       expect(before.status).toBe(1);

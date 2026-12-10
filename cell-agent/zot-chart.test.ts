@@ -8,6 +8,7 @@ import { parse as parseYaml } from "yaml";
 import { builtTag, heldDigestTag, heldTag, PINNED_TAG, PREPARED_TAG } from "../src/lib/cells/release.ts";
 import { signatureTag } from "../src/lib/release-signing.ts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // The tag the release afk's integration ran was kept by, and the images it kept (AFK-5202): the chart still keeps
 // them, though no hub moves the tag since AFK-10549.
@@ -37,7 +38,7 @@ describe.skipIf(!helm)("the cell chart's Zot (AFK-1813)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", "part=cell"]);
       return out.split(/\n---\n/).map((d) => parseYaml(d)).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

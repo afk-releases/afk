@@ -7,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { Agent, readConfig, type Kube } from "./agent.mts";
 import { NODE_FENCE_SET, nodeFenceNets } from "./templates.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // The node fence (AFK-6291): where the nodes' public addresses change as a
 // pool scales, as OVH's do, the fence release's Calico policy refuses every
@@ -123,7 +124,7 @@ describe.skipIf(!helm)("the cell chart's node fence (AFK-6291)", () => {
       cpSync(path.join(ROOT, "deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])]);
       return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

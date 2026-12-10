@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The local sample's Dex with colleagues beside the Admin (AFK-13408): a
 // static user each, by email, whose password is a Secret of its own and whose
@@ -24,10 +25,7 @@ const GRACE = "grace@globex.example";
 
 const render = (people?: string[]) =>
   parseAllDocuments(
-    execFileSync("helm", ["template", "dex", CHART, "-n", "dex", ...(people ? ["--set-json", `people=${JSON.stringify(people)}`] : [])], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }),
+    helmTemplate(["template", "dex", CHART, "-n", "dex", ...(people ? ["--set-json", `people=${JSON.stringify(people)}`] : [])]),
   )
     .map((d) => d.toJS())
     .filter(Boolean) as any[];

@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { designHostOf } from "../gateway/copy-driver";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * afk's chart marks a pinned copy's board (AFK-4347), so the copy's driver
@@ -26,8 +27,7 @@ const HOST = "integration-afk.cell.afk.example.com";
 
 /** Every document the chart renders for environment `env`. */
 function docs(env: string, host = HOST): any[] {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-integration",
@@ -36,7 +36,6 @@ function docs(env: string, host = HOST): any[] {
       "devsquad-afk-integration",
       ...[`env=${env}`, "image=hub", `host=${host}`, "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain", "installWait=25"].flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out).map((d) => d.toJS());
 }

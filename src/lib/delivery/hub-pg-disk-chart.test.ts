@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { portPrinted, PRINTS_PORT } from "../../../cell-agent/free-ports.fixture.ts";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm and openssl are on the machine (not in the lander's container).
 const has = (cmd: string, args: string[]) => {
@@ -22,11 +23,7 @@ const openssl = has("openssl", ["version"]);
 const ROOT = path.join(__dirname, "../../..");
 
 const render = (...set: string[]) => {
-  const out = execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8" },
-  );
+  const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]);
   return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 };
 const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);

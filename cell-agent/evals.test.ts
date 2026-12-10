@@ -7,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { readConfig, type CheckArgs } from "./agent.mts";
 import { checkPod, checkSecret, EVAL_APP, EVAL_POLICY, evalsOf, placementPatch, RUN_FORWARDER, sessionsNetworkPolicy, TREE_PORT } from "./templates.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // A plugin eval's pod on the cell's eval pool (AFK-4320).
 
@@ -153,7 +154,7 @@ describe.skipIf(!helm)("the cell chart's eval pool (AFK-4320)", () => {
       stampStandIn(path.join(dir, "c"));
       // The fence's admission and ConfigMap, and the cell's own policies.
       return (["fence", "cell"] as const).flatMap((part) => {
-        const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])], { encoding: "utf8" });
+        const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])]);
         return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
       });
     } finally {

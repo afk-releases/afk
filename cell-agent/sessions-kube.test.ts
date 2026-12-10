@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 const helm = (() => {
   try {
@@ -72,11 +73,7 @@ describe.skipIf(!helm)("the fence's sessionsKube roles (AFK-1933, AFK-2708)", ()
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      const out = execFileSync(
-        "helm",
-        ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, "--show-only", `templates/${template}`],
-        { encoding: "utf8" },
-      );
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, "--show-only", `templates/${template}`]);
       return parseAllDocuments(out)
         .map((d) => d.toJS() as Doc)
         .filter(Boolean);

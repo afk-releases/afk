@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // A rehearsal hub on EKS rebuilt from nothing with no person (AFK-2146): its
 // secrets from Secrets Manager, its own issuer served live, and the seed's
@@ -19,11 +20,7 @@ const ROOT = path.join(__dirname, "../../..");
 
 describe.skipIf(!helm)("the hub chart's rebuild with no person (AFK-2146)", () => {
   const render = (values: string[], ...set: string[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", ...values.flatMap((v) => ["-f", path.join(ROOT, v)]), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", ...values.flatMap((v) => ["-f", path.join(ROOT, v)]), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   // The AWS sample with a rehearsal's seed beside it: the sample names none (AFK-5004).

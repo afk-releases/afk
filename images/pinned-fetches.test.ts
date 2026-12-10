@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 /**
  * The pinned GitHub release assets afk's images carry (AFK-5995):
@@ -166,13 +167,11 @@ const helm = (() => {
 
 describe.skipIf(!helm)("integration's sandbox-install Job", () => {
   it("copies the manifest from the hub image, fetching nothing, and keeps each container's last lines as its message", () => {
-    const out = execFileSync(
-      "helm",
+    const out = helmTemplate(
       [
         "template", "afk-integration", path.join(ROOT, "deploy/integration/chart"), "-n", "devsquad-afk-integration",
         ...["env=integration", "image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain", "installWait=25"].flatMap((s) => ["--set", s]),
       ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
     const job = parseAllDocuments(out).map((d) => d.toJS()).find((d) => d?.kind === "Job" && d.metadata.name === "afk-integration-sandbox-install");
     const pod = job.spec.template.spec;

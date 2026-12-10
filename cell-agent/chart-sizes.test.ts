@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // helm is on the machine wherever the charts check runs it (scripts/helm-bin.sh).
 const helm = (() => {
@@ -32,7 +33,7 @@ describe.skipIf(!helm)("the cell chart's memory and disk values (AFK-8994)", () 
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), "name: fixture\nhub: { machines: https://m.example.test, join: https://j.example.test }\nzot: { hostname: zot.fixture.example.test }\n");
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, ...set.flatMap((s) => ["--set", s])]);
       return parseAllDocuments(out)
         .map((d) => d.toJS() as Doc)
         .filter(Boolean);

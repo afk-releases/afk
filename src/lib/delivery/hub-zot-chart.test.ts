@@ -8,6 +8,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { portPrinted, PRINTS_PORT } from "../../../cell-agent/free-ports.fixture.ts";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -23,11 +24,7 @@ const ROOT = path.join(__dirname, "../../..");
 
 describe.skipIf(!helm)("the hub chart's own Zot (AFK-1817)", () => {
   const render = (...set: string[]) => {
-    const out = execFileSync(
-      "helm",
-      ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])],
-      { encoding: "utf8" },
-    );
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);
@@ -104,7 +101,7 @@ describe.skipIf(!helm)("the hub chart's own Zot (AFK-1817)", () => {
 
 describe.skipIf(!helm)("the hub's Zot behind its gate (AFK-8361)", () => {
   const render = (values: string, ...set: string[]) => {
-    const out = execFileSync("helm", ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])], { encoding: "utf8" });
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values), ...set.flatMap((s) => ["--set", s])]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const AZURE = "examples/azure/hub/values.yaml";
@@ -344,7 +341,7 @@ describe.skipIf(!helm)("every probe in the hub chart (AFK-8519)", () => {
   // Each values file the hub chart is installed with: the examples, a copy's and kind's.
   const VALUES = ["examples/azure/hub/values.yaml", "examples/aws/hub/values.yaml", "deploy/copy/hub/values.yaml", "deploy/local/hub/values.yaml"];
   const render = (values: string) => {
-    const out = execFileSync("helm", ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values)], { encoding: "utf8" });
+    const out = helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, values)]);
     return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const podOf = (d: any) => (d.kind === "Pod" ? d.spec : d.kind === "CronJob" ? d.spec?.jobTemplate?.spec?.template?.spec : d.spec?.template?.spec);

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { JOIN_BODY_MAX, MACHINE_BODY_MAX } from "../capped-body";
 import { API_ROUTES } from "../route-manifest";
+import { helmTemplate } from "./helm-template.fixture";
 
 // The door's body caps (AFK-4077), where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -20,10 +21,7 @@ const ROOT = path.join(__dirname, "../../..");
 
 const docsOf = (example: string) =>
   parseAllDocuments(
-    execFileSync("helm", ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, `examples/${example}/hub/values.yaml`)], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }),
+    helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, `examples/${example}/hub/values.yaml`)]),
   )
     .map((d) => d.toJS())
     .filter(Boolean) as any[];

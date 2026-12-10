@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { parseInstallOutput } from "./helm";
+import { helmTemplate } from "./helm-template.fixture";
 
 /**
  * The deliverers' minter and their token Secrets (AFK-2443). The cluster-base
@@ -100,7 +101,7 @@ describe.skipIf(!helm)("the hub chart's deliverer and its minter (AFK-2443)", ()
   const render = (...set: string[]) => {
     const args = ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, "examples/azure/hub/values.yaml"), "--set", "deliverer.namespace=afk-deliver-hub"];
     for (const s of set) args.push("--set", s);
-    return parseAllDocuments(execFileSync("helm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })).map((d) => d.toJS()).filter(Boolean) as any[];
+    return parseAllDocuments(helmTemplate(args)).map((d) => d.toJS()).filter(Boolean) as any[];
   };
   const serverEnv = (docs: any[]) => docs.find((d) => d.kind === "Deployment" && d.metadata.name === "afk-hub").spec.template.spec.containers.find((c: any) => c.name === "afk").env as { name: string; value: string }[];
 

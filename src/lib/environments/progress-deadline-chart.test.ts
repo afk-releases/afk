@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { INSTALL_WAIT_MINUTES } from "../cells/types";
 import { fill, parseEnvironmentSpec, type ClusterSpec } from "./spec";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * Every Deployment in afk's chart takes the install's own wait as its
@@ -27,7 +28,7 @@ const ROOT = path.join(__dirname, "../../..");
 const SET = ["env=do-copy-081d33c-3fa9", "image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain"];
 
 function render(set: string[]): string {
-  return execFileSync("helm", ["template", "afk-integration", path.join(ROOT, "deploy/integration/chart"), "-n", "devsquad-afk-integration", ...set.flatMap((s) => ["--set", s])], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  return helmTemplate(["template", "afk-integration", path.join(ROOT, "deploy/integration/chart"), "-n", "devsquad-afk-integration", ...set.flatMap((s) => ["--set", s])]);
 }
 
 /** Each Deployment's name and progress deadline, as rendered with afk's own `installWait` set filled at `wait` minutes. */

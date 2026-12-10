@@ -24,6 +24,7 @@ import {
 } from "./release-verify.mts";
 import { signingPayload } from "../src/lib/release-signing.ts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // afk's release signatures, checked where a cell admits a pod (AFK-3764):
 // cosign's tag-based signatures, as the hub's transit key makes them and the
@@ -363,7 +364,7 @@ describe.skipIf(!helm)("the cell chart's releaseVerify (AFK-3764)", () => {
       writeFileSync(path.join(dir, "v.yaml"), values);
       writeFileSync(path.join(dir, "key.pem"), RELEASE_PEM);
       const args = set.flatMap((s) => (s === "key" ? ["--set-file", `releaseVerify.key=${path.join(dir, "key.pem")}`] : ["--set", s]));
-      return execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+      return helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, ...args]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

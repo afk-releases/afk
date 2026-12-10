@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // The cell chart, where helm is on the machine (not in the lander's container).
 const helm = (() => {
@@ -23,7 +24,7 @@ describe.skipIf(!helm)("the cell chart lets a click op's run reach the gateway a
     try {
       cpSync(path.join(ROOT, "deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
       stampStandIn(path.join(dir, "c"));
-      const out = execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "--set", "part=cell"], { encoding: "utf8" });
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "--set", "part=cell"]);
       return parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { placementReview, pullPolicyPatch, pullsAlways, readConfig } from "./agent.mts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 // A client's pod pulls every image that isn't open to all (AFK-6331): a node
 // shares its cache across the cell's clients, so an image it already holds
@@ -118,7 +119,7 @@ describe.skipIf(!helm)("the cell fence's products-pull (AFK-6331)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      return execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", "part=fence"], { encoding: "utf8" }).split("\n---\n");
+      return helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", "part=fence"]).split("\n---\n");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

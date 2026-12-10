@@ -7,6 +7,7 @@ import type { CheckArgs } from "../src/lib/cells/types.ts";
 import { HELLO } from "../src/lib/cells/hello-fields.ts";
 import { readFields } from "../src/lib/wire-read.ts";
 import { stampStandIn } from "./chart-image.fixture";
+import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
 /**
  * A cell's check pods' own pool (AFK-4739): the chart's `checks.pool` read,
@@ -444,7 +445,7 @@ describe.skipIf(!helm)("the cell chart's checks pool (AFK-4739)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), values);
-      return execFileSync("helm", ["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`], { encoding: "utf8" });
+      return helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-sp", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

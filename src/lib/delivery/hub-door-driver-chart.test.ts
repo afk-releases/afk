@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { helmTemplate } from "./helm-template.fixture";
 
 // A staging hub's driver route (AFK-6584, the Security standard's *Staging,
 // promotion and rollback*), where helm is on the machine (not in the lander's container).
@@ -17,11 +18,7 @@ const helm = (() => {
 const ROOT = path.join(__dirname, "../../..");
 
 const template = (example: string, ...set: string[]) =>
-  execFileSync(
-    "helm",
-    ["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, `examples/${example}/hub/values.yaml`), ...set.flatMap((s) => ["--set", s])],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-  );
+  helmTemplate(["template", "afk-hub", path.join(ROOT, "deploy/hub/chart"), "-n", "afk", "-f", path.join(ROOT, `examples/${example}/hub/values.yaml`), ...set.flatMap((s) => ["--set", s])]);
 const docsOf = (out: string) => parseAllDocuments(out).map((d) => d.toJS()).filter(Boolean) as any[];
 const find = (docs: any[], kind: string, name: string) => docs.find((d) => d.kind === kind && d.metadata.name === name);
 const serverOf = (docs: any[]) => (find(docs, "Deployment", "afk-hub") ?? find(docs, "StatefulSet", "afk-hub")).spec.template.spec.containers.find((c: any) => c.name === "afk");

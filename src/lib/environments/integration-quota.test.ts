@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
 import { bytesOf } from "../../../cell-agent/agent.mts";
 import { quotaOf, vclusterValues } from "../../../cell-agent/templates.mts";
+import { helmTemplate } from "../delivery/helm-template.fixture";
 
 /**
  * afk-integration's slim cell admits only what its namespace's quota holds
@@ -55,8 +56,7 @@ function podRequest(spec: { initContainers?: any[]; containers: any[] }): number
 
 /** The chart's long-lived pods, rendered at the values the environment deploys with: hooks run and go. */
 function chartPods(): number {
-  const out = execFileSync(
-    "helm",
+  const out = helmTemplate(
     [
       "template",
       "afk-integration",
@@ -65,7 +65,6 @@ function chartPods(): number {
       "devsquad-afk-integration",
       ...["image=hub", "host=integration-afk.cell.afk.example.com", "gateway.name=cell", "gateway.namespace=cell", "cell.runner=runner", "cell.toolchain.image=toolchain", "installWait=25"].flatMap((s) => ["--set", s]),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
   return parseAllDocuments(out)
     .map((d) => d.toJS())

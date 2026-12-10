@@ -91,6 +91,13 @@ describe("stallLine", () => {
     expect(stallLine(new Date(0), { maxMs: 600, p99Ms: 500, suppressed: 0, worstSuppressedMs: 0, pressure: { throttledMs: null, cpuMs: null, ioMs: null, memoryMs: null, nodeCpuMs: null } }, context)).not.toContain("waited");
   });
 
+  it("says what the container spent across it, where its /proc read (AFK-13692)", () => {
+    const cpu = "over 7 s the container spent 2.41 cores: git upload-pack by POST /git/[...path] 1.80, main thread 0.31";
+    const line = stallLine(new Date(0), { maxMs: 1_093, p99Ms: 900, suppressed: 0, worstSuppressedMs: 0, held: "none", inFlight: [] }, { ...context, cpu });
+    expect(line).toContain(` inflight="" cpu=${JSON.stringify(cpu)} role=dev`);
+    expect(stallLine(new Date(0), { maxMs: 600, p99Ms: 500, suppressed: 0, worstSuppressedMs: 0 }, { ...context, cpu: null })).not.toContain("cpu=");
+  });
+
   it("says what the minute before held back", () => {
     const line = stallLine(new Date(0), { maxMs: 600, p99Ms: 500, suppressed: 4, worstSuppressedMs: 3000 }, context);
     expect(line.endsWith(" (+4 since last, worst 3000ms)")).toBe(true);

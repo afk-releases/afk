@@ -102,7 +102,7 @@ export async function startsOf<T>(file: string, read: () => Promise<T>): Promise
   subscribe("tracing:child_process.spawn:start", started);
   onRelayed((f) => {
     if (f === file) relayed++;
-    return () => {};
+    return { done: () => {} };
   });
   try {
     return { result: await read(), forked, relayed };

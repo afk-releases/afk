@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { subscribe } from "node:diagnostics_channel";
 import { basename } from "node:path";
+import { lowerChild } from "./child-nice";
 import { tickingNow } from "./clock";
+import { noteChildStarter } from "./container-cpu";
 import { onRelayed } from "./exec-relay";
 import { behindNote, requestNote } from "./request-note";
 
@@ -27,6 +29,12 @@ import { behindNote, requestNote } from "./request-note";
  *   (`behindRequest`), as the route readings count forks (AFK-2271);
  * - `clock:<name>`: a clock's tick, as `tickingNow` reads it;
  * - `other`: anything else, such as a session's pump or a boot step.
+ *
+ * The same end lowers the child below the server's thread (`child-nice.ts`,
+ * AFK-13692) and notes its starter for the container's CPU reading
+ * (`container-cpu.ts`): who started it as above, with the route and tool
+ * for a request's, and forgotten once the child exits. Neither throws out
+ * of the subscriber, which runs inside every spawn.
  *
  * `execFileSync` and `spawnSync` publish neither message, so their holds go
  * unread here, `process-tree.ts`'s `ps` at reap and exit among them, the
@@ -87,6 +95,35 @@ export function spawnCaller(): string {
   return "other";
 }
 
+/** Who is starting a process now, as the container's CPU reading names it: the caller, with a request's route and tool. */
+export function spawnStarter(): string {
+  const caller = spawnCaller();
+  const note = caller === "route" ? requestNote() : caller === "behind" ? behindNote() : undefined;
+  if (!note?.route) return caller.replace(/^clock:/, "clock ");
+  const route = note.tool ? `${note.route} ${note.tool}` : note.route;
+  return caller === "behind" ? `behind ${route}` : route;
+}
+
+/**
+ * Lower a child the server just spawned, and note whose work it is, never
+ * throwing: this runs inside every spawn. Its starter is read here, in the
+ * spawn's own context; the rest runs on the next tick, since Node sets the
+ * child's pid only once the traced call has returned, and before any I/O
+ * the spawn's caller awaits.
+ */
+function noteChild(child: { pid?: number; once?: (event: "exit", listener: () => void) => unknown }, starter: string): void {
+  process.nextTick(() => {
+    try {
+      lowerChild(child.pid);
+      if (!child.pid) return;
+      const forget = noteChildStarter(child.pid, starter);
+      child.once?.("exit", forget);
+    } catch {
+      // The child runs as it was, and the reading takes its ancestor's starter.
+    }
+  });
+}
+
 /** The tally of a caller's command, made where it is the first. */
 function tallyOf(caller: string, command: string): SpawnTally {
   const tallies = state().tallies;
@@ -129,17 +166,19 @@ export function countSpawnHolds(): void {
   subscribe("tracing:child_process.spawn:end", (m) => {
     // Read first, so the tally's own work stays out of the hold it reports.
     const to = performance.now();
-    const child = (m as { process?: { spawnfile?: string } }).process;
+    const child = (m as { process?: { spawnfile?: string; pid?: number; once?: (event: "exit", listener: () => void) => unknown } }).process;
     const from = child ? s.starts.get(child) : undefined;
     if (!child || from === undefined) return;
     s.starts.delete(child);
     tallySpawn(spawnCaller(), commandOf(child.spawnfile), to - from);
+    noteChild(child, spawnStarter());
   });
   // A call the relay runs: its caller is read at the call, its time once it closes.
   onRelayed((file) => {
     const caller = spawnCaller();
+    const starter = spawnStarter();
     const command = commandOf(file);
-    return (ms) => tallyRelayed(caller, command, ms);
+    return { done: (ms) => tallyRelayed(caller, command, ms), started: (pid) => noteChildStarter(pid, starter) };
   });
   // A spawn that fails before exec (ENOENT) publishes `error` and no `end`.
   subscribe("tracing:child_process.spawn:error", (m) => {

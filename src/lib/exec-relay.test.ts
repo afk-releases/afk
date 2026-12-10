@@ -318,7 +318,7 @@ describe("what only the relay does (AFK-7713)", () => {
   it("tallies each relayed call with the server's own time on it, by the file it ran", async () => {
     await ready();
     const got: [string, number][] = [];
-    onRelayed((file) => (ms) => got.push([file, ms]));
+    onRelayed((file) => ({ done: (ms) => got.push([file, ms]) }));
     try {
       await promisify(relayed)("/bin/sh", ["-c", "true"]);
     } finally {
@@ -337,7 +337,7 @@ describe("what only the relay does (AFK-7713)", () => {
     expect(relayStatus().forks).toBe(again.relayStatus().forks);
     // A call through one copy is a call the other copy's relay runs, and its tally the other copy set.
     const got: string[] = [];
-    onRelayed((file) => () => got.push(file));
+    onRelayed((file) => ({ done: () => got.push(file) }));
     try {
       await promisify(again.relayingExecFile(real))("true", []);
     } finally {
@@ -350,7 +350,7 @@ describe("what only the relay does (AFK-7713)", () => {
     await ready();
     const before = childProcess.execFile;
     const got: string[] = [];
-    onRelayed((file) => () => got.push(file));
+    onRelayed((file) => ({ done: () => got.push(file) }));
     try {
       relayExecFile();
       const esm = await import("node:child_process");

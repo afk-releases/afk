@@ -727,6 +727,7 @@
   "src/lib/checkout-guard.test.ts",
   "src/lib/checkout-lock.test.ts",
   "src/lib/checks.test.ts",
+  "src/lib/child-nice.test.ts",
   "src/lib/child-output.test.ts",
   "src/lib/cli-peak.test.ts",
   "src/lib/cli-secret-files.test.ts",
@@ -793,6 +794,7 @@
   "src/lib/connections/same-installation.test.ts",
   "src/lib/connections/vercel-binding.test.ts",
   "src/lib/consultations.test.ts",
+  "src/lib/container-cpu.test.ts",
   "src/lib/context.test.ts",
   "src/lib/contract-watch.test.ts",
   "src/lib/copy-log.test.ts",
@@ -2798,6 +2800,7 @@
   "src/lib/checkout-guard.test.ts",
   "src/lib/checkout-lock.test.ts",
   "src/lib/checks.test.ts",
+  "src/lib/child-nice.test.ts",
   "src/lib/child-output.test.ts",
   "src/lib/cli-peak.test.ts",
   "src/lib/cli-secret-files.test.ts",
@@ -2865,6 +2868,7 @@
   "src/lib/connections/same-installation.test.ts",
   "src/lib/connections/vercel-binding.test.ts",
   "src/lib/consultations.test.ts",
+  "src/lib/container-cpu.test.ts",
   "src/lib/context.test.ts",
   "src/lib/contract-watch.test.ts",
   "src/lib/copy-log.test.ts",
@@ -10965,6 +10969,9 @@
   "src/lib/__snapshots__/checks.test.ts.snap": [
    "src/lib/checks.test.ts"
   ],
+  "src/lib/__snapshots__/child-nice.test.ts.snap": [
+   "src/lib/child-nice.test.ts"
+  ],
   "src/lib/__snapshots__/child-output.test.ts.snap": [
    "src/lib/child-output.test.ts"
   ],
@@ -11072,6 +11079,9 @@
   ],
   "src/lib/__snapshots__/consultations.test.ts.snap": [
    "src/lib/consultations.test.ts"
+  ],
+  "src/lib/__snapshots__/container-cpu.test.ts.snap": [
+   "src/lib/container-cpu.test.ts"
   ],
   "src/lib/__snapshots__/context.test.ts.snap": [
    "src/lib/context.test.ts"

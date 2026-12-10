@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { lowerChild } from "../child-nice";
 import { AFK_HOME, repoDirName } from "../repo-path";
 import { removeTree } from "../remove-tree";
 import { clamped } from "../work-class";
@@ -59,16 +60,14 @@ export interface Wanted {
 }
 
 /**
- * The priority a cut's git runs at off macOS (rule 2.20): it packs every
- * object of the repo, about 2 s of a core for afk, so below the server's
- * thread, whether an open or the sweep started it.
+ * The command a cut runs as git, and how it lowers its priority off macOS
+ * (rule 2.20, `child-nice.ts`): a cut packs every object of the repo, about
+ * 2 s of a core for afk, so below the server's thread, whether an open or
+ * the sweep started it. A test stands either in.
  */
-export const CUT_NICE = 10;
-
-/** The command a cut runs as git, and how it lowers its priority; a test stands either in. */
-export const cutDeps: { git: string; setPriority: (pid: number, priority: number) => void } = {
+export const cutDeps: { git: string; lower: (pid: number | undefined) => number } = {
   git: "git",
-  setPriority: (pid, priority) => os.setPriority(pid, priority),
+  lower: (pid) => lowerChild(pid),
 };
 
 /** The first gap before the sweep tries a repo's cut again after one failed, doubled after each failure in a row, up to `RETRY_CAP_MS`. */
@@ -160,19 +159,13 @@ async function make(dir: string, ask: CutAsk): Promise<void> {
 }
 
 /**
- * Run git clamped and, off macOS, at `CUT_NICE` from just after the spawn,
+ * Run git clamped and, off macOS, at `CHILD_NICE` from just after the spawn,
  * which the pack it starts inherits; its stderr's tail names a failure.
  */
 function lowGit(args: string[]): Promise<void> {
   const [command, argv] = clamped(cutDeps.git, args);
   const child = spawn(command, argv, { cwd: os.tmpdir(), stdio: ["ignore", "ignore", "pipe"] });
-  if (child.pid && process.platform !== "darwin") {
-    try {
-      cutDeps.setPriority(child.pid, CUT_NICE);
-    } catch {
-      // A priority it can't lower leaves git at the server's: still off its thread.
-    }
-  }
+  cutDeps.lower(child.pid);
   let err = "";
   child.stderr.setEncoding("utf8").on("data", (c: string) => (err = (err + c).slice(-2000)));
   return new Promise((resolve, reject) => {

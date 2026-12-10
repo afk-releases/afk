@@ -51,6 +51,14 @@
  * frames: one no clock held, or a long one whoever held it (`profileAfter`,
  * AFK-13609).
  *
+ * **What the container spent** (AFK-13692). A stall whose thread waited for
+ * CPU (`waited=`) was starved by something in its container or on its node.
+ * So the window's read also takes the container's CPU reading on its
+ * cadence (`containerTick`, `container-cpu.ts`), and a stall line says, as
+ * `cpu=`, what the container spent by part from the reading before the
+ * stall began to one taken as the line is written: the main thread, the
+ * server's other threads, and each child by its command and starter.
+ *
  * To see a line on a server of your own, start it with `AFK_STALL_TRIGGER=1`
  * and send it SIGUSR2: a clock named `stall trigger` busy-waits the thread
  * for two seconds, or `AFK_STALL_TRIGGER_MS`. Without the variable the
@@ -59,6 +67,7 @@
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import { freemem, loadavg } from "node:os";
 import { clockHolding, clocksAcross, startClock, type ClockSpec } from "./clock";
+import { containerSince, containerTick } from "./container-cpu";
 import type { StallTally } from "./domain/delivery-chains";
 import { log } from "./log";
 import { gcAcross, gcWords, startGcWatch, type GcTime } from "./stall-gc";
@@ -71,6 +80,8 @@ export const RATE_MS = 60_000;
 /** How often the stall log's own beat runs, as the histogram's resolution. */
 export const BEAT_MS = 20;
 const TRIGGER_HOLD_MS = 2_000;
+/** How many of the container's parts a stall line names. */
+const CPU_NAMED = 6;
 
 const positive = (v: string | undefined, fallback: number) => {
   const n = Number(v);
@@ -188,7 +199,12 @@ export interface StallContext {
   freeMb: number;
   rssMb: number;
   heapMb: number;
+  /** What the container spent across the stall, by part (`container-cpu.ts`), where it reads. */
+  cpu?: string | null;
 }
+
+/** The container's spend across a stall as the line's `cpu=`, where it was read. */
+const cpuField = (cpu: string | null | undefined) => (cpu ? ` cpu=${JSON.stringify(cpu)}` : "");
 
 export function stallLine(at: Date, r: StallReport, c: StallContext): string {
   const sinceGc = r.suppressedGcMs === undefined ? "" : `, gc ${Math.round(r.suppressedGcMs)}ms of ${Math.round(r.suppressedHeldMs ?? 0)}ms held`;
@@ -198,7 +214,7 @@ export function stallLine(at: Date, r: StallReport, c: StallContext): string {
   const gc = r.gc ? ` ${gcWords(r.gc)}` : "";
   const waited = pressureWords(r.pressure);
   return (
-    `${at.toISOString()} max=${Math.round(r.maxMs)}ms p99=${Math.round(r.p99Ms)}ms${held}${gc}${waited ? ` ${waited}` : ""}` +
+    `${at.toISOString()} max=${Math.round(r.maxMs)}ms p99=${Math.round(r.p99Ms)}ms${held}${gc}${waited ? ` ${waited}` : ""}${cpuField(c.cpu)}` +
     ` role=${c.role} live=${c.live} midTurn=${c.midTurn}` +
     ` load=${c.load.map((l) => l.toFixed(1)).join("/")} free=${c.freeMb}MB rss=${c.rssMb}MB heap=${c.heapMb}MB${since}`
   );
@@ -410,6 +426,8 @@ export function startStallLog(): void {
   const gate = stallLogGate();
   // The cgroup's counters at the last window's read, so a stall's are the change since (AFK-13609).
   let counters = readPressure();
+  // The container's first CPU reading, so a stall in the server's first seconds has one before it (AFK-13692).
+  containerTick();
   /** A stall found at one window's read, finished at the next's. */
   let waiting: { w: StallWindow & Partial<StallHeld>; endedAt: number; now: number; at: Date } | null = null;
   const finish = ({ w, endedAt, now, at }: NonNullable<typeof waiting>) => {
@@ -424,8 +442,8 @@ export function startStallLog(): void {
       .catch((e) => log.error("stall", "a stall could not be tallied", e));
     const report = gate(w, now);
     if (!report) return;
-    void context()
-      .then((c) => log.info("stall", stallLine(at, report, c)))
+    void Promise.all([context(), containerSince(endedAt - w.maxMs, CPU_NAMED)])
+      .then(([c, cpu]) => log.info("stall", stallLine(at, report, { ...c, cpu })))
       .catch((e) => log.error("stall", "a stall line could not be written", e));
   };
   setInterval(() => {
@@ -436,6 +454,7 @@ export function startStallLog(): void {
     const histMax = histogram.max / 1e6;
     const w: StallWindow & Partial<StallHeld> = { maxMs: Math.max(histMax, read.maxMs), p99Ms: histogram.percentile(99) / 1e6 };
     histogram.reset();
+    containerTick(now);
     const countersNow = readPressure();
     const since = counters;
     counters = countersNow;

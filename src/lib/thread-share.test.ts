@@ -12,6 +12,7 @@ import { countStatements, inCountedCall } from "./store/connection";
 import { busyHold } from "./stall-log";
 import { startGcWatch } from "./stall-gc";
 import { forgetClocks, startClock } from "./clock";
+import { markContainer } from "./container-cpu";
 import { EVERY_MS, SPELL_MS, WINDOW_MS, closeWindow, forgetThreadShare, holderNow, noteHeldLook, sharing, threadShareLine } from "./thread-share";
 
 /** Three held looks of a person's, the spell that opens a window, ending at `at`. */
@@ -154,6 +155,13 @@ describe("the window", () => {
     expect(threadShareLine({ ...base, waits: { nodeSomeMs: 10 } })).toMatch(/the hooks 900 ms \(2%\); the node's tasks waited for CPU 10 ms$/);
   });
 
+  it("ends with what the whole container spent over the window, by part, where its /proc read (AFK-13692)", () => {
+    const base = { from: 0, to: 60_000, busyMs: 30_000, cpuMs: 18_000, names: [], gcMs: 0, hooksMs: 0, untimedMs: 30_000, waits: {} };
+    const cpu = { spanMs: 60_000, totalMs: 150_000, parts: [{ name: "git pack-objects by POST /git/[...path]", ms: 96_000 }, { name: "main thread", ms: 18_000 }] };
+    expect(threadShareLine({ ...base, cpu })).toMatch(/the hooks 0 ms \(0%\); over 60 s the container spent 2\.50 cores: git pack-objects by POST \/git\/\[\.\.\.path\] 1\.60, main thread 0\.30, unseen 0\.60$/);
+    expect(threadShareLine({ ...base, cpu: null })).toMatch(/the hooks 0 ms \(0%\)$/);
+  });
+
   it("closes itself after a minute, its hooks off, and times nothing after", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const info = vi.spyOn(log, "info").mockImplementation(() => {});
@@ -162,6 +170,8 @@ describe("the window", () => {
     vi.advanceTimersByTime(WINDOW_MS);
     expect(sharing()).toBe(false);
     await new Promise((resolve) => setImmediate(resolve));
+    // The line waits on the container's reading as the window closes (AFK-13692), which this joins.
+    await markContainer();
     const lines = info.mock.calls.filter(([tag, text]) => tag === "thread-share" && String(text).includes("thread busy"));
     expect(lines).toHaveLength(1);
     await sharedRead(() => resumeAndHold(5), "after").done;

@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CUT_NICE, cutDeps, cutDue, cutOf, cutTried, noteWanted, repoCuts, RETRY_CAP_MS, RETRY_FIRST_MS, UNWANTED_MS, wantedRepos, type CutAsk } from "./cuts";
+import { cutDeps, cutDue, cutOf, cutTried, noteWanted, repoCuts, RETRY_CAP_MS, RETRY_FIRST_MS, UNWANTED_MS, wantedRepos, type CutAsk } from "./cuts";
 
 /**
  * The hub's kept shallow cuts (AFK-10830), made with real git from a bare of
@@ -73,16 +73,16 @@ describe("a kept cut (AFK-10830)", () => {
   });
 
   it.runIf(process.platform !== "darwin")("runs its git below the server's priority, from just after each spawn (rule 2.20)", async () => {
-    const lowered: [number, number][] = [];
-    const was = cutDeps.setPriority;
-    cutDeps.setPriority = (pid: number, priority: number) => void lowered.push([pid, priority]);
+    const lowered: number[] = [];
+    const was = cutDeps.lower;
+    cutDeps.lower = (pid) => (lowered.push(pid ?? 0), 1);
     try {
       (await cutOf(ask(2), cuts())).done();
     } finally {
-      cutDeps.setPriority = was;
+      cutDeps.lower = was;
     }
-    expect(lowered.map(([, p]) => p)).toEqual([CUT_NICE, CUT_NICE]);
-    expect(lowered.every(([pid]) => pid > 0)).toBe(true);
+    expect(lowered).toHaveLength(2);
+    expect(lowered.every((pid) => pid > 0)).toBe(true);
   });
 
   it("names git's own words where a cut can't be made", async () => {

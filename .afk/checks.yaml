@@ -664,6 +664,7 @@ checks:
       - src/lib/check-sizes.ts
       - src/lib/check-zot-read.ts
       - src/lib/checks.ts
+      - src/lib/child-nice.ts
       - src/lib/child-output.ts
       - src/lib/cli-secret-files.ts
       - src/lib/click-op-device.ts

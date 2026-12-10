@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { setPriority } from "node:os";
 import path from "node:path";
+import { lowerChild } from "../child-nice";
 import { clamped } from "../work-class";
 import { commandEnv, tool } from "./exec";
 
@@ -12,8 +12,6 @@ import { commandEnv, tool } from "./exec";
  * says. A blob, a TLS record or a hash never reaches the server's thread.
  */
 
-/** How far a script's process stands back from the server's thread: `nice` 10 off macOS, where `clamped` changes nothing. */
-const NICE = 10;
 /** The most of one of a script's lines the server keeps, and the most it holds while waiting for a line's end. */
 const LINE_MAX = 2000;
 const READ_MAX = 1 << 20;
@@ -59,13 +57,8 @@ export async function runSpec<T>(o: { command: { command: string; args: string[]
   // The environment `run` gives a delivery's commands, and the kubectl `tool` names, which a script's port-forwards run; then what the caller adds.
   const env: Record<string, string> = { ...(await commandEnv()), AFK_KUBECTL: tool("kubectl"), ...o.env };
   const child = spawn(cmd, argv, { cwd: process.cwd(), env: env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
-  if (child.pid && process.platform !== "darwin") {
-    try {
-      setPriority(child.pid, NICE);
-    } catch {
-      // A priority it can't lower leaves the script at the server's: still off its thread.
-    }
-  }
+  // Below the server's thread off macOS, where `clamped` changes nothing (child-nice.ts).
+  lowerChild(child.pid);
   const said: { done?: T; failed?: string } = {};
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", lines((line) => heard(line, o.done, said, o.log)));

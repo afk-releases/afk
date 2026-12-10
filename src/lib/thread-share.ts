@@ -60,6 +60,14 @@
  * reads them, never a hook: reading the CPU time in each hook took the
  * hooks' own time from about 0.08 to 0.4 µs a resume.
  *
+ * **Beyond the thread** (AFK-13692). The thread's CPU time and the
+ * container's waits said the thread was starved, not by whom. So the line
+ * ends with what the whole container spent over the window, by part
+ * (`container-cpu.ts`): the main thread, the server's other threads, each
+ * child by its command and starter, and what the cgroup counts beyond them.
+ * It runs from the reading before the window opened to one taken as it
+ * closes, read every second between them (`holdFast`).
+ *
  * State on `globalThis`, as the clocks' hook is (Verification standard
  * 2.15): route timings run in instrumentation's bundle and in a route's.
  */
@@ -67,6 +75,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { promiseHooks } from "node:v8";
 import { tickingNow } from "./clock";
+import { holdFast, markAtOrBefore, markContainer } from "./container-cpu";
+import { containerSpent, containerWords, type ContainerSpent, type Mark } from "./container-tracker";
 import { log } from "./log";
 import type { CpuWaitReading } from "./domain/resource-use";
 import { readCgroupCpuWaits, readNodeCpuSome } from "./pod-peaks";
@@ -110,6 +120,8 @@ interface Window {
   /** The thread's CPU time at the window's open, in ms. */
   cpuFrom: number;
   waitsFrom: CpuWaits;
+  /** The container's CPU reading as the window opened, null where none reads. */
+  cpuMark: Mark | null;
   current: { name: string; since: number } | null;
   /** Takes the hooks off, and the window's end off the timers. */
   stop: () => void;
@@ -195,6 +207,7 @@ function openWindow(at: number): void {
     hooksMs: 0,
     cpuFrom: threadCpu(),
     waitsFrom: cpuWaitsNow(),
+    cpuMark: markAtOrBefore(Date.now()),
     current: null,
     stop: () => {},
   };
@@ -215,9 +228,11 @@ function openWindow(at: number): void {
   // window's own sums (Verification standard 2.44).
   const end = setTimeout(() => void closeWindow(), WINDOW_MS);
   end.unref?.();
+  holdFast(true);
   w.stop = () => {
     stops.forEach((stop) => stop());
     clearTimeout(end);
+    holdFast(false);
   };
   s.window = w;
   log.info("thread-share", `${SPELL_LOOKS} people's looks held for half their time within ${SPELL_MS / 1000} s: timing the thread for ${WINDOW_MS / 1000} s`);
@@ -236,6 +251,8 @@ export interface ThreadShare {
   untimedMs: number;
   /** What the server's container and its node waited for CPU over the window, in ms, each where both ends could be read. */
   waits: { throttledMs?: number; someMs?: number; fullMs?: number; nodeSomeMs?: number };
+  /** What the whole container spent over the window, by part, where its `/proc` reads. */
+  cpu?: ContainerSpent | null;
 }
 
 /**
@@ -257,14 +274,17 @@ export function closeWindow(): Promise<ThreadShare | null> {
   const waits = waitsOver(w.waitsFrom, cpuWaitsNow());
   return new Promise((resolve) => {
     setImmediate(() => {
-      try {
-        const share = shareOf(w, { to, busyMs, cpuMs, waits });
-        log.info("thread-share", threadShareLine(share));
-        resolve(share);
-      } catch (e) {
-        log.error("thread-share", "the thread's shares could not be read", e);
-        resolve(null);
-      }
+      void markContainer().then((cpuTo) => {
+        try {
+          const share = shareOf(w, { to, busyMs, cpuMs, waits });
+          share.cpu = w.cpuMark && cpuTo && cpuTo.at > w.cpuMark.at ? containerSpent(w.cpuMark, cpuTo) : null;
+          log.info("thread-share", threadShareLine(share));
+          resolve(share);
+        } catch (e) {
+          log.error("thread-share", "the thread's shares could not be read", e);
+          resolve(null);
+        }
+      });
     });
   });
 }
@@ -303,7 +323,8 @@ const share = (ms: number, of: number) => (of > 0 ? `${Math.round((ms / of) * 10
 
 /**
  * The line a window writes: the thread busy over it and its CPU time, then each name, collections, the hooks
- * and the untimed rest, by share of busy, then what the server's container and its node waited for CPU.
+ * and the untimed rest, by share of busy, then what the server's container and its node waited for CPU,
+ * then what the container spent beyond the thread.
  */
 export function threadShareLine(r: ThreadShare): string {
   const part = (name: string, ms: number) => `${name} ${whole(ms)} ms (${share(ms, r.busyMs)})`;
@@ -323,9 +344,13 @@ export function threadShareLine(r: ThreadShare): string {
   return (
     `${new Date(r.from).toISOString()} for ${whole((r.to - r.from) / 1000)} s, thread busy ${whole(r.busyMs)} ms (${share(r.busyMs, r.to - r.from)}), ${whole(r.cpuMs)} ms on CPU: ` +
     [...shown, part("collections", r.gcMs), part("untimed callbacks", r.untimedMs), part("the hooks", r.hooksMs)].join(", ") +
-    (waits.length === 0 ? "" : `; ${waits.join("; ")}`)
+    (waits.length === 0 ? "" : `; ${waits.join("; ")}`) +
+    cpuTail(r.cpu)
   );
 }
+
+/** What the container spent beyond the thread, where it was read, after a `; `. */
+const cpuTail = (cpu: ContainerSpent | null | undefined) => (cpu ? `; ${containerWords(cpu, NAMED)}` : "");
 
 /** Forget every look and window, its hooks off: for tests. */
 export function forgetThreadShare(): void {

@@ -5,6 +5,7 @@ import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { finished, Readable, Writable } from "node:stream";
 import { getSystemErrorName, promisify } from "node:util";
+import { lowerChild } from "./child-nice";
 import { log } from "./log";
 
 /**
@@ -144,7 +145,15 @@ interface Call {
   resource: AsyncResource;
   /** The server's own time on it so far: the send, and the handling of each reply. */
   ms: number;
-  report?: (serverMs: number) => void;
+  report?: Relayed;
+  /** Forgets the starter noted for its pid, once the call has closed. */
+  forget?: () => void;
+}
+
+/** spawn-holds' hooks on one relayed call: its pid, once the relay sends it, and the server's own time on it, once it closes. */
+export interface Relayed {
+  started?: (pid: number) => () => void;
+  done: (serverMs: number) => void;
 }
 
 interface State {
@@ -166,8 +175,8 @@ interface State {
   pingMs: number;
   deadlineMs: number;
   lastRss: number | null;
-  /** spawn-holds' tally of a relayed call, set by `countSpawnHolds` (AFK-7713). */
-  onRelayed: ((file: string) => (serverMs: number) => void) | null;
+  /** spawn-holds' tally of a relayed call and its starter's note, set by `countSpawnHolds` (AFK-7713, AFK-13692). */
+  onRelayed: ((file: string) => Relayed) | null;
 }
 
 const g = globalThis as unknown as { __afkExecRelayV1?: State };
@@ -282,6 +291,8 @@ function fork(s: State) {
     return later(s);
   }
   s.relay = relay;
+  // Below the server's thread, and so is every command it starts (child-nice.ts, AFK-13692).
+  lowerChild(relay.pid);
   s.forks++;
   s.ready = false;
   const startedAt = performance.now();
@@ -333,11 +344,23 @@ function heard(s: State, relay: ChildProcess, m: Reply, startedAt: number) {
   const t0 = performance.now();
   call.resource.runInAsyncScope(() => call.child.hear(m));
   call.ms += performance.now() - t0;
+  noteStarted(call, m.pid);
   if (m.close) {
     s.calls.delete(m.id);
     if (s.calls.size === 0) relay.channel?.unref();
-    call.report?.(call.ms);
+    closed(call);
   }
+}
+
+/** A relayed call's pid, once the relay sends it, to spawn-holds' note of its starter. */
+function noteStarted(call: Call, pid: number | null | undefined) {
+  if (pid) call.forget = call.report?.started?.(pid);
+}
+
+/** A relayed call closed or lost: its starter forgotten, and its time to the tally. */
+function closed(call: Call) {
+  call.forget?.();
+  call.report?.done(call.ms);
 }
 
 function died(s: State, relay: ChildProcess, why: string) {
@@ -359,7 +382,7 @@ function died(s: State, relay: ChildProcess, why: string) {
   log.warn("exec-relay", `the exec relay ${why}; ${calls.length} call(s) in flight fail as killed, and execFile forks from the server until a new relay answers`);
   for (const call of calls) {
     call.resource.runInAsyncScope(() => call.child.lost());
-    call.report?.(call.ms);
+    closed(call);
   }
   relay.channel?.unref();
   later(s);

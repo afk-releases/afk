@@ -30,7 +30,10 @@
  *   own frame, `NAMED` of them (`windowWords`), as the promote profile
  *   reads a tick, since time spread across a window, as a busy sweep
  *   spreads it, shows in no one hold. A window where no hold reached the
- *   threshold still writes these after saying so.
+ *   threshold still writes these after saying so. A window its timer ends
+ *   names its frames first across turns of the loop (`namedAhead`), since
+ *   naming a whole window's at once held the thread 686 ms on a pinned
+ *   copy; one a leader's exit ends reads them at once.
  *
  * A leader that ends inside the window (`lose()`) writes its line first, at
  * once, before it exits (`endServerProfile` from `leader.ts`'s exit). The
@@ -455,7 +458,7 @@ interface Window {
   startMs: number;
 }
 
-const g = globalThis as unknown as { __afkStallProfile?: Window | null; __afkStallLastBeat?: number; __afkStallProfileAfterHold?: number; __afkProfilerHeldBy?: string | null };
+const g = globalThis as unknown as { __afkStallProfile?: Window | null; __afkStallProfileNaming?: Stopped | null; __afkStallLastBeat?: number; __afkStallProfileAfterHold?: number; __afkProfilerHeldBy?: string | null };
 
 /** Whether a window is open, this file's or another's that holds the profiler. */
 export function profiling(): boolean {
@@ -516,7 +519,7 @@ export function startServerProfile(why: string, opts: { ms?: number; threshold?:
     holds: [],
     answers: [],
     startMs,
-    timer: setTimeout(() => endServerProfile("its window ended", opts), opts.ms ?? PROFILE_MS),
+    timer: setTimeout(() => void endServerProfileAhead("its window ended", opts), opts.ms ?? PROFILE_MS),
   };
   w.timer.unref?.();
   g.__afkStallProfile = w;
@@ -556,16 +559,20 @@ export function noteProfiledHold(from: number, to: number, pressure?: Pressure |
   g.__afkStallProfile?.holds.push({ from, to, pressure });
 }
 
-/**
- * End the window now, synchronously: the profiler stops, the worst hold past
- * `threshold` (500 ms) is read and its line written, and its profile kept.
- * A hold that has just ended and that the stall log hasn't read yet, as when
- * `lose()` exits straight after one, is read from the stall log's last beat
- * unless `pending` names it.
- */
-export function endServerProfile(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null } = {}): void {
+/** A window stopped, to be read and written by `writeWindow`. */
+interface Stopped {
+  w: Window;
+  profile: CpuProfile | null;
+  worst: Window["holds"][number] | undefined;
+  head: string;
+  threshold: number;
+  dir?: string;
+}
+
+/** The window stopped now, its profile taken and its worst hold found, or null where none was open. */
+function stopWindow(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null }): Stopped | null {
   const w = g.__afkStallProfile;
-  if (!w) return;
+  if (!w) return null;
   g.__afkStallProfile = null;
   setAnswerTap(null);
   clearTimeout(w.timer);
@@ -587,19 +594,93 @@ export function endServerProfile(why: string, opts: { threshold?: number; dir?: 
   const worst = holds.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
   const heapMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
   const head = `${w.why}, ${why}: profiled ${Math.round((Date.now() - w.started) / 1000)} s (start ${w.startMs}ms, stop ${stopMs}ms, heap ${heapMb}MB, every ${SAMPLE_US / 1000}ms)`;
-  if (!profile) {
-    log.info("stall-profile", `${head}; no hold reached ${threshold}ms`);
+  return { w, profile, worst, head, threshold, dir: opts.dir };
+}
+
+/** A stopped window's line, its frames named by `name`, and its profile kept where a hold reached the threshold. */
+function writeWindow(s: Stopped, name: Namer, ahead?: string): void {
+  if (!s.profile) {
+    log.info("stall-profile", `${s.head}; no hold reached ${s.threshold}ms`);
     return;
   }
-  const { words, held } = readWindow(profile, w.wall0, worst, { threshold, answers: w.answers });
+  const { words, held } = readWindow(s.profile, s.w.wall0, s.worst, { threshold: s.threshold, answers: s.w.answers, name, ahead });
   if (!held) {
-    log.info("stall-profile", `${head}; ${words}`);
+    log.info("stall-profile", `${s.head}; ${words}`);
     return;
   }
   const t2 = performance.now();
-  const kept = keep(profile, opts.dir);
+  const kept = keep(s.profile, s.dir);
   const keptMs = Math.round(performance.now() - t2);
-  log.info("stall-profile", `${head}; ${words}${kept ? `; kept as ${kept} in ${keptMs}ms` : ""}`);
+  log.info("stall-profile", `${s.head}; ${words}${kept ? `; kept as ${kept} in ${keptMs}ms` : ""}`);
+}
+
+/**
+ * End the window now, synchronously: the profiler stops, the worst hold past
+ * `threshold` (500 ms) is read and its line written, and its profile kept.
+ * A hold that has just ended and that the stall log hasn't read yet, as when
+ * `lose()` exits straight after one, is read from the stall log's last beat
+ * unless `pending` names it. A window already stopped whose frames are
+ * still being named ahead (`endServerProfileAhead`) is written now too,
+ * first, so a process exiting meanwhile still writes its line.
+ */
+export function endServerProfile(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null } = {}): void {
+  const naming = g.__afkStallProfileNaming;
+  g.__afkStallProfileNaming = null;
+  if (naming) writeWindow(naming, nameFrame);
+  const s = stopWindow(why, opts);
+  if (s) writeWindow(s, nameFrame);
+}
+
+/**
+ * End the window as its timer does: the profiler stops at once, and the line
+ * is written once every frame of the profile has been named ahead across
+ * turns of the loop (`namedAhead`), so the whole window's reading, which
+ * names thousands of frames through hundreds of source maps (686 ms on a
+ * pinned copy's boot window, 22,760 nodes), never holds the thread at once.
+ */
+export async function endServerProfileAhead(why: string, opts: { threshold?: number; dir?: string; pending?: { from: number; to: number } | null } = {}): Promise<void> {
+  const s = stopWindow(why, opts);
+  if (!s) return;
+  if (!s.profile) return writeWindow(s, nameFrame);
+  g.__afkStallProfileNaming = s;
+  const t0 = performance.now();
+  const { name, turns } = await namedAhead(s.profile);
+  if (g.__afkStallProfileNaming !== s) return;
+  g.__afkStallProfileNaming = null;
+  writeWindow(s, name, `, named ahead in ${Math.round(performance.now() - t0)}ms over ${turns} turn${turns === 1 ? "" : "s"}`);
+}
+
+/** The longest stretch `namedAhead` names frames for before it yields to the loop. */
+export const NAME_AHEAD_MS = 20;
+
+/**
+ * Every frame of a profile named once by `name`, across turns of the loop,
+ * yielding once a stretch passes `NAME_AHEAD_MS`, and a namer that answers
+ * from what was named: `nameFrame` parses each chunk's source map at its
+ * first frame, and a window's frames reach hundreds of them.
+ */
+export async function namedAhead(profile: CpuProfile, name: Namer = nameFrame): Promise<{ name: Namer; turns: number }> {
+  const named = new Map<string, string>();
+  const namer: Namer = (f) => {
+    const key = `${f.functionName}\u0000${f.url}\u0000${f.lineNumber}\u0000${f.columnNumber}`;
+    let n = named.get(key);
+    if (n === undefined) {
+      n = name(f);
+      named.set(key, n);
+    }
+    return n;
+  };
+  let turns = 1;
+  let t = performance.now();
+  for (const node of profile.nodes) {
+    if (SPECIAL.has(node.callFrame.functionName)) continue;
+    namer({ ...node.callFrame, functionName: frameFunction(node.callFrame.functionName) });
+    if (performance.now() - t < NAME_AHEAD_MS) continue;
+    await new Promise((r) => setImmediate(r));
+    turns++;
+    t = performance.now();
+  }
+  return { name: namer, turns };
 }
 
 /**
@@ -613,12 +694,12 @@ export function readWindow(
   profile: CpuProfile,
   wall0: number,
   worst: { from: number; to: number; pressure?: Pressure | null } | undefined,
-  opts: { threshold: number; answers: Answer[]; name?: Namer },
+  opts: { threshold: number; answers: Answer[]; name?: Namer; ahead?: string },
 ): { words: string; held: boolean } {
   const name = opts.name ?? nameFrame;
   const tw = performance.now();
   const window = windowWords(profile, wall0, name);
-  const whole = `whole window, read in ${Math.round(performance.now() - tw)}ms: ${window}`;
+  const whole = `whole window${opts.ahead ?? ""}, read in ${Math.round(performance.now() - tw)}ms: ${window}`;
   if (!worst || worst.to - worst.from < opts.threshold) return { words: `no hold reached ${opts.threshold}ms; ${whole}`, held: false };
   const t1 = performance.now();
   const reading = { ...readHold(profile, wall0, worst.from, worst.to, { name, answers: opts.answers }), pressure: worst.pressure };

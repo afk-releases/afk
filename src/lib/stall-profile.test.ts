@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
 import { MAX_BYTES } from "./hub-log";
-import { KEEP_FILES, NAMED, endServerProfile, holdLine, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, readWindow, startServerProfile, type CpuProfile } from "./stall-profile";
+import { KEEP_FILES, NAMED, NAME_AHEAD_MS, endServerProfile, endServerProfileAhead, holdLine, namedAhead, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, readWindow, startServerProfile, type CpuProfile } from "./stall-profile";
 
 /**
  * Busy-waits `ms` on the thread, under a name the line must find. It reads
@@ -21,6 +21,14 @@ function holdTheThreadOnPurpose(ms: number): void {
 
 /** Busy short spells, none past the threshold, as a sweep spreads its time across a window. */
 function holdTheThreadSpread(ms: number): void {
+  const until = performance.now() + ms;
+  for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
+    // The spell.
+  }
+}
+
+/** One more, held only by the timer's window, so no earlier test's calls have it inlined. */
+function holdTheThreadTill(ms: number): void {
   const until = performance.now() + ms;
   for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
     // The spell.
@@ -364,5 +372,66 @@ describe("a window's line at its longest (AFK-13775)", () => {
     expect(whole.split("; by afk's own frame ")[0].match(/ < /g)).toHaveLength(5 * 6);
     expect(whole.split("; by afk's own frame ")[1].split(" | ")).toHaveLength(NAMED);
     expect(Buffer.byteLength(line)).toBeLessThan(MAX_BYTES);
+  });
+});
+
+// AFK-13775: on a pinned copy the whole window's first reading named 22,760 nodes through 817 source maps in 686 ms at once.
+describe("a window ended by its timer, its frames named ahead across turns", () => {
+  afterEach(() => {
+    endServerProfile("the test ended", { pending: null });
+    vi.restoreAllMocks();
+  });
+
+  /** A profile of `n` frames under the root, each sampled once. */
+  const flat = (n: number): CpuProfile => ({
+    nodes: [
+      { id: 1, callFrame: { functionName: "(root)", url: "", lineNumber: 0, columnNumber: 0 }, children: Array.from({ length: n }, (_, i) => i + 2) },
+      ...Array.from({ length: n }, (_, i) => ({ id: i + 2, callFrame: { functionName: `f${i}`, url: `/app/src/lib/f${i}.ts`, lineNumber: 0, columnNumber: 0 } })),
+    ],
+    startTime: 0,
+    endTime: n * 1_000,
+    samples: Array.from({ length: n }, (_, i) => i + 2),
+    timeDeltas: Array.from({ length: n }, () => 1_000),
+  });
+
+  it("names each frame once, yielding to the loop between stretches, and answers from what it named", async () => {
+    let named = 0;
+    const slow = (f: { functionName: string; url: string }) => {
+      named++;
+      const until = performance.now() + NAME_AHEAD_MS / 4;
+      while (performance.now() < until) {
+        // A map parsed.
+      }
+      return `${f.functionName} ${f.url}`;
+    };
+    let ranBetween = false;
+    setImmediate(() => (ranBetween = true));
+    const { name, turns } = await namedAhead(flat(12), slow);
+    expect(ranBetween).toBe(true);
+    expect(turns).toBeGreaterThanOrEqual(3);
+    expect(named).toBe(12);
+    expect(readWindow(flat(12), 0, undefined, { threshold: 500, answers: [], name }).words).toMatch(/by afk's own frame 1ms f\d+ \/app\/src\/lib\/f\d+\.ts/);
+    expect(named).toBe(12);
+  });
+
+  it("writes the line once its frames are named, saying how long that took", async () => {
+    vi.spyOn(log, "info");
+    const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));
+    startServerProfile("me leads", { dir, ms: 200 });
+    holdTheThreadTill(100);
+    await vi.waitFor(() => expect(lines().at(-1)).toMatch(/^me leads, its window ended: .*; no hold reached 500ms; whole window, named ahead in \d+ms over \d+ turns?, read in \d+ms: .*; by afk's own frame .*\d+ms holdTheThreadTill /), { timeout: 5_000 });
+  });
+
+  it("is written at once by a process exiting while its frames are named, and only once", async () => {
+    vi.spyOn(log, "info");
+    const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));
+    startServerProfile("me leads", { dir });
+    holdTheThreadSpread(50);
+    const ahead = endServerProfileAhead("its window ended", { dir, pending: null });
+    endServerProfile("it exits (1)", { dir, pending: null });
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toMatch(/^me leads, its window ended: .*; whole window, read in \d+ms: /);
+    await ahead;
+    expect(lines()).toHaveLength(1);
   });
 });

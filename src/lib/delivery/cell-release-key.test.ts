@@ -194,12 +194,14 @@ async function deliver({ cellForwards: turns = [], ...o }: { tag: string; key?: 
       FAKE_CELL_FORWARDS: turns.join(","),
       FAKE_CELL_COUNT: cellCount,
       // The cell's Zot read's schedule in seconds, 15, 60 and 900 when unset, cut to the test's (AFK-11633):
-      // a bound of 2 s holds more than two forwards on a loaded host, and a forward's 30 looks at 0.1 s
-      // give it 3 s to answer, 2.5 s past a late forward's 0.5 s (Verification standard 5.9).
+      // a bound of 2 s holds more than two forwards on a loaded host, and a forward's 30 looks at 0.25 s
+      // give its node 7.5 s to listen (Verification standard 5.9). At 0.1 s, 3 s was too few on the suite's
+      // check pod, run at 6.5 times its CPUs, where a forward that started late failed the read again past
+      // the bound and the run installed nothing (AFK-13673).
       AFK_CELL_ZOT_WAIT: "0.1",
       AFK_CELL_ZOT_WAIT_CAP: "0.2",
       AFK_CELL_ZOT_BOUND: "2",
-      AFK_CELL_FORWARD_POLL: "0.1",
+      AFK_CELL_FORWARD_POLL: "0.25",
       AFK_DELIVERY_MODE: o.mode ?? "apply",
       AFK_DELIVERY_ID: "fixture-cell-fence@test",
     },
@@ -341,7 +343,8 @@ describe.skipIf(!openssl)("a fence delivery's read of the cell's Zot for the age
 
   it("reads again on a fresh forward where the read is refused through a forward that had answered", async () => {
     const r = await deliver({ tag: "new", live: "new", agentImage, cellForwards: ["once"] });
-    expect({ status: r.status, upgrades: r.upgrades.length }, r.said).toEqual({ status: 0, upgrades: 2 });
+    // The run's last line first, which says where it ended, as a sighting quotes a failure's first line (AFK-13673).
+    expect({ status: r.status, upgrades: r.upgrades.length }, r.said.trim().split("\n").at(-1)).toEqual({ status: 0, upgrades: 2 });
     expect(amiss(r.said, [/the cell's Zot couldn't be read: .*: reading again on a fresh port-forward in 0\.1 s/], [BY_HAND])).toEqual([]);
   }, 60_000);
 

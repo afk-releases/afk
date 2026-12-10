@@ -1,6 +1,8 @@
 import type { CheckOutcome } from "../check-place";
 import type { Todo } from "../domain/todos";
-import { replayCopyDigest, standardCopyDigest, STANDARD_COPY_TITLE } from "../gateway/environment-driver";
+import type { AllowListSpec, EgressEntryRecord } from "../domain/delivery-chains";
+import { specOf } from "../gateway/allow-list";
+import { egressEntryDigest, replayCopyDigest, standardCopyDigest, STANDARD_COPY_TITLE } from "../gateway/environment-driver";
 import { describeFindings, gitleaksFound, gitleaksStopped, type GuardFinding } from "../public-guard";
 import { APART_LINE } from "./side-door";
 
@@ -149,4 +151,24 @@ export async function copyStandardForReplay(reads: StandardCopyReads): Promise<S
   const no = await vetted([{ path: COPY_FILES.standard, text: content }], "afk's Verification standard", reads);
   if (no) return { copied: false, document, ...no };
   return { copied: true, document, content, sha256: standardCopyDigest(content) };
+}
+
+export type EgressCopy =
+  | { copied: true; host: string; port: number; spec: AllowListSpec; sha256: string }
+  | { copied: false; host: string; port: number; refusal: string };
+
+/**
+ * An egress entry of afk's own product, as a staging fixture's copy
+ * (AFK-13476, on the Security lead's AFK-13486): only one afk's product
+ * already lists on this hub, and only with no credential put in and no CA of
+ * its own, so the copy widens no reach past what production accepted. Its
+ * mode, rules and upgrades go as listed; nothing else of the entry does.
+ */
+export function copyEgressForReplay(host: string, port: number, listed: Pick<EgressEntryRecord, "mode" | "rules" | "inject" | "upgrades" | "upstreamCa"> | null): EgressCopy {
+  const refused = (refusal: string): EgressCopy => ({ copied: false, host, port, refusal });
+  if (!listed) return refused(`afk's own product lists no ${port === 443 ? host : `${host}:${port}`}, so a proof's steps can't add it to a fixture`);
+  if (listed.inject?.length) return refused(`afk's own product puts a credential in on ${host}, which a fixture's copy never carries`);
+  if (listed.upstreamCa) return refused(`afk's own product trusts a CA of its own for ${host}, which a fixture's copy never carries`);
+  const spec = specOf({ mode: listed.mode, rules: listed.rules, upgrades: listed.upgrades });
+  return { copied: true, host, port, spec, sha256: egressEntryDigest(host, port, spec) };
 }

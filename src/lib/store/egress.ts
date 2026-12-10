@@ -159,6 +159,33 @@ export function makeEgress(db: PgDb) {
   }
 
   /**
+   * A write of an entry only where none stands for that host and port, or
+   * the one standing was added by `addedBy`'s own kind (`ownPrefix`), in one
+   * statement (AFK-13476): a proof's steps never overwrite a person's entry.
+   * Null where another's entry stands and nothing was written.
+   */
+  async function putOwnEgressEntry(
+    productId: string,
+    { host, port, spec, why, addedBy }: { host: string; port: number; spec: AllowListSpec; why: string; addedBy: string },
+    ownPrefix: string,
+  ): Promise<EgressEntryRecord | null> {
+    const at = now();
+    const wrote = await db
+      .prepare(
+        `INSERT INTO egress_entries (product_id, host, port, spec, why, added_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (product_id, host, port) DO UPDATE SET spec = excluded.spec, why = excluded.why, added_by = excluded.added_by, updated_at = excluded.updated_at
+         WHERE starts_with(egress_entries.added_by, ?)`,
+      )
+      .run(productId, host, port, specText(spec), why, addedBy, at, at, ownPrefix);
+    return wrote.changes > 0 ? await getEgressEntry(productId, host, port) : null;
+  }
+
+  /** A removal only of an entry `ownPrefix`'s kind added, in one statement (AFK-13476); false where none such stands. */
+  async function removeOwnEgressEntry(productId: string, host: string, port: number, ownPrefix: string): Promise<boolean> {
+    return (await db.prepare("DELETE FROM egress_entries WHERE product_id = ? AND host = ? AND port = ? AND starts_with(added_by, ?)").run(productId, host, port, ownPrefix)).changes > 0;
+  }
+
+  /**
    * The hosts each product's research sessions fetched since `since`: the
    * URLs of `research_runs.fetches` (searches aside), counted per host, with
    * the days they fell on.
@@ -253,6 +280,8 @@ export function makeEgress(db: PgDb) {
     getEgressEntry,
     putEgressEntry,
     removeEgressEntry,
+    putOwnEgressEntry,
+    removeOwnEgressEntry,
     listClientEgressEntries,
     getClientEgressEntry,
     putClientEgressEntry,

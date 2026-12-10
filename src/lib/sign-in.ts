@@ -473,8 +473,10 @@ const PROOF_SESSION_LIFTS: readonly RegExp[] = [
  * steps see what waits for it, a todo's PATCH, which only the route can
  * tell an ask's Done or Decline from any other edit by (`stepsRefusal`
  * still refuses a trust todo's), a session's start (AFK-12497), whose
- * list stays a machine's read, and a replay's fixture settings (AFK-13307),
- * which a token without a ref stays refused, reads included.
+ * list stays a machine's read, a replay's fixture settings (AFK-13307),
+ * which a token without a ref stays refused, reads included, and a fixture
+ * product's egress write (AFK-13476), which takes only `stepsEgress`'s two
+ * acts from them.
  */
 const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "GET", path: /^\/api\/inbox(\/(history|asker))?$/ },
@@ -487,6 +489,8 @@ const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "GET", path: /^\/api\/todos\/[^/]+\/(account|tools)$/ },
   { method: "PATCH", path: /^\/api\/todos\/[^/]+\/(account|tools)$/ },
   { method: "POST", path: /^\/api\/accounts\/[^/]+\/check$/ },
+  // A fixture product's egress list (AFK-13476): an entry afk's own product lists, under the hub's seal, or the removal of one the steps added (`stepsEgress`).
+  { method: "POST", path: /^\/api\/products\/[^/]+\/egress$/ },
 ];
 
 /**

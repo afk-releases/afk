@@ -9,6 +9,7 @@ import { addEgressByPerson, setReadingCi } from "@/lib/held-settings";
 import { actorFrom } from "@/lib/actor";
 import { credentialVariables } from "@/lib/gateway/credential-variables";
 import { WHY_MAX, tooLongWords } from "@/lib/typed-bounds";
+import { stepsEgress } from "@/lib/steps-egress";
 
 export const dynamic = "force-dynamic";
 
@@ -27,12 +28,17 @@ export async function GET(_req: Request, { params }: Params) {
  * - `{ action: "add", host, port?, entry, why }`: waits for another Guardrail approver on a hub (202), written at once on a Mac;
  * - `{ action: "ci", on }`: Reading CI, on held like an addition, off at once;
  * - `{ action: "dismiss", host }`: a suggestion no longer offered.
+ *
+ * A proof's steps take `stepsEgress`'s two acts alone (AFK-13476).
  */
 export async function POST(req: Request, { params }: Params) {
   const { id } = await params;
   const product = await getProduct(id);
   if (!product) return NextResponse.json({ error: "no such product" }, { status: 404 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  // A proof's steps on staging's fixture board: a sealed entry of afk's own list, or the removal of one they added (AFK-13476).
+  const steps = await stepsEgress(req, id, body);
+  if (steps) return steps;
   const person = await actorFrom(req);
   const port = typeof body.port === "number" ? body.port : 443;
   const host = typeof body.host === "string" ? normalHost(body.host) : "";

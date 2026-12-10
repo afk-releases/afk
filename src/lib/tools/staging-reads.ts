@@ -7,7 +7,9 @@ import { bodyAsFiled } from "../todo-kind";
 import { log } from "../log";
 import { redactValue } from "../redaction";
 import { currentRules } from "../redaction-rules";
-import { copyForReplay, copyStandardForReplay, type ReplayCopyReads, type StandardCopyReads } from "./replay-copy";
+import { copyEgressForReplay, copyForReplay, copyStandardForReplay, type ReplayCopyReads, type StandardCopyReads } from "./replay-copy";
+import { getEgressEntry } from "../store/bound/egress";
+import { normalHost } from "../gateway/allow-list";
 import { getSession } from "../store/bound/sessions";
 import { isPlatformProduct } from "../history/reach";
 import { endProofLease, leaseProofDriver } from "../gateway/proof-driver";
@@ -103,17 +105,22 @@ export function stagingReadsTools(opts: { productId: string; sessionId: string }
     ),
     defTool(
       "copy_for_replay",
-      "Copy one of afk's own todos for a Kiro replay on staging's fixture board (AFK-9597, AFK-11905): its title and body as filed, its acceptance criteria as they stood when it closed, and one fixed preamble of replay rules that opens the body, naming the todo and `base`, the commit the replay branches from; nothing else of it, never its comments, attachments, answers or transcripts. Or, with `standard: true` and no todo, copy afk's Verification standard as it stands, for a replay fixture product's Verifies to judge against. Only a Do on afk's own product may call it. It reads the todo as its filer filed it (its filing entry, else the `add_todo` call, else its body cut before the dated lines added since), and refuses a todo on any other product, a security finding (filed by a security pass or the Security lead, a trust todo, a todo standing for a tracker's issue, or one filed `apart`), and, in the title, body and criteria or the standard alike, anything afk's redaction rules would take out of the text, anything the guard of afk's public repo finds (another client's name, product, repo, ref prefix or GitHub owner, or an identifier of afk's private repos, each named by kind and line, never the term), and any secret gitleaks finds with main's `.gitleaks.toml`, run at afk's check place, which takes a minute or so. A refusal returns no text. Returns `copied`, and on a todo's copy the `title`, `body` and `criteria`, their `sha256` and the hub's `seal` over them for the staging place's host, which lives two hours: file exactly those on a fixture product of staging's board through your `staging_steps` lease, as `POST /api/products/<id>/todos` with `{ title, body, acceptance: criteria, seal }`, and nothing else of the todo. On the standard's copy it returns `content`, its `sha256` and its `seal`: put it on a fixture product as `POST /api/products/<id>/docs/verification-standard` with `{ content, seal }`, which writes or replaces that product's Verification standard. Each seal names what it seals, so a todo's is never taken as the standard's, nor the standard's as a todo's. Staging's board refuses your steps a todo of more than " + UNSEALED_TODO_CHARS + " characters of title, body and criteria, or with any criteria, unless its seal is the hub's over exactly that text (AFK-10787), and any Verification standard but one under its seal, so a copy edited on the way, or one of another todo, is refused. Each copy is recorded in the hub's log with your session and the digest. `place` names a staging target where afk's chains have more than one.",
+      "Copy one of afk's own todos for a Kiro replay on staging's fixture board (AFK-9597, AFK-11905): its title and body as filed, its acceptance criteria as they stood when it closed, and one fixed preamble of replay rules that opens the body, naming the todo and `base`, the commit the replay branches from; nothing else of it, never its comments, attachments, answers or transcripts. Or, with `standard: true` and no todo, copy afk's Verification standard as it stands, for a replay fixture product's Verifies to judge against. Only a Do on afk's own product may call it. It reads the todo as its filer filed it (its filing entry, else the `add_todo` call, else its body cut before the dated lines added since), and refuses a todo on any other product, a security finding (filed by a security pass or the Security lead, a trust todo, a todo standing for a tracker's issue, or one filed `apart`), and, in the title, body and criteria or the standard alike, anything afk's redaction rules would take out of the text, anything the guard of afk's public repo finds (another client's name, product, repo, ref prefix or GitHub owner, or an identifier of afk's private repos, each named by kind and line, never the term), and any secret gitleaks finds with main's `.gitleaks.toml`, run at afk's check place, which takes a minute or so. A refusal returns no text. Returns `copied`, and on a todo's copy the `title`, `body` and `criteria`, their `sha256` and the hub's `seal` over them for the staging place's host, which lives two hours: file exactly those on a fixture product of staging's board through your `staging_steps` lease, as `POST /api/products/<id>/todos` with `{ title, body, acceptance: criteria, seal }`, and nothing else of the todo. On the standard's copy it returns `content`, its `sha256` and its `seal`: put it on a fixture product as `POST /api/products/<id>/docs/verification-standard` with `{ content, seal }`, which writes or replaces that product's Verification standard. Each seal names what it seals, so a todo's is never taken as the standard's, nor the standard's as a todo's. Staging's board refuses your steps a todo of more than " + UNSEALED_TODO_CHARS + " characters of title, body and criteria, or with any criteria, unless its seal is the hub's over exactly that text (AFK-10787), and any Verification standard but one under its seal, so a copy edited on the way, or one of another todo, is refused. Or, with `egress` and nothing else, copy an egress entry afk's own product lists here, by its host and port (443 unless named), for a fixture client's product on staging's board (AFK-13476, on the Security standard's *Staging, promotion and rollback*): refused where afk's product lists no such entry, or puts a credential in on it, or trusts a CA of its own for it. It returns `host`, `port`, `spec` (its mode, and its rules and upgrades where inspected), their `sha256` and the hub's `seal`: add exactly that through your `staging_steps` lease as `POST /api/products/<id>/egress` with `{ action: \"add\", host, port, entry: spec, why, seal }`, which a fixture product's board writes at once, naming your session; `{ action: \"remove\", host, port }` takes off only an entry a proof's steps added. Each copy is recorded in the hub's log with your session and the digest. `place` names a staging target where afk's chains have more than one.",
       {
         todo: z.string().min(1).max(40).optional().describe("The afk todo to copy, by ref (AFK-123)"),
         base: z.string().regex(/^[0-9a-f]{7,40}$/).optional().describe("With `todo`: the commit the replay branches from, a sha of 7 to 40 hex characters, which the preamble names"),
         standard: z.boolean().optional().describe("Copy afk's Verification standard instead of a todo"),
+        egress: z
+          .object({ host: z.string().min(1).max(253), port: z.number().int().min(1).max(65535).optional() })
+          .optional()
+          .describe("Copy the egress entry afk's own product lists for this host and port (443 unless named), instead of a todo"),
         place: z.string().min(1).max(80).optional().describe("The staging target the copy is sealed for, where afk's chains name more than one (stg-hub)"),
       },
-      async ({ todo, base, standard, place }) => {
+      async ({ todo, base, standard, egress, place }) => {
         const product = await afkDo(opts, "only a Do on afk's own product copies a todo for a replay on staging");
-        const asked = copyAsked({ todo, base, standard });
+        const asked = copyAsked({ todo, base, standard, egress });
         const { reads, staging } = await copyPlace(product, place);
+        if (typeof asked === "object" && "host" in asked) return JSON.stringify(await sealedEgress(product.id, asked, staging, opts.sessionId));
         if (asked === "standard") {
           const copy = await copyStandardForReplay(reads);
           log.info("replay-copy", copy.copied ? `session ${opts.sessionId} copied afk's Verification standard for a replay on ${staging.target} (sha256 ${copy.sha256})` : `session ${opts.sessionId} was refused a copy of afk's Verification standard: ${copy.refusal}`);
@@ -127,14 +134,29 @@ export function stagingReadsTools(opts: { productId: string; sessionId: string }
   ];
 }
 
-/** What `copy_for_replay` was asked to copy: a todo from its base, or afk's Verification standard alone. */
-function copyAsked(args: { todo?: string; base?: string; standard?: boolean }): { todo: string; base: string } | "standard" {
+/** An egress entry of afk's own product as a fixture's sealed copy for `staging` (AFK-13476), or why not, logged either way. */
+async function sealedEgress(productId: string, asked: { host: string; port: number }, staging: { target: string; host: string }, sessionId: string) {
+  const copy = copyEgressForReplay(asked.host, asked.port, await getEgressEntry(productId, asked.host, asked.port));
+  log.info("replay-copy", copy.copied ? `session ${sessionId} copied afk's egress entry ${copy.host}:${copy.port} for a fixture on ${staging.target} (sha256 ${copy.sha256})` : `session ${sessionId} was refused a copy of the egress entry ${copy.host}:${copy.port}: ${copy.refusal}`);
+  return copy.copied ? { ...copy, place: staging.target, seal: mintReplayCopySeal(staging.host, "egress", copy.sha256) } : copy;
+}
+
+/** What `copy_for_replay` was asked to copy: a todo from its base, afk's Verification standard alone, or an egress entry alone. */
+function copyAsked(args: { todo?: string; base?: string; standard?: boolean; egress?: { host: string; port?: number } }): { todo: string; base: string } | "standard" | { host: string; port: number } {
+  if (args.egress) return egressAsked({ ...args, egress: args.egress });
   if (args.standard) {
     if (args.todo !== undefined || args.base !== undefined) throw new Error("`standard: true` copies afk's Verification standard alone: name no `todo` or `base` beside it");
     return "standard";
   }
   if (args.todo === undefined || args.base === undefined) throw new Error("name a `todo` and its `base`, or `standard: true` alone");
   return { todo: args.todo, base: args.base };
+}
+
+/** The egress entry `copy_for_replay` was asked for alone (AFK-13476), by its host and port, 443 unless named. */
+function egressAsked(args: { todo?: string; base?: string; standard?: boolean; egress: { host: string; port?: number } }): { host: string; port: number } {
+  const beside = [args.todo !== undefined, args.base !== undefined, args.standard === true];
+  if (beside.includes(true)) throw new Error("`egress` copies an egress entry alone: name no `todo`, `base` or `standard` beside it");
+  return { host: normalHost(args.egress.host), port: args.egress.port ?? 443 };
 }
 
 /** The staging place a copy is sealed for, and what it reads through afk's public repo's guard. */

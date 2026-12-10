@@ -10,6 +10,8 @@ export const {
   getEgressEntry,
   putEgressEntry,
   removeEgressEntry,
+  putOwnEgressEntry,
+  removeOwnEgressEntry,
   listClientEgressEntries,
   getClientEgressEntry,
   putClientEgressEntry,

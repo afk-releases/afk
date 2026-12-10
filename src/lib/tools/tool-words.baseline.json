@@ -1392,6 +1392,8 @@
           "On the standard's copy it returns `content`, its `sha256` and its `seal`: put it on a fixture product as `POST /api/products/<id>/docs/verification-standard` with `{ content, seal }`, which writes or replaces that product's Verification standard. ",
           "Each seal names what it seals, so a todo's is never taken as the standard's, nor the standard's as a todo's. ",
           "Staging's board refuses your steps a todo of more than 500 characters of title, body and criteria, or with any criteria, unless its seal is the hub's over exactly that text (AFK-10787), and any Verification standard but one under its seal, so a copy edited on the way, or one of another todo, is refused. ",
+          "Or, with `egress` and nothing else, copy an egress entry afk's own product lists here, by its host and port (443 unless named), for a fixture client's product on staging's board (AFK-13476, on the Security standard's *Staging, promotion and rollback*): refused where afk's product lists no such entry, or puts a credential in on it, or trusts a CA of its own for it. ",
+          "It returns `host`, `port`, `spec` (its mode, and its rules and upgrades where inspected), their `sha256` and the hub's `seal`: add exactly that through your `staging_steps` lease as `POST /api/products/<id>/egress` with `{ action: \"add\", host, port, entry: spec, why, seal }`, which a fixture product's board writes at once, naming your session; `{ action: \"remove\", host, port }` takes off only an entry a proof's steps added. ",
           "Each copy is recorded in the hub's log with your session and the digest. ",
           "`place` names a staging target where afk's chains have more than one."
         ],
@@ -1403,6 +1405,9 @@
         ],
         "$.standard": [
           "Copy afk's Verification standard instead of a todo"
+        ],
+        "$.egress": [
+          "Copy the egress entry afk's own product lists for this host and port (443 unless named), instead of a todo"
         ],
         "$.place": [
           "The staging target the copy is sealed for, where afk's chains name more than one (stg-hub)"

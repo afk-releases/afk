@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CheckOutcome } from "../check-place";
 import type { Todo } from "../domain/todos";
-import { replayCopyDigest, standardCopyDigest } from "../gateway/environment-driver";
+import { egressEntryDigest, replayCopyDigest, standardCopyDigest } from "../gateway/environment-driver";
 import { GITLEAKS_FOUND_EXIT, type GuardFinding } from "../public-guard";
-import { copyForReplay, copyStandardForReplay, COPY_FILES, replayPreamble, type ReplayCopyReads, type StandardCopyReads } from "./replay-copy";
+import { copyEgressForReplay, copyForReplay, copyStandardForReplay, COPY_FILES, replayPreamble, type ReplayCopyReads, type StandardCopyReads } from "./replay-copy";
 import { APART_LINE } from "./side-door";
 
 /**
@@ -253,5 +253,20 @@ describe("a replay fixture's copy of afk's Verification standard (AFK-11905)", (
     expectRefused(await copyStandardForReplay(found.r), "gitleaks found a secret in afk's Verification standard");
     const none = reads({ scan: async () => ({ findings: [], secrets: null }) });
     expectRefused(await copyStandardForReplay(none.r), "gitleaks didn't run");
+  });
+});
+
+/* AFK-13476: an egress entry is copied only where afk's own product lists it with no credential, and only its mode, rules and upgrades go. */
+describe("copyEgressForReplay", () => {
+  it("copies a listed entry's mode and rules, with the digest a seal names", () => {
+    const rules = [{ methods: ["GET"], path: "/chrome-for-testing-public/" }];
+    const copy = copyEgressForReplay("storage.googleapis.com", 443, { mode: "inspect", rules });
+    expect(copy).toEqual({ copied: true, host: "storage.googleapis.com", port: 443, spec: { mode: "inspect", rules }, sha256: egressEntryDigest("storage.googleapis.com", 443, { mode: "inspect", rules }) });
+  });
+
+  it("refuses an entry afk's product doesn't list, one that puts a credential in, and one with a CA of its own", () => {
+    expect(copyEgressForReplay("dl.k8s.io", 443, null)).toMatchObject({ copied: false, refusal: expect.stringContaining("lists no dl.k8s.io") });
+    expect(copyEgressForReplay("api.example.com", 443, { mode: "inspect", inject: [{ header: "Authorization", variable: "X" }] as never })).toMatchObject({ copied: false, refusal: expect.stringContaining("puts a credential in") });
+    expect(copyEgressForReplay("k8s.example.com", 443, { mode: "inspect", upstreamCa: "PEM" })).toMatchObject({ copied: false, refusal: expect.stringContaining("CA of its own") });
   });
 });

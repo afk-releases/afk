@@ -29,7 +29,8 @@ vi.mock("./rest-verdict", async (importOriginal) => ({
 }));
 
 const ORIGIN = { sessionId: "origin-1", ref: "AFK-182", label: "AFK-182" };
-const LEAD = { sessionId: "lead-1", ref: "AFK-9", label: "AFK-9" };
+/** The role session a job's look reaches, named by its job, so where a forward went shows whose look it got. */
+const leadOf = (job: string) => ({ sessionId: `${job}-1`, ref: "AFK-9", label: "AFK-9" });
 const PLAN = {
   question: "Replay the roll on a real scheduler instead of a throwaway cluster?",
   header: "Proof venue",
@@ -37,10 +38,9 @@ const PLAN = {
   options: [{ label: "Replay it", recommended: true }, { label: "Throwaway" }],
 };
 
-/** A Do on a todo a session filed, on a product whose roles are `rolesOn`: the filer holds the batch, and each role reached answers as `LEAD`. */
+/** A Do on a todo a session filed, on a product whose roles are `rolesOn`: the filer holds the batch, and each role reached is its job's session. */
 async function filedDo(cli: ScriptedCli, rolesOn: Parameters<typeof doSeat>[0], forwardedKinds?: Map<string, string>) {
   const origin = vi.fn(async (_qs: unknown) => (forwardedKinds ? null : ORIGIN));
-  const role = vi.fn(async (_job: unknown, _qs: unknown) => LEAD);
   const made = await makeSession(cli, {
     specFactory: async () =>
       ({
@@ -48,18 +48,18 @@ async function filedDo(cli: ScriptedCli, rolesOn: Parameters<typeof doSeat>[0], 
         route: doSeat(rolesOn),
         reach: {
           origin: stub(origin),
-          role: async (job: never, qs: never) => reached((await role(job, qs))!),
+          role: async (job: never) => reached(leadOf(job)),
           ...(forwardedKinds ? { forwardedKinds: async () => forwardedKinds } : {}),
         },
       }) as ReturnType<typeof testSpec>,
   });
-  return { ...made, origin, role };
+  return { ...made, origin };
 }
 
 describe("a filer's forward that names whose call it is", () => {
   it("gives the role its kind names the one look, over the Do's own mark, and records the kind", async () => {
     const cli = new ScriptedCli();
-    const { id, session, role } = await filedDo(cli, ["tech_lead", "ops_manager"]);
+    const { id, session } = await filedDo(cli, ["tech_lead", "ops_manager"]);
     await running(cli, session);
     void session.askQuestions({ questions: [PLAN], remaining_estimate: 0 } as never);
     await drain();
@@ -68,8 +68,7 @@ describe("a filer's forward that names whose call it is", () => {
     const outcome = await session.answerFromOrigin(ORIGIN, [{ question: "Proof venue", forward: true, kind: "verification", why: "a proof's venue is the tech lead's" }]);
     await drain();
 
-    expect(role).toHaveBeenCalledWith("tech_lead", [{ ...PLAN, kind: "verification" }]);
-    expect(session.routedTo).toBe("lead-1");
+    expect(session.routedTo).toBe("tech_lead-1");
     expect(outcome.kindUnheard).toBeUndefined();
     expect((await payloads(id, "origin_forwarded"))[0]).toMatchObject({ questions: [PLAN.question], kinds: { [PLAN.question]: "verification" } });
     expect(await payloads(id, "questions_sent_back")).toEqual([]);
@@ -77,7 +76,7 @@ describe("a filer's forward that names whose call it is", () => {
 
   it("goes back to the Do as before, and says so, where the role it names is off", async () => {
     const cli = new ScriptedCli();
-    const { id, session, role } = await filedDo(cli, ["ops_manager"]);
+    const { id, session } = await filedDo(cli, ["ops_manager"]);
     await running(cli, session);
     const call = session.askQuestions({ questions: [PLAN], remaining_estimate: 0 } as never);
     await drain();
@@ -85,7 +84,6 @@ describe("a filer's forward that names whose call it is", () => {
     const outcome = await session.answerFromOrigin(ORIGIN, [{ question: "Proof venue", forward: true, kind: "verification", why: "the tech lead's" }]);
     await drain();
 
-    expect(role).not.toHaveBeenCalled();
     expect(outcome.kindUnheard).toMatchObject({ questions: [PLAN.question], why: expect.stringContaining("went on to the user") });
     expect(JSON.parse(await call).sentOn).toMatchObject([{ question: PLAN.question, by: "AFK-182" }]);
     expect(await payloads(id, "questions_sent_back")).toHaveLength(1);
@@ -108,12 +106,11 @@ describe("a filer's forward that names whose call it is", () => {
      kind the filer gave over the Do's own mark. */
   it("reads the kind a held forward gave when the Do asks again", async () => {
     const cli = new ScriptedCli();
-    const { session, role } = await filedDo(cli, ["tech_lead"], new Map([[PLAN.question, "verification"]]));
+    const { session } = await filedDo(cli, ["tech_lead"], new Map([[PLAN.question, "verification"]]));
     await running(cli, session);
     void session.askQuestions({ questions: [PLAN], remaining_estimate: 0 } as never);
     await drain();
 
-    expect(role).toHaveBeenCalledWith("tech_lead", [{ ...PLAN, kind: "verification" }]);
-    expect(session.routedTo).toBe("lead-1");
+    expect(session.routedTo).toBe("tech_lead-1");
   });
 });

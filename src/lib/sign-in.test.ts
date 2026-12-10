@@ -615,7 +615,7 @@ describe("whoIs, on a hub behind its front door", () => {
         "POST /api/products/[id]/sittings/end",
         "POST /api/products/[id]/proposals/[proposalId]/answer",
         "POST /api/products/[id]/proposals/[proposalId]/messages",
-        "POST /api/products/[id]/place-next/[placeNextId]/answer", ...FIXTURE_SETTINGS_LIFTED,
+        "POST /api/products/[id]/place-next/[placeNextId]/answer", ...FIXTURE_SETTINGS_LIFTED, "POST /api/products/[id]/egress", // the last a fixture product's egress write (AFK-13476)
       ];
       /** Whole families lifted by any method: an Amendment's and a let-through's. */
       const LIFTED_FAMILIES = /^\/api\/products\/\[id\]\/(amendments|let-throughs)(\/|$)/;
@@ -650,6 +650,10 @@ describe("whoIs, on a hub behind its front door", () => {
           ["GET", "/git/afk/afk.git/info/refs"],
           // Feedback on the demo itself is a person's look, as a by-eye check is (AFK-9887, on AFK-9525's answer).
           ["POST", "/api/products/p1/sittings/feedback"],
+          // Egress beyond a fixture product's own write (AFK-13476): its list's reads, any path under it, and a client's list.
+          ["GET", "/api/products/p1/egress"],
+          ["POST", "/api/products/p1/egress/suggestions"],
+          ["POST", "/api/clients/c1/egress"],
         ]) {
           expect([m, p, named(p, m)]).toEqual([m, p, false]);
         }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { driverIsCopyAdmin, driverOf, environmentJoinOf, isStagingHub, readEnvironmentJoinCode, readEnvironmentToken, readReplayCopySeal, replayCopyDigest, standardCopyDigest, takesDriver } from "./environment-driver";
+import { driverIsCopyAdmin, driverOf, egressEntryDigest, environmentJoinOf, isStagingHub, readEnvironmentJoinCode, readEnvironmentToken, readReplayCopySeal, replayCopyDigest, standardCopyDigest, takesDriver, unsealedEgressRefusal } from "./environment-driver";
 import { PROOF_KIND, STEPS_KIND, environmentKey, mintEnvironmentJoinCode, mintEnvironmentToken, mintReplayCopySeal } from "./environment-token";
 import { mintGatewayToken, readGatewayToken, signWithGatewayKey } from "./token";
 
@@ -205,5 +205,38 @@ describe("a replay copy's seal (AFK-10787)", () => {
     expect(digest).toBe(createHash("sha256").update(JSON.stringify(["todo", "A title", "A body", "1. It works."])).digest("hex"));
     expect(replayCopyDigest("A title", "A body\n\n1. It works.", "")).not.toBe(digest);
     expect(standardCopyDigest("A body")).not.toBe(replayCopyDigest("", "A body", ""));
+  });
+});
+
+/* AFK-13476: an egress entry's seal names its host, port and spec, and staging's board takes the steps' entry only under it. */
+describe("an egress entry's seal (AFK-13476)", () => {
+  const STG = "stg.afk.example.com";
+  const env = { AFK_ENVIRONMENT_DRIVER_KEY: environmentKey(), AFK_ENVIRONMENT_HOST: STG, AFK_ENVIRONMENT_STAGING: "1" };
+  const spec = { mode: "inspect" as const, rules: [{ methods: ["GET"], path: "/chrome-for-testing-public/" }] };
+  const entry = { host: "storage.googleapis.com", port: 443, spec };
+  const seal = mintReplayCopySeal(STG, "egress", egressEntryDigest(entry.host, entry.port, entry.spec), now);
+
+  it("takes exactly the sealed entry for this board, and refuses one with no seal, another spec, port or host, or another kind's seal", () => {
+    const todo = mintReplayCopySeal(STG, "todo", egressEntryDigest(entry.host, entry.port, entry.spec), now);
+    const elsewhere = mintReplayCopySeal(HOST, "egress", egressEntryDigest(entry.host, entry.port, entry.spec), now);
+    expect([
+      unsealedEgressRefusal({ ...entry, seal }, env, now),
+      unsealedEgressRefusal(entry, env, now),
+      unsealedEgressRefusal({ ...entry, spec: { mode: "tunnel" }, seal }, env, now),
+      unsealedEgressRefusal({ ...entry, port: 8443, seal }, env, now),
+      unsealedEgressRefusal({ ...entry, host: "evil.example.com", seal }, env, now),
+      unsealedEgressRefusal({ ...entry, seal: todo }, env, now),
+      unsealedEgressRefusal({ ...entry, seal: elsewhere }, env, now),
+      unsealedEgressRefusal({ ...entry, seal }, env, now + 2 * 3600_000 + 1000),
+    ]).toEqual([
+      null,
+      expect.stringMatching(/no seal/),
+      expect.stringMatching(/over other text than this/),
+      expect.stringMatching(/over other text than this/),
+      expect.stringMatching(/over other text than this/),
+      expect.stringMatching(/a seal over a todo's copy, not this/),
+      expect.stringMatching(/not this board/),
+      expect.stringMatching(/expired/),
+    ]);
   });
 });

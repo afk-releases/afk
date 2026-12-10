@@ -187,6 +187,13 @@ paths:
   # board whose store holds the fixture seed's stamp, written as that
   # product's tech-lead-owned standard (AFK-11905).
   - src/app/api/products/[id]/docs/verification-standard/route.ts
+  # Where staging's board takes an egress entry from a proof's steps: only an
+  # entry afk's own product lists with no credential, under the hub's egress
+  # seal over exactly its host, port and spec, written at once naming the
+  # session, and the removal of an entry the steps added alone (AFK-13476,
+  # on the Security lead's AFK-13486).
+  - src/lib/steps-egress.ts
+  - src/app/api/products/[id]/egress/route.ts
   # Which session a proof's steps lease writes the GitHub fixture organization
   # for, on which paths, with which permissions, and when its token is minted
   # and written empty: the steps lease's holder alone, on the fixture writer

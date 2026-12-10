@@ -283,8 +283,6 @@ export class SessionAsking {
    * holder at once, since a shell call can't wait on the route.
    */
   private routeOut: { holderId: string; since: number; bound?: number } | null = null;
-  /** The questions the last forward named a kind for that no role will see (AFK-13476), which `answer_questions` reports. */
-  private kindsUnheard: string[] = [];
 
   /**
    * Last broadcast queue, JSON, so an unchanged one is not written twice —
@@ -1611,8 +1609,9 @@ export class SessionAsking {
     const named = plan.forward.map((f) =>
       f.passedOver ? { question: f.question, why: `${origin.label} did not answer it` } : { question: f.question, why: f.why, ...kindOf(f) },
     );
-    outcome.forwarded.push(...(await this.forwardRouted(plan.forwardWhy, false, named)));
-    if (this.kindsUnheard.length > 0) outcome.kindUnheard = { questions: this.kindsUnheard, why: KIND_UNHEARD };
+    const report = { unheard: [] as string[] };
+    outcome.forwarded.push(...(await this.forwardRouted(plan.forwardWhy, false, named, false, report)));
+    if (report.unheard.length > 0) outcome.kindUnheard = { questions: report.unheard, why: KIND_UNHEARD };
   }
 
   /**
@@ -1627,14 +1626,16 @@ export class SessionAsking {
    * `open` sends them on with the role rung open, as though the holder had
    * been the origin and no role had looked (AFK-10277): the route-loop
    * sweep's, whose holder never read them, since it waits on this session.
+   * `report` is given, per call, the questions whose named kind no role will
+   * see (AFK-13476), which `answer_questions` reports.
    */
   async forwardRouted(
     why?: string,
     backstop = false,
     named?: { question: string; why?: string; kind?: QuestionKind }[],
     open = false,
+    report: { unheard: string[] } = { unheard: [] },
   ): Promise<string[]> {
-    this.kindsUnheard = [];
     const routed = this.grill.routed;
     if (!routed || this.superseded) return [];
     // The go-ahead check forwards nothing (AFK-10942): what it sends on, or
@@ -1728,7 +1729,7 @@ export class SessionAsking {
       forwarderJob: open ? null : ((await this.spec?.reach?.jobOf?.(routed.origin.sessionId)) ?? null),
       findings: findings.length === 0 ? "none" : findings.length === kept.length ? "pure" : "mixed",
     };
-    this.kindsUnheard = kindsUnheard(facts, workSpecs, kinds);
+    report.unheard = kindsUnheard(facts, workSpecs, kinds);
     const climbed = await this.climb(facts, workSpecs, {
       findings: findingSpecs,
       // Not the product manager's, or no look to be had — off, the

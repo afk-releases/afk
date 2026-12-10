@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, createVerify } from "node:crypto";
+import type { AllowListSpec } from "../domain/delivery-chains";
 
 /**
  * The environment's half of its Dos' driver (AFK-1367): reading a token the
@@ -166,8 +167,8 @@ export function environmentJoinOf(code: string, env: Record<string, string | und
 export const REPLAY_COPY_PREFIX = "afkcopy1.";
 /** How long one lives: a seal claiming longer is refused, whoever signed it. */
 export const REPLAY_COPY_TTL_S = 2 * 3600;
-/** What a seal names it seals: a todo's copy, or afk's Verification standard. */
-export const SEALED_KINDS = ["todo", "standard"] as const;
+/** What a seal names it seals: a todo's copy, afk's Verification standard, or an egress entry afk's own product lists (AFK-13476). */
+export const SEALED_KINDS = ["todo", "standard", "egress"] as const;
 export type SealedKind = (typeof SEALED_KINDS)[number];
 
 /**
@@ -191,9 +192,18 @@ export function standardCopyDigest(content: string): string {
   return createHash("sha256").update(JSON.stringify(["standard", STANDARD_COPY_TITLE, content])).digest("hex");
 }
 
+/**
+ * The digest an egress entry's seal names (AFK-13476): its host, port and
+ * spec exactly as afk's own product lists them on the hub and as a proof's
+ * steps post them to staging's board.
+ */
+export function egressEntryDigest(host: string, port: number, spec: AllowListSpec): string {
+  return createHash("sha256").update(JSON.stringify(["egress", host, port, spec])).digest("hex");
+}
+
 /** The host, what it seals and the digest a seal names, where the hub whose key this is signed it and it is unexpired; null otherwise. */
 export function readReplayCopySeal(seal: string, key: string, now = Date.now()): { host: string; what: SealedKind; sha256: string; expires: number } | null {
-  const m = /^(afkcopy1\.([a-z0-9.-]+)\.(\d+)\.(\d+)\.(todo|standard)\.([0-9a-f]{64}))\.([0-9a-f]+)$/.exec(seal);
+  const m = /^(afkcopy1\.([a-z0-9.-]+)\.(\d+)\.(\d+)\.(todo|standard|egress)\.([0-9a-f]{64}))\.([0-9a-f]+)$/.exec(seal);
   if (!m) return null;
   const [, body, host, issued, expires, what, sha256, sig] = m;
   const at = Math.floor(now / 1000);
@@ -208,7 +218,7 @@ export function readReplayCopySeal(seal: string, key: string, now = Date.now()):
 }
 
 /** What each kind of seal is over, as a refusal names it. */
-const SEALED_WORDS: Record<SealedKind, string> = { todo: "a todo's copy", standard: "afk's Verification standard" };
+const SEALED_WORDS: Record<SealedKind, string> = { todo: "a todo's copy", standard: "afk's Verification standard", egress: "an egress entry" };
 
 /** This board's host and the hub's key it reads seals with, where its deploy names both. */
 function boardSealer(env: Record<string, string | undefined>): { key: string; host: string } | null {
@@ -251,6 +261,18 @@ export function unsealedTodoRefusal(text: { title: string; body: string; accepta
   return refused
     ? `this todo is ${length} characters${criteria ? " with criteria" : ""} and ${refused}: a proof's steps file at most ${UNSEALED_TODO_CHARS} characters of title and body, and no criteria, in a todo of their own, and a copy of an afk todo only as copy_for_replay vetted it, with its seal`
     : null;
+}
+
+/**
+ * Why this board refuses a proof's steps this egress entry (AFK-13476, on
+ * Security standard amendment AFK-13486): unless `seal` is the hub's seal of
+ * an egress entry for this board's host over exactly this host, port and
+ * spec, which the hub gives only for an entry afk's own product lists with
+ * no credential. Null where it is taken.
+ */
+export function unsealedEgressRefusal(entry: { host: string; port: number; spec: AllowListSpec; seal?: unknown }, env: Record<string, string | undefined> = process.env, now = Date.now()): string | null {
+  const refused = sealRefusal(entry.seal, { what: "egress", sha256: egressEntryDigest(entry.host, entry.port, entry.spec) }, env, now);
+  return refused ? `this entry has ${refused}: a proof's steps add an egress entry only as copy_for_replay sealed it from afk's own product's list` : null;
 }
 
 /**

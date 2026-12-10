@@ -3,9 +3,11 @@ import path from "node:path";
 
 /**
  * afk's starter texts (AFK-3326): the wording a product's tech lead adapts
- * into a section of its Verification standard. afk owns and versions them,
- * and a later version is signed by the user on a card before it lands. Each
- * names no product.
+ * into a section of its Verification standard. afk owns and versions them.
+ * A later version that adds or tightens a requirement is signed by the user
+ * on a card before it lands; one that only reshapes the text, or makes it
+ * say what a gate already counts, is the tech lead's to land, its commit
+ * saying so (AFK-13476, on the user's call). Each names no product.
  *
  * A text's version is its heading line's, `**Test shape** (starter version 2)`,
  * so the file is the one decider of both, and a version is the commit that

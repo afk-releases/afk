@@ -16,19 +16,34 @@ data "azurerm_client_config" "current" {}
 data "azurerm_subscription" "current" {}
 
 locals {
-  cluster_ready = var.cluster_oidc_issuer_url != ""
+  # The issuers each federated credential is made for, by suffix (AFK-13698):
+  # cluster_oidc_issuer_url's under "", the name a hub first federated with,
+  # and each of cluster_oidc_issuers' under its own, so a second cluster is
+  # trusted beside the first and the first's credentials keep their names.
+  issuers = merge(
+    var.cluster_oidc_issuer_url == "" ? {} : { "" = var.cluster_oidc_issuer_url },
+    { for i in var.cluster_oidc_issuers : i.suffix => i.url },
+  )
+  cluster_ready = length(local.issuers) > 0
   # The keys, and the assignments of hub-bootstrap-tenant's custom roles, wait
   # for that root on a fresh install (var.tenant_applied).
   keys    = var.tenant_applied
   cmk     = var.customer_managed_key && local.keys
   backups = var.backup_storage_account != null && var.tenant_applied
-  # One federated credential per (identity, service account).
+  # The driver's roles are the tenant root's, so they wait for it too.
+  disk_csi = var.disk_csi_identity_key != null && var.volumes_resource_group_name != null && var.tenant_applied
+  # One federated credential per (identity, service account, issuer), for
+  # the issuers the identity names, or every one where it names none. Under
+  # the issuer "" the key and name are those of before there were several.
   federations = {
     for pair in flatten([
       for key, id in var.workload_identities : [
-        for sa in id.service_accounts : { key = key, sa = sa }
+        for sa in id.service_accounts : [
+          for suffix, url in local.issuers : { key = key, sa = sa, suffix = suffix, url = url }
+          if id.issuers == null || contains(coalesce(id.issuers, []), suffix)
+        ]
       ]
-    ]) : "${pair.key}:${pair.sa}" => pair
+    ]) : pair.suffix == "" ? "${pair.key}:${pair.sa}" : "${pair.key}:${pair.sa}@${pair.suffix}" => pair
   }
   zone_id = "${azurerm_resource_group.hub.id}/providers/Microsoft.Network/dnsZones/${var.dns_zone_name}"
 }
@@ -81,12 +96,17 @@ resource "azurerm_role_assignment" "terraform_state" {
 # registrations it owns) is hub-bootstrap-tenant's grant.
 
 resource "azurerm_federated_identity_credential" "terraform" {
-  count     = local.cluster_ready ? 1 : 0
-  name      = "hub-terraform-job"
+  for_each  = local.issuers
+  name      = each.key == "" ? "hub-terraform-job" : "hub-terraform-job-${each.key}"
   parent_id = azurerm_user_assigned_identity.terraform.id
   audience  = ["api://AzureADTokenExchange"]
-  issuer    = var.cluster_oidc_issuer_url
+  issuer    = each.value
   subject   = "system:serviceaccount:${replace(var.terraform_service_account, "/", ":")}"
+}
+
+moved {
+  from = azurerm_federated_identity_credential.terraform[0]
+  to   = azurerm_federated_identity_credential.terraform[""]
 }
 
 # --- The hub's workload identities: OpenBao's seal, the backups, cert-manager.
@@ -100,12 +120,93 @@ resource "azurerm_user_assigned_identity" "workload" {
 }
 
 resource "azurerm_federated_identity_credential" "workload" {
-  for_each  = local.cluster_ready ? local.federations : {}
-  name      = replace(each.value.sa, "/", "-")
+  for_each  = local.federations
+  name      = each.value.suffix == "" ? replace(each.value.sa, "/", "-") : "${replace(each.value.sa, "/", "-")}-${each.value.suffix}"
   parent_id = azurerm_user_assigned_identity.workload[each.value.key].id
   audience  = ["api://AzureADTokenExchange"]
-  issuer    = var.cluster_oidc_issuer_url
+  issuer    = each.value.url
   subject   = "system:serviceaccount:${replace(each.value.sa, "/", ":")}"
+}
+
+# --- The issuer of a cluster afk runs itself (AFK-13698): its discovery
+# document and JWKS on a storage account's static website, which Entra reads
+# anonymously, so the identities above can trust it before the cluster comes
+# up. Its URL is the website's endpoint, trailing slash included, and goes
+# into cluster_oidc_issuers once the tenant root allows it. Shared keys are
+# off and nothing here holds a data role on it: only the people the tenant
+# root grants write its $web container, at a cluster's bring-up or when its
+# signing key is turned.
+
+resource "azurerm_storage_account" "issuer" {
+  count                           = var.issuer_account_name == null ? 0 : 1
+  name                            = var.issuer_account_name
+  resource_group_name             = azurerm_resource_group.bootstrap.name
+  location                        = var.location
+  account_kind                    = "StorageV2"
+  account_tier                    = "Standard"
+  account_replication_type        = "ZRS"
+  min_tls_version                 = "TLS1_2"
+  shared_access_key_enabled       = false
+  default_to_oauth_authentication = true
+  allow_nested_items_to_be_public = false
+  tags                            = var.tags
+}
+
+resource "azurerm_storage_account_static_website" "issuer" {
+  count              = var.issuer_account_name == null ? 0 : 1
+  storage_account_id = azurerm_storage_account.issuer[0].id
+  # Azure takes a website only with one of its documents named. None is
+  # written: the site serves the issuer's two documents and nothing else.
+  index_document = "index.html"
+}
+
+# --- The disks a cluster afk runs itself makes through Azure's disk CSI
+# driver (AFK-13698): a group of their own, holding no VM and no OS disk.
+# The driver's identity, a workload identity above, holds the tenant root's
+# role afk disk csi there: disks and snapshots, nothing else. Attaching a
+# disk is an update of the VM, so it holds afk disk csi attach on the one VM
+# alone, once var.disk_csi_vm_id names it (AFK-13715).
+
+resource "azurerm_resource_group" "volumes" {
+  count    = var.volumes_resource_group_name == null ? 0 : 1
+  name     = var.volumes_resource_group_name
+  location = var.location
+  tags     = var.tags
+}
+
+data "azurerm_role_definition" "disk_csi" {
+  count = local.disk_csi ? 1 : 0
+  name  = "afk disk csi (${var.volumes_resource_group_name})"
+  scope = azurerm_resource_group.volumes[0].id
+}
+
+data "azurerm_role_definition" "disk_csi_attach" {
+  count = local.disk_csi && var.disk_csi_vm_id != "" ? 1 : 0
+  name  = "afk disk csi attach (${var.hub_resource_group_name})"
+  scope = azurerm_resource_group.hub.id
+}
+
+resource "azurerm_role_assignment" "disk_csi" {
+  count              = local.disk_csi ? 1 : 0
+  scope              = azurerm_resource_group.volumes[0].id
+  role_definition_id = data.azurerm_role_definition.disk_csi[0].id
+  principal_id       = azurerm_user_assigned_identity.workload[var.disk_csi_identity_key].principal_id
+  principal_type     = "ServicePrincipal"
+}
+
+resource "azurerm_role_assignment" "disk_csi_attach" {
+  count              = local.disk_csi && var.disk_csi_vm_id != "" ? 1 : 0
+  scope              = var.disk_csi_vm_id
+  role_definition_id = data.azurerm_role_definition.disk_csi_attach[0].id
+  principal_id       = azurerm_user_assigned_identity.workload[var.disk_csi_identity_key].principal_id
+  principal_type     = "ServicePrincipal"
+
+  lifecycle {
+    precondition {
+      condition     = startswith(lower(var.disk_csi_vm_id), lower("${data.azurerm_subscription.current.id}/resourceGroups/${var.hub_resource_group_name}/providers/Microsoft.Compute/virtualMachines/"))
+      error_message = "disk_csi_vm_id names a VM in the hub's group, where afk disk csi attach is assignable."
+    }
+  }
 }
 
 # --- People's grants (cluster admin, the vault's keys, the state) are
@@ -452,6 +553,14 @@ resource "azurerm_management_lock" "state" {
   scope      = azurerm_storage_account.state.id
   lock_level = "CanNotDelete"
   notes      = "Terraform's state. Removing this is the bootstrap's, by a person."
+}
+
+resource "azurerm_management_lock" "issuer" {
+  count      = var.issuer_account_name == null ? 0 : 1
+  name       = "afk-cannot-delete"
+  scope      = azurerm_storage_account.issuer[0].id
+  lock_level = "CanNotDelete"
+  notes      = "A cluster's service-account issuer. Removing this is the bootstrap's, by a person."
 }
 
 # The lock refuses deleting any role assignment under the account, so an

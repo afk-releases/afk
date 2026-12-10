@@ -46,13 +46,27 @@ resource "azurerm_user_assigned_identity" "deployment" {
 
 # It waits for the cluster's issuer, as hub-bootstrap's federations do: on a
 # fresh install this root runs once before the hub root makes the cluster.
+# Where the job runs on a second cluster too, it trusts each issuer, by
+# suffix as hub-bootstrap names them (AFK-13698).
+locals {
+  issuers = merge(
+    var.cluster_oidc_issuer_url == "" ? {} : { "" = var.cluster_oidc_issuer_url },
+    { for i in var.cluster_oidc_issuers : i.suffix => i.url },
+  )
+}
+
 resource "azurerm_federated_identity_credential" "deployment" {
-  count                     = var.cluster_oidc_issuer_url == "" ? 0 : 1
-  name                      = replace(var.deployment_service_account, "/", "-")
+  for_each                  = local.issuers
+  name                      = each.key == "" ? replace(var.deployment_service_account, "/", "-") : "${replace(var.deployment_service_account, "/", "-")}-${each.key}"
   user_assigned_identity_id = azurerm_user_assigned_identity.deployment.id
   audience                  = ["api://AzureADTokenExchange"]
-  issuer                    = var.cluster_oidc_issuer_url
+  issuer                    = each.value
   subject                   = "system:serviceaccount:${replace(var.deployment_service_account, "/", ":")}"
+}
+
+moved {
+  from = azurerm_federated_identity_credential.deployment[0]
+  to   = azurerm_federated_identity_credential.deployment[""]
 }
 
 # --- The roles it assigns, by id, for its condition.
@@ -77,6 +91,8 @@ locals {
   assigned_role_ids = sort(distinct([for id in concat(
     [for r in data.azurerm_role_definition.assigned : r.role_definition_id],
     [for r in azurerm_role_definition.backup_writer : r.role_definition_id],
+    [for r in azurerm_role_definition.disk_csi : r.role_definition_id],
+    [for r in azurerm_role_definition.disk_csi_attach : r.role_definition_id],
     var.assigned_role_definition_ids,
   ) : reverse(split("/", id))[0]]))
   assigned_principals = sort(distinct(var.assigned_principal_ids))
@@ -246,8 +262,8 @@ resource "azurerm_management_group_policy_assignment" "federation_issuers" {
 
   lifecycle {
     precondition {
-      condition     = var.cluster_oidc_issuer_url == "" || contains(var.allowed_issuers, var.cluster_oidc_issuer_url)
-      error_message = "The cluster the deployment identity federates to must be one of allowed_issuers."
+      condition     = alltrue([for url in values(local.issuers) : contains(var.allowed_issuers, url)])
+      error_message = "Each cluster the deployment identity federates to must be one of allowed_issuers."
     }
   }
 }
@@ -307,6 +323,22 @@ resource "azurerm_role_assignment" "admin_state" {
   principal_id         = each.key
 }
 
+# The issuer website's documents (AFK-13698): only these people write them,
+# at a cluster's bring-up or when its signing key is turned. Nothing of
+# afk's holds a data role on the account.
+data "azurerm_storage_account" "issuer" {
+  count               = var.issuer_account_name == null ? 0 : 1
+  name                = var.issuer_account_name
+  resource_group_name = var.bootstrap_resource_group_name
+}
+
+resource "azurerm_role_assignment" "admin_issuer" {
+  for_each             = var.issuer_account_name == null ? toset([]) : toset(var.admin_object_ids)
+  scope                = "${data.azurerm_storage_account.issuer[0].id}/blobServices/default/containers/$web"
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = each.key
+}
+
 # --- What the backup writers hold (AFK-4438): Storage Blob Data
 # Contributor's blob actions, which the conditions on their assignments
 # (hub-bootstrap) bind, and containers/write, which a Blob Batch's parent
@@ -334,6 +366,48 @@ resource "azurerm_role_definition" "backup_writer" {
   }
 
   assignable_scopes = ["${data.azurerm_subscription.current.id}/resourceGroups/${var.backup_storage_account.resource_group_name}"]
+}
+
+# --- What Azure's disk CSI driver holds on a cluster afk runs itself
+# (AFK-13698, AFK-13715), which hub-bootstrap assigns to the driver's
+# identity: disks and snapshots on the volumes' group, and, since a disk is
+# attached by updating the VM, the VM's read and write, assigned on the one
+# VM alone. Neither reads a disk's contents: no getAccess, which exports one.
+
+resource "azurerm_role_definition" "disk_csi" {
+  count       = var.disk_csi == null ? 0 : 1
+  name        = "afk disk csi (${var.disk_csi.volumes_resource_group_name})"
+  scope       = "${data.azurerm_subscription.current.id}/resourceGroups/${var.disk_csi.volumes_resource_group_name}"
+  description = "Azure's disk CSI driver on a cluster afk runs itself: managed disks and snapshots in ${var.disk_csi.volumes_resource_group_name}, and nothing else."
+
+  permissions {
+    actions = [
+      "Microsoft.Compute/disks/read",
+      "Microsoft.Compute/disks/write",
+      "Microsoft.Compute/disks/delete",
+      "Microsoft.Compute/snapshots/read",
+      "Microsoft.Compute/snapshots/write",
+      "Microsoft.Compute/snapshots/delete",
+    ]
+  }
+
+  assignable_scopes = ["${data.azurerm_subscription.current.id}/resourceGroups/${var.disk_csi.volumes_resource_group_name}"]
+}
+
+resource "azurerm_role_definition" "disk_csi_attach" {
+  count       = var.disk_csi == null ? 0 : 1
+  name        = "afk disk csi attach (${var.hub_resource_group_name})"
+  scope       = local.hub_group_id
+  description = "Azure's disk CSI driver on a cluster afk runs itself: reading and updating a VM, to attach and detach its disks. Assigned on that one VM alone (AFK-13715)."
+
+  permissions {
+    actions = [
+      "Microsoft.Compute/virtualMachines/read",
+      "Microsoft.Compute/virtualMachines/write",
+    ]
+  }
+
+  assignable_scopes = [local.hub_group_id]
 }
 
 # --- Azure's built-in policy for AKS local accounts offers only Audit, so

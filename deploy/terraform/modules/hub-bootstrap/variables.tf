@@ -53,10 +53,11 @@ variable "tenant_applied" {
 }
 
 variable "workload_identities" {
-  description = "Managed identities the hub's workloads federate to, keyed by a short name. Each names the Kubernetes service accounts that may use it."
+  description = "Managed identities the hub's workloads federate to, keyed by a short name. Each names the Kubernetes service accounts that may use it, and may name the issuers it trusts, by their suffix (\"\" for cluster_oidc_issuer_url's): null for every issuer the module is given."
   type = map(object({
     name             = string
     service_accounts = list(string) # "namespace/name"
+    issuers          = optional(list(string))
   }))
 }
 
@@ -67,7 +68,48 @@ variable "terraform_service_account" {
 }
 
 variable "cluster_oidc_issuer_url" {
-  description = "The AKS cluster's OIDC issuer. Empty until the hub root's first apply makes the cluster: every federated credential, and the DNS role on the zone, wait for it."
+  description = "The AKS cluster's OIDC issuer, whose federated credentials carry no suffix. Empty until the hub root's first apply makes the cluster: with cluster_oidc_issuers empty too, every federated credential, and the DNS role on the zone, wait for it."
+  type        = string
+  default     = ""
+}
+
+variable "cluster_oidc_issuers" {
+  description = "More clusters' OIDC issuers, each trusted beside cluster_oidc_issuer_url's (AFK-13698): every federated credential is made for each, with the same subject, named with \"-<suffix>\" after the name it has under cluster_oidc_issuer_url. Each must be one the tenant root's allowed_issuers names."
+  type = list(object({
+    url    = string
+    suffix = string
+  }))
+  default = []
+
+  validation {
+    condition = (
+      length(distinct([for i in var.cluster_oidc_issuers : i.suffix])) == length(var.cluster_oidc_issuers) &&
+      alltrue([for i in var.cluster_oidc_issuers : can(regex("^[a-z0-9][a-z0-9-]{0,15}$", i.suffix)) && startswith(i.url, "https://")])
+    )
+    error_message = "Each issuer has an https URL and a suffix of its own: lower-case letters, digits and -, at most 16."
+  }
+}
+
+variable "issuer_account_name" {
+  description = "A storage account to make in the bootstrap group whose static website serves a cluster's service-account issuer (AFK-13698), for a cluster afk runs itself rather than AKS. Null for none."
+  type        = string
+  default     = null
+}
+
+variable "volumes_resource_group_name" {
+  description = "A group to make for the disks and snapshots Azure's disk CSI driver makes on a cluster afk runs itself (AFK-13698). It holds no VM and no OS disk. Null for none."
+  type        = string
+  default     = null
+}
+
+variable "disk_csi_identity_key" {
+  description = "The key of workload_identities that is the disk CSI driver's: it gets the tenant root's afk disk csi on volumes_resource_group_name, and afk disk csi attach on disk_csi_vm_id. Null until the tenant root defines those roles and lets this root assign them to it."
+  type        = string
+  default     = null
+}
+
+variable "disk_csi_vm_id" {
+  description = "The one VM, in the hub's group, whose disks the driver attaches: it gets afk disk csi attach on that VM alone (AFK-13715). Empty until the VM exists."
   type        = string
   default     = ""
 }

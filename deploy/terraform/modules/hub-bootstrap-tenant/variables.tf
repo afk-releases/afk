@@ -51,6 +51,37 @@ variable "cluster_oidc_issuer_url" {
   default     = ""
 }
 
+variable "cluster_oidc_issuers" {
+  description = "More clusters the job runs on, as hub-bootstrap's cluster_oidc_issuers names them (AFK-13698): the deployment identity trusts each beside cluster_oidc_issuer_url's, with the same subject, its credential named with \"-<suffix>\". Each must be one of allowed_issuers."
+  type = list(object({
+    url    = string
+    suffix = string
+  }))
+  default = []
+
+  validation {
+    condition = (
+      length(distinct([for i in var.cluster_oidc_issuers : i.suffix])) == length(var.cluster_oidc_issuers) &&
+      alltrue([for i in var.cluster_oidc_issuers : can(regex("^[a-z0-9][a-z0-9-]{0,15}$", i.suffix)) && startswith(i.url, "https://")])
+    )
+    error_message = "Each issuer has an https URL and a suffix of its own: lower-case letters, digits and -, at most 16."
+  }
+}
+
+variable "issuer_account_name" {
+  description = "hub-bootstrap's issuer_account_name, in the bootstrap group: the people get Storage Blob Data Contributor on its $web container, and they alone write the issuer's documents. Null for none."
+  type        = string
+  default     = null
+}
+
+variable "disk_csi" {
+  description = "Defines the roles hub-bootstrap gives Azure's disk CSI driver on a cluster afk runs itself (AFK-13698): afk disk csi at the volumes' group (hub-bootstrap's volumes_resource_group_name, which must exist), and afk disk csi attach at the hub's group, for the one VM. The driver's identity goes in assigned_principal_ids. Null for none."
+  type = object({
+    volumes_resource_group_name = string
+  })
+  default = null
+}
+
 variable "other_subscription_ids" {
   description = "Subscriptions besides this root's own that hub-bootstrap works in: the deployment identity gets Contributor, its conditioned Role Based Access Control Administrator and the locks role on each."
   type        = list(string)

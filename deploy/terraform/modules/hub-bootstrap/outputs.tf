@@ -25,3 +25,12 @@ output "disk_encryption_set_id" {
   description = "The disk encryption set the hub root and its storage class use, where customer_managed_key is on (AFK-1063); null otherwise."
   value       = length(azurerm_disk_encryption_set.this) > 0 ? azurerm_disk_encryption_set.this[0].id : null
 }
+
+output "issuer_url" {
+  description = "The issuer's URL, the static website's endpoint as Azure gives it, trailing slash included; null with no issuer_account_name."
+  value       = length(azurerm_storage_account.issuer) > 0 ? azurerm_storage_account.issuer[0].primary_web_endpoint : null
+}
+
+output "volumes_resource_group_id" {
+  value = length(azurerm_resource_group.volumes) > 0 ? azurerm_resource_group.volumes[0].id : null
+}

@@ -98,8 +98,8 @@ run "what_it_holds" {
   # Federated to one service account, on the job's cluster.
   assert {
     condition = (
-      azurerm_federated_identity_credential.deployment[0].subject == "system:serviceaccount:afk-bootstrap:terraform" &&
-      azurerm_federated_identity_credential.deployment[0].issuer == "https://issuer.example/hub/"
+      azurerm_federated_identity_credential.deployment[""].subject == "system:serviceaccount:afk-bootstrap:terraform" &&
+      azurerm_federated_identity_credential.deployment[""].issuer == "https://issuer.example/hub/"
     )
     error_message = "The deployment identity federates to afk-bootstrap/terraform alone."
   }
@@ -247,5 +247,84 @@ run "before_the_cluster" {
       length(azurerm_management_group_policy_assignment.federation_issuers) == 0
     )
     error_message = "With no issuer, nothing is federated and the Deny isn't assigned."
+  }
+}
+
+# A second cluster the job runs on (AFK-13698): the deployment identity
+# trusts its issuer too, with the same subject and a suffixed name, and the
+# Deny must allow it.
+run "a_second_issuer" {
+  command = plan
+  variables {
+    cluster_oidc_issuers = [{ url = "https://issuer.example/vm/", suffix = "vm" }]
+    allowed_issuers      = ["https://issuer.example/hub/", "https://issuer.example/staging/", "https://issuer.example/vm/"]
+  }
+
+  assert {
+    condition = (
+      toset(keys(azurerm_federated_identity_credential.deployment)) == toset(["", "vm"]) &&
+      azurerm_federated_identity_credential.deployment[""].name == "afk-bootstrap-terraform" &&
+      azurerm_federated_identity_credential.deployment["vm"].name == "afk-bootstrap-terraform-vm" &&
+      azurerm_federated_identity_credential.deployment["vm"].issuer == "https://issuer.example/vm/" &&
+      azurerm_federated_identity_credential.deployment["vm"].subject == "system:serviceaccount:afk-bootstrap:terraform"
+    )
+    error_message = "The deployment identity trusts the second issuer for the same service account alone."
+  }
+}
+
+run "a_second_issuer_allowed" {
+  command = plan
+  variables {
+    cluster_oidc_issuers = [{ url = "https://issuer.example/vm/", suffix = "vm" }]
+  }
+  expect_failures = [azurerm_management_group_policy_assignment.federation_issuers]
+}
+
+# The issuer's website: the people write its $web container, and nothing of
+# afk's is granted a data role on it.
+run "the_issuer_website" {
+  command = plan
+  variables {
+    issuer_account_name = "afkexampleissuer"
+  }
+  override_data {
+    target = data.azurerm_storage_account.issuer[0]
+    values = { id = "/subscriptions/11111111-2222-4333-8444-555555555555/resourceGroups/afk-bootstrap-rg/providers/Microsoft.Storage/storageAccounts/afkexampleissuer" }
+  }
+
+  assert {
+    condition = (
+      keys(azurerm_role_assignment.admin_issuer) == ["00000000-0000-0000-0000-0000000000a1"] &&
+      azurerm_role_assignment.admin_issuer["00000000-0000-0000-0000-0000000000a1"].scope == "/subscriptions/11111111-2222-4333-8444-555555555555/resourceGroups/afk-bootstrap-rg/providers/Microsoft.Storage/storageAccounts/afkexampleissuer/blobServices/default/containers/$web" &&
+      azurerm_role_assignment.admin_issuer["00000000-0000-0000-0000-0000000000a1"].role_definition_name == "Storage Blob Data Contributor"
+    )
+    error_message = "The people named, and only they, write the issuer's $web container."
+  }
+}
+
+# The disk CSI driver's two roles (AFK-13715): disks and snapshots at the
+# volumes' group; a VM's read and write at the hub's group, for hub-bootstrap
+# to assign on the one VM; neither exports a disk; both among the roles
+# afk-bootstrap may assign.
+run "the_disk_driver" {
+  command = plan
+  variables {
+    disk_csi = { volumes_resource_group_name = "afk-example-volumes-rg" }
+  }
+
+  assert {
+    condition = (
+      azurerm_role_definition.disk_csi[0].name == "afk disk csi (afk-example-volumes-rg)" &&
+      toset(azurerm_role_definition.disk_csi[0].assignable_scopes) == toset(["/subscriptions/11111111-2222-4333-8444-555555555555/resourceGroups/afk-example-volumes-rg"]) &&
+      alltrue([for a in azurerm_role_definition.disk_csi[0].permissions[0].actions : can(regex("^Microsoft\\.Compute/(disks|snapshots)/(read|write|delete)$", a))]) &&
+      length(azurerm_role_definition.disk_csi[0].permissions[0].actions) == 6 &&
+      azurerm_role_definition.disk_csi_attach[0].name == "afk disk csi attach (afk-hub-rg)" &&
+      toset(azurerm_role_definition.disk_csi_attach[0].assignable_scopes) == toset(["/subscriptions/11111111-2222-4333-8444-555555555555/resourceGroups/afk-hub-rg"]) &&
+      toset(azurerm_role_definition.disk_csi_attach[0].permissions[0].actions) == toset(["Microsoft.Compute/virtualMachines/read", "Microsoft.Compute/virtualMachines/write"]) &&
+      try(length(azurerm_role_definition.disk_csi[0].permissions[0].data_actions), 0) == 0 &&
+      try(length(azurerm_role_definition.disk_csi_attach[0].permissions[0].data_actions), 0) == 0 &&
+      strcontains(output.assign_condition, "bbbbbbbb-0000-4000-8000-000000000001")
+    )
+    error_message = "The driver's roles hold disks and snapshots at its group, and a VM's read and write at the hub's group, nothing more."
   }
 }

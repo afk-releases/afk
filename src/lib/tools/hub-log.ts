@@ -1,17 +1,15 @@
 import { hostname } from "node:os";
 import { z } from "zod";
-import { kube, ownNamespace } from "../cells/kube";
 import { listClients } from "../store/bound/clients";
 import { recordHistoryQuery } from "../store/bound/history";
 import { leaseOf, livePods } from "../store/bound/leases";
-import { listPeople, personIdentities } from "../store/bound/people";
 import { getProduct } from "../store/bound/products";
-import { listPushDevices } from "../store/bound/push";
 import { recordAfkRead } from "../store/bound/reach";
 import { historyReach } from "../history/reach";
 import { HOLDER, LEASE, leaseOn } from "../leader";
 import { AFK_PG, MAX_LINES, MAX_MINUTES, pgInstanceNames, readHubLog, type HubLogContainer, type HubLogDeps, type HubPod } from "../hub-log";
 import { currentRules } from "../redaction-rules";
+import { hubPeople, NO_PREVIOUS, podLog } from "../hub-pod-reads";
 import { defTool, type HarnessTool } from "../harness-tool";
 
 /**
@@ -92,18 +90,6 @@ async function hubPods(): Promise<HubPod[]> {
   return [...names].sort().map((pod) => ({ pod, role: pod === leader ? "leader" : "standby" }));
 }
 
-/** Every person's name, email, issuer and subject, push endpoint and tailnet login afk holds: what a read of the hub's or a cell's log masks. */
-export async function hubPeople(): Promise<string[]> {
-  const out: string[] = [];
-  for (const p of await listPeople()) {
-    out.push(p.name, ...(p.email ? [p.email] : []));
-    for (const i of await personIdentities(p.id)) out.push(i.issuer, i.subject);
-  }
-  for (const d of await listPushDevices()) out.push(d.endpoint);
-  if (process.env.AFK_USER) out.push(process.env.AFK_USER);
-  return out;
-}
-
 /** afk-pg's instances, by the afk-pg-disk reader's answer (AFK-8118): the server lists no pods. */
 async function pgPods(url = process.env.AFK_HUB_PG_DISK_URL): Promise<string[]> {
   if (!url || !ownPod()) return [];
@@ -112,16 +98,8 @@ async function pgPods(url = process.env.AFK_HUB_PG_DISK_URL): Promise<string[]> 
   return pgInstanceNames(await res.json().catch(() => null));
 }
 
-/** A pod's log, its live container's or, with `previous`, the one it restarted from. */
-async function podLog(pod: string, sinceSeconds: number, tailLines: number, container: HubLogContainer, previous: boolean): Promise<string> {
-  const api = kube();
-  if (!api.text) throw new Error("this cluster API can't read a pod's log");
-  const q = new URLSearchParams({ container, sinceSeconds: String(sinceSeconds), tailLines: String(tailLines), timestamps: "true", ...(previous ? { previous: "true" } : {}) });
-  return api.text(`/api/v1/namespaces/${ownNamespace()}/pods/${encodeURIComponent(pod)}/log?${q}`);
-}
-
-/** Kubernetes's answer where a container never restarted: there is no previous one to read. */
-export const NO_PREVIOUS = /answered 400\b.*previous terminated container/i;
+/** Re-exported for cell-read.ts and copy-log.ts, which import them from here (AFK-6322). */
+export { hubPeople, NO_PREVIOUS };
 
 const LIVE: HubLogToolDeps = {
   pods: hubPods,

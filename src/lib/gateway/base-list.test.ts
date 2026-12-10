@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE_LIST, baseHostsShown, baseListFor } from "./base-list";
+import { BASE_LIST, CHROME_FOR_TESTING, baseHostsShown, baseListFor } from "./base-list";
 import type { CellRegistries } from "../cells/types";
 import { openVariant, researchVariant } from "./orders";
 
@@ -30,6 +30,41 @@ describe("afk's base list", () => {
     expect(BASE_LIST.find((e) => e.host === "osv-vulnerabilities.storage.googleapis.com")).toEqual({ host: "osv-vulnerabilities.storage.googleapis.com", mode: "inspect", rules: [{ methods: ["GET", "HEAD"] }] });
     const shared = BASE_LIST.filter((e) => /(\.storage\.googleapis\.com|\.blob\.core\.windows\.net|\.s3[.-].*amazonaws\.com)$/.test(e.host));
     expect(shared.filter((e) => e.mode === "tunnel")).toEqual([]);
+  });
+
+  describe("Google's shared storage frontend, for Playwright's Chrome for Testing (AFK-12862)", () => {
+    const entry = BASE_LIST.find((e) => e.host === "storage.googleapis.com")!;
+    // As the gateway routes an inspected entry with no keys: the first rule whose methods and path match, on the path as sent.
+    const passes = (method: string, path: string) => entry.rules!.some((r) => r.methods.includes(method) && new RegExp(r.path!).test(path));
+    const object = "/chrome-for-testing-public/131.0.6778.85/linux64/chrome-headless-shell-linux64.zip";
+
+    it("is inspected with nothing put in, a read of the Chrome for Testing bucket alone", () => {
+      expect(entry).toEqual({ host: "storage.googleapis.com", mode: "inspect", rules: [{ methods: ["GET", "HEAD"], path: CHROME_FOR_TESTING }] });
+      expect(passes("GET", object)).toBe(true);
+      expect(passes("HEAD", object)).toBe(true);
+    });
+
+    it("refuses a write to the bucket", () => {
+      expect(passes("PUT", object)).toBe(false);
+      expect(passes("POST", object)).toBe(false);
+      expect(passes("POST", "/upload/storage/v1/b/chrome-for-testing-public/o")).toBe(false);
+    });
+
+    it("refuses another bucket, however its path is spelt", () => {
+      for (const path of [
+        "/another-bucket/object",
+        "/chrome-for-testing-public-copy/object",
+        "/chrome-for-testing-public",
+        "/chrome-for-testing-public/../another-bucket/object",
+        "/chrome-for-testing-public/./x/../../another-bucket/object",
+        "/chrome-for-testing-public/%2e%2e/another-bucket/object",
+        "/chrome-for-testing-public%2F..%2Fanother-bucket/object",
+        "/chrome-for-testing-public/x%2F..%2F..%2Fanother-bucket",
+        "/chrome-for-testing-public//another-bucket/object",
+      ]) {
+        expect(passes("GET", path), path).toBe(false);
+      }
+    });
   });
 
   it("names each host and port once", () => {

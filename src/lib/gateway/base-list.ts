@@ -38,6 +38,11 @@ const readsOnly = (...hosts: string[]): EgressEntry[] => hosts.map((host) => rea
 const GIT_UPLOAD_PACK = "^/[^/]+/[^/]+/git-upload-pack$";
 /** npm's and pnpm's audit, which install runs: package names and versions go to the registry, and nothing is kept for anyone to read. */
 const NPM_AUDIT = "^/-/npm/v1/security/(advisories/bulk|audits(/quick)?)$";
+/**
+ * The Chrome for Testing bucket, where cdn.playwright.dev sends Playwright's browser downloads: an object of it alone, by a
+ * path of plain segments, so no `..`, encoded slash or empty segment reaches another bucket on the same host (AFK-12862).
+ */
+export const CHROME_FOR_TESTING = "^/chrome-for-testing-public(/[A-Za-z0-9_+-][A-Za-z0-9._+-]*)+$";
 
 export const BASE_LIST: EgressEntry[] = [
   // The CLI's own traffic (AFK-990's capture), less what a routed session doesn't need and an attacker's own sign-in could write to (AFK-1561).
@@ -56,6 +61,9 @@ export const BASE_LIST: EgressEntry[] = [
   // kubectl's and helm's releases, which afk's own devcontainer fetches and checks by sha256, so a toolchain build of afk's code
   // works for a client whose lists don't name them (AFK-12862). dl.k8s.io redirects its downloads to cdn.dl.k8s.io.
   ...tunnel("dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"),
+  // Playwright's Chrome for Testing, read from Google's shared storage frontend (AFK-12862): inspected, so the gateway holds the
+  // Host to this one (AFK-13641) and the path to the one bucket, and GET and HEAD alone, with nothing put in.
+  { host: "storage.googleapis.com", mode: "inspect", rules: [{ methods: ["GET", "HEAD"], path: CHROME_FOR_TESTING }] },
   // Container images. A cell's own pulls go through its Zot's mirrors; these are for a build's own reads (a tag's digest, a devcontainer's base), never a push.
   // Docker Hub redirects a blob read to either of its CDNs, Cloudflare's or CloudFront's (AFK-1525 met CloudFront's from Azure).
   ...readsOnly("registry-1.docker.io", "quay.io"),

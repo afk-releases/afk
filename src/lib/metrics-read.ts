@@ -11,7 +11,7 @@ import { sessionsByIds } from "./store/bound/sessions";
 import { rollupSpend } from "./store/bound/spend";
 import { verdictRoundsFor } from "./store/bound/verifications";
 import { verifyAsksBetween } from "./store/bound/verify-asks";
-import { codeHealthBegan, codeHealthLandedBetween, mainReadingsBetween } from "./store/bound/code-health-readings";
+import { codeHealthBegan, codeHealthLandedBetween, mainReadingsBetween, mainReadingsStandingAt } from "./store/bound/code-health-readings";
 import { codeHealthPolicyReadings } from "./store/bound/docs";
 import { listClients } from "./store/bound/clients";
 
@@ -77,6 +77,7 @@ export function readMetrics(opts: Parameters<typeof buildMetricsScreen>[1] = {})
         codeHealthLandedBetween,
         verifyAsksBetween,
         mainReadingsBetween,
+        mainReadingsStandingAt,
         codeHealthBegan,
         codeHealthPolicyReadings,
         listClients,

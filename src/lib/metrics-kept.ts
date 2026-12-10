@@ -607,6 +607,8 @@ export function keptBefore(deps: MetricsScreenDeps, split: string, standMs = MET
     codeHealthLandedBetween: (from, to) => range("health landed", from, to, deps.codeHealthLandedBetween),
     verifyAsksBetween: (from, to) => range("health asks", from, to, deps.verifyAsksBetween),
     mainReadingsBetween: (from, to) => range("main readings", from, to, deps.mainReadingsBetween, (r) => r.id),
+    // The readings standing at a Monday six weeks back are all before today, so kept whole (AFK-13691).
+    mainReadingsStandingAt: (at) => kept(`main standing ${at}`, () => deps.mainReadingsStandingAt(at), Date.now(), standMs),
     codeHealthBegan: () => live("health began", deps.codeHealthBegan),
   };
 }

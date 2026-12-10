@@ -26,7 +26,7 @@
     },
     {
       "file": "src/lib/seed-tier.test.ts",
-      "test": "Metrics' Code health section's records (AFK-11279) > seeds a product that has adopted Code health, one that hasn't with a week nothing landed in, and one not read this week",
+      "test": "Metrics' Code health section's records (AFK-11279) > seeds a product that has adopted Code health, one that hasn't with a week nothing landed in, and one whose main moved and wasn't read",
       "at": ["400d"],
       "why": "a clock the move can't reach: scripts/seed-tier.mts runs as a child process on the real clock and stamps its rows from it (a rest 14 days on, a reading an hour back), which the test reads against the moved Date.now(), so 400 days ahead passes them though 36 hours and an hour don't (AFK-11142)"
     }

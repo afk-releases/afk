@@ -13,14 +13,15 @@ import type { Store } from "./store";
  * share and what was set aside come from the `code-health` runs of landed
  * landings (AFK-11276), what was refused from the record of each Verify ask
  * (AFK-11277), and what is past a limit at main from the daily readings of
- * each repo (AFK-11278). A week before a record began is null, never zero:
+ * each repo (AFK-11278), a repo's reading standing until a newer one settles
+ * (AFK-13691). A week before a record began is null, never zero:
  * when each began is read from the store.
  */
 
 /** What the section reads from the store. */
 export type CodeHealthDeps = Pick<
   Store,
-  "codeHealthLandedBetween" | "verifyAsksBetween" | "mainReadingsBetween" | "codeHealthBegan" | "codeHealthPolicyReadings" | "productsByIds" | "listClients"
+  "codeHealthLandedBetween" | "verifyAsksBetween" | "mainReadingsBetween" | "mainReadingsStandingAt" | "codeHealthBegan" | "codeHealthPolicyReadings" | "productsByIds" | "listClients"
 >;
 
 type Bounds = readonly [number, number];
@@ -53,6 +54,7 @@ function asksWeek(rows: readonly VerifyAskMark[]): { all: number; refused: numbe
 interface Read {
   landed: CodeHealthLanded[];
   asks: VerifyAskMark[];
+  /** Each repo's reading standing at the six weeks' start, then those started in them, oldest first. */
   readings: MainReading[];
   began: CodeHealthBegan[];
   facts: Map<string, ProductFacts>;
@@ -60,9 +62,10 @@ interface Read {
 
 async function readAll(deps: CodeHealthDeps, opts: CodeHealthOpts): Promise<Read> {
   const [from, to] = [opts.mondays[0].toISOString(), addWeeks(opts.mondays[opts.mondays.length - 1], 1).toISOString()];
-  const [landed, asks, readings, began, policies] = await Promise.all([
+  const [landed, asks, standing, readings, began, policies] = await Promise.all([
     deps.codeHealthLandedBetween(from, to),
     deps.verifyAsksBetween(from, to),
+    deps.mainReadingsStandingAt(from),
     deps.mainReadingsBetween(from, to),
     deps.codeHealthBegan(),
     deps.codeHealthPolicyReadings(adoptsCodeHealth, codeHealthTarget),
@@ -71,7 +74,7 @@ async function readAll(deps: CodeHealthDeps, opts: CodeHealthOpts): Promise<Read
   const facts = new Map(
     ours.map((b): [string, ProductFacts] => [b.productId, codeHealthFactsOf(policies[b.productId])]),
   );
-  return { landed: landed.filter(opts.inScope), asks: asks.filter((a) => facts.get(a.productId)?.adopted), readings: readings.filter(opts.inScope), began: ours, facts };
+  return { landed: landed.filter(opts.inScope), asks: asks.filter((a) => facts.get(a.productId)?.adopted), readings: [...standing, ...readings].filter(opts.inScope), began: ours, facts };
 }
 
 function beganOf(read: Read): CodeHealthMetrics["began"] {

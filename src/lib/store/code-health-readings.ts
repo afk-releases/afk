@@ -115,7 +115,8 @@ export function makeCodeHealthReadings(db: PgDb) {
     /**
      * Every repo's settled readings started in `[from, to)`, oldest first
      * (AFK-11279): what Metrics' Code health section reads a week's figure
-     * at main and its hotspots from. Sought by each repo's index, so a range
+     * at main and its hotspots from, beside each repo's reading standing at
+     * the range's start (`mainReadingsStandingAt`). Sought by each repo's index, so a range
      * reads only its own rows.
      */
     async mainReadingsBetween(from: string, to: string): Promise<MainReading[]> {
@@ -129,6 +130,30 @@ export function makeCodeHealthReadings(db: PgDb) {
             ORDER BY r.started_at, r.seq`,
         )
         .all(from, to)) as Row[];
+      return rows.map(toReading);
+    },
+
+    /**
+     * Each repo's newest settled reading started before `at` (AFK-13691): the
+     * reading that still stands for a repo at the start of Metrics' six weeks,
+     * since the daily sweep reads a main again only once it has moved. One
+     * seek a repo, by its index, however long its readings run.
+     */
+    async mainReadingsStandingAt(at: string): Promise<MainReading[]> {
+      const rows = (await db
+        .prepare(
+          `SELECT r.id, r.product_id, r.repo, r.started_at, r.ended_at, r.state, r.sha, r.why, r.failures, r.files_read, r.files_unread, r.functions_read,
+                  r.functions_past, r.files_past, r.changed_with_findings, r.files_with_findings, r.hotspots, NULL AS peak_bytes
+             FROM product_repos pr
+             CROSS JOIN LATERAL (
+               SELECT * FROM code_health_readings r
+                WHERE r.product_id = pr.product_id AND r.repo = pr.name AND r.started_at < ?::timestamptz AND r.state <> 'running'
+                ORDER BY r.started_at DESC, r.seq DESC
+                LIMIT 1
+             ) r
+            ORDER BY r.started_at, r.seq`,
+        )
+        .all(at)) as Row[];
       return rows.map(toReading);
     },
 

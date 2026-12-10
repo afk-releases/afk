@@ -8,8 +8,9 @@ import { TEST_DB } from "./test-store";
  * AFK-11279: the reads Metrics' Code health section makes of the three
  * code-health records: the `code-health` runs of the landings that landed
  * in a range, the recorded Verify asks in a range, every repo's settled
- * readings of main in a range, when each record began for each product,
- * and each product's Verification standard and Quality register parsed.
+ * readings of main in a range and the one standing at its start, when each
+ * record began for each product, and each product's Verification standard
+ * and Quality register parsed.
  */
 describe("Code health's reads", () => {
   async function world() {
@@ -102,6 +103,32 @@ describe("Code health's reads", () => {
     const rows = await store.mainReadingsBetween("2026-11-21T00:00:00.000Z", "2026-11-27T00:00:00.000Z");
     expect(rows.filter((r) => r.productId === product.id)).toMatchObject([{ id: `${product.id}-2`, state: "read", counts: { ...counts, peakBytes: null } }]);
     expect((await store.codeHealthBegan()).find((b) => b.productId === product.id)?.readings).toBe("2026-11-20T03:00:00.000Z");
+  });
+
+  it("reads each repo's newest settled reading started before a time, its newer failure in its place, and one row a repo (AFK-13691)", async () => {
+    const { store, product } = await world();
+    await store.createProductRepo(product.id, "site");
+    const counts = { filesRead: 1, filesUnread: 0, functionsRead: 2, functionsPast: 1, filesPast: 0, changedWithFindings: 1, filesWithFindings: 1, hotspots: [], peakBytes: null };
+    const read = async (id: string, repo: string, at: string, keep: "read" | "failed" | "running") => {
+      await store.startMainReading({ id: `${product.id}-${id}`, productId: product.id, repo, at });
+      if (keep === "read") await store.keepMainReading(`${product.id}-${id}`, at, "s", counts);
+      if (keep === "failed") await store.failMainReading(`${product.id}-${id}`, at, "no room");
+    };
+    // The quiet repo, read once weeks before and never since: its reading stands.
+    await read("site-1", "site", "2026-10-28T03:00:00.000Z", "read");
+    // The busy repo: read, then a failure after it, then a mark still running, then a reading after the time.
+    await read("app-1", "app", "2026-11-18T03:00:00.000Z", "read");
+    await read("app-2", "app", "2026-11-19T03:00:00.000Z", "failed");
+    await read("app-3", "app", "2026-11-20T03:00:00.000Z", "running");
+    await read("app-4", "app", "2026-11-25T03:00:00.000Z", "read");
+    const rows = (await store.mainReadingsStandingAt("2026-11-23T00:00:00.000Z")).filter((r) => r.productId === product.id);
+    expect(rows.map((r) => [r.repo, r.id, r.state])).toEqual([
+      ["site", `${product.id}-site-1`, "read"],
+      ["app", `${product.id}-app-2`, "failed"],
+    ]);
+    expect(rows[0]).toMatchObject({ state: "read", counts: { ...counts, peakBytes: null } });
+    // Before the busy repo's first reading, only the quiet one's stands.
+    expect((await store.mainReadingsStandingAt("2026-11-01T00:00:00.000Z")).filter((r) => r.productId === product.id).map((r) => r.repo)).toEqual(["site"]);
   });
 
   it("parses each product's Verification standard and its Quality register, saying whether the register is accepted", async () => {

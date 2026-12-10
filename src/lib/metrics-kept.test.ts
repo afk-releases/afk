@@ -59,6 +59,18 @@ function healthRecords(productId: string) {
       state: "read",
       counts: { filesRead: 1, filesUnread: 0, functionsRead: 9, functionsPast: 5 - i, filesPast: 0, changedWithFindings: 1, filesWithFindings: 1, hotspots: [], peakBytes: null },
     })),
+    // A quiet repo, read once before the six weeks and standing since (AFK-13691).
+    standing: [{
+      id: "q0",
+      productId,
+      repo: "site",
+      startedAt: at("2026-08-03", 3),
+      endedAt: at("2026-08-03", 4),
+      sha: "s",
+      failures: 0,
+      state: "read",
+      counts: { filesRead: 1, filesUnread: 0, functionsRead: 9, functionsPast: 7, filesPast: 0, changedWithFindings: 1, filesWithFindings: 1, hotspots: [], peakBytes: null },
+    } satisfies MainReading],
   };
 }
 
@@ -114,6 +126,7 @@ async function board() {
     codeHealthLandedBetween: async (from, to) => (log("health landed", from, to), health.landed.filter((r) => r.at >= from && r.at < to)),
     verifyAsksBetween: async (from, to) => (log("health asks", from, to), health.asks.filter((r) => r.askedAt >= from && r.askedAt < to)),
     mainReadingsBetween: async (from, to) => (log("main readings", from, to), health.readings.filter((r) => r.startedAt >= from && r.startedAt < to)),
+    mainReadingsStandingAt: async (at) => (log("main standing", at, null), health.standing.filter((r) => r.startedAt < at)),
     hrefs: { todo: (productId, ref) => `/p/${productId}/t/${ref}` },
   };
 
@@ -318,11 +331,13 @@ describe("split at today's midnight (AFK-8511)", () => {
   it("keeps Code health's three records before today, and reads only today's on each look (AFK-11279)", async () => {
     const { deps, asked } = await board();
     const fresh = await unsplit(deps, NOW);
-    expect(fresh.codeHealth.weeks[5]).toMatchObject({ landed: { newOrChanged: 23, missed: 3 }, asks: { all: 2, refused: 1 }, main: { pastLimit: 3 } });
+    // The quiet repo's standing reading counts beside the busy one's newest (AFK-13691).
+    expect(fresh.codeHealth.weeks[5]).toMatchObject({ landed: { newOrChanged: 23, missed: 3 }, asks: { all: 2, refused: 1 }, main: { pastLimit: 10 } });
     expect(await lookAt(deps, NOW)).toEqual(fresh);
     asked.length = 0;
     expect(await lookAt(deps, NOW)).toEqual(fresh);
-    const health = asked.filter((r) => ["health landed", "health asks", "main readings"].includes(r.name));
+    // The readings standing at the six weeks' start are all before today, so kept whole and never read again on a look.
+    const health = asked.filter((r) => ["health landed", "health asks", "main readings", "main standing"].includes(r.name));
     expect(health.map((r) => [r.name, r.from])).toEqual([
       ["health landed", todayOf(NOW)],
       ["health asks", todayOf(NOW)],

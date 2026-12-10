@@ -4,7 +4,8 @@ import { dayStart } from "./board-calendar";
 /**
  * AFK-11279: the fill reads Code health's three records behind each start
  * and each day's turn, as it reads Metrics' others, so a person's look
- * reads only today of them. The bound reads are logged where they reach
+ * reads only today of them, and never the readings of main standing at the
+ * six weeks' start (AFK-13691). The bound reads are logged where they reach
  * the store.
  */
 
@@ -20,6 +21,10 @@ vi.mock("./store/bound/code-health-readings", async (real) => {
     mainReadingsBetween: async (from: string, to: string) => {
       asked.push({ name: "readings", from });
       return await mod.mainReadingsBetween(from, to);
+    },
+    mainReadingsStandingAt: async (at: string) => {
+      asked.push({ name: "standing", from: at });
+      return await mod.mainReadingsStandingAt(at);
     },
   };
 });
@@ -49,7 +54,7 @@ describe("Metrics' fill and Code health", () => {
     const now = new Date();
     const today = dayStart(now).toISOString();
     expect(await fillMetrics(now)).toBe(true);
-    for (const name of ["landed", "asks", "readings"]) expect(asked.some((a) => a.name === name && a.from < today)).toBe(true);
+    for (const name of ["landed", "asks", "readings", "standing"]) expect(asked.some((a) => a.name === name && a.from < today)).toBe(true);
     asked.length = 0;
     await readMetrics({ now: now.toISOString() });
     expect(asked.map((a) => [a.name, a.from]).sort()).toEqual([

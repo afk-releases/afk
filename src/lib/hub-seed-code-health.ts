@@ -28,8 +28,14 @@ export interface HealthPlan {
   quietWeek?: number;
   /** How many whole weeks before the running one the records began: 4 has the oldest of six weeks before them. */
   weeksAgo: number;
-  /** Where the readings stop: so many days before now, for a product whose main wasn't read this week. */
+  /** Where the readings stop: so many days before now. */
   readUntilDaysAgo?: number;
+  /**
+   * A failed reading of each repo so many days before now, after its last
+   * read one: a product whose main moved and wasn't read, which Metrics names
+   * unread, since an unmoved main's reading stands (AFK-13691).
+   */
+  failedDaysAgo?: number;
   /** What each reading of main keeps. */
   main: { functionsPast: number; files: number; functions: number; withFindings: number; changed: number; hotspots: MainHotspot[] };
 }
@@ -146,7 +152,21 @@ async function seedReadings(db: PgDb, plan: HealthPlan, now: Date): Promise<numb
        FROM json_to_recordset(@rows::json) AS r(repo text, at text, past int, hotspots text)`,
     )
     .run({ rows: JSON.stringify(rows), product: plan.productId, files: m.files, functions: m.functions, changed: m.changed, withFindings: m.withFindings });
-  return rows.length;
+  return rows.length + (await seedFailed(db, plan, now));
+}
+
+/** The plan's failed reading of each repo, where it has one. */
+async function seedFailed(db: PgDb, plan: HealthPlan, now: Date): Promise<number> {
+  if (plan.failedDaysAgo === undefined) return 0;
+  const at = new Date(now.getTime() - plan.failedDaysAgo * DAY - HOUR).toISOString();
+  await db
+    .prepare(
+      `INSERT INTO code_health_readings (id, product_id, repo, started_at, state, ended_at, why, failures)
+       SELECT gen_random_uuid()::text, @product, r.repo, @at::timestamptz, 'failed', @at::timestamptz + interval '1 minute', 'the reading of main timed out', 1
+       FROM json_to_recordset(@rows::json) AS r(repo text)`,
+    )
+    .run({ rows: JSON.stringify(plan.repos.map((repo) => ({ repo }))), product: plan.productId, at });
+  return plan.repos.length;
 }
 
 /** Seed each plan's records; what was made, summed. */

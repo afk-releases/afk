@@ -11,6 +11,7 @@ export const {
   latestMainReadings,
   mainReadings,
   mainReadingsBetween,
+  mainReadingsStandingAt,
   codeHealthBegan,
   codeHealthLandedBetween,
 } = codeHealthReadingsArea;

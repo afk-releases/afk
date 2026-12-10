@@ -618,7 +618,7 @@ describe("afk's stand-in at afk's size (AFK-1672)", () => {
 });
 
 describe("Metrics' Code health section's records (AFK-11279)", () => {
-  it("seeds a product that has adopted Code health, one that hasn't with a week nothing landed in, and one not read this week", async () => {
+  it("seeds a product that has adopted Code health, one that hasn't with a week nothing landed in, and one whose main moved and wasn't read", async () => {
     const named = async (name: string) => (await store.listProducts()).find((p) => p.name === name)!;
     const [acme, billing, portal, standIn] = await Promise.all(["Acme Storefront", "Globex Billing", "Globex Portal", "afk"].map(named));
     const policies = await store.codeHealthPolicyReadings(adoptsCodeHealth, codeHealthTarget);
@@ -635,14 +635,17 @@ describe("Metrics' Code health section's records (AFK-11279)", () => {
     const landed = await store.codeHealthLandedBetween(sixWeeks, new Date(now).toISOString());
     expect(landed.some((l) => l.productId === acme.id && l.counts !== null)).toBe(true);
     expect(landed.filter((l) => l.productId === billing.id).length).toBeGreaterThan(0);
-    // Globex Portal's main was last read nine days ago; every other repo's newest reading is an hour old, so the sweep reads none again while a copy lives.
+    // Globex Portal's main was last read nine days ago, and its newest reading, two days ago, failed, so Metrics names it unread (AFK-13691);
+    // every other repo's newest reading is an hour old, so the sweep reads none again while a copy lives.
     const readings = await store.mainReadingsBetween(sixWeeks, new Date(now).toISOString());
     const newest = (id: string) => readings.filter((r) => r.productId === id).at(-1)!;
+    const lastRead = (id: string) => readings.filter((r) => r.productId === id && r.state === "read").at(-1)!;
+    expect(newest(portal.id)).toMatchObject({ state: "failed" });
     // The seed is a process of its own, on the real clock, so its newest readings are read against their own time: an
     // hour old at the seed, and not due again until a day after them, however far a test's clock is moved.
     for (const id of [acme.id, billing.id, standIn.id]) {
       const at = Date.parse(newest(id).startedAt);
-      expect(Date.parse(newest(portal.id).startedAt)).toBeLessThan(at - 8 * 24 * 3_600_000);
+      expect(Date.parse(lastRead(portal.id).startedAt)).toBeLessThan(at - 8 * 24 * 3_600_000);
       expect(mainDue(newest(id), "moved", new Date(at + 23 * 3_600_000))).toBeNull();
     }
     const acmeNewest = newest(acme.id);

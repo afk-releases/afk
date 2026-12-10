@@ -21,7 +21,7 @@ interface ProductReads {
   facts: Map<string, ProductFacts>;
   landed: CodeHealthLanded[];
   asks: VerifyAskMark[];
-  /** The shown week's last reading of each repo. */
+  /** Each repo's newest settled reading by the shown week's end. */
   last: MainReading[];
   names: Map<string, Product>;
   inWeek: (iso: string) => boolean;

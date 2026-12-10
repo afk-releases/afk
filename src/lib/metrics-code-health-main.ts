@@ -4,8 +4,10 @@ import type { CodeHealthHotspot, CodeHealthHotspots, CodeHealthMainWeek, CodeHea
 /**
  * Metrics' Code health figures at main (AFK-11279, the code-health plan's
  * C4), from the daily readings of each repo's main (AFK-11278): a week's
- * figure sums each repo's last reading in the week, and its hotspots are
- * the five that reading ranks first.
+ * figure sums each repo's newest settled reading by the week's end, and its
+ * hotspots are the five that reading ranks first. The sweep reads a main
+ * again only once it has moved, so a reading from an earlier week stands
+ * until a newer one settles (AFK-13691).
  */
 
 type Read = Extract<MainReading, { state: "read" }>;
@@ -17,13 +19,10 @@ const isRead = (r: MainReading): r is Read => r.state === "read";
 const sum = <T>(rows: readonly T[], of: (r: T) => number) => rows.reduce((n, r) => n + of(r), 0);
 const latest = (rows: readonly MainReading[]) => rows.reduce((a, r) => (r.startedAt > a.startedAt ? r : a));
 
-/** Each repo's last settled reading started inside `[from, to)`, from `rows` oldest first. */
-export function lastReadings(rows: readonly MainReading[], [from, to]: readonly [number, number]): MainReading[] {
+/** Each repo's newest settled reading started before `to`, wherever it started, from `rows` oldest first. */
+export function lastReadings(rows: readonly MainReading[], [, to]: readonly [number, number]): MainReading[] {
   const last = new Map<string, MainReading>();
-  for (const r of rows) {
-    const t = Date.parse(r.startedAt);
-    if (t >= from && t < to) last.set(`${r.productId} ${r.repo}`, r);
-  }
+  for (const r of rows) if (Date.parse(r.startedAt) < to) last.set(`${r.productId} ${r.repo}`, r);
   return [...last.values()];
 }
 

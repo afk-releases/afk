@@ -125,8 +125,8 @@
  * - **Code health's records** (AFK-11279) over six weeks: landings with their
  *   `code-health` runs, Verify asks and daily readings of main, on two demo
  *   products (Acme Storefront, which has adopted Code health, and Globex
- *   Billing, which hasn't), on Globex Portal, whose main wasn't read this
- *   week, on the afk stand-in's repos, and at the real board's week on its
+ *   Billing, which hasn't), on Globex Portal, whose main moved and whose
+ *   newest reading failed, on the afk stand-in's repos, and at the real board's week on its
  *   neighbour, so Metrics' Code health section draws each of its states.
  * - **Spend readings** over the last few days, so Spend renders.
  * - **The Claude accounts added on the board it drops** (AFK-1054), written
@@ -3970,10 +3970,11 @@ console.log(
 // Metrics' Code health section (AFK-11279), its three records over six weeks from the day each began, four weeks
 // before the running one. Two demo products: Acme Storefront has adopted Code health, its Quality register's Code
 // health row targeting 98% and its first counted week below it; Globex Billing has neither, with a week in which
-// nothing landed and no file past a limit changed in four weeks. Globex Portal's main wasn't read this week, so All
-// names it. The afk stand-in's two repos are read at main with afk's own hotspots, and at full size the afk stand-in's
-// neighbour carries the real board's week (`WEEK_OF_CODE_HEALTH`), whose landings no schedule reads. Each repo's
-// newest reading is an hour old, so the daily sweep reads none of them again while a copy lives (`mainDue`).
+// nothing landed and no file past a limit changed in four weeks. Globex Portal's main was last read nine days ago and
+// its newest reading, two days ago, failed, so All names it unread, since an unmoved main's reading stands (AFK-13691).
+// The afk stand-in's two repos are read at main with afk's own hotspots, and at full size the afk stand-in's neighbour
+// carries the real board's week (`WEEK_OF_CODE_HEALTH`), whose landings no schedule reads. Every other repo's newest
+// reading is an hour old, so the daily sweep reads none of them again while a copy lives (`mainDue`).
 {
   const { seedCodeHealth } = await import("../src/lib/hub-seed-code-health");
   const { WEEK_OF_CODE_HEALTH } = await import("../src/lib/real-board");
@@ -4015,7 +4016,7 @@ console.log(
       },
     },
     { ...billing, landings: small ? 10 : 40, asks: small ? 4 : 30, missedPerMille: [0, 14, 21, 0, 10, 0], quietWeek: 3, weeksAgo: 4, main: { functionsPast: 96, files: 212, functions: 1_904, withFindings: 31, changed: 0, hotspots: [] } },
-    { ...portal, landings: small ? 4 : 12, asks: 0, missedPerMille: [0, 0, 0, 0, 0, 0], weeksAgo: 4, readUntilDaysAgo: 9, main: { functionsPast: 40, files: 80, functions: 700, withFindings: 12, changed: 0, hotspots: [] } },
+    { ...portal, landings: small ? 4 : 12, asks: 0, missedPerMille: [0, 0, 0, 0, 0, 0], weeksAgo: 4, readUntilDaysAgo: 9, failedDaysAgo: 2, main: { functionsPast: 40, files: 80, functions: 700, withFindings: 12, changed: 0, hotspots: [] } },
     {
       productId: standIn.id,
       repos: standIn.repos.map((r) => r.name),

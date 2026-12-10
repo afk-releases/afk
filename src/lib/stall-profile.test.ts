@@ -368,9 +368,8 @@ describe("a window's line at its longest (AFK-13775)", () => {
     const line = `${head}; ${words}; kept as /data/afk/profiles/leader-2026-12-10T00-00-00-000Z.cpuprofile in 120ms`;
     const [hold, whole] = line.split("; whole window, ");
     // At its bounds: the hold's five top frames with six callers each, and the window's as many, and NAMED own frames.
-    expect(hold.match(/ < /g)).toHaveLength(5 * 6 + 2 * 6);
-    expect(whole.split("; by afk's own frame ")[0].match(/ < /g)).toHaveLength(5 * 6);
-    expect(whole.split("; by afk's own frame ")[1].split(" | ")).toHaveLength(NAMED);
+    const [top, own] = whole.split("; by afk's own frame ");
+    expect({ holdCallers: hold.match(/ < /g)?.length, windowCallers: top.match(/ < /g)?.length, ownFrames: own.split(" | ").length }).toEqual({ holdCallers: 5 * 6 + 2 * 6, windowCallers: 5 * 6, ownFrames: NAMED });
     expect(Buffer.byteLength(line)).toBeLessThan(MAX_BYTES);
   });
 });
@@ -407,9 +406,7 @@ describe("a window ended by its timer, its frames named ahead across turns", () 
     let ranBetween = false;
     setImmediate(() => (ranBetween = true));
     const { name, turns } = await namedAhead(flat(12), slow);
-    expect(ranBetween).toBe(true);
-    expect(turns).toBeGreaterThanOrEqual(3);
-    expect(named).toBe(12);
+    expect({ ranBetween, named, yielded: turns >= 3 }).toEqual({ ranBetween: true, named: 12, yielded: true });
     expect(readWindow(flat(12), 0, undefined, { threshold: 500, answers: [], name }).words).toMatch(/by afk's own frame 1ms f\d+ \/app\/src\/lib\/f\d+\.ts/);
     expect(named).toBe(12);
   });

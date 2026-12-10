@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { readAccountSecret } from "./account-token";
 import { listAccounts } from "./store/bound/accounts";
@@ -93,10 +93,10 @@ async function gatherSecrets(): Promise<ExactSecret[]> {
       // Unreadable is a broken account, which its own row says; nothing here to take out.
     }
   }
-  out.push(...afkOwnExact());
+  out.push(...(await afkOwnExact()));
   for (const credential of await listAllCredentials()) {
     if (isOpenBaoRef(credential.filePath)) continue;
-    const content = readSmall(credential.filePath);
+    const content = await readSmall(credential.filePath);
     if (content) for (const s of secretsInFile(content)) out.push([s, `credential ${credential.envVar}`]);
   }
   for (const data of await clientDeliverySecrets().catch((e) => {
@@ -123,8 +123,8 @@ async function gatherSecrets(): Promise<ExactSecret[]> {
 }
 
 /** afk's own secrets, in memory from OpenBao and as files under `SECRETS_DIR`, as exact matches. */
-function afkOwnExact(): ExactSecret[] {
-  return [...afkOwnHeldExact(), ...afkOwnFilesExact()];
+async function afkOwnExact(): Promise<ExactSecret[]> {
+  return [...afkOwnHeldExact(), ...(await afkOwnFilesExact())];
 }
 
 function afkOwnHeldExact(): ExactSecret[] {
@@ -138,10 +138,10 @@ function afkOwnHeldExact(): ExactSecret[] {
   return out;
 }
 
-function afkOwnFilesExact(): ExactSecret[] {
+async function afkOwnFilesExact(): Promise<ExactSecret[]> {
   const out: ExactSecret[] = [];
-  for (const file of filesUnder(SECRETS_DIR)) {
-    const content = readSmall(file);
+  for (const file of await filesUnder(SECRETS_DIR)) {
+    const content = await readSmall(file);
     const text = content && fileKeyFieldsOf(file, content);
     if (text) for (const s of secretsInFile(text)) out.push([s, `afk secret ${path.basename(file)}`]);
   }
@@ -260,14 +260,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Every file under `dir`, at any depth (AFK-8985): a secret nested deeper is
  * a secret all the same. A directory met again, through a link, is read once.
+ * Read through `fs/promises`, one entry at a time, so a slow volume (a new
+ * leader's freshly attached one) parks the walk and leaves the thread free
+ * (AFK-13621).
  */
-function filesUnder(dir: string, seen = new Set<string>()): string[] {
+async function filesUnder(dir: string, seen = new Set<string>()): Promise<string[]> {
   let names: string[];
   try {
-    const real = realpathSync(/*turbopackIgnore: true*/ dir);
+    const real = await realpath(/*turbopackIgnore: true*/ dir);
     if (seen.has(real)) return [];
     seen.add(real);
-    names = readdirSync(/*turbopackIgnore: true*/ dir);
+    names = await readdir(/*turbopackIgnore: true*/ dir);
   } catch {
     return [];
   }
@@ -275,9 +278,9 @@ function filesUnder(dir: string, seen = new Set<string>()): string[] {
   for (const name of names) {
     const file = path.join(/*turbopackIgnore: true*/ dir, name);
     try {
-      const stat = statSync(/*turbopackIgnore: true*/ file);
-      if (stat.isDirectory()) out.push(...filesUnder(file, seen));
-      else if (stat.isFile()) out.push(file);
+      const entry = await stat(/*turbopackIgnore: true*/ file);
+      if (entry.isDirectory()) out.push(...(await filesUnder(file, seen)));
+      else if (entry.isFile()) out.push(file);
     } catch {}
   }
   return out;
@@ -297,9 +300,9 @@ export const SECRET_FILE_MAX_BYTES = 256 * 1024;
 /** The files past `SECRET_FILE_MAX_BYTES` already in the hub's log, by path and size. */
 const unreadSaid = new Set<string>();
 
-function readSmall(file: string): string | null {
+async function readSmall(file: string): Promise<string | null> {
   try {
-    const { size } = statSync(/*turbopackIgnore: true*/ file);
+    const { size } = await stat(/*turbopackIgnore: true*/ file);
     if (size > SECRET_FILE_MAX_BYTES) {
       const key = `${file}\0${size}`;
       if (!unreadSaid.has(key)) {
@@ -308,7 +311,7 @@ function readSmall(file: string): string | null {
       }
       return null;
     }
-    return readFileSync(/*turbopackIgnore: true*/ file, "utf8");
+    return await readFile(/*turbopackIgnore: true*/ file, "utf8");
   } catch {
     return null;
   }

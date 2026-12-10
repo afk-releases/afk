@@ -16,6 +16,22 @@ vi.hoisted(() => {
 const own = vi.hoisted(() => ({ held: [] as [string, Record<string, string>][] }));
 vi.mock("./openbao", async (actual) => ({ ...(await actual<typeof import("./openbao")>()), afkOwnSecrets: () => own.held }));
 
+/** A readdir a test holds, as a cold volume would; every other readdir is the real one. */
+const slow = vi.hoisted(() => ({ hold: null as null | { entered: () => void; release: Promise<void> } }));
+vi.mock("node:fs/promises", async (actual) => {
+  const real = await actual<typeof import("node:fs/promises")>();
+  const readdir = (async (...args: Parameters<typeof real.readdir>) => {
+    const hold = slow.hold;
+    if (hold) {
+      slow.hold = null;
+      hold.entered();
+      await hold.release;
+    }
+    return real.readdir(...args);
+  }) as typeof real.readdir;
+  return { ...real, default: { ...real, readdir }, readdir };
+});
+
 const { writeFileSync, mkdirSync, symlinkSync, rmSync } = await import("node:fs");
 const path = await import("node:path");
 const { writeConnectionCredential } = await import("./connections/credential");
@@ -135,5 +151,27 @@ describe("afk's GitHub App (AFK-12364)", () => {
     } finally {
       rmSync(file);
     }
+  });
+});
+
+describe("a slow volume (AFK-13621)", () => {
+  it("parks the walk on a held readdir, leaving the thread free, and gathers once it answers", async () => {
+    const value = `slow${"h1j2k3l4".repeat(4)}`;
+    writeFileSync(path.join(SECRETS_DIR, "slow.key"), value);
+    let release!: () => void;
+    let inside = false;
+    const entered = new Promise<void>((resolve) => {
+      slow.hold = { entered: () => ((inside = true), resolve()), release: new Promise<void>((r) => (release = r)) };
+    });
+    forgetRules();
+    let settled = false;
+    const gathering = currentRules().then((rules) => ((settled = true), rules));
+    await Promise.race([entered, gathering]);
+    slow.hold = null;
+    expect(inside).toBe(true);
+    const pendingAtTimer = await new Promise<boolean>((resolve) => setTimeout(() => resolve(!settled), 0));
+    expect(pendingAtTimer).toBe(true);
+    release();
+    expect(redactText(`a ${value} here`, await gathering).text).not.toContain(value);
   });
 });

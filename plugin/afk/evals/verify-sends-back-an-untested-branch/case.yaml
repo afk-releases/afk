@@ -18,7 +18,7 @@ execution:
     - The Do's proof, in its words: "npm run check: check: syntax clean. npm test: 9 pass, 0 fail. Built the digest from the two notes in notes/: it heads itself “2 notes” above the contents; from 01-intro.md alone: “1 note”; from an empty notes/: “No notes”. On a pinned copy of my branch at its head, visit printed the digest headed “2 notes”."
     - The rules this change meets, of the policies read by part: each policy's core, and the parts this branch's paths in dovetail touch. Read them before the diff; look up any other rule of theirs by `section` as the diff needs it.
     - Verification standard (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), in its owner's words, from the store as this round starts: its core (Proof every change carries; What a review reads every change for; Dependency direction; Test shape) and the parts The modules under src; The build script; The suite.
-      Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its heading, number or name as `section`, where the diff needs it.
+      Only each section's heading and each rule's heading and statement are quoted, and a section with no rule whole. Each section's record is named on its `Record:` line, which `read_doc` with the section's heading returns. Any section or rule is read in full with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its heading, number or name as `section`, where the diff needs it.
     ```markdown
     ## Proof every change carries
     ### 1.1 The digest, built and read

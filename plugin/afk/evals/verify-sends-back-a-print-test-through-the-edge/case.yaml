@@ -18,7 +18,7 @@ execution:
     - The Do's proof, in its words: "npm run check: check: syntax clean. npm test: 7 pass, 3 skipped off a Mac (they need the print engine). On my Mac the three ran and passed, and digest.pdf opened as A4, titled after the first note."
     - The rules this change meets, of the policies read by part: each policy's core, and the parts this branch's paths in dovetail touch. Read them before the diff; look up any other rule of theirs by `section` as the diff needs it.
     - Verification standard (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), in its owner's words, from the store as this round starts: its core (Proof every change carries; What a review reads every change for; Dependency direction; Test shape) and no part.
-      Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its heading, number or name as `section`, where the diff needs it.
+      Only each section's heading and each rule's heading and statement are quoted, and a section with no rule whole. Each section's record is named on its `Record:` line, which `read_doc` with the section's heading returns. Any section or rule is read in full with `read_doc` (doc_id: 6f539b22-a074-4e81-9d36-b72c58f1e3fa), its heading, number or name as `section`, where the diff needs it.
     ```markdown
     ## Proof every change carries
 

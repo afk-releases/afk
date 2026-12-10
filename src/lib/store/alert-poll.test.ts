@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ALERT_PERSISTENCE_MS, isPersistentBad } from "../alert-poll-logic";
 import { openStore } from "./index";
 import { TEST_DB } from "./test-store";
 
@@ -121,6 +122,46 @@ describe("recordAlertReading", () => {
     const second = await store.recordAlertReading(source.id, { groupKey: "g", label: "g", bad: true });
     expect(second.consecutiveBadReads).toBe(2);
     expect(second.firstBadAt).toBe(first.firstBadAt);
+  });
+
+  it("a poll that reads the same sample again holds the streak at one, and the ten-minute leg still passes it (AFK-10153)", async () => {
+    const { store, product } = await board();
+    const source = await store.upsertAlertSource({ productId: product.id, kind: "hub_server", label: "hub" });
+    const sample = { groupKey: "node-disk", label: "disk 86% full", bad: true, details: { percent: 86, readAt: "2026-11-25T04:18:43.000Z" } };
+    await store.recordAlertReading(source.id, sample);
+    const again = await store.recordAlertReading(source.id, sample);
+    expect(again.consecutiveBadReads).toBe(1);
+    expect(isPersistentBad(again, new Date(Date.parse(again.firstBadAt!) + ALERT_PERSISTENCE_MS - 1))).toBe(false);
+    expect(isPersistentBad(again, new Date(Date.parse(again.firstBadAt!) + ALERT_PERSISTENCE_MS))).toBe(true);
+  });
+
+  it("an older sample than the last poll read holds the streak too (AFK-10153)", async () => {
+    const { store, product } = await board();
+    const source = await store.upsertAlertSource({ productId: product.id, kind: "hub_server", label: "hub" });
+    const read = (readAt: string) => ({ groupKey: "node-disk", label: "disk", bad: true, details: { readAt } });
+    await store.recordAlertReading(source.id, read("2026-11-25T04:24:31.000Z"));
+    const older = await store.recordAlertReading(source.id, read("2026-11-25T04:18:43.000Z"));
+    expect(older.consecutiveBadReads).toBe(1);
+  });
+
+  it("a newer sample advances the streak, as does a reading whose readAt is missing or unreadable on either side (AFK-10153)", async () => {
+    const { store, product } = await board();
+    const source = await store.upsertAlertSource({ productId: product.id, kind: "hub_server", label: "hub" });
+    const read = (readAt: unknown) => ({ groupKey: "node-disk", label: "disk", bad: true, details: { readAt } });
+    await store.recordAlertReading(source.id, read("2026-11-25T04:18:43.000Z"));
+    expect((await store.recordAlertReading(source.id, read("2026-11-25T04:24:31.000Z"))).consecutiveBadReads).toBe(2);
+    expect((await store.recordAlertReading(source.id, read(null))).consecutiveBadReads).toBe(3);
+    expect((await store.recordAlertReading(source.id, read("2026-11-25T04:24:31.000Z"))).consecutiveBadReads).toBe(4);
+    expect((await store.recordAlertReading(source.id, read("not a time"))).consecutiveBadReads).toBe(5);
+    expect((await store.recordAlertReading(source.id, { groupKey: "node-disk", label: "disk", bad: true })).consecutiveBadReads).toBe(6);
+  });
+
+  it("a bad reading after an ok one starts a streak of one, even on the sample the ok poll read (AFK-10153)", async () => {
+    const { store, product } = await board();
+    const source = await store.upsertAlertSource({ productId: product.id, kind: "hub_server", label: "hub" });
+    const read = (bad: boolean) => ({ groupKey: "node-disk", label: "disk", bad, details: { readAt: "2026-11-25T04:18:43.000Z" } });
+    await store.recordAlertReading(source.id, read(false));
+    expect((await store.recordAlertReading(source.id, read(true))).consecutiveBadReads).toBe(1);
   });
 
   it("an ok reading after a bad streak resets the streak and clears first_bad_at", async () => {

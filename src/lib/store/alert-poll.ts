@@ -10,8 +10,10 @@ import type { PgDb } from "./connection";
  * consecutive polls, or longer than a restart takes") and the wake decision
  * ("a group already woken and unchanged does not wake again; a change of
  * state does") are read off what this module stores, but computed in
- * `alert-poll-sweep.ts` — a pure function over a row, not a stored verdict,
- * so changing the threshold never needs a migration.
+ * `alert-poll-logic.ts` — a pure function over a row, not a stored verdict,
+ * so changing the threshold never needs a migration. Only the streak is
+ * counted here, and a poll that reads the same sample as the last, by its
+ * details' `readAt`, does not add to it (AFK-10153).
  */
 
 /**
@@ -162,6 +164,32 @@ function toGroupStateRow(r: {
   };
 }
 
+/**
+ * Whether a reading is a sample the last poll had not read: false only
+ * where both details carry a `readAt` that parses and the new one is no
+ * later, as when a sweep's sample outlives two polls (AFK-10153). A group
+ * read with no sample time of its own counts every poll, as before.
+ */
+function newerReading(stored: string | null, details: Record<string, unknown> | null | undefined): boolean {
+  const was = readAtOf(stored ? (JSON.parse(stored) as Record<string, unknown>) : null);
+  const is = readAtOf(details);
+  return was === null || is === null || is > was;
+}
+
+function readAtOf(details: Record<string, unknown> | null | undefined): number | null {
+  const at = details?.readAt;
+  if (typeof at !== "string") return null;
+  const ms = Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** The consecutive-reads streak once this reading is recorded over `existing`. */
+function nextStreak(existing: { state: AlertGroupState; consecutive_bad_reads: number; details: string | null }, reading: AlertReading): number {
+  if (!reading.bad) return 0;
+  if (existing.state === "bad" && !newerReading(existing.details, reading.details)) return existing.consecutive_bad_reads;
+  return existing.consecutive_bad_reads + 1;
+}
+
 export function makeAlertPoll(db: PgDb) {
   const findSourceByKey = db.prepare(
     `SELECT * FROM alert_sources WHERE product_id = @productId AND kind = @kind AND label = @label`,
@@ -271,7 +299,8 @@ export function makeAlertPoll(db: PgDb) {
   /**
    * Record one poll's reading of one group — the whole of the persistence
    * bookkeeping. A bad reading only resets `first_bad_at` when the group was
-   * not already bad, and always advances the consecutive-reads streak; an ok
+   * not already bad, and advances the consecutive-reads streak unless it is
+   * the same sample the last poll read, or an older one (AFK-10153); an ok
    * reading clears both. Neither branch touches `last_woken_state` — that is
    * `markAlertGroupWoken`'s alone, so a reading can never silently count as
    * having told anyone.
@@ -310,7 +339,7 @@ export function makeAlertPoll(db: PgDb) {
       }
 
       const wasBad = existing.state === "bad";
-      const consecutiveBadReads = reading.bad ? existing.consecutive_bad_reads + 1 : 0;
+      const consecutiveBadReads = nextStreak(existing, reading);
       const firstBadAt = reading.bad ? (wasBad ? existing.first_bad_at : now) : null;
 
       const row = (await db

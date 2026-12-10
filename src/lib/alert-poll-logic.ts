@@ -12,11 +12,13 @@ import type { AlertGroupState, AlertGroupStateRow } from "./store/alert-poll";
  * Ten minutes, or two consecutive bad reads, whichever comes first — the
  * todo's own "two consecutive polls, or longer than a restart takes".
  * One client product's provisioning-reload failure self-healed in about ten seconds;
- * ten minutes is comfortably past any pod restart or rollout, and at the
- * sweep's five-minute cadence two consecutive reads already implies five
- * minutes have passed, so the two legs mostly agree — kept as two separate
- * conditions because a hand-triggered extra poll, or a cadence change
- * later, could make them diverge, and the todo asks for both.
+ * ten minutes is comfortably past any pod restart or rollout. Two
+ * consecutive reads are two samples, not two polls: a poll that reads the
+ * sample the last one read, by its details' `readAt`, leaves the streak where
+ * it was (`recordAlertReading`, AFK-10153), so a sweep's one sample taken
+ * mid-rollout no longer passes on its own. Kept as two separate conditions
+ * because a hand-triggered extra poll, a sweep slower than the poll, or a
+ * cadence change later can make them diverge, and the todo asks for both.
  */
 export const ALERT_PERSISTENCE_MS = 10 * 60 * 1000;
 

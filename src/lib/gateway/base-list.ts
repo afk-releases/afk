@@ -53,6 +53,9 @@ export const BASE_LIST: EgressEntry[] = [
   ...tunnel("pypi.org", "files.pythonhosted.org", "proxy.golang.org", "sum.golang.org", "index.rubygems.org", "static.crates.io", "index.crates.io"),
   // Toolchains and build-time downloads. containers.dev serves the devcontainer CLI's control manifest, which a toolchain build reads.
   ...tunnel("containers.dev", "nodejs.org", "mise.jdx.dev", "mise-versions.jdx.dev", "cdn.playwright.dev", "playwright.download.prss.microsoft.com", "registry.terraform.io", "releases.hashicorp.com"),
+  // kubectl's and helm's releases, which afk's own devcontainer fetches and checks by sha256, so a toolchain build of afk's code
+  // works for a client whose lists don't name them (AFK-12862). dl.k8s.io redirects its downloads to cdn.dl.k8s.io.
+  ...tunnel("dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"),
   // Container images. A cell's own pulls go through its Zot's mirrors; these are for a build's own reads (a tag's digest, a devcontainer's base), never a push.
   // Docker Hub redirects a blob read to either of its CDNs, Cloudflare's or CloudFront's (AFK-1525 met CloudFront's from Azure).
   ...readsOnly("registry-1.docker.io", "quay.io"),

@@ -22,6 +22,10 @@ describe("afk's base list", () => {
     }
   });
 
+  it("tunnels kubectl's and helm's release hosts, which afk's own devcontainer fetches (AFK-12862)", () => {
+    for (const host of ["dl.k8s.io", "cdn.dl.k8s.io", "get.helm.sh"]) expect(modeOf(host), host).toBe("tunnel");
+  });
+
   it("names each host and port once", () => {
     const keys = BASE_LIST.map((e) => `${e.host}:${e.port ?? 443}`);
     expect(new Set(keys).size).toBe(keys.length);

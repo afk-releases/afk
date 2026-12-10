@@ -161,10 +161,7 @@ async function pack(): Promise<void> {
     }
     mkdirSync(path.join(stage, "secrets"), { recursive: true, mode: 0o700 });
 
-    // The staged roots, then the home volume as home/: only names starting
-    // `.` are renamed, which the staged roots' never do, and symlinks' targets
-    // are left as they are. GNU tar's --transform in the image, bsdtar's -s
-    // elsewhere, which takes it only before the first name.
+    // GNU tar in the image, bsdtar elsewhere (archive.packTarArgs).
     const gnu = await new Promise<boolean>((resolve) => {
       const v = spawn("tar", ["--version"], { stdio: ["ignore", "pipe", "ignore"] });
       let text = "";
@@ -172,13 +169,7 @@ async function pack(): Promise<void> {
       v.on("close", () => resolve(text.includes("GNU")));
       v.on("error", () => resolve(false));
     });
-    // The server's one-shot calls' CLI logs stay out (AFK-13539): the chart's HOME, on the volume it mounts at /data.
-    const logs = archive.oneTurnLogs(process.env.AFK_EXPORT_SERVER_HOME ?? "/data/home", process.env.AFK_EXPORT_SERVER_MOUNT ?? "/data");
-    const tar = spawn(
-      "tar",
-      ["-c", "-f", "-", "--format=pax", ...(logs ? ["--exclude", logs] : []), ...(gnu ? ["--transform", "s,^\\.,home,S"] : ["-s", ",^\\.,home,S"]), "-C", stage, "pg", "openbao", "secrets", "-C", home, "."],
-      { stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const tar = spawn("tar", archive.packTarArgs({ gnu, stage, home, env: process.env }), { stdio: ["ignore", "pipe", "pipe"] });
     // Piped at once: on Node 24.22 a child's stdout nobody reads before it exits loses its data.
     const payload = tar.stdout.pipe(new PassThrough({ highWaterMark: 1 << 20 }));
     let err = "";

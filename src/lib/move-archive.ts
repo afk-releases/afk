@@ -533,8 +533,23 @@ export async function checkPayload(tar: Readable): Promise<number> {
  */
 export function oneTurnLogs(serverHome: string, mount: string): string | null {
   const rel = path.posix.relative(mount, serverHome);
-  if (!rel || rel.startsWith("..") || path.posix.isAbsolute(rel)) return null;
+  if (!rel || rel.startsWith("..")) return null;
   return `./${rel}/.claude/projects/${serverHome.replace(/[^a-zA-Z0-9]/g, "-")}/*.jsonl`;
+}
+
+/**
+ * pack's tar: the staged roots, then the home volume as home/, less the
+ * one-shot calls' logs (`oneTurnLogs`, from `env`'s AFK_EXPORT_SERVER_HOME and
+ * AFK_EXPORT_SERVER_MOUNT, the chart's /data/home and /data unless set). Only
+ * names starting `.` are renamed, which the staged roots' never do, and
+ * symlinks' targets are left as they are: GNU tar's --transform, or bsdtar's
+ * -s, which takes it only before the first name.
+ */
+export function packTarArgs(o: { gnu: boolean; stage: string; home: string; env: Record<string, string | undefined> }): string[] {
+  const logs = oneTurnLogs(o.env.AFK_EXPORT_SERVER_HOME ?? "/data/home", o.env.AFK_EXPORT_SERVER_MOUNT ?? "/data");
+  const exclude = logs ? ["--exclude", logs] : [];
+  const rename = o.gnu ? ["--transform", "s,^\\.,home,S"] : ["-s", ",^\\.,home,S"];
+  return ["-c", "-f", "-", "--format=pax", ...exclude, ...rename, "-C", o.stage, "pg", "openbao", "secrets", "-C", o.home, "."];
 }
 
 /** An archive's name in a folder of them: `<hub>-<UTC stamp>.afkmove`. */

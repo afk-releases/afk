@@ -173,12 +173,19 @@ describe("move-archive pack and unpack (AFK-2636)", () => {
     expect(read("secrets/afk-hub-claude-accounts/fixture.token")).toBe("ACCOUNT-TOKEN");
     expect(read("home/products/acme.git/HEAD")).toBe("ref: refs/heads/main\n");
     expect(read("home/secrets/lander-signing-key")).toBe("LANDER-KEY");
-    // The one-shot calls' logs are left out, and the same folder's memory and another folder's log kept.
-    const projects = "home/home/.claude/projects";
-    expect(existsSync(path.join(stage, projects, "-data-home/0f3e.jsonl"))).toBe(false);
-    expect(existsSync(path.join(stage, projects, "-data-home/0f3e/subagents/agent-1.jsonl"))).toBe(false);
-    expect(read(`${projects}/-data-home/memory/MEMORY.md`)).toBe("# memory");
-    expect(read(`${projects}/-data-afk-products-acme/1a2b.jsonl`)).toBe("A-SESSION-LOG");
+  });
+
+  it("leaves the server's one-shot calls' CLI logs out, keeping their folder's memory and other folders' logs (AFK-13539)", async () => {
+    const { root, out, env } = pod();
+    const packed = await run(["pack"], env);
+    const stage = path.join(root, "import/stage");
+    const unpacked = await run(["unpack", "--in", path.join(out, JSON.parse(packed.out).archive), "--stage", stage, "--signing-key", signing.publicLine], {}, archivePrivate);
+    expect(unpacked.code).toBe(0);
+    const projects = path.join(stage, "home/home/.claude/projects");
+    expect(existsSync(path.join(projects, "-data-home/0f3e.jsonl"))).toBe(false);
+    expect(existsSync(path.join(projects, "-data-home/0f3e/subagents/agent-1.jsonl"))).toBe(false);
+    expect(readFileSync(path.join(projects, "-data-home/memory/MEMORY.md"), "utf8")).toBe("# memory");
+    expect(readFileSync(path.join(projects, "-data-afk-products-acme/1a2b.jsonl"), "utf8")).toBe("A-SESSION-LOG");
   });
 
   it("refuses an archive signed by another hub, removing the stage it was given", async () => {

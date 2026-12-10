@@ -1,5 +1,5 @@
 import { constants as bufferConstants } from "node:buffer";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -391,32 +391,201 @@ export interface SurfaceTiming {
 }
 
 /**
- * Each tap's gap to the first frame that changed after it: `changes` the
- * epoch ms of each frame that differs from the one before it, the file's
- * first frame left out. A tap whose change comes at or after the next
- * tap's DOWN, or never, reads null rather than borrowing its neighbour's.
+ * How a tap's first visible change is read from a simulator's recording
+ * (AFK-13675). Each frame is decoded as yuv420p, at most `DIFF_WIDTH` px
+ * wide, and cut into `DIFF_BLOCK` px squares. A pixel's difference is the
+ * largest of its brightness's and its two colours', since red and green can
+ * be equally bright. A square has changed where at least
+ * `DIFF_BLOCK_PIXELS` of its pixels differ by more than `DIFF_PIXEL_FLOOR`
+ * levels: a button's tint moves a whole square a few levels, where an
+ * encoder's refinement of a still picture moves scattered pixels by one or
+ * two. ffmpeg's `mpdecimate` at its own thresholds missed most taps' tint.
  */
-export function tapTimings(taps: ClipTap[], changes: number[]): TapTiming[] {
-  const downs = taps.map((t) => t.at).sort((a, b) => a - b);
-  const sorted = [...changes].sort((a, b) => a - b);
-  return downs.map((down, i) => {
-    const next = downs[i + 1] ?? Infinity;
-    const changed = sorted.find((c) => c > down && c < next) ?? null;
-    return { down: Math.round(down), changed: changed === null ? null : Math.round(changed), gapMs: changed === null ? null : Math.round(changed - down) };
-  });
+const DIFF_WIDTH = 640;
+const DIFF_BLOCK = 8;
+const DIFF_PIXEL_FLOOR = 4;
+const DIFF_BLOCK_PIXELS = 16;
+/** A square that changed this close before a tap's DOWN is a change already under way, not the tap's. */
+const UNDER_WAY_MS = 100;
+
+/** A recording's frames as the detector reads them: `w` × `h` pixels, each side even. */
+export interface FrameGrid {
+  w: number;
+  h: number;
+}
+
+/** One decoded yuv420p frame, `t` seconds after the file's first frame: its brightness plane, then its two colour planes at half size. */
+export interface YuvFrame {
+  t: number;
+  px: Uint8Array;
+}
+
+/** The squares of `b` that changed from `a`, by index along the rows of squares. */
+export function changedBlocks(a: Uint8Array, b: Uint8Array, grid: FrameGrid): Set<number> {
+  const cols = Math.ceil(grid.w / DIFF_BLOCK);
+  const counts = new Uint16Array(cols * Math.ceil(grid.h / DIFF_BLOCK));
+  const u = grid.w * grid.h;
+  const v = u + (grid.w * grid.h) / 4;
+  for (let y = 0; y < grid.h; y++) {
+    const row = Math.floor(y / DIFF_BLOCK) * cols;
+    const half = (y >> 1) * (grid.w >> 1);
+    for (let x = 0, i = y * grid.w; x < grid.w; x++, i++) {
+      const c = half + (x >> 1);
+      const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[u + c] - b[u + c]), Math.abs(a[v + c] - b[v + c]));
+      if (d > DIFF_PIXEL_FLOOR) counts[row + Math.floor(x / DIFF_BLOCK)]++;
+    }
+  }
+  const out = new Set<number>();
+  counts.forEach((n, i) => n >= DIFF_BLOCK_PIXELS && out.add(i));
+  return out;
+}
+
+/** The squares beside square `i`, its corners included. */
+function neighbours(i: number, cols: number): number[] {
+  const x = i % cols;
+  const out: number[] = [];
+  for (const dy of [-cols, 0, cols]) for (const dx of [-1, 0, 1]) if (x + dx >= 0 && x + dx < cols) out.push(i + dy + dx);
+  return out;
+}
+
+/** One frame after a tap's DOWN: its time, the squares changed from the frame before, and those that differ from the frame shown at DOWN. */
+interface FrameStep {
+  t: number;
+  changed: Set<number>;
+  differs: Set<number>;
 }
 
 /**
- * The seconds into a file, from its first frame, of each frame that
- * differs from the last one kept: ffmpeg's `mpdecimate` at its own
- * thresholds drops a frame too like the one before it, so an encoder's
- * refinement of a still picture is no change. The first frame is left out.
+ * Moves `mask` on with a frame (AFK-13675): each square of the mask that
+ * changed takes the frame's time as its last change, and each square that
+ * changed or differs from the frame at DOWN joins it where it is joined,
+ * through such squares, to one that changed within `UNDER_WAY_MS`. A moving
+ * edge steps into the next square as the one it left goes still, and an
+ * edge that clips a square can move it past the floor over several frames
+ * and in none alone. A square beside one that has come to rest stays out.
  */
-async function frameChanges(file: string): Promise<number[]> {
-  const log = await ffmpeg(["-hide_banner", "-v", "info", "-i", file, "-an", "-vf", "mpdecimate,showinfo", "-f", "null", "-"]);
-  const out: number[] = [];
-  for (const m of log.matchAll(/\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:(-?[\d.]+)/g)) if (m[1] !== "0") out.push(Number(m[2]));
-  return out;
+function growInto(mask: Map<number, number>, step: FrameStep, cols: number): void {
+  [...step.changed].filter((i) => mask.has(i)).forEach((i) => mask.set(i, step.t));
+  const moved = new Set([...step.changed, ...step.differs]);
+  const queue = [...mask].filter(([, at]) => at > step.t - UNDER_WAY_MS / 1000).map(([i]) => i);
+  for (const i of queue) {
+    const joined = neighbours(i, cols).filter((n) => moved.has(n) && !mask.has(n));
+    joined.forEach((n) => mask.set(n, step.t));
+    queue.push(...joined);
+  }
+}
+
+/** The tap being read: the frame shown at its DOWN, and the squares a change already under way holds, each with when it last changed. */
+interface OpenTap {
+  index: number;
+  reference: Uint8Array;
+  mask: Map<number, number>;
+}
+
+/**
+ * Each tap's first visible change, in seconds from the file's first frame,
+ * read from frames pushed in order (AFK-13675): the first frame after the
+ * tap's DOWN, and before the next tap's, that differs from the frame shown
+ * at DOWN in a square no change already under way holds. A square holds such
+ * a change where it changed between frames in the `UNDER_WAY_MS` before
+ * DOWN, or after DOWN changed, or came to differ from the frame at DOWN,
+ * beside one that changed within that time. `downs` is in seconds,
+ * ascending; a tap with no such frame, or none shown at its DOWN, reads null.
+ */
+export function tapChangeReader(downs: number[], grid: FrameGrid): { push(frame: YuvFrame): void; changes: (number | null)[] } {
+  const cols = Math.ceil(grid.w / DIFF_BLOCK);
+  const changes: (number | null)[] = downs.map(() => null);
+  const recent: { t: number; blocks: Set<number> }[] = [];
+  let prev: YuvFrame | null = null;
+  let next = 0;
+  let open: OpenTap | null = null;
+  const nearDown = (t: number) => next < downs.length && t > downs[next] - UNDER_WAY_MS / 1000;
+  function openTaps(t: number): void {
+    while (next < downs.length && t > downs[next]) {
+      const down = downs[next];
+      const mask = new Map(recent.filter((r) => r.t > down - UNDER_WAY_MS / 1000).flatMap((r) => [...r.blocks].map((b) => [b, r.t] as const)));
+      open = prev ? { index: next, reference: prev.px, mask } : null;
+      next++;
+    }
+  }
+  function read(frame: YuvFrame): void {
+    if (!open || !prev) return;
+    const differs = changedBlocks(open.reference, frame.px, grid);
+    growInto(open.mask, { t: frame.t, changed: changedBlocks(prev.px, frame.px, grid), differs }, cols);
+    const mask = open.mask;
+    if ([...differs].some((b) => !mask.has(b))) {
+      changes[open.index] = frame.t;
+      open = null;
+    }
+  }
+  return {
+    changes,
+    push(frame) {
+      openTaps(frame.t);
+      read(frame);
+      if (prev && nearDown(frame.t)) recent.push({ t: frame.t, blocks: changedBlocks(prev.px, frame.px, grid) });
+      prev = frame;
+    },
+  };
+}
+
+/** The size a recording's frames are read at: its own, or `DIFF_WIDTH` wide, each side even. */
+function gridOf(width: number, height: number): FrameGrid {
+  const w = Math.min(width, DIFF_WIDTH) & ~1;
+  return { w, h: Math.max(2, Math.round((height * w) / width / 2) * 2) };
+}
+
+/** Each video frame's time in seconds from the first, read from the file's packets without decoding them. */
+async function frameTimes(file: string): Promise<number[]> {
+  const times = (await probe(file, "-select_streams v:0 -show_entries packet=pts_time"))
+    .split("\n")
+    .map(Number)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  return times.map((t) => t - times[0]);
+}
+
+/** Decodes `file` to yuv420p frames at `grid`'s size, one by one in the order shown, handing each to `each`. */
+function yuvFrames(file: string, grid: FrameGrid, each: (px: Uint8Array) => void): Promise<void> {
+  const size = (grid.w * grid.h * 3) / 2;
+  const args = ["-hide_banner", "-v", "error", "-noautorotate", "-i", file, "-an", "-fps_mode", "passthrough",
+    "-vf", `scale=${grid.w}:${grid.h}:flags=area,format=yuv420p`, "-f", "rawvideo", "-"];
+  return new Promise((resolve, reject) => {
+    const child = spawn("ffmpeg", args, { cwd: tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
+    let frame = new Uint8Array(size);
+    let filled = 0;
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => {
+      for (let at = 0; at < chunk.length; ) {
+        const take = Math.min(size - filled, chunk.length - at);
+        frame.set(chunk.subarray(at, at + take), filled);
+        filled += take;
+        at += take;
+        if (filled === size) {
+          each(frame);
+          frame = new Uint8Array(size);
+          filled = 0;
+        }
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-2000)));
+    child.on("error", (e: NodeJS.ErrnoException) => reject(e.code === "ENOENT" ? new Error("ffmpeg is not on this machine's PATH (brew install ffmpeg)") : e));
+    child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg failed: ${stderr.trim() || `exit ${code}`}`))));
+  });
+}
+
+/** Each tap's first visible change in `file` (AFK-13675), as {@link tapChangeReader} reads it, in seconds from its first frame. */
+async function tapChanges(file: string, downs: number[]): Promise<(number | null)[]> {
+  const [width, height] = (await probe(file, "-select_streams v:0 -show_entries stream=width,height")).split(",").map(Number);
+  const times = await frameTimes(file);
+  const grid = gridOf(width, height);
+  const reader = tapChangeReader(downs, grid);
+  let n = 0;
+  await yuvFrames(file, grid, (px) => {
+    if (n < times.length) reader.push({ t: times[n], px });
+    n++;
+  });
+  return reader.changes;
 }
 
 /** The timing of the one source given taps, a simulator's, as a compose result spreads it: a browser's clip runs no pass of this (AFK-12848). */
@@ -428,14 +597,18 @@ async function simulatorTiming(video: ClipVideoSource[]): Promise<{ timing?: Sur
 /** A simulator source's timing block (AFK-12848): its anchors as read and placed, and each tap's gap. */
 export async function surfaceTiming(v: Pick<ClipVideoSource, "path" | "zero" | "stopped" | "taps">): Promise<SurfaceTiming> {
   const placed = await placeFirstFrame(v);
-  const taps = v.taps ?? [];
-  const changes = taps.length > 0 ? (await frameChanges(v.path)).map((s) => placed.at + s * 1000) : [];
-  return { zero: v.zero, stopped: v.stopped ?? null, firstFrameAt: placed.at, anchor: placed.anchor, taps: tapTimings(taps, changes) };
+  const downs = (v.taps ?? []).map((t) => t.at).sort((a, b) => a - b);
+  const changes = downs.length > 0 ? await tapChanges(v.path, downs.map((d) => (d - placed.at) / 1000)) : [];
+  const taps = downs.map((down, i): TapTiming => {
+    const t = changes[i];
+    return t === null ? { down: Math.round(down), changed: null, gapMs: null } : { down: Math.round(down), changed: Math.round(placed.at + t * 1000), gapMs: Math.round(placed.at + t * 1000 - down) };
+  });
+  return { zero: v.zero, stopped: v.stopped ?? null, firstFrameAt: placed.at, anchor: placed.anchor, taps };
 }
 
 async function probe(file: string, entries: string, of = "csv=p=0"): Promise<string> {
   try {
-    const { stdout } = await run("ffprobe", ["-v", "error", ...entries.split(" "), "-of", of, file], { cwd: tmpdir() });
+    const { stdout } = await run("ffprobe", ["-v", "error", ...entries.split(" "), "-of", of, file], { cwd: tmpdir(), maxBuffer: CHILD_OUTPUT_BYTES });
     return stdout.trim();
   } catch (e) {
     // A spawn that never started carries an empty stderr, so the reason is the error's own.

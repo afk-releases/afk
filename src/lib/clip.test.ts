@@ -19,7 +19,7 @@ const { createDeck, addSlide, getSlide, holdCurrentDeck, recordSlideClip } = awa
 const { createProduct } = await import("./store/bound/products");
 const { sweepClips } = await import("./clip-retention-sweep");
 const { planCuts, remap, spans, composeClip, fitLabel, stretches, cutFilter, markerSpans, markerFilters } = await import("./clip-compose");
-const { fitLabel: fitLabelWith, firstFrameAt, placeFirstFrame, tapTimings } = await import("./clip-core");
+const { fitLabel: fitLabelWith, firstFrameAt, placeFirstFrame, surfaceTiming, tapChangeReader } = await import("./clip-core");
 const { parseRange } = await import("./http-range");
 const { clipFileName, clipPath, CLIPS_ROOT, deckClipsDir } = await import("./repo-path");
 
@@ -456,16 +456,88 @@ describe("composeClip, with the machine's ffmpeg", () => {
     60_000,
   );
 
-  it("reads each tap's gap to the first change after it, null where it comes at the next tap's press or never (AFK-12848)", () => {
-    const tap = (at: number) => ({ at, x: 1, y: 1 });
-    expect(tapTimings([tap(1000.4), tap(1100), tap(2000), tap(3000)], [2080, 1300, 1990, 2010.6])).toEqual([
-      { down: 1000, changed: null, gapMs: null },
-      { down: 1100, changed: 1300, gapMs: 200 },
-      { down: 2000, changed: 2011, gapMs: 11 },
-      { down: 3000, changed: null, gapMs: null },
-    ]);
-    expect(tapTimings([], [1000])).toEqual([]);
+  it("reads each tap's first change against the frame shown at its press, past an encoder's scattered noise, null where none comes before the next press (AFK-13675)", () => {
+    // A 16 × 16 frame: four 8 × 8 squares, its colour planes grey.
+    const grid = { w: 16, h: 16 };
+    const frame = (t: number, paint: (x: number, y: number) => number) => ({ t, px: Uint8Array.from({ length: 384 }, (_, i) => (i < 256 ? paint(i % 16, Math.floor(i / 16)) : 128)) });
+    const plain = (t: number) => frame(t, () => 200);
+    // Noise: every pixel 3 levels off, or 15 pixels of one square far off.
+    const faint = (t: number) => frame(t, () => 203);
+    const sparse = (t: number) => frame(t, (x, y) => (y < 2 && x < 8 ? (y * 8 + x < 15 ? 0 : 200) : 200));
+    // A tap's change: the bottom right square 6 levels lighter.
+    const tinted = (t: number) => frame(t, (x, y) => (x >= 8 && y >= 8 ? 206 : 200));
+    // Or only its colour: the top left square's red plane 6 levels off, its brightness as it was.
+    const hue = (t: number) => ({ t, px: Uint8Array.from({ length: 384 }, (_, i) => (i < 256 ? 200 : i >= 320 && i < 352 && (i - 320) % 8 < 4 ? 134 : 128)) });
+    const reader = tapChangeReader([0.5, 1.5, 2.5, 3.5], grid);
+    for (const f of [plain(0), plain(0.2), faint(0.6), sparse(0.8), tinted(1.0), plain(1.6), hue(2.6), hue(2.8)]) reader.push(f);
+    // The first press's change reads past the noise; the second's back to plain; the third's in colour alone; the fourth sees no change.
+    expect(reader.changes).toEqual([1.0, 1.6, 2.6, null]);
+    // A press before the file's first frame has no frame shown at it.
+    const early = tapChangeReader([-0.1], grid);
+    early.push(plain(0));
+    early.push(tinted(0.1));
+    expect(early.changes).toEqual([null]);
   });
+
+  it("leaves out a change under way at the press, and its moving on or spreading, but reads the tap's own change beside it (AFK-13675)", () => {
+    const grid = { w: 32, h: 8 };
+    // A box one square wide slides a square every 50 ms along the row from x = 0 and rests on the third; the tap's change lights the last square, beside it, at 0.4 s.
+    const at = (t: number) => {
+      const box = Math.min(2, Math.floor(t / 0.05));
+      return { t, px: Uint8Array.from({ length: 384 }, (_, i) => (i >= 256 ? 128 : Math.floor((i % 32) / 8) === box ? 0 : i % 32 >= 24 && t >= 0.4 ? 100 : 255)) };
+    };
+    const reader = tapChangeReader([0.06], grid);
+    for (let t = 0; t <= 0.5; t += 0.05) reader.push(at(Number(t.toFixed(2))));
+    expect(reader.changes).toEqual([0.4]);
+    // Without the slide before the press, its next step is the first change.
+    const still = tapChangeReader([0.06], grid);
+    for (const t of [0.05, 0.1, 0.15]) still.push(at(t));
+    expect(still.changes).toEqual([0.1]);
+    // A spinner flickering in the first square from before the press, still flickering past 100 ms after it, spreads into the second at 0.3 s; the tap's change lights the last at 0.45 s.
+    const spin = (t: number) => {
+      const on = Math.round(t / 0.05) % 2 === 1 ? 0 : 255;
+      return { t, px: Uint8Array.from({ length: 384 }, (_, i) => (i >= 256 ? 128 : i % 32 < 8 || (i % 32 < 16 && t >= 0.3) ? on : i % 32 >= 24 && t >= 0.45 ? 100 : 255)) };
+    };
+    const spinning = tapChangeReader([0.06], grid);
+    for (let t = 0; t <= 0.5; t += 0.05) spinning.push(spin(Number(t.toFixed(2))));
+    expect(spinning.changes).toEqual([0.45]);
+  });
+
+  it.skipIf(!hasFfmpeg())(
+    "reads each tap's change to a 40 px button's tint, about 1% of the frame, within a frame of when it showed (AFK-13675)",
+    async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "afk-clip-tint-"));
+      const zero = 1_800_000_000_000;
+      // A white screen at 50 fps with a blue button at (180, 180), lighter from 1.12 s to 2.06 s and from 3.3 s to 4.2 s.
+      const sim = path.join(dir, "sim.mp4");
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=white:s=400x400:r=50:d=6", "-vf",
+        "drawbox=x=180:y=180:w=40:h=40:color=0x007AFF:t=fill,drawbox=x=180:y=180:w=40:h=40:color=0x0A84FF:t=fill:enable='between(t,1.12,2.0599)+between(t,3.3,4.1999)'",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", sim], { cwd: tmpdir() });
+      const shown = [1120, 2060, 3300, 4200];
+      const timing = await surfaceTiming({ path: sim, zero, taps: [1000, 2000, 3000, 4000].map((t) => ({ at: zero + t, x: 100, y: 100 })) });
+      expect(timing.taps.map((t) => t.changed === null)).toEqual([false, false, false, false]);
+      timing.taps.forEach((t, i) => expect(Math.abs(t.changed! - (zero + shown[i]))).toBeLessThanOrEqual(20));
+      expect(timing.taps.map((t) => t.gapMs)).toEqual(timing.taps.map((t) => t.changed! - t.down));
+    },
+    60_000,
+  );
+
+  it.skipIf(!hasFfmpeg())(
+    "reads a tap's own change, not the next frame of a slide still running at its press (AFK-13675)",
+    async () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "afk-clip-slide-"));
+      const zero = 1_800_000_000_000;
+      // A grey box slides along the top from 0.5 s to 2.5 s; the tap at 1.5 s lightens the button at 1.7 s.
+      const sim = path.join(dir, "sim.mp4");
+      // drawbox reads its x once, so the box is a second input that overlay moves every frame.
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=white:s=400x400:r=50:d=4", "-f", "lavfi", "-i", "color=c=0x8E8E93:s=60x60:r=50:d=4", "-filter_complex",
+        "[0]drawbox=x=180:y=180:w=40:h=40:color=0x007AFF:t=fill,drawbox=x=180:y=180:w=40:h=40:color=0x0A84FF:t=fill:enable='gte(t,1.7)'[bg];[bg][1]overlay=x='min(max(t-0.5,0),2)*150':y=20",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", sim], { cwd: tmpdir() });
+      const timing = await surfaceTiming({ path: sim, zero, taps: [{ at: zero + 1500, x: 200, y: 200 }] });
+      expect(Math.abs(timing.taps[0].changed! - (zero + 1700))).toBeLessThanOrEqual(20);
+    },
+    60_000,
+  );
 
   it("says ffprobe isn't on PATH where it can't be started, rather than an empty reason (AFK-5273)", async () => {
     const was = process.env.PATH;

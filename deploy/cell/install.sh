@@ -523,8 +523,10 @@ refuse_direct "$NS"
 # that package, already stamped.
 if [ -n "${AFK_CELL_CHART:-}" ]; then
   VERSION=$(tar -xzOf "$AFK_CELL_CHART" afk-cell/Chart.yaml | sed -n 's/^version: *//p')
-  DIGEST="sha256:$(sha256sum "$AFK_CELL_CHART" | cut -d' ' -f1)"
-  mkdir -p "$DIR/dist" && cp "$AFK_CELL_CHART" "$DIR/dist/afk-cell-$VERSION.tgz"
+  # sha256sum where a full copy's Linux job has it, shasum on a Mac (AFK-12421).
+  DIGEST="sha256:$( (if command -v sha256sum >/dev/null; then sha256sum "$AFK_CELL_CHART"; else shasum -a 256 "$AFK_CELL_CHART"; fi) | cut -d' ' -f1)"
+  mkdir -p "$DIR/dist"
+  [ "$AFK_CELL_CHART" -ef "$DIR/dist/afk-cell-$VERSION.tgz" ] || cp "$AFK_CELL_CHART" "$DIR/dist/afk-cell-$VERSION.tgz"
 else
   if [ -z "${AFK_AGENT_IMAGE:-}" ]; then
     AFK_AGENT_IMAGE=$(kubectl --context "$HUB_KUBE_CONTEXT" -n afk get deploy afk-hub -o jsonpath='{.spec.template.spec.containers[?(@.name=="afk")].env[?(@.name=="AFK_CELL_CHART_AGENT_IMAGE")].value}')

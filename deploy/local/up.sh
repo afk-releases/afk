@@ -347,8 +347,13 @@ history_roles() {
 for tool in docker kind kubectl helm python3 openssl git curl; do
   command -v "$tool" >/dev/null || { echo "$tool isn't on PATH: see docs/INSTALL-local.md's What you need" >&2; exit 1; }
 done
-if [ "$MODE" = up ]; then
-  # What only a build needs: images.sh builds with buildx.
+# shellcheck source=published.sh
+. "$LOCAL/published.sh"
+PUBLISHED=
+[ -n "${AFK_LOCAL_IMAGES_FROM:-}" ] || PUBLISHED=$(published_from "$ROOT")
+if [ "$MODE" = up ] && [ -z "$PUBLISHED" ]; then
+  # What only a build needs: images.sh builds with buildx. A checkout of
+  # afk-releases/afk pulls afk's published images, and builds nothing (AFK-12421).
   docker buildx version >/dev/null 2>&1 || { echo "Docker's buildx plugin isn't installed: see docs/INSTALL-local.md's What you need" >&2; exit 1; }
 fi
 # Over the tailnet (AFK-8589): this Mac's name, checked before anything
@@ -814,13 +819,22 @@ fi
 [ "$PEOPLE_N" -eq 0 ] || echo "  with $PEOPLE_N colleague(s) beside the Admin, each a user of their own"
 
 # ---------------------------------------------------------------------------
-step "afk's images, from $(git -C "$ROOT" rev-parse --short=12 HEAD)"
+if [ -n "$PUBLISHED" ]; then step "afk's images, as afk published ${PUBLISHED:0:12}"
+else step "afk's images, from $(git -C "$ROOT" rev-parse --short=12 HEAD)"; fi
 "$LOCAL/images.sh"
 # shellcheck disable=SC1091
 . "$STATE/images.env"
 
-# The cell's chart runs the agent from the image images.sh built (AFK-7337).
-read -r CHART_VERSION CHART_DIGEST < <(AFK_AGENT_IMAGE="$AGENT_IMAGE" "$ROOT/deploy/cell/package.sh")
+# The cell's chart runs the agent from the image images.sh built (AFK-7337),
+# or, as afk published it, is the release's own package, which names its
+# agent already (AFK-12421): publish.sh and the cell's install take it as it is.
+if [ -n "${CHART_TGZ:-}" ]; then
+  CHART_VERSION=$(tar -xzOf "$CHART_TGZ" afk-cell/Chart.yaml | sed -n 's/^version: *//p')
+  CHART_DIGEST="sha256:$(shasum -a 256 "$CHART_TGZ" | cut -d' ' -f1)"
+  export AFK_CELL_CHART=$CHART_TGZ
+else
+  read -r CHART_VERSION CHART_DIGEST < <(AFK_AGENT_IMAGE="$AGENT_IMAGE" "$ROOT/deploy/cell/package.sh")
+fi
 # While colleagues are on the sample, no terminal of anyone's own (AFK-13408):
 # a shell pod shares the one node with the cell's sessions only on a
 # one-person sample (ADR 0083), so the digest is the chart's own empty one.

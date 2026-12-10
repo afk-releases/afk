@@ -62,6 +62,10 @@ landing whose SVG isn't what its source renders).
    with your own subscription, resource groups, zone and hostnames. Rename
    `cells/example` to your cell's name. Set `hub/values.yaml`'s `admins` to the
    (issuer, subject) of the first person who will hold Admin.
+   Pin a published version of afk in `afk.commit`, a commit of
+   [afk-releases/afk](https://github.com/afk-releases/afk) that a release
+   names, and check afk out at it into `./afk`
+   ([INSTALL.md, The workflow](../../docs/INSTALL.md#the-workflow)).
 2. **Bootstrap, first applies** (AFK-7277), each as a person, as
    themselves, in order. Every person's grant is the tenant root's, so it
    comes before the hub root, whose state needs one:
@@ -121,13 +125,16 @@ landing whose SVG isn't what its source renders).
    bundle's, labelled the same, so neither apply undoes the other. Run it
    before the first `hub-infra` delivery, which is refused while the
    namespace has no `terraform` account.
-6. **The hub.** Build the hub's image at the pin and record its digest in
-   `hub/values.yaml`, then install OpenBao, its nightly snapshot and the
-   afk-hub chart:
+6. **The hub.** Pull the release the pin names: `pull-release.py` checks
+   each image's and the cell chart's signature against afk's release key,
+   and writes `hub/release.json` and the digests in `hub/values.yaml`;
+   commit them with the pin. Then install OpenBao, its nightly snapshot and
+   the afk-hub chart, which first copies every image, the agent's included,
+   and the chart into the hub's Zot by digest with their signatures:
 
    ```bash
-   afk/deploy/hub/image.sh hub "$(cat afk.commit)"   # prints the digest for values.yaml
-   afk/deploy/hub/install.sh hub
+   afk/deploy/hub/pull-release.py hub   # checks every signature; writes hub/release.json and values.yaml's digests
+   afk/deploy/hub/install.sh hub        # copies the release into the hub's Zot, then installs
    ```
 
 7. **Everything after,** whatever the cloud: initialise OpenBao, add a model
@@ -139,12 +146,14 @@ landing whose SVG isn't what its source renders).
 An AFK (a hub, its cells and their infrastructure) is installed from a repo
 of its own, never from afk's tree (AFK-1049). That repo holds only what makes
 the installation itself: its env files, chart values and Terraform roots. It
-runs afk's scripts, charts and modules at the afk commit its `afk.commit`
-names, which must be on afk's main. This directory is the shape such a repo
+runs afk's scripts, charts and modules at the commit of afk-releases/afk its
+`afk.commit` names, a published version, and pulls the images and chart
+afk published for it. This directory is the shape such a repo
 takes, with placeholder values throughout.
 
 ```
-afk.commit              the afk commit this installation runs
+afk.commit              the published afk-releases/afk commit this installation runs
+hub/release.json        the release it pulls: each image and the chart by digest, its signature and key (pull-release.py)
 hub/hub.env             the hub's context, subscription, resource groups, zone and identities
 hub/values.yaml         the afk-hub chart's values
 cells/<cell>/cell.env   a cell's name, context, Zot host, platform, and HUB (its hub directory)
@@ -215,7 +224,9 @@ A person's commands take the same directories, from the installation's root:
 fence target has evaluated it, it refuses), `afk/deploy/hub/check.sh hub`,
 `afk/deploy/cell/platform-images.sh cells/example`.
 
-Moving afk forward is a commit that changes `afk.commit`. The next delivery
+Moving afk forward is a commit that changes `afk.commit`, with what
+`afk/deploy/hub/pull-release.py hub` writes for it, run from `./afk` at the
+new pin. The next delivery
 of each target reads it as part of its change set.
 
 The hub module's `transit_encryption`, on here, encrypts pod traffic between

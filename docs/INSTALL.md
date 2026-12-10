@@ -33,26 +33,61 @@ come back here for the steps that are the same on every cloud.
 An installation (an *AFK*: a hub, its cells and their infrastructure) lives in
 **a repo of its own**, never in afk's tree. That repo holds only what makes
 the installation itself: env files, chart values and Terraform roots. It runs
-afk's scripts, charts and modules at the afk commit it pins. A pack is that
-repo's shape, with placeholder ids and hosts throughout: copy it into a repo
-of its own.
+afk's scripts, charts and modules at the afk commit it pins, and pulls the
+images and the cell chart afk published for that commit. A pack is that
+repo's shape, with placeholder ids and hosts throughout.
+
+### The workflow
+
+1. **Start the repo** from your cloud's pack: copy `examples/azure` or
+   `examples/aws` into a private repo of your own, and fill in its
+   placeholders as the pack's README says.
+2. **Pin a published version.** `afk.commit` is one line: a full commit
+   of [afk-releases/afk](https://github.com/afk-releases/afk) that a
+   [published release](#afks-published-releases-on-ghcrio) names. The
+   version index is tagged with the first 12 characters of it, so its tags
+   list every version you can pin, and `pull-release.py` (step 4) names
+   them where the pin isn't one.
+3. **Check afk out at the pin** into `./afk` beside the installation's files
+   (and ignore that directory), as [The pin](#the-pin) shows.
+4. **Pull it.** `afk/deploy/hub/pull-release.py hub` reads the pin, finds the
+   version index for it on ghcr.io, takes the release key from the index
+   only where its fingerprint is the one `afk/docs/INSTALL.md` gives at the
+   pin, and checks every image's and the cell chart's signature against it.
+   Then it writes `hub/release.json`, naming each by digest with its
+   signature and the registry, and the hub's values that name the same
+   digests. Commit both with `afk.commit`. The hub's install, by hand the
+   first time and by its delivery after that, copies each artefact into the
+   hub's Zot, by digest, every platform, with its signature, checking each
+   signature again (`deploy/hub/publish-release.py`). Nothing of afk's is
+   built.
+5. **Check a pull yourself,** wherever you like, with the script under
+   [afk's published releases](#afks-published-releases-on-ghcrio).
+6. **Upgrade by moving the pin:** change `afk.commit` to a later published
+   version, check `./afk` out at it, run `pull-release.py` again, and land
+   the commit. Each delivery reads it, climbing your own staging and then
+   production as your chains say.
+
+An installation that builds afk itself, from a checkout of afk's own repo,
+pins a commit on its `main` and skips step 4: its cells' release train
+builds and signs each release, and Install now writes `hub/release.json`.
 
 ### The pin
 
-`afk.commit` is one line: a full afk commit, which must be on afk's `main`.
-Everything the installation runs comes from that commit. For a person's own
-commands, check afk out at it into `./afk` beside the installation's files
-(and ignore that directory):
-
 afk's code is public at [afk-releases/afk](https://github.com/afk-releases/afk),
-so the clone needs no account. That repository mirrors afk's `main`: each of
-its commits ends with a `Published-from:` trailer naming the `main` commit it
-mirrors, so check out the one that names your pin:
+so the clone needs no account. That repository mirrors afk's `main`, and
+the pin is one of its commits:
 
 ```bash
 git clone https://github.com/afk-releases/afk afk
-git -C afk checkout "$(git -C afk log --format=%H -1 --grep "^Published-from: $(cat afk.commit)")"
+git -C afk checkout -q "$(cat afk.commit)" 2>/dev/null \
+  || { echo "afk-releases/afk has no commit $(cat afk.commit): pin a published version" >&2; exit 1; }
 ```
+
+Each public commit ends with a `Published-from:` trailer naming the commit
+of afk's own `main` it mirrors. That is the commit a release is built at,
+and the version index and each signature name it as `afk.commit`; the index
+names the public commit too.
 
 Every command below is run from the installation repo's root, and each script
 takes the installation's directory as its first argument.
@@ -61,15 +96,17 @@ Once the hub is up, the installation changes only by **delivery**: afk's own
 delivery targets run the same scripts and the same Terraform, judged against
 the installation's accepted Ops policy. A target names where afk's code comes
 from with a `source` field, `{ repo: afk, pin: afk.commit }`, so the delivery
-record shows the afk commit that ran, and a pin that isn't on afk's `main` is
-refused. **Moving afk forward is a commit that changes `afk.commit`**; the
-next delivery of each target reads it as part of its change set.
+record shows the afk commit that ran, and a pin that isn't on the `main` of
+the repo the installation names `afk` (afk-releases/afk, for one that pulls
+afk's releases) is refused. **Moving afk forward is a commit that changes `afk.commit`**, with
+the `hub/release.json` and values `pull-release.py` writes for it; the next
+delivery of each target reads it as part of its change set.
 
 ## What you need, whatever the cloud
 
-- `kubectl`, `helm`, `terraform`, `python3`, and Docker with `buildx` (the
-  hub's image is built on your machine until the release train builds it in a
-  cell). The pack names what its cloud adds.
+- `kubectl`, `helm`, `terraform`, `python3`, `openssl` and `git`. An
+  installation that builds afk itself also needs Docker with `buildx`, for
+  the hub's first image. The pack names what its cloud adds.
 - A DNS zone you can delegate, for the hub's hostnames and each cell's
   wildcard.
 - An OpenID Connect provider for people's sign-in, with an app registration
@@ -172,7 +209,9 @@ to its hub and holds the only link between them.
 
 2. **Publish the cell chart** to the hub's Zot, and name the version and
    digest `package.sh` prints in `hub/values.yaml`'s `cells.chart`. Cells
-   upgrade themselves to the chart their hub names.
+   upgrade themselves to the chart their hub names. An installation that
+   pulls afk's releases skips this: the hub's install copied the release's
+   chart, and `pull-release.py` named it.
 
    ```bash
    afk/deploy/cell/package.sh                  # prints "<version> sha256:<hex>"
@@ -196,7 +235,8 @@ to its hub and holds the only link between them.
    ```
 
 5. **Build the platform images** (afk's runner, the default toolchain and the
-   builder) in the cell, for arm64 and amd64:
+   builder) in the cell, for arm64 and amd64. An installation that pulls
+   afk's releases skips this too: the hub's install copied them.
 
    ```bash
    afk/deploy/cell/platform-images.sh cells/<cell> "$(cat afk.commit)"

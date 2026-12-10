@@ -29,7 +29,13 @@ replay.sh, replay.py    six Dos and an exploration replayed from real lives,
                         on a sample already up, with how they ran (AFK-2629)
 replay-profiles.json    those lives: memory, page cache and CPU every 10 s
 images.sh               afk's hub, runner, default toolchain and shell image (a
-                        person's terminal), built from HEAD
+                        person's terminal), and the cell agent's, built from
+                        HEAD, or pulled as afk published them in a checkout of
+                        afk-releases/afk (AFK-12421)
+images-fetch.py         the pull: a kind copy's images, or a published release,
+                        every signature checked (../hub/release_check.py)
+published.sh            whether HEAD is a public commit: its Published-from:
+                        trailer
 kind.yaml               the cluster: one node, 9443 and 5556 on the host's loopback
 calico.yaml             its network: Calico in kindnet's place, every image by
                         digest, so every pod is held to its NetworkPolicies (AFK-10529)

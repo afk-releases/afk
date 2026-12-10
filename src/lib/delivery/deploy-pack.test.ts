@@ -59,15 +59,15 @@ const ROOT = path.join(__dirname, "../../..");
 /** What a test run leaves in the checkout and git never packs: hub-aws.test.ts runs deploy/hub/openbao's Python. */
 const UNTRACKED = new Set([".terraform", "__pycache__", "node_modules"]);
 
-/** Every file and directory under `dir`, in git's tree order: a directory sorts as its name with a trailing slash. */
-function entries(dir: string, rel: string): { rel: string; dir: boolean }[] {
+/** Every file and directory under `dir`, in git's tree order: a directory sorts as its name with a trailing slash. `into` says which directories to read. */
+function entries(dir: string, rel: string, into: (rel: string) => boolean = () => true): { rel: string; dir: boolean }[] {
   const named = readdirSync(dir, { withFileTypes: true })
     .filter((e) => !UNTRACKED.has(e.name))
     .map((e) => ({ name: e.name, dir: e.isDirectory(), key: e.isDirectory() ? `${e.name}/` : e.name }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return named.flatMap((e) => {
     const r = `${rel}/${e.name}`;
-    return e.dir ? [{ rel: `${r}/`, dir: true }, ...entries(path.join(dir, e.name), r)] : [{ rel: r, dir: false }];
+    return e.dir ? [{ rel: `${r}/`, dir: true }, ...(into(`${r}/`) ? entries(path.join(dir, e.name), r, into) : [])] : [{ rel: r, dir: false }];
   });
 }
 
@@ -98,14 +98,17 @@ const packedWith = (rel: string, paths: string[]) =>
   paths.some((p) => rel === p || rel.startsWith(`${p}/`) || (rel.endsWith("/") && p.startsWith(rel)));
 
 /**
- * The bytes of `paths` under `deploy/`, as `git archive
- * --format=tar.gz <commit> <paths>` packs them, read from the checkout: a
- * check's pod holds the tree but no git. A name past ustar's 100 bytes gets a
- * pax record, as git's do; the global header git writes is one block more.
+ * The bytes of `paths`, as `git archive --format=tar.gz <commit> <paths>`
+ * packs them, read from the checkout: a check's pod holds the tree but no git.
+ * Each top directory a path is under is walked in git's tree order, so a set
+ * reaching past `deploy/` (the hub's docs/INSTALL.md, AFK-12421) is counted
+ * whole. A name past ustar's 100 bytes gets a pax record, as git's do; the
+ * global header git writes is one block more.
  */
 function packedDeploy(paths: string[]): number {
   const blocks: Buffer[] = [header("pax_global_header", 52, 0o666, "g"), padded(Buffer.alloc(52))];
-  for (const e of [{ rel: "deploy/", dir: true }, ...entries(path.join(ROOT, "deploy"), "deploy")]) {
+  const tops = [...new Set(paths.map((p) => p.split("/")[0]))].sort((a, b) => (`${a}/` < `${b}/` ? -1 : 1));
+  for (const e of tops.flatMap((top) => [{ rel: `${top}/`, dir: true }, ...entries(path.join(ROOT, top), top, (rel) => packedWith(rel, paths))])) {
     if (!packedWith(e.rel, paths)) continue;
     const file = path.join(ROOT, e.rel);
     const body = e.dir ? Buffer.alloc(0) : readFileSync(file);

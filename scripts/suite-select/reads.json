@@ -114,6 +114,7 @@
   "deploy/copy/install.test.ts",
   "deploy/copy/kind.test.ts",
   "deploy/hub/cnpg-webhook.test.ts",
+  "deploy/hub/release-pull.test.ts",
   "deploy/local/images-fetch.test.ts",
   "deploy/local/images.test.ts",
   "deploy/local/matrix.test.ts",
@@ -2162,6 +2163,7 @@
   "deploy/copy/install.test.ts",
   "deploy/copy/kind.test.ts",
   "deploy/hub/cnpg-webhook.test.ts",
+  "deploy/hub/release-pull.test.ts",
   "deploy/local/images-fetch.test.ts",
   "deploy/local/images.test.ts",
   "deploy/local/matrix.test.ts",
@@ -6378,6 +6380,16 @@
    "src/lib/proposed-deliveries.test.ts",
    "src/lib/vuln-monitor-sweep.test.ts"
   ],
+  "deploy/cluster-base/pg-backup-taker-check.sh": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
+  ],
+  "deploy/cluster-base/pg-backup-taker.yaml": [
+   "deploy/local/up.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
+  ],
   "deploy/cluster-base/pg-disk-reader.yaml": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
@@ -6703,6 +6715,9 @@
   "deploy/hub/__snapshots__/cnpg-webhook.test.ts.snap": [
    "deploy/hub/cnpg-webhook.test.ts"
   ],
+  "deploy/hub/__snapshots__/release-pull.test.ts.snap": [
+   "deploy/hub/release-pull.test.ts"
+  ],
   "deploy/hub/*": [
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
@@ -6864,7 +6879,11 @@
    "src/lib/delivery/hub-openbao-memory.test.ts"
   ],
   "deploy/hub/publish-release.py": [
+   "deploy/hub/release-pull.test.ts",
    "src/lib/delivery/zot-copy.test.ts"
+  ],
+  "deploy/hub/pull-release.py": [
+   "deploy/hub/release-pull.test.ts"
   ],
   "deploy/hub/rehearsal-inert.sql": [
    "src/lib/rehearsal-inert.test.ts"
@@ -6874,6 +6893,30 @@
   ],
   "deploy/hub/rehearsal-unperson.sql": [
    "src/lib/rehearsal-unperson.test.ts"
+  ],
+  "deploy/hub/release_check.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/release_entries.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/release_index.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/release_layout.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/release_pull.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/volume_detach.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/zot_forward.py": [
+   "deploy/hub/release-pull.test.ts"
+  ],
+  "deploy/hub/zot_grow.py": [
+   "deploy/hub/release-pull.test.ts"
   ],
   "deploy/integration": [
    "src/lib/delivery/hub-switch-gap.test.ts"
@@ -7193,6 +7236,10 @@
    "src/lib/environments/full-copies.test.ts",
    "src/test-shards.test.ts"
   ],
+  "deploy/local/published.sh": [
+   "deploy/local/images.test.ts",
+   "deploy/local/up.test.ts"
+  ],
   "deploy/local/README.md": [
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -7476,11 +7523,17 @@
   ],
   "docs/*": [
    "scripts/check-reach.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
   "docs/images/*": [
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "docs/INSTALL.md": [
+   "deploy/hub/release-pull.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/lib/delivery/job-sources.test.ts"
   ],
   "docs/store/**": [
    "scripts/check-reach.test.ts",
@@ -7918,9 +7971,15 @@
   "examples/azure/cells/example/values.yaml": [
    "src/lib/cells/sample-budgets.test.ts"
   ],
+  "examples/azure/hub": [
+   "deploy/hub/release-pull.test.ts"
+  ],
   "examples/azure/hub/*": [
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "examples/azure/hub/**": [
+   "deploy/hub/release-pull.test.ts"
   ],
   "examples/azure/hub/hub.env": [
    "src/lib/delivery/cluster-base-example-env.test.ts"
@@ -17188,11 +17247,27 @@
    "deploy/hub",
    "src/lib/delivery"
   ],
+  "deploy/hub/release-pull.test.ts": [
+   "",
+   "deploy/cell",
+   "deploy/hub",
+   "deploy/local",
+   "deploy/local/hub",
+   "docs",
+   "docs/store/architecture",
+   "examples/aws",
+   "examples/azure",
+   "scripts"
+  ],
   "deploy/local/images-fetch.test.ts": [
+   "",
+   "deploy/hub",
+   "deploy/local"
+  ],
+  "deploy/local/images.test.ts": [
    "",
    "deploy/local"
   ],
-  "deploy/local/images.test.ts": [],
   "deploy/local/matrix.test.ts": [
    "deploy/local"
   ],
@@ -17583,7 +17658,13 @@
    "deploy/cell",
    "deploy/cluster-base",
    "deploy/hub",
+   "deploy/local/hub",
    "deploy/terraform/throwaway",
+   "docs",
+   "docs/store/architecture",
+   "examples/aws",
+   "examples/azure",
+   "scripts",
    "src/lib/delivery"
   ],
   "src/lib/delivery/eks.test.ts": [],

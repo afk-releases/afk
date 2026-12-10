@@ -16,11 +16,12 @@ function exe(file: string, body: string) {
 }
 
 // `newBuildx` is a buildx of 0.17 or later, whose prune names its cap --max-used-space.
-function sandbox(opts: { buildFails?: boolean; newBuildx?: boolean } = {}) {
+// `published` makes it a checkout of afk-releases/afk (AFK-12421): HEAD's Published-from: trailer names that afk commit.
+function sandbox(opts: { buildFails?: boolean; newBuildx?: boolean; published?: string } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "afk-images-"));
   const local = path.join(dir, "deploy", "local");
   mkdirSync(local, { recursive: true });
-  cpSync(path.join(LOCAL, "images.sh"), path.join(local, "images.sh"));
+  for (const f of ["images.sh", "published.sh"]) cpSync(path.join(LOCAL, f), path.join(local, f));
   const bin = path.join(dir, "bin");
   mkdirSync(bin);
   const calls = path.join(dir, "calls");
@@ -40,6 +41,7 @@ exit 0`);
   exe(path.join(bin, "git"), `${log}
 case "$*" in
   *"rev-parse HEAD") echo 0123456789abcdef0123456789abcdef01234567 ;;
+  *"trailers:key=Published-from"*) ${opts.published ? `echo ${opts.published}` : "echo"} ;;
   *archive*) tar -c -f - -C "${dir}" --files-from /dev/null ;;
 esac`);
   return { dir, local, calls };
@@ -76,7 +78,7 @@ describe("deploy/local/images.sh", () => {
     ]);
     expect(readFileSync(path.join(sb.local, ".state", "builder.stamp"), "utf8")).toBe("||");
     expect(readFileSync(path.join(sb.local, ".state", "images.env"), "utf8")).toBe(
-      "HUB_DIGEST=sha256:hub\nSHELL_DIGEST=sha256:shell\nRUNNER=afk/runner:0123456789ab\nTOOLCHAIN=afk/default:0123456789ab\nAGENT_IMAGE=afk/agent:0123456789ab@sha256:agent\n",
+      "HUB_DIGEST=sha256:hub\nSHELL_DIGEST=sha256:shell\nRUNNER=afk/runner:0123456789ab\nTOOLCHAIN=afk/default:0123456789ab\nAGENT_IMAGE=afk/agent:0123456789ab@sha256:agent\nCHART_TGZ=\n",
     );
   });
 
@@ -218,7 +220,7 @@ describe("deploy/local/images.sh", () => {
     );
     expect(calls(sb).filter((c) => c.startsWith("docker") || c.includes("archive"))).toEqual([]);
     expect(readFileSync(path.join(sb.local, ".state", "images.env"), "utf8")).toBe(
-      "HUB_DIGEST=sha256:hub\nSHELL_DIGEST=sha256:shell\nRUNNER=afk/runner:0123456789ab\nTOOLCHAIN=afk/default:0123456789ab\nAGENT_IMAGE=afk/agent:0123456789ab@sha256:agent\n",
+      "HUB_DIGEST=sha256:hub\nSHELL_DIGEST=sha256:shell\nRUNNER=afk/runner:0123456789ab\nTOOLCHAIN=afk/default:0123456789ab\nAGENT_IMAGE=afk/agent:0123456789ab@sha256:agent\nCHART_TGZ=\n",
     );
     // Fetched once: a rerun at the same commit reads the layouts it wrote.
     rmSync(sb.calls);
@@ -242,5 +244,109 @@ describe("deploy/local/images.sh", () => {
     expect(built[0]).toMatch(/-f \S+\/src-0123456789ab\/cell-agent\/Dockerfile .*\/src-0123456789ab\/cell-agent$/);
     expect(built[0]).toContain(" --label org.opencontainers.image.revision=0123456789abcdef0123456789abcdef01234567 ");
     expect(readFileSync(path.join(sb.local, ".state", "images.env"), "utf8")).toContain("AGENT_IMAGE=afk/agent:0123456789ab@sha256:agent\n");
+  });
+  // A checkout of afk-releases/afk (AFK-12421): the version afk published at
+  // the commit HEAD mirrors, pulled and checked by images-fetch.py release,
+  // and nothing built. The stand-in writes what the real one does.
+  const AFK_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
+  const releaseFetch = (calls: string, fails = false) =>
+    `import os, sys\nopen("${calls}", "a").write(" ".join(["images-fetch.py", *sys.argv[1:]]) + "\\n")\n` +
+    (fails ? `sys.exit("✗ refused, before anything ran: hub: afk-releases/afk/hub@sha256:aa carries no signature by afk's release key that names it")\n` : "") +
+    `out = sys.argv[5]\nfor d in ["hub-fedcba987654", "runner-fedcba987654", "default-fedcba987654", "shell-fedcba987654", "agent-0a9e00000000"]:\n` +
+    `    os.makedirs(os.path.join(out, d), exist_ok=True)\n` +
+    `    open(os.path.join(out, d, "index.json"), "w").write('{"manifests":[{"digest":"sha256:%s"}]}' % d.split("-")[0])\n` +
+    `open(os.path.join(out, "afk-cell-0.3.9.tgz"), "w").write("chart")\n` +
+    `open(os.path.join(out, "release.env"), "w").write("RELEASE_COMMIT=${"fedcba9876543210fedcba9876543210fedcba98"}\\nRELEASE_SHORT=fedcba987654\\nAGENT_TAG=0a9e00000000\\nCHART_TGZ=%s\\n" % os.path.join(out, "afk-cell-0.3.9.tgz"))\n`;
+
+  it("in a checkout of afk-releases/afk, pulls the version afk published at the commit HEAD mirrors, builds nothing, and names its chart", () => {
+    const sb = sandbox({ published: AFK_COMMIT });
+    dir = sb.dir;
+    writeFileSync(path.join(sb.local, "images-fetch.py"), releaseFetch(sb.calls));
+    const platform = process.arch === "arm64" ? "linux/arm64" : "linux/amd64";
+    const r = run(sb);
+    expect(r.status, r.out).toBe(0);
+    const out = path.join(sb.local, ".state", "images");
+    expect({
+      fetched: calls(sb).filter((c) => c.startsWith("images-fetch.py")),
+      built: calls(sb).filter((c) => c.startsWith("docker") || c.includes("archive")),
+    }).toEqual({
+      fetched: [`images-fetch.py release ghcr.io/afk-releases/afk ${AFK_COMMIT} ${platform} ${out} ${path.join(sb.dir, "docs", "INSTALL.md")}`],
+      built: [],
+    });
+    expect(readFileSync(path.join(sb.local, ".state", "images.env"), "utf8")).toBe(
+      `HUB_DIGEST=sha256:hub\nSHELL_DIGEST=sha256:shell\nRUNNER=afk/runner:fedcba987654\nTOOLCHAIN=afk/default:fedcba987654\nAGENT_IMAGE=afk/agent:0a9e00000000@sha256:agent\nCHART_TGZ=${out}/afk-cell-0.3.9.tgz\n`,
+    );
+    // The agent's layout and the chart outlive the prune of other commits' layouts.
+    expect(readdirSync(out).sort()).toEqual(["afk-cell-0.3.9.tgz", "agent-0a9e00000000", "default-fedcba987654", "hub-fedcba987654", "release.env", "runner-fedcba987654", "shell-fedcba987654"]);
+    // push copies each at the afk commit, and the agent at the tag its chart names.
+    rmSync(sb.calls);
+    const zot = path.join(sb.local, "..", "cell", "zot-copy.py");
+    mkdirSync(path.dirname(zot), { recursive: true });
+    writeFileSync(zot, `import sys\nopen("${sb.calls}", "a").write(" ".join(["zot-copy.py", *sys.argv[1:]]) + "\\n")\n`);
+    expect(run(sb, ["push"]).status).toBe(0);
+    expect(calls(sb).filter((c) => c.startsWith("zot-copy.py")).map((c) => c.split(" ").slice(1, 5).join(" "))).toEqual([
+      ...["hub", "runner", "default", "shell"].map((n) => `layout:${out}/${n}-fedcba987654 afk afk/${n} fedcba987654`),
+      `layout:${out}/agent-0a9e00000000 afk afk/agent 0a9e00000000`,
+    ]);
+  });
+
+  it("pulls from the registry AFK_LOCAL_RELEASES_FROM names, and stops, writing no images.env, where the pull refuses", () => {
+    const sb = sandbox({ published: AFK_COMMIT });
+    dir = sb.dir;
+    writeFileSync(path.join(sb.local, "images-fetch.py"), releaseFetch(sb.calls, true));
+    const r = run(sb, [], { AFK_LOCAL_RELEASES_FROM: "127.0.0.1:5000/mirror/afk" });
+    expect({
+      failed: r.status !== 0,
+      out: r.out,
+      fetched: calls(sb).find((c) => c.startsWith("images-fetch.py")),
+      env: existsSync(path.join(sb.local, ".state", "images.env")),
+      built: calls(sb).filter((c) => c.startsWith("docker")),
+    }).toMatchObject({
+      failed: true,
+      out: expect.stringContaining("✗ refused, before anything ran: hub: afk-releases/afk/hub@sha256:aa carries no signature"),
+      fetched: expect.stringMatching(/^images-fetch.py release 127\.0\.0\.1:5000\/mirror\/afk /),
+      env: false,
+      built: [],
+    });
+  });
+
+  it("in a checkout of afk-releases/afk, AFK_LOCAL_IMAGES_FROM still fetches the commit's own images", () => {
+    const sb = sandbox({ published: AFK_COMMIT });
+    dir = sb.dir;
+    writeFileSync(
+      path.join(sb.local, "images-fetch.py"),
+      `import os, sys\nopen("${sb.calls}", "a").write(" ".join(["images-fetch.py", *sys.argv[1:]]) + "\\n")\nos.makedirs(sys.argv[5])\nopen(os.path.join(sys.argv[5], "index.json"), "w").write('{"manifests":[{"digest":"sha256:%s"}]}' % sys.argv[2].split("/")[1])\n`,
+    );
+    expect(run(sb, [], { AFK_LOCAL_IMAGES_FROM: "127.0.0.1:443" }).status).toBe(0);
+    expect(calls(sb).filter((c) => c.startsWith("images-fetch.py")).map((c) => c.split(" ")[1])).toEqual(Array(5).fill("127.0.0.1:443"));
+  });
+});
+
+// published.sh with git itself (AFK-12421): only a Published-from: trailer
+// makes a checkout one of afk-releases/afk, so the client's checkout of
+// afk's private repo, whose commit bodies may name the trailer, still builds.
+describe("deploy/local/published.sh", () => {
+  let dir = "";
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const SHA = "fedcba9876543210fedcba9876543210fedcba98";
+
+  function repoWith(message: string): string {
+    dir = mkdtempSync(path.join(tmpdir(), "afk-published-"));
+    const git = (...a: string[]) => spawnSync("git", ["-c", "user.email=s@afk.invalid", "-c", "user.name=s", ...a], { cwd: dir, encoding: "utf8" });
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", message);
+    return dir;
+  }
+  const from = (repo: string) => spawnSync("bash", ["-c", `. "${path.join(LOCAL, "published.sh")}"; published_from "$1"`, "-", repo], { encoding: "utf8" }).stdout;
+
+  it("prints the afk commit a public commit's trailer names, the root commit's too", () => {
+    expect(from(repoWith(`The kube check runs two test files at once (AFK-1)\n\nA body.\n\nPublished-from: ${SHA}\n`))).toBe(`${SHA}\n`);
+    expect(from(repoWith(`afk, published from one clean root\n\nIts tree is afk's main.\n\nPublished-from: ${SHA}\n`))).toBe(`${SHA}\n`);
+  });
+
+  it("prints nothing for a private commit whose body names the trailer outside its trailers, or a short sha", () => {
+    expect(from(repoWith(`up.sh reads the trailer (AFK-12421)\n\nA public HEAD carries\nPublished-from: ${SHA}\nin its last paragraph.\n\nThe rest of the body.\n`))).toBe("");
+    expect(from(repoWith(`A public commit\n\nPublished-from: ${SHA.slice(0, 12)}\n`))).toBe("");
+    expect(from(repoWith("A commit with no trailer"))).toBe("");
   });
 });

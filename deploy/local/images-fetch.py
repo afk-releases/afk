@@ -1,91 +1,91 @@
 #!/usr/bin/env python3
 """
-One image of the local sample's, fetched from a registry into an OCI image
-layout (AFK-6948), as images.sh's build writes one, for this machine's
-platform alone: what images.sh does in place of building where
-AFK_LOCAL_IMAGES_FROM names a registry that holds the images built at the
-commit, as a kind copy's pod does. Standard library only.
+The local sample's images, fetched from a registry into OCI image layouts
+(AFK-6948), as images.sh's build writes them: what images.sh does in place
+of building. Standard library only, but for openssl in a release's check.
 
   deploy/local/images-fetch.py <registry host:port> <repository> <tag> <platform> <layout dir>
+  deploy/local/images-fetch.py release <registry host/prefix> <afk commit> <platform> <dir> <INSTALL.md>
 
-The registry is read over TLS without checking its certificate, as
-zot-copy.py reads a Zot: it is one the machine reaches on loopback, and each
-blob is checked against its digest as it is written.
+The first is one image at a tag, this machine's platform alone, from a
+registry that holds the images built at the commit, as a kind copy's pod
+does (AFK_LOCAL_IMAGES_FROM). Nothing is signed there, so nothing is checked
+but each blob's digest.
+
+The second is a version afk published (AFK-12421), as a checkout of
+afk-releases/afk takes it: the version index at <prefix>/release:<commit>,
+its key trusted only where its fingerprint is the one the INSTALL.md given
+names, and every image's and the chart's signature checked against it before
+anything is written (deploy/hub/release_check.py). Then, into <dir>:
+- <name>-<first 12 of the commit>, a layout of this machine's platform of
+  the hub, runner, default and shell images, each a layout already there kept;
+- agent-<tag>, the agent's whole index at the tag the release's chart names
+  it by, since the chart names it by that index's digest;
+- afk-cell-<version>.tgz, the release's own cell chart package;
+- release.env, naming them for images.sh.
+
+The registry is read anonymously, by a token where it asks for one, over TLS
+checked against the system's roots (not on loopback, as a kind copy's), and
+through https_proxy where that names one. A blob may redirect, and a
+manifest may not.
 """
-import hashlib, http.client, json, os, ssl, sys
+import os, re, shutil, sys
 
-REGISTRY, REPO, TAG, PLATFORM, OUT = sys.argv[1:6]
-OS, ARCH = PLATFORM.split("/", 1)
-INDEXES = ("application/vnd.oci.image.index.v1+json", "application/vnd.docker.distribution.manifest.list.v2+json")
-ACCEPT = ",".join(INDEXES + ("application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"))
-CTX = ssl._create_unverified_context()
+HERE = os.path.dirname(os.path.abspath(__file__))
+# -I leaves the script's own directory off the path, so its module is named,
+# and no __pycache__ is left in the checkout it runs from.
+sys.path.insert(0, os.path.join(HERE, "..", "hub"))
+sys.dont_write_bytecode = True
+import release_check as rc  # noqa: E402
+import release_layout as rl  # noqa: E402
+import release_pull as rp  # noqa: E402
 
-
-def get(path, headers=None):
-    host, _, port = REGISTRY.partition(":")
-    c = http.client.HTTPSConnection(host, int(port or 443), context=CTX, timeout=300)
-    c.request("GET", path, headers=headers or {})
-    r = c.getresponse()
-    if r.status in (301, 302, 307, 308):
-        raise SystemExit(f"{REGISTRY}{path} redirects, which a registry on loopback doesn't")
-    if r.status != 200:
-        raise SystemExit(f"{REGISTRY}{path} answered {r.status}: {r.read()[:200]!r}")
-    return r
+LOCAL_IMAGES = ("hub", "runner", "default", "shell")
 
 
-def blob_path(digest):
-    algo, hexd = digest.split(":", 1)
-    return os.path.join(OUT, "blobs", algo, hexd)
+def one(registry, repo, tag, platform, out):
+    reg = rp.Registry(registry)
+    rl.write_layout((reg, repo, tag), out, f"{repo}:{tag}", platform)
+    print(f"✓ {repo}:{tag} ({platform}) from {registry}")
 
 
-def write_blob(digest, body):
-    if "sha256:" + hashlib.sha256(body).hexdigest() != digest:
-        raise SystemExit(f"{digest} doesn't hash as named")
-    with open(blob_path(digest), "wb") as f:
-        f.write(body)
-
-
-def fetch_blob(digest):
-    path = blob_path(digest)
-    if os.path.exists(path):
+def fetched(reg, dest, layout):
+    """The layout of `layout`, (repository, digest, the name it takes, its platform), at `dest`, written by way of `dest.tmp`; one already there kept."""
+    repo, digest, ref, plat = layout
+    if os.path.exists(os.path.join(dest, "index.json")):
+        print(f"✓ {ref} (fetched before)")
         return
-    r = get(f"/v2/{REPO}/blobs/{digest}")
-    h = hashlib.sha256()
-    with open(path + ".part", "wb") as f:
-        while chunk := r.read(1 << 20):
-            h.update(chunk)
-            f.write(chunk)
-    if "sha256:" + h.hexdigest() != digest:
-        os.remove(path + ".part")
-        raise SystemExit(f"{REPO}'s blob {digest} doesn't hash as named")
-    os.rename(path + ".part", path)
+    shutil.rmtree(dest + ".tmp", ignore_errors=True)
+    rl.write_layout((reg, repo, digest), dest + ".tmp", ref, plat)
+    os.rename(dest + ".tmp", dest)
+    print(f"✓ {ref} ({plat or 'every platform'})")
 
 
-def manifest(ref):
-    r = get(f"/v2/{REPO}/manifests/{ref}", {"Accept": ACCEPT})
-    body = r.read()
-    mtype = r.getheader("Content-Type", "").split(";")[0] or json.loads(body).get("mediaType")
-    return body, mtype
+def release(base, commit, platform, out, install_md):
+    reg, prefix, ix, _key, arts = rc.checked(base, commit, install_md)
+    at = {name: (repo, digest) for name, repo, digest in arts}
+    commit = ix["commit"]
+    short = commit[:12]
+    print(f"✓ afk {short}'s release at {base}: its key is afk's release key, and every image and the chart carry its signature")
+    os.makedirs(out, exist_ok=True)
+    version = ix["chart"]["version"]
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(version)):
+        raise rp.Refused(f"the version index names the chart's version as {version}")
+    tgz = os.path.join(out, f"afk-cell-{version}.tgz")
+    if not os.path.exists(tgz):
+        rl.chart_package(reg, *at["chart"], tgz)
+    tag = rl.chart_agent_tag(tgz, at["agent"][1])
+    layouts = [(name, f"{name}-{short}", f"afk/{name}:{short}", platform) for name in LOCAL_IMAGES] + [("agent", f"agent-{tag}", f"afk/agent:{tag}", None)]
+    for name, dirname, ref, plat in layouts:
+        fetched(reg, os.path.join(out, dirname), (*at[name], ref, plat))
+    with open(os.path.join(out, "release.env"), "w") as f:
+        f.write(f"RELEASE_COMMIT={commit}\nRELEASE_SHORT={short}\nAGENT_TAG={tag}\nCHART_TGZ={tgz}\n")
 
 
-os.makedirs(os.path.join(OUT, "blobs", "sha256"), exist_ok=True)
-body, mtype = manifest(TAG)
-if mtype in INDEXES:
-    # This machine's platform alone, as images.sh builds it.
-    mine = [m for m in json.loads(body)["manifests"] if m.get("platform", {}).get("os") == OS and m.get("platform", {}).get("architecture") == ARCH]
-    if not mine:
-        raise SystemExit(f"{REPO}:{TAG} holds no {PLATFORM} image")
-    body, mtype = manifest(mine[0]["digest"])
-digest = "sha256:" + hashlib.sha256(body).hexdigest()
-write_blob(digest, body)
-m = json.loads(body)
-for d in [m["config"]] + m["layers"]:
-    fetch_blob(d["digest"])
-with open(os.path.join(OUT, "oci-layout"), "w") as f:
-    json.dump({"imageLayoutVersion": "1.0.0"}, f)
-with open(os.path.join(OUT, "index.json"), "w") as f:
-    json.dump({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": [
-        {"mediaType": mtype, "digest": digest, "size": len(body),
-         "annotations": {"io.containerd.image.name": f"{REPO}:{TAG}", "org.opencontainers.image.ref.name": TAG}},
-    ]}, f)
-print(f"✓ {REPO}:{TAG} ({PLATFORM}) from {REGISTRY}")
+try:
+    if sys.argv[1] == "release":
+        release(*sys.argv[2:7])
+    else:
+        one(*sys.argv[1:6])
+except rp.Refused as e:
+    raise SystemExit(f"✗ refused, before anything ran: {e}")

@@ -103,6 +103,10 @@ session's Bedrock calls with the invoke-only key, which is proven on AKS
    with your own accounts, Region, zone and hostnames. Rename `cells/example`
    to your cell's name. Set `hub/values.yaml`'s `admins` to the subject of the
    first person who will hold Admin.
+   Pin a published version of afk in `afk.commit`, a commit of
+   [afk-releases/afk](https://github.com/afk-releases/afk) that a release
+   names, and check afk out at it into `./afk`
+   ([INSTALL.md, The workflow](../../docs/INSTALL.md#the-workflow)).
 2. **Bootstrap.** A person applies `terraform/bootstrap/hub` in the hub
    account and `terraform/bootstrap/cell` in the cell account, as themselves:
    the KMS keys, the state and backup buckets, the hub's zone, every role the
@@ -134,15 +138,18 @@ session's Bedrock calls with the invoke-only key, which is proven on AKS
    Balancer Controller, the Cluster Autoscaler, CloudNativePG, External
    Secrets, the agent-sandbox controller, Envoy Gateway and vcluster. From
    then on, `hub-bundle` delivers it.
-5. **The hub.** A fresh hub has no afk images, and pulls none until ④. Copy
-   the release the pin names from a registry that already holds it, as the
-   rehearsal copies an existing hub's into its own Zot, or build the hub's
-   image once at the pin and record its digest in `hub/values.yaml`. Then
-   install OpenBao, its nightly snapshot and the afk-hub chart:
+5. **The hub.** Pull the release the pin names, a published version of
+   afk ([INSTALL.md, The workflow](../../docs/INSTALL.md#the-workflow)):
+   `pull-release.py` checks each image's and the cell chart's signature
+   against afk's release key, and writes `hub/release.json` and the digests
+   in `hub/values.yaml`; commit them with the pin. Then install OpenBao, its
+   nightly snapshot and the afk-hub chart, which first copies every image,
+   the agent's included, and the chart from ghcr.io into the hub's Zot by
+   digest with their signatures, through the hub's NAT:
 
    ```bash
-   afk/deploy/hub/image.sh hub "$(cat afk.commit)"   # prints the digest for values.yaml
-   afk/deploy/hub/install.sh hub
+   afk/deploy/hub/pull-release.py hub   # checks every signature; writes hub/release.json and values.yaml's digests
+   afk/deploy/hub/install.sh hub        # copies the release into the hub's Zot, then installs
    ```
 
    `install.sh` prints the door's Network Load Balancer, which
@@ -250,12 +257,14 @@ session's Bedrock calls with the invoke-only key, which is proven on AKS
 An AFK (a hub, its cells and their infrastructure) is installed from a repo
 of its own, never from afk's tree (AFK-1049). That repo holds only what makes
 the installation itself: its env files, chart values and Terraform roots. It
-runs afk's scripts, charts and modules at the afk commit its `afk.commit`
-names, which must be on afk's main. This directory is the shape such a repo
+runs afk's scripts, charts and modules at the commit of afk-releases/afk its
+`afk.commit` names, a published version, and pulls the images and chart
+afk published for it. This directory is the shape such a repo
 takes, with placeholder values throughout.
 
 ```
-afk.commit                  the afk commit this installation runs
+afk.commit                  the published afk-releases/afk commit this installation runs
+hub/release.json            the release it pulls: each image and the chart by digest, its signature and key (pull-release.py)
 hub/hub.env                 the hub's context, Region, cluster, zone, seal key and backups
 hub/values.yaml             the afk-hub chart's values
 cells/<cell>/cell.env       a cell's name, context, Zot host, platform, cluster, and HUB

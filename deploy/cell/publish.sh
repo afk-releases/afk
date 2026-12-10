@@ -10,14 +10,24 @@
 # stamps upgrades itself to it.
 #
 #   deploy/cell/publish.sh <hub directory>   # after AFK_AGENT_IMAGE=… package.sh, from a landed commit
+#
+# Where AFK_CELL_CHART names a package a release built, as the local sample
+# names one afk published (AFK-12421), that package is published at its own
+# version, as cell/install.sh installs it, since version.sh counts a public
+# checkout's shorter history differently.
 set -euo pipefail
 
 INST="$(cd "${1:?usage: $0 <hub directory>}" && pwd)"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090
 . "$INST/hub.env"
-VERSION=$("$DIR/version.sh")
-TGZ="$DIR/dist/afk-cell-$VERSION.tgz"
+if [ -n "${AFK_CELL_CHART:-}" ]; then
+  TGZ=$AFK_CELL_CHART
+  VERSION=$(tar -xzOf "$TGZ" afk-cell/Chart.yaml | sed -n 's/^version: *//p')
+else
+  VERSION=$("$DIR/version.sh")
+  TGZ="$DIR/dist/afk-cell-$VERSION.tgz"
+fi
 [ -f "$TGZ" ] || { echo "no $TGZ: run deploy/cell/package.sh first" >&2; exit 1; }
 
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')

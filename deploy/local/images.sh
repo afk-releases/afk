@@ -3,8 +3,9 @@
 # The local sample's images (AFK-1427): afk's hub, its runner, the default
 # toolchain, the shell image people's terminals run in (AFK-8591) and the
 # cell agent's own image, which the cell's chart runs it from (AFK-7337), built
-# from this checkout's HEAD for this machine's own platform alone, since afk
-# publishes no images yet. deploy/local/up.sh runs it twice:
+# from this checkout's HEAD for this machine's own platform alone, or, in a
+# checkout of afk-releases/afk, pulled as afk published them (below).
+# deploy/local/up.sh runs it twice:
 #
 #   deploy/local/images.sh        build each into an OCI layout under
 #                                 .state/images, and write .state/images.env
@@ -26,6 +27,17 @@
 # from the images afk's cell built at the commit, and push and images.env
 # go on as after a build. The agent's image is built where that registry
 # doesn't hand it.
+#
+# In a checkout of afk-releases/afk (AFK-12421), whose HEAD's Published-from:
+# trailer names the afk commit it mirrors (published.sh), nothing is built
+# either: the version afk published at that commit is pulled from
+# ghcr.io/afk-releases/afk, or the registry and prefix AFK_LOCAL_RELEASES_FROM
+# names, its key and every signature checked against the fingerprint this
+# checkout's docs/INSTALL.md gives before anything is written
+# (images-fetch.py release). The images are tagged with the afk commit, the
+# agent's with the tag the release's chart names it by, and images.env names
+# the release's own chart package as CHART_TGZ, which up.sh installs. Where
+# AFK_LOCAL_IMAGES_FROM is set too, it is the one that holds.
 #
 # The builder's cache and .state/images share the disk with everything else
 # the sample keeps (AFK-10028), so after its builds this keeps the cache to
@@ -58,17 +70,41 @@ CTX=kind-afk-local
 COMMIT=$(git -C "$ROOT" rev-parse HEAD)
 SHORT=${COMMIT:0:12}
 case "$(uname -m)" in arm64|aarch64) PLATFORM=linux/arm64 ;; *) PLATFORM=linux/amd64 ;; esac
+# shellcheck source=published.sh
+. "$LOCAL/published.sh"
+PUBLISHED=
+[ -n "${AFK_LOCAL_IMAGES_FROM:-}" ] || PUBLISHED=$(published_from "$ROOT")
+# The agent's tag: the commit's, unless a release's chart names another.
+AGENT_TAG=$SHORT
+CHART_TGZ=
+if [ -n "$PUBLISHED" ] && [ "${1:-}" = push ]; then
+  # shellcheck disable=SC1091
+  . "$OUT/release.env"
+  SHORT=$RELEASE_SHORT
+fi
 
 if [ "${1:-}" = push ]; then
   for repo in afk/hub afk/runner afk/default afk/shell afk/agent; do
-    dir="$OUT/${repo#afk/}-$SHORT"
-    python3 -I "$ROOT/deploy/cell/zot-copy.py" "layout:$dir" afk "$repo" "$SHORT" "$CTX" | tail -1
+    tag=$SHORT; [ "$repo" = afk/agent ] && tag=$AGENT_TAG
+    dir="$OUT/${repo#afk/}-$tag"
+    python3 -I "$ROOT/deploy/cell/zot-copy.py" "layout:$dir" afk "$repo" "$tag" "$CTX" | tail -1
   done
   exit 0
 fi
 
 mkdir -p "$OUT"
 BUILD=(afk/hub afk/runner afk/default afk/shell afk/agent)
+if [ -n "$PUBLISHED" ]; then
+  BUILD=()
+  # The installation's proxy and CA reach the pull, where hub.env names them.
+  PULL_ENV=()
+  [ -z "${AFK_PROXY:-}" ] || PULL_ENV=("https_proxy=$AFK_PROXY" "no_proxy=${AFK_NO_PROXY:-}")
+  env ${PULL_ENV[@]+"${PULL_ENV[@]}"} python3 -I "$LOCAL/images-fetch.py" release "${AFK_LOCAL_RELEASES_FROM:-ghcr.io/afk-releases/afk}" \
+    "$PUBLISHED" "$PLATFORM" "$OUT" "$ROOT/docs/INSTALL.md"
+  # shellcheck disable=SC1091
+  . "$OUT/release.env"
+  SHORT=$RELEASE_SHORT
+fi
 if [ -n "${AFK_LOCAL_IMAGES_FROM:-}" ]; then
   BUILD=()
   for repo in afk/hub afk/runner afk/default afk/shell afk/agent; do
@@ -152,22 +188,24 @@ if [ ${#BUILD[@]} -gt 0 ]; then
   echo "✓ the builder's cache kept to ${CACHE_GIB} GiB"
 fi
 
-# Only this commit's layouts stay, and no source tree a run that stopped left.
+# Only this commit's layouts stay, and no source tree a run that stopped left:
+# a release's, its agent's at its own tag and its chart too.
 for dir in "$OUT"/*-* "$STATE"/src-*; do
   [ -e "$dir" ] || continue
-  case "$dir" in "$OUT"/*-"$SHORT") continue ;; esac
+  case "$dir" in "$OUT"/*-"$SHORT"|"$OUT/agent-$AGENT_TAG"|"$CHART_TGZ") continue ;; esac
   rm -rf "$dir"
 done
 
 # The hub's chart pulls its image and the shell image by digest, and the
 # cell's chart the agent's: the manifest each layout's index names.
-digest() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifests"][0]["digest"])' "$OUT/$1-$SHORT/index.json"; }
-HUB_DIGEST=$(digest hub)
-SHELL_DIGEST=$(digest shell)
+digest() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifests"][0]["digest"])' "$OUT/$1/index.json"; }
+HUB_DIGEST=$(digest "hub-$SHORT")
+SHELL_DIGEST=$(digest "shell-$SHORT")
 cat > "$STATE/images.env" <<ENV
 HUB_DIGEST=$HUB_DIGEST
 SHELL_DIGEST=$SHELL_DIGEST
 RUNNER=afk/runner:$SHORT
 TOOLCHAIN=afk/default:$SHORT
-AGENT_IMAGE=afk/agent:$SHORT@$(digest agent)
+AGENT_IMAGE=afk/agent:$AGENT_TAG@$(digest "agent-$AGENT_TAG")
+CHART_TGZ=$CHART_TGZ
 ENV

@@ -38,8 +38,10 @@ To run afk for real, see [INSTALL.md](INSTALL.md).
   On Linux, your own Docker Engine is fine. 16 GiB runs a Do at a time;
   [*How many Dos it runs at once*](#how-many-dos-it-runs-at-once) says how
   to size the VM for more.
-- **Docker's buildx plugin**, which builds afk's images. Docker Desktop
-  bundles it; Homebrew's `docker` and a bare Docker Engine don't.
+- **Docker's buildx plugin**, only where you run the sample from a checkout
+  of afk's own repo, which builds afk's images. A checkout of
+  afk-releases/afk pulls them, and needs none. Docker Desktop bundles it;
+  Homebrew's `docker` and a bare Docker Engine don't.
 - **kind** (v0.33 or later), **kubectl**, **helm** (v4), **python3**,
   **openssl**, **git** and **curl**.
 
@@ -82,7 +84,7 @@ no identity provider of your own.
 | **OpenBao on a static seal** | The cell's egress gateway reads the Claude key from OpenBao, which is what keeps the key out of the session's pod. OpenBao therefore runs as it does on a hub, with recovery keys and `init.py`, `board.py` and `cells.py` as they are, and holds the board's own secrets too. Only the seal differs: a key in the cluster rather than a cloud key vault. Running without OpenBao would have meant a cell with no gateway, whose sessions hold their key. |
 | **The cluster's own storage** | kind's `standard` local-path class. Everything is gone at teardown. |
 | **The hub's own git remote** | Products' repos live on the hub, and work lands on their main there. There is no git of record and no GitHub App. |
-| **Images built here** | afk publishes no images yet, so the hub, the runner, the default toolchain, the shell image your terminal runs in and the cell agent's image are built from your checkout, for your machine's platform alone. |
+| **Images pulled, signed** | A checkout of afk-releases/afk pulls the hub, the runner, the default toolchain, the shell image your terminal runs in and the cell chart afk published for its commit, for your machine's platform alone, and the cell agent's image whole, each checked against afk's release key before anything is written. A checkout of afk's own repo builds them from HEAD instead. |
 
 ## How many Dos it runs at once
 
@@ -214,7 +216,8 @@ differently under pressure, and a session's model or browser work beyond
 what its tree held. Each life's page cache (5.3 GiB at most) fitted on its
 session's disk, so none was cut.
 
-**The image build.** `up.sh` builds afk's images in the same VM, beside
+**The image build.** From a checkout of afk's own repo, `up.sh` builds
+afk's images in the same VM, beside
 the running sample. The hub image's build peaks at about 5.3 GiB, the
 build and BuildKit together (afk's own builds of it read 4.5 to 5.4 GiB).
 16 GiB covers it beside the sample. It leaves Next's type check out, as
@@ -247,11 +250,36 @@ From a clone of afk, which is public, so the clone needs no account:
 
 ```bash
 git clone https://github.com/afk-releases/afk && cd afk
+git checkout <a public commit a release names>
 deploy/local/up.sh
 ```
 
-`up.sh` builds from your checkout's **HEAD**, and ignores anything you
-haven't committed. It runs afk's own install scripts where a hub on Azure
+**It pulls afk's published release** for the commit you checked out. Each
+public commit's `Published-from:` trailer names the commit of afk's own
+`main` it mirrors, and only released versions are published, so check out
+one a release names: `up.sh` stops at any other and lists those it found,
+as `<public commit> (afk <commit>)`. Then it:
+
+1. reads the version index at `ghcr.io/afk-releases/afk/release:<commit>`,
+   with no sign-in, and takes the release key it carries only where the
+   key's fingerprint is the one your checkout's
+   [INSTALL.md](INSTALL.md#afks-published-releases-on-ghcrio) gives;
+2. checks the signature of every image and of the cell chart against that
+   key, and stops before anything is written where one doesn't hold,
+   naming the image;
+3. pulls the hub, runner, default and shell images for your machine's
+   platform alone, the cell agent's image whole, since the chart names it
+   by its index's digest, and the release's own `afk-cell` chart, into
+   `deploy/local/.state/images` (about 2.4 GiB on amd64).
+
+Nothing is built. `AFK_LOCAL_RELEASES_FROM` names another registry and
+prefix holding the same releases, such as a mirror of your own. Behind a
+company's proxy, the pull goes through `AFK_PROXY` and trusts
+`AFK_CA_BUNDLE` (*Behind a company's proxy*, below).
+
+From a checkout of afk's own repo, `up.sh` builds from your checkout's
+**HEAD** instead, and ignores anything you haven't committed. Either way it
+runs afk's own install scripts where a hub on Azure
 would: `deploy/cluster-base/install.sh`, `deploy/hub/install.sh`, OpenBao's
 `init.py`, `board.py` and `cells.py`, and `deploy/cell/install.sh`, all against the hub
 directory [`deploy/local/hub`](../deploy/local/README.md). Around them it does
@@ -990,7 +1018,8 @@ Colima profile's data disk (`--disk`). On it are:
   from cold.
 
 On your Mac, outside the VM, `deploy/local/.state/images` keeps the last
-commit's image builds alone, about 1.3 GiB.
+commit's image builds alone, about 1.3 GiB, or the last release it pulled,
+about 2.4 GiB.
 
 Once the disk is 85% full, the board's Inbox tells its Admins, with a push,
 and says which of these to look at. The item leaves once the disk is under

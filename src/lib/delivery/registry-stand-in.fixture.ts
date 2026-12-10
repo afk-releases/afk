@@ -10,7 +10,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  * gives an anonymous reader a token only where `anonymousReads` is on.
  * Given a `patchMax`, it refuses a PATCH body over it as ghcr.io refuses one
  * over 4 MiB, with a 416 and ghcr's words (AFK-13441); without one it takes
- * a PATCH of any size. Served from a test's own process, over HTTP or HTTPS.
+ * a PATCH of any size. Given `redirect`, a read of a blob, or of a
+ * manifest, answers 307 to `/cdn/<repo>/<digest>`, which serves it to anyone,
+ * as ghcr.io sends a blob to its CDN (AFK-12421). Served from a test's own
+ * process, over HTTP or HTTPS.
  */
 
 const sha = (b: Uint8Array) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
@@ -44,7 +47,7 @@ export class StandInRegistry {
   private next = 0;
   private issued = new Map<string, "push" | "pull">();
 
-  constructor(readonly o: { login?: { user: string; token: string }; anonymousReads?: boolean; base?: () => string; patchMax?: number } = {}) {}
+  constructor(readonly o: { login?: { user: string; token: string }; anonymousReads?: boolean; base?: () => string; patchMax?: number; redirect?: "blobs" | "manifests" } = {}) {}
 
   blob(repo: string, data: Buffer): { digest: string; size: number } {
     if (!this.blobs.has(repo)) this.blobs.set(repo, new Map());
@@ -131,6 +134,8 @@ export class StandInRegistry {
     // A registry that signs in asks for it at its base too, as ghcr.io does, so a client pinging it first learns the realm.
     if (p === "/v2/") return this.may(a, false) ? a.reply(200, {}, Buffer.from("{}")) : this.challenge(a, null, false);
     const routes: [RegExp, (a: Asked, repo: string, ref: string) => void][] = [
+      [/^\/cdn\/(.+)\/(sha256:[0-9a-f]{64})$/, this.cdnRoute],
+      [/^\/v2\/(.+)\/tags\/(list)$/, this.tagsRoute],
       [/^\/v2\/(.+)\/manifests\/([^/]+)$/, this.manifestRoute],
       [/^\/v2\/(.+)\/blobs\/uploads\/([^/]*)$/, this.uploadRoute],
       [/^\/v2\/(.+)\/blobs\/(sha256:[0-9a-f]{64})$/, this.blobRoute],
@@ -152,8 +157,22 @@ export class StandInRegistry {
     }
     const held = this.manifests.get(repo)?.get(ref);
     if (!held) return a.reply(404, {}, Buffer.from('{"errors":[{"code":"MANIFEST_UNKNOWN"}]}'));
+    if (this.o.redirect === "manifests") return a.reply(307, { Location: `/cdn/${repo}/${sha(held.body)}` });
     const digest = this.lie === `${repo}:${ref}` ? `sha256:${"0".repeat(64)}` : sha(held.body);
     a.reply(200, { "Content-Type": held.type, "Docker-Content-Digest": digest }, held.body);
+  };
+
+  /** A redirected read, as a registry's blob host answers it: what the repository holds at the digest, with no sign-in. */
+  private cdnRoute = (a: Asked, repo: string, digest: string): void => {
+    const held = this.blobs.get(repo)?.get(digest) ?? this.manifests.get(repo)?.get(digest)?.body;
+    return held ? a.reply(200, {}, held) : a.reply(404);
+  };
+
+  /** A repository's tags, as a registry lists them: every name it holds a manifest at that isn't a digest. */
+  private tagsRoute = (a: Asked, repo: string): void => {
+    if (!this.may(a, false)) return this.challenge(a, repo, false);
+    const tags = [...(this.manifests.get(repo)?.keys() ?? [])].filter((t) => !t.startsWith("sha256:"));
+    a.reply(200, { "Content-Type": "application/json" }, Buffer.from(JSON.stringify({ name: repo, tags })));
   };
 
   private uploadRoute = (a: Asked, repo: string, id: string): void => {
@@ -188,6 +207,7 @@ export class StandInRegistry {
     if (!data) return a.reply(404);
     const r = /^bytes=(\d+)-(\d+)$/.exec(a.header("range"));
     if (a.method === "HEAD") return a.reply(200, { "Content-Length": String(data.length) });
+    if (this.o.redirect === "blobs" && !r) return a.reply(307, { Location: `/cdn/${repo}/${digest}` });
     if (!r) return a.reply(200, {}, data);
     a.reply(206, {}, data.subarray(Number(r[1]), Number(r[2]) + 1));
   };

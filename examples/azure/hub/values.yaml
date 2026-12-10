@@ -2,7 +2,8 @@
 # afk-hub chart with these. Every value here is a placeholder: the tenant and
 # identities come from the bootstrap root's outputs, the sign-in app's client
 # id from the hub root's sign_in_client_id, and the digests from
-# afk/deploy/hub/image.sh, afk/deploy/cell/package.sh and platform-images.sh.
+# afk/deploy/hub/pull-release.py, which writes them for the version afk.commit
+# pins (AFK-12421).
 name: example
 
 hostnames:
@@ -40,18 +41,17 @@ backup:
 zot:
   clusterIP: 10.0.200.10
 
-# The afk-cell chart its cells run (AFK-811): afk/deploy/cell/package.sh's
-# version and sha256, published by afk/deploy/cell/publish.sh hub, and the
-# agent's own image it was packaged with (AFK_AGENT_IMAGE, AFK-7337): built
-# from afk/cell-agent/Dockerfile into the hub's Zot as afk/agent, by tag and
-# digest. A chart naming no image runs no agent.
+# The afk-cell chart its cells run (AFK-811): the release's chart, its
+# version and its package's sha256, and the agent's own image it names
+# (AFK-7337), by tag and digest, which the hub's install copies into its Zot
+# as afk/agent. A chart naming no image runs no agent.
 cells:
   chart:
     version: 0.1.0
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
     agentImage: afk/agent:000000000000@sha256:0000000000000000000000000000000000000000000000000000000000000000
-  # What its cells' sessions run (AFK-639): afk/deploy/cell/platform-images.sh's
-  # tags, in each cell's Zot.
+  # What its cells' sessions run (AFK-639): the release's images by the afk
+  # commit's tag, which every cell's Zot syncs from the hub's.
   sessions:
     runner: afk/runner:<commit>
     builder: afk/builder:<commit>

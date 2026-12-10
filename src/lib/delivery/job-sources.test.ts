@@ -68,20 +68,22 @@ const NO_PIN_REACHES: Record<string, string> = {
     "switch_gap runs only from refuse_direct with AFK_DELIVERY_ID unset (deploy/delivery.sh), at a cutover a person runs from a clone of afk, and helmJob sets AFK_DELIVERY_ID on every Job",
   'deploy/hub/rehearsal-recarry.sh: REPO="$(cd "$DIR/../.." && pwd)"': "run by hand on a rehearsal's copy, never by a Job",
   'deploy/hub/image.sh: AFK="$(git -C "$DIR" rev-parse --show-toplevel)"': "builds the hub's images, run by hand, never by a Job",
+  'deploy/hub/pull-release.py: AFK = os.path.abspath(os.path.join(HERE, "..", ".."))':
+    "an installation's pin made into its release.json, run by hand from a checkout of afk-releases/afk at the pin (AFK-12421), never by a Job",
   'deploy/cluster-base/images.sh: OUT="$DIR/../../src/lib/cluster-base-images.ts"': "run by hand after a version moves, to write afk's own source; no install script runs it",
   [`deploy/cell/base.sh: eval "$(grep -E '^[A-Z_]+_VERSION=[^ ]+|^CLUSTER_AUTOSCALER_CHART=[^ ]+' "$DIR/../cluster-base/install.sh" | sed -E 's/[[:space:]]+#.*$//')"`]:
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
   'deploy/cell/base.sh:   sed "s/{{mirror}}/$AFK_IMAGE_MIRROR/g" "$DIR/../cluster-base/image-mirror.yaml" | k apply --server-side -f - >/dev/null':
     "base.sh is a person's bring-up step for a cell's own cluster (examples/aws/README.md); no fence delivery runs it",
   'deploy/cell/install.sh:     TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "the take-down's package, which package.sh has just written into dist/, the set's own output; nothing at the pin",
-  'deploy/cell/install.sh:   mkdir -p "$DIR/dist" && cp "$AFK_CELL_CHART" "$DIR/dist/afk-cell-$VERSION.tgz"': "copies the package handed in as AFK_CELL_CHART into dist/, the set's own output; nothing at the pin",
+  'deploy/cell/install.sh:   [ "$AFK_CELL_CHART" -ef "$DIR/dist/afk-cell-$VERSION.tgz" ] || cp "$AFK_CELL_CHART" "$DIR/dist/afk-cell-$VERSION.tgz"': "copies the package handed in as AFK_CELL_CHART into dist/, the set's own output; nothing at the pin",
   'deploy/cell/install.sh: TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "the package this delivery has just copied or packaged into dist/, the set's own output; nothing at the pin",
   "deploy/cell/live-release-key.mts: if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {": "the module's main guard compares its own URL with the script run; it names no file",
   'deploy/cell/package.sh: ROOT="$(cd "$DIR/../.." && pwd)"':
     "the repo's root, where package.sh reads only `git status` over the chart's sources, for a warning; a delivery runs package.sh only at the take-down, which cell.env, an own path, proposes",
   'deploy/cell/package.sh: TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "the package helm has just written into dist/, the set's own output; nothing at the pin",
   'deploy/cell/platform-images.sh: AFK="$(git -C "$DIR" rev-parse --show-toplevel)"': "builds the platform images, run by hand, never by a delivery",
-  'deploy/cell/publish.sh: TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "publish.sh is run by hand to publish a packaged chart, never by a delivery",
+  'deploy/cell/publish.sh:   TGZ="$DIR/dist/afk-cell-$VERSION.tgz"': "publish.sh is run by hand to publish a packaged chart, never by a delivery",
   'deploy/cell/sessions-kube-namespace.sh: "$(dirname "$0")/sessions-kube-read.sh" "$CTX" "$NS"': "makes a session's own namespace, run by hand, never by a delivery",
   'deploy/cell/version.sh: ROOT="$(cd "$DIR/../.." && pwd)"':
     "the repo's root, where version.sh counts the commits that set the take-down's chart version; a delivery runs it only through package.sh at the take-down, which cell.env, an own path, proposes",

@@ -49,9 +49,22 @@ signature is copied as an entry of its own, from and to the same
 repositories as its artefact, at cosign's tag for the artefact's digest
 (sha256-<hex>.sig), so `cosign verify --key` reads it from the hub's Zot.
 
-Standard library only.
+A release.json naming a "registry" in place of a "cell" (AFK-12421), as
+pull-release.py writes one for an installation that pulls afk's published
+releases, is copied from that registry, `host/prefix`, each entry's
+release/<name> read as <prefix>/<name>, by digest with every platform: in
+both modes, every image's and the chart's signature is checked first against
+its key, which is trusted only where its fingerprint is the one docs/INSTALL.md
+in this afk checkout gives (release_check.py), and apply fetches each entry
+into an OCI layout and copies it from there with zot-copy.py.
+
+  {"commit": "<afk sha>", "registry": "ghcr.io/afk-releases/afk", "key": "<PEM>",
+   "images": [{"from": "release/hub", "digest": "sha256:…", "to": "afk/hub", "tag": "<short>", "signature": "sha256:…"}, …],
+   "chart": {…}}
+
+Standard library only, but for openssl where a registry is named.
 """
-import http.client, json, os, re, socket, ssl, subprocess, sys, time
+import http.client, json, os, re, shutil, socket, ssl, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # -I leaves the script's own directory off the path, so its sibling is named,
@@ -97,6 +110,34 @@ try:
     entries = release_entries.entries(rel)
 except ValueError as e:
     raise SystemExit(str(e))
+
+# A release.json naming a registry (AFK-12421): its key, trusted by this checkout's INSTALL.md.
+REGISTRY = rel.get("registry")
+SOURCE = KEY = None
+if REGISTRY:
+    import release_check as rc  # noqa: E402
+    import release_layout as rl  # noqa: E402
+    import release_pull as rp  # noqa: E402
+    if RELEASE_FROM:
+        raise SystemExit("a release.json naming a registry is copied here, from that registry, never by afk's copy from a cell")
+    SOURCE = rp.Registry(rp.split(REGISTRY)[0])
+    try:
+        KEY = rc.trusted_key(rel.get("key"), os.path.join(HERE, "..", "..", "docs", "INSTALL.md"))
+    except rp.Refused as e:
+        raise SystemExit(f"✗ refused: {e}")
+
+
+def src_repo(e):
+    """Where an entry is read in the named registry: release/<name> as <prefix>/<name>."""
+    return f"{rp.split(REGISTRY)[1]}/{e['from'][len('release/'):]}"
+
+
+def signatures_hold():
+    """Every image and the chart carry a signature by the key that names it, in the registry; refuses the copy otherwise."""
+    for e in list(rel.get("images") or []) + ([rel["chart"]] if rel.get("chart") else []):
+        why = rc.unsigned_because(SOURCE, src_repo(e), e["digest"], KEY)
+        if why:
+            raise SystemExit(f"✗ refused: {why}")
 
 
 def free_port():
@@ -162,50 +203,77 @@ def disk():
         proc.terminate(); proc.wait()
 
 
-def to_copy(todo):
-    """The bytes of the blobs the entries name that the hub's Zot doesn't hold in any of their repositories."""
-    def fwd(ns):
-        return zot_forward.open(ctx, ns, "the hub's Zot" if ns == "afk" else f"{ns}'s Zot")
+class ZotReader:
+    """Reads a Zot through its port-forward, on one kept-alive connection: a release names a few hundred blobs."""
 
-    conns = {}
+    def __init__(self, port):
+        self.port, self.conn = port, None
 
-    def req(port, method, path, accept=None):
-        """One kept-alive connection per Zot: a release names a few hundred blobs."""
+    def req(self, method, path, accept=None):
         for attempt in (0, 1):
-            c = conns.get(port) or conns.setdefault(port, http.client.HTTPSConnection("127.0.0.1", port, context=ssl._create_unverified_context(), timeout=60))
+            self.conn = self.conn or http.client.HTTPSConnection("127.0.0.1", self.port, context=ssl._create_unverified_context(), timeout=60)
             try:
-                c.request(method, path, headers={"Accept": accept} if accept else {})
-                r = c.getresponse(); body = r.read()
-                return r.status, body
+                self.conn.request(method, path, headers={"Accept": accept} if accept else {})
+                r = self.conn.getresponse()
+                return r.status, r.read()
             except (OSError, http.client.HTTPException):
-                c.close(); conns.pop(port, None)
+                self.conn.close(); self.conn = None
                 if attempt:
                     raise
 
-    src_ns = source_ns()
-    src, sport = fwd(src_ns)
-    dst, dport = fwd("afk")
+
+def zot_manifest(zot, ns):
+    """Reads an entry's manifests from the cell's Zot in namespace ns."""
+    def manifest(e, ref):
+        status, body = zot.req("GET", f"/v2/{e['from']}/manifests/{ref}", ACCEPT + ",application/vnd.cncf.helm.config.v1+json")
+        if status != 200:
+            raise SystemExit(f"{ns}'s Zot doesn't hold {e['from']}@{ref[:19]}, which the release names")
+        return json.loads(body)
+    return manifest
+
+
+def registry_manifest(e, ref):
+    """Reads an entry's manifests from the registry the release names."""
+    return json.loads(SOURCE.manifest(src_repo(e), ref)[0])
+
+
+def blobs_named(todo, manifest):
+    """Each blob the entries name, through every index's children, by digest with its size."""
+    blobs = {}
+    for e in todo:
+        stack = [e["digest"]]
+        while stack:
+            m = manifest(e, stack.pop())
+            stack += [x["digest"] for x in m.get("manifests", [])]
+            for d in ([m["config"]] if m.get("config") else []) + m.get("layers", []):
+                blobs[d["digest"]] = d.get("size", 0)
+    return blobs
+
+
+def fwd(ns):
+    return zot_forward.open(ctx, ns, "the hub's Zot" if ns == "afk" else f"{ns}'s Zot")
+
+
+def to_copy(todo):
+    """The bytes of the blobs the entries name that the hub's Zot doesn't hold in any of their repositories."""
+    procs = []
     try:
-        blobs = {}
-        for e in todo:
-            stack = [e["digest"]]
-            while stack:
-                ref = stack.pop()
-                status, body = req(sport, "GET", f"/v2/{e['from']}/manifests/{ref}", ACCEPT + ",application/vnd.cncf.helm.config.v1+json")
-                if status != 200:
-                    raise SystemExit(f"{src_ns}'s Zot doesn't hold {e['from']}@{ref[:19]}, which the release names")
-                m = json.loads(body)
-                stack += [x["digest"] for x in m.get("manifests", [])]
-                for d in ([m["config"]] if m.get("config") else []) + m.get("layers", []):
-                    blobs[d["digest"]] = d.get("size", 0)
+        if SOURCE:
+            manifest = registry_manifest
+        else:
+            src_ns = source_ns()
+            src, sport = fwd(src_ns)
+            procs.append(src)
+            manifest = zot_manifest(ZotReader(sport), src_ns)
+        dst, dport = fwd("afk")
+        procs.append(dst)
+        blobs = blobs_named(todo, manifest)
+        dest = ZotReader(dport)
         repos = sorted({e["to"] for e in entries})
-        missing = 0
-        for digest, size in blobs.items():
-            if not any(req(dport, "HEAD", f"/v2/{r}/blobs/{digest}")[0] == 200 for r in repos):
-                missing += size
-        return missing
+        return sum(size for digest, size in blobs.items()
+                   if not any(dest.req("HEAD", f"/v2/{r}/blobs/{digest}")[0] == 200 for r in repos))
     finally:
-        for p in (src, dst):
+        for p in procs:
             p.terminate(); p.wait()
 
 
@@ -232,6 +300,8 @@ def fit(todo):
 
 now = held()
 todo = [e for e in entries if now[(e["to"], e["tag"])] != e["digest"]]
+if todo and SOURCE:
+    signatures_hold()
 if MODE == "diff":
     if todo and RELEASE_FROM:
         say(f"! afk copies these from the release's cell in {RELEASE_FROM}'s cluster before applying, and weighs the fit as it copies")
@@ -253,6 +323,15 @@ if todo:
     fit(todo)
 for e in todo:
     print(f"• publishing {e['from']}@{e['digest'][:19]} as {e['to']}:{e['tag']}", flush=True)
+    if SOURCE:
+        # From the registry: fetched whole into a layout, each blob checked against its digest, then copied from there.
+        lay = tempfile.mkdtemp(prefix="afk-pull-")
+        try:
+            rl.write_layout((SOURCE, src_repo(e), e["digest"]), lay, f"{e['to']}:{e['tag']}")
+            subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "cell", "zot-copy.py"), f"layout:{lay}", "afk", e["to"], e["tag"], ctx], check=True)
+        finally:
+            shutil.rmtree(lay, ignore_errors=True)
+        continue
     subprocess.run([sys.executable, "-I", os.path.join(HERE, "..", "cell", "zot-copy.py"), source_ns(), "afk", e["to"], e["tag"], ctx,
                     f"{e['from']}@{e['digest']}"], check=True)
 left = [e for e in entries if held()[(e["to"], e["tag"])] != e["digest"]]

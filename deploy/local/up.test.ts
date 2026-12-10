@@ -106,7 +106,7 @@ function sandbox(opts: { cluster: boolean; node?: boolean; builder?: boolean; vm
   const dir = mkdtempSync(path.join(tmpdir(), "afk-local-"));
   const local = path.join(dir, "deploy", "local");
   mkdirSync(local, { recursive: true });
-  for (const f of ["up.sh", "stop.sh", "down.sh", "tailnet.sh", "history-roles.py", "kind.yaml", "calico.yaml", "hub", "cells"]) cpSync(path.join(LOCAL, f), path.join(local, f), { recursive: true });
+  for (const f of ["up.sh", "published.sh", "stop.sh", "down.sh", "tailnet.sh", "history-roles.py", "kind.yaml", "calico.yaml", "hub", "cells"]) cpSync(path.join(LOCAL, f), path.join(local, f), { recursive: true });
   const calls = path.join(dir, "calls");
   const log = `me=\${0##*/}; echo "$me $*" >> "${calls}"; [ ! -f "${dir}/more/$me" ] || . "${dir}/more/$me"`;
   exe(path.join(local, "images.sh"), `${log}
@@ -1238,6 +1238,42 @@ describe("deploy/local", () => {
       expect(values(sb).export).toBeUndefined();
       expect(moves(sb)).toEqual([]);
     });
+  });
+});
+
+describe("deploy/local, in a checkout of afk-releases/afk (AFK-12421)", () => {
+  let dir = "";
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("in a checkout of afk-releases/afk, up.sh needs no buildx, packages nothing, and hands the release's chart to the hub and the cell", () => {
+    // A checkout of afk-releases/afk (AFK-12421): images.sh pulled afk's
+    // published images and the release's own chart package, so nothing is
+    // built or packaged here, and buildx isn't needed.
+    const sb = sandbox({ cluster: true, node: true });
+    dir = sb.dir;
+    ca(sb, 300);
+    writeFileSync(path.join(sb.dir, "no-buildx"), "");
+    const chart = path.join(sb.dir, "chart");
+    mkdirSync(path.join(chart, "afk-cell"), { recursive: true });
+    writeFileSync(path.join(chart, "afk-cell", "Chart.yaml"), "apiVersion: v2\nname: afk-cell\nversion: 0.3.9\n");
+    const tgz = path.join(sb.dir, "afk-cell-0.3.9.tgz");
+    spawnSync("tar", ["-czf", tgz, "-C", chart, "afk-cell"], { cwd: sb.dir });
+    const digest = `sha256:${createHash("sha256").update(readFileSync(tgz)).digest("hex")}`;
+    mkdirSync(path.join(sb.dir, "more"), { recursive: true });
+    writeFileSync(path.join(sb.dir, "more", "git"), `case "$*" in *trailers:key=Published-from*) echo fedcba9876543210fedcba9876543210fedcba98; exit 0 ;; esac\n`);
+    writeFileSync(path.join(sb.dir, "more", "images.sh"),
+      `[ "\${1:-}" = push ] || printf 'HUB_DIGEST=sha256:00\\nSHELL_DIGEST=sha256:5e11\\nRUNNER=afk/runner:fedcba987654\\nTOOLCHAIN=afk/default:fedcba987654\\nAGENT_IMAGE=afk/agent:0a9e00000000@sha256:a6e\\nCHART_TGZ=${tgz}\\n' > "${sb.local}/.state/images.env"; exit 0\n`);
+    for (const s of ["install.sh", "publish.sh"]) writeFileSync(path.join(sb.dir, "more", s), `echo "$me AFK_CELL_CHART=\${AFK_CELL_CHART:-}" >> "${sb.dir}/charts-handed"\n`);
+    const r = run(sb, "up.sh");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("== afk's images, as afk published fedcba987654");
+    expect(calls(sb).filter((c) => c.startsWith("package.sh"))).toEqual([]);
+    const handed = readFileSync(path.join(sb.dir, "charts-handed"), "utf8").trim().split("\n");
+    expect(handed).toContain(`publish.sh AFK_CELL_CHART=${tgz}`);
+    expect(handed.filter((l) => l.startsWith("install.sh")).at(-1)).toBe(`install.sh AFK_CELL_CHART=${tgz}`);
+    const values = readFileSync(path.join(sb.state, "hub-values.yaml"), "utf8");
+    expect(values).toContain("version: 0.3.9");
+    expect(values).toContain(`digest: ${digest}`);
   });
 });
 

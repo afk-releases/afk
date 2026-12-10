@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
-import { KEEP_FILES, endServerProfile, holdLine, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, startServerProfile, type CpuProfile } from "./stall-profile";
+import { MAX_BYTES } from "./hub-log";
+import { KEEP_FILES, NAMED, endServerProfile, holdLine, nameFrame, noteProfiledHold, ownFrame, profileUnexplainedHold, profiling, readHold, readWindow, startServerProfile, type CpuProfile } from "./stall-profile";
 
 /**
  * Busy-waits `ms` on the thread, under a name the line must find. It reads
@@ -15,6 +16,14 @@ function holdTheThreadOnPurpose(ms: number): void {
   const until = performance.now() + ms;
   for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
     // The hold.
+  }
+}
+
+/** Busy short spells, none past the threshold, as a sweep spreads its time across a window. */
+function holdTheThreadSpread(ms: number): void {
+  const until = performance.now() + ms;
+  for (let spins = 0; spins++ % 10_000 !== 0 || performance.now() < until; ) {
+    // The spell.
   }
 }
 
@@ -47,6 +56,9 @@ describe("the stall profile of a new leader's first minutes (AFK-6139)", () => {
     expect(line).toMatch(/^me leads, its window ended: profiled \d+ s \(start \d+ms, stop \d+ms, heap \d+MB, every 1ms\); worst hold 7\d\dms/);
     expect(line).toMatch(/top \d+ms holdTheThreadOnPurpose \S*src\/lib\/stall-profile\.test\.ts:\d+/);
     expect(line).toMatch(/samples \d+ of 7\d\d expected, gc \d+%, program \d+%/);
+    // Beside the worst hold, the whole window (AFK-13775): its top frames, and its samples by afk's own frame.
+    expect(line).toMatch(/; whole window, read in \d+ms: samples \d+, gc \d+%, program \d+%; top \d+ms holdTheThreadOnPurpose \S*src\/lib\/stall-profile\.test\.ts:\d+/);
+    expect(line).toMatch(/; by afk's own frame \d{3}ms holdTheThreadOnPurpose \S*src\/lib\/stall-profile\.test\.ts:\d+/);
     expect(readdirSync(dir).filter((f) => f.endsWith(".cpuprofile"))).toHaveLength(1);
   });
 
@@ -66,7 +78,21 @@ describe("the stall profile of a new leader's first minutes (AFK-6139)", () => {
     startServerProfile("me leads", { dir });
     noteProfiledHold(Date.now() - 100, Date.now());
     endServerProfile("its window ended", { dir, pending: null });
-    expect(lines().at(-1)).toMatch(/no hold reached 500ms$/);
+    // The whole window follows (AFK-13775), so the words no longer end the line.
+    expect(lines().at(-1)).toMatch(/; no hold reached 500ms; whole window, read in \d+ms: /);
+    expect(readdirSync(dir)).toHaveLength(0);
+  });
+
+  // AFK-13771: a sweep took 46% of a leader's thread in no single long hold, and no line named its frames.
+  it("names the whole window's top frames and frames by afk's own where no hold reached the threshold", () => {
+    vi.spyOn(log, "info");
+    const dir = mkdtempSync(path.join(tmpdir(), "stall-profile-"));
+    startServerProfile("me leads", { dir });
+    for (let i = 0; i < 3; i++) holdTheThreadSpread(100);
+    endServerProfile("its window ended", { dir, pending: null });
+    const line = lines().at(-1)!;
+    expect(line).toMatch(/; no hold reached 500ms; whole window, read in \d+ms: samples \d+, gc \d+%, program \d+%; top \d+ms holdTheThreadSpread \S*src\/lib\/stall-profile\.test\.ts:\d+/);
+    expect(line).toMatch(/; by afk's own frame \d{3}ms holdTheThreadSpread \S*src\/lib\/stall-profile\.test\.ts:\d+/);
     expect(readdirSync(dir)).toHaveLength(0);
   });
 
@@ -231,7 +257,8 @@ describe("a profile after a hold no clock and no collection explains (AFK-6912)"
     startServerProfile("after a hold", { dir });
     noteProfiledHold(before, Date.now() + 1);
     endServerProfile("its window ended", { dir, pending: null });
-    expect(lines().at(-1)).toMatch(/no hold reached 500ms$/);
+    // The whole window follows (AFK-13775), so the words no longer end the line.
+    expect(lines().at(-1)).toMatch(/; no hold reached 500ms; whole window, /);
   });
 });
 
@@ -299,5 +326,43 @@ describe("a built frame named through a map stripped of its names (AFK-13722)", 
     writeFileSync(`${chunk}.map`, JSON.stringify(map));
     expect(nameFrame({ functionName: "gather", url: `file://${chunk}`, lineNumber: 2, columnNumber: 0 })).toBe("gather src/lib/versions-read.ts:42");
     expect(nameFrame({ functionName: "gather", url: `file://${chunk}`, lineNumber: 0, columnNumber: 0 })).toBe(`gather file://${chunk}:1:1`);
+  });
+});
+
+describe("a window's line at its longest (AFK-13775)", () => {
+  it("stays under what read_hub_log returns at once, with the hold's and the whole window's frames at their bounds", () => {
+    const pkg = (i: number, j: number) => `/app/node_modules/.pnpm/postgres@3.4.7_some-long-peer-dependency-name@1.2.3/node_modules/postgres/src/connection-part-${i}-${j}.js`;
+    const nodes: CpuProfile["nodes"] = [{ id: 1, callFrame: { functionName: "(root)", url: "", lineNumber: 0, columnNumber: 0 }, children: [] }];
+    const samples: number[] = [];
+    let id = 2;
+    // Twelve afk frames, each over seven package frames deep, so the top frames carry six callers and the own frames pass NAMED.
+    for (let i = 0; i < 12; i++) {
+      const own = id++;
+      nodes[0].children!.push(own);
+      nodes.push({ id: own, callFrame: { functionName: `afkFunctionWithALongName${i}`, url: `/app/src/lib/some/long/path/to-a-module-${i}.ts`, lineNumber: 100, columnNumber: 0 }, children: [] });
+      let parent = nodes.at(-1)!;
+      for (let j = 0; j < 7; j++) {
+        const child = id++;
+        parent.children!.push(child);
+        const node = { id: child, callFrame: { functionName: `packageFunctionWithALongName${i}_${j}`, url: pkg(i, j), lineNumber: 1000, columnNumber: 0 }, children: [] as number[] };
+        nodes.push(node);
+        parent = node;
+      }
+      for (let k = 0; k < 20 + i; k++) samples.push(parent.id);
+      samples.push(own);
+    }
+    const profile: CpuProfile = { nodes, startTime: 0, endTime: samples.length * 1_000, samples, timeDeltas: samples.map(() => 1_000), };
+    const long = "SELECT " + "a_long_column_name, ".repeat(20) + "FROM a_table";
+    const answers = [0, 1, 2].map((i) => ({ at: 10 + i, by: "GET /api/products/[id]/a/long/route/name", text: long, rows: 1_000, bytes: 1_000_000 }));
+    const { words, held } = readWindow(profile, 0, { from: 0, to: samples.length, pressure: { throttledMs: 1, cpuMs: 1, ioMs: 1, memoryMs: 1, nodeCpuMs: 1 } }, { threshold: 1, answers, name: (f) => `${f.functionName} ${f.url}:${f.lineNumber + 1}` });
+    expect(held).toBe(true);
+    const head = "after a 2500ms hold ending 2026-12-10T00:00:00.000Z (gc 10ms), its window ended: profiled 60 s (start 900ms, stop 40ms, heap 1100MB, every 1ms)";
+    const line = `${head}; ${words}; kept as /data/afk/profiles/leader-2026-12-10T00-00-00-000Z.cpuprofile in 120ms`;
+    const [hold, whole] = line.split("; whole window, ");
+    // At its bounds: the hold's five top frames with six callers each, and the window's as many, and NAMED own frames.
+    expect(hold.match(/ < /g)).toHaveLength(5 * 6 + 2 * 6);
+    expect(whole.split("; by afk's own frame ")[0].match(/ < /g)).toHaveLength(5 * 6);
+    expect(whole.split("; by afk's own frame ")[1].split(" | ")).toHaveLength(NAMED);
+    expect(Buffer.byteLength(line)).toBeLessThan(MAX_BYTES);
   });
 });

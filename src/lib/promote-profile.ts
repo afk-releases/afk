@@ -30,7 +30,7 @@ import { Session } from "node:inspector";
 import { PROMOTE_CLOCK } from "./afk-jobs";
 import { log } from "./log";
 import { setAnswerTap } from "./store/answer-tap";
-import { AFTER_HOLD_MAX_HEAP_MB, frameFunction, holdProfiler, nameFrame, ownFrame, profiling, readHold, SAMPLE_US, whoAsks, type CallFrame, type CpuProfile } from "./stall-profile";
+import { AFTER_HOLD_MAX_HEAP_MB, holdProfiler, NAMED, profiling, SAMPLE_US, whoAsks, windowWords, type CpuProfile } from "./stall-profile";
 import { sharing } from "./thread-share";
 
 /**
@@ -57,16 +57,6 @@ export const MAX_HEAP_MB = AFTER_HOLD_MAX_HEAP_MB;
  * and a looser bound would sample one for as long as it ran.
  */
 export const MAX_PROFILE_MS = 5 * 60_000;
-/**
- * How many parts, own frames and statements the line names, the rest of the
- * parts summed. It bounds the line's length: a frame with a package's path
- * runs to 200 to 300 characters, so 8 of each keeps the line to a few KB,
- * under what `read_hub_log` returns at once, while naming more than the
- * stall profile's 5 top frames, since a tick spreads its time over many
- * calls (48 parts in its first line on do-copy-b6c1a29-4ff2) where a hold
- * sits in one.
- */
-const NAMED = 8;
 
 /** Each part's wall time in one tick, by product and part. */
 export class TickParts {
@@ -128,45 +118,6 @@ const threadCpu = () => {
   const u = (process as NodeJS.Process & { threadCpuUsage(): NodeJS.CpuUsage }).threadCpuUsage();
   return (u.user + u.system) / 1000;
 };
-
-/** V8's own nodes, which no afk frame stands for. */
-const V8_NODES = new Set(["(garbage collector)", "(program)", "(idle)", "(root)"]);
-
-/** Each node's nearest afk frame, itself where it is afk's own, null where none stands above it; read once a node. */
-function ownerReader(profile: CpuProfile, name: (f: CallFrame) => string): (id: number) => string | null {
-  const parent = new Map<number, number>();
-  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
-  const byId = new Map(profile.nodes.map((n) => [n.id, n.callFrame]));
-  const owner = new Map<number, string | null>();
-  const ownerOf = (id: number | undefined): string | null => {
-    const cf = id === undefined ? undefined : byId.get(id);
-    if (!cf || cf.functionName.startsWith("(")) return null;
-    if (owner.has(id!)) return owner.get(id!)!;
-    const named = name({ ...cf, functionName: frameFunction(cf.functionName) });
-    const found = ownFrame(named) ? named : ownerOf(parent.get(id!));
-    owner.set(id!, found);
-    return found;
-  };
-  return ownerOf;
-}
-
-/**
- * The samples of a profile summed by afk's nearest own frame: a sample in
- * afk's code is its own, one in a package's or Node's counts as the afk
- * frame nearest above it, and one with none above it as `(no afk caller)`.
- * V8's own nodes (collections, `(program)`, `(idle)`) are left out.
- */
-export function byOwnFrame(profile: CpuProfile, name: (f: CallFrame) => string = nameFrame): { frame: string; ms: number }[] {
-  const fnOf = new Map(profile.nodes.map((n) => [n.id, n.callFrame.functionName]));
-  const ownerOf = ownerReader(profile, name);
-  const counts = new Map<string, number>();
-  for (const id of profile.samples) {
-    if (V8_NODES.has(fnOf.get(id) ?? "")) continue;
-    const frame = ownerOf(id) ?? "(no afk caller)";
-    counts.set(frame, (counts.get(frame) ?? 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([frame, n]) => ({ frame, ms: Math.round((n * SAMPLE_US) / 1000) }));
-}
 
 interface Statement {
   rows: number;
@@ -295,15 +246,10 @@ export async function profiledTick(tick: (parts: TickParts) => Promise<void>, op
 
 /** The profile's frames and the statements' rows, as the line gives them. */
 function profileWords(profile: CpuProfile, wall0: number, statements: Map<string, Statement>): string {
-  const span = (profile.endTime - profile.startTime) / 1000;
-  const r = readHold(profile, wall0, wall0, wall0 + span, { name: nameFrame });
-  const pct = (x: number) => `${Math.round(x * 100)}%`;
-  const top = r.top.map((t) => `${t.selfMs}ms ${t.frame}${t.callers.length ? ` < ${t.callers.join(" < ")}` : ""}`).join(" | ");
-  const own = byOwnFrame(profile).slice(0, NAMED).map((o) => `${o.ms}ms ${o.frame}`).join(" | ");
   const rows = [...statements.entries()]
     .sort((a, b) => b[1].bytes - a[1].bytes)
     .slice(0, NAMED)
     .map(([text, s]) => `${s.count}x ${s.rows} rows ${Math.round(s.bytes / 1024)}KB "${text}"`)
     .join(" | ");
-  return `samples ${r.samples}, gc ${pct(r.gcShare)}, program ${pct(r.programShare)}; top ${top || "none"}; by afk's own frame ${own || "none"}; rows read ${rows || "none"}`;
+  return `${windowWords(profile, wall0)}; rows read ${rows || "none"}`;
 }

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { log } from "./log";
-import { byOwnFrame, forgetPromoteProfile, profiledTick, PROFILE_EVERY_MS, TickParts } from "./promote-profile";
+import { forgetPromoteProfile, profiledTick, PROFILE_EVERY_MS, TickParts } from "./promote-profile";
 import { answerTap } from "./store/answer-tap";
-import { endServerProfile, holdProfiler, profileUnexplainedHold, profiling, startServerProfile, type CpuProfile } from "./stall-profile";
+import { byOwnFrame, endServerProfile, holdProfiler, profileUnexplainedHold, profiling, startServerProfile, type CpuProfile } from "./stall-profile";
 import { forgetThreadShare, noteHeldLook, sharing } from "./thread-share";
 
 /**

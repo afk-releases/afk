@@ -24,7 +24,13 @@
  *   side, and what the container waited on across it (`waited=`,
  *   `stall-pressure.ts`): a hold sampled only a few times had its thread
  *   off the CPU, and these say whether a call blocked in the kernel, and
- *   which, or the container was starved (AFK-13609).
+ *   which, or the container was starved (AFK-13609);
+ * - and then the whole window (AFK-13775): its samples, its top frames by
+ *   self time with their callers, and its samples summed by afk's nearest
+ *   own frame, `NAMED` of them (`windowWords`), as the promote profile
+ *   reads a tick, since time spread across a window, as a busy sweep
+ *   spreads it, shows in no one hold. A window where no hold reached the
+ *   threshold still writes these after saying so.
  *
  * A leader that ends inside the window (`lose()`) writes its line first, at
  * once, before it exits (`endServerProfile` from `leader.ts`'s exit). The
@@ -78,6 +84,18 @@ export const AFTER_HOLD_EVERY_MS = 600_000;
 export const AFTER_HOLD_MAX_HEAP_MB = 1_200;
 /** How many frames the line names. */
 const TOP = 5;
+/**
+ * How many parts, own frames and statements a line names where it lists
+ * more than the top frames: the promote profile's parts, own frames and
+ * statements, the rest of its parts summed, and a whole window's own
+ * frames, on either line (`windowWords`). It bounds the line's length: a
+ * frame with a package's path runs to 200 to 300 characters, so 8 of each
+ * keeps the line to a few KB, under what `read_hub_log` returns at once,
+ * while naming more than the 5 top frames (`TOP`), since a tick or a
+ * window spreads its time over many calls (48 parts in the promote
+ * profile's first line on do-copy-b6c1a29-4ff2) where a hold sits in one.
+ */
+export const NAMED = 8;
 
 /** A V8 CPU profile, as `Profiler.stop` hands it back. */
 export interface CpuProfile {
@@ -284,10 +302,66 @@ export function longestGap(profile: CpuProfile, wall0: number, from: number, to:
   return gap;
 }
 
+/** Each node's nearest afk frame, itself where it is afk's own, null where none stands above it; read once a node. */
+function ownerReader(profile: CpuProfile, name: (f: CallFrame) => string): (id: number) => string | null {
+  const parent = new Map<number, number>();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const byId = new Map(profile.nodes.map((n) => [n.id, n.callFrame]));
+  const owner = new Map<number, string | null>();
+  const ownerOf = (id: number | undefined): string | null => {
+    const cf = id === undefined ? undefined : byId.get(id);
+    if (!cf || cf.functionName.startsWith("(")) return null;
+    if (owner.has(id!)) return owner.get(id!)!;
+    const named = name({ ...cf, functionName: frameFunction(cf.functionName) });
+    const found = ownFrame(named) ? named : ownerOf(parent.get(id!));
+    owner.set(id!, found);
+    return found;
+  };
+  return ownerOf;
+}
+
+/**
+ * The samples of a profile summed by afk's nearest own frame: a sample in
+ * afk's code is its own, one in a package's or Node's counts as the afk
+ * frame nearest above it, and one with none above it as `(no afk caller)`.
+ * V8's own nodes (collections, `(program)`, `(idle)`) are left out.
+ */
+export function byOwnFrame(profile: CpuProfile, name: (f: CallFrame) => string = nameFrame): { frame: string; ms: number }[] {
+  const fnOf = new Map(profile.nodes.map((n) => [n.id, n.callFrame.functionName]));
+  const ownerOf = ownerReader(profile, name);
+  const counts = new Map<string, number>();
+  for (const id of profile.samples) {
+    if (SPECIAL.has(fnOf.get(id) ?? "")) continue;
+    const frame = ownerOf(id) ?? "(no afk caller)";
+    counts.set(frame, (counts.get(frame) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([frame, n]) => ({ frame, ms: Math.round((n * SAMPLE_US) / 1000) }));
+}
+/** A share as the line gives it. */
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** Top frames as a line gives them, each with its callers. */
+function topWords(top: HoldReading["top"]): string {
+  return top.map((t) => `${t.selfMs}ms ${t.frame}${t.callers.length ? ` < ${t.callers.join(" < ")}` : ""}`).join(" | ");
+}
+
+/**
+ * A whole profile as a line gives it, from `wall0`, when it started: its
+ * samples and the GC's and `(program)`'s shares, its top frames by self
+ * time with their callers (`readHold` over its span), and its samples by
+ * afk's nearest own frame (`byOwnFrame`), `NAMED` of them. The stall
+ * profile's window and the promote profile's tick both read so.
+ */
+export function windowWords(profile: CpuProfile, wall0: number, name: Namer = nameFrame): string {
+  const span = (profile.endTime - profile.startTime) / 1000;
+  const r = readHold(profile, wall0, wall0, wall0 + span, { name });
+  const own = byOwnFrame(profile, name).slice(0, NAMED).map((o) => `${o.ms}ms ${o.frame}`).join(" | ");
+  return `samples ${r.samples}, gc ${pct(r.gcShare)}, program ${pct(r.programShare)}; top ${topWords(r.top) || "none"}; by afk's own frame ${own || "none"}`;
+}
+
 /** The line a hold reads as. */
 export function holdLine(r: HoldReading, extra: string): string {
-  const pct = (x: number) => `${Math.round(x * 100)}%`;
-  const top = r.top.map((t) => `${t.selfMs}ms ${t.frame}${t.callers.length ? ` < ${t.callers.join(" < ")}` : ""}`).join(" | ");
+  const top = topWords(r.top);
   const answers = r.answers.map((a) => `${a.by} ${a.rows} rows ${Math.round(a.bytes / 1024)}KB "${a.text.replace(/\s+/g, " ").trim().slice(0, 80)}"`).join(" | ");
   const gap = r.gap
     ? `; longest gap ${r.gap.ms}ms from ${new Date(r.gap.from).toISOString()} to ${new Date(r.gap.to).toISOString()}, after ${r.gap.before} | then ${r.gap.after}`
@@ -513,17 +587,43 @@ export function endServerProfile(why: string, opts: { threshold?: number; dir?: 
   const worst = holds.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
   const heapMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
   const head = `${w.why}, ${why}: profiled ${Math.round((Date.now() - w.started) / 1000)} s (start ${w.startMs}ms, stop ${stopMs}ms, heap ${heapMb}MB, every ${SAMPLE_US / 1000}ms)`;
-  if (!profile || !worst || worst.to - worst.from < threshold) {
+  if (!profile) {
     log.info("stall-profile", `${head}; no hold reached ${threshold}ms`);
     return;
   }
-  const t1 = performance.now();
-  const reading = { ...readHold(profile, w.wall0, worst.from, worst.to, { name: nameFrame, answers: w.answers }), pressure: worst.pressure };
-  const readMs = Math.round(performance.now() - t1);
+  const { words, held } = readWindow(profile, w.wall0, worst, { threshold, answers: w.answers });
+  if (!held) {
+    log.info("stall-profile", `${head}; ${words}`);
+    return;
+  }
   const t2 = performance.now();
   const kept = keep(profile, opts.dir);
   const keptMs = Math.round(performance.now() - t2);
-  log.info("stall-profile", `${head}; ${holdLine(reading, `, read in ${readMs}ms`)}${kept ? `; kept as ${kept} in ${keptMs}ms` : ""}`);
+  log.info("stall-profile", `${head}; ${words}${kept ? `; kept as ${kept} in ${keptMs}ms` : ""}`);
+}
+
+/**
+ * What a window's line says after its head, read off its profile from
+ * `wall0`: the worst hold, `worst`, where it reached `threshold`, else that
+ * none did, then the whole window (`windowWords`), each with how long its
+ * reading held the thread; and whether the hold reached it, which keeps the
+ * profile.
+ */
+export function readWindow(
+  profile: CpuProfile,
+  wall0: number,
+  worst: { from: number; to: number; pressure?: Pressure | null } | undefined,
+  opts: { threshold: number; answers: Answer[]; name?: Namer },
+): { words: string; held: boolean } {
+  const name = opts.name ?? nameFrame;
+  const tw = performance.now();
+  const window = windowWords(profile, wall0, name);
+  const whole = `whole window, read in ${Math.round(performance.now() - tw)}ms: ${window}`;
+  if (!worst || worst.to - worst.from < opts.threshold) return { words: `no hold reached ${opts.threshold}ms; ${whole}`, held: false };
+  const t1 = performance.now();
+  const reading = { ...readHold(profile, wall0, worst.from, worst.to, { name, answers: opts.answers }), pressure: worst.pressure };
+  const readMs = Math.round(performance.now() - t1);
+  return { words: `${holdLine(reading, `, read in ${readMs}ms`)}; ${whole}`, held: true };
 }
 
 /** The profile beside the home, the newest `KEEP_FILES` kept. */

@@ -69,7 +69,8 @@ azure-workload-identity-system, afk-binfmt and system-upgrade.
   - every container runs with `allowPrivilegeEscalation: false`, which a
     mutating policy sets where a container leaves it unset;
   - no container runs privileged, except an eval's pod under Kata;
-  - no pod mounts the node's `/dev`, `/dev/kvm` included.
+  - no pod mounts a path of the node's, `/dev/kvm` among them, shares the
+    node's network, process or IPC namespace, or takes a port of the node's.
 - **`topolvm-sessions`:**
   - only agent-sandbox's controller claims from it, in the cell's sessions
     namespaces, in Filesystem mode;

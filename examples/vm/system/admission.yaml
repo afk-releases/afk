@@ -19,7 +19,7 @@
 #   afk-vm-pods               outside them, every container with
 #                             allowPrivilegeEscalation false, so none runs
 #                             privileged, but an eval's pod under Kata, and no
-#                             pod mounting the node's /dev
+#                             pod with a host path, namespace or port
 #   afk-vm-session-claims     a claim on topolvm-sessions only from
 #                             agent-sandbox's controller, in the cell's
 #                             sessions namespaces, in Filesystem mode
@@ -175,10 +175,13 @@ spec:
         !has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, has(c.securityContext) &&
         has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation)
       message: outside the node's system namespaces every ephemeral container sets allowPrivilegeEscalation false, and none runs privileged
+    - expression: '!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))'
+      message: outside the node's system namespaces no pod mounts a path of the node's, its /dev and /dev/kvm among them
     - expression: >-
-        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) ||
-        !(v.hostPath.path == "/dev" || v.hostPath.path.startsWith("/dev/")))
-      message: outside the node's system namespaces no pod mounts the node's /dev, /dev/kvm among it
+        !(has(object.spec.hostNetwork) && object.spec.hostNetwork) && !(has(object.spec.hostPID) && object.spec.hostPID) &&
+        !(has(object.spec.hostIPC) && object.spec.hostIPC) &&
+        object.spec.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))
+      message: outside the node's system namespaces no pod shares the node's network, process or IPC namespace, or takes a port of the node's
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

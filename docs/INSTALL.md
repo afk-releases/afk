@@ -26,6 +26,7 @@ come back here for the steps that are the same on every cloud.
 |---|---|---|
 | Azure | [`examples/azure/`](../examples/azure/README.md) | The hub and a cell in one AKS cluster, and any further cell on a cluster of its own. It's the shape afk's own installation runs. |
 | AWS | [`examples/aws/`](../examples/aws/README.md) | A hub and a cell, each on EKS in an AWS account of its own, with the steps designed beyond it drawn dashed. Its README says what a rehearsal has proven on AWS. |
+| Azure, one VM | [`examples/vm/`](../examples/vm/README.md) | The hub and a cell together on one Azure VM running k3s, with swap, and evals under Kata on the same node, in place of an AKS cluster. |
 
 ## The shape of an installation
 

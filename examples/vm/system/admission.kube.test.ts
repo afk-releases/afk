@@ -158,10 +158,16 @@ describe("privilege outside the system namespaces (criteria 10 and 5)", () => {
     await api.kube.create(PODS("afk-binfmt"), pod({ initContainers: [{ ...container({ privileged: true }), name: "install" }] }));
   });
 
-  it("refuses a pod that mounts the node's /dev or /dev/kvm, an eval's included", async () => {
-    for (const p of ["/dev", "/dev/kvm"]) {
-      await expect(api.kube.create(PODS("elsewhere"), pod({ volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts the node's \/dev/);
-      await expect(api.kube.create(PODS(SESSIONS), pod({ runtimeClassName: "kata-vm-isolation", containers: [container({ privileged: true })], volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts the node's \/dev/);
+  it("refuses a pod that mounts a path of the node's, /dev/kvm among them, an eval's included", async () => {
+    for (const p of ["/dev/kvm", "/dev", "/var/lib/rancher/k3s"]) {
+      await expect(api.kube.create(PODS("elsewhere"), pod({ volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts a path of the node's/);
+      await expect(api.kube.create(PODS(SESSIONS), pod({ runtimeClassName: "kata-vm-isolation", containers: [container({ privileged: true })], volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts a path of the node's/);
+    }
+  });
+
+  it("refuses a pod in the node's network, process or IPC namespace, or on a port of the node's", async () => {
+    for (const spec of [{ hostNetwork: true }, { hostPID: true }, { hostIPC: true }, { containers: [{ ...container({ allowPrivilegeEscalation: false }), ports: [{ containerPort: 80, hostPort: 8080 }] }] }]) {
+      await expect(api.kube.create(PODS("afk"), pod(spec)), JSON.stringify(spec)).rejects.toThrow(/shares the node's network, process or IPC namespace, or takes a port/);
     }
   });
 });

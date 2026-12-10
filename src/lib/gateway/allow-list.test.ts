@@ -42,13 +42,15 @@ describe("an allow-list entry (AFK-1006)", () => {
     ]);
     expect(describeSpec({ mode: "inspect", rules: [{ methods: ["GET"], path: "^/api/v2/organizations/acme/workspaces(/.*)?$" }] })[1]).toBe("GET on paths starting with /api/v2/organizations/acme/workspaces");
     expect(describeSpec({ mode: "inspect", rules: [{ methods: ["GET"], path: "^/api/v2\\.x(/.*)?$" }] })[1]).toBe("GET on paths starting with /api/v2.x");
-    expect(describeSpec({ mode: "tunnel" }, 43)).toEqual(["Tunnelled on port 43: its traffic passes unread"]);
+    expect(describeSpec({ mode: "tunnel" }, 43)).toEqual(["Tunnelled on port 43: only TLS naming its host passes, unread"]);
+    expect(describeSpec({ mode: "tunnel" }, 22)).toEqual(["Tunnelled on port 22: its traffic passes unread"]);
+    expect(describeSpec({ mode: "tunnel" }, 80)).toEqual(["Tunnelled on port 80: its traffic passes unread"]);
   });
 
   it("shows a change as it stands and as it would be, and binds a yes to exactly it", () => {
     const add = { action: "add" as const, productId: "p", host: "api.stripe.com", port: 443, entry: { mode: "tunnel" as const }, before: null, why: "checkout", by: "AFK-1" };
     const diff = changeDiff(add, "shop", true);
-    expect(diff).toContain("+Tunnelled: its traffic passes unread");
+    expect(diff).toContain("+Tunnelled: only TLS naming its host passes, unread");
     expect(diff).toContain("(not listed today)");
     expect(diff).toContain("never with its credentials");
     expect(changeDigest(add)).not.toBe(changeDigest({ ...add, why: "other" }));

@@ -2367,7 +2367,7 @@ export interface EgressEntry {
   host: string;
   /** 443 unless named. */
   port?: number;
-  /** `tunnel`: its bytes pass unread. `inspect`: TLS ends at the gateway with afk's CA, for a credential or a rule. */
+  /** `tunnel`: its bytes pass unread, past a ClientHello naming its host but on 22 or 80 (AFK-13742). `inspect`: TLS ends at the gateway with afk's CA, for a credential or a rule. */
   mode: "tunnel" | "inspect";
   /**
    * Inspected only: what is allowed, matched in order. None means everything;

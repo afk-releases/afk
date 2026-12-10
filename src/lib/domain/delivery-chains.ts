@@ -1515,7 +1515,7 @@ export interface CredentialBinding {
 
 /** How one host on an allow-list is reached: everything of an entry but its host and port (AFK-1006). */
 export interface AllowListSpec {
-  /** `tunnel`: its bytes pass unread. `inspect`: TLS ends at the gateway, for a credential or a rule. */
+  /** `tunnel`: its bytes pass unread, past a ClientHello naming its host but on 22 or 80 (AFK-13742). `inspect`: TLS ends at the gateway, for a credential or a rule. */
   mode: "tunnel" | "inspect";
   /** Inspected only: what is allowed; none means everything. A `deny` rule refuses what it matches; a `bare` one passes it with nothing put in. */
   rules?: { methods: string[]; path?: string; deny?: boolean; bare?: boolean }[];

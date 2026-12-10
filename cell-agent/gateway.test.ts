@@ -1547,7 +1547,7 @@ describe("the gateway's ConfigMap stays under Kubernetes' 1 MiB (AFK-1707)", () 
     // An inspected host goes only to an inspecting listener, by CONNECT, never to a model listener a header names.
     const inspect = forwarding.find((r: any) => r.route.cluster_header);
     expect(inspect.match.connect_matcher).toEqual({});
-    expect(inspect.match.headers).toContainEqual({ name: "x-afk-cluster", string_match: { safe_regex: { regex: "^(inspect-.+|sni|sni-outer)$" } } });
+    expect(inspect.match.headers).toContainEqual({ name: "x-afk-cluster", string_match: { safe_regex: { regex: "^(inspect-.+|sni(-outer)?(-[0-9]+)?)$" } } });
     expect(routes[0].routes.slice(-2).map((r: any) => [r.match, r.direct_response?.status])).toEqual([
       [{ connect_matcher: {} }, 403],
       [{ prefix: "/" }, 403],
@@ -2121,20 +2121,39 @@ describe("a gateway behind an outer proxy (AFK-1562, AFK-2633)", () => {
 
 describe("a listed tunnel's SNI held to its host (AFK-13667)", () => {
   const of = (outer: Parameters<typeof renderGateway>[4] = null) => {
-    const o = orders({ base: [{ host: "registry.npmjs.org", mode: "tunnel" }, { host: "deb.example.org", port: 80, mode: "tunnel" }, { host: "ssh.example.org", port: 22, mode: "tunnel" }] });
+    const o = orders({ base: [{ host: "registry.npmjs.org", mode: "tunnel" }, { host: "deb.example.org", port: 80, mode: "tunnel" }, { host: "ssh.example.org", port: 22, mode: "tunnel" }, { host: "cdn.example.org", port: 8443, mode: "tunnel" }] });
     return renderGateway(o, new Set(["httpbin.org"]), new Set(["c1-claude", "c1-p-ops-token"]), [], outer);
   };
   const listener = (f: Record<string, string>, name: string) => lds(f).find((l) => l.name === name);
   const filters = (l: any) => l.filter_chains[0].filters.map((x: any) => x.name);
 
-  it("sends a listed tunnel on 443 to the SNI listener, and leaves one on any other port unread", () => {
+  it("sends a listed tunnel to its port's SNI listener, and leaves one on 22 or 80 unread (AFK-13742)", () => {
     const { routing: r } = of();
     expect(r.base["registry.npmjs.org:443"]).toBe("sni");
+    expect(r.base["cdn.example.org:8443"]).toBe("sni-8443");
     expect(r.base["ssh.example.org:22"]).toBe("tunnel");
     expect(r.base["deb.example.org:80"]).toBe("tunnel");
     // Behind an outer gateway the outer's way, but where the no-proxy list names the host.
     expect(of("outer-gw.example:3128").routing.base["registry.npmjs.org:443"]).toBe("sni-outer");
+    expect(of("outer-gw.example:3128").routing.base["cdn.example.org:8443"]).toBe("sni-outer-8443");
     expect(of({ address: "proxy.corp.example:8080", token: false, noProxy: ["npmjs.org"] }).routing.base["registry.npmjs.org:443"]).toBe("sni");
+  });
+
+  it("gives each other port a listed tunnel names an SNI listener pair of its own, which goes out to that port (AFK-13742)", () => {
+    const f = of().files;
+    const check = listener(f, "sni-8443");
+    expect(check.listener_filters.map((x: any) => x.name)).toEqual(["envoy.filters.listener.tls_inspector"]);
+    expect(filters(check)).toEqual(["envoy.filters.network.rbac", "envoy.filters.network.tcp_proxy"]);
+    expect(check.filter_chains[0].filters[1].typed_config.cluster).toBe("sni-8443-out");
+    expect(listener(f, "sni-8443-out").filter_chains[0].filters[0].typed_config.port_value).toBe(8443);
+    expect(listener(f, "sni-out").filter_chains[0].filters[0].typed_config.port_value).toBe(443);
+    // None on 22 or 80, and none where no listed tunnel names the port.
+    expect(lds(f).map((l) => l.name).filter((n) => n.startsWith("sni"))).toEqual(["sni", "sni-out", "sni-8443", "sni-8443-out"]);
+    expect(lds(renderGateway(orders(), new Set(["httpbin.org"]), new Set(["c1-claude", "c1-p-ops-token"]), [], null).files).map((l) => l.name).filter((n) => n.startsWith("sni"))).toEqual(["sni", "sni-out"]);
+    // The proxy's CONNECT route takes the port's listener as it takes 443's.
+    const regex = proxyRoutes(f)[0].routes.find((x: any) => x.route?.cluster_header === "x-afk-cluster").match.headers[1].string_match.safe_regex.regex;
+    for (const n of ["sni", "sni-outer", "sni-8443", "sni-outer-8443", "inspect-x"]) expect(new RegExp(regex).test(n)).toBe(true);
+    for (const n of ["sni-out", "sni-8443-out", "dfp", "outer"]) expect(new RegExp(regex).test(n)).toBe(false);
   });
 
   it("refuses by RBAC on the SNI before a second listener resolves it or CONNECTs to it", () => {
@@ -2163,6 +2182,7 @@ describe("a listed tunnel's SNI held to its host (AFK-13667)", () => {
       const out = listener(of(outer).files, "sni-outer-out").filter_chains[0].filters[0].typed_config;
       expect(out.cluster).toBe("outer");
       expect(out.tunneling_config.hostname).toBe("%REQUESTED_SERVER_NAME%:443");
+      expect(listener(of(outer).files, "sni-outer-8443-out").filter_chains[0].filters[0].typed_config.tunneling_config.hostname).toBe("%REQUESTED_SERVER_NAME%:8443");
       expect(!!out.tunneling_config.headers_to_add).toBe(token);
       expect(filters(listener(of(outer).files, "sni-outer"))[0]).toBe("envoy.filters.network.rbac");
     }

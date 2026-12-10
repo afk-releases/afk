@@ -1809,18 +1809,37 @@ function tunnelListener(cluster: string, host: string, port: number, token: bool
 const SNI = "sni";
 const SNI_OUTER = "sni-outer";
 
+/** The ports whose listed tunnels carry no TLS by design, so pass unread: SSH on 22, and 80, which takes no CONNECT. */
+const UNREAD_PORTS = new Set([22, 80]);
+
+/** A listed tunnel's SNI listener on a port: on 443 `sni` (or `sni-outer`), on any other `sni-<port>` (AFK-13742). */
+const sniName = (viaOuter: boolean, port: number) => `${viaOuter ? SNI_OUTER : SNI}${port === 443 ? "" : `-${port}`}`;
+
 /**
- * A listed tunnel's verdict: on 443 the SNI listener's (AFK-13667), and on any other port `tunnel`, unread, since
- * what it carries may not open with a ClientHello (SSH, DNS, a STARTTLS database).
+ * A listed tunnel's verdict: its port's SNI listener's (AFK-13667, AFK-13742), whatever the port, since a CDN serves
+ * TLS on 8443, 2053 and the like as it does on 443; and `tunnel`, unread, only on a port that carries no TLS by
+ * design (UNREAD_PORTS). So a tunnel on any other port carrying no TLS (DNS, WHOIS, plain HTTP) is refused.
  */
 function tunnelVerdict(e: EgressEntry, viaOuter: boolean): string {
-  if ((e.port ?? 443) !== 443) return "tunnel";
-  return viaOuter ? SNI_OUTER : SNI;
+  const port = e.port ?? 443;
+  return UNREAD_PORTS.has(port) ? "tunnel" : sniName(viaOuter, port);
 }
 
-/** The SNI listeners every gateway has, and those through the outer gateway where it has one. */
-function sniPairs(outer: Outer | null, maxHosts: number): { listeners: Record<string, unknown>[]; clusters: Record<string, unknown>[] } {
-  const pairs = [sniListeners(SNI, maxHosts, null), ...(outer ? [sniListeners(SNI_OUTER, maxHosts, outer)] : [])];
+/** The ports other than 443 the routing's verdicts send to an SNI listener of their own (AFK-13742), each once. */
+function sniPortsOf(routing: Routing): Set<number> {
+  const own = Object.values(routing.plans).flatMap((jobs) => Object.values(jobs).flatMap((j) => Object.values(j.own)));
+  const ports = [...Object.values(routing.base), ...own].map((v) => /^sni(?:-outer)?-([0-9]+)$/.exec(v)?.[1]);
+  return new Set(ports.filter((p) => p !== undefined).map(Number));
+}
+
+/**
+ * The SNI listeners every gateway has, on 443 and on each other port a listed tunnel names, and those through the
+ * outer gateway where it has one: one pair a port whatever its hosts, so only a list's first entry on a new port, or
+ * its last on one, touches them.
+ */
+function sniPairs(outer: Outer | null, maxHosts: number, ports: Iterable<number> = []): { listeners: Record<string, unknown>[]; clusters: Record<string, unknown>[] } {
+  const all = [...new Set([443, ...ports])].sort((a, b) => a - b);
+  const pairs = all.flatMap((port) => [sniListeners(sniName(false, port), maxHosts, null, port), ...(outer ? [sniListeners(sniName(true, port), maxHosts, outer, port)] : [])]);
   return { listeners: pairs.flatMap((p) => p.listeners), clusters: pairs.flatMap((p) => p.clusters) };
 }
 
@@ -1839,7 +1858,8 @@ const SNI_IS_HOST = {
 };
 
 /**
- * The internal listeners a listed tunnel on 443 passes (AFK-13667), since a CDN serves whatever site the SNI names.
+ * The internal listeners a listed tunnel on `port` passes (AFK-13667, AFK-13742), since a CDN serves whatever site
+ * the SNI names, and which go out to that port.
  * The first takes the connection only where its ClientHello names the host the CONNECT did, as the proxy handed it
  * over, so a wildcard entry's too. No SNI, any other (an ECH outer name included), bytes that aren't a ClientHello,
  * and a connection handed no host (an error, to CEL) are refused, and logged with the SNI met. Its RBAC decides on
@@ -1847,17 +1867,17 @@ const SNI_IS_HOST = {
  * reads the SNI to go out (a DNS lookup of it, a CONNECT to it through the outer gateway) is a second listener's,
  * which the first reaches only with the bytes it took. One pair whatever the hosts, so no list's change touches it.
  */
-function sniListeners(name: string, maxHosts: number, outer: Outer | null): { listeners: Record<string, unknown>[]; clusters: Record<string, unknown>[] } {
+function sniListeners(name: string, maxHosts: number, outer: Outer | null, port = 443): { listeners: Record<string, unknown>[]; clusters: Record<string, unknown>[] } {
   const tcp = (cluster: string, more: Record<string, unknown> = {}) => ({
     name: "envoy.filters.network.tcp_proxy",
     typed_config: { "@type": T("envoy.extensions.filters.network.tcp_proxy.v3.TcpProxy"), stat_prefix: name, cluster, ...more },
   });
   const out = outer
-    ? [tcp("outer", { tunneling_config: { hostname: "%REQUESTED_SERVER_NAME%:443", ...(outer.token ? { headers_to_add: [{ ...OUTER_AUTH, append_action: "OVERWRITE_IF_EXISTS_OR_ADD" }] } : {}) } })]
+    ? [tcp("outer", { tunneling_config: { hostname: `%REQUESTED_SERVER_NAME%:${port}`, ...(outer.token ? { headers_to_add: [{ ...OUTER_AUTH, append_action: "OVERWRITE_IF_EXISTS_OR_ADD" }] } : {}) } })]
     : [
         {
           name: "envoy.filters.network.sni_dynamic_forward_proxy",
-          typed_config: { "@type": T("envoy.extensions.filters.network.sni_dynamic_forward_proxy.v3.FilterConfig"), dns_cache_config: dfpCache(maxHosts), port_value: 443 },
+          typed_config: { "@type": T("envoy.extensions.filters.network.sni_dynamic_forward_proxy.v3.FilterConfig"), dns_cache_config: dfpCache(maxHosts), port_value: port },
         },
         tcp("dfp"),
       ];
@@ -1936,7 +1956,7 @@ function proxyVhosts(keys: string[], outer: Outer | null, chained: (host: string
     // An inspected host takes only a CONNECT, to the listener the Lua named, and only an inspecting one, or a
     // listed tunnel's SNI listener (AFK-13667).
     {
-      match: { connect_matcher: {}, headers: [action("inspect"), { name: "x-afk-cluster", string_match: { safe_regex: { regex: `^(inspect-.+|${SNI}|${SNI_OUTER})$` } } }] },
+      match: { connect_matcher: {}, headers: [action("inspect"), { name: "x-afk-cluster", string_match: { safe_regex: { regex: `^(inspect-.+|${SNI}(-outer)?(-[0-9]+)?)$` } } }] },
       route: { cluster_header: "x-afk-cluster", upgrade_configs: CONNECT_UP, timeout: "0s" },
     },
     { match: { connect_matcher: {}, headers: [action("pending")] }, ...PENDING },
@@ -2579,7 +2599,7 @@ export function renderGateway(
     filter_chains: [{ filters: [{ ...proxy, typed_config: { ...proxyHcm, rds: { route_config_name: "proxy", config_source: watchedSource(PROXY_ROUTES) } } }] }],
   });
   files[SESSIONS_FILE] = sessionsFile(routing);
-  const sni = sniPairs(outer, sizes.maxHosts);
+  const sni = sniPairs(outer, sizes.maxHosts, sniPortsOf(routing));
   listeners.push(...sni.listeners);
   clusters.push(...sni.clusters);
   clusters.push({

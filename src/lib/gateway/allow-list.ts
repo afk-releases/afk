@@ -11,8 +11,10 @@ import type { AllowListSpec, ClientEgressEntryRecord, CredentialBinding, EgressC
  * - **Each entry** is a host and port, its mode (tunnelled, or inspected
  *   where a credential is put in or a method or path rule applies), its
  *   rules and the product credentials it may receive.
- * - **A port other than 443 or 80** is tunnelled with nothing put in: DNS on
- *   53 and WHOIS on 43 through the proxy's CONNECT, logged as any tunnel.
+ * - **A port other than 443 or 80** is tunnelled with nothing put in, and,
+ *   as on 443, the gateway passes only TLS whose SNI names the entry's host
+ *   (AFK-13742), so DNS on 53 or WHOIS on 43 is refused; only SSH on 22
+ *   passes unread, logged as any tunnel.
  * - **A session's change is the Security lead's verdict**: its proposal
  *   waits as a held guardrail change (`guardrails/hold.ts`), judged under
  *   the Security standard (AFK-2863); a person's own addition on a hub is a
@@ -146,11 +148,17 @@ function pathWords(re: string): string {
   return m ? `paths starting with ${m[1].replace(/\\(.)/g, "$1")}` : re;
 }
 
+/** A tunnelled entry's line: the gateway reads its SNI on every port but 22 and 80, which carry no TLS by design (AFK-13742). */
+function tunnelLine(port: number): string {
+  const on = port === 443 ? "Tunnelled" : `Tunnelled on port ${port}`;
+  return port === 22 || port === 80 ? `${on}: its traffic passes unread` : `${on}: only TLS naming its host passes, unread`;
+}
+
 /** What an entry allows and puts in, as the card and Settings say it. */
 export function describeSpec(spec: AllowListSpec, port = 443): string[] {
   const lines: string[] = [];
   if (spec.mode === "tunnel") {
-    lines.push(port === 443 ? "Tunnelled: its traffic passes unread" : `Tunnelled on port ${port}: its traffic passes unread`);
+    lines.push(tunnelLine(port));
     return lines;
   }
   lines.push("Inspected");

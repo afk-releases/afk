@@ -118,10 +118,10 @@ async function runForwarder(id: string, t: string, model: boolean): Promise<{ pr
   });
 }
 
-/** The listed hosts' port: a tunnel on 443 carries only a ClientHello naming its host (AFK-13667), and these carry plain HTTP. */
-const TUNNELLED = 8443;
+/** The listed hosts' port: a tunnel on any port but 22 and 80 carries only a ClientHello naming its host (AFK-13667, AFK-13742), and these carry plain HTTP. */
+const TUNNELLED = 22;
 
-/** A CONNECT to `host:8443` on `port`, with this Proxy-Authorization or none, and a plain GET through the tunnel where it opens: the CONNECT's status and the tunnel's answer. */
+/** A CONNECT to `host:22` on `port`, with this Proxy-Authorization or none, and a plain GET through the tunnel where it opens: the CONNECT's status and the tunnel's answer. */
 function tunnel(port: number, host: string, auth: string | null): Promise<{ status: number; answer: string }> {
   return new Promise((resolve, reject) => {
     const s = netConnect(port, "127.0.0.1", () => s.write(`CONNECT ${host}:${TUNNELLED} HTTP/1.1\r\nHost: ${host}:${TUNNELLED}\r\n${auth ? `Proxy-Authorization: ${auth}\r\n` : ""}\r\n`));

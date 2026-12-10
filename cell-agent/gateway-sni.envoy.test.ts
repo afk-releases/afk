@@ -20,10 +20,14 @@ import { ownHeap } from "./gateway.fixture.ts";
  * with. A CONNECT to the listed host carrying another SNI, none, or bytes
  * that aren't a ClientHello reaches nothing, and the gateway's log names the
  * SNI it refused; a wildcard entry refuses an SNI outside its wildcard.
- * Exempt by design, since they carry no TLS: an entry on another port (a
- * server-first SSH stand-in here), whose bytes still pass unread, and an
- * entry on 80, which takes only plain proxied requests, routed by their own
- * Host, and refuses a CONNECT with 403.
+ * AFK-13742: the same holds on any other port, since a CDN serves TLS on
+ * 8443, 2053 and the like: an entry on a second TLS stand-in's own port,
+ * which stands for one of those, is held to its host as an entry on 443 is,
+ * and reaches that stand-in, never the one 443 is moved to; and a server-first protocol on such a port reaches
+ * nothing. Exempt by design, since they carry no TLS: an SSH entry on 22 (a
+ * server-first SSH stand-in, where this machine lets the test listen on 22),
+ * whose bytes still pass unread, and an entry on 80, which takes only plain
+ * proxied requests, routed by their own Host, and refuses a CONNECT with 403.
  *
  * It needs the gateway's Envoy (v1.39.4) as a binary, named by AFK_ENVOY,
  * and skips anywhere else: the lander's check container has none.
@@ -35,6 +39,7 @@ const HOST = "files.acme.example";
 const WILD = "*.data.acme.example";
 const PLAIN = "deb.acme.example";
 const SSH = "ssh.acme.example";
+const CDN = "cdn.acme.example";
 const OTHER = "site.globex.example";
 const PRODUCT = "0f7c0b1e-c1-4222-8333-000000000001";
 
@@ -46,16 +51,23 @@ let sshPort = 0;
 /** The DNS and TLS stand-ins' ports, which every gateway here is given. */
 let dnsPort = 0;
 let tlsPort = 0;
+/** The second TLS stand-in's port, an entry's own port other than 443 (AFK-13742). */
+let otherPort = 0;
 let key: KeyObject;
 let dns: UdpSocket | null = null;
 let tls: TlsServer | null = null;
+let other: TlsServer | null = null;
 let ssh: NetServer | null = null;
+/** The SSH stand-in on 22, where this machine lets the test listen there. */
+let ssh22: NetServer | null = null;
 let outer: NetServer | null = null;
 let chainedPort = 0;
 /** What each CONNECT the outer gateway stand-in took named, and whether it carried the environment's token. */
 const outerSaw: { target: string; token: boolean }[] = [];
 /** The SNI of each handshake the TLS stand-in took. */
 const reached: string[] = [];
+/** The SNI of each handshake the second TLS stand-in took. */
+const reachedOther: string[] = [];
 /** Each name the DNS stand-in was asked. */
 const asked: string[] = [];
 
@@ -212,7 +224,9 @@ describe.skipIf(!runnable)("a tunnel's SNI held to its listed host on the gatewa
     for (const e of envoys) e.kill();
     dns?.close();
     tls?.close();
+    other?.close();
     ssh?.close();
+    ssh22?.close();
     outer?.close();
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
@@ -227,9 +241,20 @@ describe.skipIf(!runnable)("a tunnel's SNI held to its listed host on the gatewa
     });
     tls.on("tlsClientError", () => undefined);
     tlsPort = await new Promise<number>((r) => tls!.listen(0, "127.0.0.1", () => r((tls!.address() as AddressInfo).port)));
+    other = createTlsServer({ key: readFileSync(path.join(dir, "k.pem")), cert: readFileSync(path.join(dir, "c.pem")) }, (s) => {
+      reachedOther.push((s as unknown as { servername?: string | false }).servername || "");
+      s.end();
+    });
+    other.on("tlsClientError", () => undefined);
+    otherPort = await new Promise<number>((r) => other!.listen(0, "127.0.0.1", () => r((other!.address() as AddressInfo).port)));
     // A server-first protocol, as SSH is: it speaks before the client does.
     ssh = createNetServer((s) => s.end("SSH-2.0-stand-in\r\n"));
     sshPort = await new Promise<number>((r) => ssh!.listen(0, "127.0.0.1", () => r((ssh!.address() as AddressInfo).port)));
+    const on22 = createNetServer((s) => s.end("SSH-2.0-stand-in\r\n"));
+    ssh22 = await new Promise<NetServer | null>((r) => {
+      on22.once("error", () => r(null));
+      on22.listen(22, "127.0.0.1", () => r(on22));
+    });
     dnsPort = await dnsStandIn();
 
     const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -241,8 +266,24 @@ describe.skipIf(!runnable)("a tunnel's SNI held to its listed host on the gatewa
         { host: HOST, mode: "tunnel" },
         { host: WILD, mode: "tunnel" },
         { host: PLAIN, port: 80, mode: "tunnel" },
+        { host: CDN, port: otherPort, mode: "tunnel" },
       ],
-      clients: [{ id: "c1", model: null, products: [{ id: PRODUCT, open: false, entries: [{ host: SSH, port: sshPort, mode: "tunnel" }] }] }],
+      clients: [
+        {
+          id: "c1",
+          model: null,
+          products: [
+            {
+              id: PRODUCT,
+              open: false,
+              entries: [
+                { host: SSH, port: sshPort, mode: "tunnel" },
+                { host: SSH, port: 22, mode: "tunnel" },
+              ],
+            },
+          ],
+        },
+      ],
       credentials: [],
     };
     const r = renderGateway(orders, new Set(), new Set());
@@ -347,9 +388,9 @@ describe.skipIf(!runnable)("a tunnel's SNI held to its listed host on the gatewa
     expect(plain).toBeGreaterThanOrEqual(500);
   });
 
-  it("leaves a listed tunnel on another port unread, so a server-first protocol still speaks", { timeout: 30_000 }, async () => {
-    const { status, socket } = await connect("s7", `${SSH}:${sshPort}`);
-    expect(status).toBe(200);
+  /** What a server-first protocol said through a CONNECT to `authority`, within 10 s. */
+  async function heard(session: string, authority: string): Promise<{ status: number; said: string }> {
+    const { status, socket } = await connect(session, authority);
     const said = await new Promise<string>((resolve) => {
       let got = "";
       socket.on("data", (d) => (got += d));
@@ -357,7 +398,34 @@ describe.skipIf(!runnable)("a tunnel's SNI held to its listed host on the gatewa
       socket.resume();
       setTimeout(() => (socket.destroy(), resolve(got)), 10_000);
     });
-    expect(said).toBe("SSH-2.0-stand-in\r\n");
+    return { status, said };
+  }
+
+  it("leaves a listed tunnel on 22 unread, so a server-first protocol still speaks", { timeout: 30_000 }, async (ctx) => {
+    if (!ssh22) ctx.skip();
+    expect(await heard("s7", `${SSH}:22`)).toEqual({ status: 200, said: "SSH-2.0-stand-in\r\n" });
+  });
+
+  it("carries a ClientHello naming the listed host on a port other than 443 to it, on that port (AFK-13742)", { timeout: 30_000 }, async () => {
+    const [before, beforeOther] = [reached.length, reachedOther.length];
+    expect(await handshake("s9", `${CDN}:${otherPort}`, CDN)).toEqual({ status: 200, done: true });
+    expect(reachedOther.slice(beforeOther)).toEqual([CDN]);
+    expect(reached.slice(before)).toEqual([]);
+  });
+
+  it("refuses on a port other than 443 an SNI other than the listed host, or none, and logs the SNI it refused (AFK-13742)", { timeout: 30_000 }, async () => {
+    const [before, beforeOther] = [reached.length, reachedOther.length];
+    expect(await handshake("s10", `${CDN}:${otherPort}`, OTHER)).toEqual({ status: 200, done: false });
+    expect(await handshake("s10", `${CDN}:${otherPort}`, null)).toEqual({ status: 200, done: false });
+    expect(reached.slice(before)).toEqual([]);
+    expect(reachedOther.slice(beforeOther)).toEqual([]);
+    const refused = await until(async () => lines().find((l) => l.layer === "sni" && l.session === "s10"), 15_000);
+    expect(refused).toMatchObject({ host: OTHER, verdict: "refused", product: PRODUCT });
+    expect(refused.details).toContain(`for CONNECT ${CDN}`);
+  });
+
+  it("refuses a server-first protocol on a port other than 22 or 80, since no ClientHello opens it (AFK-13742)", { timeout: 30_000 }, async () => {
+    expect(await heard("s11", `${SSH}:${sshPort}`)).toEqual({ status: 200, said: "" });
   });
 
   it("in a chained gateway, CONNECTs to the outer gateway for the SNI it took alone, with the environment's token", { timeout: 30_000 }, async () => {
@@ -365,15 +433,18 @@ describe.skipIf(!runnable)("a tunnel's SNI held to its listed host on the gatewa
     expect(await handshake("s8", `${HOST}:443`, HOST, chainedPort)).toEqual({ status: 200, done: true });
     expect(await handshake("s8", `${HOST}:443`, OTHER, chainedPort)).toEqual({ status: 200, done: false });
     expect(await handshake("s8", "eastus.data.acme.example:443", "eastus.data.acme.example", chainedPort)).toEqual({ status: 200, done: true });
+    expect(await handshake("s8", `${CDN}:${otherPort}`, CDN, chainedPort)).toEqual({ status: 200, done: true });
+    expect(await handshake("s8", `${CDN}:${otherPort}`, OTHER, chainedPort)).toEqual({ status: 200, done: false });
     expect(outerSaw.slice(before)).toEqual([
       { target: `${HOST}:443`, token: true },
       { target: "eastus.data.acme.example:443", token: true },
+      { target: `${CDN}:${otherPort}`, token: true },
     ]);
   });
 
   it("never resolves, nor asks the outer gateway for, an SNI it refused", { timeout: 30_000 }, async () => {
     expect(asked).toContain(HOST);
     expect(asked.filter((n) => n === OTHER || n.endsWith(".data.acme.example") && n !== "eastus.data.acme.example")).toEqual([]);
-    expect(outerSaw.map((o) => o.target).filter((t) => !t.startsWith(`${HOST}:`) && t !== "eastus.data.acme.example:443")).toEqual([]);
+    expect(outerSaw.map((o) => o.target).filter((t) => !t.startsWith(`${HOST}:`) && t !== "eastus.data.acme.example:443" && t !== `${CDN}:${otherPort}`)).toEqual([]);
   });
 });

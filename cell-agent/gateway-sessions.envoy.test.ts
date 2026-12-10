@@ -29,8 +29,8 @@ import { ownHeap } from "./gateway.fixture.ts";
  * and skips anywhere else: the lander's check container has none.
  */
 
-/** The listed hosts' port, other than 443, whose bytes pass unread: a tunnel on 443 carries only a ClientHello naming its host (AFK-13667). */
-const TUNNELLED = 8443;
+/** The listed hosts' port, whose bytes pass unread: a tunnel on any port but 22 and 80 carries only a ClientHello naming its host (AFK-13667, AFK-13742). */
+const TUNNELLED = 22;
 const ENVOY = process.env.AFK_ENVOY ?? "";
 const runnable = !!ENVOY && spawnSync(ENVOY, ["--version"], { stdio: "ignore", timeout: 10_000 }).status === 0;
 

@@ -436,6 +436,25 @@ describe("Proof session on a staging hub's fixture board (AFK-9601)", () => {
     }
   });
 
+  it("names Proof session on a replay's fixture settings, held to the fixture's scope where a person needs Admin at All clients, and refuses them a token with no ref (AFK-13307)", async () => {
+    world.fixture = { personId: "p-proof", clientIds: ["c-globex", "c-acme", "c-new"] };
+    for (const [method, path] of [
+      ["PUT", "/api/pools?scope=product:p-globex"],
+      ["GET", "/api/settings/models?product=p-globex"],
+      ["PATCH", "/api/settings/models"],
+      ["GET", "/api/todos/GLOB-1/account"],
+      ["PATCH", "/api/todos/GLOB-1/account"],
+      ["PATCH", "/api/todos/GLOB-1/tools"],
+      ["POST", "/api/accounts/a1/check"],
+    ]) {
+      const res = await driving(path, { method });
+      expect([method, path, passed(res), personOf(res), pressedBy(res)]).toEqual([method, path, true, "person:p-proof", "AFK-9601"]);
+      expect([method, path, (await driving(path, { method, token: bare })).status]).toEqual([method, path, 403]);
+    }
+    // All clients' pool stays an Admin at All clients'.
+    expect((await driving("/api/pools?scope=all", { method: "PUT" })).status).toBe(403);
+  });
+
   it("leaves a steps token with no ref the steps driver, refused every route Proof session answers", async () => {
     world.fixture = { personId: "p-proof", clientIds: ["c-globex", "c-acme", "c-new"] };
     expect((await driving("/api/sessions/s-globex/answer", { method: "POST", token: bare })).status).toBe(403);

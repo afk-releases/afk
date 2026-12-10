@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
-import { GET } from "./route";
+import { GET, PATCH } from "./route";
+import { SIGHT_HEADER } from "@/lib/access";
+import { PRESSED_BY_HEADER } from "@/lib/proof-session";
+import { listSettingWrites } from "@/lib/store/bound/people";
 import { rememberModels } from "@/lib/model-catalogue";
 import { readPools } from "@/lib/pool-read";
 import { createAccount } from "@/lib/store/bound/accounts";
@@ -83,6 +86,25 @@ describe("the Models card's options at a level on another account (AFK-12362)", 
       const all = await look();
       expect(all.offered).toBeNull();
       expect(all.models).toEqual(SCRIPTED);
+    });
+  });
+});
+
+/** Proof session, a proof's steps on staging's fixture board (AFK-13307): a fixture product's dials alone. */
+describe("PATCH /api/settings/models as Proof session (AFK-13307)", () => {
+  it("sets a product's dial, recording the leasing session, and refuses a client's", async () => {
+    await onScriptedBoard(async (productOn) => {
+      const n = Math.random();
+      const account = await createAccount(`Proof ${n}`, `/nonexistent/proof-${n}`, { provider: "scripted" });
+      const product = await productOn(account);
+      const client = await createClient(`Proof models ${n}`);
+      const headers = { [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: { [client.id]: "admin" }, products: { [product]: "admin" } }), [PRESSED_BY_HEADER]: "AFK-9601" };
+      const patch = (body: object) => PATCH(new Request("http://x/api/settings/models", { method: "PATCH", headers, body: JSON.stringify(body) }));
+      expect((await patch({ job: "do", effort: "high", product })).status).toBe(200);
+      const write = (await listSettingWrites(50)).find((w) => w.what === "settings.models" && w.scope === `product:${product}`);
+      expect(write?.value).toEqual({ job: "do", effort: "high", pressedBy: "AFK-9601" });
+      const refused = await patch({ job: "do", effort: "high", client: client.id });
+      expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([403, "afk refused this request: Proof session sets a fixture product's models alone, never a client's or All clients'."]);
     });
   });
 });

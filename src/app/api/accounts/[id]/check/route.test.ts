@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { CheckReport } from "@/lib/account-check";
 import { requestNote, withRequestNote } from "@/lib/request-note";
 import { countStatements, inCountedCall } from "@/lib/store/connection";
-import { createAccount, getAccount, markCredentialUnreadable, markProviderStop, markTokenRefused } from "@/lib/store/bound/accounts";
+import { createAccount, getAccount, markCredentialUnreadable, markProviderStop, markTokenRefused, setAccountShare } from "@/lib/store/bound/accounts";
+import { createClient } from "@/lib/store/bound/clients";
+import { SIGHT_HEADER } from "@/lib/access";
+import { PRESSED_BY_HEADER } from "@/lib/proof-session";
 
 /* AFK-1983: the route stamps a refusal from the report's own `refused`, never
    by matching its words, and a sign-in lifts every stamp a turn that ran
@@ -122,5 +125,23 @@ describe("POST /api/accounts/[id]/check with background", () => {
     expect(await get(a.id)).toBeNull();
     const res = await GET(new Request("http://x/api/accounts/none/check"), { params: Promise.resolve({ id: "none" }) });
     expect(res.status).toBe(404);
+  });
+});
+
+/** Proof session, a proof's steps on staging's fixture board (AFK-13307): an account a client of its sight may run on, and no other. */
+describe("POST /api/accounts/[id]/check as Proof session (AFK-13307)", () => {
+  it("checks an account a client of its sight may run on, and refuses one none may", async () => {
+    const client = await createClient(`Proof check ${Math.random()}`);
+    const shared = await fresh();
+    const elsewhere = await fresh();
+    await setAccountShare(shared.id, client.id, 1);
+    const headers = { [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: { [client.id]: "admin" }, products: {} }), [PRESSED_BY_HEADER]: "AFK-9601" };
+    const post = (id: string) => POST(new Request(`http://x/api/accounts/${id}/check`, { method: "POST", headers }), { params: Promise.resolve({ id }) });
+    next.report = report({ signedIn: true });
+    const before = next.calls;
+    expect((await post(shared.id)).status).toBe(200);
+    const refused = await post(elsewhere.id);
+    expect([refused.status, ((await refused.json()) as { error: string }).error]).toEqual([403, "afk refused this request: Proof session checks only an account a fixture client may run on."]);
+    expect(next.calls - before).toBe(1);
   });
 });

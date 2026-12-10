@@ -5,6 +5,7 @@ import { poolWriteRefusal, usableAccounts } from "@/lib/pool-reach";
 import { cardMembers, poolReachOf } from "@/lib/pool-card";
 import { isPaidProvider } from "@/lib/domain/clients";
 import { noteSettingWrite } from "@/lib/people";
+import { proofSessionLevelRefusal } from "@/lib/person-only";
 import { readPools, type PoolWorld } from "@/lib/pool-read";
 import type { PoolLevel } from "@/lib/domain/clients";
 import { parseScopeKey } from "@/lib/roles";
@@ -107,9 +108,16 @@ async function roomKeptOf(pools: PoolWorld, scope: PoolLevel, members: PoolMembe
   return { room: { size: "M", accountId: pick.account?.id ?? null, name: pick.account?.name ?? null }, running };
 }
 
-export async function PUT(req: Request) {
+/** The level a write names, or why it is refused: none named, or, for Proof session, any but a product's (AFK-13307). */
+function writtenScope(req: Request): NonNullable<ReturnType<typeof parseScopeKey>> | NextResponse {
   const scope = parseScopeKey(new URL(req.url).searchParams.get("scope") ?? "all");
   if (!scope) return NextResponse.json({ error: "name a scope: all, client:<id> or product:<id>" }, { status: 400 });
+  return proofSessionLevelRefusal(req, scope.kind, "pool") ?? scope;
+}
+
+export async function PUT(req: Request) {
+  const scope = writtenScope(req);
+  if (scope instanceof NextResponse) return scope;
   const body = (await req.json().catch(() => ({}))) as { members?: unknown };
   const members = body.members;
   if (members !== null && !Array.isArray(members)) {

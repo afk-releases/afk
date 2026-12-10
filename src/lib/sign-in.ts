@@ -434,6 +434,15 @@ const STEPS_NEVER: readonly RegExp[] = [
  *   Finish and End, and a proposal's or What to place next's answer and
  *   messages (AFK-9887): each tells the product manager, or the architect,
  *   who pressed, Proof session named as a session and never the user.
+ * - a replay's fixture settings (AFK-13307, on Laurence's call; the
+ *   Security standard's amendment AFK-13643): a fixture product's pool and
+ *   model dials, a fixture todo's Runs on pin and its Kiro model, its Tools
+ *   row, and a Check on an account a fixture client may use. Each is named
+ *   below by method, with the reads the Do takes them from. The route
+ *   manifest holds Proof session to the fixture's own scope where a person
+ *   needs Admin at All clients (`fixture` on a rule), and the routes keep a
+ *   pool and the dials to a product's level and a Check to an account a
+ *   client of its sight may use.
  *
  * A sitting's feedback on the demo itself stays refused (AFK-9887, on
  * AFK-9525's answer): a person's look, as a by-eye check is.
@@ -441,7 +450,7 @@ const STEPS_NEVER: readonly RegExp[] = [
  * Everything else {@link STEPS_NEVER} holds stays refused, a token without
  * a ref included: any other Delivery or tool's permission, an override, an
  * owner, a screen's control, an ask's paste and hand-back, a by-eye check,
- * Settings, people and every key. sign-in.test.ts holds both lists route by
+ * Settings but a replay's fixture settings above, people and every key. sign-in.test.ts holds both lists route by
  * route.
  */
 const PROOF_SESSION_LIFTS: readonly RegExp[] = [
@@ -459,17 +468,25 @@ const PROOF_SESSION_LIFTS: readonly RegExp[] = [
 ];
 
 /**
- * What a proof's steps already reach that is named as Proof session for
- * steps carrying a ref (AFK-9601), by method: its own Inbox's reads, so the
+ * What a proof's steps carrying a ref (AFK-9601) press as Proof session by
+ * one method alone: its own Inbox's reads, so the
  * steps see what waits for it, a todo's PATCH, which only the route can
  * tell an ask's Done or Decline from any other edit by (`stepsRefusal`
- * still refuses a trust todo's), and a session's start (AFK-12497), whose
- * list stays a machine's read.
+ * still refuses a trust todo's), a session's start (AFK-12497), whose
+ * list stays a machine's read, and a replay's fixture settings (AFK-13307),
+ * which a token without a ref stays refused, reads included.
  */
 const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "GET", path: /^\/api\/inbox(\/(history|asker))?$/ },
   { method: "PATCH", path: /^\/api\/todos\/[^/]+$/ },
   { method: "POST", path: /^\/api\/explorations$/ },
+  // A replay's fixture settings (AFK-13307), and the reads the Do takes them from.
+  { method: "PUT", path: /^\/api\/pools$/ },
+  { method: "GET", path: /^\/api\/settings\/models$/ },
+  { method: "PATCH", path: /^\/api\/settings\/models$/ },
+  { method: "GET", path: /^\/api\/todos\/[^/]+\/(account|tools)$/ },
+  { method: "PATCH", path: /^\/api\/todos\/[^/]+\/(account|tools)$/ },
+  { method: "POST", path: /^\/api\/accounts\/[^/]+\/check$/ },
 ];
 
 /**

@@ -7,6 +7,7 @@ import { actorFrom } from "./actor";
 import { HELD_MS, sharedFlight } from "./hub-sign-in";
 import { configuredUser, configuredUserName } from "./sign-in";
 import { log } from "./log";
+import { pressedByFrom } from "./proof-session";
 
 /**
  * People (AFK-1036, ADR 0075): who a request's person is, and who did an act.
@@ -102,7 +103,10 @@ async function macOwnPerson(db: Awaited<ReturnType<typeof store>>): Promise<Pers
  * Record a settings write by this request's person: the scope (`all`,
  * `client:<id>` or `product:<id>`), what was set, and to what. Never a
  * secret's value: a credential's write records its name alone. A record that
- * fails to write is logged and never fails the write it records.
+ * fails to write is logged and never fails the write it records. Proof
+ * session's write (AFK-13307) records beside its value, as `pressedBy`, the
+ * ref of the session whose steps pressed, as the proxy took it from the
+ * lease's token.
  */
 export async function noteSettingWrite(
   req: Request,
@@ -111,7 +115,9 @@ export async function noteSettingWrite(
   value?: unknown,
 ): Promise<void> {
   try {
-    await (await store()).recordSettingWrite({ person: await actorFrom(req), scope, what, value });
+    const pressedBy = pressedByFrom(req);
+    const recorded = pressedBy ? { ...(value !== null && typeof value === "object" && !Array.isArray(value) ? value : { value }), pressedBy } : value;
+    await (await store()).recordSettingWrite({ person: await actorFrom(req), scope, what, value: recorded });
   } catch (e) {
     log.error("people", `could not record the settings write ${what} at ${scope}`, e);
   }

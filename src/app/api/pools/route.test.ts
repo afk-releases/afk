@@ -4,6 +4,7 @@ import { createClient } from "@/lib/store/bound/clients";
 import { recordLimitReading } from "@/lib/store/bound/limit-readings";
 import { createProduct } from "@/lib/store/bound/products";
 import { SIGHT_HEADER } from "@/lib/access";
+import { PRESSED_BY_HEADER } from "@/lib/proof-session";
 
 // The sweep a write nudges is the sweep's own test's business.
 vi.mock("@/lib/ready-sweep", () => ({ tick: async () => {}, nudgeTick: () => {} }));
@@ -127,7 +128,7 @@ describe("which accounts a pool admits", () => {
 
   it("lets a client Admin put an account in All clients' pool or shared to the client, never one weighed 0", async () => {
     const mine = await createClient(`Mine ${tag()}`);
-    const shared = await createAccount(`Shared ${tag()}`, "none:s", { provider: "scripted" });
+    const shared = await createAccount(`Shared ${tag()}`, `none:s-${tag()}`, { provider: "scripted" });
     const zero = await createAccount(`Zero ${tag()}`, "none:z", { provider: "scripted" });
     await setAccountShare(shared.id, mine.id, 2);
     await setAccountShare(zero.id, mine.id, 0);
@@ -210,5 +211,27 @@ describe("GET /api/pools with room kept (AFK-12491)", () => {
       forgetRoom();
       forgetStretchCosts();
     }
+  });
+});
+
+/** Proof session, a proof's steps on staging's fixture board (AFK-13307): a fixture product's pool alone, of accounts its client may use. */
+describe("PUT /api/pools as Proof session (AFK-13307)", () => {
+  it("sets a product's pool, and refuses a client's and All clients'", async () => {
+    const client = await createClient(`Proof pools ${tag()}`);
+    const product = await createProduct(`proof-pools-${tag()}`, { clientId: client.id });
+    const shared = await createAccount(`Shared ${tag()}`, `none:s-${tag()}`, { provider: "scripted" });
+    const elsewhere = await createAccount(`Elsewhere ${tag()}`, `none:e-${tag()}`, { provider: "scripted" });
+    await setAccountShare(shared.id, client.id, 1);
+    const proof = { [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: { [client.id]: "admin" }, products: { [product.id]: "admin" } }), [PRESSED_BY_HEADER]: "AFK-9601" };
+    const putAs = (scope: string, members: unknown) => PUT(new Request(url(scope), { method: "PUT", headers: proof, body: JSON.stringify({ members }) }));
+    expect((await putAs(`product:${product.id}`, [{ accountId: shared.id }])).status).toBe(200);
+    expect((await get(`product:${product.id}`)).members.map((m) => m.accountId)).toEqual([shared.id]);
+    // An account its client may not use, as for any client's Admin.
+    expect((await putAs(`product:${product.id}`, [{ accountId: elsewhere.id }])).status).toBe(403);
+    for (const scope of [`client:${client.id}`, "all"]) {
+      const res = await putAs(scope, [{ accountId: shared.id }]);
+      expect([scope, res.status, ((await res.json()) as { error: string }).error]).toEqual([scope, 403, "afk refused this request: Proof session sets a fixture product's pool alone, never a client's or All clients'."]);
+    }
+    expect((await get(`client:${client.id}`)).own).toBe(false);
   });
 });

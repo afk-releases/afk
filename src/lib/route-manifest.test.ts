@@ -5,6 +5,7 @@ import type { ScopeRole } from "./domain/delivery-chains";
 import type { RoleScope } from "./domain/jobs";
 import { API_ROUTES, decide, PAGES, PERSON_ONLY_ROUTES, ruleFor, type Lookups, type Rule, type Thing } from "./route-manifest";
 import type { Sight } from "./sight";
+import { namesProofSession } from "./sign-in";
 
 const APP = join(__dirname, "..", "app");
 
@@ -571,5 +572,39 @@ describe("a landing's read", () => {
     expect((await decide("GET", new URL("http://afk.test/landings/in"), TOM, lookups)).ok).toBe(true);
     expect((await decide("GET", new URL("http://afk.test/landings/out"), TOM, lookups)).ok).toBe(false);
     expect((await decide("GET", new URL("http://afk.test/landings/nothing"), TOM, lookups)).ok).toBe(false);
+  });
+});
+
+/**
+ * Proof session's own rule (AFK-13307, the Security standard's amendment
+ * AFK-13643): where a person needs Admin at All clients for a replay's
+ * fixture setting, the fixture identity needs Admin of the thing's scope,
+ * and only where the proxy names it.
+ */
+describe("a rule's fixture, Proof session's in its place", () => {
+  /** As `copyDriverSight` makes it, here over Globex alone: a Member at All clients, Admin of the board's clients and products. */
+  const PROOF: Sight = { all: "member", clients: { [GLOBEX_CLIENT]: "admin" }, products: { [GLOBEX]: "admin" } };
+  const at = (method: string, path: string, sight: Sight, fixture: boolean) => decide(method, new URL(`http://afk.test${path}`), sight, lookups, fixture);
+
+  it("lets Proof session pin a todo, set its Tools row and check an account on a product it is Admin of, and nobody else by it", async () => {
+    for (const path of ["/api/todos/in/account", "/api/todos/in/tools"]) {
+      expect([path, (await at("PATCH", path, PROOF, true)).ok, (await at("PATCH", path, PROOF, false)).ok]).toEqual([path, true, false]);
+      // Another client's todo, which its sight doesn't hold.
+      expect((await at("PATCH", path.replace("/in/", "/out/"), PROOF, true)).ok).toBe(false);
+      // A product's Admin as a person stays refused, and an Admin at All clients passes either way.
+      expect([(await at("PATCH", path, SAM, false)).ok, (await at("PATCH", path, ADA, false)).ok, (await at("PATCH", path, ADA, true)).ok]).toEqual([false, true, true]);
+    }
+    // A Check's account names no scope, so its route holds Proof session to an account a client of its sight may run on.
+    expect([(await at("POST", "/api/accounts/a1/check", PROOF, true)).ok, (await at("POST", "/api/accounts/a1/check", PROOF, false)).ok]).toEqual([true, false]);
+  });
+
+  it("puts a fixture only on a route and method the proxy names Proof session for, never asking for less than Admin", () => {
+    const withFixture = Object.entries(API_ROUTES).flatMap(([route, methods]) =>
+      Object.entries(methods as Record<string, Rule>).filter(([, rule]) => rule.fixture).map(([method, rule]) => ({ route, method, rule: rule.fixture! })),
+    );
+    expect(withFixture.map((f) => `${f.method} ${f.route}`).sort()).toEqual(["PATCH /api/todos/[id]/account", "PATCH /api/todos/[id]/tools", "POST /api/accounts/[id]/check"]);
+    for (const f of withFixture) {
+      expect([f.route, namesProofSession(f.route.replace(/\[[^\]]+\]/g, "x"), f.method), f.rule.need]).toEqual([f.route, true, "admin"]);
+    }
   });
 });

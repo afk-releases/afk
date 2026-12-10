@@ -14,6 +14,7 @@ import { getProduct } from "@/lib/store/bound/products";
 import { readPools, type PoolWorld } from "@/lib/pool-read";
 import { readRoute } from "@/lib/read-memo";
 import { noteSettingWrite } from "@/lib/people";
+import { proofSessionLevelRefusal } from "@/lib/person-only";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,20 @@ async function levelOf(client: unknown, product: unknown): Promise<Level | { err
     return { level: { kind: "client", id: client }, scope: { clientId: client } };
   }
   return null;
+}
+
+/**
+ * Who may write a level's models: its Admin, and All clients' an Admin at
+ * All's (AFK-1039); Proof session, a proof's steps on staging's fixture
+ * board, a fixture product's alone (AFK-13307).
+ */
+function levelRefusal(req: Request, at: Level | null): Response | null {
+  const refused = at?.scope.productId
+    ? refusal(req, "admin", { kind: "product", id: at.scope.productId })
+    : at?.scope.clientId
+      ? refusal(req, "admin", { kind: "client", id: at.scope.clientId })
+      : refusal(req, "adminAll", { kind: "all" });
+  return refused ?? proofSessionLevelRefusal(req, at?.level.kind ?? "all", "models");
 }
 
 /** The level a write is noted at (AFK-1036): All clients, a client's or a product's. */
@@ -138,12 +153,7 @@ export async function PATCH(req: Request) {
   const job: SessionJob | null = body.job === "base" ? null : body.job;
   const at = await levelOf(body.client, body.product);
   if (at && "error" in at) return NextResponse.json({ error: at.error }, { status: 404 });
-  // A level's models are its Admin's; All clients' an Admin at All's (AFK-1039).
-  const refused = at?.scope.productId
-    ? refusal(req, "admin", { kind: "product", id: at.scope.productId })
-    : at?.scope.clientId
-      ? refusal(req, "admin", { kind: "client", id: at.scope.clientId })
-      : refusal(req, "adminAll", { kind: "all" });
+  const refused = levelRefusal(req, at);
   if (refused) return refused;
 
   const writesModel = "model" in body;

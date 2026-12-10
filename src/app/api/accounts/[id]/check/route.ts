@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { getAccount } from "@/lib/store/bound/accounts";
 import { accountCheck, startAccountCheck } from "@/lib/account-checks";
 import { readRoute } from "@/lib/read-memo";
+import { sightFrom } from "@/lib/access";
+import { may } from "@/lib/sight";
+import { pressedByFrom } from "@/lib/proof-session";
+import { readPools } from "@/lib/pool-read";
+import { listAccountShares } from "@/lib/store/bound/accounts";
+import { mayRunOn } from "@/lib/todo-account";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +31,19 @@ export const GET = readRoute(
 );
 
 /**
+ * Whether Proof session, a proof's steps on staging's fixture board, may
+ * check this account (AFK-13307, the Security standard's amendment
+ * AFK-13643): one that a client it is Admin of may run on, by the board's
+ * own record of pools and shares (`mayRunOn`). Its sight is Admin of the
+ * board's fixture clients alone, never All clients.
+ */
+async function fixtureMayCheck(req: Request, accountId: string): Promise<boolean> {
+  const sight = sightFrom(req);
+  const [world, shares] = await Promise.all([readPools(), listAccountShares()]);
+  return Object.keys(sight.clients).some((clientId) => may(sight, "admin", { kind: "client", id: clientId }) && mayRunOn(accountId, clientId, world, shares));
+}
+
+/**
  * Check a stored account (AFK-839): its catalogue, a one-turn sign-in, and a
  * row for each of afk's models. A refusal stamps the account, as a session's
  * would, and a sign-in clears every stamp a spawn's success would (AFK-1983).
@@ -34,6 +53,10 @@ export const GET = readRoute(
  * check has started, or joined the one under way, and GET reads how it ends.
  * A POST without the flag waits for the report and answers `{ report }`, as a
  * page from before this did.
+ *
+ * The manifest asks for Admin at All clients, and Proof session, a proof's
+ * steps on staging's fixture board, is held here instead to an account a
+ * client of its sight may run on (`fixtureMayCheck`, AFK-13307).
  */
 export async function POST(req: Request, { params }: Params) {
   const { id } = await params;
@@ -41,6 +64,9 @@ export async function POST(req: Request, { params }: Params) {
   const account = await getAccount(id);
   // A removed account (AFK-8556) holds no credential to check.
   if (!account || account.removedAt) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (pressedByFrom(req) && !(await fixtureMayCheck(req, id))) {
+    return NextResponse.json({ error: "afk refused this request: Proof session checks only an account a fixture client may run on." }, { status: 403 });
+  }
   const ended = startAccountCheck(account);
   if (body?.background === true) return NextResponse.json({ check: accountCheck(id) }, { status: 202 });
   const check = await ended;

@@ -92,3 +92,14 @@ export function driverConnectionsRefusal(req: Request, connections: unknown): Ne
   if (!personFrom(req)?.startsWith("driver:") && !pressedByFrom(req)) return null;
   return NextResponse.json({ error: "a person binds a product's connections, never a driver: make the product without them, and a person uses each from Settings" }, { status: 403 });
 }
+
+/**
+ * Proof session's refusal on a level's setting (AFK-13307, the Security
+ * standard's amendment AFK-13643): a proof's steps on staging's fixture
+ * board set a fixture product's pool and models alone, never a client's
+ * or All clients'. Null for anyone else, and at a product's level.
+ */
+export function proofSessionLevelRefusal(req: Request, kind: "all" | "client" | "product", what: string): NextResponse | null {
+  if (kind === "product" || !pressedByFrom(req)) return null;
+  return NextResponse.json({ error: `afk refused this request: Proof session sets a fixture product's ${what} alone, never a client's or All clients'.` }, { status: 403 });
+}

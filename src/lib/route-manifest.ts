@@ -77,8 +77,17 @@ export type Where =
  */
 export type Rows = "scope" | "cut" | { leaks: string; at: string[] };
 
-/** A page's need may follow its `[page]` segment: the managers, Spend, Metrics and Settings are a Member's. */
-export type Rule = { need: Need | "byPage"; where: Where; rows?: Rows };
+/**
+ * A page's need may follow its `[page]` segment: the managers, Spend, Metrics and Settings are a Member's.
+ *
+ * `fixture` is the rule Proof session, a proof's steps on staging's fixture
+ * board, is held to in its place (AFK-13307, the Security standard's
+ * amendment AFK-13643): where a person needs Admin at All clients for a
+ * replay's fixture setting, the fixture identity needs Admin of the thing's
+ * own scope, which its sight holds only at fixture clients. The proxy asks
+ * for it only where it names Proof session (`namesProofSession`).
+ */
+export type Rule = { need: Need | "byPage"; where: Where; rows?: Rows; fixture?: Rule };
 
 /** A GET's rule: a machine's, or a person's read, which says what its rows are. */
 export type ReadRule = (Rule & { where: { at: "machine" } }) | (Rule & { rows: Rows });
@@ -113,7 +122,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // Its holder or an Admin at All clients (AFK-1053): the route checks which.
   "/api/accounts/[id]/holder": { PUT: r("read", ANYONE) },
   // A check replies at once and is read back from GET while it runs (AFK-4711).
-  "/api/accounts/[id]/check": { GET: r("adminAll", ALL, "scope"), POST: r("adminAll", ALL) },
+  // Proof session's Check is held by its route to an account a client of its sight may use (AFK-13307).
+  "/api/accounts/[id]/check": { GET: r("adminAll", ALL, "scope"), POST: { ...r("adminAll", ALL), fixture: r("admin", BODY) } },
   "/api/accounts/holds": { GET: r("read", { at: "queryScope", query: "scope" }, "cut") },
   "/api/accounts/check": { GET: r("adminAll", ALL, "scope"), POST: r("adminAll", ALL) },
   "/api/accounts/roles-anywhere-ca": { GET: r("read", ANYONE, "scope") },
@@ -439,8 +449,8 @@ export const API_ROUTES: Record<string, Methods> = {
   // websocket's own check (`pty-server.ts`): a shell is an Admin at All clients'.
   "/api/terminal/ticket": { POST: r("read", ANYONE) },
   "/api/todos/[id]": { GET: r("read", todo(), "cut"), PATCH: r("steer", todo()) },
-  "/api/todos/[id]/account": { GET: r("read", todo(), "cut"), PATCH: r("adminAll", ALL) },
-  "/api/todos/[id]/tools": { GET: r("read", todo(), "scope"), PATCH: r("adminAll", ALL) },
+  "/api/todos/[id]/account": { GET: r("read", todo(), "cut"), PATCH: { ...r("adminAll", ALL), fixture: r("admin", todo()) } },
+  "/api/todos/[id]/tools": { GET: r("read", todo(), "scope"), PATCH: { ...r("adminAll", ALL), fixture: r("admin", todo()) } },
   "/api/todos/[id]/activity": { DELETE: r("steer", todo()) },
   "/api/todos/[id]/hand-back": { POST: r("steer", todo()) },
   // A click op's Approve (AFK-10219): a person's press alone (`notAPersonRefusal`), whose gate checks the group the act needs.
@@ -647,19 +657,28 @@ function words(need: Need): string {
   return "you hold no role where this is";
 }
 
+/** {@link ruleFor}, with a rule's `fixture` in its place where the proxy names Proof session (AFK-13307). */
+function ruleAs(method: string, path: string, fixture: boolean): ReturnType<typeof ruleFor> {
+  const found = ruleFor(method, path);
+  return fixture && found.rule?.fixture ? { ...found, rule: found.rule.fixture } : found;
+}
+
 /**
  * Whether a person with this sight may make this request: the proxy's
  * check, beside `whoIs`. An API route with no entry is refused, so a route
  * added without one fails closed (and fails the manifest's test first).
+ * `fixture` where the proxy names Proof session for the request, which
+ * takes a rule's `fixture` in its place where it has one (AFK-13307).
  */
 export async function decide(
   method: string,
   url: URL,
   sight: Sight,
   lookups: Lookups,
+  fixture = false,
 ): Promise<Decision> {
   const path = url.pathname;
-  const { rule, params, api } = ruleFor(method, path);
+  const { rule, params, api } = ruleAs(method, path, fixture);
   if (!rule) return api ? { ok: false, reason: "afk's route manifest names no such route" } : { ok: true };
   const need = needOf(rule, params);
   const refusedAt = (scope: RoleScope | null): Decision => (api ? { ok: false, reason: words(need) } : { ok: false, reason: words(need), need, at: scope });

@@ -5,6 +5,7 @@ import { createProduct, todoToolsByCommand } from "@/lib/store/bound/products";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { SIGHT_HEADER } from "@/lib/access";
 import { PERSON_HEADER } from "@/lib/sign-in";
+import { PRESSED_BY_HEADER } from "@/lib/proof-session";
 import { API_ROUTES } from "@/lib/route-manifest";
 import { strictSchema } from "@/lib/harness-tool";
 import { sideDoorTools } from "@/lib/tools/side-door";
@@ -81,5 +82,25 @@ describe("no session tool takes the Tools setting (AFK-7507)", () => {
       const { toolsByCommand: _, ...rest } = input;
       expect(schema.safeParse(rest).success, `${name} without it`).toBe(true);
     }
+  });
+});
+
+/** Proof session, a proof's steps on staging's fixture board (AFK-13307), held by the manifest to a todo of a product it is Admin of. */
+describe("PATCH /api/todos/[id]/tools as Proof session (AFK-13307)", () => {
+  it("holds Proof session to the todo's product's scope in the manifest, where a person needs Admin at All clients", () => {
+    expect(API_ROUTES["/api/todos/[id]/tools"].PATCH?.fixture).toEqual({ need: "admin", where: { at: "todo", param: "id" } });
+  });
+
+  it("sets it, recording the leasing session beside the write", async () => {
+    const todo = await aTodo();
+    const proof = {
+      [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: {}, products: { [todo.productId]: "admin" } }),
+      [PERSON_HEADER]: "person:proof-session",
+      [PRESSED_BY_HEADER]: "AFK-9601",
+    };
+    expect((await patch(todo.id, { toolsByCommand: true }, proof)).status).toBe(200);
+    expect(await get(todo.id)).toEqual({ toolsByCommand: true });
+    const write = (await listSettingWrites(50)).find((w) => w.what === "todo.tools" && w.scope === `product:${todo.productId}`);
+    expect(write?.value).toEqual({ todo: todo.ref, toolsByCommand: true, pressedBy: "AFK-9601" });
   });
 });

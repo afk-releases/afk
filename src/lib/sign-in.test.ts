@@ -133,6 +133,18 @@ describe("whoIs", () => {
   });
 });
 
+/** A replay's fixture settings, and the reads they're taken from, which a ref lifts as Proof session's (AFK-13307). */
+const FIXTURE_SETTINGS_LIFTED = [
+  "PUT /api/pools",
+  "GET /api/settings/models",
+  "PATCH /api/settings/models",
+  "GET /api/todos/[id]/account",
+  "PATCH /api/todos/[id]/account",
+  "GET /api/todos/[id]/tools",
+  "PATCH /api/todos/[id]/tools",
+  "POST /api/accounts/[id]/check",
+];
+
 describe("whoIs, on a hub behind its front door", () => {
   const ADA = { issuer: "https://idp.example", subject: "ada-sub", name: "Ada", email: "ada@example.com", groups: [] };
   const hub: Lookups = {
@@ -603,7 +615,7 @@ describe("whoIs, on a hub behind its front door", () => {
         "POST /api/products/[id]/sittings/end",
         "POST /api/products/[id]/proposals/[proposalId]/answer",
         "POST /api/products/[id]/proposals/[proposalId]/messages",
-        "POST /api/products/[id]/place-next/[placeNextId]/answer",
+        "POST /api/products/[id]/place-next/[placeNextId]/answer", ...FIXTURE_SETTINGS_LIFTED,
       ];
       /** Whole families lifted by any method: an Amendment's and a let-through's. */
       const LIFTED_FAMILIES = /^\/api\/products\/\[id\]\/(amendments|let-throughs)(\/|$)/;
@@ -706,6 +718,45 @@ describe("whoIs, on a hub behind its front door", () => {
 
       it("is refused everywhere but a staging hub", () => {
         for (const [m, p] of [["POST", "/api/sessions/s1/answer"], ["GET", "/api/inbox"]]) expect([m, p, named(p, m, false)]).toEqual([m, p, false]);
+      });
+    });
+
+    describe("a replay's fixture settings, as Proof session (AFK-13307)", () => {
+      const withRef = { ...staging, driver: (t: string) => (t === "afkenv1.steps.ref" ? { host: "stg.example.test", proof: false, steps: true, session: "AFK-13307" } : staging.driver(t)) };
+      const as = (method: string, path: string, token = "afkenv1.steps.ref") => whoIs(req({ ...driverDoor, authorization: `Bearer ${token}` }), null, { ...withRef, request: { method, path } });
+      const named = (path: string, method = "GET") => driverReaches(path, true, method, false, true, true);
+      const bare = (path: string, method = "GET") => driverReaches(path, true, method, false, true);
+
+      it("names a replay's fixture settings by their own method alone, and refuses them to steps that carry no ref (AFK-13307)", async () => {
+        const SETTINGS: [string, string][] = [
+          ["PUT", "/api/pools"],
+          ["GET", "/api/settings/models"],
+          ["PATCH", "/api/settings/models"],
+          ["GET", "/api/todos/t1/account"],
+          ["PATCH", "/api/todos/t1/account"],
+          ["GET", "/api/todos/t1/tools"],
+          ["PATCH", "/api/todos/t1/tools"],
+          ["POST", "/api/accounts/a1/check"],
+        ];
+        for (const [m, p] of SETTINGS) {
+          expect([m, p, namesProofSession(p, m), (await as(m, p)).ok, (await as(m, p, "afkenv1.steps")).ok]).toEqual([m, p, true, true, false]);
+        }
+        // Every other write on accounts and pools, and the settings above by another method, stays refused, with a ref or without.
+        for (const [m, p] of [
+          ["POST", "/api/accounts"],
+          ["PATCH", "/api/accounts/a1"],
+          ["DELETE", "/api/accounts/a1"],
+          ["PUT", "/api/accounts/a1/holder"],
+          ["POST", "/api/accounts/sign-in"],
+          ["PUT", "/api/accounts/shares"],
+          ["PUT", "/api/settings/models"],
+          ["DELETE", "/api/todos/t1/account"],
+          ["PUT", "/api/settings"],
+        ]) {
+          expect([m, p, namesProofSession(p, m), named(p, m)]).toEqual([m, p, false, false]);
+        }
+        // A Check's own read was the steps' already, and stays a machine's.
+        expect([bare("/api/accounts/a1/check"), namesProofSession("/api/accounts/a1/check", "GET")]).toEqual([true, false]);
       });
     });
     });

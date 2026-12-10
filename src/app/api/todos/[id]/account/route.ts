@@ -4,9 +4,10 @@ import { getProduct, getTodo, setTodoAccount, setTodoAccountModel } from "@/lib/
 import { byPersonIf } from "@/lib/domain/todos";
 import { actorFrom } from "@/lib/actor";
 import { sightFrom } from "@/lib/access";
-import { may } from "@/lib/sight";
+import { may, type Sight } from "@/lib/sight";
 import { noteSettingWrite } from "@/lib/people";
 import { notAPersonRefusal } from "@/lib/person-only";
+import { pressedByFrom } from "@/lib/proof-session";
 import { readPools } from "@/lib/pool-read";
 import { grantRefusal, pinnableAccounts } from "@/lib/todo-account";
 import { holderAsk } from "@/lib/session-pick";
@@ -15,6 +16,11 @@ import { lateLine, pinModelChoices, seatDeadline } from "@/lib/todo-model";
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
+
+/** Whether the reader chooses what a todo is pinned to: an Admin at All clients, or Proof session on a product it is Admin of, as its PATCH is held (AFK-13307). */
+function choosesPin(req: Request, sight: Sight, productId: string): boolean {
+  return may(sight, "adminAll", { kind: "all" }) || (!!pressedByFrom(req) && may(sight, "admin", { kind: "product", id: productId }));
+}
 
 /**
  * The account a todo's Do runs on, outside every pool (AFK-7264): the todo
@@ -25,8 +31,9 @@ type Params = { params: Promise<{ id: string }> };
  * the account is a Kiro seat, and the Kiro model named on the pin or null.
  * For an Admin at All clients it also lists `options`, the accounts the
  * todo's client may run on (`pinnableAccounts`) and whose holder lets them
- * serve this todo (AFK-10261); nobody else is shown them.
- * `?models=1`, an Admin at All clients' alone, reads the pinned seat's own
+ * serve this todo (AFK-10261); nobody else is shown them, but Proof session
+ * on a product it is Admin of (AFK-13307), which may pin there.
+ * `?models=1`, an Admin at All clients' alone, or Proof session's, reads the pinned seat's own
  * list instead (`pinModelChoices`): what the Model menu offers. A read of the
  * seat waits at most `SEAT_READ_MS` from the request's arrival, and past it
  * answers 504 in words, well inside the door's cut.
@@ -35,7 +42,9 @@ type Params = { params: Promise<{ id: string }> };
  * its product's pool; either clears the model. `{ model }` names a model the
  * pinned Kiro seat lists, and `{ model: null }` clears it. Only a person's
  * press: the route manifest asks for an Admin at All clients, and the route
- * refuses every session, driver and machine token. It refuses an account the
+ * refuses every session, driver and machine token. Proof session, a proof's
+ * steps on staging's fixture board, presses it too, on a todo of a product
+ * it is Admin of, which the manifest's `fixture` rule holds (AFK-13307). It refuses an account the
  * client may not run on, one the holder rule keeps from this todo's work
  * (`account-holder.ts`, asked as each start asks it), and a model where the pin isn't a Kiro seat or the seat doesn't list it, and
  * writes the model only while the todo is still pinned to the seat it was
@@ -53,7 +62,7 @@ export async function GET(req: Request, { params }: Params) {
   if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
   const pools = await readPools();
   const pinned = todo.accountId ? pools.accounts.get(todo.accountId) : undefined;
-  const admin = may(sightFrom(req), "adminAll", { kind: "all" });
+  const admin = choosesPin(req, sightFrom(req), product.id);
   if (new URL(req.url).searchParams.get("models") === "1") {
     if (!admin) return NextResponse.json({ error: "only an Admin at All clients chooses a todo's model" }, { status: 403 });
     if (pinned?.provider !== "kiro") return NextResponse.json({ error: "this todo isn't pinned to a Kiro account" }, { status: 409 });

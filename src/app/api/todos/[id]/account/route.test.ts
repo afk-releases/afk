@@ -8,6 +8,7 @@ import { BY_PLATFORM } from "@/lib/domain/todos";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { SIGHT_HEADER } from "@/lib/access";
 import { PERSON_HEADER } from "@/lib/sign-in";
+import { PRESSED_BY_HEADER } from "@/lib/proof-session";
 import { API_ROUTES } from "@/lib/route-manifest";
 import { strictSchema } from "@/lib/harness-tool";
 import { sideDoorTools } from "@/lib/tools/side-door";
@@ -276,5 +277,39 @@ describe("no session tool takes an account (AFK-7264)", () => {
       const { account: _, ...rest } = input;
       expect(schema.safeParse(rest).success, `${name} without it`).toBe(true);
     }
+  });
+});
+
+/**
+ * Proof session, a proof's steps on staging's fixture board (AFK-13307):
+ * the proxy holds it to a todo of a product it is Admin of (the manifest's
+ * `fixture` rule), and the route to an account the todo's client may run on.
+ */
+describe("PATCH and GET /api/todos/[id]/account as Proof session (AFK-13307)", () => {
+  const asProof = (b: { client: { id: string }; product: { id: string } }, pressedBy: string | null = "AFK-9601") => ({
+    [SIGHT_HEADER]: JSON.stringify({ all: "member", clients: { [b.client.id]: "admin" }, products: { [b.product.id]: "admin" } }),
+    [PERSON_HEADER]: "person:proof-session",
+    ...(pressedBy ? { [PRESSED_BY_HEADER]: pressedBy } : {}),
+  });
+
+  it("holds Proof session to the todo's product's scope in the manifest, where a person needs Admin at All clients", () => {
+    expect(API_ROUTES["/api/todos/[id]/account"].PATCH?.fixture).toEqual({ need: "admin", where: { at: "todo", param: "id" } });
+  });
+
+  it("pins an account the client may run on, records the leasing session beside the write, and refuses one it may not", async () => {
+    const b = await board();
+    expect((await patch(b.todo.id, { accountId: b.shared.id }, asProof(b))).status).toBe(200);
+    expect((await getTodo(b.todo.id))?.accountId).toBe(b.shared.id);
+    const write = (await listSettingWrites(50)).find((w) => w.what === "todo.account" && w.scope === `product:${b.product.id}`);
+    expect(write?.value).toEqual({ todo: b.todo.ref, account: b.shared.id, pressedBy: "AFK-9601" });
+    expect((await patch(b.todo.id, { accountId: b.elsewhere.id }, asProof(b))).status).toBe(403);
+    expect((await getTodo(b.todo.id))?.accountId).toBe(b.shared.id);
+  });
+
+  it("shows Proof session the accounts it may pin to on a product it is Admin of, and the same sight with no ref none", async () => {
+    const b = await board();
+    expect((await get(b.todo.id, asProof(b))).options).toEqual((await get(b.todo.id, ADMIN_ALL)).options);
+    expect((await get(b.todo.id, asProof(b))).options?.map((o) => o.id)).toContain(b.shared.id);
+    expect((await get(b.todo.id, asProof(b, null))).options).toBeUndefined();
   });
 });

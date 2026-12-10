@@ -18,8 +18,10 @@ type Params = { params: Promise<{ id: string }> };
  *
  * PATCH `{ toolsByCommand }` sets it. Only a person's press: the route
  * manifest asks for an Admin at All clients, and the route refuses every
- * session, driver and machine token. Each write is in `setting_writes` with
- * the person and the time. A Do already running keeps the way it started,
+ * session, driver and machine token. Proof session, a proof's steps on
+ * staging's fixture board, presses it too, on a todo of a product it is
+ * Admin of, which the manifest's `fixture` rule holds (AFK-13307). Each
+ * write is in `setting_writes` with the person and the time. A Do already running keeps the way it started,
  * revives included; the next Do started takes the setting.
  */
 export async function GET(_req: Request, { params }: Params) {

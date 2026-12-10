@@ -276,10 +276,12 @@ async function gate(req: NextRequest, csp: string, requestHeaders: Headers) {
       sight = roles.copyDriverSight(world, clientIds);
       fixture = world.fixture ?? null;
     }
-    const held = await heldTo(req, headers, sight);
+    // Steps carrying their session's ref answer as Proof session on the routes sign-in.ts names (AFK-9601), held to a rule's `fixture` where it has one (AFK-13307).
+    const asProofSession = pressesAsProofSession(who, req);
+    const held = await heldTo(req, headers, sight, null, asProofSession);
     if (held) return held;
-    // Steps carrying their session's ref answer as Proof session on the routes sign-in.ts names (AFK-9601), each press recorded with that ref first.
-    if (who.steps && who.session && namesProofSession(req.nextUrl.pathname, req.method)) {
+    // Each such press is recorded with that ref first.
+    if (asProofSession && who.session) {
       if (!fixture) return refuse(req, "this board has no Proof session, so a proof's steps answer nothing here");
       const { recordProofSessionPress } = await import("@/lib/store/bound/people");
       try {
@@ -296,6 +298,11 @@ async function gate(req: NextRequest, csp: string, requestHeaders: Headers) {
   return NextResponse.next({ request: { headers } });
 }
 
+/** Whether steps carrying their session's ref press as Proof session on this request (AFK-9601), so the manifest holds them to a rule's `fixture` (AFK-13307). */
+function pressesAsProofSession(who: { steps?: true; session?: string }, req: NextRequest): boolean {
+  return !!(who.steps && who.session && namesProofSession(req.nextUrl.pathname, req.method));
+}
+
 /** What an environment's driver reaches where it isn't a copy's Admin, as on staging's hub, and on afk-integration until AFK-5519 (AFK-1367): steering, never Settings, people, credentials or trust. */
 const DRIVER_SIGHT: Sight = { all: "member", clients: {}, products: {} };
 
@@ -305,7 +312,7 @@ const DRIVER_SIGHT: Sight = { all: "member", clients: {}, products: {} };
  * or null where it passes. `token` is the person's verified ID token, which
  * a refused page's rewrite keeps.
  */
-async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: string | null = null): Promise<NextResponse | null> {
+async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: string | null = null, fixture = false): Promise<NextResponse | null> {
   headers.set(SIGHT_HEADER, JSON.stringify(sight));
   const path = req.nextUrl.pathname;
   if (path.startsWith("/_next/") || STATIC_FILE.test(path)) return null;
@@ -317,7 +324,7 @@ async function heldTo(req: NextRequest, headers: Headers, sight: Sight, token: s
     scopeOf: (kind, key) => keptUntilWritten(`scope of ${kind} ${key}`, () => scopeOfThing(kind, key)),
     home: (s) => keptUntilWritten(`home of ${JSON.stringify(s)}`, () => homeOf(s)),
     clientOf: (id) => keptUntilWritten(`client of ${id}`, () => clientOfProduct(id)),
-  });
+  }, fixture);
   if (decision.ok === "redirect") return NextResponse.redirect(new URL(`${decision.to}${req.nextUrl.search}`, req.url));
   if (!decision.ok) return refusedPage(req, headers, token) ?? refuse(req, decision.reason);
   // The refused page's rewrite, come through again: it answers 403, which the rewrite's own status doesn't carry past this pass.

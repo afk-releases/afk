@@ -4084,6 +4084,9 @@
             "type": "string",
             "minLength": 1
           },
+          "narrowing": {
+            "type": "boolean"
+          },
           "with": {
             "maxItems": 10,
             "type": "array",
@@ -4148,8 +4151,7 @@
         },
         "required": [
           "title",
-          "body",
-          "for"
+          "body"
         ],
         "additionalProperties": false
       }

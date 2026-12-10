@@ -214,7 +214,7 @@ describe("read_rule_use", () => {
     expect(tool.description).toContain("`proseLength`");
     expect(tool.description).toContain("`proseGrew`");
     expect(tool.description).toContain("`ruleless`: every section with no rule heading, which a Verify is quoted whole");
-    expect(tool.description).toContain("A Verify is quoted only each section's heading and record line and each rule's heading and statement, never a section's prose");
+    expect(tool.description).toContain("A Verify is quoted only each section's heading and each rule's heading and statement, never a section's prose or its record line");
     expect(tool.description).toContain("a section whose prose holds a requirement, or that is in `ruleless`, has it moved into a rule with its statement");
   });
 

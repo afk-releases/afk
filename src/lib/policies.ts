@@ -241,7 +241,7 @@ export interface PolicySection {
   line: number;
   /** Its rules, in order: each heading at `###` or deeper, its text running to the next heading of any level. */
   rules: PolicyRule[];
-  /** The section as a Verify is quoted it (AFK-12682): its heading, its record line, and each rule's heading with its statement, or with `NO_STATEMENT` where it has none; nothing of its prose or a rule's body. A section with no rule is quoted whole, its `Applies to:` line aside. */
+  /** The section as a Verify is quoted it (AFK-12682): its heading, and each rule's heading with its statement, or with `NO_STATEMENT` where it has none; nothing of its prose, its record line or a rule's body (AFK-13630). A section with no rule is quoted whole, its `Applies to:` line aside. */
   quoted: string;
 }
 
@@ -271,14 +271,14 @@ export function statementOf(lines: string[], heading: number, end: number): stri
 /** What a Verify is quoted under the heading of a rule with no statement, in place of its body (AFK-12682). */
 export const NO_STATEMENT = "(No statement yet: read it whole with read_doc.)";
 
-/** A section's record line (AFK-12682): a line starting `Record:` above its first rule, which names the record its evidence goes to. */
+/** A section's record line (AFK-12682): a line starting `Record:` above its first rule, which names the record its evidence goes to. A Verify is quoted none (AFK-13630); `proseLength` leaves it out. */
 const RECORD_LINE = /^\s*Record:/;
 
 /**
  * A section's rules, and the section as a Verify is quoted it (AFK-12682):
- * its heading, the first record line above its first rule, and each rule's
- * heading with its statement under it, or `NO_STATEMENT` where it has none.
- * The prose above the first rule and every rule's body are left out, so no
+ * its heading, and each rule's heading with its statement under it, or
+ * `NO_STATEMENT` where it has none. The prose above the first rule, its
+ * record line (AFK-13630) and every rule's body are left out, so no
  * text grows in what a Verify is handed but a heading or a statement. A
  * section with no rule heading at all, such as a starter text's numbered
  * list adopted as it stands, is quoted whole but for its `Applies to:` line,
@@ -288,8 +288,7 @@ function rulesIn(lines: string[], headings: Heading[], start: number, end: numbe
   const inside = headings.filter((h) => h.level >= 3 && h.line > start && h.line < end);
   if (inside.length === 0) return { rules: [], quoted: lines.slice(start, end).filter((l) => !appliesLineOf(l)).join("\n").trimEnd() };
   const rules: PolicyRule[] = [];
-  const record = lines.slice(start + 1, inside[0]?.line ?? end).find((l) => RECORD_LINE.test(l));
-  const out = [lines[start], ...(record ? [record.trim()] : [])];
+  const out = [lines[start]];
   for (const h of inside) {
     const next = headings.find((n) => n.line > h.line)?.line ?? lines.length;
     const statement = statementOf(lines, h.line, Math.min(next, end));
@@ -488,17 +487,9 @@ export function partsMet(shape: PolicyShape, repo: string, paths: string[]): Par
   return { repo, applies: reach.applies, core, parts: reach.touched.map((t) => t.heading), otherParts: reach.untouched.map((u) => u.heading), note };
 }
 
-function globList(globs: string[]): string {
-  return globs.length ? globs.map((g) => `\`${g}\``).join(", ") : "no path";
-}
-
 /** What a shaped policy applies to as the briefing says it, naming no glob, which `read_doc` with `paths` reads in its place (AFK-13515). */
 function briefedScope(appliesTo: string[] | null): string {
   return appliesTo === null ? "It applies to every change." : "It applies to the paths its opening `Applies to:` line names.";
-}
-
-function scopeOf(appliesTo: string[] | null): string {
-  return appliesTo === null ? "every change" : `changes touching ${globList(appliesTo)}`;
 }
 
 /** A fence no backtick run inside `text` closes. */
@@ -509,16 +500,17 @@ function fenceFor(text: string): string {
 
 /** The one line under each quoted policy saying how any of it is read whole (AFK-12682). */
 export function readWholeLine(id: string): string {
-  return `  Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with \`read_doc\` (doc_id: ${id}), its heading, number or name as \`section\`, where the diff needs it.`;
+  return `  Only each section's heading and each rule's heading and statement are quoted, and a section with no rule whole. Each section's record is named on its \`Record:\` line, which \`read_doc\` with the section's heading returns. Any section or rule is read in full with \`read_doc\` (doc_id: ${id}), its heading, number or name as \`section\`, where the diff needs it.`;
 }
 
 /**
  * The rules a change Verify's first message quotes (AFK-3345): for each
  * shaped policy, its core and the parts the branch's paths touch in the
  * round's repo, in a fenced block, each section as `rulesIn` quotes it: its
- * heading, its record line and each rule's heading and statement, and
- * nothing of its prose (AFK-12682). A line says how any of it is read whole,
- * and a line stands where a policy doesn't apply. Every part where the paths
+ * heading and each rule's heading and statement, and nothing of its prose
+ * (AFK-12682) or its record line (AFK-13630). A line says how any of it is
+ * read whole, and a line naming no glob stands where a policy doesn't apply
+ * (AFK-13630). Every part where the paths
  * couldn't be read (`unread` says why). A policy with no shape is left to the
  * briefing's Policies block, read as before. Empty where no policy is shaped.
  */
@@ -534,7 +526,7 @@ export function verifyRulesBlock(policies: PolicyDoc[], repo: string, paths: str
   for (const { p, shape } of shaped) {
     const reach = policyReach(shape, repo, paths);
     if (!reach.applies) {
-      lines.push(`- ${p.title} (doc_id: ${p.id}) doesn't apply to this change: it applies to ${scopeOf(shape.appliesTo)}, and this branch touches none of them in ${repo}.`);
+      lines.push(`- ${p.title} (doc_id: ${p.id}) doesn't apply to this change: this branch touches none of the paths its opening \`Applies to:\` line names in ${repo}.`);
       continue;
     }
     // In the document's own order, as its owner wrote it.

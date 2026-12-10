@@ -245,11 +245,10 @@ describe("a policy's shape", () => {
       { heading: "1.2.1 Nested and stated", line: 11, statement: "> Each nested rule has its own." },
     ]);
     expect(shape.parts[0].rules).toEqual([{ heading: "2.1 Stated in a part", line: 16, statement: "> Parts too." }]);
-    // The section as a Verify is quoted it (AFK-12682): its heading and record line, each rule's heading and statement, an unstated rule's heading alone.
+    // The section as a Verify is quoted it (AFK-12682): its heading, each rule's heading and statement, an unstated rule's heading alone, and no record line (AFK-13630).
     expect(shape.core[0].quoted).toBe(
       [
         "## Core",
-        "Record: [a record](doc:r)",
         "### 1.1 Stated",
         "",
         "> Every change is proved.",
@@ -397,13 +396,12 @@ describe("a change Verify's quoted rules", () => {
     "1. Test through real edges.",
   ].join("\n");
 
-  it("quotes each section's heading and record line and each rule's heading and statement, an unstated rule's heading alone, and none of the prose", () => {
+  it("quotes each section's heading and each rule's heading and statement, an unstated rule's heading alone, and none of the prose or record lines", () => {
     const text = verifyRulesBlock([policy(PROSE)], "afk", ["src/lib/store/x.ts"]).join("\n");
     expect(text).toContain(
       [
         "```markdown",
         "## Core",
-        "Record: [the record](doc:r)",
         "### 2.11 Said once",
         "",
         "> A fact is written once.",
@@ -417,7 +415,6 @@ describe("a change Verify's quoted rules", () => {
         "> Each nested rule has its own.",
         "",
         "## The store",
-        "Record: [the store's record](doc:s)",
         "### 2.3 Reversible",
         "",
         "> Every migration reverses.",
@@ -429,22 +426,23 @@ describe("a change Verify's quoted rules", () => {
         "```",
       ].join("\n"),
     );
-    for (const prose of ["A preamble that grew.", "Measures", "The long why", "Its whole text.", "A quotation inside its body.", "More of 2.12.1.", "Store prose.", "Applies to:", "Pages statement."]) expect(text).not.toContain(prose);
-    expect(text).toContain("  Only each section's heading and record line and each rule's heading and statement are quoted, and a section with no rule whole. Any section or rule is read in full with `read_doc` (doc_id: doc-1), its heading, number or name as `section`, where the diff needs it.");
+    for (const prose of ["A preamble that grew.", "Measures", "The long why", "Its whole text.", "A quotation inside its body.", "More of 2.12.1.", "Store prose.", "Applies to:", "Pages statement.", "Record: ["]) expect(text).not.toContain(prose);
+    expect(text).toContain("  Only each section's heading and each rule's heading and statement are quoted, and a section with no rule whole. Each section's record is named on its `Record:` line, which `read_doc` with the section's heading returns. Any section or rule is read in full with `read_doc` (doc_id: doc-1), its heading, number or name as `section`, where the diff needs it.");
   });
 
-  it("quotes no line that isn't the block's own, a section's heading or record line, a rule's heading or statement, an unstated rule's mark, or a line of a section with no rule", () => {
-    const lines = verifyRulesBlock([policy(PROSE), policy(DOC, "UX standard")], "afk", null);
+  it("quotes no line that isn't the block's own, a section's heading, a rule's heading or statement, an unstated rule's mark, or a line of a section with no rule", () => {
+    const scoped = policy("Applies to: `src/components/**`\n## Principles\nP.", "Scoped");
+    const lines = [...verifyRulesBlock([policy(PROSE), policy(DOC, "UX standard")], "afk", null), ...verifyRulesBlock([scoped], "afk", ["src/lib/x.ts"])];
     const ruleless = new Set([PROSE, DOC].flatMap((d) => [...policyShape(d)!.core, ...policyShape(d)!.parts]).filter((s) => s.rules.length === 0).map((s) => `## ${s.heading}`));
     expect([...ruleless]).toEqual(["## Test shape"]);
-    // Each kind of line, by where it may stand: outside the fence, or inside it.
+    // Each kind of line, by where it may stand: outside the fence, or inside it. A record line is none of them, and no policy's line holds a glob in backticks (AFK-13630).
     const OUTSIDE: [string, RegExp][] = [
       ["lead", /^- The rules this change meets/],
-      ["policy", /^- .+ \(doc_id: [^)]+\), in its owner's words/],
-      ["read whole", /^ {2}Only each section's heading and record line/],
+      ["policy", /^- (?!.*`[^`]*[*/][^`]*`).+ \(doc_id: [^)]+\), in its owner's words/],
+      ["doesn't apply", /^- (?!.*`[^`]*[*/][^`]*`).+ \(doc_id: [^)]+\) doesn't apply to this change/],
+      ["read whole", /^ {2}Only each section's heading and each rule's/],
     ];
     const INSIDE: [string, RegExp][] = [
-      ["record", /^Record: /],
       ["rule", /^#{3,} /],
       ["statement", /^ {0,3}>/],
       ["unstated", new RegExp(`^${NO_STATEMENT.replace(/[.()]/g, "\\$&")}$`)],
@@ -462,7 +460,7 @@ describe("a change Verify's quoted rules", () => {
       return line.startsWith("## ") ? "section" : "fence";
     });
     expect(kinds.filter((k) => k.startsWith("outside:") || k.startsWith("inside:"))).toEqual([]);
-    expect(new Set(kinds)).toEqual(new Set(["lead", "policy", "read whole", "fence", "section", "record", "rule", "statement", "unstated", "blank", "a section with no rule"]));
+    expect(new Set(kinds)).toEqual(new Set(["lead", "policy", "doesn't apply", "read whole", "fence", "section", "rule", "statement", "unstated", "blank", "a section with no rule"]));
   });
 
   it("measures a section's prose without its Applies to: and record lines", () => {
@@ -477,7 +475,8 @@ describe("a change Verify's quoted rules", () => {
     const scoped = policy("Applies to: `src/components/**`\n## Principles\nP.", "UX standard");
     const plain = policy("## Secrets\nNone in a log.", "Security standard");
     const lines = verifyRulesBlock([scoped, plain], "afk", ["src/lib/x.ts"]);
-    expect(lines.join("\n")).toContain("UX standard (doc_id: doc-1) doesn't apply to this change: it applies to changes touching `src/components/**`, and this branch touches none of them in afk.");
+    // AFK-13630: one line naming no glob, which the line-by-line test holds too.
+    expect(lines).toContain("- UX standard (doc_id: doc-1) doesn't apply to this change: this branch touches none of the paths its opening `Applies to:` line names in afk.");
     expect(lines.join("\n")).not.toContain("Security standard");
     expect(verifyRulesBlock([plain], "afk", ["x"])).toEqual([]);
   });

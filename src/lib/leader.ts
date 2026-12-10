@@ -740,8 +740,10 @@ export { leadership };
  * The real world: the store's lease, the cluster's EndpointSlice, the process's timers and signals.
  * `readings` notes a lease that failed and a stop on the server's readings, handed in by
  * `instrumentation.ts`, since `server-readings.ts` reaches this module back (AFK-6048).
+ * Its `readReleasesAhead`, the warm-ups' read ahead, is handed in from there too, so
+ * this module, which many reach, doesn't reach the Releases reads (AFK-13655).
  */
-export async function standForLeaderHere(lead: Lead, readings: Required<Pick<LeaderWorld, "leaseFailed" | "stopping">>): Promise<Leadership> {
+export async function standForLeaderHere(lead: Lead, readings: Required<Pick<LeaderWorld, "leaseFailed" | "stopping">> & { readReleasesAhead: () => void }): Promise<Leadership> {
   const standing = leadership();
   if (standing) return standing;
   const { takeLease, releaseLease, notePod, poolAnsweredAt, standBy, sitDown, warmStandby, handLease, handoverLine } = await import("./store/bound/leases");
@@ -761,7 +763,6 @@ export async function standForLeaderHere(lead: Lead, readings: Required<Pick<Lea
   const { startServerProfile, endServerProfile } = await import("./stall-profile");
   const { thisPod, writeExitNote } = await import("./exit-note");
   const { preWarm, warmBeforeServing } = await import("./warm-up");
-  const { readReleasesAhead } = await import("./releases-warm");
   const { clearReady, markReady } = await import("./ready-mark");
   // Not Ready until this process has stood and warmed (AFK-7701).
   try {
@@ -812,8 +813,8 @@ export async function standForLeaderHere(lead: Lead, readings: Required<Pick<Lea
       log: (line) => log.info("leader", line),
       leaseFailed: readings.leaseFailed,
       stopping: readings.stopping,
-      warm: (until, holds) => warmBeforeServing(until, holds, readReleasesAhead),
-      preWarm: () => preWarm(readReleasesAhead),
+      warm: (until, holds) => warmBeforeServing(until, holds, readings.readReleasesAhead),
+      preWarm: () => preWarm(readings.readReleasesAhead),
       ready: () => {
         try {
           markReady();

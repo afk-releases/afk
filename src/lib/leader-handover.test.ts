@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DRAIN_CAP_MS, DRAIN_MIN_MS, HAND_TTL_MS, HANDOVER_MS, HOLD_MS, STANDBY_MS, STANDING_TTL_MS, WARM_BY_MS, WITHDRAW_MS, standForLeader, type Leadership, type LeaderWorld } from "./leader";
 import { admitted } from "./leader-gate";
 import { DOOR_RETRY, pointDoorAt, publishLeader, withdrawLeader } from "./leader-slice";
@@ -446,5 +446,65 @@ describe("a standby's ports (AFK-8527)", () => {
     expect(branch.indexOf("startPtyServer()")).toBeLessThan(stand);
     expect(branch.indexOf("await startDesignOrigin()")).toBeGreaterThan(-1);
     expect(branch.indexOf("await startDesignOrigin()")).toBeLessThan(stand);
+  });
+});
+
+describe("the read ahead a hub's server hands in (AFK-13655)", () => {
+  const MOCKED = ["./store/bound/leases", "./leader-slice", "./door-traffic", "./stall-profile", "./exit-note", "./warm-up", "./ready-mark"];
+  const g = globalThis as unknown as { __afkLeadership?: Leadership };
+
+  /** Stands this process with the store, the slice and the warm-ups stood in, the lease taken or not, and says how often the handed-in read ahead ran. */
+  async function standWith(takes: boolean): Promise<number> {
+    const kept = g.__afkLeadership;
+    const terms = process.listeners("SIGTERM");
+    let ran = 0;
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.doMock("./store/bound/leases", () => ({
+      takeLease: async () => takes,
+      releaseLease: async () => {},
+      notePod: async () => {},
+      poolAnsweredAt: async () => Date.now(),
+      standBy: async () => {},
+      sitDown: async () => {},
+      warmStandby: async () => null,
+      handLease: async () => false,
+      handoverLine: async () => null,
+    }));
+    vi.doMock("./leader-slice", () => ({ publishLeader: async () => {}, pointDoorAt: async () => {}, withdrawLeader: async () => {} }));
+    vi.doMock("./door-traffic", () => ({ doorTraffic: () => null }));
+    vi.doMock("./stall-profile", () => ({ startServerProfile: () => {}, endServerProfile: () => {} }));
+    vi.doMock("./exit-note", () => ({ thisPod: () => "pod", writeExitNote: () => {} }));
+    // As the real ones do, each warm-up starts the read ahead it is given.
+    vi.doMock("./warm-up", () => ({
+      preWarm: async (ahead: () => void) => ahead(),
+      warmBeforeServing: async (_until: number, _holds: boolean, ahead: () => void) => ahead(),
+    }));
+    vi.doMock("./ready-mark", () => ({ clearReady: () => {}, markReady: () => {} }));
+    try {
+      delete g.__afkLeadership;
+      const { standForLeaderHere } = await import("./leader");
+      await standForLeaderHere(
+        { takeOver: async () => {}, lead: async () => {} },
+        { leaseFailed: () => {}, stopping: async () => {}, readReleasesAhead: () => void ran++ },
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+      return ran;
+    } finally {
+      vi.useRealTimers();
+      for (const m of MOCKED) vi.doUnmock(m);
+      vi.resetModules();
+      for (const l of process.listeners("SIGTERM")) if (!terms.includes(l)) process.off("SIGTERM", l);
+      if (kept) g.__afkLeadership = kept;
+      else delete g.__afkLeadership;
+    }
+  }
+
+  it("a standby's pre-warm starts the read ahead its server handed in, once", async () => {
+    expect(await standWith(false)).toBe(1);
+  });
+
+  it("a leader's warm-up starts the read ahead its server handed in, once", async () => {
+    expect(await standWith(true)).toBe(1);
   });
 });

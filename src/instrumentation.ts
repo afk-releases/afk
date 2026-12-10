@@ -206,11 +206,11 @@ export async function register() {
     } catch (e) {
       log.error("boot", "the design origin did not start", e);
     }
-    const { markServerStopped, noteLeaseFailure } = await import("./lib/server-readings");
+    const [{ markServerStopped, noteLeaseFailure }, { readReleasesAhead }] = await Promise.all([import("./lib/server-readings"), import("./lib/releases-warm")]);
     await standForLeaderHere(
       // The leader warms before it boots, so Overview's minute and the catalogue start once the warm-up has ended.
       { takeOver: () => takeOver(), lead: () => boot(hub).then(startOverviewMinuteOnce) },
-      { leaseFailed: (message) => noteLeaseFailure(message), stopping: (code) => Promise.all([markServerStopped(code), import("./lib/runner-link").then((m) => m.handOverCalls())]).then(() => {}) },
+      { leaseFailed: (message) => noteLeaseFailure(message), stopping: (code) => Promise.all([markServerStopped(code), import("./lib/runner-link").then((m) => m.handOverCalls())]).then(() => {}), readReleasesAhead },
     );
     return;
   }

@@ -69,8 +69,7 @@ describe("a promote sweep tick under the profiler (AFK-13771)", () => {
     vi.spyOn(log, "info");
     let release = () => {};
     const tick = profiledTick(() => new Promise<void>((r) => (release = r)), { maxMs: 50 });
-    await new Promise((r) => setTimeout(r, 120));
-    expect(lines()).toEqual([expect.stringMatching(/^a tick still running at 0 s: wall \d+ms/)]);
+    await vi.waitFor(() => expect(lines()).toEqual([expect.stringMatching(/^a tick still running at 0 s: wall \d+ms/)]));
     expect(profiling()).toBe(false);
     release();
     await tick;

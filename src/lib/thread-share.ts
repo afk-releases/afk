@@ -174,7 +174,7 @@ export function noteHeldLook(at: number, ms: number, held: number): void {
   openWindow(at);
 }
 
-/** Whether a window is open: for tests. */
+/** Whether a window is open: read by `promote-profile.ts`, which starts no profile beside one (AFK-13771), and by tests. */
 export function sharing(): boolean {
   return state().window !== null;
 }

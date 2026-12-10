@@ -33,13 +33,39 @@ import { setAnswerTap } from "./store/answer-tap";
 import { AFTER_HOLD_MAX_HEAP_MB, frameFunction, holdProfiler, nameFrame, ownFrame, profiling, readHold, SAMPLE_US, whoAsks, type CallFrame, type CpuProfile } from "./stall-profile";
 import { sharing } from "./thread-share";
 
-/** At most one profiled tick in this long, per process. */
+/**
+ * At most one profiled tick in this long, per process. What it protects is
+ * the thread: the profiler's start walks the heap and holds the thread
+ * about 0.78 ms a MB (228 to 255 ms at 300 to 326 MB on pinned copy
+ * do-copy-b6c1a29-4ff2, 10 Dec 2026), so about 0.4 to 0.7 s at the hub
+ * leader's 500 to 900 MB, and sampling every 1 ms costs the thread a little
+ * more across the tick. One reading tells what a tick spends its time on,
+ * and a tick's world changes over hours, not minutes, so once in six hours
+ * is about four such holds a day against the sweep's 288 ticks, while a
+ * leader that lives a few hours still writes at least one line.
+ */
 export const PROFILE_EVERY_MS = 6 * 3_600_000;
 /** The heap past which no tick is profiled: the stall profile's bound after a hold. */
 export const MAX_HEAP_MB = AFTER_HOLD_MAX_HEAP_MB;
-/** A tick still running after this long has its profile read then, and the rest of it runs unsampled. */
+/**
+ * A tick still running after this long has its profile read then, and the
+ * rest of it runs unsampled. It bounds how long the sampler runs, and the
+ * profile it holds in memory, to one period of the sweep's clock
+ * (`PROMOTE_SWEEP_MS`, 5 minutes): a tick that long already shows what it
+ * spends its time on, and the hub leader's stall lines on 10 Dec 2026
+ * named the sweep in flight in most of them, so its ticks can run long,
+ * and a looser bound would sample one for as long as it ran.
+ */
 export const MAX_PROFILE_MS = 5 * 60_000;
-/** How many parts, frames and statements the line names. */
+/**
+ * How many parts, own frames and statements the line names, the rest of the
+ * parts summed. It bounds the line's length: a frame with a package's path
+ * runs to 200 to 300 characters, so 8 of each keeps the line to a few KB,
+ * under what `read_hub_log` returns at once, while naming more than the
+ * stall profile's 5 top frames, since a tick spreads its time over many
+ * calls (48 parts in its first line on do-copy-b6c1a29-4ff2) where a hold
+ * sits in one.
+ */
 const NAMED = 8;
 
 /** Each part's wall time in one tick, by product and part. */

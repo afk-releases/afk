@@ -381,11 +381,16 @@ interface Window {
   startMs: number;
 }
 
-const g = globalThis as unknown as { __afkStallProfile?: Window | null; __afkStallLastBeat?: number; __afkStallProfileAfterHold?: number };
+const g = globalThis as unknown as { __afkStallProfile?: Window | null; __afkStallLastBeat?: number; __afkStallProfileAfterHold?: number; __afkProfilerHeldBy?: string | null };
 
-/** Whether a window is open. */
+/** Whether a window is open, this file's or another's that holds the profiler. */
 export function profiling(): boolean {
-  return !!g.__afkStallProfile;
+  return !!g.__afkStallProfile || !!g.__afkProfilerHeldBy;
+}
+
+/** Another profile holding the profiler, by name, or null once it lets go (`promote-profile.ts`, AFK-13771): no window here starts while one does. */
+export function holdProfiler(by: string | null): void {
+  g.__afkProfilerHeldBy = by;
 }
 
 /** Who asked for the statement being answered now: the route or the clock, or `other`. */
@@ -409,7 +414,7 @@ function pendingHold(threshold: number): { from: number; to: number } | null {
  * the route or the clock.
  */
 export function startServerProfile(why: string, opts: { ms?: number; threshold?: number; dir?: string; by?: () => string; maxHeapMb?: number } = {}): void {
-  if (g.__afkStallProfile) return;
+  if (profiling()) return;
   const heapMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
   const maxHeapMb = opts.maxHeapMb ?? MAX_HEAP_MB;
   if (heapMb > maxHeapMb) {
@@ -457,7 +462,7 @@ export function profileUnexplainedHold(
   hold: { ms: number; endedAt: number; gcMs: number | null; role: string },
   opts: { now?: number; ms?: number; dir?: string; maxHeapMb?: number } = {},
 ): boolean {
-  if (hold.ms < UNEXPLAINED_MS || hold.role === "standby" || g.__afkStallProfile) return false;
+  if (hold.ms < UNEXPLAINED_MS || hold.role === "standby" || profiling()) return false;
   if (hold.gcMs !== null && hold.gcMs * 2 >= hold.ms) return false;
   const now = opts.now ?? Date.now();
   const last = g.__afkStallProfileAfterHold;

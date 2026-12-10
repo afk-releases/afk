@@ -8,6 +8,7 @@ import { platformBuildAloneWorld, tellBuildAlone } from "./delivery/soak-build-a
 import type { DeferredQuestion } from "./domain/cards";
 import type { Product } from "./domain/products";
 import { log } from "./log";
+import { profiledTick, type TickParts } from "./promote-profile";
 
 /**
  * afk's promotion's clock (AFK-9440): each tick, every active product whose
@@ -23,17 +24,24 @@ import { log } from "./log";
  * (AFK-12333), which waited untold for afk's call until then. And each tick
  * tells the ops manager once where `soak:build` alone has held a candidate
  * from the step after staging for half an hour, whoever's line names that
- * step (AFK-12646, `delivery/soak-build-alone.ts`).
+ * step (AFK-12646, `delivery/soak-build-alone.ts`). Once in six hours a
+ * tick runs under the profiler, and its line names what the tick spent its
+ * time on, each part by product (AFK-13771, `promote-profile.ts`).
  */
 export const PROMOTE_SWEEP_MS = 5 * 60 * 1000;
 
 export async function sweepPromotions(): Promise<void> {
-  const [world, platform, alone] = await Promise.all([platformPromoteWorld(), platformItemWorld(), platformBuildAloneWorld()]);
+  await profiledTick((parts) => sweepTimed(parts));
+}
+
+/** One tick, each part's wall time added to `parts`, by product. */
+async function sweepTimed(parts: TickParts): Promise<void> {
+  const [world, platform, alone] = await parts.time("all", "worlds", () => Promise.all([platformPromoteWorld(), platformItemWorld(), platformBuildAloneWorld()]));
   const items: ItemWorld = { ...platform, tellLeft: tellLeftAccept };
-  for (const product of await listProducts("active")) {
-    await promoteOne(product, world);
-    await acceptedItemsOf(product, items);
-    await tellBuildAlone(product, alone);
+  for (const product of await parts.time("all", "products", () => listProducts("active"))) {
+    await promoteOne(product, parts.timed(`${product.slug} promote`, world));
+    await acceptedItemsOf(product, parts.timed(`${product.slug} items`, items));
+    await tellBuildAlone(product, parts.timed(`${product.slug} alone`, alone));
   }
 }
 

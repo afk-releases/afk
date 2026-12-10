@@ -363,10 +363,9 @@ heading alone, a part that takes another's paths included. In their place,
 `read_doc` with `paths` (and `repo`, where the product has more than one) on
 the policy `policyDocsFor` picks answers whether it applies to those paths,
 the headings of its core, and the parts they meet, by `policyReach`, as a change
-Verify's quote is decided (`policyPartsMet` in `tools/docs.ts`, `partsMet` in
+Verify's quote is decided (`policyPartsMet` in `tools/policy-parts-read.ts` at a commit carrying AFK-13655, `partsMet` in
 `policies.ts`); on any other document, beside `section` or `version`, or with
-a repo the product lacks, it is refused. The globs ran to about 32,000
-characters on afk by 9 Dec 2026. One
+a repo the product lacks, it is refused. One
 with no shape is listed by id, and by its headings where it is too long to
 read whole. No line states a size. A change Verify gets the rules themselves
 instead: its first message (`verifyTask`, from `briefOf`) quotes, in a fence

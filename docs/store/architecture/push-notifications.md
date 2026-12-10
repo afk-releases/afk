@@ -104,7 +104,7 @@ and when a window closes.
   that moment is its appearance, so it arrives anew and pushes once though it never
   left, while a check being set up stays listed with its stay open but never pushes
   and is never marked seen ([Device checks in the Inbox](inbox/device-checks-in-the-inbox.md)).
-  From the `hub` delivery that carries afk 6bcceecb2, AFK-13479's first landing, an item that replaces
+  From the `hub` delivery that carried afk 6bcceecb2, AFK-13479's first landing, at 14:21 UTC on 10 Dec 2026, an item that replaces
   another within `INBOX_REPLACE_MS` (a minute, `domain/activity.ts`) stands in
   it rather than arriving: an amendment redrafted on its trust todo, or a set
   member's, takes over the replaced draft's item, and a batch an asker sends

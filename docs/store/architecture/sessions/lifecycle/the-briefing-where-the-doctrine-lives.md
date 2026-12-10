@@ -372,7 +372,7 @@ instead: its first message (`verifyTask`, from `briefOf`) quotes, in a fence
 from the store as the round starts, each shaped policy's core and the
 parts the branch's paths touch in the round's repo (`verifyRulesBlock`), names
 the parts it doesn't quote by heading alone, says where a policy doesn't apply
-at all, and quotes every part where the paths couldn't be read. From the `hub` delivery that carries AFK-13630's change, a policy that doesn't apply gets one line naming no glob: its title and doc_id, and that the branch touches none of the paths its opening `Applies to:` line names in the round's repo, in the words the briefing's Policies block uses. From the `hub`
+at all, and quotes every part where the paths couldn't be read. Since the `hub` delivery at 14:21 UTC on 10 Dec 2026 (AFK-13630), a policy that doesn't apply gets one line naming no glob: its title and doc_id, and that the branch touches none of the paths its opening `Applies to:` line names in the round's repo, in the words the briefing's Policies block uses. From the `hub`
 delivery that carried AFK-11679's change at 08:12 UTC on 30 Nov 2026, a quoted part's `Applies to:` line
 gives way to the globs this branch's paths matched (`quotedPart`); from the
 `hub` delivery that carried AFK-12682's change at 05:47 UTC on 2 Dec 2026, no `Applies to:` line is
@@ -398,7 +398,7 @@ each rule's heading with its statement under it, or with "(No statement yet:
 read it whole with read_doc.)" where it has none (`rulesIn`, `NO_STATEMENT`);
 a section's prose and every rule's body are left out, and one line under each
 policy (`readWholeLine`) says any section or rule is read in full with
-`read_doc`. From the `hub` delivery that carries AFK-13630's change, no record line is quoted either: a Verify is quoted of each section its heading and each rule's heading with its statement, and `readWholeLine` says each section's record is named on its `Record:` line, which `read_doc` with the section's heading returns. A section with no rule heading at all, such as a starter text's
+`read_doc`. Since the `hub` delivery at 14:21 UTC on 10 Dec 2026 (AFK-13630), no record line is quoted either: a Verify is quoted of each section its heading and each rule's heading with its statement, and `readWholeLine` says each section's record is named on its `Record:` line, which `read_doc` with the section's heading returns. A section with no rule heading at all, such as a starter text's
 numbered list adopted as it stands, is quoted whole but for its `Applies to:`
 line, so its rules still reach a Verify until the product's tech lead adopts a starter text whose rules have headings (AFK-12739 gave afk's texts them, and the starter wave tells each tech lead since the `hub` delivery that carried its change at 20:42 UTC on 4 Dec 2026).
 The tests in `policies.test.ts` read the quoted block line by line and fail

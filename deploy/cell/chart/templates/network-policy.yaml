@@ -170,16 +170,21 @@ spec:
           podSelector:
             matchLabels: { app: afk-session }
       ports: [{ port: 8083 }]
-    {{- if or (not .Values.pool.placeByPolicy) (include "afk-cell.releaseKey" .) }}
+    {{- $webhooks := or (not .Values.pool.placeByPolicy) (include "afk-cell.releaseKey" .) }}
+    {{- if $webhooks }}
     # The fence's webhooks (AFK-1290, AFK-3764): the cluster's API server,
     # which is no pod here, so from anywhere, or only from
     # network.webhookSources where a cell names them, and the agent's own
     # pods, whose probe of the port the Ops policy runs (AFK-10612). They hold
     # nothing: they answer where a pod belongs and whether its afk images are
-    # signed, and only the API server's call places or admits one.
-    {{- with .Values.network.webhookSources }}
+    # signed, and only the API server's call places or admits one. Where
+    # network.webhookFromNode is set, the node's own address reaches the port
+    # by the fence's CiliumNetworkPolicy (below), and here only those peers do.
+    {{- if or .Values.network.webhookSources .Values.network.webhookFromNode }}
     - from:
+        {{- with .Values.network.webhookSources }}
         {{- toYaml . | nindent 8 }}
+        {{- end }}
         - podSelector: { matchLabels: { app: afk-cell-agent } }
       ports: [{ port: 8443 }]
     {{- else }}
@@ -313,4 +318,26 @@ metadata:
     afk.dev-squad.com/node-fence: {{ include "afk-cell.name" $ }}
 spec: {}
 {{- end }}
+{{- end }}
+{{- if and (eq .Values.part "fence") (not .Values.down) .Values.network.webhookFromNode (or (not .Values.pool.placeByPolicy) (include "afk-cell.releaseKey" .)) }}
+---
+# The API server on one node, where it runs on the node itself, as k3s's does
+# (AFK-13695): Cilium gives the node's own traffic its `host` identity, which
+# no ipBlock selects, so the node reaches the webhooks' port by that entity,
+# on that port alone. Needs Cilium, whose policy unions with the agent's
+# NetworkPolicy above. It is the fence's, so only a person's install.sh or a
+# fence delivery applies it: the agent's own Role reaches no cilium.io, and
+# its self-upgrade of the cell release never touches it.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: afk-cell-agent-webhooks
+  labels: {{- include "afk-cell.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: { app: afk-cell-agent }
+  ingress:
+    - fromEntities: [host]
+      toPorts:
+        - ports: [{ port: "8443", protocol: TCP }]
 {{- end }}

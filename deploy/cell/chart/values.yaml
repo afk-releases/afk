@@ -513,6 +513,11 @@ network:
   # deliveries that watch it fail. Empty, any source reaches 8443, and the
   # agent's own budget and timeouts on its reviews are what hold it.
   webhookSources: []
+  # true where the cluster's API server runs on the cell's one node and
+  # Cilium enforces policy, as on a k3s node (AFK-13695): the node's own
+  # address reaches 8443, by Cilium's `host` entity, beside the agent's own
+  # pods and any webhookSources, and nothing else does.
+  webhookFromNode: false
 
 # The agent's own release image (AFK-4677), in the cell's Zot: afk/agent by
 # its release's tag and digest, stamped where a current agent packages the

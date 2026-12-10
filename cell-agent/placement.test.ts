@@ -549,6 +549,43 @@ environments: { domain: sp.example.test, ingress: nginx, nginxPods: { namespace:
     expect(policy(render(values, "cell"))).toContain("    - ports: [{ port: 8443 }]");
   });
 
+  it("lets the node's own address reach 8443 alone, by Cilium's host entity in the fence, where network.webhookFromNode is set (AFK-13695)", () => {
+    const values = `${base}pool: { nodeSelector: { afk.dev-squad.com/cell: sp }, toleration: { key: afk.dev-squad.com/cell, value: sp }, placeByPolicy: false }\n`;
+    const docs = (out: string) => out.split("\n---\n").map((d) => parse(d)).filter(Boolean);
+    const webhookRules = (cell: string) =>
+      (docs(cell).find((d) => d.kind === "NetworkPolicy" && d.metadata.name === "afk-cell-agent").spec.ingress as { from?: unknown[]; ports: { port: number }[] }[]).filter((r) => r.ports.some((p) => p.port === 8443));
+    const cilium = (out: string) => docs(out).filter((d) => d.kind === "CiliumNetworkPolicy");
+    const fromNode = `${values}network: { webhookFromNode: true }\n`;
+    // The agent's own pods by the NetworkPolicy in the cell's release, and the node by the fence's own policy, on the one port.
+    expect(webhookRules(render(fromNode, "cell"))).toEqual([{ from: [{ podSelector: { matchLabels: { app: "afk-cell-agent" } } }], ports: [{ port: 8443 }] }]);
+    expect(cilium(render(fromNode, "fence"))).toEqual([
+      expect.objectContaining({
+        metadata: expect.objectContaining({ name: "afk-cell-agent-webhooks" }),
+        spec: { endpointSelector: { matchLabels: { app: "afk-cell-agent" } }, ingress: [{ fromEntities: ["host"], toPorts: [{ ports: [{ port: "8443", protocol: "TCP" }] }] }] },
+      }),
+    ]);
+    // Never in the cell's own release, which the agent upgrades itself with a Role that reaches no cilium.io.
+    expect(cilium(render(fromNode, "cell"))).toEqual([]);
+    // Beside named sources, both stand.
+    const both = `${values}network: { webhookFromNode: true, webhookSources: [{ ipBlock: { cidr: 10.41.0.0/28 } }] }\n`;
+    expect(webhookRules(render(both, "cell"))[0].from).toEqual([{ ipBlock: { cidr: "10.41.0.0/28" } }, { podSelector: { matchLabels: { app: "afk-cell-agent" } } }]);
+    expect(cilium(render(both, "fence"))).toHaveLength(1);
+    // Unset, no Cilium policy, and the port as before; where no webhook renders, nothing reaches for the port.
+    expect(cilium(render(values, "fence"))).toEqual([]);
+    expect(webhookRules(render(values, "cell"))).toEqual([{ ports: [{ port: 8443 }] }]);
+    expect(cilium(render(`${base}network: { webhookFromNode: true }\n`, "fence"))).toEqual([]);
+  });
+
+  it("renders in the cell's own release only kinds of the API groups its agent's Role reaches, since the agent upgrades that release itself (AFK-13695)", () => {
+    // Every value that renders more of the cell part on: a gateway, webhooks narrowed to the node, a steady pool.
+    const values = `${base}pool: { nodeSelector: { afk.dev-squad.com/cell: sp }, toleration: { key: afk.dev-squad.com/cell, value: sp }, placeByPolicy: false }\nnetwork: { webhookFromNode: true, webhookSources: [{ ipBlock: { cidr: 10.41.0.0/28 } }] }\n${steadyValues}`;
+    const docs = render(values, "cell").split("\n---\n").map((d) => parse(d)).filter(Boolean) as { apiVersion: string; kind: string; metadata: { name: string; namespace?: string }; rules?: { apiGroups: string[] }[] }[];
+    const role = docs.find((d) => d.kind === "Role" && d.metadata.name === "afk-cell-agent")!;
+    const reached = new Set(role.rules!.flatMap((r) => r.apiGroups));
+    const groupOf = (apiVersion: string) => (apiVersion.includes("/") ? apiVersion.split("/")[0] : "");
+    expect(docs.map((d) => groupOf(d.apiVersion)).filter((g) => !reached.has(g))).toEqual([]);
+  });
+
   it("puts environments on the steady pool by policy where placeByPolicy holds, and leaves warm pods placed there alone", () => {
     const fence = render(`${base}pool: { nodeSelector: { afk.dev-squad.com/cell: sp }, toleration: { key: afk.dev-squad.com/cell, value: sp } }\n${steadyValues}`, "fence");
     expect(fence).not.toContain("kind: MutatingWebhookConfiguration");

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OUTBOX_GATHER_MS, OUTBOX_UNWATCHED_MS, OUTBOX_WAIT_MS, ServerChannel, type Wire } from "./runner-channel";
-import { HELLO_LOOK_MS, HELLO_MS, RUNNER_PROTOCOL, type RunnerHello } from "./runner-protocol";
+import { HELLO_LOOK_MS, HELLO_MS, RUNNER_PROTOCOL, VIA_COMMAND, VIA_HEADER, type RunnerHello } from "./runner-protocol";
 
 /**
  * What a working session's runner sends its server in a minute (AFK-11118):
@@ -199,10 +199,12 @@ describe("a thinking CLI's stream over a minute (AFK-13190)", () => {
     return { posts: sent.events ?? 0, acked: channel.acked };
   }
 
-  it("posts what only streams each OUTBOX_UNWATCHED_MS while nobody has the session on screen", async () => {
+  // 31 posts while a whole message ended each gather (AFK-13190); 13 once
+  // it gathers too (AFK-13779): one each 5 s, and the last.
+  it("posts what it writes each OUTBOX_UNWATCHED_MS while nobody has the session on screen", async () => {
     const { posts, acked } = await aMinute(false);
     expect(acked).toBe(306);
-    expect(posts).toBe(31);
+    expect(posts).toBe(13);
   });
 
   it("posts each delta after OUTBOX_GATHER_MS while a browser has the session on screen", async () => {
@@ -213,25 +215,99 @@ describe("a thinking CLI's stream over a minute (AFK-13190)", () => {
     expect(await aMinute(undefined)).toEqual({ posts: 240, acked: 306 });
   });
 
-  it("ends a gather once the CLI writes anything but what streams, and posts it with its burst", async () => {
+  /**
+   * A channel whose first post has learnt what the server says of the
+   * session's viewers, and posted: the gathers below start from there.
+   */
+  async function learnt(watched?: boolean) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const { wire, sent } = counting({ watched: false });
+    const { wire, sent } = counting({ watched });
     const channel = new ServerChannel(wire, "s");
     void channel.deliver();
-    // The first post, which learns that nobody watches.
     channel.send({ message: { type: "user", n: 0 } });
     await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
     expect(sent.events).toBe(1);
+    return { channel, sent };
+  }
+
+  // AFK-13190 ended a gather at anything but what streams, an assistant
+  // message among it. Since AFK-13779 everything gathers while nobody
+  // watches, and only a turn's result or the stream's end ends a gather.
+  it("gathers an assistant message OUTBOX_UNWATCHED_MS while nobody has the session on screen (AFK-13779)", async () => {
+    const { channel, sent } = await learnt(false);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS / 2);
+    channel.send({ message: { type: "user", n: 2 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS / 2 - 1);
+    expect(sent.events).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent.events).toBe(2);
+    expect(channel.acked).toBe(3);
+  });
+
+  it("ends a gather at a turn's result, and posts it with its burst (AFK-13779)", async () => {
+    const { channel, sent } = await learnt(false);
     channel.send({ message: { type: "stream_event", event: { type: "content_block_delta" } } });
+    channel.send({ message: { type: "assistant", n: 1 } });
     await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS / 2);
     expect(sent.events).toBe(1);
-    channel.send({ message: { type: "assistant", n: 1 } });
+    channel.send({ message: { type: "result", subtype: "success" } });
     await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS / 2);
-    channel.send({ message: { type: "user", n: 2 } });
+    channel.send({ message: { type: "system", subtype: "status", status: null } });
     await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
-    await channel.drained();
     expect(sent.events).toBe(2);
-    expect(channel.acked).toBe(4);
+    expect(channel.acked).toBe(5);
+  });
+
+  it("ends a gather at the stream's end, so the runner's drain waits on no gather (AFK-13779)", async () => {
+    const { channel, sent } = await learnt(false);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS / 2);
+    channel.send({ end: {} });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    expect(sent.events).toBe(2);
+    expect(channel.acked).toBe(3);
+  });
+
+  it("posts a result queued before the gather at once, after OUTBOX_GATHER_MS (AFK-13779)", async () => {
+    const { channel, sent } = await learnt(false);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    channel.send({ message: { type: "result", subtype: "success" } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    expect(sent.events).toBe(2);
+  });
+
+  // The server places an afk-tool call under the stored Bash call that made
+  // it, waiting only SHELL_WAIT (3 s) for it (runner-link.ts).
+  it("posts what it gathered after OUTBOX_GATHER_MS once an afk-tool call comes, inside a gather or before it (AFK-13779)", async () => {
+    const { channel, sent } = await learnt(false);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS / 2);
+    void channel.mcp("afk", "{}", { passed: { [VIA_HEADER]: VIA_COMMAND } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    expect(sent.events).toBe(2);
+    channel.send({ message: { type: "assistant", n: 2 } });
+    void channel.mcp("afk", "{}", { passed: { [VIA_HEADER]: VIA_COMMAND } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    expect(sent.events).toBe(3);
+    expect(channel.acked).toBe(3);
+  });
+
+  it("gathers on through the CLI's own tool calls, which carry no afk-tool mark (AFK-13779)", async () => {
+    const { channel, sent } = await learnt(false);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    void channel.mcp("afk", "{}");
+    await vi.advanceTimersByTimeAsync(OUTBOX_UNWATCHED_MS - 1);
+    expect(sent.events).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent.events).toBe(2);
+  });
+
+  it.each([true, undefined])("posts an assistant message after OUTBOX_GATHER_MS where the answer says watched is %s (AFK-13779)", async (watched) => {
+    const { channel, sent } = await learnt(watched);
+    channel.send({ message: { type: "assistant", n: 1 } });
+    await vi.advanceTimersByTimeAsync(OUTBOX_GATHER_MS);
+    expect(sent.events).toBe(2);
   });
 
   it("posts a lone delta OUTBOX_UNWATCHED_MS after it was queued", async () => {

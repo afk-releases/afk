@@ -24,6 +24,7 @@ import {
   TOOLS_HEADER,
   CALL_ID_HEADER,
   HELLO_MS,
+  VIA_HEADER,
   type HelloReply,
   type InboxItem,
   type InboxReply,
@@ -184,22 +185,30 @@ export function waitsForCompany(entry: Omit<OutboxEntry, "seq">): boolean {
 }
 
 /**
- * How long the outbox gathers what only streams while nobody has the session
- * on screen (AFK-13190): the CLI's stream deltas and progress counts. Each
- * delta woke the sender, so a thinking or writing CLI posted every few
- * hundred milliseconds, and posts holding only these were 62% of the hub's.
+ * How long the outbox gathers while nobody has the session on screen
+ * (AFK-13190, AFK-13779). Each post costs the hub's leader about the same
+ * whatever it carries: on 11 Dec 2026 a post held the leader's thread
+ * 4.17 ms, two thirds of its CPU in the work every post does before and
+ * after its store (`thread-share`'s parts), so only fewer posts cut it.
  * The server's answer to each post says whether a browser has the session
  * on screen (`EventsReply.watched`); while one does, or the answer doesn't
- * say, deltas go as before, so a viewer's stream never lags. Anything else
- * the CLI writes ends the gather.
+ * say, everything goes after {@link OUTBOX_GATHER_MS} as before, so a
+ * viewer's transcript never lags. While nobody does, what the CLI writes
+ * waits until this long after the oldest of it, unless it holds what ends
+ * a gather (`endsGather`). Binning that hour's stored rows by session, a
+ * 2 s gather left about 76% of the posts and 5 s about 47%: what nobody
+ * watches reaches the board up to 5 s late, and nothing waits on it sooner.
  */
-export const OUTBOX_UNWATCHED_MS = 2_000;
+export const OUTBOX_UNWATCHED_MS = 5_000;
 
-/** An entry that only streams: a delta of a message the CLI goes on to send whole, or a progress count. */
-export function onlyStreams(entry: Omit<OutboxEntry, "seq">): boolean {
-  if (waitsForCompany(entry)) return true;
-  if (!("message" in entry)) return false;
-  return (entry.message as { type?: unknown } | null)?.type === "stream_event";
+/**
+ * An entry that ends an unwatched gather (AFK-13779): a turn's `result`,
+ * which brings the session to rest, and the stream's `end`, which the
+ * runner waits to see drained before it exits.
+ */
+export function endsGather(entry: Omit<OutboxEntry, "seq">): boolean {
+  if (!("message" in entry)) return true;
+  return (entry.message as { type?: unknown } | null)?.type === "result";
 }
 
 /** What a hello says, bar its `seq`: what makes one due before {@link HELLO_MS} (AFK-11118). */
@@ -293,8 +302,10 @@ export class ServerChannel {
   private watched = true;
   /** When each entry still in the outbox was queued, by its sequence number. */
   private queuedAt = new Map<number, number>();
-  /** Ends a gather of what only streams, where one is running: something else was queued. */
+  /** Ends an unwatched gather, where one is running: what ends one was queued. */
   private endGather: (() => void) | null = null;
+  /** The last sequence number an `afk-tool` call hurried (AFK-13779): nothing up to it is gathered. */
+  private hurried = 0;
 
   private started = Date.now();
   private lastHeard: number | null = null;
@@ -373,7 +384,7 @@ export class ServerChannel {
   send(entry: Omit<OutboxEntry, "seq">) {
     this.outbox.push({ ...entry, seq: ++this.seq } as OutboxEntry);
     this.queuedAt.set(this.seq, Date.now());
-    if (!onlyStreams(entry)) this.endGather?.();
+    if (endsGather(entry)) this.endGather?.();
     if (!waitsForCompany(entry)) this.dueNow();
     else if (!this.due) this.startWait();
   }
@@ -421,7 +432,7 @@ export class ServerChannel {
         await this.untilDue();
         continue;
       }
-      await this.gatherStream();
+      await this.gather();
       const batch = this.outbox.slice(0, size);
       try {
         const reply = (await this.until("events", { events: batch })) as EventsReply;
@@ -451,13 +462,28 @@ export class ServerChannel {
   }
 
   /**
-   * While nobody has the session on screen and the outbox holds only what
-   * streams, wait until {@link OUTBOX_UNWATCHED_MS} after the oldest of it
-   * was queued (AFK-13190). Anything else queued ends the wait, and goes
-   * after {@link OUTBOX_GATHER_MS}, with the rest of its burst.
+   * An `afk-tool` call is on its way (AFK-13779): what the outbox holds goes
+   * after {@link OUTBOX_GATHER_MS}, ungathered. The server places the call
+   * under the shell call that made it once that call's message is stored,
+   * and waits only `SHELL_WAIT` for it, so a gathered Bash call would leave
+   * the call unplaced.
    */
-  private async gatherStream() {
-    if (this.watched || !this.outbox.every(onlyStreams)) return;
+  private hurry() {
+    this.hurried = this.seq;
+    this.endGather?.();
+  }
+
+  /**
+   * While nobody has the session on screen, wait until
+   * {@link OUTBOX_UNWATCHED_MS} after the oldest entry in the outbox was
+   * queued (AFK-13190, AFK-13779). What ends a gather (`endsGather`), queued
+   * before or during the wait, ends it, and goes after
+   * {@link OUTBOX_GATHER_MS}, with the rest of its burst, as does
+   * {@link hurry}.
+   */
+  private async gather() {
+    if (this.watched) return;
+    if (this.outbox.some(endsGather) || this.outbox[0].seq <= this.hurried) return;
     const left = (this.queuedAt.get(this.outbox[0].seq) ?? 0) + OUTBOX_UNWATCHED_MS - Date.now();
     if (left <= 0) return;
     const ended = await new Promise<boolean>((r) => {
@@ -546,6 +572,7 @@ export class ServerChannel {
    * `RunnerLink.mcp` answers it failed once two servers have lost it.
    */
   async mcp(name: string, text: string, call: McpCall = {}): Promise<WireReply> {
+    if (call.passed?.[VIA_HEADER]) this.hurry();
     const route = `mcp/${encodeURIComponent(name)}`;
     const headers = mcpHeaders(call);
     const { caller } = call;

@@ -638,9 +638,8 @@ export interface EventsReply {
   acked: number;
   /**
    * Whether a browser has the session on screen (AFK-13190): while none
-   * does, the runner gathers what only streams for longer
-   * (`OUTBOX_UNWATCHED_MS`). Absent from a server from before, and read as
-   * watched.
+   * does, the runner gathers its outbox for longer (`OUTBOX_UNWATCHED_MS`,
+   * AFK-13779). Absent from a server from before, and read as watched.
    */
   watched?: boolean;
 }

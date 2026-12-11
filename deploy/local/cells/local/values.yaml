@@ -18,11 +18,17 @@ poolType: one kind node
 # (AFK-10246): room for a role's session (about 1 GiB) beside a check's 3 GiB
 # or a Verify's up to 2.3 GiB, which then start without evicting a Do. No
 # figure counts Dos here (AFK-11092): `sessionBudget` stays the chart's.
+# A Do's learned size is its product's median use here, not the chart's p95
+# (AFK-13820): the node can't grow, so rather than reserve every session's
+# peak it slows one past `memory.high` and moves one stalled there. up.sh
+# writes AFK_LOCAL_LEARNED_PERCENTILE over it, read on every run that
+# upgrades and never by --start.
 sessions:
   memory: 5176Mi
   reserve: 4096Mi
   storageClass: standard
   disk: 8Gi
+  learnedPercentile: 50
 # Each of its own parts asks its limit (AFK-2626), so a
 # resolver's is what the version matrix saw one use at most, 14 MiB through
 # four scripted Dos on 1.37, times 1.5, at least its request (AFK-6901).

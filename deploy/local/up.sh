@@ -102,6 +102,13 @@ THROTTLE=${AFK_LOCAL_THROTTLE:-0.4}
 EGRESS=${AFK_LOCAL_EGRESS:-}
 [ -z "$EGRESS" ] || python3 -I -c 'import ipaddress, sys; ipaddress.IPv4Address(sys.argv[1])' "$EGRESS" 2>/dev/null \
   || { echo "AFK_LOCAL_EGRESS is one IPv4 address: not $EGRESS" >&2; exit 2; }
+# AFK_LOCAL_LEARNED_PERCENTILE: the percentile of its products' recent use a
+# Do in the cell asks (AFK-13820), a whole number from 50 to 99, where
+# cells/local/values.yaml names 50. Read on every run that upgrades, never
+# kept, so a run without it is back at 50; --start reads none.
+PERCENTILE=${AFK_LOCAL_LEARNED_PERCENTILE:-}
+[ -z "$PERCENTILE" ] || [ "$MODE" = start ] || [[ "$PERCENTILE" =~ ^[0-9]+$ && 10#$PERCENTILE -ge 50 && 10#$PERCENTILE -le 99 ]] \
+  || { echo "AFK_LOCAL_LEARNED_PERCENTILE is a whole number from 50 to 99: not $PERCENTILE" >&2; exit 2; }
 HUB_ZOT_IP=10.96.250.10
 CELL_ZOT_IP=10.96.250.12
 HUB_ZOT_NAME=zot.afk.localhost
@@ -899,12 +906,14 @@ fi
 # and AFK_LOCAL_CPUS count less than Docker reports, and the kubelet holds
 # back the rest (above). query_history's pools add nothing: their backends
 # are held within afk-pg's memory limit, whose request is its limit
-# (AFK-10248).
+# (AFK-10248). Each Do asks its product's use at the percentile values.yaml
+# names, or AFK_LOCAL_LEARNED_PERCENTILE in its place (AFK-13820): the cell
+# reports it, and the hub reads the product's learned size there at it.
 read -r VM_BYTES VM_CPUS < <(docker info --format '{{.MemTotal}} {{.NCPU}}')
 python3 -I - "$LOCAL/cells/local/values.yaml" "$STATE/cell-values.yaml" \
-  "${AFK_LOCAL_MEMORY_GIB:-}" "${AFK_LOCAL_CPUS:-}" "$VM_BYTES" "$VM_CPUS" "$EGRESS" "${AFK_PROXY:-}" <<'PY'
+  "${AFK_LOCAL_MEMORY_GIB:-}" "${AFK_LOCAL_CPUS:-}" "$VM_BYTES" "$VM_CPUS" "$EGRESS" "${AFK_PROXY:-}" "$PERCENTILE" <<'PY'
 import ipaddress, re, sys
-src, out, mem_gib, cpus, vm_bytes, vm_cpus, egress, proxy = sys.argv[1:]
+src, out, mem_gib, cpus, vm_bytes, vm_cpus, egress, proxy, percentile = sys.argv[1:]
 BASE_MIB, CONVERSATION_MIB = 11208, 1536
 mem_mib = int(float(mem_gib) * 1024) if mem_gib else int(vm_bytes) // (1024 * 1024)
 cpus = int(cpus or vm_cpus)
@@ -919,6 +928,9 @@ if sessions < CONVERSATION_MIB:
 # Less the reserve, it is what the hub hands Dos over in, at their learned sizes.
 text, n = re.subn(r"(?m)^(sessions:\n  memory: ).*$", rf"\g<1>{sessions}Mi", text)
 assert n == 1, "cells/local/values.yaml no longer has the line up.sh sizes"
+if percentile:
+    text, n = re.subn(r"(?m)^(  learnedPercentile: ).*$", rf"\g<1>{int(percentile)}", text)
+    assert n == 1, "cells/local/values.yaml no longer has the percentile up.sh sets"
 # AFK_LOCAL_EGRESS, and AFK_PROXY's host where it is an address, out of the
 # range that holds each, as the ranges that cover the rest: a company proxy
 # inside kind's ranges is the cell's way out as much as an appliance is.

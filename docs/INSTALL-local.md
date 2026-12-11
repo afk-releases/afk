@@ -123,6 +123,29 @@ the node as its limit, and its Verify starts beside a role's idle session
 by asking the room left beside it. A 32 GB machine's VM is 22 to 24 GiB,
 and a 48 GB machine's about 40 GiB.
 
+**The percentile a Do is sized at.** A learned size is a percentile of
+what the product's recent Dos used: over their last 50 lives in the past
+14 days, each 10-minute window's use shared among the Dos running in it.
+The sample's cell reads the 50th percentile, the median, so a Do asks
+what its product's Dos typically use. A hosted cell reads the 95th, which
+reserves room for most of a Do's peaks, where a cell can add a node for
+them; the sample's one node can't grow, so reserving every Do's peak would
+only keep Dos waiting for room they rarely use. At the median more Dos fit
+at once, and a Do that grows past its request is held by what the sample
+already does: it grows in place where the node has room, on Kubernetes
+1.37 Memory QoS slows it past `memory.high`, and one stalled there for 10
+minutes is moved, asking more (*The version matrix*, below). So a lower
+percentile runs more Dos at once and moves more of them, and a higher one
+fewer of each. To set another, a whole number from 50 to 99:
+
+```bash
+AFK_LOCAL_LEARNED_PERCENTILE=75 deploy/local/up.sh
+```
+
+`up.sh` reads it at every run, as it does `AFK_LOCAL_MEMORY_GIB`, so set it
+for every run or not at all: a run without it goes back to the median.
+`up.sh --start` changes nothing, so a restart keeps the last run's.
+
 ### What six replayed Dos showed
 
 On 27 Nov 2026 a run played back six real Dos and an exploration on a
@@ -150,7 +173,8 @@ exploration (6.4 GiB).
   within 3% of their recorded time and the exploration through its whole
   life, each with under 0.2 s stalled on memory and `memory.high` never
   reached.
-- **At learned sizes, as `up.sh` sizes it** (29 Nov 2026, on a 22 GiB,
+- **At learned sizes at the 95th percentile**, as `up.sh` sized them
+  before the median (29 Nov 2026, on a 22 GiB,
   8-CPU sample at afk 321ede9, after ten short lives of each of the five
   typical Dos taught afk their sizes, then peaks aligned): the Dos asked
   2,560 MiB (25th percentile), 2,816 MiB (the two 50th) and 4,608 and
@@ -170,8 +194,9 @@ with no Do running however full it is. It hands over each later one only
 while every session Running or starting there, conversations included, and the new
 Do, each with its pod's overhead, fit in what `up.sh` gave sessions less
 the 4 GiB kept. At 22 GiB that is about 7,224 MiB (22,528 less the sample's
-own 11,208 and the 4,096 kept), shared by Dos and conversations. Two of
-the smaller typical Dos (2,560 and 2,816 MiB) fit in it, beside a person's
+own 11,208 and the 4,096 kept), shared by Dos and conversations. At the
+sizes those Dos learned at the 95th percentile, two of the smaller
+typical Dos (2,560 and 2,816 MiB) fit in it, beside a person's
 exploration at the conversation default of 1,536 MiB or at its product's
 learned size where that is as small. A pair that includes the 90th
 percentile Do doesn't fit, nor the 50th and 75th. The 25th and 75th fit

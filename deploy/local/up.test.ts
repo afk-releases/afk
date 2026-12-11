@@ -329,6 +329,8 @@ const applied = (sb: { dir: string }) => {
   const f = path.join(sb.dir, "applied.sql");
   return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n") : [];
 };
+// The percentile up.sh wrote into the cell's values (AFK-13820).
+const percentileOf = (sb: { state: string }) => readFileSync(path.join(sb.state, "cell-values.yaml"), "utf8").match(/^ {2}learnedPercentile: (.*)$/m)?.[1];
 // What builds, installs or upgrades: none of it may run on a start.
 const BUILDS = /^(images\.sh|install\.sh|publish\.sh|package\.sh|helm|kind create)/;
 
@@ -1901,5 +1903,48 @@ describe("deploy/local's way out for a terminal", () => {
     expect(values().shells).toEqual({ wayOut: "10.100.0.9/32", image: { digest: "sha256:5e11" }, nodeSelector: { "kubernetes.io/hostname": NODE } });
     expect(run(sb, "up.sh").status).toBe(0);
     expect(values().shells.wayOut).toBeUndefined();
+  });
+});
+
+// A Do here asks its product's median use (AFK-13820), or what
+// AFK_LOCAL_LEARNED_PERCENTILE names, for this run alone.
+describe("deploy/local's percentile", () => {
+  let dir = "";
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("up.sh sizes the cell's Dos at the median, or at the percentile AFK_LOCAL_LEARNED_PERCENTILE names for that run", () => {
+    const sb = sandbox({ cluster: true, node: true });
+    dir = sb.dir;
+    ca(sb, 300);
+    expect(run(sb, "up.sh").status).toBe(0);
+    expect(percentileOf(sb)).toBe("50");
+    const r = run(sb, "up.sh", [], { AFK_LOCAL_LEARNED_PERCENTILE: "75" });
+    expect(r.status, r.out).toBe(0);
+    expect(percentileOf(sb)).toBe("75");
+    expect(run(sb, "up.sh", [], { AFK_LOCAL_LEARNED_PERCENTILE: "099" }).status).toBe(0);
+    expect(percentileOf(sb)).toBe("99");
+    expect(run(sb, "up.sh").status).toBe(0);
+    expect(percentileOf(sb)).toBe("50");
+  });
+
+  it.each(["49", "100", "62.5", "p50", "-60"])("up.sh refuses an AFK_LOCAL_LEARNED_PERCENTILE of %s before its first step", (percentile) => {
+    const sb = sandbox({ cluster: true, node: true });
+    dir = sb.dir;
+    ca(sb, 300);
+    const r = run(sb, "up.sh", [], { AFK_LOCAL_LEARNED_PERCENTILE: percentile });
+    expect(r.status).toBe(2);
+    expect(r.out).toContain(`AFK_LOCAL_LEARNED_PERCENTILE is a whole number from 50 to 99: not ${percentile}`);
+    expect(r.out).not.toContain("== ");
+    expect(existsSync(path.join(sb.state, "cell-values.yaml"))).toBe(false);
+  });
+
+  it("up.sh --start reads no AFK_LOCAL_LEARNED_PERCENTILE, keeping the percentile the last run set", () => {
+    const sb = sandbox({ cluster: true, node: true });
+    dir = sb.dir;
+    ca(sb, 300);
+    expect(run(sb, "up.sh", [], { AFK_LOCAL_LEARNED_PERCENTILE: "75" }).status).toBe(0);
+    const r = run(sb, "up.sh", ["--start"], { AFK_LOCAL_LEARNED_PERCENTILE: "p50" });
+    expect(r.status, r.out).toBe(0);
+    expect(percentileOf(sb)).toBe("75");
   });
 });

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { stampStandIn } from "../../../cell-agent/chart-image.fixture";
 import { helmTemplate } from "./helm-template.fixture";
+import { Agent, readConfig, type Kube } from "../../../cell-agent/agent.mts";
 
 // afk on one node (AFK-13695): the hub and its cell from values alone, with a
 // single copy of each part and no disruption budget, since a budget of one
@@ -50,6 +51,19 @@ function cell(extra: string, sessions = "{ memory: 12Gi }"): Doc[] {
   }
 }
 
+/** The local sample's cell as up.sh hands it to the cell's install: its values.yaml, with `extra` written over it. */
+function sampleCell(extra = ""): Doc[] {
+  const dir = mkdtempSync(path.join(tmpdir(), "afk-cell-"));
+  try {
+    cpSync(path.join(ROOT, "deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
+    stampStandIn(path.join(dir, "c"));
+    writeFileSync(path.join(dir, "v.yaml"), extra);
+    return docs(helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-local", "-f", path.join(ROOT, "deploy/local/cells/local/values.yaml"), "-f", path.join(dir, "v.yaml"), "--set", "part=cell"]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const of = (all: Doc[], kind: string, name: string) => all.find((d) => d.kind === kind && d.metadata.name === name);
 const budgets = (all: Doc[]) => all.filter((d) => d.kind === "PodDisruptionBudget").map((d) => d.metadata.name);
 
@@ -83,5 +97,20 @@ describe.skipIf(!helm)("afk's hub and cell on one node, from values alone (AFK-1
     expect(sessions(cell("", "{ memory: 12Gi, learnedPercentile: 50 }")).learnedPercentile).toBe(50);
     expect(sessions(cell(""))).not.toHaveProperty("learnedPercentile");
     for (const bad of ["49", "100", "62.5", "p50"]) expect(() => cell("", `{ memory: 12Gi, learnedPercentile: ${bad} }`)).toThrow(/sessions.learnedPercentile is .*: name a whole number from 50 to 99/);
+  });
+
+  it("has the local sample's cell report the median as its percentile, or the one up.sh writes over it, and a cell naming none report none (AFK-13820)", async () => {
+    // The agent's env as the chart renders it, with the namespace the kubelet fills from the pod, and no keeps disk, which only the pod mounts.
+    const env = (all: Doc[]) => {
+      const rendered = of(all, "Deployment", "afk-cell-agent")!.spec.template.spec.containers[0].env as { name: string; value?: string; valueFrom?: { fieldRef?: { fieldPath: string } } }[];
+      const named = rendered.flatMap((e) => (e.value !== undefined ? [[e.name, e.value]] : e.valueFrom?.fieldRef?.fieldPath === "metadata.namespace" ? [[e.name, "afk-cell-local"]] : []));
+      return { ...Object.fromEntries(named), CELL_KEEP_DIR: "" };
+    };
+    const kube = { list: async () => [], text: async () => "", watch: () => new Promise(() => {}) } as unknown as Kube;
+    const reported = async (all: Doc[]) => (await new Agent(readConfig(env(all)), kube).sessionReport())?.learnedPercentile;
+    expect(await reported(sampleCell())).toBe(50);
+    expect(await reported(sampleCell("sessions: { learnedPercentile: 75 }\n"))).toBe(75);
+    // Every other cell sizes at the hub's p95 unless its values name another.
+    expect(await reported(cell(""))).toBeUndefined();
   });
 });

@@ -13,21 +13,17 @@
 # - no drainer ClusterRole or binding, so a Plan that asked the controller to
 #   cordon or drain would fail even past the policy, since the hub runs on
 #   the node;
-# - the namespace's default ServiceAccount, which a Plan's job runs as,
-#   mounts no token.
+# - no ServiceAccount default: one declared here races the one Kubernetes
+#   makes in the new namespace, and kubectl apply fails on it. The node's
+#   bring-up makes system-upgrade with the other system namespaces and
+#   patches its default account, which a Plan's job runs as, to mount no
+#   token, as it does theirs (AFK-13694).
 apiVersion: v1
 kind: Namespace
 metadata:
   labels:
     pod-security.kubernetes.io/enforce: privileged
   name: system-upgrade
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: default
-  namespace: system-upgrade
-automountServiceAccountToken: false
 ---
 apiVersion: v1
 kind: ServiceAccount

@@ -26,12 +26,16 @@ NEW=${AFK_NODE_NEW:-/opt/k3s}
 fail() { echo "node.sh: $*" >&2; exit 1; }
 
 # The one k3s server or agent in the host's own PID namespace, read from
-# the host's procfs.
+# the host's procfs: a process running a binary named k3s, whose title
+# (which k3s rewrites, as "k3s server") names it a server or an agent. Its
+# containerd runs the same binary under another title.
 k3s_pid() {
   ns=$(readlink "$HOST/proc/1/ns/pid")
   found=""
   for d in "$HOST"/proc/[0-9]*; do
     p=${d##*/}
+    exe=$(readlink "$d/exe" 2>/dev/null) || continue
+    [ "${exe##*/}" = k3s ] || continue
     args=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null) || continue
     set -f; set -- $args; set +f
     [ $# -ge 2 ] && [ "${1##*/}" = k3s ] && { [ "$2" = server ] || [ "$2" = agent ]; } || continue
@@ -57,7 +61,9 @@ may_follow() {
 
 upgrade() {
   pid=$(k3s_pid)
-  bin=$(tr '\0' '\n' < "$HOST/proc/$pid/cmdline" | head -n 1)
+  # A binary put in place with k3s not yet restarted reads "<path> (deleted)".
+  bin=$(readlink "$HOST/proc/$pid/exe")
+  bin=${bin% (deleted)}
   [ -n "$bin" ] && [ -f "$HOST$bin" ] || fail "k3s ($pid) runs no binary found at $HOST$bin"
   if [ "$(sha256sum < "$NEW")" = "$(sha256sum < "$HOST$bin")" ]; then
     echo "node.sh: the node's k3s ($bin) is already $(version_of "$NEW")"

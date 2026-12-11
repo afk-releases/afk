@@ -22,8 +22,12 @@ afterEach(() => {
 
 const k3s = (version: string, body = "") => `#!/bin/sh\n# ${body}\n[ "$1" = --version ] && echo "k3s version ${version} (0000000)" && echo "go version go1.25"\n`;
 
-/** A host root running k3s `running` as a server, with an image carrying `next`; `others` more k3s servers beside it. */
-function host(running: string, next: string, o: { others?: number; otherNs?: boolean } = {}) {
+/**
+ * A host root running k3s `running` as a server, with an image carrying `next`; `others` more k3s servers beside it.
+ * k3s rewrites its title, so the server's cmdline reads "k3s server" in one argument, padded with NULs, and
+ * only its exe names the binary; `title` gives it another.
+ */
+function host(running: string, next: string, o: { others?: number; otherNs?: boolean; title?: string } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "k3s-node-"));
   dirs.push(root);
   const write = (p: string, text: string, mode = 0o644) => {
@@ -37,21 +41,26 @@ function host(running: string, next: string, o: { others?: number; otherNs?: boo
   mkdirSync(path.join(root, "proc/1/ns"), { recursive: true });
   symlinkSync("pid:[4026531836]", path.join(root, "proc/1/ns/pid"));
   write("proc/1/cmdline", "/sbin/init\0");
+  const proc = (pid: number, cmdline: string, exe: string, ns = "pid:[4026531836]") => {
+    write(`proc/${pid}/cmdline`, cmdline);
+    symlinkSync(exe, path.join(root, `proc/${pid}/exe`));
+    mkdirSync(path.join(root, `proc/${pid}/ns`));
+    symlinkSync(ns, path.join(root, `proc/${pid}/ns/pid`));
+  };
   const server = (ns: string) => {
     const p = spawn("sleep", ["60"]);
     procs.push(p);
-    write(`proc/${p.pid}/cmdline`, "/usr/local/bin/k3s\0server\0--config\0/etc/rancher/k3s/config.yaml\0");
-    mkdirSync(path.join(root, `proc/${p.pid}/ns`));
-    symlinkSync(ns, path.join(root, `proc/${p.pid}/ns/pid`));
+    proc(p.pid!, o.title ?? "k3s server\0\0\0\0", "/usr/local/bin/k3s", ns);
     return p;
   };
   const k = server("pid:[4026531836]");
   for (let i = 0; i < (o.others ?? 0); i++) server("pid:[4026531836]");
   // A k3s in a container's own PID namespace, as a kind or k3d node on the host would be, which it leaves alone.
   if (o.otherNs) server("pid:[4026532999]");
-  // Not k3s: its containerd, and an agent's word on a non-k3s binary.
-  write("proc/99998/cmdline", "containerd\0-c\0/var/lib/rancher/k3s/agent/etc/containerd/config.toml\0");
-  write("proc/99999/cmdline", "/usr/bin/notk3s\0server\0");
+  // Not k3s: its containerd and its init, which run the same binary under other titles, and a k3s-like title on another binary.
+  proc(99997, "k3s init\0\0", "/usr/local/bin/k3s");
+  proc(99998, "containerd \0\0\0", "/usr/local/bin/k3s");
+  proc(99999, "k3s\0server\0", "/usr/bin/notk3s");
   const bin = path.join(root, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "nsenter"), `#!/bin/sh\necho "$@" > "${root}/nsenter.args"\n`);
@@ -75,6 +84,14 @@ describe("node.sh upgrade", () => {
     expect(r.stdout).toContain(`k3s v1.36.7+k3s1 at /usr/local/bin/k3s is now v1.37.3+k3s1; restarting k3s (${h.k.pid})`);
     expect(h.read("usr/local/bin/k3s")).toBe(h.read("image/k3s"));
     expect(existsSync(path.join(h.root, "usr/local/bin/k3s.afk-new"))).toBe(false);
+    expect(await exited(h.k)).toBe("SIGTERM");
+  });
+
+  it("finds k3s by its binary under the title systemd's k3s.service starts it with, too", async () => {
+    const h = host("v1.36.7+k3s1", "v1.37.3+k3s1", { title: "/usr/local/bin/k3s\0server\0--config\0/etc/rancher/k3s/config.yaml\0" });
+    const r = h.run("upgrade");
+    expect(r.status, r.stderr).toBe(0);
+    expect(h.read("usr/local/bin/k3s")).toBe(h.read("image/k3s"));
     expect(await exited(h.k)).toBe("SIGTERM");
   });
 

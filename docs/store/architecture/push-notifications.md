@@ -140,8 +140,8 @@ and when a window closes.
   (`lastGoneInboxStay`, `rewriteInboxStayRow`, AFK-3318). The write is
   quiet, so an open History page shows the new line at its next read.
 - **A notice never pushes** (AFK-7227). A Security standard change afk's
-  judge found only narrows, and, from the `hub` delivery that carries
-  AFK-13648's change, an Ops policy one, is written straight into History: its stay
+  judge found only narrows, and, since the `hub` delivery that carried
+  AFK-13648's change at 11:57 UTC on 11 Dec 2026, an Ops policy one, is written straight into History: its stay
   (key `notice:<amendment id>`) is inserted arrived and gone at once, in the
   transaction that writes the change (`writeNotice`), so it is never an
   Inbox item, never in `inbox_pushes`, and no count, badge or push sees it.

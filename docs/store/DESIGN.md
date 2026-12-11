@@ -137,7 +137,7 @@ A row naming who answered a card says their name in their person colour, or "you
 
 ## 9. Anti-patterns
 
-- No light theme, no gradients, no glassmorphism, and no drop shadows beyond a popover's.
+- No light theme, no gradients, no glassmorphism, and no drop shadows beyond a popover's. Paper is the one exception: from the `hub` delivery that carries AFK-13840's change, a printed document is ink on white, its print tokens (`--print-*` in `globals.css`) Catppuccin Latte's greys with Mocha's crust as the ink, and a diagram on it keeps its drawn dark ground.
 - No Inter or Roboto, and no serif display faces.
 - No left-border accent cards, no emoji as icons, and no big-number hero tiles.
 - No greyed-out navigation: an item that does not apply at a scope is hidden.

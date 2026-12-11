@@ -647,6 +647,7 @@ checks:
       - src/lib/cells/gateway-applied.ts
       - src/lib/cells/images.ts
       - src/lib/cells/joining.ts
+      - src/lib/cells/k3s-pin.ts
       - src/lib/cells/kube.ts
       - src/lib/cells/openbao-jwt.ts
       - src/lib/cells/plain-tar.ts
@@ -832,6 +833,7 @@ checks:
       - src/lib/refetch-mark.ts
       - src/lib/refs.ts
       - src/lib/release-signing.ts
+      - src/lib/release-target.ts
       - src/lib/remove-tree.ts
       - src/lib/repo-path.ts
       - src/lib/request-note.ts

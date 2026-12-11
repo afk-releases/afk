@@ -144,6 +144,11 @@ interface Logged {
   personId?: string | null;
 }
 
+/** The session and the one person a push's record names, where it names them. */
+function loggedIds(log: Logged): { sessionId: string | null; personId: string | null } {
+  return { sessionId: log.sessionId ?? null, personId: log.personId ?? null };
+}
+
 /** The push services' own hosts: exact, or any name under the suffix (AFK-11908). */
 const PUSH_HOSTS = ["fcm.googleapis.com", "android.googleapis.com"];
 const PUSH_HOST_SUFFIXES = [".push.apple.com", ".push.services.mozilla.com", ".notify.windows.com"];
@@ -297,8 +302,7 @@ async function broadcast(
       tag: "close" in payload ? payload.close : payload.tag,
       title: shown?.title ?? null,
       url: shown?.url ?? null,
-      sessionId: log.sessionId ?? null,
-      personId: log.personId ?? null,
+      ...loggedIds(log),
       keys: shown?.keys ?? null,
       coalesced: (shown?.keys?.length ?? 0) > 1,
       devices: outcomes,

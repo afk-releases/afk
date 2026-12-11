@@ -417,6 +417,29 @@ function useNamedStay(key: string | null, loaded: LeanInboxItem[] | null, produc
   };
 }
 
+/** Which of the reader's two open tabs an item is in (AFK-1040); a Mac's are all For you. */
+function tabOf(i: LeanInboxItem): "you" | "groups" {
+  return i.tab ?? "you";
+}
+
+/**
+ * A link names its item, not its tab (AFK-13836): the first time a linked
+ * key is found open, the Inbox moves to the tab that holds it, once and by a
+ * replace, so an item whose tab changes while it is open stays where it is
+ * (AFK-790). Once no item is open, a link to the same one moves again.
+ * History is left as it is.
+ */
+function useLinkOpensItsTab(key: string | null, live: LeanInboxItem | null, tab: InboxTab, setTab: (next: InboxTab, history: "replace") => void) {
+  const followed = useRef<string | null>(null);
+  const holding = live && tab !== "history" ? tabOf(live) : null;
+  useEffect(() => {
+    if (key === null) followed.current = null;
+    if (holding === null || followed.current === key) return;
+    followed.current = key;
+    if (holding !== tab) setTab(holding, "replace");
+  }, [holding, key, tab, setTab]);
+}
+
 export default function InboxView({ scope }: { scope: PageScope }) {
   const { inbox, failure: inboxFailure, refresh } = useInbox();
   const { open, counted } = inboxLists(inbox);
@@ -446,19 +469,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
   if (!live && held && held.key !== key) setHeld(null);
   const left = !live && held !== null && held.key === key ? held : null;
   const needs = open ? (left ? newestFirstItems([...open, left]) : open) : null;
-  // Each item is in one of the reader's two open tabs (AFK-1040); a Mac's
-  // are all For you.
-  const tabOf = (i: LeanInboxItem) => i.tab ?? "you";
-  // A link names its item, not its tab (AFK-13836): the first time a linked
-  // key is found open, the Inbox moves to the tab that holds it, once, so an
-  // item whose tab changes while it is open stays where it is (AFK-790).
-  const followed = useRef<string | null>(null);
-  const holding = live && tab !== "history" ? tabOf(live) : null;
-  useEffect(() => {
-    if (!holding || !key || followed.current === key) return;
-    followed.current = key;
-    if (holding !== tab) setTab(holding, "replace");
-  }, [holding, key, tab, setTab]);
+  useLinkOpensItsTab(key, live, tab, setTab);
   const forYou = counted?.filter((i) => tabOf(i) === "you") ?? null;
   const forGroups = counted?.filter((i) => tabOf(i) === "groups") ?? null;
   // Notices nobody has opened (AFK-7227), in the scope's products: History's "N new".

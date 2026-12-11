@@ -773,6 +773,27 @@ describe("the Inbox pane", () => {
     expect(new URLSearchParams(search).get("tab")).toBe("groups");
   });
 
+  it("opens Your groups again for a second link to the same item, once the first was left (AFK-13836)", async () => {
+    const shared = { ...question, tab: "groups" as const, why: "Waiting on anyone who steers afk" };
+    inbox = { items: [shared] };
+    search = "item=questions:t1";
+    History.prototype.replaceState.call(window.history, null, "", `/inbox?${search}`);
+    onTestFinished(() => History.prototype.replaceState.call(window.history, null, "", "/"));
+    const { rerender } = render(<InboxView scope={ALL_SCOPE} />);
+    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("groups"));
+    // Left for For you, as switching tabs leaves it, with nothing open.
+    search = "";
+    History.prototype.replaceState.call(window.history, null, "", "/inbox");
+    rerender(<InboxView scope={ALL_SCOPE} />);
+    await act(async () => {});
+    // The same item's push, tapped in the same window.
+    search = "item=questions:t1";
+    History.prototype.replaceState.call(window.history, null, "", `/inbox?${search}`);
+    rerender(<InboxView scope={ALL_SCOPE} />);
+    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("groups"));
+    expect(new URLSearchParams(search).get("item")).toBe("questions:t1");
+  });
+
   it("leaves History where a link names an item still open (AFK-13836)", async () => {
     inbox = { items: [{ ...question, tab: "groups" as const }] };
     search = "tab=history&item=questions:t1";

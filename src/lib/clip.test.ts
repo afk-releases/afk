@@ -503,6 +503,39 @@ describe("composeClip, with the machine's ffmpeg", () => {
     expect(spinning.changes).toEqual([0.45]);
   });
 
+  // A 32 × 8 frame: a row of four 8 × 8 squares, each painted one brightness, its colour planes grey.
+  const row = (t: number, squares: number[]) => ({ t, px: Uint8Array.from({ length: 384 }, (_, i) => (i >= 256 ? 128 : squares[Math.floor((i % 32) / 8)])) });
+
+  it("reads past a change that shows within a 60 fps frame of the press, too soon to be the tap's, and reads one a frame after (AFK-13869)", () => {
+    const grid = { w: 32, h: 8 };
+    // The first square darkens 8 ms after the press at 0.5 s; the tap's own change darkens the last square at 0.7 s.
+    const soon = tapChangeReader([0.5], grid);
+    for (const f of [row(0, [255, 255, 255, 255]), row(0.508, [0, 255, 255, 255]), row(0.7, [0, 255, 255, 0])]) soon.push(f);
+    expect(soon.changes).toEqual([0.7]);
+    // Darkening 20 ms after it, past a frame, it is the first change.
+    const after = tapChangeReader([0.5], grid);
+    for (const f of [row(0, [255, 255, 255, 255]), row(0.52, [0, 255, 255, 255]), row(0.7, [0, 255, 255, 0])]) after.push(f);
+    expect(after.changes).toEqual([0.52]);
+  });
+
+  it("reads a character typed beside a blinking cursor that blinked just before the press, and leaves out the blink's own soft edge (AFK-13869)", () => {
+    const grid = { w: 32, h: 8 };
+    // A text cursor in the second square fades out over three frames 37 ms apart, as simctl records one, and back in 500 ms later.
+    const out = [row(0.463, [255, 200, 255, 255]), row(0.5, [255, 150, 255, 255]), row(0.537, [255, 100, 255, 255])];
+    // The press is at 0.56 s, as the fade ends. The cursor fades in from 1.0 s, and the character typed lights the third square at 1.037 s.
+    const typed = tapChangeReader([0.56], grid);
+    for (const f of [row(0, [255, 255, 255, 255]), ...out, row(1.0, [255, 150, 255, 255]), row(1.037, [255, 200, 120, 255]), row(1.074, [255, 255, 120, 255])]) typed.push(f);
+    expect(typed.changes).toEqual([1.037]);
+    // With nothing typed, the fade's edge creeps into the first square 3 levels a frame, under the floor in each and past it from the second: no reading.
+    const blink = tapChangeReader([0.56], grid);
+    for (const f of [row(0, [255, 255, 255, 255]), ...out, row(1.0, [252, 150, 255, 255]), row(1.037, [249, 200, 255, 255]), row(1.074, [246, 255, 255, 255])]) blink.push(f);
+    expect(blink.changes).toEqual([null]);
+    // An edge that joined through the cursor as it woke takes in no character typed beside it, in the last square at 1.074 s.
+    const beside = tapChangeReader([0.56], grid);
+    for (const f of [row(0, [255, 255, 255, 255]), ...out, row(1.0, [255, 150, 255, 255]), row(1.037, [255, 200, 252, 255]), row(1.074, [255, 255, 249, 120])]) beside.push(f);
+    expect(beside.changes).toEqual([1.074]);
+  });
+
   it.skipIf(!hasFfmpeg())(
     "reads each tap's change to a 40 px button's tint, about 1% of the frame, within a frame of when it showed (AFK-13675)",
     async () => {

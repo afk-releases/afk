@@ -407,6 +407,8 @@ const DIFF_PIXEL_FLOOR = 4;
 const DIFF_BLOCK_PIXELS = 16;
 /** A square that changed this close before a tap's DOWN is a change already under way, not the tap's. */
 const UNDER_WAY_MS = 100;
+/** A screen shows a tap a 60 fps frame after its DOWN at the soonest, so a change it shows sooner began without the tap (AFK-13869). */
+const FRAME_MS = 1000 / 60;
 
 /** A recording's frames as the detector reads them: `w` × `h` pixels, each side even. */
 export interface FrameGrid {
@@ -456,30 +458,51 @@ interface FrameStep {
 }
 
 /**
- * Moves `mask` on with a frame (AFK-13675): each square of the mask that
- * changed takes the frame's time as its last change, and each square that
- * changed or differs from the frame at DOWN joins it where it is joined,
- * through such squares, to one that changed within `UNDER_WAY_MS`. A moving
- * edge steps into the next square as the one it left goes still, and an
- * edge that clips a square can move it past the floor over several frames
- * and in none alone. A square beside one that has come to rest stays out.
+ * Moves `tap`'s mask on with a frame (AFK-13675): each square of the mask
+ * that changed takes the frame's time as its last change, and each square
+ * that changed or differs from the frame at DOWN joins it where it is
+ * joined, through such squares, to one that changed within `UNDER_WAY_MS`.
+ * A moving edge steps into the next square as the one it left goes still,
+ * and an edge that clips a square can move it past the floor over several
+ * frames and in none alone. A square beside one that has come to rest stays
+ * out. A square of the mask that changes again after coming to rest, as a
+ * text cursor blinks, wakes (AFK-13869): beside it, only a square that
+ * differs from the frame at DOWN without changing past the floor in this
+ * frame joins, the fade's own edge, so the character typed beside the
+ * cursor reads as the tap's.
  */
-function growInto(mask: Map<number, number>, step: FrameStep, cols: number): void {
-  [...step.changed].filter((i) => mask.has(i)).forEach((i) => mask.set(i, step.t));
-  const moved = new Set([...step.changed, ...step.differs]);
-  const queue = [...mask].filter(([, at]) => at > step.t - UNDER_WAY_MS / 1000).map(([i]) => i);
+function growInto(tap: OpenTap, step: FrameStep, cols: number): void {
+  const { mask, woken } = tap;
+  const since = step.t - UNDER_WAY_MS / 1000;
+  for (const i of step.changed) {
+    const at = mask.get(i);
+    if (at === undefined) continue;
+    if (at <= since) woken.add(i);
+    mask.set(i, step.t);
+  }
+  const queue = [...mask].filter(([, at]) => at > since).map(([i]) => i);
   for (const i of queue) {
-    const joined = neighbours(i, cols).filter((n) => moved.has(n) && !mask.has(n));
-    joined.forEach((n) => mask.set(n, step.t));
+    const joins = (n: number) => !mask.has(n) && (woken.has(i) ? step.differs.has(n) && !step.changed.has(n) : step.changed.has(n) || step.differs.has(n));
+    const joined = neighbours(i, cols).filter(joins);
+    joined.forEach((n) => {
+      mask.set(n, step.t);
+      if (woken.has(i)) woken.add(n);
+    });
     queue.push(...joined);
   }
 }
 
-/** The tap being read: the frame shown at its DOWN, and the squares a change already under way holds, each with when it last changed. */
+/**
+ * The tap being read: its DOWN, the frame shown then, the squares a change
+ * already under way holds, each with when it last changed, and those of
+ * them that came to rest and changed again.
+ */
 interface OpenTap {
   index: number;
+  down: number;
   reference: Uint8Array;
   mask: Map<number, number>;
+  woken: Set<number>;
 }
 
 /**
@@ -489,8 +512,11 @@ interface OpenTap {
  * at DOWN in a square no change already under way holds. A square holds such
  * a change where it changed between frames in the `UNDER_WAY_MS` before
  * DOWN, or after DOWN changed, or came to differ from the frame at DOWN,
- * beside one that changed within that time. `downs` is in seconds,
- * ascending; a tap with no such frame, or none shown at its DOWN, reads null.
+ * beside one that changed within that time. A frame within `FRAME_MS` of
+ * DOWN is too soon to show the tap, so each square it differs in joins the
+ * change under way, and the reading goes on past it (AFK-13869). `downs` is
+ * in seconds, ascending; a tap with no such frame, or none shown at its
+ * DOWN, reads null.
  */
 export function tapChangeReader(downs: number[], grid: FrameGrid): { push(frame: YuvFrame): void; changes: (number | null)[] } {
   const cols = Math.ceil(grid.w / DIFF_BLOCK);
@@ -504,16 +530,17 @@ export function tapChangeReader(downs: number[], grid: FrameGrid): { push(frame:
     while (next < downs.length && t > downs[next]) {
       const down = downs[next];
       const mask = new Map(recent.filter((r) => r.t > down - UNDER_WAY_MS / 1000).flatMap((r) => [...r.blocks].map((b) => [b, r.t] as const)));
-      open = prev ? { index: next, reference: prev.px, mask } : null;
+      open = prev ? { index: next, down, reference: prev.px, mask, woken: new Set() } : null;
       next++;
     }
   }
   function read(frame: YuvFrame): void {
     if (!open || !prev) return;
     const differs = changedBlocks(open.reference, frame.px, grid);
-    growInto(open.mask, { t: frame.t, changed: changedBlocks(prev.px, frame.px, grid), differs }, cols);
+    growInto(open, { t: frame.t, changed: changedBlocks(prev.px, frame.px, grid), differs }, cols);
     const mask = open.mask;
-    if ([...differs].some((b) => !mask.has(b))) {
+    if (frame.t - open.down < FRAME_MS / 1000) differs.forEach((b) => mask.has(b) || mask.set(b, frame.t));
+    else if ([...differs].some((b) => !mask.has(b))) {
       changes[open.index] = frame.t;
       open = null;
     }

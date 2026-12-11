@@ -28,7 +28,7 @@ type Doc = { kind: string; metadata: { name: string; namespace?: string }; rules
 
 describe.skipIf(!helm)("the fence's system reads (AFK-7221)", () => {
   // `present`: render as though both namespaces were there, which `helm template`'s `lookup` never sees.
-  const render = (present: boolean, part = "fence"): Doc[] => {
+  const render = (present: boolean, part = "fence", more: string[] = []): Doc[] => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-system-reads-"));
     try {
       cpSync(path.join(__dirname, "../deploy/cell/chart"), path.join(dir, "c"), { recursive: true });
@@ -37,7 +37,7 @@ describe.skipIf(!helm)("the fence's system reads (AFK-7221)", () => {
       // The agent's image as a release stamps it: a chart naming none renders no agent (AFK-7337).
       stampStandIn(path.join(dir, "c"));
       writeFileSync(path.join(dir, "v.yaml"), "name: fixture\nhub: { machines: https://m.example.test, join: https://j.example.test }\nzot: { hostname: zot.fixture.example.test }\n");
-      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, "--show-only", "templates/rbac.yaml"]);
+      const out = helmTemplate(["template", "f", path.join(dir, "c"), "-n", "afk-cell-fixture", "-f", path.join(dir, "v.yaml"), "--set", `part=${part}`, ...more, "--show-only", "templates/rbac.yaml"]);
       return parseAllDocuments(out)
         .map((d) => d.toJS() as Doc)
         .filter(Boolean);
@@ -73,6 +73,18 @@ describe.skipIf(!helm)("the fence's system reads (AFK-7221)", () => {
   it("renders nothing where a namespace isn't there, and nothing in the cell's own part", () => {
     expect(render(false).filter((d) => d.kind === "Role" || d.kind === "RoleBinding")).toEqual([]);
     expect(render(true, "cell").filter((d) => d.metadata.namespace === "kube-system" || d.metadata.namespace === "external-secrets")).toEqual([]);
+  });
+
+  it("binds only the namespaces systemReads names, and refuses one outside the two (AFK-13694)", () => {
+    const docs = render(true, "fence", ["--set-json", 'systemReads=["external-secrets"]']);
+    expect(docs.filter((d) => d.kind === "Role" || d.kind === "RoleBinding").map((d) => [d.kind, d.metadata.namespace])).toEqual([
+      ["Role", "external-secrets"],
+      ["RoleBinding", "external-secrets"],
+    ]);
+    expect(render(true, "fence", ["--set-json", "systemReads=[]"]).filter((d) => d.kind === "Role" || d.kind === "RoleBinding")).toEqual([]);
+    // A self-upgrade's old values, which name no systemReads, bind both as before.
+    expect(render(true, "fence", ["--set", "systemReads=null"]).filter((d) => d.kind === "Role").map((d) => d.metadata.namespace)).toEqual([...CELL_READ_SYSTEM]);
+    expect(() => render(true, "fence", ["--set-json", 'systemReads=["afk-fixture-sessions"]'])).toThrow(/systemReads names afk-fixture-sessions/);
   });
 
   it("adds no cluster-wide read of pods, logs or events", () => {

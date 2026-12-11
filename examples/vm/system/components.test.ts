@@ -52,6 +52,8 @@ describe("the node's system components (AFK-13694, criterion 10)", () => {
     expect(network.find((d) => d.kind === "CiliumClusterwideNetworkPolicy").spec.endpointSelector.matchExpressions[0].values).toEqual(SYSTEM);
     const installed = /^SYSTEM_NAMESPACES="([^"]+)"$/m.exec(read("system/install.sh"))![1].split(" ");
     expect(installed).toEqual(SYSTEM);
+    // The agent is bound in no system namespace, so read_cell reads none (AFK-13694).
+    expect((parse(read("cells/example/values.yaml")).systemReads as string[]).filter((ns) => SYSTEM.includes(ns))).toEqual([]);
     const closed = parse(read("cells/example/values.yaml")).sessionsKube.alsoClosed as string[];
     expect(closed).toEqual(SYSTEM.filter((ns) => !ns.startsWith("kube-")));
     const made = parseAllDocuments(read("system/namespaces.yaml")).map((d) => (d.toJS() as any).metadata.name);

@@ -55,6 +55,9 @@ keeps:
 # Kubernetes' own are.
 sessionsKube:
   alsoClosed: [kata-system, topolvm-system, azure-workload-identity-system, afk-binfmt, system-upgrade]
+# kube-system holds root on this node: the agent is bound in no system
+# namespace, so read_cell reads none of them here (AFK-13694).
+systemReads: [external-secrets]
 network:
   # The hub shares this node: its pods, its services and the node's subnet are
   # reached only through its door, and Azure's metadata endpoints never.

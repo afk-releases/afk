@@ -653,6 +653,13 @@ environments:
 checks:
   pool: null
 
+# The system namespaces whose pods, their logs and events the agent reads for
+# product afk's sessions' `read_cell` (AFK-7221), each by a read-only Role
+# and RoleBinding the fence makes there where the namespace exists. A cell on
+# one node whose kube-system holds root on it, as examples/vm's does, names
+# none there (AFK-13694), and `read_cell` reads nothing in it.
+systemReads: [kube-system, external-secrets]
+
 # The cluster's own identities for the installation's own sessions (AFK-1933,
 # templates/sessions-kube.yaml), in the fence: what their kubectl and helm run
 # as, in place of a person's sign-in. On in one cell per cluster at most.

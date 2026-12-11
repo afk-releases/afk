@@ -107,6 +107,10 @@
     "steadyPool.toleration": null,
     "steadyPool.toleration.key": null,
     "steadyPool.toleration.value": null,
+    "systemReads": [
+      "kube-system",
+      "external-secrets"
+    ],
     "upstream.caConfigMap": "",
     "upstream.noProxy": [],
     "upstream.proxy": "",

@@ -9,11 +9,13 @@
 # sandbox runner's token, so the sums come only from a signature this script
 # checks against a key pinned here.
 #
-#   deploy/terraform/throwaway/providers.sh terraform=1.17.3 hashicorp/azurerm=4.81.0 azure/azapi=2.13.0 ...
+#   deploy/terraform/throwaway/providers.sh terraform=1.17.3 terraform=1.16.7 hashicorp/azurerm=4.81.0 azure/azapi=2.13.0 ...
 #
 # `terraform` is Terraform itself, which the executor takes from the mirror
 # too, at the version of the image every other root's job runs
-# (TERRAFORM_IMAGE).
+# (TERRAFORM_IMAGE). While the list moves Terraform it names the version
+# before it too, since the mirror serves what hub-bundle's install last read,
+# and the executor runs the newest the mirror serves (AFK-13922).
 #
 # Run by a person or a Do on its own machine, and the list it writes is
 # reviewed and lands like any other change. The sandbox's mirror

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -139,16 +139,32 @@ describe("what afk refuses in a throwaway root before init (AFK-3162)", () => {
     expect(mirrorFor(LOCK, LISTED).map((p) => p.source)).toEqual(["registry.terraform.io/hashicorp/azurerm", "terraform"]);
   });
 
+  it("lists every Terraform afk's list holds after the providers, newest first, for the executor to take the first the mirror serves (AFK-13922)", () => {
+    const tf = (version: string, arch = "arm64"): ListedProvider => ({ source: "terraform", version, os: "linux", arch, filename: `terraform_${version}_linux_${arch}.zip`, url: "u", sha256: "b".repeat(64) });
+    const listed = [tf("1.9.8"), tf("1.16.7"), LISTED[0], tf("1.17.3"), tf("1.17.3", "amd64")];
+    expect(mirrorFor(LOCK, listed).map((p) => `${p.source} ${p.version} ${p.arch}`)).toEqual([
+      "registry.terraform.io/hashicorp/azurerm 4.81.0 arm64",
+      "terraform 1.17.3 arm64",
+      "terraform 1.17.3 amd64",
+      "terraform 1.16.7 arm64",
+      "terraform 1.9.8 arm64",
+    ]);
+  });
+
   it("ships a list whose every entry names its zip's sha256 and the version hub-infra's lock and the job image run", () => {
     const listed = listedProviders();
     for (const p of listed) expect(p).toMatchObject({ os: "linux", arch: expect.stringMatching(/^(arm64|amd64)$/), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    // Each at one version, for both arches (AFK-13695): an x86 node runs its own builds, never the other's under emulation.
-    const sources = [...new Set(listed.map((p) => p.source))];
+    // Each provider at one version, for both arches (AFK-13695): an x86 node runs its own builds, never the other's under emulation.
+    // Terraform may stand at more than one while the list moves it (AFK-13922), each for both arches.
+    const pairs = [...new Set(listed.map((p) => `${p.source} ${p.version}`))];
     for (const arch of ["arm64", "amd64"]) {
-      expect(listed.filter((p) => p.arch === arch).map((p) => [p.source, p.version])).toEqual(sources.map((s) => [s, listed.find((p) => p.source === s)!.version]));
+      expect(listed.filter((p) => p.arch === arch).map((p) => `${p.source} ${p.version}`)).toEqual(pairs);
       for (const p of listed.filter((p) => p.arch === arch)) expect(p.filename).toContain(`_linux_${arch}.zip`);
     }
-    expect(listed.find((p) => p.source === "terraform")?.version).toBe("1.17.3");
+    const providers = listed.filter((p) => p.source !== "terraform");
+    expect(new Set(providers.map((p) => p.source)).size).toBe(new Set(providers.map((p) => `${p.source} ${p.version}`)).size);
+    // The newest Terraform listed, the one the executor takes where the mirror serves it, is the job image's.
+    expect(mirrorFor("", listed).find((p) => p.source === "terraform")?.version).toBe("1.17.3");
     expect(readFileSync(path.join(process.cwd(), "src/lib/delivery/terraform-executor.ts"), "utf8")).toContain('"hashicorp/terraform:1.17.3@');
   });
 });
@@ -694,8 +710,11 @@ describe.skipIf(!has("jq"))("the throwaway executor's slots of the sandbox's net
   };
 
   /** Runs the executor's plan against a sandbox whose groups are `groups`, `mine` being this throwaway's group where it exists; hands back what it printed, the group it made and var.throwaway. */
-  function plan(groups: { name: string; tags: Record<string, string> }[], mine: Record<string, string> | null, slots: unknown = SLOTS, after?: { name: string; tags: Record<string, string> }[], mode = "plan") {
+  function plan(groups: { name: string; tags: Record<string, string> }[], mine: Record<string, string> | null, slots: unknown = SLOTS, after?: { name: string; tags: Record<string, string> }[], mode = "plan", mirror?: { providers: unknown[]; zips: Record<string, Buffer> }) {
     const dir = mkdtempSync(path.join(tmpdir(), "tw-slot-"));
+    // What the sandbox's mirror serves, by file name: anything else is curl's --fail, exit 22.
+    mkdirSync(path.join(dir, "mirror"));
+    for (const [name, zip] of Object.entries(mirror?.zips ?? {})) writeFileSync(path.join(dir, "mirror", name), zip);
     writeFileSync(path.join(dir, "groups.json"), JSON.stringify({ value: groups }));
     // What the groups list answers once this run has made its group: another run's claim, where a test races one.
     if (after) writeFileSync(path.join(dir, "after.json"), JSON.stringify({ value: after }));
@@ -715,6 +734,7 @@ case "$method $url" in
   "POST "*CostManagement*) echo '{"properties":{"rows":[[1,"GBP"]]}}' > "$out" ;;
   "PUT "*/resourcegroups/*) cp "\${data#@}" "${dir}/made.json"; echo '{}' > "$out"; code=201 ;;
   "DELETE "*/resourcegroups/afk-tw-afk-1-a*) echo "$url" >> "${dir}/deleted"; echo '{}' > "$out" ;;
+  "GET http://10.0.0.1:8080/"*) [ -f "${dir}/mirror/\${url##*/}" ] || exit 22; cp "${dir}/mirror/\${url##*/}" "$out" ;;
   *) echo '{}' > "$out"; code=404 ;;
 esac
 [ -n "$w" ] && printf $code
@@ -732,7 +752,7 @@ exit 0
       env: {
         NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, AFK_CURL: curl, MODE: mode, AFK_CEILING: "200", AFK_CURRENCY: "GBP", AFK_SUBSCRIPTION: "sub", AFK_GROUP: "afk-tw-afk-1-a", AFK_REF: "AFK-1", AFK_EXPIRES: "2026-10-30T12:00:00Z",
         AFK_LOCATION: "uksouth", AFK_ROOT: "r", AFK_STATE_ACCOUNT: "st", AFK_STATE_CONTAINER: "tfstate",
-        AFK_MIRROR: "http://10.0.0.1:8080", AFK_PROVIDERS: "[]", AFK_VARS: JSON.stringify({ group: "afk-tw-afk-1-a" }), AFK_WORK: path.join(dir, "work"),
+        AFK_MIRROR: "http://10.0.0.1:8080", AFK_PROVIDERS: JSON.stringify(mirror?.providers ?? []), AFK_VARS: JSON.stringify({ group: "afk-tw-afk-1-a" }), AFK_WORK: path.join(dir, "work"),
         AFK_TOKEN_URL: "http://127.0.0.1:50342/metadata/identity/oauth2/token",
         ...(slots ? { AFK_SLOTS: JSON.stringify(slots) } : {}),
       },
@@ -797,6 +817,45 @@ exit 0
     expect(applied.out).toContain("AFK-GROUP: afk-tw-afk-1-a made");
     expect(applied.vars.slot).toBe("tw0");
     expect(applied.deleted).toBe(false);
+  });
+
+  describe.skipIf(!has("python3"))("the Terraform it takes from the mirror (AFK-13922)", () => {
+    /** A zip holding a `terraform` that answers `version -json` as `version`; the run then stops, at a root the case never made. */
+    const zip = (version: string) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "tw-zip-"));
+      const tf = `#!/bin/sh\n[ "$1" = version ] && echo '{"terraform_version":"${version}"}'\nexit 9\n`;
+      writeFileSync(path.join(dir, "terraform"), tf);
+      spawnSync("python3", ["-I", "-c", "import sys, zipfile; zipfile.ZipFile(sys.argv[1], 'w').write(sys.argv[2], 'terraform')", path.join(dir, "z.zip"), path.join(dir, "terraform")]);
+      return readFileSync(path.join(dir, "z.zip"));
+    };
+    const zips = { "1.17.3": zip("1.17.3"), "1.16.7": zip("1.16.7") };
+    const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+    const name = (version: string, arch: string) => `terraform_${version}_linux_${arch}.zip`;
+    // As mirrorFor hands them to the Job: newest first, each for both arches.
+    const providers = (hashes: Record<string, string> = {}) => ["1.17.3", "1.16.7"].flatMap((v) => ["arm64", "amd64"].map((arch) => ({ source: "terraform", arch, filename: name(v, arch), sha256: hashes[v] ?? sha(zips[v as "1.17.3"]) })));
+    const served = (...versions: ("1.17.3" | "1.16.7")[]) => Object.fromEntries(versions.flatMap((v) => ["arm64", "amd64"].map((arch) => [name(v, arch), zips[v]])));
+
+    it("runs the newest Terraform the mirror serves", () => {
+      const r = plan([], null, SLOTS, undefined, "plan", { providers: providers(), zips: served("1.17.3", "1.16.7") });
+      expect(r.out).toContain("terraform 1.17.3, from the mirror");
+      expect(r.out).not.toContain("trying afk's next Terraform");
+    });
+
+    it("runs the one before it where the mirror, filled from an older list, lacks the newest, saying so", () => {
+      const r = plan([], null, SLOTS, undefined, "plan", { providers: providers(), zips: served("1.16.7") });
+      expect(r.out).toMatch(/the mirror has no terraform_1\.17\.3_linux_(arm64|amd64)\.zip; trying afk's next Terraform/);
+      expect(r.out).toContain("terraform 1.16.7, from the mirror");
+    });
+
+    it("refuses a newest zip the mirror serves under another hash, rather than falling back, and stops where it serves none", () => {
+      const tampered = plan([], null, SLOTS, undefined, "plan", { providers: providers({ "1.17.3": "c".repeat(64) }), zips: served("1.17.3", "1.16.7") });
+      expect(tampered.code).toBe(3);
+      expect(tampered.out).toMatch(/REFUSED: terraform_1\.17\.3_linux_\w+\.zip from the mirror hashes [0-9a-f]{64}, not afk's c{64}/);
+      expect(tampered.out).not.toContain("from the mirror\n");
+      const none = plan([], null, SLOTS, undefined, "plan", { providers: providers(), zips: {} });
+      expect(none.code).toBe(4);
+      expect(none.out).toContain("the mirror has none of afk's Terraform builds");
+    });
   });
 
   it("names no slot where the tool names none", () => {

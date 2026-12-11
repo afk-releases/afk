@@ -273,12 +273,14 @@ describe("a throwaway's run (AFK-3162)", () => {
     const env = Object.fromEntries(job.spec.template.spec.containers[0].env.map((e) => [e.name, e.value]));
     expect(env).toMatchObject({ MODE: "plan", AFK_GROUP: groupOf(CONFIG as never, "AFK-1", "a"), AFK_REF: "AFK-1", AFK_ROOT: "throwaway/probe", AFK_COMMIT: deploy.head });
     expect(JSON.parse(env.AFK_VARS)).toEqual({ cluster_identity_id: "/id", disk_encryption_set_id: "/des", group: "afk-tw-afk-1-a", ref: "AFK-1", location: "uksouth", subscription_id: CONFIG.subscription });
-    // Each locked provider and Terraform for both arches, the executor taking its own node's (AFK-13695).
-    expect(JSON.parse(env.AFK_PROVIDERS).map((p: { source: string; arch: string }) => `${p.source} ${p.arch}`).sort()).toEqual([
-      "registry.terraform.io/hashicorp/azurerm amd64",
-      "registry.terraform.io/hashicorp/azurerm arm64",
-      "terraform amd64",
-      "terraform arm64",
+    // Each locked provider and each Terraform afk's list holds, newest first (AFK-13922), for both arches, the executor taking its own node's (AFK-13695).
+    expect(JSON.parse(env.AFK_PROVIDERS).map((p: { filename: string }) => p.filename)).toEqual([
+      "terraform-provider-azurerm_4.81.0_linux_amd64.zip",
+      "terraform-provider-azurerm_4.81.0_linux_arm64.zip",
+      "terraform_1.17.3_linux_amd64.zip",
+      "terraform_1.17.3_linux_arm64.zip",
+      "terraform_1.16.7_linux_amd64.zip",
+      "terraform_1.16.7_linux_arm64.zip",
     ]);
     // The sandbox network's slots, for the executor to give the throwaway one (AFK-4510).
     expect(JSON.parse(env.AFK_SLOTS)).toEqual(CONFIG.slots);

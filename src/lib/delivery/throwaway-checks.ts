@@ -266,10 +266,20 @@ export function throwawayRefusals(all: TreeFile[], root: string, listed: ListedP
   return why;
 }
 
-/** What the executor fetches from the mirror for a root's lock file: Terraform, and each locked provider, as afk's list holds it. */
+/**
+ * What the executor fetches from the mirror for a root's lock file: each
+ * locked provider, as afk's list holds it, then every Terraform the list
+ * holds, newest first, of which the executor runs the first the mirror
+ * serves (AFK-13922).
+ */
 export function mirrorFor(lock: string, listed: ListedProvider[]): ListedProvider[] {
   const locked = lockedProviders(lock);
-  return listed.filter((p) => p.source === "terraform" || locked.get(p.source) === p.version);
+  const newest = (a: ListedProvider, b: ListedProvider) => {
+    const [x, y] = [a, b].map((p) => p.version.split(".").map(Number));
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((y[i] ?? 0) !== (x[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    return 0;
+  };
+  return [...listed.filter((p) => p.source !== "terraform" && locked.get(p.source) === p.version), ...listed.filter((p) => p.source === "terraform").sort(newest)];
 }
 
 /** The directories Terraform loads for a root: the root, and each module directory its module blocks reach, by relative source. */

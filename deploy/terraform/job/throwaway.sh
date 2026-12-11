@@ -433,16 +433,26 @@ fi
 
 # Terraform and the providers, from the mirror only, each checked against
 # afk's list before it runs. The CLI config names that directory and nothing
-# else, so init installs from nowhere else.
+# else, so init installs from nowhere else. Where the list holds more than
+# one Terraform, newest first (mirrorFor), the run takes the first the mirror
+# serves, so a list that moves Terraform runs on a mirror filled from the list
+# before it (AFK-13922); one that serves a zip under another hash is refused.
 MIRROR="$T/mirror"
 mkdir -p "$MIRROR" "$T/bin"
 PROVIDERS=$(own_providers "$(uname -m)" "$AFK_PROVIDERS")
 jq -c '.[]' <<<"$PROVIDERS" | while read -r p; do
   f=$(jq -r .filename <<<"$p")
-  "$CURL" -sS --fail --noproxy '*' -o "$T/zip" "$AFK_MIRROR/$f" || { echo "the mirror has no $f" >&2; exit 4; }
+  src=$(jq -r .source <<<"$p")
+  [ "$src" = terraform ] && [ -x "$T/bin/terraform" ] && continue
+  if ! "$CURL" -sS --fail --noproxy '*' -o "$T/zip" "$AFK_MIRROR/$f"; then
+    if [ "$src" = terraform ] && [ "$(jq '[.[] | select(.source == "terraform")] | length' <<<"$PROVIDERS")" -gt 1 ]; then
+      echo "the mirror has no $f; trying afk's next Terraform" >&2
+      continue
+    fi
+    echo "the mirror has no $f" >&2; exit 4
+  fi
   got=$(sha256sum "$T/zip" | cut -d' ' -f1)
   [ "$got" = "$(jq -r .sha256 <<<"$p")" ] || { echo "REFUSED: $f from the mirror hashes $got, not afk's $(jq -r .sha256 <<<"$p")" >&2; exit 3; }
-  src=$(jq -r .source <<<"$p")
   if [ "$src" = terraform ]; then
     python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract("terraform", sys.argv[2])' "$T/zip" "$T/bin"
     chmod 755 "$T/bin/terraform"
@@ -451,6 +461,7 @@ jq -c '.[]' <<<"$PROVIDERS" | while read -r p; do
     mv "$T/zip" "$MIRROR/$src/$f"
   fi
 done
+[ ! -s "$T/bin/terraform" ] && [ "$(jq '[.[] | select(.source == "terraform")] | length' <<<"$PROVIDERS")" -gt 0 ] && { echo "the mirror has none of afk's Terraform builds" >&2; exit 4; }
 cat > "$T/terraformrc" <<EOF
 provider_installation {
   filesystem_mirror {

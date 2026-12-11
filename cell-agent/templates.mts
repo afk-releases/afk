@@ -2290,6 +2290,68 @@ export function keepCopyScript(archived: string[], root = "/", to = `${KEEP_COPY
 export const KEEP_COPIED = "[afk] copied the kept copy from its image on this node, pulled from the cell's Zot";
 
 /**
+ * Where a check pod mounts its kept copy's image read-only (AFK-13785), as
+ * an image volume: the node unpacks the image once for every pod on it, so
+ * the pods share its bytes rather than each writing its own 1.1 GB of afk's
+ * node_modules onto the node's one disk, which copies at once on a node
+ * share (AFK-9456). Inside the first kept path in the checkout, so every
+ * file a link names is under the project's root, as Turbopack asks, and
+ * under a `node_modules`, which every tool's walk passes over; under
+ * `/afk-kept` where no kept path is in the checkout. Every container from
+ * `keep-copy` on that reads the pod's work or cache mounts it there, since
+ * the links name it.
+ */
+export function keepMountOf(archived: string[]): string {
+  const inWork = archived.find((p) => p.startsWith("work/"));
+  return inWork ? `/${inWork}/${KEEP_MOUNT_DIR}` : `/${KEEP_MOUNT_DIR.slice(1)}`;
+}
+
+/** The mount's own directory, which `keep-copy` neither copies nor removes. */
+export const KEEP_MOUNT_DIR = ".afk-kept";
+
+/**
+ * Linking a kept copy from its image (AFK-13785), before setup: each kept
+ * path's directories made in the pod's own volume, its links copied as
+ * links, and each file a link to the same file under the mount, but a file
+ * directly in a kept path, or directly in a dot directory there, copied. A
+ * tool keeps its own records there (pnpm's `.modules.yaml` and
+ * `.pnpm/lock.yaml`, npm's `.package-lock.json`) and rewrites them in place,
+ * through a link too, which the read-only mount refuses. Every file of a
+ * package is a link, so each resolves to one path under the mount however
+ * it is reached, and no module or type loads twice. Read on afk's
+ * node_modules (52,277 files), each link a block of its own past ext4's 60
+ * bytes: 0.2 GB written where a copy writes 1.3. A file a check rewrites in
+ * place under a package is refused, as it would be in the image; one it
+ * replaces, or adds, is its own. It reads the image at its own root, since
+ * `keep-copy` runs the image itself, and links only where its own mount of
+ * the image holds the image. Where a link fails, what it made is removed,
+ * so setup starts from nothing, as a copy's failure does.
+ */
+export function keepLinkScript(archived: string[], at: { root?: string; to?: string; mount?: string; seen?: string } = {}): string {
+  const { root = "/", to = `${KEEP_COPY_DIR}/`, mount = `${keepMountOf(archived)}/` } = at;
+  const seen = at.seen ?? `${to}${mount.slice(1)}`;
+  const link = `KEEP_ROOT="${root}" KEEP_TO="${to}" KEEP_MOUNT="${mount}" KEEP_PATHS="${archived.join(" ")}" node -e '${KEEP_LINK_SCRIPT}'`;
+  return [`if [ -n "$(ls -A "${seen}" 2>/dev/null)" ]; then ${link}`, "else", `echo "${KEEP_UNMOUNTED}"`, keepCopyScript(archived, root, to), "fi"].join("\n");
+}
+
+/**
+ * What `keep-copy` says where the image's volume holds nothing, as where a
+ * cluster's ImageVolume gate is off and its API server or kubelet leaves the
+ * mount empty (AFK-10743): it copies the whole tree instead, as before.
+ */
+export const KEEP_UNMOUNTED = "[afk] the kept copy's image isn't mounted on this node, so it is copied whole";
+
+/** What `keep-copy` says once the kept copy is linked into the pod's own volumes. */
+export const KEEP_LINKED = "[afk] linked the kept copy from its image on this node, pulled from the cell's Zot";
+
+/**
+ * The link, in the node image the keep's image is made from, with no fork a
+ * file. A record is read and written whole where it is small: Node's
+ * copyFile took 1.6 ms a file on ext4 in a Do's pod.
+ */
+export const KEEP_LINK_SCRIPT = `const fs = require("fs"); const { KEEP_ROOT: root, KEEP_TO: to, KEEP_MOUNT: mount, KEEP_PATHS: paths } = process.env; const own = "${KEEP_MOUNT_DIR}"; const one = (rel, depth, record) => { const a = root + rel; const b = to + rel; const st = fs.lstatSync(a); if (st.isDirectory()) { fs.mkdirSync(b, { recursive: depth === 0 }); for (const n of fs.readdirSync(a)) if (depth > 0 || n !== own) one(rel + "/" + n, depth + 1, depth === 0 || (depth === 1 && rel.split("/").pop().startsWith("."))); fs.chmodSync(b, st.mode & 0o7777); } else if (st.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(a), b); else if (record || depth === 0) { if (st.size > 65536) fs.copyFileSync(a, b); else fs.writeFileSync(b, fs.readFileSync(a)); fs.chmodSync(b, st.mode & 0o7777); fs.utimesSync(b, st.atime, st.mtime); } else fs.symlinkSync(mount + rel, b); }; const kept = paths.split(" ").filter((p) => fs.existsSync(root + p)); const undo = (p) => { const b = to + p; try { if (!fs.lstatSync(b).isDirectory()) return fs.rmSync(b); for (const n of fs.readdirSync(b)) if (n !== own) fs.rmSync(b + "/" + n, { recursive: true, force: true }); } catch {} }; try { for (const p of kept) one(p, 0, false); console.log(${JSON.stringify(KEEP_LINKED).replace(/'/g, "\\u0027")}); } catch (e) { for (const p of kept) undo(p); console.log("[afk] the kept copy couldn\\u0027t be linked from its image on this node, so setup starts without it: " + e.message); }`;
+
+/**
  * Sending what setup made back to the agent, straight after setup and
  * before the check runs: archived whole first, so a copy cut short never
  * goes, then posted with its length. It never fails the check.
@@ -2620,8 +2682,8 @@ export function checkPod(cfg: Config, client: CellClient, args: CheckArgs, opts:
       ...checkPodNet(p),
       ...checkPlacement(p),
       volumes: checkVolumes(p),
-      initContainers: checkInitContainers(p),
-      containers: [checkContainer(p), ...checkHelpers(p)],
+      initContainers: withKeptMount(p, checkInitContainers(p)),
+      containers: withKeptMount(p, [checkContainer(p), ...checkHelpers(p)], false),
     },
   };
 }
@@ -2859,6 +2921,7 @@ function checkVolumes(p: CheckParts): Record<string, any>[] {
     ...(p.recording ? [{ name: "record", emptyDir: {} }, { name: "composed", emptyDir: {} }] : []),
     ...(p.pty ? [{ name: "pty", emptyDir: {} }] : []),
     ...(p.readsZot ? [zotPullVolume()] : []),
+    ...(keptLinked(p) ? [{ name: KEPT_VOLUME, image: { reference: p.kept!.layer, pullPolicy: "IfNotPresent" } }] : []),
   ];
 }
 
@@ -2942,18 +3005,21 @@ function ptyContainer(p: CheckParts): Record<string, any>[] {
   ];
 }
 
-/** A kept copy with an image of its own (AFK-5239) is copied from the node's pull of it; one without, fetched from the agent. */
+/** A kept copy with an image of its own (AFK-5239) is linked from the node's pull of it where it mounts (AFK-13785), else copied; one without, fetched from the agent. */
 function keptInContainer(p: CheckParts): Record<string, any>[] {
   const { kept } = p;
   if (kept?.layer) {
+    const linked = keptLinked(p);
     return [
       {
         name: "keep-copy",
         image: kept.layer,
-        command: ["sh", "-c", keepCopyScript(kept.archived)],
+        command: ["sh", "-c", linked ? keepLinkScript(kept.archived) : keepCopyScript(kept.archived)],
         volumeMounts: [
           { name: "work", mountPath: `${KEEP_COPY_DIR}/work` },
           { name: "cache", mountPath: `${KEEP_COPY_DIR}/cache` },
+          // Where the pod's work and cache sit in it, so its kubelet's pull of the image is this container's, as its own image's is (AFK-11694).
+          ...(linked ? [keptMount(p, KEEP_COPY_DIR)] : []),
         ],
         securityContext: p.hardened,
         resources: keepResources(),
@@ -2961,6 +3027,28 @@ function keptInContainer(p: CheckParts): Record<string, any>[] {
     ];
   }
   return keepInit(p, "keep-fetch", kept?.read ? keepFetchScript(keepUrl(p, kept.read), kept.archived) : null);
+}
+
+/**
+ * Whether a check pod links its kept copy from the image's own volume
+ * (AFK-13785): where it has an image and the pod mounts image volumes, as a
+ * session's pod mounts the runner's (`runnerTree`). Not on a sandboxed cell,
+ * where no Kata pool has yet proved it mounts them; an eval keeps nothing.
+ */
+function keptLinked(p: Pick<CheckParts, "kept" | "cfg">): boolean {
+  return !!p.kept?.layer && !p.cfg.sandbox;
+}
+
+const KEPT_VOLUME = "afk-kept";
+const keptMount = (p: CheckParts, at = "") => ({ name: KEPT_VOLUME, mountPath: at + keepMountOf(p.kept!.archived), readOnly: true });
+
+/** Every container after `keep-copy` that reads the pod's work or cache, the pod's own containers all after it, mounts the kept copy's image where its links point. */
+function withKeptMount(p: CheckParts, containers: Record<string, any>[], init = true): Record<string, any>[] {
+  if (!keptLinked(p)) return containers;
+  const from = init ? containers.findIndex((c) => c.name === "keep-copy") + 1 : 0;
+  return containers.map((c, i) =>
+    i < from || !(c.volumeMounts ?? []).some((m: Record<string, any>) => m.name === "work" || m.name === "cache") ? c : { ...c, volumeMounts: [...c.volumeMounts, keptMount(p)] },
+  );
 }
 
 /** A keep's container on the node's image, with the pod's work, cache and scratch, where it has a script to run. */

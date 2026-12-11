@@ -418,6 +418,7 @@ import {
   KEEP_MAX_BYTES,
   KEEP_RESTORED,
   KEEP_COPIED,
+  KEEP_LINKED,
   keepLayerRepo,
   isKeepLayer,
   mirrorImage,
@@ -3587,7 +3588,7 @@ export function keepBack(
   fetched: string,
   keeps: Keeps | null,
 ): CheckKeepBack {
-  const copied = !!keep.tokens?.layer && fetched.includes(KEEP_COPIED) && statusOf(pod ?? {}, "keep-copy")?.state?.terminated?.exitCode === 0;
+  const copied = !!keep.tokens?.layer && [KEEP_COPIED, KEEP_LINKED].some((w) => fetched.includes(w)) && statusOf(pod ?? {}, "keep-copy")?.state?.terminated?.exitCode === 0;
   const restored = copied || (!!keep.tokens?.read && fetched.includes(KEEP_RESTORED) && statusOf(pod ?? {}, "keep-fetch")?.state?.terminated?.exitCode === 0);
   const staged = !!keep.tokens?.stage && !!keeps?.stages.get(keep.tokens.stage)?.done;
   const note = restored || staged ? null : keep.tokens?.layer ? "the kept copy couldn't be copied from its image" : keep.tokens?.read ? "the kept copy didn't arrive whole" : keep.tokens?.stage ? "what setup made never reached the agent whole" : keep.note;

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import type { CheckArgs } from "../src/lib/cells/types.ts";
 vi.stubEnv("CELL_CHECK_POLL_MS", "10");
 vi.stubEnv("CELL_KEEP_PULL_WAIT_MS", "400");
 vi.stubEnv("CELL_KEEP_NODE_HOLD_MS", "60000");
-const { Agent, Keeps, checkPod, keepBack, keepCopyScript, keepKey, readConfig, KEEP_COPIED, KEEP_READ_LANES } = await import("./agent.mts");
+const { Agent, Keeps, checkPod, keepBack, keepCopyScript, keepKey, keepLinkScript, keepMountOf, pullPolicyPatch, readConfig, KEEP_COPIED, KEEP_LINKED, KEEP_READ_LANES, KEEP_UNMOUNTED } = await import("./agent.mts");
 type Kube = import("./agent.mts").Kube;
 const sh = promisify(execFile);
 
@@ -52,12 +52,15 @@ const sha = (b: Buffer) => `sha256:${createHash("sha256").update(b).digest("hex"
 const names = (pod: Record<string, any>) => pod.spec.initContainers.map((c: any) => c.name);
 
 describe("a check pod whose kept copy has an image (AFK-5239)", () => {
-  it("copies it from the image, named by digest, into the pod's own volumes, with nothing fetched", () => {
-    const pod = checkPod(cfg, client, args, { net: null, gatewayCa: null, handBack: null, keep: { read: null, stage: null, layer: LAYER } });
+  const sandboxed = { ...cfg, sandbox: { runtimeClass: "kata-vm-isolation" } } as typeof cfg;
+
+  it("copies it from the image, named by digest, into the pod's own volumes, with nothing fetched, on a sandboxed cell", () => {
+    const pod = checkPod(sandboxed, client, args, { net: null, gatewayCa: null, handBack: null, keep: { read: null, stage: null, layer: LAYER } });
     expect(names(pod)).toEqual(["tree", "keep-copy", "setup"]);
     const copy = pod.spec.initContainers[1];
     expect(copy.image).toBe(LAYER);
     expect(copy.command[2]).not.toContain("/keeps/");
+    expect(copy.command[2]).toBe(keepCopyScript(["work/node_modules", "cache/tool"]));
     expect(copy.volumeMounts).toEqual([
       { name: "work", mountPath: "/afk-keep/work" },
       { name: "cache", mountPath: "/afk-keep/cache" },
@@ -66,6 +69,52 @@ describe("a check pod whose kept copy has an image (AFK-5239)", () => {
     // No directory of the node, and nothing shared: the pod's own empty volumes.
     for (const v of ["work", "cache"]) expect(pod.spec.volumes.find((x: any) => x.name === v)).toEqual({ name: v, emptyDir: {} });
     expect(pod.spec.volumes.some((v: any) => v.hostPath || v.persistentVolumeClaim || v.image)).toBe(false);
+  });
+
+  it("links it from the image, mounted read-only by digest inside the kept node_modules, where the cell mounts image volumes (AFK-13785)", () => {
+    const pod = checkPod(cfg, client, args, { net: null, gatewayCa: null, handBack: null, keep: { read: null, stage: null, layer: LAYER } });
+    expect(names(pod)).toEqual(["tree", "keep-copy", "setup"]);
+    const [tree, copy, setup] = pod.spec.initContainers;
+    expect(copy.image).toBe(LAYER);
+    expect(copy.command[2]).toBe(keepLinkScript(["work/node_modules", "cache/tool"]));
+    expect(copy.command[2]).toContain('KEEP_MOUNT="/work/node_modules/.afk-kept/"');
+    // keep-copy mounts it too, where its own work sits, so a failed pull of it is keep-copy's, as its image's is.
+    expect(copy.volumeMounts).toEqual([
+      { name: "work", mountPath: "/afk-keep/work" },
+      { name: "cache", mountPath: "/afk-keep/cache" },
+      { name: "afk-kept", mountPath: "/afk-keep/work/node_modules/.afk-kept", readOnly: true },
+    ]);
+    // Where the links point, in every container after it that reads the work or the cache; the tree's fetch, before it, has none.
+    const kept = { name: "afk-kept", mountPath: "/work/node_modules/.afk-kept", readOnly: true };
+    expect(setup.volumeMounts).toContainEqual(kept);
+    expect(pod.spec.containers[0].volumeMounts).toContainEqual(kept);
+    expect(tree.volumeMounts.some((m: any) => m.name === "afk-kept")).toBe(false);
+    // The image itself, read-only, and the pod's own empty volumes: no directory of the node, nothing shared that is written.
+    expect(pod.spec.volumes.filter((v: any) => v.image)).toEqual([{ name: "afk-kept", image: { reference: LAYER, pullPolicy: "IfNotPresent" } }]);
+    for (const v of ["work", "cache"]) expect(pod.spec.volumes.find((x: any) => x.name === v)).toEqual({ name: v, emptyDir: {} });
+    expect(pod.spec.volumes.some((v: any) => v.hostPath || v.persistentVolumeClaim)).toBe(false);
+    // The fence's patch pulls it Always, as it pulls keep-copy's image, so a node's pull is no way round the client's reader.
+    const index = pod.spec.volumes.findIndex((v: any) => v.image);
+    expect(pullPolicyPatch(cfg, pod)).toContainEqual({ op: "add", path: `/spec/volumes/${index}/image/pullPolicy`, value: "Always" });
+  });
+
+  it("leaves the image out of a container beside the check that reads neither the work nor the cache", () => {
+    const pod = checkPod(cfg, client, { ...args, report: "report.json" }, { net: null, gatewayCa: null, handBack: "h".repeat(32), keep: { read: null, stage: null, layer: LAYER } });
+    const handBack = pod.spec.containers.find((c: any) => c.name === "hand-back");
+    expect(handBack.volumeMounts.map((m: any) => m.name)).toEqual(["hand-back-state", "report"]);
+    expect(pod.spec.containers.find((c: any) => c.name === "check").volumeMounts.some((m: any) => m.name === "afk-kept")).toBe(true);
+  });
+
+  it("mounts it outside the checkout where no kept path is in it", () => {
+    expect(keepMountOf(["cache/tool", "work/vendor/bundle"])).toBe("/work/vendor/bundle/.afk-kept");
+    expect(keepMountOf(["cache/tool"])).toBe("/afk-kept");
+  });
+
+  it("mounts nothing of the image in a pod with no kept image", () => {
+    const pod = checkPod(cfg, client, args, { net: null, gatewayCa: null, handBack: null, keep: { read: "r".repeat(32), stage: null } });
+    expect(names(pod)).toEqual(["tree", "keep-fetch", "setup"]);
+    expect(pod.spec.volumes.some((v: any) => v.image)).toBe(false);
+    expect(JSON.stringify(pod)).not.toContain("/afk-kept");
   });
 
   it("refuses an image named by tag, or anywhere but a product's keep repository", () => {
@@ -79,6 +128,8 @@ describe("a check pod whose kept copy has an image (AFK-5239)", () => {
     const tokens = { read: null, stage: null, layer: LAYER };
     expect(keepBack({ tokens, note: null }, ended(0), KEEP_COPIED, null)).toEqual({ restored: true, staged: false, note: null });
     expect(keepBack({ tokens, note: null }, ended(1), KEEP_COPIED, null).restored).toBe(false);
+    expect(keepBack({ tokens, note: null }, ended(0), KEEP_LINKED, null)).toEqual({ restored: true, staged: false, note: null });
+    expect(keepBack({ tokens, note: null }, ended(0), "[afk] the kept copy couldn't be linked", null).restored).toBe(false);
   });
 });
 
@@ -138,6 +189,112 @@ describe("keep-copy, run for real (AFK-5239)", () => {
     const r = await copy(c);
     expect(r.stdout).toContain("couldn't be copied");
     expect(existsSync(`${c}work/node_modules`)).toBe(false);
+  });
+});
+
+describe("keep-copy's link, run for real (AFK-13785)", () => {
+  let dir: string;
+  const big = "x".repeat(5000);
+  beforeAll(async () => {
+    dir = mkdtempSync(path.join(tmpdir(), "afk-keep-link-"));
+    // The image as keep-copy reads it at its root: pnpm's records at the top, a package's files deeper down, its links.
+    const nm = `${dir}/image/work/node_modules`;
+    mkdirSync(`${nm}/.pnpm/pkg@1/node_modules/pkg/lib`, { recursive: true });
+    mkdirSync(`${nm}/.bin`);
+    writeFileSync(`${nm}/.modules.yaml`, big);
+    writeFileSync(`${nm}/.pnpm/lock.yaml`, big);
+    writeFileSync(`${nm}/.bin/pkg`, "#!/bin/sh\n");
+    chmodSync(`${nm}/.bin/pkg`, 0o755);
+    writeFileSync(`${nm}/.pnpm/pkg@1/node_modules/pkg/package.json`, '{"name":"pkg"}');
+    writeFileSync(`${nm}/.pnpm/pkg@1/node_modules/pkg/lib/index.js`, big);
+    symlinkSync(".pnpm/pkg@1/node_modules/pkg", `${nm}/pkg`);
+    mkdirSync(`${dir}/image/cache/tool`, { recursive: true });
+    writeFileSync(`${dir}/image/cache/tool/bin`, "tool\n");
+    chmodSync(`${nm}/.pnpm/pkg@1`, 0o750);
+    // Its files read-only, as an image's are under its volume; its directories keep the modes an image's have.
+    await sh("sh", ["-c", `find "${dir}/image" -type f -exec chmod a-w {} +`]);
+  });
+  afterAll(async () => {
+    await sh("chmod", ["-R", "u+w", dir]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  // A pod's volumes, with the mount's own directory already in its node_modules, as the kubelet makes it for keep-copy's mount.
+  const pod = (name: string) => {
+    const root = `${dir}/${name}/`;
+    mkdirSync(`${root}work/node_modules/.afk-kept`, { recursive: true });
+    mkdirSync(`${root}cache`);
+    return root;
+  };
+  // The links name the image where the test keeps it, standing for the mount.
+  const link = (to: string, paths = ["work/node_modules", "cache/tool", "work/absent"]) => sh("sh", ["-c", keepLinkScript(paths, { root: `${dir}/image/`, to, mount: `${dir}/image/`, seen: `${dir}/image/` })]);
+
+  it("makes the directories, copies the records and the links, and links every file of a package to the mount", async () => {
+    const a = pod("a");
+    expect((await link(a)).stdout).toContain(KEEP_LINKED);
+    const nm = `${a}work/node_modules`;
+    // pnpm's records and its bins, directly in node_modules or a dot directory there, are the pod's own, so its install can rewrite them.
+    for (const f of [".modules.yaml", ".pnpm/lock.yaml", ".bin/pkg"]) expect(lstatSync(`${nm}/${f}`).isFile()).toBe(true);
+    expect(lstatSync(`${nm}/.bin/pkg`).mode & 0o777).toBe(0o555);
+    // Each directory keeps the image's mode, set once what is under it is made.
+    expect(lstatSync(`${nm}/.pnpm/pkg@1`).mode & 0o777).toBe(0o750);
+    // Every file of a package, small or not, is a link to the mount, so it has one path however it is reached.
+    for (const f of ["package.json", "lib/index.js"]) expect(readlinkSync(`${nm}/.pnpm/pkg@1/node_modules/pkg/${f}`)).toBe(`${dir}/image/work/node_modules/.pnpm/pkg@1/node_modules/pkg/${f}`);
+    expect(readFileSync(`${nm}/pkg/lib/index.js`, "utf8")).toBe(big);
+    // A link stays the link it was, pointing inside the pod's own tree.
+    expect(readlinkSync(`${nm}/pkg`)).toBe(".pnpm/pkg@1/node_modules/pkg");
+    expect(readFileSync(`${a}cache/tool/bin`, "utf8")).toBe("tool\n");
+    expect(existsSync(`${a}work/absent`)).toBe(false);
+  });
+
+  it("lets a check add and replace files, and rewrite pnpm's records, while the image stays as it was for the next pod", async () => {
+    const b = pod("b");
+    await link(b);
+    const nm = `${b}work/node_modules`;
+    await sh("chmod", ["-R", "u+w", nm]);
+    mkdirSync(`${nm}/.vite`);
+    writeFileSync(`${nm}/.vite/results.json`, "{}");
+    writeFileSync(`${nm}/.modules.yaml`, "rewritten");
+    // A file replaced, as an atomic write replaces it, is the pod's own.
+    writeFileSync(`${nm}/index.js.tmp`, "replaced");
+    renameSync(`${nm}/index.js.tmp`, `${nm}/.pnpm/pkg@1/node_modules/pkg/lib/index.js`);
+    expect(readFileSync(`${dir}/image/work/node_modules/.modules.yaml`, "utf8")).toBe(big);
+    expect(readFileSync(`${dir}/image/work/node_modules/.pnpm/pkg@1/node_modules/pkg/lib/index.js`, "utf8")).toBe(big);
+    const c = pod("c");
+    await link(c);
+    expect(existsSync(`${c}work/node_modules/.vite`)).toBe(false);
+    expect(readFileSync(`${c}work/node_modules/.modules.yaml`, "utf8")).toBe(big);
+  });
+
+  it("never writes into the mount's own directory, where an image holds one of its own", async () => {
+    const own = `${dir}/own/`;
+    mkdirSync(`${own}work/node_modules/.afk-kept`, { recursive: true });
+    writeFileSync(`${own}work/node_modules/.afk-kept/stale`, "");
+    writeFileSync(`${own}work/node_modules/.modules.yaml`, "records");
+    const f = pod("f");
+    const r = await sh("sh", ["-c", keepLinkScript(["work/node_modules"], { root: own, to: f, mount: own, seen: own })]);
+    expect(r.stdout).toContain(KEEP_LINKED);
+    expect(readdirSync(`${f}work/node_modules/.afk-kept`)).toEqual([]);
+    expect(readFileSync(`${f}work/node_modules/.modules.yaml`, "utf8")).toBe("records");
+  });
+
+  it("copies the whole tree where its mount of the image holds nothing", async () => {
+    const e = pod("e");
+    mkdirSync(`${dir}/unmounted`);
+    const r = await sh("sh", ["-c", keepLinkScript(["work/node_modules"], { root: `${dir}/image/`, to: e, mount: `${dir}/image/`, seen: `${dir}/unmounted/` })]);
+    expect(r.stdout).toContain(KEEP_UNMOUNTED);
+    expect(r.stdout).toContain(KEEP_COPIED);
+    expect(lstatSync(`${e}work/node_modules/.pnpm/pkg@1/node_modules/pkg/lib/index.js`).isFile()).toBe(true);
+  });
+
+  it("leaves nothing half-linked where a link fails, and the mount's own directory where it was", async () => {
+    const d = pod("d");
+    // A cache that is a file can't take the tool's directory.
+    rmSync(`${d}cache`, { recursive: true });
+    writeFileSync(`${d}cache`, "");
+    const r = await link(d);
+    expect(r.stdout).toContain("couldn't be linked");
+    expect(r.stdout).not.toContain(KEEP_LINKED);
+    expect(readdirSync(`${d}work/node_modules`)).toEqual([".afk-kept"]);
   });
 });
 

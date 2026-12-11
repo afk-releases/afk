@@ -30,6 +30,12 @@ function issue(cn: string): { certificate: string; private_key: string } {
   return { certificate: readFileSync(join(dir, "leaf.crt"), "utf8"), private_key: readFileSync(join(dir, "leaf.key"), "utf8") };
 }
 
+/**
+ * An AWS access key as AWS writes one: its field names, or a key id whole (AKIA or ASIA and 16 more of A-Z and 0-9).
+ * Bare AKIA or ASIA turns up by chance in a fresh certificate's base64, or the test directory's random name (AFK-13795).
+ */
+const awsKey = /aws_access_key_id|aws_secret_access_key|accessKeyId|\b(AKIA|ASIA)[A-Z0-9]{16}\b/;
+
 const trust = {
   trustAnchorArn: "arn:aws:rolesanywhere:eu-west-2:123456789012:trust-anchor/0f7c0b1e-1111-4222-8333-444455556666",
   profileArn: "arn:aws:rolesanywhere:eu-west-2:123456789012:profile/1f7c0b1e-1111-4222-8333-444455556666",
@@ -43,12 +49,12 @@ const { addCell, reportCell } = await import("../store/bound/cells");
 const { createClient, updateClient } = await import("../store/bound/clients");
 const { setPool } = await import("../store/bound/pools");
     const { setGatewayWriterFetchForTests } = await import("./writer");
-    writeFileSync(join(dir, "ra.json"), JSON.stringify({ rolesAnywhere: "true" }));
     const tag = Math.random().toString(36).slice(2, 8);
+    writeFileSync(join(dir, `ra-${tag}.json`), JSON.stringify({ rolesAnywhere: "true" }));
     // A UUID, as a cell's id is once it joins (AFK-11351).
     const cell = await addCell(randomUUID(), "Test cell");
     const client = await createClient(`Roles Anywhere ${tag}`);
-    const acct = await createAccount(`RA ${tag}`, join(dir, "ra.json"), { provider: "bedrock", providerSettings: { region: "eu-west-2", ...trust } });
+    const acct = await createAccount(`RA ${tag}`, join(dir, `ra-${tag}.json`), { provider: "bedrock", providerSettings: { region: "eu-west-2", ...trust } });
     await updateClient(client.id, { cellId: cell.id });
     await setPool({ kind: "client", id: client.id }, [{ accountId: acct.id }]);
     const report = (said: { rolesAnywhere?: boolean }) =>
@@ -143,10 +149,10 @@ const { setPool } = await import("../store/bound/pools");
       const launch = gatewayLaunch(acct, join(dir, "pod"), d.route, { model: "http://gw:8080" });
       expect(launch.env).toMatchObject({ CLAUDE_CODE_USE_BEDROCK: "1", AWS_REGION: "eu-west-2", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1" });
       expect(launch.routed).toBe(true);
-      expect(JSON.stringify(launch)).not.toMatch(/BEGIN|PRIVATE|aws_access_key_id|AKIA|ASIA/);
+      for (const held of [/BEGIN|PRIVATE/, awsKey]) expect(JSON.stringify(launch)).not.toMatch(held);
 
       // No AWS access key is written to OpenBao on this route, at any step.
-      expect(JSON.stringify(writes)).not.toMatch(/aws_access_key_id|aws_secret_access_key|accessKeyId|AKIA|ASIA/);
+      expect(JSON.stringify(writes)).not.toMatch(awsKey);
 
       // A certificate with less than a third of its day left is issued again and rewritten at the next poll.
       const recorded = (await writtenCredentials())[key];
@@ -166,6 +172,14 @@ const { setPool } = await import("../store/bound/pools");
       else process.env.AFK_CELLS_OPENBAO_ADDR = before;
       setGatewayWriterFetchForTests(null);
     }
+  });
+
+  it("tells an AWS access key from AKIA or ASIA inside a certificate's base64 (AFK-13795)", () => {
+    expect("AKIAIOSFODNN7EXAMPLE").toMatch(awsKey);
+    expect(JSON.stringify({ aws_access_key_id: "x" })).toMatch(awsKey);
+    expect(JSON.stringify({ accessKeyId: "x" })).toMatch(awsKey);
+    // A PEM line with both inside a run of base64, as a fresh certificate or key can hold.
+    expect(JSON.stringify({ certificate: "-----BEGIN CERTIFICATE-----\nMIIBrDCCAVOgAKIAwIBAgIUJ/u1pASIAixtUwz3OepHHNdwX33BhT8wCgYIKoZIzj0EAwIw\n" })).not.toMatch(awsKey);
   });
 
   it("asks the installation's CA for every subject afk mints in a form OpenBao issues, the hub's and a cell's with a UUID id (AFK-11351)", async () => {

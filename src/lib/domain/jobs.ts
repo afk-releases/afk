@@ -21,6 +21,15 @@ export interface Actor {
 }
 
 /**
+ * Whom a wait on a person's act waits on, as the server reads it
+ * (AFK-13961): a person, or a group by its Inbox label, plural and with
+ * "the", as "the Admins", with `you` where the reader it was read for is
+ * among those it reaches. A reader's own words come from `whomName` in
+ * `waiting-on.ts`.
+ */
+export type Whom = { person: Actor } | { group: string; you?: true };
+
+/**
  * When a write of an owner holds (AFK-13841): always (false), only while
  * nobody owns the work (true, how a first answer takes it), or only while
  * the owner is still `from`, by id, or nobody for null (an assign made on

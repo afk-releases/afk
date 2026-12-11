@@ -10,7 +10,9 @@ import type { JourneyVerifyRound } from "@/lib/domain/sessions";
 import type { JourneyThing, TodoJourney as Journey, TodoJourneyReleased } from "@/lib/domain/todo-journey";
 import type { Todo } from "@/lib/domain/todos";
 import { useDetail } from "@/lib/client-data";
-import { inPaneSession, journeySteps, journeyWhen, verifyRoundWords, type JourneyStep, type JourneyTone } from "@/lib/journey-steps";
+import { inPaneSession, journeySteps, journeyWhen, journeyWho, verifyRoundWords, whoseOfWait, type JourneyStep, type JourneyTone, type JourneyWho } from "@/lib/journey-steps";
+import { inboxItemFor, useInbox } from "./InboxProvider";
+import { useYou } from "./you-context";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useJourneyHold } from "./journey-hold";
 import Loading, { ReadFailed, readFailedLine } from "./Loading";
@@ -56,14 +58,15 @@ export default function TodoJourney({
   // Its product's next start held for room, off the chrome's status, as Plan's rows read it (AFK-7962): undefined until the status answers (AFK-4708).
   const room = roomHoldRead(useAppStatus()?.queue, todo.productId);
   const statusFailure = useStatusFailure();
+  const who = useJourneyWho(todo, data);
   // Where its change has got to is a read of its own, made only once it has landed.
-  if (data && (data.landings ?? []).length > 0) return <Landed todo={todo} reading={reading} journey={data} held={held} room={room} statusFailure={statusFailure} filedAtOnly={filedAtOnly} now={now} />;
+  if (data && (data.landings ?? []).length > 0) return <Landed todo={todo} reading={reading} journey={data} held={held} room={room} statusFailure={statusFailure} filedAtOnly={filedAtOnly} now={now} who={who} />;
   // The Path row, until the journey answers, would say Filed is where it is,
   // running or closed alike: Loading… there (AFK-8506). Once its first read
   // fails the shared line stands under the row, outside its link, and the
   // row's value is left out (`useJourneyFailure`, AFK-9161).
   if (now && !data) return failure ? null : <Loading inline />;
-  const steps = roomFailed(filedAt(journeySteps(todo, reading, data ?? null, [], Date.now(), held, room), todo, filedAtOnly), room, statusFailure);
+  const steps = roomFailed(filedAt(journeySteps(todo, { ...reading, who }, data ?? null, [], Date.now(), held, room), todo, filedAtOnly), room, statusFailure);
   // Elsewhere Filed stands alone, as only the filing is known for sure, and
   // the line beside the steps says why no more come (AFK-9161).
   return now ? <Now steps={steps} /> : <Line todo={todo} steps={steps} failure={data ? null : failure} />;
@@ -91,15 +94,42 @@ function roomFailed(steps: JourneyStep[], room: RoomRead, failure: string | null
 }
 
 /** A landed todo's line: up to Landed at once, and the release step once its read arrives. */
-function Landed({ todo, reading, journey, held, room, statusFailure, filedAtOnly, now }: { todo: Todo; reading: Reading; journey: Journey; held: boolean; room: RoomRead; statusFailure: string | null; filedAtOnly: boolean; now: boolean }) {
+function Landed({ todo, reading, journey, held, room, statusFailure, filedAtOnly, now, who }: { todo: Todo; reading: Reading; journey: Journey; held: boolean; room: RoomRead; statusFailure: string | null; filedAtOnly: boolean; now: boolean; who: JourneyWho }) {
   const { data, failure, refresh } = useDetail<TodoJourneyReleased>(`/api/todos/${encodeURIComponent(todo.id)}/journey/released`);
   const retryAt = data?.retryAt ?? null;
   useReadAgainAt(retryAt, refresh);
-  const read = roomFailed(filedAt(journeySteps(todo, reading, journey, data?.released ?? null, Date.now(), held, room), todo, filedAtOnly), room, statusFailure);
+  const read = roomFailed(filedAt(journeySteps(todo, { ...reading, who }, journey, data?.released ?? null, Date.now(), held, room), todo, filedAtOnly), room, statusFailure);
   // A first read that failed says so in the step, in AFK-4652's words, rather than Loading… for good; so does Releases' first reading that failed (AFK-8806).
   const failedTitle = retryAt ? `Releases couldn't be read. afk reads it again at ${aheadWords(retryAt)}, and it shows here once it's in.` : !data && failure ? readFailedLine(failure, "The release") : null;
   const steps = failedTitle ? read.map((s) => (s.key === "released" ? { ...s, words: "couldn't be read", title: failedTitle } : s)) : read;
   return now ? <Now steps={steps} /> : <Line todo={todo} steps={steps} />;
+}
+
+/**
+ * Whom the todo's person's act waits on, as this reader reads it
+ * (AFK-13961): from the journey's `whom`, and the reader's own Inbox, which
+ * makes it theirs where it holds its item, and a hold's or an amendment's
+ * where nobody else was assigned it. Revive's title reads it too, off the
+ * same read, so it fetches nothing more.
+ */
+export function useJourneyWho(todo: Todo, journey: Journey | null | undefined): JourneyWho {
+  const you = useYou();
+  const { inbox } = useInbox();
+  const wait = todo.waitOn;
+  const waitRef = todo.hold ? todo.ref : wait?.kind === "todo" ? wait.ref : wait?.kind === "guardrail" ? (wait.amendment?.ref ?? null) : null;
+  const item = inboxItemFor(inbox, todo.ref, waitRef);
+  const assigned = item?.to?.assigned?.person;
+  return journeyWho(journey?.whom, you, Boolean(item) && (!assigned || assigned.id === you?.id));
+}
+
+/**
+ * The journey's read, the same the line makes, as a todo's pane takes it
+ * beside the line (AFK-1747), with the words before whose act its Do's wait
+ * names as this reader reads them, for Revive's title (AFK-13961).
+ */
+export function useJourneyRead(todo: Todo): { journey: Journey | null | undefined; whose: string | undefined } {
+  const journey = useDetail<Journey>(`/api/todos/${encodeURIComponent(todo.id)}/journey`).data;
+  return { journey, whose: whoseOfWait(todo.waitOn, useJourneyWho(todo, journey)) };
 }
 
 /**

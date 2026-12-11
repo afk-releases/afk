@@ -21,6 +21,8 @@ import { doingOf, placeIn } from "./landing-words";
 import { standingOfTodo } from "./standing-read";
 import { waitingOf } from "./standing";
 import { journeyRound } from "./journey-round";
+import { journeyWhom } from "./journey-whom";
+import type { Actor, Whom } from "./domain/jobs";
 
 /* ---------------------------------------------------------------------------
  * A todo's journey (AFK-1663, T5 of AFK-1626's plan): what its journey line
@@ -89,6 +91,8 @@ export interface JourneyWorld {
   projectedStart: (todo: Todo) => Promise<string | null>;
   /** Where an open todo stands (AFK-2011), from every fact Activity reads. */
   standing: (todo: Todo) => Promise<Standing>;
+  /** Whom it waits on, where that is a person's act (AFK-13961). */
+  whom?: (todo: Todo, standing: Standing | null, reader: string | null) => Promise<Actor | Whom | null | undefined>;
   /** When the kept reading those two read began; a world without one reads everything at the look. */
   readAt?: (productId: string) => Promise<string>;
 }
@@ -103,7 +107,14 @@ export const platformJourneyWorld: JourneyWorld = {
   // Where it stands in the order, from the orders that reading was worked out from, so the line and its start agree.
   standing: async (todo) => (await standingOfTodo(todo, { orders: () => keptOrders(todo.productId) })).standing,
   readAt: async (productId) => (await keptPlanRead(productId)).readAt,
+  whom: journeyWhom,
 };
+
+/** The journey's `whom`, where its world reads one and it waits on a person's act (AFK-13961); nothing otherwise. */
+async function whomPart(world: JourneyWorld, todo: Todo, standing: Standing | null, reader: string | null): Promise<Pick<TodoJourney, "whom">> {
+  const whom = world.whom ? await world.whom(todo, standing, reader) : undefined;
+  return whom === undefined ? {} : { whom };
+}
 
 /** Where the Roadmap starts a todo: only where it reads it queued, as its row draws it. */
 export function roadmapStart(roadmap: PlanPayload | null, ref: string): string | null {
@@ -114,7 +125,13 @@ export function roadmapStart(roadmap: PlanPayload | null, ref: string): string |
 }
 
 /** `lookAt` is when the look began, before it read the todo: what its `readAt` says at the latest. */
-export async function readJourney(todo: Todo, world: JourneyWorld = platformJourneyWorld, lookAt: string = new Date().toISOString()): Promise<TodoJourney | null> {
+export async function readJourney(
+  todo: Todo,
+  world: JourneyWorld = platformJourneyWorld,
+  lookAt: string = new Date().toISOString(),
+  /** The person reading, by id, whose own a hold's group may be (`journeyWhom`, AFK-13961); null for none. */
+  reader: string | null = null,
+): Promise<TodoJourney | null> {
   const product = await getProduct(todo.productId);
   if (!product) return null;
   const slug = encodeURIComponent(product.slug);
@@ -134,6 +151,8 @@ export async function readJourney(todo: Todo, world: JourneyWorld = platformJour
   const kept = todo.state === "open" && todo.onActivityAt === null && (waiting || waitingOf(todo, 0) === null);
   const keptAt = kept ? await world.readAt?.(todo.productId).catch(() => null) : null;
   const readAt = keptAt && keptAt < lookAt ? keptAt : lookAt;
+  const standing = todo.state === "open" ? await world.standing(todo) : null;
+  const whom = await whomPart(world, todo, standing, reader);
   return {
     dos: dos.length
       ? { firstId: dos[0].id, lastId: dos.at(-1)!.id, count: dos.length, startedAt: dos[0].createdAt, lastAt }
@@ -142,7 +161,8 @@ export async function readJourney(todo: Todo, world: JourneyWorld = platformJour
     verify: rounds.map(journeyRound),
     landing,
     projectedStart: waiting ? await world.projectedStart(todo).catch(() => null) : null,
-    standing: todo.state === "open" ? await world.standing(todo) : null,
+    standing,
+    ...whom,
     releasesHref: `/p/${slug}/releases`,
     // Plan, where the Roadmap was (AFK-3592); the key keeps its name for tabs open across the install.
     roadmapHref: `/p/${slug}/plan`,

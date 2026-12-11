@@ -1,5 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProduct, getTodo } from "@/lib/store/bound/products";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createProduct, getTodo, setTodoHold } from "@/lib/store/bound/products";
+import { signInPerson } from "@/lib/store/bound/people";
+import { grantRole } from "@/lib/store/bound/roles";
+import { PERSON_HEADER } from "@/lib/sign-in";
 import { createTodo } from "@/lib/store/bound/todo-writes";
 import { BY_HUMAN } from "@/lib/domain/todos";
 import { localCell } from "@/lib/capacity";
@@ -107,5 +111,27 @@ describe("a todo's journey after an act on its pane (AFK-3494)", () => {
     });
     expect((await journey(t.id)).readAt! >= at).toBe(true);
     expect((await getTodo(t.id))!.icedAt).not.toBeNull();
+  });
+});
+
+// AFK-13961: a hold addressed to a group says whether it is the reader's own, read for whoever the request names.
+describe("a hold's journey read for a person", () => {
+  beforeEach(() => vi.stubEnv("AFK_HUB", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("marks the Admins its reader's own for an Admin, and not for a Member or nobody", async () => {
+    const { p, t } = await unstarted();
+    await setTodoHold(t.id, "ask", null, null);
+    const person = (name: string) => signInPerson({ issuer: "test", subject: randomUUID(), name });
+    const [ada, bo] = [await person("Ada Lovelace"), await person("Bo Lind")];
+    await grantRole({ personId: ada.id, scope: { kind: "product", id: p.id }, role: "admin", by: { id: ada.id, name: ada.name } });
+    await grantRole({ personId: bo.id, scope: { kind: "product", id: p.id }, role: "member", by: { id: ada.id, name: ada.name } });
+    const whomFor = async (id: string | null) => {
+      const res = await GET(new Request(`http://x/api/todos/${t.id}/journey`, { headers: id ? { [PERSON_HEADER]: `person:${id}` } : {} }), ctx(t.id));
+      return ((await res.json()) as TodoJourney).whom;
+    };
+    expect(await whomFor(ada.id)).toEqual({ group: "the Admins", you: true });
+    expect(await whomFor(bo.id)).toEqual({ group: "the Admins" });
+    expect(await whomFor(null)).toEqual({ group: "the Admins" });
   });
 });

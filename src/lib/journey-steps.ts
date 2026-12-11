@@ -3,11 +3,11 @@ import { addDays } from "date-fns/addDays";
 import { differenceInCalendarDays } from "date-fns/differenceInCalendarDays";
 import { isSameDay } from "date-fns/isSameDay";
 import { isSameYear } from "date-fns/isSameYear";
-import { type TodoReading } from "./domain/activity";
+import { type Standing, type TodoReading } from "./domain/activity";
 import { verifySentBackWords, verifyWaitWords } from "./domain/chrome-status";
 import { needsYou, REST_WORD, type JourneyVerifyRound } from "./domain/sessions";
 import { type JourneyLanding, type JourneyThing, type TodoJourney } from "./domain/todo-journey";
-import { FILING_PART_LABEL, type Todo } from "./domain/todos";
+import { FILING_PART_LABEL, type Todo, type TodoWait } from "./domain/todos";
 import { holdClosedWhen } from "./holds";
 import { isClickOp } from "./click-op";
 import { outstandingNeeds } from "./needs";
@@ -19,6 +19,8 @@ import { stoppedTitle, stopperName } from "./stop-words";
 import { momentWords } from "./moment-words";
 import { landingSession, placeWords } from "./landing-words";
 import { roomQueuedWords, type RoomRead } from "./plan-rows";
+import { statusWordFor, waitWhom, whomName, whoseOf } from "./waiting-on";
+import type { Actor, Whom } from "./domain/jobs";
 
 /* ---------------------------------------------------------------------------
  * A todo's journey as steps (AFK-1663): Filed, what it waited for, its Do,
@@ -63,7 +65,47 @@ export interface JourneyStep {
   rowRef?: string;
 }
 
-type Reading = Pick<TodoReading, "filedBy" | "needs" | "session" | "placing">;
+/** What the steps read of the todo's reading, and whom its person's act waits on as its reader reads it (`who`, AFK-13961): `YOURS` unless given. */
+type Reading = Pick<TodoReading, "filedBy" | "needs" | "session" | "placing"> & { who?: JourneyWho };
+
+/**
+ * Whom its person's act waits on, as the reader reads it (AFK-13961):
+ * `on`, "you", their name, or null where nobody is named or owns the work;
+ * `whose`, the words before the act in a wait's label ("your", "Bo Lind's",
+ * "an"), where the wait names whose; and `doWord`, its live Do's word while
+ * that needs someone, as the session header says it (`statusWordFor`).
+ */
+export interface JourneyWho {
+  on: string | null;
+  whose?: string;
+  doWord: string;
+}
+
+/**
+ * The words before a wait's person's act, for a wait whose words name whose
+ * (`waitWhom`): an Accept, say, stays every steerer's own, and reads as it did.
+ */
+export function whoseOfWait(wait: TodoWait | null, who: JourneyWho): string | undefined {
+  return waitWhom(wait, {}) !== undefined ? who.whose : undefined;
+}
+
+/** Every step as it read before AFK-13961: the reader's own. */
+export const YOURS: JourneyWho = { on: "you", doWord: "needs you" };
+
+/**
+ * `JourneyWho` from the journey's `whom` (`journeyWhom`): `forYou` where the
+ * reader's own Inbox holds its item, and a hold's assigned to nobody else.
+ * Where the journey names no whom, it reads as before.
+ */
+export function journeyWho(
+  whom: Actor | Whom | null | undefined,
+  reader: { id: string | null; signOut: string | null } | null,
+  forYou = false,
+): JourneyWho {
+  if (whom === undefined) return YOURS;
+  const person = whom && !("group" in whom) ? ("person" in whom ? whom.person : whom) : null;
+  return { on: whomName(whom, reader, forYou), whose: whoseOf(whom, reader, forYou), doWord: statusWordFor("needs you", person, reader) };
+}
 
 /** A moment as a step says it: `11:16`, `07:30 tomorrow`, `Sat 11:16`, `12 Oct`, `12 Oct 2025`. */
 export function journeyWhen(iso: string, now: number = Date.now()): string {
@@ -347,7 +389,7 @@ function heldJourney(todo: Todo, journey: TodoJourney): TodoJourney & { updating
 }
 
 /** What holds an open todo nobody has started: its standing (AFK-2011), in the journey's words. */
-function waitsNow(todo: Todo, { needs, placing }: Reading, journey: (TodoJourney & { updating?: true }) | null, now: number, room: RoomRead, roomUnread: string): JourneyStep {
+function waitsNow(todo: Todo, { needs, placing, who = YOURS }: Reading, journey: (TodoJourney & { updating?: true }) | null, now: number, room: RoomRead, roomUnread: string): JourneyStep {
   const step = (tone: JourneyTone, label: string, words: string | null, href: string | null = null, title: string | null = null): JourneyStep => ({
     key: "waits",
     tone,
@@ -362,16 +404,9 @@ function waitsNow(todo: Todo, { needs, placing }: Reading, journey: (TodoJourney
   const standing = journey?.standing ?? null;
   switch (standing?.kind) {
     case "held":
-      // Sent back, it waits on the ops manager to rewrite its steps (AFK-864), as the pane's line beneath says.
-      if (standing.sentBack) return step("info", "Sent back", "to the ops manager", null, `It comes back to your Inbox once the ops manager rewrites the ${isClickOp(todo) ? "click op" : "steps"}`);
-      // A click op waits on your Approve, and once approved says so (AFK-10219, the design's desk-todo-page).
-      if (isClickOp(todo)) {
-        const approved = todo.clickOp.approved;
-        return approved ? step("info", "Approved", journeyWhen(approved.at, now), null, `Approved by ${approved.by.name}`) : step("you", "Waits on you", "approve it");
-      }
-      return standing.hold === "ask" ? step("you", "Waits on you", "the steps are yours") : step("you", "Waits on you", "a change to trust");
+      return heldStep(todo, standing, now, who);
     case "activity":
-      return step(standing.yours ? "you" : "info", "On Activity", standing.yours ? "waiting on you" : "waiting for a slot");
+      return activityStep(standing, who);
     case "waiting":
       switch (standing.on) {
         case "stopped":
@@ -447,6 +482,37 @@ function waitsNow(todo: Todo, { needs, placing }: Reading, journey: (TodoJourney
   return withRowRef(step("you", "Not placed yet", placing.row ? placing.row.name : null, journey?.roadmapHref ?? null, "Nothing starts it until it is placed in the Plan"), placing.row);
 }
 
+/** A Waits step with no link: a hold's or On Activity's, whose title is given where it has one. */
+function waitsStep(tone: JourneyTone, label: string, words: string | null, title: string | null = null): JourneyStep {
+  return { key: "waits", tone, label, words, title, href: null };
+}
+
+/** A hold's Waits step: sent back, a click op approved, or whom it waits on, as its Inbox item is addressed (AFK-13961). */
+function heldStep(todo: Todo, standing: Extract<Standing, { kind: "held" }>, now: number, who: JourneyWho): JourneyStep {
+  // Sent back, it waits on the ops manager to rewrite its steps (AFK-864), as the pane's line beneath says.
+  if (standing.sentBack) return waitsStep("info", "Sent back", "to the ops manager", `It comes back to your Inbox once the ops manager rewrites the ${isClickOp(todo) ? "click op" : "steps"}`);
+  // A click op waits on an Approve, and once approved says so (AFK-10219, the design's desk-todo-page).
+  const approved = isClickOp(todo) ? todo.clickOp.approved : null;
+  if (approved) return waitsStep("info", "Approved", journeyWhen(approved.at, now), `Approved by ${approved.by.name}`);
+  const act = HOLD_ACT[isClickOp(todo) ? "click_op" : standing.hold];
+  // You where it is yours, otherwise them by name.
+  return who.on === "you" ? waitsStep("you", "Waits on you", act.yours) : waitsStep("info", `Waits on ${who.on ?? "a person"}`, act.theirs);
+}
+
+/** What a hold's step says it waits on, to whom it is for and to anyone else (AFK-13961). */
+const HOLD_ACT: Record<"ask" | "trust" | "issue" | "click_op", { yours: string; theirs: string }> = {
+  ask: { yours: "the steps are yours", theirs: "the steps are theirs" },
+  click_op: { yours: "approve it", theirs: "their approval" },
+  trust: { yours: "a change to trust", theirs: "a change to trust" },
+  issue: { yours: "a change to trust", theirs: "a change to trust" },
+};
+
+/** On Activity: waiting for a slot, or in Needs you on whom it waits on (AFK-13961). */
+function activityStep(standing: Extract<Standing, { kind: "activity" }>, who: JourneyWho): JourneyStep {
+  if (!standing.yours) return waitsStep("info", "On Activity", "waiting for a slot");
+  return who.on === "you" ? waitsStep("you", "On Activity", "waiting on you") : waitsStep("info", "On Activity", `waiting on ${who.on ?? "a person"}`);
+}
+
 /** A step whose words are its row's name, with the ref heading that name. */
 function withRowRef(step: JourneyStep, row: Reading["placing"]["row"]): JourneyStep {
   return row?.ref ? { ...step, rowRef: row.ref } : step;
@@ -465,7 +531,7 @@ function doneDo(todo: Todo, dos: NonNullable<TodoJourney["dos"]>): JourneyStep {
 }
 
 /** Its Do while the todo is open: working, needing you, or resting on what it names, as its standing says (AFK-2011). */
-function doNow(todo: Todo, { session }: Reading, dos: NonNullable<TodoJourney["dos"]>, standing: TodoJourney["standing"], now: number): JourneyStep {
+function doNow(todo: Todo, { session, who = YOURS }: Reading, dos: NonNullable<TodoJourney["dos"]>, standing: TodoJourney["standing"], now: number): JourneyStep {
   const step = (tone: JourneyTone, words: string, title: string | null = todo.restWhy): JourneyStep => ({
     key: "do",
     tone,
@@ -475,7 +541,8 @@ function doNow(todo: Todo, { session }: Reading, dos: NonNullable<TodoJourney["d
     href: sessionHref(session?.id ?? dos.lastId),
   });
   if (session) {
-    if (needsYou(session.status, session.rest, session.asks)) return step("you", "needs you", session.rest?.line ?? null);
+    // Its word as the session header says it (AFK-13961): needs you to whom it waits on, and that person's name to anyone else.
+    if (needsYou(session.status, session.rest, session.asks)) return step(toneOf(who.doWord === "needs you"), who.doWord, session.rest?.line ?? null);
     if (session.status === "idle" && session.rest) return step("info", REST_WORD[session.rest.state], session.rest.line ?? null);
     return step("working", "working", null);
   }
@@ -485,17 +552,28 @@ function doNow(todo: Todo, { session }: Reading, dos: NonNullable<TodoJourney["d
     return { ...step("done", journeySpan(Date.parse(dos.lastAt ?? new Date(now).toISOString()) - Date.parse(dos.startedAt))), title: "Pushed, and waiting for the Verify" };
   }
   const onBoard = standing?.kind === "activity" ? standing : null;
-  const yours = onBoard ? onBoard.yours : todo.waitOn?.kind === "card" || todo.waitOn?.kind === "sitting";
+  const yours = yoursNow(todo, onBoard, who);
   // Its wait over or its answers saved: queued in the column it resumes into until a slot frees (AFK-2292, AFK-2011, AFK-4932).
   if (onBoard?.resumes || (!onBoard && todo.waitOn && todo.waitMetAt)) {
     return step("info", todo.waitOn ? `${waitKind(todo.waitOn).lead(todo.waitOn)} · waiting for a slot` : "waiting for a slot");
   }
   // Met, but an open need written since its Start holds it (AFK-1921): its needs say the rest.
   if (todo.waitOn && todo.waitMetAt) return step(yours ? "you" : "info", `${waitKind(todo.waitOn).lead(todo.waitOn)} · held by open needs`);
-  if (todo.waitOn) return step(yours ? "you" : "info", `waiting on ${waitLabel(todo.waitOn)}`);
+  if (todo.waitOn) return step(yours ? "you" : "info", `waiting on ${waitLabel(todo.waitOn, whoseOfWait(todo.waitOn, who))}`);
   if (todo.restAt) return step("info", `resumes ${restAtLabel(todo.restAt, now)}`);
   if (todo.restWhy) return step("you", todo.restWhy);
   return step("you", "parked", "Nothing runs on it, and it waits for nothing it named");
+}
+
+/** Its warning tone where the words say you, and its under-way tone otherwise. */
+function toneOf(you: boolean): JourneyTone {
+  return you ? "you" : "info";
+}
+
+/** Whether a parked Do's step wears the warning tone: waiting on a person, and only where its words say you (AFK-13961). */
+function yoursNow(todo: Todo, onBoard: Extract<Standing, { kind: "activity" }> | null, who: JourneyWho): boolean {
+  if (who.on !== "you") return false;
+  return onBoard ? onBoard.yours : todo.waitOn?.kind === "card" || todo.waitOn?.kind === "sitting";
 }
 
 /**

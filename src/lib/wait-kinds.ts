@@ -70,8 +70,12 @@ export type WaitOf<K extends TodoWaitKind> = Extract<TodoWait, { kind: K }>;
 export type WaitHoldFamily = "never" | "todo" | "proof" | "answer";
 
 export interface WaitKind<W extends TodoWait> {
-  /** What a card says it is waiting on: `SHOP-12 closing`. */
-  label: (wait: W) => string;
+  /**
+   * What a card says it is waiting on: `SHOP-12 closing`. A person's act
+   * reads `whose` before it (AFK-13961): "your", "Bo Lind's", or "an" where
+   * nobody is named; "your" unless the caller says whose.
+   */
+  label: (wait: W, whose?: string) => string;
   /** What a queued card leads with once it is over: `SHOP-12 closed`. */
   lead: (wait: W) => string;
   /** Its Activity column while it waits (`columnFor`). */
@@ -91,10 +95,10 @@ export interface WaitKind<W extends TodoWait> {
   /**
    * Present exactly where a Do parked on it waits on a person's act, which
    * only a person lifts (AFK-1923): what a card behind it says it is behind,
-   * `your answer on AFK-809`. Activity's chain ends there, and the stuck check
-   * reads the same fact.
+   * `your answer on AFK-809`, with `whose` as `label` takes it (AFK-13961).
+   * Activity's chain ends there, and the stuck check reads the same fact.
    */
-  personsAct?: (ref: string) => string;
+  personsAct?: (ref: string, whose?: string) => string;
   holds: WaitHoldFamily;
   /** What a hold refusal says it waits on: `word from afk/do/AFK-9`. */
   heldOn: (wait: W) => string;
@@ -268,17 +272,17 @@ export const WAIT_KINDS: { [K in TodoWaitKind]: WaitKind<WaitOf<K>> } = {
     holds: "answer",
     heldOn: () => USERS_ANSWER,
     surfacesToFiler: false,
-    personsAct: (ref) => `your answer on ${ref}`,
+    personsAct: (ref, whose = "your") => `${whose} answer on ${ref}`,
   },
   card: {
-    label: () => "your answer in the Inbox",
+    label: (_, whose = "your") => `${whose} answer in the Inbox`,
     lead: (w) => (w.impossible ? CANNOT_HAPPEN : "Answers saved"),
     column: "needs_you",
     resumesInto: BUILDING,
     holds: "answer",
     heldOn: () => USERS_ANSWER,
     surfacesToFiler: false,
-    personsAct: (ref) => `your answer on ${ref}`,
+    personsAct: (ref, whose = "your") => `${whose} answer on ${ref}`,
   },
   role: {
     label: (w) => `the ${w.role}'s answers`,
@@ -299,9 +303,9 @@ export const WAIT_KINDS: { [K in TodoWaitKind]: WaitKind<WaitOf<K>> } = {
     surfacesToFiler: false,
   },
   guardrail: {
-    label: (w) =>
+    label: (w, whose = "your") =>
       w.amendment
-        ? `your answer to the Security standard amendment ${w.amendment.ref}: ${w.amendment.title}`
+        ? `${whose} answer to the Security standard amendment ${w.amendment.ref}: ${w.amendment.title}`
         : w.draft
           ? `a person accepting the Security standard's first draft ${w.draft.ref}: ${w.draft.title}`
           : "the Security lead's verdict on the held change",
@@ -344,7 +348,8 @@ export const WAIT_KINDS: { [K in TodoWaitKind]: WaitKind<WaitOf<K>> } = {
   },
   // AFK-5505: a Do whose todo names journeys or a still parks on their Accepts before it lands.
   accepted: {
-    label: (w) => `your Accept of the journeys and still on ${w.repo}`,
+    // An Accept is every steerer's own (AFK-13961): only a line naming nobody, a missed revive's, says otherwise.
+    label: (w, whose) => `${whose === "an" ? "an" : "your"} Accept of the journeys and still on ${w.repo}`,
     lead: (w) => (w.outcome === "accepted" ? "the journeys and still are accepted" : "a journey or still needs the Do"),
     column: "needs_you",
     resumesInto: BUILDING,
@@ -492,15 +497,15 @@ export function waitKind<W extends TodoWait>(wait: W): WaitKind<W> {
 }
 
 /** What a card says a Do is waiting on: `SHOP-12 closing`, `a message from afk/role/AFK-9`, `stg.example.com at 3e43ff2`. */
-export function waitLabel(wait: TodoWait): string {
-  return waitKind(wait).label(wait);
+export function waitLabel(wait: TodoWait, whose?: string): string {
+  return waitKind(wait).label(wait, whose);
 }
 
 /** A chain's end as a card's line names it (AFK-1923): `the ask AFK-1502`, `your answer on AFK-809`. */
-function behindWords(act: NonNullable<WaitChain["behind"]>["act"], ref: string): string {
+function behindWords(act: NonNullable<WaitChain["behind"]>["act"], ref: string, whose?: string): string {
   if (act === "click_op") return CLICK_OP_BEHIND(ref);
   if (act === "ask" || act === "trust" || act === "issue") return HOLD_BEHIND[act](ref);
-  return WAIT_KINDS[act]?.personsAct?.(ref) ?? `a person's act on ${ref}`;
+  return WAIT_KINDS[act]?.personsAct?.(ref, whose) ?? `a person's act on ${ref}`;
 }
 
 /** How many fix refs a line names before `+N`, so line-clamp-2 never cuts the line. */
@@ -513,26 +518,28 @@ const FIXES_NAMED = 3;
  * it (AFK-2300). Where the end is the todo the wait names, it is named once:
  * `the ask AFK-1502 closing`.
  */
-export function waitLine(wait: TodoWait, chain: WaitChain | null, answer?: string): string {
-  const label = lineLabel(wait, answer);
+export function waitLine(
+  wait: TodoWait,
+  chain: WaitChain | null,
+  /** Whose act its own wait is, as its reader sees it (`waitWhose`, AFK-13958). */
+  whose?: string,
+  /** Whose act the person's act its chain ends at is, read the same way (AFK-13961). */
+  behindWhose?: string,
+): string {
+  const label = waitLabel(wait, whose);
   const behind = chain?.behind ?? null;
   const fixes = chain?.fixes ?? [];
   let line = label;
   if (behind?.hidden) line = `${label} · behind a person's act on a product you can't see`;
   else if (behind?.direct && wait.kind === "todo" && (behind.act === "ask" || behind.act === "trust")) line = `${HOLD_BEHIND[behind.act](behind.ref)} closing`;
   else if (behind?.direct && wait.kind === "todo" && behind.act === "click_op") line = `${CLICK_OP_BEHIND(behind.ref)} closing`;
-  else if (behind) line = `${label} · behind ${behindWords(behind.act, behind.direct ? "it" : behind.ref)}`;
+  else if (behind) line = `${label} · behind ${behindWords(behind.act, behind.direct ? "it" : behind.ref, behindWhose)}`;
   else if (chain?.upstream) line = `${label} · behind ${chain.upstream.ref}, ${chain.upstream.key} in ${chain.upstream.where}`;
   else if (fixes.length > 0) {
     const named = fixes.slice(0, FIXES_NAMED).map((f) => f.ref).join(", ");
     line = `${label} · held by the fixes ${named}${fixes.length > FIXES_NAMED ? ` +${fixes.length - FIXES_NAMED}` : ""}`;
   }
   return wait.kind === "needs" ? `${line} · Start resumes it` : line;
-}
-
-/** A wait's label on a card's line: a stored question's names whose answer, as its reader sees it (AFK-13958). */
-function lineLabel(wait: TodoWait, answer: string | undefined): string {
-  return wait.kind === "card" && answer ? `${answer} in the Inbox` : waitLabel(wait);
 }
 
 /**

@@ -34,6 +34,10 @@ vi.mock("@/lib/client-data", () => ({
   useDelayed: () => true,
 }));
 vi.mock("./StatusProvider", () => ({ useAppStatus: () => status }));
+/** The reader and their own Inbox: nobody signed in and none read, as on a Mac, unless a test sets them (AFK-13961). */
+const reader = vi.hoisted(() => ({ you: null as { id: string; name: string; signOut: string } | null, inbox: null as { items: unknown[] } | null }));
+vi.mock("./you-context", async (importOriginal) => ({ ...(await importOriginal<typeof import("./you-context")>()), useYou: () => reader.you }));
+vi.mock("./InboxProvider", async (importOriginal) => ({ ...(await importOriginal<typeof import("./InboxProvider")>()), useInbox: () => ({ inbox: reader.inbox, refresh: () => {} }) }));
 vi.mock("./journey-hold", () => ({ useJourneyHold: () => false }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/activity", useSearchParams: () => new URLSearchParams("todo=FIX-9") }));
 
@@ -46,6 +50,8 @@ afterEach(() => {
   status = null;
   failed = null;
   journeyFailed = null;
+  reader.you = null;
+  reader.inbox = null;
 });
 
 const todo = (over: Partial<Todo> = {}) => ({ id: "id-FIX-9", ref: "FIX-9", productId: "p1", state: "open", outcome: null, createdAt: "2026-10-20T08:00:00.000Z", closedAt: null, kind: null, hold: null, ...over }) as Todo;
@@ -424,5 +430,47 @@ describe("a released thing's next place (AFK-12231)", () => {
     const { container } = render(<ThingsList things={[{ name: "infrastructure", repo: "infra", places }]} href={null} />);
     expect(container.textContent).toContain(`window: opens ${aheadWords(ahead)}`);
     expect(container.textContent).not.toMatch(/UTC/);
+  });
+});
+
+// AFK-13961: the path says whom it waits on as its reader reads it, from the journey's whom and the reader's own Inbox.
+describe("a path read by whom it waits on and by anyone else", () => {
+  const bo = { id: "p-bo", name: "Bo Lind" };
+  const jo = { id: "p-jo", name: "Jo Park" };
+  const ask = todo({ hold: "ask", kind: "proof" });
+  const held: Journey = { ...base, standing: { kind: "held", hold: "ask" } };
+  const said = () => line().textContent;
+  const item = (assigned?: { id: string; name: string }) => ({
+    kind: "ask",
+    key: "ask:id-FIX-9",
+    ref: "FIX-9",
+    unblocks: [],
+    settled: null,
+    to: { kind: "admins", owner: null, group: null, scope: "Fixture", unowned: false, people: [bo.id, jo.id], ...(assigned ? { assigned: { person: assigned, by: null, at: "2026-12-11T10:00:00.000Z" } } : {}) },
+  });
+
+  it("says a hold waits on you to a reader its Inbox item is for, and on its group to anyone else", () => {
+    journey = { ...held, whom: { group: "the Admins" } };
+    reader.you = { ...jo, signOut: "/sign-out" };
+    reader.inbox = { items: [item()] };
+    render(<TodoJourney todo={ask} reading={reading} />);
+    expect(said()).toContain("Waits on you");
+    cleanup();
+    reader.inbox = { items: [] };
+    render(<TodoJourney todo={ask} reading={reading} />);
+    expect(said()).toContain("Waits on the Admins");
+    expect(said()).toContain("the steps are theirs");
+  });
+
+  it("names its assignee to every other reader, its own Inbox holding it or not", () => {
+    journey = { ...held, whom: bo };
+    reader.you = { ...jo, signOut: "/sign-out" };
+    reader.inbox = { items: [item(bo)] };
+    render(<TodoJourney todo={ask} reading={reading} />);
+    expect(said()).toContain("Waits on Bo Lind");
+    cleanup();
+    reader.you = { ...bo, signOut: "/sign-out" };
+    render(<TodoJourney todo={ask} reading={reading} />);
+    expect(said()).toContain("Waits on you");
   });
 });

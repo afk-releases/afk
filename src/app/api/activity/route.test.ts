@@ -5,7 +5,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createProduct, listTodosOnActivity, setTodoOnActivity } from "@/lib/store/bound/products";
+import { createProduct, listTodosOnActivity, setTodoOnActivity, setTodoWait } from "@/lib/store/bound/products";
 import { createTodo, updateTodo } from "@/lib/store/bound/todo-writes";
 import { signInPerson } from "@/lib/store/bound/people";
 import { BY_HUMAN, BY_PLATFORM } from "@/lib/domain/todos";
@@ -385,5 +385,30 @@ describe("Activity's card for a Do whose question names someone", () => {
     forgetReads();
     await ask("Round the tip?", { id: bo.id, name: bo.name });
     expect((await cardOf()).askee).toEqual({ id: bo.id, name: "Bo Lind" });
+  });
+});
+
+// AFK-13961: a chain ending at a Do parked on its stored question names the person that question is for, in the owner's place.
+describe("Activity's card whose chain ends behind a question naming someone", () => {
+  beforeEach(() => vi.stubEnv("AFK_HUB", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("carries whom the question it ends behind names, and nobody where it names nobody and nobody owns it", async () => {
+    const { p, t: front } = await onBoard();
+    const behind = await createTodo(p.id, "Asks a question", BY_HUMAN);
+    await setTodoOnActivity(BY_PLATFORM, behind.id, true);
+    await setTodoWait(BY_PLATFORM, behind.id, { on: { kind: "card" }, why: "an answer" });
+    await setTodoWait(BY_PLATFORM, front.id, { on: { kind: "todo", todoId: behind.id, ref: behind.ref }, why: "its need" });
+    const ada = await signInPerson({ issuer: "test", subject: randomUUID(), name: "Ada Lovelace" });
+    const bo = await signInPerson({ issuer: "test", subject: randomUUID(), name: "Bo Lind" });
+    await grantRole({ personId: bo.id, scope: { kind: "product", id: p.id }, role: "member", by: { id: ada.id, name: ada.name } });
+    const { adminAtAll } = await people(p.id);
+    const chainOf = async () =>
+      (await look(adminAtAll, activityUrl({ products: [p.id], limits: {}, todo: front.ref }))).board.cards.map(cardFromWire).find((c) => c.todo.id === front.id)!.chain?.behind;
+    expect(await chainOf()).toMatchObject({ act: "card", ref: behind.ref, whom: null });
+    forgetReads();
+    const session = await createSession("todo", behind.id, "Do", "do");
+    await deferQuestion({ productId: p.id, todoId: behind.id, sessionId: session.id, question: "Round the tip?", options: [{ label: "Yes" }, { label: "No" }], toPerson: { id: bo.id, name: bo.name } });
+    expect((await chainOf())?.whom).toEqual({ id: bo.id, name: "Bo Lind" });
   });
 });

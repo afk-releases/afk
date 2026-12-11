@@ -13,6 +13,7 @@ import type { Todo } from "@/lib/domain/todos";
 import { NO_NEEDS, NO_PLACING } from "@/lib/todo-reading";
 import { useTodoActions, type TodoActions } from "./useTodoActions";
 import TodoDetail from "./TodoDetail";
+import { YouProvider } from "./you-context";
 import { StatusFailureContext } from "./useStatusFailure";
 import { expectAccessible } from "./test-a11y";
 import { aMinuteOn, expectFailureLine, FAILURES } from "./test-failures";
@@ -698,5 +699,37 @@ describe("a todo pane's reads that fail (AFK-8509)", () => {
     render(<TodoDetail todo={lean as never} actions={fakeActions()} />);
     const line = await screen.findByText(`This todo couldn't be read. ${FAILURES[0].words}`);
     expectFailureLine(line);
+  });
+});
+
+// AFK-13961: Revive's title on a Do parked on a stored question names whose answer, as the path reads it for its reader.
+describe("Revive's title on a Do parked on a stored question", () => {
+  const parked = todo({ id: "id-AFK-31", ref: "AFK-31", onActivityAt: "2026-10-02T00:00:00.000Z", waitOn: { kind: "card" }, restAt: null });
+  const journeyOf = (whom: { id: string; name: string } | null) => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      String(url).endsWith("/api/todos/id-AFK-31/journey")
+        ? Response.json({ dos: null, landings: [], verify: [], projectedStart: null, releasesHref: "/r", roadmapHref: "/p", whom })
+        : new Response("{}", { status: 404 }),
+    ));
+  };
+  const titleAs = async (reader: { id: string; name: string }, whose: RegExp) => {
+    render(
+      <YouProvider you={{ ...reader, signIn: "x@github", signOut: "/sign-out" }}>
+        <TodoDetail todo={parked} reading={reading({ revive: { why: "wait" } })} actions={fakeActions()} />
+      </YouProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Revive" }).getAttribute("title")).toMatch(whose));
+  };
+
+  it("reads your answer to its person, their name to anyone else, and an answer where nobody is named", async () => {
+    journeyOf({ id: "p-bo", name: "Bo Lind" });
+    await titleAs({ id: "p-bo", name: "Bo Lind" }, /^The Do is parked waiting on your answer in the Inbox\./);
+    cleanup();
+    await titleAs({ id: "p-jo", name: "Jo Park" }, /^The Do is parked waiting on Bo Lind's answer in the Inbox\./);
+  });
+
+  it("reads an answer where nobody is named or owns it", async () => {
+    journeyOf(null);
+    await titleAs({ id: "p-jo", name: "Jo Park" }, /^The Do is parked waiting on an answer in the Inbox\./);
   });
 });

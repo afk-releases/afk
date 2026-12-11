@@ -429,7 +429,19 @@ export interface WaitChain {
    * names; `hidden`, with no ref, where it is on a product the reader can't
    * see (`chainFor`).
    */
-  behind: { act: TodoHold | TodoWait["kind"] | "click_op"; ref: string; productId: string; direct: boolean; hidden?: true } | null;
+  behind: {
+    act: TodoHold | TodoWait["kind"] | "click_op";
+    ref: string;
+    productId: string;
+    direct: boolean;
+    hidden?: true;
+    /**
+     * Whom a stored question or a sitting it ends at waits on (AFK-13961):
+     * its oldest stored question's named person, else its owner, or null;
+     * absent at any other end.
+     */
+    whom?: Actor | null;
+  } | null;
   /** A delivery wait on a target a failed release Verify holds: that target's open fixes, in ref order. */
   fixes: { ref: string; productId: string }[];
   /**

@@ -13,7 +13,6 @@ import { type DocMeta } from "@/lib/domain/documents";
 import { type ReferenceRow } from "@/lib/domain/references";
 import { type HoldInbox, type TodoPane } from "@/lib/domain/route-contracts";
 import { type TodoSessionMode } from "@/lib/domain/sessions";
-import { type TodoJourney as Journey } from "@/lib/domain/todo-journey";
 import { type ListedTodo, type Todo, type TodoEpic, toTodoKind, type TodoNeed, type TodoOutcome } from "@/lib/domain/todos";
 import { useDetail } from "@/lib/client-data";
 import { amendedDocumentName, askChip, holdLine } from "@/lib/holds";
@@ -41,7 +40,7 @@ import OwnerLine from "./OwnerLine";
 import RunsOnLine from "./RunsOnLine";
 import ToolsLine from "./ToolsLine";
 import SpendLine from "./SpendLine";
-import TodoJourney, { JourneyInPane, useJourneyFailure } from "./TodoJourney";
+import TodoJourney, { JourneyInPane, useJourneyFailure, useJourneyRead } from "./TodoJourney";
 import { filerOf, journeyWhen } from "@/lib/journey-steps";
 import { FilerMark } from "./FilerMark";
 import { Section } from "./ReferenceRow";
@@ -292,8 +291,8 @@ function TodoDetailLoaded({
   // The same param the session pane reads, so "In flight" opens the session
   // rather than merely reporting it.
   const [, setOpenSession] = useSessionUrlState();
-  // The journey's own read, shared with its line (AFK-1747): its Do sessions, for the spend line.
-  const { data: journey } = useDetail<Journey>(`/api/todos/${encodeURIComponent(todo.id)}/journey`);
+  // The journey's own read, shared with its line (AFK-1747): its Do sessions, for the spend line, and whose answer Revive's title says the Do waits on (AFK-13961).
+  const { journey, whose } = useJourneyRead(todo);
   const closed = todo.state === "closed";
   // Closing… or Reopening…, while that press is out on it (AFK-4707).
   const pressWord = useTodoPress(todo.ref);
@@ -491,7 +490,7 @@ function TodoDetailLoaded({
                 className="gap-1.5"
                 disabled={starting !== null || held || hold !== null}
                 onClick={() => start("do", revive ? { revive: true } : undefined)}
-                title={revive ? reviveTitle(todo, revive, pausedCell?.name ?? null) : START_FRESH_TITLE}
+                title={revive ? reviveTitle(todo, revive, pausedCell?.name ?? null, Date.now(), whose) : START_FRESH_TITLE}
               >
                 {starting === "do" ? (
                   revivePressed ? REVIVING : "Starting…"

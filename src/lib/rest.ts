@@ -135,13 +135,15 @@ export function waitHoldRefusal(
 /**
  * What a revive that could not happen leaves on the card, in place of the
  * why: the hour it was due, or the event it waited on, and the reason
- * (AFK-407, AFK-472).
+ * (AFK-407, AFK-472). It is stored, and read by whoever opens it later, so a
+ * person's act in it names nobody: `missed an answer in the Inbox`
+ * (AFK-13961).
  */
 export function missedRestLine(
   todo: Pick<Todo, "restAt"> & { waitOn?: TodoWait | null },
   reason: string,
 ): string {
-  const what = todo.restAt ? restAtLabel(todo.restAt, Date.now(), boardTimeZone()) : todo.waitOn ? waitLabel(todo.waitOn) : "the wait";
+  const what = todo.restAt ? restAtLabel(todo.restAt, Date.now(), boardTimeZone()) : todo.waitOn ? waitLabel(todo.waitOn, "an") : "the wait";
   return `missed ${what} · ${reason}`;
 }
 

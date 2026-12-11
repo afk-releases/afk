@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TodoReading } from "./domain/activity";
 import type { JourneyThing, TodoJourney } from "./domain/todo-journey";
 import type { Todo } from "./domain/todos";
-import { changesCode, inPaneSession, journeySpan, journeySteps, journeyWhen, verifyRoundWords, verifyStep } from "./journey-steps";
+import { changesCode, inPaneSession, journeySpan, journeySteps, journeyWhen, journeyWho, verifyRoundWords, verifyStep, type JourneyWho } from "./journey-steps";
 import { NO_FACTS, standingOf } from "./standing";
 import { NO_NEEDS, NO_PLACING } from "./todo-reading";
 
@@ -91,7 +91,7 @@ function todo(over: Partial<Todo> = {}): Todo {
 }
 
 
-const reading = (over: Partial<TodoReading> = {}): Pick<TodoReading, "filedBy" | "needs" | "session" | "placing"> => ({
+const reading = (over: Partial<TodoReading> & { who?: JourneyWho } = {}): Pick<TodoReading, "filedBy" | "needs" | "session" | "placing"> & { who?: JourneyWho } => ({
   filedBy: null,
   needs: NO_NEEDS,
   session: null,
@@ -586,5 +586,70 @@ describe("a step's link in Activity's pane", () => {
     expect(inPaneSession("released", "/p/fixture/releases")).toBeNull();
     expect(inPaneSession("waits", "/p/fixture/plan")).toBeNull();
     expect(inPaneSession("do", null)).toBeNull();
+  });
+});
+
+/* AFK-13961: whom the journey waits on reads "you" only to that person, their name to anyone else, and nobody where nobody is named or owns the work. */
+describe("a journey read by whom it waits on and by anyone else", () => {
+  const bo = { id: "p-bo", name: "Bo Lind" };
+  const jo = { id: "p-jo", name: "Jo Park" };
+  const as = (reader: { id: string; name: string }) => ({ ...reader, signOut: "/sign-out" });
+  const onHub = (whom: Parameters<typeof journeyWho>[0], reader: { id: string; name: string }, forYou = false) => journeyWho(whom, as(reader), forYou);
+  const dos = { firstId: "s1", lastId: "s1", count: 1, startedAt: at(20, 9), lastAt: null };
+
+  it("says the On Activity step to the person, by name to another reader, and to a person where nobody is named", () => {
+    const t = todo({ onActivityAt: at(20, 9), createdAt: at(19, 14, 36) });
+    const j = journey({ standing: { kind: "activity", column: "needs_you", card: "waiting", resumes: false, yours: true } });
+    const step = (who: ReturnType<typeof journeyWho>) => said(journeySteps(t, reading({ who }), j, null, NOW))[1];
+    expect(step(onHub(bo, bo))).toBe("you:On Activity waiting on you");
+    expect(step(onHub(bo, jo))).toBe("info:On Activity waiting on Bo Lind");
+    expect(step(onHub(null, jo))).toBe("info:On Activity waiting on a person");
+    // Its item in the reader's own Inbox makes it theirs, and a Mac's one person reads it as theirs.
+    expect(step(onHub(null, jo, true))).toBe("you:On Activity waiting on you");
+    expect(step(journeyWho(bo, { id: "local", signOut: null }))).toBe("you:On Activity waiting on you");
+  });
+
+  it("says a Do parked on a stored question, a sitting and a Security standard amendment by whose answer", () => {
+    const parked = (waitOn: Todo["waitOn"]) => todo({ onActivityAt: at(20, 9), waitOn });
+    const step = (t: Todo, who: ReturnType<typeof journeyWho>) => said(journeySteps(t, reading({ who }), journey({ dos }), null, NOW))[2];
+    const card = parked({ kind: "card" });
+    expect(step(card, onHub(bo, bo))).toBe("you:Do waiting on your answer in the Inbox");
+    expect(step(card, onHub(bo, jo))).toBe("info:Do waiting on Bo Lind's answer in the Inbox");
+    expect(step(card, onHub(null, jo))).toBe("info:Do waiting on an answer in the Inbox");
+    const amendment = parked({ kind: "guardrail", holdId: "h1", amendment: { ref: "AFK-7", title: "Let a fixture in" } });
+    expect(step(amendment, onHub({ group: "the Policy approvers" }, jo, true))).toBe("info:Do waiting on your answer to the Security standard amendment AFK-7: Let a fixture in");
+    expect(step(amendment, onHub({ group: "the Policy approvers" }, jo))).toBe("info:Do waiting on the Policy approvers' answer to the Security standard amendment AFK-7: Let a fixture in");
+    expect(step(amendment, onHub(bo, jo))).toBe("info:Do waiting on Bo Lind's answer to the Security standard amendment AFK-7: Let a fixture in");
+    // An Accept is every steerer's own, whoever reads it.
+    expect(step(parked({ kind: "accepted", repo: "afk", branch: "b" } as Todo["waitOn"]), onHub(null, jo))).toBe("info:Do waiting on your Accept of the journeys and still on afk");
+  });
+
+  it("says a live Do's word as the session header does", () => {
+    const t = todo({ onActivityAt: at(20, 9) });
+    const live = { id: "s1", mode: "do" as const, rest: null, asks: 1, status: "running" as const };
+    const step = (who: ReturnType<typeof journeyWho>) => said(journeySteps(t, reading({ session: live, who }), journey({ dos }), null, NOW))[2];
+    expect(step(onHub(bo, bo))).toBe("you:Do needs you");
+    expect(step(onHub(bo, jo))).toBe("info:Do waiting on Bo Lind");
+    // Nobody named or owning it: the first to answer takes it.
+    expect(step(onHub(null, jo))).toBe("you:Do needs you");
+  });
+
+  it("says a hold waits on you to whom its item is for, and names them, or their group, to anyone else", () => {
+    const steps = (over: Partial<Todo>, who: ReturnType<typeof journeyWho>) => {
+      const t = todo({ createdAt: at(19, 14, 36), ...over });
+      return said(journeySteps(t, reading({ who }), journey({ standing: standingOf(t, NO_FACTS) }), null, NOW))[1];
+    };
+    const ask = { hold: "ask" as const, kind: "proof" as const };
+    const clickOp = { effect: "e", reach: "r", undo: "u", platform: "GitHub", account: "fixture-bot", hosts: ["github.com"], signIn: { kind: "screen" as const }, keeps: [], uses: [], approvers: "production" as const, approved: null, hash: "h" };
+    expect(steps(ask, onHub(bo, bo, true))).toBe("you:Waits on you the steps are yours");
+    expect(steps(ask, onHub(bo, jo))).toBe("info:Waits on Bo Lind the steps are theirs");
+    expect(steps(ask, onHub({ group: "the Admins" }, jo))).toBe("info:Waits on the Admins the steps are theirs");
+    expect(steps({ ...ask, clickOp }, onHub(bo, bo, true))).toBe("you:Waits on you approve it");
+    expect(steps({ ...ask, clickOp }, onHub({ group: "the Admins" }, jo))).toBe("info:Waits on the Admins their approval");
+    expect(steps({ hold: "trust" }, onHub({ group: "the Policy approvers" }, jo, true))).toBe("you:Waits on you a change to trust");
+    expect(steps({ hold: "trust" }, onHub({ group: "the Policy approvers" }, jo))).toBe("info:Waits on the Policy approvers a change to trust");
+    expect(steps({ hold: "trust" }, onHub(null, jo))).toBe("info:Waits on a person a change to trust");
+    // A group the route read as reaching this reader is theirs, whatever their Inbox holds.
+    expect(steps(ask, onHub({ group: "the Admins", you: true }, jo))).toBe("you:Waits on you the steps are yours");
   });
 });

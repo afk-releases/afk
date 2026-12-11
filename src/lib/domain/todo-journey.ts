@@ -2,6 +2,7 @@
 
 import type { Standing } from "./activity";
 import type { JourneyVerifyRound } from "./sessions";
+import type { Actor, Whom } from "./jobs";
 
 /**
  * One place on a thing released, as a todo's journey reads it: whether the
@@ -49,6 +50,12 @@ export interface TodoJourney {
   projectedStart: string | null;
   /** Where an open todo stands (`standingOf`, AFK-2011), what its Waits and Do steps word; null once closed. */
   standing?: Standing | null;
+  /**
+   * Whom it waits on, where that is a person's act (`journeyWhom`,
+   * AFK-13961): a person, a group, or null where nobody is named or owns
+   * the work; absent where it waits on no person, or from a release before.
+   */
+  whom?: Actor | Whom | null;
   /** Its product's Releases and Plan pages; `roadmapHref` keeps the Roadmap's name for tabs open across AFK-3592's install. */
   releasesHref: string;
   roadmapHref: string;

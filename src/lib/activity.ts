@@ -232,13 +232,19 @@ function endOf(
       const todo = known.get(edge.toId);
       if (!todo) continue;
       const act = personsActOf(todo);
-      if (act) return { behind: { act, ref: todo.ref, productId: todo.productId, direct }, upstream };
+      if (act) return { behind: behindAt(act, todo, direct), upstream };
       if (!upstream && todo.hold === "issue" && todo.issue && todo.state === "open") upstream = todo;
       for (const e of along(todo)) next.push({ edge: e, direct: false });
     }
     level = next;
   }
   return { behind: null, upstream };
+}
+
+/** A chain's end at a person's act: a stored question or a sitting with whom it waits on, its owner until Activity's route reads its question (AFK-13961). */
+function behindAt(act: NonNullable<WaitChain["behind"]>["act"], todo: ListedTodo, direct: boolean): NonNullable<WaitChain["behind"]> {
+  const behind = { act, ref: todo.ref, productId: todo.productId, direct };
+  return act === "card" || act === "sitting" ? { ...behind, whom: todo.owner } : behind;
 }
 
 /** The person's act an open todo is, or waits on, where it is one: its hold, or a Do parked on a wait only a person lifts. */

@@ -125,7 +125,7 @@ async function readCards(): Promise<Omit<ActivityBoard, "upNext">> {
   const productOf = async (id: string): Promise<Product | null> => (await products).get(id) ?? null;
   // Sorted here, before the memo keeps them: a look never sorts the kept cards in place.
   const [made, askees] = await Promise.all([todoCardsFor(onBoard, productOf, now), askeesOn(onBoard)]);
-  const cards = withAskees(made, askees).sort(inLineOrder);
+  const cards = withAskees(made, askees, onBoard).sort(inLineOrder);
   return {
     running: runningCount(
       cards,
@@ -412,9 +412,19 @@ async function askeesOn(onBoard: ListedTodo[]): Promise<Map<string, Actor>> {
   return await askeesOf((await listAllOpenDeferredQuestions()).filter((q) => q.todoId !== null && ids.has(q.todoId)), (q) => q.todoId);
 }
 
-/** Each card with the person its questions wait on, where one names anyone (AFK-13950). */
-function withAskees(cards: ActivityTodoCard[], askees: Map<string, Actor>): ActivityTodoCard[] {
-  return cards.map((card) => (askees.has(card.todo.id) ? { ...card, askee: askees.get(card.todo.id)! } : card));
+/**
+ * Each card with the person its questions wait on, where one names anyone
+ * (AFK-13950), and a chain ending at a stored question or a sitting with
+ * the person that todo's questions name in its owner's place (AFK-13961).
+ */
+function withAskees(cards: ActivityTodoCard[], askees: Map<string, Actor>, onBoard: ListedTodo[]): ActivityTodoCard[] {
+  const idOf = new Map(onBoard.map((t) => [t.ref, t.id]));
+  return cards.map((card) => {
+    const behind = card.chain?.behind;
+    const behindAskee = behind && behind.whom !== undefined ? askees.get(idOf.get(behind.ref) ?? "") : undefined;
+    const chained = behindAskee ? { ...card, chain: { ...card.chain!, behind: { ...behind!, whom: behindAskee } } } : card;
+    return askees.has(card.todo.id) ? { ...chained, askee: askees.get(card.todo.id)! } : chained;
+  });
 }
 
 /** The filter's rows: every product with a card on the board, with its client. */

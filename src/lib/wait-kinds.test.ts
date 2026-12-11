@@ -166,6 +166,22 @@ describe("WAIT_KINDS", () => {
     expect(waitLine(own, fixes)).toBe("hub carrying afk 0123456 · held by the fixes AFK-8");
   });
 
+  // AFK-13961: a chain ending at a stored question or a sitting names whose answer, as the card's reader reads it.
+  it("names whose answer a chain ends behind, and keeps your where no reader is given", () => {
+    const wait: TodoWait = { kind: "todo", todoId: "t-5", ref: "AFK-5" };
+    const behind = (act: "card" | "sitting") => ({ behind: { act, ref: "AFK-6", productId: "p", direct: false, whom: null }, fixes: [] });
+    expect(waitLine(wait, behind("card"), undefined, "your")).toBe("AFK-5 closing · behind your answer on AFK-6");
+    expect(waitLine(wait, behind("sitting"), undefined, "Bo Lind's")).toBe("AFK-5 closing · behind Bo Lind's answer on AFK-6");
+    expect(waitLine(wait, behind("card"), undefined, "an")).toBe("AFK-5 closing · behind an answer on AFK-6");
+    expect(waitLine(wait, behind("card"))).toBe("AFK-5 closing · behind your answer on AFK-6");
+  });
+
+  it("keeps an Accept every steerer's own whoever reads it, and names nobody only where asked to", () => {
+    const accepted = { kind: "accepted", repo: "afk", branch: "b" } as TodoWait;
+    expect(waitLabel(accepted, "Bo Lind's")).toBe("your Accept of the journeys and still on afk");
+    expect(waitLabel(accepted, "an")).toBe("an Accept of the journeys and still on afk");
+  });
+
   it("names a click op behind a card as one (AFK-10219)", () => {
     const wait: TodoWait = { kind: "todo", todoId: "t-5", ref: "AFK-5" };
     expect(waitLine(wait, { behind: { act: "click_op", ref: "AFK-5", productId: "p", direct: true }, fixes: [] })).toBe("the click op on AFK-5 closing");

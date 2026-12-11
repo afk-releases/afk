@@ -679,3 +679,40 @@ describe("a card whose Do waits on its stored question", () => {
     expect(line(surfaced)).toBe("parked 26h · still waiting on Jo's answer in the Inbox");
   });
 });
+
+// AFK-13961: a chain ending at a stored question names whose answer, as the reader sees it; and so does a Security standard amendment's own wait.
+describe("a card whose chain ends behind a stored question", () => {
+  const chained = (whom: { id: string; name: string } | null) =>
+    card({
+      column: "needs_you",
+      todo: { ...todo(), waitOn: { kind: "todo", todoId: "t-6", ref: "AFK-6" }, restWhy: null },
+      chain: { behind: { act: "card", ref: "AFK-7", productId: "p", direct: false, whom }, fixes: [] },
+    });
+  const line = (c: ActivityTodoCard) => {
+    const r = render(<ActivityCard card={c} selected={false} onSelect={() => {}} />);
+    const text = r.container.querySelector("p.line-clamp-2")!.textContent;
+    r.unmount();
+    return text;
+  };
+
+  it("reads your answer to its person, their name to anyone else, and an answer where nobody is named", () => {
+    inbox = { items: [] };
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    expect(line(chained({ id: "u3", name: "Bo Lind" }))).toBe("waiting on AFK-6 closing · behind your answer on AFK-7");
+    you = { id: "u2", name: "Jo", signOut: "/sign-out" };
+    expect(line(chained({ id: "u3", name: "Bo Lind" }))).toBe("waiting on AFK-6 closing · behind Bo Lind's answer on AFK-7");
+    expect(line(chained(null))).toBe("waiting on AFK-6 closing · behind an answer on AFK-7");
+  });
+
+  it("names the Policy approvers on a Security standard amendment's wait to a reader it isn't for, and you to one it is", () => {
+    const amendment = card({
+      column: "needs_you",
+      todo: { ...todo(), waitOn: { kind: "guardrail", holdId: "h1", amendment: { ref: "AFK-8", title: "Let a fixture in" } }, restWhy: null },
+    });
+    you = { id: "u2", name: "Jo", signOut: "/sign-out" };
+    inbox = { items: [] };
+    expect(line(amendment)).toBe("waiting on the Policy approvers' answer to the Security standard amendment AFK-8: Let a fixture in");
+    inbox = { items: [{ kind: "amendment", ref: "AFK-8", unblocks: [], settled: null }] };
+    expect(line(amendment)).toBe("waiting on your answer to the Security standard amendment AFK-8: Let a fixture in");
+  });
+});

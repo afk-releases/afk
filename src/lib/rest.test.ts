@@ -108,6 +108,14 @@ describe("what the card and the revive say", () => {
     expect(missedRestLine({ restAt: new Date().toISOString() }, "no Do session to resume")).toMatch(
       /^missed \d\d:\d\d · no Do session to resume$/,
     );
+    // Stored and read by anyone later, a person's act in it names nobody (AFK-13961).
+    expect(missedRestLine({ restAt: null, waitOn: { kind: "card" } }, "no Do session to resume")).toBe("missed an answer in the Inbox · no Do session to resume");
+    expect(missedRestLine({ restAt: null, waitOn: { kind: "accepted", repo: "afk", branch: "b" } as never }, "the cell is paused")).toBe(
+      "missed an Accept of the journeys and still on afk · the cell is paused",
+    );
+    expect(missedRestLine({ restAt: null, waitOn: { kind: "guardrail", holdId: "h1", amendment: { ref: "AFK-7", title: "Let a fixture in" } } }, "the cell is paused")).toBe(
+      "missed an answer to the Security standard amendment AFK-7: Let a fixture in · the cell is paused",
+    );
     const message = restRevivalMessage({ ref: "AFK-383", restAt: "2026-09-24T11:00:00Z", restWhy: "the 11:00 assembly" });
     expect(message).toContain("AFK-383");
     expect(message).toContain("the 11:00 assembly");

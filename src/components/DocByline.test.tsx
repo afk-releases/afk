@@ -28,4 +28,10 @@ describe("DocByline", () => {
     expect(container.textContent).toMatch(/written/);
     expect(container.textContent).toContain("AFK-218");
   });
+
+  // A local midday, so the day reads the same in every zone the suite runs in.
+  it("prints the version and the day it was written in place of the relative time (AFK-13840)", () => {
+    const { container } = render(<DocByline doc={{ ...doc, writtenBy: null }} printed={{ version: 4, at: "2026-10-11T12:00:00" }} />);
+    expect(container.textContent).toBe("architecture · version 4 · 11 Oct 2026");
+  });
 });

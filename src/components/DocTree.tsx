@@ -283,11 +283,9 @@ export default function DocTree({
                   <>
                     <h1 className="text-xl font-semibold">{doc.title}</h1>
                     <DocDescription doc={doc} />
-                    <p className="mt-1 mb-4 text-xs text-muted-foreground">
-                      <DocByline doc={doc} />
-                    </p>
                   </>
                 }
+                byline={<p className="text-xs text-muted-foreground"><DocByline doc={doc} /></p>}
               />
             </article>
           ) : docLoading ? (

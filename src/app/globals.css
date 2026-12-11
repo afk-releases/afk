@@ -1057,3 +1057,130 @@ details[open] > summary .cc-chevron {
 .cc-toggle[aria-expanded="true"] .cc-chevron {
   transform: rotate(90deg);
 }
+
+/* A document printed, or saved as a PDF (AFK-13840, the design
+   5ae22dbb@4's print-page board). Where the page holds a document
+   (`data-print-doc`, `DocTabs` in `DocHistory.tsx`), only it prints: every
+   element that neither holds it nor sits in it is left out, which takes the
+   sidebar, the header, the status bar and an exploration's transcript and
+   composer with it, and the ones that hold it are laid flat, so the document
+   runs the page's whole width and onto as many pages as it needs rather
+   than being cut at the window's height. This holds for the browser's own
+   Print too, not only the press.
+
+   On paper the palette is ink on white: DESIGN.md has no light theme, so the
+   print tokens are Catppuccin Latte's greys with Mocha's crust as the ink,
+   swapped in for the screen's, since a browser drops backgrounds when
+   printing and Mocha's light text would be left on white. A mermaid diagram
+   keeps the colours it was drawn in, on its dark ground, printed exactly. */
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+  :root {
+    --print-ink: #11111b; /* Mocha's crust */
+    --print-muted: #5c5f77; /* Latte's subtext1 */
+    --print-fill: #eff1f5; /* Latte's base */
+    --print-rule: #bcc0cc; /* Latte's surface1 */
+    color-scheme: light;
+    --background: #ffffff;
+    --foreground: var(--print-ink);
+    --card: #ffffff;
+    --card-foreground: var(--print-ink);
+    --secondary: var(--print-fill);
+    --secondary-foreground: var(--print-ink);
+    --muted: var(--print-fill);
+    --muted-foreground: var(--print-muted);
+    --accent: var(--print-fill);
+    --accent-foreground: var(--print-ink);
+    --border: var(--print-rule);
+    --primary: var(--print-ink);
+  }
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: var(--foreground);
+  }
+  body:has([data-print-doc]) *:not(:has([data-print-doc])):not([data-print-doc]):not([data-print-doc] *) {
+    display: none !important;
+  }
+  body *:has([data-print-doc]) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    overflow: visible !important;
+    transform: none !important;
+    background: none !important;
+  }
+  [data-print-doc] .code-copy,
+  [data-print-doc] .ref-icon-inline {
+    display: none !important;
+  }
+  /* A ref prints as its plain text. */
+  [data-print-doc] .ref-pill {
+    padding: 0;
+    background: none;
+    color: inherit;
+  }
+  /* Code wraps rather than running off the paper, and a table shows whole. */
+  [data-print-doc] pre {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere;
+    overflow: visible !important;
+  }
+  [data-print-doc] .code-block,
+  [data-print-doc] pre,
+  [data-print-doc] th {
+    background: var(--print-fill) !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  [data-print-doc] .code-block > pre {
+    background: none !important;
+  }
+  [data-print-doc] .table-scroll {
+    overflow: visible !important;
+  }
+  [data-print-doc] table {
+    width: 100%;
+  }
+  /* A diagram's fence is a pre too: on paper the diagram's own ground is its frame. */
+  [data-print-doc] pre:has(.mermaid-diagram) {
+    padding: 0;
+    border: 0;
+    background: none !important;
+  }
+  [data-print-doc] .mermaid-diagram {
+    overflow: visible !important;
+    padding: 1em;
+    border-radius: 8px;
+    background: #1e1e2e; /* Mocha's base, the ground it is drawn on */
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  /* A table, a code block and a diagram never split across a page, and a
+     heading stays with what follows it. */
+  [data-print-doc] table,
+  [data-print-doc] pre,
+  [data-print-doc] .code-block,
+  [data-print-doc] img,
+  [data-print-doc] .mermaid-diagram {
+    break-inside: avoid;
+  }
+  [data-print-doc] h1,
+  [data-print-doc] h2,
+  [data-print-doc] h3,
+  [data-print-doc] h4 {
+    break-after: avoid;
+    break-inside: avoid;
+  }
+}

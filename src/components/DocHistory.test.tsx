@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { format } from "date-fns/format";
 import type { DocHistoryPage, DocHistoryRow, DocVersionView, DocWithWriter } from "@/lib/domain/documents";
 
 let params: Record<string, string> = {};
@@ -227,5 +228,56 @@ describe("History in a narrow pane and a wide one (AFK-8092)", () => {
     expect(css).toMatch(/container-type: inline-size;\s*container-name: history;/);
     expect(css).toMatch(/@media \(width >= 64rem\) \{[\s\S]*@container history \(width < 521px\) \{[\s\S]*display: none;/);
     expect(css).toMatch(/@media \(width >= 64rem\) \{[\s\S]*@container history \(width >= 521px\) \{[\s\S]*display: flex;/);
+  });
+});
+
+describe("Print or save as PDF (AFK-13840)", () => {
+  // The day on paper is the reader's own, so each case reads it in the zone it runs in.
+  const day = (at: string) => format(new Date(at), "d MMM yyyy");
+  const press = () => screen.queryByRole("button", { name: "Print or save as PDF" });
+
+  it("sits in the head on the Document tab and opens the browser's print", () => {
+    let printed = 0;
+    vi.stubGlobal("print", () => (printed += 1));
+    draw();
+    fireEvent.click(press()!);
+    expect(printed).toBe(1);
+  });
+
+  it("is on a version being read, and not on the History list", () => {
+    params = { as: "2" };
+    draw();
+    expect(press()).toBeTruthy();
+    cleanup();
+    params = { history: "all" };
+    draw();
+    expect(press()).toBeNull();
+  });
+
+  it("marks the document for print, leaving the press and the tabs off the paper", () => {
+    const { container } = draw();
+    const printed = container.querySelector("[data-print-doc]")!;
+    expect(printed.textContent).toContain("The latest text.");
+    expect(press()!.className).toContain("print:hidden");
+    expect(screen.getByRole("tablist").closest(".print\\:hidden")).toBeTruthy();
+  });
+
+  it("prints a byline with the newest version and the day it was written", () => {
+    const { container } = draw();
+    const byline = container.querySelector("p.print\\:block")!;
+    expect(byline.textContent).toBe(`version 3 · ${day(versions[0].at)}`);
+  });
+
+  it("prints a version being read with its own number and day, and not the screen's As of line", () => {
+    params = { as: "2" };
+    const { container } = draw();
+    expect(container.querySelector("p.print\\:block")!.textContent).toBe(`version 2 · ${day(versions[1].at)}`);
+    expect(screen.getByText(/As of version 2/).closest(".print\\:hidden")).toBeTruthy();
+  });
+
+  it("prints the date alone before the document's first version", () => {
+    reads["/api/docs/history?id=d1"] = { count: 0, versions: [], next: null } satisfies DocHistoryPage;
+    const { container } = draw();
+    expect(container.querySelector("p.print\\:block")!.textContent).toBe(day(doc.updatedAt));
   });
 });

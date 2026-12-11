@@ -1195,11 +1195,9 @@ function KeptDocument({ doc, onUp }: { doc: DocWithWriter; onUp: () => void }) {
               <>
                 <h1 className="text-xl font-semibold">{doc.title}</h1>
                 <DocDescription doc={doc} />
-                <p className="mb-4 mt-1 text-2xs text-muted-foreground">
-                  <DocByline doc={doc} />
-                </p>
               </>
             }
+            byline={<p className="text-2xs text-muted-foreground"><DocByline doc={doc} /></p>}
           />
         </article>
       </div>

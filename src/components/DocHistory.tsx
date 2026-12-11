@@ -3,12 +3,13 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { format } from "date-fns/format";
-import { ChevronsUpDown, Eye } from "lucide-react";
+import { ChevronsUpDown, Eye, Printer } from "lucide-react";
 import type { DiffLine, DiffPart, DocHistoryPage, DocHistoryRow, DocVersionView, DocWithWriter } from "@/lib/domain/documents";
 import { ROLE_LABEL } from "@/lib/domain/jobs";
 import { useDetail, useUrlState } from "@/lib/client-data";
 import { momentWords } from "@/lib/moment-words";
 import { InPlaceBack, useHrefWithout } from "./BackControl";
+import DocByline from "./DocByline";
 import { FilerMark, filerRef } from "./FilerMark";
 import { PersonAvatar } from "./PersonAvatar";
 import Loading from "./Loading";
@@ -110,11 +111,42 @@ const short = (at: string) => format(new Date(at), "d MMM, HH:mm");
 const full = (at: string) => format(new Date(at), "d MMM yyyy, HH:mm:ss");
 
 /**
- * A document's page from its head down: the head (title, description,
- * byline) it is handed, the tabs, and whichever tab is open. On a phone the
- * History tab is a page of its own, so the head and the tabs give way to it.
+ * Print or save as PDF (AFK-13840, [the design](design:5ae22dbb-fee8-4505-b7f2-eb48c57f9493@4)):
+ * the browser's print, at the end of the byline's row on the Document tab
+ * and on a version being read. Below `lg` it is an icon with that name.
  */
-export function DocTabs({ doc, head, onNavigateDoc }: { doc: DocWithWriter; head: ReactNode; onNavigateDoc?: (id: string) => void }) {
+function PrintPress() {
+  return (
+    <Button variant="outline" className="shrink-0 max-lg:size-11 max-lg:px-0 print:hidden" aria-label="Print or save as PDF" title="Print or save as PDF" onClick={() => window.print()}>
+      <Printer aria-hidden data-icon="inline-start" />
+      <span className="max-lg:hidden">Print or save as PDF</span>
+    </Button>
+  );
+}
+
+/**
+ * The byline on paper, under the head in place of the screen's (AFK-13840):
+ * the version printed and the day it was written, ruled off from the body.
+ */
+function PrintByline({ doc, version, at }: { doc: DocWithWriter; version: number | null; at: string }) {
+  return (
+    <p className="mb-4 hidden border-b border-border pb-3 text-xs text-muted-foreground print:block">
+      <DocByline doc={doc} printed={{ version, at }} />
+    </p>
+  );
+}
+
+/**
+ * A document's page from its head down: the head (title, description) and
+ * the byline it is handed, Print or save as PDF at the end of the byline's
+ * row, the tabs, and whichever tab is open. On a phone the History tab is a
+ * page of its own, so the head and the tabs give way to it.
+ *
+ * Printed, only this survives (`data-print-doc`, the print media in
+ * `globals.css`): the head, the byline on paper and the document, with the
+ * tabs and the press left out.
+ */
+export function DocTabs({ doc, head, byline, onNavigateDoc }: { doc: DocWithWriter; head: ReactNode; byline?: ReactNode; onNavigateDoc?: (id: string) => void }) {
   const view = useDocView();
   const id = encodeURIComponent(doc.id);
   const { data: first, failure: firstFailure } = useDetail<DocHistoryPage>(`/api/docs/history?id=${id}`);
@@ -130,10 +162,15 @@ export function DocTabs({ doc, head, onNavigateDoc }: { doc: DocWithWriter; head
     }
   };
   return (
-    <>
+    <div data-print-doc>
       <div className={view.onHistory ? "max-lg:hidden" : ""}>
       {head}
-      <Tabs value={view.onHistory ? "history" : "document"} onValueChange={(v) => switchTab(v as string)} className="mb-4 border-b border-border">
+      {/* The screen's byline stays off paper, where PrintByline names the version and day. */}
+      <div className="mt-1 mb-4 flex items-center gap-3">
+        <div className="min-w-0 flex-1 print:hidden">{byline}</div>
+        {!view.onHistory && <PrintPress />}
+      </div>
+      <Tabs value={view.onHistory ? "history" : "document"} onValueChange={(v) => switchTab(v as string)} className="mb-4 border-b border-border print:hidden">
         <TabsList variant="line" aria-label="Document or its history">
           <TabsTrigger value="document" className="text-sm max-lg:min-h-11">
             Document
@@ -148,22 +185,38 @@ export function DocTabs({ doc, head, onNavigateDoc }: { doc: DocWithWriter; head
       {view.onHistory ? (
         <HistoryTab doc={doc} first={first} firstFailure={firstFailure} />
       ) : view.as !== null ? (
-        <VersionRead docId={doc.id} version={view.as} onLatest={() => view.setAs(null)} />
+        <VersionRead doc={doc} version={view.as} onLatest={() => view.setAs(null)} />
       ) : (
-        <Markdown onNavigateDoc={onNavigateDoc}>{doc.content}</Markdown>
+        <LatestRead doc={doc} first={first} onNavigateDoc={onNavigateDoc} />
       )}
+    </div>
+  );
+}
+
+/**
+ * The Document tab at the newest version, under the byline on paper: that
+ * version and the day it was written, or the document's own day before its
+ * first write since versions, or while History's first page is on its way.
+ */
+function LatestRead({ doc, first, onNavigateDoc }: { doc: DocWithWriter; first: DocHistoryPage | null; onNavigateDoc?: (id: string) => void }) {
+  const newest = first?.versions[0];
+  return (
+    <>
+      <PrintByline doc={doc} version={newest?.version ?? null} at={newest?.at ?? doc.updatedAt} />
+      <Markdown onNavigateDoc={onNavigateDoc}>{doc.content}</Markdown>
     </>
   );
 }
 
 /** Read this version: the Document tab as the document stood then, under a muted line saying so. */
-function VersionRead({ docId, version, onLatest }: { docId: string; version: number; onLatest: () => void }) {
-  const { data, missing, failure } = useDetail<DocVersionView>(`/api/docs/version?id=${encodeURIComponent(docId)}&version=${version}&read`, { pollMs: null });
+function VersionRead({ doc, version, onLatest }: { doc: DocWithWriter; version: number; onLatest: () => void }) {
+  const { data, missing, failure } = useDetail<DocVersionView>(`/api/docs/version?id=${encodeURIComponent(doc.id)}&version=${version}&read`, { pollMs: null });
   if (missing || data?.hidden) return <p className="text-sm text-muted-foreground">There is no version {version} you can read.</p>;
   if (!data || data.version.version !== version) return <Loading failure={failure} />;
   return (
     <>
-      <p className="mb-4 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+      <PrintByline doc={doc} version={version} at={data.version.at} />
+      <p className="mb-4 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground print:hidden">
         <span>
           As of version {version} · {momentWords(data.version.at)}
         </span>

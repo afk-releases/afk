@@ -2,6 +2,7 @@
 
 import type { DocWithWriter } from "@/lib/domain/documents";
 import FiledBy from "./FiledBy";
+import { format } from "date-fns/format";
 import { momentWords } from "@/lib/moment-words";
 
 /**
@@ -10,8 +11,12 @@ import { momentWords } from "@/lib/moment-words";
  * updated …`. The writer is the session the store recorded (AFK-233), and the
  * clause is absent where there is none — a human's document, or one from
  * before the platform recorded who — so the line reads as it always did.
+ *
+ * `printed` is the byline on paper (AFK-13840): the version printed and the
+ * day it was written, in place of a relative time that means nothing there.
+ * Its version is null before the document's first write since versions.
  */
-export default function DocByline({ doc }: { doc: DocWithWriter }) {
+export default function DocByline({ doc, printed }: { doc: DocWithWriter; printed?: { version: number | null; at: string } }) {
   return (
     <>
       {doc.folder && `${doc.folder.replaceAll("/", " / ")} · `}
@@ -21,7 +26,9 @@ export default function DocByline({ doc }: { doc: DocWithWriter }) {
           {" · "}
         </>
       )}
-      updated {momentWords(doc.updatedAt)}
+      {printed
+        ? `${printed.version !== null ? `version ${printed.version} · ` : ""}${format(new Date(printed.at), "d MMM yyyy")}`
+        : `updated ${momentWords(doc.updatedAt)}`}
     </>
   );
 }

@@ -35,6 +35,10 @@ metadata:
   labels: {{- include "afk-cell.labels" $ | nindent 4 }}
 spec:
   gatewayClassName: {{ .gateway.className }}
+  {{- if .gateway.envoyProxy }}
+  infrastructure:
+    parametersRef: { group: gateway.envoyproxy.io, kind: EnvoyProxy, name: {{ .gateway.name }} }
+  {{- end }}
   listeners:
     - name: https
       protocol: HTTPS
@@ -51,6 +55,18 @@ spec:
             matchLabels:
               afk.dev-squad.com/cell: {{ include "afk-cell.name" $ }}
               afk.dev-squad.com/purpose: environment
+{{- with .gateway.envoyProxy }}
+---
+# How Envoy Gateway runs this Gateway's proxy, where the cell's values say
+# (AFK-13741): a full copy's, a ClusterIP Service of its own name.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: {{ $.Values.environments.gateway.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- include "afk-cell.labels" $ | nindent 4 }}
+spec: {{- toYaml . | nindent 2 }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

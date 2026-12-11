@@ -111,6 +111,7 @@
   "deploy/cell/image-main.test.ts",
   "deploy/cell/install-direct.test.ts",
   "deploy/cell/state-read.test.ts",
+  "deploy/copy/environments.test.ts",
   "deploy/copy/install.test.ts",
   "deploy/copy/kind.test.ts",
   "deploy/hub/cnpg-webhook.test.ts",
@@ -2155,6 +2156,7 @@
   "deploy/cell/install-direct.test.ts",
   "deploy/cell/package.test.ts",
   "deploy/cell/state-read.test.ts",
+  "deploy/copy/environments.test.ts",
   "deploy/copy/install.test.ts",
   "deploy/copy/kind.test.ts",
   "deploy/hub/cnpg-webhook.test.ts",
@@ -4316,6 +4318,9 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/test-shards.test.ts"
   ],
+  "agentImage=fixture/agent:1": [
+   "deploy/copy/environments.test.ts"
+  ],
   "AGENTS.md": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
@@ -6015,13 +6020,16 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart": [
+   "deploy/copy/environments.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "deploy/cell/chart/.helmignore": [
+   "deploy/copy/environments.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/*": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
@@ -6033,6 +6041,7 @@
   ],
   "deploy/cell/chart/Chart.yaml": [
    "cell-agent/wire.test.ts",
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/cells/chart-version.test.ts",
@@ -6041,9 +6050,11 @@
    "src/lib/lander-published.test.ts"
   ],
   "deploy/cell/chart/scripts": [
+   "deploy/copy/environments.test.ts",
    "src/lib/cells/chart-size.test.ts"
   ],
   "deploy/cell/chart/scripts/*": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
@@ -6051,29 +6062,35 @@
    "src/test-shards.test.ts"
   ],
   "deploy/cell/chart/scripts/afk-runc.sh": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/scripts/zot-access.mjs": [
    "cell-agent/zot-access.test.ts",
+   "deploy/copy/environments.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates": [
+   "deploy/copy/environments.test.ts",
    "src/lib/cells/chart-size.test.ts"
   ],
   "deploy/cell/chart/templates/_fence.tpl": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/_helpers.tpl": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/*": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "scripts/check-reach.test.ts",
    "src/lib/cells/chart-size.test.ts",
@@ -6081,6 +6098,7 @@
    "src/test-shards.test.ts"
   ],
   "deploy/cell/chart/templates/admission.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/cells/session-dispatch.test.ts",
@@ -6088,6 +6106,7 @@
   ],
   "deploy/cell/chart/templates/agent.yaml": [
    "cell-agent/adopt.test.ts",
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/cells/chart-version.test.ts",
@@ -6095,68 +6114,81 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/buildkit-fenced.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/buildkit.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/dns.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/down.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/environments.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/gateway.yaml": [
    "cell-agent/gateway.test.ts",
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/network-policy.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/priority-classes.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/rbac.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/sessions-kube.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/storage-class.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/cell/chart/templates/zot.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/environments/full-copies.test.ts",
    "src/lib/environments/taken-images.test.ts"
   ],
   "deploy/cell/chart/values.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/local/up.test.ts",
    "examples/vm/system/components.test.ts",
    "src/lib/cells/chart-size.test.ts",
@@ -6439,6 +6471,9 @@
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
+  "deploy/copy/__snapshots__/environments.test.ts.snap": [
+   "deploy/copy/environments.test.ts"
+  ],
   "deploy/copy/__snapshots__/install.test.ts.snap": [
    "deploy/copy/install.test.ts"
   ],
@@ -6480,6 +6515,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/copy/cells/copy/values.yaml": [
+   "deploy/copy/environments.test.ts",
    "deploy/copy/install.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
@@ -6510,6 +6546,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/copy/install.sh": [
+   "deploy/copy/environments.test.ts",
    "deploy/copy/install.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
@@ -17155,6 +17192,11 @@
   "deploy/cell/state-read.test.ts": [
    "",
    "deploy/cell"
+  ],
+  "deploy/copy/environments.test.ts": [
+   "",
+   "deploy/cell/chart",
+   "deploy/copy/cells/copy"
   ],
   "deploy/copy/install.test.ts": [
    "",

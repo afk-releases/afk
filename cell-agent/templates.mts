@@ -4584,7 +4584,8 @@ function doEnvironment(env: unknown): boolean {
  * DNS, which forwards outside names, so a lookup carries nothing out. Until
  * the fence does (`ENV_DNS_MARKER`), the cluster's DNS stays, with ADR
  * 0072's AFK-1562 residual. A virtual cluster's control plane reaches the
- * cluster's API on 443, and only it: the selector leaves out every pod its
+ * cluster's API on 443, and only it, at a private address too where the
+ * cell names one in `apiServerCidrs` (AFK-13741): the selector leaves out every pod its
  * syncer copied from inside, which carries `vcluster.loft.sh/managed-by`.
  */
 export function environmentNetworkPolicy(
@@ -4642,7 +4643,13 @@ export function environmentNetworkPolicy(
         spec: {
           podSelector: { matchLabels: { app: "vcluster" }, matchExpressions: [{ key: "vcluster.loft.sh/managed-by", operator: "DoesNotExist" }] },
           policyTypes: ["Egress"],
-          egress: [{ to: [{ ipBlock: { cidr: "0.0.0.0/0", except: cfg.denyCidrs } }], ports: [{ port: 443, protocol: "TCP" }, { port: 6443, protocol: "TCP" }] }],
+          egress: [
+            {
+              // The cluster's API where denyCidrs holds it, at a private address (AFK-13741).
+              to: [{ ipBlock: { cidr: "0.0.0.0/0", except: cfg.denyCidrs } }, ...(cfg.apiServerCidrs ?? []).map((cidr) => ({ ipBlock: { cidr } }))],
+              ports: [{ port: 443, protocol: "TCP" }, { port: 6443, protocol: "TCP" }],
+            },
+          ],
         },
       },
     });

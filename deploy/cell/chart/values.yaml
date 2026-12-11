@@ -604,6 +604,11 @@ environments:
   gateway:
     name: environments
     className: envoy
+    # envoyProxy, unset here: the Gateway's own EnvoyProxy spec (AFK-13741),
+    # for a cell whose cluster makes no load balancer: a full copy's names a
+    # ClusterIP Service of a fixed name, which its DNS sends the domain to, as
+    # the hub's door names afk-door. Unset: Envoy Gateway's own Service, a
+    # load balancer.
   certIssuer: letsencrypt
   # Where ingress-nginx's pods are, for `ingress: nginx`: { namespace, labels }.
   nginxPods: null

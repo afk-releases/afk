@@ -306,7 +306,10 @@ $CELL_ZOT_IP zot.copy.afk.localhost" --dry-run=client -o yaml | k apply -f - >/d
   k apply -f "$COPY/node.yaml" >/dev/null
   rollout kube-system daemonset/afk-copy-node 10m
   # The cluster's own DNS: each afk.localhost name to what answers it in the
-  # cluster, as up.sh rewrites kind's CoreDNS; on AKS by coredns-custom.
+  # cluster, as up.sh rewrites kind's CoreDNS; on AKS by coredns-custom. The
+  # cell's environments, under env.afk.localhost, go to their own Gateway's
+  # Service (AFK-13741), a rule ahead of the door's, since CoreDNS takes the
+  # first rewrite that matches.
   k apply -f - >/dev/null <<'YAML'
 apiVersion: v1
 kind: ConfigMap
@@ -316,6 +319,7 @@ data:
     rewrite name exact zot.afk.localhost zot.afk.svc.cluster.local
     rewrite name exact zot.copy.afk.localhost zot.afk-cell-copy.svc.cluster.local
     rewrite name exact dex.afk.localhost dex.dex.svc.cluster.local
+    rewrite name regex ^(.+\.)?env\.afk\.localhost\.$ afk-environments.envoy-gateway-system.svc.cluster.local answer auto
     rewrite name regex ^(.+\.)?afk\.localhost\.$ afk-door.envoy-gateway-system.svc.cluster.local answer auto
 YAML
   k -n kube-system rollout restart deployment/coredns >/dev/null

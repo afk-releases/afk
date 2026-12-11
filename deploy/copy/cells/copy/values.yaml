@@ -26,6 +26,23 @@ zot:
 buildkit:
   emulate: []
   storage: 16Gi
+# Its environments (AFK-13741), so a pinned copy of a product, one in a
+# virtual cluster among them, runs in the copy as in a hosted cell: under the
+# copy's own names, its wildcard from the copy's CA, on the cell's own nodes,
+# behind a ClusterIP Service the copy's DNS sends *.env.afk.localhost to
+# (install.sh), since the sandbox makes no load balancer. Its holder reaches
+# an environment through a relay in `proof`, as it does the board.
+environments:
+  domain: env.afk.localhost
+  certIssuer: local
+  gateway:
+    envoyProxy:
+      provider:
+        type: Kubernetes
+        kubernetes:
+          envoyService:
+            name: afk-environments
+            type: ClusterIP
 network:
   # The hub shares this cluster: its pods, its services and its nodes are
   # reached only through its door, and the instance metadata endpoint

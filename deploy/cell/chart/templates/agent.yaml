@@ -201,6 +201,9 @@ spec:
             - { name: CELL_ENV_MOST, value: {{ . | quote }} }
             {{- end }}
             - { name: CELL_DENY_CIDRS, value: {{ .Values.network.denyCidrs | toJson | quote }} }
+            {{- with .Values.network.apiServerCidrs }}
+            - { name: CELL_API_SERVER_CIDRS, value: {{ . | toJson | quote }} }
+            {{- end }}
             - { name: CELL_DOOR_PODS, value: {{ .Values.network.doorPods | toJson | quote }} }
             {{- if (.Values.network.nodeFence | default dict).calico }}
             - { name: CELL_NODE_FENCE, value: calico }

@@ -681,6 +681,12 @@ export interface Config {
   poolNext: { arch: string } | null;
   /** Hub-internal address ranges (pods, services) a cell's namespaces never reach directly. */
   denyCidrs: string[];
+  /**
+   * The cluster's own API server where denyCidrs holds it (the chart's
+   * `network.apiServerCidrs`): a virtual environment's control plane is let
+   * out to it beside the agent (AFK-13741).
+   */
+  apiServerCidrs?: string[];
   /** Whether it keeps the fence release's Calico node fence set (AFK-6291, the chart's `network.nodeFence.calico`). */
   nodeFence: boolean;
   /** The door's own pods, where the hub's cluster is this one: the only hub pods a cell reaches. */
@@ -1570,6 +1576,7 @@ function placementConfig(env: Env) {
     checksPool: checksPoolOf(json(env.CELL_CHECKS_POOL, null)),
     poolNext: poolNextOf(json(env.CELL_POOL_NEXT, null)),
     denyCidrs: json(env.CELL_DENY_CIDRS, []),
+    apiServerCidrs: json(env.CELL_API_SERVER_CIDRS, []),
     nodeFence: env.CELL_NODE_FENCE === "calico",
     doorPods: json(env.CELL_DOOR_PODS, null),
     oras: env.CELL_ORAS_IMAGE ?? "ghcr.io/oras-project/oras:v1.3.0",

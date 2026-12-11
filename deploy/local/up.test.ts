@@ -153,7 +153,20 @@ case "$1" in
       "crictl "*) shift 3; PATH="${dir}/node-bin:$PATH" crictl "$@" ;;
       "sh -c") case "$5" in *crictl*) shift 4; PATH="${dir}/node-bin:$PATH" sh -c "$@" ;; esac ;;
     esac ;;
-  run) case "$*" in *min_free_kbytes*) echo 67584 ;; *swaps*) echo "Filename Type Size Used Priority" ;; esac ;;
+  # The swap up.sh makes in Docker's VM (AFK-13822): \`swap-fails\` fails it as a VM with no loop devices would,
+  # and \`own-swap\` is a VM with swap of its own; /proc/swaps lists either.
+  run) case "$*" in
+    *afk-local-swap:/swap*) echo "\${@: -1}" > "${dir}/swap-gib"
+      [ ! -f "${dir}/swap-fails" ] || { echo "losetup: /swap/swap: failed to set up loop device: No such file or directory" >&2; exit 1; }
+      [ ! -f "${dir}/own-swap" ] || exit 3
+      touch "${dir}/swapped" ;;
+    *min_free_kbytes*) echo 67584 ;;
+    *swaps*) echo "Filename Type Size Used Priority"; [ ! -f "${dir}/swapped" ] && [ ! -f "${dir}/own-swap" ] || echo "/dev/dm-0 partition 8388604 0 -2" ;;
+  esac ;;
+  context) cat "${dir}/docker-host" 2>/dev/null ;;
+  # The swap's volume where \`swap-volume\` is, and the node's image where \`node-image\` is, for down.sh.
+  volume) case "$2" in inspect) [ -f "${dir}/swap-volume" ] ;; rm) rm -f "${dir}/swap-volume" ;; esac; exit ;;
+  images) [ ! -f "${dir}/node-image" ] || echo "kindest/node 0ddba11" ;;
   buildx) [ "$2" = inspect ] && exit 1; [ "$2" = version ] && [ -f "${dir}/no-buildx" ] && exit 1 ;;
 esac
 exit 0`);
@@ -1032,6 +1045,171 @@ describe("deploy/local", () => {
     expect(k.memoryThrottlingFactor).toBeUndefined();
     expect(k.failSwapOn).toBe(false);
     expect(k.evictionSoft["memory.available"]).toBe("524288Ki");
+  });
+
+  // The swap up.sh gives Docker's VM (AFK-13822).
+  describe("the VM's swap", () => {
+    const COLIMA = "unix:///Users/fixture/.colima/afk-local/docker.sock";
+    const swapRuns = (sb: { calls: string }) => calls(sb).filter((c) => c.startsWith("docker run") && c.includes("afk-local-swap:/swap"));
+    const madeAt = (sb: { dir: string }) => readFileSync(path.join(sb.dir, "swap-gib"), "utf8").trim();
+    const vmSwap = (sb: { state: string }) => path.join(sb.state, "vm-swap");
+
+    it("on a Colima VM with none, makes half Docker's memory of it, encrypted, before the cluster, and the kubelet takes LimitedSwap", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      writeFileSync(path.join(sb.dir, "docker-host"), COLIMA);
+      const r = run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137 });
+      expect(swapRuns(sb)).toHaveLength(1);
+      expect(swapRuns(sb)[0]).toContain(`--privileged -v /dev:/dev -v afk-local-swap:/swap --entrypoint bash ${V137}`);
+      expect(madeAt(sb)).toBe(String(Math.floor(16732164096 / 2 ** 31)));
+      expect(readFileSync(vmSwap(sb), "utf8").trim()).toBe("7");
+      expect(r.out).toContain("✓ 7 GiB of swap in Docker's VM, encrypted with a key made for this boot");
+      const all = calls(sb);
+      expect(all.findIndex((c) => c.includes("afk-local-swap:/swap"))).toBeLessThan(all.findIndex((c) => c.startsWith("kind create")));
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "LimitedSwap" });
+    });
+
+    it("on Docker named by DOCKER_HOST under ~/.colima, does the same", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137, DOCKER_HOST: COLIMA });
+      expect(madeAt(sb)).toBe("7");
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "LimitedSwap" });
+    });
+
+    it("on any other Docker, adds none unless AFK_LOCAL_SWAP_GIB names some, and keeps NoSwap", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137 });
+      expect(swapRuns(sb)).toEqual([]);
+      expect(existsSync(vmSwap(sb))).toBe(false);
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "NoSwap" });
+    });
+
+    it("makes none under the plain kubelet, which takes none, even on a Colima VM", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      writeFileSync(path.join(sb.dir, "docker-host"), COLIMA);
+      run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137, AFK_LOCAL_KUBELET: "plain", AFK_LOCAL_SWAP_GIB: "4" });
+      expect(swapRuns(sb)).toEqual([]);
+      expect(existsSync(vmSwap(sb))).toBe(false);
+    });
+
+    it("makes the size AFK_LOCAL_SWAP_GIB names, on any Docker", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137, AFK_LOCAL_SWAP_GIB: "4" });
+      expect(madeAt(sb)).toBe("4");
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "LimitedSwap" });
+    });
+
+    it("=0 makes none on a Colima VM, and keeps NoSwap", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      writeFileSync(path.join(sb.dir, "docker-host"), COLIMA);
+      run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137, AFK_LOCAL_SWAP_GIB: "0" });
+      expect(swapRuns(sb)).toEqual([]);
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "NoSwap" });
+    });
+
+    it("where none can be added, says so with the VM's reason, keeps NoSwap and still makes the cluster", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      writeFileSync(path.join(sb.dir, "docker-host"), COLIMA);
+      writeFileSync(path.join(sb.dir, "swap-fails"), "");
+      const r = run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137 });
+      expect(r.out).toContain("Docker's VM has no swap, and up.sh couldn't add any: losetup: /swap/swap: failed to set up loop device");
+      expect(existsSync(vmSwap(sb))).toBe(false);
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "NoSwap" });
+      expect(calls(sb).filter((c) => c.startsWith("kind create"))).toHaveLength(1);
+    });
+
+    it("leaves a VM with swap of its own as it is, records nothing to remake, and takes LimitedSwap", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      writeFileSync(path.join(sb.dir, "docker-host"), COLIMA);
+      writeFileSync(path.join(sb.dir, "own-swap"), "");
+      const r = run(sb, "up.sh", [], { AFK_LOCAL_NODE_IMAGE: V137 });
+      expect(r.out).not.toContain("swap in Docker's VM");
+      expect(existsSync(vmSwap(sb))).toBe(false);
+      expect(kubelet(sb).memorySwap).toEqual({ swapBehavior: "LimitedSwap" });
+    });
+
+    it.each([["--start", ["--start"]], ["a rerun of up.sh", []]])("%s makes it again, at the size it was made with, before the node starts", (_, args) => {
+      const sb = sandbox({ cluster: true, node: false });
+      dir = sb.dir;
+      ca(sb, 300);
+      writeFileSync(vmSwap(sb), "6\n");
+      const r = run(sb, "up.sh", args as string[]);
+      expect(r.status, r.out).toBe(0);
+      expect(madeAt(sb)).toBe("6");
+      const all = calls(sb);
+      expect(all.findIndex((c) => c.includes("afk-local-swap:/swap"))).toBeLessThan(all.indexOf(`docker start ${NODE}`));
+    });
+
+    it("--start makes none where the sample was made without it, whatever the VM", () => {
+      const sb = sandbox({ cluster: true, node: false });
+      dir = sb.dir;
+      ca(sb, 300);
+      writeFileSync(path.join(sb.dir, "docker-host"), COLIMA);
+      const r = run(sb, "up.sh", ["--start"]);
+      expect(r.status, r.out).toBe(0);
+      expect(swapRuns(sb)).toEqual([]);
+    });
+
+    it("--start with AFK_LOCAL_SWAP_GIB=0 makes none, and none from then on", () => {
+      const sb = sandbox({ cluster: true, node: false });
+      dir = sb.dir;
+      ca(sb, 300);
+      writeFileSync(vmSwap(sb), "6\n");
+      const r = run(sb, "up.sh", ["--start"], { AFK_LOCAL_SWAP_GIB: "0" });
+      expect(r.status, r.out).toBe(0);
+      expect(swapRuns(sb)).toEqual([]);
+      expect(existsSync(vmSwap(sb))).toBe(false);
+    });
+
+    it("refuses an AFK_LOCAL_SWAP_GIB that isn't a whole number, before its first step", () => {
+      const sb = sandbox({ cluster: false });
+      dir = sb.dir;
+      const r = run(sb, "up.sh", [], { AFK_LOCAL_SWAP_GIB: "4.5" });
+      expect(r.status).toBe(2);
+      expect(r.out).toContain("AFK_LOCAL_SWAP_GIB is a whole number of GiB, 0 for none: not 4.5");
+      expect(r.out).not.toContain("== ");
+    });
+
+    it("down.sh turns it off by the node's image and removes its volume", () => {
+      const sb = sandbox({ cluster: true, node: false });
+      dir = sb.dir;
+      for (const f of ["swap-volume", "node-image"]) writeFileSync(path.join(sb.dir, f), "");
+      const r = run(sb, "down.sh");
+      expect(r.status, r.out).toBe(0);
+      expect(calls(sb).find((c) => c.startsWith("docker run"))).toContain("--privileged -v /dev:/dev -v afk-local-swap:/swap --entrypoint bash 0ddba11");
+      expect(calls(sb)).toContain("docker volume rm afk-local-swap");
+      expect(r.out).toContain("✓ removed the VM's swap");
+      const all = calls(sb);
+      expect(all.indexOf("docker volume rm afk-local-swap")).toBeLessThan(all.indexOf("docker rmi 0ddba11"));
+    });
+
+    it("down.sh keeps the volume and says why where the swap can't come off, and touches none where there is none", () => {
+      const sb = sandbox({ cluster: true, node: false });
+      dir = sb.dir;
+      writeFileSync(path.join(sb.dir, "swap-volume"), "");
+      const r = run(sb, "down.sh");
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("kept the VM's swap: it goes at the VM's next boot");
+      expect(calls(sb)).not.toContain("docker volume rm afk-local-swap");
+      rmSync(path.join(sb.dir, "swap-volume"));
+      rmSync(sb.calls);
+      expect(run(sb, "down.sh").out).not.toContain("swap");
+      expect(calls(sb).filter((c) => c.startsWith("docker run"))).toEqual([]);
+    });
+
+    it("feeds the key to dmsetup from a builtin, so it is in no command line and no file", () => {
+      const sh = readFileSync(path.join(LOCAL, "up.sh"), "utf8").match(/^VM_SWAP_SH='([^']*)'$/m)![1];
+      const keyed = sh.split("\n").filter((l) => l.includes("$key"));
+      expect(keyed).toEqual([`printf "0 %s crypt aes-xts-plain64 %s 0 %s 0\\n" "$(blockdev --getsz "$loop")" "$key" "$loop" | dmsetup create --noudevsync "$name"`]);
+      expect(sh).toContain('key=$(od -An -tx1 -N64 /dev/urandom | tr -d " \\n")');
+    });
   });
 
   it.each([

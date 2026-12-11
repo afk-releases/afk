@@ -109,6 +109,14 @@ EGRESS=${AFK_LOCAL_EGRESS:-}
 PERCENTILE=${AFK_LOCAL_LEARNED_PERCENTILE:-}
 [ -z "$PERCENTILE" ] || [ "$MODE" = start ] || [[ "$PERCENTILE" =~ ^[0-9]+$ && 10#$PERCENTILE -ge 50 && 10#$PERCENTILE -le 99 ]] \
   || { echo "AFK_LOCAL_LEARNED_PERCENTILE is a whole number from 50 to 99: not $PERCENTILE" >&2; exit 2; }
+# AFK_LOCAL_SWAP_GIB: the swap up.sh gives Docker's VM where it has none
+# (AFK-13822), in GiB, 0 for none. Unnamed, half the memory Docker reports,
+# and only on a Colima VM: the 27 Nov 2026 replay saw aligned peaks reach
+# 24.4 GiB of working set on a 22 GiB node, which half the VM's memory
+# covers at the cost of disk alone. A Linux host's own Docker, or a kind
+# copy's, gets none unless it is named, since swap there is the machine's.
+SWAP_GIB=${AFK_LOCAL_SWAP_GIB:-}
+[[ "$SWAP_GIB" =~ ^([0-9]+)?$ ]] || { echo "AFK_LOCAL_SWAP_GIB is a whole number of GiB, 0 for none: not $SWAP_GIB" >&2; exit 2; }
 HUB_ZOT_IP=10.96.250.10
 CELL_ZOT_IP=10.96.250.12
 HUB_ZOT_NAME=zot.afk.localhost
@@ -189,6 +197,68 @@ wait_api() {
     sleep 2
   done
   echo "the cluster's API didn't answer within 3 minutes" >&2; exit 1
+}
+
+# Swap for Docker's VM (AFK-13822): a file on the volume afk-local-swap,
+# behind a loop device and dm-crypt with a key read from /dev/urandom in a
+# privileged container on the node image, never written anywhere. The
+# kernel forgets it at each boot of the VM, key and all, so .state/vm-swap
+# keeps its size and up.sh --start, or a later up.sh, makes it again with a
+# new key. Exits 0 where the swap is there, made now or before on this
+# boot, and 3 where the VM has swap of its own, which up.sh leaves alone.
+VM_SWAP="$STATE/vm-swap"
+VM_SWAP_SH='set -eu
+name=afk-local-swap f=/swap/swap
+if dmsetup info "$name" >/dev/null 2>&1; then
+  minor=$(dmsetup info -c --noheadings -o minor "$name" | tr -d " ")
+  grep -Eq "^/dev/(dm-$minor|mapper/$name) " /proc/swaps && exit 0
+  dmsetup remove "$name"
+fi
+[ "$(wc -l < /proc/swaps)" -le 1 ] || exit 3
+losetup --list --noheadings -O NAME -j "$f" | while read -r l; do losetup -d "$l"; done
+rm -f "$f"
+fallocate -l "$1G" "$f"
+chmod 600 "$f"
+loop=$(losetup --find --show --direct-io=on "$f")
+key=$(od -An -tx1 -N64 /dev/urandom | tr -d " \n")
+printf "0 %s crypt aes-xts-plain64 %s 0 %s 0\n" "$(blockdev --getsz "$loop")" "$key" "$loop" | dmsetup create --noudevsync "$name"
+key=
+dmsetup mknodes "$name"
+mkswap "/dev/mapper/$name" >/dev/null
+swapon "/dev/mapper/$name"'
+vm_swap() { # <GiB>
+  local out rc=0
+  out=$(docker run --rm --privileged -v /dev:/dev -v afk-local-swap:/swap --entrypoint bash "$NODE_IMAGE" -c "$VM_SWAP_SH" vm-swap "$1" 2>&1) || rc=$?
+  case $rc in
+    0) echo "$1" > "$VM_SWAP"; echo "✓ $1 GiB of swap in Docker's VM, encrypted with a key made for this boot" ;;
+    3) rm -f "$VM_SWAP" ;;
+    *) rm -f "$VM_SWAP"
+       echo "  Docker's VM has no swap, and up.sh couldn't add any: $(printf '%s\n' "$out" | tail -n 1)" ;;
+  esac
+}
+# A sample made with swap gets it again after the VM's boot, at the size it
+# was made with unless AFK_LOCAL_SWAP_GIB names another; 0 makes none from then on.
+vm_swap_again() {
+  [ -f "$VM_SWAP" ] || return 0
+  local gib=${SWAP_GIB:-$(cat "$VM_SWAP")}
+  if [ "$gib" = 0 ]; then rm -f "$VM_SWAP"; return 0; fi
+  vm_swap "$gib"
+}
+# A sample being made: swap where AFK_LOCAL_SWAP_GIB names some, or on a
+# Colima VM (by the Docker socket's path under ~/.colima) where it names
+# none; under the `plain` kubelet, which takes none, never.
+vm_swap_new() {
+  local gib=$SWAP_GIB
+  [ "$KUBELET_PROFILE" != plain ] || return 0
+  if [ -z "$gib" ]; then
+    case "${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}" in
+      */.colima/*) ;;
+      *) return 0 ;;
+    esac
+    gib=$(( $(docker info --format '{{.MemTotal}}' | awk '{ print $1 }') / 2147483648 ))
+    [ "$gib" -ge 1 ] || gib=1
+  fi
+  [ "$gib" = 0 ] || vm_swap "$gib"
 }
 
 # Every pod the node's restart brought back, the charts' webhooks among
@@ -513,6 +583,7 @@ if [ "$MODE" = start ]; then
   kind get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null \
     || { echo "there's no sample here to start: run $0 to make one" >&2; exit 1; }
   step "The cluster"
+  vm_swap_again
   start_node
   wait_api
   renew_ca
@@ -572,6 +643,7 @@ echo "✓ $STATE/ca.crt"
 # ---------------------------------------------------------------------------
 step "The cluster"
 if ! kind get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null; then
+  vm_swap_new
   # The backups folder, mounted into the node, where the nightly export writes (AFK-2636).
   sed "/^  - role: control-plane\$/a\\
 \    extraMounts:\\
@@ -586,10 +658,11 @@ if ! kind get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null; then
       # with a grace period evicts first where pressure lasts. Disk signals
       # stay at kind's own 0%. Under `qos` a session past memory.high slows,
       # and the hub moves one stalled there for 10 minutes (AFK-3602).
-      # LimitedSwap only where the VM has swap: under it the kubelet refuses
-      # every resize in place of a Burstable pod ("In-place resize of
-      # containers with swap is not supported", 1.34 to 1.37), so without swap
-      # to gain, NoSwap keeps sessions growing where they are.
+      # LimitedSwap only where the VM has swap, up.sh's own (vm_swap_new) or
+      # the VM's: under it the kubelet refuses every resize in place of a
+      # Burstable pod ("In-place resize of containers with swap is not
+      # supported", 1.34 to 1.37), so without swap to gain, NoSwap keeps
+      # sessions growing where they are.
       MIN_FREE_KB=$(docker run --rm --entrypoint cat "$NODE_IMAGE" /proc/sys/vm/min_free_kbytes)
       HARD_KB=$((MIN_FREE_KB * 9 / 10))
       # Where AFK_LOCAL_MEMORY_GIB is less than Docker reports, as in a kind
@@ -641,6 +714,8 @@ KUBELET
   else
     kind create cluster --name "$CLUSTER" --image "$NODE_IMAGE" --config "$STATE/kind.yaml"
   fi
+else
+  vm_swap_again
 fi
 start_node
 wait_api

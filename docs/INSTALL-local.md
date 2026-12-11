@@ -299,18 +299,35 @@ what a cloud gives a hub and a laptop doesn't:
    the kernel's own reclaim point (`vm.min_free_kbytes`), as Kubernetes' swap
    guide recommends, with a soft threshold of 512 MiB held for 90 s before
    that. Where Docker's VM has swap, a session past its request may swap
-   (`LimitedSwap`) and slows rather than moving. Where it has none, as a
-   Colima VM by default, a session past its request grows where it is
-   instead, while its node has room: Kubernetes can't resize a pod that may
-   swap. On its 1.37 node it also turns on Memory QoS: a session's
+   (`LimitedSwap`) and slows rather than moving. Where it has none, a
+   session past its request grows where it is instead, while its node has
+   room: Kubernetes can't resize a pod that may swap. A Colima VM has none
+   of its own, so on one `up.sh` gives it swap before it makes the cluster:
+   half the memory Docker reports, as a file on the Docker volume
+   `afk-local-swap`, encrypted with a key it makes from `/dev/urandom` and
+   never writes down. The replay of 27 Nov 2026 saw aligned peaks reach
+   24.4 GiB of working set on a 22 GiB node, which that covers at the cost
+   of disk alone, where every GiB given to the VM stays with the VM. The
+   trade is that a session past its request then swaps and slows, rather
+   than growing in place. The kernel forgets the swap, and its key, at each
+   boot of the VM, so `up.sh --start` and a later `up.sh` make it again with
+   a new key. `AFK_LOCAL_SWAP_GIB` sets its size in GiB, and 0 gives the VM
+   none from then on. Elsewhere `up.sh` adds swap only where
+   `AFK_LOCAL_SWAP_GIB` names some, since a Linux host's swap is its own.
+   Where none can be added it says why, and the kubelet keeps `NoSwap`.
+   On its 1.37 node it also turns on Memory QoS: a session's
    `memory.high` sits at its request plus 0.4 of the rest of the node, about
    9.1 GiB on a 16 GiB VM and 11.5 GiB on a 22 GiB one. Past it the session
    slows rather than taking the node to eviction, and once it has stalled
    there for 10 minutes afk moves it to a pod asking more. Settings › Cells
    says which of these the sample got. `AFK_LOCAL_THROTTLE` sets that 0.4,
    `AFK_LOCAL_KUBELET=swap` leaves throttling off, `AFK_LOCAL_KUBELET=plain`
-   keeps kind's kubelet as it comes, and `AFK_LOCAL_NODE_IMAGE` names
-   another kind node image. Each is read only when the cluster is made. A
+   keeps kind's kubelet as it comes, with no swap, and
+   `AFK_LOCAL_NODE_IMAGE` names another kind node image. Each is read only
+   when the cluster is made, so a sample made before `up.sh` gave a Colima
+   VM swap keeps `NoSwap` until it is made again, by an export and an
+   import that keep everything (*Backups, and restoring*), or by `down.sh`
+   and `up.sh`, which keep nothing. Nothing forces it. A
    node before 1.36 has no MutatingAdmissionPolicy, so there the cell places
    its pods by its agent's webhook; *The version matrix*, below, says what
    each version does.
@@ -1011,6 +1028,9 @@ Colima profile's data disk (`--disk`). On it are:
   too long, it says how many it kept and carries on, and the next `up.sh`
   tries them again. A pod that asks for one again pulls it
   from its Zot.
+- **the VM's swap**: the file behind it on the volume `afk-local-swap`,
+  half the memory Docker reports unless `AFK_LOCAL_SWAP_GIB` names another
+  size (*The cluster*, in step 1).
 - **the image builder's cache**: each `up.sh` keeps it to 20 GiB, dropping
   what was used longest ago. `AFK_LOCAL_BUILD_CACHE_GIB` sets another cap.
   `docker buildx du --builder afk-local` reads it, and `docker buildx prune
@@ -1048,7 +1068,8 @@ deploy/local/down.sh
 It deletes the kind cluster and every volume in it, but not the backups
 folder, whose archives are yours to keep or delete. It removes the BuildKit
 container and its cache, the images the cluster and the builder pulled,
-Tailscale Serve's settings for the sample, and `deploy/local/.state`. It can't reach two things, which are yours to remove:
+Tailscale Serve's settings for the sample, the swap `up.sh` gave Docker's
+VM with its volume, and `deploy/local/.state`. It can't reach two things, which are yours to remove:
 
 - **The CA you trusted.**
   - On macOS: `sudo security delete-certificate -c "afk local sample CA" /Library/Keychains/System.keychain`.

@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GitGraphs } from "./graph.mts";
 import { judgeFile } from "./replay-judge.mts";
-import { checksAt, FAIL_LINE, failingOf, movedAt, queries, replayFailed, replayLandings, rowsOf, shareOf, summaryOf, withHead, type FailedRun, type Inputs, type Landing } from "./replay.mts";
+import { checksAt, FAIL_LINE, failingOf, holds, movedAt, queries, replayFailed, replayLandings, rowsOf, selectAt, shareOf, summaryOf, withHead, type FailedRun, type Inputs, type Landing } from "./replay.mts";
 
 /** A run's stored output, as the lander keeps it: its head cut, the failed tests and summary at its tail. */
 const OUTPUT = [
@@ -201,5 +201,25 @@ describe("the replay over fixture landings", () => {
       [0, 0, 3, null],
     ]);
     expect(summaryOf({ failed: [], landings: shares })).toMatchObject({ landings: 3, whole: 1, wholeBy: { "a package": 1 }, narrowedShare: { median: 0, p90: 0.25 }, meanShareWithWhole: 1.25 / 3 });
+  });
+});
+
+describe("a commit's files read as a tree (AFK-13913)", () => {
+  it("holds each file and every directory above one, and nothing else", () => {
+    const files = new Set(["a/b/c.json", "top.json"]);
+    expect(["a/b/c.json", "top.json", "a", "a/b"].map((p) => holds(files, p))).toEqual([true, true, true, true]);
+    expect(["a/c", "a/b/c", "b", ""].map((p) => holds(files, p))).toEqual([false, false, false, false]);
+  });
+
+  it("answers a listing's entries from each commit's directories, every file's, where the replay has them", () => {
+    const tests = new Set(["src/x.test.ts"]);
+    const inputs: Inputs = { reads: { reads: { "a/*": ["src/x.test.ts"], "a/**": ["src/elsewhere.test.ts"] }, untraced: {} }, edges: { tests: {}, setup: {} }, fallback: { setup: [], paths: [] }, times: new Map(), app: tests, known: tests };
+    const at = () => ({ readings: { load: new Map(), run: new Map() }, files: tests });
+    const dirs = (commit: string) => new Set(commit === "head" ? ["a", "a/new", "src"] : ["a", "src"]);
+    const landing = { changed: ["a/new/b.json"], base: "base", head: "head" };
+    expect(selectAt({ at, dirs }, inputs, landing).selection.files).toEqual(["src/x.test.ts"]);
+    expect(selectAt({ at, dirs: () => new Set(["a", "a/new", "src"]) }, inputs, landing).selection.files).toEqual([]);
+    const module = { at: () => ({ readings: { load: new Map(), run: new Map() }, files: new Set(["src/x.test.ts", "src/y.ts"]) }), dirs };
+    expect(selectAt(module, inputs, { changed: ["src/y.ts"], base: "base", head: "head" }).selection.whole).toBeNull();
   });
 });

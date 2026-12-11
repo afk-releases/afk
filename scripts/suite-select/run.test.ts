@@ -46,6 +46,34 @@ describe("a module the landing deletes or renames (criterion 2)", () => {
   });
 });
 
+describe("a listing whose entry the change adds, against main's mounted copy (AFK-13913)", () => {
+  it("runs the listing's readers where main's tree lacks the entry or nothing is mounted, and not where it holds it", () => {
+    const tree = path.join(dir, "listing-tree");
+    mkdirSync(path.join(tree, "examples/zz"), { recursive: true });
+    writeFileSync(path.join(tree, "examples/zz/a.ts"), "export const a = 1;\n");
+    const [without, holding] = [path.join(dir, "listing-main"), path.join(dir, "listing-main-zz")];
+    mkdirSync(path.join(without, "examples/aws"), { recursive: true });
+    mkdirSync(path.join(holding, "examples/zz"), { recursive: true });
+    const tests = ["scripts/check-reach.test.ts", "src/lib/cells/sample-budgets.test.ts", "src/test-shards.test.ts"];
+    expect(chosen(["examples/zz/a.ts"], tests, tree, without)).toMatchObject({ whole: null, files: tests });
+    expect(chosen(["examples/zz/a.ts"], tests, tree, path.join(dir, "unmounted"))).toMatchObject({ whole: null, files: tests });
+    expect(chosen(["examples/zz/a.ts"], tests, tree, holding)).toMatchObject({ whole: null, files: [] });
+  });
+
+  it("runs them for the last file deleted under an entry, with main's tree mounted and without", () => {
+    // `cell-agent/gone` only in main's tree. roles-anywhere-ca.test.ts lists `cell-agent` and not the root,
+    // and fence-probe.test.ts holds `cell-agent` as an untraced root, so the path runs narrowed.
+    const tree = path.join(dir, "gone-tree");
+    const main = path.join(dir, "gone-main");
+    mkdirSync(path.join(tree, "cell-agent"), { recursive: true });
+    writeFileSync(path.join(tree, "cell-agent/a.ts"), "export const a = 1;\n");
+    mkdirSync(path.join(main, "cell-agent/gone"), { recursive: true });
+    const tests = ["cell-agent/fence-probe.test.ts", "src/lib/gateway/roles-anywhere-ca.test.ts"];
+    expect(chosen(["cell-agent/gone/x.yaml"], tests, tree, main)).toMatchObject({ whole: null, files: tests });
+    expect(chosen(["cell-agent/gone/x.yaml"], tests, tree, path.join(dir, "unmounted"))).toMatchObject({ whole: null, files: tests });
+  });
+});
+
 describe("a change to the read map, diffed against main's mounted copy (AFK-13110)", () => {
   const MAP = "scripts/suite-select/reads.json";
   const shipped = JSON.parse(readFileSync(path.join(ROOT, MAP), "utf8")) as MapFile;

@@ -28,6 +28,10 @@
  * the `hands_back:` globs, the top-level `image`, `env`, `setup` or `keep`,
  * or the `suite` check's entry, or where either side doesn't parse or
  * nothing is mounted, and otherwise runs the test files that read it.
+ * A listing's readers run for a changed path deeper under its directory
+ * where the path's entry directly under it is in only one of main's tree
+ * and the landed tree (AFK-13913), and for every such path where nothing is
+ * mounted.
  *
  * It runs vitest with the options it is given and the chosen files by their
  * full paths. vitest matches a file by the start of its path, so a chosen
@@ -128,6 +132,7 @@ export function chosen(changed: string[] | null, tests: string[], tree = ROOT, m
     fallback,
     handedBack: handedBackRoots(),
     exists: (p) => existsSync(path.join(tree, p)),
+    inMain: existsSync(main) ? (p) => existsSync(path.join(main, p)) : undefined,
     isModule,
     mapMoved: movedAgainst(changed, fallback, reads, main),
     checksWhole: checksAgainst(changed, fallback, tree, main),

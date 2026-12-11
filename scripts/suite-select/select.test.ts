@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { isModule, readJson, type Readings } from "./graph.mts";
 import { ownedRoots } from "../../src/lib/handed-back-reads.ts";
-import { checksWhole, closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, mapMoved, select, wholeFor, type Edges, type Fallback, type MapFile, type ReadMap, type SelectInput } from "./select.mts";
+import { checksWhole, closure, globMatch, HAND_BACK, handedBackRootsOf, keyHolds, listingMoved, mapMoved, select, wholeFor, type Edges, type Fallback, type MapFile, type ReadMap, type SelectInput } from "./select.mts";
 
 /** Each module named, as an importer or an import, to what `graph` gives it. */
 function mapOf(graph: Record<string, string[]>): Map<string, string[]> {
@@ -295,6 +295,50 @@ describe("the matchers", () => {
     expect(keyHolds("a/**", "a/c/b.json")).toBe(true);
     expect(keyHolds("a/**", "ab/c.json")).toBe(false);
     expect(keyHolds("**", "x/y")).toBe(true);
+  });
+});
+
+describe("a listing whose entry a change adds or takes out (AFK-13913)", () => {
+  /** `a/new` only in the landed tree, `a/old` only in main's, `a/existing` in both. */
+  const tree = new Set(["a", "a/new", "a/new/b.json", "a/existing", "a/existing/c.json"]);
+  const main = new Set(["a", "a/old", "a/old/d.json", "a/existing"]);
+  const reads = { reads: { "a/*": ["src/d.test.ts"], "a/**": ["src/b.test.ts"] }, untraced: {} };
+  const mounted = (changed: string[]) => select(input(changed, { reads, exists: (p) => tree.has(p), inMain: (p) => main.has(p) }));
+  const unmounted = (changed: string[]) => select(input(changed, { reads, exists: (p) => tree.has(p) }));
+
+  it("runs the listing's readers for a file under an entry new to main's tree", () => {
+    expect(mounted(["a/new/b.json"])).toMatchObject({ whole: null, files: ["src/b.test.ts", "src/d.test.ts"] });
+  });
+
+  it("runs them for the last file deleted under an entry gone from the tree, with main's tree and without", () => {
+    expect(mounted(["a/old/d.json"])).toMatchObject({ whole: null, files: ["src/b.test.ts", "src/d.test.ts"] });
+    expect(unmounted(["a/old/d.json"])).toMatchObject({ whole: null, files: ["src/b.test.ts", "src/d.test.ts"] });
+  });
+
+  it("leaves them out for a file added under an entry both trees hold, and counts it in without main's tree", () => {
+    expect(mounted(["a/existing/c.json"])).toMatchObject({ whole: null, files: ["src/b.test.ts"] });
+    expect(unmounted(["a/existing/c.json"])).toMatchObject({ whole: null, files: ["src/b.test.ts", "src/d.test.ts"] });
+  });
+
+  it("follows the entry directly under the listed directory, at any depth below it, and no listing elsewhere", () => {
+    const at = { exists: (p: string) => tree.has(p), inMain: (p: string) => main.has(p) };
+    const unmounted = { exists: (p: string) => tree.has(p) };
+    const cases: [Parameters<typeof listingMoved>[0], string, string][] = [
+      [at, "a/*", "a/new/deep/e.json"],
+      [at, "a/*", "a/existing/deep/e.json"],
+      [at, "a/*", "a/f.json"],
+      [unmounted, "a/*", "a/f.json"],
+      [at, "a/b", "a/new/b.json"],
+      [at, "a/**", "a/new/b.json"],
+      [at, "a/*", "ab/new/b.json"],
+      [{ exists: (p) => p === "new" }, "*", "new/b.json"],
+    ];
+    expect(cases.map(([input, key, p]) => listingMoved(input, key, p))).toEqual([true, false, false, false, false, false, false, true]);
+  });
+
+  it("still runs whole for a file no key but the moved listing names, as keyHolds alone reads it", () => {
+    const only = { reads: { "a/*": ["src/d.test.ts"] }, untraced: {} };
+    expect(select(input(["a/new/b.json"], { reads: only, exists: (p) => tree.has(p), inMain: (p) => main.has(p) })).whole).toEqual({ path: "a/new/b.json", why: "no module, and the read map doesn't name it" });
   });
 });
 

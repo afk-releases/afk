@@ -18,7 +18,9 @@
  * against main's, and the files that read the map, and runs whole without
  * main's copy. A change to the checks file is followed likewise (AFK-13496):
  * it runs whole where it moves what reaches every test file, and otherwise
- * runs the test files the read map records reading it.
+ * runs the test files the read map records reading it. A listing is
+ * followed to a changed path deeper under its directory where the path's
+ * entry directly under it is new to main's tree or gone from it (AFK-13913).
  */
 import type { Readings } from "./graph.mts";
 
@@ -79,6 +81,8 @@ export type SelectInput = {
   handedBack?: string[];
   /** Whether a path is in the tree the landing leaves. */
   exists: (p: string) => boolean;
+  /** Whether a path is in main's tree (AFK-13913); absent where main's copy isn't at hand, which counts every entry under a listed directory as new. */
+  inMain?: (p: string) => boolean;
   /** The test files the read map's change moved, by {@link mapMoved}; null or absent where main's copy isn't at hand, which runs a change to the map whole. */
   mapMoved?: string[] | null;
   /** Why the checks file's change runs whole, by {@link checksWhole}, or null where it moves nothing that reaches every test file; absent where main's copy isn't at hand, which runs it whole. */
@@ -122,11 +126,33 @@ export function snapshotOwner(p: string): string | null {
   return m ? `${m[1]}${m[2]}` : null;
 }
 
-/** The test files that read a path, by the map or as their own snapshots, or hold it under an untraced child's roots, by reason. */
-function readersOf(input: SelectInput, p: string): [string, Reason][] {
+/**
+ * Whether a listing key holds, for the selection, a changed path deeper
+ * under its directory (AFK-13913): where the path's entry directly under the
+ * directory is in only one of main's tree and the landed tree, so the change
+ * adds that entry to the listing or takes it out, though git names no path
+ * directly in the directory. Without main's tree every such entry counts.
+ */
+export function listingMoved(input: Pick<SelectInput, "exists" | "inMain">, key: string, p: string): boolean {
+  if (!key.endsWith("/*") && key !== "*") return false;
+  const dir = key.slice(0, -2);
+  const prefix = dir === "" ? "" : `${dir}/`;
+  if (!p.startsWith(prefix)) return false;
+  const rest = p.slice(prefix.length);
+  if (!rest.includes("/")) return false;
+  const entry = `${prefix}${rest.slice(0, rest.indexOf("/"))}`;
+  return !input.inMain || input.inMain(entry) !== input.exists(entry);
+}
+
+/**
+ * The test files that read a path, by the map or as their own snapshots, or
+ * hold it under an untraced child's roots, by reason: with `listings`, a
+ * listing whose entry the path's change adds or takes out reads it too.
+ */
+function readersOf(input: SelectInput, p: string, listings = false): [string, Reason][] {
   const owner = snapshotOwner(p);
   const own: [string, Reason][] = owner !== null && input.tests.includes(owner) ? [[owner, "reads"]] : [];
-  const reads = Object.entries(input.reads.reads).filter(([key]) => keyHolds(key, p)).flatMap(([, files]) => files.map((f): [string, Reason] => [f, "reads"]));
+  const reads = Object.entries(input.reads.reads).filter(([key]) => keyHolds(key, p) || (listings && listingMoved(input, key, p))).flatMap(([, files]) => files.map((f): [string, Reason] => [f, "reads"]));
   const untraced = Object.entries(input.reads.untraced).filter(([, roots]) => roots.some((r) => underRoot(r, p))).map(([file]): [string, Reason] => [file, "untraced"]);
   return [...own, ...reads, ...untraced];
 }
@@ -270,7 +296,7 @@ export function reachedBy(input: SelectInput, changed: string[]): Record<string,
   const tests = new Set(input.tests);
   const found: [string, Reason][] = [
     ...changed.map((p): [string, Reason] => [p, "changed"]),
-    ...changed.flatMap((p) => readersOf(input, p)),
+    ...changed.flatMap((p) => readersOf(input, p, true)),
     ...mapFiles(input, changed).map((f): [string, Reason] => [f, "map"]),
     ...[...closure(importers(input), changed)].map((f): [string, Reason] => [f, "imports"]),
   ];

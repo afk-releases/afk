@@ -7928,17 +7928,38 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  "examples/vm/cells/*": [
+   "scripts/check-reach.test.ts",
+   "src/lib/cells/sample-budgets.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "examples/vm/cells/example/*": [
+   "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "examples/vm/cells/example/values.yaml": [
-   "examples/vm/system/components.test.ts"
+   "examples/vm/system/components.test.ts",
+   "src/lib/cells/sample-budgets.test.ts"
+  ],
+  "examples/vm/hub/*": [
+   "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
   ],
   "examples/vm/node/__snapshots__/render.test.ts.snap": [
    "examples/vm/node/render.test.ts"
+  ],
+  "examples/vm/node/*": [
+   "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
   ],
   "examples/vm/node/install.sh": [
    "examples/vm/system/components.test.ts"
   ],
   "examples/vm/node/render.sh": [
    "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/node/render.test.ts": [
+   "src/test-shards.test.ts"
   ],
   "examples/vm/system/__snapshots__/components.test.ts.snap": [
    "examples/vm/system/components.test.ts"
@@ -7962,6 +7983,9 @@
   ],
   "examples/vm/system/components.json": [
    "examples/vm/system/components.test.ts"
+  ],
+  "examples/vm/system/components.test.ts": [
+   "src/test-shards.test.ts"
   ],
   "examples/vm/system/coredns.yaml": [
    "examples/vm/system/components.test.ts"

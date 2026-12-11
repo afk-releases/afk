@@ -17,7 +17,6 @@ import type { BackgroundTask, PeerMessage } from "./rest-verdict";
 import type { CliWaker } from "./cli-transcript";
 import type { RestCause, RestCompactEnd } from "./rest-compaction";
 import type { TurnPresence } from "./turn-presence";
-import type { AskedOf } from "./owners";
 import type { Delivered } from "./runner-protocol";
 import type { AskQuestionsInput, OriginAnswerItem } from "./question-types";
 import type { DeliveryCard, PolicyProposal, RequestCommandCall, ToolCard } from "./session-channels";
@@ -129,7 +128,8 @@ export interface LiveSessionFace {
   readonly addresseePresent: boolean;
   readonly addresseeWatching: boolean;
   askeePresent(askeeId: string | null): boolean;
-  askedOf(person: Actor | null): AskedOf;
+  /** Whom the question on screen asks, as `owners.ts`' `AskedOf` reads it (AFK-13842), written out here so this face reaches no module above it (AFK-5216). */
+  askedOf(person: Actor | null): { to: Actor | null; live: boolean; inTurn: boolean };
   askeeWatching(askeeId: string | null): boolean;
   addViewer(personId?: string | null): () => void;
   markUserPresent(personId?: string | null): void;

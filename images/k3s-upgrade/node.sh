@@ -28,13 +28,15 @@ fail() { echo "node.sh: $*" >&2; exit 1; }
 # The one k3s server or agent in the host's own PID namespace, read from
 # the host's procfs: a process running a binary named k3s, whose title
 # (which k3s rewrites, as "k3s server") names it a server or an agent. Its
-# containerd runs the same binary under another title.
+# containerd runs the same binary under another title. A binary put in
+# place before k3s restarted reads "<path> (deleted)".
 k3s_pid() {
   ns=$(readlink "$HOST/proc/1/ns/pid")
   found=""
   for d in "$HOST"/proc/[0-9]*; do
     p=${d##*/}
     exe=$(readlink "$d/exe" 2>/dev/null) || continue
+    exe=${exe% (deleted)}
     [ "${exe##*/}" = k3s ] || continue
     args=$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null) || continue
     set -f; set -- $args; set +f
@@ -61,7 +63,6 @@ may_follow() {
 
 upgrade() {
   pid=$(k3s_pid)
-  # A binary put in place with k3s not yet restarted reads "<path> (deleted)".
   bin=$(readlink "$HOST/proc/$pid/exe")
   bin=${bin% (deleted)}
   [ -n "$bin" ] && [ -f "$HOST$bin" ] || fail "k3s ($pid) runs no binary found at $HOST$bin"

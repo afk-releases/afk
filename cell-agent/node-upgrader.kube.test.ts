@@ -225,6 +225,9 @@ describe("the node upgrader on a real API server (AFK-13696)", () => {
       `zot.other.test/afk/k3s-upgrade@${DIGEST}`,
       `${ZOT}.other.test/afk/k3s-upgrade@${DIGEST}`,
       `rancher/k3s-upgrade@${DIGEST}`,
+      // As long as the hub's own, so only the name tells them apart.
+      `${"x".repeat(ZOT.length)}/afk/k3s-upgrade@${DIGEST}`,
+      `${ZOT}/afk/k3s-upgradx@${DIGEST}`,
     ]) {
       await expect(upgrader.patch(`${PLANS}/afk-node-upgrade`, { spec: { upgrade: { image } } }), image).rejects.toThrow(RULE);
     }

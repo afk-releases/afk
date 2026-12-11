@@ -103,6 +103,10 @@ describe("node.sh upgrade", () => {
     expect(r.stdout).toContain("the node's k3s (/usr/local/bin/k3s) is already v1.37.3+k3s1");
     expect(h.k.exitCode).toBeNull();
     expect(h.k.signalCode).toBeNull();
+    // Run again before k3s restarted on the binary put in place, its exe reads "(deleted)".
+    rmSync(path.join(h.root, `proc/${h.k.pid}/exe`));
+    symlinkSync("/usr/local/bin/k3s (deleted)", path.join(h.root, `proc/${h.k.pid}/exe`));
+    expect(h.run("upgrade")).toMatchObject({ status: 0, stdout: expect.stringContaining("is already v1.37.3+k3s1") });
   });
 
   it("goes forward a patch, a k3s release or one minor, and refuses to go back or skip a minor, touching nothing", () => {

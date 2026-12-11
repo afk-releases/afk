@@ -23,7 +23,10 @@ On a hub, each product and client briefing defines "the user" once and names
 who's who (`whosWhoClause`): the people with a role at the scope, who had the
 session open as it was briefed, and the rule to ask the people who disagree
 rather than follow the last speaker. There is no owner line until AFK-1040
-records owners. Since the briefing is recorded once (adr/0008), anyone who
+records owners. From the `hub` delivery that carries AFK-13842's change, it
+also tells the agent to name the person a question is for in its `to`, who
+gets it live in the turn or in their Inbox, and that anyone in the turn may
+answer one naming nobody, while the owner can always answer. Since the briefing is recorded once (adr/0008), anyone who
 opens the session later and wasn't named is noted as `people_known`
 (`how: "reading"`, by the stream route through `noteReader`), and the next
 turn the session takes, whatever starts it, carries an `<afk-note>` line

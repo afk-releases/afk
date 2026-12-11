@@ -69,6 +69,14 @@ With several people on one board (epic AFK-1035), "whichever surface the human i
 - **Not here.** A plain tool permission card is anyone's who steers the session. A delivery card, a prd tool card and a policy card are their approver groups' alone, checked and counted when pressed ([ADR 0079](0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md), AFK-1041): a press from outside the group is refused saying who may, and an Accept short of its approvals needed is recorded and answered 202 with the count, the card still open.
 - **A Mac** has one person, who owns or steers everything, so nothing changes there.
 
+## Amended by AFK-13842: the person a question names, and anyone in its turn
+
+Laurence's call of 11 Dec 2026 (AFK-13763's plan, part H; the Security standard's *Card answers*) reverses "the owner answers" for two more people, neither of whom an answer makes the owner. From the `hub` delivery that carries AFK-13842's change:
+
+- **The person a question names.** `ask_questions` takes `to`, a person who steers at the session's scope, resolved as the call arrives (`personNamed`) and refused with a line the agent reads where it names nobody there. One batch names one person or none. The question goes live while that person is in the turn and to their Inbox otherwise, and they answer it either way.
+- **Anyone in the turn.** A question asked live that names nobody may be answered by anyone in the session's turn, and goes live while anyone is in it. Stored, it waits on the owner, as before.
+- **The owner always answers,** and the first answer to unowned work still takes it. A refusal names who may: "Only Bo Lind, whom it asks, or Sam Okafor, who owns ACME-118, can answer it." or "Only Sam Okafor, who owns ACME-118, or someone in its turn, can answer it." `answerGate` reads both from the press (`AskedOf`): the live route from the queue and the session's turn, the stored route from the stored question.
+
 ## What was deliberately not done
 
 A question already answered is not filtered out of an incoming batch. A session

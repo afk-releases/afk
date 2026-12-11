@@ -149,6 +149,10 @@ await seedProofWaiting(connection, client.id);
 const { seedCopyWait } = await import("./copy-wait-seed");
 await seedCopyWait(connection, client.id);
 
+// A document holding a table, a code block and a diagram, to print (AFK-13840).
+const { seedPrintDoc } = await import("./print-doc-seed");
+await seedPrintDoc(connection, client.id);
+
 // A trust todo of the Ops policy and one of the Security standard, named in one todo's body (AFK-11181).
 const { seedAgreementTrust, seedTrustWords } = await import("./trust-words-seed");
 await seedTrustWords(store, client.id);

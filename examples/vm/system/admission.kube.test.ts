@@ -185,7 +185,7 @@ describe("privilege outside the system namespaces (criteria 10 and 5)", () => {
     for (const [why, ns, p] of [
       ["another namespace", "afk", bk("buildkit", [esc()])],
       ["another app", cell, bk("agent", [esc()])],
-      ["another image", cell, bk("buildkit", [esc({ image: "docker.io/moby/buildkit:v0.35.1@sha256:" + "1".repeat(64) })])],
+      ["another image", cell, bk("buildkit", [esc({ image: "docker.io/moby/buildkit:v0.35.2@sha256:" + "1".repeat(64) })])],
       ["another container", cell, bk("buildkit", [esc({ name: "other" })])],
       ["as root", cell, bk("buildkit", [esc({}, { runAsUser: 0 })])],
       ["privileged", cell, bk("buildkit", [esc({}, { privileged: true })])],

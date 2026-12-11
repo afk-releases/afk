@@ -2,7 +2,7 @@ import { listProducts } from "./store/bound/products";
 import { inDeliveryKeep, type DeliveryKeep } from "./store/delivery-keep";
 import type { ClockSpec } from "./clock";
 import { PROMOTE_CLOCK } from "./afk-jobs";
-import { platformPromoteWorld, promoteProduct, type PromoteWorld } from "./delivery/promote";
+import { platformPromoteWorld, promoteLine, promoteProduct, type PromoteWorld } from "./delivery/promote";
 import { platformItemWorld, spendAcceptedItems, type ItemWorld } from "./delivery/accepted-items";
 import { answerDelivery } from "./answer-delivery";
 import { platformBuildAloneWorld, tellBuildAlone } from "./delivery/soak-build-alone";
@@ -15,7 +15,10 @@ import { profiledTick, type TickParts } from "./promote-profile";
  * afk's promotion's clock (AFK-9440): each tick, every active product whose
  * accepted Ops policy names afk on a `deliver:` line has its due proposals and
  * promotions on those lines evaluated by afk, and afk's own evaluations
- * confirmed once their evidence is met (`delivery/promote.ts`). Whether or
+ * confirmed once their evidence is met (`delivery/promote.ts`); an
+ * evaluation that can take most of an hour, as a registry copy's image scan
+ * does, runs past the tick, so it holds no other step or product (AFK-13895).
+ * Whether or
  * not the product's ops manager is on: the line is what licenses it. Five
  * minutes, the ops wake sweep's grain, and a landing that proposes
  * something nudges it at once. Each tick also makes the call of every
@@ -71,7 +74,7 @@ function picksKept(world: PromoteWorld, keep: DeliveryKeep): PromoteWorld {
 async function promoteOne(product: Product, world: PromoteWorld): Promise<void> {
   try {
     for (const a of await promoteProduct(product, world)) {
-      log.info("promote", `${product.slug}/${a.target} at ${a.version.slice(0, 7)}: afk's promotion ${a.state}${a.deliveryId ? ` (delivery ${a.deliveryId})` : ""}: ${a.why}`);
+      log.info("promote", promoteLine(product, a));
     }
   } catch (e) {
     log.error("promote", `afk's promotion on ${product.slug}`, e);

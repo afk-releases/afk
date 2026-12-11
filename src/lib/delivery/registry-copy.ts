@@ -356,6 +356,8 @@ async function judgeOn(j: Judging, side: Side): Promise<Evaluation> {
 export const registryTarget: TargetAdapter = {
   // A copy put again finds what it put held at the same digests, and moves no tag.
   resumable: true,
+  // The release-image scan reads, gitleaks and greps every image: 40 minutes and more on afk's release.
+  evaluatesOffTick: true,
 
   async evaluate(ctx, recheck) {
     const spec = specOf(ctx);

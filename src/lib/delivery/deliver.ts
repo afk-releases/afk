@@ -136,6 +136,12 @@ const ADAPTERS: Record<DeliveryTarget["spec"]["kind"], TargetAdapter> = {
   vercel: vercelTarget,
 };
 
+/** Whether afk's promotion runs the evaluation of `targetName` past its sweep's tick (`evaluatesOffTick`, AFK-13895). */
+export async function evaluatesOffTick(product: Product, targetName: string): Promise<boolean> {
+  const t = await getDeliveryTarget(product.id, targetName);
+  return !!t && !!ADAPTERS[t.spec.kind].evaluatesOffTick;
+}
+
 /** How long the confirming call waits for executing and verifying, before handing back a delivery still running. */
 export const CONFIRM_WAIT_MS = 20 * 60_000;
 

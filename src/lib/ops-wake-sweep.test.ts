@@ -848,6 +848,7 @@ describe("a staging fence's restage afk stops trying (AFK-11802)", () => {
       evaluate: async (_p, target) => {
         throw new Error(`${target}'s agent still runs afk-cell 0.3.377 at try ${clock.now}`);
       },
+      offTick: async () => false,
       recordRefusal: refuse,
       preparedStagingDue: async () => null,
       prepareDue: async () => null,

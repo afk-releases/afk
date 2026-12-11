@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { ChangeItem, Delivery } from "../domain/declared-tools";
 import type { Product } from "../domain/products";
 import type { DeliveryTarget } from "../domain/releases";
@@ -8,7 +8,7 @@ import type { AfkPrepare, DueProposal } from "../proposed-deliveries";
 import type { ReleaseBuild } from "../domain/delivery-chains";
 import type { Promotion, StaleStagingFence } from "./candidates";
 import { personsReasons } from "./gate";
-import { HELD, heldPromotions, promoteProduct, VERDICT_WAIT, type PromoteWorld } from "./promote";
+import { evaluationsOffTick, HELD, heldPromotions, promoteProduct, VERDICT_WAIT, type PromoteWorld } from "./promote";
 
 /**
  * afk's promotion (AFK-9440), tick by tick in a scripted world: what it
@@ -32,13 +32,15 @@ const delivery = (o: Partial<Delivery>): Delivery =>
   ({ id: "d1", productId: "p1", target: "prd", version: "v1aaaaaaaa", state: "evaluated", changes: [item("Deployment/web")], changeText: "~ Deployment/web", job: "afk_promotion", sessionId: null, judgement: null, what: null, ...o }) as Delivery;
 
 /** A world the test scripts, recording every act afk makes on it. */
-function world(o: { standing?: "approved" | "declined" | "waiting"; asked?: boolean; policy?: OpsPolicyReading; proposals?: DueProposal[]; promotions?: Promotion[]; staged?: { commit: string; targets: string[]; release: string }; restage?: StaleStagingFence[]; prepare?: AfkPrepare; prepareFails?: Error; own?: Delivery[]; unmet?: string | null; asks?: string | null; told?: string[]; tip?: string; empty?: boolean; confirmed?: string; evaluateFails?: Error; failed?: Delivery[]; climbs?: boolean; evaluatesEmpty?: boolean; stopped?: string; now?: number; held?: Record<string, string>; cluster?: string[] } = {}) {
+function world(o: { standing?: "approved" | "declined" | "waiting"; asked?: boolean; policy?: OpsPolicyReading; proposals?: DueProposal[]; promotions?: Promotion[]; staged?: { commit: string; targets: string[]; release: string }; restage?: StaleStagingFence[]; prepare?: AfkPrepare; prepareFails?: Error; own?: Delivery[]; unmet?: string | null; asks?: string | null; told?: string[]; tip?: string; empty?: boolean; confirmed?: string; evaluateFails?: Error; failed?: Delivery[]; climbs?: boolean; evaluatesEmpty?: boolean; stopped?: string; now?: number; held?: Record<string, string>; cluster?: string[]; offTick?: string[]; until?: Record<string, Promise<void>>; rejects?: Record<string, Error> } = {}) {
   const acts: string[] = [];
   const evaluated: Delivery[] = [];
   /** afk's own failed tries on the record, as the store keeps them. */
   const failed: Delivery[] = [...(o.failed ?? [])];
   /** The evaluations the ops manager was told of, as the setting's claim keeps them across ticks. */
   const told: string[] = o.told ?? [];
+  /** The work each tick left running past it, as `detach` started it. */
+  const detached: Promise<void>[] = [];
   /** A prepare started and not yet ended, as `releasePrep().step` reads it: `prepared` ends it with afk's evaluation of the release target. */
   let preparing = false;
   const w: PromoteWorld = {
@@ -73,11 +75,16 @@ function world(o: { standing?: "approved" | "declined" | "waiting"; asked?: bool
     underWay: () => false,
     evaluate: async (_p, target, version, who) => {
       acts.push(`evaluate ${target}@${version} as ${who.job}`);
+      // A stand-in for a scan that takes as long as the test says, or never ends.
+      await o.until?.[target];
+      if (o.rejects?.[target]) throw o.rejects[target];
       if (o.evaluateFails) throw o.evaluateFails;
       const d = delivery({ id: `e-${target}`, target, version, job: who.job, ...(o.evaluatesEmpty ? { changes: [], changeText: "" } : {}) });
       evaluated.push(d);
       return d;
     },
+    offTick: async (_p, target) => (o.offTick ?? []).includes(target),
+    detach: (work) => void detached.push(work()),
     confirm: async (_p, id, carried, who) => {
       acts.push(`confirm ${id} as ${who.job}: ${carried.what}`);
       return { state: o.confirmed ?? "running", delivery: delivery({ id, state: "running" }) };
@@ -115,7 +122,7 @@ function world(o: { standing?: "approved" | "declined" | "waiting"; asked?: bool
     preparing = false;
     evaluated.push(delivery({ id: `e-${target}`, target, version: commit }));
   };
-  return { w, acts, failed, prepared };
+  return { w, acts, failed, prepared, detached };
 }
 
 const NOW = Date.parse("2026-11-23T12:00:00.000Z");
@@ -529,5 +536,61 @@ describe("afk prepares and stages a hub's release itself (AFK-9441)", () => {
     const { w, acts } = world({ policy: HUB_LINES, staged: { commit: "dep9999999", targets: ["stg-hub"], release: "hub" }, failed });
     await promoteProduct(product, w);
     expect(acts).toEqual([]);
+  });
+});
+
+describe("an evaluation that runs past the tick, as a registry copy's image scan does (AFK-13895)", () => {
+  beforeEach(() => evaluationsOffTick().clear());
+
+  const never = new Promise<void>(() => {});
+  /** The tick, or "still running" where it hasn't ended within a second. */
+  const within = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(() => r("still running"), 1_000))]);
+  const older = delivery({ id: "old-ghcr", target: "ghcr", version: "v0aaaaaaaa" });
+  const LINES3 = `${LINES}\ndeliver: ghcr by afk, ops_manager`;
+
+  it("evaluates every other due step while its scan never ends, and neither starts it again nor confirms its older evaluation, in that tick or the next (criterion 1)", async () => {
+    const { w, acts } = world({ policy: accepted(LINES3), offTick: ["ghcr"], until: { ghcr: never }, proposals: [proposal("ghcr", "c1")], promotions: [promotion()], own: [older] });
+    const out = await within(promoteProduct(product, w));
+    expect(out).not.toBe("still running");
+    expect((out as { target: string; state: string }[]).map((a) => `${a.target} ${a.state}`)).toEqual(["ghcr evaluating", "prd evaluated", "prd going"]);
+    expect(acts).toEqual(["evaluate ghcr@c1 as afk_promotion", "evaluate prd@v2bbbbbbbb as afk_promotion", "confirm e-prd as afk_promotion: afk's promotion: prd to v2bbbbb"]);
+    // The next tick, the proposal still due and the older evaluation still standing: nothing on ghcr.
+    const next = world({ policy: accepted(LINES3), offTick: ["ghcr"], until: { ghcr: never }, proposals: [proposal("ghcr", "c1")], own: [older] });
+    expect(await within(promoteProduct(product, next.w))).toEqual([]);
+    expect(next.acts).toEqual([]);
+  });
+
+  it("marks the proposal done only once the evaluation ends, and acts on the step again after it", async () => {
+    let end = () => {};
+    const ended = new Promise<void>((r) => (end = r));
+    const { w, acts, detached } = world({ policy: accepted(LINES3), offTick: ["ghcr"], until: { ghcr: ended }, proposals: [proposal("ghcr", "c1")] });
+    expect((await promoteProduct(product, w)).map((a) => a.state)).toEqual(["evaluating"]);
+    expect(acts).toEqual(["evaluate ghcr@c1 as afk_promotion"]);
+    expect(evaluationsOffTick().has("p1/ghcr")).toBe(true);
+    end();
+    await Promise.all(detached);
+    expect(acts).toEqual(["evaluate ghcr@c1 as afk_promotion", "done ghcr@c1"]);
+    expect(evaluationsOffTick().size).toBe(0);
+    // Ended, its evaluation is afk's own, confirmed at the next tick as any other.
+    const next = world({ policy: accepted(LINES3), offTick: ["ghcr"], own: [delivery({ id: "e-ghcr", target: "ghcr", version: "c1" })] });
+    await promoteProduct(product, next.w);
+    expect(next.acts).toEqual(["confirm e-ghcr as afk_promotion: afk's promotion: ghcr to c1"]);
+  });
+
+  it("records a rejected evaluation once as a refused try, leaves the proposal due, and tries the step again once the gap has passed", async () => {
+    const { w, acts, detached, failed } = world({ policy: accepted(LINES3), offTick: ["ghcr"], rejects: { ghcr: new Error("the images' tree holds 3 fewer files than the scan read") }, proposals: [proposal("ghcr", "c1")] });
+    await promoteProduct(product, w);
+    await Promise.all(detached);
+    expect(acts).toEqual(["evaluate ghcr@c1 as afk_promotion", "refused ghcr@c1: the images' tree holds 3 fewer files than the scan read"]);
+    expect(evaluationsOffTick().size).toBe(0);
+    const later = world({ policy: accepted(LINES3), offTick: ["ghcr"], until: { ghcr: never }, proposals: [proposal("ghcr", "c1")], failed, now: NOW + 11 * MIN });
+    await promoteProduct(product, later.w);
+    expect(later.acts).toEqual(["evaluate ghcr@c1 as afk_promotion"]);
+  });
+
+  it("evaluates a step whose kind runs in the tick as it always has, awaiting it", async () => {
+    const { w, acts } = world({ policy: accepted(LINES3), proposals: [proposal("ghcr", "c1")] });
+    expect((await promoteProduct(product, w)).map((a) => a.state)).toEqual(["evaluated", "going"]);
+    expect(acts.slice(0, 2)).toEqual(["evaluate ghcr@c1 as afk_promotion", "done ghcr@c1"]);
   });
 });

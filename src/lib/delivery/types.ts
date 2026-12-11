@@ -86,6 +86,13 @@ export interface TargetAdapter {
    */
   resumable?: boolean;
   /**
+   * Whether afk's promotion runs this kind's evaluation past its sweep's
+   * tick (AFK-13895): one that can take most of an hour, as a registry
+   * copy's release-image scan does, would otherwise hold every product's
+   * promotion until it ends (`promoteProduct`).
+   */
+  evaluatesOffTick?: boolean;
+  /**
    * Before a resumed delivery reads its target afresh (AFK-1932): wait for
    * what the previous lifetime started and left running, such as a Job
    * applying in the target's cluster, so the target is read once it has

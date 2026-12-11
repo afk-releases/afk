@@ -45,6 +45,13 @@ import { log } from "../log";
  *   as a try like any other; where that is refused or the tries are spent,
  *   the ops manager is told once.
  *
+ * An evaluation whose target's kind runs it past the tick (`evaluatesOffTick`,
+ * AFK-13895), as a registry copy's release-image scan does for most of an
+ * hour, is started and left running: the tick goes on to every other step
+ * and product, its delivery records how it ends, and nothing acts on that
+ * step again, in this tick or a later one, until it has ended. Every other
+ * evaluation is awaited in its tick, so a tick still acts in the order below.
+ *
  * Each goes through `deliver.ts`'s evaluate and confirm under job
  * `afk_promotion`, so the gate judges it as it judges every delivery: the
  * kill switch, the line, the cluster queue (AFK-2419), the target's holds
@@ -65,11 +72,20 @@ import { log } from "../log";
 export interface PromoteAct {
   target: string;
   version: string;
-  /** `evaluated`: evaluated now, confirmed on a later tick once its evidence is met; `going`: confirmed; `held`: a person's, or a hub build handed to the ops manager's prepare wake; `refused`/`failed`: on the record; `preparing`: a hub build's prepare started, `version` its sha. */
-  state: "evaluated" | "going" | "held" | "refused" | "failed" | "preparing";
+  /** `evaluated`: evaluated now, confirmed on a later tick once its evidence is met; `evaluating`: its evaluation started and runs past the tick, its own line logged when it ends; `going`: confirmed; `held`: a person's, or a hub build handed to the ops manager's prepare wake; `refused`/`failed`: on the record; `preparing`: a hub build's prepare started, `version` its sha. */
+  state: "evaluated" | "evaluating" | "going" | "held" | "refused" | "failed" | "preparing";
   deliveryId: string | null;
   why: string;
 }
+
+/** One act's `promote` line in the server's log. */
+export function promoteLine(product: Product, a: PromoteAct): string {
+  return `${product.slug}/${a.target} at ${a.version.slice(0, 7)}: afk's promotion ${a.state}${a.deliveryId ? ` (delivery ${a.deliveryId})` : ""}: ${a.why}`;
+}
+
+/** afk's evaluations running past their tick, as `<product id>/<target>`: on globalThis, so both bundles read one (Verification standard 2.15). */
+const g = globalThis as unknown as { __afkPromoteOffTick?: Set<string> };
+export const evaluationsOffTick = (): Set<string> => (g.__afkPromoteOffTick ??= new Set());
 
 export interface PromoteWorld {
   policy: (product: Product) => Promise<OpsPolicyReading>;
@@ -110,6 +126,10 @@ export interface PromoteWorld {
   /** A confirming call on it already under way. */
   underWay: (deliveryId: string) => boolean;
   evaluate: (product: Product, target: string, version: string, who: DeliveryAsker) => Promise<Delivery>;
+  /** Whether the target's evaluation runs past the tick (`evaluatesOffTick`, AFK-13895). */
+  offTick: (product: Product, target: string) => Promise<boolean>;
+  /** Start work the tick never waits on, as its own rather than the tick's call, request or count. */
+  detach: (work: () => Promise<void>) => void;
   /** The confirming call, which runs past this one: how it stood when it came back. */
   confirm: (product: Product, deliveryId: string, carried: { changeSet: string; what: string }, who: DeliveryAsker) => Promise<{ state: string; delivery: Delivery; note?: string }>;
   /** Say on an evaluation why it waits on a person. */
@@ -133,10 +153,120 @@ const short = (sha: string) => sha.slice(0, 7);
 
 /** What one tick of `promoteProduct` decides a step by: the lines naming afk, whether afk tries it, whether a hold keeps afk off it, and afk's evaluation. */
 interface Tick {
-  lines: { has: (target: string) => boolean };
-  tries: (target: string, at: { version: string }) => Promise<boolean>;
+  lines: ReturnType<typeof afkLines>;
+  /** Whether afk tries this step now (Verification standard 2.35): not while its evaluation runs past a tick (AFK-13895), nor while the gap after a failed try runs, and never past `PROMOTE_TRIES`. */
+  tries: (target: string, at: { version: string } | { since: string }) => Promise<boolean>;
+  /** Whether a hold keeps afk off the step this tick (AFK-9442): the step is left due and unlogged, read_proposals saying the hold, and tried once it lifts. */
   held: (target: string, version: string) => Promise<boolean>;
-  evaluate: (target: string, version: string, what: string) => Promise<PromoteAct>;
+  /** Whether afk's evaluation of the step runs past this tick or an earlier one (AFK-13895): until it ends, nothing else acts on the step. */
+  running: (target: string) => boolean;
+  /**
+   * afk's evaluation of the step, and `then` on what came of it: in this
+   * tick, or where the target's kind evaluates past it, once it ends, the
+   * tick told `evaluating` meanwhile.
+   */
+  evaluate: (target: string, version: string, what: string, then?: (act: PromoteAct) => Promise<void>) => Promise<PromoteAct>;
+  /** afk's call on its own evaluation `d` (`settle`), with `d` evaluated again where that asks for it (AFK-12481). */
+  settled: (d: Delivery, rule: DeliveryRule) => Promise<PromoteAct[]>;
+}
+
+/** What every part of one product's tick reads. */
+interface TickOn {
+  product: Product;
+  world: PromoteWorld;
+  now: number;
+}
+
+const offTickKey = (product: Product, target: string) => `${product.id}/${target}`;
+
+/**
+ * Start afk's evaluation of a step past the tick (AFK-13895), unless one of
+ * its runs already: the step's `run` evaluates it and `then` follows on what came of it,
+ * its `promote` line logged once both end, and the step is claimed until
+ * then. The tick is told `evaluating`.
+ */
+function evaluateOffTick(product: Product, world: PromoteWorld, step: { target: string; version: string; what: string; run: () => Promise<PromoteAct>; then: (act: PromoteAct) => Promise<void> }): PromoteAct {
+  const { target, version, what, run, then } = step;
+  // Checked and claimed in one step, after the caller's last await (Verification standard 2.6).
+  const off = evaluationsOffTick();
+  const k = offTickKey(product, target);
+  if (off.has(k)) return { target, version, state: "evaluating", deliveryId: null, why: `${what}: an evaluation of ${target} started earlier still runs` };
+  off.add(k);
+  world.detach(() =>
+    run()
+      .then(async (act) => {
+        await then(act);
+        log.info("promote", promoteLine(product, act));
+      })
+      .catch((e: unknown) => log.error("promote", `afk's evaluation of ${product.slug}/${target} at ${short(version)} past its tick`, e))
+      .finally(() => off.delete(k)),
+  );
+  return { target, version, state: "evaluating", deliveryId: null, why: `${what}: its evaluation runs past the tick, and its delivery records how it ends` };
+}
+
+/** afk's evaluation of a step in the tick: what it recorded, or a refusal before anything was recorded, put on the record so it is a try that backs off. */
+async function evaluateNow(on: TickOn, target: string, version: string, what: string): Promise<PromoteAct> {
+  const { product, world } = on;
+  try {
+    const d = await world.evaluate(product, target, version, AFK_PROMOTION);
+    return { target, version: d.version, state: "evaluated", deliveryId: d.id, why: what };
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    // A refusal before anything was recorded, such as a hold met between the read and the call, goes on the record, so it is a try that backs off.
+    const recorded = (e as { deliveryId?: string }).deliveryId ?? (await world.recordRefusal(product, target, version, `afk's promotion: ${what}`, why)).id;
+    log.warn("promote", `afk's evaluation of ${product.slug}/${target} at ${short(version)}: ${why}`);
+    return { target, version, state: "failed", deliveryId: recorded, why };
+  }
+}
+
+/** A landing's proposal done once afk's evaluation stands; a failed try leaves it due, for the next try or, past the last, the ops manager's wake. */
+const proposalDone = (world: PromoteWorld, productId: string, p: DueProposal) => async (a: PromoteAct) => {
+  if (a.state === "evaluated") await world.markProposalDone(productId, p.target, p.commit);
+};
+
+/** The ops manager told once of afk's evaluation `d` that `line` holds, and one `promote` line logged with it (AFK-12481). */
+async function stuck(on: TickOn, d: Delivery, line: string, why: string): Promise<void> {
+  if (await on.world.tellStuck(on.product, d, line, why)) log.warn("promote", `afk's evaluation of ${on.product.slug}/${d.target} at ${short(d.version)} (delivery ${d.id}) holds on "${line}", and ${why}: the ops manager is told`);
+}
+
+/** afk's evaluation `d` evaluated again at its version, for what only an evaluating call starts (AFK-12481): a try, counted as any other. */
+async function evaluateAgain(on: TickOn, tick: Tick, d: Delivery, line: string): Promise<PromoteAct[]> {
+  const turn = promoteTry(await on.world.failedTries(on.product.id, d.target, { version: d.version }), on.now);
+  if (turn === "wait") return [];
+  if (turn === "stopped") {
+    await stuck(on, d, line, `afk's ${PROMOTE_TRIES} tries at ${short(d.version)} are spent`);
+    return [];
+  }
+  const marked = async (a: PromoteAct) => {
+    if (a.state === "evaluated") await on.world.markEvaluatedAgain(d.id, `afk's promotion evaluated ${d.target} at ${short(d.version)} again as delivery ${a.deliveryId}, for ${line}`);
+    else await stuck(on, d, line, `afk's evaluation of it again was refused: ${a.why}`);
+  };
+  return [await tick.evaluate(d.target, d.version, `${d.target} at ${short(d.version)} again, for ${line}`, marked)];
+}
+
+/** One product's tick, as `promoteProduct` walks it (`Tick`). */
+function tickOf(on: TickOn, policy: OpsPolicyReading, lines: ReturnType<typeof afkLines>): Tick {
+  const { product, world, now } = on;
+  const running = (target: string) => evaluationsOffTick().has(offTickKey(product, target));
+  const tick: Tick = {
+    lines,
+    running,
+    tries: async (target, at) => !running(target) && promoteTry(await world.failedTries(product.id, target, at), now) === "go",
+    held: async (target, version) => (await world.held(product, target, version, policy.schedule)) !== null,
+    evaluate: async (target, version, what, then = async () => {}) => {
+      const run = () => evaluateNow(on, target, version, what);
+      if (await world.offTick(product, target)) return evaluateOffTick(product, world, { target, version, what, run, then });
+      const act = await run();
+      await then(act);
+      return act;
+    },
+    settled: async (d, rule) => {
+      const act = await settle(product, d, rule, world);
+      if (act && "asks" in act) return await evaluateAgain(on, tick, d, act.asks);
+      return act ? [act] : [];
+    },
+  };
+  return tick;
 }
 
 /** afk's evaluation at main's tip of each staging fence whose candidate rendered a chart its hub no longer names (`restageDue`, AFK-11285), on a line naming afk, as a try like any other. */
@@ -164,65 +294,21 @@ export async function promoteProduct(product: Product, world: PromoteWorld): Pro
   if (await world.stopped()) return [];
   const now = (world.now ?? Date.now)();
   const acts: PromoteAct[] = [];
-  const evaluate = async (target: string, version: string, what: string): Promise<PromoteAct> => {
-    try {
-      const d = await world.evaluate(product, target, version, AFK_PROMOTION);
-      return { target, version: d.version, state: "evaluated", deliveryId: d.id, why: what };
-    } catch (e) {
-      const why = e instanceof Error ? e.message : String(e);
-      // A refusal before anything was recorded, such as a hold met between the read and the call, goes on the record, so it is a try that backs off.
-      const recorded = (e as { deliveryId?: string }).deliveryId ?? (await world.recordRefusal(product, target, version, `afk's promotion: ${what}`, why)).id;
-      log.warn("promote", `afk's evaluation of ${product.slug}/${target} at ${short(version)}: ${why}`);
-      return { target, version, state: "failed", deliveryId: recorded, why };
-    }
-  };
-  /** Whether afk tries this step now (Verification standard 2.35): not while the gap after a failed try runs, and never past `PROMOTE_TRIES`. */
-  const tries = async (target: string, at: { version: string } | { since: string }) => promoteTry(await world.failedTries(product.id, target, at), now) === "go";
-
-  /** Whether a hold keeps afk off the step now (AFK-9442): left due, unlogged every tick, since read_proposals says the hold, and tried once it lifts. */
-  const held = async (target: string, version: string) => (await world.held(product, target, version, policy.schedule)) !== null;
-
-  /** The ops manager told once of afk's evaluation `d` that `line` holds, and one `promote` line logged with it (AFK-12481). */
-  const stuck = async (d: Delivery, line: string, why: string) => {
-    if (await world.tellStuck(product, d, line, why)) log.warn("promote", `afk's evaluation of ${product.slug}/${d.target} at ${short(d.version)} (delivery ${d.id}) holds on "${line}", and ${why}: the ops manager is told`);
-  };
-
-  /** afk's evaluation `d` evaluated again at its version, for what only an evaluating call starts (AFK-12481): a try, counted as any other. */
-  const evaluateAgain = async (d: Delivery, line: string): Promise<PromoteAct[]> => {
-    const turn = promoteTry(await world.failedTries(product.id, d.target, { version: d.version }), now);
-    if (turn === "wait") return [];
-    if (turn === "stopped") {
-      await stuck(d, line, `afk's ${PROMOTE_TRIES} tries at ${short(d.version)} are spent`);
-      return [];
-    }
-    const act = await evaluate(d.target, d.version, `${d.target} at ${short(d.version)} again, for ${line}`);
-    if (act.state === "evaluated") await world.markEvaluatedAgain(d.id, `afk's promotion evaluated ${d.target} at ${short(d.version)} again as delivery ${act.deliveryId}, for ${line}`);
-    else await stuck(d, line, `afk's evaluation of it again was refused: ${act.why}`);
-    return [act];
-  };
-
-  /** What `settle` did about afk's evaluation `d`, and its evaluation again where it asks one (AFK-12481). */
-  const settled = async (d: Delivery, rule: DeliveryRule): Promise<PromoteAct[]> => {
-    const act = await settle(product, d, rule, world);
-    if (act && "asks" in act) return await evaluateAgain(d, act.asks);
-    return act ? [act] : [];
-  };
+  const tick = tickOf({ product, world, now }, policy, lines);
+  const { tries, held, evaluate } = tick;
 
   for (const p of await world.proposalsDue(product)) {
     if (!lines.has(p.target) || !(await tries(p.target, { since: p.landedAt }))) continue;
     const version = p.staging ? ((await world.mainTip(product, p.target)) ?? p.commit) : p.commit;
     if (await held(p.target, version)) continue;
-    const act = await evaluate(p.target, version, `${p.target} at ${short(version)}, proposed by a landing`);
-    // Done once afk's evaluation stands; a failed try leaves it due, for the next try or, past the last, the ops manager's wake.
-    if (act.state === "evaluated") await world.markProposalDone(product.id, p.target, p.commit);
-    acts.push(act);
+    acts.push(await evaluate(p.target, version, `${p.target} at ${short(version)}, proposed by a landing`, proposalDone(world, product.id, p)));
   }
   for (const p of await world.promotionsDue(product)) {
     // One the ops manager already evaluated, as a hub's prepare is, stays its own: evaluating again would supersede it under Install now.
     if (!lines.has(p.target) || p.evaluated || !(await tries(p.target, { version: p.version })) || (await held(p.target, p.version))) continue;
     acts.push(await evaluate(p.target, p.version, `${p.target} at ${short(p.version)}, which ${p.from} runs`));
   }
-  acts.push(...(await restaged(product, world, { lines, tries, held, evaluate })));
+  acts.push(...(await restaged(product, world, tick)));
   // A prepared release goes to staging first (AFK-9441): before a newer prepare, so a prepare never supersedes one afk is about to stage.
   const stage = await world.preparedStagingDue(product);
   const first = stage?.targets[0];
@@ -251,9 +337,10 @@ export async function promoteProduct(product: Product, world: PromoteWorld): Pro
     const rule = lines.get(d.target);
     // A line that no longer names afk leaves afk's evaluation to whoever its line names; one held for a person is the ops manager's.
     // One in the release target's cluster waits out a prepare under way (AFK-9992): run now, it would refuse the prepare's evaluation.
-    if (!rule || d.judgement?.startsWith(HELD) || world.underWay(d.id) || (await held(d.target, d.version)) || (await world.preparing(product, d.target))) continue;
+    // One whose step afk is evaluating again past the tick waits for that evaluation (AFK-13895), which supersedes it where it stands.
+    if (!rule || tick.running(d.target) || d.judgement?.startsWith(HELD) || world.underWay(d.id) || (await held(d.target, d.version)) || (await world.preparing(product, d.target))) continue;
     try {
-      acts.push(...(await settled(d, rule)));
+      acts.push(...(await tick.settled(d, rule)));
     } catch (e) {
       log.error("promote", `afk's confirming call on ${product.slug}/${d.target} at ${short(d.version)} (delivery ${d.id})`, e);
     }
@@ -317,7 +404,7 @@ async function liveMidTurn(): Promise<(sessionId: string) => boolean> {
 
 /** The world afk's promotion runs in: the store, the proposals and promotions as the ops wake sweep reads them, and `deliver.ts`. */
 export async function platformPromoteWorld(): Promise<PromoteWorld> {
-  const [deliveries, deliver, ops, proposed, candidates, opsWakes, staging, { targetRepo }, { releasePrep, releaseTarget }, verdicts] = await Promise.all([
+  const [deliveries, deliver, ops, proposed, candidates, opsWakes, staging, { targetRepo }, { releasePrep, releaseTarget }, verdicts, { outsideCall }, { outsideRequest }, { outsideCount }, { spawnsAs }] = await Promise.all([
     import("../store/bound/deliveries"),
     import("./deliver"),
     import("../store/bound/ops"),
@@ -328,6 +415,10 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
     import("./target-repo"),
     import("../release-target"),
     import("./verdict-holds"),
+    import("../call-via"),
+    import("../request-note"),
+    import("../store/connection"),
+    import("../spawn-holds"),
   ]);
   return {
     // From the policies' one read across products, kept until a document is written (AFK-2129), so a tick where no line names afk costs one read.
@@ -402,6 +493,9 @@ export async function platformPromoteWorld(): Promise<PromoteWorld> {
     climbsTo: (product, d) => candidates.climbsTo(product, d),
     underWay: (id) => deliver.confirmingNow(id) !== null,
     evaluate: (product, target, version, who) => deliver.evaluateDelivery(product, target, version, who),
+    offTick: (product, target) => deliver.evaluatesOffTick(product, target),
+    // Its own work, never the tick's (Verification standard 2.44): no call mark, request note or count of the tick's, and its processes afk's promotion's.
+    detach: (work) => void outsideCall(() => outsideRequest(() => outsideCount(() => spawnsAs("afk's promotion", work)))),
     // Its delivery runs on past the sweep's tick; the record says how it ends.
     confirm: (product, id, carried, who) => deliver.confirmDelivery(product, id, carried, who, undefined, { waitMs: 2_000 }),
     holdEvaluation: async (id, what, judgement) => {

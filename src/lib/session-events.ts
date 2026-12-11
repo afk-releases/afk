@@ -32,10 +32,21 @@ async function stored(sessionId: string, type: string, payload: unknown): Promis
  * listens to it, so the change goes to the store and its streams.
  */
 export async function noteOwner(sessionId: string, owner: Actor | null, change: OwnerChange): Promise<void> {
+  const live = running(sessionId);
+  const payload = ownerChanged(owner, change);
+  if (!live) return void (await stored(sessionId, "owner_changed", payload));
+  live.ownerId = owner?.id ?? null;
+  await live.noteOwnerChange(payload);
+}
+
+/** An `owner_changed` event's payload: who owns the work now, and how, with who changed it where someone did. */
+function ownerChanged(owner: Actor | null, change: OwnerChange) {
+  const by = change.how === "reassigned" && change.by ? { by: { id: change.by.id, name: change.by.name } } : {};
+  return { owner: owner ? { id: owner.id, name: owner.name } : null, how: change.how, ...by };
+}
+
+/** The process carrying a session here, where one is: one that has ended counts as none. */
+function running(sessionId: string) {
   const found = liveSessions.get(sessionId);
-  const live = found && isLiveStatus(found.status) ? found : undefined;
-  if (live) live.ownerId = owner?.id ?? null;
-  const payload = { owner: owner ? { id: owner.id, name: owner.name } : null, how: change.how, ...(change.how === "reassigned" && change.by ? { by: { id: change.by.id, name: change.by.name } } : {}) };
-  if (live) await live.noteOwnerChange(payload);
-  else await stored(sessionId, "owner_changed", payload);
+  return found && isLiveStatus(found.status) ? found : undefined;
 }

@@ -356,8 +356,9 @@ export default defineConfig({
       ...(onPostgres ? [{ extends: true as const, test: { name: "compaction", include: COMPACTION_TESTS, sequence: { sequencer: BalancedSequencer, groupOrder: 1 } } }] : []),
       // A case retried would meet its own Sandbox on the one server, so none
       // is; and nothing in it opens a store, so it lists no PGlite pool, only
-      // the root's TMPDIR.
-      { extends: true, test: { name: "kube", include: KUBE_TESTS, retry: 0 } },
+      // the root's TMPDIR, under which its own global setup prepares the etcd
+      // every file's server starts from a copy of (AFK-13947).
+      { extends: true, test: { name: "kube", include: KUBE_TESTS, retry: 0, globalSetup: ["./cell-agent/kube-api-prepare.fixture.ts"] } },
     ],
   },
 });

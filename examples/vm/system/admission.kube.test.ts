@@ -93,7 +93,10 @@ beforeAll(async () => {
   const docs = parseAllDocuments(readFileSync(ADMISSION, "utf8").replaceAll("__CELL__", CELL)).map((d) => d.toJS() as { kind: string });
   for (const d of docs) await api.kube.create(POLICY_AT[d.kind], d);
   // The server enforces a new policy only once its informer holds it, so a
-  // write each policy refuses is tried until the refusals show.
+  // write each policy refuses is tried until the refusals show. The mutating
+  // and validating policies reach their informers apart, so the validating
+  // one can refuse the pod the mutating one would have mended: that try is
+  // still waiting too.
   const deliverer = as["afk-deliver-cell:afk-deliver-cell"];
   for (const until = Date.now() + 60_000; ; await new Promise((done) => setTimeout(done, 250))) {
     const refused = await Promise.all([
@@ -101,7 +104,7 @@ beforeAll(async () => {
       api.kube.create(PODS("elsewhere"), pod({ containers: [container({ privileged: true })] })).then(() => false, () => true),
       api.kube.create(CLAIMS(SESSIONS), claim("topolvm-sessions")).then(() => false, () => true),
       api.kube.create(SANDBOXES, sandbox("topolvm-sessions")).then(() => false, () => true),
-      api.kube.create(PODS("elsewhere"), pod({ containers: [container()] })).then((p) => p.spec.containers[0].securityContext?.allowPrivilegeEscalation === false),
+      api.kube.create(PODS("elsewhere"), pod({ containers: [container()] })).then((p) => p.spec.containers[0].securityContext?.allowPrivilegeEscalation === false, () => false),
     ]);
     if (refused.every(Boolean)) break;
     if (Date.now() > until) throw new Error(`the policies weren't all enforced within 60 s (${refused})\n${api.log()}`);

@@ -151,14 +151,14 @@
 # runs a gateway, as Dev Squad's does, every check pod also carries a forwarder
 # asking 10m and 64Mi (`runForwarderContainer`, AFK-9774), which the sums below
 # count, one to a pod (AFK-10149). A landing that touches
-# the app's paths asks about 31.5 GiB and 15.0 CPUs: the suite 13.5 GiB and
+# the app's paths asks about 31.5 GiB and 16.0 CPUs: the suite 13.5 GiB and
 # 9.76, pod `quick` 5.1 GiB and 1.31, pod `charts-skew` 6.4 GiB and 1.31,
-# `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB and 1.06 (AFK-7448), `diagrams`
+# `copies` 3.1 GiB and 1.31, `kube` 3.1 GiB and 2.06 (AFK-7448, AFK-13947), `diagrams`
 # 320Mi and 0.26, and no `e2e`, which runs on a schedule since AFK-5518 (8.1
 # GiB and 1.31 more before it, AFK-13041). Pod `charts-skew`'s 1.31 CPUs came off the
-# suite's 11.06 (AFK-11527), so the landing still fits one node and two
-# within the quota; 5.1 GiB more is its memory. It is
-# 33.1 GiB and 16.32 CPUs with `terraform` and its report container (AFK-4943,
+# suite's 11.06 (AFK-11527), so the landing fit one node until `kube` took
+# 2000m (AFK-13947), and two fit within the quota; 5.1 GiB more is its memory. It is
+# 33.1 GiB and 17.32 CPUs with `terraform` and its report container (AFK-4943,
 # AFK-5391), more than while `terraform-providers` runs before it on a key
 # miss (1000m and its 50m keep-out container, against `terraform`'s 1250m
 # and its report container's 50m). `kube-bins`, before `kube`
@@ -176,17 +176,19 @@
 # next to the train while the checks pool has room for it, with no
 # `depth:` (AFK-4435, Verification standard 1.2.8). On the pool's nodes
 # (wkdevsquad's F16as_v7, 15.74 CPUs and 57.8 GiB allocatable each, less
-# about 0.5 CPUs AKS's daemonsets take) a landing's 15.0 CPUs fit on one
-# node with about 0.2 beside it (at 16.31, with `terraform`, a pod spills onto
-# another), and its 33.1 GiB at most within the node's 57.8, so two landings
+# about 0.5 CPUs AKS's daemonsets take) a landing's 16.0 CPUs are about 0.8
+# past one node's room, so one of its pods, as at 17.32 with `terraform`, spills
+# onto another (AFK-13947), and its 33.1 GiB at most within the node's 57.8, so two landings
 # at once take two of the pool's nodes, 66.2 GiB of the
 # quota's 100Gi (AFK-8638, AFK-3207, AFK-11606, AFK-12866, AFK-11527). With `terraform` and two rounds beside it a landing asks about
-# 19.9 CPUs, and with two copy replays
-# about 22.4, under the quota's 32 (AFK-5534, AFK-6039, AFK-7448, AFK-8390).
-# Two app landings at once ask 30.0 CPUs where both run `kube` (27.9 where
-# neither does), and a round on staging beside them 31.8, within the quota;
-# a copy replay beside them (33.1), or a round beside an app landing and one
-# with `terraform` (33.1), waits for room. The ops manager sized the quota
+# 20.9 CPUs, and with two copy replays
+# about 23.4, under the quota's 32 (AFK-5534, AFK-6039, AFK-7448, AFK-8390).
+# Two app landings at once ask 32.0 CPUs where both run `kube` (27.9 where
+# neither does), the whole quota, so a round on staging beside them (33.8),
+# a copy replay beside them (35.1), or a round beside an app landing and one
+# with `terraform` (35.1), waits for room until the first of their pods ends,
+# `kube`'s about a minute in (AFK-13947); where one runs no `kube`, a round
+# beside them (31.7) fits. The ops manager sized the quota
 # for that with the suite's eleven CPUs (AFK-10696), which the suite gave
 # 1.3 of to pod `charts-skew` at the same sums (AFK-11527); they asked 28.0 at ten
 # (AFK-10149), 26.0 at nine, and 28.5 at nine while `e2e` gated (AFK-7448,
@@ -1193,8 +1195,8 @@ checks:
   # (AFK-13517): one start at one CPU took 3.4 s at the median, 2.6 s of it
   # to kube-apiserver's /readyz, its RBAC bootstrap the last 0.9 s, and
   # starting from an etcd that already held the CRDs and roles saved 0.9 s
-  # in all, no phase a second, so each file still starts afresh. The files
-  # run two at once instead. In a Do's pod pinned to one CPU (taskset, under
+  # in all, no phase a second, so each file then still started afresh. The
+  # files ran two at once instead. In a Do's pod pinned to one CPU (taskset, under
   # cpu.max 2 CPUs) on 9 Dec at ba6dc632e, one worker took 62 to 68 s
   # and 27 to 28 s of CPU, two 41 to 44 s and 28 to 30 s, every run passing
   # with --retry=0. A file at two workers, against one: cell-fence 8.0 to
@@ -1209,15 +1211,52 @@ checks:
   # worker: a sum that counts shared pages twice, so an upper bound on the
   # cgroup's anon, and 2200m leaves 27% over it. The pod still asks setup's
   # 3g, so the header's sums don't move.
-  # Its pod asks setup's 3g and 1000m, and 50m and 64Mi more for its report's
-  # container.
+  # With thirteen files (95 tests), the command took 54.5 s at the median in
+  # the cell, 40.9 s of CPU over 55.0 s throttled 344 of 542 periods at
+  # 1000m (AFK-13947). So the kube project's global setup
+  # (cell-agent/kube-api-prepare.fixture.ts) now starts one server a run, makes the
+  # CRDs, lets its /readyz pass the bootstrap roles and keeps its etcd, and
+  # each file's own server starts from a copy of it: a start at one CPU took
+  # 3.94 s afresh and 2.67 s from the copy, six of each. Then the workers
+  # were sized for what that leaves. In a Do's pod (x86_64, cpu.max 2 CPUs,
+  # taskset to the CPUs named) on 11 Dec, with --retry=0, the base 6508c3a3c
+  # against the change: one worker at one CPU 77.0 to 79.1 s against 67.7
+  # (a second run lost admission's start to the race its probe now waits
+  # out); two at one CPU 46.3 to 55.2 s against 40.8 to 44.4; two at two
+  # CPUs 38.1 to 40.0 s against 33.7 to 37.6, at 0.80 to 0.82 CPUs; three at
+  # one CPU 42.4 to 43.0 s against 35.5 to 38.2; four at one CPU 35.9 to
+  # 36.3 s; three at two CPUs 30.9 to 31.6 s against 27.3 to 28.8, at 1.04 to
+  # 1.07 CPUs, throttled at most 12 of 296 periods. Whatever the pairing the
+  # command spent 36.1 to 37.1 s of CPU at the base and 30.2 to 31.5 s with
+  # the change, every other run passing. Three workers at
+  # 2000m, then: the fastest pairing by 5 to 9 s, with room under 40 s where
+  # a check pod runs slower than a Do's (54.5 s in the cell at the base,
+  # against 46.3 to 55.2 here), and throttles a quota where taskset pins.
+  # A file's time at base (two workers, one CPU) against the change (three,
+  # two CPUs), its tests in brackets: admission 6.7 to 6.8 s against 3.6
+  # (15), cell-fence 7.9 to 12.2 against 10.4 to 10.6 (18), check-record
+  # 5.8 to 6.6 against 2.9 to 3.8 (2), configmap-pack 4.1 to 5.3 against 2.8
+  # to 3.3 (2), list-at-once 5.7 to 6.3 against 4.2 to 4.5 (1),
+  # node-upgrader 7.3 to 7.9 against 5.9 to 6.3 (11), pg-backup-taker 6.1 to
+  # 7.5 against 5.1 to 5.9 (9), sandbox 8.3 to 9.4 against 4.6 to 5.7 (10),
+  # sessions-kube-claims 5.1 to 5.9 against 3.3 to 4.3 (3),
+  # sessions-kube-exec 5.2 to 5.8 against 3.4 to 4.6 (10),
+  # sessions-kube-place 6.9 to 7.4 against 4.5 to 5.0 (7), staging-restarter
+  # 5.4 to 5.9 against 3.4 to 3.9 (4) and webhook-path 4.4 to 5.3 against 2.8
+  # to 3.5 (3). At three workers the run's processes peaked at 2.05 to 2.24
+  # GiB resident summed (1.63 to 1.81 GiB proportional), against 1.65 to
+  # 1.75 (1.36 to 1.47) at two, where the cell read an anon peak of 1.23
+  # GiB, so 2800m leaves 22% over that upper bound. The pod still asks
+  # setup's 3g, so the header's memory sums don't move; its CPU sums do.
+  # Its pod asks setup's 3g and its own 2000m, and 50m and 64Mi more for its
+  # report's container.
   kube:
     needs: [kube-bins]
-    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/kube-api.sh /cache/kube-api && PATH="/cache/kube-api/bin:$PATH" AFK_KUBE_API=/cache/kube-api corepack pnpm exec vitest run --maxWorkers=2 --project kube --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/kube.json'
+    run: sh scripts/cpu-use.sh 'echo 1000 > /proc/self/oom_score_adj && sh scripts/kube-api.sh /cache/kube-api && PATH="/cache/kube-api/bin:$PATH" AFK_KUBE_API=/cache/kube-api corepack pnpm exec vitest run --maxWorkers=3 --project kube --reporter=default --reporter=./scripts/vitest-json-report.mts --outputFile.json=test-results/kube.json'
     report: test-results/kube.json
     timeout: 10m
-    memory: 2200m
-    cpu: 1000m
+    memory: 2800m
+    cpu: 2000m
     paths: &kube-paths
       - cell-agent
       - src/lib/account-issuer.ts

@@ -45,6 +45,7 @@ mock_provider "azurerm" {
     defaults        = { id = "/providers/Microsoft.Management/managementGroups/00000000-0000-0000-0000-000000000001/providers/Microsoft.Authorization/policyDefinitions/afk-federation-issuers" }
   }
 }
+mock_provider "azapi" {}
 mock_provider "azuread" {
   mock_data "azuread_application_published_app_ids" {
     defaults = { result = { MicrosoftGraph = "00000003-0000-0000-c000-000000000000" } }
@@ -281,6 +282,21 @@ run "a_second_issuer_allowed" {
   expect_failures = [azurerm_management_group_policy_assignment.federation_issuers]
 }
 
+# With no issuer website, neither Deny on its account and no read of it.
+run "no_issuer_website" {
+  command = plan
+
+  assert {
+    condition = (
+      length(azurerm_policy_definition.issuer_no_delete) == 0 &&
+      length(azurerm_management_group_policy_assignment.issuer_no_delete) == 0 &&
+      length(azurerm_policy_definition.issuer_shared_keys) == 0 &&
+      length(data.azapi_resource.issuer) == 0
+    )
+    error_message = "With no issuer_account_name, nothing guards or reads an issuer account."
+  }
+}
+
 # The issuer's website: the people write its $web container, and nothing of
 # afk's is granted a data role on it.
 run "the_issuer_website" {
@@ -291,6 +307,36 @@ run "the_issuer_website" {
   override_data {
     target = data.azurerm_storage_account.issuer[0]
     values = { id = "/subscriptions/11111111-2222-4333-8444-555555555555/resourceGroups/afk-bootstrap-rg/providers/Microsoft.Storage/storageAccounts/afkexampleissuer" }
+  }
+  override_data {
+    target = data.azapi_resource.issuer[0]
+    values = { output = { properties = { allowSharedKeyAccess = false } } }
+  }
+
+  # A denyAction where afk-bootstrap holds nothing refuses deleting the
+  # account, or the group it is in, whatever its locks role could lift.
+  assert {
+    condition = (
+      azurerm_policy_definition.issuer_no_delete[0].management_group_id == "/providers/Microsoft.Management/managementGroups/00000000-0000-0000-0000-000000000001" &&
+      azurerm_management_group_policy_assignment.issuer_no_delete[0].management_group_id == "/providers/Microsoft.Management/managementGroups/00000000-0000-0000-0000-000000000001" &&
+      azurerm_policy_definition.issuer_no_delete[0].mode == "Indexed" &&
+      jsondecode(azurerm_policy_definition.issuer_no_delete[0].policy_rule) == {
+        if = {
+          allOf = [
+            { field = "type", equals = "Microsoft.Storage/storageAccounts" },
+            { field = "name", equals = "afkexampleissuer" },
+          ]
+        }
+        then = {
+          effect = "denyAction"
+          details = {
+            actionNames      = ["delete"]
+            cascadeBehaviors = { resourceGroup = "deny" }
+          }
+        }
+      }
+    )
+    error_message = "A denyAction at the root management group refuses deleting the issuer's account and its group."
   }
 
   assert {
@@ -317,6 +363,32 @@ run "the_issuer_website" {
     )
     error_message = "A Deny at the root management group refuses the issuer's account with shared keys anything but off."
   }
+}
+
+# An account whose shared keys were turned on before the Deny on them
+# existed stops the apply, as one that never set them off does.
+run "issuer_shared_keys_on" {
+  command = plan
+  variables {
+    issuer_account_name = "afkexampleissuer"
+  }
+  override_data {
+    target = data.azapi_resource.issuer[0]
+    values = { output = { properties = { allowSharedKeyAccess = true } } }
+  }
+  expect_failures = [data.azapi_resource.issuer[0]]
+}
+
+run "issuer_shared_keys_unset" {
+  command = plan
+  variables {
+    issuer_account_name = "afkexampleissuer"
+  }
+  override_data {
+    target = data.azapi_resource.issuer[0]
+    values = { output = { properties = {} } }
+  }
+  expect_failures = [data.azapi_resource.issuer[0]]
 }
 
 # The disk CSI driver's two roles (AFK-13715): disks and snapshots at the

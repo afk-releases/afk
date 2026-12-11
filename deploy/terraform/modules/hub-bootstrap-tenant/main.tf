@@ -304,6 +304,46 @@ resource "azurerm_management_group_policy_assignment" "issuer_shared_keys" {
   policy_definition_id = azurerm_policy_definition.issuer_shared_keys[0].id
 }
 
+# --- The issuer website's account, never deleted (AFK-13824): afk-bootstrap
+# holds locks where the account is, so it could lift afk-cannot-delete and
+# delete it, and an account name is global, so anyone could then make one by
+# that name and serve a JWKS of their own on the same endpoint. A denyAction
+# at the root management group refuses the delete, and the bootstrap group's
+# delete, which would take the account with it.
+
+resource "azurerm_policy_definition" "issuer_no_delete" {
+  count               = var.issuer_account_name == null ? 0 : 1
+  name                = "afk-issuer-no-delete"
+  display_name        = "afk: the issuer website's account is never deleted"
+  description         = "Refuses deleting ${var.issuer_account_name}, a cluster's service-account issuer, or the group it is in (AFK-13824). Lifting it is the tenant bootstrap's, by a person."
+  policy_type         = "Custom"
+  mode                = "Indexed"
+  management_group_id = var.management_group_id
+  policy_rule = jsonencode({
+    if = {
+      allOf = [
+        { field = "type", equals = "Microsoft.Storage/storageAccounts" },
+        { field = "name", equals = var.issuer_account_name },
+      ]
+    }
+    then = {
+      effect = "denyAction"
+      details = {
+        actionNames      = ["delete"]
+        cascadeBehaviors = { resourceGroup = "deny" }
+      }
+    }
+  })
+}
+
+resource "azurerm_management_group_policy_assignment" "issuer_no_delete" {
+  count                = var.issuer_account_name == null ? 0 : 1
+  name                 = "afk-issuer-no-delete"
+  display_name         = "afk: the issuer website's account is never deleted"
+  management_group_id  = var.management_group_id
+  policy_definition_id = azurerm_policy_definition.issuer_no_delete[0].id
+}
+
 # --- Graph: the hub's Terraform identity manages only the app registrations
 # it owns (the hub's sign-in). No consent grants, no user or group
 # assignments.
@@ -366,6 +406,24 @@ data "azurerm_storage_account" "issuer" {
   count               = var.issuer_account_name == null ? 0 : 1
   name                = var.issuer_account_name
   resource_group_name = var.bootstrap_resource_group_name
+}
+
+# The Deny on shared keys judges only creates and updates, and hub-bootstrap
+# makes the account before it is assigned, so the apply reads the account
+# as it is and stops where its shared keys are anything but off (AFK-13824).
+# azurerm's data source doesn't give allowSharedKeyAccess; azapi reads it.
+data "azapi_resource" "issuer" {
+  count                  = var.issuer_account_name == null ? 0 : 1
+  type                   = "Microsoft.Storage/storageAccounts@2023-05-01"
+  resource_id            = data.azurerm_storage_account.issuer[0].id
+  response_export_values = ["properties.allowSharedKeyAccess"]
+
+  lifecycle {
+    postcondition {
+      condition     = try(self.output.properties.allowSharedKeyAccess, null) == false
+      error_message = "The issuer's account has shared-key access on, or not set off: turn it off (allowSharedKeyAccess false) before this apply."
+    }
+  }
 }
 
 resource "azurerm_role_assignment" "admin_issuer" {

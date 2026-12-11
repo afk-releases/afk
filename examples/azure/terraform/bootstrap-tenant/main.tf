@@ -38,6 +38,10 @@ terraform {
       source  = "hashicorp/azuread"
       version = "~> 3.10"
     }
+    azapi = {
+      source  = "azure/azapi"
+      version = "~> 2.13"
+    }
   }
 
   backend "azurerm" {
@@ -76,6 +80,10 @@ provider "azurerm" {
 }
 
 provider "azuread" {}
+
+provider "azapi" {
+  subscription_id = var.subscription_id
+}
 
 # The identities bootstrap/ made and assigns roles to: the condition names
 # them, and no other.

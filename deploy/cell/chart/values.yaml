@@ -480,8 +480,11 @@ network:
   # instance metadata endpoint.
   denyCidrs: [169.254.169.254/32]
   # Where denyCidrs holds the cluster's own API server, as an EKS cluster's
-  # VPC does its private endpoints: the ranges the agent alone reaches it at,
-  # on 443, such as the VPC's and the kubernetes Service's address.
+  # VPC does its private endpoints: the ranges the agent reaches it at, on
+  # 443, such as the VPC's and the kubernetes Service's address. A fenced
+  # virtual environment's control plane reaches only the single addresses
+  # (/32 or /128) among them, on 443 and 6443 (AFK-13741, under AFK-13887's
+  # clause), so never list a node's address here.
   apiServerCidrs: []
   # Where denyCidrs holds the cloud's private endpoints, as a closed EKS
   # network's VPC holds Bedrock's (AFK-2148): the ranges that hold only

@@ -53,8 +53,10 @@ network:
   denyCidrs: [10.244.0.0/16, 10.0.0.0/16, 10.98.0.0/16, 169.254.169.254/32]
   # The cluster's API server, which those ranges hold: its private address on
   # the slot's API subnet, which install.sh reads from the kubernetes
-  # Service's endpoints and writes here, and that Service's own, for the
-  # agent alone on 443.
+  # Service's endpoints and writes here, and that Service's own: the agent
+  # reaches both on 443, and, both being single addresses, a fenced virtual
+  # environment's control plane on 443 and 6443 (AFK-13741). Never a node's
+  # address.
   apiServerCidrs: [__API_SERVER__/32, 10.0.0.1/32]
   doorPods:
     namespace: envoy-gateway-system

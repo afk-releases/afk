@@ -19,7 +19,7 @@ import { ChipIcon } from "./RefChip";
 import { refTitle } from "@/lib/tab-title";
 import RefText from "./RefText";
 import ApprovalLines from "./ApprovalLines";
-import { AmendmentRead } from "./InboxView";
+import { AmendmentRead } from "./InboxAmendmentPane";
 import { useDetail } from "@/lib/client-data";
 import type { HoldInbox, TodoPane } from "@/lib/domain/route-contracts";
 import type { TodoNeed } from "@/lib/domain/todos";

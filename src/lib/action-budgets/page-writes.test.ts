@@ -214,7 +214,7 @@ const PENDING_IN: Record<string, Covers[]> = {
   "src/components/Explorations.tsx Explorations": [
     { why: "The picker and End ask its writer what to draw; Start sets `starting` (Starting…) before it sends, and End is handed to SessionHeader, which reads Ending….", writes: ["POST /api/explorations", "POST /api/sessions/[id]/end"] },
   ],
-  "src/components/InboxView.tsx StuckActions": [
+  "src/components/InboxStuckPane.tsx StuckActions": [
     { why: "Its writer is asked at render for what the card draws; Revive, End it and Let it go set `busy` (Reviving…, Ending…, Letting go…) before each sends.", writes: ["DELETE /api/todos/[id]/activity", "POST /api/sessions/${…}/${…}"] },
   ],
   "src/components/Screens.tsx useView": [

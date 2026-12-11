@@ -45,6 +45,11 @@ const DRAWN_BY: Record<string, string> = {
   FilterChip: "TodoBoard",
   GateMark: "ReleasesView",
   IncidentBadge: "ActivityCard",
+  // The Inbox's item panes, moved out of InboxView whole (AFK-8066): held as InboxView held them.
+  InboxAmendmentPane: "InboxView",
+  InboxByEyePane: "InboxView",
+  InboxNoticeBodies: "InboxView",
+  InboxStuckPane: "InboxView",
   KindGlyph: "TodoDetail",
   KindIcon: "TodoDetail",
   LandingList: "LandingRegion",

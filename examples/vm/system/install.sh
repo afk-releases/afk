@@ -39,7 +39,7 @@ export KUBECONFIG=${AFK_VM_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
 PARTS=${AFK_VM_PARTS:-namespaces cilium network coredns admission identity disk topolvm kata binfmt check}
 CELL=${AFK_VM_CELL:?system.env names no AFK_VM_CELL}
 [[ "$CELL" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "system.env: AFK_VM_CELL is a cell's name, not $CELL" >&2; exit 2; }
-SYSTEM_NAMESPACES="kube-system kube-public kube-node-lease kata-system topolvm-system azure-workload-identity-system afk-binfmt"
+SYSTEM_NAMESPACES="kube-system kube-public kube-node-lease kata-system topolvm-system azure-workload-identity-system afk-binfmt system-upgrade"
 
 step() { printf '\n== %s (%s)\n' "$*" "$(date +%H:%M:%S)"; }
 wants() { [[ " $PARTS " == *" $1 "* ]]; }
@@ -174,7 +174,7 @@ fi
 if wants check; then
   step "Every system pod's image, by digest"
   kubectl get pods -A -o json > "$WORK/pods.json"
-  python3 -I - "$WORK/pods.json" "$DIR/components.json" "$SYSTEM_NAMESPACES system-upgrade" <<'PY'
+  python3 -I - "$WORK/pods.json" "$DIR/components.json" "$SYSTEM_NAMESPACES" <<'PY'
 import json, sys
 pods, listed, system = json.load(open(sys.argv[1])), json.load(open(sys.argv[2])), sys.argv[3].split()
 where = {i: c["namespace"] for c in listed["components"] for i in c["images"]}

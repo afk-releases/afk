@@ -47,11 +47,11 @@ describe("the node's system components (AFK-13694, criterion 10)", () => {
     const network = parseAllDocuments(read("system/network.yaml")).map((d) => d.toJS() as any);
     expect(network.find((d) => d.kind === "CiliumClusterwideNetworkPolicy").spec.endpointSelector.matchExpressions[0].values).toEqual(SYSTEM);
     const installed = /^SYSTEM_NAMESPACES="([^"]+)"$/m.exec(read("system/install.sh"))![1].split(" ");
-    expect([...installed, "system-upgrade"]).toEqual(SYSTEM);
+    expect(installed).toEqual(SYSTEM);
     const closed = parse(read("cells/example/values.yaml")).sessionsKube.alsoClosed as string[];
     expect(closed).toEqual(SYSTEM.filter((ns) => !ns.startsWith("kube-")));
     const made = parseAllDocuments(read("system/namespaces.yaml")).map((d) => (d.toJS() as any).metadata.name);
-    expect(made).toEqual(SYSTEM.filter((ns) => !ns.startsWith("kube-") && ns !== "system-upgrade"));
+    expect(made).toEqual(SYSTEM.filter((ns) => !ns.startsWith("kube-")));
   });
 
   it("fetches each chart and manifest install.sh names from sources.json, by its sha256", () => {

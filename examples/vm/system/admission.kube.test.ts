@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { parseAllDocuments } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 import type { Kube } from "../../../cell-agent/agent.mts";
 import { startKubeApi, type KubeApi } from "../../../cell-agent/kube-api.fixture.ts";
 
@@ -14,6 +14,8 @@ import { startKubeApi, type KubeApi } from "../../../cell-agent/kube-api.fixture
 
 const ADMISSION = path.join(__dirname, "admission.yaml");
 const CELL = "fixture";
+/** The cell chart's rootless BuildKit, which admission.yaml names. */
+const BUILDKIT = (parse(readFileSync(path.join(__dirname, "../../../deploy/cell/chart/values.yaml"), "utf8")) as { images: { buildkit: string } }).images.buildkit;
 const SESSIONS = "afk-fixture-sessions";
 const PODS = (ns: string) => `/api/v1/namespaces/${ns}/pods`;
 const CLAIMS = (ns: string) => `/api/v1/namespaces/${ns}/persistentvolumeclaims`;
@@ -164,6 +166,30 @@ describe("privilege outside the system namespaces (criteria 10 and 5)", () => {
   it("admits an eval's privileged pod under Kata, and binfmt's privileged install in afk-binfmt", async () => {
     await api.kube.create(PODS(SESSIONS), pod({ runtimeClassName: "kata-vm-isolation", containers: [container({ privileged: true, allowPrivilegeEscalation: true })] }));
     await api.kube.create(PODS("afk-binfmt"), pod({ initContainers: [{ ...container({ privileged: true }), name: "install" }] }));
+  });
+
+  it("lets the cell's rootless buildkitd escalate, for newuidmap, and nothing else in or beside it (AFK-13852)", async () => {
+    const cell = `afk-cell-${CELL}`;
+    const buildkitd = (more: Record<string, unknown> = {}, sc: Record<string, unknown> = { runAsUser: 1000, runAsGroup: 1000 }) => ({ name: "buildkitd", image: BUILDKIT, securityContext: { seccompProfile: { type: "Unconfined" }, ...sc }, ...more });
+    const bk = (app: string, containers: unknown[]) => ({ apiVersion: "v1", kind: "Pod", metadata: { name: named("buildkit"), labels: { app } }, spec: { containers: [...containers, { ...container(), name: "disk" }] } });
+    // Each refused case asks to escalate outright, since one left unset is
+    // set false and admitted.
+    const esc = (more: Record<string, unknown> = {}, sc: Record<string, unknown> = {}) => buildkitd(more, { runAsUser: 1000, runAsGroup: 1000, allowPrivilegeEscalation: true, ...sc });
+    const made = await api.kube.create(PODS(cell), bk("buildkit", [buildkitd()]));
+    expect(made.spec.containers.map((c: any) => c.securityContext.allowPrivilegeEscalation)).toEqual([undefined, false]);
+    await api.kube.create(PODS(cell), bk("buildkit-fenced", [buildkitd({}, { runAsUser: 1000, allowPrivilegeEscalation: true })]));
+    for (const [why, ns, p] of [
+      ["another namespace", "afk", bk("buildkit", [esc()])],
+      ["another app", cell, bk("agent", [esc()])],
+      ["another image", cell, bk("buildkit", [esc({ image: "docker.io/moby/buildkit:v0.35.1@sha256:" + "1".repeat(64) })])],
+      ["another container", cell, bk("buildkit", [esc({ name: "other" })])],
+      ["as root", cell, bk("buildkit", [esc({}, { runAsUser: 0 })])],
+      ["privileged", cell, bk("buildkit", [esc({}, { privileged: true })])],
+      ["adding a capability", cell, bk("buildkit", [esc({}, { capabilities: { add: ["SETUID"] } })])],
+      ["a second container escalating", cell, bk("buildkit", [esc(), { ...container({ allowPrivilegeEscalation: true }), name: "side" }])],
+    ] as const) {
+      await expect(api.kube.create(PODS(ns), p), why).rejects.toThrow(/sets allowPrivilegeEscalation false/);
+    }
   });
 
   it("refuses a pod that mounts a path of the node's, /dev/kvm among them, an eval's included", async () => {

@@ -112,6 +112,12 @@ spec:
   variables:
     - name: init
       expression: 'has(object.spec.initContainers) ? object.spec.initContainers : []'
+    # The cell's rootless BuildKit (AFK-13852), whose buildkitd afk-vm-pods
+    # lets escalate, so newuidmap can map its user namespace: left unset.
+    - name: buildkit
+      expression: >-
+        request.namespace == "afk-cell-__CELL__" && has(object.metadata.labels) &&
+        object.metadata.labels[?"app"].orValue("") in ["buildkit", "buildkit-fenced"]
   matchConditions:
     - name: some-container-leaves-it-unset
       expression: >-
@@ -126,6 +132,7 @@ spec:
             spec: Object.spec{
               containers: object.spec.containers.filter(c,
                 (!has(c.securityContext) || !has(c.securityContext.allowPrivilegeEscalation)) &&
+                !(variables.buildkit && c.name == "buildkitd" && c.image == "docker.io/moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be") &&
                 !(has(c.securityContext) && has(c.securityContext.privileged) && c.securityContext.privileged) &&
                 !(has(c.securityContext) && has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) &&
                   c.securityContext.capabilities.add.exists(a, a == "SYS_ADMIN" || a == "CAP_SYS_ADMIN"))
@@ -165,11 +172,24 @@ spec:
     # alone, and the cell's own admission holds which pod that is.
     - name: eval
       expression: 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "kata-vm-isolation"'
+    # The cell's rootless BuildKit (AFK-13852): the open one and each client's
+    # fenced one, in the cell's namespace. Its buildkitd alone may escalate,
+    # for newuidmap's setuid, from the rootless image the cell chart pins, as
+    # uid 1000, not privileged and adding no capability; the pod's other
+    # containers don't, and every rule below holds it too.
+    - name: buildkit
+      expression: >-
+        request.namespace == "afk-cell-__CELL__" && has(object.metadata.labels) &&
+        object.metadata.labels[?"app"].orValue("") in ["buildkit", "buildkit-fenced"]
   validations:
     - expression: >-
-        variables.eval || object.spec.containers.all(c, has(c.securityContext) &&
-        has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation)
-      message: outside the node's system namespaces every container sets allowPrivilegeEscalation false, and none runs privileged, but an eval's under Kata
+        variables.eval || object.spec.containers.all(c, (has(c.securityContext) &&
+        has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation) ||
+        (variables.buildkit && c.name == "buildkitd" && c.image == "docker.io/moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be" &&
+         has(c.securityContext) && has(c.securityContext.runAsUser) && c.securityContext.runAsUser == 1000 &&
+         !(has(c.securityContext.privileged) && c.securityContext.privileged) &&
+         !(has(c.securityContext.capabilities) && has(c.securityContext.capabilities.add) && size(c.securityContext.capabilities.add) > 0)))
+      message: outside the node's system namespaces every container sets allowPrivilegeEscalation false, and none runs privileged, but an eval's under Kata and the cell's rootless buildkitd
     - expression: >-
         variables.eval || !has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.securityContext) &&
         has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation)

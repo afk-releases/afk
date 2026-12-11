@@ -67,7 +67,10 @@ azure-workload-identity-system, afk-binfmt and system-upgrade.
   - the cell's fence, for its one Role in kube-system.
 - **Outside the system namespaces:**
   - every container runs with `allowPrivilegeEscalation: false`, which a
-    mutating policy sets where a container leaves it unset;
+    mutating policy sets where a container leaves it unset, except the
+    cell's rootless buildkitd, which escalates for `newuidmap`, from the
+    image the cell chart pins, as uid 1000, not privileged and adding no
+    capability (AFK-13852);
   - no container runs privileged, except an eval's pod under Kata;
   - no pod mounts a path of the node's, `/dev/kvm` among them, shares the
     node's network, process or IPC namespace, or takes a port of the node's.

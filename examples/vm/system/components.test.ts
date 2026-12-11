@@ -35,7 +35,11 @@ describe("the node's system components (AFK-13694, criterion 10)", () => {
     const files = [...readdirSync(path.join(VM, "system")).filter((f) => /\.(ya?ml|sh)$/.test(f)).map((f) => `system/${f}`), "node/render.sh", "node/install.sh"];
     const named = files.flatMap((f) => [...read(f).matchAll(/sha256:([0-9a-f]{64})/g)].map((m) => ({ f, digest: `sha256:${m[1]}` })));
     expect(named.length).toBeGreaterThan(15);
-    expect(named.filter((n) => !listed.has(n.digest))).toEqual([]);
+    // admission.yaml names the cell chart's rootless BuildKit, which a cell's
+    // delivery installs, not the pack (AFK-13852).
+    const buildkit = (parse(readFileSync(path.join(VM, "../../deploy/cell/chart/values.yaml"), "utf8")) as { images: { buildkit: string } }).images.buildkit;
+    expect(read("system/admission.yaml")).toContain(`c.image == "${buildkit}"`);
+    expect(named.filter((n) => !listed.has(n.digest) && n.digest !== buildkit.split("@")[1])).toEqual([]);
     // And a bare K3S_SHA256 pin, which install.sh checks the binary by.
     expect(listed).toContain(`sha256:${/^K3S_SHA256=([0-9a-f]{64})$/m.exec(read("node/install.sh"))![1]}`);
   });

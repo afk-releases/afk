@@ -693,6 +693,10 @@ paths:
   - src/lib/journeys-gate.ts
   - src/lib/approvals.ts
   - src/lib/card-groups.ts
+  # Who owns work and who may answer a session's question (answerGate):
+  # the owner, the person a question names, a steerer in the turn
+  # (AFK-13817, the Security standard's Card answers and held settings).
+  - src/lib/owners.ts
   # Which of a session's update_repo changes loosen a repo's guards, and so
   # wait on a Guardrail approver's card (AFK-2003).
   - src/lib/repo-guards.ts

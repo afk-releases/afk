@@ -199,7 +199,7 @@ export function DocTabs({ doc, head, byline, onNavigateDoc }: { doc: DocWithWrit
  * first write since versions, or while History's first page is on its way.
  */
 function LatestRead({ doc, first, onNavigateDoc }: { doc: DocWithWriter; first: DocHistoryPage | null; onNavigateDoc?: (id: string) => void }) {
-  const newest = first?.versions[0];
+  const newest = first?.versions?.[0];
   return (
     <>
       <PrintByline doc={doc} version={newest?.version ?? null} at={newest?.at ?? doc.updatedAt} />

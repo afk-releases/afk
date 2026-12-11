@@ -1,8 +1,8 @@
 import { groupOfCard } from "./card-groups";
-import { ownerScopeOf, type InboxItem, type InboxItemBase, type InboxPayload, type InboxRead, type InboxTo } from "./domain/activity";
+import { ownerScopeOf, type InboxAssignment, type InboxItem, type InboxItemBase, type InboxPayload, type InboxRead, type InboxTo } from "./domain/activity";
 import { ROLE_OR_GROUP_LABEL, type ApproverGroup, type InboxKind } from "./domain/delivery-chains";
 import { type Actor, type RoleScope } from "./domain/jobs";
-import { addresseesOf, type Address } from "./owners";
+import { addresseesOf, canActOn, type ActOn, type Address } from "./owners";
 import { sightIn, type RoleWorld } from "./roles";
 import { isUnread } from "./inbox-unread";
 import { seesAll, seesOwner, type Sight } from "./sight";
@@ -181,6 +181,53 @@ export async function nobodyToAnswer(productId: string, tool: string, proposal: 
   return `Nobody holds ${label} at ${name}, so nobody can answer this card yet. It shows in the Inbox of ${name}'s Admins, flagged so, until somebody is made ${label} on People. Say so to whoever is waiting on it, rather than waiting unseen.`;
 }
 
+/**
+ * What assigning an item records, where it is an approval or an ask
+ * (AFK-13841): the key its assignment is kept under, and who can act on it.
+ * Null for any other item, whose Assign… changes its work's owner, or none.
+ * A stored question's key is its card's, so the next card its asker sends
+ * starts unassigned.
+ */
+export function assignOf(item: Pick<InboxItemBase, "kind" | "key" | "question" | "held">, address: Address): { key: string; on: ActOn } | null {
+  if (address.kind === "group") {
+    if (item.kind === "question" && !item.question) return null;
+    const key = item.kind === "question" ? `card:${item.question!.id}` : item.key;
+    return { key, on: { kind: "group", group: address.group, scope: address.scope, asker: item.held?.askedBy?.id ?? null, need: GROUP_NEED[item.kind] } };
+  }
+  if (item.kind === "ask" && address.kind === "admins") return { key: item.key, on: { kind: "admins", scope: address.scope } };
+  return null;
+}
+
+/** The role an approval's route needs beside its group (`route-manifest.ts`): an amendment's Accept an Admin's, a card's answer a Member's, a held setting's nothing more. */
+const GROUP_NEED: Partial<Record<InboxKind, "steer" | "admin">> = { amendment: "admin", question: "steer" };
+
+/**
+ * Name on an approval or an ask whom it is assigned to (AFK-13841), where
+ * that person can still act on it: one who has since lost the role is
+ * passed over, and it waits on the group again.
+ */
+export function withAssignment(to: InboxTo, assigned: InboxAssignment | undefined, on: ActOn, world: RoleWorld): InboxTo {
+  if (!assigned) return to;
+  if (!to.people.includes(assigned.person.id)) return to;
+  if (!canActOn(world, assigned.person.id, on)) return to;
+  return { ...to, assigned: { person: assigned.person, by: assigned.by, at: assigned.at } };
+}
+
+/** Where an item sits for one reader, and why it is theirs, whether or not someone assigned it; null where it isn't addressed to them. */
+export function placeOf(item: InboxItemBase, personId: string): { tab: "you" | "groups"; why: string } | null {
+  return assignedPlace(item, personId) ?? placeFor(item, personId);
+}
+
+/** An assigned item's place (AFK-13841): the assignee's own, and named on everyone else's; null where it is unassigned or not the reader's. */
+function assignedPlace(item: InboxItemBase, personId: string): { tab: "you" | "groups"; why: string } | null {
+  const assigned = item.to?.assigned;
+  if (!assigned || !item.to!.people.includes(personId)) return null;
+  const { person, by } = assigned;
+  if (person.id === personId) return { tab: "you", why: by && by.id !== personId ? `Assigned to you by ${by.name}` : "Assigned to you" };
+  const from = by ? ` by ${by.id === personId ? "you" : by.name}` : "";
+  return { tab: "groups", why: `Assigned to ${person.name}${from}` };
+}
+
 /** Where an item sits for one reader, and why it is theirs; null where it isn't addressed to them. */
 export function placeFor(item: InboxItemBase, personId: string): { tab: "you" | "groups"; why: string } | null {
   const to = item.to;
@@ -233,7 +280,7 @@ export function placeFor(item: InboxItemBase, personId: string): { tab: "you" | 
 export function inboxFor<T extends InboxItemBase>(inbox: { items: T[] }, personId: string, reads: Map<string, InboxRead>): { items: T[] } {
   const items: T[] = [];
   for (const item of inbox.items) {
-    const place = placeFor(item, personId);
+    const place = placeOf(item, personId);
     if (!place) continue;
     items.push({ ...item, tab: place.tab, why: place.why, unread: isUnread(item, reads.get(item.key)) });
   }

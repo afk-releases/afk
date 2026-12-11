@@ -1,8 +1,8 @@
-import { type ApproverGroup } from "./domain/delivery-chains";
-import { type Actor, type RoleScope } from "./domain/jobs";
+import { ROLE_OR_GROUP_LABEL, type ApproverGroup } from "./domain/delivery-chains";
+import { type Actor, type OwnerIf, type RoleScope } from "./domain/jobs";
 import { type HarnessSession } from "./domain/sessions";
 import { byPersonIf } from "./domain/todos";
-import { groupsAt, roleAt, type RoleWorld } from "./roles";
+import { groupsAt, isFixtureIdentity, roleAt, type RoleWorld } from "./roles";
 import { meets } from "./sight";
 import type { OwnerChange } from "./owners-types";
 import { noteOwner } from "./session-events";
@@ -69,11 +69,6 @@ export function addresseesOf(address: Address, world: RoleWorld): string[] {
   return people.filter((id) => meets(roleAt(world, id, address.scope)?.role ?? null, need));
 }
 
-/** Whether a person holds a role reaching a scope that lets them steer there. */
-export function steersAt(world: RoleWorld, personId: string, scope: RoleScope): boolean {
-  return meets(roleAt(world, personId, scope)?.role ?? null, "steer");
-}
-
 async function db() {
   return { ...(await import("./store/bound/people")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")) };
 }
@@ -110,22 +105,23 @@ export async function addresseesOfSession(sessionId: string, world?: RoleWorld):
 
 /**
  * Make a person the owner of a session's work, or nobody: a Do's todo, or
- * the session itself. With `onlyIfUnowned` it writes only where nobody owns
- * it yet, which is how the first answer takes unowned work. The owner after,
- * and whether this changed it.
+ * the session itself. With `onlyIf` true it writes only where nobody owns
+ * it yet, which is how the first answer takes unowned work, and with
+ * `{ from }` only where the owner is still the one an assign's press saw
+ * (AFK-13841). The owner after, and whether this changed it.
  */
 export async function setOwnerOfSession(
   sessionId: string,
   owner: Actor | null,
   change: OwnerChange,
-  onlyIfUnowned = false,
+  onlyIf: OwnerIf = false,
 ): Promise<{ owner: Actor | null; changed: boolean }> {
   const store = await db();
   const session = await store.getSession(sessionId);
   if (!session) return { owner: null, changed: false };
-  if (session.altitude === "todo") return await setOwnerOfTodo(session.attachId, owner, change, onlyIfUnowned);
+  if (session.altitude === "todo") return await setOwnerOfTodo(session.attachId, owner, change, onlyIf);
   const before = session.owner;
-  const after = (await store.setSessionOwner(sessionId, owner, onlyIfUnowned))?.owner ?? null;
+  const after = (await store.setSessionOwner(sessionId, owner, onlyIf))?.owner ?? null;
   const changed = (before?.id ?? null) !== (after?.id ?? null);
   if (changed) await told([sessionId], after, change);
   return { owner: after, changed };
@@ -136,7 +132,7 @@ export async function setOwnerOfTodo(
   todoId: string,
   owner: Actor | null,
   change: OwnerChange,
-  onlyIfUnowned = false,
+  onlyIf: OwnerIf = false,
 ): Promise<{ owner: Actor | null; changed: boolean }> {
   const store = await db();
   const todo = await store.getTodo(todoId);
@@ -144,7 +140,7 @@ export async function setOwnerOfTodo(
   const before = todo.owner;
   // Who made the change (AFK-3142): the reassigning person, or the one whose first answer took it.
   const by = byPersonIf(change.how === "reassigned" ? change.by : owner);
-  const after = (await store.setTodoOwner(by, todo.id, owner, onlyIfUnowned))?.owner ?? null;
+  const after = (await store.setTodoOwner(by, todo.id, owner, onlyIf))?.owner ?? null;
   const changed = (before?.id ?? null) !== (after?.id ?? null);
   if (changed) {
     const sessions = await store.listSessionsFor("todo", todo.id);
@@ -211,11 +207,64 @@ export async function answerGate(
 }
 
 /**
+ * What an assign is about (AFK-13841), and so who can act on it: a piece of
+ * work's questions, which anyone who steers at its scope may answer; an
+ * approval, its approver group's but whoever asked for it, and only those
+ * of them holding the role its route needs (`need`: an amendment's Accept
+ * an Admin's, a card's answer a Member's); or an ask, its scope's Admins'.
+ */
+export type ActOn =
+  | { kind: "steer"; scope: RoleScope }
+  | { kind: "group"; group: ApproverGroup; scope: RoleScope; asker?: string | null; need?: "steer" | "admin" }
+  | { kind: "admins"; scope: RoleScope };
+
+/**
+ * Whether a person can act on what an assign is about, the one rule the
+ * assign routes refuse by and their menus list by. Never Proof session
+ * (AFK-9601): work handed to it would wait on a proof Do nobody is starting.
+ */
+export function canActOn(world: RoleWorld, personId: string, on: ActOn): boolean {
+  return assignRefusal(world, { id: personId, name: "" }, on, "") === null;
+}
+
+/** Everyone who can act on it, by id, in a stable order. */
+export function whoCanActOn(world: RoleWorld, on: ActOn): string[] {
+  return peopleOf(world).sort().filter((id) => canActOn(world, id, on));
+}
+
+/**
+ * Why a person can't be assigned it, in afk's words for the press's
+ * refusal line, or null where they can. `scope` is the scope's name.
+ */
+export function assignRefusal(world: RoleWorld, person: Actor, on: ActOn, scope: string): string | null {
+  if (isFixtureIdentity(world, person.id)) return `${person.name} is a fixture identity, and owns no work`;
+  return on.kind === "group" ? groupRefusal(world, person, on, scope) : roleRefusal(world, person, on, scope);
+}
+
+/** An approval's: its group's members but whoever asked for it, holding the role its route needs. */
+function groupRefusal(world: RoleWorld, person: Actor, on: Extract<ActOn, { kind: "group" }>, scope: string): string | null {
+  if (person.id === on.asker) return `${person.name} asked for it, so can't approve it`;
+  const label = ROLE_OR_GROUP_LABEL[on.group];
+  if (!groupsAt(world, person.id, on.scope).some((g) => g.role === on.group)) return `${person.name} isn't a ${label} at ${scope}`;
+  if (!on.need) return null;
+  return roleRefusal(world, person, { kind: on.need === "admin" ? "admins" : "steer", scope: on.scope }, scope);
+}
+
+/** Work's or an ask's: whoever steers at its scope, or its Admins. */
+function roleRefusal(world: RoleWorld, person: Actor, on: Exclude<ActOn, { kind: "group" }>, scope: string): string | null {
+  const role = roleAt(world, person.id, on.scope)?.role ?? null;
+  if (meets(role, on.kind === "admins" ? "admin" : "steer")) return null;
+  if (on.kind === "admins") return `${person.name} isn't an Admin of ${scope}`;
+  return role ? `${person.name} can only read ${scope}` : `${person.name} holds no role at ${scope}`;
+}
+
+/**
  * The owner a reassignment names (AFK-1040): `{ personId }`, a person who
  * steers at the scope, or `{ personId: null }` for nobody. An error to send
- * back where it names no one who could answer the work's questions.
+ * back where it names no one who could answer the work's questions, in
+ * words that say why (AFK-13841); `scopeName` is how they name the scope.
  */
-export async function ownerFromBody(body: unknown, scope: RoleScope): Promise<{ owner: Actor | null } | { error: string }> {
+export async function ownerFromBody(body: unknown, scope: RoleScope, scopeName = "this scope"): Promise<{ owner: Actor | null } | { error: string }> {
   const personId = (body as { personId?: unknown } | null)?.personId;
   if (personId === null) return { owner: null };
   if (typeof personId !== "string") return { error: "say personId, or null for nobody" };
@@ -225,8 +274,7 @@ export async function ownerFromBody(body: unknown, scope: RoleScope): Promise<{ 
   // Never Proof session (AFK-9601): work handed to it would wait on a proof Do nobody is starting.
   if (await isProofSessionPerson(person.id)) return { error: `${person.name} is a fixture identity, and owns no work` };
   const { loadRoleWorld } = await import("./roles");
-  if (!steersAt(await loadRoleWorld(), person.id, scope)) {
-    return { error: `${person.name} can't steer here, so couldn't answer its questions` };
-  }
+  const refused = assignRefusal(await loadRoleWorld(), { id: person.id, name: person.name }, { kind: "steer", scope }, scopeName);
+  if (refused) return { error: refused };
   return { owner: { id: person.id, name: person.name } };
 }

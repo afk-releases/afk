@@ -768,6 +768,24 @@ export interface InboxTo {
    * are then the scope's Admins, who see it and can give it another owner.
    */
   ownerAway?: boolean;
+  /**
+   * Whom an approval or an ask is assigned to, and by whom (AFK-13841): it
+   * waits in their own tab and pushed them, while anyone in `people` can
+   * still press it. Absent where nobody assigned it.
+   */
+  assigned?: { person: Actor; by: Actor | null; at: string };
+  /** The key an approval or an ask is assigned under (AFK-13841), which its Assign… sends; absent on any other item. */
+  assignKey?: string;
+}
+
+/** Whose an approval or an ask is, where someone assigned it (AFK-13841), as the store keeps it. */
+export interface InboxAssignment {
+  /** The item's assign key (`assignOf` in `inbox-address.ts`). */
+  key: string;
+  person: Actor;
+  /** Who assigned it, where a person did. */
+  by: Actor | null;
+  at: string;
 }
 
 export interface InboxPayload {

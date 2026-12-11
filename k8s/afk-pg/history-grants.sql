@@ -131,6 +131,7 @@ DECLARE
     'held_settings',
     'history_queries',
     'images',
+    'inbox_assignments',
     'inbox_pushes',
     'inbox_reads',
     'inbox_stays',

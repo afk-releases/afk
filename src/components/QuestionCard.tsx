@@ -1304,7 +1304,7 @@ export function GrillCard({
   /**
    * Whose it is, for a reader who can't answer it (AFK-1132): the card says
    * so before a press, as *A session two people are steering* draws it, and
-   * its options don't press. An Admin of the scope gets *Reassign…* beside it.
+   * its options don't press. Anyone who steers at the scope gets *Assign…* beside it (AFK-13841).
    */
   waitingOn?: { owner: Actor; ref: string | null; reassign: React.ReactNode } | null;
 }) {

@@ -2,7 +2,7 @@ import type { PgDb } from "./connection";
 import { randomUUID } from "node:crypto";
 import type { ExplorationLatest, ExplorationWakeRead, NewestDoEnd, ParkedAhead, ParkedEnd } from "../domain/activity";
 import type { SessionEvent, SessionEventRow } from "../domain/chrome-status";
-import { ALTITUDE_JOBS, type Actor, type RoleJob, type SessionJob } from "../domain/jobs";
+import { ALTITUDE_JOBS, type Actor, type OwnerIf, ownerFrom, type RoleJob, type SessionJob } from "../domain/jobs";
 import type { ProductManagerActivity } from "../domain/role-pages";
 import type { AskNudgeRecord, SessionWake, AltitudeJob, HarnessSession, SessionAltitude, SessionPresence, SessionRest, TaskLevel, ExplorationStanding, RestState, SessionStatus, StoredTodoMode, CellSized } from "../domain/sessions";
 import type { SessionScope, SessionCursor } from "../domain/todos";
@@ -1052,6 +1052,19 @@ export function makeSessions(db: PgDb, identity: Identity) {
     return (typeof row.payload === "string" ? JSON.parse(row.payload) : row.payload) as CellSized;
   }
 
+  /**
+   * Who last changed a session's owner, where a person did (AFK-13841): its
+   * newest `owner_changed` event's `by`, sought on `(session_id, type, seq)`.
+   * Null where nobody is recorded, as after a first answer took it.
+   */
+  async function lastOwnerChangedBy(id: string): Promise<Actor | null> {
+    const row = (await db
+      .prepare("SELECT payload FROM session_events WHERE session_id = ? AND type = 'owner_changed' ORDER BY seq DESC LIMIT 1")
+      .get(id)) as { payload: unknown } | undefined;
+    const payload = (typeof row?.payload === "string" ? JSON.parse(row.payload) : row?.payload) as { by?: Actor } | undefined;
+    return payload?.by?.id ? { id: payload.by.id, name: payload.by.name } : null;
+  }
+
   /** The last outbox entry applied from this session's runner. */
   async function setRunnerSeq(id: string, seq: number): Promise<void> {
     await prepareQuietly(db, "UPDATE sessions SET runner_seq = ? WHERE id = ?", RUNNER_BOOKKEEPING).run(seq, id);
@@ -1462,12 +1475,14 @@ export function makeSessions(db: PgDb, identity: Identity) {
    * Make a person this session's owner, or nobody (AFK-1040). A todo's
    * session reads its todo's owner instead, so this is for the rest: an
    * exploration, a pass, a role. With `onlyIfUnowned` it writes only where
-   * nobody owns it yet, so the first answer taking it wins.
+   * nobody owns it yet, so the first answer taking it wins, and with
+   * `{ from }` only where the owner is still that person (AFK-13841).
    */
-  async function setSessionOwner(id: string, owner: Actor | null, onlyIfUnowned = false): Promise<HarnessSession | null> {
+  async function setSessionOwner(id: string, owner: Actor | null, onlyIf: OwnerIf = false): Promise<HarnessSession | null> {
+    const from = ownerFrom(onlyIf);
     await db
-      .prepare(`UPDATE sessions SET owner_person_id = ?, owner_person_name = ? WHERE id = ?${onlyIfUnowned ? " AND owner_person_id IS NULL" : ""}`)
-      .run(owner?.id ?? null, owner?.name ?? null, id);
+      .prepare(`UPDATE sessions SET owner_person_id = ?, owner_person_name = ? WHERE id = ?${from === undefined ? "" : " AND owner_person_id IS NOT DISTINCT FROM ?::text"}`)
+      .run(owner?.id ?? null, owner?.name ?? null, id, ...(from === undefined ? [] : [from]));
     return getSession(id);
   }
 
@@ -3969,6 +3984,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
     saveRunnerCall,
     setSessionTitle,
     setSessionOwner,
+    lastOwnerChangedBy,
     ownerOfSessionWork,
     mintSessionRef,
     appendSessionEvent,

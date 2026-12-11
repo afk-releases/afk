@@ -100,17 +100,17 @@ describe("how a repo lands (PATCH /api/products/[id]/repos, admin)", () => {
   });
 });
 
-describe("a todo's owner (PATCH /api/todos/[id]/owner, admin)", () => {
+describe("a todo's owner (PATCH /api/todos/[id]/owner, steer since AFK-13841)", () => {
   const owner = { kind: "person" as const, id: "u1", name: "Ada Fixture" };
   const line = () => <OwnerLine owner={owner as never} scope={{ kind: "product", id: "p1" }} endpoint="/api/todos/t1/owner" />;
-  it("draws Change… for an Admin", () => {
-    draw(at("admin"), line());
-    expect(screen.getByRole("button", { name: "Change…" })).toBeTruthy();
-  });
-  it.each(["viewer", "member"] as const)("shows a %s the owner alone", (role) => {
+  it.each(["admin", "member"] as const)("draws Assign… for a %s", (role) => {
     draw(at(role), line());
+    expect(screen.getByRole("button", { name: "Assign…" })).toBeTruthy();
+  });
+  it("shows a viewer the owner alone", () => {
+    draw(at("viewer"), line());
     expect(screen.getByText("Ada Fixture")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Assign…" })).toBeNull();
   });
 });
 

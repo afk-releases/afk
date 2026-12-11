@@ -19,7 +19,7 @@ import {
 import { mentionsRef, normalizeRef, normalizeTodoPrefix } from "../refs";
 import { type DueRest } from "../domain/activity";
 import { type TodoPrefix } from "../domain/clients";
-import { type Actor, ROLE_JOBS, ROLE_LABEL, type RoleJob } from "../domain/jobs";
+import { type Actor, type OwnerIf, ownerFrom, ROLE_JOBS, ROLE_LABEL, type RoleJob } from "../domain/jobs";
 import { type Product, type ProductRepo, type ProductName, type ProductDocCount, type ProductBrief, type TodoCounts, type ProductWithContext, type PullRequestMode, type PullRequestMerge, type PullRequestMethod } from "../domain/products";
 import { isRoleJob, OPERATIONS_PASS_DAYS } from "../domain/sessions";
 import { type NeedAdder, type TodoActor, type TodoPeople, type Todo, type ListedTodo, type ClosedTodoFilter, type ClosedTodoCursor, type ClosedTodoCounts, TODO_KINDS, toTodoKind, toTodoSize, type TodoKindAnswer, type TodoCreator, type TodoFiledBy, type TodoFilingPart, type TodoKind, type TodoOutcome, type TodoSearchHit, type AskCheck, type AskOutput, type AskStep, type AskTick, type AskTicksRewrite, type AskHandBackBy, type AskWorking, type TodoHold, type LinkedIssue, type TodoWait, type TodoAwait, type TodoWaitState, type RestPurpose, type WaitReading, RETIRED_WAIT_EVENTS } from "../domain/todos";
@@ -2151,12 +2151,15 @@ export function makeProducts(
    * Make a person this todo's owner, or nobody (AFK-1040): an Admin's
    * reassignment, or the first answer taking unowned work. With `onlyIfUnowned`
    * it writes only where nobody owns it yet, so two first answers racing
-   * leave the first one's. The todo as it stands after, or null for none.
+   * leave the first one's. With `{ from }` it writes only where the owner
+   * is still that person, or nobody for null, so two assigns at once leave
+   * the first one's (AFK-13841). The todo as it stands after, or null for none.
    */
-  async function setTodoOwner(by: TodoActor | null, id: string, owner: Actor | null, onlyIfUnowned = false): Promise<Todo | null> {
+  async function setTodoOwner(by: TodoActor | null, id: string, owner: Actor | null, onlyIf: OwnerIf = false): Promise<Todo | null> {
+    const from = ownerFrom(onlyIf);
     await db
-      .prepare(`UPDATE todos SET owner_person_id = ?, owner_person_name = ? WHERE ${BY_KEY}${onlyIfUnowned ? " AND owner_person_id IS NULL" : ""} AND ${BY_SET}`)
-      .run(owner?.id ?? null, owner?.name ?? null, ...byKey(id), byParam(by));
+      .prepare(`UPDATE todos SET owner_person_id = ?, owner_person_name = ? WHERE ${BY_KEY}${from === undefined ? "" : " AND owner_person_id IS NOT DISTINCT FROM ?::text"} AND ${BY_SET}`)
+      .run(owner?.id ?? null, owner?.name ?? null, ...byKey(id), ...(from === undefined ? [] : [from]), byParam(by));
     return getTodo(id);
   }
 

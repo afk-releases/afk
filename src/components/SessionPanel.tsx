@@ -63,7 +63,7 @@ import { useYou } from "./you-context";
 import { PERSON_TEXT, personColour } from "@/lib/person-colour";
 import { continuesRun, gapBetween, stampText, type Said } from "@/lib/bubbles";
 import CommandCard, { liveCommandInput } from "./CommandCard";
-import { Reassign } from "./OwnerLine";
+import { AssignWork, useKeptOwner } from "./OwnerLine";
 import RefText from "./RefText";
 import { groupOfCard } from "@/lib/card-groups";
 import { Chevron, EditDiff, editCounts } from "./PermissionBody";
@@ -1439,26 +1439,20 @@ function SessionPanelView({
   // sight at the page's scope says so (AFK-1267).
   const viewer = liveView.reader ? liveView.reader.steers === false : !liveView.steers;
   // Whose its cards are (AFK-1132), for a reader who can't answer them: the
-  // stream's reader frame, moved at once by a Reassign from here and again
-  // by the frame the reassignment sends.
+  // stream's reader frame, moved at once by an Assign… from here and again
+  // by the frame the assignment sends, keyed on the owner's id (AFK-13841).
   const reader = liveView.reader;
   const you = useYou();
-  const [moved, setMoved] = useState<{ on: SessionReader; owner: Actor | null } | null>(null);
-  const movedHere = moved && moved.on === reader ? moved : null;
-  const cardOwner = movedHere ? movedHere.owner : (reader?.owner ?? null);
-  const answers = movedHere ? !!reader?.steers && (!movedHere.owner || movedHere.owner.id === you?.id) : reader?.answers !== false;
+  const { shown: cardOwner, keep } = useKeptOwner(reader?.owner ?? null);
+  const keptHere = (cardOwner?.id ?? null) !== (reader?.owner?.id ?? null);
+  const answers = keptHere ? !!reader?.steers && (!cardOwner || cardOwner.id === you?.id) : reader?.answers !== false;
   const waitingOn =
     reader && !answers && cardOwner
       ? {
           owner: cardOwner,
           ref: reader.ownerRef ?? null,
           reassign: reader.scope ? (
-            <Reassign
-              owner={cardOwner}
-              scope={reader.scope}
-              endpoint={`/api/sessions/${encodeURIComponent(sessionId)}/owner`}
-              onChanged={(owner) => setMoved({ on: reader, owner })}
-            />
+            <AssignWork owner={cardOwner} scope={reader.scope} endpoint={`/api/sessions/${encodeURIComponent(sessionId)}/owner`} onChanged={keep} />
           ) : null,
         }
       : null;

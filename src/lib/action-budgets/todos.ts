@@ -440,7 +440,8 @@ const ACTIONS: Record<string, ActionBudget> = {
   // ▶ Start: a Do on a fresh todo, on the quiet CLI.
   "POST /api/todos/[id]/sessions": { status: 201, most: { statements: 31, by: "AFK-5394" }, arrange: async (b) => ({ params: { id: (await todo(b, "To start")).ref }, body: { mode: "do" } }) },
   // Reassign, to the Mac's one person (`OwnerLine`).
-  "PATCH /api/todos/[id]/owner": { arrange: async (b) => ({ params: { id: (await todo(b)).id }, body: { personId: (await macPerson()).id } }) },
+  // A person's press alone (AFK-13841): a machine is refused.
+  "PATCH /api/todos/[id]/owner": { arrange: async (b) => ({ params: { id: (await todo(b)).id }, body: { personId: (await macPerson()).id }, headers: byPerson((await macPerson()).id) }) },
   // Runs on, given back to the product's pool (`RunsOnLine`, AFK-7264).
   "PATCH /api/todos/[id]/account": {
     arrange: async (b) => ({ params: { id: (await todo(b)).id }, body: { accountId: null }, headers: { [PERSON_HEADER]: `person:${(await macPerson()).id}` } }),
@@ -482,6 +483,14 @@ const ACTIONS: Record<string, ActionBudget> = {
   },
   "POST /api/inbox/seen#fresh": {
     arrange: async (b) => ({ params: {}, body: { keys: [await inboxKey((await ask(b)).ref)] } }),
+  },
+  // An ask assigned to the Mac's one person, an Admin, from its pane's Assign… (AFK-13841): its push goes to nobody's device.
+  "PATCH /api/inbox/assigned": {
+    arrange: async (b) => {
+      const hold = await ask(b);
+      const me = (await macPerson()).id;
+      return { params: {}, query: `scope=product:${b.products[0].id}`, body: { key: `ask:${hold.id}`, personId: me }, headers: byPerson(me) };
+    },
   },
   // An item opened, already listed and so seen.
   "POST /api/inbox/opened": {

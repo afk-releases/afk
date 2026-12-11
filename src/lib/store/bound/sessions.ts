@@ -75,6 +75,7 @@ export const {
   saveRunnerCall,
   setSessionTitle,
   setSessionOwner,
+  lastOwnerChangedBy,
   ownerOfSessionWork,
   mintSessionRef,
   appendSessionEvent,

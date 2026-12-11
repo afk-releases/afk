@@ -1,12 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Check } from "lucide-react";
 import type { Actor, RoleScope } from "@/lib/domain/jobs";
-import type { PeoplePayload } from "@/lib/people-view";
-import { useDetail } from "@/lib/client-data";
+import type { AssignMenu, AssignPerson } from "@/lib/assign";
+import { ATTEMPT_DEADLINE_MS, useDetail } from "@/lib/client-data";
 import Loading from "./Loading";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { PersonAvatar } from "./PersonAvatar";
 import { useYou } from "./you-context";
 import { useWrite, type Sender } from "./useWrite";
@@ -17,10 +26,11 @@ import PressRefusal from "./PressRefusal";
  * Who owns a piece of work (AFK-1040): a todo's, on its page, or a session's,
  * in its Details. The owner gets its questions and settles a disagreement;
  * unowned work waits for everyone who can steer at its scope, and the first
- * to answer owns it. An Admin of the scope reassigns it with *Change…*, to
- * anyone who steers there, or to nobody. The server checks the same, and a
- * running session is told on its next turn. The line draws the owner afk
- * answers a change with at once, until the page's own read moves (AFK-13835).
+ * to answer owns it. Anyone who steers there assigns it with *Assign…*
+ * (AFK-13841), to anyone who steers there, or to nobody. The server checks
+ * the same, and a running session is told on its next turn. The line draws
+ * the owner afk answers a change with at once, until the page's own read
+ * moves (AFK-13835).
  */
 export function OwnerName({ owner }: { owner: Actor | null }) {
   const you = useYou();
@@ -33,91 +43,147 @@ export function OwnerName({ owner }: { owner: Actor | null }) {
   );
 }
 
+/** afk's answer to an assign, kept over the page's read: whom it answered, whom the press was made on, and when. */
+interface Kept {
+  owner: Actor | null;
+  /** The owner the press was made on, by id; null for nobody. */
+  from: string | null;
+  at: number;
+}
+
+/**
+ * The owner to draw (AFK-13835, AFK-13841): afk's answer to an assign over
+ * the page's read, keyed on the owner's id and the press's time, never on
+ * the read's object, which any refetch replaces. A read that still names
+ * the owner the press was made on, within a request's deadline of the
+ * press, started before it and is passed over; any other read is newer and
+ * replaces the answer, and one naming the answered owner lets it go.
+ */
+export function useKeptOwner(owner: Actor | null): { shown: Actor | null; keep: (answer: Actor | null, from: string | null, at: number) => void } {
+  const [kept, setKept] = useState<Kept | null>(null);
+  const read = owner?.id ?? null;
+  const stale = !!kept && read === kept.from && read !== (kept.owner?.id ?? null) && Date.now() - kept.at < ATTEMPT_DEADLINE_MS;
+  useEffect(() => {
+    if (kept && !stale) setKept(null);
+  }, [kept, stale]);
+  return { shown: stale ? kept!.owner : owner, keep: (answer, from, at) => setKept({ owner: answer, from, at }) };
+}
+
 export default function OwnerLine({
   owner,
   scope,
   endpoint,
 }: {
   owner: Actor | null;
-  /** Where its Admin is, and whose people may own it. */
+  /** Where its people steer, and whose people may own it. */
   scope: RoleScope;
-  /** The route that reassigns it: `/api/todos/<id>/owner` or `/api/sessions/<id>/owner`. */
+  /** The route that assigns it: `/api/todos/<id>/owner` or `/api/sessions/<id>/owner`. */
   endpoint: string;
 }) {
-  const send = useWrite("PATCH", endpoint, scope);
-  // afk's answer to a change, over the read it was made on: drawn until that read is replaced.
-  const [moved, setMoved] = useState<{ on: Actor | null; owner: Actor | null } | null>(null);
-  const shown = moved && moved.on === owner ? moved.owner : owner;
+  const { shown, keep } = useKeptOwner(owner);
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       <OwnerName owner={shown} />
-      {send && <ChangeOwner owner={shown} scope={scope} send={send} onChanged={(next) => setMoved({ on: owner, owner: next })} />}
+      <AssignWork owner={shown} scope={scope} endpoint={endpoint} onChanged={keep} look="link" />
     </span>
   );
 }
 
 /**
- * A card's *Reassign…* (AFK-1132), as *A session two people are steering*
- * draws it: the same menu as Details' *Change…*, on the same route, for an
- * Admin of the scope reading a card someone else owns. Nothing for anyone else.
+ * *Assign…* on a piece of work (AFK-13841): on the todo page and in Details
+ * as a link, and in a question's footer, where *Reassign…* was, as a small
+ * button. For anyone who steers at its scope; nothing for anyone else.
  */
-export function Reassign({
+export function AssignWork({
   owner,
   scope,
   endpoint,
   onChanged,
+  look = "button",
 }: {
   owner: Actor | null;
   scope: RoleScope;
   endpoint: string;
-  onChanged: (owner: Actor | null) => void;
+  /** Draws afk's answer, the new owner, at once, with whom the press was made on and when. */
+  onChanged: (owner: Actor | null, from: string | null, at: number) => void;
+  look?: "link" | "button";
 }) {
   const send = useWrite("PATCH", endpoint, scope);
   if (!send) return null;
-  return <ChangeOwner owner={owner} scope={scope} send={send} onChanged={onChanged} label="Reassign…" />;
+  return (
+    <AssignPress
+      current={owner}
+      menuUrl={endpoint}
+      send={send}
+      answer="owner"
+      nobody="Nobody: the first to answer owns it"
+      onChanged={onChanged}
+      look={look}
+    />
+  );
 }
 
-function ChangeOwner({
-  owner,
-  scope,
+/**
+ * The press and its menu (AFK-13841), for work and for an approval or an
+ * ask alike: "Assign to me" first, then everyone afk says can act on it with
+ * the role that lets them, whoever has it now marked, and *Nobody* last.
+ * The menu closes at the pick, and the trigger reads *Assigning…* and locks
+ * until afk answers (AFK-4644). A refusal reads beside it, and where someone
+ * else assigned it first, afk's answer names who has it, which is drawn.
+ */
+export function AssignPress({
+  current,
+  menuUrl,
   send,
+  body = {},
+  answer,
+  nobody,
   onChanged,
-  label = "Change…",
+  look = "button",
 }: {
-  owner: Actor | null;
-  scope: RoleScope;
+  /** Whom it is with now, as the region draws it: what the write holds to (`from`). */
+  current: Actor | null;
+  /** The GET that answers the menu (`AssignMenu`). */
+  menuUrl: string;
   send: Sender;
-  /** Draws afk's answer, the new owner, in the region at once: the press's word holds until it does. */
-  onChanged: (owner: Actor | null) => void;
-  label?: "Change…" | "Reassign…";
+  /** What else the write carries, as an Inbox item's key. */
+  body?: Record<string, unknown>;
+  /** The field afk's answer names whom it is with in. */
+  answer: "owner" | "assigned";
+  /** What the last row says. */
+  nobody: string;
+  onChanged: (now: Actor | null, from: string | null, at: number) => void;
+  look?: "link" | "button";
 }) {
   const [open, setOpen] = useState(false);
-  // The menu closes at the pick, so its trigger reads Changing… and locks until afk answers (AFK-4644).
-  const [changing, setChanging] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   // A refusal reads beside the trigger, on the line it would change (AFK-11246).
   const { failure, saying } = usePressFailure();
   const set = async (personId: string | null) => {
     setOpen(false);
-    setChanging(true);
+    setAssigning(true);
+    const from = current?.id ?? null;
+    const at = Date.now();
     try {
-      const res = await saying("Couldn't change the owner", send<{ owner?: Actor | null }>({ body: { personId } }));
-      if (res.ok) onChanged(res.data.owner ?? null);
+      const res = await saying("Couldn't assign", send<Partial<Record<"owner" | "assigned", Actor | null>>>({ body: { ...body, personId, from } }));
+      // A 409 names whom it is with now: drawn, with the refusal beside it.
+      if (res.ok || res.status === 409) onChanged(res.data[answer] ?? null, from, at);
     } finally {
-      setChanging(false);
+      setAssigning(false);
     }
   };
   const trigger =
-    label === "Reassign…" ? (
-      <Button variant="secondary" size="sm" disabled={changing} focusableWhenDisabled />
+    look === "button" ? (
+      <Button variant="secondary" size="sm" disabled={assigning} focusableWhenDisabled />
     ) : (
-      <Button variant="link" size="xs" className="px-0 text-primary" disabled={changing} focusableWhenDisabled />
+      <Button variant="link" size="xs" className="px-0 text-primary" disabled={assigning} focusableWhenDisabled />
     );
   return (
     <>
       <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger render={trigger}>{changing ? "Changing…" : label}</DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="min-w-56">
-          {open && <Steering owner={owner} scope={scope} onPick={(id) => void set(id)} />}
+        <DropdownMenuTrigger render={trigger}>{assigning ? "Assigning…" : "Assign…"}</DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="min-w-64">
+          {open && <AssignItems url={menuUrl} current={current} answer={answer} nobody={nobody} onPick={(id) => void set(id)} />}
         </DropdownMenuContent>
       </DropdownMenu>
       <PressRefusal as="span" line={failure} className="min-w-0" />
@@ -125,22 +191,68 @@ function ChangeOwner({
   );
 }
 
-/** The people who steer at the scope, read only while the menu is open: only they can answer its questions. */
-function Steering({ owner, scope, onPick }: { owner: Actor | null; scope: RoleScope; onPick: (personId: string | null) => void }) {
-  const key = scope.kind === "all" ? "all" : `${scope.kind}:${scope.id}`;
-  const { data, failure } = useDetail<PeoplePayload>(`/api/people?scope=${encodeURIComponent(key)}`, { pollMs: null });
-  // Never Proof session, a fixture identity that owns no work (AFK-9601).
-  const steering = (data?.people ?? []).filter((p) => !p.pending && !p.fixture && (p.role?.role === "member" || p.role?.role === "admin"));
+/** The menu's rows, read only while it is open. */
+function AssignItems({
+  url,
+  current,
+  answer,
+  nobody,
+  onPick,
+}: {
+  url: string;
+  current: Actor | null;
+  answer: "owner" | "assigned";
+  nobody: string;
+  onPick: (personId: string | null) => void;
+}) {
+  const you = useYou();
+  const { data, failure } = useDetail<AssignMenu>(url, { pollMs: null });
+  if (!data) return <Loading failure={failure} className="px-2 py-1.5 text-xs" />;
+  const mine = data.people.find((p) => p.id === you?.id);
   return (
     <>
-      {!data && <Loading failure={failure} className="px-2 py-1.5 text-xs" />}
-      {steering.map((p) => (
-        <DropdownMenuItem key={p.person.id} disabled={p.person.id === owner?.id} onClick={() => onPick(p.person.id)}>
-          <PersonAvatar name={p.person.name} id={p.person.id} size="xs" />
-          {p.person.name}
-        </DropdownMenuItem>
-      ))}
-      {owner && <DropdownMenuItem onClick={() => onPick(null)}>Nobody: the first to answer owns it</DropdownMenuItem>}
+      {mine && mine.id !== current?.id && (
+        <>
+          <DropdownMenuItem onClick={() => onPick(mine.id)}>
+            <Person person={mine} name="Assign to me" />
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>{data.heading}</DropdownMenuLabel>
+        {data.people.map((p) => (
+          <DropdownMenuItem key={p.id} disabled={p.id === current?.id} onClick={() => onPick(p.id)}>
+            <Person person={p} name={p.name} />
+            {p.id === current?.id && (
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
+                <Check aria-hidden className="size-3" />
+                {answer === "owner" ? "Owner" : "Assigned"}
+              </span>
+            )}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuGroup>
+      {current && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => onPick(null)}>{nobody}</DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
+/** A person's row: their avatar, name, the role that lets them act, and what assigning them would hold. */
+function Person({ person, name }: { person: AssignPerson; name: string }) {
+  return (
+    <>
+      <PersonAvatar name={person.name} id={person.id} size="xs" />
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{name}</span>
+        <span className="text-2xs text-muted-foreground">{person.role}</span>
+        {person.holds && <span className="text-2xs text-warning">{person.holds}</span>}
+      </span>
     </>
   );
 }

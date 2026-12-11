@@ -1,0 +1,84 @@
+import { groupOfCard } from "./card-groups";
+import { AMENDMENT_SUBJECT } from "./domain/amendments";
+import type { Actor, RoleScope } from "./domain/jobs";
+import type { ActOn } from "./owners";
+
+/**
+ * What an assign key names (AFK-13841): the approval or the ask behind it,
+ * read from its own row rather than the whole Inbox, so a press costs the
+ * same however busy the board is. The rule for who can act is the one the
+ * Inbox addresses the item by (`addressOf`), narrowed to those its route
+ * lets press: an amendment its Policy approvers who are Admins there, a
+ * held setting its Guardrail approvers but its asker, an approval card its
+ * tool's group who steer there, and an ask its scope's Admins.
+ */
+export interface Assignable {
+  /** Its assign key, as `assignOf` gives it. */
+  key: string;
+  /** The Inbox item it stands in, whose row a push opens. */
+  itemKey: string;
+  scope: RoleScope;
+  on: ActOn;
+  /** What the assignee's push names it as. */
+  title: string;
+}
+
+/** The open approval or ask a key names, or null where it names none, or one since settled. */
+export async function assignableOf(key: string): Promise<Assignable | null> {
+  const at = key.indexOf(":");
+  const read = READERS[key.slice(0, at)];
+  return read ? await read(key, key.slice(at + 1)) : null;
+}
+
+/** Each kind's reader, by the prefix of its assign key. */
+const READERS: Record<string, (key: string, id: string) => Promise<Assignable | null>> = {
+  ask: async (key, id) => {
+    const { getTodo } = await import("./store/bound/products");
+    const todo = await getTodo(id);
+    if (todo?.hold !== "ask") return null;
+    if (todo.state !== "open") return null;
+    const scope: RoleScope = { kind: "product", id: todo.productId };
+    return { key, itemKey: key, scope, on: { kind: "admins", scope }, title: todo.title };
+  },
+  amendment: async (key, id) => {
+    const { getAmendment } = await import("./store/bound/amendments");
+    const a = await getAmendment(id);
+    if (!a || a.outcome !== null) return null;
+    const scope: RoleScope = { kind: "product", id: a.productId };
+    return { key, itemKey: key, scope, on: { kind: "group", group: "policy", scope, need: "admin" }, title: AMENDMENT_SUBJECT[a.document] };
+  },
+  held: async (key, id) => {
+    const { getHeldSetting } = await import("./store/bound/audit");
+    const h = await getHeldSetting(id);
+    if (!h || h.settledAt !== null) return null;
+    return { key, itemKey: key, scope: h.scope, on: { kind: "group", group: "guardrail", scope: h.scope, asker: h.askedBy?.id ?? null }, title: "a held setting" };
+  },
+  card: async (key, id) => {
+    const { getDeferredQuestion } = await import("./store/bound/deferred-questions");
+    const { askerKey } = await import("./store/inbox-cutover");
+    const q = await getDeferredQuestion(id);
+    const group = q?.answeredAt === null && q.card ? groupOfCard(q.card.tool, q.card.proposal) : null;
+    if (!group) return null;
+    const scope = questionScope(q!);
+    return { key, itemKey: askerKey(q!), scope, on: { kind: "group", group, scope, need: "steer" }, title: q!.question };
+  },
+};
+
+/** A stored question's scope: its product's, else its client's. */
+function questionScope(q: { productId: string | null; clientId: string | null }): RoleScope {
+  if (q.productId) return { kind: "product", id: q.productId };
+  return q.clientId ? { kind: "client", id: q.clientId } : { kind: "all" };
+}
+
+/**
+ * Push an approval or an ask to the person it was just assigned to: at
+ * once and alone, whatever they have seen of it, since someone pressed to
+ * draw their attention. It opens the item's row, and closes as the item
+ * leaves the Inbox, as the item's own push does. Never throws.
+ */
+export async function pushAssigned(item: Assignable, to: string, by: Actor | null): Promise<void> {
+  const { notifyInbox } = await import("./push");
+  const title = by ? `${by.name} assigned you this` : "Assigned to you";
+  const url = `/inbox?item=${encodeURIComponent(item.itemKey)}`;
+  await notifyInbox({ title, body: item.title.length > 140 ? `${item.title.slice(0, 139)}…` : item.title, url, tag: `inbox:${item.itemKey}`, keys: [item.itemKey] }, [to]);
+}

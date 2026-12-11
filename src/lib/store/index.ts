@@ -26,6 +26,7 @@ import { makeSweepReads } from "./sweep-reads";
 import { makeFindingStamps } from "./findings";
 import { makeServerReadings } from "./server-readings";
 import { makeCellAgentPods } from "./cell-agent-pods";
+import { makeInboxAssignments } from "./inbox-assignments";
 import { makeA11yChecks } from "./a11y-checks";
 import { makeByEye } from "./by-eye";
 import { makeBoardFlags } from "./board-flags";
@@ -149,6 +150,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const settings = makeSettings(db);
   const push = makePush(db);
   const inboxPushes = makeInboxPushes(db);
+  const inboxAssignments = makeInboxAssignments(db);
   const pushLog = makePushLog(db);
   const foreignCommits = makeForeignCommits(db);
   const routeReadings = makeRouteReadings(db);
@@ -275,6 +277,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...settings,
     ...push,
     ...inboxPushes,
+    ...inboxAssignments,
     ...pushLog,
     ...foreignCommits,
     ...routeReadings,

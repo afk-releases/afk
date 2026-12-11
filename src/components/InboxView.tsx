@@ -3,6 +3,7 @@
 import { AMENDMENT_ROLE } from "./AmendmentAnswer";
 import { NoticePane } from "./NoticePane";
 import { AmendmentBody } from "./InboxAmendmentPane";
+import InboxAssign from "./InboxAssign";
 export { AmendmentRead } from "./InboxAmendmentPane";
 import { AheadLine, StoppedLine, StuckActions, StuckBody } from "./InboxStuckPane";
 import { ByEyeBody, clockOf } from "./InboxByEyePane";
@@ -1076,6 +1077,7 @@ function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; 
             {!left && item.amendment && <AmendmentBody item={item} onActed={onActed} />}
             {!left && item.amendment && (item.amendment.set ?? [item.amendment]).map((m) => <ApprovalLines key={m.id} gateKey={`amendment:${m.id}`} verb="acceptance" />)}
             {!left && item.held && <HeldBody item={item} onActed={onActed} />}
+            <InboxAssign item={item} hidden={left} />
             {!left && item.guardrail && <RoleOffBody item={item} onActed={onActed} />}
             {!left && item.stuck && <StuckBody item={item} onActed={onActed} />}
             {!left && item.demo && <ReadyBody item={item} />}
@@ -1192,6 +1194,8 @@ function SessionItemPane({
         {item.stuck?.stopped && !settled && !left && <StoppedLine stopped={item.stuck.stopped} />}
         {item.stuck?.ahead && !settled && !left && <AheadLine ahead={item.stuck.ahead} />}
         {item.stuck && !settled && !left && <StuckActions item={item} onActed={onActed} />}
+        {/* An approval card's Assign… (AFK-13841): its group's, recorded per card. */}
+        <InboxAssign item={item} hidden={left} />
       </header>
       <div className="min-h-0 flex-1">
         <SessionPanel key={session.id} sessionId={session.id} readOnly={settled} onRevived={onActed} />
@@ -1490,7 +1494,13 @@ function byline(item: LeanInboxItem): string {
 
 /** An ask opens I2's own pane (AFK-684): the same one Backlog and a ref chip open. */
 function AskPane({ item, onActed }: { item: LeanInboxItem; onActed: () => void }) {
-  return item.behind > 0 ? <AskPaneBehind item={item} onActed={onActed} /> : <AskDetail item={item} onActed={onActed} behind={[]} />;
+  return (
+    <>
+      {item.behind > 0 ? <AskPaneBehind item={item} onActed={onActed} /> : <AskDetail item={item} onActed={onActed} behind={[]} />}
+      {/* Its Assign… (AFK-13841): whose it is, among the Admins. */}
+      <InboxAssign item={item} />
+    </>
+  );
 }
 
 /** An ask's pane with work behind it, which it reads as it opens. */

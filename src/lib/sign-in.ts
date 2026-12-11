@@ -394,7 +394,7 @@ const STEPS_NEVER: readonly RegExp[] = [
   /^\/settings(\/|$)/,
   /^\/(link|no-role)$/,
   /^\/api\/(settings|held-settings|people|provider-groups|auth|sign-in-lock|kill-switch|connections|git-of-record|vercel|record-retention|doc-purge|moved-files|siem-export|metrics-export|push|terminal|revive-hold|release\/review|click-ops)(\/|$)/,
-  /^\/api\/inbox\/(opened|seen)$/,
+  /^\/api\/inbox\/(opened|seen|assigned)$/,
   // A Kiro sign-in is a person's own (AFK-8027).
   /^\/api\/accounts\/sign-in(\/|$)/,
   /^\/api\/questions\/[^/]+\/answer$/,

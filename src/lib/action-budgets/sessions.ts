@@ -3,6 +3,7 @@ import { appendSessionEvent, createSession, setSessionCliId, setSessionStatus } 
 import { createTodo } from "../store/bound/todo-writes";
 import { BY_HUMAN } from "../domain/todos";
 import { macPerson } from "../people";
+import { PERSON_HEADER } from "../sign-in";
 import { registerScreen } from "../screens";
 import { LiveSession } from "../live-session";
 import { livePresence } from "../live-presence";
@@ -67,6 +68,9 @@ async function permissionUp(b: Board) {
 
 /** A browser subscription's endpoint on a push service's host (AFK-11908), never reached: `web-push` is stubbed in the test. */
 const endpoint = (b: Board) => `https://fcm.googleapis.com/fcm/send/budget-${b.step}`;
+
+/** Assigning work is a person's press alone (AFK-13841): the Mac's one person presses it. */
+const asPerson = (p: { id: string }) => ({ [PERSON_HEADER]: `person:${p.id}` });
 
 /** sessions' actions (AFK-3676): a session's controls, its cards and its owner, the terminal drawer, pushes and usage. */
 export const SESSION_ACTIONS: Record<string, ActionBudget> = {
@@ -141,7 +145,7 @@ export const SESSION_ACTIONS: Record<string, ActionBudget> = {
   "PATCH /api/sessions/[id]/owner": {
     arrange: async (b) => {
       const id = (await createSession("product", b.products[0].id, `Reassigned ${b.step}`)).id;
-      return { params: { id }, body: { personId: (await macPerson()).id } };
+      return { params: { id }, body: { personId: (await macPerson()).id }, headers: asPerson(await macPerson()) };
     },
   },
   // A Do's Details: its todo's owner moves.
@@ -149,7 +153,7 @@ export const SESSION_ACTIONS: Record<string, ActionBudget> = {
     arrange: async (b) => {
       const todo = await createTodo(b.products[0].id, `Owned ${b.step}`, BY_HUMAN, "A todo whose Do is reassigned.");
       const id = (await createSession("todo", todo.id, "Do", "do")).id;
-      return { params: { id }, body: { personId: (await macPerson()).id } };
+      return { params: { id }, body: { personId: (await macPerson()).id }, headers: asPerson(await macPerson()) };
     },
   },
   // Take control of a session's browser: its screen registered in memory, with no Chrome behind it.

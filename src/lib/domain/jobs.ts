@@ -20,6 +20,20 @@ export interface Actor {
   name: string;
 }
 
+/**
+ * When a write of an owner holds (AFK-13841): always (false), only while
+ * nobody owns the work (true, how a first answer takes it), or only while
+ * the owner is still `from`, by id, or nobody for null (an assign made on
+ * what its press saw).
+ */
+export type OwnerIf = boolean | { from: string | null };
+
+/** The owner an `OwnerIf` writes over, by id, null for nobody; undefined where it writes whoever owns it. */
+export function ownerFrom(onlyIf: OwnerIf): string | null | undefined {
+  if (onlyIf === false) return undefined;
+  return onlyIf === true ? null : onlyIf.from;
+}
+
 /** All clients, a client or a product. A role held at one reaches everything under it. */
 export type RoleScope = { kind: "all" } | { kind: "client"; id: string } | { kind: "product"; id: string };
 

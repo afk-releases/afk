@@ -247,6 +247,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/vercel/callback": { GET: r("read", ANYONE, "scope") },
   "/api/in-flight": { GET: machine },
   "/api/inbox": { GET: r("read", CUT, "cut") },
+  // Assigning an approval or an ask (AFK-13841, the Security standard's *Routes*): anyone who steers at the item's scope, which the route holds the item to.
+  "/api/inbox/assigned": { GET: r("steer", { at: "queryScope", query: "scope" }, "scope"), PATCH: r("steer", { at: "queryScope", query: "scope" }) },
   "/api/inbox/asker": { GET: r("read", { at: "byQuery", thing: "question", query: "question" }, "scope") },
   "/api/inbox/history": { GET: r("read", QUERY, "cut") },
   "/api/inbox/opened": { POST: r("read", ANYONE) },
@@ -419,7 +421,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/sessions/[id]/message": { POST: r("steer", session()) },
   "/api/sessions/[id]/model": { GET: r("read", session(), "scope"), POST: r("steer", session()) },
   "/api/sessions/[id]/override": { POST: r("steer", session()) },
-  "/api/sessions/[id]/owner": { PATCH: r("admin", session()) },
+  // Assigning work (AFK-13841): anyone who steers, lowered from admin by AFK-13832's amendment; the route refuses every machine.
+  "/api/sessions/[id]/owner": { GET: r("steer", session(), "scope"), PATCH: r("steer", session()) },
   "/api/sessions/[id]/permission": { POST: r("steer", session()) },
   "/api/sessions/[id]/question-image": { GET: r("read", session(), "scope") },
   "/api/sessions/[id]/screens": { GET: r("read", session(), "scope") },
@@ -464,7 +467,7 @@ export const API_ROUTES: Record<string, Methods> = {
   // The approver's pasted code for a code-back run (AFK-11666), sent to its pod and kept nowhere.
   "/api/todos/[id]/click-op/code": { POST: r("steer", todo()) },
   "/api/todos/[id]/needs": { GET: r("read", todo(), "cut"), DELETE: r("steer", todo()) },
-  "/api/todos/[id]/owner": { PATCH: r("admin", todo()) },
+  "/api/todos/[id]/owner": { GET: r("steer", todo(), "scope"), PATCH: r("steer", todo()) },
   "/api/todos/[id]/paste": { POST: r("steer", todo()) },
   "/api/todos/[id]/preview": { GET: r("read", todo(), "cut") },
   "/api/todos/[id]/place": { POST: r("steer", todo()), DELETE: r("steer", todo()) },

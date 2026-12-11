@@ -295,8 +295,8 @@ function Vitals({
         )}
         {row && (
           <>
-            {/* Who owns it (AFK-1040): its questions go to them, and an Admin
-                of its scope changes it. */}
+            {/* Who owns it (AFK-1040): its questions go to them, and anyone
+                who steers at its scope assigns it (AFK-13841). */}
             <dt className="text-muted-foreground">Owner</dt>
             <dd className="min-w-0">
               <OwnerLine

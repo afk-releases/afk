@@ -77,7 +77,7 @@ export interface GroupsPayload {
 const RANK: Record<ScopeRole, number> = { admin: 3, member: 2, viewer: 1 };
 
 /** The scopes afk has, with their names: All clients, each client, each product. */
-async function scopeNames(): Promise<{ label: (scope: RoleScope) => string; all: GroupsPayload["scopes"] }> {
+export async function scopeNames(): Promise<{ label: (scope: RoleScope) => string; all: GroupsPayload["scopes"] }> {
   const db = { ...(await import("./store/bound/clients")), ...(await import("./store/bound/people")), ...(await import("./store/bound/products")) };
   const [clients, products] = await Promise.all([db.listClients(), db.listProductNames().then((ps) => ps.filter((p) => p.status === "active"))]);
   const names = new Map<string, string>();

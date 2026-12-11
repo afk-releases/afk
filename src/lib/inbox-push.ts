@@ -11,7 +11,8 @@ import { closeInboxNotification, inboxWithheld, notifyInbox, type InboxWithheld 
 import { hereNow } from "./here-now";
 import { onHub } from "./hub";
 import { log } from "./log";
-import { itemReaches, placeFor, reachFactsOf } from "./inbox-address";
+import { addressOf, assignOf, itemReaches, placeOf, reachFactsOf } from "./inbox-address";
+import { pruneInboxAssignments } from "./store/bound/inbox-assignments";
 import { EVERYTHING, type Sight } from "./sight";
 
 /**
@@ -355,12 +356,12 @@ export function windowPush(items: InboxItem[]): { title: string; body: string; u
 
 /**
  * One addressee's push for their share of a window (AFK-13836): a batch
- * whose items all sit in their Your groups, as `placeFor` places them,
+ * whose items all sit in their Your groups, as `placeOf` places them,
  * opens that tab; one item opens at itself, whichever tab holds it.
  */
 export function pushFor(items: InboxItem[], personId: string): { title: string; body: string; url: string; tag: string; keys: string[] } {
   const push = windowPush(items);
-  const groups = items.length > 1 && items.every((i) => placeFor(i, personId)?.tab === "groups");
+  const groups = items.length > 1 && items.every((i) => placeOf(i, personId)?.tab === "groups");
   return groups ? { ...push, url: "/inbox?tab=groups" } : push;
 }
 
@@ -388,7 +389,7 @@ function itemsOf(inbox: InboxPayload): { items: InboxItem[]; present: Map<string
  */
 export async function inboxPushTick(world: InboxPushWorld, now: Date = new Date()): Promise<number | null> {
   const iso = now.toISOString();
-  const inbox = await world.read();
+  const inbox = await settleAssignments(await world.read(), now);
   // Settled rows are listed for a day, and are not in the Inbox (AFK-760).
   // A device check being set up is still there, its stay open, but nothing pushes it or marks it seen (AFK-11897).
   const { items, present } = itemsOf(inbox);
@@ -648,6 +649,21 @@ export async function markOpened(key: string, now: Date = new Date(), personId: 
  * one when a window closes, and one every half-minute for what changes
  * outside the store (a release becoming available, a session's status).
  * ------------------------------------------------------------------------- */
+
+/**
+ * An approval's or an ask's assignment settles with its item (AFK-13841):
+ * once the item has left, its row goes. One younger than the Inbox's settle
+ * stays, since a settled read may not hold the item it names yet. The
+ * Inbox it read, handed on.
+ */
+async function settleAssignments(inbox: InboxPayload, now: Date): Promise<InboxPayload> {
+  const open = inbox.items.flatMap((i) => (i.settled ? [] : (assignOf(i, addressOf(i, {}))?.key ?? [])));
+  await pruneInboxAssignments(open, new Date(now.getTime() - ASSIGN_SETTLE_MS).toISOString());
+  return inbox;
+}
+
+/** How old an assignment is before a tick that doesn't list its item drops it: past any settled read. */
+const ASSIGN_SETTLE_MS = 10 * 60_000;
 
 /** Ticks on a nudge wait this long, so a burst of writes costs one read of the Inbox. */
 const NUDGE_DELAY_MS = 3_000;

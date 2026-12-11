@@ -12,13 +12,14 @@ import { remember } from "./read-memo";
 import { changeCount } from "./live";
 import { liveSessions } from "./live-sessions";
 import { livePresence } from "./live-presence";
-import { addressed, addressOf } from "./inbox-address";
+import { addressed, addressOf, assignOf, withAssignment } from "./inbox-address";
+import { listInboxAssignments } from "./store/bound/inbox-assignments";
 import { isUnread } from "./inbox-unread";
 import { gateStates } from "./approvals";
 import { heldItems } from "./held-settings";
 import { guardrailItems } from "./guardrails/hold";
 import { deliveryVerdictItems } from "./delivery/verdict-holds";
-import { keptRoleWorld } from "./roles";
+import { keptRoleWorld, type RoleWorld } from "./roles";
 import { hrefsForSessions } from "./session-where";
 import { needNamer } from "./todo-maps";
 import { INBOX_RETURN_MS, INBOX_STUCK_COOL_MS, stuckCause, countedInboxItems } from "./domain/activity";
@@ -185,6 +186,22 @@ async function addressItems(items: InboxItem[]): Promise<void> {
   // Every gate's votes in one read, not one an item (AFK-2127).
   const states = await gateStates(gated, world);
   for (const g of gated) g.item.gate = states.get(g.key);
+  await assignItems(items, world);
+}
+
+/**
+ * Name on each approval and ask whom it is assigned to (AFK-13841), and the
+ * key its Assign… sends, in one read where there is any. Neither kind's
+ * address reads its work's owner.
+ */
+async function assignItems(items: InboxItem[], world: RoleWorld): Promise<void> {
+  const assignable = items.flatMap((item) => {
+    const assign = assignOf(item, addressOf(item, {}));
+    return assign ? [{ item, assign }] : [];
+  });
+  if (assignable.length === 0) return;
+  const assigned = await listInboxAssignments();
+  for (const { item, assign } of assignable) item.to = { ...withAssignment(item.to!, assigned.get(assign.key), assign.on, world), assignKey: assign.key };
 }
 
 /**

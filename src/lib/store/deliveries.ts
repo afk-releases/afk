@@ -1,6 +1,7 @@
 import { siemQueue } from "./siem";
 import { randomUUID } from "node:crypto";
 import type { PgDb } from "./connection";
+import { keptRows } from "./delivery-keep";
 import { refuseUnmanagedById } from "./unmanaged";
 import { APPROVERS, MOVE_TEXT_CHARS, type Delivery, type DeliveryMove, type VersionDelivery, type EvidenceItem, type ChangeItem, type DeliveryState, type DeliveryQuery } from "../domain/declared-tools";
 import type { DeliveryTarget, DeliveryTargetSpec } from "../domain/releases";
@@ -159,6 +160,11 @@ export function makeDeliveries(db: PgDb) {
   const siem = siemQueue(db);
   const targetRow = async (productId: string, name: string) =>
     (await db.prepare("SELECT * FROM delivery_targets WHERE product_id = ? AND name = ?").get(productId, name)) as TargetRow | undefined;
+  /** A list's rows, kept for the rest of a promote sweep tick outside a transaction (`delivery-keep.ts`, AFK-13771). */
+  const deliveryRows = async (sql: string, args: unknown[]): Promise<DeliveryRow[]> => {
+    const read = async () => (await db.prepare(sql).all(...args)) as DeliveryRow[];
+    return db.inTransaction() ? await read() : await keptRows(db.generations, JSON.stringify([sql, args]), read);
+  };
   const deliveryRow = async (id: string) => (await db.prepare("SELECT * FROM deliveries WHERE id = ?").get(id)) as DeliveryRow | undefined;
   async function putDeliveryTarget(productId: string, name: string, spec: DeliveryTargetSpec): Promise<DeliveryTarget> {
     await refuseUnmanagedById(db, productId, "delivers it anywhere");
@@ -339,9 +345,7 @@ export function makeDeliveries(db: PgDb) {
 
     /** A product's deliveries still waiting on their confirming call, newest first; every product's where none is named (the replays clock's, AFK-4477). */
     async evaluatedDeliveries(productId?: string): Promise<Delivery[]> {
-      const rows = (await db
-        .prepare("SELECT * FROM deliveries WHERE state = 'evaluated' AND (?::text IS NULL OR product_id = ?) ORDER BY created_at DESC")
-        .all(productId ?? null, productId ?? null)) as DeliveryRow[];
+      const rows = await deliveryRows("SELECT * FROM deliveries WHERE state = 'evaluated' AND (?::text IS NULL OR product_id = ?) ORDER BY created_at DESC", [productId ?? null, productId ?? null]);
       return rows.map(toDelivery);
     },
 
@@ -570,7 +574,7 @@ export function makeDeliveries(db: PgDb) {
       if (opts.acceptedSince) is("accepted_at >= ?", opts.acceptedSince);
       // A page past an earlier answer's last delivery, in the list's own order: a tie on the time by insertion (AFK-8984).
       if (opts.beforeId) is("(created_at, seq) < (SELECT created_at, seq FROM deliveries WHERE id = ?)", opts.beforeId);
-      const rows = (await db.prepare(`SELECT * FROM deliveries WHERE ${where.join(" AND ")} ORDER BY created_at DESC, seq DESC LIMIT ?`).all(...args, opts.limit === undefined ? 20 : opts.limit)) as DeliveryRow[];
+      const rows = await deliveryRows(`SELECT * FROM deliveries WHERE ${where.join(" AND ")} ORDER BY created_at DESC, seq DESC LIMIT ?`, [...args, opts.limit === undefined ? 20 : opts.limit]);
       return rows.map(toDelivery);
     },
 

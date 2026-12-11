@@ -1,4 +1,5 @@
 import { listProducts } from "./store/bound/products";
+import { inDeliveryKeep, type DeliveryKeep } from "./store/delivery-keep";
 import type { ClockSpec } from "./clock";
 import { PROMOTE_CLOCK } from "./afk-jobs";
 import { platformPromoteWorld, promoteProduct, type PromoteWorld } from "./delivery/promote";
@@ -26,7 +27,9 @@ import { profiledTick, type TickParts } from "./promote-profile";
  * from the step after staging for half an hour, whoever's line names that
  * step (AFK-12646, `delivery/soak-build-alone.ts`). Once in six hours a
  * tick runs under the profiler, and its line names what the tick spent its
- * time on, each part by product (AFK-13771, `promote-profile.ts`).
+ * time on, each part by product (AFK-13771, `promote-profile.ts`). The
+ * calls that pick what is due on a product read each list of deliveries
+ * once a tick, until a write to deliveries (`PICKS`).
  */
 export const PROMOTE_SWEEP_MS = 5 * 60 * 1000;
 
@@ -39,10 +42,29 @@ async function sweepTimed(parts: TickParts): Promise<void> {
   const [world, platform, alone] = await parts.time("all", "worlds", () => Promise.all([platformPromoteWorld(), platformItemWorld(), platformBuildAloneWorld()]));
   const items: ItemWorld = { ...platform, tellLeft: tellLeftAccept };
   for (const product of await parts.time("all", "products", () => listProducts("active"))) {
-    await promoteOne(product, parts.timed(`${product.slug} promote`, world));
+    await promoteOne(product, picksKept(parts.timed(`${product.slug} promote`, world), new Map()));
     await acceptedItemsOf(product, parts.timed(`${product.slug} items`, items));
     await tellBuildAlone(product, parts.timed(`${product.slug} alone`, alone));
   }
+}
+
+/**
+ * The calls that pick what is due on a product, which read the same lists
+ * of deliveries again and again, so they share one keep of them a product a
+ * tick (AFK-13771, `store/delivery-keep.ts`). Every other call, a hold, the
+ * tries, the evaluation and the confirming call among them, reads the store
+ * afresh just before afk acts.
+ */
+const PICKS: ReadonlySet<string> = new Set(["proposalsDue", "promotionsDue", "restageDue", "preparedStagingDue", "prepareDue", "ownEvaluations"]);
+
+/** `world` with the calls `PICKS` names answered from `keep`. */
+function picksKept(world: PromoteWorld, keep: DeliveryKeep): PromoteWorld {
+  const out = { ...world } as Record<string, unknown>;
+  for (const name of PICKS) {
+    const call = out[name] as (...args: unknown[]) => Promise<unknown>;
+    out[name] = (...args: unknown[]) => inDeliveryKeep(keep, () => call(...args));
+  }
+  return out as unknown as PromoteWorld;
 }
 
 /** afk's promotion on one product, its acts logged; a failure is logged, never thrown. */

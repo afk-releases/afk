@@ -17,6 +17,7 @@ export const {
   putUse,
   seedConnection,
   getUse,
+  listUseIdsAddedBy,
   deleteUse,
   deleteOwnUse,
   deliverUseOf,

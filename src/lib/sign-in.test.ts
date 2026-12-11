@@ -152,6 +152,8 @@ const FIXTURE_CONNECTIONS_LIFTED = [
   "POST /api/products/[id]/connections",
   "PATCH /api/products/[id]/connections/[connectionId]",
   "DELETE /api/products/[id]/connections/[connectionId]",
+  // What the steps' own presses recorded (AFK-13874), read back under their ref alone.
+  "GET /api/proof-session/records",
 ];
 
 describe("whoIs, on a hub behind its front door", () => {
@@ -262,6 +264,8 @@ describe("whoIs, on a hub behind its front door", () => {
         "/api/clients/c1/connections/github",
         "/api/clients/c1/grants",
         "/api/products/p1/egress",
+        // What a proof's steps pressed (AFK-13874): only steps carrying that ref read it back.
+        "/api/proof-session/records",
         "/api/runner/s1/hello",
         "/api/mcp",
         "/git/afk/afk.git/info/refs",
@@ -356,6 +360,7 @@ describe("whoIs, on a hub behind its front door", () => {
           "/api/clients/c1/grants",
           "/api/products/p1/egress",
           "/api/products/p1/tools",
+          "/api/proof-session/records",
           "/settings",
           "/p/afk/settings/client",
           "/api/kill-switch",
@@ -442,6 +447,7 @@ describe("whoIs, on a hub behind its front door", () => {
           // Egress, Connections, git hosts, credentials and keys.
           ["PUT", "/api/products/p1/egress"],
           ["GET", "/api/products/p1/connections"],
+          ["GET", "/api/proof-session/records"],
           ["POST", "/api/clients/c1/connections/github"],
           ["GET", "/api/connections/github/callback"],
           ["GET", "/api/connections/github-app/callback"],

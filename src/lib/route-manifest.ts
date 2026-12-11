@@ -379,6 +379,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/products/[id]/architect": { GET: r("read", product(), "cut"), PATCH: r("admin", product()), POST: r("steer", product()) },
   "/api/provider-groups": { GET: r("read", ALL, "scope"), POST: r("adminAll", ALL) },
   "/api/provider-groups/[id]": { DELETE: r("adminAll", ALL) },
+  // What a proof's steps pressed as Proof session (AFK-13874): no person's read, and the route answers Proof session alone, with the rows of the ref its steps carry.
+  "/api/proof-session/records": { GET: { ...r("adminAll", ALL, "scope"), fixture: r("admin", BODY) } },
   "/api/push": { GET: r("read", ANYONE, "scope"), POST: r("read", ANYONE), DELETE: r("read", ANYONE) },
   "/api/questions/[id]/answer": { POST: r("steer", { at: "question", param: "id" }) },
   "/api/questions/[id]/image": { GET: r("read", { at: "question", param: "id" }, "scope") },

@@ -14,7 +14,7 @@
 import { NextResponse } from "next/server";
 import type { Product } from "./domain/products";
 import { KIND_OF_PURPOSE, type UseRow } from "./store/connections";
-import { getUse } from "./store/bound/connections";
+import { getUse, listUseIdsAddedBy } from "./store/bound/connections";
 import { connectionViews, readLandInput, readUseInput, stopUseAsSteps, useConnectionAsSteps } from "./connections/connect";
 import { ConnectionRefused } from "./connections/types";
 import { OpenBaoError } from "./openbao";
@@ -69,6 +69,21 @@ export async function stepsStop(req: Request, product: Product, useId: string): 
   if (!gone) return refuse("no use of the steps' by that id on this product: a person's use is a person's to stop, never a proof's steps'");
   await noteSettingWrite(req, `product:${product.id}`, "product.connection.stop", { use: gone.id, connection: gone.connectionId, before: { purpose: gone.purpose, place: gone.scope } });
   return NextResponse.json({ connections: await connectionViews(product.id) });
+}
+
+/**
+ * The connections GET's answer as the steps carrying `ref` are sent it
+ * (AFK-13874, the Security standard's amendment AFK-13882): each use their
+ * ref added carries `addedBy`, matched whole, and every other use goes as
+ * anyone reads it. Kept off the view itself, which the memo, the writes'
+ * answers and Overview share, so nobody else is ever sent it.
+ */
+export async function withStepsAddedBy(read: Response, productId: string, ref: string): Promise<Response> {
+  if (!read.ok) return read;
+  const by = mark(ref).by;
+  const own = new Set(await listUseIdsAddedBy(productId, by));
+  const body = (await read.json()) as { connections: { id: string }[] };
+  return NextResponse.json({ ...body, connections: body.connections.map((c) => (own.has(c.id) ? { ...c, addedBy: by } : c)) });
 }
 
 /** The ref of the session whose steps press, where they may bind here; a refusal for steps that may not; null for anyone else. */

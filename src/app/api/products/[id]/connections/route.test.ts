@@ -22,7 +22,7 @@ const { PRESSED_BY_HEADER } = await import("@/lib/proof-session");
 const { deleteSetting, setSetting } = await import("@/lib/store/bound/settings");
 const { SEED_STAMP_KEY } = await import("@/lib/hub-seed-keep");
 const { listSettingWrites } = await import("@/lib/store/bound/people");
-const { POST } = await import("./route");
+const { GET, POST } = await import("./route");
 const one = await import("./[connectionId]/route");
 
 const tag = () => Math.random().toString(36).slice(2, 8);
@@ -45,6 +45,9 @@ async function fixture() {
   return { client, jira, product };
 }
 
+const addedByOf = async (res: Response) => ((await res.json()) as { connections: { id: string; addedBy?: string }[] }).connections.map((c) => c.addedBy ?? null);
+const get = (id: string, headers: Record<string, string>) => GET(new Request("http://afk.test/c", { headers }), at(id));
+
 const usesOf = async (productId: string) => (await db.listConnections(productId)).map((u) => `${u.kind} ${u.place}`);
 
 describe("a proof's steps on a fixture product's connections", () => {
@@ -65,6 +68,32 @@ describe("a proof's steps on a fixture product's connections", () => {
     const [again] = await db.listConnections(product.id);
     expect((await stop(product.id, again.id)).status).toBe(200);
     expect(await usesOf(product.id)).toEqual([]);
+  });
+
+  it("send addedBy only to the steps whose ref added the use, matched whole (AFK-13874)", async () => {
+    await setSetting(SEED_STAMP_KEY, "seeded");
+    const { client, jira, product } = await fixture();
+    const made = await post(product.id, { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" });
+    // The write's own answer carries no addedBy: the view is everyone's.
+    expect(await addedByOf(made)).toEqual([null]);
+    // A person's wiki use beside it is sent with none.
+    const wiki = await connectClient(client.id, { tool: "confluence", reach: "acme.atlassian.net", credential: { value: "service: afk-acme" }, lapsesAt: "2027-02-03" }, { personId: null });
+    await useConnection(product, wiki.id, { kind: "wiki", place: "acme.atlassian.net/DOCS", public: false });
+    expect(await addedByOf(await get(product.id, steps))).toEqual(["a proof's steps · AFK-1", null]);
+    // Another session's steps, whose ref the first's is a prefix of, a person and a proof's read-only driver are sent none.
+    for (const headers of [{ ...steps, [PRESSED_BY_HEADER]: "AFK-12" }, {}, { [PERSON_HEADER]: "driver:stg.afk.example.com" }] as Record<string, string>[]) {
+      expect([headers, await addedByOf(await get(product.id, headers))]).toEqual([headers, [null, null]]);
+    }
+    // A use another session's steps added is never the first's, though its ref starts with the first's.
+    const later = (await db.getProduct((await db.createProduct(`Ledger ${tag()}`, { managed: false, clientId: client.id })).id))!;
+    const theirs = { ...steps, [PRESSED_BY_HEADER]: "AFK-12" };
+    expect((await post(later.id, { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" }, theirs)).status).toBe(201);
+    expect([await addedByOf(await get(later.id, steps)), await addedByOf(await get(later.id, theirs))]).toEqual([[null], ["a proof's steps · AFK-12"]]);
+    // The tag a person's read leaves is of the answer without addedBy, so the steps read past it.
+    const etag = (await get(later.id, {})).headers.get("etag");
+    expect(etag).toBeTruthy();
+    const again = await get(later.id, { ...theirs, "if-none-match": etag! });
+    expect([again.status, await addedByOf(again)]).toEqual([200, ["a proof's steps · AFK-12"]]);
   });
 
   it("never replace, change or stop a person's use", async () => {

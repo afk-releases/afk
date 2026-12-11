@@ -57,6 +57,9 @@ import { OPS_POLICY_TITLE, WORKING_AGREEMENT_TITLE } from "./domain/sessions";
 import { BY_HUMAN, BY_PLATFORM } from "./domain/todos";
 import { macToken } from "./mac-service/tokens";
 import { PERSON_HEADER, hashToken } from "./sign-in";
+import { PRESSED_BY_HEADER, PROOF_SESSION_ISSUER, PROOF_SESSION_NAME, PROOF_SESSION_SUBJECT } from "./proof-session";
+import { deleteSetting, setSetting } from "./store/bound/settings";
+import { SEED_STAMP_KEY } from "./hub-seed-keep";
 import { PER_UNIT, Q3, REAL } from "./real-board";
 import { freshenInboxSummary } from "./inbox";
 import { recordInboxArrival, recordInboxGone } from "./store/bound/inbox-pushes";
@@ -854,6 +857,9 @@ const queuedStarts: (string | null)[] = [];
 /** The most cards one look at Activity sends (AFK-11914): each column's cap, seven times. */
 const ACTIVITY_PAGE = ACTIVITY_COLUMNS.length * ACTIVITY_COLUMN_CAP;
 
+/** Proof session's id, which the board makes before any measure, so `/api/people` meets it at every size. */
+let proofSessionId = "";
+
 const BUDGETS: Record<string, Budget> = {
   // Each lists every account, which the board gains two of a step (AFK-2126).
   "/api/accounts": { perUnit: { bytes: 300, of: "accounts", each: GROWN.accounts / ADDED } },
@@ -990,6 +996,15 @@ const BUDGETS: Record<string, Budget> = {
     rehearse: true,
   },
   "/api/people": {},
+  // Proof session's read of its steps' own rows (AFK-13874), on a board with the fixture seed's stamp, taken off again after.
+  "/api/proof-session/records": {
+    headers: () => ({ [PERSON_HEADER]: `person:${proofSessionId}`, [PRESSED_BY_HEADER]: "AFK-1" }),
+    warm: async () => {
+      await setSetting(SEED_STAMP_KEY, "seeded");
+    },
+    rehearse: true,
+    after: () => deleteSetting(SEED_STAMP_KEY),
+  },
   "/api/products": { perUnit: { bytes: 250, of: "products", each: GROWN.products / ADDED } },
   // A product's detail as this release's pages ask for it (AFK-2962).
   "/api/products/[id]": { url: (b) => `/api/products/${b.products[0].id}?${PRODUCT_DETAIL_LEAN}` },
@@ -1512,6 +1527,11 @@ describe("route budgets: the board grows", () => {
       }),
     );
   }
+
+  // Proof session, before any measure, so /api/people meets it at every size (AFK-13874).
+  beforeAll(async () => {
+    proofSessionId = (await signInPerson({ issuer: PROOF_SESSION_ISSUER, subject: PROOF_SESSION_SUBJECT, name: PROOF_SESSION_NAME })).id;
+  });
 
   beforeAll(async () => {
     const products: BoardProduct[] = [];

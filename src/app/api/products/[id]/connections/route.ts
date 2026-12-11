@@ -8,19 +8,20 @@ import { readRoute } from "@/lib/read-memo";
 import { noteSettingWrite } from "@/lib/people";
 import { adminAll, may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
-import { stepsUse } from "@/lib/steps-connections";
+import { stepsUse, withStepsAddedBy } from "@/lib/steps-connections";
+import { pressedByFrom } from "@/lib/proof-session";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
 /**
- * A product's uses of its client's connections (AFK-2649, AFK-9810), for
- * Settings › Connections: each, where it reaches and the connection it
- * goes through, and, to an Admin of the product, the client's connections
- * to pick from. Never a credential.
+ * The read behind {@link GET}: a product's uses of its client's
+ * connections (AFK-2649, AFK-9810), for Settings › Connections: each,
+ * where it reaches and the connection it goes through, and, to an Admin of
+ * the product, the client's connections to pick from. Never a credential.
  */
-export const GET = readRoute(
+const read = readRoute(
   async (_req: Request, { params }: Params) => {
     const { id } = await params;
     const product = await getProduct(id);
@@ -36,6 +37,19 @@ export const GET = readRoute(
   // The client's connections are the client's own Settings: only a reader who may use one here, an Admin of the product, is sent them to pick from.
   { memo: true, sight: (body: Read, sight, req) => (may(sight, "admin", { kind: "product", id: productIdOf(req) }) ? body : { ...body, choices: [] }) },
 );
+
+/**
+ * {@link read}, where a proof's steps carrying their session's ref are sent
+ * `addedBy` on the uses that ref added (`withStepsAddedBy`, AFK-13874). They
+ * read past the memo's 304, since the tag it keeps is of the answer without it.
+ */
+export async function GET(req: Request, ctx: Params) {
+  const ref = pressedByFrom(req);
+  if (!ref) return read(req, ctx);
+  const headers = new Headers(req.headers);
+  headers.delete("if-none-match");
+  return withStepsAddedBy(await read(new Request(req, { headers }), ctx), (await ctx.params).id, ref);
+}
 
 type Read = { connections: unknown[]; choices: unknown[]; client: unknown };
 

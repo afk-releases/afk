@@ -480,7 +480,11 @@ const PROOF_SESSION_LIFTS: readonly RegExp[] = [
  * acts from them, and a fixture product's uses of its client's connections
  * (AFK-13709, the Security standard's amendment AFK-13725), which take only
  * `steps-connections.ts`'s three acts from them: every client-level
- * connection route and callback stays in {@link STEPS_NEVER}.
+ * connection route and callback stays in {@link STEPS_NEVER}. The connections
+ * GET sends the steps `addedBy` on the uses their ref added alone, and the
+ * records their presses left read back from `/api/proof-session/records`
+ * (AFK-13874, the Security standard's amendment AFK-13882), which every
+ * other driver is refused in {@link STAGING_DRIVER_NEVER}.
  */
 const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "GET", path: /^\/api\/inbox(\/(history|asker))?$/ },
@@ -501,6 +505,8 @@ const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "POST", path: /^\/api\/products\/[^/]+\/connections$/ },
   { method: "PATCH", path: /^\/api\/products\/[^/]+\/connections\/[^/]+$/ },
   { method: "DELETE", path: /^\/api\/products\/[^/]+\/connections\/[^/]+$/ },
+  // What the steps' own presses recorded (AFK-13874): their `proof_session_presses` rows and Proof session's `setting_writes` under their ref.
+  { method: "GET", path: /^\/api\/proof-session\/records$/ },
 ];
 
 /**
@@ -553,6 +559,8 @@ const STAGING_DRIVER_NEVER: readonly RegExp[] = [
   /^\/api\/todos\/[^/]+\/account(\/|$)/,
   // How a todo's Dos reach afk's tools (AFK-7507): a Settings decision, as the pin is.
   /^\/api\/todos\/[^/]+\/tools(\/|$)/,
+  // What a proof's steps pressed as Proof session (AFK-13874): read back only by steps carrying that ref, which `PROOF_SESSION_NAMED` names ahead of this.
+  /^\/api\/proof-session(\/|$)/,
 ];
 
 /**

@@ -481,6 +481,14 @@ describe("Proof session on a staging hub's fixture board (AFK-9601)", () => {
     }
   });
 
+  it("names Proof session on the read of its steps' own records, and refuses it a token with no ref (AFK-13874)", async () => {
+    world.fixture = { personId: "p-proof", clientIds: ["c-globex", "c-acme", "c-new"] };
+    const res = await driving("/api/proof-session/records");
+    expect([passed(res), personOf(res), pressedBy(res)]).toEqual([true, "person:p-proof", "AFK-9601"]);
+    expect((await driving("/api/proof-session/records", { token: bare })).status).toBe(403);
+    expect((await driving("/api/proof-session/records", { method: "POST" })).status).toBe(403);
+  });
+
   it("leaves a steps token with no ref the steps driver, refused every route Proof session answers", async () => {
     world.fixture = { personId: "p-proof", clientIds: ["c-globex", "c-acme", "c-new"] };
     expect((await driving("/api/sessions/s-globex/answer", { method: "POST", token: bare })).status).toBe(403);

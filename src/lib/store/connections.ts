@@ -516,6 +516,12 @@ export function makeConnections(db: PgDb) {
     return row ? toUse(row) : null;
   }
 
+  /** The ids of a product's uses that `addedBy` added (AFK-13874), matched whole, so one session's steps never read another's. */
+  async function listUseIdsAddedBy(productId: string, addedBy: string): Promise<string[]> {
+    const rows = (await db.prepare(`SELECT id FROM connection_uses WHERE product_id = ? AND added_by = ?`).all(productId, addedBy)) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
   /** Stop a use: the row as it stood, or null where there was none. */
   async function deleteUse(id: string): Promise<UseRow | null> {
     const row = (await db.prepare(`DELETE FROM connection_uses WHERE id = ? RETURNING *`).get(id)) as RawUse | undefined;
@@ -703,6 +709,7 @@ export function makeConnections(db: PgDb) {
     putUse,
     seedConnection,
     getUse,
+    listUseIdsAddedBy,
     deleteUse,
     deleteOwnUse,
     deliverUseOf,

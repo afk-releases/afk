@@ -267,8 +267,7 @@ export function makePeople(db: PgDb) {
 
   /** Proof session's presses, newest first. */
   async function listProofSessionPresses(limit = 100): Promise<ProofSessionPress[]> {
-    const rows = (await listPresses.all(limit)) as { id: string; at: string; ref: string; person_id: string; method: string; path: string }[];
-    return rows.map((r) => ({ id: r.id, at: r.at, ref: r.ref, personId: r.person_id, method: r.method, path: r.path }));
+    return ((await listPresses.all(limit)) as PressRow[]).map(pressOf);
   }
 
   return {
@@ -289,6 +288,10 @@ export function makePeople(db: PgDb) {
     listProofSessionPresses,
   };
 }
+
+export type PressRow = { id: string; at: string; ref: string; person_id: string; method: string; path: string };
+
+export const pressOf = (r: PressRow): ProofSessionPress => ({ id: r.id, at: r.at, ref: r.ref, personId: r.person_id, method: r.method, path: r.path });
 
 /** One request staging's proxy named as Proof session (AFK-9601), with the ref of the session that pressed. */
 export interface ProofSessionPress {

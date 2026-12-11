@@ -103,6 +103,7 @@ import { makeRetention } from "./retention";
 import { makeHomeFiles } from "./home-files";
 import { makeResearch } from "./research";
 import { makePeople } from "./people";
+import { makeProofSessionRecords } from "./proof-session-records";
 import { makeRoles } from "./roles";
 import { makeAudit } from "./audit";
 import { makeGuardrailHolds } from "./guardrail-holds";
@@ -210,6 +211,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const homeFiles = makeHomeFiles(db, retention);
   const research = makeResearch(db);
   const people = makePeople(db);
+  const proofSessionRecords = makeProofSessionRecords(db);
   const roles = makeRoles(db);
   const audit = makeAudit(db);
   const guardrailHolds = makeGuardrailHolds(db);
@@ -335,6 +337,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...homeFiles,
     ...research,
     ...people,
+    ...proofSessionRecords,
     ...roles,
     ...audit,
     ...killSwitch,

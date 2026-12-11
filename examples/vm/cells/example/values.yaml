@@ -20,6 +20,9 @@ sessions:
   # which only agent-sandbox's controller claims, from this cell's Sandboxes
   # (system/admission.yaml).
   storageClass: topolvm-sessions
+  # The node swaps rather than reserving for peaks, so sessions ask their
+  # products' median use and pack as they would by hand (AFK-13695).
+  learnedPercentile: 50
 # One node, untainted: the cell's pool, its parts and its evals all run on it.
 pool:
   nodeSelector: { kubernetes.io/os: linux }
@@ -56,6 +59,9 @@ network:
   # The hub shares this node: its pods, its services and the node's subnet are
   # reached only through its door, and Azure's metadata endpoints never.
   denyCidrs: [10.244.0.0/16, 10.0.0.0/16, 10.30.0.0/24, 169.254.169.254/32, 168.63.129.16/32]
+  # The API server runs on this node: its own address alone reaches the
+  # agent's webhooks (AFK-13695).
+  webhookFromNode: true
   doorPods:
     namespace: envoy-gateway-system
     labels:

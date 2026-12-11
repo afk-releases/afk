@@ -35,7 +35,7 @@ describe.skipIf(!helm)("examples/vm's cell values (AFK-13694)", () => {
     const fenced = rendered.find((d) => d.kind === "PodTemplate" && d.metadata.name === "buildkit-fenced");
     expect(fenced.metadata.annotations["afk.dev-squad.com/storage-class"]).toBe("managed-csi");
     const agent = rendered.find((d) => d.kind === "Deployment" && d.metadata.name.endsWith("agent"));
-    expect(JSON.parse(env(agent, "CELL_SESSIONS"))).toMatchObject({ storageClass: "topolvm-sessions" });
+    expect(JSON.parse(env(agent, "CELL_SESSIONS"))).toMatchObject({ storageClass: "topolvm-sessions", learnedPercentile: 50 });
     expect(Object.values(claims)).not.toContain("topolvm-sessions");
   });
 
@@ -46,6 +46,14 @@ describe.skipIf(!helm)("examples/vm's cell values (AFK-13694)", () => {
   it("renders the fence with evals under kata-vm-isolation, the eval pod marked by its toleration", () => {
     const sandbox = cell("fence").find((d) => d.kind === "ConfigMap" && d.metadata.name === "afk-cell-sandbox");
     expect(sandbox.data).toMatchObject({ CELL_EVALS_RUNTIME_CLASS: "kata-vm-isolation", CELL_EVALS_TOLERATION: JSON.stringify({ key: "afk.dev-squad.com/evals", value: "example" }) });
+  });
+
+  it("lets the node's own API server reach the agent's webhooks by Cilium's host entity (AFK-13695)", () => {
+    // The webhooks render where the cell verifies afk's release signatures,
+    // as install.sh sets once the hub's release.json names a key.
+    const fence = docs("deploy/cell/chart", "afk-cell-example", "examples/vm/cells/example/values.yaml", ["--set", "part=fence", "--set", `agentImage=${AGENT}`, "--set-string", "releaseVerify.key=-----BEGIN PUBLIC KEY-----fixture"]);
+    const webhooks = fence.find((d) => d.kind === "CiliumNetworkPolicy" && d.metadata.name === "afk-cell-agent-webhooks");
+    expect(JSON.stringify(webhooks.spec)).toContain('"fromEntities":["host"]');
   });
 });
 

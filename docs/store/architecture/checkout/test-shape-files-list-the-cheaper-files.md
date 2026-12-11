@@ -2,12 +2,41 @@
 
 # Test shape files list: the cheaper files
 
-Part of the [Test shape files list](test-shape-files-list.md): its rows of 0.005 minutes a landing or less, in the list's own form, costliest first. Tech lead AFK-13107 put them here at the reading of 4 Dec 2026, when the list's 661 rows would have taken about 60,000 characters, past the 50,000 that one read returns. Everything the list's opening says of its rows holds for these: a Verify ask reads this part with the list, since its title begins with the list's, a change that touches one of these files puts it right where the fix is small, and a codebase pass counts and sums these rows with the list's. A row that a sweep moves past 0.005 stays here until the next reading.
+Part of the [Test shape files list](test-shape-files-list.md): its rows of 0.006 minutes a landing or less, in the list's own form, costliest first. Tech lead AFK-13107 put those of 0.005 or less here at the reading of 4 Dec 2026, when the list's 661 rows would have taken about 60,000 characters, past the 50,000 that one read returns, and tech lead AFK-13907's codebase pass of 11 Dec 2026 moved the 29 rows of 0.006 here when the list stood 40 characters under it. Everything the list's opening says of its rows holds for these: a Verify ask reads this part with the list, since its title begins with the list's, a change that touches one of these files puts it right where the fix is small, and a codebase pass counts and sums these rows with the list's. A row that a sweep moves past 0.006 stays here until the next reading.
 
 ## The files
 
 | File | Minutes a landing | What breaks | Home |
 |---|---|---|---|
+| `src/lib/home-files.test.ts` | 0.006 | edge (store, git) | *when touched* |
+| `src/app/api/sessions/[id]/model/route.test.ts` | 0.006 | calls (1) | *when touched* |
+| `src/lib/node-disk.test.ts` | 0.006 | calls (1) | *when touched* |
+| `src/lib/gateway/roles-anywhere.test.ts` | 0.006 | edge (store, process) | *when touched* |
+| `src/lib/gateway/throwaway-routes.test.ts` | 0.006 | calls (7) | *when touched* |
+| `src/components/Markdown.test.tsx` | 0.006 | calls (2) | *when touched* |
+| `src/app/api/audit/route.test.ts` | 0.006 | edge (store) | *when touched* |
+| `src/lib/check-place/cell-keep-settle.test.ts` | 0.006 | edge (git) | *when touched* |
+| `src/lib/cells/release.test.ts` | 0.006 | calls (18) | *when touched* |
+| `src/components/JourneyView.test.tsx` | 0.006 | calls (1) | *when touched* |
+| `src/lib/gateway/dropped-slots.test.ts` | 0.006 | calls (2) | *when touched* |
+| `src/lib/runner-call-door.test.ts` | 0.006 | edge (store) | *when touched* |
+| `src/lib/journey-declarations.test.ts` | 0.006 | edge (git) | *when touched* |
+| `src/lib/afk-promotion-names.test.ts` | 0.006 | loads (lander) | *when touched* |
+| `src/lib/sessions-unwired.test.ts` | 0.006 | edge (store) | *when touched* |
+| `src/lib/tools/alert-sources.test.ts` | 0.006 | calls (2) | *when touched* |
+| `src/lib/tools/land-wakes.test.ts` | 0.006 | edge (git) | *when touched* |
+| `src/lib/releases-kept.test.ts` | 0.006 | calls (7) | *when touched* |
+| `src/lib/pace-read.global.test.ts` | 0.006 | edge (store) | *when touched* |
+| `src/lib/tools/passes.test.ts` | 0.006 | edge (store, git) | *when touched* |
+| `src/lib/tools/delivery-probes.test.ts` | 0.006 | edge (store, git) | *when touched* |
+| `src/lib/tools/full-copy-call.test.ts` | 0.006 | loads (lander); calls (10) | *when touched* |
+| `src/lib/gateway/fixture-writer.test.ts` | 0.006 | calls (9) | *when touched* |
+| `src/lib/ceiling-notify-sweep.test.ts` | 0.006 | calls (1) | *when touched* |
+| `src/lib/verify-journeys.test.ts` | 0.006 | edge (store, git) | *when touched* |
+| `src/lib/verify-closed.test.ts` | 0.006 | edge (store, git) | *when touched* |
+| `src/lib/delivery/delivery-job.test.ts` | 0.006 | calls (2) | *when touched* |
+| `src/lib/journeys-read.test.ts` | 0.006 | calls (1) | *when touched* |
+| `src/lib/tools/staging-steps-words.test.ts` | 0.006 | loads (lander) | *when touched* |
 | `src/lib/check-place/cell-clamped.test.ts` | 0.005 | edge (git) | *when touched* |
 | `src/components/ReleaseControl.test.tsx` | 0.005 | calls (7) | *when touched* |
 | `src/app/api/epics/[id]/route.test.ts` | 0.005 | edge (store) | *when touched* |

@@ -4,7 +4,7 @@
 
 The list that the Verification standard's *Test shape* section links (rule 5.7): each of afk's test files that doesn't yet meet the section's rules, with its cost in minutes a landing (a file's median whole-run time, in minutes, times the share of afk's landings whose `suite` ran it, selected or whole, since AFK-11886's landing has a landing's `suite` run only the test files its change reaches; a row keeps the figure it was last read at until a sweep or a reading moves it), what in it breaks them, and its todo or *when touched*. A Verify reads this list whenever a change touches a listed file, and sends back a change that makes the file worse: an edge reached for logic, more calls asserted, more loaded, a longer wait or a dearer fixture. From the `hub` delivery that carried AFK-11532's change at 08:12 UTC on 30 Nov 2026, a Verify ask reads this document and its parts by title: the brief quotes each touched file's row, and the ask is refused where the change adds to the calls a listed file asserts unless one paragraph or list item of a commit message on the branch names the file's whole path and "calls asserted" (`test-shape-gate.ts`), so a row keeps its path alone in backticks in the first of its four cells, with no `|` inside a cell. A change that touches a file marked *when touched* puts it right where the fix is small, under the fold-in rule. When a todo here lands, its Do sends the new figures and the tech lead brings its rows up to date. The codebase pass counts the rows and their summed minutes a landing, and both should fall from pass to pass.
 
-How this reading was taken, and where the list stands since it, with the minutes each landing has moved, are in [Test shape files list: how it was read and where it stands](test-shape-files-list-how-it-was-read-and-where-it-stands.md). The rows of 0.005 minutes a landing or less, 188 at the reading of 4 Dec 2026, are in [Test shape files list: the cheaper files](test-shape-files-list-the-cheaper-files.md), so that this document stays under the 50,000 characters one read returns; a Verify ask reads them with these, and a count of the rows sums both.
+How this reading was taken, and where the list stands since it, with the minutes each landing has moved, are in [Test shape files list: how it was read and where it stands](test-shape-files-list-how-it-was-read-and-where-it-stands.md). The rows of 0.006 minutes a landing or less, 217 since the codebase pass of 11 Dec 2026, are in [Test shape files list: the cheaper files](test-shape-files-list-the-cheaper-files.md), so that this document stays under the 50,000 characters one read returns; a Verify ask reads them with these, and a count of the rows sums both.
 
 ## The files
 
@@ -458,32 +458,3 @@ How this reading was taken, and where the list stands since it, with the minutes
 | `src/lib/cells/start-watch-restart.test.ts` | 0.007 | edge (store); calls (3) | *when touched* |
 | `src/app/api/products/[id]/todos/route.test.ts` | 0.007 | edge (store) | *when touched* |
 | `src/lib/git-of-record.test.ts` | 0.007 | calls (1) | *when touched* |
-| `src/lib/home-files.test.ts` | 0.006 | edge (store, git) | *when touched* |
-| `src/app/api/sessions/[id]/model/route.test.ts` | 0.006 | calls (1) | *when touched* |
-| `src/lib/node-disk.test.ts` | 0.006 | calls (1) | *when touched* |
-| `src/lib/gateway/roles-anywhere.test.ts` | 0.006 | edge (store, process) | *when touched* |
-| `src/lib/gateway/throwaway-routes.test.ts` | 0.006 | calls (7) | *when touched* |
-| `src/components/Markdown.test.tsx` | 0.006 | calls (2) | *when touched* |
-| `src/app/api/audit/route.test.ts` | 0.006 | edge (store) | *when touched* |
-| `src/lib/check-place/cell-keep-settle.test.ts` | 0.006 | edge (git) | *when touched* |
-| `src/lib/cells/release.test.ts` | 0.006 | calls (18) | *when touched* |
-| `src/components/JourneyView.test.tsx` | 0.006 | calls (1) | *when touched* |
-| `src/lib/gateway/dropped-slots.test.ts` | 0.006 | calls (2) | *when touched* |
-| `src/lib/runner-call-door.test.ts` | 0.006 | edge (store) | *when touched* |
-| `src/lib/journey-declarations.test.ts` | 0.006 | edge (git) | *when touched* |
-| `src/lib/afk-promotion-names.test.ts` | 0.006 | loads (lander) | *when touched* |
-| `src/lib/sessions-unwired.test.ts` | 0.006 | edge (store) | *when touched* |
-| `src/lib/tools/alert-sources.test.ts` | 0.006 | calls (2) | *when touched* |
-| `src/lib/tools/land-wakes.test.ts` | 0.006 | edge (git) | *when touched* |
-| `src/lib/releases-kept.test.ts` | 0.006 | calls (7) | *when touched* |
-| `src/lib/pace-read.global.test.ts` | 0.006 | edge (store) | *when touched* |
-| `src/lib/tools/passes.test.ts` | 0.006 | edge (store, git) | *when touched* |
-| `src/lib/tools/delivery-probes.test.ts` | 0.006 | edge (store, git) | *when touched* |
-| `src/lib/tools/full-copy-call.test.ts` | 0.006 | loads (lander); calls (10) | *when touched* |
-| `src/lib/gateway/fixture-writer.test.ts` | 0.006 | calls (9) | *when touched* |
-| `src/lib/ceiling-notify-sweep.test.ts` | 0.006 | calls (1) | *when touched* |
-| `src/lib/verify-journeys.test.ts` | 0.006 | edge (store, git) | *when touched* |
-| `src/lib/verify-closed.test.ts` | 0.006 | edge (store, git) | *when touched* |
-| `src/lib/delivery/delivery-job.test.ts` | 0.006 | calls (2) | *when touched* |
-| `src/lib/journeys-read.test.ts` | 0.006 | calls (1) | *when touched* |
-| `src/lib/tools/staging-steps-words.test.ts` | 0.006 | loads (lander) | *when touched* |

@@ -72,3 +72,14 @@ network:
       gateway.envoyproxy.io/owning-gateway-namespace: afk
 environments:
   domain: example.afk.example.com
+  # The environments Gateway's own proxy, as the hub's door's is: its Service
+  # takes Cilium's LB-IPAM address alone and opens no NodePort on the node
+  # (AFK-13879).
+  gateway:
+    envoyProxy:
+      provider:
+        type: Kubernetes
+        kubernetes:
+          envoyService:
+            allocateLoadBalancerNodePorts: false
+            externalTrafficPolicy: Local

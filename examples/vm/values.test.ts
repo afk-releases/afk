@@ -7,7 +7,8 @@ import { helmTemplate } from "../../src/lib/delivery/helm-template.fixture";
 // examples/vm's hub and cell values (AFK-13694) as afk's charts render them:
 // the claims the cell's BuildKits and keeps make stay on Azure disks while
 // sessions' homes take TopoLVM's class, no QEMU from the cell chart, evals
-// under Kata, and the door's one proxy on its own address with no NodePort.
+// under Kata, and the door's one proxy and the environments Gateway's each on
+// its own address with no NodePort.
 // Where helm is on the machine (not in the lander's container).
 const helm = (() => {
   try {
@@ -46,6 +47,23 @@ describe.skipIf(!helm)("examples/vm's cell values (AFK-13694)", () => {
   it("renders the fence with evals under kata-vm-isolation, the eval pod marked by its toleration", () => {
     const sandbox = cell("fence").find((d) => d.kind === "ConfigMap" && d.metadata.name === "afk-cell-sandbox");
     expect(sandbox.data).toMatchObject({ CELL_EVALS_RUNTIME_CLASS: "kata-vm-isolation", CELL_EVALS_TOLERATION: JSON.stringify({ key: "afk.dev-squad.com/evals", value: "example" }) });
+  });
+
+  it("gives the environments Gateway an EnvoyProxy whose Service opens no NodePort, so Cilium's LB-IPAM alone answers 443 (AFK-13879)", () => {
+    const fence = cell("fence");
+    const gateway = fence.find((d) => d.kind === "Gateway" && d.metadata.name === "environments");
+    expect(gateway.spec.infrastructure.parametersRef).toEqual({ group: "gateway.envoyproxy.io", kind: "EnvoyProxy", name: "environments" });
+    const proxy = fence.find((d) => d.kind === "EnvoyProxy" && d.metadata.name === "environments");
+    expect(proxy.metadata.namespace).toBe("afk-cell-example");
+    expect(proxy.spec.provider).toEqual({ type: "Kubernetes", kubernetes: { envoyService: { allocateLoadBalancerNodePorts: false, externalTrafficPolicy: "Local" } } });
+  });
+
+  it("leaves a cell that sets no envoyProxy with the environments Gateway as before: no EnvoyProxy, no infrastructure (AFK-13879)", () => {
+    const fence = docs("deploy/cell/chart", "afk-cell-fixture", "deploy/cell/chart/values.yaml", ["--set", "part=fence", "--set", `agentImage=${AGENT}`, "--set", "name=fixture", "--set", "environments.domain=fixture.example.com"]);
+    const gateway = fence.find((d) => d.kind === "Gateway" && d.metadata.name === "environments");
+    expect(gateway.spec.gatewayClassName).toBe("envoy");
+    expect(gateway.spec.infrastructure).toBeUndefined();
+    expect(fence.filter((d) => d.kind === "EnvoyProxy")).toEqual([]);
   });
 
   it("lets the node's own API server reach the agent's webhooks by Cilium's host entity (AFK-13695)", () => {

@@ -16,6 +16,9 @@
 #                namespaces (network.yaml)
 #   coredns      the cluster's DNS at 10.0.0.10 (coredns.yaml)
 #   admission    the Security standard's terms for one node (admission.yaml)
+#   upgrade      k3s's system-upgrade-controller and its Plan CRD
+#                (system-upgrade-crd.yaml, system-upgrade.yaml), in the
+#                namespace the namespaces step made (AFK-13696)
 #   identity     the azure-workload-identity webhook, so a pod signs in to
 #                Azure as a federated identity
 #   disk         Azure's disk CSI driver, the VolumeSnapshot CRDs and the
@@ -36,7 +39,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090
 . "$ENV"
 export KUBECONFIG=${AFK_VM_KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
-PARTS=${AFK_VM_PARTS:-namespaces cilium network coredns admission identity disk topolvm kata binfmt check}
+PARTS=${AFK_VM_PARTS:-namespaces cilium network coredns admission upgrade identity disk topolvm kata binfmt check}
 CELL=${AFK_VM_CELL:?system.env names no AFK_VM_CELL}
 [[ "$CELL" =~ ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || { echo "system.env: AFK_VM_CELL is a cell's name, not $CELL" >&2; exit 2; }
 SYSTEM_NAMESPACES="kube-system kube-public kube-node-lease kata-system topolvm-system azure-workload-identity-system afk-binfmt system-upgrade"
@@ -105,6 +108,14 @@ if wants admission; then
   step "Admission"
   fill "$DIR/admission.yaml" | kubectl apply -f - >/dev/null
   echo "✓ $(fill "$DIR/admission.yaml" | grep -c '^kind: .*AdmissionPolicy$') admission policies, for cell $CELL"
+fi
+
+if wants upgrade; then
+  step "The upgrade controller"
+  kubectl apply --server-side -f "$DIR/system-upgrade-crd.yaml" >/dev/null
+  kubectl apply -f "$DIR/system-upgrade.yaml" >/dev/null
+  kubectl -n system-upgrade rollout status deployment/system-upgrade-controller --timeout=5m >/dev/null
+  echo "✓ system-upgrade-controller v0.21.1 and its Plan CRD"
 fi
 
 if wants identity; then

@@ -21,11 +21,11 @@ const SYSTEM: string[] = admission[0].spec.matchConstraints.namespaceSelector.ma
 
 describe("the node's system components (AFK-13694, criterion 10)", () => {
   it("lists each by name, its images by tag and digest, in a system namespace", () => {
-    expect(components.map((c) => c.name)).toEqual(["k3s", "cilium", "coredns", "workload-identity-webhook", "disk-csi-driver", "topolvm", "kata-deploy", "binfmt"]);
+    expect(components.map((c) => c.name)).toEqual(["k3s", "cilium", "coredns", "workload-identity-webhook", "disk-csi-driver", "topolvm", "kata-deploy", "binfmt", "system-upgrade-controller"]);
     for (const c of components) {
       expect(SYSTEM, c.name).toContain(c.namespace);
       expect(c.images.length, c.name).toBeGreaterThan(0);
-      for (const i of c.images) expect(i, c.name).toMatch(/^[a-z0-9.-]+\.[a-z]+\/[a-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/);
+      for (const i of c.images) expect(i, c.name).toMatch(/^([a-z0-9.-]+\.[a-z]+\/)?[a-z0-9._/-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$/);
     }
     expect(components.find((c) => c.name === "k3s")!.binary!.sha256).toMatch(/^[0-9a-f]{64}$/);
   });

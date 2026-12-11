@@ -32,6 +32,8 @@ so this directory adds only what an AKS cluster would otherwise provide.
     (`network.yaml`);
   - CoreDNS;
   - the admission policies (`admission.yaml`);
+  - k3s's upgrade controller and its Plan CRD (`system-upgrade.yaml`,
+    `system-upgrade-crd.yaml`, AFK-13696);
   - azure-workload-identity's webhook;
   - Azure's disk CSI driver, with the VolumeSnapshot CRDs, the snapshot
     controller and `managed-csi`;

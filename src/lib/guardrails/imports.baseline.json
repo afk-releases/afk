@@ -220,6 +220,7 @@
   "src/lib/store/bound/consultations.ts": "the consultations rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/credentials.ts": "the credentials rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/decks.ts": "the decks rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
+  "src/lib/store/bound/default-owners.ts": "the default owners rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/deferred-questions.ts": "the deferred questions rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/deliveries.ts": "the deliveries rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",
   "src/lib/store/bound/delivery-verdicts.ts": "the delivery verdicts rows read and written, through one store area's binding (AFK-5228); the deciding is in the listed caller",

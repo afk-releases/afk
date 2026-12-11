@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+
+/**
+ * AFK-13709: a proof's steps on staging's fixture board bind an unmanaged
+ * fixture product to a connection its client already holds, at a place
+ * inside its reach, and change or stop only a use they added.
+ */
+vi.hoisted(() => {
+  const fs = require("node:fs");
+  const p = require("node:path");
+  process.env.AFK_HOME = fs.mkdtempSync(p.join(require("node:os").tmpdir(), "afk-product-connections-route-"));
+});
+
+vi.mock("@/lib/shell-env", () => ({
+  shellEnv: async () => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" }),
+}));
+
+const db = { ...(await import("@/lib/store/bound/clients")), ...(await import("@/lib/store/bound/products")), ...(await import("@/lib/store/bound/connections")) };
+const { connectClient, useConnection } = await import("@/lib/connections/connect");
+const { PERSON_HEADER, STEPS_DRIVER } = await import("@/lib/sign-in");
+const { PRESSED_BY_HEADER } = await import("@/lib/proof-session");
+const { deleteSetting, setSetting } = await import("@/lib/store/bound/settings");
+const { SEED_STAMP_KEY } = await import("@/lib/hub-seed-keep");
+const { listSettingWrites } = await import("@/lib/store/bound/people");
+const { POST } = await import("./route");
+const one = await import("./[connectionId]/route");
+
+const tag = () => Math.random().toString(36).slice(2, 8);
+// Steps carrying their session's ref press as Proof session, and the proxy hands on the ref.
+const steps = { [PERSON_HEADER]: "person:proof-session", [PRESSED_BY_HEADER]: "AFK-1" };
+const at = (id: string) => ({ params: Promise.resolve({ id }) });
+const atUse = (id: string, connectionId: string) => ({ params: Promise.resolve({ id, connectionId }) });
+const post = (id: string, body: Record<string, unknown>, headers: Record<string, string> = steps) =>
+  POST(new Request("http://afk.test/c", { method: "POST", headers, body: JSON.stringify(body) }), at(id));
+const patch = (id: string, useId: string, body: Record<string, unknown>) =>
+  one.PATCH(new Request("http://afk.test/c", { method: "PATCH", headers: steps, body: JSON.stringify(body) }), atUse(id, useId));
+const stop = (id: string, useId: string) => one.DELETE(new Request("http://afk.test/c", { method: "DELETE", headers: steps }), atUse(id, useId));
+const errorOf = async (res: Response) => [res.status, ((await res.json()) as { error: string }).error];
+
+/** A fixture client with a Jira connection on its site, and an unmanaged product of its. */
+async function fixture() {
+  const client = await db.createClient(`Acme ${tag()}`);
+  const jira = await connectClient(client.id, { tool: "jira", reach: "acme.atlassian.net", credential: { value: "service: afk-acme" }, lapsesAt: "2027-02-03" }, { personId: null });
+  const product = (await db.getProduct((await db.createProduct(`Payments ${tag()}`, { managed: false, clientId: client.id })).id))!;
+  return { client, jira, product };
+}
+
+const usesOf = async (productId: string) => (await db.listConnections(productId)).map((u) => `${u.kind} ${u.place}`);
+
+describe("a proof's steps on a fixture product's connections", () => {
+  it("bind a tracker use of the client's own connection, marked as the steps', and change and stop it", async () => {
+    await setSetting(SEED_STAMP_KEY, "seeded");
+    const { jira, product } = await fixture();
+    const made = await post(product.id, { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" });
+    expect(made.status).toBe(201);
+    const use = ((await made.json()) as { connection: { id: string } }).connection;
+    expect(await usesOf(product.id)).toEqual(["tracker acme.atlassian.net/PAY"]);
+    // The write records the session whose steps pressed it.
+    expect((await listSettingWrites(5)).find((w) => w.scope === `product:${product.id}`)).toMatchObject({ what: "product.connection.use", value: { use: use.id, pressedBy: "AFK-1" } });
+
+    expect((await patch(product.id, use.id, { place: "acme.atlassian.net/OPS" })).status).toBe(200);
+    expect(await usesOf(product.id)).toEqual(["tracker acme.atlassian.net/OPS"]);
+    // A use of the steps' own is replaced by another of the same kind.
+    expect((await post(product.id, { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" })).status).toBe(201);
+    const [again] = await db.listConnections(product.id);
+    expect((await stop(product.id, again.id)).status).toBe(200);
+    expect(await usesOf(product.id)).toEqual([]);
+  });
+
+  it("never replace, change or stop a person's use", async () => {
+    await setSetting(SEED_STAMP_KEY, "seeded");
+    const { jira, product } = await fixture();
+    const person = await useConnection(product, jira.id, { kind: "tracker", place: "acme.atlassian.net/PAY", public: false });
+    expect(await errorOf(await post(product.id, { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/OPS" }))).toEqual([409, expect.stringContaining("is a person's")]);
+    expect(await errorOf(await patch(product.id, person.id, { place: "acme.atlassian.net/OPS" }))).toEqual([409, expect.stringContaining("is a person's")]);
+    expect(await errorOf(await stop(product.id, person.id))).toEqual([403, expect.stringContaining("a person's use is a person's to stop")]);
+    expect(await usesOf(product.id)).toEqual(["tracker acme.atlassian.net/PAY"]);
+  });
+
+  it("refuse another client's connection, a place outside the connection's reach, a landing, import or delivery use, and a managed product", async () => {
+    await setSetting(SEED_STAMP_KEY, "seeded");
+    const { client, jira, product } = await fixture();
+    const other = await fixture();
+    expect((await post(product.id, { connectionId: other.jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" })).status).toBe(409);
+    expect((await post(product.id, { connectionId: jira.id, kind: "tracker", place: "globex.atlassian.net/PAY" })).status).toBe(409);
+    for (const body of [{ connectionId: jira.id, purpose: "land", repos: ["acme/api"] }, { connectionId: jira.id, purpose: "import", repos: ["acme/api"] }, { connectionId: jira.id, purpose: "land", kind: "tracker", place: "acme.atlassian.net/PAY" }, { connectionId: jira.id, kind: "deliver", place: "acme-web" }]) {
+      expect(await errorOf(await post(product.id, body))).toEqual([403, expect.stringContaining("never a landing, import or delivery use")]);
+    }
+    const managed = (await db.getProduct((await db.createProduct(`Managed ${tag()}`, { clientId: client.id })).id))!;
+    expect(await errorOf(await post(managed.id, { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" }))).toEqual([403, expect.stringContaining("a product afk runs")]);
+    expect(await usesOf(product.id)).toEqual([]);
+    expect(await usesOf(managed.id)).toEqual([]);
+  });
+
+  it("refuse steps whose token carries no session's ref, and every board without the fixture seed's stamp", async () => {
+    await setSetting(SEED_STAMP_KEY, "seeded");
+    const { jira, product } = await fixture();
+    const body = { connectionId: jira.id, kind: "tracker", place: "acme.atlassian.net/PAY" };
+    expect(await errorOf(await post(product.id, body, { [PERSON_HEADER]: `${STEPS_DRIVER}stg.afk.example.com` }))).toEqual([403, expect.stringContaining("session's ref")]);
+    await deleteSetting(SEED_STAMP_KEY);
+    expect(await errorOf(await post(product.id, body))).toEqual([403, expect.stringContaining("fixture seed's stamp")]);
+    expect(await usesOf(product.id)).toEqual([]);
+    // A person's use is made as before, on any board.
+    expect((await post(product.id, body, {})).status).toBe(201);
+    expect(await usesOf(product.id)).toEqual(["tracker acme.atlassian.net/PAY"]);
+  });
+});

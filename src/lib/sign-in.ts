@@ -450,7 +450,8 @@ const STEPS_NEVER: readonly RegExp[] = [
  * Everything else {@link STEPS_NEVER} holds stays refused, a token without
  * a ref included: any other Delivery or tool's permission, an override, an
  * owner, a screen's control, an ask's paste and hand-back, a by-eye check,
- * Settings but a replay's fixture settings above, people and every key. sign-in.test.ts holds both lists route by
+ * Settings but a replay's fixture settings above and a fixture product's
+ * connections below, people and every key. sign-in.test.ts holds both lists route by
  * route.
  */
 const PROOF_SESSION_LIFTS: readonly RegExp[] = [
@@ -474,9 +475,12 @@ const PROOF_SESSION_LIFTS: readonly RegExp[] = [
  * tell an ask's Done or Decline from any other edit by (`stepsRefusal`
  * still refuses a trust todo's), a session's start (AFK-12497), whose
  * list stays a machine's read, a replay's fixture settings (AFK-13307),
- * which a token without a ref stays refused, reads included, and a fixture
+ * which a token without a ref stays refused, reads included, a fixture
  * product's egress write (AFK-13476), which takes only `stepsEgress`'s two
- * acts from them.
+ * acts from them, and a fixture product's uses of its client's connections
+ * (AFK-13709, the Security standard's amendment AFK-13725), which take only
+ * `steps-connections.ts`'s three acts from them: every client-level
+ * connection route and callback stays in {@link STEPS_NEVER}.
  */
 const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "GET", path: /^\/api\/inbox(\/(history|asker))?$/ },
@@ -492,6 +496,11 @@ const PROOF_SESSION_NAMED: readonly { method: string; path: RegExp }[] = [
   { method: "POST", path: /^\/api\/accounts\/[^/]+\/check$/ },
   // A fixture product's egress list (AFK-13476): an entry afk's own product lists, under the hub's seal, or the removal of one the steps added (`stepsEgress`).
   { method: "POST", path: /^\/api\/products\/[^/]+\/egress$/ },
+  // A fixture product's uses of its client's connections (AFK-13709), and the read the Do picks them from: a code, tracker or wiki use, changed or stopped only where the steps added it (`steps-connections.ts`).
+  { method: "GET", path: /^\/api\/products\/[^/]+\/connections$/ },
+  { method: "POST", path: /^\/api\/products\/[^/]+\/connections$/ },
+  { method: "PATCH", path: /^\/api\/products\/[^/]+\/connections\/[^/]+$/ },
+  { method: "DELETE", path: /^\/api\/products\/[^/]+\/connections\/[^/]+$/ },
 ];
 
 /**

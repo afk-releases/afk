@@ -146,6 +146,14 @@ const FIXTURE_SETTINGS_LIFTED = [
   "POST /api/accounts/[id]/check",
 ];
 
+/** A fixture product's uses of its client's connections, and the read they are picked from, which a ref lifts as Proof session's (AFK-13709). */
+const FIXTURE_CONNECTIONS_LIFTED = [
+  "GET /api/products/[id]/connections",
+  "POST /api/products/[id]/connections",
+  "PATCH /api/products/[id]/connections/[connectionId]",
+  "DELETE /api/products/[id]/connections/[connectionId]",
+];
+
 describe("whoIs, on a hub behind its front door", () => {
   const ADA = { issuer: "https://idp.example", subject: "ada-sub", name: "Ada", email: "ada@example.com", groups: [] };
   const hub: Lookups = {
@@ -616,7 +624,7 @@ describe("whoIs, on a hub behind its front door", () => {
         "POST /api/products/[id]/sittings/end",
         "POST /api/products/[id]/proposals/[proposalId]/answer",
         "POST /api/products/[id]/proposals/[proposalId]/messages",
-        "POST /api/products/[id]/place-next/[placeNextId]/answer", ...FIXTURE_SETTINGS_LIFTED, "POST /api/products/[id]/egress", // the last a fixture product's egress write (AFK-13476)
+        "POST /api/products/[id]/place-next/[placeNextId]/answer", ...FIXTURE_SETTINGS_LIFTED, "POST /api/products/[id]/egress", ...FIXTURE_CONNECTIONS_LIFTED, // the egress route is a fixture product's egress write (AFK-13476)
       ];
       /** Whole families lifted by any method: an Amendment's and a let-through's. */
       const LIFTED_FAMILIES = /^\/api\/products\/\[id\]\/(amendments|let-throughs)(\/|$)/;
@@ -655,6 +663,22 @@ describe("whoIs, on a hub behind its front door", () => {
           ["GET", "/api/products/p1/egress"],
           ["POST", "/api/products/p1/egress/suggestions"],
           ["POST", "/api/clients/c1/egress"],
+          // Connections beyond a fixture product's uses (AFK-13709): a client's own, every callback, and making, moving or giving one.
+          ["GET", "/api/clients/c1/connections"],
+          ["POST", "/api/clients/c1/connections"],
+          ["PATCH", "/api/clients/c1/connections/c1"],
+          ["DELETE", "/api/clients/c1/connections/c1"],
+          ["POST", "/api/clients/c1/connections/c1/land"],
+          ["POST", "/api/clients/c1/connections/c1/host-key"],
+          ["POST", "/api/clients/c1/connections/check"],
+          ["POST", "/api/clients/c1/connections/github"],
+          ["POST", "/api/clients/c1/connections/vercel"],
+          ["GET", "/api/connections"],
+          ["GET", "/api/connections/github/callback"],
+          ["GET", "/api/connections/github-app/callback"],
+          ["POST", "/api/connections/c1/give"],
+          ["PUT", "/api/products/p1/connections"],
+          ["POST", "/api/products/p1/connections/c1"],
         ]) {
           expect([m, p, named(p, m)]).toEqual([m, p, false]);
         }

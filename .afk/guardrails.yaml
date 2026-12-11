@@ -194,6 +194,14 @@ paths:
   # on the Security lead's AFK-13486).
   - src/lib/steps-egress.ts
   - src/app/api/products/[id]/egress/route.ts
+  # Where staging's board takes a fixture product's use of a connection from
+  # a proof's steps: a code, tracker or wiki use of a connection the same
+  # fixture client holds, at a place inside its reach, on an unmanaged
+  # product, marked with the session, and a change or stop of a use the
+  # steps added alone (AFK-13709, on the Security lead's AFK-13725).
+  - src/lib/steps-connections.ts
+  - src/app/api/products/[id]/connections/route.ts
+  - src/app/api/products/[id]/connections/[connectionId]/route.ts
   # Which session a proof's steps lease writes the GitHub fixture organization
   # for, on which paths, with which permissions, and when its token is minted
   # and written empty: the steps lease's holder alone, on the fixture writer

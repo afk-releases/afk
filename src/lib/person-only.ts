@@ -81,16 +81,18 @@ export function stepsRepoRefusal(req: Request, body: Record<string, unknown>): N
 
 /**
  * A driver's refusal of a new product's connections (AFK-12989, the Security
- * standard's *Staging, promotion and rollback*): binding a client's
- * connection to a product stays a person's, as the connections routes the
- * proxy holds from a proof's steps (`STEPS_NEVER`), so `POST /api/products`
+ * standard's *Staging, promotion and rollback*): `POST /api/products`
  * refuses a driver, steps and Proof session included, any `connections` at
- * all. The same request without them makes the product as before.
+ * all, since nothing there marks a use as the steps' own. The same request
+ * without them makes the product as before, and a proof's steps on
+ * staging's fixture board then bind each use through the product's own
+ * connections route (`steps-connections.ts`, AFK-13709), which a replay's
+ * driver and steps without their session's ref never reach (`STEPS_NEVER`).
  */
 export function driverConnectionsRefusal(req: Request, connections: unknown): NextResponse | null {
   if (!Array.isArray(connections) || connections.length === 0) return null;
   if (!personFrom(req)?.startsWith("driver:") && !pressedByFrom(req)) return null;
-  return NextResponse.json({ error: "a person binds a product's connections, never a driver: make the product without them, and a person uses each from Settings" }, { status: 403 });
+  return NextResponse.json({ error: "a driver never binds a new product's connections: make the product without them, then a person uses each from Settings, or a proof's steps bind each through the product's connections" }, { status: 403 });
 }
 
 /**

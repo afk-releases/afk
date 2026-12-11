@@ -600,6 +600,14 @@ describe("a rule's fixture, Proof session's in its place", () => {
     }
   });
 
+  it("lets Proof session bind, change and stop a use on a product of its sight's clients alone, by the product's own Admin rule (AFK-13709)", async () => {
+    for (const [method, path] of [["POST", "/api/products/in/connections"], ["PATCH", "/api/products/in/connections/u1"], ["DELETE", "/api/products/in/connections/u1"]]) {
+      expect([method, path, (await at(method, path, PROOF, true)).ok, (await at(method, path.replace("/in/", "/out/"), PROOF, true)).ok]).toEqual([method, path, true, false]);
+    }
+    // The read the Do picks a connection from is a Member's, whose route sends the client's connections to the product's Admin alone.
+    expect((await at("GET", "/api/products/in/connections", PROOF, true)).ok).toBe(true);
+  });
+
   it("puts a fixture only on a route and method the proxy names Proof session for, never asking for less than Admin", () => {
     const withFixture = Object.entries(API_ROUTES).flatMap(([route, methods]) =>
       Object.entries(methods as Record<string, Rule>).filter(([, rule]) => rule.fixture).map(([method, rule]) => ({ route, method, rule: rule.fixture! })),

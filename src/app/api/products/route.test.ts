@@ -23,7 +23,7 @@ const { POST } = await import("./route");
  */
 describe("POST /api/products from a driver", () => {
   const tag = () => Math.random().toString(36).slice(2, 8);
-  const PERSON_BINDS = /a person binds a product's connections/;
+  const PERSON_BINDS = /a driver never binds a new product's connections/;
 
   async function world() {
     const client = await createClient(`Fixture ${tag()}`);

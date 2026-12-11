@@ -6,6 +6,7 @@ import type { DeliveryTarget } from "../domain/releases";
 import { listAllDeliveryTargets } from "../store/bound/deliveries";
 import {
   deleteConnection,
+  deleteOwnUse,
   deleteUse,
   getConnection,
   getUnclaimed,
@@ -714,11 +715,33 @@ function useCheckLine(conn: ClientConnectionRow, tool: ConnectionTool, place: st
  * of the use's place). Checked here whatever a form showed.
  */
 export async function useConnection(product: Product, connectionId: string, use: UseInput, replacing?: string, fixtures = false): Promise<ConnectionView> {
+  return writeUse(product, connectionId, use, { replacing, fixtures });
+}
+
+/** Who a proof's steps' use is written as (AFK-13709): `by`, "a proof's steps · <ref>", and `own`, the mark of every use the steps added. */
+export type StepsMark = { by: string; own: string };
+
+/**
+ * A proof's steps' use of one of the client's connections (AFK-13709, the
+ * Security standard's *Staging, promotion and rollback*): checked as a
+ * person's is, inside the connection's reach and outside the fence, written
+ * marked `by`, and in place only of a use the steps added, `replacing` or
+ * the product's use of that kind. A person's use stands, and is refused.
+ */
+export async function useConnectionAsSteps(product: Product, connectionId: string, use: UseInput, steps: StepsMark & { replacing?: string }): Promise<ConnectionView> {
+  return writeUse(product, connectionId, use, { replacing: steps.replacing, steps });
+}
+
+/** {@link useConnection}'s write, and a proof's steps' where `steps` marks it. */
+async function writeUse(product: Product, connectionId: string, use: UseInput, how: { replacing?: string; fixtures?: boolean; steps?: StepsMark }): Promise<ConnectionView> {
   requireUnmanaged(product);
-  const checked = await checkClientUse(product.clientId, connectionId, use, fixtures);
+  const { replacing, steps } = how;
+  const checked = await checkClientUse(product.clientId, connectionId, use, how.fixtures);
   // A Change keeps the use's id, which linked issues name it by (AFK-2656).
-  const put = await putUse({ id: replacing ?? randomUUID(), connectionId, productId: product.id, purpose: PURPOSE_OF_KIND[use.kind], scope: checked.place, public: checked.public }, replacing);
+  const write = { id: replacing ?? randomUUID(), connectionId, productId: product.id, purpose: PURPOSE_OF_KIND[use.kind], scope: checked.place, public: checked.public, addedBy: steps?.by };
+  const put = steps ? await putUse(write, replacing, steps.own) : await putUse(write, replacing);
   if (!put) throw new ConnectionRefused("That connection or use was taken away meanwhile, so nothing was changed.");
+  if ("kept" in put) throw new ConnectionRefused(`${product.name}'s ${use.kind} use is a person's, which a proof's steps never replace or change.`);
   await syncExpiries(product.clientId);
   const view = (await connectionViews(product.id)).find((v) => v.id === put.row.id);
   if (!view) throw new ConnectionRefused("That use was stopped meanwhile.");
@@ -732,6 +755,15 @@ export async function changeUse(product: Product, useId: string, patch: { place?
   const kind = KIND_OF_PURPOSE[use.purpose];
   if (!kind) throw new ConnectionRefused("That use isn't one a product changes here.");
   return useConnection(product, use.connectionId, { kind, place: patch.place ?? use.scope, public: patch.public ?? use.public }, use.id, fixtures);
+}
+
+/** A proof's steps stop a use they added (AFK-13709), in the delete itself; null where the product has no such use of the steps'. */
+export async function stopUseAsSteps(product: Product, useId: string, own: string): Promise<UseRow | null> {
+  const use = await getUse(useId);
+  if (!use || use.productId !== product.id) return null;
+  const gone = await deleteOwnUse(use.id, own);
+  if (gone) await syncExpiries(product.clientId);
+  return gone;
 }
 
 /** Stop a product's use of a connection: the connection stays the client's. False where there was none. */

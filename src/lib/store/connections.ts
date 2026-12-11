@@ -128,8 +128,17 @@ export interface MovedConnection {
   uses: Pick<UseRow, "id" | "productId" | "purpose" | "scope">[];
 }
 
-/** What `putUse` writes. */
-export type UseWrite = Pick<UseRow, "id" | "connectionId" | "productId" | "purpose" | "scope" | "public">;
+/** What `putUse` writes: `addedBy` where a proof's steps add it (AFK-13709), absent for a person's. */
+export type UseWrite = Pick<UseRow, "id" | "connectionId" | "productId" | "purpose" | "scope" | "public"> & { addedBy?: string };
+
+/** The use `own` keeps a write off (AFK-13709): the one it would replace, where its `added_by` doesn't start with `own`, a person's among them; else null. */
+function keptFrom(before: RawUse | undefined, own: string | undefined): RawUse | null {
+  if (!before || own === undefined) return null;
+  return before.added_by?.startsWith(own) ? null : before;
+}
+
+/** What `putUse` wrote, and the use it replaced. */
+export type UsePut = { row: UseRow; replaced: UseRow | null };
 
 type Raw = {
   id: string;
@@ -159,6 +168,7 @@ type RawUse = {
   public: boolean;
   issues_seen_at: string | Date | null;
   created_at: string | Date;
+  added_by?: string | null;
 };
 
 const iso = (v: string | Date): string => (v instanceof Date ? v : new Date(v)).toISOString();
@@ -405,30 +415,43 @@ export function makeConnections(db: PgDb) {
    * seen time, whichever connection it moves to (`seenKept`, AFK-13039), and
    * one pointed back at a place it left starts where that place's was
    * (AFK-13038).
+   *
+   * `own` (AFK-13709) replaces only a use whose `added_by` starts with it, a
+   * proof's steps' own, read in the same transaction: any other stands, and
+   * the write answers `kept` with it.
    */
-  async function putUse(write: UseWrite, replacing?: string): Promise<{ row: UseRow; replaced: UseRow | null } | null> {
+  function putUse(write: UseWrite, replacing?: string): Promise<UsePut | null>;
+  function putUse(write: UseWrite, replacing: string | undefined, own: string): Promise<UsePut | { kept: UseRow } | null>;
+  async function putUse(write: UseWrite, replacing?: string, own?: string): Promise<UsePut | { kept: UseRow } | null> {
     return db.transaction(async () => {
       const conn = (await db.prepare(`SELECT id, tool FROM connections WHERE id = ? FOR SHARE`).get(write.connectionId)) as { tool: string } | undefined;
       if (!conn) return null;
-      let before: RawUse | undefined;
-      if (replacing !== undefined) {
-        before = (await db.prepare(`SELECT * FROM connection_uses WHERE id = ? FOR UPDATE`).get(replacing)) as RawUse | undefined;
-        if (!before || before.product_id !== write.productId) return null;
-      } else if (write.productId !== null && KIND_OF_PURPOSE[write.purpose]) {
-        before = (await db.prepare(`SELECT * FROM connection_uses WHERE product_id = ? AND purpose = ? FOR UPDATE`).get(write.productId, write.purpose)) as RawUse | undefined;
-      }
+      const before = await replacedBy(write, replacing);
+      if (before === null) return null;
+      const kept = keptFrom(before, own);
+      if (kept) return { kept: toUse(kept) };
       if (before) {
         await db.prepare(`DELETE FROM connection_uses WHERE id = ?`).run(before.id);
         await keepOldPlaceSeen(before, write);
       }
       const row = (await db
         .prepare(
-          `INSERT INTO connection_uses (id, connection_id, product_id, purpose, scope, public, issues_seen_at)
-           VALUES (@id, @connectionId, @productId, @purpose, @scope, @public, @seen) RETURNING *`,
+          `INSERT INTO connection_uses (id, connection_id, product_id, purpose, scope, public, issues_seen_at, added_by)
+           VALUES (@id, @connectionId, @productId, @purpose, @scope, @public, @seen, @addedBy) RETURNING *`,
         )
-        .get({ ...write, seen: await seenKept(before, write, conn.tool) })) as RawUse;
+        .get({ ...write, addedBy: write.addedBy ?? null, seen: await seenKept(before, write, conn.tool) })) as RawUse;
       return { row: toUse(row), replaced: before ? toUse(before) : null };
     })();
+  }
+
+  /** The use a write replaces, locked: the one `replacing` names, null where it no longer stands on the product, or else the product's use of the same purpose. */
+  async function replacedBy(write: UseWrite, replacing: string | undefined): Promise<RawUse | undefined | null> {
+    if (replacing === undefined) {
+      if (write.productId === null || !KIND_OF_PURPOSE[write.purpose]) return undefined;
+      return (await db.prepare(`SELECT * FROM connection_uses WHERE product_id = ? AND purpose = ? FOR UPDATE`).get(write.productId, write.purpose)) as RawUse | undefined;
+    }
+    const before = (await db.prepare(`SELECT * FROM connection_uses WHERE id = ? FOR UPDATE`).get(replacing)) as RawUse | undefined;
+    return before && before.product_id === write.productId ? before : null;
   }
 
   /**
@@ -496,6 +519,12 @@ export function makeConnections(db: PgDb) {
   /** Stop a use: the row as it stood, or null where there was none. */
   async function deleteUse(id: string): Promise<UseRow | null> {
     const row = (await db.prepare(`DELETE FROM connection_uses WHERE id = ? RETURNING *`).get(id)) as RawUse | undefined;
+    return row ? toUse(row) : null;
+  }
+
+  /** Delete a use only where its `added_by` starts with `own`, a proof's steps' own (AFK-13709), in the delete itself; null where it doesn't. */
+  async function deleteOwnUse(id: string, own: string): Promise<UseRow | null> {
+    const row = (await db.prepare(`DELETE FROM connection_uses WHERE id = ? AND starts_with(added_by, ?) RETURNING *`).get(id, own)) as RawUse | undefined;
     return row ? toUse(row) : null;
   }
 
@@ -675,6 +704,7 @@ export function makeConnections(db: PgDb) {
     seedConnection,
     getUse,
     deleteUse,
+    deleteOwnUse,
     deliverUseOf,
     writeDeliverUses,
     connectionCredentialRefs,

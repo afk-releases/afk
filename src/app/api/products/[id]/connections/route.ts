@@ -8,6 +8,7 @@ import { readRoute } from "@/lib/read-memo";
 import { noteSettingWrite } from "@/lib/people";
 import { adminAll, may } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
+import { stepsUse } from "@/lib/steps-connections";
 
 export const dynamic = "force-dynamic";
 
@@ -49,15 +50,19 @@ function productIdOf(req: Request): string {
  * place is checked inside the connection's reach and outside the fence,
  * then read with its credential (409 with the refusal). On a managed
  * product, `{ purpose: "land" | "import", repos }` lands or imports some of
- * its repos through one of the client's git connections (AFK-9811).
+ * its repos through one of the client's git connections (AFK-9811). A
+ * proof's steps take `stepsUse` alone (AFK-13709).
  */
 export async function POST(req: Request, { params }: Params) {
   const { id } = await params;
   const product = await getProduct(id);
   if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const body = await req.json().catch(() => ({}));
+  // A proof's steps on staging's fixture board: a use of the client's connection, never a landing or import (AFK-13709).
+  const steps = await stepsUse(req, product, body);
+  if (steps) return steps;
   let made;
   try {
-    const body = await req.json().catch(() => ({}));
     const landing = readLandInput(body);
     if (landing) made = await useForLanding(product, landing.connectionId, landing.purpose, landing.repos, adminAll(sightFrom(req)));
     else {

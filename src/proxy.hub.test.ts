@@ -455,6 +455,32 @@ describe("Proof session on a staging hub's fixture board (AFK-9601)", () => {
     expect((await driving("/api/pools?scope=all", { method: "PUT" })).status).toBe(403);
   });
 
+  it("names Proof session on a fixture product's uses of its client's connections, refuses them a token with no ref, and keeps every client-level route and callback (AFK-13709)", async () => {
+    world.fixture = { personId: "p-proof", clientIds: ["c-globex", "c-acme", "c-new"] };
+    for (const [method, path] of [
+      ["GET", "/api/products/p-globex/connections"],
+      ["POST", "/api/products/p-globex/connections"],
+      ["PATCH", "/api/products/p-globex/connections/u1"],
+      ["DELETE", "/api/products/p-globex/connections/u1"],
+    ]) {
+      const res = await driving(path, { method });
+      expect([method, path, passed(res), personOf(res), pressedBy(res)]).toEqual([method, path, true, "person:p-proof", "AFK-9601"]);
+      expect([method, path, (await driving(path, { method, token: bare })).status]).toEqual([method, path, 403]);
+    }
+    for (const [method, path] of [
+      ["POST", "/api/clients/c-globex/connections"],
+      ["PATCH", "/api/clients/c-globex/connections/k1"],
+      ["DELETE", "/api/clients/c-globex/connections/k1"],
+      ["POST", "/api/clients/c-globex/connections/k1/land"],
+      ["POST", "/api/clients/c-globex/connections/github"],
+      ["GET", "/api/connections/github/callback"],
+      ["GET", "/api/connections/github-app/callback"],
+      ["POST", "/api/connections/k1/give"],
+    ]) {
+      expect([method, path, (await driving(path, { method })).status]).toEqual([method, path, 403]);
+    }
+  });
+
   it("leaves a steps token with no ref the steps driver, refused every route Proof session answers", async () => {
     world.fixture = { personId: "p-proof", clientIds: ["c-globex", "c-acme", "c-new"] };
     expect((await driving("/api/sessions/s-globex/answer", { method: "POST", token: bare })).status).toBe(403);

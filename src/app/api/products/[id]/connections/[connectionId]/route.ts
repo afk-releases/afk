@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getProduct } from "@/lib/store/bound/products";
+import type { Product } from "@/lib/domain/products";
 import { getUse } from "@/lib/store/bound/connections";
 import { changeUse, connectionViews, stopUse } from "@/lib/connections/connect";
 import { ConnectionRefused } from "@/lib/connections/types";
@@ -7,6 +8,7 @@ import { OpenBaoError } from "@/lib/openbao";
 import { noteSettingWrite } from "@/lib/people";
 import { adminAll } from "@/lib/sight";
 import { sightFrom } from "@/lib/sight-header";
+import { stepsChange, stepsStop } from "@/lib/steps-connections";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +31,13 @@ export async function PATCH(req: Request, { params }: Params) {
   const product = await getProduct(id);
   if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  // A proof's steps change only a use they added (AFK-13709).
+  return (await stepsChange(req, product, connectionId, body)) ?? (await changeAsPerson(req, product, connectionId, body));
+}
+
+/** A person's Change of a use, checked again through the connection it has. */
+async function changeAsPerson(req: Request, product: Product, connectionId: string, body: Record<string, unknown>) {
+  const id = product.id;
   const before = await getUse(connectionId);
   let changed;
   try {
@@ -56,6 +65,9 @@ export async function DELETE(req: Request, { params }: Params) {
   const { id, connectionId } = await params;
   const product = await getProduct(id);
   if (!product) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // A proof's steps stop only a use they added (AFK-13709).
+  const steps = await stepsStop(req, product, connectionId);
+  if (steps) return steps;
   let gone;
   try {
     gone = await stopUse(product, connectionId);

@@ -18,6 +18,7 @@ export const {
   seedConnection,
   getUse,
   deleteUse,
+  deleteOwnUse,
   deliverUseOf,
   writeDeliverUses,
   connectionCredentialRefs,

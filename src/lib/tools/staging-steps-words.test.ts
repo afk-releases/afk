@@ -15,8 +15,10 @@ describe("staging_steps' words about GitHub", () => {
     expect(steps).toContain("Every other api.github.com path stays read-only with nothing put in");
   });
 
-  it("says making and binding a fixture repository stay a person's act, and that Reading CI lapses during the lease", () => {
-    expect(steps).toContain("Making a fixture repository, changing its visibility, and binding one to a staging product stay a person's own act");
+  it("says making a fixture repository stays a person's act while the steps bind a fixture product to its client's connection, and that Reading CI lapses during the lease", () => {
+    expect(steps).toContain("Making a fixture repository and changing its visibility stay a person's own act");
+    // A binding to a connection the fixture client already holds is the steps' own (AFK-13709).
+    expect(steps).toContain("Your steps also bind an unmanaged fixture product to a connection its fixture client already holds (AFK-13709), yourself and never as an ask");
     expect(steps).toContain("while the lease stands this session's Reading CI token is not put in");
   });
 });

@@ -82,7 +82,8 @@ function inboxItem(product: { id: string; name: string }): LeanInboxItem {
     unread: false,
     settled: null,
     tab: "you",
-    why: "For you · the Ops policy reserves hub-bootstrap to you",
+    place: "yours",
+    why: "Waiting on you · the Ops policy reserves hub-bootstrap to you",
     question: { ...card, sessionId: SESSION, sessionHref: null, todoId: null },
     session: { id: SESSION, title: "afk ops manager", href: null },
   };

@@ -8,6 +8,7 @@ import { NO_PLACING } from "@/lib/todo-reading";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ActivityTodoCard } from "@/lib/domain/route-contracts";
+import type { LeanInboxItem } from "@/lib/domain/activity";
 import type { Todo, TodoEpic, TodoFiledBySession } from "@/lib/domain/todos";
 import ActivityCard, { cardWord } from "./ActivityCard";
 import { expectAccessible } from "./test-a11y";
@@ -714,5 +715,36 @@ describe("a card whose chain ends behind a stored question", () => {
     expect(line(amendment)).toBe("waiting on the Policy approvers' answer to the Security standard amendment AFK-8: Let a fixture in");
     inbox = { items: [{ kind: "amendment", ref: "AFK-8", unblocks: [], settled: null }] };
     expect(line(amendment)).toBe("waiting on your answer to the Security standard amendment AFK-8: Let a fixture in");
+  });
+});
+
+// AFK-13843: a Needs-you card whose Inbox item sits in the reader's Others' says on whom it waits, and links it as theirs only from Yours or Unclaimed.
+describe("a Needs-you card and the reader's Inbox tabs", () => {
+  const question = (place: "yours" | "unclaimed" | "others") =>
+    ({ key: "questions:t1", kind: "question", ref: todo().ref, place, tab: place === "yours" ? "you" : "groups", settled: null, unblocks: [] }) as unknown as LeanInboxItem;
+  it("links Yours and Unclaimed, and names the owner for Others'", () => {
+    you = { id: "u1", name: "Laurence", signOut: "/sign-out" };
+    const owned = card({ todo: { ...todo(), owner: { id: "u2", name: "Jo" } } });
+    for (const [place, words] of [["yours", "In your Inbox"], ["unclaimed", "Unclaimed in your Inbox"]] as const) {
+      inbox = { items: [question(place)] };
+      const view = render(<ActivityCard card={owned} selected={false} onSelect={() => {}} />);
+      expect(view.getByRole("link", { name: words })).toBeTruthy();
+      view.unmount();
+    }
+    inbox = { items: [question("others")] };
+    const theirs = render(<ActivityCard card={owned} selected={false} onSelect={() => {}} />);
+    expect(theirs.queryByRole("link", { name: /Inbox/ })).toBeNull();
+    expect(theirs.container.textContent).toContain("Waiting on Jo");
+  });
+
+  it("reads the Policy approvers' answer on an amendment the reader only reads in Others'", () => {
+    const amendment = card({
+      column: "needs_you",
+      todo: { ...todo(), waitOn: { kind: "guardrail", holdId: "h1", amendment: { ref: "AFK-8", title: "Let a fixture in" } }, restWhy: null },
+    });
+    you = { id: "u2", name: "Jo", signOut: "/sign-out" };
+    inbox = { items: [{ kind: "amendment", ref: "AFK-8", place: "others", unblocks: [], settled: null } as unknown as LeanInboxItem] };
+    const view = render(<ActivityCard card={amendment} selected={false} onSelect={() => {}} />);
+    expect(view.container.querySelector("p.line-clamp-2")!.textContent).toBe("waiting on the Policy approvers' answer to the Security standard amendment AFK-8: Let a fixture in");
   });
 });

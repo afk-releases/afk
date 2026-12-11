@@ -56,6 +56,7 @@ function base(product: Product, over: Partial<LeanInboxItem>): LeanInboxItem {
     unread: false,
     settled: null,
     tab: "you",
+    place: "yours",
     why: "",
     ...over,
   };

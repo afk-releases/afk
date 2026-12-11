@@ -180,7 +180,7 @@ export function makeInboxPushes(db: PgDb) {
         AND COALESCE(GREATEST(seen_at, opened_at), '-infinity'::timestamptz) < ?::timestamptz`,
   );
 
-  return {
+  return { ...readsByKeys(db),
     async inboxReadsOf(personId: string): Promise<Map<string, InboxRead>> {
       const rows = (await readsOf.all(personId)) as { key: string; seen_at: string | null; opened_at: string | null }[];
       return new Map(rows.map((r) => [r.key, { seenAt: r.seen_at, openedAt: r.opened_at }]));
@@ -316,3 +316,24 @@ export function makeInboxPushes(db: PgDb) {
 }
 
 export type InboxPushes = ReturnType<typeof makeInboxPushes>;
+
+/** Everyone's reads of some keys at once (AFK-13843): a reader's own, and who else has opened each. */
+function readsByKeys(db: PgDb) {
+  const readsOfKeys = db.prepare(
+    "SELECT key, person_id, seen_at, opened_at FROM inbox_reads WHERE key IN (SELECT value FROM json_array_elements_text(?::json) AS value)",
+  );
+  return {
+    /** Everyone's reads of these keys, by key and then by person: one statement however many. */
+    async inboxReadsOfKeys(keys: string[]): Promise<Map<string, Map<string, InboxRead>>> {
+      const out = new Map<string, Map<string, InboxRead>>();
+      if (keys.length === 0) return out;
+      const rows = (await readsOfKeys.all(JSON.stringify([...new Set(keys)]))) as { key: string; person_id: string; seen_at: string | null; opened_at: string | null }[];
+      for (const r of rows) {
+        const by = out.get(r.key) ?? new Map<string, InboxRead>();
+        by.set(r.person_id, { seenAt: r.seen_at, openedAt: r.opened_at });
+        out.set(r.key, by);
+      }
+      return out;
+    },
+  };
+}

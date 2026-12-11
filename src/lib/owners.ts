@@ -34,9 +34,11 @@ export type { OwnerChange } from "./owners-types";
  * - **named**: a stored question that names the person it is for
  *   (AFK-13842), that person, who may answer it beside its work's owner.
  *
- * An item whose only addressee is the reader is theirs alone: *For you*.
- * Any other they're among is *Your groups*. On a Mac the one person is every
- * item's only addressee, so everything is For you, as it always was.
+ * An item whose only addressee is the reader, or assigned to them, is in
+ * their *Yours*; any other they're among is in *Unclaimed* until someone is
+ * assigned it, and anything else at a scope they read in *Others'*
+ * (AFK-13843, `placeOf` in `inbox-address.ts`). On a Mac the one person is
+ * every item's only addressee, so everything is in Yours.
  */
 
 export type Address =

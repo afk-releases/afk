@@ -1,8 +1,9 @@
 // AFK-1040, P5 of the multi-user plan. The Inbox addresses people: a Do's
-// question goes to its todo's owner alone; unowned work waits in Your groups
+// question goes to its todo's owner alone; unowned work waits in Unclaimed
 // for everyone who steers at its scope, and the first to answer owns it; an
-// ask goes to the scope's Admins; a reassignment moves it. A Mac's one person
-// is every item's only addressee, so a Mac's Inbox is all For you.
+// ask goes to the scope's Admins; a reassignment moves it. Anyone else who
+// reads its scope finds it in Others' (AFK-13843). A Mac's one person is
+// every item's only addressee, so a Mac's Inbox is all Yours.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAccount } from "./store/bound/accounts";
@@ -14,11 +15,11 @@ import { storedAsks, storedCardCountsAmong } from "./deferred-questions";
 import { liveStatus } from "./live-status";
 import { explorationsPage, sessionRow } from "./explorations";
 import { createTodo, fileHold } from "./store/bound/todo-writes";
-import type { InboxItem } from "./domain/activity";
+import type { InboxItem, InboxItemBase } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import type { AskWorking } from "./domain/todos";
 import { readInbox } from "./inbox";
-import { addressed, addressOf, forYouKeys, inboxFor, itemReaches, nobodyToAnswer, placeFor, type ReachFacts } from "./inbox-address";
+import { addressed, addressOf, countedKeys, inboxFor, itemReaches, nobodyToAnswer, placeOf, type ReachFacts } from "./inbox-address";
 import { loadRoleWorld } from "./roles";
 import type { Sight } from "./sight";
 import { cardVote } from "./approvals";
@@ -73,10 +74,16 @@ const itemOf = async (key: string): Promise<InboxItem> => {
   return item;
 };
 
+/** An item's tab and why for one reader, `seen` where they read it only at its scope (AFK-13843). */
+const placeFor = (item: InboxItemBase, personId: string, seen = false) => {
+  const placed = placeOf(item, personId, seen);
+  return placed ? { tab: placed.place, why: placed.why } : null;
+};
+
 const tabOf = async (key: string, p: Actor) => placeFor(await itemOf(key), p.id)?.tab ?? null;
 
 describe("who an Inbox item is addressed to", () => {
-  it("puts a Do's question in its todo's owner's For you, and nobody else's", async () => {
+  it("puts a Do's question in its todo's owner's Yours, and in Others' for anyone else who reads it", async () => {
     const { product, ada, pat, sam, jo, tom } = await hub();
     const todo = await createTodo(product.id, "Tips on the till", { creator: "human", person: sam });
     expect(todo.owner).toEqual(sam);
@@ -86,15 +93,20 @@ describe("who an Inbox item is addressed to", () => {
     const item = await itemOf(key);
     expect(item.to?.kind).toBe("owner");
     expect(item.to?.people).toEqual([sam.id]);
-    expect(placeFor(item, sam.id)).toEqual({ tab: "you", why: `For you · you own ${todo.ref}` });
+    expect(placeFor(item, sam.id)).toEqual({ tab: "yours", why: `Waiting on you · you own ${todo.ref}` });
     for (const other of [ada, pat, jo, tom]) expect(placeFor(item, other.id)).toBeNull();
-    // The badge counts For you alone.
+    // Read at its scope, it is in Others', naming whose it is, and read-only.
+    for (const other of [ada, pat, jo, tom]) expect(placeFor(item, other.id, true)).toEqual({ tab: "others", why: `Waiting on Sam Okafor · owns ${todo.ref}` });
+    expect(placeOf(item, jo.id, true)?.onlyReads).toBe(true);
+    // The badge counts Yours and Unclaimed, never Others'.
     const forSam = inboxFor({ items: [item] }, sam.id, new Map());
-    expect(forYouKeys(forSam)).toEqual([key]);
-    expect(forYouKeys(inboxFor({ items: [item] }, jo.id, new Map()))).toEqual([]);
+    expect(countedKeys(forSam)).toEqual([key]);
+    const forJo = inboxFor({ items: [item] }, jo.id, new Map(), () => true);
+    expect(forJo.items.map((i) => i.place)).toEqual(["others"]);
+    expect(countedKeys(forJo)).toEqual([]);
   });
 
-  it("puts an unowned role finding in every steerer's Your groups, and the first to answer owns it", async () => {
+  it("puts an unowned role finding in every steerer's Unclaimed, naming them, and the first to answer owns it", async () => {
     const { product, ada, pat, sam, jo, tom } = await hub();
     await setProductRole(product.id, "security_lead", true);
     const role = await createSession("product", product.id, "Security lead", "security_lead");
@@ -104,16 +116,21 @@ describe("who an Inbox item is addressed to", () => {
     const item = await itemOf(key);
     expect(item.to).toMatchObject({ kind: "steer", unowned: true });
     for (const steerer of [ada, pat, sam, jo]) {
-      expect(placeFor(item, steerer.id)).toEqual({ tab: "groups", why: "Unowned · the first to answer owns it" });
+      const placed = placeFor(item, steerer.id)!;
+      expect(placed.tab).toBe("unclaimed");
+      expect(placed.why).toMatch(new RegExp(`^Waiting on anyone who steers ${product.name}: .* · the first to answer owns it$`));
+      expect(placed.why).toContain("you");
+      for (const other of [ada, pat, sam, jo].filter((p) => p !== steerer)) expect(placed.why).toContain(other.name);
     }
-    // A Viewer reads, and isn't asked.
+    // A Viewer reads, and isn't asked: it is in their Others'.
     expect(placeFor(item, tom.id)).toBeNull();
+    expect(placeFor(item, tom.id, true)?.tab).toBe("others");
 
     await takeUnowned(role.id, jo);
     await takeUnowned(role.id, sam);
     const taken = await itemOf(key);
     expect(taken.to?.people).toEqual([jo.id]);
-    expect(await tabOf(key, jo)).toBe("you");
+    expect(await tabOf(key, jo)).toBe("yours");
     expect(await tabOf(key, sam)).toBeNull();
   });
 
@@ -124,15 +141,15 @@ describe("who an Inbox item is addressed to", () => {
       const item = { key: `${kind}:x`, kind, product: { id: product.id, name: "acme" } } as unknown as InboxItem;
       item.to = addressed(item, addressOf(item, { owner: null }), world);
       expect(item.to).toMatchObject({ kind: "steer", unowned: false });
-      for (const steerer of [ada, pat, sam, jo]) expect(placeFor(item, steerer.id)).toEqual({ tab: "groups", why: "Waiting on anyone who steers acme" });
+      for (const steerer of [ada, pat, sam, jo]) expect(placeFor(item, steerer.id)).toEqual({ tab: "unclaimed", why: "Waiting on anyone who steers acme" });
       expect(placeFor(item, tom.id)).toBeNull();
       // Alone, its one steerer reads it as theirs, never as unowned work.
-      expect(placeFor({ ...item, to: { ...item.to, people: [sam.id] } }, sam.id)).toEqual({ tab: "you", why: "For you · only you steer acme" });
+      expect(placeFor({ ...item, to: { ...item.to, people: [sam.id] } }, sam.id)).toEqual({ tab: "yours", why: "Waiting on you · only you steer acme" });
     }
     // A stuck session nobody owns is still taken by its first answer.
     const stuck = { key: "stuck:x", kind: "stuck", product: { id: product.id, name: "acme" } } as unknown as InboxItem;
     stuck.to = addressed(stuck, addressOf(stuck, { owner: null }), world);
-    expect(placeFor(stuck, sam.id)).toEqual({ tab: "groups", why: "Unowned · the first to answer owns it" });
+    expect(placeFor(stuck, sam.id)).toEqual({ tab: "unclaimed", why: "Waiting on anyone who steers acme · the first to answer owns it" });
   });
 
   it("puts a cell's start alert before the Admins at All clients, and nobody who holds a role only on a client's product (AFK-4410)", async () => {
@@ -147,7 +164,7 @@ describe("who an Inbox item is addressed to", () => {
       const item = await itemOf("alert:cell-start:cell-addressed");
       expect(item.to).toMatchObject({ kind: "admins", scope: "All clients" });
       expect(item.to?.people).toEqual([ada.id]);
-      expect(placeFor(item, ada.id)).toEqual({ tab: "you", why: "For you · only an Admin of All clients can do it" });
+      expect(placeFor(item, ada.id)).toEqual({ tab: "yours", why: "Waiting on you · only an Admin of All clients can do it" });
       for (const other of [pat, sam, tom]) expect(placeFor(item, other.id)).toBeNull();
     } finally {
       watch.resetStartWatchForTests();
@@ -172,9 +189,10 @@ describe("who an Inbox item is addressed to", () => {
     });
     const item = await itemOf(`ask:${hold.id}`);
     expect(item.to?.kind).toBe("admins");
-    expect(await tabOf(item.key, ada)).toBe("groups");
-    expect(await tabOf(item.key, pat)).toBe("groups");
-    expect(placeFor(item, pat.id)?.why).toBe(`Waiting on Admins of ${product.name}`);
+    expect(await tabOf(item.key, ada)).toBe("unclaimed");
+    expect(await tabOf(item.key, pat)).toBe("unclaimed");
+    expect(placeFor(item, pat.id)?.why).toMatch(new RegExp(`^Waiting on Admins of ${product.name}: `));
+    expect(placeFor(item, pat.id)?.why).toContain(ada.name);
     expect(await tabOf(item.key, sam)).toBeNull();
     expect(await tabOf(item.key, jo)).toBeNull();
   });
@@ -185,9 +203,9 @@ describe("who an Inbox item is addressed to", () => {
     const session = await createSession("todo", todo.id, "Do", "do");
     await deferQuestion({ productId: product.id, todoId: todo.id, sessionId: session.id, question: "Footer?", options: [{ label: "Yes" }, { label: "No" }] });
     const key = `questions:${todo.id}`;
-    expect(await tabOf(key, sam)).toBe("you");
+    expect(await tabOf(key, sam)).toBe("yours");
     await setOwnerOfTodo(todo.id, jo, { how: "reassigned", by: ada });
-    expect(await tabOf(key, jo)).toBe("you");
+    expect(await tabOf(key, jo)).toBe("yours");
     expect(await tabOf(key, sam)).toBeNull();
   });
 
@@ -233,7 +251,9 @@ describe("a card addressed to a group nobody holds (AFK-2912)", () => {
     expect(item.to).toMatchObject({ kind: "group", group: "production", unheld: true });
     expect([...item.to!.people].sort()).toEqual([ada.id, pat.id].sort());
     for (const admin of [ada, pat]) {
-      expect(placeFor(item, admin.id)).toEqual({ tab: "groups", why: `No Production approver at ${product.name} · add one on People` });
+      const placed = placeFor(item, admin.id)!;
+      expect(placed.tab).toBe("unclaimed");
+      expect(placed.why.startsWith(`No Production approver at ${product.name} · add one on People · `)).toBe(true);
     }
     for (const other of [sam, jo, tom]) expect(placeFor(item, other.id)).toBeNull();
 
@@ -251,7 +271,7 @@ describe("a card addressed to a group nobody holds (AFK-2912)", () => {
     const item = await itemOf(key);
     expect(item.to?.unheld).toBeUndefined();
     expect(item.to?.people).toEqual([sam.id]);
-    expect(placeFor(item, sam.id)).toEqual({ tab: "you", why: `For you · you are ${product.name}'s only Production approver` });
+    expect(placeFor(item, sam.id)).toEqual({ tab: "yours", why: `Waiting on you · you are ${product.name}'s only Production approver` });
     expect(placeFor(item, pat.id)).toBeNull();
   });
 
@@ -344,15 +364,16 @@ describe("the person ask_questions' `to` names (AFK-13842)", () => {
 });
 
 describe("a stored question that names its person (AFK-13842)", () => {
-  it("is in that person's For you, said to be from the owner's work, and in nobody else's", async () => {
+  it("is in that person's Yours, said to be from the owner's work, and in Others' for anyone else who reads it (AFK-13843)", async () => {
     const { product, ada, pat, sam, jo, tom } = await hub();
     const todo = await createTodo(product.id, "Tips on the till", { creator: "human", person: sam });
     const session = await createSession("todo", todo.id, "Do", "do");
     await deferQuestion({ productId: product.id, todoId: todo.id, sessionId: session.id, question: "Preset a tip?", options: [{ label: "Yes" }, { label: "No" }], toPerson: jo });
     const item = await itemOf(`questions:${todo.id}`);
     expect(item.to).toMatchObject({ kind: "named", to: jo, owner: sam, people: [jo.id], unowned: false });
-    expect(placeFor(item, jo.id)).toEqual({ tab: "you", why: `For you · from Sam Okafor's ${todo.ref}` });
+    expect(placeFor(item, jo.id)).toEqual({ tab: "yours", why: `Waiting on you · from Sam Okafor's ${todo.ref}` });
     for (const other of [ada, pat, sam, tom]) expect(placeFor(item, other.id)).toBeNull();
+    expect(placeFor(item, sam.id, true)).toEqual({ tab: "others", why: `Asked of Jo Bell · Sam Okafor owns ${todo.ref}` });
   });
 
   it("says so on unowned work too", async () => {
@@ -361,7 +382,7 @@ describe("a stored question that names its person (AFK-13842)", () => {
     await deferQuestion({ productId: product.id, todoId: null, sessionId: role.id, question: "Rotate the key?", options: [{ label: "Yes" }, { label: "No" }], toPerson: jo });
     const item = await itemOf(`questions:${role.id}`);
     expect(item.to).toMatchObject({ kind: "named", owner: null, people: [jo.id] });
-    expect(placeFor(item, jo.id)?.why).toMatch(/^For you · .+ asks you$/);
+    expect(placeFor(item, jo.id)?.why).toMatch(/^Waiting on you · .+ asks you$/);
   });
 
   it("goes to its work's owner where the person it names no longer steers there", async () => {
@@ -389,11 +410,11 @@ describe("an ended Kiro sign-in's item", () => {
     return await itemOf(`alert:credential:${account.id}`);
   }
 
-  it("is For you for its holder alone, because they hold the account", async () => {
+  it("is in Yours for its holder alone, because they hold the account", async () => {
     const { ada, pat } = await hub();
     const item = await ended(pat);
     expect(item.to).toMatchObject({ kind: "holder", people: [pat.id] });
-    expect(placeFor(item, pat.id)).toEqual({ tab: "you", why: `For you · you hold ${item.credential!.accountName}` });
+    expect(placeFor(item, pat.id)).toEqual({ tab: "yours", why: `Waiting on you · you hold ${item.credential!.accountName}` });
     expect(placeFor(item, ada.id)).toBeNull();
   });
 
@@ -404,12 +425,12 @@ describe("an ended Kiro sign-in's item", () => {
     const me = await macPerson();
     const item = await ended({ id: `someone-${Math.random()}`, name: "Someone" });
     expect(item.to?.people).toEqual([me.id]);
-    expect(placeFor(item, me.id)?.tab).toBe("you");
+    expect(placeFor(item, me.id)?.tab).toBe("yours");
   });
 });
 
 describe("a Mac's Inbox", () => {
-  it("is all For you: its one person is every item's only addressee", async () => {
+  it("is all Yours: its one person is every item's only addressee", async () => {
     vi.stubEnv("AFK_HUB", "");
     delete g.__afkMacPerson;
     const { macPerson } = await import("./people");
@@ -419,7 +440,7 @@ describe("a Mac's Inbox", () => {
     await deferQuestion({ productId: product.id, todoId: null, sessionId: role.id, question: "Rotate?", options: [{ label: "Yes" }, { label: "No" }] });
     const item = await itemOf(`questions:${role.id}`);
     expect(item.to?.people).toEqual([me.id]);
-    expect(placeFor(item, me.id)?.tab).toBe("you");
+    expect(placeFor(item, me.id)?.tab).toBe("yours");
   });
 });
 

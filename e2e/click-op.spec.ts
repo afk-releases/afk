@@ -49,6 +49,14 @@ test("a click op approved, signed in and done", async ({ page }) => {
     await test.step("The Admin approves the click op", async () => {
       await page.goto("/inbox");
       const row = page.getByRole("link", { name: new RegExp(CLICK_OP_TITLE) });
+      // The ask waits in Yours where the driver is its scope's only Admin, and in Unclaimed otherwise (AFK-13843): whichever tab holds it.
+      await expect(async () => {
+        for (const tab of [/^Yours/, /^Unclaimed/]) {
+          await page.getByRole("tab", { name: tab }).click();
+          if ((await row.count()) > 0) return;
+        }
+        throw new Error("the click op's row is in neither Yours nor Unclaimed yet");
+      }).toPass({ timeout: 60_000 });
       own = (await row.getAttribute("href")) ?? "";
       expect(own).toMatch(/^\/todos\/COP-\d+$/);
       await row.click();

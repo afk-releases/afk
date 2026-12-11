@@ -110,7 +110,8 @@ const parked = {
   unread: true,
   settled: null,
   tab: "you",
-  why: "For you · you own JRN-34",
+  place: "yours",
+  why: "Waiting on you · you own JRN-34",
   stuck: { why: "parked", sessionId: "e2e0session34", todoId: "e2e0todo0034", live: false, href: null, lastSaid: "Re-cloning the repo.", line: null, parkedBy: "refused" },
 };
 

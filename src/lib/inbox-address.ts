@@ -1,5 +1,5 @@
 import { groupOfCard } from "./card-groups";
-import { assignKeyOf, ownerScopeOf, type InboxAssignment, type InboxItem, type InboxItemBase, type InboxPayload, type InboxRead, type InboxTo } from "./domain/activity";
+import { assignKeyOf, ownerScopeOf, type InboxAssignment, type InboxItem, type InboxItemBase, type InboxPayload, type InboxPlace, type InboxRead, type InboxTo } from "./domain/activity";
 import { ROLE_OR_GROUP_LABEL, type ApproverGroup, type InboxKind } from "./domain/delivery-chains";
 import { type Actor, type RoleScope } from "./domain/jobs";
 import { addresseesOf, canActOn, type ActOn, type Address } from "./owners";
@@ -33,10 +33,12 @@ import { seesAll, seesOwner, type Sight } from "./sight";
  * - a sign-in that Identity Center ended: its account's **holder** alone
  *   (AFK-8032), who alone can sign in again.
  *
- * Each reader is then sent only the items addressed to them: *For you*
- * where they are its only addressee, *Your groups* where others are too,
- * each with the reason why. A Mac's one person is every item's only
- * addressee, so a Mac's Inbox is all For you, as it was.
+ * Each reader is then sent what is addressed to them and what waits on
+ * others at the scopes they read (AFK-13843): *Yours* where it is assigned
+ * to them or waits on them alone, *Unclaimed* where it waits on them among
+ * others and nobody is assigned, *Others'* where it waits on someone else,
+ * each row naming who. A Mac's one person is every item's only addressee,
+ * so a Mac's Inbox is all Yours.
  */
 
 /** Who an item is addressed to, by kind, and the scope it is at. */
@@ -239,7 +241,8 @@ export function assignOf(item: Pick<InboxItemBase, "kind" | "key" | "question" |
   const key = assignKeyOf(item, address.kind);
   if (!key) return null;
   // An ask addressed to its owner takes no key (AFK-13838): its Assign… changes the owner, as any todo's does.
-  if (address.kind === "admins") return { key, on: { kind: "admins", scope: address.scope } };
+  // An ask waits on the Admins; a kind only marked, on them or on anyone who steers (AFK-13843).
+  if (address.kind === "steer" || address.kind === "admins") return { key, on: { kind: address.kind, scope: address.scope } };
   if (address.kind !== "group") return null;
   return { key, on: { kind: "group", group: address.group, scope: address.scope, asker: item.held?.askedBy?.id ?? null, need: GROUP_NEED[item.kind] } };
 }
@@ -270,89 +273,141 @@ export function withAssignment(to: InboxTo, assigned: InboxAssignment | undefine
   return { ...to, assigned: { person: assigned.person, by: assigned.by, at: assigned.at } };
 }
 
-/** Where an item sits for one reader, and why it is theirs, whether or not someone assigned it; null where it isn't addressed to them. */
-export function placeOf(item: InboxItemBase, personId: string): { tab: "you" | "groups"; why: string } | null {
-  return assignedPlace(item, personId) ?? placeFor(item, personId);
+/** Where an item sits for one reader (AFK-13843): its tab, the tab a release before reads, and why, naming who it waits on. */
+export interface Placed {
+  place: InboxPlace;
+  tab: "you" | "groups";
+  why: string;
+  /** Not addressed to the reader, who reads it in Others' (AFK-13843). */
+  onlyReads?: true;
 }
 
-/** An assigned item's place (AFK-13841): the assignee's own, and named on everyone else's; null where it is unassigned or not the reader's. */
-function assignedPlace(item: InboxItemBase, personId: string): { tab: "you" | "groups"; why: string } | null {
-  const assigned = item.to?.assigned;
-  if (!assigned || !item.to!.people.includes(personId)) return null;
-  const { person, by } = assigned;
-  if (person.id === personId) return { tab: "you", why: by && by.id !== personId ? `Assigned to you by ${by.name}` : "Assigned to you" };
-  const from = by ? ` by ${by.id === personId ? "you" : by.name}` : "";
-  return { tab: "groups", why: `Assigned to ${person.name}${from}` };
-}
-
-/** Where an item sits for one reader, and why it is theirs; null where it isn't addressed to them. */
-export function placeFor(item: InboxItemBase, personId: string): { tab: "you" | "groups"; why: string } | null {
+/**
+ * Where an item sits for one reader, and why (AFK-13843): Yours where it is
+ * assigned to them or theirs alone, Unclaimed where they share it with
+ * others and nobody is assigned, Others' where it waits on someone else,
+ * whether or not they could also act on it. Null where it is neither
+ * addressed to them nor read at a scope they read (`seen` false), which
+ * `itemShows` decides.
+ */
+export function placeOf(item: InboxItemBase, personId: string, seen = false): Placed | null {
   const to = item.to;
-  if (!to) return { tab: "you", why: "" };
-  if (!to.people.includes(personId)) return null;
-  const alone = to.people.length === 1;
+  if (!to) return { place: "yours", tab: "you", why: "" };
+  const addressee = to.people.includes(personId);
+  if (!addressee && !seen) return null;
+  const assigned = assignedPlace(item, personId);
+  if (assigned) return addressee ? assigned : { ...assigned, onlyReads: true };
+  if (!addressee) return { place: "others", tab: "groups", why: othersWhy(item, personId), onlyReads: true };
+  return to.people.length === 1 ? { place: "yours", tab: "you", why: yoursWhy(item) } : { place: "unclaimed", tab: "groups", why: waitingOn(item, personId) };
+}
+
+/** An assigned item's place (AFK-13841): the assignee's own, and Others' to everyone else who reads it; null where it is unassigned. */
+function assignedPlace(item: InboxItemBase, personId: string): Placed | null {
+  const assigned = item.to?.assigned;
+  if (!assigned) return null;
+  const { person, by } = assigned;
+  if (person.id === personId) return { place: "yours", tab: "you", why: by && by.id !== personId ? `Assigned to you by ${by.name}` : "Assigned to you" };
+  const from = by ? ` by ${by.id === personId ? "you" : by.name}` : "";
+  return { place: "others", tab: "groups", why: `Assigned to ${person.name}${from}` };
+}
+
+/** Why an item waiting on the reader alone is theirs: "Waiting on you · you own AFK-12". */
+function yoursWhy(item: InboxItemBase): string {
+  const to = item.to!;
   const ref = item.ref ?? "it";
   const group = to.group ? ROLE_OR_GROUP_LABEL[to.group] : "";
-  if (to.kind === "owner" || to.kind === "named") return ownersPlace(to, alone, ref);
-  if (to.kind === "holder") return { tab: "you", why: `For you · you hold ${to.account ?? "it"}` };
-  if (to.kind === "admins") {
-    return alone
-      ? { tab: "you", why: `For you · only an Admin of ${to.scope} can do it` }
-      : { tab: "groups", why: `Waiting on Admins of ${to.scope}` };
-  }
-  if (to.kind === "group" && to.unheld) {
-    const but = item.held ? ` but ${item.held.askedByName}, who asked` : "";
-    const why = `No ${group} at ${to.scope}${but} · add one on People`;
-    return { tab: alone ? "you" : "groups", why };
-  }
-  if (to.kind === "group" && item.held) {
-    return alone
-      ? { tab: "you", why: `For you · the only Guardrail approver but ${item.held.askedByName}, who asked` }
-      : { tab: "groups", why: `Waiting on Guardrail approvers but ${item.held.askedByName} · ${to.scope}` };
-  }
-  if (to.kind === "group") {
-    return alone
-      ? { tab: "you", why: `For you · you are ${to.scope}'s only ${group}` }
-      : { tab: "groups", why: `Waiting on ${group}s · ${to.scope}` };
-  }
-  if (!to.unowned) {
-    return alone ? { tab: "you", why: `For you · only you steer ${to.scope}` } : { tab: "groups", why: `Waiting on anyone who steers ${to.scope}` };
-  }
-  return alone
-    ? { tab: "you", why: "For you · unowned, and you are the only one who can answer" }
-    : { tab: "groups", why: "Unowned · the first to answer owns it" };
+  if (to.kind === "owner" && to.ownerAway) return `Waiting on you · ${to.owner?.name ?? "Its owner"} owns ${ref} but holds no role at ${to.scope}`;
+  if (to.kind === "owner") return `Waiting on you · you own ${ref}`;
+  // A question that names its person (AFK-13842).
+  if (to.kind === "named") return to.owner ? `Waiting on you · from ${to.owner.name}'s ${ref}` : `Waiting on you · ${ref} asks you`;
+  if (to.kind === "holder") return `Waiting on you · you hold ${to.account ?? "it"}`;
+  if (to.kind === "admins") return `Waiting on you · only an Admin of ${to.scope} can do it`;
+  if (to.kind === "group" && to.unheld) return `No ${group} at ${to.scope}${item.held ? ` but ${item.held.askedByName}, who asked` : ""} · add one on People`;
+  if (to.kind === "group" && item.held) return `Waiting on you · the only Guardrail approver but ${item.held.askedByName}, who asked`;
+  if (to.kind === "group") return `Waiting on you · you are ${to.scope}'s only ${group}`;
+  if (!to.unowned) return `Waiting on you · only you steer ${to.scope}`;
+  return "Waiting on you · unowned, and you are the only one who can answer";
+}
+
+/** Why an item waiting on someone else, and not on the reader, is in their Others': "Waiting on Sam Okafor · owns ACME-118". */
+function othersWhy(item: InboxItemBase, personId: string): string {
+  const to = item.to!;
+  if (to.kind === "owner" && !to.ownerAway) return `Waiting on ${to.owner?.name ?? "its owner"} · owns ${item.ref ?? "it"}`;
+  if (to.kind === "named") return `Asked of ${namesOf(to, personId) || "someone"}${to.owner ? ` · ${to.owner.name} owns ${item.ref ?? "it"}` : ""}`;
+  if (to.kind === "holder") return `Waiting on ${namesOf(to, personId) || "its holder"} · holds ${to.account ?? "it"}`;
+  return waitingOn(item, personId);
 }
 
 /**
- * Where an item addressed to one person sits for them: its owner's (AFK-1040),
- * one whose owner holds no role at its scope, read by its Admins (AFK-2031),
- * or a named question's person's (AFK-13842).
+ * Who a shared item waits on, by name (AFK-13843): "Waiting on Policy
+ * approvers: you, Jo Bell", "Waiting on anyone who steers afk: you, Sam
+ * Okafor · the first to answer owns it".
  */
-function ownersPlace(to: InboxTo, alone: boolean, ref: string): { tab: "you" | "groups"; why: string } {
-  if (to.kind === "named") return { tab: "you", why: to.owner ? `For you · from ${to.owner.name}'s ${ref}` : `For you · ${ref} asks you` };
-  if (!to.ownerAway) return { tab: "you", why: `For you · you own ${ref}` };
-  const owner = to.owner?.name ?? "Its owner";
-  return alone
-    ? { tab: "you", why: `For you · ${owner} owns ${ref} but holds no role at ${to.scope}` }
-    : { tab: "groups", why: `Waiting on Admins of ${to.scope} · ${owner} owns ${ref} but holds no role there` };
+function waitingOn(item: InboxItemBase, personId: string): string {
+  const to = item.to!;
+  const names = namesOf(to, personId);
+  const listed = names ? `: ${names}` : "";
+  const group = to.group ? ROLE_OR_GROUP_LABEL[to.group] : "";
+  if (to.kind === "owner" && to.ownerAway) return `Waiting on Admins of ${to.scope}${listed} · ${to.owner?.name ?? "Its owner"} owns ${item.ref ?? "it"} but holds no role there`;
+  if (to.kind === "admins" || to.kind === "owner" || to.kind === "holder" || to.kind === "named") return `Waiting on Admins of ${to.scope}${listed}`;
+  if (to.kind === "group" && to.unheld) return `No ${group} at ${to.scope}${item.held ? ` but ${item.held.askedByName}, who asked` : ""} · add one on People${names ? ` · ${names}` : ""}`;
+  if (to.kind === "group" && item.held) return `Waiting on Guardrail approvers but ${item.held.askedByName}${listed}`;
+  if (to.kind === "group") return `Waiting on ${group}s${listed}`;
+  if (to.unowned) return `Waiting on anyone who steers ${to.scope}${listed} · the first to answer owns it`;
+  return `Waiting on anyone who steers ${to.scope}${listed}`;
+}
+
+/** How many people a row names before "and N more" (AFK-13843). */
+const NAMED_AT_MOST = 4;
+
+/** The people an item waits on by name, the reader first as "you", then the rest by name: empty where nothing names them. */
+function namesOf(to: InboxTo, personId: string): string {
+  const who = to.who ?? [];
+  const others = who.filter((p) => p.id !== personId).map((p) => p.name).sort((a, b) => a.localeCompare(b));
+  const names = who.length > others.length ? ["you", ...others] : others;
+  if (names.length <= NAMED_AT_MOST) return names.join(", ");
+  return `${names.slice(0, NAMED_AT_MOST - 1).join(", ")} and ${names.length - NAMED_AT_MOST + 1} more`;
 }
 
 /**
- * One reader's Inbox from the shared one (AFK-1040): only the items
- * addressed to them, each placed in For you or Your groups with its reason,
- * and read or unread as they have opened it.
+ * Whether an open item counts for a reader (AFK-13843): in their Yours or
+ * Unclaimed, so addressed to them and assigned to nobody else. The one rule
+ * the badge, the tab's title, the phone's bubble, the switcher, Overview's
+ * Needs you and the Clients' counts read, beside `itemReaches`.
  */
-export function inboxFor<T extends InboxItemBase>(inbox: { items: T[] }, personId: string, reads: Map<string, InboxRead>): { items: T[] } {
+export function countsFor(people: readonly string[], assignee: string | null, personId: string): boolean {
+  return people.includes(personId) && (assignee === null || assignee === personId);
+}
+
+/**
+ * Whether a reader is shown an open item at all (AFK-13843): addressed to
+ * them, as `itemReaches` decides, or at a scope they read, which puts it in
+ * their Others'. A held setting without its addressees, as History keeps
+ * one from before AFK-2032, still shows only at All clients.
+ */
+export function itemShows(item: ReachFacts, personId: string | null, sight: Sight): boolean {
+  if (itemReaches(item, personId, sight)) return true;
+  if (!personId || !item.people) return false;
+  return seesOwner(sight, item.owner);
+}
+
+/**
+ * One reader's Inbox from the shared one (AFK-1040, AFK-13843): the items
+ * `itemShows` gives them, each placed in Yours, Unclaimed or Others' with
+ * its reason, and read or unread as they have opened it. `seen` says which
+ * of them the reader reads only at their scope rather than as an addressee.
+ */
+export function inboxFor<T extends InboxItemBase>(inbox: { items: T[] }, personId: string, reads: Map<string, InboxRead>, seen: (item: T) => boolean = () => false): { items: T[] } {
   const items: T[] = [];
   for (const item of inbox.items) {
-    const place = placeOf(item, personId);
+    const place = placeOf(item, personId, seen(item));
     if (!place) continue;
-    items.push({ ...item, tab: place.tab, why: place.why, unread: isUnread(item, reads.get(item.key)) });
+    items.push({ ...item, ...place, unread: isUnread(item, reads.get(item.key)) });
   }
   return { ...inbox, items };
 }
 
-/** The keys of the items in one reader's For you, which the badge, the tab's title and the phone's bubble count. */
-export function forYouKeys(inbox: InboxPayload): string[] {
-  return inbox.items.filter((i) => (i.tab ?? "you") === "you").map((i) => i.key);
+/** The keys of the items in one reader's Yours and Unclaimed, which the badge, the tab's title and the phone's bubble count (AFK-13843). */
+export function countedKeys(inbox: InboxPayload): string[] {
+  return inbox.items.filter((i) => (i.place ?? "yours") !== "others").map((i) => i.key);
 }

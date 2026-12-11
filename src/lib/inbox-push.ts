@@ -357,13 +357,15 @@ export function windowPush(items: InboxItem[]): { title: string; body: string; u
 
 /**
  * One addressee's push for their share of a window (AFK-13836): a batch
- * whose items all sit in their Your groups, as `placeOf` places them,
- * opens that tab; one item opens at itself, whichever tab holds it.
+ * whose items all sit in one tab other than Yours, as `placeOf` places them
+ * (AFK-13843), opens that tab; one item opens at itself, whichever tab holds it.
  */
 export function pushFor(items: InboxItem[], personId: string): { title: string; body: string; url: string; tag: string; keys: string[] } {
   const push = windowPush(items);
-  const groups = items.length > 1 && items.every((i) => placeOf(i, personId)?.tab === "groups");
-  return groups ? { ...push, url: "/inbox?tab=groups" } : push;
+  if (items.length < 2) return push;
+  const places = new Set(items.map((i) => placeOf(i, personId)?.place ?? "yours"));
+  const [place] = places;
+  return places.size === 1 && place !== "yours" ? { ...push, url: `/inbox?tab=${place}` } : push;
 }
 
 /** The stay row each stuck item last wrote, so an unchanged one costs no write. */

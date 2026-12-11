@@ -82,6 +82,7 @@ function item(product: Product): LeanInboxItem {
     unread: false,
     settled: null,
     tab: "you",
+    place: "yours",
     why: "",
     proposal: { id: PROPOSAL, version: 1, versions: 1, designId: null, state: "open", fromJob: "architect" },
   };

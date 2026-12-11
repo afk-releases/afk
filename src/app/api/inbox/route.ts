@@ -3,16 +3,18 @@ import { INBOX_SETTLE_MS, sharedInbox } from "@/lib/inbox";
 import { readRoute } from "@/lib/read-memo";
 import { productOwner, seesOwner, type Sight } from "@/lib/sight";
 import { inboxItemsFor } from "@/lib/ref-sight";
-import { leanInboxItem, type InboxPayload, type LeanInboxPayload } from "@/lib/domain/activity";
-import { inboxFor, itemReaches, reachFactsOf } from "@/lib/inbox-address";
-import { inboxReadsOf } from "@/lib/store/bound/inbox-pushes";
+import { leanInboxItem, type InboxItem, type InboxPayload, type InboxRead, type LeanInboxPayload } from "@/lib/domain/activity";
+import { inboxFor, itemReaches, itemShows, reachFactsOf } from "@/lib/inbox-address";
+import { isUnread } from "@/lib/inbox-unread";
+import { inboxReadsOfKeys } from "@/lib/store/bound/inbox-pushes";
 import { personFrom, personIdOf } from "@/lib/sign-in";
 
 export const dynamic = "force-dynamic";
 
 /**
  * The Inbox (AFK-685): everything that waits on a person, across every live
- * product, each reader sent what is addressed to them (AFK-1040), for the two pages that show it — the Inbox and Activity's Needs
+ * product, each reader sent what is addressed to them (AFK-1040) and what
+ * waits on others at the scopes they read (AFK-13843), for the two pages that show it — the Inbox and Activity's Needs
  * you cards. The rail's and the phone tab's count ride `/api/status` as the
  * items' keys (AFK-723). One read shared with them and the push tick
  * (`sharedInbox`); the server's nudges are what refresh it, and an
@@ -38,18 +40,34 @@ export const GET = readRoute(async (req?: Request) => {
 const LEAN = "lean";
 
 /**
- * One hub person's Inbox (AFK-1040): the items at the scopes they hold that
- * are addressed to them, each in For you or Your groups with why, read or
- * unread as they opened it, as `itemReaches` decides for every reader of the
- * Inbox (AFK-2031). A Mac's one person has it whole, all For you.
+ * One hub person's Inbox (AFK-1040, AFK-13843): the items addressed to them,
+ * in Yours or Unclaimed, and those at the scopes they read that wait on
+ * someone else, in Others', each with why, read or unread as they opened
+ * it, as `itemShows` decides for every reader of the Inbox (AFK-2031). A
+ * shared item nobody is assigned says who of those it waits on has opened
+ * it. A Mac's one person has it whole, all Yours.
  */
 async function inboxOf<P extends InboxPayload | LeanInboxPayload>(inbox: P, sight: Sight, req: Request): Promise<P> {
   const me = personIdOf(personFrom(req));
-  const items: P["items"][number][] = inbox.items.filter((i) => itemReaches(reachFactsOf(i), me, sight));
+  const items: P["items"][number][] = inbox.items.filter((i) => itemShows(reachFactsOf(i), me, sight));
   // A notice is its product's (AFK-7227): counted only for someone who sees that product.
   const notices = inbox.notices?.filter((n) => seesOwner(sight, productOwner(n.productId)));
   if (!me) return { ...inbox, items: [], notices: [] };
+  // Everyone's reads of what is listed, in one read: the reader's own, and who else opened each.
+  const reads = await inboxReadsOfKeys(items.map((i) => i.key));
+  const mine = new Map([...reads].flatMap(([key, by]) => (by.has(me) ? [[key, by.get(me)!] as const] : [])));
+  const placed = inboxFor({ items: items.map((i) => withSeenBy(i, reads.get(i.key))) }, me, mine, (i) => !itemReaches(reachFactsOf(i), me, sight));
   // What each item unblocks, and an ask's wait, names no other product's work (AFK-1131).
-  const mineNow = inboxFor({ items }, me, await inboxReadsOf(me));
-  return { ...inbox, items: await inboxItemsFor(mineNow.items, sight), ...(notices ? { notices } : {}) };
+  return { ...inbox, items: await inboxItemsFor(placed.items, sight), ...(notices ? { notices } : {}) };
+}
+
+/** A shared item nobody is assigned, with who of those it waits on has opened it since it arrived (AFK-13843); any other as it is. */
+function withSeenBy<T extends Pick<InboxItem, "to" | "at">>(item: T, reads: Map<string, InboxRead> | undefined): T {
+  const to = item.to;
+  if (!to?.who || to.people.length < 2 || to.assigned) return item;
+  const seenBy = to.who.filter((p) => {
+    const read = reads?.get(p.id);
+    return !!read && !isUnread(item, read);
+  });
+  return { ...item, to: { ...to, seenBy } };
 }

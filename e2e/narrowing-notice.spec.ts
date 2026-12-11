@@ -8,7 +8,7 @@
  * is a Policy approver's press alone (AFK-7550): where the copy's driver is
  * one, it opens Undo… with a reason and cancels, and otherwise reads the
  * pane's line saying who may. The press itself is proved in the suite.
- * Then the Security lead files a widening, which arrives in For you as an
+ * Then the Security lead files a widening, which arrives in Yours as an
  * amendment. Each run's lines carry a stamp of their own, so a board the
  * demo ran on before takes it again. Its named steps are the demo's
  * steps. It is no journey's test (Laurence's ruling on AFK-7454): the demo
@@ -18,7 +18,7 @@
  * An Ops policy change that only narrows takes the same road (AFK-13648):
  * Fixture's ops manager files one, which reaches History as an Ops policy
  * notice with Undo, then a new delivery target, which code holds as more
- * than a narrowing whatever the judge says, so it arrives in For you as an
+ * than a narrowing whatever the judge says, so it arrives in Yours as an
  * amendment.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -125,8 +125,8 @@ test("a narrowing reaches the user as a notice", async ({ page }) => {
       );
     });
 
-    await test.step("The widening arrives in For you as an amendment", async () => {
-      await page.getByRole("tab", { name: /^For you/ }).click();
+    await test.step("The widening arrives in Yours as an amendment", async () => {
+      await page.getByRole("tab", { name: /^Yours/ }).click();
       const row = page.getByRole("link", { name: new RegExp(`^${product.name} security lead: Security standard amendment`) }).first();
       await expect(row).toBeVisible({ timeout: 10 * 60_000 });
       await row.click();
@@ -214,8 +214,8 @@ test("an Ops policy narrowing reaches the user as a notice", async ({ page }) =>
       sessions.push(await fileAsOpsManager(page, product.id, { title: target.title, body: "A demo target.", for: [work], old_string: "deliver: argo by ops_manager\n", new_string: `deliver: argo by ops_manager\n${target.line}\n`, narrowing: true }));
     });
 
-    await test.step("The new target arrives in For you as an amendment", async () => {
-      await page.getByRole("tab", { name: /^For you/ }).click();
+    await test.step("The new target arrives in Yours as an amendment", async () => {
+      await page.getByRole("tab", { name: /^Yours/ }).click();
       // The seed's Fixture keeps other Ops policy amendments waiting, so the row is the one with this title.
       const row = page
         .getByRole("listitem")

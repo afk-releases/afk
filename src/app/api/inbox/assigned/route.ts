@@ -15,12 +15,14 @@ import type { InboxAssignment } from "@/lib/domain/activity";
 export const dynamic = "force-dynamic";
 
 /**
- * Assign… on an approval or an ask (AFK-13841): whose it is, recorded per
- * Inbox item and settled with it. The assignee finds it in their own tab
- * and is pushed it, while anyone in its group can still press it. An item
- * is named by its assign key (`assignOf`: `amendment:<id>`, `held:<id>`,
- * `ask:<todo id>`, `card:<question id>`) and the scope it is at, `?scope=`,
- * which the route manifest checks the reader steers at.
+ * Assign… on an approval, an ask (AFK-13841) or any other item with no
+ * owner to change, its account's holder's alone excepted (AFK-13843): whose
+ * it is, recorded per Inbox item and settled with it. The assignee finds it
+ * in their own tab and is pushed it, while anyone it waits on can still act
+ * on it. An item is named by its assign key (`assignOf`: `amendment:<id>`,
+ * `held:<id>`, `ask:<todo id>`, `card:<question id>`, or another kind's Inbox
+ * key) and the scope it is at, `?scope=`, which the route manifest checks
+ * the reader steers at.
  */
 
 const isKey = (v: unknown): v is string => typeof v === "string" && v.length > 0;
@@ -42,6 +44,8 @@ async function assigneeIn(body: { personId?: unknown } | null, item: Assignable)
   const named = await getPerson(personId);
   if (!named) return { error: "no such person" };
   const person = { id: named.id, name: named.name };
+  // A kind an assign only marks goes only to someone it already reaches (AFK-13843).
+  if (item.reaches && !item.reaches.includes(person.id)) return { error: `${person.name} isn't someone it waits on` };
   const refused = await refusalFor(person, item.on);
   return refused ? { error: refused } : { person };
 }
@@ -51,7 +55,10 @@ export async function GET(req: Request) {
   const at = await found(req, new URL(req.url).searchParams.get("key"));
   if (at instanceof NextResponse) return at;
   const now = await getInboxAssignment(at.key);
-  return NextResponse.json(await assignMenu(at.on, now?.person ?? null));
+  const menu = await assignMenu(at.on, now?.person ?? null);
+  // A kind an assign only marks lists only those it already waits on (AFK-13843).
+  if (!at.reaches) return NextResponse.json(menu);
+  return NextResponse.json({ ...menu, heading: "People it waits on", people: menu.people.filter((p) => at.reaches!.includes(p.id)) });
 }
 
 /**

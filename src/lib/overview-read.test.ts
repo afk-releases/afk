@@ -1285,7 +1285,7 @@ describe("Overview's read (AFK-979)", () => {
     expect(afk.below).toEqual({ kind: "none" });
   });
 
-  it("cuts Needs you off the summary as the Inbox's own items were cut, for every reader (AFK-2107, AFK-1040)", () => {
+  it("cuts Needs you off the summary as the Inbox's own items were cut, Yours and Unclaimed, for every reader (AFK-2107, AFK-13843)", () => {
     const to = (people: string[]) => ({ kind: "group" as const, owner: null, group: null, scope: "All clients", people }) as unknown as InboxItem["to"];
     const items = [
       item({ kind: "question", at: "2026-10-14T09:00:00.000Z", to: to(["me"]), session: { id: "s1" } as InboxItem["session"] }),
@@ -1299,12 +1299,12 @@ describe("Overview's read (AFK-979)", () => {
     ];
     const summary = summaryOf({ items });
     for (const reader of [null, "me", "them", "nobody"]) {
-      const cut = items.filter((i) => i.settled === null && (!i.to || reader === null || (i.to.people.length === 1 && i.to.people[0] === reader)));
+      const cut = items.filter((i) => i.settled === null && (!i.to || reader === null || i.to.people.includes(reader)));
       expect(needsYouItems(summary, reader), `reader ${reader}`).toEqual(
         cut.map((i) => ({ kind: i.kind, at: i.at, productId: i.product?.id ?? null, sessions: itemSessions(i) })),
       );
     }
-    expect(needsYouItems(summary, "me").map((i) => i.kind)).toEqual(["question", "alert"]);
+    expect(needsYouItems(summary, "me").map((i) => i.kind)).toEqual(["question", "ask", "alert"]);
   });
 
   it("counts a click op apart from the asks, just after them, from the summary to the line (AFK-10219)", async () => {

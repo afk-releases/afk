@@ -11,6 +11,7 @@ import { accountAnchor, credentialNoun, refuserOf } from "@/lib/domain/clients";
 import { credentialName } from "@/lib/account-stop";
 import { ROLE_TAB } from "@/lib/domain/sessions";
 import { useWrite } from "./useWrite";
+import { useInboxReadOnly } from "./inbox-read-only";
 import { usePressFailure } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
 import { useAppStatus } from "./StatusProvider";
@@ -60,13 +61,15 @@ function ReadyPress({ item }: { item: LeanInboxItem }) {
 }
 
 export function ReadyBody({ item }: { item: LeanInboxItem }) {
+  // Its Start gives way in a pane its reader only reads (AFK-13843).
+  const readOnly = useInboxReadOnly() !== null;
   return (
     <>
       <p className="text-sm leading-normal">
         The product manager has prepared it. Start the kick-off to go through it together on the Product manager page.
       </p>
       <div>
-        <ReadyPress item={item} />
+        {!readOnly && <ReadyPress item={item} />}
       </div>
     </>
   );

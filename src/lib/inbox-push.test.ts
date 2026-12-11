@@ -406,12 +406,16 @@ describe("the push's words", () => {
     expect(itemPush(role)).toEqual({ title: "afk ops manager", body: "Token on argv" });
   });
 
-  it("opens a person's batch on Your groups where every item sits there for them, and an item at itself (AFK-13836)", () => {
+  it("opens a person's batch on Unclaimed or Others' where every item sits in that tab for them, and an item at itself (AFK-13836, AFK-13843)", () => {
     const to = (people: string[]) => ({ kind: "steer" as const, owner: null, group: null, scope: "afk", unowned: false, people });
     const shared = question({ to: to(["kim", "lee"]) });
     const alsoShared = question({ to: to(["kim", "lee"]) });
     const kims = question({ to: to(["kim"]) });
-    expect(pushFor([shared, alsoShared], "kim").url).toBe("/inbox?tab=groups");
+    expect(pushFor([shared, alsoShared], "kim").url).toBe("/inbox?tab=unclaimed");
+    // Both assigned to Lee: still Kim's to act on, in their Others'.
+    const lees = { to: { ...to(["kim", "lee"]), assigned: { person: { id: "lee", name: "Lee" }, by: null, at: "2026-12-11T09:00:00.000Z" } } };
+    expect(pushFor([question(lees), question(lees)], "kim").url).toBe("/inbox?tab=others");
+    expect(pushFor([question(lees), question(lees)], "lee").url).toBe("/inbox");
     expect(pushFor([shared, kims], "kim").url).toBe("/inbox");
     expect(pushFor([shared], "kim").url).toBe(`/inbox?item=${encodeURIComponent(shared.key)}`);
     expect(windowPush([shared, alsoShared]).url).toBe("/inbox");

@@ -172,6 +172,19 @@ describe("the question cards", () => {
     await expectAccessible(document.body, "QuestionCard");
   });
 
+  // AFK-13843: a reader who can answer gets Assign… beside Answer; one the footer locks out gets it in the footer's slot alone.
+  it("draws Assign… beside Answer for a reader who can answer, and not where the card is locked, accessibly", async () => {
+    const assigned = (waitingOn: Parameters<typeof GrillCard>[0]["waitingOn"]) => (
+      <GrillCard sessionId="session-1" grill={grill} answered={1} submitting={false} onAnswer={() => {}} panelRef={createRef<HTMLDivElement>()} folded={false} onToggleFold={() => {}} waitingOn={waitingOn} assign={<button>Assign…</button>} />
+    );
+    const { rerender } = render(assigned(null));
+    const press = screen.getByRole("button", { name: "Assign…" });
+    expect(press.parentElement?.parentElement?.querySelector("button")?.textContent).toMatch(/^Answer/);
+    await expectAccessible(document.body, "QuestionCard");
+    rerender(assigned({ line: "Waiting on Sam Okafor, who owns ACME-118.", locked: true, person: { id: "person-1", name: "Sam Okafor" }, reassign: null }));
+    expect(screen.queryByRole("button", { name: "Assign…" })).toBeNull();
+  });
+
   it("reads as accessible to axe on a stored card's batch (Q8)", async () => {
     render(
       <GrillCard

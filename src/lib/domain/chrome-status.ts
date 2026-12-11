@@ -98,10 +98,12 @@ export interface AppStatus {
     clients?: (string | null)[];
     /** Each item's kind, keyed as `keys` is (AFK-2031): read by the server's cut beside `people`, and never sent to a hub's person. */
     kinds?: InboxKind[];
+    /** Whom each is assigned to, keyed as `keys` is (AFK-13843): read by the server's cut beside `people`, and never sent to a hub's person. */
+    assigned?: (string | null)[];
     /**
-     * The keys of a hub person's *Your groups* (AFK-1040), beside `keys`,
-     * which is their *For you* alone: what closes this device's
-     * notifications for them, never what the badge counts.
+     * The keys of what is addressed to a hub person but assigned to someone
+     * else (AFK-13843), beside `keys`, which is their Yours and Unclaimed:
+     * never what the badge counts.
      */
     groupKeys?: string[];
   };

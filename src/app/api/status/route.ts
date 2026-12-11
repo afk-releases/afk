@@ -18,7 +18,7 @@ import { isLiveStatus } from "@/lib/domain/sessions";
 import { readRoute } from "@/lib/read-memo";
 import { adminAll, seesAll, seesClient, seesProduct, type Sight } from "@/lib/sight";
 import { ownerOfIds } from "@/lib/domain/activity";
-import { itemReaches } from "@/lib/inbox-address";
+import { countsFor, itemReaches } from "@/lib/inbox-address";
 import { requestNote, timePart, type RequestNote } from "@/lib/request-note";
 import { partsWords } from "@/lib/route-timings";
 import { REFETCH_HEADER } from "@/lib/refetch-mark";
@@ -114,8 +114,8 @@ const read = readRoute(async (req?: Request) => {
       products: inbox.products,
       // A client's own item's client (AFK-2031), which the switcher counts it at.
       clients: inbox.clients,
-      // Who each is for (AFK-1040), and its kind (AFK-2031), read by a hub person's cut below.
-      ...(onHub() ? { people: inbox.people, kinds: inbox.kinds } : {}),
+      // Who each is for (AFK-1040), its kind (AFK-2031) and whom it is assigned to (AFK-13843), read by a hub person's cut below.
+      ...(onHub() ? { people: inbox.people, kinds: inbox.kinds, assigned: inbox.assigned } : {}),
     },
     explorationsWaiting,
     ...(onHub() ? { explorationsWaitingTo: waiting.map((w) => w.to) } : {}),
@@ -188,19 +188,21 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
   };
   // Only what is addressed to this person (AFK-1040), as `itemReaches` decides
   // (AFK-2031): the badge, the tab's title and the phone's bubble count
-  // their For you alone.
+  // their Yours and Unclaimed, as `countsFor` reads them (AFK-13843).
   const me = personIdOf(personFrom(req));
-  const { products, clients, kinds, people } = status.inbox;
+  const { products, clients, kinds, people, assigned } = status.inbox;
   const open = status.inbox.keys.map((key, i) => ({
     key,
     product: products[i],
     people: people?.[i] ?? [],
+    assigned: assigned?.[i] ?? null,
     kind: kinds?.[i] ?? "question",
     client: products[i] ? null : (clients?.[i] ?? null),
     owner: ownerOfIds(products[i], clients?.[i]),
   }));
   const mine = open.filter((i) => itemReaches(i, me, sight));
-  const forYou = mine.filter((i) => i.people.length === 1);
+  // A Mac's reader (no person) has it all, as `itemReaches` gave it.
+  const forYou = mine.filter((i) => me === null || countsFor(i.people, i.assigned, me));
   const waiting = (status.explorationsWaitingTo ?? []).filter((to) => me !== null && to.includes(me)).length;
   const { explorationsWaitingTo: _to, ...rest } = status;
   const cut: AppStatus = {
@@ -211,7 +213,7 @@ async function statusFor(status: AppStatus, sight: Sight, req: Request): Promise
       products: forYou.map((i) => i.product),
       // A client's own item counts at its client (`inboxItemAt`, AFK-2031).
       clients: forYou.map((i) => i.client),
-      groupKeys: mine.filter((i) => i.people.length > 1).map((i) => i.key),
+      groupKeys: mine.filter((i) => !forYou.includes(i)).map((i) => i.key),
     },
     explorationsWaiting: waiting,
   };

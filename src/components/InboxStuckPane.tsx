@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { type LeanInboxItem, type ParkedWhy, type ParkedAhead, type ParkedError } from "@/lib/domain/activity";
 import { aheadOnCardParts, aheadOnRevive, type CardPart } from "@/lib/park-ahead-words";
 import { useWriter } from "./useWrite";
+import { useInboxReadOnly } from "./inbox-read-only";
 import { failureOf } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
 import Markdown from "./Markdown";
@@ -39,9 +40,15 @@ export function StuckBody({ item, onActed }: { item: LeanInboxItem; onActed: () 
         )}
         {s.ahead && <AheadLine ahead={s.ahead} />}
       </div>
-      <StuckActions item={item} onActed={onActed} withOpen />
+      <StuckPresses item={item} onActed={onActed} />
     </>
   );
+}
+
+/** A stuck pane's presses, which give way in a pane its reader only reads (AFK-13843). */
+function StuckPresses({ item, onActed }: { item: LeanInboxItem; onActed: () => void }) {
+  if (useInboxReadOnly() !== null) return null;
+  return <StuckActions item={item} onActed={onActed} withOpen />;
 }
 
 /**

@@ -11,7 +11,7 @@ import type { TodoWait } from "./domain/todos";
 export function waitingOnWords(
   owner: Actor | null,
   reader: { id: string | null; signOut: string | null } | null,
-  /** Whether the reader's own Inbox holds it For you: an addressee of one. */
+  /** Whether the reader's own Inbox holds it in Yours (AFK-13843). */
   forYou = false,
 ): string {
   if (forYou || !reader?.signOut) return "Needs you";

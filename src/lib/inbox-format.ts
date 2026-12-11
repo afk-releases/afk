@@ -69,3 +69,25 @@ export function inboxItemHref(item: InboxItemBase, slugOf: (productId: string) =
       return null;
   }
 }
+
+/** How long an open item has waited, as its row says it (AFK-13843): "40 min", "2 h", "1 d". */
+export function waitedFor(iso: string, now: number = Date.now()): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+  return `${Math.floor(minutes / (24 * 60))} d`;
+}
+
+/**
+ * Who of those it waits on has opened a shared item, as its row says it
+ * (AFK-13843): "seen by Sam Okafor", "seen by you, Jo Bell", "nobody has
+ * opened it". Null where nobody shares it, or someone is assigned it.
+ */
+export function seenLine(item: Pick<InboxItem, "to">, youId: string | null): string | null {
+  const seen = item.to?.seenBy;
+  if (!seen) return null;
+  if (seen.length === 0) return "nobody has opened it";
+  const mine = seen.some((p) => p.id === youId);
+  return `seen by ${[...(mine ? ["you"] : []), ...seen.filter((p) => p.id !== youId).map((p) => p.name)].join(", ")}`;
+}

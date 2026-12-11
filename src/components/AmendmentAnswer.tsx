@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AmendedDocument } from "@/lib/domain/amendments";
 import Loading from "./Loading";
 import { useWrite } from "./useWrite";
+import { useInboxReadOnly } from "./inbox-read-only";
 
 /** Whose signed document an amendment edits, by the role that drafted it and is told the answer (AFK-1004, AFK-2051, AFK-2421). */
 export const AMENDMENT_ROLE: Record<AmendedDocument, string> = {
@@ -34,7 +35,7 @@ type Answer = "accepted" | "rejected" | "redirected";
  * `href` yet, as before the status names the product's page, Loading… stands
  * there instead, and never an Accept (AFK-8508).
  */
-export function AmendmentAnswers({
+function AmendmentAnswers({
   productId,
   productName,
   amendmentId,
@@ -163,6 +164,18 @@ export function AmendmentAnswers({
     </>
   );
 }
+
+/**
+ * The answers every amendment's pane draws, or, in a pane its reader only
+ * reads (AFK-13843), the line saying who acts in place of the presses.
+ */
+function AmendmentAnswersGated(props: Parameters<typeof AmendmentAnswers>[0]) {
+  const readOnly = useInboxReadOnly();
+  if (readOnly) return <p className="text-xs text-muted-foreground">{readOnly}</p>;
+  return <AmendmentAnswers {...props} />;
+}
+
+export { AmendmentAnswersGated as AmendmentAnswers };
 
 /** What a press came back with, and People's link where an empty group refused it (AFK-3935). */
 function Said({ said, people }: { said: string; people: string | null }) {

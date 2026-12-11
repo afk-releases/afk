@@ -17,12 +17,12 @@ import { grantRole, removeRoleGrant } from "./store/bound/roles";
 import { createSession, getSession } from "./store/bound/sessions";
 import { createTodo, fileHold } from "./store/bound/todo-writes";
 import { getInboxAssignment } from "./store/bound/inbox-assignments";
-import { assignKeyOf, type InboxItem } from "./domain/activity";
+import { assignKeyOf, type InboxItem, type InboxItemBase } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import type { AskWorking } from "./domain/todos";
 import type { AssignMenu } from "./assign";
 import { readInbox } from "./inbox";
-import { placeOf as placeFor } from "./inbox-address";
+import { placeOf } from "./inbox-address";
 import { inboxPushTick } from "./inbox-push";
 import { EVERYTHING } from "./sight";
 import { cardVote } from "./approvals";
@@ -32,6 +32,12 @@ import { DELIVERY_TOOL } from "./transcript";
 import { signInOnHub } from "./hub-sign-in";
 import { PERSON_HEADER } from "./sign-in";
 import { countStatements } from "./store/connection";
+
+/** An item's tab and why for one reader (AFK-13843). */
+const placeFor = (item: InboxItemBase, personId: string) => {
+  const placed = placeOf(item, personId);
+  return placed ? { tab: placed.place, why: placed.why } : null;
+};
 
 const pushed = vi.hoisted(() => [] as { to: readonly string[] | null; title: string; body: string; url: string }[]);
 const pushing = vi.hoisted(() => ({ hang: false }));
@@ -138,12 +144,12 @@ describe("assigning a question's work (PATCH the owner routes, at steer)", () =>
   it("lets a Member take a question an Admin owns: the owner moves, and the question leaves the Admin's Inbox for theirs", async () => {
     const w = await hub();
     const { todo, key } = await owned(w);
-    expect(placeFor(await itemOf(key), w.pat.id)?.tab).toBe("you");
+    expect(placeFor(await itemOf(key), w.pat.id)?.tab).toBe("yours");
     const res = await todoRoute.PATCH(req("PATCH", as(w.sam), { personId: w.sam.id, from: w.pat.id }), params(todo.id));
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { owner: w.sam } });
     expect((await getTodo(todo.id))?.owner).toEqual(w.sam);
     const item = await itemOf(key);
-    expect({ sam: placeFor(item, w.sam.id)?.tab, pat: placeFor(item, w.pat.id) }).toEqual({ sam: "you", pat: null });
+    expect({ sam: placeFor(item, w.sam.id)?.tab, pat: placeFor(item, w.pat.id) }).toEqual({ sam: "yours", pat: null });
   });
 
   it("moves an exploration's own owner from its Details or a question's footer", async () => {
@@ -253,8 +259,8 @@ describe("assigning an ask (PATCH /api/inbox/assigned)", () => {
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { assigned: w.pat } });
     const item = await itemOf(a.key);
     expect({ pat: placeFor(item, w.pat.id), ada: placeFor(item, w.ada.id), key: assignKeyOf(item, item.to?.kind) }).toEqual({
-      pat: { tab: "you", why: "Assigned to you by Sam Okafor" },
-      ada: { tab: "groups", why: "Assigned to Pat Lee by Sam Okafor" },
+      pat: { tab: "yours", why: "Assigned to you by Sam Okafor" },
+      ada: { tab: "others", why: "Assigned to Pat Lee by Sam Okafor" },
       key: a.key,
     });
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
@@ -285,7 +291,7 @@ describe("assigning an ask (PATCH /api/inbox/assigned)", () => {
     await itemRoute.PATCH(req("PATCH", as(w.sam), { key: a.key, personId: w.pat.id, from: null }, a.query));
     await removeRoleGrant(w.patAdmin.id, w.ada);
     const item = await itemOf(a.key);
-    expect({ assigned: item.to?.assigned, ada: placeFor(item, w.ada.id) }).toEqual({ assigned: undefined, ada: { tab: "you", why: `For you · only an Admin of ${w.product.name} can do it` } });
+    expect({ assigned: item.to?.assigned, ada: placeFor(item, w.ada.id) }).toEqual({ assigned: undefined, ada: { tab: "yours", why: `Waiting on you · only an Admin of ${w.product.name} can do it` } });
   });
 
   it("pushes nobody where someone assigns it to themselves, and goes back to the group on Nobody", async () => {
@@ -296,7 +302,7 @@ describe("assigning an ask (PATCH /api/inbox/assigned)", () => {
     expect(placeFor(await itemOf(a.key), w.pat.id)?.why).toBe("Assigned to you");
     const back = await itemRoute.PATCH(req("PATCH", as(w.sam), { key: a.key, personId: null, from: w.pat.id }, a.query));
     expect(await back.json()).toEqual({ assigned: null });
-    expect(placeFor(await itemOf(a.key), w.pat.id)).toEqual({ tab: "groups", why: `Waiting on Admins of ${w.product.name}` });
+    expect(placeFor(await itemOf(a.key), w.pat.id)).toEqual({ tab: "unclaimed", why: `Waiting on Admins of ${w.product.name}: you, Ada Okafor` });
   });
 
   it("settles with its item: the push tick drops it once the item has left, past a settled read's age", async () => {
@@ -355,8 +361,8 @@ describe("assigning an Ops policy amendment", () => {
     expect(await res.json()).toEqual({ assigned: w.pat });
     const item = await itemOf(key);
     expect({ pat: placeFor(item, w.pat.id), jo: placeFor(item, w.jo.id) }).toEqual({
-      pat: { tab: "you", why: "Assigned to you by Jo Bell" },
-      jo: { tab: "groups", why: "Assigned to Pat Lee by you" },
+      pat: { tab: "yours", why: "Assigned to you by Jo Bell" },
+      jo: { tab: "others", why: "Assigned to Pat Lee by you" },
     });
     // Pat stays a Policy approver but is no Admin: the amendment waits on its approvers again.
     await removeRoleGrant(w.patAdmin.id, w.ada);
@@ -387,8 +393,8 @@ describe("assigning an approval card", () => {
     await itemRoute.PATCH(req("PATCH", as(w.sam), { key, personId: w.jo.id, from: null }, query));
     const item = await itemOf(`questions:${todo.id}`);
     expect({ jo: placeFor(item, w.jo.id), pat: placeFor(item, w.pat.id) }).toEqual({
-      jo: { tab: "you", why: "Assigned to you by Sam Okafor" },
-      pat: { tab: "groups", why: "Assigned to Jo Bell by Sam Okafor" },
+      jo: { tab: "yours", why: "Assigned to you by Sam Okafor" },
+      pat: { tab: "others", why: "Assigned to Jo Bell by Sam Okafor" },
     });
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed.map((p) => [p.to, p.url])).toEqual([[[w.jo.id], `/inbox?item=${encodeURIComponent(`questions:${todo.id}`)}`]]);

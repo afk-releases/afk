@@ -86,7 +86,7 @@ test("An epic's byline, a Still's heading, an asked row and a design's On line s
     unread: true,
     settled: null,
     tab: "you",
-    why: "For you · you own it",
+    why: "Waiting on you · you own it",
     still: { id: stillId, todoRef: todo.ref, line: "the forwarder's refusal, at a phone" },
   };
   const image = shots[1];

@@ -96,6 +96,13 @@ async function listed(p: Actor): Promise<string[]> {
   return ((await res.json()) as LeanInboxPayload).items.map((i) => i.key);
 }
 
+/** Which tab one reader's Inbox puts an item in, and whether they only read it (AFK-13843). */
+async function placed(p: Actor, key: string): Promise<{ place?: string; onlyReads?: true } | null> {
+  const res = await inboxGET(new Request(`http://x/api/inbox?items=lean&t=${tag()}`, { headers: await headers(p) }));
+  const item = ((await res.json()) as LeanInboxPayload).items.find((i) => i.key === key);
+  return item ? { place: item.place, ...(item.onlyReads ? { onlyReads: item.onlyReads } : {}) } : null;
+}
+
 async function badge(p: Actor): Promise<AppStatus["inbox"]> {
   const res = await statusGET(new Request(`http://x/api/status?t=${tag()}`, { headers: await headers(p) }));
   return ((await res.json()) as AppStatus).inbox;
@@ -110,12 +117,14 @@ describe("a client-level session's stuck row (AFK-2031, defect 1)", () => {
     expect(item).toMatchObject({ product: null, client: { id: client.id, name: client.name }, to: { kind: "owner", scope: client.name, people: [people.olu.id] } });
 
     expect(await listed(people.olu)).toContain(key);
-    for (const other of [people.cara, people.vic, people.pia, people.bo, people.ada]) expect(await listed(other), other.name).not.toContain(key);
+    // Whoever else reads the client finds it in Others', read-only (AFK-13843); nobody else lists it.
+    for (const other of [people.cara, people.vic, people.ada]) expect(await placed(other, key), other.name).toEqual({ place: "others", onlyReads: true });
+    for (const other of [people.pia, people.bo]) expect(await listed(other), other.name).not.toContain(key);
 
     const olu = await badge(people.olu);
     expect(olu.keys).toContain(key);
     expect(olu.clients?.[olu.keys.indexOf(key)]).toBe(client.id);
-    for (const other of [people.vic, people.pia, people.bo]) expect((await badge(other)).keys, other.name).not.toContain(key);
+    for (const other of [people.cara, people.vic, people.pia, people.bo, people.ada]) expect((await badge(other)).keys, other.name).not.toContain(key);
 
     const summary = summaryOf(await readInbox());
     expect(needsYouItems(summary, people.olu.id, await sightOf(people.olu))).toContainEqual(expect.objectContaining({ kind: "stuck", productId: null, clientId: client.id }));

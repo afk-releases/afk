@@ -6,7 +6,7 @@ import { IDC_STANDIN_PROFILE_ARN } from "./idc-stub";
 import { accountStopLine, credentialStop } from "./account-stop";
 import { accountsAtLimit } from "./limit-marks";
 import { readInbox } from "./inbox";
-import { placeFor } from "./inbox-address";
+import { placeOf } from "./inbox-address";
 import { itemPhrase, itemPush, windowPush } from "./inbox-push";
 import { createAccount, getAccount } from "./store/bound/accounts";
 import { createClient } from "./store/bound/clients";
@@ -90,7 +90,7 @@ describe("a sign-in that Identity Center ended (AFK-8032)", () => {
         `Identity Center ended ${holder.name}'s sign-in to ${account.name}, so nothing on it can start. ` +
           `Clients' work on it waits in place and starts by itself once ${holder.name} signs in again in Settings › Model accounts.`,
       ]);
-      expect(placeFor(item, item.to!.people[0])).toEqual({ tab: "you", why: `For you · you hold ${account.name}` });
+      expect(placeOf(item, item.to!.people[0])).toMatchObject({ place: "yours", why: `Waiting on you · you hold ${account.name}` });
       // Its push alone, and gathered with another, say its subject.
       expect(itemPush(item)).toEqual({ title: `${account.name} Kiro account`, body: `${account.name} needs ${holder.name} to sign in again: 2 todos waiting` });
       expect(itemPhrase(item)).toBe(`${account.name} needs ${holder.name} to sign in again`);

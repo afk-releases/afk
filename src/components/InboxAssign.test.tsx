@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
-// AFK-13841. An approval's or an ask's pane ends with Assign…, for anyone
-// who steers at its scope: it names whom the item is assigned to, from
+// AFK-13841, AFK-13843. An approval's or an ask's pane ends with Assign…, for
+// anyone who steers at its scope: it names who it waits on, who of them has
+// opened it and how long it has waited, or whom it is assigned to, from
 // afk's answer at once, and sends the item's key with whom the press saw.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -33,7 +34,16 @@ afterEach(() => {
 
 const at = (role: "member" | "viewer"): Sight => ({ all: null, clients: {}, products: { p1: role } });
 const ask = (to: Partial<NonNullable<LeanInboxItem["to"]>>) =>
-  ({ kind: "ask", key: "ask:t1", product: { id: "p1", name: "shop" }, client: null, settled: null, to: { kind: "admins", owner: null, group: null, scope: "shop", unowned: false, people: ["u1"], ...to } }) as unknown as LeanInboxItem;
+  ({
+    kind: "ask",
+    key: "ask:t1",
+    product: { id: "p1", name: "shop" },
+    client: null,
+    settled: null,
+    at: new Date(Date.now() - 2 * 60 * 60_000 - 60_000).toISOString(),
+    why: "Waiting on Admins of shop: Ada Fixture, Bo Fixture",
+    to: { kind: "admins", owner: null, group: null, scope: "shop", unowned: false, people: ["u1", "u2"], who: [{ id: "u1", name: "Ada Fixture" }, { id: "u2", name: "Bo Fixture" }], seenBy: [{ id: "u2", name: "Bo Fixture" }], ...to },
+  }) as unknown as LeanInboxItem;
 
 describe("Assign… on an approval's or an ask's pane", () => {
   it("assigns it by its key at its scope, and names the assignee from afk's answer at once", async () => {
@@ -43,11 +53,11 @@ describe("Assign… on an approval's or an ask's pane", () => {
         <InboxAssign item={ask({})} />
       </SightProvider>,
     );
-    expect(screen.getByText("Assigned to nobody.")).toBeTruthy();
+    expect(screen.getByText("Waiting on Admins of shop: Ada Fixture, Bo Fixture. Seen by Bo Fixture; waiting 2 hours.")).toBeTruthy();
     await expectAccessible(document.body, "InboxAssign");
     fireEvent.click(screen.getByRole("button", { name: "Assign…" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /Ada Fixture/ }));
-    await waitFor(() => expect(screen.getByText("Assigned to Ada Fixture. Anyone who can act on it still can.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Assigned to Ada Fixture. Anyone it waits on can still act on it.")).toBeTruthy());
     expect(fx.sent).toEqual([{ url: "/api/inbox/assigned?scope=product%3Ap1", body: { key: "ask:t1", personId: "u1", from: null } }]);
   });
 

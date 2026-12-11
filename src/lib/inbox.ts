@@ -20,6 +20,8 @@ import { heldItems } from "./held-settings";
 import { guardrailItems } from "./guardrails/hold";
 import { deliveryVerdictItems } from "./delivery/verdict-holds";
 import { keptRoleWorld, type RoleWorld } from "./roles";
+import { keptUntilWritten } from "./gate-kept";
+import { listPeople } from "./store/bound/people";
 import { hrefsForSessions } from "./session-where";
 import { needNamer } from "./todo-maps";
 import { INBOX_RETURN_MS, INBOX_STUCK_COOL_MS, stuckCause, countedInboxItems } from "./domain/activity";
@@ -177,14 +179,16 @@ async function addressItems(items: InboxItem[]): Promise<void> {
   const world = await keptRoleWorld();
   const todoIds = items.flatMap((i) => workTodoId(i) ?? []);
   const sessionIds = items.flatMap((i) => (i.question?.todoId ?? i.stuck?.todoId ? [] : (i.question?.sessionId ?? i.stuck?.sessionId ?? [])));
-  const [todos, sessions] = await Promise.all([todosByIds(todoIds), sessionsByIds(sessionIds)]);
+  const [todos, sessions, names] = await Promise.all([todosByIds(todoIds), sessionsByIds(sessionIds), peopleNames()]);
   const gated: { item: InboxItem; key: string; group: ApproverGroup; scope: RoleScope }[] = [];
   for (const item of items) {
     const todoId = workTodoId(item);
     const sessionId = item.question?.sessionId ?? item.stuck?.sessionId ?? null;
     const owner = todoId ? (todos.get(todoId)?.owner ?? null) : sessionId ? (sessions.get(sessionId)?.owner ?? null) : null;
     const address = addressOf(item, { owner, world, to: item.question?.toPerson });
-    item.to = addressed(item, address, world);
+    const to = addressed(item, address, world);
+    // Each by name, for the row's "Waiting on …" (AFK-13843).
+    item.to = { ...to, who: to.people.map((id) => ({ id, name: names.get(id) ?? "someone" })) };
     // An approval's count so far and who may give it, for its card (AFK-1041).
     if (address.kind === "group" && item.question) gated.push({ item, key: `card:${item.question.id}`, group: address.group, scope: address.scope });
     if (address.kind === "group" && item.amendment) gated.push({ item, key: `amendment:${item.amendment.id}`, group: address.group, scope: address.scope });
@@ -194,10 +198,16 @@ async function addressItems(items: InboxItem[]): Promise<void> {
   for (const g of gated) g.item.gate = states.get(g.key);
 }
 
+/** Everyone's name by id (AFK-13843), kept until a write moves it, as the role world is. */
+async function peopleNames(): Promise<Map<string, string>> {
+  const rows = await keptUntilWritten("people names", async () => (await listPeople()).map((p) => [p.id, p.name] as [string, string]));
+  return new Map(rows);
+}
+
 /**
- * Name on each approval and ask whom it is assigned to (AFK-13841), and the
- * key its Assign… sends, in one read where there is any. An ask addressed to
- * its owner has none (AFK-13838): its Assign… changes the owner.
+ * Name on each approval, ask and item an assign only marks whom it is
+ * assigned to (AFK-13841, AFK-13843), in one read where there is any. An ask
+ * addressed to its owner has none (AFK-13838): its Assign… changes the owner.
  */
 async function assignItems(items: InboxItem[], world: RoleWorld): Promise<void> {
   const assignable = items.flatMap((item) => {

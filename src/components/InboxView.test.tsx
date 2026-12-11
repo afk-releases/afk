@@ -227,12 +227,13 @@ describe("the Inbox pane", () => {
       expect(search).toBe("item=questions:t1");
     });
 
-    it("draws no empty words for Your groups while the list is held", async () => {
+    it("draws no empty words for Unclaimed while the list is held, an old Your groups link opening it", async () => {
       inbox = null;
       search = "tab=groups";
       render(<InboxView scope={ALL_SCOPE} />);
       expect(await screen.findByText("Loading…")).toBeTruthy();
-      expect(screen.queryByText("Nothing is waiting on your groups.")).toBeNull();
+      expect(screen.queryByText("Nothing is waiting for someone to take it.")).toBeNull();
+      expect(screen.getByRole("tab", { name: /^Unclaimed/ }).getAttribute("aria-selected")).toBe("true");
     });
 
     it("draws only the list's failure line once the list's read failed, and no empty words in the pane", () => {
@@ -662,7 +663,7 @@ describe("the Inbox pane", () => {
     inbox = { items: [question, other] };
     search = "item=questions:t1";
     const { rerender } = render(<InboxView scope={ALL_SCOPE} />);
-    expect(screen.getByRole("tab", { name: "For you · 2" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Yours · 2" })).toBeTruthy();
     // Answered: the server no longer lists it.
     inbox = { items: [other] };
     rerender(<InboxView scope={ALL_SCOPE} />);
@@ -670,7 +671,7 @@ describe("the Inbox pane", () => {
     expect(screen.getByTestId("panel").textContent).toBe("s1");
     expect(screen.getByTestId("panel").dataset.readOnly).toBeUndefined();
     expect(screen.getByRole("complementary").textContent).toContain("It moves to History when you open something else.");
-    expect(screen.getByRole("tab", { name: "For you · 1" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Yours · 1" })).toBeTruthy();
     // Opening another lets it go.
     fireEvent.click(screen.getByRole("link", { name: /^AFK-9 / }));
     rerender(<InboxView scope={ALL_SCOPE} />);
@@ -743,8 +744,8 @@ describe("the Inbox pane", () => {
 
   /* AFK-13836: a push's link names its item, not its tab, so the Inbox
      opens on the tab holding it, by a replace, and stays there. */
-  it("opens a Your groups item a link names on Your groups, its row marked, and stays when its tab changes", async () => {
-    const shared = { ...question, tab: "groups" as const, why: "Waiting on anyone who steers afk" };
+  it("opens an Unclaimed item a link names on Unclaimed, its row marked, and stays when its tab changes", async () => {
+    const shared = { ...question, place: "unclaimed" as const, why: "Waiting on anyone who steers afk" };
     const other = item({ key: "questions:t9", ref: "AFK-9", from: { lead: "AFK-9", trail: "afk Do" }, subject: "Other", tab: "you" });
     inbox = { items: [other, shared] };
     search = "item=questions:t1";
@@ -758,30 +759,30 @@ describe("the Inbox pane", () => {
       setUrl(String(url).split("?")[1] ?? "");
     });
     const { rerender } = render(<InboxView scope={ALL_SCOPE} />);
-    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("groups"));
+    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("unclaimed"));
     expect(new URLSearchParams(search).get("item")).toBe("questions:t1");
     expect(entries).toEqual([]);
     rerender(<InboxView scope={ALL_SCOPE} />);
-    expect(screen.getByRole("tab", { name: /^Your groups/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: /^Unclaimed/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("link", { name: /^AFK-1 afk Do: Vault/ }).getAttribute("aria-current")).toBe("true");
     expect(screen.queryByRole("link", { name: /^AFK-9 / })).toBeNull();
     expect(screen.getByTestId("panel").textContent).toBe("s1");
     // Its tab changing while it is open moves nothing under you (AFK-790).
-    inbox = { items: [other, { ...shared, tab: "you" }] };
+    inbox = { items: [other, { ...shared, place: "yours" as const }] };
     rerender(<InboxView scope={ALL_SCOPE} />);
     await act(async () => {});
-    expect(new URLSearchParams(search).get("tab")).toBe("groups");
+    expect(new URLSearchParams(search).get("tab")).toBe("unclaimed");
   });
 
-  it("opens Your groups again for a second link to the same item, once the first was left (AFK-13836)", async () => {
-    const shared = { ...question, tab: "groups" as const, why: "Waiting on anyone who steers afk" };
+  it("opens Unclaimed again for a second link to the same item, once the first was left (AFK-13836)", async () => {
+    const shared = { ...question, place: "unclaimed" as const, why: "Waiting on anyone who steers afk" };
     inbox = { items: [shared] };
     search = "item=questions:t1";
     History.prototype.replaceState.call(window.history, null, "", `/inbox?${search}`);
     onTestFinished(() => History.prototype.replaceState.call(window.history, null, "", "/"));
     const { rerender } = render(<InboxView scope={ALL_SCOPE} />);
-    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("groups"));
-    // Left for For you, as switching tabs leaves it, with nothing open.
+    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("unclaimed"));
+    // Left for Yours, as switching tabs leaves it, with nothing open.
     search = "";
     History.prototype.replaceState.call(window.history, null, "", "/inbox");
     rerender(<InboxView scope={ALL_SCOPE} />);
@@ -790,12 +791,12 @@ describe("the Inbox pane", () => {
     search = "item=questions:t1";
     History.prototype.replaceState.call(window.history, null, "", `/inbox?${search}`);
     rerender(<InboxView scope={ALL_SCOPE} />);
-    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("groups"));
+    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("unclaimed"));
     expect(new URLSearchParams(search).get("item")).toBe("questions:t1");
   });
 
   it("leaves History where a link names an item still open (AFK-13836)", async () => {
-    inbox = { items: [{ ...question, tab: "groups" as const }] };
+    inbox = { items: [{ ...question, place: "unclaimed" as const }] };
     search = "tab=history&item=questions:t1";
     render(<InboxView scope={ALL_SCOPE} />);
     await act(async () => {});
@@ -1655,7 +1656,7 @@ describe("the Inbox's sight of what it lists (AFK-2806)", () => {
 /*
  * AFK-7227 (design 2a3b018a, boards 1 to 5): a Security standard change afk's
  * judge found only narrows is a notice in History. Unread, it makes the tab
- * read "History · 1 new" and counts in For you nowhere; its pane draws the
+ * read "History · 1 new" and counts in Yours nowhere; its pane draws the
  * diff whole, the judge's line, the why and Undo…, which opens in place.
  */
 describe("a notice", () => {
@@ -1690,11 +1691,11 @@ describe("a notice", () => {
       return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     }));
 
-  it("makes History read 1 new in the scope's products, and counts in For you nowhere (board 1)", () => {
+  it("makes History read 1 new in the scope's products, and counts in Yours nowhere (board 1)", () => {
     inbox = { items: [question], notices: [{ key: "notice:n1", productId: "p1" }] };
     render(<InboxView scope={ALL_SCOPE} />);
     expect(screen.getByRole("tab", { name: "History · 1 new" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "For you · 1" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Yours · 1" })).toBeTruthy();
     cleanup();
     render(<InboxView scope={{ ...ALL_SCOPE, productIds: ["p2"] }} />);
     expect(screen.getByRole("tab", { name: "History" })).toBeTruthy();
@@ -2138,7 +2139,7 @@ describe("a device check's pane and row (AFK-11897, design 1028bc4a)", () => {
     expect(await screen.findByRole("status")).toBeTruthy();
     expect(screen.getByRole("status").textContent).toMatch(/^Being set up, asked 11:55The UX manager is setting it up on stg-hub\./);
     expect(screen.queryByRole("button", { name: /Set it up/ })).toBeNull();
-    expect(screen.getByRole("tab", { name: "For you · 1" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Yours · 1" })).toBeTruthy();
     const foot = screen.getByRole("list", { name: "Being set up" });
     expect(within(foot).getByText(/The UX manager is setting it up on stg-hub, asked/)).toBeTruthy();
     await expectAccessible(document.body, "ByEyeBody, being set up");
@@ -2153,7 +2154,7 @@ describe("a device check's pane and row (AFK-11897, design 1028bc4a)", () => {
     expect(open.getAttribute("href")).toBe("https://stg.example/");
     expectNewTab(open);
     expect(screen.getByRole("button", { name: "Set it up again" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "For you · 1" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Yours · 1" })).toBeTruthy();
     await expectAccessible(document.body, "ByEyeBody, ready");
   });
 
@@ -2274,5 +2275,127 @@ describe("a press's word after afk answers it (AFK-11892)", () => {
     expect(sent).toEqual(["POST /api/products/p1/sittings"]);
     expect(screen.getByRole("button", { name: "Starting…" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start the kick-off" })).toBeNull();
+  });
+});
+
+/*
+ * AFK-13843, design ae11eb34@3: the Inbox for a team. Yours, Unclaimed and
+ * Others', each with its count, then History; every row's last line names
+ * who it waits on, and a shared one who has opened it and how long it has
+ * waited; an item in Others' not addressed to the reader reads only.
+ */
+describe("the team Inbox (AFK-13843)", () => {
+  const YOU = { id: "p-laurence", name: "Laurence Hartgill", signIn: "laurence@example.com", signOut: null };
+  const JO = { id: "p-jo", name: "Jo Bell" };
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const to = (over: Partial<NonNullable<InboxItem["to"]>>): InboxItem["to"] => ({ kind: "group", owner: null, group: "policy", scope: "acme-shop", unowned: false, people: [YOU.id, JO.id], ...over });
+  const mine = item({ key: "questions:t1", place: "yours", tab: "you", why: "Waiting on you · you own AFK-1" });
+  const shared = item({
+    key: "questions:t2",
+    ref: "AFK-2",
+    from: { lead: "AFK-2", trail: "afk Do" },
+    subject: "Shared",
+    at: ago(40),
+    place: "unclaimed",
+    tab: "groups",
+    why: "Waiting on Policy approvers: you, Jo Bell",
+    to: to({ who: [YOU, JO], seenBy: [JO] }),
+  });
+  const theirs = item({ key: "questions:t3", ref: "AFK-3", from: { lead: "AFK-3", trail: "afk Do" }, subject: "Theirs", place: "others", tab: "groups", onlyReads: true, why: "Waiting on Jo Bell · owns AFK-3" });
+  const draw = () =>
+    render(
+      <YouProvider you={YOU}>
+        <InboxView scope={ALL_SCOPE} />
+      </YouProvider>,
+    );
+
+  it("has Yours, Unclaimed and Others', each counted, then History, each listing its own", () => {
+    inbox = { items: [mine, shared, theirs] };
+    search = "";
+    draw();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Yours · 1", "Unclaimed · 1", "Others’ · 1", "History"]);
+    expect(screen.getByRole("link", { name: /^AFK-1 / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^AFK-2 / })).toBeNull();
+    cleanup();
+    search = "tab=others";
+    draw();
+    expect(screen.getByRole("link", { name: /^AFK-3 / })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^AFK-1 / })).toBeNull();
+    expect(document.body.textContent).toContain("Waiting on Jo Bell · owns AFK-3");
+  });
+
+  it("ends a shared row with who it waits on, who has opened it and how long it has waited", () => {
+    inbox = { items: [shared] };
+    search = "tab=unclaimed";
+    draw();
+    expect(document.body.textContent).toContain("Waiting on Policy approvers: you, Jo Bell · seen by Jo Bell · 40 min");
+  });
+
+  it("reads an old server's `tab` where it sends no place", () => {
+    const { place: _p, ...old } = shared;
+    inbox = { items: [old] };
+    search = "";
+    draw();
+    expect(screen.getByRole("tab", { name: "Unclaimed · 1" })).toBeTruthy();
+  });
+
+  it("draws an item in Others' that isn't the reader's read-only: no Approve, a line saying who acts, and its why in grey", () => {
+    const held = {
+      ...item({ key: "held:h1", kind: "held", ref: null, title: "Allow-list addition", subject: "Allow-list addition", count: 1, place: "others", tab: "groups", onlyReads: true, why: "Waiting on Guardrail approvers but Jo Bell: Pat Lee" }),
+      held: {
+        id: "h1",
+        what: "egress_add",
+        group: null,
+        value: "",
+        was: "",
+        scope: "Fixture",
+        askedBy: { kind: "person", ...JO },
+        askedByName: JO.name,
+        state: { needed: 1, approvals: [], approvers: [{ id: "p-pat", name: "Pat Lee" }, JO] },
+        egress: { host: "api.example.com", port: 443, lines: ["Reads the example API"], why: "" },
+      },
+    } as unknown as InboxItem;
+    inbox = { items: [held] };
+    search = "tab=others&item=held:h1";
+    draw();
+    const pane = screen.getByRole("complementary");
+    expect({
+      presses: within(pane).queryAllByRole("button", { name: /^(Approve|Decline…)$/ }).length,
+      text: pane.textContent,
+      chip: within(pane).getByText("Waiting on Guardrail approvers but Jo Bell: Pat Lee").className,
+    }).toMatchObject({
+      presses: 0,
+      text: expect.stringContaining("Waiting on Guardrail approvers but Jo Bell: Pat Lee. You can read it here; only they can act on it."),
+      chip: expect.stringContaining("text-muted-foreground"),
+    });
+  });
+
+  it("says whom a question in Others' asked, and leaves who was in the conversation to its addressee", () => {
+    inbox = { items: [{ ...theirs, count: 1, question: question.question, session: question.session, to: to({ kind: "owner", owner: JO, group: null, who: [JO], people: [JO.id] }) }] };
+    search = "tab=others&item=questions:t3";
+    draw();
+    expect(within(screen.getByRole("complementary")).getByText(/^asked Jo Bell a question /).textContent).not.toContain("you weren't in the conversation");
+  });
+
+  it("keeps the presses on an item in Others' the reader can still act on", () => {
+    const held = {
+      ...item({ key: "held:h1", kind: "held", ref: null, title: "Allow-list addition", subject: "Allow-list addition", count: 1, place: "others", tab: "groups", why: "Assigned to Pat Lee by Jo Bell" }),
+      held: {
+        id: "h1",
+        what: "egress_add",
+        group: null,
+        value: "",
+        was: "",
+        scope: "Fixture",
+        askedBy: { kind: "person", ...JO },
+        askedByName: JO.name,
+        state: { needed: 1, approvals: [], approvers: [{ id: YOU.id, name: YOU.name }, JO] },
+        egress: { host: "api.example.com", port: 443, lines: ["Reads the example API"], why: "" },
+      },
+    } as unknown as InboxItem;
+    inbox = { items: [held] };
+    search = "tab=others&item=held:h1";
+    draw();
+    expect(within(screen.getByRole("complementary")).getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 });

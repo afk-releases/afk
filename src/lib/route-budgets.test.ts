@@ -954,8 +954,9 @@ const BUDGETS: Record<string, Budget> = {
   "/api/in-flight": {},
   // The page asks for lean items, which leave an ask's todo and an amendment's edit to their panes (AFK-2116).
   // Real, lean: 91,641 bytes for 47 items, 1.9 KB an item, asks 1.1 KB, amendments 1.2 KB and questions 3.6 KB
-  // (25 Oct 2026), against 292,523 whole. A unit's four measure 9,227 bytes.
-  "/api/inbox": { chain: 8, url: () => "/api/inbox?items=lean", perUnit: { bytes: 9400, of: "inboxItems", each: 4 } },
+  // (25 Oct 2026), against 292,523 whole. A unit's four measure 9,227 bytes; 9,636 since each names who it waits on
+  // and where it sits for the reader (`to.who`, `place`, AFK-13843), about 100 bytes an item on this board.
+  "/api/inbox": { chain: 8, url: () => "/api/inbox?items=lean", perUnit: { bytes: 9900, of: "inboxItems", each: 4 } },
   // Assign…'s menu on an ask (AFK-13841).
   "/api/inbox/assigned": { url: (b) => `/api/inbox/assigned?scope=product:${b.products[0].id}&key=ask:${b.ask}` },
   "/api/inbox/asker": { url: (b) => `/api/inbox/asker?question=${b.question}` },

@@ -1459,6 +1459,12 @@ function SessionPanelView({
     if (!footer.line) return null;
     return { ...footer, reassign: footer.locked && footer.person ? reassign : null };
   };
+  // Assign… beside Answer for one who can answer it (AFK-13843): the same owner route as the foot's, drawn only where the card presses.
+  const ownerAssign =
+    reader?.scope && reader.steers !== false ? (
+      <AssignWork owner={cardOwner} scope={reader.scope} endpoint={`/api/sessions/${encodeURIComponent(sessionId)}/owner`} onChanged={keep} />
+    ) : null;
+  const cardFoot = (to: Actor | null | undefined, live: boolean, inTurn?: readonly string[]) => ({ waitingOn: waitingOnFor(to, live, inTurn), assign: ownerAssign });
   // Until the stored cards are read, the slot may be a stored question's, not
   // the composer's (AFK-8507): Loading… stands there, and a first read that
   // failed says so above the composer.
@@ -1485,7 +1491,7 @@ function SessionPanelView({
       grill={g}
       answered={g.settled.length}
       submitting={submitting}
-      waitingOn={waitingOnFor(g.current.toPerson, true, g.inTurn)}
+      {...cardFoot(g.current.toPerson, true, g.inTurn)}
       onAnswer={(labels, otherText) => {
         const question = g.current.question;
         followEnd();
@@ -1573,7 +1579,7 @@ function SessionPanelView({
             answered={0}
             submitting={storedCards.sending === head.id}
             imageHref={`/api/questions/${head.id}/image`}
-            waitingOn={waitingOnFor(head.toPerson, false)}
+            {...cardFoot(head.toPerson, false)}
             chain={{
               at: head.batch?.at ?? 1,
               of: head.batch?.of ?? 1,

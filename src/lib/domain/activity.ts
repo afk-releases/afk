@@ -595,12 +595,22 @@ export interface InboxItem {
    */
   to?: InboxTo;
   /**
-   * Which of the reader's tabs it is in (AFK-1040): `you` where they are its
-   * only addressee, `groups` where others are too. Set per reader on a hub;
-   * absent on a Mac, whose one person has everything For you.
+   * The tab a tab on the release before AFK-13843 lists it under (2.5): `you`
+   * for an item in `place`'s Yours, `groups` for one in Unclaimed or Others'.
+   * Set per reader on a hub; absent on a Mac.
    */
   tab?: "you" | "groups";
-  /** Why it is the reader's, on its row: "For you · you own AFK-12", "Unowned · the first to answer owns it". */
+  /**
+   * Which of the reader's tabs it is in (AFK-13843): `yours` where it is
+   * assigned to them, theirs to own, or theirs alone; `unclaimed` where they
+   * are one of several it waits on and nobody is assigned; `others` where it
+   * waits on someone else. Set per reader on a hub; absent on a Mac, whose
+   * one person has everything in Yours.
+   */
+  place?: InboxPlace;
+  /** In Others' at a scope the reader reads but not addressed to them (AFK-13843): its pane is read-only to them. */
+  onlyReads?: true;
+  /** Why it is in that tab, naming who it waits on: "Waiting on you · you own AFK-12", "Waiting on Policy approvers: you, Jo Bell". */
   why?: string;
   /** A held setting waiting for a Guardrail approver other than its asker (AFK-1041). */
   held?: InboxHeld;
@@ -776,7 +786,18 @@ export interface InboxTo {
    * still press it. Absent where nobody assigned it.
    */
   assigned?: { person: Actor; by: Actor | null; at: string };
+  /** The people in `people` by name, in its order (AFK-13843): who each row says it waits on. Absent from a server on the release before. */
+  who?: Actor[];
+  /**
+   * Who of `who` has opened it since it arrived (AFK-13843), on a shared item
+   * nobody is assigned: its row's "seen by". Set per reader's read; absent
+   * where it waits on one person, or is assigned.
+   */
+  seenBy?: Actor[];
 }
+
+/** The reader's three open tabs (AFK-13843). */
+export type InboxPlace = "yours" | "unclaimed" | "others";
 
 /**
  * The key an approval or an ask is assigned under (AFK-13841), from how it
@@ -786,9 +807,33 @@ export interface InboxTo {
  * server and the pane read it alike, so the Inbox sends nothing more.
  */
 export function assignKeyOf(item: Pick<InboxItemBase, "kind" | "key" | "question">, addressed: InboxTo["kind"] | undefined): string | null {
-  if (addressed === "group") return item.kind !== "question" ? item.key : item.question ? `card:${item.question.id}` : null;
-  return item.kind === "ask" && addressed === "admins" ? item.key : null;
+  if (addressed === "group") return groupAssignKey(item);
+  return addressed && ASSIGNED_WHEN[item.kind]?.has(addressed) ? item.key : null;
 }
+
+/** An approval's assign key: its own, or a stored card's question's. */
+function groupAssignKey(item: Pick<InboxItemBase, "kind" | "key" | "question">): string | null {
+  if (item.kind !== "question") return item.key;
+  return item.question ? `card:${item.question.id}` : null;
+}
+
+/**
+ * The kinds an assign only marks under their Inbox key (AFK-13843), beside
+ * an approval and an ask: none of them has an owner to change. A question
+ * and a stuck session change their work's owner instead.
+ */
+export const MARKED_KINDS: ReadonlySet<InboxKind> = new Set<InboxKind>(["demo", "by_eye", "alert", "guardrail", "limit", "reset", "proposal", "place_next", "journey", "still", "let_through"]);
+
+/**
+ * How each kind assigned under its own key must be addressed for an assign
+ * to mark it (AFK-13841, AFK-13843): an ask to the Admins, and a kind only
+ * marked to them or to anyone who steers; one only its account's holder
+ * can do, never.
+ */
+const ASSIGNED_WHEN: Partial<Record<InboxKind, ReadonlySet<InboxTo["kind"]>>> = {
+  ask: new Set(["admins"]),
+  ...Object.fromEntries([...MARKED_KINDS].map((k) => [k, new Set<InboxTo["kind"]>(["steer", "admins"])])),
+};
 
 /** Whose an approval or an ask is, where someone assigned it (AFK-13841), as the store keeps it. */
 export interface InboxAssignment {

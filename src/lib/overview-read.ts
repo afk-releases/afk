@@ -9,7 +9,7 @@ import { INBOX_KINDS, type InboxKind, type LookItem, type OverviewClientRow, typ
 import { type Product } from "./domain/products";
 import type { InboxSummary } from "./inbox";
 import { ownerOfIds } from "./domain/activity";
-import { itemReaches } from "./inbox-address";
+import { countsFor, itemReaches } from "./inbox-address";
 import { EVERYTHING, type Sight } from "./sight";
 import { inboxItemAt } from "./scope";
 import { FINDING_ORDER, findingsAt, type FindingDeps } from "./finding-words";
@@ -106,18 +106,19 @@ export interface NeedsYouItem {
 
 /**
  * The summary's open items as `reader` is shown them: a hub person's are
- * those addressed to them alone, and any addressed to no one at all
- * (AFK-1040), each as `itemReaches` reads it (AFK-2031); one addressed to a
- * group nobody holds reaches no one. A Mac's (null) are every one.
+ * those in their Yours and Unclaimed (`countsFor`, AFK-13843), and any
+ * addressed to no one at all (AFK-1040), each as `itemReaches` reads it
+ * (AFK-2031); one addressed to a group nobody holds reaches no one. A Mac's
+ * (null) are every one.
  */
 export function needsYouItems(
-  summary: Pick<InboxSummary, "kinds" | "at" | "products" | "clients" | "people" | "sessions" | "addressed"> & Partial<Pick<InboxSummary, "clickOps">>,
+  summary: Pick<InboxSummary, "kinds" | "at" | "products" | "clients" | "people" | "sessions" | "addressed"> & Partial<Pick<InboxSummary, "clickOps" | "assigned">>,
   reader: string | null,
   sight: Sight = EVERYTHING,
 ): NeedsYouItem[] {
   return summary.kinds.flatMap((kind, n) => {
     const people = summary.people[n] ?? [];
-    if (reader !== null && summary.addressed[n] && !(people.length === 1 && people[0] === reader)) return [];
+    if (reader !== null && summary.addressed[n] && !countsFor(people, summary.assigned?.[n] ?? null, reader)) return [];
     const productId = summary.products[n] ?? null;
     const clientId = productId ? null : (summary.clients[n] ?? null);
     // The one rule every reader of the Inbox reads (AFK-2031). `sight` is

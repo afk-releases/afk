@@ -33,7 +33,7 @@ test("A cell's start alert raised by two sessions that ended before their first 
     // Asked whole, never as a 304 the tab's copy would answer, since that copy holds the item too.
     const { "if-none-match": _, ...headers } = route.request().headers();
     const inbox = (await (await route.fetch({ headers })).json()) as { items: unknown[] };
-    await route.fulfill({ json: { ...inbox, items: [{ ...item, tab: "you", why: "For you · only an Admin of All clients can do it", unread: true }, ...inbox.items] } });
+    await route.fulfill({ json: { ...inbox, items: [{ ...item, tab: "you", place: "yours", why: "Waiting on you · only an Admin of All clients can do it", unread: true }, ...inbox.items] } });
   });
   await page.goto(`/inbox?item=${encodeURIComponent(item.key)}`);
   await expect(page.getByText("in each, the runner said hello but the session ended before a first turn").first()).toBeVisible();

@@ -33,7 +33,8 @@ function parked(n: number, title: string, lastSaid: string, minutes: number, sto
     unread: true,
     settled: null,
     tab: "you",
-    why: `For you · you own JRN-${n}`,
+    place: "yours",
+    why: `Waiting on you · you own JRN-${n}`,
     stuck: { why: "parked", sessionId: `e2e0session${n}`, todoId, live: false, href: null, lastSaid, line: null, ...(stopped ? { stopped } : {}) },
   };
 }

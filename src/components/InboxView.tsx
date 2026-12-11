@@ -4,12 +4,15 @@ import { AMENDMENT_ROLE } from "./AmendmentAnswer";
 import { NoticePane } from "./NoticePane";
 import { AmendmentBody } from "./InboxAmendmentPane";
 import InboxAssign from "./InboxAssign";
+import { AssignWork, useKeptOwner } from "./OwnerLine";
+import { InboxReadOnly, readOnlyLine, useInboxReadOnly } from "./inbox-read-only";
 export { AmendmentRead } from "./InboxAmendmentPane";
 import { AheadLine, StoppedLine, StuckActions, StuckBody } from "./InboxStuckPane";
 import { ByEyeBody, clockOf } from "./InboxByEyePane";
 import { AlertBody, CredentialBody, LimitBody, ReadyBody, ResetBody } from "./InboxNoticeBodies";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { format } from "date-fns/format";
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import {
@@ -37,7 +40,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { beingSetUp, newestFirstItems, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type LeanInboxItem, type InboxSettled } from "@/lib/domain/activity";
+import { beingSetUp, newestFirstItems, ownerScopeOf, type ByEyeSetUpState, type LeanInboxPayload, openInboxItems, type LeanInboxItem, type InboxSettled } from "@/lib/domain/activity";
 import { NEW_DECISION } from "@/lib/domain/amendments";
 import { andList } from "@/lib/pace-words";
 import { ROLE_OR_GROUP_LABEL, type InboxKind } from "@/lib/domain/delivery-chains";
@@ -47,7 +50,7 @@ import { attemptSignal, failureLine, readReply, useAgainWhile, useDetail, useDro
 import { cardKind } from "@/lib/stored-card";
 import { CLICK_OP_LABEL } from "@/lib/click-op";
 import { placedCommand } from "@/lib/domain/cards";
-import { fromLine, inboxItemHref, inboxTime, settledLine } from "@/lib/inbox-format";
+import { fromLine, inboxItemHref, inboxTime, seenLine, settledLine, waitedFor } from "@/lib/inbox-format";
 import { isRef } from "@/lib/refs";
 import { useWrite } from "./useWrite";
 import { plainClick } from "./EpicPill";
@@ -299,12 +302,24 @@ function useOldQuestionKey(key: string | null, setKey: (key: string | null) => v
 }
 
 /**
- * For you, Your groups and History (AFK-1040): what is yours alone, what any
- * of a group you're in may answer, and what has settled. An old `?tab=needs`
- * link opens For you.
+ * Yours, Unclaimed, Others' and History (AFK-13843): what is assigned to you
+ * or waits on you alone, what waits on you among others with nobody
+ * assigned, what waits on someone else, and what has settled. An old
+ * `?tab=you` or `?tab=needs` link opens Yours, and `?tab=groups` Unclaimed.
  */
-const TABS = ["you", "groups", "history"] as const;
+const TABS = ["yours", "unclaimed", "others", "history"] as const;
 type InboxTab = (typeof TABS)[number];
+type OpenTab = Exclude<InboxTab, "history">;
+
+/** The tabs an older link names, and where each opens now (AFK-13843). */
+const OLD_TABS: Record<string, InboxTab> = { you: "yours", needs: "yours", groups: "unclaimed" };
+
+/** The tab `?tab=` names, an older link's read as where its items are now. */
+function useInboxTab(): [InboxTab, (next: InboxTab, history?: "push" | "replace") => void] {
+  const [tab, set] = useUrlState<InboxTab>("tab", "yours", TABS);
+  const old = OLD_TABS[useSearchParams().get("tab") ?? ""];
+  return [old ?? tab, set];
+}
 
 /**
  * *History*'s rows, a page at a time (AFK-790): read afresh each time the
@@ -418,9 +433,9 @@ function useNamedStay(key: string | null, loaded: LeanInboxItem[] | null, produc
   };
 }
 
-/** Which of the reader's two open tabs an item is in (AFK-1040); a Mac's are all For you. */
-function tabOf(i: LeanInboxItem): "you" | "groups" {
-  return i.tab ?? "you";
+/** Which of the reader's three open tabs an item is in (AFK-13843); a Mac's are all Yours, and a server on the release before says only `tab`. */
+function tabOf(i: LeanInboxItem): OpenTab {
+  return i.place ?? (i.tab === "groups" ? "unclaimed" : "yours");
 }
 
 /**
@@ -445,7 +460,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
   const { inbox, failure: inboxFailure, refresh } = useInbox();
   const { open, counted } = inboxLists(inbox);
   useMarkSeen(counted);
-  const [tab, setTab] = useUrlState<InboxTab>("tab", "you", TABS);
+  const [tab, setTab] = useInboxTab();
   const you = useYou();
   const [key, setKey] = useUrlState("item", null);
   // A link to an item that is no longer open drops `?item=` and says so
@@ -471,8 +486,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
   const left = !live && held !== null && held.key === key ? held : null;
   const needs = open ? (left ? newestFirstItems([...open, left]) : open) : null;
   useLinkOpensItsTab(key, live, tab, setTab);
-  const forYou = counted?.filter((i) => tabOf(i) === "you") ?? null;
-  const forGroups = counted?.filter((i) => tabOf(i) === "groups") ?? null;
+  const { tabCount, waiting } = tabCountsOf(counted);
   // Notices nobody has opened (AFK-7227), in the scope's products: History's "N new".
   const unreadNotices = inbox?.notices?.filter((n) => scope.productIds === null || scope.productIds.includes(n.productId)).length ?? 0;
   const historyLabel = (
@@ -498,11 +512,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
   const meta =
     tab === "history"
       ? <span className="text-xs text-muted-foreground">newest first, by when it settled</span>
-      : forYou && forGroups && (
-          <span className="text-xs text-muted-foreground">
-            {forYou.length} for you · {forGroups.length} for your groups
-          </span>
-        );
+      : <CountsLine counts={tabCount} />;
 
   // A row opened on a phone pushes, so Back (the control's or the browser's)
   // returns to the list; the control names it however the item was reached
@@ -520,7 +530,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
 
   // The open item names the tab, after the count (AFK-867).
   // A click op's tab says so, as its row does (AFK-10219).
-  const tabSelected = selected && <TabTitle selected={selected.ask?.clickOp ? `${CLICK_OP_LABEL} · ${selected.subject}` : selected.subject} count={forYou?.length} />;
+  const tabSelected = selected && <TabTitle selected={selected.ask?.clickOp ? `${CLICK_OP_LABEL} · ${selected.subject}` : selected.subject} count={waiting} />;
 
   // Below `lg` an item opened is a drill-in over the list (AFK-986), which
   // stays laid out under it, out of reach, so its scroll is where you left it.
@@ -530,7 +540,7 @@ export default function InboxView({ scope }: { scope: PageScope }) {
     <div className="relative flex h-full flex-col overflow-hidden">
       {tabSelected}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden" inert={drilledIn}>
-        <PageHeader title="Inbox" meta={meta} tabCount={forYou?.length} />
+        <PageHeader title="Inbox" meta={meta} tabCount={waiting} />
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* The list is a container its rows read their layout from
               (AFK-4643), and never takes the pane below its 480px, even in a
@@ -542,27 +552,25 @@ export default function InboxView({ scope }: { scope: PageScope }) {
             className="@container/list flex min-h-0 min-w-0 flex-1 flex-col lg:w-[var(--inbox-list-w)] lg:max-w-[calc(100%-481px)] lg:flex-none"
           >
             {compact ? (
-              // On a phone, For you and Your groups split as a segmented
-              // control, and History is a link beneath the list (AFK-1040).
+              // On a phone, Yours, Unclaimed and Others' split as a segmented
+              // control, and History is a link beneath the list (AFK-13843).
               <Tabs value={tab} onValueChange={(v) => switchTab(v as InboxTab)} className="shrink-0 px-4 pt-2 pb-1">
                 <TabsList aria-label="Inbox" className="w-full">
-                  <TabsTrigger value="you" className="min-h-11 flex-1 text-sm">
-                    For you{forYou ? ` · ${forYou.length}` : ""}
-                  </TabsTrigger>
-                  <TabsTrigger value="groups" className="min-h-11 flex-1 text-sm">
-                    Your groups{forGroups ? ` · ${forGroups.length}` : ""}
-                  </TabsTrigger>
+                  {OPEN_TABS.map((t) => (
+                    <TabsTrigger key={t} value={t} className="min-h-11 flex-1 px-1 text-sm">
+                      {tabText(t, tabCount)}
+                    </TabsTrigger>
+                  ))}
                 </TabsList>
               </Tabs>
             ) : (
               <Tabs value={tab} onValueChange={(v) => switchTab(v as InboxTab)} className="shrink-0 border-b border-border px-4 pt-1.5">
                 <TabsList variant="line" aria-label="Inbox">
-                  <TabsTrigger value="you" className="text-xs">
-                    For you{forYou ? ` · ${forYou.length}` : ""}
-                  </TabsTrigger>
-                  <TabsTrigger value="groups" className="text-xs">
-                    Your groups{forGroups ? ` · ${forGroups.length}` : ""}
-                  </TabsTrigger>
+                  {OPEN_TABS.map((t) => (
+                    <TabsTrigger key={t} value={t} className="text-xs">
+                      {tabText(t, tabCount)}
+                    </TabsTrigger>
+                  ))}
                   <TabsTrigger value="history" className="text-xs">
                     {historyLabel}
                   </TabsTrigger>
@@ -597,9 +605,9 @@ export default function InboxView({ scope }: { scope: PageScope }) {
                     <Button
                       variant="link"
                       className="mx-auto mt-3 flex min-h-11 text-muted-foreground"
-                      onClick={() => switchTab(tab === "history" ? "you" : "history")}
+                      onClick={() => switchTab(tab === "history" ? "yours" : "history")}
                     >
-                      {tab === "history" ? "Back to For you" : historyLabel}
+                      {tab === "history" ? "Back to Yours" : historyLabel}
                     </Button>
                   )}
                 </>
@@ -691,12 +699,43 @@ function BeingSetUp({ items, selected, onOpen }: { items: LeanInboxItem[]; selec
   );
 }
 
-/** What each tab says with nothing in it (AFK-1040). */
+/** What each tab says with nothing in it (AFK-13843). */
 const EMPTY: Record<InboxTab, string> = {
-  you: "Nothing is waiting on you.",
-  groups: "Nothing is waiting on your groups.",
+  yours: "Nothing is waiting on you.",
+  unclaimed: "Nothing is waiting for someone to take it.",
+  others: "Nothing is waiting on anyone else.",
   history: "Nothing has left your Inbox yet.",
 };
+
+/**
+ * Each open tab's count, null until the Inbox is in, and what the badge,
+ * the tab's title and the phone's bubble count: Yours plus Unclaimed
+ * (AFK-13843).
+ */
+function tabCountsOf(counted: LeanInboxItem[] | null): { tabCount: Record<OpenTab, number | null>; waiting: number | undefined } {
+  const of = (t: OpenTab) => counted?.filter((i) => tabOf(i) === t).length ?? null;
+  const tabCount = { yours: of("yours"), unclaimed: of("unclaimed"), others: of("others") };
+  return { tabCount, waiting: counted ? tabCount.yours! + tabCount.unclaimed! : undefined };
+}
+
+/** A tab's name and its count, once the Inbox is in: "Yours · 4". */
+function tabText(t: OpenTab, counts: Record<OpenTab, number | null>): string {
+  return counts[t] === null ? TAB_LABEL[t] : `${TAB_LABEL[t]} · ${counts[t]}`;
+}
+
+/** The header's counts (AFK-13843): "4 yours · 3 unclaimed · 5 on others", nothing until the Inbox is in. */
+function CountsLine({ counts }: { counts: Record<OpenTab, number | null> }) {
+  if (counts.yours === null) return null;
+  return (
+    <span className="text-xs text-muted-foreground">
+      {counts.yours} yours · {counts.unclaimed} unclaimed · {counts.others} on others
+    </span>
+  );
+}
+
+/** The three open tabs, in order, and their names (AFK-13843). */
+const OPEN_TABS: readonly OpenTab[] = ["yours", "unclaimed", "others"];
+const TAB_LABEL: Record<OpenTab, string> = { yours: "Yours", unclaimed: "Unclaimed", others: "Others\u2019" };
 
 /** A Do's From is its ref in mono, then its product in grey; anyone else's is a name, then a ref in grey mono. */
 function fromParts(item: LeanInboxItem): { lead: string; trail: string | null; byRef: boolean } {
@@ -865,7 +904,7 @@ function Row({ item, selected, onOpen }: { item: LeanInboxItem; selected: boolea
           </span>
           <span className="pl-8">{subjectLine}</span>
           <SetUpLine item={item} desk className="pl-8" />
-          {item.why && <span className="pl-8 text-[11px] text-muted-foreground">{rowWhy(item)}</span>}
+          {item.why && <RowWhy item={item} className="pl-8 text-[11px] text-muted-foreground" />}
         </span>
         {/* Phone, or a narrow list: From and time, then subject and snippet, then the kind and the chips. */}
         <span data-layout="stacked" className="flex min-h-11 min-w-0 flex-1 flex-col gap-[3px] px-4 py-2.5 lg:@min-[25rem]/list:hidden">
@@ -876,7 +915,7 @@ function Row({ item, selected, onOpen }: { item: LeanInboxItem; selected: boolea
             <span className="ml-auto shrink-0">{time}</span>
           </span>
           <span className="pl-3.5">{subjectLine}</span>
-          <span className="flex min-w-0 items-center gap-2 pl-3.5 text-[11px] text-muted-foreground">
+          <span className="flex min-w-0 items-start gap-2 pl-3.5 text-[11px] text-muted-foreground">
             <KindWord item={item} glyph={glyph} />
             <span className="ml-auto flex flex-wrap justify-end gap-1.5">
               <Chips item={item} />
@@ -896,7 +935,8 @@ function rowClass(item: LeanInboxItem, selected: boolean): string {
 
 /** A stacked row's third line: why it is the reader's, where its set-up stands (AFK-11897), or its kind. */
 function KindWord({ item, glyph }: { item: LeanInboxItem; glyph: { word: string; className: string } }) {
-  if (item.why) return <span className="min-w-0 truncate">{rowWhy(item)}</span>;
+  // It wraps rather than being cut (AFK-13843), so who it waits on reads whole.
+  if (item.why) return <RowWhy item={item} className="min-w-0" />;
   if (item.byEye?.setUp) return <SetUpLine item={item} desk={false} className="min-w-0 truncate" />;
   return <span className={glyph.className}>{glyph.word}</span>;
 }
@@ -1034,31 +1074,26 @@ function Press({
  * awaits it before its word lifts (AFK-11892).
  */
 function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; left?: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
+  // An item in Others' that isn't addressed to the reader reads only (AFK-13843): its presses give way to a line saying who acts.
+  const readOnly = item.onlyReads && !item.settled ? readOnlyLine(item.why) : null;
+  return (
+    <InboxReadOnly value={readOnly}>
+      <ItemPaneBody item={item} left={left} readOnly={readOnly !== null} onActed={onActed} back={back} />
+    </InboxReadOnly>
+  );
+}
+
+function ItemPaneBody({ item, left, readOnly, onActed, back }: { item: LeanInboxItem; left: boolean; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) {
   if (item.session && (item.kind === "question" || item.kind === "stuck")) {
-    return <SessionItemPane item={item} session={item.session} left={left} onActed={onActed} back={back} />;
+    return <SessionItemPane item={item} session={item.session} left={left} readOnly={readOnly} onActed={onActed} back={back} />;
   }
   // A notice's is its own (AFK-7227): the change, the judge's line, the why, and Undo….
   if (item.notice && item.product) return <NoticePane item={item} onActed={onActed} back={back} />;
-  // A proposal's pane is its own (AFK-1951): the design first, then its conversation.
-  if (item.proposal && item.product) {
-    return <ProposalPane item={item} readOnly={left || !!item.settled} onActed={onActed} back={back} />;
+  const Own = ownPaneOf(item);
+  if (Own) {
+    return <WithAssign item={item} left={left}><Own item={item} readOnly={left || !!item.settled || readOnly} onActed={onActed} back={back} /></WithAssign>;
   }
-  // What to place next's is its own too (AFK-1952): the run-out, the list, and the Roadmap as drawn.
-  if (item.placeNext && item.product) {
-    return <PlaceNextPane item={item} readOnly={left || !!item.settled} onActed={onActed} back={back} />;
-  }
-  // A changed journey's too (AFK-1862): its recording, what changed it, its steps, and Accept or Redirect at a step.
-  if (item.journey && item.product) {
-    return <JourneyPane item={item} readOnly={left || !!item.settled} onActed={onActed} back={back} />;
-  }
-  // A Do's ask to let a failed recording or still through (AFK-5870): what failed, the Do's words, and Let through or Redirect.
-  if (item.letThrough && item.product) {
-    return <LetThroughPane item={item} readOnly={left || !!item.settled} onActed={onActed} back={back} />;
-  }
-  // A todo's still too (AFK-1866): its Still line, the screenshot, Open the todo, and Accept or Redirect.
-  if (item.still && item.product) {
-    return <StillPane item={item} readOnly={left || !!item.settled} onActed={onActed} back={back} />;
-  }
+  const live = !left && !readOnly;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {back && (
@@ -1070,31 +1105,76 @@ function ItemPane({ item, left = false, onActed, back }: { item: LeanInboxItem; 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         <p className="px-1 text-xs text-muted-foreground">{item.product?.name ?? item.client?.name ?? "afk"}</p>
         {item.ask && !left ? (
-          <AskPane item={item} onActed={onActed} />
+          <AskPane item={item} readOnly={readOnly} onActed={onActed} />
         ) : (
           <article className="flex flex-col gap-3 rounded-lg border border-border bg-card px-4 pt-3 pb-4">
             <PaneHead item={item} />
             {!left && item.amendment && <AmendmentBody item={item} onActed={onActed} />}
             {!left && item.amendment && (item.amendment.set ?? [item.amendment]).map((m) => <ApprovalLines key={m.id} gateKey={`amendment:${m.id}`} verb="acceptance" />)}
             {!left && item.held && <HeldBody item={item} onActed={onActed} />}
-            <InboxAssign item={item} hidden={left} />
             {!left && item.guardrail && <RoleOffBody item={item} onActed={onActed} />}
             {!left && item.stuck && <StuckBody item={item} onActed={onActed} />}
             {!left && item.demo && <ReadyBody item={item} />}
-            {item.byEye && <ByEyeBody item={item} live={!left && !item.settled} onActed={onActed} />}
+            {item.byEye && <ByEyeBody item={item} live={live && !item.settled} onActed={onActed} />}
             {!left && item.alert && !item.credential && <AlertBody item={item} />}
             {!left && item.limit && <LimitBody item={item} />}
             {!left && item.reset && <ResetBody item={item} />}
             {!left && item.credential && <CredentialBody item={item} />}
+            {/* An amendment's answers say it in their place. */}
+            {readOnly && !left && !item.amendment && <ReadOnlyLineView />}
             {left && <p className="border-t border-border pt-3 text-sm text-muted-foreground">{LEFT_LINE}</p>}
             {item.settled && <SettledLine settled={item.settled} />}
             {item.unblocks.length > 0 && <Unblocks label="Unblocks" needs={item.unblocks} />}
             {item.behind > 0 && <BehindIt item={item} />}
+            <InboxAssign item={item} hidden={left} />
           </article>
         )}
       </div>
     </div>
   );
+}
+
+/** What a pane of its own is handed: its item, whether it only reads, the read after a press, and the phone's way back. */
+type OwnPane = (props: { item: LeanInboxItem; readOnly: boolean; onActed: () => Promise<unknown>; back?: ReactNode }) => ReactNode;
+
+/**
+ * The kinds whose pane is their own, each by what its item carries: a
+ * proposal's (AFK-1951), the design first, then its conversation; What to
+ * place next's (AFK-1952), the run-out, the list and the Roadmap as drawn; a
+ * changed journey's (AFK-1862), its recording, what changed it, its steps,
+ * and Accept or Redirect at a step; a Do's ask to let a failed recording or
+ * still through (AFK-5870); and a todo's still (AFK-1866).
+ */
+const OWN_PANES: [(item: LeanInboxItem) => unknown, OwnPane][] = [
+  [(i) => i.proposal, ProposalPane],
+  [(i) => i.placeNext, PlaceNextPane],
+  [(i) => i.journey, JourneyPane],
+  [(i) => i.letThrough, LetThroughPane],
+  [(i) => i.still, StillPane],
+];
+
+/** The pane of its own an item opens, where it is a product's and of such a kind. */
+function ownPaneOf(item: LeanInboxItem): OwnPane | null {
+  if (!item.product) return null;
+  return OWN_PANES.find(([has]) => has(item))?.[1] ?? null;
+}
+
+/** A pane of its own with Assign… at its foot (AFK-13843), as every other pane has it. */
+function WithAssign({ item, left, children }: { item: LeanInboxItem; left: boolean; children: ReactNode }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {children}
+      <div className="shrink-0 px-4 pb-3 empty:hidden">
+        <InboxAssign item={item} hidden={left} />
+      </div>
+    </div>
+  );
+}
+
+/** Where a read-only pane's presses would be (AFK-13843): who acts on it. */
+function ReadOnlyLineView() {
+  const line = useInboxReadOnly();
+  return line ? <p className="border-t border-border pt-3 text-sm text-muted-foreground">{line}</p> : null;
 }
 
 /** How a settled item's pane says it settled, naming who acted, "you" to them (AFK-1040). */
@@ -1116,22 +1196,36 @@ function askedWhen(iso: string): string {
   return `${day === "Yesterday" ? "yesterday" : `on ${day}`} at ${clock}`;
 }
 
+/**
+ * Whom a question asked, as its pane's line says it (AFK-13843): "you" to
+ * an addressee, and to a reader who only reads it in Others', the people it
+ * was asked of by name.
+ */
+function askedWhom(item: LeanInboxItem, youId: string | null, readOnly: boolean): string {
+  if (!readOnly) return "you";
+  const to = item.to;
+  const people = to?.to ? [to.to] : (to?.who ?? []).filter((p) => p.id !== youId);
+  const names = people.map((p) => p.name);
+  if (names.length === 0) return to?.owner?.name ?? "someone";
+  return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+}
+
+/** What a question item did, as its pane's line says it: "asked Jo Bell a question", "handed you a command to run". */
+function askedWhat(item: LeanInboxItem, question: NonNullable<LeanInboxItem["question"]>, whom: string): string {
+  if (item.count !== 1) return `asked ${whom} ${item.count} questions`;
+  // A stored command (AFK-890) is handed over rather than asked.
+  if (question.command) return `handed ${whom} a command to run`;
+  if (question.card?.tool === DRAFTED_TODO_CARD) return `drafted a todo for ${whom} to file`;
+  return question.card ? `asked ${whom} to accept a change` : `asked ${whom} a question`;
+}
+
 /** The line under a session pane's title: when it asked, or how it stuck, or how it was settled. */
-function sessionByline(item: LeanInboxItem, youId: string | null): string {
+function sessionByline(item: LeanInboxItem, youId: string | null, readOnly = false): string {
   if (item.settled) return `${settledLine(item.settled, youId)}.`;
   if (item.question) {
-    // A stored command (AFK-890) is handed over rather than asked.
-    const what =
-      item.count === 1
-        ? item.question.command
-          ? "handed you a command to run"
-          : item.question.card?.tool === DRAFTED_TODO_CARD
-            ? "drafted a todo for you to file"
-            : item.question.card
-            ? "asked you to accept a change"
-            : "asked you a question"
-        : `asked you ${item.count} questions`;
-    const asked = `${what} ${askedWhen(item.at)} · you weren't in the conversation`;
+    const what = askedWhat(item, item.question, askedWhom(item, youId, readOnly));
+    // Whether the reader was in the conversation is the addressee's line alone.
+    const asked = `${what} ${askedWhen(item.at)}${readOnly ? "" : " · you weren't in the conversation"}`;
     if (!item.question.forwardedBy) return asked;
     // A command the ops manager placed (AFK-7220) went to it first.
     return `${asked} · ${item.question.forwardedBy} ${item.question.command ? "placed it" : "passed it on"}`;
@@ -1151,12 +1245,15 @@ function SessionItemPane({
   item,
   session,
   left,
+  readOnly,
   onActed,
   back,
 }: {
   item: LeanInboxItem;
   session: NonNullable<LeanInboxItem["session"]>;
   left: boolean;
+  /** An item in the reader's Others' that isn't addressed to them (AFK-13843). */
+  readOnly: boolean;
   onActed: () => void;
   back?: ReactNode;
 }) {
@@ -1189,11 +1286,9 @@ function SessionItemPane({
           )}
         </div>
         <h2 className="line-clamp-2 text-[15px] font-medium leading-snug max-lg:text-sm">{session.title || item.title}</h2>
-        <p className="text-2xs text-muted-foreground">{left ? LEFT_LINE : <RefText text={sessionByline(item, you?.id ?? null)} />}</p>
-        {item.why && !settled && !left && <WhyChip why={item.why} />}
-        {item.stuck?.stopped && !settled && !left && <StoppedLine stopped={item.stuck.stopped} />}
-        {item.stuck?.ahead && !settled && !left && <AheadLine ahead={item.stuck.ahead} />}
-        {item.stuck && !settled && !left && <StuckActions item={item} onActed={onActed} />}
+        <p className="text-2xs text-muted-foreground">{left ? LEFT_LINE : <RefText text={sessionByline(item, you?.id ?? null, readOnly)} />}</p>
+        {item.why && !settled && !left && <WhyChip why={item.why} others={tabOf(item) === "others"} />}
+        {item.stuck && !settled && !left && <StuckRows item={item} stuck={item.stuck} readOnly={readOnly} onActed={onActed} />}
         {/* An approval card's Assign… (AFK-13841): its group's, recorded per card. */}
         <InboxAssign item={item} hidden={left} />
       </header>
@@ -1204,11 +1299,28 @@ function SessionItemPane({
   );
 }
 
-/** A row's reason, with an approval's count where it needs more than one (AFK-1041): "Waiting on Production approvers · 1 of 2 approved". */
-function rowWhy(item: LeanInboxItem): string {
+/** A row's last line as the reader reads it, "you" naming them (AFK-13843). */
+function RowWhy({ item, className }: { item: LeanInboxItem; className: string }) {
+  const you = useYou();
+  return <span className={className}>{rowWhy(item, you?.id ?? null)}</span>;
+}
+
+/**
+ * A row's last line: why it is in its tab, naming who it waits on, with an
+ * approval's count where it needs more than one (AFK-1041), and on a shared
+ * or assigned one who has seen it and how long it has waited (AFK-13843):
+ * "Waiting on Policy approvers: you, Jo Bell · seen by Jo Bell · 2 h".
+ */
+function rowWhy(item: LeanInboxItem, youId: string | null): string {
+  if (!item.why) return "";
   const gate = item.gate ?? item.held?.state;
-  if (!gate || gate.needed <= 1 || !item.why) return item.why ?? "";
-  return `${item.why} · ${gate.approvals.length} of ${gate.needed} approved`;
+  const seen = seenLine(item, youId);
+  return [
+    item.why,
+    ...(gate && gate.needed > 1 ? [`${gate.approvals.length} of ${gate.needed} approved`] : []),
+    ...(seen ? [seen] : []),
+    ...(seen || item.to?.assigned ? [waitedFor(item.at)] : []),
+  ].join(" · ");
 }
 
 /**
@@ -1300,20 +1412,80 @@ function HeldBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Promi
           </p>
         )}
       </div>
-      {mine ? (
+      <HeldPresses
+        mine={mine}
+        declining={declining}
+        onDeclining={setDeclining}
+        note={note}
+        onNote={setNote}
+        busy={busy}
+        answer={answer}
+        withdraw={withdraw}
+        said={said}
+        recordedAs={yours ? `Your approval is recorded as ${you?.name}, Guardrail approver.` : "Only Guardrail approvers can approve it."}
+      />
+    </>
+  );
+}
+
+/** What the board said back to a press, where it said anything. */
+function SaidLine({ said }: { said: string | null }) {
+  return said ? <p className="text-xs text-muted-foreground">{said}</p> : null;
+}
+
+/**
+ * A held setting's presses (AFK-1041): Withdraw for its asker, Approve or
+ * Decline… for anyone else, with whom an approval is recorded as; none in a
+ * pane its reader only reads (AFK-13843), whose own line says who acts.
+ */
+function HeldPresses({
+  mine,
+  declining,
+  onDeclining,
+  note,
+  onNote,
+  busy,
+  answer,
+  withdraw,
+  said,
+  recordedAs,
+}: {
+  mine: boolean;
+  declining: boolean;
+  onDeclining: (on: boolean) => void;
+  note: string;
+  onNote: (note: string) => void;
+  busy: "approve" | "decline" | "withdraw" | null;
+  answer: (approve: boolean) => Promise<void>;
+  withdraw: () => Promise<void>;
+  /** What the board said back to the last press, above whom an approval is recorded as. */
+  said: string | null;
+  recordedAs: string;
+}) {
+  if (useInboxReadOnly() !== null) return null;
+  const saidLine = <SaidLine said={said} />;
+  if (mine) {
+    return (
+      <>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void withdraw()} disabled={busy !== null} focusableWhenDisabled>
             {busy === "withdraw" ? "Withdrawing…" : "Withdraw"}
           </Button>
         </div>
-      ) : declining ? (
+        {saidLine}
+      </>
+    );
+  }
+  return (
+    <>
+      {declining ? (
         <div className="flex flex-col gap-2">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why not" rows={2} />
+          <Textarea value={note} onChange={(e) => onNote(e.target.value)} placeholder="Why not" rows={2} />
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => void answer(false)} disabled={busy !== null || !note.trim()} focusableWhenDisabled>
               {busy === "decline" ? "Declining…" : "Decline"}
             </Button>
-            <Button variant="ghost" onClick={() => setDeclining(false)} disabled={busy !== null}>
+            <Button variant="ghost" onClick={() => onDeclining(false)} disabled={busy !== null}>
               Cancel
             </Button>
           </div>
@@ -1323,17 +1495,13 @@ function HeldBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Promi
           <Button onClick={() => void answer(true)} disabled={busy !== null} focusableWhenDisabled>
             {busy === "approve" ? "Approving…" : "Approve"}
           </Button>
-          <Button variant="outline" onClick={() => setDeclining(true)} disabled={busy !== null}>
+          <Button variant="outline" onClick={() => onDeclining(true)} disabled={busy !== null}>
             Decline…
           </Button>
         </div>
       )}
-      {said && <p className="text-xs text-muted-foreground">{said}</p>}
-      {!mine && (
-        <p className="text-xs text-muted-foreground">
-          {yours ? `Your approval is recorded as ${you?.name}, Guardrail approver.` : "Only Guardrail approvers can approve it."}
-        </p>
-      )}
+      {saidLine}
+      <p className="text-xs text-muted-foreground">{recordedAs}</p>
     </>
   );
 }
@@ -1349,8 +1517,9 @@ function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Pr
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const product = item.product?.name ?? "this product";
-  // Switching a role on is an Admin's of the product, as the route's need says.
+  // Switching a role on is an Admin's of the product, as the route's need says; never in a pane its reader only reads (AFK-13843).
   const send = useWrite("PATCH", `/api/products/${encodeURIComponent(g.productId)}/roles`, g.productId);
+  const readOnly = useInboxReadOnly() !== null;
 
   async function switchOn() {
     if (!send) return;
@@ -1379,7 +1548,7 @@ function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Pr
           nobody can judge this one. Switched on, the lead judges it, and the change lands or is refused on that verdict.
         </p>
       </div>
-      {send && (
+      {send && !readOnly && (
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void switchOn()} disabled={busy} focusableWhenDisabled>
             {busy ? "Switching on…" : "Switch on"}
@@ -1391,9 +1560,38 @@ function RoleOffBody({ item, onActed }: { item: LeanInboxItem; onActed: () => Pr
   );
 }
 
-/** Why an open item is the reader's (AFK-1040), as an outlined chip: "For you · you own AFK-12". */
-function WhyChip({ why }: { why: string }) {
-  return <span className="w-fit rounded-full border border-primary/40 px-2 py-0.5 text-2xs text-primary">{why}</span>;
+/** Why an open item is in its tab (AFK-1040), as an outlined chip, grey in Others' since it isn't the reader's (AFK-13843): "Waiting on you · you own AFK-12". */
+function WhyChip({ why, others = false }: { why: string; others?: boolean }) {
+  const tone = others ? "border-border text-muted-foreground" : "border-primary/40 text-primary";
+  return <span className={`w-fit rounded-full border px-2 py-0.5 text-2xs ${tone}`}>{why}</span>;
+}
+
+/**
+ * A stuck session's rows in its pane's head: how it stopped, what its park
+ * left ahead, its presses, or, in a pane its reader only reads (AFK-13843),
+ * who acts, and its Assign…, which changes the work's owner as the
+ * question's does from its card.
+ */
+function StuckRows({ item, stuck, readOnly, onActed }: { item: LeanInboxItem; stuck: NonNullable<LeanInboxItem["stuck"]>; readOnly: boolean; onActed: () => void }) {
+  return (
+    <>
+      {stuck.stopped && <StoppedLine stopped={stuck.stopped} />}
+      {stuck.ahead && <AheadLine ahead={stuck.ahead} />}
+      {readOnly ? <p className="text-xs text-muted-foreground">{readOnlyLine(item.why)}</p> : <StuckActions item={item} onActed={onActed} />}
+      {stuck.sessionId && <StuckAssign item={item} sessionId={stuck.sessionId} />}
+    </>
+  );
+}
+
+/** A stuck session's Assign… in its pane's head (AFK-13843): whom its work is owned by, by the session's owner route. */
+function StuckAssign({ item, sessionId }: { item: LeanInboxItem; sessionId: string }) {
+  const { shown, keep } = useKeptOwner(item.to?.owner ?? null);
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span className="min-w-0 flex-1">{shown ? `${shown.name} owns ${item.ref ?? "this work"}.` : `Nobody owns ${item.ref ?? "this work"} yet.`}</span>
+      <AssignWork owner={shown} scope={ownerScopeOf(item) ?? { kind: "all" }} endpoint={`/api/sessions/${encodeURIComponent(sessionId)}/owner`} onChanged={keep} />
+    </div>
+  );
 }
 
 const CHIP: Record<InboxKind, string> = {
@@ -1441,7 +1639,7 @@ function PaneHead({ item }: { item: LeanInboxItem }) {
         {item.ref && <RefChip refId={item.ref} icon={item.kind !== "ask" && item.kind !== "amendment"} />}
         <span className="rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">{chip}</span>
         {item.amendment?.newDecision && <NewDecisionChip />}
-        {item.why && !item.settled && <WhyChip why={item.why} />}
+        {item.why && !item.settled && <WhyChip why={item.why} others={tabOf(item) === "others"} />}
       </div>
       <h2 className="text-[15px] font-medium leading-snug"><RefText text={item.question?.question ?? item.title} /></h2>
       <p className="text-2xs text-muted-foreground"><RefText text={byline(item)} /></p>
@@ -1492,11 +1690,12 @@ function byline(item: LeanInboxItem): string {
   return when;
 }
 
-/** An ask opens I2's own pane (AFK-684): the same one Backlog and a ref chip open. */
-function AskPane({ item, onActed }: { item: LeanInboxItem; onActed: () => void }) {
+/** An ask opens I2's own pane (AFK-684): the same one Backlog and a ref chip open, with no actions where its reader only reads it (AFK-13843). */
+function AskPane({ item, readOnly, onActed }: { item: LeanInboxItem; readOnly: boolean; onActed: () => void }) {
   return (
     <>
-      {item.behind > 0 ? <AskPaneBehind item={item} onActed={onActed} /> : <AskDetail item={item} onActed={onActed} behind={[]} />}
+      {item.behind > 0 ? <AskPaneBehind item={item} readOnly={readOnly} onActed={onActed} /> : <AskDetail item={item} readOnly={readOnly} onActed={onActed} behind={[]} />}
+      {readOnly && <ReadOnlyLineView />}
       {/* Its Assign… (AFK-13841): whose it is, among the Admins. */}
       <InboxAssign item={item} />
     </>
@@ -1504,16 +1703,16 @@ function AskPane({ item, onActed }: { item: LeanInboxItem; onActed: () => void }
 }
 
 /** An ask's pane with work behind it, which it reads as it opens. */
-function AskPaneBehind({ item, onActed }: { item: LeanInboxItem; onActed: () => void }) {
+function AskPaneBehind({ item, readOnly, onActed }: { item: LeanInboxItem; readOnly: boolean; onActed: () => void }) {
   const { behind, failure } = useBehind(item);
-  return <AskDetail item={item} onActed={onActed} behind={behind} behindFailure={failure} />;
+  return <AskDetail item={item} readOnly={readOnly} onActed={onActed} behind={behind} behindFailure={failure} />;
 }
 
 /** The item carries only the ask's ref and title (AFK-2116): the pane reads the todo and its reading from `GET /api/todos/[id]` as it opens. */
-function AskDetail({ item, onActed, behind, behindFailure = null }: { item: LeanInboxItem; onActed: () => void; behind: TodoNeed[] | null; behindFailure?: string | null }) {
+function AskDetail({ item, readOnly, onActed, behind, behindFailure = null }: { item: LeanInboxItem; readOnly: boolean; onActed: () => void; behind: TodoNeed[] | null; behindFailure?: string | null }) {
   const actions = useTodoActions(onActed);
   return (
-    <TodoDetail todo={{ ref: item.ref!, title: item.title }} actions={actions} behind={behind} behindFailure={behindFailure} />
+    <TodoDetail todo={{ ref: item.ref!, title: item.title }} actions={readOnly ? null : actions} behind={behind} behindFailure={behindFailure} />
   );
 }
 

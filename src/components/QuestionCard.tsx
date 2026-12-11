@@ -1275,6 +1275,7 @@ export function GrillCard({
   imageHref,
   chain,
   waitingOn,
+  assign,
 }: {
   sessionId: string;
   /** Where each question's Other answer is kept (AFK-3092), ending in a colon: `card:<session>:`, or a stored card's key under it. */
@@ -1310,6 +1311,8 @@ export function GrillCard({
    * scope gets *Assign…* beside the words (AFK-13841).
    */
   waitingOn?: (QuestionFooter & { reassign: React.ReactNode }) | null;
+  /** Assign… beside Answer, for a reader who can answer it (AFK-13843): hands the work on, as the foot's does for one who can't. */
+  assign?: React.ReactNode;
 }) {
   const q = grill.current;
   const form = useAnswerForm(draftKey, q ? [q] : []);
@@ -1464,13 +1467,7 @@ export function GrillCard({
       ) : (
       <div className="flex shrink-0 flex-col gap-2">
         <FooterLine footer={waitingOn} />
-        <button
-          onClick={submit}
-          disabled={!complete || submitting}
-          className={`${CARD_BUTTON} ${CARD_BUTTON_PRIMARY} disabled:cursor-not-allowed disabled:opacity-50`}
-        >
-          {submitting ? "Sending…" : buttonLabel}
-        </button>
+        <AnswerRow label={submitting ? "Sending…" : buttonLabel} disabled={!complete || submitting} onSubmit={submit} assign={assign} />
         {chainLine && <p className="self-center text-center text-xs text-muted-foreground"><RefText text={chainLine} /></p>}
         {onAbandon && (
           <button
@@ -1483,6 +1480,18 @@ export function GrillCard({
       </div>
       )}
     </CardFrame>
+  );
+}
+
+/** A card's Answer, with Assign… beside it where the reader may hand the work on (AFK-13843). */
+function AnswerRow({ label, disabled, onSubmit, assign }: { label: string; disabled: boolean; onSubmit: () => void; assign?: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2">
+      <button onClick={onSubmit} disabled={disabled} className={`${CARD_BUTTON} ${CARD_BUTTON_PRIMARY} min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50`}>
+        {label}
+      </button>
+      {assign && <span className="shrink-0">{assign}</span>}
+    </div>
   );
 }
 

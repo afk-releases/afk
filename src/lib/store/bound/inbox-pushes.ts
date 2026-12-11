@@ -6,6 +6,7 @@ export const inboxPushesArea = makeInboxPushes(connection.db);
 
 export const {
   inboxReadsOf,
+  inboxReadsOfKeys,
   markInboxSeenBy,
   markInboxOpenedBy,
   keepInboxSights,

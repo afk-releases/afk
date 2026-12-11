@@ -45,7 +45,7 @@ const overview = readRoute(async (req: Request) => {
   const params = new URL(req.url).searchParams;
   const read = await readScope(params);
   if ("unmatched" in read) return unmatchedScope(read);
-  // A hub person's Needs you is their own (AFK-1040): their For you, and
+  // A hub person's Needs you is their own (AFK-1040): their Yours and Unclaimed (AFK-13843), and
   // the explorations waiting on them. A Mac's is everything, as before.
   const reader = hasOwnSight(req) ? personIdOf(personFrom(req)) : null;
   // Every pool, read once for this request (AFK-2754): the meters and the holds share it.

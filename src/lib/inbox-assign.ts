@@ -1,5 +1,6 @@
 import { groupOfCard } from "./card-groups";
 import { AMENDMENT_SUBJECT } from "./domain/amendments";
+import { MARKED_KINDS, ownerScopeOf, type InboxItem } from "./domain/activity";
 import type { Actor, RoleScope } from "./domain/jobs";
 import type { ActOn } from "./owners";
 
@@ -10,7 +11,9 @@ import type { ActOn } from "./owners";
  * Inbox addresses the item by (`addressOf`), narrowed to those its route
  * lets press: an amendment its Policy approvers who are Admins there, a
  * held setting its Guardrail approvers but its asker, an approval card its
- * tool's group who steer there, and an ask its scope's Admins.
+ * tool's group who steer there, and an ask its scope's Admins. Any other
+ * kind an assign only marks (`MARKED_KINDS`, AFK-13843) is read from the
+ * shared Inbox's kept read, and only someone it already reaches may take it.
  */
 export interface Assignable {
   /** Its assign key, as `assignOf` gives it. */
@@ -21,13 +24,30 @@ export interface Assignable {
   on: ActOn;
   /** What the assignee's push names it as. */
   title: string;
+  /** Who it reaches (AFK-13843), where only one of them may be assigned it: a kind an assign only marks. */
+  reaches?: string[];
 }
 
 /** The open approval or ask a key names, or null where it names none, or one since settled. */
 export async function assignableOf(key: string): Promise<Assignable | null> {
   const at = key.indexOf(":");
   const read = READERS[key.slice(0, at)];
-  return read ? await read(key, key.slice(at + 1)) : null;
+  return (read ? await read(key, key.slice(at + 1)) : null) ?? (await markedOf(key));
+}
+
+/**
+ * An open item of a kind an assign only marks (AFK-13843), by its Inbox key:
+ * found in the shared Inbox's last read, which every look reads, so a press
+ * reads no more however many kinds there are. None where it has left, is of
+ * another kind, or waits on its account's holder alone.
+ */
+async function markedOf(key: string): Promise<Assignable | null> {
+  const [{ sharedInbox }, { assignOfAddressed }] = await Promise.all([import("./inbox"), import("./inbox-address")]);
+  const item = (await sharedInbox({ lastRead: true })).items.find((i) => i.key === key && i.settled === null);
+  if (!item || !MARKED_KINDS.has(item.kind)) return null;
+  const assign = assignOfAddressed(item);
+  if (assign?.key !== key) return null;
+  return { key, itemKey: key, scope: ownerScopeOf(item) ?? { kind: "all" }, on: assign.on, title: item.subject, reaches: item.to?.people ?? [] };
 }
 
 /** Each kind's reader, by the prefix of its assign key. */
@@ -38,6 +58,10 @@ const READERS: Record<string, (key: string, id: string) => Promise<Assignable | 
     if (todo?.hold !== "ask") return null;
     if (todo.state !== "open") return null;
     const scope: RoleScope = { kind: "product", id: todo.productId };
+    // Decided from its own address (AFK-13843): one addressed to its owner takes no assign, and its Assign… changes the owner (AFK-13838).
+    const [{ addressOf }, { keptRoleWorld }] = await Promise.all([import("./inbox-address"), import("./roles")]);
+    const address = addressOf({ kind: "ask", key, product: { id: todo.productId, name: "" }, client: null } as InboxItem, { owner: todo.owner, world: await keptRoleWorld() });
+    if (address.kind !== "admins") return null;
     return { key, itemKey: key, scope, on: { kind: "admins", scope }, title: todo.title };
   },
   amendment: async (key, id) => {

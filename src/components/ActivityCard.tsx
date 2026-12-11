@@ -7,6 +7,7 @@ import { cardWordPick } from "@/lib/activity-columns";
 import { type ActivityTodoCard as Card } from "@/lib/domain/route-contracts";
 import { restReadFor } from "@/lib/domain/sessions";
 import { type ActivityCardState } from "@/lib/domain/todos";
+import { type InboxPlace, type LeanInboxItem } from "@/lib/domain/activity";
 import { ACTIVITY_WORD } from "./activity-words";
 import RefChip from "./RefChip";
 import RefText from "./RefText";
@@ -115,8 +116,7 @@ function ActivityCard({
   // Needs you keeps its column but not a badge (AFK-685): a card there says
   // where its item is, and the Inbox is where it is answered.
   const { inbox } = useInbox();
-  const waitRef = todo.waitOn?.kind === "todo" ? todo.waitOn.ref : null;
-  const item = card.column === "needs_you" ? inboxItemFor(inbox, todo.ref, waitRef) : null;
+  const item = cardInboxItem(card, inbox);
   // Who it waits on (AFK-1040): the column is everyone's, so a card that
   // isn't in the reader's own Inbox says whose it is, once the Inbox has
   // answered: until then it names nobody (AFK-4708).
@@ -201,21 +201,42 @@ function ActivityCard({
           )}
         </div>
         <Line3 card={card} whose={whose} />
-        {item && (
-          <Link
-            href={inboxHref(item.key)}
-            onClick={(e) => e.stopPropagation()}
-            // 24px tall at desk (AFK-2086), by padding a negative margin gives
-            // back; 44pt below it (AFK-2089), over the words around it.
-            className="pointer-events-auto relative mt-1 flex w-fit items-center gap-1 text-2xs text-warning hover:underline max-lg:-my-2.5 max-lg:min-h-11 lg:-mb-1 lg:mt-0 lg:py-1"
-          >
-            <Inbox aria-hidden className="size-3" />
-            {item.tab === "groups" ? "In your groups' Inbox" : "In your Inbox"}
-          </Link>
-        )}
+        {item && <InboxLink item={item} />}
         {waits && waits !== "Needs you" && <p className="mt-1 text-2xs text-muted-foreground">{waits}</p>}
       </div>
     </div>
+  );
+}
+
+/**
+ * The Inbox item a Needs-you card is waiting on, where it is the reader's
+ * own (`inboxItemFor`): one in their Others' waits on someone else
+ * (AFK-13843), so the card says on whom rather than linking it as theirs.
+ */
+function cardInboxItem(card: Card, inbox: ReturnType<typeof useInbox>["inbox"]): LeanInboxItem | null {
+  if (card.column !== "needs_you") return null;
+  const waitRef = card.todo.waitOn?.kind === "todo" ? card.todo.waitOn.ref : null;
+  const found = inboxItemFor(inbox, card.todo.ref, waitRef);
+  return found?.place === "others" ? null : found;
+}
+
+/** Where the card's item sits in the reader's Inbox (AFK-13843), as its link says. */
+const INBOX_PLACE_WORDS: Record<Exclude<InboxPlace, "others">, string> = { yours: "In your Inbox", unclaimed: "Unclaimed in your Inbox" };
+
+/** The card's link to its item in the reader's Inbox, saying the tab it is in (Yours or Unclaimed). */
+function InboxLink({ item }: { item: LeanInboxItem }) {
+  const unclaimed = item.place ? item.place === "unclaimed" : item.tab === "groups";
+  return (
+    <Link
+      href={inboxHref(item.key)}
+      onClick={(e) => e.stopPropagation()}
+      // 24px tall at desk (AFK-2086), by padding a negative margin gives
+      // back; 44pt below it (AFK-2089), over the words around it.
+      className="pointer-events-auto relative mt-1 flex w-fit items-center gap-1 text-2xs text-warning hover:underline max-lg:-my-2.5 max-lg:min-h-11 lg:-mb-1 lg:mt-0 lg:py-1"
+    >
+      <Inbox aria-hidden className="size-3" />
+      {INBOX_PLACE_WORDS[unclaimed ? "unclaimed" : "yours"]}
+    </Link>
   );
 }
 
@@ -379,7 +400,10 @@ function whoseWords(
 function ownItemOf(card: Card, item: ReturnType<typeof inboxItemFor>, inbox: ReturnType<typeof useInbox>["inbox"]): ReturnType<typeof inboxItemFor> {
   const wait = card.todo.waitOn;
   const amendment = wait?.kind === "guardrail" ? (wait.amendment?.ref ?? null) : null;
-  return amendment ? inboxItemFor(inbox, card.todo.ref, amendment) : item;
+  if (!amendment) return item;
+  // One in the reader's Others' waits on someone else's answer (AFK-13843).
+  const found = inboxItemFor(inbox, card.todo.ref, amendment);
+  return found?.place === "others" ? null : found;
 }
 
 /**

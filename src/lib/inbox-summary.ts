@@ -62,6 +62,8 @@ export interface InboxSummary {
   /** Each item's client where a client owns it and no product does (AFK-2031): with `products`, the scope `itemReaches` reads. */
   clients: (string | null)[];
   people: string[][];
+  /** Whom each is assigned to, by id, or null (AFK-13843): an item assigned to someone else counts for nobody else. */
+  assigned: (string | null)[];
   stuck: string[];
   /** The todos with a question card or a stuck row: what the cells' schedule reads of the Inbox (AFK-1814). */
   todos: string[];
@@ -110,6 +112,7 @@ export function summaryOf(inbox: InboxPayload): InboxSummary {
     products: open.map((i) => i.product?.id ?? null),
     clients: open.map((i) => (i.product ? null : (i.client?.id ?? null))),
     people: open.map((i) => i.to?.people ?? []),
+    assigned: open.map((i) => i.to?.assigned?.person.id ?? null),
     stuck: inbox.items.flatMap((i) => (i.stuck?.sessionId ? [i.stuck.sessionId] : [])),
     todos: [
       ...new Set(

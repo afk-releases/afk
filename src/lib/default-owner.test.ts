@@ -16,7 +16,7 @@ import type { InboxItem } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import { BY_PLATFORM } from "./domain/todos";
 import { readInbox } from "./inbox";
-import { assignOfAddressed, placeFor } from "./inbox-address";
+import { assignOfAddressed, placeOf as placeFor } from "./inbox-address";
 import { ownerOfSessionId, setDefaultOwner, setOwnerOfTodo, unownedAt } from "./owners";
 import { signInOnHub } from "./hub-sign-in";
 import { peopleAt } from "./people-view";
@@ -117,7 +117,7 @@ describe("a product's default owner (AFK-13838)", () => {
     expect(mine.owner).toEqual(pat);
     const item = await itemOf(`ask:${mine.id}`);
     expect(item.to).toMatchObject({ kind: "owner", people: [pat.id] });
-    expect(placeFor(item, pat.id)).toEqual({ tab: "you", why: `For you · you own ${mine.ref}` });
+    expect(placeFor(item, pat.id)).toMatchObject({ place: "yours", why: `Waiting on you · you own ${mine.ref}` });
     expect(placeFor(item, ada.id)).toBeNull();
     // Addressed to its owner, it takes no assign key: its Assign… changes the owner, as any todo's does.
     expect(assignOfAddressed(item)).toBeNull();
@@ -134,6 +134,19 @@ describe("a product's default owner (AFK-13838)", () => {
     expect(placeFor(admins, sam.id)).toBeNull();
     // Addressed to the Admins, it keeps the key its assignment is kept under (AFK-13841).
     expect(assignOfAddressed(admins)).toMatchObject({ key: `ask:${theirs.id}`, on: { kind: "admins" } });
+  });
+
+  it("refuses to assign an ask addressed to its owner, whose Assign… changes the owner, and assigns one the Admins share (AFK-13843)", async () => {
+    const { product, ada, pat, sam } = await hub();
+    const { assignableOf } = await import("./inbox-assign");
+    const ops = await createSession("product", product.id, "Ops manager", "ops_manager");
+    await setDefaultOwner(product.id, pat, ada);
+    const mine = await askFrom(product.id, ops.id);
+    expect(await assignableOf(`ask:${mine.id}`)).toBeNull();
+    await setDefaultOwner(product.id, sam, ada);
+    const later = await createSession("product", product.id, "Ops manager", "ops_manager");
+    const theirs = await askFrom(product.id, later.id);
+    expect(await assignableOf(`ask:${theirs.id}`)).toMatchObject({ key: `ask:${theirs.id}`, on: { kind: "admins" } });
   });
 
   it("gives an ask from owned work its owner with no default owner named, and a trust todo the default owner", async () => {

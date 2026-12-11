@@ -11,7 +11,7 @@ import type { Actor } from "./domain/jobs";
  *
  * The certification is a stored question `land` puts on the Do's session,
  * marked with the repo it certifies, so it reaches the owner as any Do's
- * question does (P5: their For you, or Your groups while the work is
+ * question does (P5: their Yours, or Unclaimed while the work is
  * unowned, where the first to answer owns it), and its answer, who gave it
  * and when, is the record. The owner's yes becomes their `Signed-off-by` on
  * each commit the lander lands for that todo on that repo.

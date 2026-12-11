@@ -396,6 +396,72 @@ describe("the open BuildKit's prune leaves what releases left (AFK-12695)", () =
     expect(keptOf(du, new Date("2026-12-01T10:30:00Z"), stamp)).toEqual({ day: [], recent: ["ownnew"], carried: ["stage"] });
   });
 
+  // An exec's record is described `mount / from exec <its command>` alone, so
+  // the amd64 and arm64 records of one step share a description, and only
+  // their parents name the platform (AFK-13933).
+  describe("a carried record goes only for a rebuild of its step on its own platform (AFK-13933)", () => {
+    const stamp = { at: "2026-12-01T10:00:00Z", until: "2026-12-01T10:10:00Z", kept: ["amdrel"] };
+    const relocate = "mount / from exec /bin/bash -eo pipefail -c sh /tmp/relocate.sh /opt/afk";
+    const rec = (id: string, description: string, lastUsedAt: string, parents: string[]) => ({ id, description, lastUsedAt, parents });
+    const before = "2026-12-01T09:00:00Z";
+    const inside = "2026-12-01T10:05:00Z";
+    const now = new Date("2026-12-01T10:30:00Z");
+    // amd64's relocate record, carried, under an exec of its own and the step that labels its platform.
+    const amd64 = [
+      rec("amdcopy", "[linux/amd64 build 17/19] COPY images/runner/ /src/", before, ["base"]),
+      rec("amdchmod", "mount / from exec /bin/sh -c chmod -R a+rX /src", before, ["amdcopy"]),
+      rec("amdrel", relocate, before, ["amdchmod"]),
+    ];
+
+    it("keeps amd64's relocate record where arm64's, described the same, is the one the newest release used", () => {
+      const du = JSON.stringify([
+        ...amd64,
+        rec("armcopy", "[linux/arm64 build 17/19] COPY images/runner/ /src/", inside, ["base"]),
+        rec("armchmod", "mount / from exec /bin/sh -c chmod -R a+rX /src", inside, ["armcopy"]),
+        rec("armrel", relocate, inside, ["armchmod"]),
+      ]);
+      expect(keptOf(du, now, stamp)).toEqual({ day: [], recent: ["armcopy", "armchmod", "armrel"], carried: ["amdrel"] });
+    });
+
+    it("drops amd64's carried relocate record where the newest release rebuilt it on amd64", () => {
+      const du = JSON.stringify([
+        ...amd64,
+        rec("amdcopy2", "[linux/amd64 build 17/19] COPY images/runner/ /src/", inside, ["base"]),
+        rec("amdchmod2", "mount / from exec /bin/sh -c chmod -R a+rX /src", inside, ["amdcopy2"]),
+        rec("amdrel2", relocate, inside, ["amdchmod2"]),
+      ]);
+      expect(keptOf(du, now, stamp).carried).toEqual([]);
+    });
+
+    it("reads the stage up the parents through today's apt-get upgrade records", () => {
+      const upgrade = "mount / from exec /bin/sh -c apt-get update && apt-get upgrade -y";
+      const du = JSON.stringify([
+        rec("amdcopy", "[linux/amd64 build 17/19] COPY images/runner/ /src/", before, ["base"]),
+        rec("amdapt", upgrade, before, ["amdcopy"]),
+        rec("amdrel", relocate, before, ["amdapt"]),
+        rec("armcopy", "[linux/arm64 build 17/19] COPY images/runner/ /src/", inside, ["base"]),
+        rec("armapt", upgrade, inside, ["armcopy"]),
+        rec("armrel", relocate, inside, ["armapt"]),
+      ]);
+      expect(keptOf(du, now, stamp)).toEqual({ day: ["amdapt", "armapt"], recent: ["armcopy", "armrel"], carried: ["amdrel"] });
+    });
+
+    it("ends a walk up parents that loop, and keeps a carried record with no description", () => {
+      const looped = JSON.stringify([rec("amdrel", relocate, before, ["loop"]), rec("loop", "mount / from exec true", before, ["amdrel"]), rec("armrel", relocate, inside, ["armchmod"])]);
+      expect(keptOf(looped, now, stamp).carried).toEqual([]);
+      const blank = JSON.stringify([rec("amdrel", "", before, []), rec("armrel", "", inside, [])]);
+      expect(keptOf(blank, now, stamp).carried).toEqual(["amdrel"]);
+    });
+
+    it("supersedes by description alone where a parent is missing, or no step up the parents names its stage", () => {
+      const arm = rec("armrel", relocate, inside, ["armchmod"]);
+      const missing = JSON.stringify([...amd64, arm]);
+      expect(keptOf(missing, now, stamp).carried).toEqual([]);
+      const unlabelled = JSON.stringify([rec("pulled", "pulled from docker.io/library/node:24", before, []), rec("amdrel", relocate, before, ["pulled"]), rec("armrel", relocate, inside, ["pulled"])]);
+      expect(keptOf(unlabelled, now, stamp).carried).toEqual([]);
+    });
+  });
+
   // The steady state (round 1's F1): many releases, other builds adding
   // records between them, and BuildKit's prune taking the oldest first.
   it("keeps the runner's build stage through releases with other builds between them, the disk under 70% before each", async () => {

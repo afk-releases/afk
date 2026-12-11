@@ -12012,9 +12012,9 @@ export interface OpenTurn {
  * record again, so a record keeps the time of the build that made it, and
  * only what each release left, carried on, holds it through the releases
  * that take it from the cache (AFK-12695). A record of the newest release's
- * supersedes a carried one with the same description, the step rebuilt, so
- * what is carried stays about one release's own records, and every other
- * build's go as BuildKit chooses.
+ * supersedes a carried one with the same description in the same stage, the
+ * step rebuilt ({@link stageOf}), so what is carried stays about one
+ * release's own records, and every other build's go as BuildKit chooses.
  */
 export interface BuildkitKept {
   day: string[];
@@ -12054,8 +12054,16 @@ const isRecordId = (id: unknown): id is string => typeof id === "string" && /^[a
 /** The first of a record's fields that is set, as `buildctl du` names it in either case. */
 const fieldOf = (r: Record<string, unknown>, ...names: string[]): unknown => names.map((n) => r?.[n]).find((v) => v !== undefined && v !== null);
 
-/** `buildctl du`'s records by id, each with its description and when it was last used, or made where it never was; none where it doesn't parse. */
-function duRecordsOf(stdout: string): { id: string; description: string; used: number }[] {
+/** One of `buildctl du`'s records, as {@link keptOf} reads it. */
+interface DuRecord {
+  id: string;
+  description: string;
+  used: number;
+  parents: string[];
+}
+
+/** `buildctl du`'s records by id, each with its description, its parents and when it was last used, or made where it never was; none where it doesn't parse. */
+function duRecordsOf(stdout: string): DuRecord[] {
   const records = jsonOf(stdout);
   if (!Array.isArray(records)) return [];
   return (records as Record<string, unknown>[])
@@ -12063,21 +12071,54 @@ function duRecordsOf(stdout: string): { id: string; description: string; used: n
       id: String(fieldOf(r, "id", "ID") ?? ""),
       description: String(fieldOf(r, "description", "Description") ?? ""),
       used: Date.parse(String(fieldOf(r, "lastUsedAt", "LastUsedAt", "createdAt", "CreatedAt") ?? "")),
+      parents: [fieldOf(r, "parents", "Parents") ?? []].flat().map(String),
     }))
     .filter((r) => isRecordId(r.id));
+}
+
+/** A step's own label in a build's description, `[linux/amd64 build 19/19]`, which names its platform, where the build has several, and its stage. */
+const STEP_LABEL = /^\[(.+?)\s+\d+\/\d+\]/;
+
+/**
+ * The platform and stage a record was built in, `linux/amd64 build`, read
+ * from the nearest description up its first parents that labels its step;
+ * null where none does, or a parent is missing (AFK-13933). An exec's record
+ * is described `mount / from exec <its command>` alone, so the amd64 and
+ * arm64 records of one step share a description, and only their parents
+ * tell them apart.
+ */
+function stageOf(id: string, byId: ReadonlyMap<string, DuRecord>): string | null {
+  const seen = new Set<string>();
+  for (let r = byId.get(id); r && !seen.has(r.id); r = byId.get(r.parents[0] ?? "")) {
+    seen.add(r.id);
+    const label = STEP_LABEL.exec(r.description);
+    if (label) return label[1].replace(/\s+/g, " ");
+  }
+  return null;
+}
+
+/** Whether `newer` rebuilt `older`'s step: the same description in the same stage, or in any where either's stage can't be read. */
+function rebuilds(newer: DuRecord, older: DuRecord, byId: ReadonlyMap<string, DuRecord>): boolean {
+  if (newer.description !== older.description) return false;
+  const [a, b] = [stageOf(newer.id, byId), stageOf(older.id, byId)];
+  if (a === null || b === null) return true;
+  return a === b;
 }
 
 /** The records of `buildctl du` the open BuildKit's prune leaves ({@link BuildkitKept}); `stamp` null keeps only today's upgrades. */
 export function keptOf(stdout: string, now: Date, stamp: ReleaseStamp | null): BuildkitKept {
   const day = dayKeptOf(stdout, now);
   if (!stamp) return { day, recent: [], carried: [] };
-  const records = duRecordsOf(stdout).filter((r) => !day.includes(r.id));
+  const all = duRecordsOf(stdout);
+  const records = all.filter((r) => !day.includes(r.id));
   // A release's turn holds its BuildKit alone, so what it used or made between `at` and `until` is its own; a turn with no end read reaches to now.
   const [from, to] = [Date.parse(stamp.at), Date.parse(stamp.until ?? "") || Infinity];
   const newest = records.filter((r) => r.used >= from && r.used <= to);
-  const rebuilt = new Set(newest.map((r) => r.description).filter(Boolean));
   const recent = [...new Set(newest.map((r) => r.id))];
-  const carried = records.filter((r) => stamp.kept.includes(r.id) && !recent.includes(r.id) && !rebuilt.has(r.description)).map((r) => r.id);
+  // A carried record goes only where the newest release rebuilt its step, on its own platform: another platform's record of the step is described the same (AFK-13933).
+  const byId = new Map(all.map((r) => [r.id, r]));
+  const rebuilt = (r: DuRecord) => r.description !== "" && newest.some((n) => rebuilds(n, r, byId));
+  const carried = records.filter((r) => stamp.kept.includes(r.id) && !recent.includes(r.id) && !rebuilt(r)).map((r) => r.id);
   return { day, recent, carried: [...new Set(carried)] };
 }
 

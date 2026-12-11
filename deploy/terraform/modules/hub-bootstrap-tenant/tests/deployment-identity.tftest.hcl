@@ -243,6 +243,7 @@ run "before_the_cluster" {
 
   assert {
     condition = (
+      length(azurerm_policy_definition.issuer_shared_keys) == 0 &&
       length(azurerm_federated_identity_credential.deployment) == 0 &&
       length(azurerm_management_group_policy_assignment.federation_issuers) == 0
     )
@@ -299,6 +300,22 @@ run "the_issuer_website" {
       azurerm_role_assignment.admin_issuer["00000000-0000-0000-0000-0000000000a1"].role_definition_name == "Storage Blob Data Contributor"
     )
     error_message = "The people named, and only they, write the issuer's $web container."
+  }
+
+  # A Deny where afk-bootstrap holds nothing keeps the account's shared keys
+  # off, whatever its Contributor and locks could otherwise undo.
+  assert {
+    condition = (
+      azurerm_policy_definition.issuer_shared_keys[0].management_group_id == "/providers/Microsoft.Management/managementGroups/00000000-0000-0000-0000-000000000001" &&
+      azurerm_management_group_policy_assignment.issuer_shared_keys[0].management_group_id == "/providers/Microsoft.Management/managementGroups/00000000-0000-0000-0000-000000000001" &&
+      jsondecode(azurerm_policy_definition.issuer_shared_keys[0].policy_rule).then.effect == "deny" &&
+      jsondecode(azurerm_policy_definition.issuer_shared_keys[0].policy_rule).if.allOf == [
+        { field = "type", equals = "Microsoft.Storage/storageAccounts" },
+        { field = "name", equals = "afkexampleissuer" },
+        { field = "Microsoft.Storage/storageAccounts/allowSharedKeyAccess", notEquals = false },
+      ]
+    )
+    error_message = "A Deny at the root management group refuses the issuer's account with shared keys anything but off."
   }
 }
 

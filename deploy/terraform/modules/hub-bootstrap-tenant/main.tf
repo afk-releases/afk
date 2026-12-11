@@ -268,6 +268,42 @@ resource "azurerm_management_group_policy_assignment" "federation_issuers" {
   }
 }
 
+# --- The issuer website's shared keys, held off by a Deny at the root
+# management group too (AFK-13698): afk-bootstrap federates to the issuer
+# and holds Contributor and locks where the account is, so it could
+# otherwise turn shared keys back on, or delete the account and make it
+# again with them on, and rewrite the JWKS with a key. The Deny refuses the
+# account, on create and on update, with allowSharedKeyAccess anything but
+# false, a field left out included.
+
+resource "azurerm_policy_definition" "issuer_shared_keys" {
+  count               = var.issuer_account_name == null ? 0 : 1
+  name                = "afk-issuer-no-shared-keys"
+  display_name        = "afk: the issuer website's account takes no shared key"
+  description         = "Refuses ${var.issuer_account_name}, a cluster's service-account issuer, with shared-key access anything but off (AFK-13698). Lifting it is the tenant bootstrap's, by a person."
+  policy_type         = "Custom"
+  mode                = "Indexed"
+  management_group_id = var.management_group_id
+  policy_rule = jsonencode({
+    if = {
+      allOf = [
+        { field = "type", equals = "Microsoft.Storage/storageAccounts" },
+        { field = "name", equals = var.issuer_account_name },
+        { field = "Microsoft.Storage/storageAccounts/allowSharedKeyAccess", notEquals = false },
+      ]
+    }
+    then = { effect = "deny" }
+  })
+}
+
+resource "azurerm_management_group_policy_assignment" "issuer_shared_keys" {
+  count                = var.issuer_account_name == null ? 0 : 1
+  name                 = "afk-issuer-no-keys"
+  display_name         = "afk: the issuer website's account takes no shared key"
+  management_group_id  = var.management_group_id
+  policy_definition_id = azurerm_policy_definition.issuer_shared_keys[0].id
+}
+
 # --- Graph: the hub's Terraform identity manages only the app registrations
 # it owns (the hub's sign-in). No consent grants, no user or group
 # assignments.

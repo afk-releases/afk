@@ -191,6 +191,9 @@ export const EMPTY_STEP_MS = 1500;
  * An http-only journey's recording, with no clip or terminal to place it on:
  * a walk through its exchanges, each held to be read, step by step. `starts`
  * are the steps' starts on the container's clock, as the exchanges' are.
+ * HTTPS afk passed through unread holds for no time, at the offset the next
+ * readable exchange takes, so a step with only that plays as an empty step
+ * (AFK-13854).
  */
 export function walkThrough(exchanges: readonly Exchange[], titles: readonly string[], starts: readonly number[]): { steps: { title: string; offsetMs: number }[]; placed: Placed[]; durationMs: number } {
   const byStep = new Map<number | null, Exchange[]>();
@@ -200,17 +203,18 @@ export function walkThrough(exchanges: readonly Exchange[], titles: readonly str
   }
   const placed: Placed[] = [];
   let t = 0;
+  const hold = (e: Exchange) => (e.kind === "tunnel" ? 0 : EXCHANGE_HOLD_MS);
   for (const e of byStep.get(null) ?? []) {
     placed.push({ exchange: e, step: null, offsetMs: t });
-    t += EXCHANGE_HOLD_MS;
+    t += hold(e);
   }
   const steps = titles.map((title, i) => {
     const offsetMs = t;
     const mine = byStep.get(i) ?? [];
-    if (mine.length === 0) t += EMPTY_STEP_MS;
+    if (!mine.some((e) => e.kind !== "tunnel")) t += EMPTY_STEP_MS;
     for (const e of mine) {
       placed.push({ exchange: e, step: i, offsetMs: t });
-      t += EXCHANGE_HOLD_MS;
+      t += hold(e);
     }
     return { title, offsetMs };
   });

@@ -147,6 +147,48 @@ describe("a terminal and http recording (AFK-1865)", () => {
   });
 });
 
+describe("HTTPS afk passed through unread (AFK-13854)", () => {
+  // Shaped like a recording made before the fold: every tunnel held 3 s at its own offset.
+  const tunnel = (host: string, started: number, offsetMs: number, error: string | null = null) => ({
+    exchange: { kind: "tunnel" as const, seq: null, started, ms: 2000, request: { method: "CONNECT", url: host, httpVersion: "HTTP/1.1", headers: [], body: null, bodySize: 1500 }, response: { status: 200, statusText: "Tunnelled, not decrypted", headers: [], body: null, bodySize: 400_000 }, error },
+    step: null,
+    offsetMs,
+  });
+  const old = toHar([
+    tunnel("registry.npmjs.org:443", 0, 0),
+    tunnel("registry.npmjs.org:443", 1000, 3000, "socket hang up"),
+    tunnel("cdn.example:8443", 1500, 6000),
+    tunnel("registry.npmjs.org:443", 40_000, 9000),
+    { exchange: { kind: "request", seq: 5, started: 50_000, ms: 9, request: { method: "POST", url: "http://api:3000/orders", httpVersion: "1.1", headers: [], body: null, bodySize: 0 }, response: { status: 201, statusText: "Created", headers: [], body: null, bodySize: 0 }, error: null }, step: 0, offsetMs: 12_000 },
+  ]);
+
+  it("folds the connections to one host in one group into one row, at the first one's place, marked while any of them is under way", async () => {
+    vi.stubGlobal("fetch", async () => new Response(old));
+    render(<JourneyRecordingView recording={{ ...recording, terminal: null, durationMs: 15_000 }} marks={[]} label="A fixture's API, recorded" onTime={() => {}} />);
+    await screen.findByText("HTTPS to registry.npmjs.org");
+    const rows = [...document.querySelectorAll("summary")].map((s) => s.textContent);
+    expect(rows.slice(0, 2)).toEqual(["HTTPS to registry.npmjs.org3 connections · 1.2 MB receivednot decrypted", "HTTPS to cdn.example:84431 connection · 400 KB receivednot decrypted"]);
+    expect(screen.getByText("afk passes HTTPS through without reading it, so it shows only where each connection went and how much it carried: 3 connections over 42 s, 5 KB sent and 1.2 MB received.")).toBeTruthy();
+    expect(screen.getByText("1 ended with an error: socket hang up").className).toContain("text-destructive");
+    expect(screen.queryByText("CONNECT")).toBeNull();
+    // At 0:05 the second npm connection is under way, which is the folded row's.
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("slider", { name: "Seek" }), { key: "ArrowRight" });
+    });
+    expect(document.querySelector("details.border-primary")?.textContent).toContain("HTTPS to registry.npmjs.org");
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("slider", { name: "Seek" }), { key: "ArrowRight" });
+    });
+    // At 0:10 the fourth, after cdn.example's, is still the npm row's.
+    expect(document.querySelector("details.border-primary")?.textContent).toContain("HTTPS to registry.npmjs.org");
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("slider", { name: "Seek" }), { key: "End" });
+    });
+    expect(document.querySelector("details.border-primary")?.textContent).toContain("http://api:3000/orders");
+    await expectAccessible(document.body, "JourneyRecordingView");
+  });
+});
+
 describe("a recording whose files' read fails (AFK-8509)", () => {
   it.each(FAILURES)("fed $name, its terminal and its HTTP exchanges say why, and draw once a read answers", async ({ reply, words }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

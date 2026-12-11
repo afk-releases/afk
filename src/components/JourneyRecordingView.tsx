@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { Pause, Play } from "lucide-react";
+import { Lock, Pause, Play } from "lucide-react";
 import type { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { ClipMark } from "@/lib/domain/demo-deck";
 import type { JourneyRecordingLine } from "@/lib/domain/journeys";
-import { harLeftOut, prettyBody, readHar, type HttpExchangeView } from "@/lib/http-exchanges";
+import { foldTunnels, harLeftOut, prettyBody, readHar, tunnelErrorWords, tunnelSummary, tunnelWords, type HttpExchangeView, type TunnelFold } from "@/lib/http-exchanges";
 import { CAST_HEIGHT, CAST_WIDTH, castEvents, castTextBySteps, plainText } from "@/lib/terminal-cast";
 import { Button } from "@/components/ui/button";
 import ClipPlayer, { clipTime, Scrubber, type ClipPlayerHandle } from "./ClipPlayer";
@@ -257,12 +257,14 @@ function TerminalScreen({ src, steps, time, label }: { src: string; steps: Journ
   );
 }
 
-/** Its kind, where it isn't a plain request: the product's own webhook, or HTTPS passed through unread. */
-const KIND_WORD: Record<HttpExchangeView["kind"], string | null> = { request: null, webhook: "Webhook", tunnel: "HTTPS, not decrypted" };
+/** Its kind, where it isn't a plain request: the product's own webhook. HTTPS passed through unread folds into a row of its own. */
+const KIND_WORD: Record<HttpExchangeView["kind"], string | null> = { request: null, webhook: "Webhook", tunnel: null };
 
 /**
  * An http journey's exchanges, under the step each ran in, the one under way
  * at the playhead marked. Each opens to its headers and bodies, JSON laid out.
+ * The HTTPS connections to one host in one group fold into one row, under way
+ * while any of them is (AFK-13854).
  */
 function HttpExchanges({ src, steps, time }: { src: string; steps: JourneyRecordingLine["steps"]; time: number }) {
   const har = useText(src);
@@ -287,29 +289,64 @@ function HttpExchanges({ src, steps, time }: { src: string; steps: JourneyRecord
           <div key={g.title} className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{g.title}</span>
             <ul className="flex flex-col gap-1">
-              {g.items.map(({ e, i }) => (
-                <li key={i}>
-                  <details className={`rounded-md border px-2 py-1 ${i === current ? "border-primary bg-accent" : "border-border"}`}>
-                    <summary className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 font-mono text-xs">
-                      {KIND_WORD[e.kind] && <span className="font-sans text-muted-foreground">{KIND_WORD[e.kind]}</span>}
-                      <span className="font-semibold">{e.method}</span>
-                      <span className="min-w-0 break-all">{e.url}</span>
-                      <span className={e.status >= 400 || e.status === 0 ? "text-destructive" : "text-muted-foreground"}>
-                        {e.status === 0 ? (e.error ?? "no response") : `${e.status} ${e.statusText}`}
-                      </span>
-                      <span className="ml-auto text-muted-foreground">{e.ms} ms</span>
-                    </summary>
-                    <div className="mt-2 flex flex-col gap-2 pb-1">
-                      <Message title="Request" headers={e.request.headers} body={e.request.body} size={e.request.size} cut={e.request.cut} />
-                      {e.kind !== "tunnel" && <Message title="Response" headers={e.response.headers} body={e.response.body} size={e.response.size} cut={e.response.cut} />}
-                    </div>
-                  </details>
-                </li>
-              ))}
+              {foldTunnels(g.items).map((row) =>
+                "tunnels" in row ? (
+                  <li key={row.i}>
+                    <Tunnels fold={row.tunnels} current={row.tunnels.members.includes(current)} />
+                  </li>
+                ) : (
+                  <li key={row.i}>
+                    <Exchange e={row.exchange} current={row.i === current} />
+                  </li>
+                ),
+              )}
             </ul>
           </div>
         ))}
     </section>
+  );
+}
+
+const rowClass = (current: boolean) => `rounded-md border px-2 py-1 ${current ? "border-primary bg-accent" : "border-border"}`;
+
+/** The HTTPS connections afk passed through unread to one host, as one row: where they went and what they carried. */
+function Tunnels({ fold, current }: { fold: TunnelFold; current: boolean }) {
+  const error = tunnelErrorWords(fold);
+  return (
+    <details className={rowClass(current)}>
+      <summary className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 text-xs">
+        <Lock aria-hidden className="size-3 self-center text-muted-foreground" />
+        <span className="min-w-0 break-all">HTTPS to {fold.host}</span>
+        {/* Below lg the summary takes a line of its own, under the host, as a phone draws it. */}
+        <span className="order-last basis-full pl-5 text-muted-foreground lg:order-none lg:basis-auto lg:pl-0">{tunnelSummary(fold)}</span>
+        <span className="ml-auto text-muted-foreground">not decrypted</span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-1 pb-1 text-xs">
+        <p>{tunnelWords(fold)}</p>
+        {error && <p className="text-destructive">{error}</p>}
+      </div>
+    </details>
+  );
+}
+
+/** One exchange's row: its summary, opening to its headers and bodies. */
+function Exchange({ e, current }: { e: HttpExchangeView; current: boolean }) {
+  return (
+    <details className={rowClass(current)}>
+      <summary className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 font-mono text-xs">
+        {KIND_WORD[e.kind] && <span className="font-sans text-muted-foreground">{KIND_WORD[e.kind]}</span>}
+        <span className="font-semibold">{e.method}</span>
+        <span className="min-w-0 break-all">{e.url}</span>
+        <span className={e.status >= 400 || e.status === 0 ? "text-destructive" : "text-muted-foreground"}>
+          {e.status === 0 ? (e.error ?? "no response") : `${e.status} ${e.statusText}`}
+        </span>
+        <span className="ml-auto text-muted-foreground">{e.ms} ms</span>
+      </summary>
+      <div className="mt-2 flex flex-col gap-2 pb-1">
+        <Message title="Request" headers={e.request.headers} body={e.request.body} size={e.request.size} cut={e.request.cut} />
+        <Message title="Response" headers={e.response.headers} body={e.response.body} size={e.response.size} cut={e.response.cut} />
+      </div>
+    </details>
   );
 }
 

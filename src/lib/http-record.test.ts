@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prettyBody, readHar } from "./http-exchanges";
+import { bytesWords, foldTunnels, prettyBody, readHar, spanWords, tunnelErrorWords, tunnelSummary, tunnelWords } from "./http-exchanges";
 import { BODY_MAX, EXCHANGES_MAX, exchangeLine, exchangesOf, readExchanges, scrubbed, stepAt, toHar, walkThrough } from "./http-record";
 import { readRunOf } from "./record-read";
 import { makeRules } from "./redaction";
@@ -75,6 +75,75 @@ describe("placing exchanges", () => {
       [0, 3000],
     ]);
     expect(walk.durationMs).toBe(7500);
+  });
+});
+
+describe("HTTPS afk passed through unread (AFK-13854)", () => {
+  const tunnel = (started: number, host = "registry.npmjs.org:443") => line({ kind: "tunnel", seq: null, started, ms: 40, host, sent: 900, received: 50_000 });
+
+  it("plays for no time: 74 connections and 11 readable exchanges last only what the 11 and the steps take", () => {
+    const text = [
+      ...Array.from({ length: 74 }, (_, i) => tunnel(10 + i)),
+      ...Array.from({ length: 11 }, (_, i) => line({ ...request, started: 150 + i })),
+    ].join("\n");
+    const walk = walkThrough(readExchanges(text), ["Order", "Pay"], [100, 200]);
+    expect(walk.durationMs).toBe(11 * 3000 + 1500);
+    expect(walk.steps).toEqual([
+      { title: "Order", offsetMs: 0 },
+      { title: "Pay", offsetMs: 33_000 },
+    ]);
+    const readable = walk.placed.filter((p) => p.exchange.kind !== "tunnel");
+    expect(readable.map((p) => p.offsetMs)).toEqual(Array.from({ length: 11 }, (_, i) => i * 3000));
+    // Each connection takes the offset the next readable exchange takes.
+    expect(new Set(walk.placed.filter((p) => p.exchange.kind === "tunnel").map((p) => p.offsetMs))).toEqual(new Set([0]));
+  });
+
+  it("plays a step whose only exchanges are connections as an empty step", () => {
+    const walk = walkThrough(readExchanges([tunnel(110), tunnel(120), line({ ...request, started: 210 })].join("\n")), ["Install", "Order"], [100, 200]);
+    expect(walk.steps).toEqual([
+      { title: "Install", offsetMs: 0 },
+      { title: "Order", offsetMs: 1500 },
+    ]);
+    expect(walk.placed.map((p) => [p.exchange.kind, p.offsetMs])).toEqual([
+      ["tunnel", 1500],
+      ["tunnel", 1500],
+      ["request", 1500],
+    ]);
+    expect(walk.durationMs).toBe(4500);
+  });
+
+  it("folds the connections to one host into one row at the first one's place, :443 left off, and says what they carried", () => {
+    const har = toHar(
+      readExchanges([tunnel(1000), line({ ...request, started: 1500 }), tunnel(2000, "cdn.example:8443"), line({ kind: "tunnel", seq: null, started: 61_000, ms: 600, host: "registry.npmjs.org:443", sent: 100, received: 0, error: "socket hang up" })].join("\n")).map((exchange) => ({ exchange, step: null, offsetMs: 0 })),
+    );
+    const views = readHar(har);
+    expect(views[0].startedMs).toBe(1000);
+    const rows = foldTunnels(views.map((e, i) => ({ e, i })));
+    expect(rows.map((r) => ("tunnels" in r ? r.tunnels.host : r.exchange.kind))).toEqual(["registry.npmjs.org", "request", "cdn.example:8443"]);
+    const npm = rows[0] as Extract<(typeof rows)[number], { tunnels: unknown }>;
+    expect(npm.i).toBe(0);
+    expect(npm.tunnels.members).toEqual([0, 3]);
+    expect(tunnelSummary(npm.tunnels)).toBe("2 connections · 50 KB received");
+    expect(tunnelWords(npm.tunnels)).toBe("afk passes HTTPS through without reading it, so it shows only where each connection went and how much it carried: 2 connections over 1 min 1 s, 1 KB sent and 50 KB received.");
+    expect(tunnelErrorWords(npm.tunnels)).toBe("1 ended with an error: socket hang up");
+    const cdn = rows[2] as typeof npm;
+    expect(tunnelSummary(cdn.tunnels)).toBe("1 connection · 50 KB received");
+    expect(tunnelErrorWords(cdn.tunnels)).toBeNull();
+  });
+
+  it("reads the span from the starts that parse, and leaves it out where none does", () => {
+    const doc = JSON.parse(toHar(readExchanges([tunnel(1000), tunnel(5000)].join("\n")).map((exchange) => ({ exchange, step: null, offsetMs: 0 }))));
+    doc.log.entries[1].startedDateTime = "not a time";
+    const [one] = foldTunnels(readHar(JSON.stringify(doc)).map((e, i) => ({ e, i })));
+    expect("tunnels" in one && tunnelWords(one.tunnels)).toContain("2 connections over 0 s,");
+    doc.log.entries[0].startedDateTime = "nor this";
+    const [none] = foldTunnels(readHar(JSON.stringify(doc)).map((e, i) => ({ e, i })));
+    expect("tunnels" in none && tunnelWords(none.tunnels)).toContain("2 connections, 2 KB sent");
+  });
+
+  it("chooses the unit after rounding", () => {
+    expect([999, 999.6, 1000, 212_400, 999_600, 3_840_000].map(bytesWords)).toEqual(["999 B", "1 KB", "1 KB", "212 KB", "1.0 MB", "3.8 MB"]);
+    expect([400, 41_000, 59_600, 227_000].map(spanWords)).toEqual(["0 s", "41 s", "1 min 0 s", "3 min 47 s"]);
   });
 });
 

@@ -3101,6 +3101,57 @@ describe("a press on a permission or command card (AFK-1566)", () => {
     expect(w.posts()).toBe(1);
   });
 
+  /** A live question card, its call on the slot and its grill drawn. */
+  function liveQuestion(seq = 3) {
+    act(() => {
+      FakeEventSource.last.emit(statusEvent(1, "awaiting_permission"));
+      FakeEventSource.last.emit(permissionEvent(2, "ask-1", "mcp__harness__ask_questions", {}));
+      FakeEventSource.last.emit(grillEvent(seq, { current: questions[0], upcoming: [], settled: [], estimate: 0 }));
+    });
+  }
+
+  function grillEvent(seq: number, payload: unknown) {
+    return { seq, sessionId: "s1", type: "grill", payload, createdAt: "2026-08-27T00:00:00.000Z" };
+  }
+
+  // AFK-13834: a dead process's question, pressed, comes down in afk's words, and the same question asked again draws afresh.
+  it("takes a live question down when its press finds it no longer on offer, in afk's words", async () => {
+    const w = wire("/answer");
+    render(<SessionPanel sessionId="s1" />);
+    liveQuestion();
+    fireEvent.click(screen.getByText("Rewrite"));
+    fireEvent.click(screen.getByRole("button", { name: /^Answer/ }));
+    await w.answer({ status: 409, body: { error: "that question is no longer on offer" } });
+    expect(screen.queryByText("Which approach?")).toBeNull();
+    expect(screen.getByText(CARD_GONE)).toBeTruthy();
+    expect(screen.queryByText("that question is no longer on offer")).toBeNull();
+    act(() => {
+      FakeEventSource.last.emit(grillEvent(4, { current: questions[0], upcoming: [], settled: [], estimate: 0 }));
+    });
+    expect(screen.getByText("Which approach?")).toBeTruthy();
+  });
+
+  it("takes a live question down when its press finds the session gone from afk", async () => {
+    const w = wire("/answer");
+    render(<SessionPanel sessionId="s1" />);
+    liveQuestion();
+    fireEvent.click(screen.getByText("Rewrite"));
+    fireEvent.click(screen.getByRole("button", { name: /^Answer/ }));
+    await w.answer({ status: 410, body: { error: "session not live" } });
+    expect(screen.queryByText("Which approach?")).toBeNull();
+    expect(screen.getByText(CARD_GONE)).toBeTruthy();
+  });
+
+  it("takes a live question down when Reply in your own words finds none on offer", async () => {
+    const w = wire("/answer");
+    render(<SessionPanel sessionId="s1" />);
+    liveQuestion();
+    fireEvent.click(screen.getByText("Reply in your own words instead"));
+    await w.answer({ status: 409, body: { error: "no questions on offer" } });
+    expect(screen.queryByText("Which approach?")).toBeNull();
+    expect(screen.getByText(CARD_GONE)).toBeTruthy();
+  });
+
   it("says a stored card answered elsewhere was no longer waiting, and unlocks it", async () => {
     const w = storedUp(draft);
     fireEvent.click(await screen.findByRole("button", { name: "Yes" }));

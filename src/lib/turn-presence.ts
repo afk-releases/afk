@@ -87,6 +87,18 @@ export class TurnPresence {
   }
 
   /**
+   * A live question answered (AFK-13834): whoever pressed it is in the turn
+   * the answer goes on in, so the questions that follow in it reach them
+   * live rather than stored. Unlike `acted`, a message's `typedIntoTurn`
+   * is left for the turn it was typed into.
+   */
+  answeredLive(personId: string | null = null): void {
+    this.presentFor = Math.max(this.presentFor, 1);
+    if (personId) this.people.add(personId);
+    this.save();
+  }
+
+  /**
    * A turn has ended: whether the user was in it is kept, and their act
    * spends one turn-end. The next turn is theirs only if their act covers it.
    */

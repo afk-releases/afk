@@ -104,6 +104,20 @@ describe("turn presence (AFK-588, AFK-1107)", () => {
     ]);
   });
 
+  // AFK-13834: whoever answers a question live is in the turn, and a message typed into it still covers the next.
+  it("puts a live answerer in the turn, leaving a typed message's second turn-end", async () => {
+    const { p, rows } = presence();
+    p.answeredLive("bo");
+    expect(p.present).toBe(true);
+    expect(p.hasAddressee("bo")).toBe(true);
+    expect(p.hasAddressee("ana")).toBe(false);
+    p.typedInto(true);
+    p.answeredLive("ana");
+    p.acted("ana");
+    await p.settled();
+    expect(rows.at(-1)).toEqual({ presentFor: 2, typedIntoTurn: false, lastTurnUsers: false, people: ["bo", "ana"] });
+  });
+
   it("loads what a last server wrote without writing it back", async () => {
     const { p, rows } = presence();
     p.load({ presentFor: 1, typedIntoTurn: false, lastTurnUsers: true });

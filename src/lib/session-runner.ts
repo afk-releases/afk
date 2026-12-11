@@ -60,7 +60,7 @@ import { markCredentialUnreadable } from "./store/bound/accounts";
 import { credentialsForSession } from "./store/bound/credentials";
 import { recordLimitReadings } from "./store/bound/limit-readings";
 import { getProduct } from "./store/bound/products";
-import { askNudgeRecord, deleteStreamDeltas, getSession, lastRest, lastTaskLevel, listDialsEvents, openGrill, sessionPresence, setSessionCliId, setSessionSpawnAccount, todoHasEventOf } from "./store/bound/sessions";
+import { askNudgeRecord, deleteStreamDeltas, getSession, lastRest, lastTaskLevel, listDialsEvents, sessionPresence, setSessionCliId, setSessionSpawnAccount, todoHasEventOf } from "./store/bound/sessions";
 import { backfillSessionSpend, recordTurnSpend } from "./store/bound/spend";
 import { servedNames, webFetchRefusalHooks } from "./webfetch-refusal";
 import { kubeRefusalHooks } from "./kube-refusal";
@@ -458,6 +458,8 @@ export class SessionRunner {
     await this.session.setStatus("starting");
     // Whatever card the last process left open died with it (AFK-817).
     await this.session.card.retire("gone");
+    // And so did its question, before the new process can ask (AFK-13834).
+    await this.asking.closeDeadGrill();
     // A row an earlier process left says whatever that process last knew of
     // the user; this one starts from what it holds (AFK-741).
     this.session.presence.save();
@@ -708,7 +710,7 @@ export class SessionRunner {
     }
     // The runner asks the call again (AFK-703), so the card it left is replaced.
     await this.session.card.retire("replaced");
-    if (await openGrill(this.session.id)) await this.session.record("grill", null);
+    await this.asking.closeDeadGrill();
     await this.session.setStatus(busy ? "running" : "idle");
     this.session.spoken = busy;
     await this.adoptAskNudge(busy);
@@ -1510,6 +1512,8 @@ export class SessionRunner {
       await this.session.endRestCompaction("failed", null, false).catch((e) => log.error("session-manager", `could not record session ${this.session.id}'s compaction ending with its process`, e));
       // And so did any card it was waiting on (AFK-817).
       await this.session.card.retire("gone").catch((e) => log.error("session-manager", `could not retire session ${this.session.id}'s open card`, e));
+      // And its question, which no browser should draw again (AFK-13834).
+      await this.asking.endWithProcess().catch((e) => log.error("session-manager", `could not clear session ${this.session.id}'s question`, e));
     }
   }
 

@@ -244,10 +244,14 @@ export interface LiveSessionView {
    * loses. False means it did not land: the session had moved on, or the
    * write failed, and either way the card must not stay locked on it.
    */
-  /** The press, and where it was refused (AFK-1040: not the owner), why. */
-  answerQuestion: (question: string, labels: string[], otherText?: string) => Promise<{ ok: boolean; error?: string }>;
-  /** Turn the questions down: the human is replying in their own words. */
-  declineQuestions: () => Promise<void>;
+  /**
+   * The press, and where it was refused (AFK-1040: not the owner), why.
+   * `gone` where the question was no longer on offer (AFK-13834): it is taken
+   * down, and the panel says so in afk's words.
+   */
+  answerQuestion: (question: string, labels: string[], otherText?: string) => Promise<{ ok: boolean; error?: string; gone?: true }>;
+  /** Turn the questions down: the human is replying in their own words. `gone` as for an answer. */
+  declineQuestions: () => Promise<{ gone: boolean }>;
   /**
    * Whether this reader may write to the session (AFK-2771): its message
    * route's need at the session's scope, the reader frame's once it has
@@ -798,11 +802,23 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
     [sender, selectedModel],
   );
 
+  /**
+   * The question a press found no longer on offer (AFK-13834): taken down, as
+   * a gone permission is, until the session says anything new of its queue.
+   * Held as the view pressed, so the same question asked again draws afresh.
+   */
+  const [goneGrill, setGoneGrill] = useState<GrillView | null>(null);
+
   const answerQuestion = useCallback(
     async (question: string, labels: string[], otherText?: string) => {
       const post = sender("POST", "answer");
       if (!post) return { ok: false, error: "You can read this session, not answer it." };
+      const pressed = transcriptRef.current.grill;
       const res = await post<{ error?: string }>({ body: { question, labels, otherText } });
+      if (questionGone(res.status)) {
+        setGoneGrill(pressed);
+        return { ok: false, gone: true as const };
+      }
       // A failure says why in failureLine's words: a press refused for who made it (ADR 0005 as AFK-1040 amends
       // it), a door's 504, or a request that never reached afk (AFK-4706).
       return res.ok ? { ok: true } : { ok: false, error: res.line };
@@ -811,7 +827,11 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
   );
 
   const declineQuestions = useCallback(async () => {
-    await sender("POST", "answer")?.({ body: { decline: true } });
+    const pressed = transcriptRef.current.grill;
+    const res = await sender("POST", "answer")?.({ body: { decline: true } });
+    if (!res || !questionGone(res.status)) return { gone: false };
+    setGoneGrill(pressed);
+    return { gone: true };
   }, [sender]);
 
   /**
@@ -885,7 +905,7 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
 
   // A queue on a session that is gone can no longer be answered — the same
   // rule the pending permission follows, and for the same reason.
-  const grill = live ? grillState : null;
+  const grill = live && grillState !== goneGrill ? grillState : null;
   const compaction =
     live && status === "compacting" ? "running" : live && compactQueued ? "queued" : live && compactAsked ? "asked" : null;
 
@@ -974,4 +994,12 @@ export function useLiveSession(sessionId: string, writer: Writer): LiveSessionVi
     declineQuestions,
     steers,
   ]);
+}
+
+/**
+ * A press on a question the session no longer holds (AFK-13834): 409, it
+ * moved on, or 410, no process holds the session at all.
+ */
+function questionGone(status: number): boolean {
+  return status === 409 || status === 410;
 }

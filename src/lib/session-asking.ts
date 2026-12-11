@@ -5,7 +5,7 @@ import { type CardSlot, DENY_DEFAULT, DENY_REASON_PREFIX } from "./card-slot";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { log } from "./log";
 import { QUESTION_PUT_EVENT } from "./plan-hold";
-import { answersKept, getSession, listOriginAnswerEvents, stampCallTells, tellCall } from "./store/bound/sessions";
+import { answersKept, getSession, listOriginAnswerEvents, openGrill, stampCallTells, tellCall } from "./store/bound/sessions";
 import { servingCallId } from "./call-id";
 import { designPinLink } from "./domain/cards";
 import { QUESTION_KIND_ROLE, isLiveStatus, isQuestionKind, isRoleJob } from "./domain/sessions";
@@ -332,6 +332,32 @@ export class SessionAsking {
   }
 
   /**
+   * The question a process left on screen goes with it (AFK-13834): the
+   * log's open grill is closed with the empty one, which a new process
+   * never writes, since its queue starts empty and reads as already said.
+   * Not where another life holds the id (a revive): that one's start clears
+   * it, and a late write here would hide its live question for good. The
+   * map is read after the store, so a revive landing during the read still
+   * wins.
+   */
+  async closeDeadGrill(): Promise<void> {
+    const another = () => (liveSessions.get(this.id) ?? this.session) !== this.session;
+    if (!(await openGrill(this.id)) || another()) return;
+    await this.emit("grill", null);
+  }
+
+  /**
+   * This life's process is over (AFK-13834): its queue goes, so a press
+   * reaching this life while the map still holds it finds nothing on
+   * offer, and its question leaves the log.
+   */
+  async endWithProcess(): Promise<void> {
+    this.grill = emptyGrill();
+    this.lastGrill = "null";
+    await this.closeDeadGrill();
+  }
+
+  /**
    * `ask_questions`, from the tool handler's side: hand the batch to the
    * queue, park the call on the same pending slot a permission uses — same
    * card channel, same bell, same phone push — and format what comes back as
@@ -539,6 +565,9 @@ export class SessionAsking {
     const { state, resolve } = answerGrill(this.grill, question, labels, otherText, undefined, person, answerer, pressedBy);
     if (state === this.grill) return false;
     this.grill = state;
+    // Whoever answered live is in the turn the answer goes on in (AFK-13834),
+    // before the call returns and the turn asks its next question.
+    this.inside.presence().answeredLive(person ?? null);
     // The person's answer as their own words in the transcript (AFK-1323),
     // in the shape `sitting_answered` gives each answer, so one fold draws
     // both: the result the asker reads joins picks and typed words into one

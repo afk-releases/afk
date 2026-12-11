@@ -49,7 +49,7 @@ export interface LiveSessionInternals<Spec = unknown> {
   spec(): Spec | null;
   emit(type: string, payload: unknown): Promise<SessionEvent>;
   setStatus(status: SessionStatus): Promise<void>;
-  presence(): Pick<TurnPresence, "stepAway" | "save">;
+  presence(): Pick<TurnPresence, "stepAway" | "save" | "answeredLive">;
   turn(): { storedCard: boolean };
   restHoldingFinding(): Promise<boolean>;
   compactQueued(): boolean;

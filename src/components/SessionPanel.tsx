@@ -1495,10 +1495,12 @@ function SessionPanelView({
         // A press that did not land unlocks the card rather than
         // leaving it saying "Sending…" at a session that never heard.
         setSendError(null);
-        void answerQuestion(question, labels, otherText).then(({ ok, error }) => {
+        void answerQuestion(question, labels, otherText).then(({ ok, error, gone }) => {
           if (!ok) setSubmitted((s) => (s === question ? null : s));
-          // Refused for who pressed (AFK-1040): who may answer it.
-          if (error) setSendError(error);
+          // Refused for who pressed (AFK-1040): who may answer it. Or no longer
+          // on offer, so the card is gone, said in afk's words (AFK-13834).
+          if (gone) setSendError(CARD_GONE);
+          else if (error) setSendError(error);
         });
       }}
       panelRef={rootRef}
@@ -1506,7 +1508,8 @@ function SessionPanelView({
       onToggleFold={onToggleFold}
       onAbandon={() => {
         followEnd();
-        void declineQuestions();
+        setSendError(null);
+        void declineQuestions().then(({ gone }) => gone && setSendError(CARD_GONE));
         setClaimComposer(true);
       }}
     />

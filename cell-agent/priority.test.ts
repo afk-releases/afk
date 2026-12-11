@@ -21,7 +21,7 @@ const env = {
   HUB_JOIN: "https://join.example.test",
   CELL_ZOT_HOST: "zot.fixture.example.test",
   CELL_CLIENT_ROLE: "afk-cell-fixture-client",
-  CELL_BUILDCTL_IMAGE: "docker.io/moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be",
+  CELL_BUILDCTL_IMAGE: "docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585",
   CELL_NODE_SELECTOR: JSON.stringify({ "afk.dev-squad.com/cell": "fixture" }),
 };
 const sessions = { memory: "9Gi", reserve: "1536Mi", storageClass: "managed-csi", disk: "16Gi" };

@@ -1573,7 +1573,7 @@ function placementConfig(env: Env) {
     nodeFence: env.CELL_NODE_FENCE === "calico",
     doorPods: json(env.CELL_DOOR_PODS, null),
     oras: env.CELL_ORAS_IMAGE ?? "ghcr.io/oras-project/oras:v1.3.0",
-    buildctlImage: trimmedOr(env, "CELL_BUILDCTL_IMAGE", "docker.io/moby/buildkit:v0.35.1-rootless@sha256:7d02292556e66feea6d2d89b7ec143503b57e4f59a4efc6b7ece8547e4d3e5be"),
+    buildctlImage: trimmedOr(env, "CELL_BUILDCTL_IMAGE", "docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585"),
     nodeImage: trimmedOr(env, "CELL_NODE_IMAGE", "node:24-alpine"),
     keepDir: trimmedOr(env, "CELL_KEEP_DIR", ""),
     keepBytes: Number(env.CELL_KEEP_BYTES ?? "") || null,

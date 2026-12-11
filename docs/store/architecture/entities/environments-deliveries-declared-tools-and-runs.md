@@ -252,21 +252,21 @@ An **afk tool** spec (`{ afk, description, config, steps }`, AFK-1001) names one
 Each needs a kind of step: `kubernetes`, `terraform`/`terraform-job`, `terraform` alone, or any step name for the tokens and the registry prune. `rollout-restart`, and from the `hub` delivery that carried AFK-12382's change at 20:42 UTC on 4 Dec 2026 `take-base-backup` too (each marked `helm` in `afk-tools/types.ts`), may also sit on a `helm` step, such as `stg-hub` for a soak's restarts (AFK-5517) or `hub` for a base taken after a failed nightly, but only where its declaration names the workload's namespace and a credential of its own: never null, and never the one the step is delivered with, which installs everything there. Its context defaults to the target's. Every other kubernetes-run tool is still refused on a helm step.
 
 Only the user's yes on a card (`set_tool`, `remove_tool`) writes one; until
-the `hub` delivery that carries AFK-13479's second landing, its tool
-declaration (afk 6bcceecb2, its first landing, carries none of it), every
-`set_tool` gets its Question. From the `hub` delivery that carries
-AFK-13479's second landing, its tool declaration, one other yes writes one,
+the `hub` delivery that carried AFK-13479's second landing at 00:23 UTC on
+11 Dec 2026, its tool declaration (afk 6bcceecb2, its first landing, carried
+none of it), every `set_tool` got its Question. From that delivery, one other
+yes writes one,
 once: a person's Accept of an amendment that carried the declaration in
 `tool` (`file_trust`, `draft_amendment`; the Amendment item shows it in full
 under *The tool it declares*), spent by a `set_tool` from the ops manager or
 the session that filed the amendment, matching its name and spec word for
-word, with no Question of its own. From the `hub` delivery that carries
-AFK-13479's second landing, its tool declaration, `tool-licence.ts` decides
+word, with no Question of its own. From the `hub` delivery that carried
+AFK-13479's second landing at 00:23 UTC on 11 Dec 2026, `tool-licence.ts` decides
 that on the Security standard's *Card answers* terms (AFK-13484) from stored
 records: the Accept a person's, never a fixture identity's, under 14 days
 old, the section it changed unchanged since, no write of that name since,
-and spent once (`tool_spent_at`). From the `hub` delivery that carries
-AFK-13479's second landing, its tool declaration, every set, change and
+and spent once (`tool_spent_at`). From the `hub` delivery that carried
+AFK-13479's second landing at 00:23 UTC on 11 Dec 2026, every set, change and
 removal is a `tool_writes` row naming the calling session, and for such a
 write the amendment and the person whose Accept it rests on.
 On a step only the ops manager may deliver to (by the accepted Ops policy's

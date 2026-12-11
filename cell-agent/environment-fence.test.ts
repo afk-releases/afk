@@ -94,6 +94,12 @@ describe("a Do's own environment's namespace behind the gateway (AFK-1562)", () 
     ]);
   });
 
+  it("lets a virtual cluster's control plane reach none of a range the agent's apiServerCidrs name, such as a VPC (AFK-13741)", () => {
+    const eks = readConfig({ ...env, CELL_API_SERVER_CIDRS: JSON.stringify(["10.41.0.0/16", "172.20.0.1/32", "fd00::/64", "fd00::1/128"]) });
+    const p = policyOf(environmentManifests(eks, client, "shop", "do-afk-1562", { fenced: true, virtual: true }), VCLUSTER_API_POLICY)!;
+    expect(p.spec.egress[0].to.slice(1)).toEqual([{ ipBlock: { cidr: "172.20.0.1/32" } }, { ipBlock: { cidr: "fd00::1/128" } }]);
+  });
+
   it("leaves the pods the fence labels to their own policies and afk-cell-fenced, as any environment does (AFK-1570)", () => {
     const m = environmentManifests(cfg, client, "shop", "do-afk-1562", { fenced: true, ownPolicies: true });
     expect(policyOf(m)!.spec.podSelector).toEqual({ matchExpressions: [{ key: "afk.dev-squad.com/fence", operator: "DoesNotExist" }] });

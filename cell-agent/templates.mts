@@ -4585,8 +4585,9 @@ function doEnvironment(env: unknown): boolean {
  * the fence does (`ENV_DNS_MARKER`), the cluster's DNS stays, with ADR
  * 0072's AFK-1562 residual. A virtual cluster's control plane reaches the
  * cluster's API on 443, and only it, at a private address too where the
- * cell names one in `apiServerCidrs` (AFK-13741): the selector leaves out every pod its
- * syncer copied from inside, which carries `vcluster.loft.sh/managed-by`.
+ * cell names one in `apiServerCidrs`, taking only its single addresses, never
+ * a range such as a VPC the agent may reach (AFK-13741): the selector leaves
+ * out every pod its syncer copied from inside, which carries `vcluster.loft.sh/managed-by`.
  */
 export function environmentNetworkPolicy(
   cfg: Config,
@@ -4646,7 +4647,7 @@ export function environmentNetworkPolicy(
           egress: [
             {
               // The cluster's API where denyCidrs holds it, at a private address (AFK-13741).
-              to: [{ ipBlock: { cidr: "0.0.0.0/0", except: cfg.denyCidrs } }, ...(cfg.apiServerCidrs ?? []).map((cidr) => ({ ipBlock: { cidr } }))],
+              to: [{ ipBlock: { cidr: "0.0.0.0/0", except: cfg.denyCidrs } }, ...apiServerAddresses(cfg).map((cidr) => ({ ipBlock: { cidr } }))],
               ports: [{ port: 443, protocol: "TCP" }, { port: 6443, protocol: "TCP" }],
             },
           ],
@@ -4655,6 +4656,16 @@ export function environmentNetworkPolicy(
     });
   }
   return out;
+}
+
+/**
+ * The API server's own addresses among the agent's `apiServerCidrs`: a /32
+ * or a /128 alone, since a cell may name the whole network the provider puts
+ * its endpoints in, which a virtual cluster's control plane must never reach
+ * (AFK-13741).
+ */
+export function apiServerAddresses(cfg: Pick<Config, "apiServerCidrs">): string[] {
+  return (cfg.apiServerCidrs ?? []).filter((c) => /^[0-9.]+\/32$/.test(c) || /^[0-9a-f:]+\/128$/i.test(c));
 }
 
 /** The policy letting a fenced virtual environment's control plane reach the cluster's API. */

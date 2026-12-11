@@ -684,7 +684,7 @@ export interface Config {
   /**
    * The cluster's own API server where denyCidrs holds it (the chart's
    * `network.apiServerCidrs`): a virtual environment's control plane is let
-   * out to it beside the agent (AFK-13741).
+   * out to its single addresses alone, beside the agent (AFK-13741).
    */
   apiServerCidrs?: string[];
   /** Whether it keeps the fence release's Calico node fence set (AFK-6291, the chart's `network.nodeFence.calico`). */

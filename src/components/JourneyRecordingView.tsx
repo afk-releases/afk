@@ -314,7 +314,7 @@ function Tunnels({ fold, current }: { fold: TunnelFold; current: boolean }) {
   const error = tunnelErrorWords(fold);
   return (
     <details className={rowClass(current)}>
-      <summary className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 text-xs">
+      <summary className="flex min-h-11 cursor-pointer flex-wrap content-center items-baseline gap-x-2 text-xs lg:min-h-6">
         <Lock aria-hidden className="size-3 self-center text-muted-foreground" />
         <span className="min-w-0 break-all">HTTPS to {fold.host}</span>
         {/* Below lg the summary takes a line of its own, under the host, as a phone draws it. */}
@@ -333,7 +333,7 @@ function Tunnels({ fold, current }: { fold: TunnelFold; current: boolean }) {
 function Exchange({ e, current }: { e: HttpExchangeView; current: boolean }) {
   return (
     <details className={rowClass(current)}>
-      <summary className="flex min-h-6 cursor-pointer flex-wrap items-baseline gap-x-2 font-mono text-xs">
+      <summary className="flex min-h-11 cursor-pointer flex-wrap content-center items-baseline gap-x-2 font-mono text-xs lg:min-h-6">
         {KIND_WORD[e.kind] && <span className="font-sans text-muted-foreground">{KIND_WORD[e.kind]}</span>}
         <span className="font-semibold">{e.method}</span>
         <span className="min-w-0 break-all">{e.url}</span>

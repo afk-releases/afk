@@ -27,7 +27,7 @@ fi
 # The swap up.sh gave Docker's VM (AFK-13822), off, and the volume behind it,
 # by the node's image while it is still here.
 if docker volume inspect afk-local-swap >/dev/null 2>&1; then
-  node_image=$(docker images --format '{{.Repository}} {{.ID}}' | awk '$1 == "kindest/node" { print $2; exit }')
+  node_image=$(docker images --format '{{.Repository}} {{.ID}}' | awk '$1 == "kindest/node" && !n { print $2; n = 1 }')
   if [ -n "$node_image" ] && docker run --rm --privileged -v /dev:/dev -v afk-local-swap:/swap --entrypoint bash "$node_image" -c '
       if dmsetup info afk-local-swap >/dev/null 2>&1; then
         swapoff /dev/mapper/afk-local-swap 2>/dev/null || true

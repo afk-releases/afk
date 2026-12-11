@@ -211,7 +211,7 @@ VM_SWAP_SH='set -eu
 name=afk-local-swap f=/swap/swap
 if dmsetup info "$name" >/dev/null 2>&1; then
   minor=$(dmsetup info -c --noheadings -o minor "$name" | tr -d " ")
-  grep -Eq "^/dev/(dm-$minor|mapper/$name) " /proc/swaps && exit 0
+  grep -Eq "^(/dev)?/(dm-$minor|mapper/$name) " /proc/swaps && exit 0
   dmsetup remove "$name"
 fi
 [ "$(wc -l < /proc/swaps)" -le 1 ] || exit 3

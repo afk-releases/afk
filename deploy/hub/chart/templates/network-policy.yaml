@@ -265,10 +265,15 @@ spec:
             matchLabels: { cnpg.io/cluster: afk-pg }
       ports:
         - { port: 5432 }
-    # CloudNativePG's operator, to each instance's manager.
+    # Each instance's manager: from CloudNativePG's operator, and from
+    # afk-pg's other instances, whose liveness isolation check pings each
+    # other instance's failsafe endpoint here, so a primary that reaches its
+    # replica rides out a stall of the API server (AFK-13936).
     - from:
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+        - podSelector:
+            matchLabels: { cnpg.io/cluster: afk-pg }
       ports:
         - { port: 8000 }
 {{- end }}

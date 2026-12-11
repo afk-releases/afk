@@ -165,6 +165,18 @@ describe.skipIf(!helm)("the hub chart's afk-pg (AFK-2538)", () => {
     expect(cluster(example("postgres.instances=3", "postgres.liveness.isolationCheck.requestTimeout=1000")).probes.liveness.isolationCheck.requestTimeout).toBe(1000);
   });
 
+  it("admits each instance's manager from the operator and from afk-pg's other instances alone, for the isolation ping (AFK-13936)", () => {
+    for (const docs of [example("postgres.instances=2"), render("deploy/local/hub/values.yaml")]) {
+      const ingress = find(docs, "NetworkPolicy", "afk-pg-from-afk").spec.ingress;
+      expect(ingress.filter((rule: any) => rule.ports.some((p: any) => p.port === 8000))).toEqual([
+        {
+          from: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "cnpg-system" } } }, { podSelector: { matchLabels: { "cnpg.io/cluster": "afk-pg" } } }],
+          ports: [{ port: 8000 }],
+        },
+      ]);
+    }
+  });
+
   it("runs afk-pg wherever it fits, with the sidecar's own sizes, unless placed (AFK-2760)", () => {
     const docs = example();
     expect(cluster(docs).affinity).toBeUndefined();

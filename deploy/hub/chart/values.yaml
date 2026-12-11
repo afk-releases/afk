@@ -515,11 +515,16 @@ postgres:
   # When the kubelet kills the primary for isolation (AFK-13902).
   # CloudNativePG's liveness probe on a primary fails only where its read of
   # the API server times out (a fixed 0.5 s) and a ping to an instance's
-  # failsafe endpoint fails too; on one instance it skips the pings and
-  # never fails so. Its own threshold, 3, killed Dev Squad's primary 20 s
-  # into a 30 s stall of AKS's API server on 11 Dec 2026. At 6 probes 10 s
-  # apart a primary rides out a stall of about 50 s, and one truly cut off
-  # from the API server and its replicas takes writes for at most
+  # failsafe endpoint, on port 8000, fails too; on one instance it skips the
+  # pings and never fails so. afk-pg-from-afk lets the instances reach each
+  # other's 8000 (AFK-13936), so a primary that reaches its replica rides out
+  # an API-only stall of any length, and the bound below covers a primary
+  # that can reach neither the API server nor its replica. Its own threshold,
+  # 3, killed Dev Squad's primary 20 s into a 30 s stall of AKS's API server
+  # on 11 Dec 2026, while 8000 was still closed between instances. At 6
+  # probes 10 s apart a primary that can't reach its replica rides out a
+  # stall of about 50 s, and one truly cut off from the API server and its
+  # replicas takes writes for at most
   # periodSeconds x failureThreshold + timeoutSeconds = 65 s, then
   # smartShutdownTimeout's 5 s while held connections still write: about
   # 70 s, against about 215 s at CloudNativePG's defaults. The pings run one

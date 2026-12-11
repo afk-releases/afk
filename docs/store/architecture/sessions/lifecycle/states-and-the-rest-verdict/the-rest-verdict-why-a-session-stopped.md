@@ -578,7 +578,7 @@ read-only, cannot write a row by driving the same function.
   died again inside `RUNNER_REVIVE.quietMs` of a `runner_lost`, or a `lost`
   error `RUNNER_REVIVE.forMs` old, a revive that gave up. Any other error
   reads "the Do stopped on an error …". Either way `StoppedLine`
-  (`InboxView.tsx`) quotes the error in the pane, and Revive tells the Do
+  quotes the error in the pane, and Revive tells the Do
   its runner died mid-turn, or that it stopped on that error, quoting it,
   so it checks what it was doing before it carries on.
 
@@ -607,7 +607,7 @@ read-only, cannot write a row by driving the same function.
   the Do all the same, with no `ahead`. `parkedEndsBySession` reads `ahead`
   in its one statement, so the Inbox never reads git for it: the parked
   item's pane and session header say what the park left ahead
-  (`aheadOnCardParts`, drawn by `AheadLine` in `InboxView.tsx`), and Revive tells the Do to land it or put back what
+  (`aheadOnCardParts`, drawn by `AheadLine`), and Revive tells the Do to land it or put back what
   won't land (`aheadOnRevive`, both in `park-ahead-words.ts`). The card
   shows each branch tip at seven characters, with the whole hash in its
   title, and wraps long branch names. From the `hub` delivery that carried AFK-10914's change at 16:58 UTC on 27 Nov 2026, the hold's park of a Do on its own sandbox copy (`parkedOnOwnCopy`) writes no `session_ended` and goes through no `recordParked`, so it notes nothing ahead of main; from the `hub` delivery that carried AFK-11117's change at 21:31 UTC that day, nor does its rest beside a ready copy.

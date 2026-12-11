@@ -26,6 +26,7 @@
 | a stored delivery card, a declared tool's card on prd | Production approvers (likewise) |
 | a held setting (AFK-1041) | Guardrail approvers at its scope but its asker, whatever role they hold there |
 | a ready kick-off | everyone who steers at the product |
+| a device check, a journey, a still, a let-through | everyone who steers at the product; from the `hub` delivery that carries AFK-13836's change, never as unowned work, since answering takes nothing, so its row reads "Waiting on anyone who steers acme" |
 
 **An item addressed to a group nobody at its scope holds reaches that scope's Admins instead** (AFK-2912), so it never waits unseen. So does one whose owner holds no role at its scope any more (AFK-2031): its `to` stays the owner's, marked `ownerAway`, its row reads "Waiting on Admins of Acme · Olu Ade owns ACME-4 but holds no role there", and an Admin gives it another owner. An unheld group's `to` is marked `unheld`, its row reads "No Production approver at Fixture · add one on People", and a held setting's asker is still left out. The Admins see it, but the gate still takes an answer only from the group. A stored card's call result carries `nobody` (`nobodyToAnswer`), saying nobody can answer it yet. A Mac's one person holds every group, so a Mac never meets either.
 

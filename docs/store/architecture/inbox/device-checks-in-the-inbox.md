@@ -50,7 +50,7 @@ The wake is `scheduled` and `waitsForMoney` (AFK-1948). A refused wake stamps no
 
 The Inbox's one read for these items is `waitingByEyeChecks`, one statement for every product. Each item carries only what its row draws: key `by_eye:<id>`, from "*product* UX manager", the title as subject, the question as snippet, and `byEye: { id, environment }`.
 
-The pane (`ByEyeBody` in `InboxView.tsx`) reads the rest as it opens, from `GET /api/by-eye/<id>` (`byEyeItemOf`). In order it shows:
+The pane (`ByEyeBody` in `InboxByEyePane.tsx` at a commit carrying AFK-8066, in `InboxView.tsx` before it) reads the rest as it opens, from `GET /api/by-eye/<id>` (`byEyeItemOf`). In order it shows:
 - the line;
 - the question;
 - what to bring;

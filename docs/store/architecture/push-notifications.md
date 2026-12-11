@@ -44,7 +44,12 @@ and when a window closes.
   From the `hub` delivery that carried afk e549ce707 at 12:12 UTC on 26 Nov 2026, a click op's subject
   is led by *Click op · *, and a gathered push names it *a click op: <title>
   (<ref>)* (`itemPush` and `itemPhrase`, AFK-10219).
-  It is tagged `inbox:<item key>` and opens `/inbox?item=<key>`. A stored
+  It is tagged `inbox:<item key>` and opens `/inbox?item=<key>`. From the
+  `hub` delivery that carries AFK-13836's change, the Inbox opens such a link
+  on the tab that holds the item, For you or Your groups, with the item
+  selected: `InboxView` moves there once, by a replace, the first time the
+  linked key is found open, never from History and never again while it
+  stays open. A stored
   question's item is its asker's (`questions:<todoId>` for a Do,
   `questions:<sessionId>` otherwise), and its appearance is its newest open
   question's arrival, so **a new batch from the same asker pushes again**,
@@ -53,7 +58,10 @@ and when a window closes.
   one-minute window and the push goes when it closes, carrying everything
   that arrived in it: *"3 new in your Inbox"* / *"Make the Stripe key
   (ACME-9), an Ops policy amendment on acme, and ACME-280's Do has
-  stalled."*, tagged `inbox:batch:<first key>`, opening `/inbox`. So every
+  stalled."*, tagged `inbox:batch:<first key>`, opening `/inbox`; from the
+  `hub` delivery that carries AFK-13836's change, a person's batch whose
+  items all sit in their Your groups (`placeFor`) opens `/inbox?tab=groups`
+  (`pushFor`), and one sent to every device still opens `/inbox`. So every
   Inbox push lands up to a minute after its item (AFK-675: "a minute late
   beats a second buzz").
 - **Never twice, never for a seen item.** An item is claimed before it is
@@ -445,8 +453,12 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
   `notifyAddressees` leaves out, naming them in `person_id`: `seen` where
   they had seen its current appearance, `viewer` where they had its session
   on screen. The claim already set the item pushed, so its leaving keeps
-  nothing more. `person_id` is null on every other row, a sent row naming
-  its people in `devices`; a Mac's board writes no such row.
+  nothing more. A Mac's board writes no such row. From the `hub` delivery
+  that carries AFK-13836's change, a sent Inbox push to one person names
+  them in `person_id` too, whether or not a device of theirs took it
+  (`notifyInbox`), as `notifyAddressees` sends each addressee their own.
+  `person_id` is null on every other row, a sent row to several people or
+  to every device naming its people in `devices`.
 
 A rest that AFK-457 leaves standing never schedules a push, so it has no row
 here. Its `rest` event is its record. Recording a push never changes whether

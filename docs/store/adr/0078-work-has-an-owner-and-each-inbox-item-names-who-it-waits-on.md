@@ -13,6 +13,7 @@
 - An exploration is its starter's.
 - A Do's owner is its todo's: a todo's session keeps none of its own and reads its todo's (`ownerOfSession`).
 - **Unowned** is work an agent filed with no person behind it: a role's own session and its findings, and an ops manager's ask.
+- **A product's default owner** (AFK-13838): from the `hub` delivery that carries AFK-13838's change, an Admin of a product may name one on Settings › People (`products.default_owner_person_id`, `PUT /api/products/[id]/default-owner`). On such a product that work is the default owner's from the start: a todo, ask or trust todo filed by a session nobody owns (`filingOwnerOf`, one statement: the session's work owner, else the default owner), the Dos on it, and the product's sessions no person started (`createSession`), all but Verifies, click-op drivers and go-ahead checks (`TAKES_NO_DEFAULT_OWNER`). Setting one moves the product's open todos nobody owns and its live sessions nobody owns to that person in one transaction (`moveUnowned`), each todo's history recording the Admin's change, after a confirmation that counts them and says how many sessions would wait for an account the pool won't run that person's work on (AFK-1053). Clearing it moves nothing back. Where a product names none, its agents' work stays unowned as above.
 - An Admin of the scope reassigns it on the todo page and in session Details (`PATCH /api/todos/[id]/owner`, `/api/sessions/[id]/owner`), to someone who steers there, or to nobody.
 - A running session hears of a change as an `<afk-note>` on its next turn (`owner_changed` events, told under AFK-1038's `people_told`). The who's-who block names the owner, and sends a disagreement to them.
 
@@ -21,7 +22,7 @@
 | Item | Addressed to |
 |---|---|
 | a question, a stuck session | its work's owner; while unowned, everyone who steers at its scope |
-| an ask, a platform alert, an account out of usage (AFK-1230) | the scope's Admins |
+| an ask, a platform alert, an account out of usage (AFK-1230) | the scope's Admins; from the `hub` delivery that carries AFK-13838's change, an ask whose owner is an Admin at its scope goes to that owner alone, its row reading "For you · you own AFK-12" |
 | an Ops policy amendment, a stored policy card | Policy approvers, who alone may press it ([ADR 0079](0079-approvals-name-who-may-give-them-approver-groups-checked-at-answer-time-and-approvals-needed-per-group.md)) |
 | a stored delivery card, a declared tool's card on prd | Production approvers (likewise) |
 | a held setting (AFK-1041) | Guardrail approvers at its scope but its asker, whatever role they hold there |

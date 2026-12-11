@@ -16,7 +16,9 @@ The second is a version afk published (AFK-12421), as a checkout of
 afk-releases/afk takes it: the version index at <prefix>/release:<commit>,
 its key trusted only where its fingerprint is the one the INSTALL.md given
 names, and every image's and the chart's signature checked against it before
-anything is written (deploy/hub/release_check.py). Then, into <dir>:
+anything is written (deploy/hub/release_check.py), each signature's afk
+commit held to the one the checkout holding that INSTALL.md (its docs/) is
+published from (AFK-13939). Then, into <dir>:
 - <name>-<first 12 of the commit>, a layout of this machine's platform of
   the hub, runner, default and shell images, each a layout already there kept;
 - agent-<tag>, the agent's whole index at the tag the release's chart names
@@ -62,11 +64,13 @@ def fetched(reg, dest, layout):
 
 
 def release(base, commit, platform, out, install_md):
-    reg, prefix, ix, _key, arts = rc.checked(base, commit, install_md)
+    checkout = os.path.dirname(os.path.dirname(os.path.abspath(install_md)))
+    reg, prefix, ix, _key, arts, pin, _signed = rc.checked(base, commit, checkout)
     at = {name: (repo, digest) for name, repo, digest in arts}
-    commit = ix["commit"]
+    commit = pin.commit
     short = commit[:12]
-    print(f"✓ afk {short}'s release at {base}: its key is afk's release key, and every image and the chart carry its signature")
+    print(f"✓ afk {short}'s release at {base}: its key is afk's release key, and every image and the chart carry its signature, for afk {short}"
+          " or, where the release carried the chart, the commit that built it")
     os.makedirs(out, exist_ok=True)
     version = ix["chart"]["version"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(version)):

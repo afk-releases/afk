@@ -13,13 +13,16 @@ ghcr.io/afk-releases/afk, whose version index is tagged with it (or the
 registry and prefix AFK_RELEASES_FROM names), trusts the version index's key
 only where its fingerprint is the one this checkout's docs/INSTALL.md gives,
 and checks every image's and the chart's signature against it
-(release_check.py). Then it writes, for the commit that moves the pin:
+(release_check.py), and the afk commit each signature names against the one
+this checkout's history says it may name (AFK-13939). Then it writes, for
+the commit that moves the pin:
 
 - hub/release.json, as Install now writes one for a hub whose release a cell
   built, but naming the registry in place of the cell: each image and the
-  chart by digest, each one's signature, and the key. The hub delivery's
-  install.sh then copies each into the hub's Zot (publish-release.py),
-  checking every signature again;
+  chart by digest, each one's signature, the key, and under "commits" the
+  afk commit each one's signature names. The hub delivery's install.sh then
+  copies each into the hub's Zot (publish-release.py), checking every
+  signature again, and its commit against "commits";
 - the hub's values that name them: image.digest, cells.chart's version,
   digest and agentImage, and cells.sessions' runner, builder and toolchain
   image.
@@ -100,7 +103,7 @@ def main(inst):
     checkout_at(pin)
     base = os.environ.get("AFK_RELEASES_FROM") or rp.PUBLISHED
     try:
-        reg, prefix, ix, key, arts = rc.checked(base, pin, os.path.join(AFK, "docs", "INSTALL.md"))
+        reg, prefix, ix, key, arts, at_pin, signed = rc.checked(base, pin, AFK)
         at = {name: digest for name, _repo, digest in arts}
         with tempfile.TemporaryDirectory() as d:
             tgz = os.path.join(d, "afk-cell.tgz")
@@ -108,11 +111,12 @@ def main(inst):
             agent_tag = rl.chart_agent_tag(tgz, at["agent"])
     except rp.Refused as e:
         raise SystemExit(f"✗ refused: {e}")
-    short, version = ix["commit"][:12], ix["chart"]["version"]
+    short, version = at_pin.commit[:12], ix["chart"]["version"]
     release = {
-        "commit": ix["commit"],
+        "commit": at_pin.commit,
         "registry": base,
         "key": key,
+        "commits": signed,
         "images": [{"from": f"release/{n}", "digest": at[n], "to": f"afk/{n}", "tag": agent_tag if n == "agent" else short,
                     "signature": ix["images"][n]["signature"]} for n in ri.IMAGES],
         "chart": {"from": "release/charts/afk-cell", "digest": at["chart"], "to": "afk/charts/afk-cell", "tag": version,
@@ -132,7 +136,7 @@ def main(inst):
     })
     with open(values, "w") as f:
         f.write(text)
-    print(f"✓ afk {short}, as published at {base}: every signature checked against afk's release key")
+    print(f"✓ afk {short}, as published at {base}: every signature checked against afk's release key, and the afk commit each names against the pin")
     print(f"✓ {os.path.relpath(os.path.join(inst, 'release.json'))} and {os.path.relpath(values)} name it: commit them with afk.commit,"
           " and the hub's delivery copies it into the hub's Zot")
 

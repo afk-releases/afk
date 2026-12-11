@@ -265,8 +265,11 @@ as `<public commit> (afk <commit>)`. Then it:
    key's fingerprint is the one your checkout's
    [INSTALL.md](INSTALL.md#afks-published-releases-on-ghcrio) gives;
 2. checks the signature of every image and of the cell chart against that
-   key, and stops before anything is written where one doesn't hold,
-   naming the image;
+   key, and that each is for the afk commit your checkout mirrors (the cell
+   chart and its agent image for one from the last that changed the chart
+   up to it, read from your checkout's history, so clone it whole), and
+   stops before anything is written where one doesn't hold, naming the
+   image;
 3. pulls the hub, runner, default and shell images for your machine's
    platform alone, the cell agent's image whole, since the chart names it
    by its index's digest, and the release's own `afk-cell` chart, into

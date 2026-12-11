@@ -55,10 +55,14 @@ releases, is copied from that registry, `host/prefix`, each entry's
 release/<name> read as <prefix>/<name>, by digest with every platform: in
 both modes, every image's and the chart's signature is checked first against
 its key, which is trusted only where its fingerprint is the one docs/INSTALL.md
-in this afk checkout gives (release_check.py), and apply fetches each entry
-into an OCI layout and copies it from there with zot-copy.py.
+in this afk checkout gives (release_check.py), and is held to name the afk
+commit "commits" names for it, which pull-release.py read from the public
+repo's history at the pin (AFK-13939): this checkout is an archive, with no
+history. apply fetches each entry into an OCI layout and copies it from there
+with zot-copy.py.
 
   {"commit": "<afk sha>", "registry": "ghcr.io/afk-releases/afk", "key": "<PEM>",
+   "commits": {"hub": "<afk sha>", …, "agent": "<afk sha>", "chart": "<afk sha>"},
    "images": [{"from": "release/hub", "digest": "sha256:…", "to": "afk/hub", "tag": "<short>", "signature": "sha256:…"}, …],
    "chart": {…}}
 
@@ -132,12 +136,31 @@ def src_repo(e):
     return f"{rp.split(REGISTRY)[1]}/{e['from'][len('release/'):]}"
 
 
+def name_of(e):
+    """An entry's name in "commits": afk/hub as hub, the cell chart as chart."""
+    return "chart" if e["to"] == "afk/charts/afk-cell" else e["to"][len("afk/"):]
+
+
 def signatures_hold():
-    """Every image and the chart carry a signature by the key that names it, in the registry; refuses the copy otherwise."""
+    """Every image and the chart carry a signature by the key that names it, in the registry, for the afk commit
+    release.json's "commits" names for it (AFK-13939); refuses the copy otherwise."""
+    commits = rel.get("commits")
+    if not isinstance(commits, dict):
+        raise SystemExit("✗ refused: release.json names no afk commit each signature must name: run pull-release.py again to write it")
     for e in list(rel.get("images") or []) + ([rel["chart"]] if rel.get("chart") else []):
-        why = rc.unsigned_because(SOURCE, src_repo(e), e["digest"], KEY)
-        if why:
-            raise SystemExit(f"✗ refused: {why}")
+        signed_for(e, commits.get(name_of(e)))
+
+
+def signed_for(e, want):
+    """An entry carries a signature by the key that names it, for afk `want`; refuses the copy otherwise."""
+    repo = src_repo(e)
+    payloads, why = rc.key_signed(SOURCE, repo, e["digest"], KEY)
+    if why:
+        raise SystemExit(f"✗ refused: {why}")
+    named = sorted({rc.commit_of(p) or "no commit" for p in payloads})
+    if want not in named:
+        raise SystemExit(f"✗ refused: {name_of(e)}: {repo}@{e['digest']} is signed for afk {', '.join(c[:12] for c in named)},"
+                         f" not for afk {str(want)[:12]}, which release.json names for it")
 
 
 def free_port():

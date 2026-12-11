@@ -54,9 +54,15 @@ repo's shape, with placeholder ids and hosts throughout.
    version index for it on ghcr.io, takes the release key from the index
    only where its fingerprint is the one `afk/docs/INSTALL.md` gives at the
    pin, and checks every image's and the cell chart's signature against it.
+   Each signature must also be for the afk commit your pin's
+   `Published-from:` trailer names, so a registry can't mix another
+   release's images into yours; the cell chart and its agent image, which a
+   release carries from the one that built them, may name any afk commit
+   from the last that changed the chart up to that one, read from the
+   checkout's history, so check it out whole, never shallow.
    Then it writes `hub/release.json`, naming each by digest with its
-   signature and the registry, and the hub's values that name the same
-   digests. Commit both with `afk.commit`. The hub's install, by hand the
+   signature, the afk commit that signature names, and the registry, and
+   the hub's values that name the same digests. Commit both with `afk.commit`. The hub's install, by hand the
    first time and by its delivery after that, copies each artefact into the
    hub's Zot, by digest, every platform, with its signature, checking each
    signature again (`deploy/hub/publish-release.py`). Nothing of afk's is

@@ -27,6 +27,11 @@ const ROOT = path.join(__dirname, "..", "..");
 const PREFIX = "afk-releases/afk";
 const COMMIT = "c0ffee0123456789abcdef0123456789abcdef01";
 const PUBLIC = "5eed0123456789abcdef0123456789abcdef0123";
+// The afk commits the public repo's two earlier commits mirror: its root's, and the last to change the agent's source.
+const ROOT_FROM = "2007000000000000000000000000000000000000";
+const CARRIED = "ca44ed0000000000000000000000000000000000";
+// Another release's afk commit, older than the pin's.
+const OLDER = "01de400000000000000000000000000000000000";
 const SHORT = COMMIT.slice(0, 12);
 const AGENT_TAG = "a9e170000000";
 const INDEX = "application/vnd.oci.image.index.v1+json";
@@ -60,14 +65,43 @@ function installMd(dir: string, fingerprint: string): string {
   return f;
 }
 
+/**
+ * A checkout of afk-releases/afk at `dir` (AFK-13939), its docs/INSTALL.md
+ * giving `fingerprint`, the cell chart shipping cell-agent/agent.mts, and
+ * three public commits, each with a Published-from: trailer: the root, from
+ * ROOT_FROM; one changing the agent's source, from CARRIED; and the pin's,
+ * from COMMIT, changing only the agent's test and the README, which the
+ * chart's version doesn't count. `chartAtRoot` leaves out the middle one, so
+ * the chart last changed in the root. `before` writes more of the tree first.
+ */
+function publicRepo(dir: string, fingerprint: string, o: { chartAtRoot?: boolean; before?: (dir: string) => void } = {}): string {
+  mkdirSync(path.join(dir, "docs"), { recursive: true });
+  mkdirSync(path.join(dir, "deploy", "cell", "chart"), { recursive: true });
+  mkdirSync(path.join(dir, "cell-agent"), { recursive: true });
+  o.before?.(dir);
+  installMd(path.join(dir, "docs"), fingerprint);
+  writeFileSync(path.join(dir, "deploy/cell/chart/Chart.yaml"), "apiVersion: v2\nname: afk-cell\nversion: 0.0.0-unstamped\nannotations:\n  afk.dev-squad.com/ships: cell-agent/agent.mts\n");
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.email=s@afk.invalid", "-c", "user.name=s", ...a], { cwd: dir, stdio: "ignore" });
+  const commit = (subject: string, from: string, write: [string, string][]) => {
+    for (const [f, text] of write) writeFileSync(path.join(dir, f), text);
+    git("add", ".");
+    git("commit", "-q", "-m", `${subject}\n\nPublished-from: ${from}\n`);
+  };
+  git("init", "-q");
+  commit("afk, published from one clean root", ROOT_FROM, [["cell-agent/agent.mts", "// the agent\n"]]);
+  if (!o.chartAtRoot) commit("The agent changes", CARRIED, [["cell-agent/agent.mts", "// the agent, changed\n"]]);
+  commit("A public commit", COMMIT, [["cell-agent/agent.test.ts", "// its test\n"], ["README.md", "afk\n"]]);
+  return dir;
+}
+
 /** A refused run's outcomes as one object: whether it failed, said it refused before anything ran, and wrote `out`. */
 function refusal(r: { code: number | null; out: string }, out: string) {
   return { failed: r.code !== 0, refused: r.out.includes("✗ refused, before anything ran: "), written: existsSync(out), out: r.out };
 }
 
-/** Signs `digest` in `repo` with `key`, at cosign's tag beside it; `names` puts another digest in the payload. */
-function signedBy(reg: StandInRegistry, key: KeyObject, { repo, digest, names = digest }: { repo: string; digest: string; names?: string }): string {
-  const payload = signingPayload(repo, names, COMMIT);
+/** Signs `digest` in `repo` with `key`, at cosign's tag beside it, for afk `commit`; `names` puts another digest in the payload. */
+function signedBy(reg: StandInRegistry, key: KeyObject, { repo, digest, names = digest, commit = COMMIT }: { repo: string; digest: string; names?: string; commit?: string }): string {
+  const payload = signingPayload(repo, names, commit);
   const signature = sign("sha256", payload, { key, dsaEncoding: "der" }).toString("base64");
   const config = reg.blob(repo, Buffer.from("{}"));
   const layer = reg.blob(repo, payload);
@@ -104,10 +138,13 @@ type World = Awaited<ReturnType<typeof world>>;
 
 /**
  * A stand-in ghcr.io holding a release of afk at COMMIT under PREFIX, signed
- * with `signer`, and an INSTALL.md giving the key's fingerprint. `spoil`
- * makes the release not afk's in one way.
+ * with `signer`, and a checkout of afk-releases/afk at the pin whose
+ * INSTALL.md gives the key's fingerprint. `spoil` makes the release not
+ * afk's in one way; `other-release` names another release's hub, signed for
+ * OLDER. `signedAt` signs an artefact, by name, for another afk commit, and
+ * `chartAtRoot` is publicRepo's.
  */
-async function world(o: { spoil?: "foreign-key" | "other-digest" | "unsigned-hub" | "fingerprint"; redirect?: "blobs" | "manifests" } = {}) {
+async function world(o: { spoil?: "foreign-key" | "other-digest" | "unsigned-hub" | "fingerprint" | "other-release"; redirect?: "blobs" | "manifests"; signedAt?: Record<string, string>; chartAtRoot?: boolean } = {}) {
   const dir = scratch();
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=registry", "-keyout", "key", "-out", "crt"], { cwd: dir, stdio: "ignore" });
   let base = "";
@@ -129,10 +166,10 @@ async function world(o: { spoil?: "foreign-key" | "other-digest" | "unsigned-hub
   const signature = (name: string, repo: string, digest: string) => {
     if (name === "hub" && o.spoil === "foreign-key") return signedBy(reg, theirs.privateKey, { repo, digest });
     if (name === "hub" && o.spoil === "other-digest") return signedBy(reg, ours.privateKey, { repo, digest, names: images.runner.digest });
-    return signedBy(reg, ours.privateKey, { repo, digest });
+    return signedBy(reg, ours.privateKey, { repo, digest, commit: o.signedAt?.[name] ?? (name === "hub" && o.spoil === "other-release" ? OLDER : COMMIT) });
   };
-  // A tampered index names a hub nobody signed: another image of the same repository.
-  const hubDigest = o.spoil === "unsigned-hub" ? image(reg, `${PREFIX}/hub`).per.amd64.digest : images.hub.digest;
+  // A tampered index names a hub nobody signed: another image of the same repository. Or another release's hub, signed for its own commit.
+  const hubDigest = o.spoil === "unsigned-hub" || o.spoil === "other-release" ? image(reg, `${PREFIX}/hub`).per.amd64.digest : images.hub.digest;
   const artefacts = [
     ...NAMES.map((n) => ({ name: n, digest: n === "hub" ? hubDigest : images[n].digest, chart: false })),
     { name: "charts/afk-cell", digest: chart, chart: true },
@@ -146,8 +183,9 @@ async function world(o: { spoil?: "foreign-key" | "other-digest" | "unsigned-hub
     return ix;
   };
   const ix = publish(PUBLIC, [SHORT, PUBLIC.slice(0, 12)]);
-  const install = installMd(dir, o.spoil === "fingerprint" ? theirs.fingerprint : ours.fingerprint);
-  return { dir, reg, host, base: `${host}/${PREFIX}`, images, chart, pkg: sha(pkg), install, key: ours, theirs, index: JSON.parse(ix.layer.toString()), publish };
+  const fingerprint = o.spoil === "fingerprint" ? theirs.fingerprint : ours.fingerprint;
+  const install = path.join(publicRepo(path.join(dir, "public"), fingerprint, { chartAtRoot: o.chartAtRoot }), "docs", "INSTALL.md");
+  return { dir, reg, host, base: `${host}/${PREFIX}`, images, chart, pkg: sha(pkg), install, key: ours, theirs, fingerprint, chartAtRoot: o.chartAtRoot, index: JSON.parse(ix.layer.toString()), publish };
 }
 
 function py(args: string[], env: Record<string, string> = {}, cwd = ROOT): Promise<{ code: number | null; out: string }> {
@@ -195,11 +233,52 @@ describe("deploy/local/images-fetch.py release", () => {
     ["foreign-key", /hub: afk-releases\/afk\/hub@sha256:[0-9a-f]{64} carries no signature by afk's release key that names it/],
     ["other-digest", /hub: afk-releases\/afk\/hub@sha256:[0-9a-f]{64} carries no signature by afk's release key that names it/],
     ["unsigned-hub", /hub: afk-releases\/afk\/hub@sha256:[0-9a-f]{64} carries no signature$/m],
+    ["other-release", /hub: afk-releases\/afk\/hub@sha256:[0-9a-f]{64} is signed for afk 01de40000000, not for the pin's afk c0ffee012345$/m],
   ] as const)("refuses a release whose %s doesn't hold, naming it, and writes nothing", async (spoil, why) => {
     const w = await world({ spoil });
     const out = path.join(w.dir, "images");
     const r = await fetchRelease(w, out);
     expect(refusal(r, out)).toMatchObject({ failed: true, refused: true, written: false, out: expect.stringMatching(why) });
+  }, 30_000);
+
+  it("takes a chart and agent image signed for any afk commit from the last to change the chart's source up to the pin's", async () => {
+    // CARRIED changed the agent's source; the pin's own commit changed only its test, which the chart's version doesn't count.
+    const w = await world({ signedAt: { agent: CARRIED, "charts/afk-cell": CARRIED } });
+    const out = path.join(w.dir, "images");
+    const r = await fetchRelease(w, out);
+    expect(r.code, r.out).toBe(0);
+    expect(readFileSync(path.join(out, "release.env"), "utf8")).toContain(`RELEASE_COMMIT=${COMMIT}\n`);
+    // Where the chart last changed in the public repo's root, the root's own afk commit is the oldest it may name, and the pull says so.
+    const v = await world({ chartAtRoot: true, signedAt: { agent: ROOT_FROM, "charts/afk-cell": ROOT_FROM } });
+    const f = await fetchRelease(v, path.join(v.dir, "images"));
+    expect(f.code, f.out).toBe(0);
+    expect(f.out).toContain("✓ the cell chart was last changed before the public repo's root, so the commits it may name start at the root's, afk 200700000000");
+  }, 30_000);
+
+  it.each([
+    ["the chart, signed before the last change to its source", { "charts/afk-cell": ROOT_FROM }, /chart: afk-releases\/afk\/charts\/afk-cell@sha256:[0-9a-f]{64} is signed for afk 200700000000, not for one from afk ca44ed000000, the last to change the cell chart or what it ships, to the pin's afk c0ffee012345$/m],
+    ["the agent, signed for another release", { agent: OLDER }, /agent: afk-releases\/afk\/agent@sha256:[0-9a-f]{64} is signed for afk 01de40000000, not for one from afk ca44ed000000/],
+    ["an image the release built, signed for the commit that last changed the chart", { runner: CARRIED }, /runner: afk-releases\/afk\/runner@sha256:[0-9a-f]{64} is signed for afk ca44ed000000, not for the pin's afk c0ffee012345$/m],
+  ] as const)("refuses %s, naming both commits, and writes nothing", async (_, signedAt, why) => {
+    const w = await world({ signedAt });
+    const out = path.join(w.dir, "images");
+    expect(refusal(await fetchRelease(w, out), out)).toMatchObject({ failed: true, refused: true, written: false, out: expect.stringMatching(why) });
+  }, 30_000);
+
+  it("refuses from a shallow clone of afk-releases/afk, or a checkout that isn't one, writing nothing", async () => {
+    const w = await world();
+    const shallow = path.join(w.dir, "shallow");
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${path.dirname(path.dirname(w.install))}`, shallow], { stdio: "ignore" });
+    const out = path.join(w.dir, "images");
+    expect(refusal(await fetchRelease(w, out, path.join(shallow, "docs", "INSTALL.md")), out)).toMatchObject({
+      failed: true, refused: true, written: false, out: expect.stringContaining(`${shallow} is a shallow clone, so its history can't say which commits the chart's signature may name`),
+    });
+    const other = path.join(w.dir, "other");
+    publicRepo(other, w.fingerprint);
+    execFileSync("git", ["-c", "user.email=s@afk.invalid", "-c", "user.name=s", "commit", "-q", "--allow-empty", "-m", "Not a public commit"], { cwd: other, stdio: "ignore" });
+    expect(refusal(await fetchRelease(w, out, path.join(other, "docs", "INSTALL.md")), out)).toMatchObject({
+      failed: true, refused: true, written: false, out: expect.stringMatching(/other isn't a checkout of afk-releases\/afk: its HEAD, [0-9a-f]{12}, names no afk commit in a Published-from: trailer/),
+    });
   }, 30_000);
 
   it("refuses a manifest that redirects, and a commit the registry holds no release of", async () => {
@@ -227,7 +306,7 @@ describe("deploy/local/images-fetch.py release", () => {
     if (spoil.startsWith("names a key")) {
       const { publicKey } = generateKeyPairSync("ec", { namedCurve: "secp384r1" });
       ix.key.pem = publicKey.export({ type: "spki", format: "pem" }).toString();
-      install = installMd(scratch(), createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("hex"));
+      install = path.join(publicRepo(scratch(), createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("hex")), "docs", "INSTALL.md");
     } else if (spoil.startsWith("names another")) ix.commit = "d".repeat(40);
     else if (spoil.startsWith("names no")) delete ix.images.runner;
     else ix.images.hub.repository = "elsewhere/hub";
@@ -328,15 +407,13 @@ function writeKey(w: World): string {
  * public one, unless `pin` names another.
  */
 function installation(w: World, pin?: string) {
-  const afk = path.join(w.dir, "afk");
-  mkdirSync(path.join(afk, "deploy", "hub"), { recursive: true });
-  mkdirSync(path.join(afk, "docs"), { recursive: true });
-  for (const f of ["pull-release.py", "release_pull.py", "release_index.py", "release_check.py", "release_layout.py", "publish-release.py", "release_entries.py", "zot_grow.py", "zot_forward.py", "volume_detach.py"]) copyFileSync(path.join(ROOT, "deploy/hub", f), path.join(afk, "deploy/hub", f));
-  copyFileSync(w.install, path.join(afk, "docs", "INSTALL.md"));
-  const git = (...a: string[]) => execFileSync("git", ["-c", "user.email=s@afk.invalid", "-c", "user.name=s", ...a], { cwd: afk, stdio: "ignore" });
-  git("init", "-q");
-  git("add", ".");
-  git("commit", "-q", "-m", `A public commit\n\nPublished-from: ${COMMIT}\n`);
+  const afk = publicRepo(path.join(w.dir, "afk"), w.fingerprint, {
+    chartAtRoot: w.chartAtRoot,
+    before: (d) => {
+      mkdirSync(path.join(d, "deploy", "hub"), { recursive: true });
+      for (const f of ["pull-release.py", "release_pull.py", "release_index.py", "release_check.py", "release_layout.py", "publish-release.py", "release_entries.py", "zot_grow.py", "zot_forward.py", "volume_detach.py"]) copyFileSync(path.join(ROOT, "deploy/hub", f), path.join(d, "deploy/hub", f));
+    },
+  });
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: afk, encoding: "utf8" }).trim();
   // Published as that commit: its version index tagged with it, as afk's copy tags each with the public commit.
   w.publish(head, [head.slice(0, 12)]);
@@ -358,6 +435,7 @@ describe("deploy/hub/pull-release.py", () => {
       commit: COMMIT,
       registry: w.base,
       key: w.key.pem,
+      commits: Object.fromEntries([...NAMES, "chart"].map((n) => [n, COMMIT])),
       images: NAMES.map((n) => ({ from: `release/${n}`, digest: w.images[n].digest, to: `afk/${n}`, tag: n === "agent" ? AGENT_TAG : SHORT, signature: w.index.images[n].signature })),
       chart: { from: "release/charts/afk-cell", digest: w.chart, to: "afk/charts/afk-cell", tag: "0.3.7", signature: w.index.chart.signature },
     });
@@ -379,6 +457,29 @@ describe("deploy/hub/pull-release.py", () => {
     expect(s.code).not.toBe(0);
     expect(s.out).toContain("✗ refused: the version index's key isn't afk's release key");
     expect(existsSync(path.join(j.hub, "release.json"))).toBe(false);
+  }, 30_000);
+});
+
+describe("deploy/hub/pull-release.py and the afk commit each signature names", () => {
+  it("refuses an index at the pin naming another release's signed hub, writing nothing", async () => {
+    const w = await world({ spoil: "other-release" });
+    const i = installation(w);
+    const r = await py([path.join(i.afk, "deploy/hub/pull-release.py"), "hub"], { AFK_RELEASES_FROM: w.base }, i.inst);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toMatch(/✗ refused: hub: afk-releases\/afk\/hub@sha256:[0-9a-f]{64} is signed for afk 01de40000000, not for the pin's afk c0ffee012345$/m);
+    expect(existsSync(path.join(i.hub, "release.json"))).toBe(false);
+    expect(readFileSync(path.join(i.hub, "values.yaml"), "utf8")).toBe(readFileSync(path.join(ROOT, "examples/azure/hub/values.yaml"), "utf8"));
+  }, 30_000);
+
+  it("writes the commit each signature names, a carried chart's and agent's their own", async () => {
+    const w = await world({ signedAt: { agent: CARRIED, "charts/afk-cell": CARRIED } });
+    const i = installation(w);
+    const r = await py([path.join(i.afk, "deploy/hub/pull-release.py"), "hub"], { AFK_RELEASES_FROM: w.base }, i.inst);
+    expect(r.code, r.out).toBe(0);
+    expect(JSON.parse(readFileSync(path.join(i.hub, "release.json"), "utf8"))).toMatchObject({
+      commit: COMMIT,
+      commits: { hub: COMMIT, runner: COMMIT, default: COMMIT, builder: COMMIT, shell: COMMIT, agent: CARRIED, chart: CARRIED },
+    });
   }, 30_000);
 });
 
@@ -461,5 +562,21 @@ s.serve_forever()
     expect(swapped.code).not.toBe(0);
     expect(swapped.out).toContain(`✗ refused: ${PREFIX}/hub@${v.images.hub.per.amd64.digest} carries no signature`);
     expect(swapped.out).not.toContain("### afk-publish");
+  }, 30_000);
+
+  it("refuses a release.json naming another release's signed hub, or no commits, before printing anything to copy", async () => {
+    const w = await world();
+    // Another release's hub, signed by afk's key for its own commit.
+    const theirs = image(w.reg, `${PREFIX}/hub`).per.amd64.digest;
+    signedBy(w.reg, w.key.privateKey, { repo: `${PREFIX}/hub`, digest: theirs, commit: OLDER });
+    const swapped = await diff(w, (rel) => ({ ...rel, images: rel.images.map((e: any) => (e.to === "afk/hub" ? { ...e, digest: theirs } : e)) }));
+    expect(swapped.code).not.toBe(0);
+    expect(swapped.out).toContain(`✗ refused: hub: ${PREFIX}/hub@${theirs} is signed for afk 01de40000000, not for afk c0ffee012345, which release.json names for it`);
+    expect(swapped.out).not.toContain("### afk-publish");
+    const v = await world();
+    const none = await diff(v, ({ commits: _, ...rel }) => rel);
+    expect(none.code).not.toBe(0);
+    expect(none.out).toContain("✗ refused: release.json names no afk commit each signature must name: run pull-release.py again to write it");
+    expect(none.out).not.toContain("### afk-publish");
   }, 30_000);
 });

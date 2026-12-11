@@ -618,60 +618,10 @@ read-only, cannot write a row by driving the same function.
   that ran past it were hangs or restarts. The Metrics screen counts a
   ceiling rest as stuck, not asked.
 - **A role or an exploration idle on a rest nothing of its own ends is ended after an hour**
-  (the `idle` hold, AFK-8246; explorations since AFK-8272). A role session at product altitude
-  resting `waiting` with no real task, whether or not it waits on stored
-  questions of its own, or resting `stalled`, has nothing to wake it: the
-  ceiling arms only on a real task, the finish hold only on `finished` and
-  the park only on a Do, and a wake that asks for a session hearing for
-  the role passes one past `ROLE_WARM_CONTEXT` over. On 18 Nov 2026 three
-  ops manager sessions were live at once that way, two idle for hours. So
-  every rest of such a session, judged, carried or a peer's, arms the hold
-  for `ROLE_WARM_MS` (`domain/sessions.ts`), the prompt cache's hour past
-  which a route starts the role fresh rather than revive it, and `adopt`
-  arms it from the rest the session came to before the restart, so one
-  past the hour ends soon after: no sooner than `ADOPTED_VIEWERS_BACK_MS`
-  after the adoption, as the ask nudge waits, since a fresh server reads
-  no viewer until the pages reconnect (AFK-8272). Firing, it re-checks that the session is
-  idle, not finishing or ended by hand, and still on such a rest; leaves it
-  for the next rest to arm where it is not; and arms it again for a whole
-  hour where a Do is asking it (`revivedBy`), a viewer has it open, or
-  `idleHeld` reads a taken finding, a usage window on the account
-  (`listLimitedSessions`) or the product's open sitting it presents, a
-  failed read counting as held. Otherwise it writes `session_ended`
-  `{ by: "afk", idle: true }` and ends the process, which the transcript
-  reads as "session ended · by afk after an hour idle" and a stuck row as
-  "Ended by afk after an hour idle". It loses nothing: a peer's message is
-  saved for the role's next turn (AFK-7385), a reply revives the session
-  while warm, and an answer to its own question revives it (AFK-1018). Over
-  the 14 days to 18 Nov 2026, 62 of 367 such `waiting` rests woke after
-  an hour, each of which now costs a revive, and 492 of their 610 idle
-  pod-hours sat past it. An exploration at product altitude (job
-  `explore`) takes the same hold, with the same spares (`idles` in
-  `restFacts`): on 18 Nov 2026 four sat idle at once, one waiting on a
-  day two weeks off. It loses nothing either: a peer's message is saved
-  for its next turn, a reply revives it (`deliverToEndedExploration`),
-  and an answer to its Questions or a Do's routed question revives it,
-  since an idle end is not `endedForGood`. Its place on Explorations reads
-  no end but a person's, so it stays where it was. A client-altitude
-  exploration takes no hold, since no message to it is saved.
-- **Ended sooner where work waits for room** (AFK-11533). From the `hub`
-  delivery that carried AFK-11533's change at 08:12 UTC on 30 Nov 2026, on a cell whose pool can't add
-  a node (`doRoomKept`), while a Do's or a Verify's pod waits there for
-  room, or afk holds a Do in its queue for the kept reserve (`startRoom`'s
-  `kept`), `cells/room-ends.ts` ends that cell's idle role sessions and
-  explorations at its reports, oldest rest first (`statusSince`, which an
-  adoption reads back from the stored rest), passing over one adopted less
-  than `ADOPTED_VIEWERS_BACK_MS` ago (`adoptedAt`), since a fresh server
-  reads no viewer until the pages reconnect, one at a time: the next
-  only once the last one's pod has left a report and a later report still
-  shows work waiting, or two minutes on (`ROOM_END_SETTLE_MS`). Which rest
-  may end is `endsForRoom` in `rest-holds.ts`: `stalled`, `waiting` with
-  no real task, or `finished`, never `needs_you`, with the idle hold's
-  spares (a Do asking it, a viewer, `idleHeld`); a click op's driver is
-  left to its own idle end. It ends as the idle hold ends one, its
-  `session_ended` carrying `roomFor` (`{ ref, job }`), which the
-  transcript reads as "session ended · by afk, idle, to make room for
-  AFK-12's Do", and it comes back as an idle-ended session does.
+  (the `idle` hold, AFK-8246; explorations since AFK-8272), and sooner where
+  work waits for room on a cell that can't grow (AFK-11533): [The idle
+  hold](the-idle-hold-a-role-or-an-exploration-ended-after-an-hour.md) says which rests it ends,
+  what spares one, and an exploration asking a person (AFK-13839).
 - **Where it lives.** On the `LiveSession`, cleared the moment the next turn
   begins, and emitted as a `rest` event so the fold carries it too
   ([ADR 0011](../../../../adr/0011-a-viewer-is-sent-the-fold-not-the-log.md)) — whole-state, like

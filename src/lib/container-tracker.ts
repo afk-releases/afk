@@ -22,9 +22,16 @@
  *   or all of it, where it lived and ended between two readings) stays with
  *   whoever reaped it: `children ended unseen` for the server's own,
  *   `relayed commands ended unseen` for the relay's, and a child's own
- *   `<command>'s children` part for any other's;
+ *   `<command>'s children` part for any other's. A child reaped while a
+ *   reading reads is missing from it before its reaper's count holds it,
+ *   so what is given back waits one reading for that count to rise
+ *   (`owed`), rather than a stall line reading a long-lived child's whole
+ *   CPU as one span's;
  * - a process outside the server's tree, as `<command>, not the server's`;
  * - and what is left of the cgroup's figure, `unseen`, said by the words.
+ *
+ * Beside them, how long the main thread waited for a CPU, so a line tells a
+ * thread starved of CPU from one busy with its own work.
  */
 import { TICK_MS, type ProcStat, type Reading } from "./container-reading";
 
@@ -71,6 +78,8 @@ export interface ContainerSpent {
   spanMs: number;
   /** The cgroup's own figure, where both marks read it. */
   totalMs: number | null;
+  /** How long the main thread waited for a CPU, where both marks read it. */
+  mainWaitMs: number | null;
   /** Each part's CPU, the most first, those that spent any. */
   parts: { name: string; ms: number }[];
 }
@@ -80,6 +89,7 @@ export interface Mark {
   at: number;
   spent: Map<string, number>;
   cgroupMs: number | null;
+  mainWaitMs: number | null;
 }
 
 /** Running totals of each part's CPU, read by reading. */
@@ -92,6 +102,10 @@ export class ContainerTracker {
   private cgroupMs: number | null = null;
   private at: number | null = null;
   private waiting = new Map<number, string>();
+  /** What the reading before gave back of ended processes that their reapers' counts didn't yet hold, by part, in ticks. */
+  private owed = new Map<string, number>();
+  private mainWait: { start: number; ns: number } | null = null;
+  private mainWaitMs: number | null = null;
 
   constructor(
     private readonly selfPid: number,
@@ -115,14 +129,44 @@ export class ContainerTracker {
   /** Add one reading's rise. The first reading is the baseline, and credits nothing. */
   take(r: Reading): void {
     const credit = this.at === null ? () => {} : (part: string, ticks: number) => this.credit(part, ticks);
+    // What ended goes to its reaper's part once this reading's rises and give-backs are summed.
+    const ended = new Map<string, number>();
+    const end = (part: string, ticks: number) => ended.set(part, (ended.get(part) ?? 0) + ticks);
     this.takeThreads(r, credit);
-    if (this.self?.start === r.self.start) credit(SERVER_ENDED, r.self.reaped - this.self.reaped);
+    if (this.self?.start === r.self.start) end(SERVER_ENDED, r.self.reaped - this.self.reaped);
     this.self = { start: r.self.start, reaped: r.self.reaped };
-    const next = this.takeProcs(r, credit);
-    this.takeGone(next, credit);
+    const next = this.takeProcs(r, credit, end);
+    this.takeGone(next, end);
     this.seen = next;
+    this.takeEnded(ended, credit);
     this.takeUsage(r.usageUs);
+    this.takeMainWait(r);
     this.at = r.at;
+  }
+
+  /**
+   * Each reaper's part: its count's rise less what it gave back, and less
+   * what the reading before gave back ahead of its rise. Where the give-backs
+   * pass the rise, the rest is owed to the next reading's rise alone, and
+   * forgotten after it.
+   */
+  private takeEnded(ended: Map<string, number>, credit: (part: string, ticks: number) => void) {
+    const owed = new Map<string, number>();
+    for (const part of new Set([...ended.keys(), ...this.owed.keys()])) {
+      const net = (ended.get(part) ?? 0) - (this.owed.get(part) ?? 0);
+      if (net > 0) credit(part, net);
+      // Only this reading's own give-back is owed on; one the reading before left unmet is forgotten.
+      else if ((ended.get(part) ?? 0) < 0) owed.set(part, Math.min(-net, -(ended.get(part) ?? 0)));
+    }
+    this.owed = owed;
+  }
+
+  private takeMainWait(r: Reading) {
+    const was = this.mainWait;
+    if (r.mainWaitNs === null) this.mainWaitMs = null;
+    else if (was?.start === r.self.start && r.mainWaitNs >= was.ns) this.mainWaitMs = (this.mainWaitMs ?? 0) + (r.mainWaitNs - was.ns) / 1e6;
+    else if (this.at === null) this.mainWaitMs = 0;
+    this.mainWait = r.mainWaitNs === null ? null : { start: r.self.start, ns: r.mainWaitNs };
   }
 
   private credit(part: string, ticks: number) {
@@ -141,7 +185,7 @@ export class ContainerTracker {
     this.threads = next;
   }
 
-  private takeProcs(r: Reading, credit: (part: string, ticks: number) => void): Map<number, Seen> {
+  private takeProcs(r: Reading, credit: (part: string, ticks: number) => void, end: (part: string, ticks: number) => void): Map<number, Seen> {
     const relay = this.relayPid();
     const next = new Map<number, Seen>();
     // Parents first, so a child takes its parent's starter.
@@ -150,16 +194,16 @@ export class ContainerTracker {
       const was = prev?.start === p.start ? prev : null;
       const named = was ?? this.name(p, next, r.commands.get(p.pid) ?? p.comm, relay);
       credit(named.part, p.ticks - (was?.ticks ?? 0));
-      credit(named.ended, p.reaped - (was?.reaped ?? 0));
+      end(named.ended, p.reaped - (was?.reaped ?? 0));
       next.set(p.pid, { start: p.start, ppid: p.ppid, ticks: p.ticks, reaped: p.reaped, part: named.part, ended: named.ended, starter: named.starter });
     }
     return next;
   }
 
   /** A process gone since the reading before is in whoever reaped it, its whole life: what its own part took is given back there. */
-  private takeGone(next: Map<number, Seen>, credit: (part: string, ticks: number) => void) {
+  private takeGone(next: Map<number, Seen>, end: (part: string, ticks: number) => void) {
     for (const [pid, q] of this.seen) {
-      if (next.get(pid)?.start !== q.start) credit(this.reaperPart(q.ppid, next), -(q.ticks + q.reaped));
+      if (next.get(pid)?.start !== q.start) end(this.reaperPart(q.ppid, next), -(q.ticks + q.reaped));
     }
   }
 
@@ -198,7 +242,7 @@ export class ContainerTracker {
 
   /** The totals as of the last reading, null before any. */
   mark(): Mark | null {
-    return this.at === null ? null : { at: this.at, spent: new Map(this.spent), cgroupMs: this.cgroupMs };
+    return this.at === null ? null : { at: this.at, spent: new Map(this.spent), cgroupMs: this.cgroupMs, mainWaitMs: this.mainWaitMs };
   }
 }
 
@@ -209,7 +253,8 @@ export function containerSpent(from: Mark, to: Mark): ContainerSpent {
     .filter((p) => p.ms > 0)
     .sort((a, b) => b.ms - a.ms);
   const totalMs = from.cgroupMs === null || to.cgroupMs === null ? null : Math.max(0, to.cgroupMs - from.cgroupMs);
-  return { spanMs: to.at - from.at, totalMs, parts };
+  const mainWaitMs = from.mainWaitMs === null || to.mainWaitMs === null ? null : Math.max(0, to.mainWaitMs - from.mainWaitMs);
+  return { spanMs: to.at - from.at, totalMs, mainWaitMs, parts };
 }
 
 /** At least half a hundredth of a core over the span, so the words say it. */
@@ -217,9 +262,10 @@ const worthSaying = (ms: number, spanMs: number) => ms / spanMs >= 0.005;
 
 /**
  * The words a line gives it, as cores over the span: "over 12 s the
- * container spent 2.41 cores: main thread 0.30, git upload-pack by POST
- * /git/[...path] 1.62, …, 3 more 0.04, unseen 0.10". A part under half a
- * hundredth of a core is left out, and summed into the more.
+ * container spent 2.41 cores and its main thread waited 3.1 s for a CPU:
+ * main thread 0.30, git upload-pack by POST /git/[...path] 1.62, …, 3 more
+ * 0.04, unseen 0.10". A part under half a hundredth of a core is left out,
+ * and summed into the more.
  */
 export function containerWords(s: ContainerSpent, named = 8): string {
   if (s.spanMs <= 0) return "";
@@ -233,5 +279,6 @@ export function containerWords(s: ContainerSpent, named = 8): string {
   if (worthSaying(unseenMs, s.spanMs)) words.push(`unseen ${cores(unseenMs)}`);
   const secs = Math.round(s.spanMs / 1000);
   const head = s.totalMs === null ? `over ${secs} s the container's threads and children spent` : `over ${secs} s the container spent ${cores(s.totalMs)} cores`;
-  return `${head}: ${words.join(", ") || "nothing"}`;
+  const waited = s.mainWaitMs === null ? "" : ` and its main thread waited ${(s.mainWaitMs / 1000).toFixed(1)} s for a CPU`;
+  return `${head}${waited}: ${words.join(", ") || "nothing"}`;
 }

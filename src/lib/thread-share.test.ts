@@ -158,7 +158,7 @@ describe("the window", () => {
 
   it("ends with what the whole container spent over the window, by part, where its /proc read (AFK-13692)", () => {
     const base = { from: 0, to: 60_000, busyMs: 30_000, cpuMs: 18_000, names: [], gcMs: 0, hooksMs: 0, untimedMs: 30_000, waits: {} };
-    const cpu = { spanMs: 60_000, totalMs: 150_000, parts: [{ name: "git pack-objects by POST /git/[...path]", ms: 96_000 }, { name: "main thread", ms: 18_000 }] };
+    const cpu = { spanMs: 60_000, totalMs: 150_000, mainWaitMs: null, parts: [{ name: "git pack-objects by POST /git/[...path]", ms: 96_000 }, { name: "main thread", ms: 18_000 }] };
     expect(threadShareLine({ ...base, cpu })).toMatch(/the hooks 0 ms \(0%\); over 60 s the container spent 2\.50 cores: git pack-objects by POST \/git\/\[\.\.\.path\] 1\.60, main thread 0\.30, unseen 0\.60$/);
     expect(threadShareLine({ ...base, cpu: null })).toMatch(/the hooks 0 ms \(0%\)$/);
   });

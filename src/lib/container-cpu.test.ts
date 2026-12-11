@@ -26,11 +26,12 @@ const SELF = 100;
 const RELAY_PID = 101;
 
 /** A reading at `at` seconds: the server's threads by name, its other processes, and its reaped ticks, the cgroup's figure and new commands. */
-function reading(at: number, threads: Record<string, number>, procs: ProcStat[], more: { reaped?: number; usageUs?: number; commands?: Record<number, string> } = {}): Reading {
+function reading(at: number, threads: Record<string, number>, procs: ProcStat[], more: { reaped?: number; usageUs?: number; commands?: Record<number, string>; mainWaitNs?: number } = {}): Reading {
   const tids: Record<string, number> = { MainThread: SELF, V8Worker: 102, "libuv-worker": 103, "wiki-attach": 104 };
   return {
     at: at * 1000,
     self: { ...proc(SELF, 1, 10, 0), reaped: more.reaped ?? 0, comm: "next-server" },
+    mainWaitNs: more.mainWaitNs ?? null,
     threads: Object.entries(threads).map(([name, ticks]) => ({ tid: tids[name], name, ticks, start: 10 })),
     procs,
     commands: new Map(Object.entries(more.commands ?? {}).map(([pid, c]) => [Number(pid), c])),
@@ -116,6 +117,42 @@ describe("the container's CPU, by part (AFK-13692)", () => {
     expect(containerSpent(from, to).totalMs).toBeNull();
   });
 
+  it("meets a child reaped while a reading reads in the next reading, so no span reads its whole life as ended unseen", () => {
+    const t = new ContainerTracker(SELF);
+    t.noteStarter(200, "clock promote sweep");
+    t.take(reading(0, { MainThread: 0 }, [proc(200, SELF, 50, 0)], { commands: { 200: "git grep" } }));
+    const first = t.mark()!;
+    t.take(reading(5, { MainThread: 0 }, [proc(200, SELF, 50, 3000)]));
+    const lived = t.mark()!;
+    // The server's stat was read before the grep was reaped, and the grep's after: gone here, in the server's count next.
+    t.take(reading(10, { MainThread: 0 }, []));
+    const gone = t.mark()!;
+    t.take(reading(15, { MainThread: 0 }, [], { reaped: 3040 }));
+    const reaped = t.mark()!;
+    expect(byName(lived, gone)).toEqual({});
+    expect(byName(gone, reaped)).toEqual({ [SERVER_ENDED]: 40 * TICK_MS });
+    expect(byName(first, reaped)).toEqual({ "git grep by clock promote sweep": 3000 * TICK_MS, [SERVER_ENDED]: 40 * TICK_MS });
+    // A give-back no rise meets in the next reading is forgotten after it, so it takes nothing from a later child's.
+    t.take(reading(20, { MainThread: 0 }, [proc(201, SELF, 90, 10)], { reaped: 3040 }));
+    t.take(reading(25, { MainThread: 0 }, [], { reaped: 3040 }));
+    const late = t.mark()!;
+    t.take(reading(30, { MainThread: 0 }, [], { reaped: 3040 }));
+    t.take(reading(35, { MainThread: 0 }, [], { reaped: 3070 }));
+    expect(byName(late, t.mark()!)).toEqual({ [SERVER_ENDED]: 30 * TICK_MS });
+  });
+
+  it("says how long the main thread waited for a CPU, where its schedstat reads", () => {
+    const t = new ContainerTracker(SELF);
+    t.take(reading(0, { MainThread: 0 }, [], { usageUs: 0, mainWaitNs: 5e9 }));
+    const from = t.mark()!;
+    t.take(reading(4, { MainThread: 160 }, [], { usageUs: 4_000_000, mainWaitNs: 7.4e9 }));
+    const spent = containerSpent(from, t.mark()!);
+    expect(spent.mainWaitMs).toBe(2400);
+    expect(containerWords(spent)).toBe("over 4 s the container spent 1.00 cores and its main thread waited 2.4 s for a CPU: main thread 0.40, unseen 0.60");
+    t.take(reading(8, { MainThread: 160 }, [], { usageUs: 4_000_000 }));
+    expect(containerSpent(from, t.mark()!).mainWaitMs).toBeNull();
+  });
+
   it("names a relayed command by its relay's caller, and never gives a reused pid an old starter", () => {
     const t = new ContainerTracker(SELF, () => RELAY_PID);
     t.take(reading(0, { MainThread: 0 }, [proc(RELAY_PID, SELF, 11, 0)]));
@@ -144,8 +181,8 @@ describe("the container's CPU, by part (AFK-13692)", () => {
   });
 
   it("says nothing it can't read, and leaves out a part under half a hundredth of a core", () => {
-    expect(containerWords({ spanMs: 0, totalMs: null, parts: [] })).toBe("");
-    expect(containerWords({ spanMs: 10_000, totalMs: null, parts: [{ name: "main thread", ms: 3_000 }, { name: "libuv pool", ms: 20 }] })).toBe(
+    expect(containerWords({ spanMs: 0, totalMs: null, mainWaitMs: null, parts: [] })).toBe("");
+    expect(containerWords({ spanMs: 10_000, totalMs: null, mainWaitMs: null, parts: [{ name: "main thread", ms: 3_000 }, { name: "libuv pool", ms: 20 }] })).toBe(
       "over 10 s the container's threads and children spent: main thread 0.30",
     );
   });
@@ -159,6 +196,7 @@ describe("the container's CPU, by part (AFK-13692)", () => {
       };
       put("proc/100/stat", statLine({ ...proc(100, 1, 10, 900), reaped: 40, comm: "next-server" }));
       put("proc/100/task/100/stat", statLine({ ...proc(100, 1, 10, 700), comm: "MainThread" }));
+      put("proc/100/task/100/schedstat", "7000000000 2500000000 9000\n");
       put("proc/100/task/102/stat", statLine({ ...proc(102, 1, 11, 200), comm: "V8Worker" }));
       put("proc/200/stat", statLine({ ...proc(200, 100, 50, 30), comm: "git" }));
       put("proc/200/cmdline", "git\0upload-pack\0/srv/afk.git\0");
@@ -168,6 +206,7 @@ describe("the container's CPU, by part (AFK-13692)", () => {
       const r = await readContainer((pid) => pid === 201, { proc: path.join(root, "proc"), cgroup: path.join(root, "cgroup"), selfPid: 100 });
       expect(r).toMatchObject({
         self: { pid: 100, reaped: 40 },
+        mainWaitNs: 2_500_000_000,
         threads: expect.arrayContaining([expect.objectContaining({ tid: 100, name: "MainThread", ticks: 700 }), expect.objectContaining({ tid: 102, name: "V8Worker", ticks: 200 })]),
         procs: expect.arrayContaining([expect.objectContaining({ pid: 200, ticks: 30 }), expect.objectContaining({ pid: 201 })]),
         usageUs: 4242,
@@ -175,6 +214,8 @@ describe("the container's CPU, by part (AFK-13692)", () => {
       // A process a reading already named has its cmdline read no more.
       expect([...r!.commands]).toEqual([[200, "git upload-pack"]]);
       expect(await readContainer(() => false, { proc: path.join(root, "nowhere"), cgroup: root, selfPid: 100 })).toBeNull();
+      // The server's own stat is read first, so a reading without it is none.
+      expect(await readContainer(() => false, { proc: path.join(root, "proc"), cgroup: root, selfPid: 999 })).toBeNull();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

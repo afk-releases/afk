@@ -4,7 +4,8 @@
  * with its parent, its start and its CPU (`stat`'s `utime` and `stime`) and
  * the CPU of the children it has reaped (`cutime` and `cstime`); the
  * server's own threads (`/proc/<pid>/task`) by name; and the cgroup's
- * `usage_usec`, the container's whole CPU. It reads one file at a time,
+ * `usage_usec`, the container's whole CPU; and how long the server's main
+ * thread has waited for a CPU (its `schedstat`). It reads one file at a time,
  * through libuv's pool, so a container with many children never holds the
  * thread for them all at once, and a process's `cmdline` only at the
  * reading that first sees it.
@@ -40,6 +41,8 @@ export interface ThreadStat {
 export interface Reading {
   at: number;
   self: ProcStat;
+  /** How long the server's main thread has waited on a run queue, in ns since it started; null where unread. */
+  mainWaitNs: number | null;
   threads: ThreadStat[];
   procs: ProcStat[];
   /** The command of each process the reading saw for the first time. */
@@ -105,20 +108,32 @@ async function names(...parts: string[]): Promise<number[] | null> {
   }
 }
 
-/** Every process `/proc` lists, the server apart, and the command of each `known` says no reading has. */
+/**
+ * Every process `/proc` lists, the server apart, by pid, and the command of
+ * each `known` says no reading has. Read after the server's own stat, and a
+ * pid at a time from the lowest, so a parent is mostly read before its
+ * children: a child reaped between the two reads is then missing here and
+ * in its parent's reaped count only at the next reading, which the tracker
+ * meets (`ContainerTracker`), never counted in both at once.
+ */
 async function readProcs(pids: number[], known: (pid: number, start: number) => boolean, dirs: ReadDirs) {
-  let self: ProcStat | null = null;
   const procs: ProcStat[] = [];
   const commands = new Map<number, string>();
-  for (const pid of pids) {
+  for (const pid of [...pids].sort((a, b) => a - b)) {
+    if (pid === dirs.selfPid) continue;
     // A process that ended since the list was read has no stat, and is read as gone.
     const stat = parseStat(await text(dirs.proc, String(pid), "stat"));
     if (stat?.pid !== pid) continue;
-    if (pid === dirs.selfPid) self = stat;
-    else procs.push(stat);
-    if (pid !== dirs.selfPid && !known(pid, stat.start)) commands.set(pid, commandOfArgs(await text(dirs.proc, String(pid), "cmdline"), stat.comm));
+    procs.push(stat);
+    if (!known(pid, stat.start)) commands.set(pid, commandOfArgs(await text(dirs.proc, String(pid), "cmdline"), stat.comm));
   }
-  return { self, procs, commands };
+  return { procs, commands };
+}
+
+/** The second field of the main thread's `schedstat`: its time on a run queue, waiting for a CPU, in ns. */
+async function readMainWait(dirs: ReadDirs): Promise<number | null> {
+  const wait = Number((await text(dirs.proc, String(dirs.selfPid), "task", String(dirs.selfPid), "schedstat"))?.split(" ")[1]);
+  return Number.isFinite(wait) ? wait : null;
 }
 
 async function readThreads(dirs: ReadDirs): Promise<ThreadStat[]> {
@@ -142,9 +157,10 @@ async function readUsage(dirs: ReadDirs): Promise<number | null> {
  */
 export async function readContainer(known: (pid: number, start: number) => boolean, dirs: ReadDirs = defaultDirs()): Promise<Reading | null> {
   const at = Date.now();
+  const self = parseStat(await text(dirs.proc, String(dirs.selfPid), "stat"));
+  if (self?.pid !== dirs.selfPid) return null;
   const pids = await names(dirs.proc);
   if (!pids) return null;
-  const { self, procs, commands } = await readProcs(pids, known, dirs);
-  if (!self) return null;
-  return { at, self, threads: await readThreads(dirs), procs, commands, usageUs: await readUsage(dirs) };
+  const { procs, commands } = await readProcs(pids, known, dirs);
+  return { at, self, mainWaitNs: await readMainWait(dirs), threads: await readThreads(dirs), procs, commands, usageUs: await readUsage(dirs) };
 }

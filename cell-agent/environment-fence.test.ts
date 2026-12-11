@@ -84,11 +84,11 @@ describe("a Do's own environment's namespace behind the gateway (AFK-1562)", () 
   });
 
   it("lets a virtual cluster's control plane reach the API server where denyCidrs holds it (AFK-13741)", () => {
-    const priv = readConfig({ ...env, CELL_DENY_CIDRS: JSON.stringify(["10.98.0.0/16"]), CELL_API_SERVER_CIDRS: JSON.stringify(["10.98.1.20/32", "10.0.0.1/32"]) });
+    const priv = readConfig({ ...env, CELL_DENY_CIDRS: JSON.stringify(["192.0.2.0/24"]), CELL_API_SERVER_CIDRS: JSON.stringify(["192.0.2.20/32", "10.0.0.1/32"]) });
     const p = policyOf(environmentManifests(priv, client, "shop", "do-afk-1562", { fenced: true, virtual: true }), VCLUSTER_API_POLICY)!;
     expect(p.spec.egress).toEqual([
       {
-        to: [{ ipBlock: { cidr: "0.0.0.0/0", except: ["10.98.0.0/16"] } }, { ipBlock: { cidr: "10.98.1.20/32" } }, { ipBlock: { cidr: "10.0.0.1/32" } }],
+        to: [{ ipBlock: { cidr: "0.0.0.0/0", except: ["192.0.2.0/24"] } }, { ipBlock: { cidr: "192.0.2.20/32" } }, { ipBlock: { cidr: "10.0.0.1/32" } }],
         ports: [{ port: 443, protocol: "TCP" }, { port: 6443, protocol: "TCP" }],
       },
     ]);

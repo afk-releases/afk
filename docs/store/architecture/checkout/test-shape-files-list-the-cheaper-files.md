@@ -144,7 +144,7 @@ Part of the [Test shape files list](test-shape-files-list.md): its rows of 0.005
 | `src/components/ClickOpSettings.test.tsx` | 0.002 | calls (5) | *when touched* |
 | `src/components/SessionsList.test.tsx` | 0.002 | calls (2) | *when touched* |
 | `src/lib/git-remote-calls.test.ts` | 0.002 | calls (1) | *when touched* |
-| `src/components/OwnerLine.test.tsx` | 0.002 | calls (3) | *when touched* |
+| `src/components/OwnerLine.test.tsx` | 0.002 | calls (2) | *when touched* |
 | `src/components/RedirectSheet.test.tsx` | 0.002 | calls (3) | *when touched* |
 | `src/lib/client-data.test.tsx` | 0.002 | calls (2) | *when touched* |
 | `src/components/AmendmentAnswer.test.tsx` | 0.002 | calls (3) | *when touched* |

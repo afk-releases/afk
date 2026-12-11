@@ -61,6 +61,12 @@ export interface RequestNote {
   memo?: "computed" | "joined" | "answered";
   /** Its waits on kept readings (AFK-13204), summed by `keptWaitKey`: made by the first. */
   keeps?: Map<string, KeptWaitTime>;
+  /**
+   * When its waits on kept readings end, by `performance.now()` (AFK-13821):
+   * taken at the first wait that shares the look's bound (`keptWaitMs`), so
+   * the waits it meets in series wait that bound in all.
+   */
+  keptUntil?: number;
 }
 
 /**
@@ -103,6 +109,23 @@ export function noteKeptWait(w: KeptWait, ms: number, note: RequestNote | undefi
     t.count++;
     t.ms = Math.max(t.ms, ms);
   } else keeps.set(k, { ...w, count: 1, ms });
+}
+
+/**
+ * How long a wait on a kept reading beginning at `now` may last (AFK-13821),
+ * its own bound being `ms`: the first such wait of the request being served,
+ * or of `note`, takes the look's deadline, its start and bound, and each
+ * later one waits until the earlier of its own bound and that deadline,
+ * nothing once it has passed. A wait of no bound takes no deadline, and one
+ * outside any request waits its own bound.
+ */
+export function keptWaitMs(ms: number, now: number, note: RequestNote | undefined = notes.getStore()): number {
+  if (!note) return ms;
+  if (note.keptUntil === undefined) {
+    if (ms > 0) note.keptUntil = now + ms;
+    return ms;
+  }
+  return Math.max(0, Math.min(ms, note.keptUntil - now));
 }
 
 /**

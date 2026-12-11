@@ -739,3 +739,76 @@ describe("a look that waits says on what (AFK-13204)", () => {
     expect(await waits(() => keep(outer(0), 1000))).toEqual(["judgement expired behind ×3", "releases nest-moved ×1"]);
   });
 });
+
+describe("a look's waits on kept readings share one bound (AFK-13821)", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "performance"] }));
+  type Note = import("./request-note").RequestNote;
+
+  /** A reading read once, which expires at once and whose read again never answers. */
+  async function expired(key: string) {
+    let n = 0;
+    const spec = { key, ttlMs: 0, read: () => (n++ === 0 ? Promise.resolve(n) : new Promise<number>(() => {})) };
+    await keep(spec);
+    return spec;
+  }
+  /** A reading never read, whose read never answers. */
+  const unread = (key: string) => ({ key, ttlMs: 60_000, read: () => new Promise<number>(() => {}) });
+
+  /** How long `look` takes as a request of its own, on the stand-in clock. */
+  async function timed(look: () => Promise<unknown>): Promise<number> {
+    const note: Note = { statements: 0, bytes: null };
+    const began = performance.now();
+    let end = Number.NaN;
+    const settled = withRequestNote(note, look).then(() => (end = performance.now()));
+    for (let i = 0; i < 200 && Number.isNaN(end); i++) await vi.advanceTimersByTimeAsync(25);
+    await settled;
+    return end - began;
+  }
+
+  it("holds three expired readings met in series, and one never read, to one KEPT_WAIT_MS in all", async () => {
+    const held = [await expired("releases:p1"), await expired("release-row:p1"), await expired("release:p1")];
+    const ms = await timed(async () => {
+      for (const spec of held) expect(await keep(spec)).toMatchObject({ value: 1, refreshing: true });
+      expect(await keep(unread("judgement:p1:stg"))).toBeNull();
+    });
+    expect(ms).toBeGreaterThanOrEqual(300);
+    expect(ms).toBeLessThanOrEqual(350);
+  });
+
+  it("lets a cold wait given a longer bound keep it, without taking the look's deadline or being cut by it", async () => {
+    const a = await expired("releases:p1");
+    const b = await expired("release-row:p1");
+    // Cold first: its 3 s takes no deadline, so the held wait after it waits its own bound.
+    expect(await timed(async () => [await keep(unread("releases:p2"), 300, 3_000), await keep(a)])).toBe(3_300);
+    // Cold after a held wait: its 3 s isn't cut to what is left of the held wait's bound.
+    expect(await timed(async () => [await keep(b), await keep(unread("releases:p3"), 300, 3_000)])).toBe(3_300);
+  });
+
+  it("lets a wait of no bound take no deadline", async () => {
+    const a = await expired("release:p1");
+    const b = await expired("range:p1");
+    expect(await timed(async () => [await keep(a, 0), await keep(b)])).toBe(300);
+  });
+
+  it("leaves the waits behind the look, inside a nest's read, at their own bound", async () => {
+    const inner = [await expired("judgement:p1:a"), await expired("judgement:p1:b")];
+    const first = await expired("release:p1");
+    let readFor = Number.NaN;
+    const nest = {
+      key: "releases:p1",
+      ttlMs: 60_000,
+      nests: true,
+      read: async () => {
+        const began = performance.now();
+        const read = [await keep(inner[0]), await keep(inner[1])];
+        readFor = performance.now() - began;
+        return read;
+      },
+    };
+    // The look's own waits end at its deadline, 300 ms in, cutting the nest's wait to nothing.
+    expect(await timed(async () => [await keep(first), await keep(nest)])).toBe(300);
+    // Its read waits its two held readings 300 ms each behind the look.
+    for (let i = 0; i < 40 && Number.isNaN(readFor); i++) await vi.advanceTimersByTimeAsync(25);
+    expect(readFor).toBe(600);
+  });
+});

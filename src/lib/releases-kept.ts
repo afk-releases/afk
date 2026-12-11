@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { nudge } from "./live";
-import { behindNote, behindRequest, enterStage, noteKeptWait, type KeptWait } from "./request-note";
+import { behindNote, behindRequest, enterStage, keptWaitMs, noteKeptWait, type KeptWait } from "./request-note";
 import { inCountedCall } from "./store/connection";
 import { outsideReads, recordReads, type Generations, type Recorder } from "./store/reads";
 import { log } from "./log";
@@ -24,6 +24,13 @@ import { log } from "./log";
  *   look while it runs, the reading it had is served, marked with when it
  *   was read, or nothing where there was none yet, and the server nudges once
  *   the fresh one is in, so the page asks again.
+ * - **A look's waits share one bound** (AFK-13821): its first wait takes a
+ *   deadline, its start and `waitMs`, and each later wait it meets in series
+ *   ends by then (`keptWaitMs`), so readings met one after another cost the
+ *   look `KEPT_WAIT_MS` in all, not each. A wait behind the look, inside a
+ *   nest's read, neither takes nor keeps it, since cutting it would leave
+ *   the nest refreshing and read it again; nor does a cold wait given a
+ *   longer `coldWaitMs`, a first reading after a boot, or a wait of none.
  * - **A press reads afresh** (`refreshKept`): Override drops the readings
  *   of its version on its target and waits for them read again up to its
  *   deadline, well inside the door's cut, then answers with the reading
@@ -154,7 +161,7 @@ interface Entry {
  */
 export type KeptWhy = "never-read" | "evicted" | "replaced" | "failed" | "dropped" | "expired" | "beside-moved" | "nest-moved" | "store-moved";
 
-/** How long a look waits for a reading on its way before it paints without it. */
+/** How long a look waits for readings on their way before it paints without them: all of them, from its first wait (AFK-13821). */
 export const KEPT_WAIT_MS = 300;
 /**
  * How long a reading whose git is keyed by commits stands, at most, while
@@ -419,8 +426,10 @@ const as = <T>(e: Entry, refreshing: boolean): Kept<T> => ({ value: e.value as T
 
 /**
  * The reading `spec` names: fresh where it stands, else read again, waited
- * on for up to `waitMs`, then the reading it had marked refreshing, or null
- * where there is none yet.
+ * on for up to `waitMs`, or what is left of the look's bound where an
+ * earlier wait took it (AFK-13821), then the reading it had marked
+ * refreshing, or null where there is none yet. With nothing to serve it
+ * waits `coldWaitMs`, its own where that is longer.
  */
 export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWaitMs = waitMs): Promise<Kept<T> | null> {
   // A suite counting statements measures the read, never the cache.
@@ -476,7 +485,7 @@ export async function keep<T>(spec: KeepSpec<T>, waitMs = KEPT_WAIT_MS, coldWait
     return served(as<T>(e, true));
   }
   const look = lookAt(e, found);
-  const done = await waitOn(start(e, !expired, look.why), look.cold ? coldWaitMs : waitMs, look);
+  const done = await waitOn(start(e, !expired, look.why), look.cold ? coldWaitMs : waitMs, look, sharesBound(look, waitMs, coldWaitMs));
   if (done) {
     if (!answering(e)) return served(null);
     // A read that failed, or a drop while it read, leaves it refreshing, and so does a reading it holds that was.
@@ -519,15 +528,26 @@ function lookAt(e: Entry, found: KeptWhy | null): KeptWait & { why: KeptWhy } {
 }
 
 /**
- * Wait on `flight` up to `waitMs`, saying whether it landed: the look's
+ * Whether a wait shares the look's bound (AFK-13821): only the look's own,
+ * never one behind it, and never a cold wait given longer, so a first
+ * reading after a boot can land.
+ */
+const sharesBound = (look: KeptWait, waitMs: number, coldWaitMs: number): boolean => !look.behind && !(look.cold && coldWaitMs > waitMs);
+
+/**
+ * Wait on `flight` up to `waitMs`, or, where it `shares` the look's bound,
+ * until that runs out (AFK-13821), saying whether it landed: the look's
  * wait, split apart in a slow look's reading (AFK-7934), with which reading
  * it waited on and why (`look`, AFK-13204).
  */
-async function waitOn(flight: Promise<void>, waitMs: number, look: KeptWait & { why: KeptWhy }): Promise<boolean> {
+async function waitOn(flight: Promise<void>, waitMs: number, look: KeptWait & { why: KeptWhy }, shares: boolean): Promise<boolean> {
   const leave = enterStage("kept");
   const began = performance.now();
+  const ms = shares ? keptWaitMs(waitMs, began) : waitMs;
   try {
-    return await Promise.race([flight.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), waitMs).unref?.())]);
+    // With the look's bound spent it waits on nothing: the read on its way can't have landed, or the look would have served it.
+    if (ms <= 0 && waitMs > 0) return false;
+    return await Promise.race([flight.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), ms).unref?.())]);
   } finally {
     leave();
     noteKeptWait(look, performance.now() - began);

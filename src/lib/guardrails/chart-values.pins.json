@@ -208,7 +208,7 @@
     "zot.clusterIP": "",
     "zot.diskImage": "docker.io/library/node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4",
     "zot.fromNodes": true,
-    "zot.image": "ghcr.io/project-zot/zot-minimal:v2.1.24",
+    "zot.image": "ghcr.io/project-zot/zot-minimal:v2.1.24@sha256:a28ce4b659c680e367de58595122805028b6d73b5487fb48c7219b46f6a82430",
     "zot.nodeSelector": {},
     "zot.tolerations": []
   },

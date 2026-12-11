@@ -682,7 +682,7 @@ backup:
     limits: { cpu: 250m, memory: 256Mi }
 
 zot:
-  image: ghcr.io/project-zot/zot-minimal:v2.1.24
+  image: ghcr.io/project-zot/zot-minimal:v2.1.24@sha256:a28ce4b659c680e367de58595122805028b6d73b5487fb48c7219b46f6a82430
   # A fixed ClusterIP, which the zone's zot record names (door.tf).
   clusterIP: ""
   # Five releases of about 3.7 GB each, the next one's copy and what is

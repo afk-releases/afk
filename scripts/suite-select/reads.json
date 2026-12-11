@@ -7344,6 +7344,16 @@
    "src/lib/delivery/deploy-pack.test.ts",
    "src/test-shards.test.ts"
   ],
+  "deploy/terraform/modules/hub-vm/*": [
+   "scripts/check-reach.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "deploy/terraform/modules/hub-vm/tests/*": [
+   "scripts/check-reach.test.ts",
+   "src/lib/delivery/deploy-pack.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "deploy/terraform/providers.sh": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts"

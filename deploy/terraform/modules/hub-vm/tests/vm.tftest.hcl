@@ -142,7 +142,15 @@ run "a_network_over_the_pods" {
 run "a_network_over_the_services" {
   command = plan
   variables {
-    address_space = "10.0.0.0/8"
+    address_space = "10.0.0.0/16"
+  }
+  expect_failures = [var.address_space]
+}
+
+run "a_wider_network_holding_the_pods" {
+  command = plan
+  variables {
+    address_space = "10.240.0.0/12"
   }
   expect_failures = [var.address_space]
 }

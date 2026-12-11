@@ -11,15 +11,17 @@
 #   afk-vm-system-writes      a write in a system namespace only from a person
 #                             (system:masters, as k3s's admin is), Kubernetes'
 #                             controllers and k3s itself, the node's kubelet,
-#                             a component in its own namespace, and the cell
-#                             fence's one Role in kube-system
+#                             and a component in its own namespace: no cell
+#                             agent, session or client is bound in one
 #   afk-vm-no-escalation      (mutating) allowPrivilegeEscalation false on
 #                             every container outside them that leaves it
 #                             unset and asks for nothing that needs it
 #   afk-vm-pods               outside them, every container with
 #                             allowPrivilegeEscalation false, so none runs
-#                             privileged, but an eval's pod under Kata, and no
-#                             pod with a host path, namespace or port
+#                             privileged, but an eval's pod under Kata in the
+#                             cell's sessions namespace, and none escalating
+#                             but the cell's rootless buildkitd; and no pod
+#                             with a host path, namespace or port
 #   afk-vm-session-claims     a claim on topolvm-sessions only from
 #                             agent-sandbox's controller, in the cell's
 #                             sessions namespaces, in Filesystem mode
@@ -64,13 +66,6 @@ spec:
       expression: 'has(request.namespace) ? request.namespace : ""'
     - name: user
       expression: request.userInfo.username
-    - name: cellRole
-      expression: >-
-        variables.user == "system:serviceaccount:afk-deliver-cell:afk-deliver-cell" &&
-        variables.ns == "kube-system" &&
-        request.resource.group == "rbac.authorization.k8s.io" &&
-        request.resource.resource in ["roles", "rolebindings"] &&
-        request.name == "afk-cell-__CELL__-agent-system-reads"
   validations:
     - expression: >-
         "system:masters" in request.userInfo.groups ||
@@ -78,8 +73,7 @@ spec:
         variables.user.startsWith("system:k3s-") ||
         variables.user.startsWith("system:node:") ||
         variables.user.startsWith("system:serviceaccount:kube-system:") ||
-        variables.user.startsWith("system:serviceaccount:" + variables.ns + ":") ||
-        variables.cellRole
+        variables.user.startsWith("system:serviceaccount:" + variables.ns + ":")
       messageExpression: >-
         variables.user + " may not write " + request.resource.resource + " in system namespace " + variables.ns +
         ": only the bring-up or a person, Kubernetes' controllers, the node and the namespace's own components do"
@@ -168,10 +162,18 @@ spec:
     resourceRules:
       - { apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers] }
   variables:
-    # An eval's pod (src/lib/tools/evals.ts): privileged inside its Kata VM
-    # alone, and the cell's own admission holds which pod that is.
+    # An eval's pod (src/lib/tools/evals.ts), as the cell's eval-grant names
+    # it: app afk-eval, task eval, under Kata, in this cell's sessions
+    # namespace. Privileged inside its VM alone; the cell's own admission
+    # holds the rest of its spec.
     - name: eval
-      expression: 'has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "kata-vm-isolation"'
+      expression: >-
+        has(object.spec.runtimeClassName) && object.spec.runtimeClassName == "kata-vm-isolation" &&
+        has(namespaceObject.metadata.labels) &&
+        namespaceObject.metadata.labels[?"afk.dev-squad.com/cell"].orValue("") == "__CELL__" &&
+        namespaceObject.metadata.labels[?"afk.dev-squad.com/purpose"].orValue("") == "sessions" &&
+        has(object.metadata.labels) && object.metadata.labels[?"app"].orValue("") == "afk-eval" &&
+        object.metadata.labels[?"afk.dev-squad.com/task"].orValue("") == "eval"
     # The cell's rootless BuildKit (AFK-13852): the open one and each client's
     # fenced one, in the cell's namespace. Its buildkitd alone may escalate,
     # for newuidmap's setuid, from the rootless image the cell chart pins, as

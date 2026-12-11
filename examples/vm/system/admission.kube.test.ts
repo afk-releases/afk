@@ -46,6 +46,11 @@ let n = 0;
 const named = (prefix: string) => `${prefix}-${++n}`;
 const container = (securityContext?: Record<string, unknown>) => ({ name: "c", image: "registry.example/fixture@sha256:" + "0".repeat(64), ...(securityContext ? { securityContext } : {}) });
 const pod = (spec: Record<string, unknown>) => ({ apiVersion: "v1", kind: "Pod", metadata: { name: named("pod") }, spec: { containers: [container({ allowPrivilegeEscalation: false })], ...spec } });
+/** A pod labelled as the cell's eval pod is, under Kata. */
+const evalPod = (spec: Record<string, unknown>, labels: Record<string, string> = { app: "afk-eval", "afk.dev-squad.com/task": "eval" }) => {
+  const p = pod({ runtimeClassName: "kata-vm-isolation", ...spec });
+  return { ...p, metadata: { ...p.metadata, labels } };
+};
 const claim = (storageClassName: string, extra: Record<string, unknown> = {}) => ({
   apiVersion: "v1",
   kind: "PersistentVolumeClaim",
@@ -118,11 +123,10 @@ describe("writes in the node's system namespaces (criterion 10)", () => {
     await expect(deliverer.create(PODS("afk-binfmt"), pod({}))).rejects.toThrow(/may not write pods in system namespace afk-binfmt/);
   });
 
-  it("lets the cell's fence write its one Role in kube-system, and no other", async () => {
+  it("refuses the cell's deliverer a Role in kube-system, the cell agent's system reads among them", async () => {
     const deliverer = as["afk-deliver-cell:afk-deliver-cell"];
     const role = (name: string) => ({ apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: { name }, rules: [{ apiGroups: [""], resources: ["pods"], verbs: ["get"] }] });
-    await deliverer.create(ROLES("kube-system"), role(`afk-cell-${CELL}-agent-system-reads`));
-    await expect(deliverer.create(ROLES("kube-system"), role(`afk-cell-other-agent-system-reads`))).rejects.toThrow(/may not write roles/);
+    await expect(deliverer.create(ROLES("kube-system"), role(`afk-cell-${CELL}-agent-system-reads`))).rejects.toThrow(/may not write roles in system namespace kube-system/);
     await expect(deliverer.create(ROLES("topolvm-system"), role(`afk-cell-${CELL}-agent-system-reads`))).rejects.toThrow(/may not write roles/);
   });
 
@@ -164,7 +168,7 @@ describe("privilege outside the system namespaces (criteria 10 and 5)", () => {
   });
 
   it("admits an eval's privileged pod under Kata, and binfmt's privileged install in afk-binfmt", async () => {
-    await api.kube.create(PODS(SESSIONS), pod({ runtimeClassName: "kata-vm-isolation", containers: [container({ privileged: true, allowPrivilegeEscalation: true })] }));
+    await api.kube.create(PODS(SESSIONS), evalPod({ containers: [container({ privileged: true, allowPrivilegeEscalation: true })] }));
     await api.kube.create(PODS("afk-binfmt"), pod({ initContainers: [{ ...container({ privileged: true }), name: "install" }] }));
   });
 
@@ -192,10 +196,25 @@ describe("privilege outside the system namespaces (criteria 10 and 5)", () => {
     }
   });
 
+  it("refuses privilege under Kata to any pod but the eval's in the cell's sessions namespace", async () => {
+    await api.kube.create("/api/v1/namespaces", { apiVersion: "v1", kind: "Namespace", metadata: { name: "fixture-environment", labels: { "afk.dev-squad.com/cell": CELL, "afk.dev-squad.com/purpose": "environment" } } });
+    const privileged = { containers: [container({ privileged: true, allowPrivilegeEscalation: true })] };
+    for (const [why, ns, p] of [
+      ["in afk", "afk", evalPod(privileged)],
+      ["in a client's namespace", "elsewhere", evalPod(privileged)],
+      ["in an environment", "fixture-environment", evalPod(privileged)],
+      ["in another cell's sessions", "afk-other-sessions", evalPod(privileged)],
+      ["unlabelled in the sessions namespace", SESSIONS, evalPod(privileged, {})],
+      ["labelled but not under Kata", SESSIONS, { ...evalPod(privileged), spec: { ...evalPod(privileged).spec, runtimeClassName: undefined } }],
+    ] as const) {
+      await expect(api.kube.create(PODS(ns), p), why).rejects.toThrow(/sets allowPrivilegeEscalation false/);
+    }
+  });
+
   it("refuses a pod that mounts a path of the node's, /dev/kvm among them, an eval's included", async () => {
     for (const p of ["/dev/kvm", "/dev", "/var/lib/rancher/k3s"]) {
       await expect(api.kube.create(PODS("elsewhere"), pod({ volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts a path of the node's/);
-      await expect(api.kube.create(PODS(SESSIONS), pod({ runtimeClassName: "kata-vm-isolation", containers: [container({ privileged: true })], volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts a path of the node's/);
+      await expect(api.kube.create(PODS(SESSIONS), evalPod({ containers: [container({ privileged: true })], volumes: [{ name: "d", hostPath: { path: p } }] })), p).rejects.toThrow(/mounts a path of the node's/);
     }
   });
 

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { StandInRegistry } from "../../src/lib/delivery/registry-stand-in.fixture";
 import { versionIndex } from "../../src/lib/delivery/registry-copy";
 import { signatureTag, signingPayload } from "../../src/lib/release-signing";
+import { CHART_YAML, countedPaths, shippedFilesOf, UNCOUNTED } from "../../src/lib/cells/chart-version";
 import { releaseKey, SIGNATURE_ANNOTATION, SIMPLE_SIGNING, unsignedBecause } from "../../cell-agent/release-verify.mts";
 
 /**
@@ -368,6 +369,16 @@ describe("deploy/local/images-fetch.py release", () => {
     const fp = r.out.trim();
     expect(fp).toMatch(/^[0-9a-f]{64}$/);
     expect(readFileSync(path.join(ROOT, "docs/INSTALL.md"), "utf8")).toContain(`\`\`\`\n${fp}\n\`\`\``);
+  });
+});
+
+// What the chart's version counts, decided by chart-version.ts and read again by release_check.py (AFK-13939).
+describe("release_check.py's counted paths beside chart-version.ts's", () => {
+  it("reads the repo's own Chart.yaml as countedPaths(shippedFilesOf) does, and leaves out what UNCOUNTED does", async () => {
+    const text = readFileSync(path.join(ROOT, CHART_YAML), "utf8");
+    const r = await py(["-c", `import sys, json; sys.path.insert(0, "deploy/hub"); import release_check as rc; print(json.dumps({"yaml": rc.CHART_YAML, "paths": rc.counted_paths(open(sys.argv[1]).read()), "uncounted": list(rc.UNCOUNTED)}))`, path.join(ROOT, CHART_YAML)]);
+    expect(r.code, r.out).toBe(0);
+    expect(JSON.parse(r.out)).toEqual({ yaml: CHART_YAML, paths: countedPaths(shippedFilesOf(text)).sort(), uncounted: UNCOUNTED });
   });
 });
 

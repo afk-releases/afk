@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { appendSessionEvent, createSession, setSessionCliId, setSessionStatus } from "@/lib/store/bound/sessions";
+import { appendSessionEvent, createSession, setSessionCliId, setSessionOwner, setSessionStatus } from "@/lib/store/bound/sessions";
+import { setOwnerOfSession } from "@/lib/owners";
 import { signInPerson } from "@/lib/store/bound/people";
 import { hereNow } from "@/lib/here-now";
 import { PERSON_HEADER } from "@/lib/sign-in";
@@ -634,6 +635,115 @@ describe("a stream that follows its session", () => {
     } finally {
       forget(id);
     }
+  });
+});
+
+/**
+ * A change of owner reaches every open stream of the session at once, its
+ * reader frame naming the new owner read afresh, whether or not a process
+ * carries it (AFK-13835): the second tab's footer follows without a reconnect,
+ * and never goes back to the owner read when the stream opened.
+ */
+describe("a change of owner, to every open stream", () => {
+  const ada = { id: "owner-ada", name: "Ada Fixture" };
+  const jo = { id: "owner-jo", name: "Jo Fixture" };
+
+  /** An exploration Ada owns, resting with no process: a message could bring one back. */
+  async function idle(): Promise<string> {
+    const session = await createSession("product", crypto.randomUUID(), "Resting", undefined, ada);
+    await setSessionCliId(session.id, "cli-owner");
+    return session.id;
+  }
+
+  /** Each frame read so far, as `{ event, data }`. */
+  const parsed = (body: string) =>
+    body
+      .split("\n\n")
+      .filter((block) => block.includes("data:"))
+      .map((block) => {
+        const line = (prefix: string) => block.split("\n").find((l) => l.startsWith(prefix))?.slice(prefix.length);
+        return { event: line("event: ") ?? "message", data: JSON.parse(line("data: ")!) as Record<string, unknown> };
+      });
+
+  async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, done: (body: string) => boolean) {
+    const decoder = new TextDecoder();
+    let body = "";
+    const quit = setTimeout(() => void reader.cancel(), 5000);
+    try {
+      while (!done(body)) {
+        const { value, done: ended } = await reader.read();
+        if (ended) throw new Error(`the stream closed, having sent: ${body}`);
+        body += decoder.decode(value);
+      }
+    } finally {
+      clearTimeout(quit);
+    }
+    return body;
+  }
+
+  const open = (id: string) =>
+    GET(new Request(`http://x/api/sessions/${id}/stream`, BROWSER), { params: Promise.resolve({ id }) }).then((res) => res.body!.getReader());
+
+  /** What a stream sends after a change it was open for: the transcript's line, and each reader frame's owner. */
+  async function heard(reader: ReadableStreamDefaultReader<Uint8Array>) {
+    const body = await readUntil(reader, (b) => b.includes("owner_changed") && /event: reader\ndata: [^\n]*owner-jo/.test(b));
+    const frames = parsed(body);
+    return {
+      line: frames.filter((f) => f.data.type === "owner_changed").map((f) => (f.data.payload as { owner: { name: string } }).owner.name),
+      readers: frames.filter((f) => f.event === "reader").map((f) => (f.data.owner as { name: string } | null)?.name ?? null),
+    };
+  }
+
+  it("reaches both tabs of an idle session, each naming the new owner", async () => {
+    const id = await idle();
+    const tabs = [await open(id), await open(id)];
+    for (const tab of tabs) await readUntil(tab, (b) => b.includes("event: detached"));
+    await setOwnerOfSession(id, jo, { how: "reassigned", by: ada });
+    for (const tab of tabs) expect(await heard(tab)).toEqual({ line: ["Jo Fixture"], readers: ["Jo Fixture"] });
+    for (const tab of tabs) await tab.cancel();
+  });
+
+  it("reaches a stream opened after the process ended, while it is still kept for its minute", async () => {
+    const id = await idle();
+    const g = globalThis as { __harnessLiveSessions?: Map<string, unknown> };
+    const ended = { emitter: new EventEmitter(), status: "ended", addViewer: () => () => {}, ownerId: ada.id };
+    (g.__harnessLiveSessions ??= new Map()).set(id, ended);
+    try {
+      const tab = await open(id);
+      await readUntil(tab, (b) => b.includes("event: detached"));
+      await setOwnerOfSession(id, jo, { how: "reassigned", by: ada });
+      expect(await heard(tab)).toEqual({ line: ["Jo Fixture"], readers: ["Jo Fixture"] });
+      await tab.cancel();
+    } finally {
+      g.__harnessLiveSessions?.delete(id);
+    }
+  });
+
+  it("names the owner read afresh when a process says the owner changed", async () => {
+    const id = await idle();
+    const g = globalThis as { __harnessLiveSessions?: Map<string, unknown>; __harnessLiveArrivals?: EventEmitter };
+    const emitter = new EventEmitter();
+    (g.__harnessLiveSessions ??= new Map()).set(id, { emitter, status: "idle", addViewer: () => () => {} });
+    try {
+      const tab = await open(id);
+      await readUntil(tab, (b) => b.includes("event: attached"));
+      // As a running session's `noteOwnerChange` does: the store's owner, then the event on its emitter.
+      await setSessionOwner(id, jo);
+      emitter.emit("event", await appendSessionEvent(id, "owner_changed", { owner: jo, how: "reassigned" }));
+      expect(await heard(tab)).toEqual({ line: ["Jo Fixture"], readers: ["Jo Fixture"] });
+      await tab.cancel();
+    } finally {
+      g.__harnessLiveSessions?.delete(id);
+    }
+  });
+
+  it("leaves no listener behind once its tab has closed", async () => {
+    const id = await idle();
+    const tab = await open(id);
+    await readUntil(tab, (b) => b.includes("event: detached"));
+    await tab.cancel();
+    const table = (globalThis as { __afkStoredEvents?: Map<string, Set<unknown>> }).__afkStoredEvents;
+    expect(table?.get(id)?.size ?? 0).toBe(0);
   });
 });
 

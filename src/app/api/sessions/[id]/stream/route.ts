@@ -1,4 +1,4 @@
-import { answerRefusal, ownerOfSession } from "@/lib/owners";
+import { answerRefusal, ownerOfSessionId } from "@/lib/owners";
 import { listClients } from "@/lib/store/bound/clients";
 import { getTodo, listProductNames } from "@/lib/store/bound/products";
 import { countSessionEventsSince, explorationStandings, getSession, listSessionEvents } from "@/lib/store/bound/sessions";
@@ -8,6 +8,7 @@ import { slimEvent, slimEvents } from "@/lib/slim-event";
 import { currentRules, rulesNow } from "@/lib/redaction-rules";
 import type { LiveSessionFace } from "@/lib/live-session-face";
 import { liveSessions } from "@/lib/live-sessions";
+import { onStoredEvent } from "@/lib/stored-events";
 import { livePresence } from "@/lib/live-presence";
 import { hereWithRoles } from "@/lib/session-rows";
 import { arrive, hereNow as hereNowOf, onHere, type HereNow } from "@/lib/here-now";
@@ -207,6 +208,8 @@ export async function GET(req: Request, { params }: Params) {
         else held.push(event);
       };
       live?.emitter.on("event", onEvent);
+      // What is written to the store alone, with no process to emit it (AFK-13835), such as an idle session's new owner.
+      let stopStored = onStoredEvent(id, onEvent);
 
       let closed = false;
       let started = false;
@@ -227,6 +230,8 @@ export async function GET(req: Request, { params }: Params) {
         clearInterval(heartbeat);
         live?.emitter.off("event", onEvent);
         stopFollowing();
+        stopStored();
+        stopStored = () => {};
       };
 
       // What this reader may do here (AFK-1039), and whose it is (AFK-1132).
@@ -371,6 +376,8 @@ export async function GET(req: Request, { params }: Params) {
             controller.close();
             return;
           }
+          // What is written to the store alone meanwhile, and from here on, is relayed (AFK-13835).
+          await drain();
         } else {
           if (counted) release = live.addViewer(reader?.id ?? null);
           frame(ATTACHED);
@@ -429,7 +436,8 @@ async function readerOf(req: Request, record: HarnessSession, sight: Sight): Pro
   const role = roleIn(sight, scope ?? { kind: "all" });
   const names = scope?.kind === "client" ? await listClients() : await listProductNames();
   const where = scope && scope.kind !== "all" ? (names.find((n) => n.id === scope.id)?.name ?? "") : "";
-  const owner = await ownerOfSession(record);
+  // Read afresh each time (AFK-13835): an owner_changed sends this again, and the record read at connect holds the old owner.
+  const owner = await ownerOfSessionId(record.id);
   const steers = meets(role, "steer");
   const ref = record.altitude === "todo" ? ((await getTodo(record.attachId))?.ref ?? null) : record.ref;
   const person = await actorFrom(req);

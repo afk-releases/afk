@@ -2,7 +2,8 @@
 //
 // AFK-11246. Change…'s press says Changing… until afk answers with the new
 // owner, and a refusal reads beside the trigger as role="alert", never in
-// the browser's alert().
+// the browser's alert(). AFK-13835: the line draws that new owner as afk
+// answers, until the page's own read moves.
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,14 +32,22 @@ afterEach(() => {
 const admin: Sight = { all: null, clients: {}, products: { p1: "admin" } };
 const owner = { kind: "person" as const, id: "u1", name: "Ada Fixture" };
 
-function pick(onChanged?: (o: unknown) => void) {
-  render(
-    <SightProvider sight={admin}>
-      <OwnerLine owner={owner as never} scope={{ kind: "product", id: "p1" }} endpoint="/api/todos/t1/owner" onChanged={onChanged} />
-    </SightProvider>,
-  );
+const line = (read: typeof owner | null) => (
+  <SightProvider sight={admin}>
+    <p data-testid="owner-row">
+      <OwnerLine owner={read as never} scope={{ kind: "product", id: "p1" }} endpoint="/api/todos/t1/owner" />
+    </p>
+  </SightProvider>
+);
+
+function pick() {
+  const view = render(line(owner));
   fireEvent.click(screen.getByRole("button", { name: "Change…" }));
+  return view;
 }
+
+/** The owner the line names, its press's word and any refusal left out. */
+const named = () => screen.getByTestId("owner-row").querySelector(".truncate")?.textContent;
 
 describe("Change…'s press", () => {
   it("reads a refusal beside the trigger, never in alert()", async () => {
@@ -74,16 +83,31 @@ describe("Change…'s press", () => {
     }).toEqual({ words: "Couldn't change the owner: afk couldn't be reached.", tag: "SPAN", host: "owner-row", beside: "Change…", alerted: 0 });
   });
 
-  it("says Changing… until afk answers, then hands its owner on", async () => {
+  it("says Changing… until afk answers, then draws its owner at once", async () => {
     let answer!: (s: Sent<unknown>) => void;
     fx.answer = new Promise((r) => (answer = r));
-    const onChanged = vi.fn();
-    pick(onChanged);
+    pick();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Acme Fixture" }));
     expect(await screen.findByRole("button", { name: "Changing…" })).toBeTruthy();
+    expect(named()).toBe("Ada Fixture");
     answer({ ok: true, status: 200, data: { owner: { kind: "person", id: "u2", name: "Acme Fixture" } } });
     expect(await screen.findByRole("button", { name: "Change…" })).toBeTruthy();
-    await waitFor(() => expect(onChanged).toHaveBeenCalledWith({ kind: "person", id: "u2", name: "Acme Fixture" }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect({ named: named(), alert: screen.queryByRole("alert") }).toEqual({ named: "Acme Fixture", alert: null });
+  });
+
+  it("gives way to the page's own read once it moves (AFK-13835)", async () => {
+    fx.answer = Promise.resolve({ ok: true, status: 200, data: { owner: { kind: "person", id: "u2", name: "Acme Fixture" } } });
+    const view = pick();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Acme Fixture" }));
+    await waitFor(() => expect(named()).toBe("Acme Fixture"));
+    view.rerender(line({ kind: "person", id: "u3", name: "Globex Fixture" }));
+    expect(named()).toBe("Globex Fixture");
+  });
+
+  it("names nobody where afk answers that nobody owns it", async () => {
+    fx.answer = Promise.resolve({ ok: true, status: 200, data: { owner: null } });
+    pick();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Nobody: the first to answer owns it" }));
+    await waitFor(() => expect(screen.getByTestId("owner-row").textContent).toContain("Unowned · the first to answer owns it"));
   });
 });

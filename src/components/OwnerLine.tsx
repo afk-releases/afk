@@ -19,7 +19,8 @@ import PressRefusal from "./PressRefusal";
  * unowned work waits for everyone who can steer at its scope, and the first
  * to answer owns it. An Admin of the scope reassigns it with *Change…*, to
  * anyone who steers there, or to nobody. The server checks the same, and a
- * running session is told on its next turn.
+ * running session is told on its next turn. The line draws the owner afk
+ * answers a change with at once, until the page's own read moves (AFK-13835).
  */
 export function OwnerName({ owner }: { owner: Actor | null }) {
   const you = useYou();
@@ -36,20 +37,21 @@ export default function OwnerLine({
   owner,
   scope,
   endpoint,
-  onChanged,
 }: {
   owner: Actor | null;
   /** Where its Admin is, and whose people may own it. */
   scope: RoleScope;
   /** The route that reassigns it: `/api/todos/<id>/owner` or `/api/sessions/<id>/owner`. */
   endpoint: string;
-  onChanged?: (owner: Actor | null) => void;
 }) {
   const send = useWrite("PATCH", endpoint, scope);
+  // afk's answer to a change, over the read it was made on: drawn until that read is replaced.
+  const [moved, setMoved] = useState<{ on: Actor | null; owner: Actor | null } | null>(null);
+  const shown = moved && moved.on === owner ? moved.owner : owner;
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-      <OwnerName owner={owner} />
-      {send && <ChangeOwner owner={owner} scope={scope} send={send} onChanged={onChanged} />}
+      <OwnerName owner={shown} />
+      {send && <ChangeOwner owner={shown} scope={scope} send={send} onChanged={(next) => setMoved({ on: owner, owner: next })} />}
     </span>
   );
 }
@@ -68,7 +70,7 @@ export function Reassign({
   owner: Actor | null;
   scope: RoleScope;
   endpoint: string;
-  onChanged?: (owner: Actor | null) => void;
+  onChanged: (owner: Actor | null) => void;
 }) {
   const send = useWrite("PATCH", endpoint, scope);
   if (!send) return null;
@@ -85,7 +87,8 @@ function ChangeOwner({
   owner: Actor | null;
   scope: RoleScope;
   send: Sender;
-  onChanged?: (owner: Actor | null) => void;
+  /** Draws afk's answer, the new owner, in the region at once: the press's word holds until it does. */
+  onChanged: (owner: Actor | null) => void;
   label?: "Change…" | "Reassign…";
 }) {
   const [open, setOpen] = useState(false);
@@ -98,7 +101,7 @@ function ChangeOwner({
     setChanging(true);
     try {
       const res = await saying("Couldn't change the owner", send<{ owner?: Actor | null }>({ body: { personId } }));
-      if (res.ok) onChanged?.(res.data.owner ?? null);
+      if (res.ok) onChanged(res.data.owner ?? null);
     } finally {
       setChanging(false);
     }

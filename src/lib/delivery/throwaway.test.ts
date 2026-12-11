@@ -709,12 +709,15 @@ describe.skipIf(!has("jq"))("the throwaway executor's slots of the sandbox's net
     tw1: { nodes: "/subscriptions/s/subnets/tw1-nodes", api: "/subscriptions/s/subnets/tw1-api" },
   };
 
+  /** What else a run meets: the groups once it has made its own, its mode, and what the mirror lists and serves. */
+  type Run = { after?: { name: string; tags: Record<string, string> }[]; mode?: string; mirror?: { providers: unknown[]; zips: Record<string, Buffer> } };
+
   /** Runs the executor's plan against a sandbox whose groups are `groups`, `mine` being this throwaway's group where it exists; hands back what it printed, the group it made and var.throwaway. */
-  function plan(groups: { name: string; tags: Record<string, string> }[], mine: Record<string, string> | null, slots: unknown = SLOTS, after?: { name: string; tags: Record<string, string> }[], mode = "plan", mirror?: { providers: unknown[]; zips: Record<string, Buffer> }) {
+  function plan(groups: { name: string; tags: Record<string, string> }[], mine: Record<string, string> | null, slots: unknown = SLOTS, { after, mode = "plan", mirror = { providers: [], zips: {} } }: Run = {}) {
     const dir = mkdtempSync(path.join(tmpdir(), "tw-slot-"));
     // What the sandbox's mirror serves, by file name: anything else is curl's --fail, exit 22.
     mkdirSync(path.join(dir, "mirror"));
-    for (const [name, zip] of Object.entries(mirror?.zips ?? {})) writeFileSync(path.join(dir, "mirror", name), zip);
+    for (const [name, zip] of Object.entries(mirror.zips)) writeFileSync(path.join(dir, "mirror", name), zip);
     writeFileSync(path.join(dir, "groups.json"), JSON.stringify({ value: groups }));
     // What the groups list answers once this run has made its group: another run's claim, where a test races one.
     if (after) writeFileSync(path.join(dir, "after.json"), JSON.stringify({ value: after }));
@@ -752,7 +755,7 @@ exit 0
       env: {
         NODE_ENV: "test", PATH: `${bin}:${process.env.PATH}`, AFK_CURL: curl, MODE: mode, AFK_CEILING: "200", AFK_CURRENCY: "GBP", AFK_SUBSCRIPTION: "sub", AFK_GROUP: "afk-tw-afk-1-a", AFK_REF: "AFK-1", AFK_EXPIRES: "2026-10-30T12:00:00Z",
         AFK_LOCATION: "uksouth", AFK_ROOT: "r", AFK_STATE_ACCOUNT: "st", AFK_STATE_CONTAINER: "tfstate",
-        AFK_MIRROR: "http://10.0.0.1:8080", AFK_PROVIDERS: JSON.stringify(mirror?.providers ?? []), AFK_VARS: JSON.stringify({ group: "afk-tw-afk-1-a" }), AFK_WORK: path.join(dir, "work"),
+        AFK_MIRROR: "http://10.0.0.1:8080", AFK_PROVIDERS: JSON.stringify(mirror.providers), AFK_VARS: JSON.stringify({ group: "afk-tw-afk-1-a" }), AFK_WORK: path.join(dir, "work"),
         AFK_TOKEN_URL: "http://127.0.0.1:50342/metadata/identity/oauth2/token",
         ...(slots ? { AFK_SLOTS: JSON.stringify(slots) } : {}),
       },
@@ -789,14 +792,14 @@ exit 0
   });
 
   it("checks its claim once made: a group another run tagged with the same slot meanwhile has it deleted, refused, and nothing planned", () => {
-    const raced = plan([], null, SLOTS, [{ name: "afk-tw-afk-1-a", tags: { "afk-slot": "tw0" } }, { name: "afk-tw-afk-2-b", tags: { "afk-slot": "tw0" } }]);
+    const raced = plan([], null, SLOTS, { after: [{ name: "afk-tw-afk-1-a", tags: { "afk-slot": "tw0" } }, { name: "afk-tw-afk-2-b", tags: { "afk-slot": "tw0" } }] });
     expect(raced.made.tags["afk-slot"]).toBe("tw0");
     expect(raced.code).toBe(3);
     expect(raced.out).toContain("REFUSED: slot tw0 was taken by afk-tw-afk-2-b at the same moment, so afk-tw-afk-1-a is deleted and nothing is planned: call again");
     expect(raced.deleted).toBe(true);
     expect(raced.vars).toBeNull();
     // Alone in its slot, the claim stands, and the root is planned in it (the plan gives the group back only once it ends).
-    const alone = plan([], null, SLOTS, [{ name: "afk-tw-afk-1-a", tags: { "afk-slot": "tw0" } }, { name: "afk-tw-afk-2-b", tags: { "afk-slot": "tw1" } }]);
+    const alone = plan([], null, SLOTS, { after: [{ name: "afk-tw-afk-1-a", tags: { "afk-slot": "tw0" } }, { name: "afk-tw-afk-2-b", tags: { "afk-slot": "tw1" } }] });
     expect(alone.out).not.toContain("was taken by");
     expect(alone.vars.slot).toBe("tw0");
   });
@@ -813,7 +816,7 @@ exit 0
     const existing = plan([], { afk: "throwaway", "afk-todo": "AFK-1", "afk-expires": "2026-10-30T12:00:00Z", "afk-slot": "tw0" });
     expect(existing.vars.slot).toBe("tw0");
     expect(existing.deleted).toBe(false);
-    const applied = plan([], null, SLOTS, undefined, "apply");
+    const applied = plan([], null, SLOTS, { mode: "apply" });
     expect(applied.out).toContain("AFK-GROUP: afk-tw-afk-1-a made");
     expect(applied.vars.slot).toBe("tw0");
     expect(applied.deleted).toBe(false);
@@ -836,23 +839,23 @@ exit 0
     const served = (...versions: ("1.17.3" | "1.16.7")[]) => Object.fromEntries(versions.flatMap((v) => ["arm64", "amd64"].map((arch) => [name(v, arch), zips[v]])));
 
     it("runs the newest Terraform the mirror serves", () => {
-      const r = plan([], null, SLOTS, undefined, "plan", { providers: providers(), zips: served("1.17.3", "1.16.7") });
+      const r = plan([], null, SLOTS, { mirror: { providers: providers(), zips: served("1.17.3", "1.16.7") } });
       expect(r.out).toContain("terraform 1.17.3, from the mirror");
       expect(r.out).not.toContain("trying afk's next Terraform");
     });
 
     it("runs the one before it where the mirror, filled from an older list, lacks the newest, saying so", () => {
-      const r = plan([], null, SLOTS, undefined, "plan", { providers: providers(), zips: served("1.16.7") });
+      const r = plan([], null, SLOTS, { mirror: { providers: providers(), zips: served("1.16.7") } });
       expect(r.out).toMatch(/the mirror has no terraform_1\.17\.3_linux_(arm64|amd64)\.zip; trying afk's next Terraform/);
       expect(r.out).toContain("terraform 1.16.7, from the mirror");
     });
 
     it("refuses a newest zip the mirror serves under another hash, rather than falling back, and stops where it serves none", () => {
-      const tampered = plan([], null, SLOTS, undefined, "plan", { providers: providers({ "1.17.3": "c".repeat(64) }), zips: served("1.17.3", "1.16.7") });
+      const tampered = plan([], null, SLOTS, { mirror: { providers: providers({ "1.17.3": "c".repeat(64) }), zips: served("1.17.3", "1.16.7") } });
       expect(tampered.code).toBe(3);
       expect(tampered.out).toMatch(/REFUSED: terraform_1\.17\.3_linux_\w+\.zip from the mirror hashes [0-9a-f]{64}, not afk's c{64}/);
       expect(tampered.out).not.toContain("from the mirror\n");
-      const none = plan([], null, SLOTS, undefined, "plan", { providers: providers(), zips: {} });
+      const none = plan([], null, SLOTS, { mirror: { providers: providers(), zips: {} } });
       expect(none.code).toBe(4);
       expect(none.out).toContain("the mirror has none of afk's Terraform builds");
     });

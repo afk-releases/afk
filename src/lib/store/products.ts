@@ -2149,7 +2149,7 @@ export function makeProducts(
 
   /**
    * Make a person this todo's owner, or nobody (AFK-1040): an Admin's
-   * reassignment, or the first answer taking unowned work. With `onlyIfUnowned`
+   * reassignment, or the first answer taking unowned work. With `onlyIf` true
    * it writes only where nobody owns it yet, so two first answers racing
    * leave the first one's. With `{ from }` it writes only where the owner
    * is still that person, or nobody for null, so two assigns at once leave

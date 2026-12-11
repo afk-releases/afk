@@ -57,10 +57,12 @@ export async function assignMenu(
 ): Promise<AssignMenu> {
   const w = world ?? (await keptRoleWorld());
   const { label } = await scopeNames();
-  const { getPerson } = await import("./store/bound/people");
+  const { listPeople } = await import("./store/bound/people");
+  // Every name in one read, however many people can act (2.7).
+  const named = new Map((await listPeople()).map((p) => [p.id, p]));
   const people: AssignPerson[] = [];
   for (const id of whoCanActOn(w, on)) {
-    const person = await getPerson(id);
+    const person = named.get(id);
     if (!person) continue;
     const held = on.kind === "group" ? groupsAt(w, id, on.scope).find((g) => g.role === on.group) : roleAt(w, id, on.scope);
     if (!held) continue;

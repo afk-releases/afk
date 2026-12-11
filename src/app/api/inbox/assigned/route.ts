@@ -6,6 +6,9 @@ import { notAPersonRefusal } from "@/lib/person-only";
 import { parseScopeKey, sameScope } from "@/lib/roles";
 import { assignInboxItem, getInboxAssignment } from "@/lib/store/bound/inbox-assignments";
 import { getPerson } from "@/lib/store/bound/people";
+import { outsideRequest } from "@/lib/request-note";
+import { outsideCount } from "@/lib/store/connection";
+import { log } from "@/lib/log";
 import type { Actor } from "@/lib/domain/jobs";
 import type { InboxAssignment } from "@/lib/domain/activity";
 
@@ -77,8 +80,21 @@ export async function PATCH(req: Request) {
 async function answered(item: Assignable, wanted: Actor | null, by: Actor | null, result: { assignment: InboxAssignment | null; changed: boolean }) {
   const now = result.assignment?.person ?? null;
   if (!samePerson(now, wanted)) return NextResponse.json({ error: assignConflict(now, result.assignment?.by ?? null), assigned: now }, { status: 409 });
-  if (result.changed && pushes(wanted, by)) await pushAssigned(item, wanted!.id, by);
+  if (result.changed && pushes(wanted, by)) pushBehind(item, wanted!.id, by);
   return NextResponse.json({ assigned: now });
+}
+
+/**
+ * The assignee's push, started behind the answer (2.33, 2.44): a push
+ * service that is slow or hangs never holds the person's press, which has
+ * already written the assignment. A failure is logged, never thrown.
+ */
+function pushBehind(item: Assignable, to: string, by: Actor | null): void {
+  outsideRequest(() =>
+    outsideCount(() => {
+      void pushAssigned(item, to, by).catch((e: unknown) => log.error("inbox-assign", `the assignee's push for ${item.key} failed`, e));
+    }),
+  );
 }
 
 const samePerson = (a: Actor | null, b: Actor | null) => (a?.id ?? null) === (b?.id ?? null);

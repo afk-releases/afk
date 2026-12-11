@@ -1474,7 +1474,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
   /**
    * Make a person this session's owner, or nobody (AFK-1040). A todo's
    * session reads its todo's owner instead, so this is for the rest: an
-   * exploration, a pass, a role. With `onlyIfUnowned` it writes only where
+   * exploration, a pass, a role. With `onlyIf` true it writes only where
    * nobody owns it yet, so the first answer taking it wins, and with
    * `{ from }` only where the owner is still that person (AFK-13841).
    */

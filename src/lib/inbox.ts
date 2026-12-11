@@ -183,10 +183,9 @@ async function addressItems(items: InboxItem[]): Promise<void> {
     if (address.kind === "group" && item.question) gated.push({ item, key: `card:${item.question.id}`, group: address.group, scope: address.scope });
     if (address.kind === "group" && item.amendment) gated.push({ item, key: `amendment:${item.amendment.id}`, group: address.group, scope: address.scope });
   }
-  // Every gate's votes in one read, not one an item (AFK-2127).
-  const states = await gateStates(gated, world);
+  // Every gate's votes in one read, not one an item (AFK-2127), beside the assignments, which need nothing of them.
+  const [states] = await Promise.all([gateStates(gated, world), assignItems(items, world)]);
   for (const g of gated) g.item.gate = states.get(g.key);
-  await assignItems(items, world);
 }
 
 /**

@@ -13,6 +13,7 @@ import { onHub } from "./hub";
 import { log } from "./log";
 import { addressOf, assignOf, itemReaches, placeOf, reachFactsOf } from "./inbox-address";
 import { pruneInboxAssignments } from "./store/bound/inbox-assignments";
+import { INBOX_KEEP_MS } from "./inbox-summary";
 import { EVERYTHING, type Sight } from "./sight";
 
 /**
@@ -662,12 +663,17 @@ async function settleAssignments(inbox: InboxPayload, now: Date): Promise<InboxP
   return inbox;
 }
 
-/** How old an assignment is before a tick that doesn't list its item drops it: past any settled read. */
-const ASSIGN_SETTLE_MS = 10 * 60_000;
-
 /** Ticks on a nudge wait this long, so a burst of writes costs one read of the Inbox. */
 const NUDGE_DELAY_MS = 3_000;
 export const INBOX_PUSH_SWEEP_MS = 30_000;
+
+/**
+ * How old an assignment must be before a tick that doesn't list its item
+ * drops it: older than the oldest read a tick can be handed, since a shared
+ * read of the Inbox stands at most INBOX_KEEP_MS, with one sweep's interval
+ * more for a read still under way when the assignment was written. 40 s.
+ */
+const ASSIGN_SETTLE_MS = INBOX_KEEP_MS + INBOX_PUSH_SWEEP_MS;
 
 async function managerWorld(): Promise<InboxPushWorld> {
   const [{ sharedInbox, settledRows }, { livePresence }, { keptRoleWorld, sightIn }, { replacedKeys }] = await Promise.all([

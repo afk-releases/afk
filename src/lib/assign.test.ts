@@ -31,12 +31,16 @@ import { loadRoleWorld } from "./roles";
 import { DELIVERY_TOOL } from "./transcript";
 import { signInOnHub } from "./hub-sign-in";
 import { PERSON_HEADER } from "./sign-in";
+import { countStatements } from "./store/connection";
 
 const pushed = vi.hoisted(() => [] as { to: readonly string[] | null; title: string; body: string; url: string }[]);
+const pushing = vi.hoisted(() => ({ hang: false }));
 vi.mock("./push", async (actual) => ({
   ...(await actual<typeof import("./push")>()),
   notifyInbox: async (push: { title: string; body: string; url: string }, to: readonly string[] | null) => {
     pushed.push({ to, title: push.title, body: push.body, url: push.url });
+    // A push service that never answers (2.33).
+    if (pushing.hang) await new Promise(() => {});
     return 1;
   },
 }));
@@ -52,6 +56,7 @@ let iss = "";
 beforeEach(() => {
   g.__afkSignIns?.clear();
   pushed.length = 0;
+  pushing.hang = false;
   iss = `https://idp-${Math.random().toString(36).slice(2)}.example`;
   vi.stubEnv("AFK_HUB", "1");
   vi.stubEnv("AFK_OIDC_ISSUER", iss);
@@ -201,6 +206,18 @@ describe("assigning a question's work (PATCH the owner routes, at steer)", () =>
     expect(await late.json()).toEqual({ error: "Pat Lee has just assigned it to Jo Bell.", owner: w.jo });
   });
 
+  it("reads its menu in as many statements however many people can act (2.7)", async () => {
+    const w = await hub();
+    const { todo } = await owned(w);
+    const menu = () => countStatements(async () => (await todoRoute.GET(req("GET", as(w.sam)), params(todo.id))).json(), { warm: true });
+    await menu();
+    const before = await menu();
+    for (const n of [1, 2, 3, 4]) await grantRole({ personId: (await person(`m${n}`, `Member ${n}`)).id, scope: w.scope, role: "member", by: w.ada });
+    await menu();
+    const after = await menu();
+    expect({ people: (after.value as AssignMenu).people.length, statements: after.count }).toEqual({ people: (before.value as AssignMenu).people.length + 4, statements: before.count });
+  });
+
   it("lists who can answer it, by role, and what assigning each would hold where a subscription runs its work (AFK-1053)", async () => {
     const w = await hub();
     const { todo } = await owned(w);
@@ -240,7 +257,17 @@ describe("assigning an ask (PATCH /api/inbox/assigned)", () => {
       ada: { tab: "groups", why: "Assigned to Pat Lee by Sam Okafor" },
       key: a.key,
     });
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed).toEqual([{ to: [w.pat.id], title: "Sam Okafor assigned you this", body: "Make a capped key", url: `/inbox?item=${encodeURIComponent(a.key)}` }]);
+  });
+
+  it("answers at once while the assignee's push hangs, the push started behind it (2.33)", async () => {
+    const w = await hub();
+    const a = await ask(w);
+    pushing.hang = true;
+    const res = await itemRoute.PATCH(req("PATCH", as(w.sam), { key: a.key, personId: w.pat.id, from: null }, a.query));
+    expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { assigned: w.pat } });
+    await vi.waitFor(() => expect(pushed.map((p) => p.to)).toEqual([[w.pat.id]]));
   });
 
   it("lists the Admins who can do it, and refuses a Member, who can't", async () => {
@@ -280,11 +307,12 @@ describe("assigning an ask (PATCH /api/inbox/assigned)", () => {
     const tick = (ms: number, items: InboxItem[]) =>
       inboxPushTick({ read: async () => ({ items }), watched: () => false, notify: async () => 0, sightOf: async () => EVERYTHING, close: async () => {} }, new Date(at + ms));
     const open = (await readInbox()).items;
-    await tick(11 * 60_000, open);
+    // A shared read stands at most 10 s, and a sweep comes every 30 s: past 40 s, a read that lacks the item is no read from before it.
+    await tick(41_000, open);
     expect(await getInboxAssignment(a.key)).toMatchObject({ person: w.pat });
-    await tick(5 * 60_000, []);
+    await tick(39_000, []);
     expect(await getInboxAssignment(a.key)).toMatchObject({ person: w.pat });
-    await tick(11 * 60_000, []);
+    await tick(41_000, []);
     expect(await getInboxAssignment(a.key)).toBeNull();
   });
 
@@ -362,6 +390,7 @@ describe("assigning an approval card", () => {
       jo: { tab: "you", why: "Assigned to you by Sam Okafor" },
       pat: { tab: "groups", why: "Assigned to Jo Bell by Sam Okafor" },
     });
+    await vi.waitFor(() => expect(pushed).toHaveLength(1));
     expect(pushed.map((p) => [p.to, p.url])).toEqual([[[w.jo.id], `/inbox?item=${encodeURIComponent(`questions:${todo.id}`)}`]]);
     const verdict = await cardVote({ key, tool: DELIVERY_TOOL, proposal: DELIVERY, productId: w.product.id, on: todo.ref, person: w.pat, approve: true });
     expect(verdict?.kind).not.toBe("refused");

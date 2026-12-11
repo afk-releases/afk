@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { CHILD_OUTPUT_BYTES, namedOverrun, rethrowNamed } from "./child-output";
+import { idleCommand } from "./child-nice";
 import { promisify } from "node:util";
 import type { Client } from "./domain/clients";
 import type { Product, ProductRepo } from "./domain/products";
@@ -465,7 +466,9 @@ const GREP_STDERR_CHARS = 2_000;
  * throws with git's stderr.
  */
 async function grepLines(cwd: string, args: string[], take: (line: string) => void): Promise<void> {
-  const child = spawn("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+  // At SCHED_IDLE: over a release's images the grep runs for most of an hour, and the thread waits on none of it.
+  const idle = idleCommand("git", args);
+  const child = spawn(idle.command, idle.args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (d: string) => {
@@ -501,10 +504,12 @@ type ChildEnd = { code: number | null; signal: NodeJS.Signals | null; error?: Er
 async function linesOf(chunks: AsyncIterable<string>, take: (line: string) => void): Promise<string | null> {
   const pending = { pieces: [] as string[], chars: 0 };
   let lines = 0;
+  const slice = { since: performance.now() };
   for await (const chunk of chunks) {
     for (const line of wholeLines(pending, chunk)) {
       if (line) take(line);
-      if (++lines % GREP_LINES === 0) await new Promise((resolve) => setImmediate(resolve));
+      // A minified file's line can be megabytes, so a slice of time lets the thread go as well as a count of lines.
+      if (++lines % GREP_LINES === 0 || sliceDone(slice)) await letGo(slice);
     }
     if (pending.chars > CHILD_OUTPUT_BYTES) return null;
   }
@@ -743,7 +748,11 @@ export async function privateIdentifiers(
   exported: (id: string) => Promise<string | null> = async () => null,
 ): Promise<PrivateIdentifiers> {
   const held: HeldSource[] = [];
-  for (const src of sources) held.push({ repo: src.repo, ...(await heldIn(src.gitDir, src.rev ?? "HEAD")) });
+  for (const src of sources) {
+    const sha = (await git(src.gitDir, ["rev-parse", "--verify", "--quiet", src.rev ?? "HEAD"])).trim();
+    const at = await heldOf(src.gitDir, sha);
+    held.push({ repo: src.repo, files: at.files, unread: at.unread });
+  }
   return identifiersHeld(held, publishedText, async (id, path) => {
     const content = await exported(id);
     return content === null ? null : carriedKeys(id, path, content);
@@ -764,15 +773,55 @@ interface HeldSource {
   unread: { path: string; bytes: number }[];
 }
 
-/** Each file of `rev` in `gitDir` that holds an identifier, as `privateIdentifiers` reads them, and each it didn't read. */
+/**
+ * Each file of `rev` in `gitDir` that holds an identifier, as `privateIdentifiers` reads them, and each it didn't read.
+ * The thread is let go between files once it has held them a slice (`letGo`): reading afk-deploy's main whole held
+ * the hub leader's thread 501 ms at once on 11 Dec 2026 (AFK-13692).
+ */
 async function heldIn(gitDir: string, rev: string): Promise<Omit<HeldSource, "repo">> {
   const out: HeldFile[] = [];
   const { files, unread } = await textFilesAt(gitDir, rev);
+  const slice = { since: performance.now() };
   for (const { path, text } of files) {
     const found = identifiersOfFile(path, text);
     if (found.length > 0) out.push({ path, copyOf: path.startsWith(DOCS_STORE_PREFIX) ? exportedIdOf(text) : null, found });
+    if (sliceDone(slice)) await letGo(slice);
   }
   return { files: out, unread };
+}
+
+/**
+ * How long a loop here holds the thread before it lets it go: the 50 ms a
+ * long task starts at in the W3C's Long Tasks API, which a page's thread is
+ * held to for the same reason, that whatever waits behind it waits no longer.
+ */
+const SLICE_MS = 50;
+
+/** Whether `slice` has held the thread SLICE_MS. */
+const sliceDone = (slice: { since: number }) => performance.now() - slice.since >= SLICE_MS;
+
+/** Let the thread go until the next turn; then a new slice begins. */
+async function letGo(slice: { since: number }): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
+  slice.since = performance.now();
+}
+
+/** How many times a private repo's main has been read for its identifiers since the process began: once a sha (AFK-13692). */
+export const heldReads = { files: 0 };
+
+/**
+ * What `gitDir`'s commit `sha` holds, read once a sha whoever asks: a
+ * landing's guard, a Verify's, a scan or a document write's. The first
+ * read of a sha reads every text file in it (`heldIn`), and each read
+ * before main moves again is that one.
+ */
+async function heldOf(gitDir: string, sha: string): Promise<{ sha: string; files: HeldFile[]; unread: HeldSource["unread"]; read: boolean }> {
+  const kept = heldAt.get(gitDir);
+  if (kept?.sha === sha) return { ...kept, read: false };
+  heldReads.files++;
+  const at = { sha, ...(await heldIn(gitDir, sha)) };
+  heldAt.set(gitDir, at);
+  return { ...at, read: true };
 }
 
 /** The unread files already in the hub's log, by repo, path and size: each is said once (AFK-8985). */
@@ -831,9 +880,10 @@ async function identifiersHeld(
 }
 
 /**
- * What each private repo's main held when a write last read it, by its bare
- * repo, and each public repo's `PUBLISHED_FILE` on main by the blob it was
- * read from (AFK-6326). A write reads either again only once main has moved.
+ * What each private repo's main held when a guard last read it, by its bare
+ * repo (`heldOf`), and each public repo's `PUBLISHED_FILE` on main by the
+ * blob a document write read it from (AFK-6326). Either is read again only
+ * once main has moved.
  */
 const heldAt = new Map<string, { sha: string; files: HeldFile[]; unread: HeldSource["unread"] }>();
 const publishedAt = new Map<string, { oid: string; text: string }>();
@@ -874,12 +924,8 @@ async function docWriteIdentifiers(product: Product, repo: ProductRepo, doc: Pub
     const sha = (await git(bare, ["rev-parse", "--verify", "--quiet", "HEAD"]).catch(() => "")).trim();
     // A repo with nothing on main yet holds nothing to guard.
     if (!sha) continue;
-    let at = heldAt.get(bare);
-    if (at?.sha !== sha) {
-      docWriteReads.files++;
-      at = { sha, ...(await heldIn(bare, sha)) };
-      heldAt.set(bare, at);
-    }
+    const at = await heldOf(bare, sha);
+    if (at.read) docWriteReads.files++;
     held.push({ repo: r.name, files: at.files, unread: at.unread });
   }
   if (held.every((h) => h.files.length === 0)) return null;

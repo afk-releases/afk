@@ -229,6 +229,7 @@
   "src/lib/public-guard.ts carriedAt": "a memo of each exported document's identifiers keyed by its id and the copy's path and checked against the document's updated_at, which every copy works out alike and nothing clears (AFK-12557)",
   "src/lib/public-guard.ts docWriteReads": "a counter of git and store reads that only the suite reads (docs.test.ts); no route or clock reads it",
   "src/lib/public-guard.ts heldAt": "a memo of a private repo's files keyed by bare repo and checked against main's sha, which every copy works out alike and nothing clears",
+  "src/lib/public-guard.ts heldReads": "a counter of private repos' reads for identifiers that only the suite reads (public-guard.test.ts); no route or clock reads it",
   "src/lib/public-guard.ts publishedAt": "a memo of PUBLISHED_FILE's text checked against its blob oid, so every copy works it out alike and nothing clears it",
   "src/lib/public-guard.ts unreadSaid": "which unread private files the hub's log has named, by repo, path and size: a second bundle's copy names each once more at most, and nothing reads it but the log line it guards (AFK-8985)",
   "src/lib/pull-requests/github.ts kept": "the bodies of GitHub's conditional reads, kept so a 304 stands for them; a bundle without its copy only reads in full once more, and only the leader's clock reads pull requests (AFK-10411)",

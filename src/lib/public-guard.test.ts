@@ -10,7 +10,7 @@ import { readChange } from "./landing-change";
  * what it finds in a change and in a tree, against real git.
  */
 const db = { ...(await import("./store/bound/clients")), ...(await import("./store/bound/products")), ...(await import("./store/clients")) };
-const { additionsOf, countByFile, describeFindings, GITLEAKS, GITLEAKS_FOUND_EXIT, GITLEAKS_LANDING, gitleaksFound, gitleaksStopped, guardTerms, guardWords, identifierIn, identifiersOfFile, landerTrailerLines, MAIN_GITLEAKS_CONFIG, matchOf, NEUTRAL_FIXTURES, privateIdentifiers, scanChange, scanMessages, scanText, scanTree, treeBytes, treeOfAdditions, treeOfText } =
+const { additionsOf, countByFile, describeFindings, GITLEAKS, GITLEAKS_FOUND_EXIT, GITLEAKS_LANDING, gitleaksFound, gitleaksStopped, guardTerms, guardWords, identifierIn, identifiersOfFile, landerTrailerLines, MAIN_GITLEAKS_CONFIG, matchOf, NEUTRAL_FIXTURES, heldReads, privateIdentifiers, scanChange, scanMessages, scanText, scanTree, treeBytes, treeOfAdditions, treeOfText } =
   await import("./public-guard");
 const { exportDocs, exportedIdOf } = await import("./docs-export");
 const { pathMatcher } = await import("./path-match");
@@ -503,6 +503,42 @@ describe("files past a guard's old size bound (AFK-8985)", () => {
       expect(c).toMatch(/gitleaks dir /);
       expect(c).not.toMatch(/--max-target-megabytes/);
     }
+  });
+
+  it("reads a private repo's main once a sha, however many guards ask, and lets the thread go while it reads (AFK-13692)", async () => {
+    // About 5 MB over 12 files, each its own, as afk-deploy's main held about 7 MB when AFK-12557 timed a read of it at 153 ms:
+    // base64 runs cost the most to read, about 17 ms a file here.
+    const body = (f: number) =>
+      Array.from({ length: 2_000 }, (_, i) => `id: 0b1e2c3d-4e5f-4a6b-8c7d-${String(i).padStart(12, "0")} url: https://h${i}.acme.example.com/\nca: ${Buffer.from(`file ${f} line ${i} `.repeat(4)).toString("base64")}\n`).join("");
+    const dir = repoWith(Object.fromEntries(Array.from({ length: 12 }, (_, f) => [`env/${f}.yaml`, body(f)])));
+    const before = heldReads.files;
+    let on = true;
+    let last = performance.now();
+    let longest = 0;
+    const spin = () => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+      if (on) setImmediate(spin);
+    };
+    setImmediate(spin);
+    const started = performance.now();
+    const ids = await privateIdentifiers([{ repo: "deploy", gitDir: dir }], null);
+    const tookMs = performance.now() - started;
+    // One more turn, so a hold that ended as the read did is counted too.
+    await new Promise((resolve) => setImmediate(resolve));
+    on = false;
+    expect(identifierIn(ids, "see https://h7.acme.example.com/")).toBe("a hostname from deploy");
+    // The read held the thread a 50 ms slice and a file at most at once, never the whole read, which held it throughout.
+    expect(longest).toBeLessThan(80);
+    expect(tookMs).toBeGreaterThan(100);
+    expect(heldReads.files - before).toBe(1);
+    await privateIdentifiers([{ repo: "deploy", gitDir: dir }], null);
+    expect(heldReads.files - before).toBe(1);
+    write(dir, { "env/new.yaml": "url: https://moved.acme.example.com/\n" });
+    git(dir, ...AUTHOR, "commit", "-qm", "moved");
+    const moved = await privateIdentifiers([{ repo: "deploy", gitDir: dir }], null);
+    expect(heldReads.files - before).toBe(2);
+    expect(identifierIn(moved, "see https://moved.acme.example.com/")).toBe("a hostname from deploy");
   });
 
   it("names a private text file past 1 MiB as unread, by path and size alone, in the result and once in the log, and never a binary", async () => {

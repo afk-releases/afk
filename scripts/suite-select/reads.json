@@ -17413,6 +17413,9 @@
   "src/lib/check-readings.test.ts": [
    ""
   ],
+  "src/lib/child-nice.test.ts": [
+   ""
+  ],
   "src/lib/child-output.test.ts": [],
   "src/lib/cli-peak.test.ts": [
    ""

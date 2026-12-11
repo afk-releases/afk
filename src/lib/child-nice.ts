@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import os from "node:os";
 
 /**
@@ -85,4 +85,29 @@ export function lowerChild(pid: number | undefined, deps: NiceDeps = niceDeps): 
     fresh.forEach(lower);
   }
   return set;
+}
+
+/** Where the hub's image has `chrt`, util-linux's, which Debian's images carry. */
+export const CHRT = "/usr/bin/chrt";
+
+export interface IdleDeps {
+  platform: NodeJS.Platform;
+  exists: (path: string) => boolean;
+}
+
+export const idleDeps: IdleDeps = { platform: process.platform, exists: (p) => existsSync(/*turbopackIgnore: true*/ p) };
+
+/**
+ * `command` run at SCHED_IDLE, where `chrt` is there to set it: for a long
+ * child nobody waits on now, such as the release-image scan's git grep, which
+ * spent 55 CPU-minutes over about 40 minutes beside the hub leader's thread
+ * on 11 Dec 2026 (AFK-13692). Nice 10 still weighs a child a tenth of the
+ * thread, and several of its threads together take a share of each CPU the
+ * thread runs on; an idle child runs only on a CPU nothing else wants, so it
+ * takes the CPU the node leaves and as long as that takes. Unchanged off
+ * Linux, or where the image lacks `chrt`.
+ */
+export function idleCommand(command: string, args: string[], deps: IdleDeps = idleDeps): { command: string; args: string[] } {
+  if (deps.platform !== "linux" || !deps.exists(CHRT)) return { command, args };
+  return { command: CHRT, args: ["--idle", "0", command, ...args] };
 }

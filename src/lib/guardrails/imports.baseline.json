@@ -27,6 +27,7 @@
   "src/lib/check-place/index.ts": "where a landing's checks run (container, cell) and how a run is recorded; which checks gate is landing-checks.ts",
   "src/lib/checkout-lock.ts": "one holder at a time of a workspace checkout, so a run's build never sees a fast-forward; it orders work and refuses nothing",
   "src/lib/checks.ts": "parses and runs .afk/checks.yaml; which checks gate a landing is landing-checks.ts (AFK-2006)",
+  "src/lib/child-nice.ts": "the CPU priority a child runs at (nice 10, or SCHED_IDLE through chrt for the public guard's git grep): when it gets a CPU, never what it may read or whether it runs",
   "src/lib/child-output.ts": "how much output one child may hand back, and an overrun's words: a bound from the process's heap, never whether a call may run",
   "src/lib/cli-peak.ts": "a one-turn CLI's memory peak read from /proc for the hub's log (AFK-9924): it reads status and children files, and decides nothing a call may do",
   "src/lib/cli-secret-files.ts": "writes the files a CLI and afk-tool read, mode 600, in the shape the runner writes them: what a file holds, never who may reach what it names (kiro-browser.ts writes a research turn's afk-tool config with it, AFK-10525)",

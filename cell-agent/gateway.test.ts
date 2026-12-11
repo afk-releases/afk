@@ -867,12 +867,21 @@ describe("the gateway's request log", () => {
     expect(parseLogLine(line({ status: 403, details: "direct_response" }))?.verdict).toBe("refused");
     // A 403 the Lua answers itself (the kill switch) is a refusal too (AFK-1384).
     expect(parseLogLine(line({ status: 403, details: "lua_response" }))?.verdict).toBe("refused");
+    // An upstream's own 403 is let through: the gateway refused nothing.
+    expect(parseLogLine(line({ method: "GET", status: 403, details: "via_upstream" }))?.verdict).toBe("allowed");
     expect(parseLogLine(line({ status: 503, flags: "UF", details: "upstream_reset" }))?.verdict).toBe("failed");
     // A tunnel's own close is not a failure; a request cut off mid-answer is.
     expect(parseLogLine(line({ method: "CONNECT", status: 200, flags: "DC", details: "downstream_remote_disconnect" }))?.verdict).toBe("allowed");
     expect(parseLogLine(line({ method: "GET", status: 200, flags: "DC", details: "downstream_remote_disconnect" }))?.verdict).toBe("failed");
     expect(parseLogLine('[2026] warning: something else')).toBeNull();
     expect(parseLogLine(line({ session: "-" }))?.session).toBeNull();
+  });
+
+  it("reads a shared listener's refusal of a Host naming another of its hosts as refused (AFK-13909)", () => {
+    // The line Envoy 1.39.4 writes for it, from gateway-authority.envoy.test.ts.
+    const envoy =
+      '{"account":"-","afk":"gateway","client":"c1","cluster":"up-eastus-data-mcr-microsoft-com-443-156b7b5771","details":"rbac_access_denied_matched_policy[none]","flags":"-","host":"eastus.data.mcr.microsoft.com","job":"do","layer":"inspect","meter":null,"method":"GET","ms":0,"path":"/","product":"p1","rx":0,"session":"s1","sni":"westeurope.data.mcr.microsoft.com","status":403,"t":"2026-12-11T14:12:09.894Z","tx":70,"upstream":null}';
+    expect(parseLogLine(envoy)).toMatchObject({ layer: "inspect", host: "eastus.data.mcr.microsoft.com", status: 403, verdict: "refused", details: "rbac_access_denied_matched_policy[none]" });
   });
 
   it("counts a request's body as what the session sent, and the answer as what it received (AFK-4151)", () => {

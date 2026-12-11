@@ -3145,10 +3145,13 @@ function logVerdict(j: Record<string, unknown>, status: number, details: string 
   return failedLine(j, status) ? "failed" : "allowed";
 }
 
-/** The details of the gateway's own 403s. */
-const REFUSALS = new Set(["direct_response", "lua_response"]);
+/** The details of the gateway's own 403s: a route's, the Lua's, and a shared listener's RBAC refusing a Host (AFK-13909). */
+const REFUSALS = new Set(["direct_response", "lua_response", RBAC_REFUSED]);
 
-/** Whether a line is the gateway's refusal: its own 403, or the SNI listener's line, which it logs only for a connection it refused (AFK-13667). */
+/**
+ * Whether a line is the gateway's refusal: its own 403, a shared listener's refusal of a Host naming another of its
+ * hosts among them (AFK-13909), or the SNI listener's line, which it logs only for a connection it refused (AFK-13667).
+ */
 function refusedLine(j: Record<string, unknown>, status: number, details: string | null): boolean {
   if (j.layer === "sni") return true;
   return status === 403 && REFUSALS.has(details ?? "");

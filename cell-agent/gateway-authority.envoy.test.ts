@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ANSWERS, certKey, GATEWAY, REVOKED_FILE, renderGateway, type GatewayOrders } from "./gateway.mts";
+import { ANSWERS, certKey, GATEWAY, parseLogLine, REVOKED_FILE, renderGateway, type GatewayOrders, type GatewayRequest } from "./gateway.mts";
 import { ownHeap } from "./gateway.fixture.ts";
 import { BASE_LIST, MCR_DATA } from "../src/lib/gateway/base-list.ts";
 
@@ -80,6 +80,14 @@ function connect(host: string): Promise<{ status: number; socket: Socket }> {
     });
     req.on("error", reject);
     req.end();
+  });
+}
+
+/** The gateway's log lines Envoy has written so far, as the hub reads them, each with the SNI it names. */
+function lines(): (GatewayRequest & { sni: string })[] {
+  return out.split("\n").flatMap((l) => {
+    const r = parseLogLine(l);
+    return r ? [{ ...r, sni: String(JSON.parse(l.slice(l.indexOf("{"))).sni) }] : [];
   });
 }
 
@@ -278,6 +286,13 @@ describe.skipIf(!runnable)("the gateway's Envoy holds an inspected host to its o
     for (const [host, as] of [[WEST, EAST], [EAST, WEST], [WEST, "pypi.org"], ["pypi.org", WEST]]) expect(await send(host, "GET", "/", { as }), `${host} as ${as}`).toEqual(authority);
     expect(await send(WEST, "PUT", "/blob", { as: "fixture-endpoint.azurefd.net" })).toEqual(authority);
     expect(seen.length).toBe(before);
+    // The gateway's log reads each as its refusal (AFK-13909). Envoy's stdout logger writes on its own flush.
+    const asked: [string, string][] = [[EAST, WEST], [WEST, EAST], ["pypi.org", WEST], [WEST, "pypi.org"], ["fixture-endpoint.azurefd.net", WEST]];
+    const logged = await until(async () => {
+      const got = asked.map(([host, sni]) => lines().find((l) => l.host === host && l.sni === sni));
+      return got.every(Boolean) ? got : undefined;
+    }, 20_000);
+    for (const l of logged) expect(l, `${l!.host} by ${l!.sni}`).toMatchObject({ status: 403, verdict: "refused", details: "rbac_access_denied_matched_policy[none]" });
   });
 
   it("refuses a ClientHello naming another host of its shared listener than its CONNECT, and completes none naming another site (AFK-13747)", { timeout: 30_000 }, async () => {

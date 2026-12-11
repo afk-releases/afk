@@ -30,8 +30,11 @@ import { redactText, type Rules } from "./redaction";
  * CloudNativePG JSON record, parsed, and only its severity, SQLSTATE,
  * message and statement text are kept, after the line's timestamp: DETAIL,
  * HINT, context, user, database, application and client address are gone
- * before the redaction and masking above run on what is left. A line that is
- * not a Postgres record, or doesn't parse, is dropped and counted.
+ * before the redaction and masking above run on what is left. Beside them,
+ * on the Security lead's terms for AFK-13902, the instance manager's two
+ * liveness lines, so a primary's kill for isolation can be read: only its
+ * level, message, `apiServerErr` and error are kept. Any other line, or one
+ * that doesn't parse, is dropped and counted.
  */
 
 export const MAX_MINUTES = 24 * 60;
@@ -103,7 +106,7 @@ export interface HubLogResult {
   cut: number;
   redacted: number;
   masked: number;
-  /** Lines the redactor or the masking errored on, and afk-pg lines that are no Postgres record, so withheld. */
+  /** Lines the redactor or the masking errored on, and afk-pg lines that are neither a Postgres record nor a liveness line, so withheld. */
   dropped: number;
 }
 
@@ -206,10 +209,21 @@ export function pgInstanceNames(body: unknown): string[] {
 const str = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
 
 /**
+ * CloudNativePG's instance manager's lines on a primary's liveness probe
+ * (AFK-13902): the error as the probe fails for isolation, and the warning
+ * where the API server answers but an instance's ping fails.
+ */
+export const PG_LIVENESS_MESSAGES = [
+  "Instance connectivity error - liveness probe failing",
+  "Instance connectivity error - liveness probe succeeding because the API server is reachable",
+];
+
+/**
  * A line of afk-pg's log as it may leave the server (AFK-8817): its
  * timestamp, then the record's severity, SQLSTATE, message and statement
- * text, and nothing else of it. Null for a line that is not a Postgres
- * record, so dropped.
+ * text, and nothing else of it; or, for one of the instance manager's
+ * liveness lines, its level, message, `apiServerErr` and error (AFK-13902).
+ * Null for any other line, so dropped.
  */
 export function pgRecordLine(line: string): string | null {
   const stamp = stampOf(line);
@@ -220,7 +234,7 @@ export function pgRecordLine(line: string): string | null {
     return null;
   }
   const record = (parsed as { record?: unknown } | null)?.record;
-  if (!record || typeof record !== "object") return null;
+  if (!record || typeof record !== "object") return pgLivenessLine(stamp, parsed);
   const r = record as Record<string, unknown>;
   const message = str(r.message);
   if (!message) return null;
@@ -228,6 +242,17 @@ export function pgRecordLine(line: string): string | null {
   const query = str(r.query);
   return `${stamp} ${head ? `${head} ` : ""}${message}${query ? ` | statement: ${query}` : ""}`;
 }
+
+function pgLivenessLine(stamp: string, parsed: unknown): string | null {
+  if (!parsed || typeof parsed !== "object") return null;
+  const o = parsed as Record<string, unknown>;
+  const message = str(o.msg);
+  if (!message || !PG_LIVENESS_MESSAGES.includes(message)) return null;
+  const fields = [message, labelled("apiServerErr", str(o.apiServerErr)), labelled("error", str(o.error) ?? str(o.err))];
+  return `${stamp} ${[str(o.level)?.toUpperCase(), fields.filter(Boolean).join(" | ")].filter(Boolean).join(" ")}`;
+}
+
+const labelled = (name: string, value: string | null) => (value ? `${name}: ${value}` : undefined);
 
 const clamp = (n: number | undefined, lo: number, hi: number, d: number) => Math.max(lo, Math.min(hi, Math.round(n ?? d)));
 

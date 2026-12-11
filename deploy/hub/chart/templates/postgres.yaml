@@ -151,6 +151,23 @@ spec:
   # deletes the pod (AFK-1705). Without one, a drain stops it cleanly and the
   # operator brings it back on the next node from the same volumes.
   enablePDB: {{ if kindIs "bool" .Values.postgres.enablePDB }}{{ .Values.postgres.enablePDB }}{{ else }}{{ gt (int .Values.postgres.instances) 1 }}{{ end }}
+  # The primary's kill and hand-over (AFK-13902): values.yaml's
+  # postgres.liveness and smartShutdownTimeout say the bound they give.
+  {{- $liveness := .Values.postgres.liveness }}
+  {{- $isolation := $liveness.isolationCheck }}
+  {{- if ge (add 500 (mul (int .Values.postgres.instances) (int $isolation.requestTimeout))) (mul (int $liveness.timeoutSeconds) 1000) }}
+  {{- fail (printf "postgres.liveness: 0.5 s and %d pings of up to %d ms each run past the probe's timeoutSeconds of %d, so a reachable primary would fail its probe; lower isolationCheck.requestTimeout or raise timeoutSeconds" (int .Values.postgres.instances) (int $isolation.requestTimeout) (int $liveness.timeoutSeconds)) }}
+  {{- end }}
+  smartShutdownTimeout: {{ int .Values.postgres.smartShutdownTimeout }}
+  probes:
+    liveness:
+      periodSeconds: {{ int $liveness.periodSeconds }}
+      timeoutSeconds: {{ int $liveness.timeoutSeconds }}
+      failureThreshold: {{ int $liveness.failureThreshold }}
+      isolationCheck:
+        enabled: true
+        requestTimeout: {{ int $isolation.requestTimeout }}
+        connectionTimeout: {{ int $isolation.connectionTimeout }}
   storage:
     size: {{ .Values.postgres.storage }}
     storageClass: {{ .Values.postgres.storageClass }}

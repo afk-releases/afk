@@ -147,7 +147,22 @@ describe.skipIf(!helm)("the hub chart's afk-pg (AFK-2538)", () => {
   it("switches the primary over to a replica at a roll, and restarts it where there is no replica (AFK-12325)", () => {
     const method = (...set: string[]) => cluster(example(...set)).primaryUpdateMethod;
     const local = cluster(render("deploy/local/hub/values.yaml")).primaryUpdateMethod;
-    expect([method(), method("postgres.instances=2"), method("postgres.instances=3"), local]).toEqual(["restart", "switchover", "switchover", "restart"]);
+    expect([method(), method("postgres.instances=2"), method("postgres.instances=3", "postgres.liveness.isolationCheck.requestTimeout=1000"), local]).toEqual(["restart", "switchover", "switchover", "restart"]);
+  });
+
+  it("keeps the primary through a stall of about 50 s, and hands over after 5 s of smart shutdown (AFK-13902)", () => {
+    const liveness = { periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6, isolationCheck: { enabled: true, requestTimeout: 2000, connectionTimeout: 1000 } };
+    for (const spec of [cluster(example()), cluster(example("postgres.instances=2"))]) {
+      expect(spec.probes).toEqual({ liveness });
+      expect(spec.smartShutdownTimeout).toBe(5);
+    }
+    const set = cluster(example("postgres.instances=2", "postgres.liveness.failureThreshold=9", "postgres.smartShutdownTimeout=10"));
+    expect([set.probes.liveness.failureThreshold, set.smartShutdownTimeout]).toEqual([9, 10]);
+  });
+
+  it("refuses isolation pings that would run past the probe's timeout, as three instances at 2 s each would (AFK-13902)", () => {
+    expect(() => example("postgres.instances=3")).toThrow(/3 pings of up to 2000 ms each run past the probe's timeoutSeconds of 5/);
+    expect(cluster(example("postgres.instances=3", "postgres.liveness.isolationCheck.requestTimeout=1000")).probes.liveness.isolationCheck.requestTimeout).toBe(1000);
   });
 
   it("runs afk-pg wherever it fits, with the sidecar's own sizes, unless placed (AFK-2760)", () => {

@@ -219,6 +219,42 @@ describe("readHubLog", () => {
     expect((await readHubLog({}, deps())).pods.map((p) => p.pod)).toEqual(["afk-hub-a", "afk-hub-b"]);
   });
 
+  it("keeps the instance manager's liveness lines alone of its own, as their level, message, apiServerErr and error (AFK-13902)", async () => {
+    const LIVENESS = [
+      `2026-12-11T13:29:11.000000000Z ${JSON.stringify({
+        level: "error",
+        ts: "2026-12-11T13:29:11.000000000Z",
+        msg: "Instance connectivity error - liveness probe failing",
+        logger: "instance-manager",
+        logging_pod: "afk-pg-1",
+        apiServerReachable: false,
+        apiServerErr: "context deadline exceeded",
+        error: `liveness check failed: instance connectivity error for instance [afk-pg-2] with ip [10.244.2.9] (requestTimeout:2000 connectionTimeout:1000): token ${ISSUED}`,
+        stacktrace: "github.com/cloudnative-pg/machinery/pkg/log.(*logger).Error",
+        caller: "probes/liveness.go:115",
+      })}`,
+      `2026-12-11T13:29:21.000000000Z ${JSON.stringify({
+        level: "warning",
+        ts: "2026-12-11T13:29:21.000000000Z",
+        msg: "Instance connectivity error - liveness probe succeeding because the API server is reachable",
+        logging_pod: "afk-pg-1",
+        err: "liveness check failed: instance connectivity error for instance [afk-pg-2] with ip [10.244.2.9] (requestTimeout:2000 connectionTimeout:1000): dial tcp 10.244.2.9:8000: i/o timeout",
+        client: "Ada Lovelace",
+      })}`,
+      `2026-12-11T13:29:22.000000000Z ${JSON.stringify({ level: "error", msg: "Instance connectivity error - liveness probe failing at last", error: "near miss" })}`,
+      `2026-12-11T13:29:23.000000000Z ${JSON.stringify({ level: "info", msg: "Readiness probe failing", logging_pod: "afk-pg-1" })}`,
+    ].join("\n");
+    const got = await readHubLog({ pod: AFK_PG }, deps({ read: async (pod) => (pod === "afk-pg-1" ? LIVENESS : "") }));
+    expect(got.lines).toEqual([
+      "2026-12-11T13:29:11.000000000Z afk-pg afk-pg-1 ERROR Instance connectivity error - liveness probe failing | apiServerErr: context deadline exceeded | error: liveness check failed: instance connectivity error for instance [afk-pg-2] with ip [10.244.2.9] (requestTimeout:2000 connectionTimeout:1000): token [redacted: afk session token …cdef]",
+      "2026-12-11T13:29:21.000000000Z afk-pg afk-pg-1 WARNING Instance connectivity error - liveness probe succeeding because the API server is reachable | error: liveness check failed: instance connectivity error for instance [afk-pg-2] with ip [10.244.2.9] (requestTimeout:2000 connectionTimeout:1000): dial tcp 10.244.2.9:8000: i/o timeout",
+    ]);
+    // Any other line of its own is still withheld, a message near the two among them.
+    expect(got.dropped).toBe(2);
+    const text = got.lines.join("\n");
+    for (const gone of ["stacktrace", "machinery", "liveness.go", "logging_pod", "instance-manager", "Ada Lovelace", "Readiness"]) expect(text).not.toContain(gone);
+  });
+
   it("says so where no afk-pg instance is named", async () => {
     await expect(readHubLog({ pod: AFK_PG }, deps({ pgPods: async () => [] }))).rejects.toThrow(/no afk-pg instance is named/);
   });

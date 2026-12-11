@@ -512,6 +512,35 @@ postgres:
   # Unset, a PodDisruptionBudget only when there's a replica to switch over
   # to (AFK-1705); true or false overrides it.
   enablePDB: null
+  # When the kubelet kills the primary for isolation (AFK-13902).
+  # CloudNativePG's liveness probe on a primary fails only where its read of
+  # the API server times out (a fixed 0.5 s) and a ping to an instance's
+  # failsafe endpoint fails too; on one instance it skips the pings and
+  # never fails so. Its own threshold, 3, killed Dev Squad's primary 20 s
+  # into a 30 s stall of AKS's API server on 11 Dec 2026. At 6 probes 10 s
+  # apart a primary rides out a stall of about 50 s, and one truly cut off
+  # from the API server and its replicas takes writes for at most
+  # periodSeconds x failureThreshold + timeoutSeconds = 65 s, then
+  # smartShutdownTimeout's 5 s while held connections still write: about
+  # 70 s, against about 215 s at CloudNativePG's defaults. The pings run one
+  # instance after another inside the probe, each within requestTimeout, so
+  # 0.5 s + instances x requestTimeout must stay under timeoutSeconds: 4.5 s
+  # of 5 at two instances. The template refuses values that break it.
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+    isolationCheck:
+      requestTimeout: 2000
+      connectionTimeout: 1000
+  # Seconds Postgres waits in a smart shutdown, refusing new connections
+  # (57P03) until every client has gone, before a fast one (AFK-13902).
+  # afk's servers pool their connections and never close them, so the smart
+  # phase always runs out its time and buys nothing: at CloudNativePG's 180
+  # it held Dev Squad's failover back 3 minutes on 11 Dec 2026. A fast
+  # shutdown rolls back what is open, and the servers reconnect to the new
+  # primary.
+  smartShutdownTimeout: 5
   # Pinned by digest (AFK-1148).
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6-202610120828-minimal-trixie@sha256:c9be7f221a05b18fe65259d9136affbabe3b39ad91c3b68f8f2f990a45f35f38
   # Its data and WAL volumes (AFK-8994). Full, the store stops writing, for

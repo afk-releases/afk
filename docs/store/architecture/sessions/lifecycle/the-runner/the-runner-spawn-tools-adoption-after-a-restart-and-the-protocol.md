@@ -293,7 +293,17 @@ waits for the answers.
   (`openGrill`), `adopt` writes `grill: null` before the retry, which draws
   it again. A re-posed `ask_questions` goes back on the slot in a turn the
   user is in, and is stored as a card (the Do parking on it) in a turn they
-  are not, as it would have been before the restart.
+  are not, as it would have been before the restart. From the `hub` delivery
+  that carries AFK-13834's change, a question never outlives its process
+  either: as its process ends (`endWithProcess`, beside the card slot's
+  `retire`) the session empties its queue, so a press on the dead life is
+  refused, and writes `grill: null` where the log still draws one, unless a
+  revive already holds the id in the live map; and `start` writes it before
+  the new process can ask (`closeDeadGrill`). A press the server answers 409
+  or 410 takes that question down in the browser, which says the card's gone
+  in afk's words (`CARD_GONE`), and a person whose live answer the queue
+  takes joins the turn (`TurnPresence.answeredLive`), so the questions after
+  it reach them live.
 - **End.** End, `close_todo`'s finish and a park close the prompt stream as
   before, and the runner passes that on. The CLI exits, the runner reaps,
   sends its end, and exits. Applying the end clears the token, so a runner

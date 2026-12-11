@@ -778,6 +778,18 @@ they are the parts a future reader would otherwise "correct" back:
   `classifyAttachment` and `AttachmentUpload` decide what may enter either
   store. `ImagePreview` opens a transcript attachment, and an `asset:` image
   opens in `ImageViewer`, the image viewer outside the transcript (AFK-4966).
+- **A document sent mid-turn waits for the turn's end** (AFK-13833). Claude
+  Code 2.1.296 folds a message queued mid-turn (`queued_command`) into the
+  running turn from its text and image blocks alone, so a PDF or text file
+  sent then never reached the model, though its words did. From the `hub`
+  delivery that carries AFK-13833's change, `sendUserMessage` holds a
+  person's message whose blocks hold a `document` while the CLI is in a turn
+  (or starting with something already said): its `user_input` is marked
+  `held`, a `held_messages` row names it, and it goes as one message of its
+  own when the turn ends, words, files and a note of when it was written
+  together. Text and images still go in mid-turn. *A batch left unanswered
+  parks the Do, and how a tell is heard* says how the hold is claimed,
+  heard and put back.
 - **Chips show the real filename.** The extension's `image.png` label is a
   consequence of reading the API blocks back — an `image` block has no
   `title` — not a decision. Reading from our own event costs nothing and

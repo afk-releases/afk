@@ -53,7 +53,9 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   only once the last one's pod has left a report and a later report still
   shows work waiting, or two minutes on (`ROOM_END_SETTLE_MS`). Which rest
   may end is `endsForRoom` in `rest-holds.ts`: `stalled`, `waiting` with
-  no real task, or `finished`, never `needs_you`, with the idle hold's
+  no real task, or `finished`, and a role's `needs_you` never (an
+  exploration's from the `hub` delivery that carries AFK-13839's change,
+  below; until then never), with the idle hold's
   spares (a Do asking it, a viewer, `idleHeld`); a click op's driver is
   left to its own idle end. It ends as the idle hold ends one, its
   `session_ended` carrying `roomFor` (`{ ref, job }`), which the

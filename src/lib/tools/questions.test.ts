@@ -32,6 +32,27 @@ describe("validateAskQuestions", () => {
     expect(() => validateAskQuestions(chain())).not.toThrow();
   });
 
+  // AFK-13842: a chain is answered by one person, live or stored as a whole.
+  it("accepts a batch naming one person in every question, whatever the case, or nobody", () => {
+    const to = (names: (string | undefined)[]): AskQuestionsInput => ({ questions: chain().questions.map((q, i) => ({ ...q, ...(names[i] ? { to: names[i] } : {}) })) });
+    expect(() => validateAskQuestions(to(["Bo Lind", "bo lind", "Bo Lind"]))).not.toThrow();
+    expect(() => validateAskQuestions(to([undefined, undefined, undefined]))).not.toThrow();
+  });
+
+  it("refuses a batch naming two people, or one and nobody, telling the agent to ask each in a call of its own", () => {
+    const to = (names: (string | undefined)[]): AskQuestionsInput => ({ questions: chain().questions.map((q, i) => ({ ...q, ...(names[i] ? { to: names[i] } : {}) })) });
+    expect(() => validateAskQuestions(to(["Bo Lind", "Ana Ruiz", "Bo Lind"]))).toThrow(
+      "question 2 names Ana Ruiz in `to` and question 1 names Bo Lind: one call asks one person, or nobody, since its chain is answered by one person. Ask each person in a call of their own",
+    );
+    expect(() => validateAskQuestions(to([undefined, undefined, "Bo Lind"]))).toThrow(/^question 3 names Bo Lind in `to` and question 1 names nobody: .*Ask each person in a call of their own$/);
+    expect(() => validateAskQuestions(to(["Bo Lind", undefined, undefined]))).toThrow(/^question 2 names nobody in `to` and question 1 names Bo Lind/);
+  });
+
+  it("takes `to` in the schema, trimmed", () => {
+    const parsed = z.object(askQuestionsSchema).parse({ questions: [{ question: "Q", options: [rec("a"), opt("b")], to: "  Bo Lind " }] });
+    expect(parsed.questions[0].to).toBe("Bo Lind");
+  });
+
   it("refuses two recommendations on one question", () => {
     expect(() =>
       validateAskQuestions({

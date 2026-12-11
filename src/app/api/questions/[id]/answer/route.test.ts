@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 /** A question an ended exploration stored for the user, owned by `owner` where named. */
-async function aStoredQuestion(owner: { id: string; name: string } | null = null) {
+async function aStoredQuestion(owner: { id: string; name: string } | null = null, toPerson: { id: string; name: string } | null = null) {
   const product = await createProduct(`Answer ${Math.random().toString(36).slice(2)}`);
   const s = await createSession("product", product.id, "Exploration", undefined, owner);
   await setSessionStatus(s.id, "ended");
@@ -40,6 +40,7 @@ async function aStoredQuestion(owner: { id: string; name: string } | null = null
       { label: "Yes", description: "Go on as planned.", recommended: true },
       { label: "No", description: "Stop and say why." },
     ],
+    toPerson,
   });
 }
 
@@ -191,5 +192,60 @@ describe("POST /api/questions/[id]/answer, as Proof session", () => {
     expect((await answer(q.id, { labels: ["Yes"] }, { "x-afk-person": `person:${jo.id}` })).status).toBe(200);
     expect((await getDeferredQuestion(q.id))!.pressedBy).toBeUndefined();
     expect(answeredPayload([(await getDeferredQuestion(q.id))!], [], "card").answers[0]).not.toHaveProperty("pressedBy");
+  });
+});
+
+/*
+ * AFK-13842: a stored question that names the person it is for is theirs
+ * to answer as well as its owner's, and their answer leaves the owner as
+ * it was. Anyone else is refused, told both.
+ */
+describe("POST /api/questions/[id]/answer, a question naming its person", () => {
+  const person = async (name: string) => {
+    const p = await signInPerson({ issuer: "https://idp.test", subject: `${name}-${Math.random()}`, name });
+    return { id: p.id, name: p.name };
+  };
+  const as = (p: { id: string }) => ({ "x-afk-person": `person:${p.id}` });
+
+  it("takes the named person's answer on work someone else owns, recorded as theirs, and the owner stays", async () => {
+    const [sam, bo] = [await person("Sam Okafor"), await person("Bo Lind")];
+    const q = await aStoredQuestion(sam, bo);
+    vi.spyOn(answerDelivery, "deliverAnswersOf").mockResolvedValue(true);
+    expect((await answer(q.id, { labels: ["Yes"] }, as(bo))).status).toBe(200);
+    expect((await getDeferredQuestion(q.id))!.answeredBy).toEqual(bo);
+    expect((await getSession(q.sessionId))!.owner).toEqual(sam);
+  });
+
+  it("still takes its owner's answer", async () => {
+    const [sam, bo] = [await person("Sam Okafor"), await person("Bo Lind")];
+    const q = await aStoredQuestion(sam, bo);
+    vi.spyOn(answerDelivery, "deliverAnswersOf").mockResolvedValue(true);
+    expect((await answer(q.id, { labels: ["No"] }, as(sam))).status).toBe(200);
+    expect((await getDeferredQuestion(q.id))!.answeredBy).toEqual(sam);
+  });
+
+  it("refuses anyone else, naming the person it asks and its owner, and records nothing", async () => {
+    const [sam, bo, ana] = [await person("Sam Okafor"), await person("Bo Lind"), await person("Ana Ruiz")];
+    const q = await aStoredQuestion(sam, bo);
+    const res = await answer(q.id, { labels: ["Yes"] }, as(ana));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/^Only Bo Lind, whom it asks, or Sam Okafor, who owns .+, can answer it\.$/);
+    expect((await getDeferredQuestion(q.id))!.answeredAt).toBeNull();
+  });
+
+  it("refuses the person a stored question naming nobody isn't for, as before", async () => {
+    const [sam, ana] = [await person("Sam Okafor"), await person("Ana Ruiz")];
+    const q = await aStoredQuestion(sam);
+    const res = await answer(q.id, { labels: ["Yes"] }, as(ana));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/^Only Sam Okafor, who owns .+, can answer it\.$/);
+  });
+
+  it("lets the named person's answer take unowned work, as any first answer does", async () => {
+    const bo = await person("Bo Lind");
+    const q = await aStoredQuestion(null, bo);
+    vi.spyOn(answerDelivery, "deliverAnswersOf").mockResolvedValue(true);
+    expect((await answer(q.id, { labels: ["Yes"] }, as(bo))).status).toBe(200);
+    expect((await getSession(q.sessionId))!.owner).toEqual(bo);
   });
 });

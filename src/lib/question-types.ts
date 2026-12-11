@@ -163,6 +163,21 @@ export interface AskQuestionSpec {
    * Never in the schema.
    */
   command?: StoredCommand;
+  /**
+   * The person this question is for (AFK-13842), by their name as the
+   * briefing's Who's who gives it: someone who steers at the session's
+   * scope. Read where the question reaches a person, never by an origin or
+   * a role: it goes live while that person is in the turn, and otherwise to
+   * their Inbox, and they may answer it without owning the work. Every
+   * question in one batch names the same person, or none.
+   */
+  to?: string;
+  /**
+   * Who `to` names, resolved as the call arrives (`personNamed` in
+   * `owners.ts`), so the live card, the store and the answer gate read one
+   * person. Never in the schema.
+   */
+  toPerson?: Actor;
 }
 
 export interface AskQuestionsInput {

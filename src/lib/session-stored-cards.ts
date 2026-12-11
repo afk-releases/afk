@@ -21,6 +21,7 @@ import { getSession, listSessionsFor } from "./store/bound/sessions";
 import { afkCallsOnAccept, proposalLine, type CardVerdict, CARD_HELD, CARD_MOVED, formatCardWaiting, withAfkCall } from "./stored-card";
 import type { RequestCommandCall } from "./session-channels";
 import type { AskQuestionSpec } from "./question-types";
+import { askeeOf } from "./owners";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -79,7 +80,8 @@ function storedCardRow(productId: string, todoId: string | null, sessionId: stri
  * or Didn't, as one stored off-turn is.
  */
 function userFields(q: AskQuestionSpec, images: QuestionImages) {
-  const fields = storedFields(q, images);
+  // The person it is for (AFK-13842): only a row a person answers keeps it.
+  const fields = { ...storedFields(q, images), toPerson: q.toPerson ?? null };
   return q.command ? { ...fields, options: [{ label: COMMAND_ANSWERS.ran }, { label: COMMAND_ANSWERS.notRun }] } : fields;
 }
 
@@ -102,7 +104,13 @@ async function storeCard(productId: string, todoId: string | null, sessionId: st
 }
 
 export class SessionStoredCards {
-  private userPresent(sessionId: string): boolean {
+  /** Whether the person a batch asks is in the session's turn, so it goes live rather than stored (AFK-13842). */
+  private userPresent(sessionId: string, questions: AskQuestionSpec[]): boolean {
+    return livePresence.askeePresent(sessionId, askeeOf(questions));
+  }
+
+  /** Whether the person a command or a card waits on, its work's owner, is in the session's turn (AFK-1040). */
+  private ownerPresent(sessionId: string): boolean {
     return livePresence.userPresent(sessionId);
   }
 
@@ -120,7 +128,7 @@ export class SessionStoredCards {
     forwarded: Forwarded[],
     images: QuestionImages = new Map(),
   ): Promise<string[] | null> {
-    if (this.userPresent(doSessionId)) return null;
+    if (this.userPresent(doSessionId, questions)) return null;
     const todo = await getTodo(todoId);
     if (!todo || todo.state !== "open") return null;
     // A forward is labelled by the session's ref; the card names a role as the role.
@@ -164,7 +172,7 @@ export class SessionStoredCards {
     images: QuestionImages = new Map(),
     forwarded: Forwarded[] = [],
   ): Promise<string[] | null> {
-    if (this.userPresent(sessionId)) return null;
+    if (this.userPresent(sessionId, questions)) return null;
     if (!await getProduct(productId)) return null;
     // One batch, a chain as the live one was (AFK-761).
     const batchId = randomUUID();
@@ -198,7 +206,7 @@ export class SessionStoredCards {
     questions: AskQuestionSpec[],
     images: QuestionImages = new Map(),
   ): Promise<string[] | null> {
-    if (this.userPresent(sessionId)) return null;
+    if (this.userPresent(sessionId, questions)) return null;
     if (!await getClient(clientId)) return null;
     // One batch, a chain as the live one was (AFK-761).
     const batchId = randomUUID();
@@ -224,7 +232,7 @@ export class SessionStoredCards {
    * — where the user is in this turn or the todo is not open.
    */
   async deferCommand(doSessionId: string, todoId: string, input: RequestCommandCall): Promise<string | null> {
-    if (this.userPresent(doSessionId)) return null;
+    if (this.ownerPresent(doSessionId)) return null;
     const todo = await getTodo(todoId);
     if (!todo || todo.state !== "open") return null;
     return (await deferQuestion(storedCommandRow(todo.productId, todo.id, doSessionId, input))).id;
@@ -236,7 +244,7 @@ export class SessionStoredCards {
    * its session as its questions are. Null where the user is in this turn.
    */
   async deferOriginCommand(sessionId: string, productId: string, input: RequestCommandCall): Promise<string | null> {
-    if (this.userPresent(sessionId)) return null;
+    if (this.ownerPresent(sessionId)) return null;
     if (!await getProduct(productId)) return null;
     return (await deferQuestion(storedCommandRow(productId, null, sessionId, input))).id;
   }
@@ -249,7 +257,7 @@ export class SessionStoredCards {
    * user is in this turn or the todo is not open.
    */
   async deferCard(doSessionId: string, todoId: string, tool: string, proposal: Record<string, unknown>): Promise<StoredCardId | null> {
-    if (this.userPresent(doSessionId)) return null;
+    if (this.ownerPresent(doSessionId)) return null;
     const todo = await getTodo(todoId);
     if (!todo || todo.state !== "open") return null;
     return await storeCard(todo.productId, todo.id, doSessionId, tool, proposal);
@@ -257,7 +265,7 @@ export class SessionStoredCards {
 
   /** An exploration's, a pass's or a role's card, stored as `deferCard` stores a Do's (AFK-891). */
   async deferOriginCard(sessionId: string, productId: string, tool: string, proposal: Record<string, unknown>): Promise<StoredCardId | null> {
-    if (this.userPresent(sessionId)) return null;
+    if (this.ownerPresent(sessionId)) return null;
     if (!await getProduct(productId)) return null;
     const stored = await storeCard(productId, null, sessionId, tool, proposal);
     if (!stored || !afkCallsOnAccept(tool, proposal)) return stored;

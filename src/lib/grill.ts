@@ -176,6 +176,12 @@ export interface GrillView {
    * is still reading.
    */
   upcomingRoutedTo?: { label: string; questions: string[] };
+  /**
+   * Who is in the session's turn, by person id (AFK-13842), as the session
+   * sends the queue: a question naming nobody is theirs to answer too.
+   * Absent where `grillView` is read in the process rather than sent.
+   */
+  inTurn?: string[];
 }
 
 export function emptyGrill(): GrillState {

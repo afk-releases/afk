@@ -137,6 +137,41 @@ describe("the question cards", () => {
     await expectAccessible(document.body, "QuestionCard");
   });
 
+  // AFK-13842: the footer says who may answer before a press, and locks the options only where a press would be refused.
+  const footerCard = (waitingOn: Parameters<typeof GrillCard>[0]["waitingOn"]) => (
+    <GrillCard
+      sessionId="session-1"
+      grill={grill}
+      answered={1}
+      submitting={false}
+      onAnswer={() => {}}
+      panelRef={createRef<HTMLDivElement>()}
+      folded={false}
+      onToggleFold={() => {}}
+      waitingOn={waitingOn}
+    />
+  );
+  const footerRead = () => ({
+    text: document.body.textContent,
+    locked: (screen.getByRole("radio", { name: /Keep it/ }) as HTMLButtonElement).disabled,
+  });
+
+  it("says whom a question asks beside the slot and locks its options for a reader who can't answer it, accessibly", async () => {
+    render(footerCard({ line: "Asked of Bo Lind. Sam Okafor owns ACME-118, and either can answer.", locked: true, person: { id: "person-2", name: "Bo Lind" }, reassign: <button>Assign…</button> }));
+    expect({ ...footerRead(), slot: !!screen.queryByRole("button", { name: "Assign…" }) }).toMatchObject({
+      text: expect.stringContaining("Asked of Bo Lind. Sam Okafor owns ACME-118, and either can answer."),
+      locked: true,
+      slot: true,
+    });
+    await expectAccessible(document.body, "QuestionCard");
+  });
+
+  it("says whose it is above options a steerer in the turn may press, accessibly", async () => {
+    render(footerCard({ line: "Sam Okafor owns ACME-118. You can answer, and the answer is recorded as yours.", locked: false, person: { id: "person-1", name: "Sam Okafor" }, reassign: null }));
+    expect(footerRead()).toMatchObject({ text: expect.stringContaining("Sam Okafor owns ACME-118. You can answer, and the answer is recorded as yours."), locked: false });
+    await expectAccessible(document.body, "QuestionCard");
+  });
+
   it("reads as accessible to axe on a stored card's batch (Q8)", async () => {
     render(
       <GrillCard

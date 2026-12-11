@@ -183,7 +183,7 @@ async function addressItems(items: InboxItem[]): Promise<void> {
     const todoId = workTodoId(item);
     const sessionId = item.question?.sessionId ?? item.stuck?.sessionId ?? null;
     const owner = todoId ? (todos.get(todoId)?.owner ?? null) : sessionId ? (sessions.get(sessionId)?.owner ?? null) : null;
-    const address = addressOf(item, { owner, world });
+    const address = addressOf(item, { owner, world, to: item.question?.toPerson });
     item.to = addressed(item, address, world);
     // An approval's count so far and who may give it, for its card (AFK-1041).
     if (address.kind === "group" && item.question) gated.push({ item, key: `card:${item.question.id}`, group: address.group, scope: address.scope });

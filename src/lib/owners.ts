@@ -21,7 +21,7 @@ export type { OwnerChange } from "./owners-types";
  * the product names one (AFK-13838), and otherwise **unowned**, waiting for
  * everyone who can steer at its scope: the first of them to answer owns it.
  *
- * What waits on a person is addressed one of four ways, and each resolves
+ * What waits on a person is addressed one of these ways, and each resolves
  * to the people it reaches at a scope:
  *
  * - **owner**: the work's owner, and nobody else;
@@ -30,7 +30,9 @@ export type { OwnerChange } from "./owners-types";
  *   though an ask whose owner is an Admin there is the owner's alone;
  * - **group**: an approval, every member of its approver group;
  * - **holder**: an act only an account's holder may do (AFK-8032: signing in
- *   again), that one person.
+ *   again), that one person;
+ * - **named**: a stored question that names the person it is for
+ *   (AFK-13842), that person, who may answer it beside its work's owner.
  *
  * An item whose only addressee is the reader is theirs alone: *For you*.
  * Any other they're among is *Your groups*. On a Mac the one person is every
@@ -42,7 +44,8 @@ export type Address =
   | { kind: "steer"; scope: RoleScope }
   | { kind: "admins"; scope: RoleScope }
   | { kind: "group"; group: ApproverGroup; scope: RoleScope }
-  | { kind: "holder"; holder: Actor; account: string };
+  | { kind: "holder"; holder: Actor; account: string }
+  | { kind: "named"; to: Actor; owner: Actor | null; scope: RoleScope };
 
 /**
  * Every person the role world knows of: whoever holds anything anywhere, or
@@ -63,6 +66,7 @@ export function peopleOf(world: RoleWorld): string[] {
 export function addresseesOf(address: Address, world: RoleWorld): string[] {
   if (address.kind === "owner") return [address.owner.id];
   if (address.kind === "holder") return [address.holder.id];
+  if (address.kind === "named") return [address.to.id];
   const people = peopleOf(world).sort();
   if (address.kind === "group") {
     return people.filter((id) => groupsAt(world, id, address.scope).some((g) => g.role === address.group));
@@ -214,9 +218,24 @@ async function told(sessionIds: string[], owner: Actor | null, change: OwnerChan
 }
 
 /**
- * Whether this person may answer what a session asks (ADR 0005, amended by
- * AFK-1040): its owner, or anyone who steers while it's unowned. Null where
- * they may, else the reason, naming who may.
+ * Whom a question asks, beside its work's owner (AFK-13842, the Security
+ * standard's limit on answers): `to`, the person it names, and for a
+ * question asked live and naming nobody, whether the person pressing is in
+ * the session's turn. A stored question names nobody in the turn.
+ */
+export interface AskedOf {
+  to: Actor | null;
+  live: boolean;
+  inTurn: boolean;
+}
+
+/** A question naming nobody, stored: its owner answers, as before AFK-13842. */
+export const ASKED_OF_OWNER: AskedOf = { to: null, live: false, inTurn: false };
+
+/**
+ * Whether this person may answer what a session asks by the owner's rule
+ * (ADR 0005, amended by AFK-1040): its owner, or anyone who steers while it's
+ * unowned. Null where they may, else the reason, naming who may.
  */
 export function answerRefusal(owner: Actor | null, person: Actor | null, ref: string | null, fixture = false): string | null {
   // Proof session answers owned work on a fixture board too (AFK-9601, Laurence's 1d): the first press wins, and the owner stays.
@@ -225,23 +244,75 @@ export function answerRefusal(owner: Actor | null, person: Actor | null, ref: st
 }
 
 /**
+ * Whether a press the owner's rule refuses is still allowed by whom the
+ * question asks (AFK-13842, the Security standard's limit on answers): the
+ * person it names, or, for a question asked live that names nobody, anyone
+ * in the session's turn. Neither makes them the owner. That each steers at
+ * the scope is the answer routes' (`steer` in `route-manifest.ts`), and only
+ * a person is in a turn or named. Null where they may, else the reason,
+ * naming who may.
+ */
+export function askedRefusal(owner: Actor, person: Actor, ref: string | null, asked: AskedOf): string | null {
+  const work = ref ?? "this work";
+  if (asked.to) return asked.to.id === person.id ? null : `Only ${asked.to.name}, whom it asks, or ${owner.name}, who owns ${work}, can answer it.`;
+  if (asked.live) return asked.inTurn ? null : `Only ${owner.name}, who owns ${work}, or someone in its turn, can answer it.`;
+  return `Only ${owner.name}, who owns ${work}, can answer it.`;
+}
+
+/**
  * Who a session's work is waiting on to answer, and whether this person may
- * (ADR 0005, amended by AFK-1040): the first press by someone allowed to
- * answer wins, and a press by anyone else is refused with who may. Its
- * owner answers; while it is unowned anyone who steers may, and that
- * answer takes it. An approval card is its group's, and who may press it
- * stays as it was until P6 (AFK-1041).
+ * (ADR 0005, amended by AFK-1040 and AFK-13842): the first press by someone
+ * allowed to answer wins, and a press by anyone else is refused with who
+ * may. Its owner answers; while it is unowned anyone who steers may, and
+ * that answer takes it; the person a question names, and anyone in the turn
+ * of a live question naming nobody, answer it as `answerRefusal` says. An
+ * approval card is its group's, and who may press it stays as it was until
+ * P6 (AFK-1041).
  */
 export async function answerGate(
   sessionId: string,
   person: Actor | null,
+  asked: AskedOf = ASKED_OF_OWNER,
 ): Promise<{ refusal: string | null; owner: Actor | null }> {
   const store = await db();
   const session = await store.getSession(sessionId);
   if (!session) return { refusal: null, owner: null };
   const todo = session.altitude === "todo" ? await store.getTodo(session.attachId) : null;
   const owner = todo ? todo.owner : session.owner;
-  return { refusal: answerRefusal(owner, person, todo?.ref ?? session.ref, await isProofSessionPerson(person?.id)), owner };
+  const ref = todo?.ref ?? session.ref;
+  const byOwner = answerRefusal(owner, person, ref, await isProofSessionPerson(person?.id));
+  return { refusal: byOwner && owner && person ? askedRefusal(owner, person, ref, asked) : byOwner, owner };
+}
+
+/** The person a batch asks by name (AFK-13842), or null where it names nobody: one batch names one person or none (`validateAskQuestions`). */
+export function askeeOf(questions: readonly { toPerson?: Actor }[]): Actor | null {
+  return questions.find((q) => q.toPerson)?.toPerson ?? null;
+}
+
+/**
+ * The person `ask_questions`' `to` names (AFK-13842): by their id or, as the
+ * briefing's Who's who gives it, their name, matched whole and without case,
+ * among the people who steer at the session's scope. An error the agent
+ * reads where it names nobody there, someone who can't steer there, or two
+ * people of one name.
+ */
+export async function personNamed(name: string, scope: RoleScope): Promise<{ person: Actor } | { error: string }> {
+  const { loadRoleWorld } = await import("./roles");
+  const world = await loadRoleWorld();
+  const people = await (await db()).listPeople();
+  const want = name.trim().toLowerCase();
+  const matching = people.filter((p) => p.id === name.trim() || p.name.trim().toLowerCase() === want);
+  const steering = matching.filter((p) => canActOn(world, p.id, { kind: "steer", scope }));
+  if (steering.length === 1) return { person: { id: steering[0].id, name: steering[0].name } };
+  if (steering.length > 1) {
+    return { error: `${steering.length} people who steer here are called ${name.trim()}, so \`to\` can't tell them apart: leave it out to ask your work's owner, and name the person you mean in the question.` };
+  }
+  const steerers = people.filter((p) => canActOn(world, p.id, { kind: "steer", scope })).map((p) => p.name).sort();
+  const who = steerers.length ? `The people who steer here are ${steerers.join(", ")}.` : "Nobody steers here yet.";
+  if (matching.length > 0) {
+    return { error: `${matching[0].name} doesn't steer here, so couldn't answer it. ${who} Name one of them in \`to\`, or leave it out to ask your work's owner.` };
+  }
+  return { error: `Nobody called ${name.trim()} is known here. ${who} Name one of them in \`to\`, as the briefing's Who's who gives them, or leave it out to ask your work's owner.` };
 }
 
 /**

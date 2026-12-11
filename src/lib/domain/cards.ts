@@ -207,6 +207,12 @@ export interface DeferredQuestion {
    * is told.
    */
   subjectAskedOf: string | null;
+  /**
+   * The person the question is for (AFK-13842), as `ask_questions`' `to`
+   * named them: they may answer it without owning the work, and it reaches
+   * their Inbox rather than the owner's. Null where it names nobody.
+   */
+  toPerson: Actor | null;
 }
 
 /**
@@ -312,6 +318,8 @@ export type StoredCard = Pick<
   DeferredQuestion,
   "id" | "question" | "header" | "multiSelect" | "options" | "forwardedBy" | "why" | "canvasUrl" | "design" | "hasImage" | "hand"
 > & {
+  /** The person it is for (AFK-13842); absent or null where it names nobody. */
+  toPerson?: Actor | null;
   /** A stored command (AFK-890), drawn as the command card rather than a question. */
   command?: StoredCommand | null;
   /** A stored proposal (AFK-891), drawn as the live permission card is. */

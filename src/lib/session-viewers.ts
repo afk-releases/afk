@@ -85,6 +85,30 @@ export class SessionViewers {
   }
 
   /**
+   * Whether the person a question asks is in this turn (AFK-13842): the
+   * person it names, or anyone in the turn where it names nobody. A
+   * question whose person isn't here is stored for them.
+   */
+  askeePresent(askeeId: string | null): boolean {
+    return this.presence.hasAskee(askeeId);
+  }
+
+  /**
+   * Whether someone who may answer the question on screen has this session
+   * open (AFK-13842): its owner, the person it names, or, where it names
+   * nobody, anyone in the turn. A question left on screen for nobody who
+   * may answer it is stored once the walk-away clock runs.
+   */
+  askeeWatching(askeeId: string | null): boolean {
+    if (this.viewers === 0) return false;
+    const owner = this.session.ownerId;
+    if (owner === null && askeeId === null) return true;
+    const here = hereNow(this.session.id);
+    if (here.length === 0) return true;
+    return here.some((p) => p.id === owner || p.id === askeeId || (askeeId === null && this.presence.inTurn(p.id)));
+  }
+
+  /**
    * Whether the person a card waits on has this session on screen
    * (AFK-1040): a browser watching it that is its owner's, or anyone's while
    * it is unowned. A card left on screen for someone else is put in its

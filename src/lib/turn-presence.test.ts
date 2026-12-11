@@ -118,6 +118,33 @@ describe("turn presence (AFK-588, AFK-1107)", () => {
     expect(rows.at(-1)).toEqual({ presentFor: 2, typedIntoTurn: false, lastTurnUsers: false, people: ["bo", "ana"] });
   });
 
+  // AFK-13842: a named question waits on its person; one naming nobody on anyone in the turn.
+  it("finds a named question's person only where they are in the turn, and anyone for one naming nobody", () => {
+    const { p } = presence();
+    expect(p.hasAskee(null)).toBe(false);
+    expect(p.hasAskee("bo")).toBe(false);
+    p.acted("ana");
+    expect(p.hasAskee(null)).toBe(true);
+    expect(p.hasAskee("ana")).toBe(true);
+    expect(p.hasAskee("bo")).toBe(false);
+    expect(p.inTurn("ana")).toBe(true);
+    expect(p.inTurn("bo")).toBe(false);
+    p.answeredLive("bo");
+    expect(p.turnPeople).toEqual(["ana", "bo"]);
+    p.turnEnded();
+    expect(p.inTurn("ana")).toBe(false);
+    expect(p.turnPeople).toEqual([]);
+    expect(p.hasAskee(null)).toBe(false);
+  });
+
+  it("reads a turn from before people were recorded as anyone's, but puts nobody in it", () => {
+    const { p } = presence();
+    p.load({ presentFor: 1, typedIntoTurn: false, lastTurnUsers: true });
+    expect(p.hasAskee("bo")).toBe(true);
+    expect(p.inTurn("bo")).toBe(false);
+    expect(p.turnPeople).toEqual([]);
+  });
+
   it("loads what a last server wrote without writing it back", async () => {
     const { p, rows } = presence();
     p.load({ presentFor: 1, typedIntoTurn: false, lastTurnUsers: true });

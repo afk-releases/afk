@@ -59,6 +59,7 @@ async function questionsOf(session: HarnessSession, todoRead: Promise<Todo | nul
     design: q.design,
     hasImage: q.hasImage,
     hand: q.hand,
+    toPerson: q.toPerson,
     command: q.command,
     card: q.card,
     asker: askers.get(q.sessionId) ?? "",

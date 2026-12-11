@@ -17,6 +17,7 @@ import type { BackgroundTask, PeerMessage } from "./rest-verdict";
 import type { CliWaker } from "./cli-transcript";
 import type { RestCause, RestCompactEnd } from "./rest-compaction";
 import type { TurnPresence } from "./turn-presence";
+import type { AskedOf } from "./owners";
 import type { Delivered } from "./runner-protocol";
 import type { AskQuestionsInput, OriginAnswerItem } from "./question-types";
 import type { DeliveryCard, PolicyProposal, RequestCommandCall, ToolCard } from "./session-channels";
@@ -49,7 +50,7 @@ export interface LiveSessionInternals<Spec = unknown> {
   spec(): Spec | null;
   emit(type: string, payload: unknown): Promise<SessionEvent>;
   setStatus(status: SessionStatus): Promise<void>;
-  presence(): Pick<TurnPresence, "stepAway" | "save" | "answeredLive">;
+  presence(): Pick<TurnPresence, "stepAway" | "save" | "answeredLive" | "turnPeople">;
   turn(): { storedCard: boolean };
   restHoldingFinding(): Promise<boolean>;
   compactQueued(): boolean;
@@ -127,6 +128,9 @@ export interface LiveSessionFace {
   readonly userPresent: boolean;
   readonly addresseePresent: boolean;
   readonly addresseeWatching: boolean;
+  askeePresent(askeeId: string | null): boolean;
+  askedOf(person: Actor | null): AskedOf;
+  askeeWatching(askeeId: string | null): boolean;
   addViewer(personId?: string | null): () => void;
   markUserPresent(personId?: string | null): void;
   takeScreenControl(): Promise<boolean>;

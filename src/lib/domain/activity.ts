@@ -744,11 +744,13 @@ export interface InboxCredential {
 
 /** Who an Inbox item is addressed to (AFK-1040), as `inbox-address.ts` works it out. */
 export interface InboxTo {
-  kind: "owner" | "steer" | "admins" | "group" | "holder";
+  kind: "owner" | "steer" | "admins" | "group" | "holder" | "named";
   /** The account its holder alone can mend (AFK-8032), where it is addressed to one. */
   account?: string;
-  /** The owner, where it is addressed to one. */
+  /** The owner, where it is addressed to one, or to a named person on work someone owns. */
   owner: Actor | null;
+  /** The person a stored question names (AFK-13842), where it is addressed to them. */
+  to?: Actor;
   /** The approver group, where it is addressed to one. */
   group: ApproverGroup | null;
   /** The scope's name: a product's, a client's, or All clients. */

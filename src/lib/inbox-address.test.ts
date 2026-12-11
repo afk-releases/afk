@@ -21,7 +21,7 @@ import type { Sight } from "./sight";
 import { cardVote } from "./approvals";
 import { formatCardStored } from "./stored-card";
 import { DELIVERY_TOOL } from "./transcript";
-import { setOwnerOfTodo, takeUnowned, answerRefusal } from "./owners";
+import { setOwnerOfTodo, takeUnowned, answerRefusal, askedRefusal, askeeOf, personNamed } from "./owners";
 import { signInOnHub } from "./hub-sign-in";
 
 const g = globalThis as unknown as { __afkMacPerson?: unknown; __afkSignIns?: Map<string, unknown> };
@@ -269,6 +269,106 @@ describe("who may answer (ADR 0005 as AFK-1040 amends it)", () => {
 
   it("refuses anyone else, naming who may", () => {
     expect(answerRefusal(sam, jo, "SHOP-951")).toBe("Only Sam Okafor, who owns SHOP-951, can answer it.");
+  });
+});
+
+/*
+ * AFK-13842: a question may name the person it is for, who answers it
+ * beside the owner; a live question naming nobody is answered by anyone in
+ * the turn. Neither answer is the owner's, so neither takes the work.
+ */
+describe("who may answer a question that names its person, or is asked in a turn (AFK-13842)", () => {
+  const sam = { id: "p-sam", name: "Sam Okafor" };
+  const jo = { id: "p-jo", name: "Jo Bell" };
+  const bo = { id: "p-bo", name: "Bo Lind" };
+  const named = (live: boolean, inTurn = false) => ({ to: jo, live, inTurn });
+
+  it("lets the person it names answer, live or stored, and its owner always", () => {
+    for (const live of [true, false]) {
+      expect(askedRefusal(sam, jo, "SHOP-1", named(live))).toBeNull();
+      // The owner's rule lets its owner through before whom it asks is read.
+      expect(answerRefusal(sam, sam, "SHOP-1")).toBeNull();
+    }
+  });
+
+  it("refuses anyone else a named question, in the turn or not, naming the person it asks and its owner", () => {
+    for (const inTurn of [true, false]) {
+      expect(askedRefusal(sam, bo, "SHOP-1", named(true, inTurn))).toBe("Only Jo Bell, whom it asks, or Sam Okafor, who owns SHOP-1, can answer it.");
+    }
+  });
+
+  it("lets anyone in the turn answer a live question naming nobody, and nobody outside it", () => {
+    expect(askedRefusal(sam, bo, "SHOP-1", { to: null, live: true, inTurn: true })).toBeNull();
+    expect(askedRefusal(sam, bo, "SHOP-1", { to: null, live: true, inTurn: false })).toBe("Only Sam Okafor, who owns SHOP-1, or someone in its turn, can answer it.");
+  });
+
+  it("keeps a stored question naming nobody its owner's, whoever was in the turn", () => {
+    expect(askedRefusal(sam, bo, "SHOP-1", { to: null, live: false, inTurn: true })).toBe("Only Sam Okafor, who owns SHOP-1, can answer it.");
+  });
+
+  it("reads one person from a batch, or nobody", () => {
+    expect(askeeOf([{}, {}])).toBeNull();
+    expect(askeeOf([{ toPerson: jo }, { toPerson: jo }])).toEqual(jo);
+  });
+});
+
+describe("the person ask_questions' `to` names (AFK-13842)", () => {
+  it("finds a person who steers at the scope by their name, whatever its case, or by their id", async () => {
+    const { product, jo, pat } = await hub();
+    const scope = { kind: "product" as const, id: product.id };
+    expect(await personNamed("Jo Bell", scope)).toEqual({ person: jo });
+    expect(await personNamed("  jo bell ", scope)).toEqual({ person: jo });
+    expect(await personNamed(pat.id, scope)).toEqual({ person: pat });
+  });
+
+  it("refuses a Viewer, who can't answer, and a name nobody here goes by, naming who steers", async () => {
+    const { product } = await hub();
+    const scope = { kind: "product" as const, id: product.id };
+    const viewer = await personNamed("Tom Reed", scope);
+    expect(viewer).toEqual({ error: expect.stringMatching(/^Tom Reed doesn't steer here, so couldn't answer it\. The people who steer here are .*Jo Bell.*\. Name one of them in `to`, or leave it out to ask your work's owner\.$/) });
+    expect("error" in viewer && viewer.error).not.toContain("Tom Reed,");
+    const nobody = await personNamed("Ann Nobody", scope);
+    expect(nobody).toEqual({ error: expect.stringMatching(/^Nobody called Ann Nobody is known here\. The people who steer here are .*Sam Okafor.*\. Name one of them in `to`, as the briefing's Who's who gives them, or leave it out to ask your work's owner\.$/) });
+  });
+
+  it("refuses a name two people who steer here share", async () => {
+    const { product, ada } = await hub();
+    const scope = { kind: "product" as const, id: product.id };
+    const twin = await person(`jo-twin-${Math.random()}`, "Jo Bell");
+    await grantRole({ personId: twin.id, scope, role: "member", by: ada });
+    expect(await personNamed("Jo Bell", scope)).toEqual({ error: expect.stringMatching(/^2 people who steer here are called Jo Bell, so `to` can't tell them apart/) });
+  });
+});
+
+describe("a stored question that names its person (AFK-13842)", () => {
+  it("is in that person's For you, said to be from the owner's work, and in nobody else's", async () => {
+    const { product, ada, pat, sam, jo, tom } = await hub();
+    const todo = await createTodo(product.id, "Tips on the till", { creator: "human", person: sam });
+    const session = await createSession("todo", todo.id, "Do", "do");
+    await deferQuestion({ productId: product.id, todoId: todo.id, sessionId: session.id, question: "Preset a tip?", options: [{ label: "Yes" }, { label: "No" }], toPerson: jo });
+    const item = await itemOf(`questions:${todo.id}`);
+    expect(item.to).toMatchObject({ kind: "named", to: jo, owner: sam, people: [jo.id], unowned: false });
+    expect(placeFor(item, jo.id)).toEqual({ tab: "you", why: `For you · from Sam Okafor's ${todo.ref}` });
+    for (const other of [ada, pat, sam, tom]) expect(placeFor(item, other.id)).toBeNull();
+  });
+
+  it("says so on unowned work too", async () => {
+    const { product, jo } = await hub();
+    const role = await createSession("product", product.id, "Security lead", "security_lead");
+    await deferQuestion({ productId: product.id, todoId: null, sessionId: role.id, question: "Rotate the key?", options: [{ label: "Yes" }, { label: "No" }], toPerson: jo });
+    const item = await itemOf(`questions:${role.id}`);
+    expect(item.to).toMatchObject({ kind: "named", owner: null, people: [jo.id] });
+    expect(placeFor(item, jo.id)?.why).toMatch(/^For you · .+ asks you$/);
+  });
+
+  it("goes to its work's owner where the person it names no longer steers there", async () => {
+    const { product, sam, tom } = await hub();
+    const todo = await createTodo(product.id, "Tips on the till", { creator: "human", person: sam });
+    const session = await createSession("todo", todo.id, "Do", "do");
+    await deferQuestion({ productId: product.id, todoId: todo.id, sessionId: session.id, question: "Preset a tip?", options: [{ label: "Yes" }, { label: "No" }], toPerson: tom });
+    const item = await itemOf(`questions:${todo.id}`);
+    expect(item.to).toMatchObject({ kind: "owner", owner: sam, people: [sam.id] });
+    expect(placeFor(item, tom.id)).toBeNull();
   });
 });
 

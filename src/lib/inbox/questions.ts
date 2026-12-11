@@ -67,6 +67,7 @@ async function questionItems(
         design: first.design,
         hasImage: first.hasImage,
         hand: first.hand,
+        toPerson: first.toPerson,
         command: first.command,
         card: first.card,
         sessionId: first.sessionId,

@@ -315,10 +315,18 @@ export class SessionAsking {
   }
 
   private async emitGrill() {
-    const view = JSON.stringify(grillView(this.grill));
+    // Who is in the turn beside the queue (AFK-13842): a question naming
+    // nobody is theirs to answer, so each reader's footer reads it.
+    const queue = grillView(this.grill);
+    const view = JSON.stringify(queue ? { ...queue, inTurn: this.inside.presence().turnPeople } : null);
     if (view === this.lastGrill) return;
     this.lastGrill = view;
     await this.emit("grill", JSON.parse(view));
+  }
+
+  /** Who is in the turn moved (AFK-13842): the queue on screen is sent again with them, where it changed. */
+  async turnMoved(): Promise<void> {
+    await this.emitGrill();
   }
 
   /**
@@ -566,8 +574,9 @@ export class SessionAsking {
     if (state === this.grill) return false;
     this.grill = state;
     // Whoever answered live is in the turn the answer goes on in (AFK-13834),
-    // before the call returns and the turn asks its next question.
-    this.inside.presence().answeredLive(person ?? null);
+    // before the call returns and the turn asks its next question: by their
+    // id, as every other act names them in the turn (AFK-13842).
+    this.inside.presence().answeredLive(answerer?.id ?? null);
     // The person's answer as their own words in the transcript (AFK-1323),
     // in the shape `sitting_answered` gives each answer, so one fold draws
     // both: the result the asker reads joins picks and typed words into one

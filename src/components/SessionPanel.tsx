@@ -59,6 +59,7 @@ import { Eye, LoaderCircle } from "lucide-react";
 import { GO_AHEAD_CHECK_LABEL, type GrillView } from "@/lib/grill";
 import type { AskQuestionSpec } from "@/lib/question-types";
 import { PersonAvatar } from "./PersonAvatar";
+import { questionFooter } from "@/lib/question-footer";
 import { useYou } from "./you-context";
 import { PERSON_TEXT, personColour } from "@/lib/person-colour";
 import { continuesRun, gapBetween, stampText, type Said } from "@/lib/bubbles";
@@ -1444,18 +1445,20 @@ function SessionPanelView({
   const reader = liveView.reader;
   const you = useYou();
   const { shown: cardOwner, keep } = useKeptOwner(reader?.owner ?? null);
-  const keptHere = (cardOwner?.id ?? null) !== (reader?.owner?.id ?? null);
-  const answers = keptHere ? !!reader?.steers && (!cardOwner || cardOwner.id === you?.id) : reader?.answers !== false;
-  const waitingOn =
-    reader && !answers && cardOwner
-      ? {
-          owner: cardOwner,
-          ref: reader.ownerRef ?? null,
-          reassign: reader.scope ? (
-            <AssignWork owner={cardOwner} scope={reader.scope} endpoint={`/api/sessions/${encodeURIComponent(sessionId)}/owner`} onChanged={keep} />
-          ) : null,
-        }
-      : null;
+  const reassign = reader?.scope && cardOwner ? (
+    <AssignWork owner={cardOwner} scope={reader.scope} endpoint={`/api/sessions/${encodeURIComponent(sessionId)}/owner`} onChanged={keep} />
+  ) : null;
+  /**
+   * What a question's footer says to this reader (AFK-13842): the person it
+   * names, whether it was asked live and who is in the turn decide it, as
+   * the answer routes do. Nothing where the stream hasn't said who reads.
+   */
+  const waitingOnFor = (to: Actor | null | undefined, live: boolean, inTurn: readonly string[] = []) => {
+    if (!reader) return null;
+    const footer = questionFooter({ you: you?.id ?? null, steers: reader.steers !== false, owner: cardOwner, ref: reader.ownerRef ?? null, to, live, inTurn });
+    if (!footer.line) return null;
+    return { ...footer, reassign: footer.locked && footer.person ? reassign : null };
+  };
   // Until the stored cards are read, the slot may be a stored question's, not
   // the composer's (AFK-8507): Loading… stands there, and a first read that
   // failed says so above the composer.
@@ -1482,7 +1485,7 @@ function SessionPanelView({
       grill={g}
       answered={g.settled.length}
       submitting={submitting}
-      waitingOn={waitingOn}
+      waitingOn={waitingOnFor(g.current.toPerson, true, g.inTurn)}
       onAnswer={(labels, otherText) => {
         const question = g.current.question;
         followEnd();
@@ -1570,7 +1573,7 @@ function SessionPanelView({
             answered={0}
             submitting={storedCards.sending === head.id}
             imageHref={`/api/questions/${head.id}/image`}
-            waitingOn={waitingOn}
+            waitingOn={waitingOnFor(head.toPerson, false)}
             chain={{
               at: head.batch?.at ?? 1,
               of: head.batch?.of ?? 1,

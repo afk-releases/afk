@@ -173,6 +173,27 @@ export class TurnPresence {
   }
 
   /**
+   * Whether the person a question asks is in this turn (AFK-13842), so it
+   * goes live: the person it names, or, where it names nobody, anyone in
+   * the turn, any of whom may answer it. A turn naming nobody, from before
+   * people were recorded, reads as anyone.
+   */
+  hasAskee(askeeId: string | null): boolean {
+    if (!this.present) return false;
+    return askeeId === null || this.people.size === 0 || this.people.has(askeeId);
+  }
+
+  /** Whether this person is in the turn running now (AFK-13842): typed into it, started it or answered in it. */
+  inTurn(personId: string): boolean {
+    return this.present && this.people.has(personId);
+  }
+
+  /** Who is in the turn running now, by id (AFK-13842): empty where nobody is, or nobody was recorded. */
+  get turnPeople(): string[] {
+    return this.present ? [...this.people].sort() : [];
+  }
+
+  /**
    * Whether the turn a session is in, or last ended on, was the user's
    * (AFK-685): the one running, or the one it came to rest after.
    */

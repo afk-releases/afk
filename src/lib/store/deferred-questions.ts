@@ -96,6 +96,8 @@ interface QuestionRow {
   certifies: string | null;
   subject: string | null;
   subject_asked_of: string | null;
+  to_person_id: string | null;
+  to_person_name: string | null;
 }
 
 /** A stored hand (AFK-566), read back only where it still names a wall. */
@@ -156,6 +158,7 @@ function questionOf(r: QuestionRow): DeferredQuestion {
     certifies: r.certifies,
     subject: subjectOf(r.subject),
     subjectAskedOf: r.subject_asked_of,
+    toPerson: r.to_person_id ? { id: r.to_person_id, name: r.to_person_name ?? "" } : null,
   };
 }
 
@@ -235,7 +238,7 @@ const AWAITS_PREMISE = `(batch_id IS NOT NULL AND EXISTS (SELECT 1 FROM deferred
 const COLUMNS = `id, product_id, client_id, todo_id, session_id, question, header, multi_select, options,
   forwarded_by, why, canvas_url, design_id, design_version, design_board, (image_bytes IS NOT NULL)::int AS has_image, created_at, handed_at,
   labels, typed, answered_at, person, person_id, person_name, pressed_by, told_at, told_to, heard_at, withdrawn_at, held_for, held_on, held_origin, delivered_to, delivered_at, role_forwarded, interrupt, hand,
-  batch_id, position, ${AWAITS_PREMISE} AS awaits_premise, withdrawn_reason, command, card, card_used_at, card_claim, certifies, subject, subject_asked_of`;
+  batch_id, position, ${AWAITS_PREMISE} AS awaits_premise, withdrawn_reason, command, card, card_used_at, card_claim, certifies, subject, subject_asked_of, to_person_id, to_person_name`;
 
 /**
  * A stored batch is a chain (AFK-761): its answers wait to be told until
@@ -384,8 +387,9 @@ export function makeDeferredQuestions(db: PgDb) {
   );
   const insertStmt = db.prepare(
     `INSERT INTO deferred_questions (id, product_id, client_id, todo_id, session_id, question, header, multi_select, options, forwarded_by, why,
-       canvas_url, design_id, design_version, design_board, image_name, image_media_type, image_bytes, interrupt, hand, batch_id, position, command, card, certifies, subject)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       canvas_url, design_id, design_version, design_board, image_name, image_media_type, image_bytes, interrupt, hand, batch_id, position, command, card, certifies, subject,
+       to_person_id, to_person_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const imageStmt = db.prepare(
     "SELECT image_name, image_media_type, image_bytes FROM deferred_questions WHERE id = ? AND image_bytes IS NOT NULL",
@@ -583,6 +587,8 @@ export function makeDeferredQuestions(db: PgDb) {
     certifies?: string | null;
     /** What a staged question is about (AFK-1231): the sweep withdraws it once that moves on. */
     subject?: StagedSubject | null;
+    /** The person it is for (AFK-13842), as `ask_questions`' `to` named them. */
+    toPerson?: Actor | null;
   }): Promise<DeferredQuestion> {
     // Exactly one of the two (AFK-8606), held here rather than by a CHECK the release before would meet.
     if (!args.productId === !args.clientId) throw new Error("a stored question names exactly one of a product and a client");
@@ -614,6 +620,8 @@ export function makeDeferredQuestions(db: PgDb) {
       args.card ? JSON.stringify(args.card) : null,
       args.certifies ?? null,
       args.subject ? JSON.stringify(args.subject) : null,
+      args.toPerson?.id ?? null,
+      args.toPerson?.name ?? null,
     );
     return (await getDeferredQuestion(id))!;
   }

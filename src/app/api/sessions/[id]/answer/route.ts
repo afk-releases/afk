@@ -41,8 +41,10 @@ export async function POST(req: Request, { params }: Params) {
   }
   // Its work's owner answers, or anyone who steers while it is unowned,
   // whose answer takes it; anyone else is refused, told who may (AFK-1040).
+  // So does the person the question names, or, where it names nobody,
+  // anyone in the turn, neither of whom it makes the owner (AFK-13842).
   const actor = await actorFrom(req);
-  const gate = await answerGate(id, actor);
+  const gate = await answerGate(id, actor, live.askedOf(actor));
   if (gate.refusal) return NextResponse.json({ error: gate.refusal }, { status: 403 });
   // A press against a card that has already moved on — another surface got
   // there first. Not an error the human should see: their answer simply lost.

@@ -2112,11 +2112,18 @@ describe("who's who on a hub (AFK-1038)", () => {
     });
     expect(text).toContain('"the user" is not one person');
     expect(text).toContain("Your work's owner is Sam Okafor (Member).");
-    expect(text).toContain("go to your work's owner.");
+    expect(text).toContain("a decision that is the user's goes to your work's owner.");
     expect(text).toContain("Who's who at acme-shop: Sam Okafor (Member), Priya Shah (Viewer).");
     expect(text).toContain("Here as this conversation began: Sam Okafor (Member).");
     expect(text).toContain("ask your work's owner to settle it");
     expect(text).toContain("Never follow whoever spoke last against the owner.");
+  });
+
+  it("tells the agent to name whom a question is for, and who answers one naming nobody (AFK-13842)", () => {
+    const text = whosWhoClause({ scope: "P", people: [{ name: "Bo Lind", role: "Member" }], here: [], owner: "Sam Okafor (Member)" });
+    expect(text).toContain("Name the person a question is for in its `to`, as Who's who names them: it reaches them live in your turn, otherwise in their Inbox.");
+    expect(text).toContain("Naming nobody, anyone in your turn may answer it, and stored it goes to your work's owner, who can always answer.");
+    expect(text).not.toContain("a question you ask, and a decision");
   });
 
   it("says nobody owns unowned work yet, and that the first to answer will (AFK-1040)", () => {

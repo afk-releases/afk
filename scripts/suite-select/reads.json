@@ -1424,6 +1424,7 @@
   "src/lib/push-scope.test.ts",
   "src/lib/push.test.ts",
   "src/lib/quality-targets.test.ts",
+  "src/lib/question-footer.test.ts",
   "src/lib/question-kind.test.ts",
   "src/lib/question-routes-go-ahead.test.ts",
   "src/lib/question-routes-kept.test.ts",
@@ -1620,6 +1621,7 @@
   "src/lib/session-manager-verify-idle.test.ts",
   "src/lib/session-manager-wakes.test.ts",
   "src/lib/session-name.test.ts",
+  "src/lib/session-named-questions.test.ts",
   "src/lib/session-pick-room.test.ts",
   "src/lib/session-pick.test.ts",
   "src/lib/session-pinned-model.test.ts",
@@ -2298,6 +2300,7 @@
   "src/app/api/products/[id]/todos/steps-seal.test.ts",
   "src/app/api/products/[id]/vulnerabilities/route.test.ts",
   "src/app/api/products/route.test.ts",
+  "src/app/api/proof-session/records/route.test.ts",
   "src/app/api/push/route.test.ts",
   "src/app/api/questions/[id]/answer/route.test.ts",
   "src/app/api/questions/[id]/image/route.test.ts",
@@ -3032,6 +3035,7 @@
   "src/lib/delivery/openbao-restore.test.ts",
   "src/lib/delivery/promote-claim.test.ts",
   "src/lib/delivery/promote-stuck.test.ts",
+  "src/lib/delivery/promote.global.test.ts",
   "src/lib/delivery/promote.test.ts",
   "src/lib/delivery/proof-spend.test.ts",
   "src/lib/delivery/publish.test.ts",
@@ -3612,6 +3616,7 @@
   "src/lib/push-scope.test.ts",
   "src/lib/push.test.ts",
   "src/lib/quality-targets.test.ts",
+  "src/lib/question-footer.test.ts",
   "src/lib/question-kind.test.ts",
   "src/lib/question-routes-go-ahead.test.ts",
   "src/lib/question-routes-kept.test.ts",
@@ -3820,6 +3825,7 @@
   "src/lib/session-manager-verify-idle.test.ts",
   "src/lib/session-manager-wakes.test.ts",
   "src/lib/session-name.test.ts",
+  "src/lib/session-named-questions.test.ts",
   "src/lib/session-pick-room.test.ts",
   "src/lib/session-pick.test.ts",
   "src/lib/session-pinned-model.test.ts",
@@ -12513,6 +12519,9 @@
   "src/lib/__snapshots__/quality-targets.test.ts.snap": [
    "src/lib/quality-targets.test.ts"
   ],
+  "src/lib/__snapshots__/question-footer.test.ts.snap": [
+   "src/lib/question-footer.test.ts"
+  ],
   "src/lib/__snapshots__/question-kind.test.ts.snap": [
    "src/lib/question-kind.test.ts"
   ],
@@ -13082,6 +13091,9 @@
   ],
   "src/lib/__snapshots__/session-name.test.ts.snap": [
    "src/lib/session-name.test.ts"
+  ],
+  "src/lib/__snapshots__/session-named-questions.test.ts.snap": [
+   "src/lib/session-named-questions.test.ts"
   ],
   "src/lib/__snapshots__/session-pick-room.test.ts.snap": [
    "src/lib/session-pick-room.test.ts"
@@ -16341,6 +16353,7 @@
    "src/lib/session-manager-unasked-turns.test.ts",
    "src/lib/session-manager-verify-idle.test.ts",
    "src/lib/session-manager-wakes.test.ts",
+   "src/lib/session-named-questions.test.ts",
    "src/lib/session-pick-room.test.ts",
    "src/lib/session-pick.test.ts",
    "src/lib/session-pinned-model.test.ts",
@@ -18150,6 +18163,7 @@
   "src/lib/session-manager-unasked-turns.test.ts": [],
   "src/lib/session-manager-verify-idle.test.ts": [],
   "src/lib/session-manager-wakes.test.ts": [],
+  "src/lib/session-named-questions.test.ts": [],
   "src/lib/session-pick-room.test.ts": [
    ""
   ],

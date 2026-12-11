@@ -1057,34 +1057,34 @@ describe("the context budget", () => {
      (records/ in its documents); a later raise's why is in its commit body. */
   const CEILING: Record<string, number> = {
     docs: 110,
-    client: 1765,
+    client: 1810,
     explore: 4390,
     // An exploration on a product whose product manager is off (AFK-10210).
-    "explore-off": 4775,
+    "explore-off": 4820,
     "architecture-pass": 3350,
     "ux-pass": 3350,
     // A UX pass on afk, which walks staging's board (AFK-10329).
     "ux-pass-afk": 3350,
-    do: 6025,
+    do: 6070,
     // A Do with the Click ops switch on (AFK-10228).
-    "do-click-ops": 6285,
+    "do-click-ops": 6330,
     // A Do on afk, served staging_steps and told its routes (AFK-13477).
-    "do-afk": 6485,
+    "do-afk": 6530,
     // A Verify of each kind is a seat of its own (AFK-8470).
     verify: 660,
     "plan-verify": 640,
     "range-verify": 680,
-    pm: 4365,
-    ux: 3810,
+    pm: 4410,
+    ux: 3855,
     // afk's UX manager off afk, served no staging_reads (AFK-10329).
-    "ux-off": 3745,
-    tech: 5330,
-    ops: 6975,
+    "ux-off": 3790,
+    tech: 5375,
+    ops: 7020,
     // The ops manager with the Click ops switch on (AFK-10228), and its Commands for az, gh and aws as runs (AFK-10227).
-    "ops-click-ops": 7590,
-    security: 4785,
-    delivery: 4690,
-    architect: 4775,
+    "ops-click-ops": 7635,
+    security: 4830,
+    delivery: 4735,
+    architect: 4820,
   };
 
   function words(text: string): number {

@@ -41,7 +41,8 @@ function proofSessionRefusal(card: DeferredQuestion): string | null {
  *
  * Only its work's owner may answer it, or anyone who steers while it is
  * unowned, whose answer makes them its owner (ADR 0005 as AFK-1040 amends
- * it): 403 for anyone else, naming who may. An approval card is its
+ * it), or the person it names, whose answer takes nothing (AFK-13842): 403
+ * for anyone else, naming who may. An approval card is its
  * approver group's alone (AFK-1041, ADR 0079): 403 for anyone outside it,
  * and an Accept that leaves it short of its approvals needed is recorded and
  * answered 202 with the count, the card still open.
@@ -63,7 +64,8 @@ export async function POST(req: Request, { params }: Params) {
   if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   const actor = await actorFrom(req);
   const approval = !!card?.card && groupOfCard(card.card.tool, card.card.proposal) !== null;
-  const gate = card && !approval ? await answerGate(card.sessionId, actor) : null;
+  // The person it names answers it too, without taking the work (AFK-13842).
+  const gate = card && !approval ? await answerGate(card.sessionId, actor, { to: card.toPerson, live: false, inTurn: false }) : null;
   if (gate?.refusal) return NextResponse.json({ error: gate.refusal }, { status: 403 });
   let answered;
   try {

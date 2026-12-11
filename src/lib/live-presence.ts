@@ -36,6 +36,17 @@ class LivePresence {
     return liveSessions.get(sessionId)?.addresseePresent ?? false;
   }
 
+  /**
+   * Whether the person a question asks is in a live session's current turn
+   * (AFK-13842), so the question goes live rather than to their Inbox: the
+   * person it names, or anyone in the turn where it names nobody. Never
+   * inside a call through `afk-tool`, as `userPresent` says.
+   */
+  askeePresent(sessionId: string, askee: Actor | null): boolean {
+    if (calledByCommand()) return false;
+    return liveSessions.get(sessionId)?.askeePresent(askee?.id ?? null) ?? false;
+  }
+
   /** Whether a browser has this session on screen: an Inbox item of its has reached the user (AFK-686). */
   isWatched(sessionId: string): boolean {
     return liveSessions.get(sessionId)?.watched ?? false;

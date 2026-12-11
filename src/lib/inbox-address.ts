@@ -16,7 +16,8 @@ import { seesAll, seesOwner, type Sight } from "./sight";
  *
  * - a question or a stuck session: its work's **owner**, or everyone who
  *   **steers** at its scope while the work is unowned, the first of whom to
- *   answer owns it;
+ *   answer owns it; a question that names the person it is for, that
+ *   person (**named**, AFK-13842), while they steer there;
  * - a stored delivery card or a declared tool's card on prd: the scope's
  *   **Production approvers**, and a policy write's card or an Ops policy
  *   amendment its **Policy approvers**, who alone may press it (AFK-1041);
@@ -44,6 +45,8 @@ export interface AddressFacts {
   owner?: Actor | null;
   /** Who holds what, which an owned ask reads for whether its owner is an Admin at its scope (AFK-13838). */
   world?: RoleWorld;
+  /** The person a stored question names (AFK-13842); null or absent where it names nobody. */
+  to?: Actor | null;
 }
 
 /** An item's scope: its product's, its client's where a client owns it, or All clients where nothing does. */
@@ -132,13 +135,24 @@ export function addressOf(item: InboxItem, facts: AddressFacts): Address {
     case "place_next":
       return { kind: "steer", scope };
     case "question": {
-      const card = item.question?.card;
-      const g = card ? groupOfCard(card.tool, card.proposal) : null;
-      if (g) return group(g);
+      const asked = questionAddress(item, facts, scope);
+      if (asked) return asked;
       break;
     }
   }
   return facts.owner ? { kind: "owner", owner: facts.owner } : { kind: "steer", scope };
+}
+
+/**
+ * A question's own address where it has one: an approval card's group, or
+ * the person a named question is for (AFK-13842). Null for one its work's
+ * owner, or everyone who steers while it is unowned, answers.
+ */
+function questionAddress(item: InboxItem, facts: AddressFacts, scope: RoleScope): Address | null {
+  const card = item.question?.card;
+  const g = card ? groupOfCard(card.tool, card.proposal) : null;
+  if (g) return { kind: "group", group: g, scope };
+  return facts.to ? { kind: "named", to: facts.to, owner: facts.owner ?? null, scope } : null;
 }
 
 /**
@@ -148,7 +162,8 @@ export function addressOf(item: InboxItem, facts: AddressFacts): Address {
  * takes an answer only from the group. So does one whose owner holds no role
  * at its scope (AFK-2031), whom no reader of the Inbox would show it.
  */
-export function addressed(item: InboxItem, address: Address, world: RoleWorld): InboxTo {
+export function addressed(item: InboxItem, asAddressed: Address, world: RoleWorld): InboxTo {
+  const address = stillAsked(asAddressed, world);
   // A held setting is never its asker's to approve (AFK-1041).
   const reached = (a: Address) => addresseesOf(a, world).filter((id) => id !== item.held?.askedBy?.id);
   let people = reached(address);
@@ -163,7 +178,7 @@ export function addressed(item: InboxItem, address: Address, world: RoleWorld): 
   return {
     kind: address.kind,
     ...(address.kind === "holder" ? { account: address.account } : {}),
-    owner: address.kind === "owner" ? address.owner : null,
+    ...whoseWork(address),
     group: address.kind === "group" ? address.group : null,
     scope: item.product?.name ?? item.client?.name ?? "All clients",
     // Only a question or a stuck session is taken by its first answer: a device check, a journey, a still or a let-through takes nothing (AFK-13836).
@@ -172,6 +187,22 @@ export function addressed(item: InboxItem, address: Address, world: RoleWorld): 
     ...(unheld ? { unheld: true } : {}),
     ...(ownerAway ? { ownerAway: true } : {}),
   };
+}
+
+/**
+ * A named question's address where its person still steers at its scope
+ * (AFK-13842); one who no longer does can't answer it, so it waits on its
+ * work's owner, as one naming nobody does. Any other address as it is.
+ */
+function stillAsked(address: Address, world: RoleWorld): Address {
+  if (address.kind !== "named" || canActOn(world, address.to.id, { kind: "steer", scope: address.scope })) return address;
+  return address.owner ? { kind: "owner", owner: address.owner } : { kind: "steer", scope: address.scope };
+}
+
+/** The owner an item's `to` names, and the person a named question is for (AFK-13842). */
+function whoseWork(address: Address): Pick<InboxTo, "owner" | "to"> {
+  if (address.kind === "named") return { owner: address.owner, to: address.to };
+  return { owner: address.kind === "owner" ? address.owner : null };
 }
 
 /** Whether a group-addressed item's group is held by nobody at its scope, read as `addressed` reads it. */
@@ -262,13 +293,7 @@ export function placeFor(item: InboxItemBase, personId: string): { tab: "you" | 
   const alone = to.people.length === 1;
   const ref = item.ref ?? "it";
   const group = to.group ? ROLE_OR_GROUP_LABEL[to.group] : "";
-  if (to.kind === "owner" && to.ownerAway) {
-    const owner = to.owner?.name ?? "Its owner";
-    return alone
-      ? { tab: "you", why: `For you · ${owner} owns ${ref} but holds no role at ${to.scope}` }
-      : { tab: "groups", why: `Waiting on Admins of ${to.scope} · ${owner} owns ${ref} but holds no role there` };
-  }
-  if (to.kind === "owner") return { tab: "you", why: `For you · you own ${ref}` };
+  if (to.kind === "owner" || to.kind === "named") return ownersPlace(to, alone, ref);
   if (to.kind === "holder") return { tab: "you", why: `For you · you hold ${to.account ?? "it"}` };
   if (to.kind === "admins") {
     return alone
@@ -296,6 +321,20 @@ export function placeFor(item: InboxItemBase, personId: string): { tab: "you" | 
   return alone
     ? { tab: "you", why: "For you · unowned, and you are the only one who can answer" }
     : { tab: "groups", why: "Unowned · the first to answer owns it" };
+}
+
+/**
+ * Where an item addressed to one person sits for them: its owner's (AFK-1040),
+ * one whose owner holds no role at its scope, read by its Admins (AFK-2031),
+ * or a named question's person's (AFK-13842).
+ */
+function ownersPlace(to: InboxTo, alone: boolean, ref: string): { tab: "you" | "groups"; why: string } {
+  if (to.kind === "named") return { tab: "you", why: to.owner ? `For you · from ${to.owner.name}'s ${ref}` : `For you · ${ref} asks you` };
+  if (!to.ownerAway) return { tab: "you", why: `For you · you own ${ref}` };
+  const owner = to.owner?.name ?? "Its owner";
+  return alone
+    ? { tab: "you", why: `For you · ${owner} owns ${ref} but holds no role at ${to.scope}` }
+    : { tab: "groups", why: `Waiting on Admins of ${to.scope} · ${owner} owns ${ref} but holds no role there` };
 }
 
 /**

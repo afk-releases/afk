@@ -27,7 +27,9 @@ import { listDocsFor } from "./store/bound/docs";
 import { heldQuestionsFor, heldQuestionsOfSession } from "./store/bound/deferred-questions";
 import { holderOf } from "./owed-answers";
 import type { DeferredQuestion } from "./domain/cards";
-import type { AskQuestions, AskQuestionSpec } from "./question-types";
+import type { AskQuestions, AskQuestionSpec, AskQuestionsInput } from "./question-types";
+import { askeeOf, personNamed } from "./owners";
+import { scopeOfSession } from "./scope-of";
 import type { QuestionImages } from "./asset-ingest";
 import { clientStoreCheck, storeCheck } from "./store-check";
 import type { Forwarded } from "./grill";
@@ -223,7 +225,7 @@ export function storeHooks(
   const productId = typeof owner === "string" ? owner : owner.productId;
   const shared = {
     checkStore: async (questions: AskQuestionSpec[]) =>
-      livePresence.userPresent(sessionId) ? null : await storeCheck(productId, sessionId, questions),
+      livePresence.askeePresent(sessionId, askeeOf(questions)) ? null : await storeCheck(productId, sessionId, questions),
   };
   if (typeof owner !== "string") {
     return {
@@ -259,7 +261,7 @@ export function storeHooks(
 export function clientStoreHooks(sessionId: string, clientId: string): Pick<SessionSpec, "storeQuestions" | "checkStore"> {
   return {
     checkStore: async (questions: AskQuestionSpec[]) =>
-      livePresence.userPresent(sessionId) ? null : await clientStoreCheck(clientId, sessionId, questions),
+      livePresence.askeePresent(sessionId, askeeOf(questions)) ? null : await clientStoreCheck(clientId, sessionId, questions),
     storeQuestions: async (questions: AskQuestionSpec[], _forwarded: Forwarded[], images: QuestionImages) =>
       await sessionStoredCards.storeClientQuestions(sessionId, clientId, questions, images),
   };
@@ -384,11 +386,26 @@ export function productChannels(sessionId: string, hooks: SessionHooks | DoSessi
  * because any session may be told to grill.
  */
 export function askQuestionsHook(sessionId: string): AskQuestions {
-  return (input) => {
+  return async (input) => {
     const session = liveSessions.get(sessionId);
     if (!session) throw new Error("session is not live");
-    return session.askQuestions(input);
+    return await session.askQuestions(await withAskee(sessionId, input));
   };
+}
+
+/**
+ * A batch with the person its `to` names resolved (AFK-13842), among those
+ * who steer at the session's scope, so the card, the store and the answer
+ * gate all read one person. A name that resolves to nobody there is
+ * refused with the line `personNamed` gives, before anything is asked.
+ */
+async function withAskee(sessionId: string, input: AskQuestionsInput): Promise<AskQuestionsInput> {
+  const name = input.questions.find((q) => q.to)?.to;
+  if (!name) return input;
+  const scope = (await scopeOfSession(sessionId)) ?? { kind: "all" as const };
+  const named = await personNamed(name, scope);
+  if ("error" in named) throw new Error(named.error);
+  return { ...input, questions: input.questions.map((q) => ({ ...q, toPerson: named.person })) };
 }
 
 /**

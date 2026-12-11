@@ -45,6 +45,7 @@ import type { MemoryOwner } from "./store/memory";
 import type { CardVerdict } from "./stored-card";
 import type { RequestCommandCall } from "./session-channels";
 import type { AskQuestionsInput } from "./question-types";
+import { askeeOf, type AskedOf } from "./owners";
 import { TurnPresence } from "./turn-presence";
 import { threadPartNow } from "./thread-share";
 import { MACS_GIVEN_BACK_EVENT } from "./usage-limit";
@@ -566,7 +567,11 @@ export class LiveSession implements LiveSessionFace {
    * writer of that state and of the row's copy of it (AFK-741, AFK-1107).
    */
   readonly presence = new TurnPresence(
-    (p) => setSessionPresence(this.id, p),
+    async (p) => {
+      await setSessionPresence(this.id, p);
+      // The queue on screen names who is in the turn (AFK-13842).
+      await this.asking.turnMoved();
+    },
     (e) => log.error("session-manager", `could not keep presence for ${this.id}`, e),
   );
   /**
@@ -1419,6 +1424,25 @@ export class LiveSession implements LiveSessionFace {
 
   get addresseeWatching(): boolean {
     return this.viewing.addresseeWatching;
+  }
+
+  /**
+   * Whom the question on screen asks, for a press by this person
+   * (AFK-13842): the person it names, and whether the presser is in the turn.
+   * A press by no person is in no turn.
+   */
+  askedOf(person: Actor | null): AskedOf {
+    const view = this.asking.grillState;
+    const to = view ? askeeOf([view.current, ...view.upcoming]) : null;
+    return { to, live: true, inTurn: !!person && this.presence.inTurn(person.id) };
+  }
+
+  askeePresent(askeeId: string | null): boolean {
+    return this.viewing.askeePresent(askeeId);
+  }
+
+  askeeWatching(askeeId: string | null): boolean {
+    return this.viewing.askeeWatching(askeeId);
   }
 
   /**

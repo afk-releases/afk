@@ -2,6 +2,8 @@ import { actorOf } from "./actor";
 import { calledByCommand, noteStored } from "./call-via";
 import { cardVote, groupOfCard, heldBack } from "./approvals";
 import { scopeOfSession } from "./scope-of";
+import { askeeOf } from "./owners";
+import type { AskQuestionSpec } from "./question-types";
 import { CardSlot, DENY_REASON_PREFIX, PLAIN_CARD, type CardRow, type PendingCard } from "./card-slot";
 import type { PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { log } from "./log";
@@ -89,8 +91,16 @@ export class SessionCards {
   private get userTurn(): boolean {
     return this.session.userTurn;
   }
+  /**
+   * Whether someone the card on screen waits on has the session open: for
+   * a question, its owner, the person it names or anyone in the turn
+   * (AFK-13842); for any other card, its owner (AFK-1040).
+   */
   private get addresseeWatching(): boolean {
-    return this.session.addresseeWatching;
+    const pending = this.card.pending;
+    if (pending?.toolName !== QUESTIONS_TOOL) return this.session.addresseeWatching;
+    const questions = (pending.input as { questions?: AskQuestionSpec[] }).questions ?? [];
+    return this.session.askeeWatching(askeeOf(questions)?.id ?? null);
   }
   private get spec(): SessionSpec | null {
     return this.inside.spec();

@@ -1,5 +1,6 @@
 "use client";
 
+import type { QuestionFooter } from "@/lib/question-footer";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CardPress } from "@/lib/card-press";
 import Markdown, { InlineMarkdown } from "./Markdown";
@@ -1302,11 +1303,13 @@ export function GrillCard({
    */
   chain?: { at: number; of: number; settled: SettledAnswer[]; asker: string };
   /**
-   * Whose it is, for a reader who can't answer it (AFK-1132): the card says
-   * so before a press, as *A session two people are steering* draws it, and
-   * its options don't press. Anyone who steers at the scope gets *Assign…* beside it (AFK-13841).
+   * What its footer says to this reader (AFK-1132, AFK-13842's
+   * `questionFooter`): whose it is and who may answer, said before a press,
+   * as *A session two people are steering* draws it. Where a press would be
+   * refused its options don't press, and anyone who steers at the
+   * scope gets *Assign…* beside the words (AFK-13841).
    */
-  waitingOn?: { owner: Actor; ref: string | null; reassign: React.ReactNode } | null;
+  waitingOn?: (QuestionFooter & { reassign: React.ReactNode }) | null;
 }) {
   const q = grill.current;
   const form = useAnswerForm(draftKey, q ? [q] : []);
@@ -1361,7 +1364,7 @@ export function GrillCard({
         }.`;
 
   function toggle(label: string) {
-    if (!q || submitting || waitingOn) return;
+    if (!q || submitting || waitingOn?.locked) return;
     form.toggle(q, label);
   }
 
@@ -1449,17 +1452,18 @@ export function GrillCard({
           q={q}
           sel={sel}
           other={other}
-          locked={submitting || !!waitingOn}
+          locked={submitting || !!waitingOn?.locked}
           onToggle={toggle}
           onOther={(text) => form.typeOther(q, text)}
           optionRefs={optionRefs}
           imageHref={imageHref ?? `/api/sessions/${sessionId}/question-image?q=${encodeURIComponent(q.question)}`}
         />
       </ScrollRegion>
-      {waitingOn ? (
+      {waitingOn?.locked ? (
         <WaitingOnFooter {...waitingOn} />
       ) : (
       <div className="flex shrink-0 flex-col gap-2">
+        <FooterLine footer={waitingOn} />
         <button
           onClick={submit}
           disabled={!complete || submitting}
@@ -1484,18 +1488,31 @@ export function GrillCard({
 
 /**
  * The foot of a card its reader can't answer (AFK-1132): "Waiting on Sam
- * Okafor, who owns SHOP-951. Only Sam can answer it." A press would be refused
- * anyway (ADR 0005, AFK-1040); this says so first.
+ * Okafor, who owns SHOP-951.", or "Asked of Bo Lind. …" (AFK-13842). A press
+ * would be refused anyway (ADR 0005, AFK-1040); this says so first.
  */
-function WaitingOnFooter({ owner, ref, reassign }: { owner: Actor; ref: string | null; reassign: React.ReactNode }) {
-  const first = owner.name.split(/\s+/)[0] || owner.name;
+function WaitingOnFooter({ line, person, reassign }: QuestionFooter & { reassign: React.ReactNode }) {
   return (
     <div className="flex shrink-0 items-center gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
-      <PersonAvatar name={owner.name} id={owner.id} size="xs" />
+      {person && <PersonAvatar name={person.name} id={person.id} size="xs" />}
       <span className="min-w-0 flex-1">
-        Waiting on {owner.name}, who owns <RefText text={ref ?? "this work"} />. Only {first} can answer it.
+        <RefText text={line ?? ""} />
       </span>
       {reassign && <span className="shrink-0">{reassign}</span>}
+    </div>
+  );
+}
+
+/** Whose it is, above the options a reader other than its owner may press (AFK-13842): "For you, from Sam Okafor's SHOP-951." */
+function FooterLine({ footer }: { footer: QuestionFooter | null | undefined }) {
+  if (!footer?.line) return null;
+  const { line, person } = footer;
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      {person && <PersonAvatar name={person.name} id={person.id} size="xs" />}
+      <span className="min-w-0 flex-1">
+        <RefText text={line} />
+      </span>
     </div>
   );
 }

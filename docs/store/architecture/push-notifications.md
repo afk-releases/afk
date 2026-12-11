@@ -5,7 +5,7 @@
 When a session comes to rest on a human, afk pushes a notification to the
 devices of the people it waits on, and tapping it lands you in that session.
 Each device records the person who turned pushes on in it (AFK-1040).
-A push goes only to its addressees ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)): a session's owner, or everyone who steers at its scope while it is unowned. An Inbox item's push reads the same rule as the list (`itemReaches` in `inbox-address.ts`, AFK-2031), so nobody is pushed an item their Inbox won't list. Nobody is pushed a session they have on screen. From the `hub` delivery that carries AFK-13841's change, an approval or an ask someone assigns to another person pushes that person once, at the assign, whatever they have seen of it (`pushAssigned` in `inbox-assign.ts`, titled "Sam Okafor assigned you this", opening the item's row); an assign to oneself pushes nobody, and the assignee is already among the item's addressees. A device from before is a Mac's one person's.
+A push goes only to its addressees ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)): a session's owner, or everyone who steers at its scope while it is unowned. An Inbox item's push reads the same rule as the list (`itemReaches` in `inbox-address.ts`, AFK-2031), so nobody is pushed an item their Inbox won't list. Nobody is pushed a session they have on screen. From the `hub` delivery that carries AFK-13841's change, an approval or an ask someone assigns to another person pushes that person once, at the assign, whatever they have seen of it (`pushAssigned` in `inbox-assign.ts`, titled "Sam Okafor assigned you this", opening the item's row); an assign to oneself pushes nobody, and the assignee is already among the item's addressees. From the `hub` delivery that carries AFK-13843's change, the same holds for every kind an assign only marks (a kick-off, a device check, an alert, a proposal and the rest, `MARKED_KINDS`), whose assignee must be someone the item already waits on. A device from before is a Mac's one person's.
 
 The Inbox only helps while you are looking at it, which is the wrong half of
 the problem: a session that needs an answer is precisely the moment you are
@@ -49,7 +49,12 @@ and when a window closes.
   on the tab that holds the item, For you or Your groups, with the item
   selected: `InboxView` moves there once, by a replace, the first time the
   linked key is found open, never from History and never again while it
-  stays open. A stored
+  stays open. From the `hub` delivery that carries AFK-13843's change, those
+  tabs are Yours, Unclaimed and Others' ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)),
+  and an item an addressee finds in Others', since it is assigned to someone
+  else, opens there. Showing others' items in Others' widens what a person
+  sees, never whom an item pushes: a push still goes only to its addressees,
+  an assignee among them. A stored
   question's item is its asker's (`questions:<todoId>` for a Do,
   `questions:<sessionId>` otherwise), and its appearance is its newest open
   question's arrival, so **a new batch from the same asker pushes again**,
@@ -61,7 +66,10 @@ and when a window closes.
   stalled."*, tagged `inbox:batch:<first key>`, opening `/inbox`; from the
   `hub` delivery that carries AFK-13836's change, a person's batch whose
   items all sit in their Your groups (`placeFor`) opens `/inbox?tab=groups`
-  (`pushFor`), and one sent to every device still opens `/inbox`. So every
+  (`pushFor`), and one sent to every device still opens `/inbox`; from the
+  `hub` delivery that carries AFK-13843's change, a batch whose items all sit
+  in their Unclaimed opens `/inbox?tab=unclaimed`, and one whose items all sit
+  in their Others' `/inbox?tab=others` (`placeOf`). So every
   Inbox push lands up to a minute after its item (AFK-675: "a minute late
   beats a second buzz").
 - **Never twice, never for a seen item.** An item is claimed before it is

@@ -458,6 +458,7 @@ one row with a count), bold with a dot until opened. Since AFK-1040 it addresses
   - *For you*, the default and the only one counted, is what is theirs alone.
   - *Your groups* is what they share with others.
   - Each row of both says why it's theirs.
+  - From the `hub` delivery carrying AFK-13843's change: Yours, Unclaimed, Others' (ADR 0078).
 - An item leaves when it stops waiting on them, whoever settled it, but never while it is open in the pane. A session you opened from the Inbox stays there while it waits on you, whoever started the turn, and Explorations' count leaves it out.
 - *History* keeps every stay an item made for good, newest first by when it left. It says how it settled and names who acted ("Answered by Sam Okafor (Sans)", "by you" to them, "Closed by afk ops manager"), and opens its pane read-only.
 - On the dev server its one person is every item's only addressee, so everything is For you. A *History* row is two lines at every width, not

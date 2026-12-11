@@ -2049,6 +2049,7 @@
   "cell-agent/forwarder-breaks.test.ts",
   "cell-agent/forwarder-pool.test.ts",
   "cell-agent/free-ports.test.ts",
+  "cell-agent/gateway-authority.envoy.test.ts",
   "cell-agent/gateway-bedrock.envoy.test.ts",
   "cell-agent/gateway-bounds.envoy.test.ts",
   "cell-agent/gateway-click-op.envoy.test.ts",
@@ -2252,6 +2253,7 @@
   "src/app/api/moved-files/route.test.ts",
   "src/app/api/pools/route.test.ts",
   "src/app/api/products/[id]/amendments/[amendmentId]/route.test.ts",
+  "src/app/api/products/[id]/connections/route.test.ts",
   "src/app/api/products/[id]/credentials/[credentialId]/route.test.ts",
   "src/app/api/products/[id]/decks/route.test.ts",
   "src/app/api/products/[id]/docs/verification-standard/route.test.ts",
@@ -2285,6 +2287,7 @@
   "src/app/api/release/press.test.ts",
   "src/app/api/release/route.test.ts",
   "src/app/api/releases/route.test.ts",
+  "src/app/api/runner/[id]/events/route-parts.test.ts",
   "src/app/api/runner/[id]/hello/route-seams.test.ts",
   "src/app/api/runner/boot/route.test.ts",
   "src/app/api/sessions/[id]/attachments/[attachmentId]/route.test.ts",
@@ -2338,6 +2341,7 @@
   "src/components/AllConnectionsCard.test.tsx",
   "src/components/AllowListCard.test.tsx",
   "src/components/AmendmentAnswer.test.tsx",
+  "src/components/AmendmentTool.test.tsx",
   "src/components/ApprovalLines.test.tsx",
   "src/components/ApprovalsCards.test.tsx",
   "src/components/AppsAndIntegrationsCard.test.tsx",
@@ -3552,6 +3556,7 @@
   "src/lib/projection-pool-read.test.ts",
   "src/lib/projection-reads.test.ts",
   "src/lib/projection.test.ts",
+  "src/lib/promote-profile.test.ts",
   "src/lib/proof-session.test.ts",
   "src/lib/proposal-tells.test.ts",
   "src/lib/proposals.test.ts",
@@ -4033,11 +4038,13 @@
   "src/lib/todo-waits.test.ts",
   "src/lib/tool-call-view.test.ts",
   "src/lib/tool-callers.test.ts",
+  "src/lib/tool-licence.test.ts",
   "src/lib/tool-list-news.test.ts",
   "src/lib/toolchain-env.test.ts",
   "src/lib/tools/alert-sources.test.ts",
   "src/lib/tools/amendment-set-proposals.test.ts",
   "src/lib/tools/amendment-sets.test.ts",
+  "src/lib/tools/amendment-tool.test.ts",
   "src/lib/tools/assets.test.ts",
   "src/lib/tools/catalogue.test.ts",
   "src/lib/tools/cell-read.test.ts",
@@ -4743,6 +4750,10 @@
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/test-shards.test.ts"
   ],
+  "cell-agent/check-deadline.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "cell-agent/check-image-platform.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
@@ -4839,6 +4850,10 @@
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/test-shards.test.ts"
   ],
+  "cell-agent/env-logs.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "cell-agent/env-secret.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
@@ -4866,6 +4881,10 @@
   "cell-agent/evals.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts"
+  ],
+  "cell-agent/extra-poll.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
   ],
   "cell-agent/fence-probe.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
@@ -4995,6 +5014,10 @@
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/test-shards.test.ts"
   ],
+  "cell-agent/gateway-authority.envoy.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "cell-agent/gateway-bedrock.envoy.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
@@ -5072,6 +5095,10 @@
   "cell-agent/gateway-sessions.envoy.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "cell-agent/gateway-sni.envoy.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
    "src/test-shards.test.ts"
   ],
   "cell-agent/gateway-version.envoy.test.ts": [
@@ -5264,6 +5291,9 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts"
   ],
+  "cell-agent/node-upgrader.kube.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
   "cell-agent/orders-mark.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
@@ -5278,6 +5308,9 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
    "src/test-shards.test.ts"
+  ],
+  "cell-agent/pg-backup-taker.kube.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
   ],
   "cell-agent/placement.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
@@ -5326,7 +5359,9 @@
    "src/test-shards.test.ts"
   ],
   "cell-agent/release-attestations.test.ts": [
-   "src/lib/gateway/roles-anywhere-ca.test.ts"
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/lib/gateway/roles-anywhere-ca.test.ts",
+   "src/test-shards.test.ts"
   ],
   "cell-agent/release-drop.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
@@ -5667,6 +5702,10 @@
   "cell-agent/tree-cut.test.ts": [
    "scripts/github-stand-in/no-image.test.ts",
    "src/lib/gateway/roles-anywhere-ca.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "cell-agent/tree-gzip.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
    "src/test-shards.test.ts"
   ],
   "cell-agent/upstream-builds.test.ts": [
@@ -7423,6 +7462,9 @@
    "scripts/check-reach.test.ts",
    "scripts/github-stand-in/no-image.test.ts"
   ],
+  "e2e/activity-figures.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
   "e2e/add-account-kiro.still.spec.ts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
@@ -7451,6 +7493,9 @@
    "scripts/github-stand-in/no-image.test.ts"
   ],
   "e2e/browser-errors.spec.ts": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "e2e/build-peak.ts": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
   "e2e/cell-start-ended.still.spec.ts": [
@@ -7872,6 +7917,14 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  "examples/vm/*": [
+   "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "examples/vm/system/*": [
+   "scripts/check-reach.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "images": [
    "scripts/github-stand-in/no-image.test.ts"
   ],
@@ -7989,8 +8042,36 @@
    "scripts/github-stand-in/no-image.test.ts",
    "src/test-shards.test.ts"
   ],
+  "images/hub/strip-maps.mjs": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "images/hub/strip-maps.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
   "images/hub/zero-keys.mjs": [
    "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "images/k3s-upgrade": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "images/k3s-upgrade/__snapshots__/node.test.ts.snap": [
+   "images/k3s-upgrade/node.test.ts"
+  ],
+  "images/k3s-upgrade/*": [
+   "scripts/check-reach.test.ts",
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
+  ],
+  "images/k3s-upgrade/Dockerfile": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "images/k3s-upgrade/node.sh": [
+   "scripts/github-stand-in/no-image.test.ts"
+  ],
+  "images/k3s-upgrade/node.test.ts": [
+   "scripts/github-stand-in/no-image.test.ts",
+   "src/test-shards.test.ts"
   ],
   "images/pinned-fetches.test.ts": [
    "scripts/github-stand-in/no-image.test.ts"
@@ -8937,6 +9018,7 @@
    "scripts/github-stand-in/no-image.test.ts"
   ],
   "scripts/registry-copy.mts": [
+   "scripts/github-stand-in/no-image.test.ts",
    "src/lib/delivery/registry-copy.test.ts"
   ],
   "scripts/rehearse-load.mts": [
@@ -13480,6 +13562,9 @@
   "src/lib/cells/__snapshots__/joining.test.ts.snap": [
    "src/lib/cells/joining.test.ts"
   ],
+  "src/lib/cells/__snapshots__/k3s-pin.test.ts.snap": [
+   "src/lib/cells/k3s-pin.test.ts"
+  ],
   "src/lib/cells/__snapshots__/keeps.test.ts.snap": [
    "src/lib/cells/keeps.test.ts"
   ],
@@ -16859,12 +16944,6 @@
    "src/lib/verify-before-round.test.ts",
    "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
-  ],
-  "images/k3s-upgrade/__snapshots__/node.test.ts.snap": [
-   "images/k3s-upgrade/node.test.ts"
-  ],
-  "src/lib/cells/__snapshots__/k3s-pin.test.ts.snap": [
-   "src/lib/cells/k3s-pin.test.ts"
   ]
  },
  "untraced": {
@@ -16975,6 +17054,11 @@
    "e2e",
    "runner",
    "src"
+  ],
+  "images/k3s-upgrade/node.test.ts": [
+   "",
+   "deploy/cluster-base",
+   "images/k3s-upgrade"
   ],
   "images/runner/kiro-cli.test.ts": [],
   "images/runner/sealed.test.ts": [
@@ -17885,11 +17969,6 @@
   "src/lib/vuln-monitor-sweep.test.ts": [
    ""
   ],
-  "src/lib/working-agreement-flow.test.ts": [],
-  "images/k3s-upgrade/node.test.ts": [
-   "",
-   "deploy/cluster-base",
-   "images/k3s-upgrade"
-  ]
+  "src/lib/working-agreement-flow.test.ts": []
  }
 }

@@ -58,7 +58,7 @@ ARG OPENBAO_VERSION=2.7.2
 # `auth login --no-launch-browser` hands a code back.
 ARG AZURE_CLI_MIN=2.92.0
 ARG GH_MIN=2.103.3
-ARG TERRAFORM_MIN=1.17.1
+ARG TERRAFORM_MIN=1.17.3
 ARG AWSCLI_MIN=2.23.6
 ARG GCLOUD_MIN=594.0.0
 SHELL ["/bin/bash", "-eo", "pipefail", "-c"]

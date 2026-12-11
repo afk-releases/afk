@@ -19,9 +19,10 @@ import { jobManifest } from "./delivery-job";
 
 /**
  * hashicorp/terraform, by digest, the one pin every root's job runs:
- * 1.16.7, for CVE-2026-111943 in Go's standard library (AFK-1898).
+ * 1.17.3, whose image clears 1.16.7's fixable HIGH and CRITICAL findings
+ * in Go's standard library, go-jose and x/net (AFK-13922).
  */
-export const TERRAFORM_IMAGE = "hashicorp/terraform:1.16.7@sha256:c9c77f5b9820832cbc7b88d16df406ac6e75fee5a9077e5437db0c54e5ff33e3";
+export const TERRAFORM_IMAGE = "hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f";
 
 /** The label AKS gives each node naming its pool, which a `place` entry selects unless it names its own `label`. */
 export const POOL_LABEL = "kubernetes.azure.com/agentpool";

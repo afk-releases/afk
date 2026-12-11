@@ -34,7 +34,7 @@ const has = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`]).status
 
 const LISTED: ListedProvider[] = [
   { source: "registry.terraform.io/hashicorp/azurerm", version: "4.81.0", os: "linux", arch: "arm64", filename: "terraform-provider-azurerm_4.81.0_linux_arm64.zip", url: "u", sha256: "a".repeat(64) },
-  { source: "terraform", version: "1.16.7", os: "linux", arch: "arm64", filename: "terraform_1.16.7_linux_arm64.zip", url: "u", sha256: "b".repeat(64) },
+  { source: "terraform", version: "1.17.3", os: "linux", arch: "arm64", filename: "terraform_1.17.3_linux_arm64.zip", url: "u", sha256: "b".repeat(64) },
 ];
 const LOCK = `provider "registry.terraform.io/hashicorp/azurerm" {\n  version     = "4.81.0"\n  constraints = "~> 4.81"\n  hashes = ["h1:x"]\n}\n`;
 const MAIN = `terraform {\n  required_providers {\n    azurerm = { source = "hashicorp/azurerm", version = "~> 4.81" }\n  }\n  backend "azurerm" {}\n}\nvariable "throwaway" { type = any }\nresource "azurerm_virtual_network" "probe" {\n  name = "probe" # a comment\n  address_space = ["10.9.0.0/16"]\n  description = "a \\"string\\""\n}\n`;
@@ -148,8 +148,8 @@ describe("what afk refuses in a throwaway root before init (AFK-3162)", () => {
       expect(listed.filter((p) => p.arch === arch).map((p) => [p.source, p.version])).toEqual(sources.map((s) => [s, listed.find((p) => p.source === s)!.version]));
       for (const p of listed.filter((p) => p.arch === arch)) expect(p.filename).toContain(`_linux_${arch}.zip`);
     }
-    expect(listed.find((p) => p.source === "terraform")?.version).toBe("1.16.7");
-    expect(readFileSync(path.join(process.cwd(), "src/lib/delivery/terraform-executor.ts"), "utf8")).toContain('"hashicorp/terraform:1.16.7@');
+    expect(listed.find((p) => p.source === "terraform")?.version).toBe("1.17.3");
+    expect(readFileSync(path.join(process.cwd(), "src/lib/delivery/terraform-executor.ts"), "utf8")).toContain('"hashicorp/terraform:1.17.3@');
   });
 });
 

@@ -170,6 +170,9 @@ if wants binfmt; then
   step "binfmt"
   kubectl apply -f "$DIR/binfmt.yaml" >/dev/null
   kubectl -n afk-binfmt rollout status daemonset/binfmt --timeout=5m >/dev/null
+  # The installer exits 0 whether or not the kernel took the registration.
+  registered=$(kubectl -n afk-binfmt logs daemonset/binfmt -c install)
+  grep -q '^installing: arm64 OK$' <<<"$registered" || { echo "✗ binfmt didn't register arm64: $registered" >&2; exit 1; }
   echo "✓ QEMU registered for arm64 alone"
 fi
 

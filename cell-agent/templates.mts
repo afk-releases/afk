@@ -4753,7 +4753,7 @@ export const ENVIRONMENT_SECRETS = "environment-secrets";
  * patch of its minor, and CoreDNS at the cell resolver's pin. Another version
  * takes its own defaults until it has an entry here. `rewriteHostsTag` is the
  * Alpine the init container a synced StatefulSet pod gets runs on, pulled
- * through the cell's Zot like everything else a node runs (AFK-2403): 0.37.3
+ * through the cell's Zot like everything else a node runs (AFK-2403): 0.37.8
  * defaults to an unpinned 3.20, end of life since 1 Apr 2026, which a scan
  * reads clean only because nothing new is published for it (AFK-1691).
  * The distro, CoreDNS and the syncer itself are pulled through it too
@@ -4761,10 +4761,10 @@ export const ENVIRONMENT_SECRETS = "environment-secrets";
  * syncer from ghcr.io/loft-sh, CoreDNS from registry.k8s.io.
  */
 export const VCLUSTER_IMAGES: Record<string, { k8sTag: string; coredns: string; rewriteHostsTag: string }> = {
-  "0.37.3": {
-    k8sTag: "v1.36.5@sha256:85abcd891c93b945ac083891b63cee9ed203122408d51dbc2bd4bbe90a9a4a88",
-    coredns: "registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286",
-    rewriteHostsTag: "3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+  "0.37.8": {
+    k8sTag: "v1.36.8@sha256:d225f4838c54f1ae021599a76b332e9ca3f15d39faf5653b0f2d4829dfbe60ce",
+    coredns: "registry.k8s.io/coredns/coredns:v1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26",
+    rewriteHostsTag: "3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
   },
 };
 

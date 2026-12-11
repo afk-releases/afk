@@ -1513,7 +1513,7 @@ function environmentsOf(env: Env, need: (k: string) => string): Config["environm
     ingressPods: json(env.CELL_ENV_INGRESS_PODS, null),
     deployerRole: trimmedOr(env, "CELL_DEPLOYER_ROLE", `afk-cell-${need("CELL_NAME")}-deployer`),
     vclusterRole: trimmedOr(env, "CELL_VCLUSTER_ROLE", `afk-cell-${need("CELL_NAME")}-vcluster`),
-    vcluster: { repo: trimmedOr(env, "CELL_VCLUSTER_REPO", "https://charts.loft.sh"), version: trimmedOr(env, "CELL_VCLUSTER_VERSION", "0.37.3") },
+    vcluster: { repo: trimmedOr(env, "CELL_VCLUSTER_REPO", "https://charts.loft.sh"), version: trimmedOr(env, "CELL_VCLUSTER_VERSION", "0.37.8") },
   };
 }
 

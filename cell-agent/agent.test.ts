@@ -1641,17 +1641,17 @@ describe("an environment in the cell (AFK-814)", () => {
     // The distro, CoreDNS and the syncer, through the cell's Zot at their pins (AFK-2499).
     const distro = v.controlPlane.distro.k8s.image;
     expect(`${distro.registry}/${distro.repository}:${distro.tag}`).toBe(
-      `${envCfg.zotHost}/mirror/ghcr.io/loft-sh/kubernetes:v1.36.5@sha256:85abcd891c93b945ac083891b63cee9ed203122408d51dbc2bd4bbe90a9a4a88`,
+      `${envCfg.zotHost}/mirror/ghcr.io/loft-sh/kubernetes:v1.36.8@sha256:d225f4838c54f1ae021599a76b332e9ca3f15d39faf5653b0f2d4829dfbe60ce`,
     );
     expect(v.controlPlane.coredns.deployment.image).toBe(
-      `${envCfg.zotHost}/mirror/registry.k8s.io/coredns/coredns:v1.14.7@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286`,
+      `${envCfg.zotHost}/mirror/registry.k8s.io/coredns/coredns:v1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26`,
     );
     expect(v.controlPlane.statefulSet.image).toEqual({ registry: envCfg.zotHost, repository: "mirror/ghcr.io/loft-sh/vcluster-pro" });
     // The hosts rewrite's Alpine, off the chart's unpinned, end-of-life 3.20 (AFK-1691), through the cell's Zot (AFK-2403).
     const alpine = v.sync.toHost.pods.rewriteHosts.initContainer.image;
     expect(alpine).toMatchObject({ registry: envCfg.zotHost, repository: "mirror/docker.io/library/alpine" });
     expect(`${alpine.registry}/${alpine.repository}:${alpine.tag}`).toBe(
-      `${envCfg.zotHost}/mirror/docker.io/library/alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6`,
+      `${envCfg.zotHost}/mirror/docker.io/library/alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf`,
     );
     expect(alpine.tag).toMatch(/^3\.(2[1-9]|[3-9]\d)\.\d+@sha256:[0-9a-f]{64}$/);
     const other = vclusterValues({ ...envCfg, environments: { ...envCfg.environments!, vcluster: { ...envCfg.environments!.vcluster, version: "0.0.1" } } });
@@ -1662,7 +1662,7 @@ describe("an environment in the cell (AFK-814)", () => {
   });
 
   it("keeps every virtual pod's token in a host Secret, never an annotation a reader of pods reads (AFK-4156)", () => {
-    for (const version of ["0.37.3", "0.0.1"]) {
+    for (const version of ["0.37.8", "0.0.1"]) {
       const v = vclusterValues({ ...envCfg, environments: { ...envCfg.environments!, vcluster: { ...envCfg.environments!.vcluster, version } } }, "ns", { ownPolicies: true, egress: true });
       expect(v.sync.toHost.pods.useSecretsForSATokens).toBe(true);
     }

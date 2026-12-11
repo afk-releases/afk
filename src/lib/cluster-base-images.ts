@@ -8,7 +8,7 @@ export const CLUSTER_BASE_PINS: Record<string, string> = {
   EXTERNAL_SECRETS_CHART_VERSION: "2.15.0",
   AGENT_SANDBOX_VERSION: "v1.0.13",
   ENVOY_GATEWAY_VERSION: "v1.9.5",
-  VCLUSTER_CHART_VERSION: "0.37.3",
+  VCLUSTER_CHART_VERSION: "0.37.8",
 };
 
 /** Every image the bundle runs at those versions, as its charts and manifests name them. */

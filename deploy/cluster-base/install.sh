@@ -147,7 +147,7 @@ ENVOY_GATEWAY_VERSION=v1.9.5
 # from these, which the hub's vulnerability monitor scans on aws (AFK-3005).
 AWS_LB_CONTROLLER_CHART=3.6.2    # controller v3.6.2
 CLUSTER_AUTOSCALER_CHART=9.59.0  # autoscaler v1.35.0
-export VCLUSTER_CHART_VERSION=0.37.3
+export VCLUSTER_CHART_VERSION=0.37.8
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 k() { kubectl --context "$CTX" "$@"; }

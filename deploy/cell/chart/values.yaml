@@ -636,7 +636,7 @@ environments:
   # cluster-base bundle's pin.
   vcluster:
     repo: https://charts.loft.sh
-    version: 0.37.3
+    version: 0.37.8
 
 # Its check pods' own pool (AFK-4739), { key, value, arch, spot }: its
 # NoSchedule taint and node label, the architecture of its nodes, and `spot:

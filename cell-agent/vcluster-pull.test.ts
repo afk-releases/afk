@@ -104,9 +104,9 @@ describe("the vcluster chart's fetch behind the installation's proxy and CA (AFK
 
   it("pulls through the proxy trusting the CA, then installs the archive with the kubeconfig alone", async () => {
     const { agent, dir, calls } = await install({ ...proxy, ...ca });
-    const archive = path.join(dir, "vcluster-chart", "vcluster-0.37.3.tgz");
+    const archive = path.join(dir, "vcluster-chart", "vcluster-0.37.8.tgz");
     expect(calls.map((c) => ({ ...c, argv: c.argv.slice(0, 6) }))).toEqual([
-      { argv: ["pull", "vcluster", "--repo", "https://charts.loft.sh", "--version", "0.37.3"], proxy: PROXY_URL, cert: agent.buildctlCa, kubeconfig: "" },
+      { argv: ["pull", "vcluster", "--repo", "https://charts.loft.sh", "--version", "0.37.8"], proxy: PROXY_URL, cert: agent.buildctlCa, kubeconfig: "" },
       { argv: ["upgrade", "--install", "vcluster", archive, "--namespace", NS], proxy: "", cert: "", kubeconfig: path.join(dir, "kubeconfig-host") },
     ]);
     expect(readFileSync(agent.buildctlCa!, "utf8").endsWith(`${UPSTREAM_CA}\n`)).toBe(true);
@@ -116,7 +116,7 @@ describe("the vcluster chart's fetch behind the installation's proxy and CA (AFK
     const { agent, calls } = await install(ca);
     expect(calls).toMatchObject([
       { argv: expect.arrayContaining(["pull"]), proxy: "", cert: agent.buildctlCa },
-      { argv: expect.arrayContaining([expect.stringMatching(/vcluster-chart\/vcluster-0\.37\.3\.tgz$/)]), proxy: "", cert: "" },
+      { argv: expect.arrayContaining([expect.stringMatching(/vcluster-chart\/vcluster-0\.37\.8\.tgz$/)]), proxy: "", cert: "" },
     ]);
   });
 
@@ -132,7 +132,7 @@ describe("the vcluster chart's fetch behind the installation's proxy and CA (AFK
   it("fetches the chart in the upgrade itself, as before, where the cell sets neither", async () => {
     const { calls } = await install({});
     expect(calls).toMatchObject([
-      { argv: ["upgrade", "--install", "vcluster", "vcluster", "--repo", "https://charts.loft.sh", "--version", "0.37.3", "--namespace", NS, "-f", expect.any(String), "--wait", "--timeout", "10m"], proxy: "", cert: "" },
+      { argv: ["upgrade", "--install", "vcluster", "vcluster", "--repo", "https://charts.loft.sh", "--version", "0.37.8", "--namespace", NS, "-f", expect.any(String), "--wait", "--timeout", "10m"], proxy: "", cert: "" },
     ]);
   });
 });

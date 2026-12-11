@@ -69,7 +69,7 @@ describe.skipIf(!helm)("a copy's session classes in afk's chart (AFK-2631)", () 
 
 describe("a copy's virtual cluster (AFK-11148)", () => {
   it("syncs no PriorityClass either way and names no class on a pod, so the host computes a synced pod's policy from no class", () => {
-    const cfg = { cell: "devsquad", zotHost: "zot.example.test", mirrors: ["docker.io", "ghcr.io", "registry.k8s.io"], environments: { ingress: "gateway", gateway: { name: "environments", namespace: "afk-cell-devsquad" }, vcluster: { version: "0.37.3" } } };
+    const cfg = { cell: "devsquad", zotHost: "zot.example.test", mirrors: ["docker.io", "ghcr.io", "registry.k8s.io"], environments: { ingress: "gateway", gateway: { name: "environments", namespace: "afk-cell-devsquad" }, vcluster: { version: "0.37.8" } } };
     for (const v of [vclusterValues(cfg as never, "fixture-afk-do-copy"), vclusterValues(cfg as never, "fixture-afk-do-copy", { ownPolicies: true, egress: true, throwaway: true })]) {
       expect(v.sync.toHost.priorityClasses).toBeUndefined();
       expect(v.sync.fromHost.priorityClasses).toBeUndefined();

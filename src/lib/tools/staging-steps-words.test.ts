@@ -23,6 +23,17 @@ describe("staging_steps' words about GitHub", () => {
   });
 });
 
+/** AFK-13932: `staging_steps` tells a proof Do where its steps read back what they pressed, so a live check reads the rows, not the hub log. */
+describe("staging_steps' words about reading back a proof's presses", () => {
+  const steps = stagingReadsTools({ productId: "p", sessionId: "s" }).find((t) => t.name === "staging_steps")!.description;
+
+  it("names the records route and what it answers, and the addedBy the connections read sends", () => {
+    expect(steps).toContain("`GET /api/proof-session/records` answers `presses`, your ref's proof_session_presses rows, and `settingWrites`");
+    expect(steps).toContain("the connections `GET` sends `addedBy`, `a proof's steps · <your ref>`, on each use your steps added");
+    expect(steps).toContain("rather than the staging hub log's `proof-session` line");
+  });
+});
+
 /** AFK-10400: both leases say their end waits for the gateway to stop putting their tokens in, as their start waits for it, and that they lapse short of two hours, so the gateway has stopped by then. */
 describe("staging_reads' and staging_steps' words about an end", () => {
   for (const name of ["staging_reads", "staging_steps"]) {

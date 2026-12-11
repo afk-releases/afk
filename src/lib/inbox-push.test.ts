@@ -10,7 +10,7 @@ import { listPushLog } from "@/lib/store/bound/push-log";
 import { countStatements } from "@/lib/store/connection";
 import { INBOX_BOARD_READER, INBOX_STUCK_COOL_MS, type InboxItem, type InboxPayload } from "./domain/activity";
 import { type TodoNeed } from "./domain/todos";
-import { inboxPushTick, itemPush, markOpened, markSeen, RETURN_MS, WINDOW_MS, windowPush, type InboxPushWorld } from "./inbox-push";
+import { inboxPushTick, itemPush, markOpened, markSeen, pushFor, RETURN_MS, WINDOW_MS, windowPush, type InboxPushWorld } from "./inbox-push";
 import { inboxWithheld } from "./push";
 import { BY_EYE_SET_UP_BOUND_MS, setUpStateOf } from "./by-eye-set-up";
 import { EVERYTHING, type Sight } from "./sight";
@@ -404,6 +404,17 @@ describe("the push's words", () => {
     expect(itemPush(stuck)).toEqual({ title: "SHOP-280 acme-shop Do", body: "Stalled: stopped mid-migration" });
     const role = question({ from: { lead: "afk ops manager", trail: null }, subject: "Token on argv", snippet: "" });
     expect(itemPush(role)).toEqual({ title: "afk ops manager", body: "Token on argv" });
+  });
+
+  it("opens a person's batch on Your groups where every item sits there for them, and an item at itself (AFK-13836)", () => {
+    const to = (people: string[]) => ({ kind: "steer" as const, owner: null, group: null, scope: "afk", unowned: false, people });
+    const shared = question({ to: to(["kim", "lee"]) });
+    const alsoShared = question({ to: to(["kim", "lee"]) });
+    const kims = question({ to: to(["kim"]) });
+    expect(pushFor([shared, alsoShared], "kim").url).toBe("/inbox?tab=groups");
+    expect(pushFor([shared, kims], "kim").url).toBe("/inbox");
+    expect(pushFor([shared], "kim").url).toBe(`/inbox?item=${encodeURIComponent(shared.key)}`);
+    expect(windowPush([shared, alsoShared]).url).toBe("/inbox");
   });
 
   it("lists a coalesced push's items", () => {

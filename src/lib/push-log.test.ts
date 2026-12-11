@@ -14,12 +14,13 @@ vi.mock("web-push", () => ({
 
 const { listPushLog } = await import("@/lib/store/bound/push-log");
 const { deletePushDevice, listPushDevices, savePushDevice } = await import("@/lib/store/bound/push");
-const { inboxWithheld, notifySessionWaiting, sendTestNotification, sessionWarrant } = await import("./push");
+const { inboxWithheld, notifyInbox, notifySessionWaiting, sendTestNotification, sessionWarrant } = await import("./push");
 
 afterEach(async () => {
   for (const d of await listPushDevices()) await deletePushDevice(d.endpoint);
   sent.mockReset();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 describe("the push record", () => {
@@ -74,6 +75,27 @@ describe("the push record", () => {
     expect((await listPushLog(since)).filter((e) => e.kind === "inbox")).toMatchObject([
       { sent: false, reason: "seen", keys: ["questions:t1"], coalesced: false },
     ]);
+  });
+
+  it("names the one person an Inbox push was sent to, and nobody on a push to several or to every device (AFK-13836)", async () => {
+    // On a hub, as people's devices are, so working out whose devices never reads a Mac's person.
+    vi.stubEnv("AFK_HUB", "1");
+    const since = new Date().toISOString();
+    await savePushDevice("https://fcm.googleapis.com/fcm/send/kim", "k", "a", "Chrome on Mac", "p-kim");
+    sent.mockResolvedValue({ statusCode: 201, body: "", headers: {} });
+    const push = (tag: string) => ({ title: "Sam", body: "Preset a tip?", url: "/inbox", tag, keys: [tag] });
+    expect(await notifyInbox(push("inbox:kim"), ["p-kim"])).toBe(1);
+    // A device of theirs or not, the row names them.
+    expect(await notifyInbox(push("inbox:lee"), ["p-lee"])).toBe(0);
+    await notifyInbox(push("inbox:both"), ["p-kim", "p-lee"]);
+    await notifyInbox(push("inbox:all"), null);
+    const kept = (await listPushLog(since)).filter((e) => e.kind === "inbox");
+    expect(Object.fromEntries(kept.map((e) => [e.tag, [e.sent, e.personId]]))).toEqual({
+      "inbox:kim": [true, "p-kim"],
+      "inbox:lee": [true, "p-lee"],
+      "inbox:both": [true, null],
+      "inbox:all": [true, null],
+    });
   });
 
   it("names the reasons a session's buzz is withheld, in order", () => {

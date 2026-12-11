@@ -11,7 +11,7 @@ import { closeInboxNotification, inboxWithheld, notifyInbox, type InboxWithheld 
 import { hereNow } from "./here-now";
 import { onHub } from "./hub";
 import { log } from "./log";
-import { itemReaches, reachFactsOf } from "./inbox-address";
+import { itemReaches, placeFor, reachFactsOf } from "./inbox-address";
 import { EVERYTHING, type Sight } from "./sight";
 
 /**
@@ -353,6 +353,17 @@ export function windowPush(items: InboxItem[]): { title: string; body: string; u
   };
 }
 
+/**
+ * One addressee's push for their share of a window (AFK-13836): a batch
+ * whose items all sit in their Your groups, as `placeFor` places them,
+ * opens that tab; one item opens at itself, whichever tab holds it.
+ */
+export function pushFor(items: InboxItem[], personId: string): { title: string; body: string; url: string; tag: string; keys: string[] } {
+  const push = windowPush(items);
+  const groups = items.length > 1 && items.every((i) => placeFor(i, personId)?.tab === "groups");
+  return groups ? { ...push, url: "/inbox?tab=groups" } : push;
+}
+
 /** The stay row each stuck item last wrote, so an unchanged one costs no write. */
 const keptRows = new Map<string, string>();
 
@@ -557,7 +568,7 @@ async function notifyAddressees(world: InboxPushWorld, items: InboxItem[]): Prom
   for (const id of people) {
     const { mine, left } = await sortFor(world, items, id);
     if (hub) for (const [key, reason] of left) await world.withheld?.(key, reason, id);
-    if (mine.length > 0) await world.notify(windowPush(mine), [id]);
+    if (mine.length > 0) await world.notify(pushFor(mine, id), [id]);
   }
 }
 

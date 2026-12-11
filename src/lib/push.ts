@@ -140,6 +140,8 @@ type DeviceFilter = (device: PushDevice) => boolean;
 interface Logged {
   kind: PushKind;
   sessionId?: string | null;
+  /** The one person it was sent to (AFK-13836), as a withheld row names them (AFK-13420); absent for a push to several, or to every device. */
+  personId?: string | null;
 }
 
 /** The push services' own hosts: exact, or any name under the suffix (AFK-11908). */
@@ -296,7 +298,7 @@ async function broadcast(
       title: shown?.title ?? null,
       url: shown?.url ?? null,
       sessionId: log.sessionId ?? null,
-      personId: null,
+      personId: log.personId ?? null,
       keys: shown?.keys ?? null,
       coalesced: (shown?.keys?.length ?? 0) > 1,
       devices: outcomes,
@@ -735,7 +737,9 @@ export async function notifyInbox(
   people: readonly string[] | null = null,
 ): Promise<number> {
   try {
-    return await broadcast(push, 12 * 60 * 60, () => devicesOf(people), { kind: "inbox" });
+    // A push to one person names them (AFK-13836), whether or not a device of theirs took it.
+    const personId = people?.length === 1 ? people[0] : null;
+    return await broadcast(push, 12 * 60 * 60, () => devicesOf(people), { kind: "inbox", personId });
   } catch (e) {
     serverLog.error("push", "push notify failed", e);
     return 0;

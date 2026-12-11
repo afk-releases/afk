@@ -7,7 +7,7 @@
 // `lg` the item opens full screen, and a back arrow returns to the list.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { format } from "date-fns/format";
 import type { InboxItem, InboxPayload } from "@/lib/domain/activity";
 import InboxView, { AmendmentRead } from "./InboxView";
@@ -739,6 +739,46 @@ describe("the Inbox pane", () => {
     const line = await screen.findByText(`This item couldn't be read. ${FAILURES[0].words}`);
     expectFailureLine(line);
     expect(line.compareDocumentPosition(screen.getByRole("list")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  /* AFK-13836: a push's link names its item, not its tab, so the Inbox
+     opens on the tab holding it, by a replace, and stays there. */
+  it("opens a Your groups item a link names on Your groups, its row marked, and stays when its tab changes", async () => {
+    const shared = { ...question, tab: "groups" as const, why: "Waiting on anyone who steers afk" };
+    const other = item({ key: "questions:t9", ref: "AFK-9", from: { lead: "AFK-9", trail: "afk Do" }, subject: "Other", tab: "you" });
+    inbox = { items: [other, shared] };
+    search = "item=questions:t1";
+    // The setter builds on the page's own location, which the spies leave alone: give it the link.
+    History.prototype.replaceState.call(window.history, null, "", `/inbox?${search}`);
+    onTestFinished(() => History.prototype.replaceState.call(window.history, null, "", "/"));
+    // Every history entry the page adds, so the move is seen to add none.
+    const entries: string[] = [];
+    vi.spyOn(window.history, "pushState").mockImplementation((_s, _t, url) => {
+      entries.push(String(url));
+      setUrl(String(url).split("?")[1] ?? "");
+    });
+    const { rerender } = render(<InboxView scope={ALL_SCOPE} />);
+    await waitFor(() => expect(new URLSearchParams(search).get("tab")).toBe("groups"));
+    expect(new URLSearchParams(search).get("item")).toBe("questions:t1");
+    expect(entries).toEqual([]);
+    rerender(<InboxView scope={ALL_SCOPE} />);
+    expect(screen.getByRole("tab", { name: /^Your groups/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("link", { name: /^AFK-1 afk Do: Vault/ }).getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("link", { name: /^AFK-9 / })).toBeNull();
+    expect(screen.getByTestId("panel").textContent).toBe("s1");
+    // Its tab changing while it is open moves nothing under you (AFK-790).
+    inbox = { items: [other, { ...shared, tab: "you" }] };
+    rerender(<InboxView scope={ALL_SCOPE} />);
+    await act(async () => {});
+    expect(new URLSearchParams(search).get("tab")).toBe("groups");
+  });
+
+  it("leaves History where a link names an item still open (AFK-13836)", async () => {
+    inbox = { items: [{ ...question, tab: "groups" as const }] };
+    search = "tab=history&item=questions:t1";
+    render(<InboxView scope={ALL_SCOPE} />);
+    await act(async () => {});
+    expect(new URLSearchParams(search).get("tab")).toBe("history");
   });
 
   it("keeps ?item= naming an open item, and one that stopped needing you while open", async () => {

@@ -15,7 +15,8 @@ import type { InboxItem } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import type { AskWorking } from "./domain/todos";
 import { readInbox } from "./inbox";
-import { forYouKeys, inboxFor, itemReaches, nobodyToAnswer, placeFor, type ReachFacts } from "./inbox-address";
+import { addressed, addressOf, forYouKeys, inboxFor, itemReaches, nobodyToAnswer, placeFor, type ReachFacts } from "./inbox-address";
+import { loadRoleWorld } from "./roles";
 import type { Sight } from "./sight";
 import { cardVote } from "./approvals";
 import { formatCardStored } from "./stored-card";
@@ -111,6 +112,24 @@ describe("who an Inbox item is addressed to", () => {
     expect(taken.to?.people).toEqual([jo.id]);
     expect(await tabOf(key, jo)).toBe("you");
     expect(await tabOf(key, sam)).toBeNull();
+  });
+
+  it("puts a device check, a journey, a still and a let-through before everyone who steers, as nobody's to take (AFK-13836)", async () => {
+    const { product, ada, pat, sam, jo, tom } = await hub();
+    const world = await loadRoleWorld();
+    for (const kind of ["by_eye", "journey", "still", "let_through"] as const) {
+      const item = { key: `${kind}:x`, kind, product: { id: product.id, name: "acme" } } as unknown as InboxItem;
+      item.to = addressed(item, addressOf(item, { owner: null }), world);
+      expect(item.to).toMatchObject({ kind: "steer", unowned: false });
+      for (const steerer of [ada, pat, sam, jo]) expect(placeFor(item, steerer.id)).toEqual({ tab: "groups", why: "Waiting on anyone who steers acme" });
+      expect(placeFor(item, tom.id)).toBeNull();
+      // Alone, its one steerer reads it as theirs, never as unowned work.
+      expect(placeFor({ ...item, to: { ...item.to, people: [sam.id] } }, sam.id)).toEqual({ tab: "you", why: "For you · only you steer acme" });
+    }
+    // A stuck session nobody owns is still taken by its first answer.
+    const stuck = { key: "stuck:x", kind: "stuck", product: { id: product.id, name: "acme" } } as unknown as InboxItem;
+    stuck.to = addressed(stuck, addressOf(stuck, { owner: null }), world);
+    expect(placeFor(stuck, sam.id)).toEqual({ tab: "groups", why: "Unowned · the first to answer owns it" });
   });
 
   it("puts a cell's start alert before the Admins at All clients, and nobody who holds a role only on a client's product (AFK-4410)", async () => {

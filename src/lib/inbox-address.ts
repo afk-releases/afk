@@ -24,7 +24,9 @@ import { seesAll, seesOwner, type Sight } from "./sight";
  * - an ask, whose steps need accounts an Admin holds, an alert about the
  *   machine or a product, and a held guardrail change behind a Security lead
  *   that is off: the scope's **Admins**;
- * - a ready demo: everyone who steers at its product;
+ * - a ready demo, a device check, a journey, a still or a let-through:
+ *   everyone who steers at its product, none of whom takes it by answering
+ *   (AFK-13836);
  * - a sign-in that Identity Center ended: its account's **holder** alone
  *   (AFK-8032), who alone can sign in again.
  *
@@ -148,7 +150,8 @@ export function addressed(item: InboxItem, address: Address, world: RoleWorld): 
     owner: address.kind === "owner" ? address.owner : null,
     group: address.kind === "group" ? address.group : null,
     scope: item.product?.name ?? item.client?.name ?? "All clients",
-    unowned: address.kind === "steer" && item.kind !== "demo" && item.kind !== "proposal" && item.kind !== "place_next",
+    // Only a question or a stuck session is taken by its first answer: a device check, a journey, a still or a let-through takes nothing (AFK-13836).
+    unowned: address.kind === "steer" && (item.kind === "question" || item.kind === "stuck"),
     people,
     ...(unheld ? { unheld: true } : {}),
     ...(ownerAway ? { ownerAway: true } : {}),

@@ -513,8 +513,8 @@ const FIXES_NAMED = 3;
  * it (AFK-2300). Where the end is the todo the wait names, it is named once:
  * `the ask AFK-1502 closing`.
  */
-export function waitLine(wait: TodoWait, chain: WaitChain | null): string {
-  const label = waitLabel(wait);
+export function waitLine(wait: TodoWait, chain: WaitChain | null, answer?: string): string {
+  const label = lineLabel(wait, answer);
   const behind = chain?.behind ?? null;
   const fixes = chain?.fixes ?? [];
   let line = label;
@@ -528,6 +528,11 @@ export function waitLine(wait: TodoWait, chain: WaitChain | null): string {
     line = `${label} · held by the fixes ${named}${fixes.length > FIXES_NAMED ? ` +${fixes.length - FIXES_NAMED}` : ""}`;
   }
   return wait.kind === "needs" ? `${line} · Start resumes it` : line;
+}
+
+/** A wait's label on a card's line: a stored question's names whose answer, as its reader sees it (AFK-13958). */
+function lineLabel(wait: TodoWait, answer: string | undefined): string {
+  return wait.kind === "card" && answer ? `${answer} in the Inbox` : waitLabel(wait);
 }
 
 /**

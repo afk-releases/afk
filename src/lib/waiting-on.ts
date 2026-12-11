@@ -40,3 +40,19 @@ export function statusWordFor(
 export function waitsOn(of: { askee?: Actor | null; owner?: Actor | null } | null | undefined): Actor | null {
   return of?.askee ?? of?.owner ?? null;
 }
+
+/**
+ * Whose answer a stored question waits on, as the reader sees it
+ * (AFK-13958): "your answer" wherever `waitingOnWords` would say "Needs
+ * you", "Bo Lind's answer" where it names them, "an answer" while Unowned.
+ * Read from the same inputs, so the card's two lines never disagree.
+ */
+export function answerWords(
+  whom: Actor | null,
+  reader: { id: string | null; signOut: string | null } | null,
+  forYou = false,
+): string {
+  const words = waitingOnWords(whom, reader, forYou);
+  if (words === "Needs you") return "your answer";
+  return whom && words !== "Unowned" ? `${whom.name}'s answer` : "an answer";
+}

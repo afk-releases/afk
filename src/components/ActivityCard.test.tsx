@@ -630,3 +630,52 @@ describe("a Needs-you card whose question names someone", () => {
     expect(screen.getByText(/Waiting on Jo/)).toBeTruthy();
   });
 });
+
+// AFK-13958: a Do parked on its stored question names whose answer, as the reader sees it, once.
+describe("a card whose Do waits on its stored question", () => {
+  const parked = (over: Partial<Todo> = {}, askee?: { id: string; name: string }) =>
+    card({
+      column: "needs_you",
+      todo: { ...todo(), owner: { id: "u2", name: "Jo" }, waitOn: { kind: "card" }, restWhy: "your answer to: Which region?", ...over },
+      ...(askee ? { askee } : {}),
+    });
+  const line = (c: ActivityTodoCard) => {
+    const r = render(<ActivityCard card={c} selected={false} onSelect={() => {}} />);
+    const text = r.container.querySelector("p.line-clamp-2")!.textContent;
+    r.unmount();
+    return text;
+  };
+
+  it("reads your answer to the person it waits on, and their name to anyone else", () => {
+    inbox = { items: [] };
+    you = { id: "u2", name: "Jo", signOut: "/sign-out" };
+    expect(line(parked())).toBe("waiting on your answer in the Inbox · to: Which region?");
+    expect(line(parked({}, { id: "u3", name: "Bo Lind" }))).toBe("waiting on Bo Lind's answer in the Inbox · to: Which region?");
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    expect(line(parked({}, { id: "u3", name: "Bo Lind" }))).toBe("waiting on your answer in the Inbox · to: Which region?");
+    expect(line(parked())).toBe("waiting on Jo's answer in the Inbox · to: Which region?");
+  });
+
+  it("reads your answer where the question sits in the reader's own Inbox", () => {
+    inbox = { items: [{ kind: "question", ref: "AFK-187", unblocks: [], settled: null }] };
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    expect(line(parked())).toBe("waiting on your answer in the Inbox · to: Which region?");
+  });
+
+  it("reads your answer on a board with one person, and an answer while nobody owns it", () => {
+    inbox = { items: [] };
+    you = null;
+    expect(line(parked())).toBe("waiting on your answer in the Inbox · to: Which region?");
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    expect(line(parked({ owner: null }))).toBe("waiting on an answer in the Inbox · to: Which region?");
+  });
+
+  it("keeps a why the Do wrote itself, and names whose on the line past a day", () => {
+    inbox = { items: [] };
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    expect(line(parked({ restWhy: "the region for the bucket" }))).toBe("waiting on Jo's answer in the Inbox · the region for the bucket");
+    const quietSince = new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString();
+    const surfaced = { ...parked({ parkSurfacedAt: new Date().toISOString() }), quietSince };
+    expect(line(surfaced)).toBe("parked 26h · still waiting on Jo's answer in the Inbox");
+  });
+});

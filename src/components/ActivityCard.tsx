@@ -16,7 +16,7 @@ import NeedsMark from "./NeedsMark";
 import IncidentBadge from "./IncidentBadge";
 import { inboxHref, inboxItemFor, useInbox } from "./InboxProvider";
 import { useYou } from "./you-context";
-import { waitingOnWords, waitsOn } from "@/lib/waiting-on";
+import { answerWords, waitingOnWords, waitsOn } from "@/lib/waiting-on";
 import { outstandingNeeds } from "@/lib/needs";
 import { restAtLabel } from "@/lib/rest";
 import { cardNextTry } from "@/lib/start-failure";
@@ -120,7 +120,7 @@ function ActivityCard({
   // Who it waits on (AFK-1040): the column is everyone's, so a card that
   // isn't in the reader's own Inbox says whose it is, once the Inbox has
   // answered: until then it names nobody (AFK-4708).
-  const waits = card.column === "needs_you" && inbox && !item ? waitingOnWords(waitsOn({ askee: card.askee, owner: todo.owner }), you) : null;
+  const { waits, answer } = whoseWords(card, Boolean(item), Boolean(inbox), you);
 
   return (
     <div
@@ -200,7 +200,7 @@ function ActivityCard({
             <span className={`ml-auto shrink-0 text-2xs ${word.className}`}>{word.text}</span>
           )}
         </div>
-        <Line3 card={card} />
+        <Line3 card={card} answer={answer} />
         {item && (
           <Link
             href={inboxHref(item.key)}
@@ -237,7 +237,7 @@ export default memo(ActivityCard);
  * long ago it closed. When it will leave the column is Activity's business,
  * and never a label (AFK-236).
  */
-function Line3({ card }: { card: Card }) {
+function Line3({ card, answer }: { card: Card; answer?: string }) {
   const line = "mt-1.5 line-clamp-2 text-2xs";
 
   // Answers saved, or its wait over, and queued for a slot (AFK-626,
@@ -299,7 +299,7 @@ function Line3({ card }: { card: Card }) {
     return (
       <p className={`${line} text-warning`}>
         parked {sinceCompact(card.quietSince)} ·{" "}
-        {card.todo.waitOn ? <RefText linked={false} text={`still waiting on ${waitLine(card.todo.waitOn, card.chain)}`} /> : "waiting on nothing it named"}
+        {card.todo.waitOn ? <RefText linked={false} text={`still waiting on ${waitLine(card.todo.waitOn, card.chain, answer)}`} /> : "waiting on nothing it named"}
       </p>
     );
   }
@@ -316,8 +316,8 @@ function Line3({ card }: { card: Card }) {
   if (card.state === "parked" && card.todo.waitOn) {
     return (
       <p className={`${line} text-muted-foreground`}>
-        <RefText linked={false} text={`waiting on ${waitLine(card.todo.waitOn, card.chain)}`} />
-        {card.todo.restWhy && <> · <RefText linked={false} text={card.todo.restWhy} /></>}
+        <RefText linked={false} text={`waiting on ${waitLine(card.todo.waitOn, card.chain, answer)}`} />
+        {card.todo.restWhy && <> · <RefText linked={false} text={parkedWhy(card.todo.restWhy)} /></>}
       </p>
     );
   }
@@ -348,6 +348,29 @@ function Line3({ card }: { card: Card }) {
   }
   return null;
 }
+
+/**
+ * Who a Needs-you card waits on, and whose answer its stored question waits
+ * for (AFK-13958), from the same inputs, so the card's two lines agree.
+ */
+function whoseWords(card: Card, forYou: boolean, inboxIn: boolean, you: ReturnType<typeof useYou>): { waits: string | null; answer: string } {
+  const whom = waitsOn({ askee: card.askee, owner: card.todo.owner });
+  const shown = card.column === "needs_you" && inboxIn;
+  return {
+    waits: shown && !forYou ? waitingOnWords(whom, you) : null,
+    answer: answerWords(whom, you, forYou),
+  };
+}
+
+/**
+ * A parked Do's why beside its wait. The floor's own why on a stored
+ * question, `your answer to: <header>`, reads `to: <header>` once the line
+ * has named whose answer (AFK-13958); a why the Do wrote stays as written.
+ */
+function parkedWhy(why: string): string {
+  return why.startsWith(FLOOR_WHY) ? `to: ${why.slice(FLOOR_WHY.length)}` : why;
+}
+const FLOOR_WHY = "your answer to: ";
 
 /**
  * A duration in one token — `12m`, `3h`, `2d`.

@@ -65,7 +65,7 @@ grep -q '^/dev/mapper/cryptswap ' /etc/fstab ||
 systemctl mask -q sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 systemctl daemon-reload
 systemctl start systemd-cryptsetup@cryptswap.service swap.target
-swapon --show=NAME --noheadings | grep -qx "$(readlink -f /dev/mapper/cryptswap)" || { echo "✗ swap isn't on through /dev/mapper/cryptswap" >&2; exit 1; }
+swapon --show=NAME --noheadings | grep -x "$(readlink -f /dev/mapper/cryptswap)" >/dev/null || { echo "✗ swap isn't on through /dev/mapper/cryptswap" >&2; exit 1; }
 [ "$(cryptsetup status cryptswap | awk '/type:/ {print $2}')" = PLAIN ] || { echo "✗ cryptswap isn't a plain dm-crypt mapping" >&2; exit 1; }
 echo "✓ $(swapon --show=NAME,SIZE --noheadings | tr -s ' ') through dm-crypt, its key from /dev/urandom; hibernation masked"
 
@@ -77,7 +77,7 @@ if [ ! -x /usr/local/bin/k3s ]; then
   install -m 0755 "$tmp" /usr/local/bin/k3s
   rm -f "$tmp"
 fi
-echo "✓ /usr/local/bin/k3s: $(/usr/local/bin/k3s --version | head -1)"
+echo "✓ /usr/local/bin/k3s: $(/usr/local/bin/k3s --version | sed -n 1p)"
 install -d -m 0755 /etc/rancher/k3s /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
 CONF=$(mktemp -d)
 "$DIR/render.sh" "$ENV" "$CONF"

@@ -72,7 +72,7 @@ const ruleSchema = z.object({
 
 /** `set_egress`'s entry: how the host is reached. */
 export const allowListSpecSchema = z.object({
-  mode: z.enum(["tunnel", "inspect"]).describe("tunnel: its bytes pass unread. inspect: TLS ends at the gateway, so it can put a credential in or hold to rules"),
+  mode: z.enum(["tunnel", "inspect"]).describe("tunnel: its bytes pass unread, past a ClientHello naming its host on every port but 22 and 80. inspect: TLS ends at the gateway, so it can put a credential in or hold to rules"),
   rules: z.array(ruleSchema).max(20).optional().describe("Inspected only, matched in order: what is allowed; none means everything, and a request no rule matches is refused"),
   inject: z.array(bindingSchema).max(5).optional().describe("Inspected only: the credentials the gateway puts in. The session's own copy is a placeholder"),
   upgrades: z.array(z.string().min(1).max(40)).max(5).optional().describe("Inspected only: connection upgrades passed through (websocket)"),
@@ -148,10 +148,16 @@ function pathWords(re: string): string {
   return m ? `paths starting with ${m[1].replace(/\\(.)/g, "$1")}` : re;
 }
 
-/** A tunnelled entry's line: the gateway reads its SNI on every port but 22 and 80, which carry no TLS by design (AFK-13742). */
+/**
+ * The ports whose tunnels carry no TLS by design, so pass unread: SSH on 22, and 80, which takes no CONNECT. The
+ * gateway reads a tunnel's SNI on every other (AFK-13742); `cell-agent/gateway.mts` holds its copy to this one.
+ */
+export const UNREAD_TUNNEL_PORTS = [22, 80] as const;
+
+/** A tunnelled entry's line, as the gateway treats its port (UNREAD_TUNNEL_PORTS). */
 function tunnelLine(port: number): string {
   const on = port === 443 ? "Tunnelled" : `Tunnelled on port ${port}`;
-  return port === 22 || port === 80 ? `${on}: its traffic passes unread` : `${on}: only TLS naming its host passes, unread`;
+  return (UNREAD_TUNNEL_PORTS as readonly number[]).includes(port) ? `${on}: its traffic passes unread` : `${on}: only TLS naming its host passes, unread`;
 }
 
 /** What an entry allows and puts in, as the card and Settings say it. */

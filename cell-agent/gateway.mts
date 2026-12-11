@@ -65,6 +65,7 @@ import type { KIRO_TELEMETRY_PATHS as HUB_TELEMETRY_PATHS } from "../src/lib/kir
 import type { EVAL_JOB as HUB_EVAL_JOB, GATEWAY_ACCOUNT_TOKEN_PREFIX, GATEWAY_TOKEN_PREFIX, REPLAY_JOB as HUB_REPLAY_JOB, SESSION_PLAN as HUB_SESSION_PLAN } from "../src/lib/gateway/token.ts";
 import type { EVAL_REVOCATION as HUB_EVAL_REVOCATION } from "../src/lib/gateway/revocations.ts";
 import type { VERSION_SUFFIX as HUB_VERSION_SUFFIX } from "../src/lib/gateway/writer.ts";
+import type { UNREAD_TUNNEL_PORTS } from "../src/lib/gateway/allow-list.ts";
 export type { AccountModelRoute, EgressEntry, GatewayClient, GatewayCredential, GatewayOrders, GatewayPending, GatewayProduct, ModelRoute };
 
 // ---------------------------------------------------------------------------
@@ -1809,8 +1810,8 @@ function tunnelListener(cluster: string, host: string, port: number, token: bool
 const SNI = "sni";
 const SNI_OUTER = "sni-outer";
 
-/** The ports whose listed tunnels carry no TLS by design, so pass unread: SSH on 22, and 80, which takes no CONNECT. */
-const UNREAD_PORTS = new Set([22, 80]);
+/** The ports whose listed tunnels carry no TLS by design, so pass unread: SSH on 22, and 80, which takes no CONNECT (the hub's `UNREAD_TUNNEL_PORTS`, which the card's words follow). */
+const UNREAD_PORTS = new Set<number>([22, 80] as const satisfies typeof UNREAD_TUNNEL_PORTS);
 
 /** A listed tunnel's SNI listener on a port: on 443 `sni` (or `sni-outer`), on any other `sni-<port>` (AFK-13742). */
 const sniName = (viaOuter: boolean, port: number) => `${viaOuter ? SNI_OUTER : SNI}${port === 443 ? "" : `-${port}`}`;

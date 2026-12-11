@@ -109,6 +109,7 @@ import { makeGuardrailHolds } from "./guardrail-holds";
 import { makeDeliveryVerdicts } from "./delivery-verdicts";
 import { makeDoMessages } from "./do-messages";
 import { makePeerMessages } from "./peer-messages";
+import { makeHeldMessages } from "./held-messages";
 import { makeLeases } from "./leases";
 import { makeMeasures } from "./measures";
 import { makeDecks } from "./decks";
@@ -215,6 +216,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const deliveryVerdicts = makeDeliveryVerdicts(db);
   const doMessages = makeDoMessages(db);
   const peerMessages = makePeerMessages(db);
+  const heldMessages = makeHeldMessages(db);
   const leases = makeLeases(db);
   const measures = makeMeasures(db);
   const decks = makeDecks(db);
@@ -342,6 +344,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...deliveryVerdicts,
     ...doMessages,
     ...peerMessages,
+    ...heldMessages,
     ...leases,
     ...measures,
     ...decks,

@@ -1099,6 +1099,7 @@
   "src/lib/held-answers-watch.global.test.ts",
   "src/lib/held-gone-holders.test.ts",
   "src/lib/held-keys.global.test.ts",
+  "src/lib/held-line.test.ts",
   "src/lib/held-record.test.ts",
   "src/lib/held-stretches.test.ts",
   "src/lib/held-wake-check.test.ts",
@@ -1594,6 +1595,7 @@
   "src/lib/session-manager-forward-kind.test.ts",
   "src/lib/session-manager-gateway-readings.test.ts",
   "src/lib/session-manager-go-ahead.test.ts",
+  "src/lib/session-manager-held-files.test.ts",
   "src/lib/session-manager-held-sessions.test.ts",
   "src/lib/session-manager-lifecycle.test.ts",
   "src/lib/session-manager-one-do.test.ts",
@@ -1749,6 +1751,7 @@
   "src/lib/store/exploration-standings.test.ts",
   "src/lib/store/foreign-commits.test.ts",
   "src/lib/store/gateway-log.test.ts",
+  "src/lib/store/held-messages.test.ts",
   "src/lib/store/images.test.ts",
   "src/lib/store/in-flight.test.ts",
   "src/lib/store/inbox-cutover.test.ts",
@@ -3254,6 +3257,7 @@
   "src/lib/held-answers-watch.global.test.ts",
   "src/lib/held-gone-holders.test.ts",
   "src/lib/held-keys.global.test.ts",
+  "src/lib/held-line.test.ts",
   "src/lib/held-record.test.ts",
   "src/lib/held-stretches.test.ts",
   "src/lib/held-wake-check.test.ts",
@@ -3785,6 +3789,7 @@
   "src/lib/session-manager-forward-kind.test.ts",
   "src/lib/session-manager-gateway-readings.test.ts",
   "src/lib/session-manager-go-ahead.test.ts",
+  "src/lib/session-manager-held-files.test.ts",
   "src/lib/session-manager-held-sessions.test.ts",
   "src/lib/session-manager-lifecycle.test.ts",
   "src/lib/session-manager-one-do.test.ts",
@@ -3948,6 +3953,7 @@
   "src/lib/store/exploration-standings.test.ts",
   "src/lib/store/foreign-commits.test.ts",
   "src/lib/store/gateway-log.test.ts",
+  "src/lib/store/held-messages.test.ts",
   "src/lib/store/images.test.ts",
   "src/lib/store/in-flight.test.ts",
   "src/lib/store/inbox-cutover.test.ts",
@@ -11564,6 +11570,9 @@
   "src/lib/__snapshots__/held-keys.global.test.ts.snap": [
    "src/lib/held-keys.global.test.ts"
   ],
+  "src/lib/__snapshots__/held-line.test.ts.snap": [
+   "src/lib/held-line.test.ts"
+  ],
   "src/lib/__snapshots__/held-record.test.ts.snap": [
    "src/lib/held-record.test.ts"
   ],
@@ -12934,6 +12943,9 @@
   ],
   "src/lib/__snapshots__/session-manager-go-ahead.test.ts.snap": [
    "src/lib/session-manager-go-ahead.test.ts"
+  ],
+  "src/lib/__snapshots__/session-manager-held-files.test.ts.snap": [
+   "src/lib/session-manager-held-files.test.ts"
   ],
   "src/lib/__snapshots__/session-manager-held-sessions.test.ts.snap": [
    "src/lib/session-manager-held-sessions.test.ts"
@@ -15281,6 +15293,9 @@
   "src/lib/store/__snapshots__/gateway-log.test.ts.snap": [
    "src/lib/store/gateway-log.test.ts"
   ],
+  "src/lib/store/__snapshots__/held-messages.test.ts.snap": [
+   "src/lib/store/held-messages.test.ts"
+  ],
   "src/lib/store/__snapshots__/images.test.ts.snap": [
    "src/lib/store/images.test.ts"
   ],
@@ -16228,6 +16243,7 @@
    "src/lib/session-manager-forward-kind.test.ts",
    "src/lib/session-manager-gateway-readings.test.ts",
    "src/lib/session-manager-go-ahead.test.ts",
+   "src/lib/session-manager-held-files.test.ts",
    "src/lib/session-manager-held-sessions.test.ts",
    "src/lib/session-manager-lifecycle.test.ts",
    "src/lib/session-manager-one-do.test.ts",
@@ -16335,6 +16351,7 @@
    "src/lib/store/exploration-standings.test.ts",
    "src/lib/store/foreign-commits.test.ts",
    "src/lib/store/gateway-log.test.ts",
+   "src/lib/store/held-messages.test.ts",
    "src/lib/store/images.test.ts",
    "src/lib/store/inbox-cutover.test.ts",
    "src/lib/store/integration-held.test.ts",
@@ -18009,6 +18026,7 @@
   "src/lib/session-manager-forward-kind.test.ts": [],
   "src/lib/session-manager-gateway-readings.test.ts": [],
   "src/lib/session-manager-go-ahead.test.ts": [],
+  "src/lib/session-manager-held-files.test.ts": [],
   "src/lib/session-manager-held-sessions.test.ts": [],
   "src/lib/session-manager-lifecycle.test.ts": [],
   "src/lib/session-manager-one-do.test.ts": [],

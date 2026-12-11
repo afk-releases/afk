@@ -11,6 +11,7 @@ import {
 } from "react";
 import Markdown from "./Markdown";
 import { isStoredResult, STORED_LINE } from "@/lib/stored-line";
+import { heldLine } from "@/lib/held-line";
 import { momentDayWords } from "@/lib/moment-words";
 import { ModelPicker, NO_MODEL_LABEL, noModelLabel, useAutoGrow } from "./SessionChrome";
 import { AttachMenu, AttachmentTray, SentAttachments, useAttachments } from "./Attachments";
@@ -2196,22 +2197,7 @@ const PeopleRun = memo(function PeopleRun({
                   </div>
                 );
               }
-              // Slash commands render monospace at .9em, like the extension.
-              const slash = item.text.startsWith("/");
-              return (
-                <div
-                  key={item.id ?? i}
-                  className={`bub text-sm ${mine ? "bub-mine" : "bub-theirs"} ${tail ? "bub-tail" : ""} ${slash ? "font-mono text-[0.9em]" : ""}`}
-                >
-                  <span className="sr-only">{mine ? "You: " : `${person?.name ?? "Someone"}: `}</span>
-                  {/* Attachments sit at the top of the bubble, above the words
-                      that came with them — the extension's order. */}
-                  {item.attachments && item.attachments.length > 0 && (
-                    <SentAttachments sessionId={sessionId} attachments={item.attachments} />
-                  )}
-                  <RefText text={item.text} />
-                </div>
-              );
+              return <UserBubble key={item.id ?? i} item={item} mine={mine} tail={tail} who={person?.name ?? "Someone"} sessionId={sessionId} />;
             })}
           </div>
         </div>
@@ -2222,6 +2208,40 @@ const PeopleRun = memo(function PeopleRun({
     </div>
   );
 });
+
+/**
+ * One message a person typed, as a bubble in their run, with the line afk
+ * draws beneath one held for the turn's end (AFK-13833): its own line, as
+ * the transcript draws such lines, in the words the UX manager wrote.
+ */
+function UserBubble({ item, mine, tail, who, sessionId }: { item: UserItem; mine: boolean; tail: boolean; who: string; sessionId: string }) {
+  // Slash commands render monospace at .9em, like the extension.
+  const slash = item.text.startsWith("/");
+  return (
+    <>
+      <div className={`bub text-sm ${mine ? "bub-mine" : "bub-theirs"} ${tail ? "bub-tail" : ""} ${slash ? "font-mono text-[0.9em]" : ""}`}>
+        <span className="sr-only">{mine ? "You: " : `${who}: `}</span>
+        {/* Attachments sit at the top of the bubble, above the words
+            that came with them — the extension's order. */}
+        {item.attachments && item.attachments.length > 0 && (
+          <SentAttachments sessionId={sessionId} attachments={item.attachments} />
+        )}
+        <RefText text={item.text} />
+      </div>
+      {item.held && <HeldNote held={item.held} />}
+    </>
+  );
+}
+
+/** The line beneath a message held for the turn's end (AFK-13833), in red once it can't be sent. */
+function HeldNote({ held }: { held: NonNullable<UserItem["held"]> }) {
+  const refused = held.state.state === "refused";
+  return (
+    <span role="status" className={`px-1 text-2xs ${refused ? "text-destructive" : "text-muted-foreground"}`}>
+      {heldLine(held.state, held.names)}
+    </span>
+  );
+}
 
 /** How much of a long prompt the clamped box lays out: wake prompts run to tens of thousands of characters. */
 const PROMPT_CLAMPED_CHARS = 3000;

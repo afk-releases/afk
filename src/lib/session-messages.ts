@@ -1,10 +1,12 @@
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { attachmentBlock, type AttachmentUpload } from "./attachments";
+import { attachmentBlock, type AttachmentBlock, type AttachmentRef, type AttachmentUpload } from "./attachments";
 import { isCompactCommand, isLiveStatus, type SessionStatus } from "./domain/sessions";
 import type { Actor, RoleScope } from "./domain/jobs";
 import type { SessionEvent } from "./domain/chrome-status";
 import { onHub } from "./hub";
 import type { LiveSessionFace, LiveSessionInternals, TurnRecord, TurnStarter } from "./live-session-face";
+import { heldBlocks, heldTyped, withHeldFirst, type HeldContent, type SDKUserContent } from "./held-content";
+import { HELD_MARK, HELD_SENT_EVENT, heldNote, type HeldHow } from "./held-line";
 import { log } from "./log";
 import { peerMessages, readerKeyOf } from "./peer-messages";
 import { isScheduledPassPrompt } from "./guardrails/scheduled-pass";
@@ -14,6 +16,7 @@ import { loadRoleWorld, roleAt, roleLabel } from "./roles";
 import type { SessionSpec } from "./session-spec";
 import { WOKEN_TEXT_LIMIT } from "./session-turn-ends";
 import { escapeOwnTags, isSlashCommand, ownerNote, readingNote, withSpeaker, type Speaker } from "./speaker";
+import { claimHeld, holdMessage, resetHeldTries, untellHeld, untellUnheardHeld } from "./store/bound/held-messages";
 import { claimSavedPeerMessages, unclaimSavedPeerMessage } from "./store/bound/peer-messages";
 import { addSessionAttachment, appendSessionEvent, firstPromptBySession, listPeopleKnownEvents } from "./store/bound/sessions";
 import { withStamp } from "./told-stamp";
@@ -78,6 +81,12 @@ function routedLine(event: { type: string; payload: unknown }): string {
 }
 
 const STARTER_RANK = { routed: 0, platform: 1, user: 2 } as const;
+
+/** The statuses whose CLI is in a turn, so a document sent then waits for its end (AFK-13833). */
+const MID_TURN: ReadonlySet<SessionStatus> = new Set(["running", "awaiting_permission", "compacting"]);
+
+/** The turn-end key a held message's delivery waits under (AFK-13833). */
+const HELD_TURN_END = "held-messages";
 
 /**
  * A platform message's event with its words kept as `platformWords`
@@ -311,17 +320,14 @@ export class SessionMessages {
    * and here is what I want done with it".
    */
   async sendUserMessage(text: string, attachments: AttachmentUpload[] = [], speaker: Actor | null = null, wake = false) {
-    // A second `/compact` behind one already queued or running compacts a
-    // conversation that has just been compacted: a whole summary's cost to
-    // make the context bigger (AFK-480, the three presses of 30 Sep). Refused
-    // before anything is written, so it leaves no trace but the reason.
+    // No words and no files: a held message's revive (AFK-13833), which a
+    // person's message never is, since the route refuses one without words.
+    if (!text && attachments.length === 0 && !wake) {
+      await this.sendHeldWhenIdle();
+      return;
+    }
     const compact = isCompactCommand(text);
-    if (compact && this.status === "compacting") {
-      throw new CompactionPending("This session is already compacting.");
-    }
-    if (compact && this.compactQueued) {
-      throw new CompactionPending("A compaction is already queued behind this turn.");
-    }
+    this.refuseCompaction(compact);
     // Refused before anything is written (AFK-2018): words into a closed
     // stream would read as said and never be heard.
     if (this.inputQueue.isClosed) throw new Error(QUEUE_CLOSED);
@@ -333,27 +339,16 @@ export class SessionMessages {
     // outage's tally.
     this.runner.cancelApiRetry();
     this.runner.apiRetries = 0;
-    // Only what became a block is worth a row: an unsupported file that got
-    // past the composer is not something the model will ever see, and a chip
-    // in the transcript for it would say otherwise.
-    const kept = attachments
-      .map((upload) => ({ upload, block: attachmentBlock(upload) }))
-      .filter((p) => p.block !== null);
-    const blocks = kept.map((p) => p.block!);
-    const refs = await Promise.all(kept.map(async (p) =>
-      await addSessionAttachment(this.id, {
-        name: p.upload.name,
-        mediaType: p.upload.mediaType,
-        bytes: Buffer.from(p.upload.data, "base64"),
-      }),
-    ));
+    const { blocks, refs } = await this.storedAttachments(attachments);
+    // A document sent mid-turn waits for the turn's end (AFK-13833): the CLI
+    // would queue it without its document blocks.
+    if (!compact && !wake && this.holdsFiles(blocks)) return await this.holdUserMessage(text, refs, speaker);
     this.spoken = true;
     // Typed while it spawns, a person now waits on its start (AFK-4344).
     if (speaker && !wake) this.runner.personWaits = true;
     // An origin the user speaks to is theirs again, not one the platform woke
     // to answer a card and may put back to sleep (AFK-178).
-    this.revivedBy.clear();
-    this.wokenByRoute = false;
+    this.spokenTo();
     // Who said it (AFK-1038): their person, and their name then, on the
     // transcript's row; their role at this scope only in what the CLI hears.
     const said = await this.speakerOf(speaker);
@@ -365,18 +360,7 @@ export class SessionMessages {
     if (speaker) {
       await this.notePerson(speaker, "spoke");
     }
-    // What opened this turn, for the classifier that reads its end: the
-    // difference between "it stopped after I asked it something" and "it
-    // stopped having woken itself up" is most of the judgement. On a hub it
-    // is told who, too; a Mac's input is as it always was.
-    this.turn.user = text;
-    if (said && onHub()) this.turn.speaker = said.role ? `${said.name} (${said.role})` : said.name;
-    else delete this.turn.speaker;
-    // Who may stop this turn's todo (AFK-8017): a person typing into it, never one from a turn before.
-    if (speaker) this.turn.person = { id: speaker.id, name: speaker.name };
-    this.noteStarter({ kind: "user", event: "user_input", line: "" });
-    // Said while it compacts, it is heard in the turn after the compaction's own.
-    if (this.status === "compacting") this.saidWhileCompacting = { user: this.turn.user, starter: this.turn.starter, ...(this.turn.speaker ? { speaker: this.turn.speaker } : {}), ...(this.turn.person ? { person: this.turn.person } : {}) };
+    this.noteTurnOpened(text, said, speaker);
     this.presence.typedInto(this.status === "running" || this.status === "awaiting_permission");
     if (this.status === "idle" || this.status === "retrying") await this.setStatus("running");
     // A `/compact` carries afk's instruction to keep speakers; anything else
@@ -390,6 +374,204 @@ export class SessionMessages {
     } as SDKUserMessage);
     if (compact) await this.setCompactQueued(true);
     if (!this.runner.q && !compact && !wake) this.typedBeforeSpawn.push({ text, files: blocks.length, speaker: speaker?.name ?? null });
+  }
+
+  /**
+   * A second `/compact` behind one already queued or running compacts a
+   * conversation that has just been compacted: a whole summary's cost to
+   * make the context bigger (AFK-480, the three presses of 30 Sep). Refused
+   * before anything is written, so it leaves no trace but the reason.
+   */
+  private refuseCompaction(compact: boolean): void {
+    if (compact && this.status === "compacting") {
+      throw new CompactionPending("This session is already compacting.");
+    }
+    if (compact && this.compactQueued) {
+      throw new CompactionPending("A compaction is already queued behind this turn.");
+    }
+  }
+
+  /**
+   * The blocks the files become, and their refs as stored. Only what became a
+   * block is worth a row: an unsupported file that got past the composer is
+   * not something the model will ever see, and a chip in the transcript for
+   * it would say otherwise.
+   */
+  private async storedAttachments(attachments: AttachmentUpload[]): Promise<{ blocks: AttachmentBlock[]; refs: AttachmentRef[] }> {
+    const kept = attachments
+      .map((upload) => ({ upload, block: attachmentBlock(upload) }))
+      .filter((p) => p.block !== null);
+    const refs = await Promise.all(kept.map(async (p) =>
+      await addSessionAttachment(this.id, {
+        name: p.upload.name,
+        mediaType: p.upload.mediaType,
+        bytes: Buffer.from(p.upload.data, "base64"),
+      }),
+    ));
+    return { blocks: kept.map((p) => p.block!), refs };
+  }
+
+  /** An origin the user speaks to is theirs again, not one the platform woke to answer a card and may put back to sleep (AFK-178). */
+  private spokenTo(): void {
+    this.revivedBy.clear();
+    this.wokenByRoute = false;
+  }
+
+  /**
+   * What opened this turn, for the classifier that reads its end: the
+   * difference between "it stopped after I asked it something" and "it
+   * stopped having woken itself up" is most of the judgement. On a hub it
+   * is told who, too; a Mac's input is as it always was. Who may stop this
+   * turn's todo (AFK-8017) is a person typing into it, never one from a turn
+   * before; and said while it compacts, it is heard in the turn after the
+   * compaction's own.
+   */
+  private noteTurnOpened(text: string, said: Speaker | null, speaker: Actor | null): void {
+    this.turn.user = text;
+    if (said && onHub()) this.turn.speaker = said.role ? `${said.name} (${said.role})` : said.name;
+    else delete this.turn.speaker;
+    if (speaker) this.turn.person = { id: speaker.id, name: speaker.name };
+    this.noteStarter({ kind: "user", event: "user_input", line: "" });
+    if (this.status === "compacting") this.saidWhileCompacting = { user: this.turn.user, starter: this.turn.starter, ...(this.turn.speaker ? { speaker: this.turn.speaker } : {}), ...(this.turn.person ? { person: this.turn.person } : {}) };
+  }
+
+  /**
+   * Whether these blocks wait for the turn's end (AFK-13833): a `document`
+   * among them, the block `attachmentBlock` makes of a PDF or a text file,
+   * while the CLI is in a turn, or starting with something already said
+   * ahead of them. Claude Code 2.1.296 builds a message queued mid-turn from
+   * its text and image blocks alone and drops the rest unsaid.
+   */
+  private holdsFiles(blocks: readonly AttachmentBlock[]): boolean {
+    if (!blocks.some((b) => b.type === "document")) return false;
+    return MID_TURN.has(this.status) || (this.status === "starting" && this.spoken);
+  }
+
+  /**
+   * Hold a person's message for the turn's end (AFK-13833): recorded as their
+   * `user_input`, marked held, so the transcript draws it now with its line,
+   * and stored, so whatever server sees the turn end sends it. Nothing reaches
+   * the CLI yet. Where its process ends first, the session is revived for it.
+   */
+  private async holdUserMessage(text: string, refs: AttachmentRef[], speaker: Actor | null): Promise<void> {
+    this.spokenTo();
+    const typed = await this.emit("user_input", { text, attachments: refs, ...(speaker ? { person: { id: speaker.id, name: speaker.name } } : {}), [HELD_MARK]: true });
+    await holdMessage(this.id, typed.seq);
+    if (speaker) await this.notePerson(speaker, "spoke");
+    this.presence.typedInto(true);
+    this.whenTurnEnds(HELD_TURN_END, async () => await this.heldAtTurnEnd());
+  }
+
+  /**
+   * What a hold armed for the turn's end (AFK-13833): sent where the session
+   * is still live and idle, and otherwise, its process over, delivered as the
+   * store says, by a revive or a refusal.
+   */
+  private async heldAtTurnEnd(): Promise<void> {
+    if (isLiveStatus(this.status)) await this.sendHeldWhenIdle();
+    else await (await import("./held-delivery")).deliverHeld(this.id);
+  }
+
+  /**
+   * A turn has ended (AFK-13833): the session goes idle and, where it holds
+   * messages and can still take words, they go at once as one message of
+   * their own, claimed before idle frees the queue for anything waiting on
+   * the turn's end. One call where the result branch sets `idle`.
+   */
+  async idleSendingHeld(): Promise<void> {
+    const open = !this.finishing && !this.inputQueue.isClosed;
+    const toldIn = open ? this.session.mintToldIn() : null;
+    const held = open ? await this.claimHeldContent(toldIn, "turn") : null;
+    await this.setStatus("idle");
+    if (held) await this.pushHeld(held, toldIn);
+  }
+
+  /**
+   * Send what this session holds now, where it is idle and can take words
+   * (AFK-13833); held for the turn's end where it is finishing, and left to
+   * the turn's end where one runs. Whether it sent any.
+   */
+  async sendHeldWhenIdle(): Promise<boolean> {
+    if (this.finishing || this.inputQueue.isClosed) {
+      this.whenTurnEnds(HELD_TURN_END, async () => await this.heldAtTurnEnd());
+      return false;
+    }
+    if (this.status !== "idle" && this.status !== "retrying") return false;
+    const toldIn = this.session.mintToldIn();
+    const held = await this.claimHeldContent(toldIn, "turn");
+    if (held) await this.pushHeld(held, toldIn);
+    return !!held;
+  }
+
+  /**
+   * What a start's process takes first (AFK-13833): every message this
+   * session holds, merged into the first message on its input, or as that
+   * message where there is none, since only the first keeps its document
+   * blocks. What a lost life before was told and never heard is told again
+   * here, and a start that fails puts back what it claimed. Called as the
+   * process spawns, once the input holds all it will before the spawn.
+   */
+  async heldAtSpawn(): Promise<void> {
+    await untellUnheardHeld(this.id);
+    const held = await this.claimHeldContent(null, "start");
+    if (!held) return;
+    this.session.ifStartFails(async (why) => {
+      for (const m of held.claimed) await untellHeld(m.id, m.toldAt!);
+      // A start that failed is a revive that failed, so the sweep's next try waits (AFK-13833).
+      await (await import("./held-delivery")).heldReviveFailed(this.id, new Error(why));
+    });
+    // A start that comes up counts the revive's tries from none again (rule 2.35).
+    void this.session.startOutcome
+      .then(async (outcome) => outcome.up && (await resetHeldTries(this.id)))
+      .catch((e) => log.error("session-manager", `could not reset ${this.id}'s held messages' tries`, e));
+    this.spoken = true;
+    this.spokenTo();
+    this.noteTurnOpened(held.texts.join("\n\n"), held.said, held.speaker);
+    this.inputQueue.withFirst((first) => withHeldFirst(first, held.content));
+  }
+
+  /**
+   * Claim every message this session holds and build what the CLI hears of
+   * them, oldest first: each one's files, its words in its speaker's block,
+   * and when it was written. Null where it holds none. Recorded as sent.
+   */
+  private async claimHeldContent(toldIn: string | null, how: HeldHow): Promise<HeldContent | null> {
+    const claimed = await claimHeld(this.id, this.id, toldIn);
+    if (claimed.length === 0) return null;
+    const content: SDKUserContent[] = [];
+    const texts: string[] = [];
+    let said: Speaker | null = null;
+    let speaker: Actor | null = null;
+    for (const m of claimed) {
+      const typed = await heldTyped(this.id, m.eventSeq);
+      const named = await this.speakerOf(typed.person);
+      speaker = typed.person ?? speaker;
+      said = named ?? said;
+      texts.push(typed.text);
+      content.push(...(await heldBlocks(this.id, typed.attachments)));
+      content.push({ type: "text", text: withSpeaker(typed.text, named) }, { type: "text", text: heldNote(m.createdAt, how) });
+    }
+    await this.emit(HELD_SENT_EVENT, { seqs: claimed.map((m) => m.eventSeq), how });
+    return { content, texts, said, speaker, claimed };
+  }
+
+  /** Put the held messages in as a turn of their own (AFK-13833), opened as a person's message opens one; put back where the input has closed. */
+  private async pushHeld(held: HeldContent, toldIn: string | null): Promise<void> {
+    this.spoken = true;
+    this.noteTurnOpened(held.texts.join("\n\n"), held.said, held.speaker);
+    if (this.status === "idle" || this.status === "retrying") await this.setStatus("running");
+    const notes = [...(await this.savedPeerNotes(held.texts[0] ?? "")), ...this.takeMacsGivenBack(), ...(await this.peopleNotes())];
+    try {
+      this.inputQueue.push({
+        type: "user",
+        message: { role: "user", content: [...notes, ...held.content] },
+        parent_tool_use_id: null,
+        ...(toldIn ? { uuid: toldIn } : {}),
+      } as SDKUserMessage);
+    } catch (e) {
+      for (const m of held.claimed) await untellHeld(m.id, m.toldAt!);
+      throw e;
+    }
   }
 
   /**

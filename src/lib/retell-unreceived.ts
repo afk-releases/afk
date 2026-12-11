@@ -47,12 +47,14 @@ export async function retellUnreceived(
   tell: () => Promise<unknown>,
 ): Promise<number> {
   if (!link.takes || link.received === null) return 0;
-  const { answers, saved } = await untellUnreceived(session.id, [...link.received, ...heldHere(session, link)], before.toISOString());
+  const { answers, saved, held } = await untellUnreceived(session.id, [...link.received, ...heldHere(session, link)], before.toISOString());
   const back = answers.length + saved.length;
-  if (back === 0) return 0;
-  log.info("session-manager", `${back} answers and saved words told to ${session.id} never reached its runner before it was adopted, so they are told again`);
-  await tell();
-  return back;
+  if (back + held.length === 0) return 0;
+  log.info("session-manager", `${back + held.length} answers, saved words and held messages told to ${session.id} never reached its runner before it was adopted, so they are told again`);
+  if (back > 0) await tell();
+  // A person's held messages (AFK-13833) go again at its next idle moment, or its turn's end.
+  if (held.length > 0) await session.sendHeldWhenIdle();
+  return back + held.length;
 }
 
 /**

@@ -90,6 +90,12 @@ export interface LiveSessionFace {
   record(type: string, payload: unknown): Promise<SessionEvent>;
   storeDelivery(entries: Delivered, tokenHash: string): Promise<{ seq: number; event: SessionEvent }[]>;
   sendUserMessage(text: string, attachments?: AttachmentUpload[], speaker?: Actor | null, wake?: boolean): Promise<void>;
+  /** A turn has ended: idle, and its held messages sent where it can take words (AFK-13833). */
+  idleSendingHeld(): Promise<void>;
+  /** Send its held messages where it is idle; whether it sent any (AFK-13833). */
+  sendHeldWhenIdle(): Promise<boolean>;
+  /** Its held messages into the first message its process takes (AFK-13833). */
+  heldAtSpawn(): Promise<void>;
   /** `toldIn` names the message (AFK-10649): what was claimed told in it is heard at its runner's frame. */
   sendPlatformMessage(text: PlatformText, event: { type: string; payload: unknown }, peer?: PeerMessage, toldIn?: string | null): Promise<void>;
   sendOpeningMessage(text: PlatformText, event: { type: string; payload: unknown }): Promise<void>;
@@ -173,7 +179,7 @@ export interface LiveSessionFace {
   readonly spec: { readonly cwd?: string; parkOnSitting?(): Promise<boolean>; parkOnHeld?(): Promise<boolean> } | null;
   readonly presence: TurnPresence;
   readonly viewing: { readonly count: number };
-  readonly inputQueue: AsyncIterable<SDKUserMessage> & { readonly isClosed: boolean; push(item: SDKUserMessage): void; unshift(item: SDKUserMessage): void; close(): void; pending(): readonly SDKUserMessage[] };
+  readonly inputQueue: AsyncIterable<SDKUserMessage> & { readonly isClosed: boolean; push(item: SDKUserMessage): void; unshift(item: SDKUserMessage): void; withFirst(merge: (first: SDKUserMessage | undefined) => SDKUserMessage): void; close(): void; pending(): readonly SDKUserMessage[] };
   readonly restCompaction: RestCompaction | null;
   account: Account | null;
   cliSessionId: string | null;

@@ -89,6 +89,17 @@ class AsyncQueue<T> {
     else this.items.unshift(item);
   }
 
+  /**
+   * The first item waiting made over by `merge`, or what `merge` makes of
+   * none pushed where none waits (AFK-13833): a starting session's held
+   * messages ride in the first message its CLI takes.
+   */
+  withFirst(merge: (first: T | undefined) => T) {
+    if (this.closed) throw new Error(QUEUE_CLOSED);
+    if (this.items.length > 0) this.items[0] = merge(this.items[0]);
+    else this.push(merge(undefined));
+  }
+
   /** What waits to be read, oldest first (AFK-10649): what this server still holds for the runner. */
   pending(): readonly T[] {
     return this.items;
@@ -1005,6 +1016,21 @@ export class LiveSession implements LiveSessionFace {
   /** Say something to the session, with any files that came with it: `session-messages.ts` (AFK-5225). */
   sendUserMessage(text: string, attachments: AttachmentUpload[] = [], speaker: Actor | null = null, wake = false): Promise<void> {
     return this.messages.sendUserMessage(text, attachments, speaker, wake);
+  }
+
+  /** A turn has ended: idle, and what it holds for that end sent (AFK-13833): `session-messages.ts`. */
+  idleSendingHeld(): Promise<void> {
+    return this.messages.idleSendingHeld();
+  }
+
+  /** Send the messages it holds where it is idle (AFK-13833): `session-messages.ts`. */
+  sendHeldWhenIdle(): Promise<boolean> {
+    return this.messages.sendHeldWhenIdle();
+  }
+
+  /** Its held messages into the first message its process takes (AFK-13833): `session-messages.ts`. */
+  heldAtSpawn(): Promise<void> {
+    return this.messages.heldAtSpawn();
   }
 
   /**

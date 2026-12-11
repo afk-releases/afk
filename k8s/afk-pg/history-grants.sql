@@ -216,6 +216,7 @@ DECLARE
     'schema_migrations',
     'server_leases',
     'session_attachments',
+    'held_messages',
     'session_moves',
     'needs_you_rests',
     'setting_writes',

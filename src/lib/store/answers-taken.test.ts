@@ -175,10 +175,10 @@ describe("what an adopted runner never received (AFK-10649)", () => {
     await store.messages.markDoMessageTold(call.id, doRow.id);
     await tick();
     const before = new Date().toISOString();
-    expect(await store.sessions.untellUnreceived(doRow.id, [OTHER], before)).toEqual({ answers: [q.id], saved: [] });
+    expect(await store.sessions.untellUnreceived(doRow.id, [OTHER], before)).toEqual({ answers: [q.id], saved: [], held: [] });
     expect((await store.questions.getDeferredQuestion(q.id))?.toldAt).toBeNull();
     // Once is enough: nothing is left to put back.
-    expect(await store.sessions.untellUnreceived(doRow.id, [OTHER], before)).toEqual({ answers: [], saved: [] });
+    expect(await store.sessions.untellUnreceived(doRow.id, [OTHER], before)).toEqual({ answers: [], saved: [], held: [] });
   });
 
   it("leaves a tell made after the read, and one heard", async () => {
@@ -186,8 +186,8 @@ describe("what an adopted runner never received (AFK-10649)", () => {
     const { doRow, q } = await aDo(store);
     const before = new Date(Date.now() - 60_000).toISOString();
     await store.questions.markDeferredTold(q.id, doRow.id, IN);
-    expect(await store.sessions.untellUnreceived(doRow.id, [], before)).toEqual({ answers: [], saved: [] });
+    expect(await store.sessions.untellUnreceived(doRow.id, [], before)).toEqual({ answers: [], saved: [], held: [] });
     await store.sessions.appendRunnerDelivery(doRow.id, HASH, [{ seq: 1, message: taken(IN) }]);
-    expect(await store.sessions.untellUnreceived(doRow.id, [], new Date(Date.now() + 60_000).toISOString())).toEqual({ answers: [], saved: [] });
+    expect(await store.sessions.untellUnreceived(doRow.id, [], new Date(Date.now() + 60_000).toISOString())).toEqual({ answers: [], saved: [], held: [] });
   });
 });

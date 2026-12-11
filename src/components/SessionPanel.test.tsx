@@ -401,6 +401,25 @@ describe("SessionPanel against the wire", () => {
     }
   });
 
+  it("draws a file held for the turn's end beneath its bubble, in each state it moves through (AFK-13833)", () => {
+    render(<SessionPanel sessionId="s1" />);
+    const pdf = { id: "a1", name: "report.pdf", mediaType: "application/pdf", size: 9 };
+    const emit = (seq: number, type: string, payload: unknown) =>
+      act(() => FakeEventSource.last.emit({ seq, sessionId: "s1", type, payload, createdAt: "2026-12-11T15:32:00.000Z" }));
+    emit(1, "user_input", { text: "Read this", attachments: [pdf], held: true });
+    expect(screen.getByText("Waiting for the agent's turn to end to send report.pdf.")).toBeTruthy();
+    emit(2, "held_carried", { seqs: [1] });
+    expect(screen.getByText("report.pdf will go when the session starts again.")).toBeTruthy();
+    emit(3, "held_sent", { seqs: [1], how: "start" });
+    expect(screen.getByText("Sent report.pdf.")).toBeTruthy();
+    emit(4, "user_input", { text: "And this", attachments: [{ ...pdf, id: "a2", name: "notes.txt", mediaType: "text/plain" }], held: true });
+    emit(5, "held_sent", { seqs: [4], how: "turn" });
+    expect(screen.getByText("Sent notes.txt when the turn ended.")).toBeTruthy();
+    emit(6, "user_input", { text: "And these", attachments: [pdf, { ...pdf, id: "a3", name: "shot.png", mediaType: "image/png" }], held: true });
+    emit(7, "held_refused", { seqs: [6], reason: "its todo is closed, so the session takes no more messages" });
+    expect(screen.getByText("report.pdf couldn't be sent: its todo is closed, so the session takes no more messages.").className).toContain("text-destructive");
+  });
+
   it("offers Start again on a first turn a restart took, posts it, and withdraws it once it starts (AFK-5904)", async () => {
     render(
       <YouProvider you={{ id: "p1", name: "Laurence", signIn: "laurence@example.com", signOut: null }}>

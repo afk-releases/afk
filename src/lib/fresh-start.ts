@@ -17,6 +17,19 @@ export async function resumeOnEngine(session: LiveSessionFace, handle: string | 
 }
 
 /**
+ * What a process's input holds as it spawns (AFK-13833): where the picked
+ * account's engine can't load the conversation, the afresh start's opening
+ * first, and then every message a person's held for the session merged into
+ * the first message, which alone keeps its document blocks. The handle the
+ * spawn resumes, as `resumeOnEngine` gives it.
+ */
+export async function inputAtSpawn(session: LiveSessionFace, handle: string | undefined, engine: Engine): Promise<string | undefined> {
+  const resumed = await resumeOnEngine(session, handle, engine);
+  await session.heldAtSpawn();
+  return resumed;
+}
+
+/**
  * A revive that starts its session afresh rather than resume its
  * conversation (AFK-11535): the process spawns with no resume handle, and
  * hears first, ahead of whatever revived it, why and what to read again,

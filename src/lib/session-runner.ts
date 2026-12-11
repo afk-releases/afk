@@ -49,7 +49,7 @@ import { sessionFactory } from "./session-factories";
 import { sessionLaunch } from "./session-launch";
 import { accountForSession, PoolHeld, readSpawnWorld } from "./session-pick";
 import { endPick, pendSpawn } from "./room-reading";
-import { resumeOnEngine } from "./fresh-start";
+import { inputAtSpawn } from "./fresh-start";
 import { pinnedKiroModel } from "./todo-account";
 import { sessionRevives } from "./session-revives";
 import { productOfRow } from "./session-rows";
@@ -562,8 +562,8 @@ export class SessionRunner {
       // Before the runner exists, so a server that adopts it reads the
       // account it really runs on (AFK-1133).
       await setSessionSpawnAccount(this.session.id, this.session.account.id);
-      // A conversation the picked account's engine can't load starts afresh (AFK-11535).
-      resumeFrom = await resumeOnEngine(this.session, resumeFrom, engineOf(this.session.account.provider));
+      // A conversation the picked account's engine can't load starts afresh (AFK-11535), and held messages ride first (AFK-13833).
+      resumeFrom = await inputAtSpawn(this.session, resumeFrom, engineOf(this.session.account.provider));
       // How it reaches afk's tools (AFK-7507): what its first spawn recorded,
       // so a revive runs the way it started, whatever either setting says now.
       if (await toolsByCommandAtSpawn(this.session.id, this.session.account, resumeFrom !== undefined)) {
@@ -1396,7 +1396,7 @@ export class SessionRunner {
           const carried = this.session.saidWhileCompacting;
           this.session.saidWhileCompacting = null;
           if (carried) Object.assign(this.session.turn, carried);
-          await this.session.setStatus("idle");
+          await this.session.idleSendingHeld();
           await this.turnEnds.turnEnded(turn);
         } else if (message.type === "user") {
           await this.session.correctPhantomCancels(message);

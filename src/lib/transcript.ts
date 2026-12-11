@@ -7,6 +7,7 @@ import type { Actor } from "@/lib/domain/jobs";
 import type { CellSized, RestVerdict, SessionStatus } from "@/lib/domain/sessions";
 import { clampedLine, wasClamped } from "./size-words";
 import type { AttachmentRef } from "@/lib/attachments";
+import { HELD_CARRIED_EVENT, HELD_REFUSED_EVENT, HELD_SENT_EVENT, heldRow, heldStateOf, type HeldState } from "./held-line";
 import type { GrillView } from "./grill";
 import { harnessBlock, harnessCallOf } from "./guardrails/afk-tool-harness";
 import { COMMAND_FIELDS_REFUSED } from "./command-outcome";
@@ -111,6 +112,8 @@ type ItemBody =
       person?: Actor;
       /** When it was said: the event's time, for the bubbles' stamps (AFK-1038). */
       at?: string;
+      /** Held for the turn's end (AFK-13833): its `user_input` event, the files it waits to send, and where it stands. */
+      held?: { seq: number; names: string[]; state: HeldState };
     }
   /**
    * A prompt afk wrote into the session (AFK-7380): a wake's to a Verify, a
@@ -894,6 +897,15 @@ export class Transcript {
     if (row?.kind === "tool" && row.result === undefined && !row.answered) this.patch(at, { answered: true });
   }
 
+  /** The held messages `seqs` names, now standing at `state` (AFK-13833): replaced, never changed in place. */
+  private moveHeld(seqs: unknown, state: HeldState) {
+    const named = new Set(Array.isArray(seqs) ? seqs.map(Number) : []);
+    this.items.forEach((i, at) => {
+      const held = i.kind === "user" ? i.held : undefined;
+      if (held && named.has(held.seq)) this.patch(at, { held: { ...held, state } });
+    });
+  }
+
   /** Every card still open, closed as gone (AFK-817): replaced, never changed in place. */
   private retireOpenCards() {
     this.items.forEach((i, at) => {
@@ -939,7 +951,14 @@ export class Transcript {
           attachments: Array.isArray(p.attachments)
             ? (p.attachments as AttachmentRef[])
             : undefined,
+          ...heldRow(event.seq, p),
         });
+        break;
+      // A held message went, waits for a revive, or was refused (AFK-13833).
+      case HELD_SENT_EVENT:
+      case HELD_CARRIED_EVENT:
+      case HELD_REFUSED_EVENT:
+        this.moveHeld(p.seqs, heldStateOf(event.type, p));
         break;
       // The queue moved, or ended. Whole-state, so there is nothing to
       // reconcile: whatever the session last said is what to draw.

@@ -1680,8 +1680,10 @@ export function makeSessions(db: PgDb, identity: Identity) {
             m AS (UPDATE do_messages SET heard_at = @at::timestamptz
                    WHERE told_to = @id AND heard_at IS NULL AND told_in IS NULL AND told_at < @at::timestamptz RETURNING 1),
             c AS (UPDATE call_tells SET heard_at = @at::timestamptz
-                   WHERE session_id = @id AND heard_at IS NULL AND lost_at IS NULL AND tool_use_id IS NULL AND told_at < @at::timestamptz RETURNING 1)
-       SELECT (SELECT count(*) FROM q) + (SELECT count(*) FROM m) + (SELECT count(*) FROM c) AS n`,
+                   WHERE session_id = @id AND heard_at IS NULL AND lost_at IS NULL AND tool_use_id IS NULL AND told_at < @at::timestamptz RETURNING 1),
+            h AS (UPDATE held_messages SET heard_at = @at::timestamptz
+                   WHERE told_to = @id AND heard_at IS NULL AND told_in IS NULL AND told_at < @at::timestamptz RETURNING 1)
+       SELECT (SELECT count(*) FROM q) + (SELECT count(*) FROM m) + (SELECT count(*) FROM c) + (SELECT count(*) FROM h) AS n`,
       RUNNER_BOOKKEEPING,
     ).get({ id: sessionId, at })) as { n: number | string } | undefined;
     return Number(row?.n ?? 0);
@@ -1729,8 +1731,10 @@ export function makeSessions(db: PgDb, identity: Identity) {
             m AS (UPDATE do_messages SET heard_at = @at::timestamptz
                    WHERE told_to = @id AND heard_at IS NULL AND told_in IN (SELECT value FROM named) RETURNING 1),
             c AS (UPDATE call_tells SET heard_at = @at::timestamptz
-                   WHERE session_id = @id AND heard_at IS NULL AND lost_at IS NULL AND tool_use_id IN (SELECT value FROM named) RETURNING 1)
-       SELECT (SELECT count(*) FROM q) + (SELECT count(*) FROM m) + (SELECT count(*) FROM c) AS n`,
+                   WHERE session_id = @id AND heard_at IS NULL AND lost_at IS NULL AND tool_use_id IN (SELECT value FROM named) RETURNING 1),
+            h AS (UPDATE held_messages SET heard_at = @at::timestamptz
+                   WHERE told_to = @id AND heard_at IS NULL AND told_in IN (SELECT value FROM named) RETURNING 1)
+       SELECT (SELECT count(*) FROM q) + (SELECT count(*) FROM m) + (SELECT count(*) FROM c) + (SELECT count(*) FROM h) AS n`,
       RUNNER_BOOKKEEPING,
     ).get({ id: sessionId, at, names: JSON.stringify(names) })) as { n: number | string } | undefined;
     return Number(row?.n ?? 0);
@@ -1742,9 +1746,9 @@ export function makeSessions(db: PgDb, identity: Identity) {
    * in `keep` (what the runner's hello named as received, and what this
    * server still holds for it), told before `before`. An adopting server's
    * read: what the server before held in its memory went with it. Ids of
-   * the answers and saved words it put back, for the tell that follows.
+   * the answers, saved words and held messages it put back, for the tell that follows.
    */
-  async function untellUnreceived(sessionId: string, keep: string[], before: string): Promise<{ answers: string[]; saved: string[] }> {
+  async function untellUnreceived(sessionId: string, keep: string[], before: string): Promise<{ answers: string[]; saved: string[]; held: string[] }> {
     const args = { id: sessionId, keep: JSON.stringify(keep), before, pattern: TOLD_IN_UUID_SQL };
     const where = `told_to = @id AND heard_at IS NULL AND told_in ~ @pattern AND told_at < @before::timestamptz
                    AND told_in NOT IN (SELECT value FROM json_array_elements_text(@keep::json) AS value)`;
@@ -1754,7 +1758,11 @@ export function makeSessions(db: PgDb, identity: Identity) {
     const saved = (await db
       .prepare(`UPDATE do_messages SET told_at = NULL, told_to = NULL, told_in = NULL WHERE ${where} RETURNING id`)
       .all(args)) as { id: string }[];
-    return { answers: answers.map((r) => r.id), saved: saved.map((r) => r.id) };
+    // A person's held message (AFK-13833), which the session's next idle moment sends again.
+    const held = (await db
+      .prepare(`UPDATE held_messages SET told_at = NULL, told_to = NULL, told_in = NULL WHERE ${where} AND refused_at IS NULL RETURNING id`)
+      .all(args)) as { id: string }[];
+    return { answers: answers.map((r) => r.id), saved: saved.map((r) => r.id), held: held.map((r) => r.id) };
   }
 
   /**

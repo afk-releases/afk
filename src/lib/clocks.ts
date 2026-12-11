@@ -52,6 +52,7 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "still-take", load: async () => (await import("./still-take")).stillsClock },
   { from: "amendment-retry-sweep", load: async () => (await import("./amendment-retry-sweep")).amendmentRetryClock },
   { from: "origin-answers-sweep", load: async () => (await import("./origin-answers-sweep")).originAnswersClock },
+  { from: "held-delivery", load: async () => (await import("./held-delivery")).heldMessagesClock },
   { from: "ask-check-sweep", load: async () => (await import("./ask-check-sweep")).askCheckClock },
   { from: "design-pdf-backfill", load: async () => (await import("./design-pdf-backfill")).designPdfBackfillClock },
   { from: "todo-filing-backfill", load: async () => (await import("./todo-filing-backfill")).todoFilingBackfillClock },

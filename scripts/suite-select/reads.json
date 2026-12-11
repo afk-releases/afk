@@ -6051,6 +6051,7 @@
   ],
   "deploy/cell/chart/Chart.yaml": [
    "cell-agent/wire.test.ts",
+   "deploy/hub/release-pull.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/cells/chart-size.test.ts",
    "src/lib/cells/chart-version.test.ts",
@@ -7993,6 +7994,7 @@
    "src/lib/delivery/cluster-base-example-env.test.ts"
   ],
   "examples/azure/hub/values.yaml": [
+   "deploy/hub/release-pull.test.ts",
    "src/lib/delivery/one-node-charts.test.ts"
   ],
   "examples/azure/terraform/*": [
@@ -17271,7 +17273,10 @@
   ],
   "deploy/hub/release-pull.test.ts": [
    "",
+   "cell-agent",
    "deploy/cell",
+   "deploy/cell/chart",
+   "deploy/cell/chart/templates",
    "deploy/hub",
    "deploy/local",
    "deploy/local/hub",
@@ -17279,6 +17284,7 @@
    "docs/store/architecture",
    "examples/aws",
    "examples/azure",
+   "examples/vm",
    "scripts"
   ],
   "deploy/local/images-fetch.test.ts": [

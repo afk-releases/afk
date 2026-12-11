@@ -40,7 +40,7 @@ describe("Assign… on an approval's or an ask's pane", () => {
     fx.answer = Promise.resolve({ ok: true, status: 200, data: { assigned: { id: "u1", name: "Ada Fixture" } } });
     render(
       <SightProvider sight={at("member")}>
-        <InboxAssign item={ask({ assignKey: "ask:t1" })} />
+        <InboxAssign item={ask({})} />
       </SightProvider>,
     );
     expect(screen.getByText("Assigned to nobody.")).toBeTruthy();
@@ -54,13 +54,13 @@ describe("Assign… on an approval's or an ask's pane", () => {
   it("draws nothing for a Viewer, or on an item nobody assigns", () => {
     const { container, rerender } = render(
       <SightProvider sight={at("viewer")}>
-        <InboxAssign item={ask({ assignKey: "ask:t1" })} />
+        <InboxAssign item={ask({})} />
       </SightProvider>,
     );
     expect(container.textContent).toBe("");
     rerender(
       <SightProvider sight={at("member")}>
-        <InboxAssign item={ask({})} />
+        <InboxAssign item={ask({ kind: "owner" })} />
       </SightProvider>,
     );
     expect(container.textContent).toBe("");

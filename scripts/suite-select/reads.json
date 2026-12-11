@@ -3580,6 +3580,7 @@
   "src/lib/projection-reads.test.ts",
   "src/lib/projection.test.ts",
   "src/lib/promote-profile.test.ts",
+  "src/lib/promote-sweep.test.ts",
   "src/lib/proof-session.test.ts",
   "src/lib/proposal-tells.test.ts",
   "src/lib/proposals.test.ts",

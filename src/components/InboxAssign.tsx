@@ -1,7 +1,7 @@
 "use client";
 
 import type { LeanInboxItem } from "@/lib/domain/activity";
-import { ownerScopeOf } from "@/lib/domain/activity";
+import { assignKeyOf, ownerScopeOf } from "@/lib/domain/activity";
 import type { RoleScope } from "@/lib/domain/jobs";
 import { AssignPress, useKeptOwner } from "./OwnerLine";
 import { useWrite } from "./useWrite";
@@ -15,7 +15,7 @@ import { useWrite } from "./useWrite";
  * item, nothing.
  */
 export default function InboxAssign({ item, hidden = false }: { item: LeanInboxItem; /** A pane left open after its item stopped waiting on the reader. */ hidden?: boolean }) {
-  const key = item.to?.assignKey;
+  const key = assignKeyOf(item, item.to?.kind);
   if (!key || hidden) return null;
   return item.settled ? null : <AssignFoot item={item} assignKey={key} />;
 }

@@ -774,8 +774,18 @@ export interface InboxTo {
    * still press it. Absent where nobody assigned it.
    */
   assigned?: { person: Actor; by: Actor | null; at: string };
-  /** The key an approval or an ask is assigned under (AFK-13841), which its Assign… sends; absent on any other item. */
-  assignKey?: string;
+}
+
+/**
+ * The key an approval or an ask is assigned under (AFK-13841), from how it
+ * is addressed, which its pane's Assign… sends; null on any other item,
+ * whose Assign… changes its work's owner, or none. A stored card's key is
+ * the card's own, so the next card its asker sends starts unassigned. The
+ * server and the pane read it alike, so the Inbox sends nothing more.
+ */
+export function assignKeyOf(item: Pick<InboxItemBase, "kind" | "key" | "question">, addressed: InboxTo["kind"] | undefined): string | null {
+  if (addressed === "group") return item.kind !== "question" ? item.key : item.question ? `card:${item.question.id}` : null;
+  return item.kind === "ask" && addressed === "admins" ? item.key : null;
 }
 
 /** Whose an approval or an ask is, where someone assigned it (AFK-13841), as the store keeps it. */

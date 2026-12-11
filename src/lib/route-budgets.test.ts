@@ -954,6 +954,8 @@ const BUDGETS: Record<string, Budget> = {
   // Real, lean: 91,641 bytes for 47 items, 1.9 KB an item, asks 1.1 KB, amendments 1.2 KB and questions 3.6 KB
   // (25 Oct 2026), against 292,523 whole. A unit's four measure 9,227 bytes.
   "/api/inbox": { chain: 8, url: () => "/api/inbox?items=lean", perUnit: { bytes: 9400, of: "inboxItems", each: 4 } },
+  // Assign…'s menu on an ask (AFK-13841).
+  "/api/inbox/assigned": { url: (b) => `/api/inbox/assigned?scope=product:${b.products[0].id}&key=ask:${b.ask}` },
   "/api/inbox/asker": { url: (b) => `/api/inbox/asker?question=${b.question}` },
   "/api/inbox/history": {},
   // A Mac issues no tokens: its 404 is the whole of the route there.
@@ -1188,6 +1190,8 @@ const BUDGETS: Record<string, Budget> = {
   "/api/sessions/[id]/details": { params: (b) => ({ id: b.toucher }), perUnit: { bytes: 800, of: "sessionTouches", each: 5 / ADDED } },
   // A session's model is its job's (ADR 0006): the route says it is gone.
   "/api/sessions/[id]/model": { status: 410 },
+  // Assign…'s menu on a session's work (AFK-13841): who steers at its scope, read once.
+  "/api/sessions/[id]/owner": {},
   "/api/sessions/[id]/question-image": { exempt: "passthrough", why: "a live card's image, by the session's id" },
   "/api/sessions/[id]/screens": {},
   "/api/sessions/[id]/screens/till/[lease]": { exempt: "passthrough", why: "a till's screenshot, taken on its Mac" },
@@ -1281,6 +1285,8 @@ const BUDGETS: Record<string, Budget> = {
   // A todo landed in a repo two chains release (AFK-2270): Releases read whole, cold, and each place asked whether it carries the commit.
   "/api/todos/[id]/journey/released#chained": { url: (b) => `/api/todos/${b.releases.landed}/journey/released`, params: (b) => ({ id: b.releases.landed }) },
   "/api/todos/[id]/needs": { perUnit: { bytes: 150, of: "neededBy", each: 0.5 } },
+  // Assign…'s menu on a todo (AFK-13841).
+  "/api/todos/[id]/owner": {},
   "/api/todos/[id]/preview": {},
   // A click op's newest runs, five at most, each with its lines (AFK-10220); none for any other todo.
   "/api/todos/[id]/click-op": {},

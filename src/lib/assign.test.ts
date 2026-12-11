@@ -17,7 +17,7 @@ import { grantRole, removeRoleGrant } from "./store/bound/roles";
 import { createSession, getSession } from "./store/bound/sessions";
 import { createTodo, fileHold } from "./store/bound/todo-writes";
 import { getInboxAssignment } from "./store/bound/inbox-assignments";
-import type { InboxItem } from "./domain/activity";
+import { assignKeyOf, type InboxItem } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
 import type { AskWorking } from "./domain/todos";
 import type { AssignMenu } from "./assign";
@@ -252,7 +252,7 @@ describe("assigning an ask (PATCH /api/inbox/assigned)", () => {
     const res = await itemRoute.PATCH(req("PATCH", as(w.sam), { key: a.key, personId: w.pat.id, from: null }, a.query));
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 200, body: { assigned: w.pat } });
     const item = await itemOf(a.key);
-    expect({ pat: placeFor(item, w.pat.id), ada: placeFor(item, w.ada.id), key: item.to?.assignKey }).toEqual({
+    expect({ pat: placeFor(item, w.pat.id), ada: placeFor(item, w.ada.id), key: assignKeyOf(item, item.to?.kind) }).toEqual({
       pat: { tab: "you", why: "Assigned to you by Sam Okafor" },
       ada: { tab: "groups", why: "Assigned to Pat Lee by Sam Okafor" },
       key: a.key,

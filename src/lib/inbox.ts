@@ -200,7 +200,7 @@ async function assignItems(items: InboxItem[], world: RoleWorld): Promise<void> 
   });
   if (assignable.length === 0) return;
   const assigned = await listInboxAssignments();
-  for (const { item, assign } of assignable) item.to = { ...withAssignment(item.to!, assigned.get(assign.key), assign.on, world), assignKey: assign.key };
+  for (const { item, assign } of assignable) item.to = withAssignment(item.to!, assigned.get(assign.key), assign.on, world);
 }
 
 /**

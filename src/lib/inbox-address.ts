@@ -1,5 +1,5 @@
 import { groupOfCard } from "./card-groups";
-import { ownerScopeOf, type InboxAssignment, type InboxItem, type InboxItemBase, type InboxPayload, type InboxRead, type InboxTo } from "./domain/activity";
+import { assignKeyOf, ownerScopeOf, type InboxAssignment, type InboxItem, type InboxItemBase, type InboxPayload, type InboxRead, type InboxTo } from "./domain/activity";
 import { ROLE_OR_GROUP_LABEL, type ApproverGroup, type InboxKind } from "./domain/delivery-chains";
 import { type Actor, type RoleScope } from "./domain/jobs";
 import { addresseesOf, canActOn, type ActOn, type Address } from "./owners";
@@ -189,13 +189,10 @@ export async function nobodyToAnswer(productId: string, tool: string, proposal: 
  * starts unassigned.
  */
 export function assignOf(item: Pick<InboxItemBase, "kind" | "key" | "question" | "held">, address: Address): { key: string; on: ActOn } | null {
-  if (address.kind === "group") {
-    if (item.kind === "question" && !item.question) return null;
-    const key = item.kind === "question" ? `card:${item.question!.id}` : item.key;
-    return { key, on: { kind: "group", group: address.group, scope: address.scope, asker: item.held?.askedBy?.id ?? null, need: GROUP_NEED[item.kind] } };
-  }
-  if (item.kind === "ask" && address.kind === "admins") return { key: item.key, on: { kind: "admins", scope: address.scope } };
-  return null;
+  const key = assignKeyOf(item, address.kind);
+  if (!key) return null;
+  if (address.kind !== "group") return { key, on: { kind: "admins", scope: (address as { scope: RoleScope }).scope } };
+  return { key, on: { kind: "group", group: address.group, scope: address.scope, asker: item.held?.askedBy?.id ?? null, need: GROUP_NEED[item.kind] } };
 }
 
 /** The role an approval's route needs beside its group (`route-manifest.ts`): an amendment's Accept an Admin's, a card's answer a Member's, a held setting's nothing more. */

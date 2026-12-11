@@ -31,10 +31,10 @@ describe("examples/vm/node/render.sh (AFK-13694)", () => {
     expect(r.config()["kube-apiserver-arg"]).toEqual([`service-account-issuer=${ISSUER}`, `service-account-jwks-uri=${ISSUER}openid/v1/jwks`]);
   });
 
-  it("turns off flannel, k3s's network policy, kube-proxy, Traefik and ServiceLB, and k3s's own CoreDNS (criterion 2)", () => {
+  it("turns off flannel, k3s's network policy, kube-proxy, Traefik and ServiceLB, k3s's own CoreDNS, Gateway API CRDs and RuntimeClasses (criterion 2)", () => {
     const c = render(`AFK_VM_ISSUER=${ISSUER}\n`).config();
     expect(c).toMatchObject({ "flannel-backend": "none", "disable-network-policy": true, "disable-kube-proxy": true, "cluster-cidr": "10.244.0.0/16", "service-cidr": "10.0.0.0/16", "cluster-dns": "10.0.0.10" });
-    expect(c.disable).toEqual(expect.arrayContaining(["traefik", "servicelb", "coredns"]));
+    expect(c.disable).toEqual(expect.arrayContaining(["traefik", "servicelb", "coredns", "gateway-api-crd", "runtimes"]));
     expect(c["pause-image"]).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 

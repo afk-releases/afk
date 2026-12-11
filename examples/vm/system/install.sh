@@ -71,6 +71,8 @@ if wants namespaces; then
   step "The system namespaces"
   kubectl apply -f "$DIR/namespaces.yaml" >/dev/null
   for ns in $SYSTEM_NAMESPACES; do
+    # Kubernetes makes a new namespace's default account a moment after it.
+    kubectl -n "$ns" wait --for=create serviceaccount/default --timeout=2m >/dev/null
     kubectl -n "$ns" patch serviceaccount default -p '{"automountServiceAccountToken": false}' >/dev/null
   done
   echo "✓ $SYSTEM_NAMESPACES: each default service account mounts no token"

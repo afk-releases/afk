@@ -18,7 +18,7 @@ so this directory adds only what an AKS cluster would otherwise provide.
   - `render.sh` writes k3s's configuration and the kubelet's drop-in from
     `node.env`:
     - flannel, k3s's network policy, kube-proxy, Traefik, ServiceLB and k3s's
-      own CoreDNS are off;
+      own CoreDNS, Gateway API CRDs and RuntimeClasses are off;
     - `AFK_VM_ISSUER` sets both the service-account issuer and its JWKS URL;
     - the kubelet takes deploy/local's swap and qos profile: LimitedSwap,
       Memory QoS and its eviction thresholds.

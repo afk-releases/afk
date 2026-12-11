@@ -11,8 +11,11 @@
 #                Cilium is the CNI and replaces kube-proxy, so flannel,
 #                k3s's network policy, kube-proxy, Traefik and ServiceLB are
 #                off, and so are the parts the pack installs itself by digest
-#                (CoreDNS) or doesn't run (local-path storage, metrics-server,
-#                the Helm controller). The API server's service-account
+#                (CoreDNS), or leaves to the parts that own them (the Gateway
+#                API's CRDs, which cluster-base's Envoy Gateway installs, and
+#                RuntimeClasses for runtimes k3s finds, where Kata's installer
+#                makes kata-vm-isolation), or doesn't run (local-path storage,
+#                metrics-server, the Helm controller). The API server's service-account
 #                issuer and its JWKS URL both come from AFK_VM_ISSUER.
 #   kubelet.conf a drop-in for the kubelet's configuration
 #                (/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-afk.conf),
@@ -52,7 +55,7 @@ flannel-backend: none
 disable-network-policy: true
 disable-kube-proxy: true
 disable-helm-controller: true
-disable: [traefik, servicelb, local-storage, metrics-server, coredns]
+disable: [traefik, servicelb, local-storage, metrics-server, coredns, gateway-api-crd, runtimes]
 secrets-encryption: true
 pause-image: docker.io/rancher/mirrored-pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
 kube-apiserver-arg:

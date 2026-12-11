@@ -130,6 +130,14 @@ describe("writes in the node's system namespaces (criterion 10)", () => {
     await as["topolvm-system:topolvm-controller"].create(CONFIGMAPS("topolvm-system"), configMap());
     await expect(as["topolvm-system:topolvm-controller"].create(CONFIGMAPS("kube-system"), configMap())).rejects.toThrow(/may not write configmaps in system namespace kube-system/);
   });
+  it("passes every cluster-scoped write but a Namespace, the API server's own Service addresses included", async () => {
+    const clusterRole = () => ({ apiVersion: "rbac.authorization.k8s.io/v1", kind: "ClusterRole", metadata: { name: named("fixture-reads") }, rules: [] });
+    await api.kube.create("/apis/rbac.authorization.k8s.io/v1/clusterroles", clusterRole());
+    await as["afk-deliver-cell:afk-deliver-cell"].create("/apis/rbac.authorization.k8s.io/v1/clusterroles", clusterRole());
+    const service = await api.kube.create("/api/v1/namespaces/elsewhere/services", { apiVersion: "v1", kind: "Service", metadata: { name: named("svc") }, spec: { ports: [{ port: 80 }] } });
+    expect(service.spec.clusterIP).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    await expect(as["afk-deliver-cell:afk-deliver-cell"].create("/api/v1/namespaces", { apiVersion: "v1", kind: "Namespace", metadata: { name: "kata-system" } })).rejects.toThrow(/may not write namespaces/);
+  });
 });
 
 describe("privilege outside the system namespaces (criteria 10 and 5)", () => {

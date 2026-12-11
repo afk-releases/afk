@@ -24,3 +24,9 @@ operator:
   replicas: 1
 hubble:
   enabled: false
+# Services by packet at each pod's interface, socket LB in the node's own
+# namespace alone: a Kata guest makes its connections in its own kernel,
+# where a socket hook never sees them, so an eval would reach no ClusterIP,
+# DNS's included.
+socketLB:
+  hostNamespaceOnly: true

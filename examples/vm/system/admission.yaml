@@ -54,17 +54,20 @@ spec:
       - { apiGroups: [upgrade.cattle.io], apiVersions: ["*"], operations: ["*"], resources: [plans] }
   # A namespace selector passes every cluster-scoped object but a Namespace,
   # so this policy reads only what is in a system namespace, and those
-  # namespaces themselves.
+  # namespaces themselves. A cluster-scoped request carries no namespace key
+  # at all, so each read of it asks first.
   matchConditions:
     - name: in-a-system-namespace
-      expression: 'request.resource.resource == "namespaces" || request.namespace != ""'
+      expression: 'request.resource.resource == "namespaces" || (has(request.namespace) && request.namespace != "")'
   variables:
+    - name: ns
+      expression: 'has(request.namespace) ? request.namespace : ""'
     - name: user
       expression: request.userInfo.username
     - name: cellRole
       expression: >-
         variables.user == "system:serviceaccount:afk-deliver-cell:afk-deliver-cell" &&
-        request.namespace == "kube-system" &&
+        variables.ns == "kube-system" &&
         request.resource.group == "rbac.authorization.k8s.io" &&
         request.resource.resource in ["roles", "rolebindings"] &&
         request.name == "afk-cell-__CELL__-agent-system-reads"
@@ -75,10 +78,10 @@ spec:
         variables.user.startsWith("system:k3s-") ||
         variables.user.startsWith("system:node:") ||
         variables.user.startsWith("system:serviceaccount:kube-system:") ||
-        variables.user.startsWith("system:serviceaccount:" + request.namespace + ":") ||
+        variables.user.startsWith("system:serviceaccount:" + variables.ns + ":") ||
         variables.cellRole
       messageExpression: >-
-        variables.user + " may not write " + request.resource.resource + " in system namespace " + request.namespace +
+        variables.user + " may not write " + request.resource.resource + " in system namespace " + variables.ns +
         ": only the bring-up or a person, Kubernetes' controllers, the node and the namespace's own components do"
 ---
 apiVersion: admissionregistration.k8s.io/v1

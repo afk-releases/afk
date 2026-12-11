@@ -8,7 +8,6 @@ import type { AskNudgeRecord, SessionWake, AltitudeJob, HarnessSession, SessionA
 import type { SessionScope, SessionCursor } from "../domain/todos";
 import { WAKE_EVENTS } from "../domain/activity";
 import { CELL_SIZED_EVENT, isQuestionKind, type QuestionKind, carriedSinceFirstTurn, explorationResumability, explorationWaitsOnYou, isRoleJob, restOf, REST_STATES, takesDefaultOwner, OFF_EXPLORATIONS, productJobOf, readersAt, REFLESS_JOBS, turnsBegun, WAKES_PER_SESSION } from "../domain/sessions";
-import { defaultOwnerIn } from "./default-owners";
 import { normalizeRef } from "../refs";
 import { VERIFY_KINDS, type VerifyKind } from "../verify-rounds";
 import type { Identity } from "./identity";
@@ -242,6 +241,19 @@ const SIEM_POINTERS = `siem AS (
 
 /** The events on an asker's log that carry what a holder answered, forwarded, kept or sent back (AFK-9860). */
 type AnswerEventType = "origin_answered" | "origin_forwarded" | "origin_answer_kept" | "questions_sent_back";
+
+/**
+ * A product's default owner (AFK-13838), or null where it names none or
+ * there is no such product: read where a session is born, and by the
+ * default owners area. Here rather than there, since the Mac agent's suite
+ * loads this module and not that one.
+ */
+export async function defaultOwnerIn(db: PgDb, productId: string): Promise<Actor | null> {
+  const row = (await db
+    .prepare("SELECT default_owner_person_id AS id, default_owner_person_name AS name FROM products WHERE id = ?")
+    .get(productId)) as { id: string | null; name: string | null } | undefined;
+  return row?.id ? { id: row.id, name: row.name ?? "" } : null;
+}
 
 export function makeSessions(db: PgDb, identity: Identity) {
   /**

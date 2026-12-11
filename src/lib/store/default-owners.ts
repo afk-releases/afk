@@ -3,6 +3,7 @@ import type { Actor } from "../domain/jobs";
 import type { TodoActor } from "../domain/todos";
 import { BY_SET, byParam } from "./todo-history";
 import { TAKES_NO_DEFAULT_OWNER } from "../domain/sessions";
+import { defaultOwnerIn } from "./sessions";
 
 /**
  * A product's default owner (AFK-13838): the person who owns from the start
@@ -21,18 +22,6 @@ const UNOWNED_TODOS = "product_id = ? AND state = 'open' AND owner_person_id IS 
 /** A product's sessions no person owns that a default owner takes, not yet ended, its id the one parameter. */
 const UNOWNED_SESSIONS = `altitude = 'product' AND attach_id = ? AND owner_person_id IS NULL AND status <> 'ended'
   AND (mode IS NULL OR mode NOT IN (${UNOWNABLE}))`;
-
-/**
- * The product's default owner, or null where it names none or there is no
- * such product. Plain, so the sessions area reads it where a session is born
- * without a second instance of this area.
- */
-export async function defaultOwnerIn(db: PgDb, productId: string): Promise<Actor | null> {
-  const row = (await db
-    .prepare("SELECT default_owner_person_id AS id, default_owner_person_name AS name FROM products WHERE id = ?")
-    .get(productId)) as { id: string | null; name: string | null } | undefined;
-  return row?.id ? { id: row.id, name: row.name ?? "" } : null;
-}
 
 export function makeDefaultOwners(db: PgDb) {
   /** As `defaultOwnerIn`, on this area's connection. */

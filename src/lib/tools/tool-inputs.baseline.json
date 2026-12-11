@@ -1146,6 +1146,11 @@
                 "for_user": {
                   "type": "boolean"
                 },
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
                 "loose_end": {
                   "type": "boolean"
                 },

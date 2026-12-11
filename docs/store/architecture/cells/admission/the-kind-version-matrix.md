@@ -17,7 +17,7 @@ Each Do's outcome is one of: grown in place; held where it was (its resize defer
 
 ## Where and when it runs
 
-In a kind copy (`pinned_copy({ commit, kind: true })`, [*A kind copy*](../../checkout/a-kind-copy-the-local-sample-on-a-real-machine.md)) at the guide's 16 GiB and 6 CPUs, with `AFK_LOCAL_MEMORY_GIB=16 AFK_LOCAL_CPUS=6`: Docker in the pod reports the 31 GiB of the node it runs on, so the kubelet holds back the rest. It runs again whenever the code that reads the cluster (`cell-agent`'s capabilities and probe pod) or moves a session for memory (`cells/pressure.ts`, `movePressured`, the resize and the move's raise) changes, and whenever kind publishes a node image newer than the sample's; its last results replace the table below.
+In a kind copy (`pinned_copy({ commit, kind: true })`, [*A kind copy*](../../checkout/a-kind-copy-the-local-sample-on-a-real-machine.md)) at the guide's 16 GiB and 6 CPUs, with `AFK_LOCAL_MEMORY_GIB=16 AFK_LOCAL_CPUS=6`: Docker in the pod reports the 31 GiB of the node it runs on, so the kubelet holds back the rest. At a commit carrying AFK-13822, `up.sh` gives a Colima VM swap of its own, and LimitedSwap with it, but adds none in a kind copy unless `AFK_LOCAL_SWAP_GIB` names some, so the rows below read the sample without swap, as a sample made on any Docker but Colima's runs. It runs again whenever the code that reads the cluster (`cell-agent`'s capabilities and probe pod) or moves a session for memory (`cells/pressure.ts`, `movePressured`, the resize and the move's raise) changes, and whenever kind publishes a node image newer than the sample's; its last results replace the table below.
 
 ## Its last results
 

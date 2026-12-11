@@ -257,9 +257,10 @@ paths:
   # writing a Plan; and the can-i readings after each apply (AFK-13696).
   - deploy/cluster-base/node-upgrader.yaml
   - deploy/cluster-base/node-upgrader-check.sh
-  # k3s's system-upgrade-controller on a one-node installation, its RBAC
-  # upstream's less the drainer's, and the default ServiceAccount its Plans'
-  # jobs run as mounting no token (AFK-13696).
+  # k3s's system-upgrade-controller on a one-node installation and its RBAC,
+  # upstream's less the drainer's (AFK-13696). The default ServiceAccount its
+  # Plans' jobs run as is the node's bring-up's, which patches it to mount no
+  # token (AFK-13694).
   - examples/vm/system/system-upgrade.yaml
   # afk's Terraform deliverer (AFK-7826): terraform-deliverer.yaml makes its
   # namespace, account and token Secret; terraform-deliverer-role.yaml is its

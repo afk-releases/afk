@@ -1,5 +1,5 @@
 import { listTodosOnActivity, todosByIds } from "../store/bound/products";
-import { lastEventAtBySession, parkedEndsBySession, sessionsEndedBy, listHeldFindings, lastSaidBySession, listSessionsOnTodos, sessionsByIds } from "../store/bound/sessions";
+import { lastEventAtBySession, parkedEndsBySession, sessionsEndedBy, listHeldFindings, lastSaidBySession, listSessionsOnTodos, sessionsByIds, explorationStandings } from "../store/bound/sessions";
 import { columnFor, owesAnswersFor, restsOver, waitChainsFor } from "../activity";
 import { awaitingAdoption } from "../adoption-grace";
 import { RUNNER_REVIVE } from "../runner-revive";
@@ -14,7 +14,7 @@ import { isLiveStatus, needsYou } from "../domain/sessions";
 import { QUESTIONS_TOOL } from "../transcript";
 import type { InboxItem, ParkedEnd, ParkedError, ParkedWhy, StuckWhy } from "../domain/activity";
 import type { HarnessSession, SessionRest, SessionStatus } from "../domain/sessions";
-import type { ListedTodo } from "../domain/todos";
+import type { ListedTodo, SessionScope } from "../domain/todos";
 import { listClients } from "../store/bound/clients";
 import { fresh, standingFor, doFrom, sessionFrom, plainSnippet, paneSession, newestDo, type InboxReader } from "./shared";
 
@@ -248,6 +248,65 @@ async function stuckSessionItems(
 }
 
 /**
+ * Each exploration at product altitude that ended asking a person in a
+ * turn no person started (AFK-13839): the idle hold ends one an hour after
+ * such a rest, and its item stays here, under the key it had while live,
+ * so it never settles as ended. Only one that can still be resumed, with
+ * nothing a person wrote or ended after that rest, read from the narrow
+ * rows `exploration_standings` keeps. A reply from its pane revives it, and
+ * End it takes it out. One asking in a person's own turn is the
+ * Explorations rail's, as it was while live.
+ */
+async function endedAskingItems(
+  named: (id: string) => { id: string; name: string },
+  live: Map<string, LiveRow>,
+): Promise<InboxItem[]> {
+  const everywhere: SessionScope = { kind: "explorations", products: [], clients: [] };
+  const ended = (await explorationStandings({ scope: everywhere }, { askingUnstarted: true })).filter((s) => {
+    const row = live.get(s.id);
+    return !row || !isLiveStatus(row.status);
+  });
+  if (ended.length === 0) return [];
+  const records = await sessionsByIds(ended.map((s) => s.id));
+  const found = ended.flatMap((standing) => {
+    const record = records.get(standing.id);
+    return record ? [{ standing, record }] : [];
+  });
+  const [wheres, hrefs, said] = await Promise.all([
+    wheresFor(found.map(({ record }) => record)),
+    hrefsForSessions(found.map(({ record }) => record)),
+    lastSaidOf(found.map(({ record }) => record.id)),
+  ]);
+  return found.map(({ standing, record }): InboxItem => {
+    const place = wheres.get(record.id)?.title;
+    const lastSaid = said.get(record.id) ?? null;
+    return {
+      ...fresh(),
+      key: `stuck:${record.id}`,
+      kind: "stuck",
+      ref: record.ref ?? null,
+      title: place || record.title,
+      product: named(record.attachId),
+      client: null,
+      from: sessionFrom(record, place && place !== "unknown" ? place : ""),
+      subject: STUCK_SUBJECT.asking,
+      snippet: plainSnippet(lastSaid ?? record.title),
+      at: standing.lastTurnAt,
+      stuck: {
+        why: "asking",
+        sessionId: record.id,
+        todoId: null,
+        live: false,
+        href: hrefs.get(record.id) ?? null,
+        lastSaid,
+        line: null,
+      },
+      ...paneSession(record.id, record.title, hrefs),
+    };
+  });
+}
+
+/**
  * Each session that ended holding a finding it took over (AFK-304): its last
  * `finding_taken` has no card and nothing filed after it, by the rule the
  * rest verdict's guard reads, and it is not live here. A live one is the
@@ -377,17 +436,21 @@ export async function stuckRunsOf(todoIds: string[]): Promise<HarnessSession[]> 
 
 /**
  * Stuck work: Dos on Activity in Needs you, other live sessions waiting on
- * you, and sessions that ended holding a finding, read together. History's
+ * you, explorations that ended asking you, and sessions that ended holding
+ * a finding, read together. History's
  * row says what it showed and what cleared it (`stuckClearings`).
  */
 export const stuckReader: InboxReader = {
   open: async (ctx) => {
-    const [dos, sessions, holding] = await Promise.all([
+    const [dos, sessions, asking, holding] = await Promise.all([
       stuckDoItems(ctx.named, ctx.live, ctx.asks, ctx.held, ctx.watched, ctx.waitsOnWindow),
       stuckSessionItems(ctx.named, ctx.live, ctx.held, ctx.watched, ctx.waitsOnWindow),
+      endedAskingItems(ctx.named, ctx.live),
       holdingItems(ctx.named, ctx.live),
     ]);
-    return [...dos, ...sessions, ...holding];
+    // One that ended holding a finding is listed so, whatever it last asked.
+    const holds = new Set(holding.map((i) => i.key));
+    return [...dos, ...sessions, ...asking.filter((i) => !holds.has(i.key)), ...holding];
   },
   settled: {
     key: "stuck",

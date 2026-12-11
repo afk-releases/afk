@@ -448,7 +448,11 @@ export function makeSessions(db: PgDb, identity: Identity) {
    * exploration a scope holds, or for `ids` whatever their place.
    * `waitingOnYou` keeps only those whose last rest after a person's turn
    * needs you: the rail's ended half, once its caller leaves out the live
-   * and the ones that can't be resumed.
+   * and the ones that can't be resumed. `askingUnstarted` keeps, of a
+   * scope's, only those at product altitude whose last rest asks a person
+   * after a turn no person started, with nothing a person wrote or ended
+   * after it, and which can be resumed (AFK-13839): the Inbox's ended half,
+   * once its caller leaves out the live.
    *
    * A scope's are read from `exploration_standings` (AFK-8570), one narrow
    * row an exploration that triggers keep as its session and its events are
@@ -462,7 +466,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
    */
   async function explorationStandings(
     from: { scope: SessionScope } | { ids: string[] },
-    opts: { waitingOnYou?: boolean } = {},
+    opts: { waitingOnYou?: boolean; askingUnstarted?: boolean } = {},
   ): Promise<ExplorationStanding[]> {
     if ("ids" in from && from.ids.length === 0) return [];
     const rows = "scope" in from ? await keptStandings(from.scope, opts) : await standingsOf(from.ids, opts);
@@ -484,6 +488,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
         lastTurnAt: iso(r.rest_at) ?? new Date(r.created_at).toISOString(),
       };
     });
+    if (opts.askingUnstarted) return standings.filter((s) => explorationResumability(s).resumable);
     return opts.waitingOnYou
       ? standings.filter((s) => explorationWaitsOnYou(s, 0) && explorationResumability(s).resumable)
       : standings;
@@ -533,11 +538,12 @@ export function makeSessions(db: PgDb, identity: Identity) {
    * seek of `idx_todos_open_creator`'s few pages. A row is an exploration's
    * by `afk_explores`, the step's own reading of `OFF_EXPLORATIONS`.
    */
-  async function keptStandings(scope: SessionScope, opts: { waitingOnYou?: boolean }): Promise<StandingRow[]> {
+  async function keptStandings(scope: SessionScope, opts: { waitingOnYou?: boolean; askingUnstarted?: boolean }): Promise<StandingRow[]> {
     if (scope.kind !== "explorations") throw new Error(`exploration standings are kept for explorations, not a ${scope.kind} scope`);
     const parts = [
       `((k.altitude = 'client') OR (k.altitude = 'product' AND k.attach_id IN (SELECT id FROM products WHERE status = 'active')))`,
       ...(opts.waitingOnYou ? ["k.presence_last_turn = 1"] : []),
+      ...(opts.askingUnstarted ? [ASKING_UNSTARTED] : []),
     ];
     const args: unknown[] = [];
     if (scope.products.length + scope.clients.length > 0) {
@@ -557,6 +563,14 @@ export function makeSessions(db: PgDb, identity: Identity) {
       )
       .all(...args)) as StandingRow[];
   }
+
+  /**
+   * An exploration at product altitude whose newest rest asks a person after
+   * a turn no person started, with no person's End and nothing a person
+   * wrote after that rest, holding its resume handle (AFK-13839).
+   */
+  const ASKING_UNSTARTED = `k.altitude = 'product' AND COALESCE(k.presence_last_turn, 0) = 0 AND k.rest_state = 'needs_you' AND k.handle
+            AND (k.ended_seq IS NULL OR k.ended_seq < k.rest_seq) AND (k.written_seq IS NULL OR k.written_seq < k.rest_seq)`;
 
   /**
    * These sessions' standings: a role session's as `role_standings` keeps it

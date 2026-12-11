@@ -219,6 +219,49 @@ describe("a kept standing reads as the events do", () => {
   });
 });
 
+/*
+ * AFK-13839: the Inbox's ended half, an exploration at product altitude whose
+ * last rest asks a person after a turn no person started, with nothing a
+ * person wrote or ended after it, and which can be resumed.
+ */
+describe("the standings of explorations asking you in a turn nobody started", () => {
+  it("keeps only those, whichever way the rest is left", async () => {
+    const w = await world();
+    const handled = async (title: string, rest = "needs_you") => {
+      const s = await exploration(w, title, rest);
+      await w.store.setSessionCliId(s.id, `cli-${title}`);
+      return s;
+    };
+    const asking = await handled("Asking");
+    const ended = await handled("Ended by afk while asking");
+    await w.store.appendSessionEvent(ended.id, "session_ended", { by: "afk", idle: true, asking: true });
+    const yours = await handled("In a person's turn");
+    await w.store.setSessionPresence(yours.id, { presentFor: 0, typedIntoTurn: false, lastTurnUsers: true });
+    const endedByYou = await handled("Ended by you");
+    await w.store.appendSessionEvent(endedByYou.id, "session_ended", { by: "you" });
+    const written = await handled("Written to after");
+    await w.store.appendSessionEvent(written.id, "user_input", { text: "Go with B" });
+    const stalled = await handled("Stalled", "stalled");
+    const noHandle = await exploration(w, "No handle", "needs_you");
+    const client = await w.store.createSession("client", (await w.store.createClient(`Asking client ${Math.random().toString(36).slice(2)}`)).id, "A client's");
+    await w.store.appendSessionEvent(client.id, "user_input", { text: "?" });
+    await w.store.appendSessionEvent(client.id, "rest", { state: "needs_you" });
+    await w.store.setSessionCliId(client.id, "cli-client");
+
+    const kept = await w.store.explorationStandings({ scope: w.everywhere }, { askingUnstarted: true });
+    expect(kept.map((s) => s.id).sort()).toEqual([asking.id, ended.id].sort());
+    expect([yours, endedByYou, written, stalled, noHandle, client].some((s) => kept.some((k) => k.id === s.id))).toBe(false);
+  });
+
+  it("leaves out one too old to resume", async () => {
+    const w = await world();
+    const old = await w.store.createSession("product", w.product.id, "Old");
+    await w.store.setSessionCliId(old.id, "cli-old");
+    await w.sql("INSERT INTO session_events (session_id, type, payload, created_at) VALUES (?, 'rest', ?::json, now() - interval '400 days')", old.id, JSON.stringify({ state: "needs_you" }));
+    expect(await w.store.explorationStandings({ scope: w.everywhere }, { askingUnstarted: true })).toEqual([]);
+  });
+});
+
 describe("a scope's standings read", () => {
   /*
    * The board's other sessions (Verifies, role sessions, Dos) are most of it

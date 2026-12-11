@@ -19,7 +19,9 @@ import { needsYou, ROLE_WARM_MS, type RestVerdict, type SessionRest, type Sessio
  * - **`ceiling`** stops believing a `waiting` rest after an hour (AFK-569),
  *   and parks a Do on it (AFK-2973).
  * - **`idle`** ends a role's or an exploration's session an hour idle on
- *   a rest nothing of its own ends (AFK-8246, AFK-8272, `ROLE_WARM_MS`).
+ *   a rest nothing of its own ends (AFK-8246, AFK-8272, `ROLE_WARM_MS`),
+ *   and an exploration's an hour after a rest that asks a person
+ *   (AFK-13839).
  *
  * They were five timers armed and cancelled from ten places, each with its
  * own inline re-check, and the ask nudge's state was written in six
@@ -203,6 +205,12 @@ export interface RestFacts {
    */
   idles?: boolean | null;
   /**
+   * An exploration's session at product altitude (AFK-13839), whose
+   * `needs_you` rest the idle hold ends too; absent or null where it was
+   * not read, and false for a role's.
+   */
+  explores?: boolean | null;
+  /**
    * Something of such a session's own holds it up (AFK-8246): a finding it
    * took and owes a card for, its account's usage window, or the product's
    * open sitting it presents. True where the read failed; absent where it
@@ -299,8 +307,12 @@ export type HoldEffect =
   | { type: "end"; by: "finished" }
   | { type: "end"; by: "parked"; why: ParkedWhy }
   | { type: "end"; by: "closed" }
-  /** A role's or an exploration's session an hour idle on a rest nothing of its own ends (AFK-8246, AFK-8272). */
-  | { type: "end"; by: "idle" }
+  /**
+   * A role's or an exploration's session an hour idle on a rest nothing of
+   * its own ends (AFK-8246, AFK-8272); `asking` where it was an
+   * exploration's rest that asks a person (AFK-13839).
+   */
+  | { type: "end"; by: "idle"; asking?: true }
   /** The ceiling turns the `waiting` verdict into needing you (AFK-569), after `waitedMs`. */
   | { type: "lift"; waitedMs: number };
 
@@ -322,27 +334,43 @@ function asking(f: RestFacts): boolean {
 
 /**
  * Whether a role's or an exploration's session is idle on a rest nothing of
- * its own ends (AFK-8246, AFK-8272): `waiting` with no real task, or `stalled`.
+ * its own ends (AFK-8246, AFK-8272): `waiting` with no real task, or
+ * `stalled`; or an exploration's on a rest that asks a person (AFK-13839).
  */
 function idleRest(f: RestFacts): boolean {
   if (f.idles !== true || f.status !== "idle" || f.finishing || f.endedByHand) return false;
+  if (asksIdle(f)) return true;
   return f.rest?.state === "stalled" || (f.rest?.state === "waiting" && !f.realTask);
+}
+
+/**
+ * Whether this is an exploration's rest that asks a person, which the idle
+ * hold ends (AFK-13839): its item stays in the Inbox, and a reply or an
+ * answer revives it.
+ */
+function asksIdle(f: RestFacts): boolean {
+  return f.explores === true && asking(f);
+}
+
+/** The idle hold's end, marked `asking` where it ends an exploration asking a person (AFK-13839). */
+function idleEnd(f: RestFacts): HoldEffect {
+  return asksIdle(f) ? { type: "end", by: "idle", asking: true } : { type: "end", by: "idle" };
 }
 
 /**
  * Whether a role's or an exploration's session may be ended now to make
  * room for a Do or a Verify waiting on a cell whose pool can't add a node
  * (AFK-11533): idle at a rest the idle hold or the finish hold would end in
- * time (stalled, waiting on no real task, or finished), so the end only
- * comes sooner, and spared as the idle hold spares one on firing: a Do
- * putting questions to it, what `idleHeld` reads (a finding it holds among
- * it, and a failed read), or a viewer on it. A `needs_you` rest waits on a
- * person, and is never ended this way.
+ * time (stalled, waiting on no real task, or finished, and an exploration's
+ * `needs_you` since AFK-13839), so the end only comes sooner, and spared as
+ * the idle hold spares one on firing: a Do putting questions to it, what
+ * `idleHeld` reads (a finding it holds among it, and a failed read), or a
+ * viewer on it. A role's `needs_you` rest is never ended this way.
  */
 export function endsForRoom(f: RestFacts): boolean {
   if (!idleOnItsOwn(f)) return false;
   if (sparedFromRoom(f)) return false;
-  return ROOM_RESTS.has(f.rest?.state ?? "");
+  return ROOM_RESTS.has(f.rest?.state ?? "") || asksIdle(f);
 }
 
 /** The rests {@link endsForRoom} ends: those the idle hold or the finish hold ends in time. */
@@ -696,6 +724,23 @@ class Stepper {
    * hour before the install ends soon after it: no sooner than
    * `ADOPTED_VIEWERS_BACK_MS` on (`notBefore`), as the ask nudge waits,
    * since a fresh server reads no viewer until the pages reconnect.
+   *
+   * **An exploration asking a person** (AFK-13839) is ended the same way,
+   * an hour after its `needs_you` rest, with the same spares: on 11 Dec 2026
+   * nothing ended one, and each held its pod until a person did. It loses
+   * nothing either: its Inbox item stays while it can be resumed
+   * (`endedAskingItems` in `inbox/stuck.ts`), and a reply from it, a
+   * message or an answer revives it. A role's `needs_you` is left alone,
+   * and so is a client's exploration (`idles`), since nothing saves a
+   * message for its next turn. Over the 14 days to 11 Dec 2026, of 163
+   * `needs_you` rests of explorations at product altitude on Dev Squad's
+   * hub, 139 woke or were ended by a person within the hour. Of the 22 that
+   * woke or were ended later, 16 woke, each of which now costs one revive,
+   * and 6 a person ended after 95 idle hours between them; two more had not
+   * moved at the window's end, 294 hours between them. Of those 24, a Do
+   * put questions to 8 while they rested (`asked`, which spares), 2 held a
+   * finding they had taken (`idleHeld`), and no record says whether anyone
+   * had them on screen (`viewers`).
    */
   armIdle(f: RestFacts, since = this.now, notBefore = this.now) {
     this.cancel("idle");
@@ -770,7 +815,7 @@ class Stepper {
           this.arm("idle", this.now + ROLE_WARM_MS);
           return;
         }
-        this.effects.push({ type: "end", by: "idle" });
+        this.effects.push(idleEnd(f));
         return;
       }
     }

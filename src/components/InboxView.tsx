@@ -1458,7 +1458,8 @@ function byline(item: LeanInboxItem): string {
       // Any session may hold one, and its ref may be an exploration's.
       return `this session ended holding a loose end${from} · ${when}`;
     }
-    return `${item.ref ? "the Do" : "this session"} ${STUCK_WORD[item.stuck.why]} · ${when}`;
+    // A Do has its todo; an exploration has a ref of its own, and is no Do (AFK-13839).
+    return `${item.stuck.todoId ? "the Do" : "this session"} ${STUCK_WORD[item.stuck.why]} · ${when}`;
   }
   if (item.demo) return `prepared ${when}`;
   // The pane's own first line names where it looks, linked (AFK-11897).

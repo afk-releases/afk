@@ -636,6 +636,81 @@ describe("idle: a role's or an exploration's session idle on a rest nothing of i
   });
 });
 
+describe("idle: an exploration's rest that asks a person (AFK-13839)", () => {
+  const rested = (verdict: RestVerdict, over: Partial<RestFacts> = {}, how: "judged" | "carried" | "peer" = "judged"): HoldEvent => ({
+    type: "rested",
+    how,
+    verdict,
+    doTodo: false,
+    endsOnFinish: false,
+    facts: facts({ verdict, idles: true, ...over }),
+  });
+  const ARMED = state({ due: { idle: NOW + ROLE_WARM_MS } });
+  const fired = (over: Partial<RestFacts>, verdict: RestVerdict = WAITING) =>
+    step(ARMED, { type: "fired", hold: "idle", facts: facts({ verdict, idles: true, idleHeld: false, ...over }) }, NOW + ROLE_WARM_MS);
+  /*
+   * AFK-13839: an exploration's rest that asks a person ends the same way,
+   * an hour after it, with the same spares; a role's is left alone.
+   */
+  const ASKING = facts({ verdict: NEEDS_YOU, idles: true, explores: true });
+
+  it.each([
+    { name: "a judged rest", how: "judged" as const },
+    { name: "a carried rest", how: "carried" as const },
+    { name: "a peer's turn judged to ask", how: "peer" as const },
+  ])("arms an hour on an exploration's $name that asks a person", ({ how }) => {
+    expect(step(NO_HOLDS, rested(NEEDS_YOU, { explores: true }, how), NOW).state.due.idle).toBe(NOW + ROLE_WARM_MS);
+  });
+
+  it.each([
+    { name: "a role's rest that asks a person", over: { explores: false } },
+    { name: "a rest whose session was not read as an exploration", over: { explores: undefined } },
+    { name: "a client's exploration, which the idle hold doesn't cover", over: { idles: false, explores: false } },
+  ])("arms nothing on $name", ({ over }) => {
+    expect(step(NO_HOLDS, rested(NEEDS_YOU, over), NOW).state.due).toEqual({});
+  });
+
+  it("ends an exploration still asking once the hour is up, marked asking", () => {
+    const out = fired({ explores: true }, NEEDS_YOU);
+    expect(out.effects).toEqual([{ type: "end", by: "idle", asking: true }]);
+    expect(out.state.due).toEqual({});
+  });
+
+  it("ends an exploration whose waiting rest has moved to asking, marked asking", () => {
+    expect(fired({ explores: true, rest: { ...NEEDS_YOU, read: false } }).effects).toEqual([{ type: "end", by: "idle", asking: true }]);
+  });
+
+  it("ends an exploration that has moved from asking to waiting on nothing unmarked", () => {
+    expect(fired({ explores: true }, WAITING).effects).toEqual([{ type: "end", by: "idle" }]);
+  });
+
+  it.each([
+    { name: "a Do still putting questions to it", over: { asked: true } },
+    { name: "a viewer on it", over: { viewers: 1 } },
+    { name: "a taken finding, a usage window or the sitting it presents", over: { idleHeld: true } },
+    { name: "nothing read of what holds it", over: { idleHeld: undefined } },
+  ])("spares an exploration asking held by $name, and asks again an hour on", ({ over }) => {
+    const out = fired({ explores: true, ...over }, NEEDS_YOU);
+    expect(out.effects).toEqual([due("idle", NOW + 2 * ROLE_WARM_MS)]);
+  });
+
+  it.each([
+    { name: "a turn running", over: { status: "running" } },
+    { name: "a session finishing", over: { finishing: true } },
+    { name: "a session ended by hand", over: { endedByHand: true } },
+  ] as const)("leaves an exploration asking with $name", ({ over }) => {
+    expect(fired({ explores: true, ...(over as Partial<RestFacts>) }, NEEDS_YOU).effects).toEqual([]);
+  });
+
+  it("arms an exploration adopted asking from the rest it came to before the restart", () => {
+    const adopted = (restedAt: number) =>
+      step(NO_HOLDS, { type: "adopted", restedAt, asked: false, storedCard: false, endsOnFinish: false, facts: ASKING }, NOW);
+    expect(adopted(NOW - 40 * 60_000).state.due).toEqual({ idle: NOW + 20 * 60_000 });
+    expect(adopted(NOW - 9 * ROLE_WARM_MS).state.due).toEqual({ idle: NOW + ADOPTED_VIEWERS_BACK_MS });
+    expect(step(NO_HOLDS, { type: "adopted", restedAt: NOW - 9 * ROLE_WARM_MS, asked: false, storedCard: false, endsOnFinish: false, facts: { ...ASKING, explores: false } }, NOW).state.due).toEqual({});
+  });
+});
+
 describe("endsForRoom: a role idle where a Do or a Verify waits for room (AFK-11533)", () => {
   const idle = (over: Partial<RestFacts> = {}, verdict: RestVerdict = WAITING) => facts({ verdict, idles: true, idleHeld: false, ...over });
 
@@ -663,9 +738,20 @@ describe("endsForRoom: a role idle where a Do or a Verify waits for room (AFK-11
   });
 
   it.each([
-    { name: "a rest that needs you", verdict: NEEDS_YOU },
+    { name: "a role's rest that needs you", verdict: NEEDS_YOU },
     { name: "a session with no verdict", verdict: null },
   ])("spares $name", ({ verdict }) => {
     expect(endsForRoom(facts({ verdict, idles: true, idleHeld: false }))).toBe(false);
+    expect(endsForRoom(facts({ verdict, idles: true, explores: false, idleHeld: false }))).toBe(false);
+  });
+
+  // AFK-13839: the idle hold now ends an exploration asking a person in time, so room comes sooner.
+  it("ends an exploration's session asking a person, with the idle hold's spares", () => {
+    const asking = (over: Partial<RestFacts> = {}) => idle({ explores: true, ...over }, NEEDS_YOU);
+    expect(endsForRoom(asking())).toBe(true);
+    for (const over of [{ viewers: 1 }, { asked: true }, { idleHeld: true }, { idleHeld: undefined }, { status: "running" as const }, { endedByHand: true }]) {
+      expect(endsForRoom(asking(over))).toBe(false);
+    }
+    expect(endsForRoom(facts({ verdict: null, idles: true, explores: true, idleHeld: false }))).toBe(false);
   });
 });

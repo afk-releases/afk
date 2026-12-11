@@ -11,7 +11,7 @@ import { keepInboxStayRow, listInboxPushes, openInboxStayRow, recordInboxArrival
 import { setTodoNeeds } from "./store/bound/needs";
 import { setPool } from "./store/bound/pools";
 import { createProduct, markParkSurfaced, recordLostStart, recordStartFailure, setTodoHold, setTodoIced, setTodoOnActivity, setTodoRest, setTodoWait, todoClosers } from "./store/bound/products";
-import { markSessionLimited, appendSessionEvent, createSession, recordSessionStatus, setSessionCliId } from "./store/bound/sessions";
+import { markSessionLimited, appendSessionEvent, createSession, recordSessionStatus, setSessionCliId, setSessionPresence } from "./store/bound/sessions";
 import { createTodo, setTodoState } from "./store/bound/todo-writes";
 import { clearOrders, queue } from "./order-testing";
 import { INBOX_RETURN_MS, INBOX_STUCK_COOL_MS, type InboxItem, type InboxPush } from "./domain/activity";
@@ -607,6 +607,74 @@ describe("a stuck item's time, and its cool-down (AFK-791)", () => {
 
     await appendSessionEvent(origin.id, "finding_discharged", { tool: "inbox", by: null });
     expect((await readInbox(later(INBOX_STUCK_COOL_MS + 1_000))).items.find((i) => i.key === key)).toBeUndefined();
+  });
+
+  /*
+   * AFK-13839: an exploration the idle hold ended while it asked you, in a
+   * turn you didn't start, keeps the item it had while live, under the same
+   * key, until a reply revives it or a person ends it.
+   */
+  it("keeps an exploration that ended asking you in a turn you didn't start under its live key, until a person ends it", async () => {
+    const product = await createProduct("Ended asking");
+    const exploration = await createSession("product", product.id, "Which layout");
+    await setSessionCliId(exploration.id, "cli-asking");
+    await appendSessionEvent(exploration.id, "sdk", { type: "assistant", session_id: "cli-asking", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "text", text: "Which of the two layouts, A or B?" }] } });
+    const rest = await appendSessionEvent(exploration.id, "rest", { state: "needs_you", line: "Asks which layout" });
+    const key = `stuck:${exploration.id}`;
+    const live = vi.spyOn(liveSessions, "listLive");
+    live.mockReturnValue([
+      { id: exploration.id, status: "idle", statusSince: rest.createdAt, rest: { state: "needs_you", line: "Asks which layout", read: false }, wokenByRoute: false, userTurn: false, asksFirst: false, known: null },
+    ]);
+    const liveRows = (await readInbox(later(INBOX_STUCK_COOL_MS))).items.filter((i) => i.key === key);
+    expect(liveRows).toHaveLength(1);
+    expect(liveRows[0]).toMatchObject({ kind: "stuck", subject: "Asking you", stuck: { why: "asking", live: true } });
+
+    await appendSessionEvent(exploration.id, "session_ended", { by: "afk", idle: true, asking: true });
+    live.mockReturnValue([]);
+    const ended = (await readInbox(later(INBOX_STUCK_COOL_MS))).items.find((i) => i.key === key);
+    expect(ended).toMatchObject({
+      kind: "stuck",
+      subject: "Asking you",
+      snippet: "Which of the two layouts, A or B?",
+      at: rest.createdAt,
+      product: { id: product.id },
+      stuck: { why: "asking", sessionId: exploration.id, todoId: null, live: false },
+      session: { id: exploration.id },
+    });
+
+    // One that also ended holding a finding it took is listed once, as holding it.
+    const holding = await createSession("product", product.id, "Holding");
+    await setSessionCliId(holding.id, "cli-holding");
+    await appendSessionEvent(holding.id, "finding_taken", { todo: "HF-9", questions: ["The footer clips."] });
+    await appendSessionEvent(holding.id, "rest", { state: "needs_you", line: "Asks" });
+    await appendSessionEvent(holding.id, "session_ended", { by: "afk", idle: true, asking: true });
+    const held = (await readInbox(later(INBOX_STUCK_COOL_MS))).items.filter((i) => i.key === `stuck:${holding.id}`);
+    expect(held.map((i) => i.stuck?.why)).toEqual(["holding"]);
+
+    // A role's session ended asking is not this row's.
+    const role = await createSession("product", product.id, "Ops", "ops_manager");
+    await setSessionCliId(role.id, "cli-role");
+    await appendSessionEvent(role.id, "rest", { state: "needs_you", line: "Asks" });
+    expect((await readInbox(later(INBOX_STUCK_COOL_MS))).items.find((i) => i.key === `stuck:${role.id}`)).toBeUndefined();
+
+    // A person's End takes it out.
+    await appendSessionEvent(exploration.id, "session_ended", { by: "you" });
+    expect((await readInbox(later(INBOX_STUCK_COOL_MS))).items.find((i) => i.key === key)).toBeUndefined();
+  });
+
+  it("leaves out an exploration that ended asking in a person's own turn, or once a person wrote to it", async () => {
+    const product = await createProduct("Ended asking, yours");
+    const yours = await createSession("product", product.id, "Yours");
+    await setSessionCliId(yours.id, "cli-yours");
+    await appendSessionEvent(yours.id, "rest", { state: "needs_you", line: "Asks" });
+    await setSessionPresence(yours.id, { presentFor: 0, typedIntoTurn: true, lastTurnUsers: true });
+    const written = await createSession("product", product.id, "Written to");
+    await setSessionCliId(written.id, "cli-written");
+    await appendSessionEvent(written.id, "rest", { state: "needs_you", line: "Asks" });
+    await appendSessionEvent(written.id, "user_input", { text: "B" });
+    vi.spyOn(liveSessions, "listLive").mockReturnValue([]);
+    const items = (await readInbox(later(INBOX_STUCK_COOL_MS))).items;
+    for (const s of [yours, written]) expect(items.find((i) => i.key === `stuck:${s.id}`)).toBeUndefined();
   });
 
   it("holds back a session afk is still asking first, however long it has read as asking (AFK-803)", async () => {

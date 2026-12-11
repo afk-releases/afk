@@ -296,6 +296,9 @@ export async function compactAssembler(deck: DemoDeck): Promise<boolean> {
 /** Whether the idle hold covers a session of this identity (AFK-8246, AFK-8272): a role's or an exploration's at product altitude. */
 const idlesOn = (record: SessionIdentity | null): boolean => record?.altitude === "product" && (isRoleJob(record.job) || record.job === "explore");
 
+/** Whether this is an exploration's session at product altitude, whose rest asking a person the idle hold ends too (AFK-13839). */
+const exploresOn = (record: SessionIdentity | null): boolean => record?.altitude === "product" && record.job === "explore";
+
 /** Whether this is a click op's driver (AFK-10220), whose idle end signs it out (AFK-11406). */
 const isDriver = (record: SessionIdentity | null): boolean => record?.altitude === "product" && JOB_PROFILE[record.job].family === "driver";
 
@@ -824,8 +827,11 @@ export class SessionTurnEnds {
    */
   async endForRoom(roomFor: { ref: string | null; job: string }): Promise<boolean> {
     if (isDriver(await this.session.identity())) return false;
-    if (!endsForRoom(await this.restFacts({ idles: true, idleHeld: true }))) return false;
-    await this.session.record("session_ended", { by: "afk", idle: true, roomFor });
+    const facts = await this.restFacts({ idles: true, idleHeld: true });
+    if (!endsForRoom(facts)) return false;
+    // An exploration asking a person (AFK-13839) is marked so, as the idle hold marks it.
+    const asking = facts.explores === true && facts.rest?.state === "needs_you";
+    await this.session.record("session_ended", { by: "afk", idle: true, ...(asking ? { asking: true } : {}), roomFor });
     this.session.endAfterTurn();
     return true;
   }
@@ -846,8 +852,8 @@ export class SessionTurnEnds {
   private async restFacts(need: FactsNeeded): Promise<RestFacts> {
     const record = need.todo || need.parkable || need.idles ? await this.session.identity() : null;
     const todo = need.todo && record?.altitude === "todo" ? await getTodo(record.attachId) : null;
-    const idles = need.idles ? idlesOn(record) : undefined;
-    const idleHeld = idles && record && need.idleHeld ? await this.idleHeld(record.attachId) : undefined;
+    const idling: Pick<RestFacts, "idles" | "explores"> = need.idles ? { idles: idlesOn(record), explores: exploresOn(record) } : {};
+    const idleHeld = idling.idles && record && need.idleHeld ? await this.idleHeld(record.attachId) : undefined;
     return {
       status: this.status,
       rest: this.rest,
@@ -861,7 +867,7 @@ export class SessionTurnEnds {
       parkable: doOnTodo(record),
       todoOpen: todo ? todo.state === "open" : null,
       todoWakes: todo ? Boolean(todo.restAt || todo.waitOn || todo.awaits) : null,
-      ...(idles === undefined ? {} : { idles }),
+      ...idling,
       ...(idleHeld === undefined ? {} : { idleHeld }),
     };
   }
@@ -957,7 +963,7 @@ export class SessionTurnEnds {
     // (AFK-8246, AFK-8272): what it waits on reaches its role or revives
     // it, so it ends as the finish hold ends one.
     if (effect.by === "idle") {
-      await this.session.record("session_ended", { by: "afk", idle: true });
+      await this.session.record("session_ended", { by: "afk", idle: true, ...(effect.asking ? { asking: true } : {}) });
       this.session.endAfterTurn();
       return;
     }

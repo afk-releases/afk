@@ -82,7 +82,7 @@ export function StuckActions({ item, onActed, withOpen = false }: { item: LeanIn
   const sessionWrite = (route: string) => (s.sessionId ? writer("POST", `/api/sessions/${encodeURIComponent(s.sessionId)}/${route}`, at) : null);
   const steers = writer("DELETE", `/api/todos/${encodeURIComponent(item.ref ?? "-")}/activity`, at) !== null;
   const revivable = steers && s.sessionId !== null && (s.why === "parked" || s.why === "stalled" || s.why === "holding");
-  const endable = steers && (s.live || s.todoId !== null);
+  const endable = steers && stuckEndable(s);
   // A finding it holds can be let go of without waking it (AFK-304): filed
   // by hand, say, or no longer worth anything.
   const releasable = steers && s.why === "holding" && s.sessionId !== null;
@@ -122,7 +122,7 @@ export function StuckActions({ item, onActed, withOpen = false }: { item: LeanIn
   async function end() {
     setBusy("end");
     setError(null);
-    const endSend = s.live ? sessionWrite("end") : null;
+    const endSend = endsSession(s) ? sessionWrite("end") : null;
     if (endSend) await endSend({ body: {} });
     const off = item.ref ? writer("DELETE", `/api/todos/${encodeURIComponent(item.ref)}/activity?stop=false`, at) : null;
     if (s.todoId && off) {
@@ -172,6 +172,20 @@ export function StuckActions({ item, onActed, withOpen = false }: { item: LeanIn
       <PressRefusal line={error} />
     </>
   );
+}
+
+/** Whether End it shows on a stuck item: one with a session to end or a todo to take off Activity. */
+function stuckEndable(s: NonNullable<LeanInboxItem["stuck"]>): boolean {
+  return endsSession(s) || s.todoId !== null;
+}
+
+/**
+ * Whether End it ends the item's session: a live one, or an exploration
+ * that ended asking you, which stays here until a reply or End it
+ * (AFK-13839).
+ */
+function endsSession(s: NonNullable<LeanInboxItem["stuck"]>): boolean {
+  return s.live || (s.why === "asking" && s.sessionId !== null);
 }
 
 const STUCK_AFTER: Record<NonNullable<LeanInboxItem["stuck"]>["why"], string> = {

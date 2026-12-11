@@ -18,7 +18,7 @@ export interface FactsNeeded {
   todo?: boolean;
   /** Whether it is a Do the park may act on. */
   parkable?: boolean;
-  /** Whether it is a role's or an exploration's session at product altitude, which the idle hold ends (AFK-8246, AFK-8272). */
+  /** Whether it is a role's or an exploration's session at product altitude, which the idle hold ends (AFK-8246, AFK-8272), and which of the two (AFK-13839). */
   idles?: boolean;
   /** What of such a session's own holds it up, which the idle hold re-checks on firing (AFK-8246). */
   idleHeld?: boolean;

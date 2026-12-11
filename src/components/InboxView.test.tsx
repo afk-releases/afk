@@ -428,6 +428,40 @@ describe("the Inbox pane", () => {
     expect(fetched).toContainEqual({ url: "/api/todos/AFK-6/activity?stop=false", method: "DELETE" });
   });
 
+  // AFK-13839: an exploration afk ended while it asked you keeps End it, which ends it for good, and no Revive: a reply revives it.
+  it("offers End it on an exploration that ended asking you, and ends it by its session", async () => {
+    inbox = {
+      items: [
+        item({
+          key: "stuck:s9",
+          kind: "stuck",
+          ref: "AFK-9",
+          title: "Which layout",
+          from: { lead: "afk", trail: "AFK-9" },
+          subject: "Asking you",
+          count: 1,
+          stuck: { why: "asking", sessionId: "s9", todoId: null, live: false, href: "/explorations?session=s9", lastSaid: "A or B?", line: null },
+          session: { id: "s9", title: "Which layout", href: "/explorations?session=s9" },
+        }),
+      ],
+    };
+    search = "item=stuck:s9";
+    render(<InboxView scope={ALL_SCOPE} />);
+    expect(screen.queryByRole("button", { name: "Revive" })).toBeNull();
+    // An exploration's ref is its own, so its byline names no Do.
+    expect(document.body.textContent).toContain("this session asking you");
+    expect(document.body.textContent).not.toContain("the Do asking you");
+    const fetched: { url: string; method?: string }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      fetched.push({ url, method: init?.method });
+      return { ok: true, status: 200, json: async () => ({}) };
+    }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "End it" }));
+    });
+    expect(fetched).toContainEqual({ url: "/api/sessions/s9/end", method: "POST" });
+  });
+
   // AFK-2973: a Do afk parked after an hour on a background task says so.
   it("says a parked Do was parked after waiting an hour on a background task", () => {
     inbox = {

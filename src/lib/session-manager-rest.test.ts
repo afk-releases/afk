@@ -2288,4 +2288,90 @@ describe("the rest verdict", function restVerdict() {
     expect(await payloads(id, "session_ended")).toEqual(viewer ? [] : [{ by: "afk", idle: true }]);
     expect(adopted.turnEnds.atRest.armed("idle")).toBe(viewer);
   });
+
+  /**
+   * A session run to a rest that asks a person (AFK-13839), with that person
+   * in the turn so afk's ask nudge stays out of it: an exploration at product
+   * altitude unless `at` names another row.
+   */
+  async function askingAtRest(at?: { altitude: "product" | "client"; attachId: string; job?: Parameters<typeof createSession>[3] }) {
+    const cli = new ScriptedCli();
+    const record = at ? await createSession(at.altitude, at.attachId, "asking", at.job) : null;
+    const { id, session } = record ? { id: record.id, session: new LiveSession(record.id, async () => testSpec(), { query: cli.fn }) } : await makeSession(cli);
+    vi.mocked(classifyRest).mockResolvedValue({ state: "needs_you", line: "Which of the two layouts?" });
+    await session.start({ text: "go" });
+    session.markUserPresent();
+    cli.push(initMessage("cli-1"));
+    expect(await until(() => session.status === "running")).toBe(true);
+    vi.useFakeTimers();
+    cli.push(said("Which of the two layouts do you want, A or B?"));
+    cli.push(resultMessage());
+    await vi.advanceTimersByTimeAsync(REST_SETTLE_MS + 5);
+    expect(session.restVerdict?.state).toBe("needs_you");
+    return { id, cli, session };
+  }
+
+  /*
+   * AFK-13839: an exploration asking a person is ended an hour after the
+   * rest, marked asking, and stays in Open waiting on you, so a reply
+   * revives it.
+   */
+  it("ends an exploration an hour after it rests asking a person, leaving it in Open", async () => {
+    const { id, cli } = await askingAtRest();
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS - 60_000);
+    expect(cli.promptStreamEnded).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true }]);
+    const [standing] = await explorationStandings({ ids: [id] });
+    expect(standing.endedByYou).toBe(false);
+    expect(explorationPlace(standing, 0)).toBe("open");
+  });
+
+  it("spares an exploration asking with a viewer on it, and asks again an hour on", async () => {
+    const { id, cli, session } = await askingAtRest();
+    session.addViewer();
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS * 1.5);
+    expect(cli.promptStreamEnded).toBe(false);
+    expect(await payloads(id, "session_ended")).toEqual([]);
+    expect(session.turnEnds.atRest.armed("idle")).toBe(true);
+  });
+
+  it.each([
+    { name: "a role's session", at: async () => ({ altitude: "product" as const, attachId: (await createProduct(`Asking role ${Math.random().toString(36).slice(2)}`)).id, job: "ops_manager" as const }) },
+    { name: "a client's exploration", at: async () => ({ altitude: "client" as const, attachId: PERSONAL_CLIENT_ID }) },
+  ])("never ends $name asking a person", async ({ at }) => {
+    const { id, cli, session } = await askingAtRest(await at());
+    await vi.advanceTimersByTimeAsync(ROLE_WARM_MS * 3);
+    expect(cli.promptStreamEnded).toBe(false);
+    expect(await payloads(id, "session_ended")).toEqual([]);
+    expect(session.turnEnds.atRest.armed("idle")).toBe(false);
+  });
+
+  it("ends an exploration asking at once to make room, marked asking", async () => {
+    const { id, cli, session } = await askingAtRest();
+    expect(await session.endForRoom({ ref: "AFK-12", job: "do" })).toBe(true);
+    await drain();
+    expect(cli.promptStreamEnded).toBe(true);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true, roomFor: { ref: "AFK-12", job: "do" } }]);
+  });
+
+  it("never ends a role asking to make room", async () => {
+    const product = await createProduct(`Asking role for room ${Math.random().toString(36).slice(2)}`);
+    const { id, session } = await askingAtRest({ altitude: "product", attachId: product.id, job: "ops_manager" });
+    expect(await session.endForRoom({ ref: "AFK-12", job: "do" })).toBe(false);
+    expect(await payloads(id, "session_ended")).toEqual([]);
+  });
+
+  it("ends an exploration adopted asking past the hour once viewers could be back", async () => {
+    const { id, session } = await askingAtRest();
+    await drain();
+    vi.setSystemTime(Date.now() + ROLE_WARM_MS * 6);
+    const adopted = await adoptedAfterRestart(session);
+    await vi.advanceTimersByTimeAsync(ADOPTED_VIEWERS_BACK_MS - 1_000);
+    expect(await payloads(id, "session_ended")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(adopted.turnEnds.atRest.armed("idle")).toBe(false);
+    expect(await payloads(id, "session_ended")).toEqual([{ by: "afk", idle: true, asking: true }]);
+  });
 });

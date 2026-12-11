@@ -917,6 +917,7 @@ checks:
       - src/lib/store/decks.ts
       - src/lib/store/deferred-questions.ts
       - src/lib/store/deliveries.ts
+      - src/lib/store/delivery-keep.ts
       - src/lib/store/designs.ts
       - src/lib/store/dispatch.ts
       - src/lib/store/doc-versions.ts

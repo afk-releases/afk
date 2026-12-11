@@ -211,7 +211,8 @@ describe("a recording whose files' read fails (AFK-8509)", () => {
 
 describe("an MCP journey's recording, read as JSON-RPC (AFK-13855)", () => {
   const json = [{ name: "Content-Type", value: "application/json" }];
-  const placed = (n: number, url: string, message: object, response: { body: string; headers?: { name: string; value: string }[]; status?: number }, step: number | null, offsetMs: number) => ({
+  /** Exchange `n` with an MCP server at `url`, placed at `step` and `offsetMs` of the walk. */
+  const placed = ({ n, url, message, response, step, offsetMs }: { n: number; url: string; message: object; response: { body: string; headers?: { name: string; value: string }[]; status?: number }; step: number | null; offsetMs: number }) => ({
     exchange: {
       kind: "request" as const,
       seq: n,
@@ -228,19 +229,13 @@ describe("an MCP journey's recording, read as JSON-RPC (AFK-13855)", () => {
   const catalogue = "http://localhost:7302/mcp";
   const result = (id: number, r: unknown) => JSON.stringify({ jsonrpc: "2.0", id, result: r });
   const text = (t: string, isError = false) => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
+  const stream = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })}\n\nevent: message\ndata: ${result(3, text('{"order":1042,"lines":["A","B"]}'))}\n\n`;
   const mcpHar = toHar([
-    placed(1, orders, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, { body: result(1, { serverInfo: { name: "orders", version: "0.4.2" } }) }, 0, 0),
-    placed(2, orders, { jsonrpc: "2.0", method: "notifications/initialized" }, { body: "", status: 202 }, 0, 3000),
-    placed(3, catalogue, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { body: result(2, { tools: [{ name: "get_product" }] }) }, 0, 4000),
-    placed(
-      4,
-      orders,
-      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "find_orders", arguments: { customer: "C-118" } } },
-      { body: `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })}\n\nevent: message\ndata: ${result(3, text('{"order":1042,"lines":["A","B"]}'))}\n\n`, headers: [{ name: "Content-Type", value: "text/event-stream" }] },
-      1,
-      7000,
-    ),
-    placed(5, orders, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "refund_line", arguments: { order: 1042, line: 2 } } }, { body: result(4, text("Line 2 of order 1042 is already refunded.", true)) }, 1, 10_000),
+    placed({ n: 1, url: orders, message: { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, response: { body: result(1, { serverInfo: { name: "orders", version: "0.4.2" } }) }, step: 0, offsetMs: 0 }),
+    placed({ n: 2, url: orders, message: { jsonrpc: "2.0", method: "notifications/initialized" }, response: { body: "", status: 202 }, step: 0, offsetMs: 3000 }),
+    placed({ n: 3, url: catalogue, message: { jsonrpc: "2.0", id: 2, method: "tools/list" }, response: { body: result(2, { tools: [{ name: "get_product" }] }) }, step: 0, offsetMs: 4000 }),
+    placed({ n: 4, url: orders, message: { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "find_orders", arguments: { customer: "C-118" } } }, response: { body: stream, headers: [{ name: "Content-Type", value: "text/event-stream" }] }, step: 1, offsetMs: 7000 }),
+    placed({ n: 5, url: orders, message: { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "refund_line", arguments: { order: 1042, line: 2 } } }, response: { body: result(4, text("Line 2 of order 1042 is already refunded.", true)) }, step: 1, offsetMs: 10_000 }),
   ]);
   const mcp: JourneyRecordingLine = { ...recording, terminal: null, durationMs: 13_000, steps: [{ title: "It connects", offsetMs: 0 }, { title: "It refunds a line", offsetMs: 7000 }] };
   const pres = (at: Element) => [...at.querySelectorAll("pre")].map((p) => p.textContent);

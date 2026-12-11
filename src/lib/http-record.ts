@@ -1,4 +1,4 @@
-import type { ExchangeKind } from "./http-exchanges.ts";
+import { holdMs, type ExchangeKind, type ReadableExchange } from "./http-exchanges.ts";
 import { redactText, type Rules } from "./redaction.ts";
 
 export type { ExchangeKind } from "./http-exchanges.ts";
@@ -183,9 +183,11 @@ export function stepAt(at: number, starts: readonly number[]): number | null {
   return step;
 }
 
-/** How long an http-only recording holds each exchange, and a step with none. */
-export const EXCHANGE_HOLD_MS = 3000;
+/** How long an http-only recording holds a step with no exchange afk could read. */
 export const EMPTY_STEP_MS = 1500;
+
+/** An exchange as `http-exchanges.ts` reads it, for its hold. */
+const readable = (e: Exchange): ReadableExchange => ({ url: e.request.url, status: e.response?.status ?? 0, error: e.error, request: { headers: e.request.headers, body: e.request.body }, response: { headers: e.response?.headers ?? [], body: e.response?.body ?? null } });
 
 /**
  * An http-only journey's recording, with no clip or terminal to place it on:
@@ -193,7 +195,8 @@ export const EMPTY_STEP_MS = 1500;
  * are the steps' starts on the container's clock, as the exchanges' are.
  * HTTPS afk passed through unread holds for no time, at the offset the next
  * readable exchange takes, so a step with only that plays as an empty step
- * (AFK-13854).
+ * (AFK-13854). A readable exchange holds as `holdMs` says, from 1 s for a
+ * notification to 8 s for one whose parts run long (AFK-13855).
  */
 export function walkThrough(exchanges: readonly Exchange[], titles: readonly string[], starts: readonly number[]): { steps: { title: string; offsetMs: number }[]; placed: Placed[]; durationMs: number } {
   const byStep = new Map<number | null, Exchange[]>();
@@ -203,7 +206,7 @@ export function walkThrough(exchanges: readonly Exchange[], titles: readonly str
   }
   const placed: Placed[] = [];
   let t = 0;
-  const hold = (e: Exchange) => (e.kind === "tunnel" ? 0 : EXCHANGE_HOLD_MS);
+  const hold = (e: Exchange) => (e.kind === "tunnel" ? 0 : holdMs(readable(e)));
   for (const e of byStep.get(null) ?? []) {
     placed.push({ exchange: e, step: null, offsetMs: t });
     t += hold(e);

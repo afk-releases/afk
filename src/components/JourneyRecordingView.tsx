@@ -1,12 +1,29 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { Lock, Pause, Play } from "lucide-react";
+import { ArrowRight, ChevronRight, Lock, Pause, Play } from "lucide-react";
 import type { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { ClipMark } from "@/lib/domain/demo-deck";
 import type { JourneyRecordingLine } from "@/lib/domain/journeys";
-import { foldTunnels, harLeftOut, prettyBody, readHar, tunnelErrorWords, tunnelSummary, tunnelWords, type HttpExchangeView, type TunnelFold } from "@/lib/http-exchanges";
+import {
+  endpointOf,
+  exchangeParts,
+  foldTunnels,
+  harLeftOut,
+  prettyBody,
+  readHar,
+  readJsonRpc,
+  rpcOutcome,
+  rpcServers,
+  tunnelErrorWords,
+  tunnelSummary,
+  tunnelWords,
+  type ExchangePart,
+  type HttpExchangeView,
+  type RpcCall,
+  type TunnelFold,
+} from "@/lib/http-exchanges";
 import { CAST_HEIGHT, CAST_WIDTH, castEvents, castTextBySteps, plainText } from "@/lib/terminal-cast";
 import { Button } from "@/components/ui/button";
 import ClipPlayer, { clipTime, Scrubber, type ClipPlayerHandle } from "./ClipPlayer";
@@ -21,7 +38,8 @@ import { useReadOnce } from "@/lib/client-data";
  * terminal, or reads as text step by step; HTTP lists each request and
  * response under its step, the one under way marked as it plays. A terminal
  * or an HTTP-only recording has no video, so `TimelinePlayer` keeps its
- * playhead, with the clip's own scrubber and step ticks. The step list
+ * playhead, with the clip's own scrubber and step ticks; an HTTP-only one's
+ * screen shows the exchange at the playhead (AFK-13855). The step list
  * beside it seeks here through `ref`, as it does a clip.
  */
 export default function JourneyRecordingView({
@@ -42,24 +60,194 @@ export default function JourneyRecordingView({
     setTime(ms);
     onTime(ms);
   };
-  const exchanges = recording.http ? <HttpExchanges src={recording.http} steps={recording.steps} time={time} /> : null;
+  const durationMs = recording.durationMs ?? 0;
+  if (screenOf(recording) === "http") {
+    return <HttpOnly ref={ref} src={recording.http!} recording={recording} marks={marks} label={label} onTime={report} time={time} />;
+  }
+  const exchanges = recording.http ? <HttpExchangesFrom src={recording.http} steps={recording.steps} time={time} /> : null;
   if (recording.clip) {
     return (
       <div className="flex flex-col gap-3">
-        <ClipPlayer ref={ref} src={recording.clip} durationMs={recording.durationMs ?? 0} marks={marks} label={label} onTime={report} />
+        <ClipPlayer ref={ref} src={recording.clip} durationMs={durationMs} marks={marks} label={label} onTime={report} />
         {exchanges}
       </div>
     );
   }
   return (
     <div className="flex flex-col gap-3">
-      <TimelinePlayer ref={ref} durationMs={recording.durationMs ?? 0} marks={marks} onTime={report}>
+      <TimelinePlayer ref={ref} durationMs={durationMs} marks={marks} onTime={report}>
         {recording.terminal ? <TerminalScreen src={recording.terminal} steps={recording.steps} time={time} label={label} /> : null}
       </TimelinePlayer>
       {exchanges}
     </div>
   );
 }
+
+/** An HTTP-only recording: its screen shows the readable exchange at the playhead, above its list (AFK-13855). */
+function HttpOnly({
+  src,
+  recording,
+  marks,
+  label,
+  onTime,
+  time,
+  ref,
+}: {
+  src: string;
+  recording: JourneyRecordingLine;
+  marks: ClipMark[];
+  label: string;
+  onTime: (ms: number) => void;
+  time: number;
+  ref?: Ref<ClipPlayerHandle>;
+}) {
+  const har = useText(src);
+  const read = useMemo(() => (typeof har === "string" ? readExchanges(har) : null), [har]);
+  return (
+    <div className="flex flex-col gap-3">
+      <TimelinePlayer ref={ref} durationMs={recording.durationMs ?? 0} marks={marks} onTime={onTime}>
+        {read ? <ExchangeScreen read={read} time={time} label={label} /> : null}
+      </TimelinePlayer>
+      <HttpExchanges har={har} read={read} steps={recording.steps} time={time} />
+    </div>
+  );
+}
+
+/** A recording's exchanges, each with its JSON-RPC call where it reads as one, and its servers. */
+interface ReadExchanges {
+  exchanges: HttpExchangeView[];
+  calls: (RpcCall | null)[];
+  servers: { key: string; name: string; address: string }[];
+  leftOut: string | null;
+}
+
+function readExchanges(har: string): ReadExchanges {
+  const exchanges = readHar(har);
+  return { exchanges, calls: exchanges.map((e) => readJsonRpc(e)), servers: rpcServers(exchanges), leftOut: harLeftOut(har) };
+}
+
+const serverName = (read: ReadExchanges, url: string) => {
+  const key = endpointOf(url).key;
+  return read.servers.find((s) => s.key === key)?.name ?? endpointOf(url).host;
+};
+
+/** A server's name, on every row and on the screen: a small mono pill, so it reads as a name and not a status. */
+function Chip({ name }: { name: string }) {
+  return <span className="shrink-0 rounded-sm border border-border bg-secondary px-1.5 font-mono text-2xs leading-5 text-foreground">{name}</span>;
+}
+
+/**
+ * The player's screen for an HTTP-only recording: the readable exchange at
+ * the playhead, or before it has played the first, its Request beside its
+ * Response at desk and stacked below lg. One height while it plays, so the
+ * list beneath never jumps.
+ */
+function ExchangeScreen({ read, time, label }: { read: ReadExchanges; time: number; label: string }) {
+  const readable = read.exchanges.flatMap((e, i) => (e.kind === "tunnel" ? [] : [i]));
+  const i = readable.reduce((at, j) => (read.exchanges[j].offsetMs <= time ? j : at), readable[0] ?? -1);
+  if (i === -1) {
+    return (
+      <div className="flex h-[300px] items-center justify-center bg-background p-4 text-sm text-muted-foreground lg:h-[262px]">No exchange afk could read</div>
+    );
+  }
+  const e = read.exchanges[i];
+  const call = read.calls[i];
+  return (
+    <div aria-label={`${label}: the exchange at the playhead`} role="group" className="flex h-[300px] min-h-0 flex-col bg-background lg:h-[262px]">
+      <div className="flex shrink-0 items-baseline gap-2 border-b border-border px-3 py-1.5 font-mono text-xs">
+        <Head e={e} call={call} read={read} />
+        <span className="ml-auto shrink-0 text-muted-foreground">
+          <span className="hidden lg:inline">{e.status === 0 ? "" : `${e.status} · `}</span>
+          {e.ms} ms
+        </span>
+      </div>
+      <Parts e={e} call={call} screen />
+    </div>
+  );
+}
+
+/** What names an exchange: a call's server, method and tool; anything else, its kind, method and URL. */
+function Head({ e, call, read }: { e: HttpExchangeView; call: RpcCall | null; read: ReadExchanges }) {
+  if (!call) {
+    return (
+      <>
+        {KIND_WORD[e.kind] && <span className="font-sans text-muted-foreground">{KIND_WORD[e.kind]}</span>}
+        <span className="font-semibold">{e.method}</span>
+        <span className="min-w-0 truncate">{e.url}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      <Chip name={serverName(read, e.url)} />
+      <span className="min-w-0 truncate text-muted-foreground">{call.batch ? "batch" : call.method}</span>
+      {call.tool && <span className="min-w-0 truncate font-semibold">{call.tool}</span>}
+    </>
+  );
+}
+
+/** An exchange's Request and Response: side by side at desk, stacked below lg; on the screen, each part scrolls inside it. */
+function Parts({ e, call, screen = false }: { e: HttpExchangeView; call: RpcCall | null; screen?: boolean }) {
+  const { request, response } = exchangeParts(e, call);
+  const grid = screen ? "grid min-h-0 flex-1 grid-rows-2 divide-y divide-border lg:grid-cols-2 lg:grid-rows-1 lg:divide-x lg:divide-y-0" : "grid gap-2 lg:grid-cols-2 lg:gap-3";
+  return (
+    <div className={grid}>
+      <Part title="Request" part={request} cut={e.request.cut} scroll={screen} />
+      <Part title="Response" part={response} cut={e.response.cut} scroll={screen} />
+    </div>
+  );
+}
+
+function Part({ title, part, cut, scroll }: { title: string; part: ExchangePart; cut?: string; scroll: boolean }) {
+  const note = cut ? <span className="text-xs text-muted-foreground">{`${cut}.`}</span> : null;
+  if (scroll) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-col gap-1">
+        <PartHead title={title} caption={part.caption} className="px-3 pt-2" />
+        <ScrollRegion label={`${title}, at the playhead`} className="min-h-0 flex-1 overflow-auto px-3 pb-2">
+          <PartText part={part} />
+          {note}
+        </ScrollRegion>
+      </div>
+    );
+  }
+  // An opened row's part with nothing in it says nothing, as a 204's Response didn't.
+  if ([part.text, part.caption, note].every((x) => !x)) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <PartHead title={title} caption={part.caption} />
+      {part.words || part.error ? (
+        <PartText part={part} />
+      ) : (
+        <ScrollRegion label={`${title} ${part.caption ?? "body"}`} className="max-h-64 overflow-auto rounded-md bg-muted/40 p-2">
+          <PartText part={part} />
+        </ScrollRegion>
+      )}
+      {note}
+    </div>
+  );
+}
+
+/** A part's title, and its caption beside it. */
+function PartHead({ title, caption, className = "" }: { title: string; caption: string | null; className?: string }) {
+  return (
+    <span className={`flex items-baseline gap-2 ${className}`}>
+      <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</span>
+      {caption && <span className="text-2xs text-muted-foreground">{caption}</span>}
+    </span>
+  );
+}
+
+/** A part's text: words where nothing readable answered, an error in red as the server worded it, anything else laid out. */
+function PartText({ part }: { part: ExchangePart }) {
+  if (!part.text) return null;
+  if (part.error) return <p className="text-sm break-words whitespace-pre-wrap text-destructive">{part.text}</p>;
+  if (part.words) return <p className="text-sm text-muted-foreground">{part.text}</p>;
+  return <pre className="font-mono text-xs break-all whitespace-pre-wrap">{part.text}</pre>;
+}
+
+/** What a recording plays on its screen: its clip, its terminal, or, with neither, the HTTP exchange at the playhead. */
+const screenOf = (r: JourneyRecordingLine) => (r.clip ? "clip" : r.terminal ? "terminal" : r.http ? "http" : "none");
 
 const SPEEDS = [1, 1.5, 2] as const;
 
@@ -260,18 +448,26 @@ function TerminalScreen({ src, steps, time, label }: { src: string; steps: Journ
 /** Its kind, where it isn't a plain request: the product's own webhook. HTTPS passed through unread folds into a row of its own. */
 const KIND_WORD: Record<HttpExchangeView["kind"], string | null> = { request: null, webhook: "Webhook", tunnel: null };
 
+/** The list of a recording with a clip or a terminal for its screen, which reads the exchanges itself. */
+function HttpExchangesFrom({ src, steps, time }: { src: string; steps: JourneyRecordingLine["steps"]; time: number }) {
+  const har = useText(src);
+  const read = useMemo(() => (typeof har === "string" ? readExchanges(har) : null), [har]);
+  return <HttpExchanges har={har} read={read} steps={steps} time={time} />;
+}
+
 /**
  * An http journey's exchanges, under the step each ran in, the one under way
- * at the playhead marked. Each opens to its headers and bodies, JSON laid out.
- * The HTTPS connections to one host in one group fold into one row, under way
- * while any of them is (AFK-13854).
+ * at the playhead marked. A JSON-RPC call names its server, its call and its
+ * outcome, and each server's address shows once above the list (AFK-13855).
+ * Each opens to its Request and Response, with its headers and whole
+ * messages folded beneath. The HTTPS connections to one host in one group
+ * fold into one row, under way while any of them is (AFK-13854).
  */
-function HttpExchanges({ src, steps, time }: { src: string; steps: JourneyRecordingLine["steps"]; time: number }) {
-  const har = useText(src);
+function HttpExchanges({ har, read, steps, time }: { har: string | null | { failure: string }; read: ReadExchanges | null; steps: JourneyRecordingLine["steps"]; time: number }) {
   if (har === null) return <p className="text-sm text-muted-foreground">Opening the HTTP exchanges…</p>;
   if (typeof har !== "string") return <ReadFailed failure={har.failure} name="This recording's HTTP exchanges" />;
-  const exchanges = readHar(har);
-  const leftOut = harLeftOut(har);
+  if (!read) return null;
+  const { exchanges, leftOut } = read;
   const current = exchanges.reduce((at, e, i) => (e.offsetMs <= time ? i : at), -1);
   const groups: { title: string; items: { e: HttpExchangeView; i: number }[] }[] = [
     { title: "Before the first step", items: [] },
@@ -283,6 +479,16 @@ function HttpExchanges({ src, steps, time }: { src: string; steps: JourneyRecord
       <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">HTTP</h3>
       {exchanges.length === 0 && <p className="text-sm text-muted-foreground">No HTTP went through afk&apos;s proxy.</p>}
       {leftOut && <p className="text-xs text-muted-foreground">{`${leftOut}.`}</p>}
+      {read.servers.length > 0 && (
+        <ul aria-label="Servers" className="flex flex-col gap-1 text-sm lg:flex-row lg:flex-wrap lg:gap-x-4">
+          {read.servers.map((s) => (
+            <li key={s.key} className="flex min-w-0 items-baseline gap-2">
+              <Chip name={s.name} />
+              <span className="min-w-0 break-all text-muted-foreground">{s.address}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {groups
         .filter((g) => g.items.length > 0)
         .map((g) => (
@@ -296,7 +502,7 @@ function HttpExchanges({ src, steps, time }: { src: string; steps: JourneyRecord
                   </li>
                 ) : (
                   <li key={row.i}>
-                    <Exchange e={row.exchange} current={row.i === current} />
+                    <Exchange e={row.exchange} call={read.calls[row.i]} read={read} current={row.i === current} />
                   </li>
                 ),
               )}
@@ -329,37 +535,75 @@ function Tunnels({ fold, current }: { fold: TunnelFold; current: boolean }) {
   );
 }
 
-/** One exchange's row: its summary, opening to its headers and bodies. */
-function Exchange({ e, current }: { e: HttpExchangeView; current: boolean }) {
+/** One exchange's row: its summary, opening to its Request and Response, with its headers and whole messages folded beneath. */
+function Exchange({ e, call, read, current }: { e: HttpExchangeView; call: RpcCall | null; read: ReadExchanges; current: boolean }) {
   return (
     <details className={rowClass(current)}>
-      <summary className="flex min-h-11 cursor-pointer flex-wrap content-center items-baseline gap-x-2 font-mono text-xs lg:min-h-6">
-        {KIND_WORD[e.kind] && <span className="font-sans text-muted-foreground">{KIND_WORD[e.kind]}</span>}
-        <span className="font-semibold">{e.method}</span>
-        <span className="min-w-0 break-all">{e.url}</span>
-        <span className={e.status >= 400 || e.status === 0 ? "text-destructive" : "text-muted-foreground"}>
-          {e.status === 0 ? (e.error ?? "no response") : `${e.status} ${e.statusText}`}
-        </span>
-        <span className="ml-auto text-muted-foreground">{e.ms} ms</span>
-      </summary>
+      {call ? <CallSummary e={e} call={call} read={read} /> : <PlainSummary e={e} />}
       <div className="mt-2 flex flex-col gap-2 pb-1">
-        <Message title="Request" headers={e.request.headers} body={e.request.body} size={e.request.size} cut={e.request.cut} />
-        <Message title="Response" headers={e.response.headers} body={e.response.body} size={e.response.size} cut={e.response.cut} />
+        <Parts e={e} call={call} />
+        <details className="group/whole">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-xs text-muted-foreground lg:min-h-6">
+            <ChevronRight aria-hidden className="size-3 transition-transform group-open/whole:rotate-90" />
+            Headers and whole messages
+          </summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <Message title="Request" headers={e.request.headers} body={e.request.body} size={e.request.size} cut={e.request.cut} />
+            <Message title="Response" headers={e.response.headers} body={e.response.body} size={e.response.size} cut={e.response.cut} messages={call?.stream ? call.messages : null} />
+          </div>
+        </details>
       </div>
     </details>
   );
 }
 
-function Message({ title, headers, body, size, cut }: { title: string; headers: { name: string; value: string }[]; body: string | null; size: number; cut?: string }) {
+/** A JSON-RPC call's summary: its server, method and tool, then what came of it, on a second line below lg. */
+function CallSummary({ e, call, read }: { e: HttpExchangeView; call: RpcCall; read: ReadExchanges }) {
+  const outcome = rpcOutcome(call, e);
+  return (
+    <summary className="flex min-h-11 cursor-pointer flex-wrap content-center items-baseline gap-x-2 font-mono text-xs lg:min-h-6 lg:flex-nowrap">
+      <Chip name={serverName(read, e.url)} />
+      <span className="min-w-0 shrink-0 text-muted-foreground">{call.batch ? "batch" : call.method}</span>
+      {call.tool && <span className="min-w-0 shrink-0 font-semibold">{call.tool}</span>}
+      <ArrowRight aria-hidden className="hidden size-3 shrink-0 self-center text-muted-foreground lg:block" />
+      {/* Below lg the outcome takes a line of its own, under the call, as a phone draws it. */}
+      <span className={`order-last min-w-0 basis-full truncate pl-5 font-sans lg:order-none lg:flex-1 lg:basis-auto lg:pl-0 ${outcome.error ? "text-destructive" : "text-muted-foreground"}`}>{outcome.text}</span>
+      <span className="ml-auto shrink-0 text-muted-foreground">{e.ms} ms</span>
+    </summary>
+  );
+}
+
+/** Anything that isn't JSON-RPC keeps its kind, method, URL and status. */
+function PlainSummary({ e }: { e: HttpExchangeView }) {
+  return (
+    <summary className="flex min-h-11 cursor-pointer flex-wrap content-center items-baseline gap-x-2 font-mono text-xs lg:min-h-6">
+      {KIND_WORD[e.kind] && <span className="font-sans text-muted-foreground">{KIND_WORD[e.kind]}</span>}
+      <span className="font-semibold">{e.method}</span>
+      <span className="min-w-0 break-all">{e.url}</span>
+      <span className={e.status >= 400 || e.status === 0 ? "text-destructive" : "text-muted-foreground"}>
+        {e.status === 0 ? (e.error ?? "no response") : `${e.status} ${e.statusText}`}
+      </span>
+      <span className="ml-auto text-muted-foreground">{e.ms} ms</span>
+    </summary>
+  );
+}
+
+/** A body as sent, laid out: an event stream as its messages, each laid out. */
+const asSent = (body: string | null, messages: unknown[] | null) =>
+  messages?.length ? messages.map((m) => JSON.stringify(m, null, 2)).join("\n\n") : body ? prettyBody(body) : null;
+
+/** A message whole, as sent: its headers, then its body laid out, or an event stream as its messages, each laid out. */
+function Message({ title, headers, body, size, cut, messages = null }: { title: string; headers: { name: string; value: string }[]; body: string | null; size: number; cut?: string; messages?: unknown[] | null }) {
   // A 204 with no headers says all it has in its summary line.
   if (headers.length === 0 && !body && size === 0) return null;
+  const laid = asSent(body, messages);
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs text-muted-foreground">{title}</span>
       {headers.length > 0 && <pre className="rounded-md bg-muted/40 p-2 font-mono text-xs break-all whitespace-pre-wrap">{headers.map((h) => `${h.name}: ${h.value}`).join("\n")}</pre>}
-      {body ? (
+      {laid ? (
         <ScrollRegion label={`${title} body`} className="max-h-64 overflow-auto rounded-md bg-muted/40">
-          <pre className="p-2 font-mono text-xs break-all whitespace-pre-wrap">{prettyBody(body)}</pre>
+          <pre className="p-2 font-mono text-xs break-all whitespace-pre-wrap">{laid}</pre>
         </ScrollRegion>
       ) : null}
       {body && cut && <span className="text-xs text-muted-foreground">{`${cut}.`}</span>}

@@ -279,6 +279,7 @@ const nextConfig: NextConfig = {
       "./src/lib/journey-blob.ts",
       "./src/lib/journey-test.ts",
       "./src/lib/http-record.ts",
+      "./src/lib/http-exchanges.ts",
       "./src/lib/terminal-cast.ts",
       // and what composes a simulator journey's clip inside its Mac job
       // (AFK-3651), read from process.cwd()/src/lib and handed to the job

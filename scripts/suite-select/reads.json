@@ -1119,6 +1119,7 @@
   "src/lib/holds.test.ts",
   "src/lib/home-disk.test.ts",
   "src/lib/home-files.test.ts",
+  "src/lib/http-exchanges.test.ts",
   "src/lib/http-record.test.ts",
   "src/lib/hub-admins.test.ts",
   "src/lib/hub-backups.global.test.ts",
@@ -3287,6 +3288,7 @@
   "src/lib/holds.test.ts",
   "src/lib/home-disk.test.ts",
   "src/lib/home-files.test.ts",
+  "src/lib/http-exchanges.test.ts",
   "src/lib/http-record.test.ts",
   "src/lib/hub-admins.test.ts",
   "src/lib/hub-backups.global.test.ts",
@@ -11679,6 +11681,9 @@
   "src/lib/__snapshots__/home-files.test.ts.snap": [
    "src/lib/home-files.test.ts"
   ],
+  "src/lib/__snapshots__/http-exchanges.test.ts.snap": [
+   "src/lib/http-exchanges.test.ts"
+  ],
   "src/lib/__snapshots__/http-record.test.ts.snap": [
    "src/lib/http-record.test.ts"
   ],
@@ -14945,6 +14950,9 @@
   ],
   "src/lib/history/*": [
    "scripts/check-reach.test.ts"
+  ],
+  "src/lib/http-exchanges.ts": [
+   "src/lib/journey-kit.test.ts"
   ],
   "src/lib/http-record.ts": [
    "src/lib/journey-kit.test.ts",

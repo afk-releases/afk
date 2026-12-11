@@ -34,10 +34,10 @@ describe("the recorder's stamp (AFK-3738)", () => {
     expect(browser.flags).toBe(true);
     // A simulator's job composes its own clip (AFK-3651), so its composer's files are its too.
     expect(recorderFiles(SIMULATOR).files).toEqual([...new Set([...browser.files, ...kit(SIM_KIT_FILES), ...COMPOSE_FILES.map((f) => `src/lib/${f}`)])].sort());
-    expect(recorderFiles(kinds({ http: true }))).toEqual({ files: [...kit(HTTP_KIT_FILES), "src/lib/http-record.ts"].sort(), flags: true });
+    expect(recorderFiles(kinds({ http: true }))).toEqual({ files: [...kit(HTTP_KIT_FILES), "src/lib/http-record.ts", "src/lib/http-exchanges.ts"].sort(), flags: true });
     expect(recorderFiles(kinds({ terminal: true }))).toEqual({ files: ["src/lib/terminal-cast.ts"], flags: false });
     // A journey on two surfaces takes both kinds' files.
-    expect(recorderFiles(kinds({ browser: true, http: true })).files).toEqual([...new Set([...browser.files, ...kit(HTTP_KIT_FILES), "src/lib/http-record.ts"])].sort());
+    expect(recorderFiles(kinds({ browser: true, http: true })).files).toEqual([...new Set([...browser.files, ...kit(HTTP_KIT_FILES), "src/lib/http-record.ts", "src/lib/http-exchanges.ts"])].sort());
   });
 
   it("is the same for the same files, and moves only for the kinds whose files changed", async () => {

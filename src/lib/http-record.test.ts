@@ -78,6 +78,24 @@ describe("placing exchanges", () => {
   });
 });
 
+describe("holding a JSON-RPC exchange (AFK-13855)", () => {
+  const mcp = (started: number, message: object, response: object | null) =>
+    line({ kind: "request", seq: null, started, ms: 3, request: { method: "POST", url: "http://localhost:7301/mcp", headers: [], body: JSON.stringify(message), bodySize: 0 }, response });
+  const answer = (body: string) => ({ status: 200, statusText: "OK", headers: [{ name: "Content-Type", value: "application/json" }], body, bodySize: body.length });
+
+  it("holds a notification for 1 s and a call by how long its parts run, 3 s to 8 s", () => {
+    const long = JSON.stringify({ jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n") }] } });
+    const text = [
+      mcp(110, { jsonrpc: "2.0", method: "notifications/initialized" }, { status: 202, statusText: "Accepted", headers: [], body: "", bodySize: 0 }),
+      mcp(120, { jsonrpc: "2.0", id: 1, method: "tools/list" }, answer(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { tools: [] } }))),
+      mcp(130, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "t" } }, answer(long)),
+    ].join("\n");
+    const walk = walkThrough(readExchanges(text), ["Connect"], [100]);
+    expect(walk.placed.map((p) => p.offsetMs)).toEqual([0, 1000, 4000]);
+    expect(walk.durationMs).toBe(12_000);
+  });
+});
+
 describe("HTTPS afk passed through unread (AFK-13854)", () => {
   const tunnel = (started: number, host = "registry.npmjs.org:443") => line({ kind: "tunnel", seq: null, started, ms: 40, host, sent: 900, received: 50_000 });
 

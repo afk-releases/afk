@@ -752,6 +752,7 @@ checks:
       - src/lib/harness-tool.ts
       - src/lib/hidden-key.ts
       - src/lib/history/reach.ts
+      - src/lib/http-exchanges.ts
       - src/lib/http-record.ts
       - src/lib/hub-admins.ts
       - src/lib/hub-seed-keep.ts

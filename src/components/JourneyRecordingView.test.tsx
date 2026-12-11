@@ -5,7 +5,7 @@
 // each ran in, the one under way at the playhead marked, each opening to its
 // headers and bodies. Neither has a video, so the playhead is the view's own.
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyRecordingLine } from "@/lib/domain/journeys";
 import { toHar } from "@/lib/http-record";
@@ -124,18 +124,22 @@ describe("a terminal and http recording (AFK-1865)", () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(doc)));
     render(<JourneyRecordingView recording={{ ...recording, terminal: null }} marks={[]} label="A fixture's API, recorded" onTime={() => {}} />);
     expect(await screen.findByText("afk kept the first 500 exchanges of this recording, and not the 12 after them.")).toBeTruthy();
-    expect(screen.getByText("afk kept the first 65,536 of this body's 70,000 characters.")).toBeTruthy();
+    // With the body it describes, beneath the opened row's Response and as sent.
+    expect(screen.getAllByText("afk kept the first 65,536 of this body's 70,000 characters.").length).toBeGreaterThan(0);
     await expectAccessible(document.body, "JourneyRecordingView");
   });
 
   it("lists each exchange under its step, a webhook named as one, with its bodies laid out", async () => {
     render(<JourneyRecordingView recording={{ ...recording, terminal: null }} marks={[]} label="A fixture's API, recorded" onTime={() => {}} />);
-    await screen.findByText("http://api:3000/orders");
+    const list = within(await screen.findByRole("region", { name: "HTTP exchanges" }));
+    await list.findByText("http://api:3000/orders");
     expect(screen.getByText("1. fixture-cli add oat")).toBeTruthy();
-    expect(screen.getByText("Webhook")).toBeTruthy();
-    expect(screen.getByText("201 Created")).toBeTruthy();
-    // The webhook's 204 has nothing to show beneath its line: no empty Response.
-    expect(screen.getAllByText("Response")).toHaveLength(1);
+    expect(list.getByText("Webhook")).toBeTruthy();
+    expect(list.getByText("201 Created")).toBeTruthy();
+    // The webhook's 204 has nothing to show beneath its line: no empty Response, opened or as sent.
+    const webhook = within(list.getByText("Webhook").closest("details")!);
+    expect(webhook.queryByText("Response")).toBeNull();
+    expect(list.getAllByText("Response")).toHaveLength(2);
     expect([...document.querySelectorAll("pre")].map((p) => p.textContent)).toContain('{\n  "coffee": "flat white"\n}');
     // At the start, nothing is under way; at the end, the webhook is.
     expect(document.querySelector("details.border-primary")).toBeNull();
@@ -202,5 +206,128 @@ describe("a recording whose files' read fails (AFK-8509)", () => {
     expect(await screen.findByText("http://api:3000/orders")).toBeTruthy();
     expect(await screen.findByText("Read as text")).toBeTruthy();
     expect(screen.queryByText(/couldn't be read/)).toBeNull();
+  });
+});
+
+describe("an MCP journey's recording, read as JSON-RPC (AFK-13855)", () => {
+  const json = [{ name: "Content-Type", value: "application/json" }];
+  const placed = (n: number, url: string, message: object, response: { body: string; headers?: { name: string; value: string }[]; status?: number }, step: number | null, offsetMs: number) => ({
+    exchange: {
+      kind: "request" as const,
+      seq: n,
+      started: n,
+      ms: 10 + n,
+      request: { method: "POST", url, httpVersion: "1.1", headers: [...json, { name: "Mcp-Session-Id", value: "s-1" }], body: JSON.stringify(message), bodySize: 0 },
+      response: { status: response.status ?? 200, statusText: response.status === 202 ? "Accepted" : "OK", headers: response.headers ?? json, body: response.body, bodySize: response.body.length },
+      error: null,
+    },
+    step,
+    offsetMs,
+  });
+  const orders = "http://localhost:7301/mcp";
+  const catalogue = "http://localhost:7302/mcp";
+  const result = (id: number, r: unknown) => JSON.stringify({ jsonrpc: "2.0", id, result: r });
+  const text = (t: string, isError = false) => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
+  const mcpHar = toHar([
+    placed(1, orders, { jsonrpc: "2.0", id: 1, method: "initialize", params: {} }, { body: result(1, { serverInfo: { name: "orders", version: "0.4.2" } }) }, 0, 0),
+    placed(2, orders, { jsonrpc: "2.0", method: "notifications/initialized" }, { body: "", status: 202 }, 0, 3000),
+    placed(3, catalogue, { jsonrpc: "2.0", id: 2, method: "tools/list" }, { body: result(2, { tools: [{ name: "get_product" }] }) }, 0, 4000),
+    placed(
+      4,
+      orders,
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "find_orders", arguments: { customer: "C-118" } } },
+      { body: `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } })}\n\nevent: message\ndata: ${result(3, text('{"order":1042,"lines":["A","B"]}'))}\n\n`, headers: [{ name: "Content-Type", value: "text/event-stream" }] },
+      1,
+      7000,
+    ),
+    placed(5, orders, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "refund_line", arguments: { order: 1042, line: 2 } } }, { body: result(4, text("Line 2 of order 1042 is already refunded.", true)) }, 1, 10_000),
+  ]);
+  const mcp: JourneyRecordingLine = { ...recording, terminal: null, durationMs: 13_000, steps: [{ title: "It connects", offsetMs: 0 }, { title: "It refunds a line", offsetMs: 7000 }] };
+  const pres = (at: Element) => [...at.querySelectorAll("pre")].map((p) => p.textContent);
+  const seek = (key: string) => act(async () => fireEvent.keyDown(screen.getByRole("slider", { name: "Seek" }), { key }));
+
+  it("names each call, its server and its outcome on its row, the servers once above the list, a tool error in red", async () => {
+    vi.stubGlobal("fetch", async () => new Response(mcpHar));
+    render(<JourneyRecordingView recording={mcp} marks={[]} label="An MCP journey, recorded" onTime={() => {}} />);
+    const list = within(await screen.findByRole("region", { name: "HTTP exchanges" }));
+    expect([...within(list.getByRole("list", { name: "Servers" })).getAllByRole("listitem")].map((l) => l.textContent)).toEqual(["orderslocalhost:7301/mcp", "localhost:7302localhost:7302/mcp"]);
+    const rows = [...document.querySelectorAll("section li > details > summary")].map((s) => s.textContent);
+    expect(rows).toEqual([
+      "ordersinitializeorders 0.4.211 ms",
+      "ordersnotifications/initializednotification, no answer12 ms",
+      "localhost:7302tools/list1 tool: get_product13 ms",
+      "orderstools/callfind_orders{ order: 1042, lines: [2] }14 ms",
+      "orderstools/callrefund_lineTool error: Line 2 of order 1042 is already refunded.15 ms",
+    ]);
+    expect(list.getByText("Tool error: Line 2 of order 1042 is already refunded.").className).toContain("text-destructive");
+    expect(list.getByText("orders 0.4.2").className).toContain("text-muted-foreground");
+    // Each row and its disclosure is 44pt below lg (AFK-2089).
+    for (const s of document.querySelectorAll("section summary")) expect(s.className).toContain("min-h-11");
+    await expectAccessible(document.body, "JourneyRecordingView");
+  });
+
+  it("shows the readable exchange at the playhead on its screen: at 0:00 before Play, then each call's arguments and result", async () => {
+    vi.stubGlobal("fetch", async () => new Response(mcpHar));
+    render(<JourneyRecordingView recording={mcp} marks={[]} label="An MCP journey, recorded" onTime={() => {}} />);
+    const shown = within(await screen.findByRole("group", { name: "An MCP journey, recorded: the exchange at the playhead" }));
+    expect(shown.getByText("initialize")).toBeTruthy();
+    expect(shown.getByText("result")).toBeTruthy();
+    expect(pres(shown.getByText("result").closest("div")!.parentElement!)).toContain('{\n  "serverInfo": {\n    "name": "orders",\n    "version": "0.4.2"\n  }\n}');
+    // 0:05, then 0:10: the call under way at each.
+    await seek("ArrowRight");
+    const at5 = within(screen.getByRole("group", { name: /the exchange at the playhead/ }));
+    expect(at5.getByText("tools/list")).toBeTruthy();
+    expect(at5.getByText("localhost:7302")).toBeTruthy();
+    await seek("ArrowRight");
+    const at10 = within(screen.getByRole("group", { name: /the exchange at the playhead/ }));
+    expect(at10.getByText("refund_line")).toBeTruthy();
+    expect(at10.getByText("arguments")).toBeTruthy();
+    expect(at10.getByText("tool error")).toBeTruthy();
+    expect(at10.getByText("Line 2 of order 1042 is already refunded.").className).toContain("text-destructive");
+    expect(screen.getByRole("group", { name: /the exchange at the playhead/ }).textContent).toContain("200 · 15 ms");
+    // Back to the start, the first call again.
+    await seek("Home");
+    expect(within(screen.getByRole("group", { name: /the exchange at the playhead/ })).getByText("initialize")).toBeTruthy();
+    await expectAccessible(document.body, "JourneyRecordingView");
+  });
+
+  it("opens a row to its Request and Response, with its headers and whole messages folded beneath, an event stream as its messages", async () => {
+    vi.stubGlobal("fetch", async () => new Response(mcpHar));
+    render(<JourneyRecordingView recording={mcp} marks={[]} label="An MCP journey, recorded" onTime={() => {}} />);
+    const list = within(await screen.findByRole("region", { name: "HTTP exchanges" }));
+    const row = list.getByText("find_orders").closest("details")!;
+    const opened = within(row);
+    expect(opened.getByText("result, from an event stream")).toBeTruthy();
+    expect(opened.getByText("arguments")).toBeTruthy();
+    expect(pres(row)).toContain('{\n  "order": 1042,\n  "lines": [\n    "A",\n    "B"\n  ]\n}');
+    const whole = opened.getByText("Headers and whole messages").closest("details")!;
+    expect(whole.open).toBe(false);
+    expect(within(whole).getByText(/Mcp-Session-Id: s-1/)).toBeTruthy();
+    const sent = [...whole.querySelectorAll("pre")].map((p) => p.textContent);
+    expect(sent).toContain('{\n  "jsonrpc": "2.0",\n  "method": "notifications/progress",\n  "params": {\n    "progress": 1\n  }\n}\n\n{\n  "jsonrpc": "2.0",\n  "id": 3,\n  "result": {\n    "content": [\n      {\n        "type": "text",\n        "text": "{\\"order\\":1042,\\"lines\\":[\\"A\\",\\"B\\"]}"\n      }\n    ]\n  }\n}');
+    await expectAccessible(document.body, "JourneyRecordingView");
+  });
+
+  it("shows the first readable exchange before Play, where nothing readable starts at 0:00", async () => {
+    const late = JSON.parse(mcpHar);
+    for (const e of late.log.entries) e._afkOffsetMs += 1500;
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(late)));
+    render(<JourneyRecordingView recording={mcp} marks={[]} label="An MCP journey, recorded" onTime={() => {}} />);
+    const shown = within(await screen.findByRole("group", { name: "An MCP journey, recorded: the exchange at the playhead" }));
+    expect(shown.getByText("initialize")).toBeTruthy();
+  });
+
+  it("says so where the recording holds no exchange afk could read, and keeps a terminal as the screen beside the new summaries", async () => {
+    const tunnelOnly = toHar([{ exchange: { kind: "tunnel", seq: null, started: 0, ms: 5, request: { method: "CONNECT", url: "registry.npmjs.org:443", httpVersion: "HTTP/1.1", headers: [], body: null, bodySize: 1 }, response: { status: 200, statusText: "Tunnelled, not decrypted", headers: [], body: null, bodySize: 2 }, error: null }, step: null, offsetMs: 0 }]);
+    vi.stubGlobal("fetch", async () => new Response(tunnelOnly));
+    render(<JourneyRecordingView recording={mcp} marks={[]} label="An MCP journey, recorded" onTime={() => {}} />);
+    const none = await screen.findByText("No exchange afk could read");
+    expect(none.className).toContain("text-muted-foreground");
+    cleanup();
+    vi.stubGlobal("fetch", async (url: string) => new Response(url.includes("terminal") ? cast : mcpHar));
+    render(<JourneyRecordingView recording={{ ...mcp, terminal: "/rec?part=terminal" }} marks={[]} label="An MCP journey, recorded" onTime={() => {}} />);
+    await screen.findByText("Read as text");
+    expect(await screen.findByText("orders 0.4.2")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /the exchange at the playhead/ })).toBeNull();
   });
 });

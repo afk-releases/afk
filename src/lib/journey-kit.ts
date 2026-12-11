@@ -90,7 +90,8 @@ export function recorderFiles(kinds: RecordKinds): { files: string[]; flags: boo
   if (kinds.browser || kinds.simulator) for (const f of [...kit(KIT_FILES), ...CLIP_COMPOSER]) files.add(f);
   // A simulator's job also composes its clip with COMPOSE_FILES (AFK-3651), so a change to them re-records it.
   if (kinds.simulator) for (const f of [...kit(SIM_KIT_FILES), ...COMPOSE_FILES.map((c) => `src/lib/${c}`)]) files.add(f);
-  if (kinds.http) for (const f of [...kit(HTTP_KIT_FILES), "src/lib/http-record.ts"]) files.add(f);
+  // An http-only walk holds each exchange as http-exchanges.ts reads it (AFK-13855), so a change to its timing re-records it too.
+  if (kinds.http) for (const f of [...kit(HTTP_KIT_FILES), "src/lib/http-record.ts", "src/lib/http-exchanges.ts"]) files.add(f);
   if (kinds.terminal) files.add("src/lib/terminal-cast.ts");
   return { files: [...files].sort(), flags: !kinds.terminal };
 }

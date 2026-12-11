@@ -490,7 +490,7 @@ function TodoDetailLoaded({
                 className="gap-1.5"
                 disabled={starting !== null || held || hold !== null}
                 onClick={() => start("do", revive ? { revive: true } : undefined)}
-                title={revive ? reviveTitle(todo, revive, pausedCell?.name ?? null, Date.now(), whose) : START_FRESH_TITLE}
+                title={revive ? reviveTitle(todo, revive, pausedCell?.name ?? null, { whose }) : START_FRESH_TITLE}
               >
                 {starting === "do" ? (
                   revivePressed ? REVIVING : "Starting…"

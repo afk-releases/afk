@@ -170,10 +170,17 @@ describe("WAIT_KINDS", () => {
   it("names whose answer a chain ends behind, and keeps your where no reader is given", () => {
     const wait: TodoWait = { kind: "todo", todoId: "t-5", ref: "AFK-5" };
     const behind = (act: "card" | "sitting") => ({ behind: { act, ref: "AFK-6", productId: "p", direct: false, whom: null }, fixes: [] });
-    expect(waitLine(wait, behind("card"), undefined, "your")).toBe("AFK-5 closing · behind your answer on AFK-6");
-    expect(waitLine(wait, behind("sitting"), undefined, "Bo Lind's")).toBe("AFK-5 closing · behind Bo Lind's answer on AFK-6");
-    expect(waitLine(wait, behind("card"), undefined, "an")).toBe("AFK-5 closing · behind an answer on AFK-6");
-    expect(waitLine(wait, behind("card"))).toBe("AFK-5 closing · behind your answer on AFK-6");
+    expect([
+      waitLine(wait, behind("card"), undefined, "your"),
+      waitLine(wait, behind("sitting"), undefined, "Bo Lind's"),
+      waitLine(wait, behind("card"), undefined, "an"),
+      waitLine(wait, behind("card")),
+    ]).toEqual([
+      "AFK-5 closing · behind your answer on AFK-6",
+      "AFK-5 closing · behind Bo Lind's answer on AFK-6",
+      "AFK-5 closing · behind an answer on AFK-6",
+      "AFK-5 closing · behind your answer on AFK-6",
+    ]);
   });
 
   it("keeps an Accept every steerer's own whoever reads it, and names nobody only where asked to", () => {

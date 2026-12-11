@@ -24,8 +24,7 @@ export function reviveTitle(
   todo: Pick<ListedTodo, "ref" | "waitOn" | "restAt">,
   revive: TodoRevive,
   pausedCell: string | null = null,
-  now = Date.now(),
-  whose?: string,
+  { now = Date.now(), whose }: { now?: number; whose?: string } = {},
 ): string {
   if (pausedCell) return `${pausedCell} is paused. Revive resumes this Do anyway.`;
   return (TITLES[revive.why] as Titled<TodoRevive["why"]>)(todo, revive as never, now, whose);

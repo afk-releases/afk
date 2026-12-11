@@ -338,6 +338,9 @@
   "src/lib/lander-pulls.test.ts": [
    "src/lib/exec-relay-thread-testing.mjs"
   ],
+  "src/lib/lander-queue.test.ts": [
+   "src/lib/exec-relay-thread-testing.mjs"
+  ],
   "src/lib/lander-record.test.ts": [
    "src/lib/exec-relay-thread-testing.mjs"
   ],
@@ -348,6 +351,12 @@
    "src/lib/exec-relay-thread-testing.mjs"
   ],
   "src/lib/lander-takeover-train.test.ts": [
+   "src/lib/exec-relay-thread-testing.mjs"
+  ],
+  "src/lib/lander-train.test.ts": [
+   "src/lib/exec-relay-thread-testing.mjs"
+  ],
+  "src/lib/lander-verify.test.ts": [
    "src/lib/exec-relay-thread-testing.mjs"
   ],
   "src/lib/mac-service/http-hold.test.ts": [

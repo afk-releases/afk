@@ -4,7 +4,7 @@ import { passHolds } from "./verify-passes";
 /**
  * Which heads a Verify pass holds for (AFK-2716): the same diff with the same
  * commit messages, or the very head it read. The gate's end to end, with real
- * branches, is in `lander-landing.test.ts`; these pin the match itself.
+ * branches, is in `lander-verify.test.ts`; these pin the match itself.
  */
 describe("passHolds", () => {
   const pass = { patchId: "p".repeat(40), messagesId: "m".repeat(64), headSha: "a".repeat(40) };
@@ -14,7 +14,7 @@ describe("passHolds", () => {
   });
 
   it("doesn't hold where a subject or a body was reworded: the same diff, other messages", () => {
-    // A reworded subject and a reworded body both come to another messages id; the gate reads them from git in `lander-landing.test.ts`.
+    // A reworded subject and a reworded body both come to another messages id; the gate reads them from git in `lander-verify.test.ts`.
     expect(passHolds({ patchId: pass.patchId, messagesId: "n".repeat(64), head: "b".repeat(40) })(pass)).toBe(false);
   });
 

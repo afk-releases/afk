@@ -1210,12 +1210,15 @@
   "src/lib/lander-pulls-queue.test.ts",
   "src/lib/lander-pulls-replies.test.ts",
   "src/lib/lander-pulls.test.ts",
+  "src/lib/lander-queue.test.ts",
   "src/lib/lander-record.test.ts",
   "src/lib/lander-roles.test.ts",
   "src/lib/lander-scans.test.ts",
   "src/lib/lander-takeover-kept.test.ts",
   "src/lib/lander-takeover-train.test.ts",
   "src/lib/lander-takeover.test.ts",
+  "src/lib/lander-train.test.ts",
+  "src/lib/lander-verify.test.ts",
   "src/lib/landing-attempts.test.ts",
   "src/lib/landing-change.test.ts",
   "src/lib/landing-checks.test.ts",
@@ -3369,12 +3372,15 @@
   "src/lib/lander-pulls-queue.test.ts",
   "src/lib/lander-pulls-replies.test.ts",
   "src/lib/lander-pulls.test.ts",
+  "src/lib/lander-queue.test.ts",
   "src/lib/lander-record.test.ts",
   "src/lib/lander-roles.test.ts",
   "src/lib/lander-scans.test.ts",
   "src/lib/lander-takeover-kept.test.ts",
   "src/lib/lander-takeover-train.test.ts",
   "src/lib/lander-takeover.test.ts",
+  "src/lib/lander-train.test.ts",
+  "src/lib/lander-verify.test.ts",
   "src/lib/landing-attempts.test.ts",
   "src/lib/landing-change.test.ts",
   "src/lib/landing-checks.test.ts",
@@ -4007,6 +4013,8 @@
   "src/lib/store/write-seam.test.ts",
   "src/lib/stored-card.test.ts",
   "src/lib/stored-chain.test.ts",
+  "src/lib/stored-events.global.test.ts",
+  "src/lib/stored-events.test.ts",
   "src/lib/stored-rewrite.test.ts",
   "src/lib/stream-door-chart.test.ts",
   "src/lib/stream-door.test.ts",
@@ -11868,6 +11876,9 @@
   "src/lib/__snapshots__/lander-pulls.test.ts.snap": [
    "src/lib/lander-pulls.test.ts"
   ],
+  "src/lib/__snapshots__/lander-queue.test.ts.snap": [
+   "src/lib/lander-queue.test.ts"
+  ],
   "src/lib/__snapshots__/lander-record.test.ts.snap": [
    "src/lib/lander-record.test.ts"
   ],
@@ -11885,6 +11896,12 @@
   ],
   "src/lib/__snapshots__/lander-takeover.test.ts.snap": [
    "src/lib/lander-takeover.test.ts"
+  ],
+  "src/lib/__snapshots__/lander-train.test.ts.snap": [
+   "src/lib/lander-train.test.ts"
+  ],
+  "src/lib/__snapshots__/lander-verify.test.ts.snap": [
+   "src/lib/lander-verify.test.ts"
   ],
   "src/lib/__snapshots__/landing-attempts.test.ts.snap": [
    "src/lib/landing-attempts.test.ts"
@@ -13931,7 +13948,6 @@
    "src/lib/lander-cell.test.ts",
    "src/lib/lander-checks.test.ts",
    "src/lib/lander-code-health.test.ts",
-   "src/lib/lander-landing.test.ts",
    "src/lib/lander-published.test.ts",
    "src/lib/lander-pulls-app.test.ts",
    "src/lib/lander-pulls-duties.test.ts",
@@ -13939,6 +13955,8 @@
    "src/lib/lander-pulls-page.test.ts",
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-record.test.ts",
+   "src/lib/lander-train.test.ts",
+   "src/lib/lander-verify.test.ts",
    "src/lib/verify-before-round.test.ts",
    "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
@@ -14648,10 +14666,13 @@
    "src/lib/lander-pulls-queue.test.ts",
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-pulls.test.ts",
+   "src/lib/lander-queue.test.ts",
    "src/lib/lander-record.test.ts",
    "src/lib/lander-scans.test.ts",
    "src/lib/lander-takeover-kept.test.ts",
    "src/lib/lander-takeover-train.test.ts",
+   "src/lib/lander-train.test.ts",
+   "src/lib/lander-verify.test.ts",
    "src/lib/proposed-deliveries-prepare.test.ts",
    "src/lib/release-train-held-back.test.ts",
    "src/lib/verify-before-round.test.ts"
@@ -15974,12 +15995,15 @@
    "src/lib/lander-pulls-queue.test.ts",
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-pulls.test.ts",
+   "src/lib/lander-queue.test.ts",
    "src/lib/lander-record.test.ts",
    "src/lib/lander-roles.test.ts",
    "src/lib/lander-scans.test.ts",
    "src/lib/lander-takeover-kept.test.ts",
    "src/lib/lander-takeover-train.test.ts",
    "src/lib/lander-takeover.test.ts",
+   "src/lib/lander-train.test.ts",
+   "src/lib/lander-verify.test.ts",
    "src/lib/landing-read.test.ts",
    "src/lib/landing-report.test.ts",
    "src/lib/landing-speed.test.ts",
@@ -17001,7 +17025,6 @@
    "src/lib/lander-cell.test.ts",
    "src/lib/lander-checks.test.ts",
    "src/lib/lander-code-health.test.ts",
-   "src/lib/lander-landing.test.ts",
    "src/lib/lander-published.test.ts",
    "src/lib/lander-pulls-app.test.ts",
    "src/lib/lander-pulls-duties.test.ts",
@@ -17009,6 +17032,8 @@
    "src/lib/lander-pulls-page.test.ts",
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-record.test.ts",
+   "src/lib/lander-train.test.ts",
+   "src/lib/lander-verify.test.ts",
    "src/lib/verify-before-round.test.ts",
    "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
@@ -17025,7 +17050,6 @@
    "src/lib/lander-cell.test.ts",
    "src/lib/lander-checks.test.ts",
    "src/lib/lander-code-health.test.ts",
-   "src/lib/lander-landing.test.ts",
    "src/lib/lander-published.test.ts",
    "src/lib/lander-pulls-app.test.ts",
    "src/lib/lander-pulls-duties.test.ts",
@@ -17033,6 +17057,8 @@
    "src/lib/lander-pulls-page.test.ts",
    "src/lib/lander-pulls-replies.test.ts",
    "src/lib/lander-record.test.ts",
+   "src/lib/lander-train.test.ts",
+   "src/lib/lander-verify.test.ts",
    "src/lib/verify-before-round.test.ts",
    "src/lib/verify-eval-cases.test.ts",
    "src/lib/verify-test-times.test.ts"
@@ -17842,12 +17868,15 @@
   "src/lib/lander-pulls-queue.test.ts": [],
   "src/lib/lander-pulls-replies.test.ts": [],
   "src/lib/lander-pulls.test.ts": [],
+  "src/lib/lander-queue.test.ts": [],
   "src/lib/lander-record.test.ts": [],
   "src/lib/lander-roles.test.ts": [],
   "src/lib/lander-scans.test.ts": [],
   "src/lib/lander-takeover-kept.test.ts": [],
   "src/lib/lander-takeover-train.test.ts": [],
   "src/lib/lander-takeover.test.ts": [],
+  "src/lib/lander-train.test.ts": [],
+  "src/lib/lander-verify.test.ts": [],
   "src/lib/landing-change.test.ts": [],
   "src/lib/landing-findings.long-files.test.ts": [],
   "src/lib/landing-speed.test.ts": [],

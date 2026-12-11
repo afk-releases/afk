@@ -402,7 +402,7 @@ const STEPS_NEVER: readonly RegExp[] = [
   /^\/api\/todos\/[^/]+\/(hand-back|send-back|owner|paste|tick)$/,
   /^\/api\/by-eye\/[^/]+\/(accept|redirect|set-up)$/,
   /^\/api\/clients\/[^/]+\/(credentials|delivery-secrets|connections|grants|siem-export|egress)(\/|$)/,
-  /^\/api\/products\/[^/]+\/(credentials|connections|egress|tools|spend-ceiling|sittings|kick-offs|amendments|let-throughs)(\/|$)/,
+  /^\/api\/products\/[^/]+\/(credentials|connections|egress|tools|spend-ceiling|default-owner|sittings|kick-offs|amendments|let-throughs)(\/|$)/,
   // A push over afk's App or another host (AFK-9140): a git host's reach.
   /^\/api\/products\/[^/]+\/repos\/push$/,
   /^\/api\/products\/[^/]+\/(place-next|proposals)\/[^/]+\/(answer|messages)$/,
@@ -543,18 +543,19 @@ const STEPS_SETTINGS_PAGES: readonly RegExp[] = [/^\/[cp]\/[^/]+\/settings(\/|$)
  * connections, git hosts and Vercel, credentials and delivery secrets (not
  * even their names), egress, declared tools, the spend ceiling, the kill
  * switch, the revive hold, the Click ops switch (AFK-10220), retention, the doc purge, the installation's
- * exports, the account a todo is pinned to and how its Dos reach afk's tools.
- * A Member's sight already keeps it from every Admin's route, and the list
- * holds whether or not the driver's sight widens; a replay drives none of
- * these. sign-in.test.ts walks the Settings cards for every route they call
- * (AFK-7249), so a card's new route is held too, or opened there with why.
+ * exports, the account a todo is pinned to, how its Dos reach afk's tools
+ * and a product's default owner (AFK-13838). A Member's sight already keeps
+ * it from every Admin's route, and the list holds whether or not the
+ * driver's sight widens; a replay drives none of these. sign-in.test.ts
+ * walks the Settings cards for every route they call (AFK-7249), so a
+ * card's new route is held too, or opened there with why.
  */
 const STAGING_DRIVER_NEVER: readonly RegExp[] = [
   /^\/settings(\/|$)/,
   /^\/[cp]\/[^/]+\/settings(\/|$)/,
   /^\/api\/(settings|held-settings|accounts|pools|people|provider-groups|sign-in-lock|approvals-needed|kill-switch|revive-hold|connections|git-of-record|vercel|record-retention|doc-purge|moved-files|siem-export|metrics-export|click-ops)(\/|$)/,
   /^\/api\/clients\/[^/]+\/(credentials|delivery-secrets|connections|grants|siem-export|egress)(\/|$)/,
-  /^\/api\/products\/[^/]+\/(credentials|connections|egress|tools|spend-ceiling)(\/|$)/,
+  /^\/api\/products\/[^/]+\/(credentials|connections|egress|tools|spend-ceiling|default-owner)(\/|$)/,
   // The account a todo's Do runs on (AFK-7264): which todos a model account reaches is a Settings decision too.
   /^\/api\/todos\/[^/]+\/account(\/|$)/,
   // How a todo's Dos reach afk's tools (AFK-7507): a Settings decision, as the pin is.

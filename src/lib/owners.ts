@@ -17,15 +17,17 @@ export type { OwnerChange } from "./owners-types";
  * it: whoever filed the todo by hand, or whose session filed it, and whoever
  * started the exploration. A Do's owner is its todo's. Work an agent filed
  * with no person behind it, a role's own finding, an ops manager's ask, a
- * role's own session, is **unowned**, and waits for everyone who can steer
- * at its scope: the first of them to answer owns it.
+ * role's own session, is its product's default owner's from the start where
+ * the product names one (AFK-13838), and otherwise **unowned**, waiting for
+ * everyone who can steer at its scope: the first of them to answer owns it.
  *
  * What waits on a person is addressed one of four ways, and each resolves
  * to the people it reaches at a scope:
  *
  * - **owner**: the work's owner, and nobody else;
  * - **steer**: unowned work, every Member and Admin of the scope;
- * - **admins**: an act only an Admin may do (an ask's steps), every Admin;
+ * - **admins**: an act only an Admin may do (an ask's steps), every Admin,
+ *   though an ask whose owner is an Admin there is the owner's alone;
  * - **group**: an approval, every member of its approver group;
  * - **holder**: an act only an account's holder may do (AFK-8032: signing in
  *   again), that one person.
@@ -70,7 +72,12 @@ export function addresseesOf(address: Address, world: RoleWorld): string[] {
 }
 
 async function db() {
-  return { ...(await import("./store/bound/people")), ...(await import("./store/bound/products")), ...(await import("./store/bound/sessions")) };
+  return {
+    ...(await import("./store/bound/people")),
+    ...(await import("./store/bound/products")),
+    ...(await import("./store/bound/sessions")),
+    ...(await import("./store/bound/default-owners")),
+  };
 }
 
 /** The owner of a session's work: its todo's for a Do, else its own. */
@@ -164,6 +171,37 @@ export async function takeUnowned(sessionId: string, person: Actor | null): Prom
 export async function takeUnownedTodo(todoId: string, person: Actor | null): Promise<void> {
   if (!person || (await isProofSessionPerson(person.id))) return;
   await setOwnerOfTodo(todoId, person, { how: "answered" }, true);
+}
+
+/**
+ * What setting a product's default owner would move: its open todos and
+ * live sessions nobody owns, counted, and the live Dos on those todos, which
+ * move with them.
+ */
+export async function unownedAt(productId: string): Promise<{ todos: number; sessions: number; dos: number }> {
+  return await (await db()).unownedCounts(productId);
+}
+
+/**
+ * Name a product's default owner, or nobody (AFK-13838), as an Admin of the
+ * product does on Settings › People. Naming a person also moves to them the
+ * open work there that nobody owns, each todo's history recording the
+ * Admin's reassign and each live session told as a reassign tells it; a
+ * todo or session someone took meanwhile is left with them. Naming nobody
+ * moves nothing back. What moved, counted; null where there is no such
+ * product.
+ */
+export async function setDefaultOwner(
+  productId: string,
+  owner: Actor | null,
+  by: Actor | null,
+): Promise<{ owner: Actor | null; moved: { todos: number; sessions: number } } | null> {
+  const store = await db();
+  if (!(await store.writeDefaultOwner(productId, owner))) return null;
+  if (!owner) return { owner, moved: { todos: 0, sessions: 0 } };
+  const { todos, sessions, tell } = await store.moveUnowned(byPersonIf(by), productId, owner);
+  await told(tell, owner, { how: "reassigned", by });
+  return { owner, moved: { todos, sessions } };
 }
 
 /**

@@ -714,6 +714,19 @@ export function isRoleJob(value: unknown): value is RoleJob {
 }
 
 /**
+ * The product jobs a default owner never owns (AFK-13838): a Verify, a click
+ * op's driver and the go-ahead check ask nobody anything. Every other
+ * product session that no person started takes the product's default owner
+ * from the start: a role's, a pass, an exploration nobody typed into.
+ */
+export const TAKES_NO_DEFAULT_OWNER = ["verify", "click_op", "go_ahead"] as const satisfies readonly SessionJob[];
+
+/** Whether a product session of this job, with no person behind it, takes the product's default owner. */
+export function takesDefaultOwner(mode: string | null | undefined): boolean {
+  return !(TAKES_NO_DEFAULT_OWNER as readonly string[]).includes(productJobOf(mode ?? null));
+}
+
+/**
  * Each role's tab on its product's page (AFK-701), as `?tab=` spells it: one
  * tab per role switched on, after Overview, Docs and Todos.
  */

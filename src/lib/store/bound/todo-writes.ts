@@ -1,9 +1,9 @@
 import { productsArea } from "./products";
 import { needsArea } from "./needs";
 import { deliveryLeadArea } from "./delivery-lead";
-import { sessionsArea } from "./sessions";
+import { defaultOwnersArea } from "./default-owners";
 import type { Store } from "..";
-import type { Todo, TodoActor } from "../../domain/todos";
+import type { Todo, TodoActor, TodoFiledBy } from "../../domain/todos";
 // One direction only: the readers are set from above (`todo-readers-wire.ts`),
 // so the store loads neither them nor what they load (AFK-5227).
 import { askTodoReaders } from "../../todo-readers";
@@ -50,16 +50,24 @@ const storeTodos = {
  * (AFK-5227).
  * ------------------------------------------------------------------------- */
 
+/**
+ * A session's filing takes that session's owner (AFK-1040): a Do's todo's,
+ * an exploration's starter. Where nobody owns the session, as a role's own
+ * mostly isn't, it takes the product's default owner, or nobody where the
+ * product names none (AFK-13838). A filing that names its owner, a person's
+ * and a part's are left as they are.
+ */
+async function ownedFiling(productId: string, filedBy: TodoFiledBy): Promise<TodoFiledBy> {
+  if (filedBy.owner !== undefined || filedBy.creator !== "agent" || !filedBy.sessionId) return filedBy;
+  return { ...filedBy, owner: await defaultOwnersArea.filingOwnerOf(filedBy.sessionId, productId) };
+}
+
 /** File a todo, and ask what it is. */
 export async function createTodo(
   ...args: Parameters<Store["createTodo"]>
 ): ReturnType<Store["createTodo"]> {
-  // A session's filing takes that session's owner (AFK-1040): a Do's
-  // todo's, an exploration's starter, nobody for a role's own session.
   const [productId, title, filedBy, ...rest] = args;
-  if (filedBy.owner === undefined && filedBy.creator === "agent" && filedBy.sessionId) {
-    args = [productId, title, { ...filedBy, owner: await sessionsArea.ownerOfSessionWork(filedBy.sessionId) }, ...rest];
-  }
+  args = [productId, title, await ownedFiling(productId, filedBy), ...rest];
   const todo = await storeTodos.createTodo(...args);
   askTodoReaders(todo.id);
   return todo;
@@ -77,9 +85,7 @@ export async function createTodoWith<T>(
   also: ((todo: Todo) => Promise<T>) | null,
 ): Promise<{ todo: Todo; also: T | null }> {
   const [productId, title, filedBy, ...rest] = args;
-  if (filedBy.owner === undefined && filedBy.creator === "agent" && filedBy.sessionId) {
-    args = [productId, title, { ...filedBy, owner: await sessionsArea.ownerOfSessionWork(filedBy.sessionId) }, ...rest];
-  }
+  args = [productId, title, await ownedFiling(productId, filedBy), ...rest];
   // A filing with nothing to fold in is its one INSERT, with no transaction.
   const filed = also
     ? await storeTodos.inFiling(async () => {
@@ -98,7 +104,12 @@ export async function createTodoWith<T>(
 export async function fileHold(
   ...args: Parameters<Store["fileHold"]>
 ): ReturnType<Store["fileHold"]> {
-  return await storeTodos.fileHold(...args);
+  return await storeTodos.fileHold(await ownedHold(args[0]));
+}
+
+/** An ask or trust todo takes its owner as any session's filing does (AFK-13838): an ask goes to that owner where they are an Admin. */
+async function ownedHold(args: Parameters<Store["fileHold"]>[0]): Promise<Parameters<Store["fileHold"]>[0]> {
+  return { ...args, filedBy: await ownedFiling(args.productId, args.filedBy) };
 }
 
 /**
@@ -110,7 +121,7 @@ export async function fileHold(
 export async function fileHoldUnclassified(
   ...args: Parameters<Store["fileHold"]>
 ): ReturnType<Store["fileHold"]> {
-  return await storeTodos.fileHold(...args);
+  return await storeTodos.fileHold(await ownedHold(args[0]));
 }
 
 /**

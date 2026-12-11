@@ -7,7 +7,8 @@ import type { ProductManagerActivity } from "../domain/role-pages";
 import type { AskNudgeRecord, SessionWake, AltitudeJob, HarnessSession, SessionAltitude, SessionPresence, SessionRest, TaskLevel, ExplorationStanding, RestState, SessionStatus, StoredTodoMode, CellSized } from "../domain/sessions";
 import type { SessionScope, SessionCursor } from "../domain/todos";
 import { WAKE_EVENTS } from "../domain/activity";
-import { CELL_SIZED_EVENT, isQuestionKind, type QuestionKind, carriedSinceFirstTurn, explorationResumability, explorationWaitsOnYou, isRoleJob, restOf, REST_STATES, OFF_EXPLORATIONS, productJobOf, readersAt, REFLESS_JOBS, turnsBegun, WAKES_PER_SESSION } from "../domain/sessions";
+import { CELL_SIZED_EVENT, isQuestionKind, type QuestionKind, carriedSinceFirstTurn, explorationResumability, explorationWaitsOnYou, isRoleJob, restOf, REST_STATES, takesDefaultOwner, OFF_EXPLORATIONS, productJobOf, readersAt, REFLESS_JOBS, turnsBegun, WAKES_PER_SESSION } from "../domain/sessions";
+import { defaultOwnerIn } from "./default-owners";
 import { normalizeRef } from "../refs";
 import { VERIFY_KINDS, type VerifyKind } from "../verify-rounds";
 import type { Identity } from "./identity";
@@ -254,6 +255,12 @@ export function makeSessions(db: PgDb, identity: Identity) {
     return table ? await identity.uuidFor(table, attachId) : attachId;
   }
 
+  /** A product's session no person started takes the product's default owner (AFK-13838), where it names one; null otherwise. */
+  async function bornOwner(altitude: SessionAltitude, attachId: string, mode: RowMode | undefined): Promise<Actor | null> {
+    if (altitude !== "product") return null;
+    return takesDefaultOwner(mode) ? await defaultOwnerIn(db, attachId) : null;
+  }
+
   /**
    * `mode` is which job, at an altitude that has more than one: a todo's, or
    * `architecture` on a product's codebase pass — the one session above a
@@ -281,6 +288,7 @@ export function makeSessions(db: PgDb, identity: Identity) {
     owner: Actor | null = null,
   ): Promise<HarnessSession> {
     attachId = await attachUuid(altitude, attachId);
+    owner ??= await bornOwner(altitude, attachId, mode);
     const id = randomUUID();
     const ref = await mintRefAt(altitude, attachId, mode ?? null);
     await db.prepare(

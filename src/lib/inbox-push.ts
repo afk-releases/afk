@@ -11,7 +11,7 @@ import { closeInboxNotification, inboxWithheld, notifyInbox, type InboxWithheld 
 import { hereNow } from "./here-now";
 import { onHub } from "./hub";
 import { log } from "./log";
-import { addressOf, assignOf, itemReaches, placeOf, reachFactsOf } from "./inbox-address";
+import { assignOfAddressed, itemReaches, placeOf, reachFactsOf } from "./inbox-address";
 import { pruneInboxAssignments } from "./store/bound/inbox-assignments";
 import { INBOX_KEEP_MS } from "./inbox-summary";
 import { EVERYTHING, type Sight } from "./sight";
@@ -658,7 +658,7 @@ export async function markOpened(key: string, now: Date = new Date(), personId: 
  * Inbox it read, handed on.
  */
 async function settleAssignments(inbox: InboxPayload, now: Date): Promise<InboxPayload> {
-  const open = inbox.items.flatMap((i) => (i.settled ? [] : (assignOf(i, addressOf(i, {}))?.key ?? [])));
+  const open = inbox.items.flatMap((i) => (i.settled ? [] : (assignOfAddressed(i)?.key ?? [])));
   await pruneInboxAssignments(open, new Date(now.getTime() - ASSIGN_SETTLE_MS).toISOString());
   return inbox;
 }

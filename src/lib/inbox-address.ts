@@ -3,7 +3,7 @@ import { assignKeyOf, ownerScopeOf, type InboxAssignment, type InboxItem, type I
 import { ROLE_OR_GROUP_LABEL, type ApproverGroup, type InboxKind } from "./domain/delivery-chains";
 import { type Actor, type RoleScope } from "./domain/jobs";
 import { addresseesOf, canActOn, type ActOn, type Address } from "./owners";
-import { sightIn, type RoleWorld } from "./roles";
+import { isAdminAt, sightIn, type RoleWorld } from "./roles";
 import { isUnread } from "./inbox-unread";
 import { seesAll, seesOwner, type Sight } from "./sight";
 
@@ -21,9 +21,11 @@ import { seesAll, seesOwner, type Sight } from "./sight";
  *   **Production approvers**, and a policy write's card or an Ops policy
  *   amendment its **Policy approvers**, who alone may press it (AFK-1041);
  * - a held setting: the **Guardrail approvers** at its scope but its asker;
- * - an ask, whose steps need accounts an Admin holds, an alert about the
- *   machine or a product, and a held guardrail change behind a Security lead
- *   that is off: the scope's **Admins**;
+ * - an ask, whose steps need accounts an Admin holds: its **owner** where
+ *   they are an Admin at its scope (AFK-13838), and otherwise the scope's
+ *   **Admins**;
+ * - an alert about the machine or a product, and a held guardrail change
+ *   behind a Security lead that is off: the scope's **Admins**;
  * - a ready demo, a device check, a journey, a still or a let-through:
  *   everyone who steers at its product, none of whom takes it by answering
  *   (AFK-13836);
@@ -38,8 +40,10 @@ import { seesAll, seesOwner, type Sight } from "./sight";
 
 /** Who an item is addressed to, by kind, and the scope it is at. */
 export interface AddressFacts {
-  /** The owner of the work it is about, for a question or a stuck session; undefined for other kinds. */
+  /** The owner of the work it is about, for a question, a stuck session or an ask; undefined for other kinds. */
   owner?: Actor | null;
+  /** Who holds what, which an owned ask reads for whether its owner is an Admin at its scope (AFK-13838). */
+  world?: RoleWorld;
 }
 
 /** An item's scope: its product's, its client's where a client owns it, or All clients where nothing does. */
@@ -86,6 +90,17 @@ export function itemReaches(item: ReachFacts, personId: string | null, sight: Si
   return seesOwner(sight, item.owner);
 }
 
+/**
+ * An ask's address: its steps need accounts an Admin holds (ADR 0078), so
+ * it is its owner's alone where they are an Admin at its scope (AFK-13838),
+ * and otherwise the scope's Admins'.
+ */
+function askAddress(facts: AddressFacts, scope: RoleScope): Address {
+  const owner = facts.owner;
+  if (!owner || !facts.world) return { kind: "admins", scope };
+  return isAdminAt(facts.world, owner.id, scope) ? { kind: "owner", owner } : { kind: "admins", scope };
+}
+
 /** How an item is addressed, from its kind and its work's owner. */
 export function addressOf(item: InboxItem, facts: AddressFacts): Address {
   const scope = scopeOf(item);
@@ -100,6 +115,7 @@ export function addressOf(item: InboxItem, facts: AddressFacts): Address {
       if (item.reset?.holder) return { kind: "holder", holder: item.reset.holder, account: item.reset.accountName };
       return { kind: "admins", scope };
     case "ask":
+      return askAddress(facts, scope);
     // Only an Admin at All clients may add or switch an account (AFK-1040).
     case "limit":
     // A held change behind a Security lead that is off (AFK-2863): only an Admin of the product switches it on.
@@ -191,8 +207,21 @@ export async function nobodyToAnswer(productId: string, tool: string, proposal: 
 export function assignOf(item: Pick<InboxItemBase, "kind" | "key" | "question" | "held">, address: Address): { key: string; on: ActOn } | null {
   const key = assignKeyOf(item, address.kind);
   if (!key) return null;
-  if (address.kind !== "group") return { key, on: { kind: "admins", scope: (address as { scope: RoleScope }).scope } };
+  // An ask addressed to its owner takes no key (AFK-13838): its Assign… changes the owner, as any todo's does.
+  if (address.kind === "admins") return { key, on: { kind: "admins", scope: address.scope } };
+  if (address.kind !== "group") return null;
   return { key, on: { kind: "group", group: address.group, scope: address.scope, asker: item.held?.askedBy?.id ?? null, need: GROUP_NEED[item.kind] } };
+}
+
+/**
+ * `assignOf` for an item already addressed (`to` set): an ask addressed to
+ * its owner takes no key (AFK-13838), whatever the bare address reads, and
+ * every other item as its kind addresses it. Approvals and asks read no
+ * owner but that one.
+ */
+export function assignOfAddressed(item: Pick<InboxItem, "kind" | "key" | "question" | "held" | "to" | "product" | "client">): { key: string; on: ActOn } | null {
+  if (item.kind === "ask" && item.to?.kind === "owner") return null;
+  return assignOf(item, addressOf(item as InboxItem, {}));
 }
 
 /** The role an approval's route needs beside its group (`route-manifest.ts`): an amendment's Accept an Admin's, a card's answer a Member's, a held setting's nothing more. */

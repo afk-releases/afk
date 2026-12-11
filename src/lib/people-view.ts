@@ -65,6 +65,12 @@ export interface PeoplePayload {
   approvers: ApproverRowView[];
   /** Everyone afk knows, for Add person…; only to an Admin. */
   candidates: { id: string; name: string; email: string | null }[];
+  /**
+   * At a product, its default owner (AFK-13838): who owns from the start
+   * what agents file there, or null for nobody. Absent at a client and at
+   * All clients, which name none.
+   */
+  defaultOwner?: Actor | null;
 }
 
 export interface GroupsPayload {
@@ -102,6 +108,12 @@ function fromOf(held: HeldRole, here: RoleScope, label: (s: RoleScope) => string
   return { scope, source: held.source };
 }
 
+/** A product's default owner, as People's answer carries it there (AFK-13838); nothing at a client or All clients. */
+async function defaultOwnerField(scope: RoleScope): Promise<Pick<PeoplePayload, "defaultOwner">> {
+  if (scope.kind !== "product") return {};
+  return { defaultOwner: (await (await import("./store/bound/products")).getProduct(scope.id))?.defaultOwner ?? null };
+}
+
 /** The People and Approvers cards at a scope, as `readerId` sees them. */
 export async function peopleAt(scope: RoleScope, readerId: string | null, world?: RoleWorld): Promise<PeoplePayload> {
   // A card that only shows takes the kept world (AFK-3913).
@@ -109,7 +121,12 @@ export async function peopleAt(scope: RoleScope, readerId: string | null, world?
   const db = { ...(await import("./store/bound/people")) };
   const { label } = await scopeNames();
   const { PROOF_SESSION_ISSUER, PROOF_SESSION_SUBJECT } = await import("./proof-session");
-  const [everyone, seen, proof] = await Promise.all([db.listPeople(), db.peopleLastSeen(), w.hub ? db.personByIdentity(PROOF_SESSION_ISSUER, PROOF_SESSION_SUBJECT) : null]);
+  const [everyone, seen, proof, owned] = await Promise.all([
+    db.listPeople(),
+    db.peopleLastSeen(),
+    w.hub ? db.personByIdentity(PROOF_SESSION_ISSUER, PROOF_SESSION_SUBJECT) : null,
+    defaultOwnerField(scope),
+  ]);
   const canEdit = w.hub && !!readerId && isAdminAt(w, readerId, scope);
   const people: PersonRowView[] = [];
   for (const p of everyone) {
@@ -159,6 +176,7 @@ export async function peopleAt(scope: RoleScope, readerId: string | null, world?
     approvers,
     // Add person… never offers Proof session (AFK-9601).
     candidates: canEdit ? everyone.filter((p) => p.id !== proof?.id).map((p) => ({ id: p.id, name: p.name, email: p.email })) : [],
+    ...owned,
   };
 }
 

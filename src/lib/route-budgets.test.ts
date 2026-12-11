@@ -1055,6 +1055,7 @@ const BUDGETS: Record<string, Budget> = {
   "/api/products/[id]/let-throughs/[letThroughId]": { params: (b) => ({ letThroughId: b.letThrough }) },
   "/api/products/[id]/stills/[stillId]/image": { exempt: "passthrough", why: "a still's stored screenshot, by id (AFK-1866)" },
   "/api/products/[id]/pace": {},
+  "/api/products/[id]/default-owner": {},
   "/api/products/[id]/proposals/[proposalId]": { params: (b) => ({ proposalId: b.proposal }) },
   "/api/products/[id]/place-next/[placeNextId]": { params: (b) => ({ placeNextId: b.placeNext }) },
   // Place's menu (AFK-3594), read when it opens: the placed items, named, and the open milestones, from the order's one read.

@@ -65,6 +65,8 @@ interface ProductRow {
   last_ux_pass_at: string | null;
   upkeep_share: number;
   pace_usd_per_day: number | null;
+  default_owner_person_id?: string | null;
+  default_owner_person_name?: string | null;
   last_arch_pass_at: string | null;
   arch_pass_interval_days: number | null;
   arch_pass_interval_commits: number | null;
@@ -472,6 +474,7 @@ export function makeProducts(
       todoPrefix: r.todo_prefix,
       upkeepShare: Number(r.upkeep_share),
       paceUsdPerDay: r.pace_usd_per_day === null || r.pace_usd_per_day === undefined ? null : Number(r.pace_usd_per_day),
+      defaultOwner: r.default_owner_person_id ? { id: r.default_owner_person_id, name: r.default_owner_person_name ?? "" } : null,
       status: r.status,
       managed: r.managed !== false,
       createdAt: r.created_at,

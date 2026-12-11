@@ -53,6 +53,7 @@ const product: Product = {
   todoPrefix: "FIX",
   upkeepShare: 20,
   paceUsdPerDay: 30,
+  defaultOwner: null,
   status: "active",
   createdAt: "2026-10-01T08:00:00.000Z",
   lastUxPassAt: null,

@@ -46,6 +46,7 @@ import { makeStills } from "./stills";
 import { makeJourneyReplays } from "./journey-replays";
 import { makeJourneyReplayQueue } from "./journey-replay-queue";
 import { makeRoadmap } from "./roadmap";
+import { makeDefaultOwners } from "./default-owners";
 import { makeDeliveryLead } from "./delivery-lead";
 import { makeArchitect } from "./architect";
 import { makeReviews } from "./reviews";
@@ -187,6 +188,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const journeyReplays = makeJourneyReplays(db);
   const journeyReplayQueue = makeJourneyReplayQueue(db);
   const roadmap = makeRoadmap(db);
+  const defaultOwners = makeDefaultOwners(db);
   const deliveryLead = makeDeliveryLead(db);
   const architect = makeArchitect(db);
   const reviews = makeReviews(db, sessions);
@@ -314,6 +316,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...journeyReplays,
     ...journeyReplayQueue,
     ...roadmap,
+    ...defaultOwners,
     ...deliveryLead,
     ...architect,
     ...reviews,

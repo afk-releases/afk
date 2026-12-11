@@ -102,6 +102,8 @@ export const SAYS: readonly string[] = [
   "src/components/CredentialDialog.tsx CredentialDialog PATCH /api/products/[id]/credentials/[credentialId]",
   "src/components/CredentialDialog.tsx CredentialDialog POST /api/clients/[id]/credentials",
   "src/components/CredentialDialog.tsx CredentialDialog POST /api/products/[id]/credentials",
+  "src/components/DefaultOwnerRow.tsx ConfirmDefaultOwner send",
+  "src/components/DefaultOwnerRow.tsx DefaultOwnerRow PUT /api/products/[id]/default-owner",
   "src/components/DeliverySecrets.tsx DeliverySecretDialog send",
   "src/components/DeliverySecrets.tsx DeliverySecrets DELETE /api/clients/[id]/delivery-secrets/[name]",
   "src/components/DeliverySecrets.tsx DeliverySecrets POST /api/clients/[id]/delivery-secrets",

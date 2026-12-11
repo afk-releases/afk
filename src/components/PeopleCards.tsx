@@ -24,6 +24,7 @@ import { roleScopeOfKey } from "./SightProvider";
 import { useWrite, type Sender } from "./useWrite";
 import { failureOf } from "./usePressFailure";
 import PressRefusal from "./PressRefusal";
+import { DefaultOwnerAt } from "./DefaultOwnerRow";
 
 /**
  * Roles at a scope in Settings (AFK-1037), as *Settings at All clients* and
@@ -33,7 +34,8 @@ import PressRefusal from "./PressRefusal";
  *   it came from (a provider group, a level above, the hub's chart, this
  *   Mac, or added here by a named person). An Admin of the scope gets
  *   *Add person…* and each row's ⋯; a row whose role comes only from the
- *   chart or a provider offers no Remove, since afk didn't give it.
+ *   chart or a provider offers no Remove, since afk didn't give it. At a
+ *   product on a hub it opens with the *Default owner* row (AFK-13838).
  * - **Approvers**, at a client and a product, read-only: who is in each
  *   approver group here, linking up to where groups are mapped.
  * - **⟨Provider⟩ groups**, at All clients on a hub: each group or app-role
@@ -148,6 +150,7 @@ export function PeopleCard({ scopeKey, name }: { scopeKey: string; name?: string
                 : `Who can see ${name ?? "this"}, and who can steer its sessions. Roles from ${data.provider ?? "the provider"} come with each sign-in. A role added here is recorded with who added it.`}
             {data.locked && ` Roles from ${data.provider ?? "the provider"} only is on, so afk adds no roles of its own, and the ones it added don't count.`}
           </p>
+          <DefaultOwnerAt scopeKey={scopeKey} name={name} payload={data} onChanged={refresh} />
           {data.people.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nobody holds a role here yet.</p>
           ) : (

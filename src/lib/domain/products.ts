@@ -1,6 +1,6 @@
 /* ---------- products ---------- */
 
-import type { RoleJob } from "./jobs";
+import type { Actor, RoleJob } from "./jobs";
 
 /**
  * A product: a codebase and its unfinished intent, owned by a client.
@@ -52,6 +52,14 @@ export interface Product {
    * and then nothing holds it; the projection reads last week's rate instead.
    */
   paceUsdPerDay: number | null;
+  /**
+   * The person who owns from the start what agents file here with no person
+   * behind it (AFK-13838): a todo or ask a session nobody owns files, the
+   * Dos on it, and the product's own sessions no person started. Set by an
+   * Admin of the product on Settings › People; null where it names nobody,
+   * and then such work is unowned until the first answer takes it.
+   */
+  defaultOwner: Actor | null;
   /**
    * Both states are explicit acts, and both are reversible. Archiving keeps
    * the record, the docs, the todos and the whole workspace, and stops runs

@@ -344,6 +344,8 @@ export const API_ROUTES: Record<string, Methods> = {
   "/api/products/[id]/stills/[stillId]/redirect": { POST: r("steer", product()) },
   "/api/products/[id]/let-throughs/[letThroughId]": { GET: r("read", product(), "scope"), POST: r("steer", product()) },
   "/api/products/[id]/pace": { GET: r("read", product(), "cut"), PUT: r("admin", product()) },
+  // A product's default owner (AFK-13838): only an Admin of the product sets it, the Security lead's term (AFK-13817), and reads what setting it would move.
+  "/api/products/[id]/default-owner": { GET: r("admin", product(), "scope"), PUT: r("admin", product()) },
   "/api/products/[id]/repos": { PATCH: r("admin", product()) },
   "/api/products/[id]/repos/push": { POST: r("admin", product()) },
   "/api/products/[id]/roles": { PATCH: r("admin", product()) },

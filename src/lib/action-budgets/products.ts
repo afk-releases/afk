@@ -312,6 +312,8 @@ export const PRODUCT_ACTIONS: Record<string, ActionBudget> = {
   "DELETE /api/products/[id]/connections/[connectionId]": { arrange: async () => ({ params: await connection(), body: {} }) },
   // The pace popover's Set, which works the Roadmap's kept reading out again before it answers.
   "PUT /api/products/[id]/pace": { arrange: async (b) => ({ params: first(b), body: { usdPerDay: 5000 + (b.step % 2) } }) },
+  // People's Default owner (AFK-13838): the Mac's one person named, which moves the open work nobody owns on the first product to them in one transaction.
+  "PUT /api/products/[id]/default-owner": { arrange: async (b) => ({ params: first(b), body: { personId: (await macPerson()).id } }) },
   // Push on a repo holding one new commit, to its bare upstream under the home.
   "POST /api/products/[id]/repos/push": {
     arrange: async (b) => {

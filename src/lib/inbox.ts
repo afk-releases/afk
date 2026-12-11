@@ -12,7 +12,7 @@ import { remember } from "./read-memo";
 import { changeCount } from "./live";
 import { liveSessions } from "./live-sessions";
 import { livePresence } from "./live-presence";
-import { addressed, addressOf, assignOf, withAssignment } from "./inbox-address";
+import { addressed, addressOf, assignOfAddressed, withAssignment } from "./inbox-address";
 import { listInboxAssignments } from "./store/bound/inbox-assignments";
 import { isUnread } from "./inbox-unread";
 import { gateStates } from "./approvals";
@@ -162,22 +162,28 @@ export const INBOX_READERS: Record<InboxKind, InboxReader> = {
 /** Each kind's History reader, by the prefix its items' keys start with. */
 const SETTLED_BY_KEY = new Map(Object.values(INBOX_READERS).flatMap((r) => (r.settled ? [[r.settled.key, r.settled] as const] : [])));
 
+/** The todo whose owner an item waits on: a question's or a stuck session's, or an ask itself (AFK-13838); null for the rest. */
+function workTodoId(item: InboxItem): string | null {
+  return item.question?.todoId ?? item.stuck?.todoId ?? item.ask?.todo.id ?? null;
+}
+
 /**
  * Name on each item who it waits on (AFK-1040): its work's owner where it
- * is a question or a stuck session, read once per todo or session, and the
- * people each address reaches, from one read of who holds what.
+ * is a question, a stuck session or an ask (AFK-13838), read once per todo
+ * or session, and the people each address reaches, from one read of who
+ * holds what.
  */
 async function addressItems(items: InboxItem[]): Promise<void> {
   const world = await keptRoleWorld();
-  const todoIds = items.flatMap((i) => i.question?.todoId ?? i.stuck?.todoId ?? []);
+  const todoIds = items.flatMap((i) => workTodoId(i) ?? []);
   const sessionIds = items.flatMap((i) => (i.question?.todoId ?? i.stuck?.todoId ? [] : (i.question?.sessionId ?? i.stuck?.sessionId ?? [])));
   const [todos, sessions] = await Promise.all([todosByIds(todoIds), sessionsByIds(sessionIds)]);
   const gated: { item: InboxItem; key: string; group: ApproverGroup; scope: RoleScope }[] = [];
   for (const item of items) {
-    const todoId = item.question?.todoId ?? item.stuck?.todoId ?? null;
+    const todoId = workTodoId(item);
     const sessionId = item.question?.sessionId ?? item.stuck?.sessionId ?? null;
     const owner = todoId ? (todos.get(todoId)?.owner ?? null) : sessionId ? (sessions.get(sessionId)?.owner ?? null) : null;
-    const address = addressOf(item, { owner });
+    const address = addressOf(item, { owner, world });
     item.to = addressed(item, address, world);
     // An approval's count so far and who may give it, for its card (AFK-1041).
     if (address.kind === "group" && item.question) gated.push({ item, key: `card:${item.question.id}`, group: address.group, scope: address.scope });
@@ -190,12 +196,12 @@ async function addressItems(items: InboxItem[]): Promise<void> {
 
 /**
  * Name on each approval and ask whom it is assigned to (AFK-13841), and the
- * key its Assign… sends, in one read where there is any. Neither kind's
- * address reads its work's owner.
+ * key its Assign… sends, in one read where there is any. An ask addressed to
+ * its owner has none (AFK-13838): its Assign… changes the owner.
  */
 async function assignItems(items: InboxItem[], world: RoleWorld): Promise<void> {
   const assignable = items.flatMap((item) => {
-    const assign = assignOf(item, addressOf(item, {}));
+    const assign = assignOfAddressed(item);
     return assign ? [{ item, assign }] : [];
   });
   if (assignable.length === 0) return;

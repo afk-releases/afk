@@ -152,7 +152,8 @@ done`, opening the epic's page), Needs (or *Needed by*, or *Unblocks* on a
 hold, `N · needed by M` where it has both), Mentioned in, Work (what it has
 cost, `1 Do · $3.40`, else its count), Attachments (documents and designs
 together), and two facts with no chevron: Amends on a trust todo, and Owner
-with its *Change…*. An epic's page leads with `EpicBar` and `epicCountsLine`,
+with its *Change…* (from the `hub` delivery that carries AFK-13841's change,
+*Assign…*, for anyone who steers there). An epic's page leads with `EpicBar` and `epicCountsLine`,
 then Description, Done when and Todos, then Drawn by (the one drawer's pill,
 else the count) and Spend, a fact. A row draws only where it holds something.
 Each opening row goes to `/todos/<ref>/<section>`, one of `REF_SECTIONS`

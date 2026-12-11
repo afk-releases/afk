@@ -5,7 +5,7 @@
 When a session comes to rest on a human, afk pushes a notification to the
 devices of the people it waits on, and tapping it lands you in that session.
 Each device records the person who turned pushes on in it (AFK-1040).
-A push goes only to its addressees ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)): a session's owner, or everyone who steers at its scope while it is unowned. An Inbox item's push reads the same rule as the list (`itemReaches` in `inbox-address.ts`, AFK-2031), so nobody is pushed an item their Inbox won't list. Nobody is pushed a session they have on screen. A device from before is a Mac's one person's.
+A push goes only to its addressees ([ADR 0078](../adr/0078-work-has-an-owner-and-each-inbox-item-names-who-it-waits-on.md)): a session's owner, or everyone who steers at its scope while it is unowned. An Inbox item's push reads the same rule as the list (`itemReaches` in `inbox-address.ts`, AFK-2031), so nobody is pushed an item their Inbox won't list. Nobody is pushed a session they have on screen. From the `hub` delivery that carries AFK-13841's change, an approval or an ask someone assigns to another person pushes that person once, at the assign, whatever they have seen of it (`pushAssigned` in `inbox-assign.ts`, titled "Sam Okafor assigned you this", opening the item's row); an assign to oneself pushes nobody, and the assignee is already among the item's addressees. A device from before is a Mac's one person's.
 
 The Inbox only helps while you are looking at it, which is the wrong half of
 the problem: a session that needs an answer is precisely the moment you are

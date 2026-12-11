@@ -14952,7 +14952,8 @@
    "scripts/check-reach.test.ts"
   ],
   "src/lib/http-exchanges.ts": [
-   "src/lib/journey-kit.test.ts"
+   "src/lib/journey-kit.test.ts",
+   "src/lib/lander-record.test.ts"
   ],
   "src/lib/http-record.ts": [
    "src/lib/journey-kit.test.ts",

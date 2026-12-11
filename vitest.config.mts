@@ -156,6 +156,7 @@ export const CHART_TESTS = [
   "cell-agent/zot-chart.test.ts",
   "cell-agent/zot-readers.test.ts",
   "deploy/cell/package.test.ts",
+  "deploy/copy/environments.test.ts",
   "images/pinned-fetches.test.ts",
   "src/lib/delivery/deliverer-minter.test.ts",
   "src/lib/delivery/fence-rollback.test.ts",

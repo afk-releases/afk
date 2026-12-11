@@ -1,4 +1,5 @@
-import { storedCardCounts } from "./deferred-questions";
+import { storedAsks } from "./deferred-questions";
+import type { Actor } from "./domain/jobs";
 import type { HarnessSession, SessionRest } from "./domain/sessions";
 import { liveSessions } from "./live-sessions";
 
@@ -22,20 +23,34 @@ class LiveStatus {
   async withLiveStatus(
     sessions: HarnessSession[],
     given?: Map<string, number>,
-  ): Promise<(HarnessSession & { rest: SessionRest | null; asks: number })[]> {
+    givenAskees?: Map<string, Actor>,
+  ): Promise<(HarnessSession & { rest: SessionRest | null; asks: number; askee: Actor | null })[]> {
     // Asked once per call, not per row, and only where there are rows; a
     // caller that already counted the stored cards for its request hands them
-    // over, so a request reads them once (AFK-721).
-    const asks = given ?? (sessions.length > 0 ? await storedCardCounts() : new Map<string, number>());
+    // over, so a request reads them once (AFK-721), with the people they
+    // name where it read those too (AFK-13950).
+    const read = given ? { asks: given, askees: givenAskees ?? new Map<string, Actor>() } : await asksOf(sessions);
     return sessions.map((s) => {
       const live = liveSessions.get(s.id);
       // Why it stopped rides beside the status it belongs to (AFK-266): both
       // are facts about a process, and a row carrying one without the other
       // is a surface that can only read `idle`. Its stored cards ride with
-      // them (AFK-593), since `needsYou` reads all three.
-      return { ...s, status: live?.status ?? "ended", rest: live?.rest ?? null, asks: asks.get(s.id) ?? 0 };
+      // them (AFK-593), since `needsYou` reads all three, and the person
+      // the oldest of them names, whom it waits on (AFK-13950).
+      return {
+        ...s,
+        status: live?.status ?? "ended",
+        rest: live?.rest ?? null,
+        asks: read.asks.get(s.id) ?? 0,
+        askee: read.askees.get(s.id) ?? null,
+      };
     });
   }
+}
+
+/** The stored cards' counts and people, read only where there are rows. */
+async function asksOf(sessions: HarnessSession[]): Promise<{ asks: Map<string, number>; askees: Map<string, Actor> }> {
+  return sessions.length > 0 ? await storedAsks() : { asks: new Map(), askees: new Map() };
 }
 
 export const liveStatus = new LiveStatus();

@@ -23,6 +23,7 @@ import {
 } from "./SessionChrome";
 import { sessionWash } from "./session-wash";
 import { expectAccessible } from "./test-a11y";
+import { YouProvider } from "./you-context";
 
 afterEach(cleanup);
 
@@ -413,5 +414,40 @@ describe("what a screen reader hears of a session's status (AFK-10668)", () => {
   it("adds nothing to the button where it names who the session waits on", () => {
     render(<SessionHeader sessions={sessions} activeId="b" onSelect={vi.fn()} />);
     expect(screen.getByTitle("Session history").textContent).toBe("Do AFK-2: Ask a thing, needs you,");
+  });
+});
+
+/* AFK-13950: while a stored question names someone, the header names them in
+   the owner's place, and gives "needs you" to them; with none naming anyone
+   it names the owner as before. */
+describe("the header of a session whose stored question names someone", () => {
+  const sam = { id: "p-sam", name: "Sam Okafor" };
+  const bo = { id: "p-bo", name: "Bo Lind" };
+  const asking: SessionRest = { state: "waiting", line: "on a card", read: false };
+  const row = (askee: HarnessSession["askee"]): HarnessSession => ({ ...aSession("idle"), title: "FIX-153", owner: sam, rest: asking, asks: 1, askee });
+  const header = (reader: { id: string; name: string }, session: HarnessSession) =>
+    render(
+      <YouProvider you={{ ...reader, signIn: "x@github", signOut: "/sign-out" }}>
+        <SessionHeader sessions={[session]} activeId="s1" onSelect={vi.fn()} />
+      </YouProvider>,
+    );
+
+  it("reads waiting on the person it names to the owner, and needs you to that person", () => {
+    header(sam, row(bo));
+    expect(screen.getByText("· waiting on Bo Lind")).toBeTruthy();
+    cleanup();
+    header(bo, row(bo));
+    expect(screen.getByText("· needs you")).toBeTruthy();
+    cleanup();
+    header({ id: "p-jo", name: "Jo Park" }, row(bo));
+    expect(screen.getByText("· waiting on Bo Lind")).toBeTruthy();
+  });
+
+  it("names the owner as before where it names nobody", () => {
+    header(bo, row(null));
+    expect(screen.getByText("· waiting on Sam Okafor")).toBeTruthy();
+    cleanup();
+    header(sam, row(undefined));
+    expect(screen.getByText("· needs you")).toBeTruthy();
   });
 });

@@ -6,7 +6,7 @@ import type { AmendedDocument } from "./amendments";
 import type { EnvironmentDeclaration, LandingOnCard, SpendFigure } from "./chrome-status";
 import type { Client, ClientWithProducts, TodoPrefix } from "./clients";
 import type { DocMeta, DocTouch } from "./documents";
-import type { RoleScope } from "./jobs";
+import type { Actor, RoleScope } from "./jobs";
 import type { NotLandedCommits, Product } from "./products";
 import type { CellSized, TodoSessionSummary } from "./sessions";
 import type { ActivityCardState, AskOutput, ActivityColumn, ActivityWord, ClosedTodoCounts, DesignCard, Epic, EpicProgress, ExplorationYield, ListedPlacing, ListedTodo, ListedTodoOnWire, Todo, TodoEpic, TodoFiledBySession, TodoHold, TodoNeed, TodoNeeds, TodoPlacing, TodoWait, VerificationState } from "./todos";
@@ -494,6 +494,12 @@ export interface ActivityTodoCard extends TodoReading {
    * for a Do's: the Verifying line says it in place of a next try already due.
    */
   verifyHeld?: string | null;
+  /**
+   * The person its oldest stored question naming anyone is for (AFK-13950):
+   * Waiting on people names them in its owner's place. Absent where its
+   * questions name nobody.
+   */
+  askee?: Actor;
 }
 
 /**

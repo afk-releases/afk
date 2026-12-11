@@ -6,10 +6,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAccount } from "./store/bound/accounts";
-import { deferQuestion } from "./store/bound/deferred-questions";
+import { answerDeferredQuestion, deferQuestion } from "./store/bound/deferred-questions";
 import { createProduct, setProductRole } from "./store/bound/products";
 import { grantRole } from "./store/bound/roles";
-import { createSession } from "./store/bound/sessions";
+import { createSession, getSession, setSessionOwner } from "./store/bound/sessions";
+import { storedAsks, storedCardCountsAmong } from "./deferred-questions";
+import { liveStatus } from "./live-status";
+import { explorationsPage, sessionRow } from "./explorations";
 import { createTodo, fileHold } from "./store/bound/todo-writes";
 import type { InboxItem } from "./domain/activity";
 import type { Actor } from "./domain/jobs";
@@ -459,5 +462,56 @@ describe("whether an Inbox item reaches a reader (itemReaches)", () => {
   it("reaches nobody signed in as no person where it is addressed", () => {
     expect(itemReaches({ kind: "stuck", owner: atClient, people: ["owner"] }, null, sights.atAll)).toBe(false);
     expect(itemReaches({ kind: "held", owner: null, people: ["approver"] }, null, sights.atAll)).toBe(false);
+  });
+});
+
+/* AFK-13950: a session's rows say whom it waits on, the person its oldest
+   stored question naming anyone is for, so the header, Details, Explorations
+   and Activity name them in its owner's place. */
+describe("whom a session's rows say it waits on", () => {
+  async function asking() {
+    const { product, ada, pat, sam, jo, tom } = await hub();
+    const session = await createSession("product", product.id, "Weigh the tips");
+    await setSessionOwner(session.id, sam);
+    const ask = (question: string, toPerson?: Actor) =>
+      deferQuestion({ productId: product.id, todoId: null, sessionId: session.id, question, options: [{ label: "Yes" }, { label: "No" }], ...(toPerson ? { toPerson } : {}) });
+    return { product, session, ask, ada, pat, sam, jo, tom };
+  }
+  const askeeOfRow = async (id: string) => (await liveStatus.withLiveStatus([(await getSession(id))!]))[0]!.askee;
+
+  it("is the person its oldest question naming anyone is for, past an older one naming nobody", async () => {
+    const { session, ask, jo, pat } = await asking();
+    await ask("Preset a tip?");
+    expect(await askeeOfRow(session.id)).toBeNull();
+    await ask("Round the tip?", jo);
+    await ask("Show the tip?", pat);
+    expect(await askeeOfRow(session.id)).toEqual(jo);
+    expect((await storedAsks()).askees.get(session.id)).toEqual(jo);
+    const among = await storedCardCountsAmong(new Set([session.id]));
+    expect({ asks: among.asks.get(session.id), askee: among.askees.get(session.id) }).toEqual({ asks: 3, askee: jo });
+  });
+
+  it("moves to the next named person once the oldest is answered, and to nobody once none names anyone", async () => {
+    const { session, ask, jo, pat } = await asking();
+    const first = await ask("Round the tip?", jo);
+    const second = await ask("Show the tip?", pat);
+    await answerDeferredQuestion(first.id, ["Yes"], null, jo.id, jo);
+    expect(await askeeOfRow(session.id)).toEqual(pat);
+    await answerDeferredQuestion(second.id, ["Yes"], null, pat.id, pat);
+    expect(await askeeOfRow(session.id)).toBeNull();
+  });
+
+  it("rides on the Explorations page's row and the session's own row", async () => {
+    const { product, session, ask, jo } = await asking();
+    await ask("Round the tip?", jo);
+    const page = await explorationsPage({ products: [product.id] });
+    expect(page.sessions.find((s) => s.id === session.id)).toMatchObject({ owner: { name: "Sam Okafor" }, askee: jo, asks: 1 });
+    expect(await sessionRow((await getSession(session.id))!)).toMatchObject({ askee: jo });
+  });
+
+  it("is nobody where the person named no longer steers there, as the Inbox sends it to the owner", async () => {
+    const { session, ask, tom } = await asking();
+    await ask("Round the tip?", tom);
+    expect(await askeeOfRow(session.id)).toBeNull();
   });
 });

@@ -606,3 +606,27 @@ describe("a Needs-you card before the Inbox answers", () => {
     expect(read.container.textContent).toContain("Waiting on Jo");
   });
 });
+
+// AFK-13950: a Needs-you card whose stored question names someone names them in its owner's place.
+describe("a Needs-you card whose question names someone", () => {
+  const owned = (askee?: { id: string; name: string }) =>
+    card({ todo: { ...todo(), owner: { id: "u2", name: "Jo" } }, ...(askee ? { askee } : {}) });
+
+  it("reads Waiting on that person to anyone else, the owner included, and names nobody to them", () => {
+    inbox = { items: [] };
+    you = { id: "u2", name: "Jo", signOut: "/sign-out" };
+    const byOwner = render(<ActivityCard card={owned({ id: "u3", name: "Bo Lind" })} selected={false} onSelect={() => {}} />);
+    expect(byOwner.container.textContent).toContain("Waiting on Bo Lind");
+    byOwner.unmount();
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    const byAskee = render(<ActivityCard card={owned({ id: "u3", name: "Bo Lind" })} selected={false} onSelect={() => {}} />);
+    expect(byAskee.container.textContent).not.toMatch(/Waiting on|Unowned/);
+  });
+
+  it("names its owner as before where its questions name nobody", () => {
+    inbox = { items: [] };
+    you = { id: "u3", name: "Bo Lind", signOut: "/sign-out" };
+    render(<ActivityCard card={owned()} selected={false} onSelect={() => {}} />);
+    expect(screen.getByText(/Waiting on Jo/)).toBeTruthy();
+  });
+});

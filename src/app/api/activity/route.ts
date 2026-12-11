@@ -23,6 +23,9 @@ import { sharedQueuedLinesInStages } from "@/lib/queued-lines";
 import { queuedLead } from "@/lib/answers-queued";
 import { waitsOnItsOwnEnd } from "@/lib/session-reach";
 import { liveSessions } from "@/lib/live-sessions";
+import { askeesOf } from "@/lib/deferred-questions";
+import { listAllOpenDeferredQuestions } from "@/lib/store/bound/deferred-questions";
+import type { Actor } from "@/lib/domain/jobs";
 import type { Product } from "@/lib/domain/products";
 import { ACTIVITY_LEAN_CARDS, type ActivityBoard, type ActivityBoardOnWire, type ActivityTodoCard, type UpNext } from "@/lib/domain/route-contracts";
 import type { HarnessSession } from "@/lib/domain/sessions";
@@ -121,7 +124,8 @@ async function readCards(): Promise<Omit<ActivityBoard, "upNext">> {
   products.catch(() => {});
   const productOf = async (id: string): Promise<Product | null> => (await products).get(id) ?? null;
   // Sorted here, before the memo keeps them: a look never sorts the kept cards in place.
-  const cards = (await todoCardsFor(onBoard, productOf, now)).sort(inLineOrder);
+  const [made, askees] = await Promise.all([todoCardsFor(onBoard, productOf, now), askeesOn(onBoard)]);
+  const cards = withAskees(made, askees).sort(inLineOrder);
   return {
     running: runningCount(
       cards,
@@ -395,6 +399,22 @@ async function todoCardsFor(
     });
   }
   return cards;
+}
+
+/**
+ * Todo id → the person its oldest stored question naming anyone is for
+ * (AFK-13950), among the cards: a Do's questions are its todo's. A batch
+ * names one person, so a question held behind its batch's head names
+ * whom the head does.
+ */
+async function askeesOn(onBoard: ListedTodo[]): Promise<Map<string, Actor>> {
+  const ids = new Set(onBoard.map((t) => t.id));
+  return await askeesOf((await listAllOpenDeferredQuestions()).filter((q) => q.todoId !== null && ids.has(q.todoId)), (q) => q.todoId);
+}
+
+/** Each card with the person its questions wait on, where one names anyone (AFK-13950). */
+function withAskees(cards: ActivityTodoCard[], askees: Map<string, Actor>): ActivityTodoCard[] {
+  return cards.map((card) => (askees.has(card.todo.id) ? { ...card, askee: askees.get(card.todo.id)! } : card));
 }
 
 /** The filter's rows: every product with a card on the board, with its client. */

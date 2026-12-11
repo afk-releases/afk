@@ -20,7 +20,7 @@ import { ScreenStrip, ScreensButton, useSessionScreens } from "./Screens";
 import LoadMoreRow from "./LoadMoreRow";
 import { useStableCallback, useStartMargin } from "./windowed";
 import { useYou } from "./you-context";
-import { statusWordFor } from "@/lib/waiting-on";
+import { statusWordFor, waitsOn } from "@/lib/waiting-on";
 import { verifyPickerWords } from "@/lib/verify-words";
 import {
   Dialog,
@@ -381,7 +381,7 @@ export function SessionHeader({
   const you = useYou();
   const waits =
     active && you?.signOut && needsYou(active.status, active.status === "idle" ? active.rest : null, active.asks ?? 0)
-      ? statusWordFor(REST_WORD.needs_you, active.owner, you)
+      ? statusWordFor(REST_WORD.needs_you, waitsOn(active), you)
       : null;
   // Its screens (AFK-613), asked for only while it is live: an ended
   // session's browser went with it.

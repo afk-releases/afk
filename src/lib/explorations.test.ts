@@ -847,7 +847,7 @@ describe("why an exploration woke", () => {
     const session = await createSession("product", product.id, "Weigh the routes");
     for (const [type, payload] of events) await appendSessionEvent(session.id, type, payload);
     const spy = vi.spyOn(liveStatus, "withLiveStatus").mockImplementation(async (rows) =>
-      rows.map((s) => ({ ...s, status: s.id === session.id ? status : "ended", rest: null, asks: 0 })),
+      rows.map((s) => ({ ...s, status: s.id === session.id ? status : "ended", rest: null, asks: 0, askee: null })),
     );
     try {
       return (await forProduct(product.id))[0]!;

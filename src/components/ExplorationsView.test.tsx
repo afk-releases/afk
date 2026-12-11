@@ -19,6 +19,8 @@ const page = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
     reads: [] as string[],
+    /** What `/api/explorations` answers: nothing, unless a test gives it rows. */
+    data: null as unknown,
     get: () => q,
     set: (next: string | null) => {
       q = next;
@@ -42,7 +44,7 @@ vi.mock("@/lib/client-data", async () => {
     // A read is an endpoint the view starts on, as `useDetail` fetches it.
     useDetail: (endpoint: string) => {
       useEffect(() => void page.reads.push(endpoint), [endpoint]);
-      return { data: null, refresh: vi.fn() };
+      return { data: endpoint.startsWith("/api/explorations") ? page.data : null, refresh: vi.fn() };
     },
     useDoc: () => ({ doc: null, selectedDocId: null, setSelectedDocId: vi.fn() }),
   };
@@ -51,8 +53,9 @@ vi.mock("@/lib/session-pages-client", () => ({
   useOlderSessions: () => ({ merge: <T,>(s: T[]) => s, more: vi.fn() }),
 }));
 vi.mock("./SessionPane", () => ({ useSessionUrlState: () => [null] }));
-vi.mock("./you-context", () => ({ useYou: () => null }));
-vi.mock("./PageHeader", () => ({ default: () => null }));
+const reader = vi.hoisted(() => ({ you: null as { id: string; name: string; signOut: string } | null }));
+vi.mock("./you-context", () => ({ useYou: () => reader.you }));
+vi.mock("./PageHeader", () => ({ default: ({ meta }: { meta?: React.ReactNode }) => <p>{meta}</p> }));
 vi.mock("./TabTitle", () => ({ default: () => null, TAB_RANK: { doc: 1 } }));
 vi.mock("./Explorations", () => ({
   default: ({ search }: { search: { value: string; onChange: (q: string) => void } }) => (
@@ -107,5 +110,39 @@ describe("Explorations' search", () => {
 
     act(() => page.set(null));
     expect(page.reads).toEqual(["/api/explorations"]);
+  });
+});
+
+// AFK-13950: the header counts what waits on the reader, the person a stored question names in its owner's place.
+describe("Explorations' count of what needs you", () => {
+  const sam = { id: "p-sam", name: "Sam Okafor" };
+  const bo = { id: "p-bo", name: "Bo Lind" };
+  const row = (askee: { id: string; name: string } | null) => ({
+    id: "s1", altitude: "product", attachId: "p1", ref: "FIX-152", title: "A loyalty stamp card", status: "idle", rest: null, cliSessionId: null, mode: null, job: "explore",
+    createdAt: "2026-12-11T18:00:00.000Z", owner: sam, askee, asks: 1, where: { id: "p1", name: "Fixture", altitude: "product" }, prompt: null,
+    lastActivityAt: "2026-12-11T18:00:00.000Z", epics: [], filed: [], created: [], place: "open", lastRest: null, here: [], wake: null, wokenBy: null,
+  });
+  const drawn = (askee: { id: string; name: string } | null, you: { id: string; name: string }) => {
+    page.data = { sessions: [row(askee)], places: [], counts: { p1: { open: 1, delivering: 0, done: 0 } }, more: { delivering: null, done: null } };
+    reader.you = { ...you, signOut: "/sign-out" };
+    render(<ExplorationsView scope={scope} />);
+  };
+  afterEach(() => {
+    cleanup();
+    page.data = null;
+    reader.you = null;
+  });
+
+  it("counts a session whose question names the reader, and not one naming someone else", () => {
+    drawn(bo, bo);
+    expect(screen.getByText(/1 needs you/)).toBeTruthy();
+    cleanup();
+    drawn(bo, sam);
+    expect(screen.queryByText(/needs you/)).toBeNull();
+  });
+
+  it("counts it for its owner where its questions name nobody", () => {
+    drawn(null, sam);
+    expect(screen.getByText(/1 needs you/)).toBeTruthy();
   });
 });

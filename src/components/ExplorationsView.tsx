@@ -11,7 +11,7 @@ import type { PageScope } from "@/lib/scope";
 import { useOlderSessions } from "@/lib/session-pages-client";
 import PageHeader from "./PageHeader";
 import { useYou } from "./you-context";
-import { waitingOnWords } from "@/lib/waiting-on";
+import { waitingOnWords, waitsOn } from "@/lib/waiting-on";
 import Explorations from "./Explorations";
 import { useSessionUrlState } from "./SessionPane";
 import TabTitle, { TAB_RANK } from "./TabTitle";
@@ -96,7 +96,7 @@ export default function ExplorationsView({ scope }: { scope: PageScope }) {
   // Open is sent whole, so its rows say how many there wait on the reader
   // (AFK-1040), ended ones still in Open included.
   const blocked = sessions.filter(
-    (s) => s.place === "open" && explorationNeedsYou(s) && waitingOnWords(s.owner, you) === "Needs you",
+    (s) => s.place === "open" && explorationNeedsYou(s) && waitingOnWords(waitsOn(s), you) === "Needs you",
   ).length;
   const shown = sessionParam ? sessions.find((s) => s.id === sessionParam) : undefined;
 

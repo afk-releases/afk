@@ -24,6 +24,9 @@ import { FAILED_RETRY_MS, FAILED_STAND_MS, freshenSchedule } from "@/lib/schedul
 import { log } from "@/lib/log";
 import { setPace } from "@/lib/store/bound/roadmap";
 import { queue } from "@/lib/order-testing";
+import { deferQuestion } from "@/lib/store/bound/deferred-questions";
+import { createSession } from "@/lib/store/bound/sessions";
+import { grantRole } from "@/lib/store/bound/roles";
 import { GET } from "./route";
 
 /** The shared orders' read, made to fail, to hold, or to leave one product's averages unread so its cell fails, where a test says. */
@@ -358,5 +361,29 @@ describe("Activity's board while the line moves (AFK-12538)", () => {
       updateTodo(BY_PLATFORM, t.id, { title: "Renamed by a person" }),
     );
     expect((await look({}, WHOLE)).board.cards.find((c) => c.todo.id === t.id)!.todo.title).toBe("Renamed by a person");
+  });
+});
+
+// AFK-13950: a card names the person its Do's oldest stored question naming anyone is for, so Waiting on people names them.
+describe("Activity's card for a Do whose question names someone", () => {
+  // On a hub, where Bo steers at the product as a Member; the Inbox sends a question naming someone who doesn't to its owner.
+  beforeEach(() => vi.stubEnv("AFK_HUB", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("carries the person its oldest named question is for, and nobody where none names anyone", async () => {
+    const { p, t } = await onBoard();
+    const ada = await signInPerson({ issuer: "test", subject: randomUUID(), name: "Ada Lovelace" });
+    const bo = await signInPerson({ issuer: "test", subject: randomUUID(), name: "Bo Lind" });
+    await grantRole({ personId: bo.id, scope: { kind: "product", id: p.id }, role: "member", by: { id: ada.id, name: ada.name } });
+    const session = await createSession("todo", t.id, "Do", "do");
+    const ask = (question: string, toPerson?: { id: string; name: string }) =>
+      deferQuestion({ productId: p.id, todoId: t.id, sessionId: session.id, question, options: [{ label: "Yes" }, { label: "No" }], ...(toPerson ? { toPerson } : {}) });
+    const { adminAtAll } = await people(p.id);
+    const cardOf = async () => (await look(adminAtAll, activityUrl({ products: [p.id], limits: {}, todo: t.ref }))).board.cards.map(cardFromWire).find((c) => c.todo.id === t.id)!;
+    await ask("Preset a tip?");
+    expect((await cardOf()).askee).toBeUndefined();
+    forgetReads();
+    await ask("Round the tip?", { id: bo.id, name: bo.name });
+    expect((await cardOf()).askee).toEqual({ id: bo.id, name: "Bo Lind" });
   });
 });

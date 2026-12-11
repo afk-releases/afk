@@ -4,6 +4,10 @@ import { todoStatesByIds, todosByIds } from "./store/bound/products";
 import { getSession, sessionsByIds } from "./store/bound/sessions";
 import { isDraftCard } from "./loose-end-drafts";
 import { type DeferredQuestion } from "./domain/cards";
+import { type Actor } from "./domain/jobs";
+import { ownerOfIds } from "./domain/activity";
+import { canActOn } from "./owners";
+import { keptRoleWorld } from "./roles";
 import { type HarnessSession } from "./domain/sessions";
 import { type Todo } from "./domain/todos";
 import { type Delivery } from "./domain/declared-tools";
@@ -178,9 +182,36 @@ export function deliveryGone(d: Delivery, record: Delivery[]): string {
  * `needsYou`'s `asks`: every session that has any, ended or not.
  */
 export async function storedCardCounts(): Promise<Map<string, number>> {
+  return (await storedAsks()).asks;
+}
+
+/**
+ * Session id → the person its oldest stored card naming anyone is for
+ * (AFK-13950), from the cards `storedCards` gives: whom the session waits on
+ * in its owner's place. A session whose cards name nobody isn't in it, and
+ * nor is a card whose person no longer steers at its scope, which the Inbox
+ * sends to its work's owner instead (`stillAsked` in `inbox-address.ts`).
+ * `key` keys it by something else, such as a Do's todo.
+ */
+export async function askeesOf(cards: DeferredQuestion[], key: (q: DeferredQuestion) => string | null = (q) => q.sessionId): Promise<Map<string, Actor>> {
+  const askees = new Map<string, Actor>();
+  const named = cards.filter((q) => q.toPerson);
+  if (named.length === 0) return askees;
+  const world = await keptRoleWorld();
+  for (const q of named) {
+    const at = key(q);
+    if (at === null || askees.has(at)) continue;
+    if (canActOn(world, q.toPerson!.id, { kind: "steer", scope: ownerOfIds(q.productId, q.clientId) ?? { kind: "all" } })) askees.set(at, q.toPerson!);
+  }
+  return askees;
+}
+
+/** `storedCardCounts` and `askeesOf` from one read of the cards. */
+export async function storedAsks(): Promise<{ asks: Map<string, number>; askees: Map<string, Actor> }> {
+  const cards = await storedCards();
   const asks = new Map<string, number>();
-  for (const q of await storedCards()) asks.set(q.sessionId, (asks.get(q.sessionId) ?? 0) + 1);
-  return asks;
+  for (const q of cards) asks.set(q.sessionId, (asks.get(q.sessionId) ?? 0) + 1);
+  return { asks, askees: await askeesOf(cards) };
 }
 
 /**
@@ -189,12 +220,16 @@ export async function storedCardCounts(): Promise<Map<string, number>> {
  * of those sessions, and the states of the todos only those questions name,
  * counted by `cardCountsOf`'s rule. Explorations' list reads this, since it
  * counts only its explorations, where the whole Inbox's counts read the rows
- * of every session and todo with a card.
+ * of every session and todo with a card. `askees` are the same cards' people
+ * (`askeesOf`).
  */
-export async function storedCardCountsAmong(sessions: ReadonlySet<string>, given?: DeferredQuestion[]): Promise<Map<string, number>> {
+export async function storedCardCountsAmong(
+  sessions: ReadonlySet<string>,
+  given?: DeferredQuestion[],
+): Promise<{ asks: Map<string, number>; askees: Map<string, Actor> }> {
   const open = (given ?? (await listAllOpenDeferredQuestions())).filter((q) => sessions.has(q.sessionId));
   const todos = await todoStatesByIds(open.flatMap((q) => (q.todoId ? [q.todoId] : [])));
-  return cardCountsOf(open, sessions, todos);
+  return { asks: cardCountsOf(open, sessions, todos), askees: await askeesOf(cardsOf(open, sessions, todos)) };
 }
 
 /**
@@ -209,11 +244,13 @@ export function cardCountsOf(
   todos: ReadonlyMap<string, { state: string }>,
 ): Map<string, number> {
   const asks = new Map<string, number>();
-  for (const q of open) {
-    if (q.awaitsPremise || !waitedOn(q, sessions, todos)) continue;
-    asks.set(q.sessionId, (asks.get(q.sessionId) ?? 0) + 1);
-  }
+  for (const q of cardsOf(open, sessions, todos)) asks.set(q.sessionId, (asks.get(q.sessionId) ?? 0) + 1);
   return asks;
+}
+
+/** The open questions `cardCountsOf` counts: opened by their premise, with somebody still waiting on them. */
+function cardsOf(open: DeferredQuestion[], sessions: { has(id: string): boolean }, todos: ReadonlyMap<string, { state: string }>): DeferredQuestion[] {
+  return open.filter((q) => !q.awaitsPremise && waitedOn(q, sessions, todos));
 }
 
 /**

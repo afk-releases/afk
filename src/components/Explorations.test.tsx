@@ -48,7 +48,9 @@ vi.mock("@/lib/screens-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/screens-client")>()),
   useScreens: () => [],
 }));
-vi.mock("./you-context", () => ({ useYou: () => ({ id: "person-1", name: "Example Person" }) }));
+/** Who reads the page: no sign-out, as on a Mac, unless a test signs them in on a hub. */
+const reader = vi.hoisted(() => ({ you: { id: "person-1", name: "Example Person" } as { id: string; name: string; signOut?: string } }));
+vi.mock("./you-context", () => ({ useYou: () => reader.you }));
 // The transcript is SessionPanel's own, live and held by its own test; the
 // column's part is what sits round it.
 vi.mock("./SessionPanel", () => ({
@@ -197,6 +199,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/explorations");
+  reader.you = { id: "person-1", name: "Example Person" };
 });
 
 describe("Explorations", () => {
@@ -552,5 +555,42 @@ describe("a press's refusal and the read after it (AFK-11246)", () => {
       kept: "Show me the refund path",
       alerted: 0,
     });
+  });
+});
+
+// AFK-13950: an exploration whose stored question names someone says, on its
+// row, in its header and in Details' status, that it waits on them, and its
+// Owner row still names its owner.
+describe("an exploration whose stored question names someone", () => {
+  const bo = { id: "person-3", name: "Bo Lind" };
+  const ownerRow = () => screen.getByText("Owner", { selector: "dt" }).nextElementSibling!.textContent;
+  const asked = (askee: Exploration["askee"]) => [
+    exploration({ id: "s-asked", title: "A loyalty stamp card", owner: sam, asks: 1, askee, status: "idle", rest: rest("waiting") }),
+  ];
+
+  it("reads waiting on that person to the owner, everywhere it says whom it waits on", () => {
+    reader.you = { ...sam, signOut: "/sign-out" };
+    window.history.replaceState(null, "", "/explorations?session=s-asked");
+    draw(asked(bo), { open: 1, delivering: 0, done: 0 });
+    // The row, the header and Details' status.
+    expect(screen.getAllByText(/waiting on Bo Lind/)).toHaveLength(3);
+    expect(screen.queryByText(/waiting on Sam Okafor/)).toBeNull();
+    expect(ownerRow()).not.toContain("Bo Lind");
+  });
+
+  it("reads needs you to the person it names", () => {
+    reader.you = { ...bo, signOut: "/sign-out" };
+    window.history.replaceState(null, "", "/explorations?session=s-asked");
+    draw(asked(bo), { open: 1, delivering: 0, done: 0 });
+    expect(screen.queryByText(/waiting on/)).toBeNull();
+    expect(screen.getAllByText(/needs you/).length).toBeGreaterThanOrEqual(3);
+    expect(ownerRow()).toContain("Sam Okafor");
+  });
+
+  it("names the owner as before where it names nobody", () => {
+    reader.you = { ...bo, signOut: "/sign-out" };
+    window.history.replaceState(null, "", "/explorations?session=s-asked");
+    draw(asked(null), { open: 1, delivering: 0, done: 0 });
+    expect(screen.getAllByText(/waiting on Sam Okafor/)).toHaveLength(3);
   });
 });

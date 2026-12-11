@@ -20,7 +20,7 @@ import { useMinuteTick, useStableCallback, useStartMargin } from "./windowed";
 import { useLiveSession } from "@/lib/session-client";
 import { HereStack, PersonAvatar } from "./PersonAvatar";
 import { useYou } from "./you-context";
-import { statusWordFor } from "@/lib/waiting-on";
+import { statusWordFor, waitsOn } from "@/lib/waiting-on";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -931,7 +931,7 @@ function ExplorationSession({
           sessionId={sessionId}
           row={row}
           rowRead={rowRead}
-          statusWord={statusWordFor(explorationWord(status, row?.rest, row?.asks ?? 0, row), row?.owner ?? live.reader?.owner, you)}
+          statusWord={statusWordFor(explorationWord(status, row?.rest, row?.asks ?? 0, row), waitsOn(row) ?? live.reader?.owner, you)}
           live={live}
           todoRef={todoRef}
           onClose={closeDetails}
@@ -1242,7 +1242,7 @@ const ExplorationRow = memo(function ExplorationRow({
   // Who it waits on (AFK-1040): "needs you" to its owner, anyone else told who.
   const you = useYou();
   const word = explorationWord(row.status, row.rest, row.asks, row);
-  const said = explorationNeedsYou(row) ? statusWordFor(word, row.owner, you) : word;
+  const said = explorationNeedsYou(row) ? statusWordFor(word, waitsOn(row), you) : word;
   const beneath = row.wake ? null : promptBeneath(row.title, row.prompt);
   const owner = row.owner ?? null;
   const ownerHere = !!owner && row.here.some((p) => p.id === owner.id);

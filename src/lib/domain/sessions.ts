@@ -1572,6 +1572,12 @@ export interface HarnessSession {
    */
   asks?: number;
   /**
+   * The person the oldest of those cards naming anyone is for (AFK-13950),
+   * whom it waits on in its owner's place; null where they name nobody.
+   * Written by `withLiveStatus` with `asks`.
+   */
+  askee?: Actor | null;
+  /**
    * The CLI's own session id, captured from the SDK init message. This is the
    * resume handle: with it a dead session can be revived via
    * `query({ options: { resume } })`. Recorded on every init and backfilled

@@ -16,7 +16,7 @@ import NeedsMark from "./NeedsMark";
 import IncidentBadge from "./IncidentBadge";
 import { inboxHref, inboxItemFor, useInbox } from "./InboxProvider";
 import { useYou } from "./you-context";
-import { waitingOnWords } from "@/lib/waiting-on";
+import { waitingOnWords, waitsOn } from "@/lib/waiting-on";
 import { outstandingNeeds } from "@/lib/needs";
 import { restAtLabel } from "@/lib/rest";
 import { cardNextTry } from "@/lib/start-failure";
@@ -120,7 +120,7 @@ function ActivityCard({
   // Who it waits on (AFK-1040): the column is everyone's, so a card that
   // isn't in the reader's own Inbox says whose it is, once the Inbox has
   // answered: until then it names nobody (AFK-4708).
-  const waits = card.column === "needs_you" && inbox && !item ? waitingOnWords(todo.owner, you) : null;
+  const waits = card.column === "needs_you" && inbox && !item ? waitingOnWords(waitsOn({ askee: card.askee, owner: todo.owner }), you) : null;
 
   return (
     <div

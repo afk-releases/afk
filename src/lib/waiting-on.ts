@@ -32,3 +32,11 @@ export function statusWordFor(
   if (word !== "needs you" || !reader?.signOut || !owner || owner.id === reader.id) return word;
   return `waiting on ${owner.name}`;
 }
+
+/**
+ * Whom a session or a card waits on (AFK-13950): the person its oldest
+ * stored question naming anyone is for, else its work's owner.
+ */
+export function waitsOn(of: { askee?: Actor | null; owner?: Actor | null } | null | undefined): Actor | null {
+  return of?.askee ?? of?.owner ?? null;
+}

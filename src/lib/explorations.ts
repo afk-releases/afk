@@ -92,7 +92,7 @@ export async function explorationsPage(opts: {
   // Only these explorations' cards are counted, and a link's row's (AFK-8839).
   // Each has a kept standing, so its session is there; a link naming no
   // session has no row to count for.
-  const asks = await storedCardCountsAmong(new Set([...standings.map((s) => s.id), ...(opts.openId ? [opts.openId] : [])]), questions);
+  const { asks, askees } = await storedCardCountsAmong(new Set([...standings.map((s) => s.id), ...(opts.openId ? [opts.openId] : [])]), questions);
   const lists: Record<ExplorationPlace, ExplorationStanding[]> = { open: [], delivering: [], done: [] };
   const places = new Map<string, ExplorationPlace>();
   const counts: Record<string, Record<ExplorationPlace, number>> = {};
@@ -123,7 +123,7 @@ export async function explorationsPage(opts: {
     const { page, more } = pageOf(opts.place, before);
     const rows = await sessionsByIds(page.map((s) => s.id));
     return {
-      sessions: await assemble(page.map((s) => rows.get(s.id)).filter((s) => s !== undefined), places, standingOf, asks),
+      sessions: await assemble(page.map((s) => rows.get(s.id)).filter((s) => s !== undefined), places, standingOf, { asks, askees }),
       more: { delivering: null, done: null, [opts.place]: more },
       counts,
       found,
@@ -141,7 +141,7 @@ export async function explorationsPage(opts: {
   const rows = await sessionsByIds(named ? [...ids, named] : ids);
   const kept = [...rows.values()].filter((s) => s.id !== named || (s.altitude !== "todo" && !isRoleJob(s.job)));
   return {
-    sessions: orderExplorations(await assemble(kept, places, standingOf, asks)),
+    sessions: orderExplorations(await assemble(kept, places, standingOf, { asks, askees })),
     more: { delivering: delivering.more, done: done.more },
     counts,
     found,
@@ -235,13 +235,13 @@ export async function sessionRow(session: HarnessSession): Promise<Exploration> 
  * is placed here, by the same rule. `read` holds the standings the page
  * was sorted by, so only a row it lacks, such as a link's, reads its own.
  * `asks` holds the stored-card counts the page was sorted by, where it was,
- * so the rows aren't counted again.
+ * with the people they name (AFK-13950), so the rows aren't counted again.
  */
 async function assemble(
   rows: HarnessSession[],
   places?: Map<string, ExplorationPlace>,
   read: Map<string, ExplorationStanding> = new Map(),
-  asks?: Map<string, number>,
+  asks?: { asks: Map<string, number>; askees: Map<string, Actor> },
 ): Promise<Exploration[]> {
   const ids = rows.map((s) => s.id);
   const unread = ids.filter((id) => !read.has(id));
@@ -258,7 +258,7 @@ async function assemble(
     return { latest, at, prompts, wakes };
   };
   const [sessions, { latest, at: soughtAt, prompts: soughtPrompts, wakes: soughtWakes }, filed, created, epics, wheres, standings] = await Promise.all([
-    liveStatus.withLiveStatus(rows, asks),
+    liveStatus.withLiveStatus(rows, asks?.asks, asks?.askees),
     seek(),
     todoRefsFiledBy(ids),
     productsCreatedBy(ids),
@@ -460,7 +460,7 @@ export async function explorationsByDate(opts: {
   const [rows, prompts, asks, filed, epics, touched, drawn] = await Promise.all([
     sessionsByIds(ids),
     firstPromptBySession(ids.filter((id) => !latest.get(id)?.prompt)),
-    storedCardCountsAmong(new Set(ids)),
+    storedCardCountsAmong(new Set(ids)).then((read) => read.asks),
     todosFiledBy(ids),
     epicsCreatedBy(ids),
     Promise.all(ids.map((id) => docsTouchedBy(id))),

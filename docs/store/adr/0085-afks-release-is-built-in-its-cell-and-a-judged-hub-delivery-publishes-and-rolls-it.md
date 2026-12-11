@@ -31,6 +31,8 @@ The hub's Zot's push side is never routed, and its platform images reach every c
    - in apply mode, the script copies exactly those digests with `zot-copy.py` before Helm upgrades, then reads them back.
 
    Nothing is routed, and only a judged delivery puts an image where every cell pulls it.
+
+   *Amended by AFK-12421, 11 Dec 2026.* At a commit carrying AFK-12421's change, an installation can pull afk's published releases rather than build afk in its own cell. For that installation, `deploy/hub/pull-release.py` writes a `release.json` naming a `registry` (`ghcr.io/afk-releases/afk`) in place of a `cell`. `publish-release.py` then copies each entry from that registry by digest, every platform with its signature. Before it copies anything, in diff and in apply, it checks each signature against the key whose fingerprint `docs/INSTALL.md` gives at the pin. The hub's Job carries that file for this check (`job-sources.json`). Dev Squad's release.json still names a `cell`, and that form is unchanged.
 3. **Install now on a hub has two steps.**
    - **Prepare.** afk's server writes afk-deploy to name the newest built release (`release-train.ts`) and lands that commit through afk-deploy's lander. It writes `afk.commit`, the hub and shell digests, the sessions' runner, builder and toolchain tags, the cell chart where its version moved, and `release.json`. It then evaluates the `hub` delivery from that commit and shows the change set. Preparing a build again after its preparation landed, as Prepare again does after a refused or failed delivery, writes the same files (`release.json` carries the chart the values already name, by version and digest), so nothing lands and the delivery is evaluated at afk-deploy's main (AFK-2039).
 

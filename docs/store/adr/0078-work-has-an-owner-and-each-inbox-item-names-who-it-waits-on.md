@@ -9,7 +9,7 @@
 **A todo and a session each have an owner** (`owner_person_id`/`owner_person_name`, nullable). The owner is the person accountable for the work, who gets its questions and settles a disagreement.
 
 - A todo filed by hand is its filer's.
-- A todo filed from a session takes that session's work's owner (`createTodo` in `store/bound/todo-writes.ts`, one statement: `ownerOfSessionWork`).
+- A todo filed from a session takes that session's work's owner (`createTodo` in `store/bound/todo-writes.ts`, one statement: `ownerOfSessionWork`; from the `hub` delivery that carries AFK-13838's change, through `ownedFiling`, whose `filingOwnerOf` gives the product's default owner where the session's work has none).
 - An exploration is its starter's.
 - A Do's owner is its todo's: a todo's session keeps none of its own and reads its todo's (`ownerOfSession`).
 - **Unowned** is work an agent filed with no person behind it: a role's own session and its findings, and an ops manager's ask.

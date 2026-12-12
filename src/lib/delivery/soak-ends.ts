@@ -1,5 +1,5 @@
 import { exitWords } from "../exit-note";
-import type { SoakEndReport, SoakEvent } from "../store/soak-events";
+import type { SoakEndReport } from "../store/soak-events";
 
 /**
  * The crashes a soak's load runs showed, each as the place's store kept it
@@ -52,14 +52,23 @@ export function endWords(e: SoakEndReport): string {
   return `the ${e.role} ${e.holder} ended with no stop mark after its last write at ${second(e.lastAt)}${found}: ${exitNoteWords(e)}; ${memoryWords(e)}; ${leaseWords(e)}; ${containerWords(e)}`;
 }
 
-/** Each run's ends that no run before it showed, in words, keyed by the run's id. */
-export function newEnds(runs: SoakEvent[]): Map<string, string[]> {
-  const seen = new Set<string>();
-  const out = new Map<string, string[]>();
-  for (const run of runs) {
-    const fresh = (run.ends ?? []).filter((e) => !seen.has(e.holder));
-    for (const e of fresh) seen.add(e.holder);
-    if (fresh.length) out.set(run.id, fresh.map(endWords));
-  }
-  return out;
+/** The lost leases a store away from its server ends in: no renewal for the lease's bound, or a renewal that failed. */
+const STORE_GAP_CAUSES: readonly string[] = ["unrenewed", "renewal-failed"];
+
+/**
+ * Whether an end is a lost lease that ended before the candidate's delivery
+ * to the place finished (AFK-13985): install.sh waits for afk-pg to settle
+ * (`deploy/hub/pg-settled.sh`), so a roll of the store the delivery started
+ * ends inside it, and `soak:crashes` sets such an end aside. Its container's
+ * end where read, else when the process after it found it, which comes later,
+ * so an end read that way can fall after the finish and count.
+ */
+export function endedInDelivery(e: SoakEndReport, since: Date | null | undefined): boolean {
+  if (!since) return false;
+  if (!STORE_GAP_CAUSES.includes(e.exitCause ?? "")) return false;
+  const at = Date.parse(e.termAt ?? e.foundAt ?? "");
+  return Number.isFinite(at) && at < since.getTime();
 }
+
+/** A set-aside end in words, as `soak:crashes` lists it beneath its count. */
+export const inDeliveryWords = (e: SoakEndReport, since: Date): string => `${endWords(e)}; set aside, as it lost its lease before its delivery finished at ${second(since.toISOString())}`;

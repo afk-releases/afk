@@ -8,7 +8,7 @@ import { TARGETS } from "../route-judge";
 import type { PlaceProbeRow } from "../store/place-readings";
 import { soakEvidence, type SoakWorld } from "./soak";
 import type { Resoak } from "../store/resoaks";
-import type { SoakEvent } from "../store/soak-events";
+import type { SoakEndReport, SoakEvent } from "../store/soak-events";
 import { resoakDue, soakFree, soakTargetsCrossed, type StagingTargetsStep, type StagingTargetsWorld } from "./staging-targets";
 import { soakFigures } from "../soak-read";
 import { countLongStalls, noteStallSpell } from "../store/bound/stall-readings";
@@ -413,5 +413,110 @@ describe("a crash or stall in the place's maintenance window set aside, each cou
     expect((await free(candidate, [run(1, delivered + 40 * M, { crashes: 1 })], at)).free).toBeNull();
     const unended = await lineOf("soak:crashes", candidate, [run(1, delivered + 40 * M, { crashes: 1, endedAt: null })], at);
     expect([unended.label, unended.met]).toEqual(["crashes: 1 on stg-hub", false]);
+  });
+});
+
+describe("a lost lease that ended inside the candidate's own delivery set aside (AFK-13985)", () => {
+  const M = 60_000;
+  const MiB = 2 ** 20;
+  const place = { name: "stg-hub", spec: { place: { installation: "Acme's staging", rung: "staging", group: "acme" } } } as unknown as DeliveryTarget;
+  /**
+   * 82a883f on 12 Dec 2026: its delivery changed Cluster afk-pg's pod spec,
+   * CloudNativePG recreated staging's only instance, ready again at
+   * 00:25:55, and the leader's container ended at 00:25:45 with its lease
+   * unrenewed. With install.sh waiting for afk-pg to settle, the delivery
+   * finishes after the roll, at 00:26:01.
+   */
+  const FINISHED = "2026-12-12T00:26:01.000Z";
+  const leaderEnd = (over: Partial<SoakEndReport> = {}): SoakEndReport => ({
+    holder: "afk-hub-54d7f7f5cb-b69cv/1/c98eafa0",
+    role: "leader",
+    foundAt: "2026-12-12T00:25:58.000Z",
+    lastAt: "2026-12-12T00:24:42.000Z",
+    cgBytes: 382 * MiB,
+    cgMax: 2048 * MiB,
+    rssBytes: null,
+    heapBytes: null,
+    heapLimit: null,
+    liveHeapBytes: 79 * MiB,
+    leaseFailedAt: null,
+    leaseError: null,
+    exitCause: "unrenewed",
+    exitReason: "the lease has not been renewed for 10 s",
+    termCode: 1,
+    termReason: "Error",
+    termSignal: null,
+    termAt: "2026-12-12T00:25:45.000Z",
+    ...over,
+  });
+  const load = (round: number, state: SoakEvent["state"], [startedAt, endedAt]: [string, string], over: Partial<SoakEvent> = {}): SoakEvent => ({
+    id: `l${round}`,
+    productId: "p1",
+    target: "stg-hub",
+    version: "82a883f33e5e",
+    kind: "load",
+    round,
+    state,
+    load: 2,
+    memoryMib: state === "passed" ? 420 : null,
+    crashes: state === "passed" ? 0 : null,
+    stalls: state === "passed" ? 0 : null,
+    proof: null,
+    toolCallId: null,
+    error: null,
+    startedAt,
+    endedAt,
+    ...over,
+  });
+  /** Round 1's run failed on its own; round 2's reported the end. */
+  const runs = (end: SoakEndReport) => [
+    load(1, "failed", ["2026-12-12T00:38:47.000Z", "2026-12-12T01:11:46.000Z"]),
+    load(2, "passed", ["2026-12-12T01:28:47.000Z", "2026-12-12T01:32:13.000Z"], { crashes: 1, ends: [end] }),
+  ];
+  const at = new Date("2026-12-12T01:32:30.000Z");
+  const candidate = (finishedAt = FINISHED) => ({ version: "82a883f33e5e", finishedAt });
+  const free = (finishedAt: string, events: SoakEvent[]) => soakFree({ product, step, candidate: candidate(finishedAt), at }, makeWorld({ readings: hours(at.getTime(), BLIP, 0), events }));
+  const crashes = async (finishedAt: string, events: SoakEvent[]) =>
+    (await soakEvidence({ product, line: LINE, place, version: "82a883f33e5e", since: new Date(finishedAt), probeUrls: [URL], at }, makeWorld({ readings: hours(at.getTime(), BLIP, 0), events }))).find((e) => e.key === "soak:crashes")!;
+  const WORDS =
+    "the leader afk-hub-54d7f7f5cb-b69cv/1/c98eafa0 ended with no stop mark after its last write at 2026-12-12 00:24:42 UTC, found by the process after it at 2026-12-12 00:25:58 UTC: it lost its lease (unrenewed): the lease has not been renewed for 10 s; working set 382 MiB of 2048 MiB, live heap 79 MiB; no lease failure in its last row; its container ended at 2026-12-12 00:25:45 UTC with exit code 1, reason Error";
+
+  it("reads 82a883f's lease lost in the afk-pg roll before its delivery finished as met, one set aside, and holds staging", async () => {
+    expect(await crashes(FINISHED, runs(leaderEnd()))).toEqual({
+      key: "soak:crashes",
+      label: "crashes: none on stg-hub over 1 run, 1 set aside for ending inside its delivery",
+      met: true,
+      overridable: true,
+      detail: [`after round 2, ${WORDS}; set aside, as it lost its lease before its delivery finished at 2026-12-12 00:26:01 UTC`],
+    });
+    expect((await free(FINISHED, runs(leaderEnd()))).free).toBeNull();
+  });
+
+  it("sets aside an end whose container's exit is unread by when the process after it found it, before the finish", async () => {
+    expect((await crashes(FINISHED, runs(leaderEnd({ termAt: null })))).met).toBe(true);
+    // Found after the finish: the end may have come after it, so it counts.
+    expect((await free(FINISHED, runs(leaderEnd({ termAt: null, foundAt: "2026-12-12T00:26:30.000Z" })))).free).toBe("stg-hub's soak of 82a883f can't meet its soak:crashes line: crashes: 1 on stg-hub");
+  });
+
+  it("frees staging at an end of another cause, at a lost lease after the finish, or where the delivery finished before the roll", async () => {
+    const freed = "stg-hub's soak of 82a883f can't meet its soak:crashes line: crashes: 1 on stg-hub";
+    const stopped = await free(FINISHED, runs(leaderEnd({ exitCause: "stop-deadline", exitReason: "the stop ran past its deadline" })));
+    expect(stopped.free).toBe(freed);
+    expect(stopped.line?.detail).toEqual(["after round 2: 1", expect.stringMatching(/^after round 2, the leader .*the stop ran past its deadline.*exit code 1, reason Error$/)]);
+    expect((await free(FINISHED, runs(leaderEnd({ exitCause: null, exitReason: null })))).free).toBe(freed);
+    // An unrenewed end at 01:00 with no roll near it.
+    expect((await free(FINISHED, runs(leaderEnd({ lastAt: "2026-12-12T00:59:40.000Z", termAt: "2026-12-12T01:00:00.000Z", foundAt: "2026-12-12T01:00:13.000Z" })))).free).toBe(freed);
+    // The delivery as it ran, finishing at 00:23:55 before CloudNativePG rolled afk-pg.
+    expect((await free("2026-12-12T00:23:55.000Z", runs(leaderEnd()))).free).toBe(freed);
+  });
+
+  it("counts a crash beside a set-aside one in the same run, each end named once", async () => {
+    const later = leaderEnd({ holder: "afk-hub-54d7f7f5cb-q2x9z/1/0a1b2c3d", role: "standby", exitCause: "stop-deadline", termAt: "2026-12-12T01:20:00.000Z", foundAt: "2026-12-12T01:20:12.000Z" });
+    const events = [...runs(leaderEnd()).slice(0, 1), load(2, "passed", ["2026-12-12T01:28:47.000Z", "2026-12-12T01:32:13.000Z"], { crashes: 2, ends: [leaderEnd(), later] })];
+    expect(await crashes(FINISHED, events)).toMatchObject({
+      label: "crashes: 1 on stg-hub, 1 set aside for ending inside its delivery",
+      met: false,
+      detail: ["after round 2: 1", `after round 2, ${WORDS}; set aside, as it lost its lease before its delivery finished at 2026-12-12 00:26:01 UTC`, expect.stringMatching(/^after round 2, the standby afk-hub-54d7f7f5cb-q2x9z\/1\/0a1b2c3d .*exit code 1, reason Error$/)],
+    });
   });
 });

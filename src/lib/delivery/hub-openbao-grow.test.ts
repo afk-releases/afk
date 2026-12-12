@@ -368,6 +368,7 @@ describe("a hub evaluation's change set for OpenBao's raft disk (AFK-9854)", () 
 describe("deploy/hub/install.sh's OpenBao grow (AFK-9854)", () => {
   // A helm that renders OpenBao's StatefulSet at the size the last --set names, else the values' 2Gi, and
   // afk-pg's Cluster at the size PG names; a kubectl whose live claim and template read 2Gi and afk-pg 64Gi.
+  // afk-pg reads healthy, so pg-settled.sh's wait after the release (AFK-13985) reads it once and sleeps none.
   const HELM = String.raw`#!/usr/bin/env bash
 while [ "$1" = --kube-context ]; do shift 2; done
 echo "$*" >> "$STAND_IN/helm.log"
@@ -387,6 +388,7 @@ case "$*" in
   *"get secret afk-internal-ca"*) printf '%s' "$(printf -- '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n' | base64 | tr -d '\n')" ;;
   *"get statefulset openbao"*) printf '2Gi' ;;
   *"get pvc data-openbao-0 -o json"*) echo '{"spec":{"volumeName":"pv-openbao","resources":{"requests":{"storage":"2Gi"}}},"status":{"capacity":{"storage":"2Gi"}}}' ;;
+  *"get cluster afk-pg -o jsonpath={.status.phase}"*) printf 'Cluster in healthy state|2|2' ;;
   *"get cluster afk-pg -o json"*) echo '{"metadata":{"name":"afk-pg"},"spec":{"instances":2,"storage":{"size":"64Gi"},"walStorage":{"size":"16Gi"}},"status":{"currentPrimary":"afk-pg-1"}}' ;;
   *"get pvc -l cnpg.io/cluster=afk-pg -o json"*) echo '{"items":[]}' ;;
 esac

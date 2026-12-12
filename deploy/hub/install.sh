@@ -370,6 +370,9 @@ if applying; then bash "$DIR/lead-last.sh" "$CTX" afk || true; fi
 # apply would `rollout restart` a Cluster), and shows a grow an earlier run
 # left short, or a pause it left, as a line of its own.
 if applying && [ -n "$PG_SIZES" ]; then python3 -I "$DIR/pg_grow.py" resume "$CTX" afk afk-pg; fi
+# afk-pg's Cluster as it stands before the release, for pg-settled.sh below
+# (AFK-13985).
+if applying; then PG_BEFORE=$(bash "$DIR/pg-settled.sh" digest "$CTX" afk afk-pg); fi
 
 # Run again while CloudNativePG's webhook takes no connections (AFK-11039).
 cnpg_release afk-hub afk "$DIR/chart" \
@@ -385,6 +388,9 @@ if [ -z "$(k -n afk get cluster afk-pg -o jsonpath='{.status.phase}')" ]; then
   k -n afk annotate cluster afk-pg afk.dev/reconcile="$(date +%s)" --overwrite >/dev/null
 fi
 if [ -n "$PG_SIZES" ]; then python3 -I "$DIR/pg_grow.py" apply "$CTX" afk afk-pg; fi
+# A roll of afk-pg that the release or a grow started ends inside the
+# delivery (AFK-13985): best effort, it warns past its bound and goes on.
+bash "$DIR/pg-settled.sh" wait "$CTX" afk afk-pg "$PG_BEFORE" || true
 echo "✓ afk-hub"
 echo "The door's public IP (door_ip in the installation's Terraform root), or on EKS its NLB's name:"
 k -n envoy-gateway-system get svc \

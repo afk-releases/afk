@@ -7,12 +7,12 @@ import type { QualityTargets, TargetsReading } from "../quality-targets";
 import { judged, MIN_FOR_TARGET, percentile, type RouteCondition } from "../route-judge";
 import type { PlaceProbeRow } from "../store/place-readings";
 import type { Resoak } from "../store/resoaks";
-import type { SoakBuildReport, SoakEvent } from "../store/soak-events";
+import type { SoakBuildReport, SoakEndReport, SoakEvent } from "../store/soak-events";
 import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
 import { floorAside, outsideWindows, readingsAside, windowOver, type AsideSpell, type SetAside } from "./soak-windows";
 import type { Round } from "./rounds";
 import { span } from "./span";
-import { newEnds } from "./soak-ends";
+import { endedInDelivery, endWords, inDeliveryWords } from "./soak-ends";
 import { utcWords } from "../moment-words";
 
 /**
@@ -57,7 +57,9 @@ import { utcWords } from "../moment-words";
  * counts only time outside the windows, each line saying what it set aside
  * (`soak-windows.ts`). A crash or stall a load run read over a stretch a
  * window overlaps counts for nothing in `soak:crashes` and `soak:stalls`
- * either (AFK-13289, {@link readingLines}).
+ * either (AFK-13289, {@link readingLines}), nor does a lost lease that ended
+ * before the candidate's delivery finished, as a roll of the place's afk-pg
+ * that the delivery started ends inside it (AFK-13985).
  *
  * A line still counting ends "to go", which Releases marks under way. What
  * a count can't reach there (a place that isn't on staging runs no round or
@@ -520,7 +522,8 @@ export interface ReadingsInput {
  * no restart owed, since a carried one starts the window again. Crashes and
  * stalls are counted run by run ({@link runCounts}), and any counted is final;
  * one read over a stretch a maintenance window overlaps is set aside, the
- * line saying how many (AFK-13289).
+ * line saying how many (AFK-13289), and so is a crash whose end lost its
+ * lease before the delivery finished (`endedInDelivery`, AFK-13985).
  */
 export function readingLines(q: ReadingsInput): ReadingLine[] {
   const passedLoads = q.events.filter((e) => e.kind === "load" && e.state === "passed");
@@ -536,14 +539,14 @@ export function readingLines(q: ReadingsInput): ReadingLine[] {
       continue;
     }
     const counts = runCounts(q, r.runs, k).filter((c) => c.n > 0);
-    const n = counts.filter((c) => !c.aside).reduce((s, c) => s + c.n, 0);
+    const n = counts.filter((c) => !c.aside).reduce((s, c) => s + c.n - c.inDelivery, 0);
     const setAside = counts.filter((c) => c.aside).reduce((s, c) => s + c.n, 0);
-    const asideWords = setAside > 0 ? `, ${setAside} set aside for its maintenance window` : "";
+    const deliveryAside = counts.filter((c) => !c.aside).reduce((s, c) => s + c.inDelivery, 0);
+    const asideWords = (setAside > 0 ? `, ${setAside} set aside for its maintenance window` : "") + (deliveryAside > 0 ? `, ${deliveryAside} set aside for ending inside its delivery` : "");
     // Each crash as the place kept it, beneath the run that first showed it (AFK-13579).
-    const ends = k === "crashes" ? newEnds(r.runs) : new Map<string, string[]>();
     const said = counts.flatMap((c) => [
-      c.aside ? `set aside: ${c.n} after round ${c.run.round}, read over ${utcWords(c.from)} to ${utcWords(c.to)}, in its maintenance window ${c.aside.window}` : `after round ${c.run.round}: ${c.n}`,
-      ...(ends.get(c.run.id) ?? []).map((w) => `after round ${c.run.round}, ${w}`),
+      ...(c.aside ? [`set aside: ${c.n} after round ${c.run.round}, read over ${utcWords(c.from)} to ${utcWords(c.to)}, in its maintenance window ${c.aside.window}`] : c.n > c.inDelivery ? [`after round ${c.run.round}: ${c.n - c.inDelivery}`] : []),
+      ...c.ends.map((e) => `after round ${c.run.round}, ${!c.aside && endedInDelivery(e, q.since) ? inDeliveryWords(e, q.since!) : endWords(e)}`),
     ]);
     const label = n === 0 ? `${word}: none on ${q.where} over ${r.runs.length} run${r.runs.length === 1 ? "" : "s"}${asideWords}` : `${word}: ${n} on ${q.where}${asideWords}`;
     out.push({ item: item(`soak:${k}`, label, n === 0, said), final: n > 0 });
@@ -555,6 +558,9 @@ export function readingLines(q: ReadingsInput): ReadingLine[] {
 interface RunCount {
   run: SoakEvent;
   n: number;
+  /** The ends of crashes no run before it showed (AFK-13579), and how many of `n` lost their lease before the delivery finished (AFK-13985); none for stalls. */
+  ends: SoakEndReport[];
+  inDelivery: number;
   from: number;
   to: number;
   aside: AsideSpell | null;
@@ -571,21 +577,33 @@ interface RunCount {
  * the delivery's finish for the first, to its own end; a window that
  * overlaps it sets the run's count aside, so a crash up to one stretch
  * before a window opens or after it closes is set aside too. A run with no
- * end recorded counts as read.
+ * end recorded counts as read. A run reports every end of the version so
+ * far, so each crash's end is the run's that first showed it.
  */
 function runCounts(q: Pick<ReadingsInput, "maintenance" | "since">, runs: SoakEvent[], k: "crashes" | "stalls"): RunCount[] {
   let before = 0;
   let from: number | null = q.since ? q.since.getTime() : null;
+  // The holders of the crash ends runs before showed; none kept for stalls.
+  const seen = k === "crashes" ? new Set<string>() : null;
   return runs.map((run) => {
     const total = run[k] ?? 0;
     const n = total >= before ? total - before : 1;
+    const { ends, inDelivery } = freshEnds(run, n, seen, q.since);
     const start = from ?? Date.parse(run.startedAt);
     const to = run.endedAt ? Date.parse(run.endedAt) : null;
     const aside = to === null ? null : windowOver(q.maintenance, new Date(start), new Date(to));
     before = total;
     from = to ?? Date.parse(run.startedAt);
-    return { run, n, from: start, to: to ?? start, aside };
+    return { run, n, ends, inDelivery, from: start, to: to ?? start, aside };
   });
+}
+
+/** A run's crash ends that no run before it showed, `seen` holding those, and how many of its `n` lost their lease before the delivery finished (AFK-13985); none for stalls, which keep no `seen`. */
+function freshEnds(run: SoakEvent, n: number, seen: Set<string> | null, since: Date | null | undefined): Pick<RunCount, "ends" | "inDelivery"> {
+  if (!seen) return { ends: [], inDelivery: 0 };
+  const ends = (run.ends ?? []).filter((e) => !seen.has(e.holder));
+  for (const e of ends) seen.add(e.holder);
+  return { ends, inDelivery: Math.min(n, ends.filter((e) => endedInDelivery(e, since)).length) };
 }
 
 /** The passed load runs that reported a reading, or why it is missing: no load runs there, none has reported yet, or a run printed no line for it. */

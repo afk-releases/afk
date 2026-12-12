@@ -115,6 +115,7 @@
   "deploy/copy/install.test.ts",
   "deploy/copy/kind.test.ts",
   "deploy/hub/cnpg-webhook.test.ts",
+  "deploy/hub/pg-settled.test.ts",
   "deploy/hub/release-pull.test.ts",
   "deploy/local/images-fetch.test.ts",
   "deploy/local/images.test.ts",
@@ -2171,6 +2172,7 @@
   "deploy/copy/install.test.ts",
   "deploy/copy/kind.test.ts",
   "deploy/hub/cnpg-webhook.test.ts",
+  "deploy/hub/pg-settled.test.ts",
   "deploy/hub/release-pull.test.ts",
   "deploy/local/images-fetch.test.ts",
   "deploy/local/images.test.ts",
@@ -6751,6 +6753,9 @@
   ],
   "deploy/hub/__snapshots__/cnpg-webhook.test.ts.snap": [
    "deploy/hub/cnpg-webhook.test.ts"
+  ],
+  "deploy/hub/__snapshots__/pg-settled.test.ts.snap": [
+   "deploy/hub/pg-settled.test.ts"
   ],
   "deploy/hub/__snapshots__/release-pull.test.ts.snap": [
    "deploy/hub/release-pull.test.ts"
@@ -17343,6 +17348,10 @@
    "deploy/cluster-base",
    "deploy/hub",
    "src/lib/delivery"
+  ],
+  "deploy/hub/pg-settled.test.ts": [
+   "",
+   "deploy/hub"
   ],
   "deploy/hub/release-pull.test.ts": [
    "",

@@ -248,6 +248,8 @@ type Board = {
   queuedSession: string;
   /** A Do on the first product parked on a stored card nobody has answered (AFK-8532): its stored cards read no queued lines. */
   unansweredSession: string;
+  /** That Do's todo, whose journey reads whom its question waits on (AFK-13961). */
+  unansweredTodo: string;
   /** An exploration on the first product that each step gives a document, a design and an entry (`touchedOn`): its details pane's read (AFK-2242). */
   toucher: string;
   /** An unmanaged product beside the first, with an accepted Working agreement and what afk asked of its team (AFK-2658): its Overview's read. */
@@ -740,13 +742,13 @@ async function parkedWithAnswers(productId: string, step: number): Promise<{ tod
 }
 
 /** A Do on Activity parked on a stored card not yet answered, so its wait isn't met (AFK-8532). */
-async function parkedUnanswered(productId: string): Promise<string> {
+async function parkedUnanswered(productId: string): Promise<{ session: string; todo: string }> {
   const todo = await createTodo(productId, "Parked on an unanswered card", BY_HUMAN);
   const session = await createSession("todo", todo.id, "Do", "do");
   await deferQuestion({ productId, todoId: todo.id, sessionId: session.id, question: "Go on?", options: [{ label: "Yes" }, { label: "No" }] });
   await setTodoOnActivity(BY_PLATFORM, todo.id, true);
   await setTodoWait(BY_PLATFORM, todo.id, { on: { kind: "card" }, why: "the user's answer" });
-  return session.id;
+  return { session: session.id, todo: todo.id };
 }
 
 /** On Activity, parked on its card and the wait met: its answers queued for a slot. */
@@ -1261,6 +1263,10 @@ const BUDGETS: Record<string, Budget> = {
   "/api/todos/[id]/journey": {},
   // An open ask's, as the Inbox's ask pane reads it (AFK-2203).
   "/api/todos/[id]/journey#ask": { params: (b) => ({ id: b.ask }) },
+  // The same ask read for a person, which reads whether its Admins reach them (AFK-13961).
+  "/api/todos/[id]/journey#ask-read": { params: (b) => ({ id: b.ask }), headers: () => ({ [PERSON_HEADER]: `person:${proofSessionId}` }) },
+  // A Do parked on its stored question, whose journey reads whom the question waits on (AFK-13961).
+  "/api/todos/[id]/journey#card": { params: (b) => ({ id: b.unansweredTodo }) },
   // An open todo the Roadmap queues and nobody has started (AFK-1832): its start from the reading kept for its
   // product. That reading is worked out with the local cell running Dos, so the schedule gives it a start, and
   // the cell is put back before the measure, so no other route's schedule moves: the look reads it as it stands.
@@ -1640,7 +1646,7 @@ describe("route budgets: the board grows", () => {
     const unmanaged = await unmanagedBeside(p.id, p.hub.ref);
     await codeReadOn(PERSONAL_CLIENT_ID);
     const due = await dueCardsOn(p);
-    const b: Board = { due, cross, products, grown: [], design: design.id, asset: asset.id, question: question.id, amendment: "", byEye, proposal: proposal.id, placeNext, mac, runner, job: "", releases, ...(await runningLanding(p).then((r) => ({ landingId: r.landing }))), milestone: milestone.id, milestoneRef: milestone.ref, ask: ask.hold.id, queued: queued.id, journey: journey.ref, still: named.id, letThrough, queuedSession: (await parkedWithAnswers(p.id, 0)).session, unansweredSession: await parkedUnanswered(p.id), toucher: (await createSession("product", p.id, "Touches things")).id, unmanaged, worked: await createTodo(p.id, "Landed after a conflict", BY_HUMAN) };
+    const b: Board = { due, cross, products, grown: [], design: design.id, asset: asset.id, question: question.id, amendment: "", byEye, proposal: proposal.id, placeNext, mac, runner, job: "", releases, ...(await runningLanding(p).then((r) => ({ landingId: r.landing }))), milestone: milestone.id, milestoneRef: milestone.ref, ask: ask.hold.id, queued: queued.id, journey: journey.ref, still: named.id, letThrough, queuedSession: (await parkedWithAnswers(p.id, 0)).session, ...(await parkedUnanswered(p.id).then((u) => ({ unansweredSession: u.session, unansweredTodo: u.todo }))), toucher: (await createSession("product", p.id, "Touches things")).id, unmanaged, worked: await createTodo(p.id, "Landed after a conflict", BY_HUMAN) };
     await grow(b);
     b.amendment = (await listPendingAmendments(p.id))[0].id;
     await writeDeliverySecret(PERSONAL_CLIENT_ID, HELD_DELIVERY_SECRET, { value: "apiVersion: v1" });

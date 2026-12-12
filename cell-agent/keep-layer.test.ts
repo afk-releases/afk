@@ -207,6 +207,22 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     chmodSync(`${nm}/.bin/pkg`, 0o755);
     writeFileSync(`${nm}/.pnpm/pkg@1/node_modules/pkg/package.json`, '{"name":"pkg"}');
     writeFileSync(`${nm}/.pnpm/pkg@1/node_modules/pkg/lib/index.js`, big);
+    // Packages with bins, which pnpm chmods on every install, by each way a manifest names them (AFK-13976).
+    const pkgs = `${nm}/.pnpm/bins@1/node_modules`;
+    mkdirSync(`${pkgs}/one/lib`, { recursive: true });
+    writeFileSync(`${pkgs}/one/package.json`, '{"name":"one","bin":"./lib/cli.js"}');
+    mkdirSync(`${pkgs}/many/bin`, { recursive: true });
+    writeFileSync(`${pkgs}/many/package.json`, '{"name":"many","bin":{"a":"bin/a.js","b":"./bin/../b.js","out":"../one/lib/util.js"},"directories":{"bin":"bin"}}');
+    mkdirSync(`${pkgs}/dir/scripts/sub`, { recursive: true });
+    writeFileSync(`${pkgs}/dir/package.json`, '{"name":"dir","directories":{"bin":"scripts"}}');
+    mkdirSync(`${pkgs}/@scope/tool`, { recursive: true });
+    writeFileSync(`${pkgs}/@scope/tool/package.json`, '{"name":"@scope/tool","bin":{"tool":"tool.js"}}');
+    // A manifest that won't parse, and one below a package's root, as a package's test fixtures ship them, name no bins.
+    mkdirSync(`${pkgs}/bad`);
+    writeFileSync(`${pkgs}/bad/package.json`, '{"bin": ');
+    mkdirSync(`${pkgs}/one/test/fixture`, { recursive: true });
+    writeFileSync(`${pkgs}/one/test/fixture/package.json`, '{"bin":"x.js"}');
+    for (const f of ["one/lib/cli.js", "one/lib/util.js", "one/test/fixture/x.js", "many/bin/a.js", "many/bin/c.js", "many/b.js", "dir/scripts/x", "dir/scripts/sub/y", "@scope/tool/tool.js", "bad/cli.js"]) writeFileSync(`${pkgs}/${f}`, "#!/usr/bin/env node\n");
     symlinkSync(".pnpm/pkg@1/node_modules/pkg", `${nm}/pkg`);
     mkdirSync(`${dir}/image/cache/tool`, { recursive: true });
     writeFileSync(`${dir}/image/cache/tool/bin`, "tool\n");
@@ -244,6 +260,20 @@ describe("keep-copy's link, run for real (AFK-13785)", () => {
     expect(readlinkSync(`${nm}/pkg`)).toBe(".pnpm/pkg@1/node_modules/pkg");
     expect(readFileSync(`${a}cache/tool/bin`, "utf8")).toBe("tool\n");
     expect(existsSync(`${a}work/absent`)).toBe(false);
+  });
+
+  it("copies each bin a package's manifest names, as pnpm's install chmods them, and links the rest of the package (AFK-13976)", async () => {
+    const g = pod("g");
+    expect((await link(g)).stdout).toContain(KEEP_LINKED);
+    const pkgs = `${g}work/node_modules/.pnpm/bins@1/node_modules`;
+    // A string bin, an object's bins and a bins directory's files, nested ones too, are the pod's own.
+    const copied = ["one/lib/cli.js", "many/bin/a.js", "many/b.js", "dir/scripts/x", "dir/scripts/sub/y", "@scope/tool/tool.js"];
+    for (const f of copied) expect(lstatSync(`${pkgs}/${f}`).isFile()).toBe(true);
+    // A manifest with bins never reads its bins directory, as pnpm doesn't; a bin outside its own package, a manifest that won't parse and one below a package's root count for nothing.
+    for (const f of ["many/bin/c.js", "one/lib/util.js", "one/package.json", "one/test/fixture/x.js", "bad/cli.js"]) expect(lstatSync(`${pkgs}/${f}`).isSymbolicLink()).toBe(true);
+    // So pnpm's chmod of each bin, as its install makes it, writes nothing under the mount.
+    for (const f of copied) await sh("chmod", ["755", `${pkgs}/${f}`]);
+    for (const f of copied) expect(lstatSync(`${dir}/image/work/node_modules/.pnpm/bins@1/node_modules/${f}`).mode & 0o777).toBe(0o444);
   });
 
   it("lets a check add and replace files, and rewrite pnpm's records, while the image stays as it was for the next pod", async () => {

@@ -1,0 +1,17 @@
+<!-- Copied by afk's lander from afk's document store. Do not edit: the canonical copy is the store's "The soak's crash and stall counts, and what they set aside" (54b8fc91-fe53-4bb8-884c-7cee2cd77fec); change it there. -->
+
+# The soak's crash and stall counts, and what they set aside
+
+Part of [Releasing afk](releasing-afk.md): how a staging soak's `soak:crashes` and `soak:stalls` lines count, which `readingLines` in `delivery/soak.ts` decides for the soak's own lines and for staging's free (`soakFree`) alike.
+
+## Counted run by run, and set aside in a maintenance window
+
+From the `hub` delivery that carried AFK-13289's change at 18:33 UTC on 8 Dec 2026, `soak:crashes` and `soak:stalls` count each passed load run's rise over the previous passed run's total, since `GET /api/status/soak` reports a running total for the version, so a crash is counted once rather than once a run after it; a total below the previous run's counts one, holding the place rather than reading none. Where the stretch a run read over, from the previous passed run's end (the candidate's delivery for the first) to its own end, overlaps one of the line's maintenance windows, that run's count is set aside: the line reads `crashes: none on stg-hub over 86 runs, 1 set aside for its maintenance window` with a `set aside: 1 after round 86, read over … to …, in its maintenance window Sun 12:00 4h` detail, and neither the line nor staging's free counts it (`runCounts` in `delivery/soak.ts`, `windowOver` in `delivery/soak-windows.ts`). The rise carries no time of its own, so a crash up to one run's stretch before a window opens or after it closes is set aside too, and a run with no end recorded sets nothing aside.
+
+## A lease lost inside the candidate's delivery
+
+At an afk commit carrying AFK-13985's change, `deploy/hub/install.sh` takes a digest of the spec and annotations on Cluster afk-pg before the release and, after it and any disk grow, waits until CloudNativePG has settled the Cluster (`deploy/hub/pg-settled.sh`): healthy, with every instance ready, on one read where the digest didn't move, and on 12 reads in a row, 5 s apart, where it did, any other read starting the count again. CloudNativePG 1.30 writes no observedGeneration, so a healthy read can come before the operator has seen the new spec; once it has, it reads another phase before it deletes any pod. A roll of afk-pg that a `stg-hub` or `hub` delivery starts so ends inside that delivery. Past 240 reads the script warns in the delivery's output and the delivery goes on, since helm has applied everything by then.
+
+From the `hub` delivery that carries AFK-13985's change, a crash whose end lost its lease (`unrenewed` or `renewal-failed`) before the delivery that brought the candidate to the place finished counts for nothing in `soak:crashes` or in staging's free. The time read is when the end's container ended, or, where that went unread, when the process after it found it. The line reads `crashes: none on stg-hub over 1 run, 1 set aside for ending inside its delivery`, and the end's detail line adds `set aside, as it lost its lease before its delivery finished at …` (`endedInDelivery` in `delivery/soak-ends.ts`, read by `runCounts`). Any other end, and a lost lease after the finish, counts as before.
+
+It reads only the time, so a lease lost during helm's own rollout of the hub's servers is set aside too, and an end timed by when it was found can fall after the finish and count.

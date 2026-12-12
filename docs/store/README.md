@@ -221,6 +221,7 @@ installation, are left out.
 - [The Security lead](architecture/the-security-lead.md)
 - [The shape reading](architecture/the-shape-reading.md)
 - [The SIEM export](architecture/the-siem-export.md)
+- [The soak's crash and stall counts, and what they set aside](architecture/the-soaks-crash-and-stall-counts-and-what-they-set-aside.md)
 - [The suite's guards](architecture/the-suites-guards.md)
 - [The tech lead](architecture/the-tech-lead.md)
 - [The UI usage record](architecture/the-ui-usage-record.md)

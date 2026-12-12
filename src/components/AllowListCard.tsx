@@ -380,7 +380,7 @@ function AddHost({
             onChange={setMode}
           />
           <p className="text-2xs text-muted-foreground">
-            Tunnelled passes traffic through unread. Inspected lets afk put a credential in, or allow only some methods and paths.
+            Tunnelled passes only TLS that names the host, unread, except on ports 22 and 80, where any traffic passes unread. Inspected lets afk put a credential in, or allow only some methods and paths.
           </p>
         </div>
         {mode === "inspect" && (

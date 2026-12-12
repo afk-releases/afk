@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EgressEntryRecord } from "../domain/delivery-chains";
-import { actionsPath, changeDiff, changeDigest, ciSpec, describeSpec, entryProblem, ENVIRONMENT_BINDING, productEntries } from "./allow-list";
+import { actionsPath, changeDiff, changeDigest, ciSpec, describeSpec, entryProblem, ENVIRONMENT_BINDING, productEntries, rowLines } from "./allow-list";
 import { hostMatches } from "./suggestions";
 
 const record = (productId: string, host: string, extra: Partial<EgressEntryRecord> = {}): EgressEntryRecord => ({
@@ -45,6 +45,13 @@ describe("an allow-list entry (AFK-1006)", () => {
     expect(describeSpec({ mode: "tunnel" }, 43)).toEqual(["Tunnelled on port 43: only TLS naming its host passes, unread"]);
     expect(describeSpec({ mode: "tunnel" }, 22)).toEqual(["Tunnelled on port 22: its traffic passes unread"]);
     expect(describeSpec({ mode: "tunnel" }, 80)).toEqual(["Tunnelled on port 80: its traffic passes unread"]);
+  });
+
+  it("says a row's lines without the mode and port its badges show (AFK-13975)", () => {
+    expect(rowLines({ mode: "tunnel" })).toEqual(["Only TLS naming its host passes, unread"]);
+    expect(rowLines({ mode: "tunnel" }, 8443)).toEqual(["Only TLS naming its host passes, unread"]);
+    expect(rowLines({ mode: "tunnel" }, 80)).toEqual(["Its traffic passes unread"]);
+    expect(rowLines({ mode: "inspect", rules: [{ methods: ["GET"] }] })).toEqual(["GET", "Anything else is refused"]);
   });
 
   it("shows a change as it stands and as it would be, and binds a yes to exactly it", () => {

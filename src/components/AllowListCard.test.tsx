@@ -9,7 +9,8 @@
 import { act as actOn, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Product } from "@/lib/domain/products";
-import type { AllowListView, ClientAllowListView } from "@/lib/gateway/allow-list-view";
+import { rowLines } from "@/lib/gateway/allow-list";
+import type { AllowListRow, AllowListView, ClientAllowListView } from "@/lib/gateway/allow-list-view";
 import type { Sight } from "@/lib/sight";
 import { WHY_MAX, tooLongWords } from "@/lib/typed-bounds";
 import { SightProvider } from "./SightProvider";
@@ -272,6 +273,40 @@ describe("the client's allow-list", () => {
     } finally {
       clientView = was;
     }
+  });
+});
+
+// AFK-13975. A tunnel passes only TLS naming its host, but on 22 and 80 (AFK-13742): the add form's hint
+// says so, and a tunnel's row on product and client Settings says what passes on its port.
+describe("a tunnel's words", () => {
+  const tunnel = (host: string, port: number): AllowListRow => ({ host, port, mode: "tunnel", lines: rowLines({ mode: "tunnel" }, port), why: "", addedBy: "Fixture Admin", updatedAt: "2026-10-20T09:00:00.000Z" });
+  const rows = [tunnel("tls.example.com", 443), tunnel("git.example.com", 22)];
+  /** The words on the row whose host is `host`, below its host line. */
+  const said = (host: string) => screen.getByText(host).closest("div")!.parentElement!.querySelector("p")?.textContent;
+
+  it("says on a product's own row and on the client's what passes on its port, 443 and 22", () => {
+    const was = { entries: view.entries, clientView };
+    view.entries = rows;
+    clientView = { entries: rows };
+    try {
+      render(<AllowListCard product={product} clientHref={clientHref} />);
+      expect(said("tls.example.com")).toBe("Only TLS naming its host passes, unread");
+      expect(said("git.example.com")).toBe("Its traffic passes unread");
+      cleanup();
+      render(<ClientAllowListCard client={{ id: "acme", name: "Acme" }} />);
+      expect(said("tls.example.com")).toBe("Only TLS naming its host passes, unread");
+      expect(said("git.example.com")).toBe("Its traffic passes unread");
+    } finally {
+      view.entries = was.entries;
+      clientView = was.clientView;
+    }
+  });
+
+  it("says at Add, tunnelled, that only TLS naming its host passes but on 22 and 80", async () => {
+    render(<AllowListCard product={product} clientHref={clientHref} />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
+    fireEvent.click(await screen.findByRole("radio", { name: "Tunnelled" }));
+    expect(screen.getByText("Tunnelled passes only TLS that names the host, unread, except on ports 22 and 80, where any traffic passes unread. Inspected lets afk put a credential in, or allow only some methods and paths.")).toBeTruthy();
   });
 });
 

@@ -160,6 +160,19 @@ function tunnelLine(port: number): string {
   return (UNREAD_TUNNEL_PORTS as readonly number[]).includes(port) ? `${on}: its traffic passes unread` : `${on}: only TLS naming its host passes, unread`;
 }
 
+/**
+ * An entry's lines as a Settings card's row says them: its mode and port are the row's badges, so "Inspected" goes and a
+ * tunnel's line loses its `Tunnelled( on port N): ` lead, keeping what passes (AFK-13975).
+ */
+export function rowLines(spec: AllowListSpec, port = 443): string[] {
+  return describeSpec(spec, port)
+    .filter((l) => l !== "Inspected")
+    .map((l) => {
+      const rest = l.replace(/^Tunnelled(?: on port \d+)?: /, "");
+      return rest === l ? l : rest.charAt(0).toUpperCase() + rest.slice(1);
+    });
+}
+
 /** What an entry allows and puts in, as the card and Settings say it. */
 export function describeSpec(spec: AllowListSpec, port = 443): string[] {
   const lines: string[] = [];

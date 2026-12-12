@@ -5,7 +5,7 @@ import { getSetting } from "../store/bound/settings";
 import type { Product } from "../domain/products";
 import type { EgressEntryRecord } from "../domain/delivery-chains";
 import { clientBaseHosts } from "./base-hosts";
-import { ciKey, describeSpec, specOf } from "./allow-list";
+import { ciKey, rowLines, specOf } from "./allow-list";
 import { ciTokenState, type CiTokenState } from "./ci-token";
 import { visibleSuggestions } from "./suggestions";
 import { credentialVariables } from "./credential-variables";
@@ -69,9 +69,9 @@ async function readsOf(clientId: string): Promise<AllowListView["reads"]> {
   });
 }
 
-/** An entry as a card's row draws it: the mode as its badge, so the lines leave it out. */
+/** An entry as a card's row draws it: the mode and port as its badges, so the lines leave them out. */
 function rowOf(e: Omit<EgressEntryRecord, "productId">): AllowListRow {
-  return { host: e.host, port: e.port, mode: e.mode, lines: describeSpec(specOf(e), e.port).filter((l) => l !== "Inspected" && !l.startsWith("Tunnelled")), why: e.why, addedBy: e.addedBy, updatedAt: e.updatedAt };
+  return { host: e.host, port: e.port, mode: e.mode, lines: rowLines(specOf(e), e.port), why: e.why, addedBy: e.addedBy, updatedAt: e.updatedAt };
 }
 
 /** A client's own allow-list as its Settings card draws it (AFK-11819). */

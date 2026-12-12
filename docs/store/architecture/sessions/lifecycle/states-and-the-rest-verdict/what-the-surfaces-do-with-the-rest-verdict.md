@@ -28,7 +28,7 @@ counted is now split: a live session `stalled`, or waiting on you
 (`needsYou`) in a turn you did not start (`userTurn` false), is a *stuck*
 item in the Inbox (`stuckWhyLive`, `src/lib/inbox.ts`), and one waiting on
 you in a turn you started is a conversation you are in, which only
-Explorations' count says. From the `hub` delivery that carries AFK-13839's change, an exploration that ended asking you in a turn no person started is a stuck item too, `live: false` (`endedAskingItems` in `inbox/stuck.ts`, [The idle hold](the-idle-hold-a-role-or-an-exploration-ended-after-an-hour.md)). That count reads ended explorations
+Explorations' count says. From the `hub` delivery that carried AFK-13839's change at 00:12 UTC on 12 Dec 2026, an exploration that ended asking you in a turn no person started is a stuck item too, `live: false` (`endedAskingItems` in `inbox/stuck.ts`, [The idle hold](the-idle-hold-a-role-or-an-exploration-ended-after-an-hour.md)). That count reads ended explorations
 too (AFK-1591): one whose newest `rest` event (whoever started that turn) reads
 `needs_you` or `stalled`, after a turn you were in (`presence_last_turn`), with
 no End pressed after it (`explorationStandings`). Its process stopping, a

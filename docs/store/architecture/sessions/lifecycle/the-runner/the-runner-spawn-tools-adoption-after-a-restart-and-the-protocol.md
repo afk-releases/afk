@@ -294,7 +294,7 @@ waits for the answers.
   it again. A re-posed `ask_questions` goes back on the slot in a turn the
   user is in, and is stored as a card (the Do parking on it) in a turn they
   are not, as it would have been before the restart. From the `hub` delivery
-  that carries AFK-13834's change, a question never outlives its process
+  that carried AFK-13834's change at 00:12 UTC on 12 Dec 2026, a question never outlives its process
   either: as its process ends (`endWithProcess`, beside the card slot's
   `retire`) the session empties its queue, so a press on the dead life is
   refused, and writes `grill: null` where the log still draws one, unless a

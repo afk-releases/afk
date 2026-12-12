@@ -54,15 +54,15 @@ A part of [The rest verdict: why a session stopped](the-rest-verdict-why-a-sessi
   shows work waiting, or two minutes on (`ROOM_END_SETTLE_MS`). Which rest
   may end is `endsForRoom` in `rest-holds.ts`: `stalled`, `waiting` with
   no real task, or `finished`, and a role's `needs_you` never (an
-  exploration's from the `hub` delivery that carries AFK-13839's change,
-  below; until then never), with the idle hold's
+  exploration's may, below, since the `hub` delivery that carried
+  AFK-13839's change at 00:12 UTC on 12 Dec 2026), with the idle hold's
   spares (a Do asking it, a viewer, `idleHeld`); a click op's driver is
   left to its own idle end. It ends as the idle hold ends one, its
   `session_ended` carrying `roomFor` (`{ ref, job }`), which the
   transcript reads as "session ended · by afk, idle, to make room for
   AFK-12's Do", and it comes back as an idle-ended session does.
 - **An exploration asking a person** (AFK-13839). From the `hub`
-  delivery that carries AFK-13839's change, the idle hold also takes a
+  delivery that carried AFK-13839's change at 00:12 UTC on 12 Dec 2026, the idle hold also takes a
   product-altitude exploration's `needs_you` rest (`explores` in
   `restFacts`, `asksIdle` in `rest-holds.ts`), with the same hour and the
   same spares, re-armed on firing as above, and armed at an adoption from

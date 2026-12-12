@@ -778,11 +778,11 @@ they are the parts a future reader would otherwise "correct" back:
   `classifyAttachment` and `AttachmentUpload` decide what may enter either
   store. `ImagePreview` opens a transcript attachment, and an `asset:` image
   opens in `ImageViewer`, the image viewer outside the transcript (AFK-4966).
-- **From the `hub` delivery that carries AFK-13833's change, a document sent mid-turn waits for the turn's end** (AFK-13833). Claude
+- **From the `hub` delivery that carried AFK-13833's change at 00:12 UTC on 12 Dec 2026, a document sent mid-turn waits for the turn's end** (AFK-13833). Claude
   Code 2.1.296 folds a message queued mid-turn (`queued_command`) into the
   running turn from its text and image blocks alone, so a PDF or text file
   sent then never reached the model, though its words did. From the `hub`
-  delivery that carries AFK-13833's change, `sendUserMessage` holds a
+  delivery that carried AFK-13833's change at 00:12 UTC on 12 Dec 2026, `sendUserMessage` holds a
   person's message whose blocks hold a `document` while the CLI is in a turn
   (or starting with something already said): its `user_input` is marked
   `held`, a `held_messages` row names it, and it goes as one message of its

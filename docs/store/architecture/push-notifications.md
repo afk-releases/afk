@@ -45,7 +45,7 @@ and when a window closes.
   is led by *Click op · *, and a gathered push names it *a click op: <title>
   (<ref>)* (`itemPush` and `itemPhrase`, AFK-10219).
   It is tagged `inbox:<item key>` and opens `/inbox?item=<key>`. From the
-  `hub` delivery that carries AFK-13836's change, the Inbox opens such a link
+  `hub` delivery that carried AFK-13836's change at 00:12 UTC on 12 Dec 2026, the Inbox opens such a link
   on the tab that holds the item, For you or Your groups, with the item
   selected: `InboxView` moves there once, by a replace, the first time the
   linked key is found open, never from History and never again while it
@@ -64,7 +64,7 @@ and when a window closes.
   that arrived in it: *"3 new in your Inbox"* / *"Make the Stripe key
   (ACME-9), an Ops policy amendment on acme, and ACME-280's Do has
   stalled."*, tagged `inbox:batch:<first key>`, opening `/inbox`; from the
-  `hub` delivery that carries AFK-13836's change, a person's batch whose
+  `hub` delivery that carried AFK-13836's change at 00:12 UTC on 12 Dec 2026, a person's batch whose
   items all sit in their Your groups (`placeFor`) opens `/inbox?tab=groups`
   (`pushFor`), and one sent to every device still opens `/inbox`; from the
   `hub` delivery that carries AFK-13843's change, a batch whose items all sit
@@ -462,7 +462,7 @@ platform role reads it whole (`k8s/afk-pg/history-grants.sql`, `readable`).
   they had seen its current appearance, `viewer` where they had its session
   on screen. The claim already set the item pushed, so its leaving keeps
   nothing more. A Mac's board writes no such row. From the `hub` delivery
-  that carries AFK-13836's change, a sent Inbox push to one person names
+  that carried AFK-13836's change at 00:12 UTC on 12 Dec 2026, a sent Inbox push to one person names
   them in `person_id` too, whether or not a device of theirs took it
   (`notifyInbox`), as `notifyAddressees` sends each addressee their own.
   `person_id` is null on every other row, a sent row to several people or

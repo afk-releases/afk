@@ -438,6 +438,25 @@ read-only, cannot write a row by driving the same function.
   to the person, and of the 46 a person replied to, one, whose questions
   were already in the Inbox. A Do, a demotion and a live human-watcher are
   left alone.
+- **A rest whose own line says it asks nothing reads `waiting`**
+  (`guardLineAsksNothing`, AFK-14002). From the `hub` delivery that carries
+  AFK-14002's change, after `guardInFront`, a `needs_you` from a role's or
+  a product-altitude exploration's turn nobody typed into moves to
+  `waiting`, `said` keeping `needs_you`, where the model's line says the
+  turn asks nothing ("asks nothing", "asks no question", "not a question",
+  "nothing waits on you"), the line takes none of it back (a question mark,
+  "awaits", "may", "needs", "approval", "review", "reply", "decision",
+  "explicitly", "uncertain", a hand-off, or a person named before "to", as
+  in "Sam to press Push"), and the final message, read a sentence to a
+  line with short quotations and "nothing waits on you" taken out, puts no
+  act to the person (`STILL_ASKS`, `PUTS_AN_ACT`). The line is the model's
+  own reading of the message, so it overrules the state only where the two
+  disagree that way; a line that asks something ("Asks whether to
+  proceed") is left to the model. Replayed over the 103 `needs_you` rests
+  of roles and explorations from 29 Nov to 13 Dec 2026 on the hub, labelled
+  first by whether each was the person's, it moves the three answered
+  "I don't need you" whose line said nothing was asked, and none of the
+  person's. The spares are `guardInFront`'s.
 - **A parked Do reads `waiting`, not `stalled`, while its todo holds
   the wake** (`guardParked`, AFK-10518), the verdict's last guard, after
   `guardAnswered`. The rubric lets a Do wait only on a listed task, and a
@@ -447,7 +466,7 @@ read-only, cannot write a row by driving the same function.
   `stalled` moves to `waiting`, `said` keeping `stalled`. A Do's
   `needs_you` stays, since one parked on its stored questions waits on a
   person, and so does a stall beside a live human-watcher.
-- **Every guard but the last five (four until the `hub` delivery that carried AFK-13025's change at 22:58 UTC on 4 Dec 2026, which added `guardInFront`) falls towards `needs_you`**, which is what every turn-end reads
+- **Every guard but the last five (six from the `hub` delivery that carries AFK-14002's change, which adds `guardLineAsksNothing`; four until the `hub` delivery that carried AFK-13025's change at 22:58 UTC on 4 Dec 2026, which added `guardInFront`) falls towards `needs_you`**, which is what every turn-end reads
   as today, so nothing that fails here costs anything new: `waiting` is
   believed only when a real task is live — or the session's todo holds a
   `rest_until` or `wait_for` (`namedWake`, AFK-508: a Do parked on `wait_for`

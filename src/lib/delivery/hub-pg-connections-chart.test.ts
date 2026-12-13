@@ -113,7 +113,7 @@ describe.skipIf(!helm)("afk-pg's connections, as the hub chart renders them (AFK
 
   // What deploy/local/up.sh applies once to an afk-pg made before history
   // was on: the chart's own initdb statements, as history-roles.py reads them
-  // from the release's manifest, and as up.test.ts's stand-in manifest holds.
+  // from the release's manifest, and as deploy/local/up.fixture.ts's stand-in manifest holds.
   it("gives deploy/local/history-roles.py the sample's roles' statements from the chart's render", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "afk-history-"));
     try {

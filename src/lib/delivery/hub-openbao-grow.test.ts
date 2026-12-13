@@ -392,7 +392,7 @@ case "$*" in
 esac
 exit 0
 `;
-  // The script's own sleeps, logged and not slept (AFK-11633), as deploy/local/up.test.ts stands one in.
+  // The script's own sleeps, logged and not slept (AFK-11633), as deploy/local/up-board.test.ts stands one in.
   const SLEEP = String.raw`#!/usr/bin/env bash
 echo "$*" >> "$STAND_IN/sleep.log"
 `;

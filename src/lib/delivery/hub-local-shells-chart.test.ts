@@ -67,7 +67,7 @@ describe.skipIf(!helm)("the hub chart with the local sample's filled values (AFK
     expect(JSON.parse(env.AFK_SHELL_NODE_SELECTOR)).toEqual({ "kubernetes.io/hostname": "afk-local-control-plane" });
   });
 
-  /* AFK-8593: behind the installation's proxy, up.sh writes shells.proxyEgress and shells.caBundle under shells:, as up.test.ts reads them. */
+  /* AFK-8593: behind the installation's proxy, up.sh writes shells.proxyEgress and shells.caBundle under shells:, as deploy/local/up-network.test.ts reads them. */
   it("renders the terminal's way to the proxy and its CA from the keys up.sh writes under shells:", () => {
     const values = parse(readFileSync(filled(), "utf8"));
     values.proxy = { url: "http://172.17.0.1:8080", noProxy: [".localhost"] };

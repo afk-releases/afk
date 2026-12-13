@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-// deploy/local/images.sh itself (AFK-8549), where up.test.ts stands a stub in
-// for it: run from a scratch copy of deploy/local beside stand-ins for docker
-// and git, which record every call. A build writes the OCI layout's index,
+// deploy/local/images.sh itself (AFK-8549), where up.fixture.ts's sandbox
+// stands a stub in for it: run from a scratch copy of deploy/local beside
+// stand-ins for docker and git, which record every call. A build writes the OCI layout's index,
 // whose digest names the image it holds.
 const LOCAL = __dirname;
 

@@ -121,6 +121,9 @@
   "deploy/local/matrix.test.ts",
   "deploy/local/openbao-keys.test.ts",
   "deploy/local/replay.test.ts",
+  "deploy/local/up-board.test.ts",
+  "deploy/local/up-network.test.ts",
+  "deploy/local/up-sizing.test.ts",
   "deploy/local/up.test.ts",
   "examples/vm/node/render.test.ts",
   "examples/vm/system/components.test.ts",
@@ -2174,6 +2177,9 @@
   "deploy/local/matrix.test.ts",
   "deploy/local/openbao-keys.test.ts",
   "deploy/local/replay.test.ts",
+  "deploy/local/up-board.test.ts",
+  "deploy/local/up-network.test.ts",
+  "deploy/local/up-sizing.test.ts",
   "deploy/local/up.test.ts",
   "examples/vm/node/render.test.ts",
   "examples/vm/system/admission.kube.test.ts",
@@ -6404,6 +6410,12 @@
    "src/lib/proposed-deliveries.test.ts",
    "src/lib/vuln-monitor-sweep.test.ts"
   ],
+  "deploy/cluster-base/node-upgrader-check.sh": [
+   "deploy/local/up.test.ts"
+  ],
+  "deploy/cluster-base/node-upgrader.yaml": [
+   "deploy/local/up.test.ts"
+  ],
   "deploy/cluster-base/pg-backup-taker-check.sh": [
    "deploy/local/up.test.ts",
    "src/lib/delivery/deploy-pack.test.ts",
@@ -6608,6 +6620,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/copy/kind/sources.json": [
+   "deploy/local/up-network.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -7090,6 +7103,15 @@
   "deploy/local/__snapshots__/replay.test.ts.snap": [
    "deploy/local/replay.test.ts"
   ],
+  "deploy/local/__snapshots__/up-board.test.ts.snap": [
+   "deploy/local/up-board.test.ts"
+  ],
+  "deploy/local/__snapshots__/up-network.test.ts.snap": [
+   "deploy/local/up-network.test.ts"
+  ],
+  "deploy/local/__snapshots__/up-sizing.test.ts.snap": [
+   "deploy/local/up-sizing.test.ts"
+  ],
   "deploy/local/__snapshots__/up.test.ts.snap": [
    "deploy/local/up.test.ts"
   ],
@@ -7107,11 +7129,17 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/calico.yaml": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/cells": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts"
   ],
@@ -7122,6 +7150,9 @@
    "src/test-shards.test.ts"
   ],
   "deploy/local/cells/**": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts"
   ],
   "deploy/local/cells/local": [
@@ -7138,7 +7169,7 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/cells/local/values.yaml": [
-   "deploy/local/up.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
@@ -7177,16 +7208,25 @@
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/down.sh": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/history-roles.py": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/hub": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts"
   ],
@@ -7197,6 +7237,9 @@
    "src/test-shards.test.ts"
   ],
   "deploy/local/hub/**": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts"
   ],
   "deploy/local/hub/cluster-issuers.yaml": [
@@ -7238,6 +7281,9 @@
    "src/lib/delivery/job-sources.test.ts"
   ],
   "deploy/local/kind.yaml": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -7262,6 +7308,9 @@
   ],
   "deploy/local/published.sh": [
    "deploy/local/images.test.ts",
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts"
   ],
   "deploy/local/README.md": [
@@ -7287,16 +7336,25 @@
    "src/test-shards.test.ts"
   ],
   "deploy/local/stop.sh": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/tailnet.sh": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
   ],
   "deploy/local/up.sh": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
    "deploy/local/up.test.ts",
    "src/lib/delivery/hub-switch-gap.test.ts",
    "src/lib/environments/full-copies.test.ts"
@@ -17320,6 +17378,9 @@
   "deploy/local/replay.test.ts": [
    "deploy/local"
   ],
+  "deploy/local/up-board.test.ts": [],
+  "deploy/local/up-network.test.ts": [],
+  "deploy/local/up-sizing.test.ts": [],
   "deploy/local/up.test.ts": [],
   "examples/vm/node/render.test.ts": [
    "",

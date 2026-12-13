@@ -249,8 +249,7 @@ describe("the reading's labelled rounds (`doc-hub-ahead.cases.json`)", () => {
     const byRef = Map.groupBy(CASES, (c) => c.ref);
     const [alone, paired] = [[...byRef.values()].filter((r) => r.length === 1), [...byRef.values()].filter((r) => r.length > 1)];
     // A passing ask round stands alone (AFK-13102): a sweep round would only pass it again. So does a held-out ask round of ordinary use, drawn by its date rather than from a sighting (AFK-14003).
-    for (const [c] of alone) expect(c.kind, c.ref).toBe("at the ask");
-    for (const [c] of alone) if (!c.heldOut) expect(c.label, c.ref).toBe("pass");
+    expect(alone.filter(([c]) => c.kind !== "at the ask" || !(c.heldOut || c.label === "pass")).map(([c]) => c.ref)).toEqual([]);
     for (const rounds of paired) expect(rounds.map((c) => c.kind).sort(), rounds[0].ref).toEqual(["as the sweep left it", "at the ask"]);
     for (const c of CASES) {
       const keys = c.labels.map((l) => `${l.doc}/${l.passage}`);

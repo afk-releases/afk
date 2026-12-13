@@ -479,7 +479,7 @@ function casesAnswer(out: EvalCasesRun | Error, branch: string): { refused: stri
     const why = out instanceof Error ? out.message : out.failed;
     return { notice: `afk couldn't regenerate the eval suite at your head (${why.slice(0, 500)}), so this round opened with no eval case read. Give your Verify each \`run_eval\` run of a case whose briefing your change touches (rule 1.2.1).` };
   }
-  return out.judged.missing.length > 0 ? { refused: evalCasesRefusal(out.judged.missing, branch) } : {};
+  return out.judged.missing.length > 0 ? { refused: evalCasesRefusal(out.judged.missing, branch, out.byCommandOnly) } : {};
 }
 
 /**

@@ -1,5 +1,7 @@
 import { gzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { evalCasesRefusal } from "../eval-cases";
+import { byCommandRun } from "../eval-suite/by-command";
 import { evalArgs, evalCommand, evalSetup, evalSize, EVAL_TOP_CONCURRENCY } from "./evals";
 
 // A Do's own eval, in a pod on its cell's eval pool (AFK-4320).
@@ -12,6 +14,18 @@ describe("run_eval's pod", () => {
     expect(evalArgs({ ablation: "none", max_cost_usd: 2 })).toEqual(["--ablation", "none", "--max-cost-usd", "2"]);
     expect(evalArgs({ ablation: "with-without", max_cost_usd: 2 })).toEqual(["--ablation", "with-without", "--max-cost-usd", "2"]);
     for (const bad of ["x; rm -rf /", "$(id)", "a b", "`id`"]) expect(() => evalArgs({ case: bad, max_cost_usd: 1 })).toThrow(/glob/);
+  });
+
+  it("hands the wrapper the by-command tag the eval-cases refusal names for a twin-only case, and no tag for the rest (AFK-14004)", () => {
+    const refusal = evalCasesRefusal(["twin-only", "plain"], "a", ["twin-only"]);
+    const call = (c: string) => {
+      const m = new RegExp(`- ${c}: \`run_eval\\(\\{ branch: "a", case: "${c}", (?:tag: "([^"]+)", )?max_cost_usd`).exec(refusal);
+      if (!m) throw new Error(`no call for ${c} in ${refusal}`);
+      return evalArgs({ case: c, tag: m[1], max_cost_usd: 1 });
+    };
+    expect(call("twin-only")).toEqual(["--case", "twin-only", "--tag", "by-command", "--max-cost-usd", "1"]);
+    expect(byCommandRun(call("twin-only"))).toBe(true);
+    expect(byCommandRun(call("plain"))).toBe(false);
   });
 
   it("quotes every argument and writes its results where its report is read from, saying the pod's memory peak", () => {

@@ -102,17 +102,30 @@ export function withDigests(report: string, digests: Record<string, string>): st
   return JSON.stringify(parsed, null, 2);
 }
 
+/** The cases `dir` holds at `root`: each directory with a `case.yaml`. */
+function casesIn(root: string, dir: string): string[] {
+  let entries;
+  try {
+    entries = readdirSync(path.join(/*turbopackIgnore: true*/ root, dir), { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.filter((e) => e.isDirectory() && existsSync(path.join(/*turbopackIgnore: true*/ root, dir, e.name, "case.yaml"))).map((e) => e.name);
+}
+
 /** Every case the suite and its twins hold at `root`: each directory with a `case.yaml`. */
 export function casesAt(root: string): string[] {
-  const found = new Set<string>();
-  for (const dir of [SUITE_DIR, BY_COMMAND_DIR]) {
-    let entries;
-    try {
-      entries = readdirSync(path.join(/*turbopackIgnore: true*/ root, dir), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) if (e.isDirectory() && existsSync(path.join(/*turbopackIgnore: true*/ root, dir, e.name, "case.yaml"))) found.add(e.name);
-  }
-  return [...found].sort();
+  return [...new Set([...casesIn(root, SUITE_DIR), ...casesIn(root, BY_COMMAND_DIR)])].sort();
+}
+
+/**
+ * The cases that are only a command-mode twin at `root`, with no original
+ * in the suite (AFK-14004): a run reaches them only with `--tag by-command`,
+ * where a plain run of a case with both reads the twin's files in its digest.
+ */
+export function byCommandOnlyAt(root: string): string[] {
+  const suite = new Set(casesIn(root, SUITE_DIR));
+  return casesIn(root, BY_COMMAND_DIR)
+    .filter((c) => !suite.has(c))
+    .sort();
 }

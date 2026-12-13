@@ -10,3 +10,6 @@ export const SUITE_DIR = "plugin/afk/evals";
 
 /** Where the twins live: an eval directory under the plugin, as `--eval-dir` names it. */
 export const BY_COMMAND_DIR = "plugin/afk/evals-by-command";
+
+/** The tag every twin carries, and the one `scripts/eval.ts` switches on to run them. */
+export const BY_COMMAND_TAG = "by-command";

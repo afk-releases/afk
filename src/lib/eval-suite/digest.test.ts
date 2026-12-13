@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { caseDigest, caseDigests, casesAt, changedCases, withDigests } from "./digest";
+import { byCommandOnlyAt, caseDigest, caseDigests, casesAt, changedCases, withDigests } from "./digest";
 
 /**
  * A case's digest (AFK-12226): what a run of the case reads of the suite,
@@ -60,6 +60,8 @@ describe("a case's digest", () => {
 
   it("lists every case of the suite and its twins, and takes a changed case from a rewritten case.yaml alone", () => {
     expect(casesAt(tree(SUITE))).toEqual(["a", "b", "c"]);
+    // c is only a twin, which a run reaches only with --tag by-command (AFK-14004); a has its original too.
+    expect(byCommandOnlyAt(tree(SUITE))).toEqual(["c"]);
     expect(changedCases([{ stale: ["a/mocks/harness/_tools.json", "mocks/harness/_tools.json", "b/case.yaml"] }, { stale: ["c/case.yaml", "b/case.yaml"] }])).toEqual(["b", "c"]);
     expect(changedCases([{ stale: ["a/mocks/harness/_tools.json"] }])).toEqual([]);
   });

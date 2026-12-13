@@ -16,8 +16,9 @@
  *       # run without `npm run eval` (AFK-12919)
  *   npx tsx scripts/gen-eval-suite.mts --cases-read <file>
  *       # write the suite as eval:gen does, then into <file> the cases whose
- *       # case.yaml it rewrote and every case's digest, for the eval-cases
- *       # gate before a Verify round (AFK-12226, `src/lib/eval-cases.ts`)
+ *       # case.yaml it rewrote, every case's digest, and the cases that are
+ *       # only a command-mode twin (AFK-14004), for the eval-cases gate
+ *       # before a Verify round (AFK-12226, `src/lib/eval-cases.ts`)
  *
  * A case's whole catalogue, `<case>/mocks/harness/_tools.json`, is never
  * committed and git ignores it: the generator's default run writes it after
@@ -130,10 +131,10 @@ for (const { dir, wanted, stale, orphaned } of roots) {
 await assembleCatalogues(EVALS_DIR);
 
 if (casesRead) {
-  // Each case whose briefing the tree held otherwise, in the suite or its twin, and every case's digest as now written.
-  const { caseDigests, casesAt, changedCases } = await import("../src/lib/eval-suite/digest");
+  // Each case whose briefing the tree held otherwise, in the suite or its twin, every case's digest as now written, and the twins with no original.
+  const { byCommandOnlyAt, caseDigests, casesAt, changedCases } = await import("../src/lib/eval-suite/digest");
   const changed = changedCases(roots);
-  writeFileSync(resolve(casesRead), JSON.stringify({ changed, digests: caseDigests(ROOT, casesAt(ROOT)) }));
+  writeFileSync(resolve(casesRead), JSON.stringify({ changed, digests: caseDigests(ROOT, casesAt(ROOT)), byCommandOnly: byCommandOnlyAt(ROOT) }));
   console.log(`[afk] eval-cases: ${changed.length ? changed.join(", ") : "no case's briefing"} rewritten at this tree`);
 }
 

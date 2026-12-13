@@ -39,8 +39,8 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
 /** The generator as `copies` runs it (node, tsx, no wasm code GC for its PGlite), writing what the gate reads. */
 export const CASES_READ_RUN = `node --no-wasm-code-gc --import tsx scripts/gen-eval-suite.mts --cases-read ${CASES_READ_FILE}`;
 
-/** The gate's run: no answer where the head carries no generator or main hands no suite back, why it couldn't judge, or each changed case judged. */
-export type EvalCasesRun = null | { failed: string } | { judged: CasesJudged };
+/** The gate's run: no answer where the head carries no generator or main hands no suite back, why it couldn't judge, or each changed case judged, with the cases that are only a command-mode twin. */
+export type EvalCasesRun = null | { failed: string } | { judged: CasesJudged; byCommandOnly: string[] };
 
 /** What the gate asks of the branch: where it is, the todo whose runs count, and the Do's reasons. */
 export interface EvalCasesAsk {
@@ -88,7 +88,7 @@ async function readAndJudge(ctx: CheckContext, file: ChecksFile, check: Check, a
       return { name: EVAL_CASES_CHECK, state: pod.state === "passed" ? "error" : pod.state, output: unreadWords(why, ask.uncovered) };
     }
     const judged = judgeCases({ changed: [...read.changed, ...diffCases], digests: read.digests, runs: await runsOf(ask.todoId), uncovered: ask.uncovered, repo: ask.repo.name });
-    out = { judged };
+    out = { judged, byCommandOnly: read.byCommandOnly ?? [] };
     return { name: EVAL_CASES_CHECK, state: "passed", output: evalCasesWords(judged) };
   });
   return out;

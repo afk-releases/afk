@@ -22,10 +22,11 @@ const sandbox = vi.hoisted(() => {
   return { home };
 });
 
-/** The pod: what it says changed and each digest, what it was asked kept in `asked`; while `hold` is set it answers only once stopped. */
+/** The pod: what it says changed, each digest and the twin-only cases (unsaid, as an older generator), what it was asked kept in `asked`; while `hold` is set it answers only once stopped. */
 const pod = vi.hoisted(() => ({
   changed: [] as string[],
   digests: {} as Record<string, string>,
+  byCommandOnly: undefined as string[] | undefined,
   asked: [] as { run: string; report: string | null; memoryBytes: number; handsBack: string[] | null }[],
   hold: false,
   stopped: [] as string[],
@@ -42,7 +43,7 @@ vi.mock("./check-place", async (orig) => {
       pod.stopped.push(String(mounts.signal?.reason));
       return { state: "stopped", output: "stopped", report: null };
     }
-    return { state: "passed", output: "[afk] eval-cases", report: { text: JSON.stringify({ changed: pod.changed, digests: pod.digests }) } };
+    return { state: "passed", output: "[afk] eval-cases", report: { text: JSON.stringify({ changed: pod.changed, digests: pod.digests, byCommandOnly: pod.byCommandOnly }) } };
   };
   const scan: import("./check-place").CheckPlace["run"] = async (_ctx, _file, checks) => checks.map((c) => ({ name: c.name, state: "passed" as const, output: "no leaks found" }));
   return { ...real, placeFor: () => ({ ...real.placeFor(null), where: "cell", run: scan, readReport }) };
@@ -95,6 +96,7 @@ async function world() {
   const doSession = await db.createSession("todo", todo.id, "Do", "do");
   pod.changed = [];
   pod.digests = { "ops-files": "d-ops-head", "do-lands": "d-do" };
+  pod.byCommandOnly = undefined;
   pod.asked = [];
   pod.hold = false;
   pod.stopped = [];
@@ -174,6 +176,27 @@ describe("the eval-cases gate before the round (AFK-12226)", () => {
     const lines = (await briefOf(asked.verification))!.findings.evalCases!;
     expect(lines).toContain(`- ops-files: not run; the Do says it doesn't cover the change: "its scenario never reaches the Google platform"`);
     expect(lines).not.toContain("do-lands");
+  });
+
+  it("names the by-command tag in the call for a case that is only a command-mode twin, the plain call beside it, and opens once that run is recorded (AFK-14004)", async () => {
+    const w = await world();
+    pod.changed = ["ops-files", "do-lands", "twin-only"];
+    pod.digests = { ...pod.digests, "twin-only": "d-twin" };
+    // do-lands has a twin as well as its original, so a plain run of it reads both.
+    pod.byCommandOnly = ["twin-only"];
+    const head = push(w, "The brief says b", { "src/brief.ts": "export const brief = 'b';\n" });
+    const refused = await ask(w);
+    expect(refused).toContain('- twin-only: `run_eval({ branch: "a", case: "twin-only", tag: "by-command", max_cost_usd: <the case\'s ceiling> })`');
+    expect(refused).toContain('- ops-files: `run_eval({ branch: "a", case: "ops-files", max_cost_usd: <the case\'s ceiling> })`');
+    expect(refused).toContain('- do-lands: `run_eval({ branch: "a", case: "do-lands", max_cost_usd: <the case\'s ceiling> })`');
+
+    // The by-command run's report names the twin as the plain run's names the others, and counts the same.
+    await ran(w.doSession.id, "run-plain", { commit: head, cases: { "ops-files": "d-ops-head", "do-lands": "d-do" } });
+    expect(await ask(w)).toContain('- twin-only: `run_eval({ branch: "a", case: "twin-only", tag: "by-command"');
+    await ran(w.doSession.id, "run-twin", { commit: head, cases: { "twin-only": "d-twin" } });
+    const asked = await ask(w);
+    if (typeof asked === "string") throw new Error(asked);
+    expect((await briefOf(asked.verification))!.findings.evalCases).toContain(`- twin-only: run run-twin through run_eval at ${head.slice(0, 12)}, whose text of the case is the head's`);
   });
 
   it("refuses a case.yaml the diff itself changes, though the generator rewrites nothing at the head", async () => {

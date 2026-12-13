@@ -33,7 +33,7 @@
  */
 
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { BY_COMMAND_DIR } from "../eval-suite-dirs";
+import { BY_COMMAND_DIR, BY_COMMAND_TAG } from "../eval-suite-dirs";
 
 /** Where the twins live, relative to the repo root, named in the leaf the eval-cases gate reads too. */
 export { BY_COMMAND_DIR } from "../eval-suite-dirs";
@@ -41,8 +41,8 @@ export { BY_COMMAND_DIR } from "../eval-suite-dirs";
 /** The eval directory's own name, which `--eval-dir` takes. */
 export const BY_COMMAND_EVAL_DIR = "evals-by-command";
 
-/** The tag every twin carries, and the one `scripts/eval.ts` switches on. */
-export const BY_COMMAND_TAG = "by-command";
+/** The tag every twin carries, named in the leaf the eval-cases gate reads too. */
+export { BY_COMMAND_TAG } from "../eval-suite-dirs";
 
 /** The case's call log, relative to its cwd: written by the scaffold, appended to by the fake. */
 export const CALL_LOG = ".afk-home/afk-tool-calls.jsonl";

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BY_COMMAND_DIR, SUITE_DIR } from "./eval-suite-dirs";
+import { BY_COMMAND_DIR, BY_COMMAND_TAG, SUITE_DIR } from "./eval-suite-dirs";
 
 /**
  * The eval-cases gate before a Verify round (AFK-12226, rule 1.2.1): a case
@@ -34,10 +34,11 @@ export const UNCOVERED_MAX = 30;
 /** One reason's characters, at most: the scale of a dispute's `why`, room to say what a case covers and why the change isn't that. */
 export const UNCOVERED_WHY_MAX = 2_000;
 
-/** What the generator read at the head. */
+/** What the generator read at the head: `byCommandOnly`, the cases that are only a command-mode twin, is absent from a generator older than AFK-14004. */
 export interface CasesRead {
   changed: string[];
   digests: Record<string, string>;
+  byCommandOnly?: string[];
 }
 
 /** One ended run as `run_eval` recorded it: its id, the commit and repo it ran, and each case its report held, with that case's digest there. */
@@ -62,7 +63,7 @@ export interface CasesJudged {
   missing: string[];
 }
 
-const CasesReadShape = z.object({ changed: z.array(z.string()), digests: z.record(z.string(), z.string()) });
+const CasesReadShape = z.object({ changed: z.array(z.string()), digests: z.record(z.string(), z.string()), byCommandOnly: z.array(z.string()).optional() });
 
 /** The generator's file read, or null where it isn't one. */
 export function casesReadOf(text: string): CasesRead | null {
@@ -107,9 +108,15 @@ export function judgeCases(at: { changed: readonly string[]; digests: Record<str
   return out;
 }
 
-/** The refusal: each case no run or reason covers, with the `run_eval` call to make. */
-export function evalCasesRefusal(missing: readonly string[], branch: string): string {
-  const calls = missing.map((c) => `- ${c}: \`run_eval({ branch: "${branch}", case: "${c}", max_cost_usd: <the case's ceiling> })\``).join("\n");
+/**
+ * The refusal: each case no run or reason covers, with the `run_eval` call
+ * to make. A case in `byCommandOnly` is only a command-mode twin, which
+ * `scripts/eval.ts` runs only for `--tag by-command`, so its call names the
+ * tag (AFK-14004).
+ */
+export function evalCasesRefusal(missing: readonly string[], branch: string, byCommandOnly: readonly string[] = []): string {
+  const tag = (c: string) => (byCommandOnly.includes(c) ? `tag: "${BY_COMMAND_TAG}", ` : "");
+  const calls = missing.map((c) => `- ${c}: \`run_eval({ branch: "${branch}", case: "${c}", ${tag(c)}max_cost_usd: <the case's ceiling> })\``).join("\n");
   return `Your branch changes the briefing of ${missing.length === 1 ? "an eval case" : `${missing.length} eval cases`} of the plugin suite, as afk regenerated it at your head, and no run of ${missing.length === 1 ? "it" : "them"} through \`run_eval\` at a commit that reads the same text is recorded on this todo (rule 1.2.1). No Verify was asked for. Run each at your pushed head, then ask again:\n${calls}\nWhere a case doesn't cover what your change does, name it in \`uncovered\` with why instead, and your Verify judges the reason.`;
 }
 

@@ -34,11 +34,12 @@ describe("the lines a todo's sessions added", () => {
     await createDoc({ todoId: todo.id }, "Notes", "A note on the todo.\n", "", one.id);
     const made = await createDoc({ productId: product.id }, "New", "# New\n\nA new page's line.\n", "", two.id);
     const got = await addedLines(todo.id);
+    // Each passage's context holds its paragraph's lines before it, whoever wrote them, the sweep's tie among them (AFK-14003).
     expect(got.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
-      { documentId: doc.id, title: "Guide", lines: ["The Do's first line.", "The revived Do's line."], contexts: ["Old line.\n\nKept line.", "Old line.\n\nKept line."] },
+      { documentId: doc.id, title: "Guide", lines: ["The Do's first line.", "The revived Do's line."], contexts: ["Old line.\n\nKept line.", "Old line.\n\nKept line.\nThe Do's first line.\nFrom the hub delivery, the reworded line.\nA stranger's line."] },
       { documentId: made.id, title: "New", lines: ["# New", "A new page's line."], contexts: ["", "# New"] },
     ]);
-    expect(await addedLines(other.id)).toEqual([{ documentId: doc.id, title: "Guide", lines: ["A stranger's line."], contexts: ["Old line.\n\nKept line."] }]);
+    expect(await addedLines(other.id)).toEqual([{ documentId: doc.id, title: "Guide", lines: ["A stranger's line."], contexts: ["Old line.\n\nKept line.\nThe Do's first line.\nFrom the hub delivery, the reworded line."] }]);
   });
 
   it("joins lines that stand next to each other into one passage, so a wrapped sentence reads whole", async () => {
@@ -54,16 +55,17 @@ describe("the lines a todo's sessions added", () => {
     expect(readAhead("1: A route never\ncloses a loop.", got)).toEqual([{ documentId: doc.id, title: "Wrapped", sentence: "A route never closes a loop." }]);
   });
 
-  it("shows each passage with the heading over it, its section's opening paragraph and its own paragraph's lead, as context", () => {
+  it("shows each passage with the heading over it, its section's opening paragraph and its own paragraph's lines before it, as context", () => {
     const was = "# Guide\n\n## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item.\n2. A second item.\n\n## Other\n\nUntouched.\n";
     const now = "# Guide\n\n## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item.\n2. A second item.\n3. A route never closes a loop.\n\nA new paragraph.\n\n## Other\n\nUntouched.\n";
     const got = passagesAdded([2], (v) => (v === 1 ? was : now), now);
+    // Every item before the passage, not the first alone: a clause on "2." would go on into "3." unseen (AFK-14003).
     expect(got).toEqual([
-      { text: "3. A route never closes a loop.", context: "## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item." },
+      { text: "3. A route never closes a loop.", context: "## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item.\n2. A second item." },
       { text: "A new paragraph.", context: "## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once." },
     ]);
     const { prompt } = docHubAheadPrompt({ messages: [], paths: [] }, [{ documentId: "d", title: "Guide", lines: got.map((p) => p.text), contexts: got.map((p) => p.context) }]);
-    expect(prompt).toContain("<context>\n## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item.\n</context>\n<added>\n3. A route never closes a loop.\n</added>\n<context>\n## Routes");
+    expect(prompt).toContain("<context>\n## Routes\n\n**Routes from AFK-1's delivery.** Each route is told once.\n\n1. A first item.\n2. A second item.\n</context>\n<added>\n3. A route never closes a loop.\n</added>\n<context>\n## Routes");
     // Context is never refused: a quote of it refuses nothing.
     expect(readAhead("1: Each route is told once.", [{ documentId: "d", title: "Guide", lines: got.map((p) => p.text), contexts: got.map((p) => p.context) }])).toEqual([]);
   });
@@ -79,8 +81,31 @@ describe("the lines a todo's sessions added", () => {
       { text: "From the hub delivery that carries AFK-1's change, a run is its own.", context: "Old opening.\n\n## Runs" },
       { text: "- It keeps a code.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own." },
       { text: "**A lead from that delivery.** It goes on", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own." },
-      { text: "Still the lead's paragraph.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n**A lead from that delivery.** It goes on" },
+      // The stranger's wrapped line too: the lead alone would hide a clause the wrap carried (AFK-14003).
+      { text: "Still the lead's paragraph.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n**A lead from that delivery.** It goes on\nonto a wrapped line." },
     ]);
+  });
+
+  it("shows a hard-wrapped paragraph's lines before the passage, where another session's clause sits on its second line (AFK-14003)", () => {
+    // AFK-13479's shape: the todo wrote the paragraph, a sweep reworded its clause onto lines 2 to 4, and the todo then wrote on from line 5.
+    const v1 = "## Tools\n\nA tool is one row.\n\nOnly a yes writes one.\n";
+    const v2 = "## Tools\n\nA tool is one row.\n\nOnly a yes writes one. From\nthe `hub` delivery that carries AFK-1's change, one other yes does, once:\na person's Accept of an amendment.\n";
+    const v3 = v2.replace("AFK-1's change, one other yes does, once:", "AFK-1's second landing, its\ndeclaration, one other\nyes does, once:");
+    const v4 = v3.replace("a person's Accept of an amendment.", "a person's Accept of an amendment. From that same delivery, a set_tool writes it.");
+    const texts = ["", v1, v2, v3, v4];
+    const got = passagesAdded([2, 4], (v) => texts[v], v4);
+    expect(got.map((p) => p.text)).toEqual(["From", "a person's Accept of an amendment. From that same delivery, a set_tool writes it."]);
+    // Its first line alone showed "Only a yes writes one. From" and never the clause the passage goes on from.
+    expect(got[1].context).toBe("## Tools\n\nA tool is one row.\n\nOnly a yes writes one. From\nthe `hub` delivery that carries AFK-1's second landing, its\ndeclaration, one other\nyes does, once:");
+  });
+
+  it("cuts a paragraph's lines before the passage from their start, as any other piece", () => {
+    const before = Array.from({ length: 30 }, (_, i) => `- Item ${i} of a long list, which goes on for a while.`);
+    const was = `Intro.\n\nA list:\n${before.join("\n")}\n`;
+    const now = `${was}- A route never closes a loop.\n`;
+    const [got] = passagesAdded([2], (v) => (v === 1 ? was : now), now);
+    expect(got.text).toBe("- A route never closes a loop.");
+    expect(got.context).toBe(`Intro.\n\n${`A list:\n${before.join("\n")}`.slice(0, 1_200)} …`);
   });
 
   it("shows a new document's opening to every passage under a later heading, once, and never to itself", () => {
@@ -220,11 +245,12 @@ describe("reading the lines", () => {
 
 describe("the reading's labelled rounds (`doc-hub-ahead.cases.json`)", () => {
   const fold = (t: string) => t.replace(/\s+/g, " ").trim();
-  it("hold each sighting as two rounds, at the ask and as the sweep left it, or a refusal it shouldn't have made at the ask alone, every passage labelled once", () => {
+  it("hold each sighting as two rounds, at the ask and as the sweep left it, or a refusal it shouldn't have made or a held-out round at the ask alone, every passage labelled once", () => {
     const byRef = Map.groupBy(CASES, (c) => c.ref);
     const [alone, paired] = [[...byRef.values()].filter((r) => r.length === 1), [...byRef.values()].filter((r) => r.length > 1)];
-    // A passing ask round stands alone (AFK-13102): a sweep round would only pass it again.
-    for (const [c] of alone) expect([c.kind, c.label], c.ref).toEqual(["at the ask", "pass"]);
+    // A passing ask round stands alone (AFK-13102): a sweep round would only pass it again. So does a held-out ask round of ordinary use, drawn by its date rather than from a sighting (AFK-14003).
+    for (const [c] of alone) expect(c.kind, c.ref).toBe("at the ask");
+    for (const [c] of alone) if (!c.heldOut) expect(c.label, c.ref).toBe("pass");
     for (const rounds of paired) expect(rounds.map((c) => c.kind).sort(), rounds[0].ref).toEqual(["as the sweep left it", "at the ask"]);
     for (const c of CASES) {
       const keys = c.labels.map((l) => `${l.doc}/${l.passage}`);

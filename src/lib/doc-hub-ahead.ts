@@ -68,9 +68,9 @@ Refuse a sentence only where all three hold:
 2. What it states is what this change adds or changes, as the change's commit messages and changed paths show. Where they don't show that the change adds or changes it, pass the sentence: a refusal stops the session's work, so it needs the change's own words behind it.
 3. Nothing ties it to the delivery that carries this change. A clause ties a sentence where it names the delivery that carries this change, by the change's ref or a commit of its branch, to the place that runs what the sentence states: \`hub\` for the hub, or \`stg-hub\` where a staging hub alone runs it ("From the \`hub\` delivery that carries AFK-123's change, ...", "... once a \`hub\` delivery carries AFK-123", "until the \`hub\` delivery that carries it, the hub ..."). The clause may sit on the sentence itself, on an earlier sentence or the bold lead of its paragraph, or in the passage's context, and a bold lead takes it from the sentence that follows it. A clause naming another change's delivery ties nothing this change adds. The change's own ref or commit alone, as in "(AFK-123)" or "Since AFK-123 it ...", ties nothing to the hub: it says when main changed, not when the hub runs it.
 
-Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. Before a passage may come its context between <context> markers: the paragraph that opens the document, the heading over it, the paragraph that opens its section, and the opening line of the paragraph it was added to, as they stand in the document, whether or not the session added them. Where the session added sentences to a paragraph that stood before, the passage holds only the sentences it added, and the context holds that paragraph's older sentences as they stand, with … where each added sentence sits. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
+Each document's lines come as passages between <added> markers: lines the session added next to each other, a hard-wrapped paragraph among them, so a sentence may run across a line break. A sentence that ends its line in a colon and goes on after the line break, as "... one other yes does, once:" followed by the line "a person's Accept of ...", is one sentence, and a clause on its opening ties what follows the colon. Before a passage may come its context between <context> markers: the paragraph that opens the document, the heading over it, the paragraph that opens its section, and the lines of the paragraph it was added to that come before it, as they stand in the document, whether or not the session added them. Where the session added sentences to a paragraph that stood before, the passage holds only the sentences it added, and the context holds that paragraph's older sentences as they stand, with … where each added sentence sits. The context shows what ties a passage; it is never refused, and a sentence of it is never quoted.
 
-A clause on any sentence of a paragraph, its bold lead among them, ties every later sentence of that paragraph that goes on describing what the clause opened, and a clause in the context ties every sentence that goes on describing the same thing. A clause on the sentence right after a bold lead ties the lead as well. Outside the context, a clause ties only the sentences of its own paragraph, and a sentence that turns to something else the change adds needs a clause of its own.
+A clause on any sentence of a paragraph, its bold lead among them, ties every later sentence of that paragraph that goes on describing what the clause opened, and a clause in the context ties every sentence that goes on describing the same thing, whether it names that thing again or goes on with "It ..." or "They ...". A clause that points back to the delivery an earlier sentence of the paragraph or the context named, as "From that delivery", "From that same delivery" or "... once that delivery carries it", ties as that sentence's clause does, though it names no ref of its own. A clause on the sentence right after a bold lead ties the lead as well. Outside the context, a clause ties only the sentences of its own paragraph, and a sentence that turns to something else the change adds needs a clause of its own.
 
 A bold lead or a heading counts as a sentence where it names, as present fact, something this change adds and nothing ties it: "**A held review** (AFK-123)." over a paragraph saying what the change makes afk do states that afk now holds reviews, unless the sentence after it opens "From the \`hub\` delivery that carries AFK-123's change, ...".
 
@@ -177,8 +177,9 @@ export async function addedLines(todoId: string): Promise<AddedLines[]> {
  * shown and never refused. A sentence the todo wrote that no longer stands
  * gives nothing. Lines next to each other in `now` read as one passage, so
  * a sentence a hard wrap splits stands whole in it, and each comes with its
- * context (`passageContext`), which shows a heading or opening the versions
- * added as well as one that stood before them.
+ * context (`passageContext`), which shows a heading, an opening or the
+ * earlier lines of its paragraph the versions added as well as those that
+ * stood before them.
  */
 export function passagesAdded(mine: readonly number[], textAt: (version: number) => string, now: string): Passage[] {
   const ours = sentencesWritten([...mine].sort((a, b) => a - b), textAt);
@@ -250,7 +251,9 @@ function passageOf(lines: readonly string[], from: number, to: number, shown: Re
  * bold lead or an opening sentence, so the first 1,200 characters, about
  * the first four sentences of afk's documents, hold it; a whole opening
  * paragraph of several thousand, shown again before every passage under
- * it, would crowd the passages out of ADDED_CAP. A context holds four
+ * it, would crowd the passages out of ADDED_CAP. The lines of the
+ * passage's own paragraph before it are cut the same way, so a clause
+ * past their first 1,200 characters goes unshown. A context holds four
  * pieces at most, the heading uncut, so under 4,000 characters beside a
  * heading, and the prompt shows it only where it differs from the last
  * passage's: a document's passages under one section share one.
@@ -263,8 +266,10 @@ const cap = (s: string) => (s.length > CONTEXT_CAP ? `${s.slice(0, CONTEXT_CAP)}
 /**
  * What a reader sees tie the passage that starts at line `from` of `lines`:
  * the paragraph that opens the document, the heading over the passage, the
- * paragraph that opens its section, and the first line of the paragraph it
- * was added to where it starts inside one. Each is shown whether or not the
+ * paragraph that opens its section, and, where it starts inside a paragraph,
+ * that paragraph's lines before it, cut as every piece is: a hard-wrapped
+ * paragraph's clause can sit on any of its lines, not only the first
+ * (AFK-14003). Each is shown whether or not the
  * todo's sessions added it, since a clause a Do wrote on a new section's
  * heading or opening ties the passages under it (AFK-13102), and an added
  * one still reads as a passage of its own too. A piece is left out where it
@@ -304,10 +309,10 @@ function passageContext(lines: readonly string[], from: number): string {
   if (docOpening && docOpening !== opening) pieces.push(cap(docOpening));
   if (heading >= 0) pieces.push(lines[heading]);
   if (opening) pieces.push(cap(opening));
-  // The paragraph the passage was added into, by its first line, where that line comes after the opening paragraph.
+  // The paragraph the passage was added into, its lines up to the passage, where it comes after the opening paragraph.
   let start = from;
   while (start > 0 && lines[start - 1].trim() && !isHeading(lines[start - 1])) start--;
-  if (start < from && start > open) pieces.push(cap(lines[start]));
+  if (start < from && start > open) pieces.push(cap(lines.slice(start, from).join("\n")));
   return pieces.join("\n\n");
 }
 

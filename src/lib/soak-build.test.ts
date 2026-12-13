@@ -31,7 +31,11 @@ describe("a try judged against the agent's pod (AFK-12618)", () => {
 
   it("passes where it built with the agent's restarts unchanged", () => {
     expect(judgeTry({ ok: true }, POD, agent())).toEqual({ state: "passed", why: null });
-    expect(judgeTry({ ok: true }, POD, null)).toEqual({ state: "passed", why: null });
+  });
+
+  it("builds again where it built but the pod it started under said nothing after it, so its limit and peak are unsaid (AFK-14008)", () => {
+    const unsaid = { again: "the cell's agent said nothing of its pod afk-cell-agent-7d9f-abc within 12 minutes of the build's end, so its limit and peak across it are unsaid" };
+    expect([judgeTry({ ok: true }, POD, null), judgeTry({ ok: true }, POD, agent({ pod: "afk-cell-agent-7d9f-new", restarts: null }))]).toEqual([unsaid, unsaid]);
   });
 
   it("builds again where the pod was replaced, the hub lost the task with the agent running on, or staging's disk or reach failed it", () => {
@@ -296,5 +300,41 @@ describe("the board's build, step by step (AFK-12618)", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ adopt: true, sha: other });
     expect(await kept()).toMatchObject({ state: "passed", tries: 1 });
+  });
+
+  describe("a try adopted by a new process that has heard no hello, as 82a883f's after the soak's restart (AFK-14008)", () => {
+    const MIB = 2 ** 20;
+    /** A try left building by the process before, adopted a minute into this one; the agent's first hello to it comes `helloAfterMin` minutes after the try's end, from `pod`, or never. */
+    const adopted = async (helloAfterMin: number | null, pod = POD.pod) => {
+      const sha = commit();
+      const startedAt = new Date(Date.now() - 20 * 60_000).toISOString();
+      const { setSetting } = await import("./store/bound/settings");
+      await setSetting(SOAK_BUILD_SETTING, JSON.stringify({ ...freshBuild("fixture", sha), state: "building", tries: 1, startedAt, pod: POD, limitBytes: 2 ** 30 }));
+      let waited = 0;
+      const { w, asked } = world();
+      w.podOf = () => {
+        const record = helloAfterMin !== null && waited >= helloAfterMin * 60_000 ? agent({ pod, peaks: [{ at: startedAt, bytes: 261 * MIB }] }) : null;
+        return record ? { record, at: Date.now() + 1 } : null;
+      };
+      w.sleep = async (ms) => {
+        waited += ms;
+      };
+      await (await step("fixture", sha, w)).settled;
+      expect(asked).toMatchObject([{ adopt: true, sha }]);
+      return kept();
+    };
+
+    it("waits for the agent's first hello, 9 minutes after the try's end, and passes with its limit and peak read", async () => {
+      expect(await adopted(9)).toMatchObject({ state: "passed", why: null, limitBytes: 2 ** 30, endLimitBytes: 2 ** 30, peakBytes: 261 * MIB });
+    });
+
+    it("builds again where no hello comes within the 12 minutes, never passing with its figures unsaid", async () => {
+      expect(await adopted(null)).toMatchObject({ state: "waiting", cause: "staging", why: expect.stringContaining("said nothing of its pod afk-cell-agent-7d9f-abc within 12 minutes"), endLimitBytes: null, peakBytes: null });
+      expect(await adopted(13)).toMatchObject({ state: "waiting", why: expect.stringContaining("said nothing of its pod") });
+    });
+
+    it("builds again where the first hello comes from another pod, as now", async () => {
+      expect(await adopted(9, "afk-cell-agent-7d9f-new")).toMatchObject({ state: "waiting", why: expect.stringContaining("pod was replaced under it (afk-cell-agent-7d9f-abc to afk-cell-agent-7d9f-new)") });
+    });
   });
 });

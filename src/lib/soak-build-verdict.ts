@@ -66,14 +66,15 @@ export type BuildVerdict = { state: "passed" | "failed"; why: string | null } | 
 /**
  * Judge one try, given the agent's pod before it and after (AFK-12618). Pure,
  * for the suite. A rise in the restart count on the same pod is the
- * candidate's, whatever the build answered; a pod replaced under it, a task
+ * candidate's, whatever the build answered; a pod replaced under it, a build
+ * that answered built with no word from the pod it started under (AFK-14008), a task
  * the hub lost with the agent running on, or a failure {@link STAGING_FAULT}
  * reads as staging's, is built again.
  */
 export function judgeTry(end: BuildEnd, before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict {
   const byPod = podVerdict(before, after);
   if (byPod) return byPod;
-  if (end.ok) return { state: "passed", why: null };
+  if (end.ok) return after?.pod === before.pod ? { state: "passed", why: null } : { again: `the cell's agent said nothing of its pod ${before.pod} within ${HELLO_WAIT_MS / 60_000} minutes of the build's end, so its limit and peak across it are unsaid` };
   return failureVerdict(end.lost, end.message);
 }
 

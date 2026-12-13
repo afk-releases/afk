@@ -41,12 +41,15 @@ import { afterTry, cleanBuildWhy, freshBuild, HELLO_WAIT_MS, judgeTry, noCommitB
  *   the agent before it.
  *
  * A try is judged against the agent's own pod, as the agent says it at each
- * hello (`agent-restarts.ts`), read once a hello after the try's end comes:
+ * hello (`agent-restarts.ts`), read once a hello after the try's end comes,
+ * or within {@link HELLO_WAIT_MS} whether or not this process heard one before:
  * - **passed** where it built every image and the chart, and the agent's
  *   restart count on the same pod didn't rise across it;
  * - **failed** where the build failed, or the count rose on the same pod;
- * - built again where staging kept it from running: the agent's pod
- *   replaced (a fence delivery or a self-upgrade), the hub restarting under
+ * - built again where staging kept it from running, or kept it from being
+ *   read: the agent's pod replaced (a fence delivery or a self-upgrade), a
+ *   build that answered built with no hello from its pod within the wait, so
+ *   its limit and peak are unsaid (AFK-14008), the hub restarting under
  *   it, BuildKit lost under it, or a failure that is staging's own disk or
  *   reach (`STAGING_FAULT` in `soak-build-verdict.ts`). After `SOAK_BUILD_TRIES` tries it
  *   stands **unrun**, which the soak holds on and tells the ops manager of,
@@ -134,10 +137,16 @@ const platformWorld: SoakBuildWorld = {
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 
-/** The agent's pod from its first hello after `endedAt`, or the newest heard where none comes within {@link HELLO_WAIT_MS}. */
+/**
+ * The agent's pod from its first hello after `endedAt`, or the newest heard
+ * where none comes within {@link HELLO_WAIT_MS}. A process that has heard
+ * none yet, as one that adopted the try across a restart, waits for the
+ * first just the same, so the try is read for the pod it ran under
+ * (AFK-14008); null where none came.
+ */
 async function podAfter(world: SoakBuildWorld, cellId: string, endedAt: number): Promise<CellAgentPod | null> {
   let said = world.podOf(cellId);
-  for (let waited = 0; said && said.at < endedAt; waited += 30_000) {
+  for (let waited = 0; !said || said.at < endedAt; waited += 30_000) {
     if (waited >= HELLO_WAIT_MS) break;
     await world.sleep(30_000);
     said = world.podOf(cellId);

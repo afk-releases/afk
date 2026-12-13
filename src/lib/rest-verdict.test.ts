@@ -6,6 +6,7 @@ import {
   guardAll,
   guardAnswered,
   guardInFront,
+  guardLineAsksNothing,
   guardFinished,
   guardOwnWord,
   guardHoldingFinding,
@@ -920,6 +921,34 @@ describe("a role or an exploration waiting on afk's own work (AFK-9961)", () => 
   });
 });
 
+/** AFK-13025: rests whose final message names nothing in front of the person. */
+const NOTHING_IN_FRONT = [
+  "Accept AFK-11933 in your Inbox.",
+  "**Now:** accept the Amendment AFK-10088, which is waiting in your Inbox.",
+  "It will appear in Sam's Inbox as an Amendment.",
+  "There's nothing new in your Inbox. The deploy key needs rotating by hand.",
+  "Round 4 failed again, so I filed nothing.",
+];
+
+/** AFK-13025: rests that put an act to the person beside what waits in front of them. */
+const ACT_BESIDE = [
+  "AFK-1 is in your Inbox. Which of AFK-2 and AFK-3 goes first?",
+  "AFK-1 is in your Inbox. Please rotate the deploy key too.",
+  "AFK-1 is in your Inbox. Can you grant the role on the board's group?",
+  "AFK-1 is in your Inbox.\n- Override both lines on Releases for 3769693 now.",
+  "AFK-1 is in your Inbox. AFK-2 needs your Accept as well.",
+  "AFK-1 is in your Inbox. The relief now waits on Sam's yes.",
+  "AFK-1 is in your Inbox. You should rotate the deploy key before Friday.",
+  "AFK-1 is in your Inbox. Let me know if AFK-2 can wait a day.",
+  // AFK-13078: a need, "by you", "once you <act>", an act after a leading clause.
+  "AFK-1 is in your Inbox. I also need a decision on the cache size.",
+  "AFK-1 is in your Inbox. Sign in to the console and rotate the key.",
+  "AFK-1 is in your Inbox. The deploy key must be rotated by you today.",
+  "AFK-1 is in your Inbox. Once you merge PR 12 I can land.",
+  "AFK-1 is in your Inbox. Before Friday, rotate the deploy key.",
+  "The drawing is done.\n\n[Click ops: the pane](design:54aada95)\n\nYour three decisions are still waiting in your Inbox.",
+];
+
 /*
  * AFK-13025. The ask nudge reached roles and explorations whose only act for
  * the person already waited in the Inbox or on Releases, and the answered
@@ -951,30 +980,7 @@ describe("a role or an exploration whose act already waits in front of the perso
     expect(guardAll(asking, role(text))).toEqual(waiting);
   });
 
-  it.each([
-    // Nothing says the item is there now.
-    "Accept AFK-11933 in your Inbox.",
-    "**Now:** accept the Amendment AFK-10088, which is waiting in your Inbox.",
-    "It will appear in Sam's Inbox as an Amendment.",
-    "There's nothing new in your Inbox. The deploy key needs rotating by hand.",
-    "Round 4 failed again, so I filed nothing.",
-    // Something new beside it.
-    "AFK-1 is in your Inbox. Which of AFK-2 and AFK-3 goes first?",
-    "AFK-1 is in your Inbox. Please rotate the deploy key too.",
-    "AFK-1 is in your Inbox. Can you grant the role on the board's group?",
-    "AFK-1 is in your Inbox.\n- Override both lines on Releases for 3769693 now.",
-    "AFK-1 is in your Inbox. AFK-2 needs your Accept as well.",
-    "AFK-1 is in your Inbox. The relief now waits on Sam's yes.",
-    "AFK-1 is in your Inbox. You should rotate the deploy key before Friday.",
-    "AFK-1 is in your Inbox. Let me know if AFK-2 can wait a day.",
-    // AFK-13078: a need, "by you", "once you <act>", an act after a leading clause.
-    "AFK-1 is in your Inbox. I also need a decision on the cache size.",
-    "AFK-1 is in your Inbox. Sign in to the console and rotate the key.",
-    "AFK-1 is in your Inbox. The deploy key must be rotated by you today.",
-    "AFK-1 is in your Inbox. Once you merge PR 12 I can land.",
-    "AFK-1 is in your Inbox. Before Friday, rotate the deploy key.",
-    "The drawing is done.\n\n[Click ops: the pane](design:54aada95)\n\nYour three decisions are still waiting in your Inbox.",
-  ])("keeps a rest that puts an act to the person, or names nothing in front of them, asking: %s", (text) => {
+  it.each([...NOTHING_IN_FRONT, ...ACT_BESIDE])("keeps a rest that puts an act to the person, or names nothing in front of them, asking: %s", (text) => {
     expect(guardInFront(asking, role(text))).toEqual(asking);
   });
 
@@ -1000,6 +1006,97 @@ describe("a role or an exploration whose act already waits in front of the perso
     // Still an ask where the act isn't said to wait there.
     expect(guardAll(asking, role("AFK-1 landed. Your Accept of AFK-12679 is what holds it.", { answered: true }))).toEqual(asking);
     expect(guardAll(asking, role("Answer the filing question in your Inbox.", { answered: true }))).toEqual(asking);
+  });
+});
+
+/*
+ * AFK-14002. Rests of roles and explorations on the hub, 4 to 11 Dec 2026,
+ * that the model read needs_you on a line saying nothing was asked, each
+ * answered "I don't need you" at the nudge, with the names of people
+ * changed.
+ */
+const ASKED_NOTHING = [
+  {
+    line: "Asks nothing; Nothing waits on you; work finished, week reading rests until 9 Dec",
+    text: "Sam, the last of the narrowing work has landed. AFK-12764 went in as three batches on 4 Dec, and two small follow-ups, AFK-12980 and AFK-12981, landed the same day. The tests every landing runs whatever it changes are now 103 files, 11.3% of suite time. That share was 57.6% when AFK-11886 landed, and 30.6% after AFK-12661.\n\nThe week-on reading, AFK-11887, is resting as planned until 9 Dec, the end of its week. I left it resting, since the fourth node (AFK-11570) and the epic's savings report (AFK-12662) both need that reading itself. I've added a line telling it to read the week in two stretches, before and after 4 Dec. The fourth-node recommendation should rest on the stretch after 4 Dec, when the selection ran at its real width. Nothing waits on you.",
+  },
+  {
+    line: "Final message approves guarded change, but it's a sign-off, not a question",
+    text: "I approved the guarded file in AFK-13479's landing, so it goes ahead now. This is the build that lets a person's Accept of an Ops policy amendment also declare the tool that amendment licenses, once.\n\nThe only guarded change adds the new `tool_writes` table to the history readers' grants. Only sessions on afk's own product can read it, the same as `tool_calls` and `policy_amendments` beside it. Sessions on other products can't read it at all.\n\nThe table records each tool declaration a product sets, changes or removes: the tool's name, the action, when, the calling session, the amendment, and the id and name of the person whose Accept it rests on. None of that is a credential, so it doesn't need to be withheld. No other table, role or grant changes.",
+  },
+  {
+    line: "Incident AFK-13746 still live; ordered work, but final report asks nothing.",
+    text: "I re-ordered upkeep for the one new filing. The three landings needed no question to any filer.\n\n- **New filing:** AFK-13779 reads, on the hub's leader, what each runner outbox post costs part by part, then cuts what holds the posts. It is the live check that AFK-13770 owes, now that AFK-13770 has landed as afk 935100e. It waits on a `hub` delivery carrying that commit. I ordered it at tier 4 certain, the standing score for a proof on a hub delivery wait.\n- **Landings:** AFK-13770 landed, plus two `afk-docs` re-exports of the document store, which touch no todo. AFK-13770's landing makes nothing else on the list moot, so I asked no filer anything.\n- **Incident AFK-13746 is still live.** The cells' gateways still let a session tunnel through a listed host to other sites on a shared CDN. The `hub` delivery of fb0b8d7 carries the fix (afk 8ef667b), but at 20:20 UTC it is still evaluated, not confirmed. Staging has it. The incident stays first, at tier 1 certain.\n- **Edited todos keep their scores:**\n  - AFK-13771 (tier 3 often): the Do landed its first step and is waiting for a hub delivery.\n  - AFK-13451 (tier 4 certain): its first criterion was met today, and its Do is parked until 17 Dec for the second.\n  - AFK-6670 (tier 6 often): its new sighting, zombie processes on pinned copies of afk, lost nothing, so it stays scored but not ordered.\n  - AFK-5727 (tier 6 often): stays scored but not ordered.\n- **No fix todo for a failing test:** the Do on AFK-13692 added a line to AFK-5727, the todo to split `lander-landing.test.ts`. The line records one landing failure in that file, at 16:59, from a test unrelated to the change. Splitting the file won't fix that failure, and no todo covers it yet. Filing one belongs to that Do or the tech lead, not to me, so I left it where it is.\n\nThe order now holds 65 todos. I left out the todos waiting on written conditions, the ones already landed but still open, AFK-12801 (scheduled for 16 Dec) and AFK-18 (iced). Each of those keeps its existing place.",
+  },
+];
+
+/*
+ * AFK-14002. The other needs_you lines of roles and explorations on the hub,
+ * 29 Nov to 13 Dec 2026, that say nothing is asked, each still owing the
+ * person something and saying so beside it, and one more of that kind.
+ */
+const ASKED_NOTHING_BUT = [
+  "Plan Verify pending; asks nothing, but offers no question. Awaiting your reply on staging soak timing?",
+  "Says Sam's Inbox gets new screenshots later; asks nothing now, but earlier note says approval needed.",
+  "Final message asks nothing; but AFK-12843 confirm may await user — uncertain",
+  "Asks nothing; Sam to press Push on the release before Friday",
+];
+
+describe("a role or an exploration whose own line says it asks nothing (AFK-14002)", () => {
+  const role = (text: string, more: Partial<TurnEnd> = {}): TurnEnd => ({ kind: "delivery_lead/product", user: "", tools: [], tasks: [], text, reportsBack: true, ...more });
+  const report = ASKED_NOTHING[1].text;
+
+  it.each(ASKED_NOTHING)("reads a rest whose line and message ask nothing as waiting: $line", ({ line, text }) => {
+    expect(guardAll({ state: "needs_you", line }, role(text))).toEqual({ state: "waiting", line, said: "needs_you" });
+  });
+
+  it.each(ASKED_NOTHING_BUT)("keeps a line that takes its asks-nothing back asking: %s", (line) => {
+    expect(guardAll({ state: "needs_you", line }, role(report))).toEqual({ state: "needs_you", line });
+  });
+
+  it.each([
+    "Asks whether to proceed; AFK-13338 still needs deployment to the client's sample.",
+    "Asks Sam to accept AFK-12679 and AFK-12680 in the Inbox",
+    "Approved the guarded file in AFK-13479's landing; it goes ahead now",
+  ])(
+    "leaves a line that asks something to the model: %s",
+    (line) => {
+      expect(guardLineAsksNothing({ state: "needs_you", line }, role(report))).toEqual({ state: "needs_you", line });
+    },
+  );
+
+  it("reads a quoted title's question mark as naming an item, not asking", () => {
+    const line = "Asks nothing; filed AFK-1 for the delivery lead to order";
+    const text = 'I filed AFK-1, "Should the gate run nightly?", for the delivery lead to order. Nothing waits on you.';
+    expect(guardAll({ state: "needs_you", line }, role(text))).toEqual({ state: "waiting", line, said: "needs_you" });
+  });
+
+  // The AFK-13025 rests that put an act to the person: the two that open on one, and those with one beside the Inbox.
+  const acts = [...NOTHING_IN_FRONT.slice(0, 2), ...ACT_BESIDE];
+
+  it.each(acts)("keeps a message that puts an act to the person asking, whatever its line says: %s", (text) => {
+    const line = "Asks nothing; work finished";
+    expect(guardAll({ state: "needs_you", line }, role(text))).toEqual({ state: "needs_you", line });
+  });
+
+  it.each(acts)("keeps the AFK-13025 rest asking on its own line: %s", (text) => {
+    const line = "Asks Sam to accept AFK-12679 and AFK-12680 in the Inbox";
+    expect(guardAll({ state: "needs_you", line }, role(text))).toEqual({ state: "needs_you", line });
+  });
+
+  it("leaves a Do, a session afk doesn't report back to, a person's turn, a human-watcher and a demotion alone", () => {
+    const { line, text } = ASKED_NOTHING[0];
+    const asking = { state: "needs_you", line } as const;
+    expect(guardLineAsksNothing(asking, role(text, { kind: "do/todo" }))).toEqual(asking);
+    expect(guardLineAsksNothing(asking, role(text, { reportsBack: false }))).toEqual(asking);
+    expect(guardLineAsksNothing(asking, role(text, { usersTurn: true }))).toEqual(asking);
+    const watcher = { taskType: "local_bash", description: "Poll until you approve PR #12" };
+    expect(guardLineAsksNothing(asking, role(text, { tasks: [watcher] }))).toEqual(asking);
+    const demoted = { state: "needs_you", line, said: "finished" } as const;
+    expect(guardLineAsksNothing(demoted, role(text))).toEqual(demoted);
+    for (const state of ["finished", "stalled", "waiting"] as const) {
+      expect(guardLineAsksNothing({ state, line }, role(text))).toEqual({ state, line });
+    }
   });
 });
 

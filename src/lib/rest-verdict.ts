@@ -1030,6 +1030,71 @@ function onlyInFront(text: string): boolean {
   return !STILL_ASKS.test(rest) && !PUTS_AN_ACT.test(rest);
 }
 
+/**
+ * A line that says the turn asks nothing (AFK-14002): "Asks nothing",
+ * "asks no question", "it's a sign-off, not a question", "Nothing waits on
+ * you".
+ */
+const LINE_ASKS_NOTHING =
+  /\basks? (?:nothing|nobody|no ?one|no (?:new )?(?:question|ask)s?)\b|\bnothing (?:else )?(?:waits|is waiting) on (?:you|the user)\b|\bnot an? (?:question|ask)\b/i;
+
+/**
+ * What in a line takes back its "asks nothing" (AFK-14002): a question
+ * mark, a wait on the person ("awaits", "may await user", "needs a
+ * decision", "Laurence to review"), a hedge ("explicitly", "uncertain"), or
+ * a hand-off. From 29 Nov to 13 Dec 2026, every needs_you line of a role or
+ * an exploration that said it asks nothing and still owed the person
+ * something said so beside it, in these words.
+ */
+const LINE_TAKES_IT_BACK =
+  /\?|\b(?:awaits?|awaiting|may|might|uncertain|unsure|explicit\w*|direct(?:ly)?|approval|review|reply|decisions?|decide|needs?|needed|hands? (?:off|over)|must)\b/i;
+
+/** A person named before an act in a line: "Laurence to review", "user to confirm". */
+const LINE_PERSON_TO = /\b(?:[Yy]ou|[Uu]ser|[A-Z][a-z]+) to\b/;
+
+/** "Nothing waits on you", which `PUTS_AN_ACT` reads as a wait on the person. */
+const NOTHING_ON_YOU = /\bnothing (?:else )?(?:waits|is waiting) on (?:you|the user)\b/gi;
+
+/** Whether a line says the turn asks nothing and takes none of it back (AFK-14002). */
+function lineAsksNothing(line: string): boolean {
+  if (LINE_TAKES_IT_BACK.test(line) || LINE_PERSON_TO.test(line)) return false;
+  return LINE_ASKS_NOTHING.test(line);
+}
+
+/**
+ * A role or an exploration whose rest the model read as `needs_you` while
+ * its own line says the turn asks nothing is waiting, not asking
+ * (AFK-14002).
+ *
+ * From 4 to 11 Dec 2026, three rests of roles and explorations read
+ * `needs_you` on lines such as "Asks nothing; Nothing waits on you; work
+ * finished" and "Final message approves guarded change, but it's a
+ * sign-off, not a question", and the ask nudge cost each a turn to answer
+ * "I don't need you". The rubric leans `needs_you` when unsure, so the
+ * model sometimes picks the state while the line it writes beside it gives
+ * the reading it made of the message.
+ *
+ * **Why the line can be trusted here.** The line is the model's own
+ * reading of the final message, so it overrules the state only where the
+ * two disagree in one direction: the line says nothing is asked and takes
+ * none of it back (`LINE_TAKES_IT_BACK`), and the final message itself
+ * puts no act to the person (`STILL_ASKS`, `PUTS_AN_ACT`, read a
+ * sentence to a line as `guardInFront` reads them). A line that asks something, as "Asks whether
+ * to proceed" does on a report that asks nothing, is left to the model: a
+ * real ask lost from the Inbox costs far more than a nudge.
+ *
+ * The same spares as `guardInFront`: only where `reportsBack`, so the
+ * `waiting` rest it leaves has the idle hold's end; never a Do, a person's
+ * turn, a demotion (`said`) or a live human-watcher.
+ */
+export function guardLineAsksNothing(verdict: RestVerdict, turn: Pick<TurnEnd, "kind" | "text" | "tasks" | "usersTurn" | "reportsBack">): RestVerdict {
+  if (spared(verdict, turn)) return verdict;
+  if (!lineAsksNothing(verdict.line)) return verdict;
+  const text = turn.text.split(/(?<=[.!?])\s+|\n+/).join("\n").replace(QUOTED, '""').replace(NOTHING_ON_YOU, "");
+  if (STILL_ASKS.test(text) || PUTS_AN_ACT.test(text)) return verdict;
+  return { state: "waiting", line: verdict.line, said: "needs_you" };
+}
+
 /* ---------------------------------------------------------------------------
  * A turn another session's message started (AFK-457)
  *
@@ -1190,12 +1255,15 @@ export function guardAll(verdict: RestVerdict, turn: TurnEnd): RestVerdict {
   // nothing either.
   const handed = guardOwnLine(guardHandedOver(guarded, turn.kind, turn.handedOver), turn.kind);
   // Last, since they move to `waiting` (AFK-706, AFK-7135, AFK-9961,
-  // AFK-13025, AFK-10518): they leave alone what the guards before them
-  // demoted, and none undoes another.
+  // AFK-13025, AFK-14002, AFK-10518): they leave alone what the guards
+  // before them demoted, and none undoes another.
   return guardParked(
-    guardInFront(
-      guardAnswered(
-        guardOwnWord(guardStagedQuestions(guardHoldingFinding(handed, turn.kind, turn.holdingFinding), turn.stagedQuestions), turn),
+    guardLineAsksNothing(
+      guardInFront(
+        guardAnswered(
+          guardOwnWord(guardStagedQuestions(guardHoldingFinding(handed, turn.kind, turn.holdingFinding), turn.stagedQuestions), turn),
+          turn,
+        ),
         turn,
       ),
       turn,

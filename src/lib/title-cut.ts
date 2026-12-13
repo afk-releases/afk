@@ -143,6 +143,16 @@ function clampTwo(text: string, room: number, px: number): string {
 }
 
 /**
+ * The narrowest column Plan's desk grid fits (AFK-14029): the narrow desk's
+ * tracks at their least, its gaps and its padding. A narrower column draws
+ * the phone's list, since the grid would scroll it sideways.
+ */
+export function planFloor(grid: string = PLAN_GRID): number {
+  const { columns, gap, padding } = readGrid(grid).narrow;
+  return columns.reduce((sum, c) => sum + track(c).min, 0) + gap * (columns.length - 1) + padding;
+}
+
+/**
  * A todo's or an epic's title, as Plan's row shows it at a desk and on a
  * laptop: wrapped to a second line where it doesn't fit, and cut there
  * (AFK-5951).

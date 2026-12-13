@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fitOnPlan, onExplorations, onPlan, planTitleCell, prefixOf, readGrid, SIDEBAR_PX, textWidth, WINDOWS } from "./title-cut";
+import { fitOnPlan, onExplorations, onPlan, planFloor, planTitleCell, prefixOf, readGrid, SIDEBAR_PX, textWidth, WINDOWS } from "./title-cut";
 import { PLAN_GRID } from "./title-rows";
 
 const LONG = "AFK-1353 changed what the title fields say they're for, and the weekly median drifted back up by November";
@@ -25,7 +25,14 @@ describe("a title as Plan's row cuts it (AFK-5950)", () => {
     expect(planTitleCell(1440)).toBeGreaterThanOrEqual(374);
     // Below a 1168px page the chart yields to 260px (AFK-6342): 340px of fixed columns, then the item.
     expect(planTitleCell(1280)).toBe(1024 - 22 - 72 - 340 - 260);
-    expect(planTitleCell(1216)).toBe(960 - 22 - 72 - 340 - 260);
+    // Under 290px the item keeps its floor (AFK-14029), and the page draws the phone's list instead.
+    expect(planTitleCell(1216)).toBe(290);
+  });
+
+  it("floors the desk grid at its tracks' least, its gaps and its padding (AFK-14029)", () => {
+    // 600px of tracks (the item's 290px among them), six 12px gaps and 22px of padding.
+    expect(planFloor()).toBe(290 + 14 + 18 + 200 + 84 + 260 + 24 + 72 + 22);
+    expect(planFloor(PLAN_GRID.replaceAll("minmax(290px,600px)", "minmax(300px,600px)"))).toBe(planFloor() + 10);
   });
 
   it("refuses a column it can't read", () => {

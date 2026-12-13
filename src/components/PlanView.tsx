@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { CONTEXT_PARTS } from "./TodoMenu";
 import { mayStillGo, useCompactViewport, useDetail, useMediaMatch } from "@/lib/client-data";
+import { planFloor } from "@/lib/title-cut";
 import { backFrom, useEntryId } from "@/lib/back";
 import { adminAll } from "@/lib/sight";
 import { useSight } from "./SightProvider";
@@ -99,6 +100,44 @@ function useChartWidth(): [(el: HTMLElement | null) => void, number] {
   return [ref, width];
 }
 
+/**
+ * Whether Plan draws the phone's list: below `lg` (AFK-3148), and at desk
+ * too wherever its column can't hold the desk's grid at its floors
+ * (AFK-14029). The column is read as the width inside the scroller, after
+ * any classic scrollbar, against `planFloor`, before the first paint as
+ * `useChartWidth` reads, and again as it resizes. Until there is a reading
+ * (no ResizeObserver, as in jsdom, or a column not laid out yet), the
+ * window decides. Returns the column's ref, that choice, and the window's.
+ */
+function usePlanStacked(): [(el: HTMLElement | null) => void, boolean, boolean] {
+  const compact = useCompactViewport();
+  const [fits, setFits] = useState<boolean | null>(null);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLElement | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const read = () => setFits(el.clientWidth > 0 ? el.clientWidth >= planFloor() : null);
+    read();
+    observer.current = new ResizeObserver(read);
+    observer.current.observe(el);
+  }, []);
+  return [ref, compact || fits === false, compact];
+}
+
+/** The desk's toolbar: the key to the chart, where the chart is drawn, then the cell and the pace. */
+function DeskBar({ stacked, cell, productId, onTrying }: { stacked: boolean; cell: FoldedPlanPayload["cell"]; productId: string; onTrying: (perDay: number | null) => void }) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2">
+      {!stacked && <Key />}
+      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+        {cell && cell.slots !== null && <CellLink cell={{ name: cell.name, slots: cell.slots }} />}
+        <PacePopover productId={productId} onTrying={onTrying} />
+      </span>
+    </div>
+  );
+}
+
 type Section = "placed" | "held" | "iced";
 /** The desk's selection (AFK-1510): rows of one section, and the row a shift-click extends from. */
 type Selection = { section: Section; keys: string[]; anchor: string };
@@ -146,8 +185,7 @@ export default function PlanView({ productId }: { productId: string }) {
   const room = useMemo(() => roomHoldRead(queue, productId), [queue, productId]);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const [selection, setSelection] = useState<Selection | null>(null);
-  // Below `lg` the page is the phone's list (AFK-3148), drawn instead of the desk's table.
-  const compact = useCompactViewport();
+  const [column, stacked, compact] = usePlanStacked();
   // On a phone the pace sits in the header (AFK-3148) unless the header is
   // too full to hold it beside the title at its floor (AFK-9831): the
   // terminal, an Admin at All's, and the back, where Plan was reached from
@@ -340,15 +378,7 @@ export default function PlanView({ productId }: { productId: string }) {
             <PacePopover productId={productId} onTrying={setTrying} />
           </div>
         )}
-        {!compact && (
-          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2">
-            <Key />
-            <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              {data.cell && data.cell.slots !== null && <CellLink cell={{ name: data.cell.name, slots: data.cell.slots }} />}
-              <PacePopover productId={productId} onTrying={setTrying} />
-            </span>
-          </div>
-        )}
+        {!compact && <DeskBar stacked={stacked} cell={data.cell} productId={productId} onTrying={setTrying} />}
         {data.readAt && <AgeLine readAt={data.readAt} />}
         {data.hold && <HoldLine hold={data.hold} now={data.now} />}
         {failed && (
@@ -356,30 +386,33 @@ export default function PlanView({ productId }: { productId: string }) {
             {failed}
           </p>
         )}
-        <div className={`@container min-h-0 flex-1 ${compact ? "overflow-y-auto" : "overflow-auto"}`} aria-busy={locked}>
-          {compact ? (
-            <PhonePlan
-              data={data}
-              steers={steers}
-              onStarted={refresh}
-              stops={steers ? stops : undefined}
-              going={going}
-              proving={proving}
-              held={held}
-              iced={iced}
-              shown={shown}
-              onFold={fold}
-              sensors={sensors}
-              onDragEnd={onDragEnd}
-              onMove={steers ? move : undefined}
-              upkeepOpen={open.has("upkeep")}
-              onUpkeep={() => toggle("upkeep")}
-              locked={locked}
-              pending={(key) => (moving.has(key) ? pending!.word : undefined)}
-              near={near}
-            />
+        <div ref={column} className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" aria-busy={locked}>
+          {stacked ? (
+            // Stacked at desk, the rows keep the single column's width, centred.
+            <div className="lg:mx-auto lg:max-w-3xl">
+              <PhonePlan
+                data={data}
+                steers={steers}
+                onStarted={refresh}
+                stops={steers ? stops : undefined}
+                going={going}
+                proving={proving}
+                held={held}
+                iced={iced}
+                shown={shown}
+                onFold={fold}
+                sensors={sensors}
+                onDragEnd={onDragEnd}
+                onMove={steers ? move : undefined}
+                upkeepOpen={open.has("upkeep")}
+                onUpkeep={() => toggle("upkeep")}
+                locked={locked}
+                pending={(key) => (moving.has(key) ? pending!.word : undefined)}
+                near={near}
+              />
+            </div>
           ) : (
-            <section aria-label="Plan" className="min-w-[960px]">
+            <section aria-label="Plan">
               <div
                 className={`${GRID} sticky top-0 z-10 h-[30px] items-center border-b border-border bg-background text-2xs tracking-wide text-muted-foreground uppercase`}
               >
@@ -452,7 +485,7 @@ export default function PlanView({ productId }: { productId: string }) {
             </section>
           )}
         </div>
-        {!compact && selection && chosen.length > 0 && (
+        {!stacked && selection && chosen.length > 0 && (
           <SelectionBar
             section={selection.section}
             count={chosen.length}

@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { foldPlan, type FoldedPlanPayload, type PlanPayload, type PlanRow, type PlanTodo } from "@/lib/plan-rows";
 import PlanView from "./PlanView";
+import { planFloor } from "@/lib/title-cut";
 import { SightProvider } from "./SightProvider";
 import { RefKindsProvider } from "./RefKindsProvider";
 import { RefPrefixProvider } from "./RefPrefixProvider";
@@ -1458,5 +1459,80 @@ describe("PlanView's pace on a phone (AFK-9831)", () => {
       expect(pace().parentElement!.className).toContain("justify-end");
       await expectAccessible(document.body, "PlanView's pace on its own row");
     }
+  });
+});
+
+describe("PlanView in a desk column narrower than its grid (AFK-14029)", () => {
+  // The column's width inside its scroller, as a ResizeObserver reports it to the page.
+  let width = 0;
+  let observers: (() => void)[] = [];
+  const resized = () => observers.forEach((o) => o());
+  beforeEach(() => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe() {
+          observers.push(() => this.callback([], this as unknown as ResizeObserver));
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    observers = [];
+  });
+
+  // The desk grid, by its chart's head: the phone's list is a region named Plan too.
+  const grid = () => document.querySelector("[data-chart-head]")?.closest("section") ?? null;
+  const column = () => document.querySelector("[aria-busy]") as HTMLElement;
+
+  it("draws the grid in a column as wide as its floors, and the phone's list a pixel under them", () => {
+    width = planFloor();
+    render(<PlanView productId="p" />);
+    expect(grid()).not.toBeNull();
+    expect(screen.queryByLabelText("Key")).not.toBeNull();
+
+    width = planFloor() - 1;
+    act(() => resized());
+    expect(grid()).toBeNull();
+    expect(document.querySelector("[data-bar]")).toBeNull();
+    expect(document.querySelector('li[data-row="todo:a"]')!.textContent).toContain("Alpha");
+    // The key to a chart that isn't drawn goes; the stacked rows keep the single column's width.
+    expect(screen.queryByLabelText("Key")).toBeNull();
+    expect(column().firstElementChild!.className).toContain("max-w-3xl");
+
+    width = planFloor();
+    act(() => resized());
+    expect(grid()).not.toBeNull();
+  });
+
+  it("draws no selection bar over the stacked rows, which offer no selection", () => {
+    width = planFloor();
+    render(<PlanView productId="p" />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha" }));
+    expect(screen.queryByRole("button", { name: "Move to top" })).not.toBeNull();
+
+    width = planFloor() - 1;
+    act(() => resized());
+    expect(screen.queryByRole("button", { name: "Move to top" })).toBeNull();
+  });
+
+  it("draws its column to scroll only down, at desk as on a phone", () => {
+    width = planFloor();
+    render(<PlanView productId="p" />);
+    expect(column().className).toContain("overflow-y-auto");
+    expect(column().className).not.toMatch(/(^|\s)overflow-auto/);
+    expect(grid()!.className).not.toContain("min-w-");
+  });
+
+  it("keeps the window's choice until the column is read", () => {
+    width = 0;
+    render(<PlanView productId="p" />);
+    expect(grid()).not.toBeNull();
   });
 });

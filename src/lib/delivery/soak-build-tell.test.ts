@@ -4,7 +4,8 @@ import type { OpsSaid, OpsSettled, OpsTell } from "../ops-tell";
 import { getSetting } from "../store/bound/settings";
 import { TOLD_EVENTS } from "../told-stamp";
 import type { LoadBuild } from "../load-spec";
-import { buildToldKey, tellBuildUnrun } from "./soak-build-tell";
+import { buildToldKey, setupToldKey, tellBuildUnrun, tellSetupUnrun } from "./soak-build-tell";
+import { soakSetupUnrunOpsTask } from "../wakes";
 
 /** The ops manager told once staging couldn't build a candidate's release in its cell (AFK-12618). */
 
@@ -75,5 +76,60 @@ describe("a staging build that couldn't run (AFK-12618)", () => {
 
   it("says its words under a told-once event the lost-tells sweep reads", () => {
     expect(TOLD_EVENTS).toContain("soak_build_unrun");
+  });
+});
+
+describe("a staging run of afk's setup that couldn't reach a verdict (AFK-14021)", () => {
+  const setup = (state: "passed" | "failed" | "running" | "unrun", cause: "staging" | "agent" | null = "staging") => ({ state, pods: [], cause, why: null, tail: null });
+
+  it("tells the ops manager once for each version, under keys of its own apart from the build's", async () => {
+    const p = product();
+    const target = `stg-${Math.random().toString(36).slice(2)}`;
+    const { tell, said } = teller();
+    await tellSetupUnrun(p, { target, version: V1 }, setup("unrun"), { tell });
+    await tellSetupUnrun(p, { target, version: V1 }, setup("unrun"), { tell });
+    expect(said).toHaveLength(1);
+    const words = String(said[0].message);
+    for (const s of [target, "0123456", "soak:setup holds", "redeliver", "override", "each try was lost to staging itself"]) expect(words).toContain(s);
+    expect(said[0].event).toMatchObject({ type: "soak_setup_unrun", payload: { target, version: V1 } });
+    expect([await getSetting(setupToldKey(target)), await getSetting(buildToldKey(target))]).toEqual([V1, null]);
+    // The build of the same version is told apart.
+    await tellBuildUnrun(p, { target, version: V1 }, { state: "unrun", limitBytes: null, peakMib: null }, { tell });
+    expect(said).toHaveLength(2);
+  });
+
+  it("tells nothing of a run that passed, failed or runs, or of none, and words an agent that never came up as possibly the candidate's", async () => {
+    const p = product();
+    const target = `stg-${Math.random().toString(36).slice(2)}`;
+    const quiet = teller();
+    for (const state of ["passed", "failed", "running"] as const) await tellSetupUnrun(p, { target, version: V1 }, setup(state), { tell: quiet.tell });
+    await tellSetupUnrun(p, { target, version: V1 }, null, { tell: quiet.tell });
+    expect(quiet.said).toHaveLength(0);
+    const { tell, said } = teller();
+    await tellSetupUnrun(p, { target, version: V2 }, setup("unrun", "agent"), { tell });
+    expect(String(said[0].message)).toContain("can be the candidate's own cell agent failing to come up");
+  });
+
+  it("says each cause in words of its own, and offers an override only where staging's own fault is a cause", () => {
+    const words = (cause: "staging" | "quiet" | "agent" | "commit" | null) => String(soakSetupUnrunOpsTask("stg-hub", V1, cause));
+    expect({
+      staging: words("staging").includes("each try was lost to staging itself (a pod with no room, preempted, evicted or drained"),
+      quiet: words("quiet").includes("reached no verdict: no try could start in time. So no check pod"),
+      agent: words("agent").includes("never ran the afk-cell chart this candidate names"),
+      commit: words("commit").includes("names no whole commit (AFK_BUILD_COMMIT), at which the source's setup is read, so no try was asked"),
+      unsaid: words(null).includes("the place didn't say why"),
+      override: (["staging", "quiet", "commit", null] as const).every((c) => words(c).includes("override soak:setup for this version")) && !words("agent").includes("override"),
+    }).toEqual({ staging: true, quiet: true, agent: true, commit: true, unsaid: true, override: true });
+  });
+
+  it("gives the claim back where nobody heard, so the next load run's reading tells again, under a told-once event the lost-tells sweep reads", async () => {
+    const p = product();
+    const target = `stg-${Math.random().toString(36).slice(2)}`;
+    await tellSetupUnrun(p, { target, version: V1 }, setup("unrun"), { tell: teller(false).tell });
+    expect(await getSetting(setupToldKey(target))).toBe("");
+    const { tell, said } = teller();
+    await tellSetupUnrun(p, { target, version: V1 }, setup("unrun"), { tell });
+    expect(said).toHaveLength(1);
+    expect(TOLD_EVENTS).toContain("soak_setup_unrun");
   });
 });

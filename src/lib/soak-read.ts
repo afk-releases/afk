@@ -4,7 +4,7 @@ import { getSetting } from "./store/bound/settings";
 import { listProducts } from "./store/bound/products";
 import { listPoolMembers } from "./store/bound/pools";
 import { spendTotals } from "./store/bound/spend";
-import { PROOF_SETTING, SOAK_BUILD_CAUSES, SOAK_BUILD_SETTING, type ProofCause, type ReleaseProof, type SoakBuild, type SoakBuildCause } from "./domain/chrome-status";
+import { PROOF_SETTING, SOAK_BUILD_CAUSES, SOAK_BUILD_SETTING, SOAK_SETUP_SETTING, type ProofCause, type ReleaseProof, type SoakBuild, type SoakBuildCause, type SoakSetup } from "./domain/chrome-status";
 import type { ServerReading } from "./store/server-readings";
 import type { SoakEndReport } from "./store/soak-events";
 import type { Sight } from "./sight";
@@ -65,6 +65,13 @@ import type { Sight } from "./sight";
  *   agent's peak across it; null where it builds nothing or hasn't reached
  *   this version.
  *
+ * - **Setup** (AFK-14021): this board's run of afk's own setup in its cell,
+ *   under the agent this version brought (`soak-setup.ts`, staging's hub):
+ *   passed, failed or unrun as `soak-setup.ts` judges it, running while it
+ *   waits or runs, with what each pod's setup did with the kept copy and the
+ *   tail of setup's output in the pod that decided it; null where it runs
+ *   nothing or hasn't reached this version.
+ *
  * Figures only, and the proof's todo ref: no session, product or person.
  * They are the whole install's, so `/api/status/soak` is gated as
  * `/api/status` is, and sends them only to a reader holding a role
@@ -89,6 +96,8 @@ export interface SoakFigures {
   proof: SoakFigureProof | null;
   /** The board's build of its own release in its cell, where it builds one (AFK-12618). */
   build?: SoakFigureBuild | null;
+  /** The board's run of afk's own setup in its cell, where it runs one (AFK-14021). */
+  setup?: SoakFigureSetup | null;
   /** The proof key's month, where this board proves releases and knows its limit (AFK-11646). */
   proofSpend?: ProofSpend | null;
 }
@@ -187,6 +196,31 @@ function unrunCause(state: SoakFigureBuild["state"], cause: unknown): SoakBuildC
   return state === "unrun" && SOAK_BUILD_CAUSES.includes(cause as SoakBuildCause) ? (cause as SoakBuildCause) : null;
 }
 
+/** The board's run of afk's own setup in its cell, as the soak's load reports it (AFK-14021). */
+export interface SoakFigureSetup {
+  state: "passed" | "failed" | "running" | "unrun";
+  /** What kept an `unrun` run from a verdict; null on any other. */
+  cause: SoakBuildCause | null;
+  /** What each pod of its newest try did with the kept copy, in order (`SetupHow`). */
+  pods: string[];
+  /** The tail of setup's output in the pod that decided it; null until one did. */
+  tail: string | null;
+  /** Why it failed or stands unrun; null on any other. */
+  why: string | null;
+}
+
+/** The kept setup run, where it is of this version: one waiting or running is running. Pure, for the suite. */
+export function setupFigure(raw: string | null, version: string): SoakFigureSetup | null {
+  const r = keptBuild(raw) as unknown as SoakSetup | null;
+  if (!r || !ofVersion(r.commit, version)) return null;
+  const state = SAID_BUILD.has(r.state) ? (r.state as SoakFigureSetup["state"]) : "running";
+  const why = state === "failed" || state === "unrun" ? textOf(r.why) : null;
+  return { state, cause: unrunCause(state, r.cause), pods: Array.isArray(r.pods) ? r.pods.filter((p) => typeof p === "string") : [], tail: textOf(r.tail), why };
+}
+
+/** A kept text, or null where it is none. */
+const textOf = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
 /** The build states a figure says as they stand; any other is running. */
 const SAID_BUILD = new Set<string>(["passed", "failed", "unrun"]);
 
@@ -266,24 +300,25 @@ export function soakFigures(version: string, since: string | null, newest: Serve
 
 /** This board's figures for the version it runs. */
 export async function readSoakFigures(now = new Date(), version = process.env.NEXT_PUBLIC_AFK_VERSION || "unknown"): Promise<SoakFigures> {
-  const [since, proof, proofSpend, build] = await Promise.all([
+  const [since, proof, proofSpend, build, setup] = await Promise.all([
     firstServerStart(version),
     getSetting(PROOF_SETTING).then((raw) => proofFigure(raw, version)),
     readProofSpend(now).catch(() => null),
     getSetting(SOAK_BUILD_SETTING).then((raw) => buildFigure(raw, version)),
+    getSetting(SOAK_SETUP_SETTING).then((raw) => setupFigure(raw, version)),
   ]);
-  if (!since) return { ...soakFigures(version, null, [], [], 0, proof), ends: null, proofSpend, build };
+  if (!since) return { ...soakFigures(version, null, [], [], 0, proof), ends: null, proofSpend, build, setup };
   const [newest, unclean, longStalls] = await Promise.all([
     newestServerReadings(new Date(now.getTime() - FRESH_MS).toISOString()),
     uncleanServerEnds(since),
     countLongStalls(version, since),
   ]);
   const ends = await Promise.all(endsOf(version, unclean).map(async (r) => soakEnd(r, await lastServerReading(r.pod, r.unclean!.holder))));
-  return { ...soakFigures(version, since, newest, unclean, longStalls, proof), ends, proofSpend, build };
+  return { ...soakFigures(version, since, newest, unclean, longStalls, proof), ends, proofSpend, build, setup };
 }
 
 /** The figures as a reader sees them: whole to anyone holding a role, a staging place's replay driver among them; blank to anyone else. */
 export function soakCut(figures: SoakFigures, sight: Sight): SoakFigures {
   const holds = sight.all !== null || Object.keys(sight.clients).length > 0 || Object.keys(sight.products).length > 0;
-  return holds ? figures : { version: figures.version, since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null };
+  return holds ? figures : { version: figures.version, since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null, setup: null };
 }

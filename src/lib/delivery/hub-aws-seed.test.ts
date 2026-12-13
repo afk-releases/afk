@@ -96,6 +96,13 @@ describe.skipIf(!helm)("the hub chart's rebuild with no person (AFK-2146)", () =
     expect(() => aws("soakBuild.product=fixture", "realBoard=true")).toThrow(/soakBuild is a fixture board's/);
   });
 
+  it("runs afk's own setup only where soakSetup names a product, and refuses it on a real board (AFK-14021)", () => {
+    expect(env(aws("soakSetup.product=release-proof")).AFK_SOAK_SETUP).toBe("release-proof");
+    expect([env(aws()).AFK_SOAK_SETUP, env(azure()).AFK_SOAK_SETUP]).toEqual([undefined, undefined]);
+    expect(() => aws("soakSetup.product=release-proof", "seedFixture=false")).toThrow(/soakSetup is a fixture board's/);
+    expect(() => aws("soakSetup.product=release-proof", "realBoard=true")).toThrow(/soakSetup is a fixture board's/);
+  });
+
   it("names Proof session only where seed.proofSession asks, and refuses it on a real board (AFK-9601)", () => {
     expect(env(aws("seed.proofSession=true")).AFK_SEED_PROOF_SESSION).toBe("1");
     expect(env(aws("seed.proofSession=true"), "seed").AFK_SEED_PROOF_SESSION).toBe("1");

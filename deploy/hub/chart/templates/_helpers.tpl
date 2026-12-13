@@ -310,6 +310,11 @@ postgres://afk@afk-pg-rw.{{ .Release.Namespace }}.svc:5432/{{ .Values.postgres.d
 - { name: AFK_SOAK_BUILD, value: {{ .product | quote }} }
 - { name: AFK_SOAK_BUILD_QUIET_MIN, value: {{ .quietMinutes | default 10 | quote }} }
 {{- end }}{{ end }}
+{{- with (.Values.soakSetup | default dict) }}{{ if .product }}
+{{- if or (not $.Values.seedFixture) $.Values.realBoard }}{{ fail "soakSetup is a fixture board's: a real board (seedFixture false or realBoard true) runs no setup of its own" }}{{ end }}
+# Its run of afk's own setup in its cell, under the agent this release brought (AFK-14021).
+- { name: AFK_SOAK_SETUP, value: {{ .product | quote }} }
+{{- end }}{{ end }}
 {{- if .Values.standIns }}
 {{- if or (not .Values.seedFixture) .Values.realBoard }}{{ fail "standIns is a fixture board's: a real board (seedFixture false or realBoard true) serves no stand-in platform" }}{{ end }}
 {{- if not .Values.fullCopy }}{{ fail "standIns is a full copy's: a delivered hub (fullCopy false), staging's included, serves no stand-in platform" }}{{ end }}

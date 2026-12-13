@@ -235,6 +235,36 @@ describe("the board's build, step by step (AFK-12618)", () => {
     expect((await step("fixture", sha, w)).state).toBe("done");
   });
 
+  it("waits while the board's run of afk's setup at the commit is still to end, and builds once it has (AFK-14021)", async () => {
+    const sha = commit();
+    let holds: string | null = "waiting for the board's run of afk's setup to end";
+    const { w, asked } = world();
+    w.setupHolds = async () => holds;
+    expect((await step("fixture", sha, w)).state).toBe("waiting");
+    expect(asked).toEqual([]);
+    expect(await kept()).toMatchObject({ state: "waiting", tries: 0, why: "waiting for the board's run of afk's setup to end", cause: "staging" });
+    holds = null;
+    await (await step("fixture", sha, w)).settled;
+    expect(asked).toHaveLength(1);
+    expect(await kept()).toMatchObject({ state: "passed", tries: 1 });
+  });
+
+  it("counts its hours to start from the end of a setup run that held it past them, so a slow run never leaves it unrun (AFK-14021)", async () => {
+    const sha = commit();
+    let holds: string | null = "waiting for the board's run of afk's setup at abcdef0 to end";
+    // Heard throughout the hours it is held.
+    const { w, asked } = world({ heard: Date.now() + 5 * 3_600_000 });
+    w.setupHolds = async () => holds;
+    const t0 = Date.now();
+    await step("fixture", sha, w, new Date(t0));
+    expect((await step("fixture", sha, w, new Date(t0 + START_BY_MS + 60_000))).state).toBe("waiting");
+    holds = null;
+    const freed = new Date(t0 + START_BY_MS + 120_000);
+    await (await step("fixture", sha, w, freed)).settled;
+    expect(asked).toHaveLength(1);
+    expect(await kept()).toMatchObject({ state: "passed", since: freed.toISOString() });
+  });
+
   it("fails where the agent restarted across the build", async () => {
     const sha = commit();
     let calls = 0;

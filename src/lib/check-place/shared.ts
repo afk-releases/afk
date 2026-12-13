@@ -90,6 +90,12 @@ export interface CheckContext {
    * the change's, never the line's. Absent where the lander runs the base's file.
    */
   branchImages?: ImagePull[];
+  /**
+   * The name a run with no landing stages what its setup made under
+   * (AFK-14021): a staging hub's run of afk's own setup, which publishes it
+   * itself so a later pod links from its image. Absent on every other run.
+   */
+  keepAs?: string;
 }
 
 export interface CheckOutcome {

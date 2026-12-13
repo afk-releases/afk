@@ -7,7 +7,7 @@ import type { PlaceProbeRow } from "../store/place-readings";
 import type { SoakEvent } from "../store/soak-events";
 import type { Round } from "./rounds";
 import type { Resoak } from "../store/resoaks";
-import { buildItem, loadRunLine, memoryItem, proofItem, soakEvidence, soakTargetsVerdict, type SoakInput, type SoakWorld } from "./soak";
+import { buildItem, loadRunLine, memoryItem, proofItem, setupItem, soakEvidence, soakTargetsVerdict, type SoakInput, type SoakWorld } from "./soak";
 
 /**
  * A place's own soak (AFK-5515): each line of a `soak:` line judged from its
@@ -272,6 +272,47 @@ describe("the place's own build of the candidate's release in its cell (AFK-1261
     expect(lines["soak:build"]).toEqual(["build: the release built on stg under the candidate's cell agent, its limit 1024 MiB within the train's 1024 MiB, peaking at 400 MiB", true]);
     const unheard = await judged(input({ line: { ...LINE, build: true } }), world({ eventsAre: [built(1, "passed")], trainAgentLimit: async () => null }));
     expect(unheard["soak:build"][1]).toBe(false);
+  });
+});
+
+describe("the place's own run of afk's setup in its cell (AFK-14021)", () => {
+  const ran = (n: number, state: "passed" | "failed" | "running" | "unrun", o: { pods?: string[]; cause?: string | null; why?: string | null; tail?: string | null } = {}) =>
+    load(n, { setup: { state, pods: o.pods ?? ["linked"], cause: o.cause ?? null, why: o.why ?? null, tail: o.tail ?? null } });
+
+  it("is a line only where the soak line names setup, and holds where no load run reported one", async () => {
+    expect(Object.keys(await judged(input(), world()))).not.toContain("soak:setup");
+    const lines = await judged(input({ line: { ...LINE, setup: true } }), world());
+    expect(lines["soak:setup"]).toEqual(["setup: no load run on stg has reported its run of afk's setup yet: its values name no soakSetup product, or no load has run since it started", false]);
+  });
+
+  it("is met only where the newest load run reported it passed through the kept copy linked from its image", () => {
+    expect(setupItem([ran(1, "running"), ran(2, "passed", { pods: ["staged", "fetched", "linked"] })], "stg")).toEqual({
+      key: "soak:setup",
+      label: "setup: afk's setup passed on stg through the kept copy linked from its image, under the candidate's cell agent",
+      met: true,
+      overridable: true,
+      detail: ["after round 2: setup passed (its pods: staged, fetched, linked)"],
+    });
+    expect(setupItem([ran(1, "passed"), ran(2, "running")], "stg")).toMatchObject({ label: "setup: afk's setup on stg is under way: its end to go", met: false });
+  });
+
+  it("holds on a failed run, naming its why and setup's tail a line each", () => {
+    const tail = " EROFS  EROFS: read-only file system, chmod '/work/node_modules/.pnpm/x/bin/cli'\n\n    at async linkBin (pnpm.cjs:103498:9)";
+    expect(setupItem([ran(1, "failed", { why: "setup failed through the kept copy linked from its image: EROFS\n…", tail })], "stg")).toEqual({
+      key: "soak:setup",
+      label: "setup: afk's setup failed on stg under the candidate's cell agent: setup failed through the kept copy linked from its image: EROFS",
+      met: false,
+      overridable: true,
+      detail: ["after round 1: setup failed (its pods: linked)", " EROFS  EROFS: read-only file system, chmod '/work/node_modules/.pnpm/x/bin/cli'", "    at async linkBin (pnpm.cjs:103498:9)"],
+    });
+  });
+
+  it("holds on an unrun run with its cause and why, which never passes", () => {
+    expect(setupItem([ran(1, "passed"), ran(2, "unrun", { cause: "staging", pods: ["fetched"], why: "3 tries kept from running by staging itself" })], "stg")).toMatchObject({
+      label: "setup: afk's setup on stg reached no verdict (staging), so nothing has proved the layout the candidate's cell agent renders; the ops manager is told why",
+      met: false,
+      detail: ["after round 2: setup unrun (its pods: fetched)", "3 tries kept from running by staging itself"],
+    });
   });
 });
 

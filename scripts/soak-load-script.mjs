@@ -70,8 +70,10 @@ const PROOF_CAUSES = ["spent", "cap"];
  * (`proof-spend`, AFK-11646), which the hub tells its ops manager of; and
  * the board's build of its own release, with the memory limit of the agent
  * it built under in bytes and its peak in MiB, where the board builds one
- * (`build`, AFK-12618); and what the board's store keeps of each crash it
- * counts (`ends` and `end`, AFK-13579), where it gives them.
+ * (`build`, AFK-12618); what the board's store keeps of each crash it
+ * counts (`ends` and `end`, AFK-13579), where it gives them; and the
+ * board's run of afk's own setup in its cell, where it runs one (`setup`,
+ * AFK-14021).
  */
 const isUsd = (n) => Number.isFinite(n) && n >= 0;
 const isCount = (n) => Number.isInteger(n) && n >= 0;
@@ -114,6 +116,7 @@ export function reportLines(load, figures) {
   }
   lines.push(...proofSpendLines(figures?.proofSpend));
   lines.push(...buildLines(figures?.build));
+  lines.push(...setupLines(figures?.setup));
   return lines;
 }
 
@@ -202,6 +205,34 @@ function buildLines(build) {
 /** An unrun build's cause, on a line of its own, where the board gave one it knows. */
 function causeLines(build) {
   return build.state === "unrun" && BUILD_CAUSES.includes(build.cause) ? [`afk-soak: build-cause ${build.cause}`] : [];
+}
+
+/** The most characters a setup tail or why line carries, past JSON's escaping: with {@link ENDS_SHOWN} ends they stay inside the pod's 16,000. */
+export const SETUP_LINE_CHARS = 1500;
+
+/**
+ * The board's run of afk's own setup in its cell (AFK-14021): its state and
+ * what each pod did with the kept copy, an unrun one's cause, and a failed
+ * or unrun one's why and the tail of setup's output, each as a JSON string
+ * on a line of its own, where the board gave them.
+ */
+function setupLines(setup) {
+  if (!setup || !BUILD_STATES.includes(setup.state)) return [];
+  const head = `afk-soak: setup ${setup.state}${podsWords(setup.pods)}`;
+  if (setup.state !== "failed" && setup.state !== "unrun") return [head];
+  const cause = setup.state === "unrun" && BUILD_CAUSES.includes(setup.cause) ? [`afk-soak: setup-cause ${setup.cause}`] : [];
+  return [head, ...cause, ...setupText("why", setup.why), ...setupText("tail", setup.tail)];
+}
+
+/** What each pod did with the kept copy, as the setup line's ` pods=…`, each a word, ten at most; none where the board said none. */
+function podsWords(pods) {
+  const said = (Array.isArray(pods) ? pods : []).filter((p) => /^[a-z]{1,12}$/.test(p)).slice(0, 10);
+  return said.length ? ` pods=${said.join(",")}` : "";
+}
+
+/** A setup run's why or tail as a JSON string on a line of its own, cut at {@link SETUP_LINE_CHARS}; none where the board gave none. */
+function setupText(word, text) {
+  return typeof text === "string" && text ? [`afk-soak: setup-${word} ${JSON.stringify(text).slice(0, SETUP_LINE_CHARS)}`] : [];
 }
 
 /** Whether the board is building its own release, or waiting to, so a load run now would share its cell with it (AFK-12618). */

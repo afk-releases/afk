@@ -17,7 +17,16 @@ export function sourceArchive(env: Record<string, string | undefined> = process.
 const CHART_YAML = `${CHART_PATH}/Chart.yaml`;
 /** The fixture product's slug whose cell builds, where this board builds its release; null otherwise. */
 export function soakBuildProduct(env: Record<string, string | undefined> = process.env): string | null {
-  const v = env.AFK_SOAK_BUILD?.trim();
+  return slugOf(env.AFK_SOAK_BUILD);
+}
+
+/** The fixture product's slug whose cell runs afk's own setup, where this board runs it (AFK-14021, `soak-setup.ts`); null otherwise. */
+export function soakSetupProduct(env: Record<string, string | undefined> = process.env): string | null {
+  return slugOf(env.AFK_SOAK_SETUP);
+}
+
+function slugOf(raw: string | undefined): string | null {
+  const v = raw?.trim();
   return v && /^[a-z0-9][a-z0-9-]*$/.test(v) ? v : null;
 }
 

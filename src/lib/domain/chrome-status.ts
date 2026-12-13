@@ -1154,6 +1154,45 @@ export const SOAK_BUILD_CAUSES: readonly SoakBuildCause[] = ["staging", "quiet",
  */
 export const SOAK_BUILD_TRIES = 3;
 
+/** The board setting a staging hub's run of afk's own setup in its cell is kept in (AFK-14021, `soak-setup.ts`). */
+export const SOAK_SETUP_SETTING = "soak_setup";
+
+/**
+ * A staging hub's run of afk's own `setup:` in its cell (AFK-14021,
+ * `soak-setup.ts`): check pods of the source the hub image carries, under
+ * the cell agent the candidate brought, until one links its kept copy from
+ * the copy's image and runs setup through it.
+ */
+export interface SoakSetup {
+  /** The fixture product whose cell runs it (`AFK_SOAK_SETUP`). */
+  product: string;
+  commit: string;
+  /**
+   * `waiting` to start a try, `running`, `passed` where a pod linked the kept
+   * copy from its image and setup passed through it, `failed` where setup
+   * failed or the agent restarted across the try, and `unrun` where it
+   * reached no verdict, for the reason {@link SoakSetup.cause} names.
+   */
+  state: "waiting" | "running" | "passed" | "failed" | "unrun";
+  /** Why it failed or couldn't run, or what it waits on. */
+  why: string | null;
+  cause?: SoakBuildCause | null;
+  /** How many tries were started for the commit. */
+  tries: number;
+  /** When the board first read the commit's run as due. */
+  since: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  /** The agent's pod as the newest try started under it. */
+  pod: SoakBuildPod | null;
+  /** The pods the newest try asked for, each as `{how}`: what its setup did with the kept copy (`soak-setup-verdict.ts`). */
+  pods: string[];
+  /** The tail of setup's output in the pod that decided it, a failed one's error among it; null until one did. */
+  tail: string | null;
+  /** Until when a pod of a try lost to this hub's restart may still stand in the cell, which the next try waits out; absent where none may. */
+  podUntil?: string | null;
+}
+
 /**
  * What Install now reads on a hub (AFK-638): the release the cell built last,
  * the one prepared with the change set of the hub's delivery, which Install

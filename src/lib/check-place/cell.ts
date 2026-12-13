@@ -1163,6 +1163,13 @@ function handBackRefusedEnd(back: { error: string; tooLarge?: true }, output: st
   return { state: "error", output: tail(`${output}\n[afk] ${back.error}`) };
 }
 
+/**
+ * What a check's pod may stage setup's copy for: a landing's own check, never
+ * a floor's run or a record run's; else the name a run with no landing gives
+ * (`keepAs`, AFK-14021); else nothing.
+ */
+const stageAs = (ctx: CheckContext, record: boolean): string | null => (ctx.trigger === "land" && ctx.landingId && !record && !ctx.floor ? ctx.landingId : (ctx.keepAs ?? null));
+
 async function runPodCheck(
   ctx: CheckContext,
   file: ChecksFile,
@@ -1285,7 +1292,7 @@ async function runPodCheck(
       setupImage: file.image ?? built.image!,
       product: ctx.product.slug,
       repo: ctx.repo.name,
-      landing: ctx.trigger === "land" && ctx.landingId && !record && !ctx.floor ? ctx.landingId : null,
+      landing: stageAs(ctx, !!record),
     }).catch((e) => {
       notes.push(`[afk] nothing is kept of setup: its lockfiles could not be read (${(e as Error).message})`);
       return undefined;
@@ -1683,6 +1690,24 @@ async function recordHeldOnMac(ctx: CheckContext, check: Check, held: { clientId
   if (!again.lineLost) return again;
   // Lost twice here, it is `last`, so its journey isn't run a third time (AFK-12806).
   return { ...again, lineLost: { ...again.lineLost, last: true }, output: tail(`${again.output}\n[afk] lost to the line a second time, so it isn't recorded: first ${first.lineLost.why}; then ${again.lineLost.why}`) };
+}
+
+/**
+ * A staging hub's run of afk's own setup (AFK-14021, `soak-setup.ts`): one
+ * check's pod in the cell that serves the product's client, outside
+ * `check_runs` and every landing's queue, as a read run is, staging what its
+ * setup made under `ctx.keepAs` where it makes it. Only a check with no
+ * needs, run in a cell; anything else is an error, as is a pod its cell lost.
+ */
+export async function probeInCell(ctx: CheckContext, file: ChecksFile, check: Check, signal: AbortSignal): Promise<CheckOutcome> {
+  if (check.where === "mac" || check.needs.length > 0) return { name: check.name, state: "error", output: `[afk] ${check.name} ${check.where === "mac" ? "runs on a Mac" : "needs other checks"}, so it has no probe run` };
+  const client = ctx.product.clientId ? await getClient(ctx.product.clientId) : null;
+  // A pod its cell lost ends as an error, as a record run's need does, so its caller reads it as the line's, never a setup's failure.
+  return await runOneInCell(ctx, file, [check], check, { id: randomBytes(8).toString("hex") }, () => {}, signal, client, client?.cellId ?? null, randomBytes(12).toString("hex")).catch((e: Error) => ({
+    name: check.name,
+    state: "error" as const,
+    output: `[afk] ${e.message}`,
+  }));
 }
 
 /**

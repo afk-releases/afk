@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { containedScript, findScript, fromResults, runShell } from "../../runner/scripted-cli.mts";
-import { building, buildWaitMs, doScript, ENDS_SHOWN, landed, reportLines, SOAK_BRANCH, SOAK_UNCHECKED, TIMEOUT_MS, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
+import { building, buildWaitMs, doScript, ENDS_SHOWN, landed, reportLines, SETUP_LINE_CHARS, SOAK_BRANCH, SOAK_UNCHECKED, TIMEOUT_MS, todoBody, VERIFY_KEY, waitForBuild } from "../../scripts/soak-load-script.mjs";
 import { isCode } from "./close-live-check";
 import { soakVerify } from "../../e2e/stories";
 import { LOAD_PATH, parseLoad, readLoadReport } from "./load-spec";
@@ -108,9 +108,9 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(landed({ work: [{ kind: "landing", landingState: "failed" }] })).toBe(false);
     expect(landed(null)).toBe(false);
     const all = reportLines(2, { memoryMib: 812, heapMib: 153, externalMib: 12, nativeMib: 386, crashes: 0, stalls: 1 }).join("\n");
-    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, heapMib: 153, nativeMib: 386, externalMib: 12, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null, ends: null });
+    expect(readLoadReport(all)).toEqual({ load: 2, memoryMib: 812, heapMib: 153, nativeMib: 386, externalMib: 12, crashes: 0, stalls: 1, proof: null, proofSpend: null, build: null, setup: null, ends: null });
     // A figure the board couldn't give prints no line, so the soak holds on it as missing, or, for heap, external and native (AFK-13490), judges the working set.
-    expect(readLoadReport(reportLines(1, { memoryMib: null, heapMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null, ends: null });
+    expect(readLoadReport(reportLines(1, { memoryMib: null, heapMib: null, crashes: 0, stalls: 0 }).join("\n"))).toEqual({ load: 1, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: 0, stalls: 0, proof: null, proofSpend: null, build: null, setup: null, ends: null });
   });
 
   it("prints the board's release proof of its version where it gave one, which the soak reads back (AFK-5519)", () => {
@@ -137,6 +137,37 @@ describe("afk's soak load (AFK-5517)", () => {
     expect(reportLines(1, { build: null }).some((l) => l.includes("build"))).toBe(false);
     expect(reportLines(1, { build: { state: "whatever", limitBytes: 1073741824, peakMib: 1 } }).some((l) => l.includes("build"))).toBe(false);
     expect(reportLines(1, { build: { state: "passed", limitBytes: -1, peakMib: 0.5 } })).toContain("afk-soak: build passed");
+  });
+
+  it("prints the board's run of afk's setup, its pods, and a failed or unrun one's why and tail, which the soak reads back (AFK-14021)", () => {
+    const tail = " EROFS  EROFS: read-only file system, chmod '/work/node_modules/.pnpm/x/bin/cli'\n    at async linkBin (pnpm.cjs:103498:9)";
+    const failed = reportLines(1, { setup: { state: "failed", cause: null, pods: ["linked"], why: "setup failed through the kept copy linked from its image", tail } });
+    expect(failed.filter((l) => l.includes("setup"))).toEqual(["afk-soak: setup failed pods=linked", `afk-soak: setup-why ${JSON.stringify("setup failed through the kept copy linked from its image")}`, `afk-soak: setup-tail ${JSON.stringify(tail)}`]);
+    expect(readLoadReport(failed.join("\n")).setup).toEqual({ state: "failed", pods: ["linked"], cause: null, why: "setup failed through the kept copy linked from its image", tail });
+    const unrun = reportLines(1, { setup: { state: "unrun", cause: "staging", pods: ["staged", "fetched"], why: "3 tries kept from running by staging itself", tail: null } });
+    expect(readLoadReport(unrun.join("\n")).setup).toEqual({ state: "unrun", pods: ["staged", "fetched"], cause: "staging", why: "3 tries kept from running by staging itself", tail: null });
+    // A passed run prints no why or tail, and one the board gave no state it knows, nothing.
+    expect(reportLines(1, { setup: { state: "passed", cause: null, pods: ["linked"], why: "x", tail: "y" } }).filter((l) => l.includes("setup"))).toEqual(["afk-soak: setup passed pods=linked"]);
+    expect(reportLines(1, { setup: { state: "whatever" } }).some((l) => l.includes("setup"))).toBe(false);
+    expect(reportLines(1, { setup: null }).some((l) => l.includes("setup"))).toBe(false);
+  });
+
+  it("keeps a setup tail cut at its line's limit as far as it reads, its lines still lines (AFK-14021)", () => {
+    const long = Array.from({ length: 60 }, (_, i) => `line ${i} of pnpm's output, "quoted" and \\ escaped`).join("\n");
+    const lines = reportLines(1, { setup: { state: "failed", cause: null, pods: ["linked"], why: null, tail: long } });
+    const line = lines.find((l) => l.startsWith("afk-soak: setup-tail "))!;
+    expect(line.length).toBeLessThanOrEqual("afk-soak: setup-tail ".length + SETUP_LINE_CHARS);
+    const tail = readLoadReport(lines.join("\n")).setup?.tail ?? "";
+    expect(tail.length).toBeGreaterThan(1000);
+    expect(long.startsWith(tail)).toBe(true);
+    expect(tail.split("\n").length).toBeGreaterThan(10);
+  });
+
+  it("keeps the largest report it prints inside the pod's 16,000-character tail, its ends and setup lines included (AFK-14021)", () => {
+    const end = { holder: `${"p".repeat(63)}/12345/abcdef12`, role: "leader", foundAt: new Date().toISOString(), lastAt: new Date().toISOString(), cgBytes: 1, cgMax: 1, rssBytes: 1, heapBytes: 1, heapLimit: 1, liveHeapBytes: 1, leaseFailedAt: new Date().toISOString(), leaseError: '"'.repeat(500), exitCause: "x".repeat(120), exitReason: '"'.repeat(500) };
+    const big = "\"".repeat(5000);
+    const lines = reportLines(1, { memoryMib: 1, crashes: 9, ends: Array.from({ length: 9 }, () => end), stalls: 0, build: { state: "unrun", limitBytes: 1, peakMib: 1, cause: "agent" }, setup: { state: "unrun", cause: "staging", pods: Array(10).fill("fetched"), why: big, tail: big } });
+    expect(lines.join("\n").length).toBeLessThan(16_000);
   });
 
   it("prints what kept an unrun build from a verdict on a line of its own, which the soak reads back (AFK-12618)", () => {

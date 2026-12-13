@@ -45,6 +45,18 @@ describe("a load run's report of what the place holds (AFK-13490)", () => {
   });
 });
 
+describe("a load run's report of the place's run of afk's setup (AFK-14021)", () => {
+  it("keeps it as reported, its why and tail whole, and none where the run printed none", async () => {
+    const productId = `p-${Math.random()}`;
+    const one = (await claimSoakEvent({ productId, target: "stg", version: "v1", kind: "load", round: 1 }))!;
+    const two = (await claimSoakEvent({ productId, target: "stg", version: "v1", kind: "load", round: 2 }))!;
+    const setup = { state: "failed" as const, pods: ["staged", "fetched", "linked"], cause: null, why: "setup failed through the kept copy linked from its image", tail: " EROFS  EROFS: read-only file system\n    at async linkBin" };
+    await endSoakEvent(one.id, { state: "passed", load: 2, setup });
+    await endSoakEvent(two.id, { state: "passed", load: 2 });
+    expect((await soakEventsOf(productId, "stg", "v1")).map((e) => e.setup)).toEqual([setup, null]);
+  });
+});
+
 describe("a version's events read by its commit, whole or abbreviated (AFK-12718)", () => {
   const whole = "0f4f22a1b2c3d4e5f60718293a4b5c6d7e8f9012";
 

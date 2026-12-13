@@ -148,6 +148,18 @@ soakBuild:
   product: ""
   quietMinutes: 10
 
+# A fixture board's run of afk's own setup (AFK-14021), as staging's hub runs
+# it once its values name a product: once the server has run a commit for
+# soakBuild.quietMinutes, and before that commit's build, it runs the setup:
+# that the .afk/checks.yaml of the source its image carries declares, as
+# check pods of product `product` in the cell serving it, until one links the
+# kept copy from its image and runs setup through it, under the cell agent
+# this release brought. GET /api/status/soak reports it, and a soak line's
+# `setup` clause judges it. Rendered as AFK_SOAK_SETUP. Empty product: no
+# run. Refused on a real board.
+soakSetup:
+  product: ""
+
 # Whether this fixture board serves click ops' stand-ins (AFK-10899): the
 # stand-in platform under /stand-in/ and the stand-in identity provider a
 # device-code run signs in at, on its click op platforms' lists as a pinned

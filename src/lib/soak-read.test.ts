@@ -4,7 +4,7 @@ import { noteStallSpell, pruneStallReadings } from "@/lib/store/bound/stall-read
 import type { ServerReadingWrite } from "@/lib/store/server-readings";
 import { API_ROUTES } from "./route-manifest";
 import { driverReaches } from "./sign-in";
-import { buildFigure, FRESH_MS, proofFigure, readSoakFigures, soakCut } from "./soak-read";
+import { buildFigure, FRESH_MS, proofFigure, readSoakFigures, setupFigure, soakCut } from "./soak-read";
 
 const GiB = 2 ** 30;
 // Far enough ahead that no other test's leader row is newer than these.
@@ -62,6 +62,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
       proof: null,
       proofSpend: null,
       build: null,
+      setup: null,
     });
   });
 
@@ -96,7 +97,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     const v = `soak-${Math.random()}`;
     await write({ holder: `${v}/a`, version: v, started: at(100), readAt: at(100), hour: at(100) });
     expect(await readSoakFigures(new Date(Date.parse(at(100)) + FRESH_MS + 60_000), v)).toMatchObject({ memoryMib: null, crashes: 0, stalls: 0 });
-    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(await readSoakFigures(new Date(at(100)), `never-${Math.random()}`)).toEqual({ version: expect.any(String), since: null, memoryMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null, setup: null });
   });
 
   it("is gated as /api/status is, and a staging place's replay driver reaches it", () => {
@@ -109,7 +110,7 @@ describe("a soak's figures for the running version (AFK-5517)", () => {
     expect(soakCut(figures, { all: "viewer", clients: {}, products: {} })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: {}, products: { p1: "viewer" } })).toEqual(figures);
     expect(soakCut(figures, { all: null, clients: { c1: "member" }, products: {} })).toEqual(figures);
-    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null });
+    expect(soakCut(figures, { all: null, clients: {}, products: {} })).toEqual({ version: "v1", since: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, ends: null, stalls: null, proof: null, proofSpend: null, build: null, setup: null });
   });
 
   it("gives each unclean end once, with the heap of the ended process's own last row, however many rows its finder wrote (AFK-13579)", async () => {
@@ -154,6 +155,31 @@ describe("the board's release proof of the running version (AFK-5519)", () => {
     expect(proofFigure(null, "0123456789ab")).toBeNull();
     expect(proofFigure("{not json", "0123456789ab")).toBeNull();
     expect(proofFigure(kept({ state: "passed" }), "unknown")).toBeNull();
+  });
+});
+
+describe("the board's run of afk's setup at the running version (AFK-14021)", () => {
+  const kept = (o: Record<string, unknown>) => JSON.stringify({ product: "release-proof", commit: "0123456789abcdef", state: "passed", why: null, cause: null, tries: 1, since: at(0), startedAt: at(0), endedAt: at(9), pod: null, pods: ["staged", "fetched", "linked"], tail: "Already up to date", ...o });
+
+  it("reads a judged run as it stands with its pods, a waiting or running one as running, and a failed or unrun one's why and tail", () => {
+    const runs: [string | null, string][] = [
+      [kept({}), "0123456789ab"],
+      [kept({ state: "failed", why: "setup failed through the kept copy linked from its image", tail: "EROFS" }), "0123456"],
+      [kept({ state: "unrun", cause: "staging", why: "3 tries kept from running by staging itself", tail: null }), "0123456789ab"],
+      [kept({ state: "running", pods: [], tail: null }), "0123456789ab"],
+      [kept({ state: "waiting", pods: [], tail: null, why: "waiting for the open BuildKit to stand at zero" }), "0123456789ab"],
+    ];
+    expect(runs.map(([v, version]) => setupFigure(v, version))).toEqual([
+      { state: "passed", cause: null, pods: ["staged", "fetched", "linked"], tail: "Already up to date", why: null },
+      { state: "failed", cause: null, pods: ["staged", "fetched", "linked"], tail: "EROFS", why: "setup failed through the kept copy linked from its image" },
+      { state: "unrun", cause: "staging", pods: ["staged", "fetched", "linked"], tail: null, why: "3 tries kept from running by staging itself" },
+      { state: "running", cause: null, pods: [], tail: null, why: null },
+      { state: "running", cause: null, pods: [], tail: null, why: null },
+    ]);
+  });
+
+  it("reads nothing of another version's run, an unread setting or one that isn't JSON", () => {
+    expect([setupFigure(kept({}), "fedcba987654"), setupFigure(null, "0123456789ab"), setupFigure("{not json", "0123456789ab")]).toEqual([null, null, null]);
   });
 });
 

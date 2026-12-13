@@ -155,6 +155,18 @@ prod_health: https://example.com/health
     ]);
   });
 
+  it("reads whether a place's soak runs afk's own setup in its cell, once and alone, beside its build (AFK-14021)", () => {
+    const parsed = (line: string) => parseOpsSchedule(`\`\`\`ops-schedule\nsoak: ${line}\n\`\`\``)!;
+    const on = parsed("stg-hub 2h, rounds 3, load 4, restarts 1 with restart-stg-hub, build, setup, maintenance Sun 08:00 4h");
+    expect({ errors: on.errors, soak: on.schedule.soaks[0] }).toMatchObject({ errors: [], soak: { target: "stg-hub", build: true, setup: true } });
+    expect(parsed("stg-hub 2h, build").schedule.soaks[0]?.setup).toBeUndefined();
+    expect(["stg 2h, setup now", "stg 2h, setup, setup"].map((l) => parsed(l).errors)).toEqual([
+      ['soak: stg\'s "setup now" is `setup` alone: the place runs afk\'s own setup as a check pod in its own cell, under the cell agent the candidate brought'],
+      ["soak: stg names setup twice"],
+    ]);
+    expect(parsed("stg 2h, settle").errors[0]).toContain("none of rounds, load, restarts, again, build, setup or maintenance");
+  });
+
   it("reads a place's maintenance windows in UTC, which may repeat, and names the shape of one it can't read (AFK-12236)", () => {
     const parsed = (line: string) => parseOpsSchedule(`\`\`\`ops-schedule\nsoak: ${line}\n\`\`\``)!;
     expect(parsed("stg-hub 2h, again 1, maintenance Sun 08:00 4h, maintenance sun 12:00 4h").schedule.soaks[0]?.maintenance).toEqual([
@@ -190,7 +202,7 @@ prod_health: https://example.com/health
     expect(bad("stg 2h, rounds 0")).toEqual(['soak: stg\'s rounds "0" is not a whole number above 0']);
     expect(bad("stg 2h, rounds 2, rounds 3")).toEqual(["soak: stg names rounds twice"]);
     expect(bad("stg 2h, restarts 2")[0]).toMatch(/restarts name the declared tool afk restarts the place with/);
-    expect(bad("stg 2h, users 40")[0]).toMatch(/"users 40" is none of rounds, load, restarts, again, build or maintenance/);
+    expect(bad("stg 2h, users 40")[0]).toMatch(/"users 40" is none of rounds, load, restarts, again, build, setup or maintenance/);
     expect(parseOpsSchedule("```ops-schedule\nsoak: stg 2h\nsoak: stg 3h\n```")!.errors).toEqual(["soak: stg is named twice"]);
     // Two words read as a place's soak, so a floor that isn't a duration says so.
     expect(bad("a while")).toEqual(['soak: a\'s floor "while" is not a duration (2h, 30m, 1d)']);

@@ -1,18 +1,18 @@
 import path from "node:path";
 import type { ClockSpec } from "./clock";
 import { getSetting, setSetting } from "./store/bound/settings";
-import { listProducts } from "./store/bound/products";
-import { SOAK_BUILD_SETTING, type SoakBuild, type SoakBuildPod } from "./domain/chrome-status";
+import { SOAK_BUILD_SETTING, type SoakBuild } from "./domain/chrome-status";
 import { isMidTurn } from "./domain/sessions";
-import type { CellAgentPod } from "./cells/types";
-import { agentPodOf } from "./cells/agent-restarts";
 import { agentImageOf, CHART_PATH } from "./cells/chart-version";
 import { isLostTask } from "./dial-out/mailbox";
 import { runningVersion } from "./release-train";
 import { afkHome } from "./repo-path";
 import { log } from "./log";
+import { agentReady, platformAgentWorld, podAfter, type AgentWorld } from "./soak-agent";
+export type { AgentWorld };
 import { buildCommit, quietMs, soakBuildProduct, sourceArchive, sourceTree } from "./soak-build-source";
-import { afterTry, cleanBuildWhy, freshBuild, HELLO_WAIT_MS, judgeTry, noCommitBuild, notYetUnder, peakAcross, podSeen, retryGapLeft, sameWait, startedTooLate, unheardSince, type BuildEnd, type Waiting } from "./soak-build-verdict";
+import { SETUP_HOLDS, setupHoldsBuild } from "./soak-setup-state";
+import { afterTry, cleanBuildWhy, freshBuild, judgeTry, noCommitBuild, peakAcross, retryGapLeft, sameWait, startedTooLate, type BuildEnd, type Waiting } from "./soak-build-verdict";
 
 /**
  * A staging hub's build of its own release, under the cell agent the
@@ -39,6 +39,9 @@ import { afterTry, cleanBuildWhy, freshBuild, HELLO_WAIT_MS, judgeTry, noCommitB
  * - that agent has run `SETTLE_MS` or more, since an agent takes tasks
  *   before it upgrades, and the upgrade's Recreate kills a build begun under
  *   the agent before it.
+ * - where the board also runs afk's own setup (`soak-setup.ts`, AFK-14021),
+ *   that run stands judged at the commit: it goes first, so the two never
+ *   share the room staging's cell holds for BuildKit.
  *
  * A try is judged against the agent's own pod, as the agent says it at each
  * hello (`agent-restarts.ts`), read once a hello after the try's end comes,
@@ -100,59 +103,27 @@ async function keep(build: SoakBuild): Promise<void> {
 const g = globalThis as unknown as { __afkSoakBuild?: Promise<void> | null; __afkSoakBuilt?: boolean };
 
 /** What a build reads and asks, for the suite to stand in for. */
-export interface SoakBuildWorld {
-  /** The cell serving the product, and the product's client; null where none serves it. */
-  cellOf: (slug: string) => Promise<{ cellId: string; clientId: string } | null>;
-  /** What the cell's agent last said of its own pod, and when (`agent-restarts.ts`). */
-  podOf: (cellId: string) => { record: CellAgentPod; at: number } | null;
-  /** The afk-cell chart the cell runs, and the one this hub names its cells. */
-  chartOf: (cellId: string) => Promise<{ running: string | null; named: string | null }>;
+export interface SoakBuildWorld extends AgentWorld {
   /** How many of the board's sessions are mid-turn. */
   busy: () => Promise<number>;
   /** The hub image's source, as a tree in a repo of the board's own. */
   source: () => Promise<{ gitDir: string; tree: string; chartYaml: string }>;
   /** The cell's `release` build of that tree. */
   build: (cellId: string, args: Parameters<typeof import("./cells/images").buildInCellImages>[1]) => Promise<{ images: Record<string, { digest: string }>; chart: { agentImage?: string } | null; output: string; lost?: string }>;
-  sleep: (ms: number) => Promise<void>;
+  /** Why the board's run of afk's setup at the commit keeps the build from its cell (`soak-setup.ts`, AFK-14021): the run under way or still to run; null where it doesn't, or the board runs none. */
+  setupHolds?: (commit: string) => Promise<string | null>;
 }
 
 const platformWorld: SoakBuildWorld = {
-  cellOf: async (slug) => {
-    const { cellServing } = await import("./cells/release");
-    const product = (await listProducts("active")).find((p) => p.slug === slug);
-    const cellId = product ? await cellServing(product) : null;
-    return product && cellId ? { cellId, clientId: product.clientId } : null;
-  },
-  podOf: (cellId) => agentPodOf(cellId),
-  chartOf: async (cellId) => {
-    const [{ getCell }, { namedChart }] = await Promise.all([import("./store/bound/cells"), import("./cells/coordinator")]);
-    return { running: (await getCell(cellId))?.chartVersion ?? null, named: namedChart()?.version ?? null };
-  },
+  ...platformAgentWorld,
   busy: async () => {
     const { liveSessions } = await import("./live-sessions");
     return liveSessions.listLive().filter((s) => isMidTurn(s.status)).length;
   },
   source: () => sourceTree(sourceArchive(), path.join(/*turbopackIgnore: true*/ afkHome(), "soak-build")),
   build: async (cellId, args) => (await import("./cells/images")).buildInCellImages(cellId, args, BUILD_MS),
-  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  setupHolds: setupHoldsBuild,
 };
-
-/**
- * The agent's pod from its first hello after `endedAt`, or the newest heard
- * where none comes within {@link HELLO_WAIT_MS}. A process that has heard
- * none yet, as one that adopted the try across a restart, waits for the
- * first just the same, so the try is read for the pod it ran under
- * (AFK-14008); null where none came.
- */
-async function podAfter(world: SoakBuildWorld, cellId: string, endedAt: number): Promise<CellAgentPod | null> {
-  let said = world.podOf(cellId);
-  for (let waited = 0; !said || said.at < endedAt; waited += 30_000) {
-    if (waited >= HELLO_WAIT_MS) break;
-    await world.sleep(30_000);
-    said = world.podOf(cellId);
-  }
-  return said?.record ?? null;
-}
 
 /** The cell's `release` build of the source, for linux/arm64 alone: how it ended. */
 async function tryBuild(world: SoakBuildWorld, served: { cellId: string; clientId: string }, build: SoakBuild, adopt: boolean): Promise<BuildEnd> {
@@ -210,19 +181,6 @@ async function buildOf(slug: string, commit: string, at: Date): Promise<SoakBuil
   return fresh;
 }
 
-/** The cell's agent a try would run under, or why it can't yet: no cell, an agent unheard within {@link HELLO_WAIT_MS} or unsaid, or not yet the candidate's. */
-async function agentReady(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<{ record: CellAgentPod; pod: SoakBuildPod } | Waiting> {
-  const served = await world.cellOf(build.product);
-  if (!served) return { why: `waiting for a cell to serve ${build.product}`, cause: "staging" };
-  const heard = world.podOf(served.cellId);
-  const silent = unheardSince(heard, at);
-  if (silent) return silent;
-  const record = heard?.record ?? null;
-  const pod = podSeen(record);
-  if (!pod) return { why: "waiting for the cell's agent to say its pod", cause: "agent" };
-  return notYetUnder(record!, await world.chartOf(served.cellId), at) ?? { record: record!, pod };
-}
-
 /**
  * A new try of a waiting build, or why it waits on. The cell and its agent
  * are read first, so a wait kept as the gap after a lost try or a busy board
@@ -230,12 +188,32 @@ async function agentReady(world: SoakBuildWorld, build: SoakBuild, at: Date): Pr
  * whose agent never came up stands unrun as `agent` whatever the board did.
  */
 async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | Waiting> {
-  const ready = await agentReady(world, build, at);
+  const ready = await agentReady(world, build.product, at);
   if ("why" in ready) return ready;
   const gap = retryGapLeft(build, at);
   if (gap) return gap;
   if ((await world.busy()) > 0) return { why: WAIT_QUIET, cause: "quiet" };
   return { ...build, state: "building", why: null, cause: null, tries: build.tries + 1, startedAt: at.toISOString(), endedAt: null, pod: ready.pod, limitBytes: ready.record.limitBytes, endLimitBytes: null, peakBytes: null };
+}
+
+/**
+ * The build as the board's run of afk's setup at the commit leaves it
+ * (AFK-14021): null where the run still holds it, its wait kept where it is
+ * new. Once the run lets it go, the build's three hours to start count from
+ * then, so a slow run never leaves the build unrun with no try.
+ */
+async function pastSetup(world: SoakBuildWorld, build: SoakBuild, at: Date): Promise<SoakBuild | null> {
+  // A try already under way, which a previous lifetime started, goes on.
+  if (build.state !== "waiting") return build;
+  const setup = (await world.setupHolds?.(build.commit)) ?? null;
+  if (setup) {
+    if (build.why !== setup) await keep({ ...build, why: setup, cause: "staging" });
+    return null;
+  }
+  if (!build.why?.startsWith(SETUP_HOLDS)) return build;
+  const freed: SoakBuild = { ...build, why: null, cause: null, since: at.toISOString() };
+  await keep(freed);
+  return freed;
 }
 
 /**
@@ -246,9 +224,12 @@ async function startTry(world: SoakBuildWorld, build: SoakBuild, at: Date): Prom
  * for the suite.
  */
 export async function step(slug: string, commit: string, world: SoakBuildWorld = platformWorld, at = new Date()): Promise<{ state: "done" | "waiting"; settled?: Promise<void> }> {
-  const build = await buildOf(slug, commit, at);
-  if (JUDGED.has(build.state)) return { state: "done" };
+  const kept = await buildOf(slug, commit, at);
+  if (JUDGED.has(kept.state)) return { state: "done" };
   if (g.__afkSoakBuild) return { state: "waiting" };
+  // The setup run goes first, so the two never share staging's room (AFK-14021).
+  const build = await pastSetup(world, kept, at);
+  if (!build) return { state: "waiting" };
   const late = startedTooLate(build, at);
   if (late) {
     await keep(late);

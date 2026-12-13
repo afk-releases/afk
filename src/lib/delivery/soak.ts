@@ -7,7 +7,7 @@ import type { QualityTargets, TargetsReading } from "../quality-targets";
 import { judged, MIN_FOR_TARGET, percentile, type RouteCondition } from "../route-judge";
 import type { PlaceProbeRow } from "../store/place-readings";
 import type { Resoak } from "../store/resoaks";
-import type { SoakBuildReport, SoakEndReport, SoakEvent } from "../store/soak-events";
+import type { SoakBuildReport, SoakEndReport, SoakEvent, SoakSetupReport } from "../store/soak-events";
 import { breachLine, judgeReadings, targetsWords } from "./targets-gate";
 import { floorAside, outsideWindows, readingsAside, windowOver, type AsideSpell, type SetAside } from "./soak-windows";
 import type { Round } from "./rounds";
@@ -41,6 +41,10 @@ import { utcWords } from "../moment-words";
  *   cell, under the cell agent the candidate brought, where the line names
  *   `build` (AFK-12618, {@link buildItem}), its peak held against the build
  *   of the version the step after runs (AFK-12718).
+ * - `soak:setup`: the place's own run of afk's setup as a check pod in its
+ *   cell, under the cell agent the candidate brought, through the kept copy
+ *   linked from its image, where the line names `setup` (AFK-14021,
+ *   {@link setupItem}).
  *
  * A soak whose readings crossed the register's targets is soaked again
  * (AFK-12235), as often as the line's `again` allows, once where it doesn't
@@ -261,8 +265,38 @@ export async function soakEvidence(q: SoakInput, world: SoakWorld): Promise<Evid
   out.push(await probesItem(q, verdict, world));
   const restartsOwed = !!line.restarts && events.filter((e) => e.kind === "restart" && e.state === "passed").length < line.restarts.count;
   out.push(...readingLines({ events, floorMs: line.floorMs, where, loadWhy, restartsOwed, at, maintenance: line.maintenance, since }).map((l) => l.item));
-  out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(q, passedLoads, world)));
+  out.push(...[proofItem(passedLoads, where)].filter((p) => p !== null), ...(await buildLines(q, passedLoads, world)), ...setupLines(line, passedLoads, where));
   return out;
+}
+
+/** The `soak:setup` line, where the soak line names `setup` (AFK-14021); none otherwise. */
+const setupLines = (line: SoakLine, passedLoads: SoakEvent[], where: string): EvidenceItem[] => (line.setup ? [setupItem(passedLoads, where)] : []);
+
+/** What each pod of a setup run did with the kept copy, in words. */
+const podsWords = (s: SoakSetupReport) => (s.pods.length ? ` (its pods: ${s.pods.join(", ")})` : "");
+
+/**
+ * The place's own run of afk's setup in its cell (AFK-14021), as the newest
+ * load run that reported one says it. Met only where it passed: a check pod
+ * rendered by the cell agent the candidate brought linked the kept copy from
+ * its image and ran setup through it. A failed one holds and names setup's
+ * tail, a detail line each; one under way or unrun holds, the unrun one with
+ * its cause. Read only from load runs, which run only on a staging place, so
+ * it holds where no load has reported one.
+ */
+export function setupItem(passedLoads: SoakEvent[], where: string): EvidenceItem {
+  const run = passedLoads.filter((e) => e.setup).at(-1);
+  const s = run?.setup;
+  if (!run || !s) return item("soak:setup", `setup: no load run on ${where} has reported its run of afk's setup yet: its values name no soakSetup product, or no load has run since it started`, false);
+  const read = [`after round ${run.round}: setup ${s.state}${podsWords(s)}`];
+  const tail = (s.tail ?? "").split("\n").filter((l) => l.trim());
+  const holds: Record<Exclude<SoakSetupReport["state"], "passed">, () => EvidenceItem> = {
+    failed: () => item("soak:setup", `setup: afk's setup failed on ${where} under the candidate's cell agent${s.why ? `: ${firstLine(s.why)}` : ""}`, false, [...read, ...tail]),
+    running: () => item("soak:setup", `setup: afk's setup on ${where} is under way: its end to go`, false, read),
+    unrun: () => item("soak:setup", `setup: afk's setup on ${where} reached no verdict${s.cause ? ` (${s.cause})` : ""}, so nothing has proved the layout the candidate's cell agent renders; the ops manager is told why`, false, s.why ? [...read, s.why] : read),
+  };
+  if (s.state !== "passed") return holds[s.state]();
+  return item("soak:setup", `setup: afk's setup passed on ${where} through the kept copy linked from its image, under the candidate's cell agent`, true, read);
 }
 
 /** How much of the train's agent limit a staging build's agent may peak at, as a share: past it, the build came near enough to the limit to hold (AFK-12618). */

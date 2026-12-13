@@ -1678,6 +1678,8 @@
   "src/lib/soak-load.test.ts",
   "src/lib/soak-read-spend.test.ts",
   "src/lib/soak-read.test.ts",
+  "src/lib/soak-setup.global.test.ts",
+  "src/lib/soak-setup.test.ts",
   "src/lib/spawn-holds.test.ts",
   "src/lib/speaker.test.ts",
   "src/lib/spend-ceiling.test.ts",
@@ -3893,6 +3895,8 @@
   "src/lib/soak-load.test.ts",
   "src/lib/soak-read-spend.test.ts",
   "src/lib/soak-read.test.ts",
+  "src/lib/soak-setup.global.test.ts",
+  "src/lib/soak-setup.test.ts",
   "src/lib/spawn-holds.test.ts",
   "src/lib/speaker.test.ts",
   "src/lib/spend-ceiling.test.ts",
@@ -4301,6 +4305,7 @@
    "src/lib/agent-images/toolchain-base.test.ts",
    "src/lib/checks.test.ts",
    "src/lib/delivery/terraform-executor.test.ts",
+   "src/lib/soak-setup.test.ts",
    "src/lib/tools/eval-room.test.ts",
    "src/test-shards.test.ts",
    "src/vitest-workers.test.ts"
@@ -13318,6 +13323,12 @@
   "src/lib/__snapshots__/soak-read.test.ts.snap": [
    "src/lib/soak-read.test.ts"
   ],
+  "src/lib/__snapshots__/soak-setup.global.test.ts.snap": [
+   "src/lib/soak-setup.global.test.ts"
+  ],
+  "src/lib/__snapshots__/soak-setup.test.ts.snap": [
+   "src/lib/soak-setup.test.ts"
+  ],
   "src/lib/__snapshots__/spawn-holds.test.ts.snap": [
    "src/lib/spawn-holds.test.ts"
   ],
@@ -15895,7 +15906,6 @@
    "src/lib/check-place/cell-adopt.test.ts",
    "src/lib/check-place/cell-clamped.test.ts",
    "src/lib/check-place/cell-held.test.ts",
-   "src/lib/check-place/cell-keep-settle.test.ts",
    "src/lib/check-place/cell-line-lost.test.ts",
    "src/lib/check-place/cell-needs.test.ts",
    "src/lib/check-place/cell-pod-note.test.ts",
@@ -16468,9 +16478,10 @@
    "src/lib/slots.test.ts",
    "src/lib/soak-build.global.test.ts",
    "src/lib/soak-build.test.ts",
-   "src/lib/soak-load.test.ts",
    "src/lib/soak-read-spend.test.ts",
    "src/lib/soak-read.test.ts",
+   "src/lib/soak-setup.global.test.ts",
+   "src/lib/soak-setup.test.ts",
    "src/lib/spawn-holds.test.ts",
    "src/lib/spend-ceiling.test.ts",
    "src/lib/spend-figure.test.ts",

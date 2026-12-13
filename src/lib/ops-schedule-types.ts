@@ -61,6 +61,12 @@ export interface SoakLine {
    */
   build?: true;
   /**
+   * Whether the place runs afk's own setup as a check pod in its own cell,
+   * under the cell agent the candidate brought, and the soak reads it
+   * (`setup`, AFK-14021); absent where the line doesn't name it.
+   */
+  setup?: true;
+  /**
    * The place's declared maintenance windows (`maintenance Sun 12:00 4h`,
    * AFK-12236), in UTC, each weekly; absent where the line names none. A
    * reading kept in an hour a window overlaps counts for nothing, and the

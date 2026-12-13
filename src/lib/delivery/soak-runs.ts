@@ -26,7 +26,7 @@ import type { InFlightKind } from "../takeover-types";
 import { ROUND_GAP_MS, type Round } from "./rounds";
 import { loadFileOf, restartRefusal, show, type LoadAt } from "./soak-reads";
 import { tellProofSpend } from "./proof-spend";
-import { tellBuildUnrun } from "./soak-build-tell";
+import { tellBuildUnrun, tellSetupUnrun } from "./soak-build-tell";
 import { RESTART_ANSWER_MS } from "./soak";
 import type { StagingStep } from "./staging";
 
@@ -290,7 +290,7 @@ const heldWords = (report: ReturnType<typeof readLoadReport>) =>
 
 /** A load run's report, as its log line says it. */
 const reportWords = (report: ReturnType<typeof readLoadReport>) =>
-  `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB${heldWords(report)}, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}${report.build ? `, build ${report.build.state}` : ""}`;
+  `load ${report.load ?? "-"}, memory ${report.memoryMib ?? "-"} MiB${heldWords(report)}, crashes ${report.crashes ?? "-"}, stalls ${report.stalls ?? "-"}${report.proof ? `, proof ${report.proof.state}` : ""}${report.build ? `, build ${report.build.state}` : ""}${report.setup ? `, setup ${report.setup.state}` : ""}`;
 
 /** A run's ends as the hub keeps them (AFK-13579): every field read against afk's redaction, a lease error above all, since it crosses from the place's store. */
 export function keptEnds(ends: SoakEndReport[] | null, rules: Rules): SoakEndReport[] | null {
@@ -318,12 +318,16 @@ export async function runLoadEvent(product: Product, ask: LoadAsk, event: SoakEv
       return;
     }
     const report = readLoadReport(r.output);
-    await endSoakEvent(event.id, { state: "passed", ...report, ends: keptEnds(report.ends, await currentRules()), note: again });
+    const rules = await currentRules();
+    // The setup's why and tail cross from the place's own output, read against afk's redaction as an end's are (AFK-14021).
+    await endSoakEvent(event.id, { state: "passed", ...report, ends: keptEnds(report.ends, rules), setup: report.setup ? redactValue(report.setup, rules).value : null, note: again });
     log.info("soak", `${product.slug}'s load run after round ${event.round} on ${event.target} reported ${reportWords(report)}`);
     // The proof's key near its month's limit, where the place said (AFK-11646).
     await tellProofSpend(product, event.target, report.proofSpend);
     // A build staging itself kept from running, where the place said (AFK-12618).
     await tellBuildUnrun(product, { target: event.target, version: event.version }, report.build);
+    // A run of afk's setup staging itself kept from a verdict, where the place said (AFK-14021).
+    await tellSetupUnrun(product, { target: event.target, version: event.version }, report.setup);
   } catch (e) {
     await said(`afk couldn't run it: ${(e as Error).message}`)
       .then((error) => endSoakEvent(event.id, { state: "failed", error }))

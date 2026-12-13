@@ -3247,6 +3247,27 @@ const UNRUN_WORDS: Record<SoakBuildCause | "unsaid", string> = {
   unsaid: `the place didn't say why.`,
 };
 
+/** The ops manager's words when a staging place's run of afk's setup reached no verdict (AFK-14021, `soak-setup.ts`). */
+export function soakSetupUnrunOpsTask(target: string, version: string, cause: SoakBuildCause | null): PlatformText {
+  return platformText(
+    [
+      `${target}'s run of afk ${version.slice(0, 7)}'s own setup in its cell reached no verdict: ${SETUP_UNRUN_WORDS[cause ?? "unsaid"]} So no check pod has run a product's setup through the layout the cell agent this candidate brings renders, and soak:setup holds it from the next step.`,
+      cause === "agent"
+        ? `This can be the candidate's own cell agent failing to come up, which is what soak:setup is there to catch, so read the agent in staging's cell with read_cell (its log, previous container included, and the restarts of its pod) before anything else. Where the candidate's agent is at fault, leave soak:setup holding the candidate; where staging kept it from running, mend staging and redeliver the candidate to ${target}.`
+        : `Read the soak-setup lines in the log of ${target}, which say each wait, try and pod, and staging's cell with read_cell. Mend what kept it, then redeliver the candidate to ${target} to run it again, or override soak:setup for this version where the cause is staging's own and the cell agent's layout is already proved some other way.`,
+    ].join("\n\n"),
+  );
+}
+
+/** Why a staging run of afk's setup stands unrun, by its cause (AFK-14021), each a sentence. */
+const SETUP_UNRUN_WORDS: Record<SoakBuildCause | "unsaid", string> = {
+  staging: `each try was lost to staging itself (a pod with no room, preempted, evicted or drained, the cell agent's pod replaced, the hub restarting, the registry or the cell's Zot out of reach, or no pod linking the kept copy from its image), or staging had no cell or chart to run it with.`,
+  quiet: `no try could start in time.`,
+  agent: `no try could start in time, because the cell's agent never said its pod, never ran the afk-cell chart this candidate names, or never ran long enough under it.`,
+  commit: `the hub's image names no whole commit (AFK_BUILD_COMMIT), at which the source's setup is read, so no try was asked.`,
+  unsaid: `the place didn't say why.`,
+};
+
 /** Bytes as whole MiB, or "unsaid" where null. */
 const mibOrUnsaid = (bytes: number | null) => (bytes === null ? "unsaid" : `${Math.round(bytes / 2 ** 20)} MiB`);
 

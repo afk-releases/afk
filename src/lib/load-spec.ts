@@ -153,6 +153,19 @@ export interface LoadBuild {
   cause?: SoakBuildCause | null;
 }
 
+/** A place's run of afk's own setup in its cell, as a load run reported it (AFK-14021). */
+export interface LoadSetup {
+  state: LoadProofState;
+  /** What each pod of its newest try did with the kept copy, in order. */
+  pods: string[];
+  /** What kept an `unrun` run from a verdict; null where the place said none. */
+  cause: SoakBuildCause | null;
+  /** Why a failed or unrun run stands so; null where the place said none. */
+  why: string | null;
+  /** The tail of setup's output in the pod that decided a failed run; null where the place said none. */
+  tail: string | null;
+}
+
 /** What one load run reported: each figure null where its output printed no line of it. */
 export interface LoadReport {
   load: number | null;
@@ -168,6 +181,8 @@ export interface LoadReport {
   proof: LoadProof | null;
   proofSpend: LoadProofSpend | null;
   build: LoadBuild | null;
+  /** The place's run of afk's own setup, where it printed one (AFK-14021); null otherwise. */
+  setup: LoadSetup | null;
   /** What the place keeps of each crash it showed (AFK-13579); null where the run printed no `ends` line. */
   ends: SoakEndReport[] | null;
 }
@@ -177,6 +192,11 @@ const PROOF = /^\s*afk-soak:\s*proof\s+(passed|failed|running|unrun)(?:\s+([A-Z]
 const PROOF_CAUSE = /^\s*afk-soak:\s*proof-cause\s+(spent|cap)\s*$/;
 const BUILD = /^\s*afk-soak:\s*build\s+(passed|failed|running|unrun)(?:\s+limit=(\d{1,15}))?(?:\s+peak=(\d{1,7}))?\s*$/;
 const BUILD_CAUSE = /^\s*afk-soak:\s*build-cause\s+(staging|quiet|agent|commit)\s*$/;
+const SETUP = /^\s*afk-soak:\s*setup\s+(passed|failed|running|unrun)(?:\s+pods=([a-z]{1,12}(?:,[a-z]{1,12}){0,9}))?\s*$/;
+const SETUP_CAUSE = /^\s*afk-soak:\s*setup-cause\s+(staging|quiet|agent|commit)\s*$/;
+const SETUP_TEXT = /^\s*afk-soak:\s*setup-(why|tail)\s+(".*)$/;
+/** The most characters of a setup why or tail the hub keeps, as afk's load prints it (`SETUP_LINE_CHARS` in scripts/soak-load-script.mjs, before JSON's escaping). */
+export const SETUP_TEXT_CHARS = 1500;
 const USD = String.raw`(\d{1,7}(?:\.\d{1,2})?)`;
 const PROOF_SPEND = new RegExp(String.raw`^\s*afk-soak:\s*proof-spend\s+(\d{4}-\d{2})\s+usd=${USD}\s+last72h=${USD}\s+proofs-usd=${USD}\s+proofs=(\d{1,6})\s+limit=${USD}\s*$`);
 
@@ -222,7 +242,7 @@ const REPORT_FIELD = {
 
 /** A run's report, read from its output: the last line of each kind counts. */
 export function readLoadReport(output: string): LoadReport {
-  const out: LoadReport = { load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null, ends: null };
+  const out: LoadReport = { load: null, memoryMib: null, heapMib: null, nativeMib: null, externalMib: null, crashes: null, stalls: null, proof: null, proofSpend: null, build: null, setup: null, ends: null };
   let cause: LoadProofCause | null = null;
   for (const line of output.split("\n")) {
     const p = PROOF.exec(line);
@@ -240,7 +260,7 @@ export function readLoadReport(output: string): LoadReport {
     out[REPORT_FIELD[m[1] as keyof typeof REPORT_FIELD]] = Number(m[2]);
   }
   if (out.proof?.state === "unrun") out.proof.cause = cause;
-  return { ...out, proofSpend: proofSpendOf(output), build: buildOf(output), ends: endsOf(output) };
+  return { ...out, proofSpend: proofSpendOf(output), build: buildOf(output), setup: setupOf(output), ends: endsOf(output) };
 }
 
 /** The ends a run showed (AFK-13579), its last {@link ENDS_READ}, where it printed an `ends` line; null where it printed none. A line that isn't an end is passed over. */
@@ -302,6 +322,39 @@ function buildOf(output: string): LoadBuild | null {
   const c = output.split("\n").map((line) => BUILD_CAUSE.exec(line)).filter((m) => m !== null).at(-1);
   const cause = b[1] === "unrun" && c ? (c[1] as SoakBuildCause) : null;
   return { state: b[1] as LoadProofState, limitBytes: b[2] ? Number(b[2]) : null, peakMib: b[3] ? Number(b[3]) : null, cause };
+}
+
+/**
+ * A JSON string a load printed, read back: whole where it is whole; where the
+ * load cut it at its limit, as far as it reads once closed, an escape the cut
+ * split dropped. Null where neither reads, or it is no string.
+ */
+function jsonText(raw: string): string | null {
+  for (let cut = -1; cut <= 6 && cut < raw.length; cut++) {
+    const text = cut < 0 ? raw : `${raw.slice(0, raw.length - cut)}"`;
+    try {
+      const v: unknown = JSON.parse(text);
+      return typeof v === "string" ? v.slice(0, SETUP_TEXT_CHARS) : null;
+    } catch {
+      // Cut one more character, to the escape the load's cut split.
+    }
+  }
+  return null;
+}
+
+/** The last `setup` line a run printed (AFK-14021), with its cause, why and tail, or null. */
+function setupOf(output: string): LoadSetup | null {
+  const lines = output.split("\n");
+  const s = lines.map((line) => SETUP.exec(line)).filter((m) => m !== null).at(-1);
+  if (!s) return null;
+  const c = lines.map((line) => SETUP_CAUSE.exec(line)).filter((m) => m !== null).at(-1);
+  const text = (word: string): string | null => {
+    const m = lines.map((line) => SETUP_TEXT.exec(line)).filter((x) => x !== null && x[1] === word).at(-1);
+    if (!m) return null;
+    return jsonText(m[2]);
+  };
+  const said = s[1] === "failed" || s[1] === "unrun";
+  return { state: s[1] as LoadProofState, pods: s[2] ? s[2].split(",") : [], cause: s[1] === "unrun" && c ? (c[1] as SoakBuildCause) : null, why: said ? text("why") : null, tail: said ? text("tail") : null };
 }
 
 /** The last `proof-spend` line a run printed (AFK-11646), or null. */

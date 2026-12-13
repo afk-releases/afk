@@ -46,7 +46,7 @@ vi.mock("../cells/coordinator", () => ({
 }));
 vi.stubEnv("AFK_CHECK_PROGRESS_MS", "0");
 
-const { cellPlace } = await import("./cell");
+const { cellPlace, probeInCell } = await import("./cell");
 const { settleKeeps, stagedLandings } = await import("../cells/keeps");
 
 const repo = mkdtempSync(path.join(tmpdir(), "afk-keep-settle-"));
@@ -116,5 +116,26 @@ checks:
     expect(cell.asked[0].outputs?.reuse).toBeDefined();
     expect(cell.asked[0].outputs?.reuse).not.toHaveProperty("landing");
     expect(stagedLandings()).not.toContain("land-2");
+  });
+});
+
+describe("a staging hub's run of afk's setup, with no landing behind it (AFK-14021)", () => {
+  it("stages setup's copy under the name it gives, and writes no check run's row", async () => {
+    cell.asked.length = 0;
+    const before = rows.n;
+    const run = { ...ctx("unused"), landingId: null, trigger: "schedule" as const, keepAs: "soak-setup-abc-1" };
+    const o = await probeInCell(run, file, file.checks[0], new AbortController().signal);
+    expect(o.state).toBe("error");
+    expect(cell.asked.map((a) => a.keep?.landing)).toEqual(["soak-setup-abc-1"]);
+    expect(stagedLandings()).toContain("soak-setup-abc-1");
+    expect(rows.n).toBe(before);
+    await settleKeeps("soak-setup-abc-1", false);
+  });
+
+  it("stages nothing where it names no name, as a scheduled run doesn't", async () => {
+    cell.asked.length = 0;
+    await probeInCell({ ...ctx("unused"), landingId: null, trigger: "schedule" as const }, file, file.checks[0], new AbortController().signal);
+    expect(cell.asked[0].keep).toBeDefined();
+    expect(cell.asked[0].keep).not.toHaveProperty("landing");
   });
 });

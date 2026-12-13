@@ -80,6 +80,7 @@ export const CLOCKS: ReadonlyArray<{ from: string; load: () => Promise<ClockSpec
   { from: "environments/hub", load: async () => (await import("./environments/hub")).hubEnvironmentsClock },
   { from: "release-proof", load: async () => (await import("./release-proof")).releaseProofClock() },
   { from: "soak-build", load: async () => (await import("./soak-build")).soakBuildClock() },
+  { from: "soak-setup", load: async () => (await import("./soak-setup")).soakSetupClock() },
   { from: "environment-report", load: async () => (await import("./environment-report")).doorReportClock },
   { from: "cells/release", load: async () => (await import("./cells/release")).releaseTrainClock },
   { from: "cells/toolchains-clock", load: async () => (await import("./cells/toolchains-clock")).cellToolchainsClock },

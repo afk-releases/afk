@@ -71,11 +71,11 @@ export type BuildVerdict = { state: "passed" | "failed"; why: string | null } | 
  * the hub lost with the agent running on, or a failure {@link STAGING_FAULT}
  * reads as staging's, is built again.
  */
-export function judgeTry(end: BuildEnd, before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict {
-  const byPod = podVerdict(before, after);
+export function judgeTry(end: BuildEnd, before: SoakBuildPod, after: CellAgentPod | null, what = "build"): BuildVerdict {
+  const byPod = podVerdict(before, after, what);
   if (byPod) return byPod;
-  if (end.ok) return after?.pod === before.pod ? { state: "passed", why: null } : { again: `the cell's agent said nothing of its pod ${before.pod} within ${HELLO_WAIT_MS / 60_000} minutes of the build's end, so its limit and peak across it are unsaid` };
-  return failureVerdict(end.lost, end.message);
+  if (end.ok) return after?.pod === before.pod ? { state: "passed", why: null } : { again: `the cell's agent said nothing of its pod ${before.pod} within ${HELLO_WAIT_MS / 60_000} minutes of the ${what}'s end, so ${what === "build" ? "its limit and peak" : "the agent's restarts"} across it are unsaid` };
+  return failureVerdict(end.lost, end.message, what);
 }
 
 /** How the agent ended last, as words: `OOMKilled, exit 137`; empty where its pod didn't say. */
@@ -85,29 +85,35 @@ function endWords(last: CellAgentPod["lastEnd"] | undefined): string {
 }
 
 /** What the agent's pod after a try says of it, whatever the build answered: a rise in its restarts on the same pod fails it, a pod replaced under it builds it again; null where the pod says neither. */
-function podVerdict(before: SoakBuildPod, after: CellAgentPod | null): BuildVerdict | null {
+function podVerdict(before: SoakBuildPod, after: CellAgentPod | null, what: string): BuildVerdict | null {
   const seen = podSeen(after);
   if (!seen) return null;
   if (seen.pod !== before.pod) return { again: `the cell's agent pod was replaced under it (${before.pod} to ${seen.pod}), by a fence delivery or a self-upgrade` };
   const n = seen.restarts - before.restarts;
   if (n <= 0) return null;
   const how = endWords(after?.lastEnd);
-  return { state: "failed", why: `the cell's agent restarted ${n} time${n === 1 ? "" : "s"} across the build${how ? `, its last end ${how}` : ""}` };
+  return { state: "failed", why: `the cell's agent restarted ${n} time${n === 1 ? "" : "s"} across the ${what}${how ? `, its last end ${how}` : ""}` };
 }
 
 /** A failed try with the agent's pod unchanged: built again where the hub lost it or staging's own fault failed it, else the candidate's. */
-function failureVerdict(lost: boolean, message: string): BuildVerdict {
-  if (lost) return { again: `the build was lost with the agent's pod unchanged: ${cleanBuildWhy(message)}` };
+function failureVerdict(lost: boolean, message: string, what: string): BuildVerdict {
+  if (lost) return { again: `the ${what} was lost with the agent's pod unchanged: ${cleanBuildWhy(message)}` };
   if (STAGING_FAULT.test(message)) return { again: `staging's own disk, reach or room: ${cleanBuildWhy(message)}` };
   return { state: "failed", why: cleanBuildWhy(message) };
 }
 
-/** The build's next state after a try's verdict. Pure, for the suite. */
-export function afterTry(build: SoakBuild, verdict: BuildVerdict, at: Date): SoakBuild {
+/**
+ * What a try's record holds, whether a build's or a setup run's
+ * (`soak-setup.ts`, AFK-14021): both wait, are judged and stand unrun alike.
+ */
+export type TryRecord = Pick<SoakBuild, "why" | "cause" | "tries" | "since" | "endedAt"> & { state: string };
+
+/** The build's next state after a try's verdict, `again` naming what a try is: built again, or run again. Pure, for the suite. */
+export function afterTry<T extends TryRecord>(build: T, verdict: BuildVerdict, at: Date, again = "built again"): T {
   const endedAt = at.toISOString();
   if ("state" in verdict) return { ...build, state: verdict.state, why: verdict.why, endedAt };
   if (build.tries >= SOAK_BUILD_TRIES) return { ...build, state: "unrun", why: `${build.tries} tries kept from running by staging itself, the last: ${verdict.again}`, cause: "staging", endedAt };
-  return { ...build, state: "waiting", why: `built again: ${verdict.again}`, cause: "staging", endedAt };
+  return { ...build, state: "waiting", why: `${again}: ${verdict.again}`, cause: "staging", endedAt };
 }
 
 /** The gap after a try staging lost, growing with each: 5 minutes after the first, 10 after the second, so a fault that mends itself in minutes isn't spent on at once, and three tries still fit well inside {@link START_BY_MS}. */
@@ -120,7 +126,7 @@ export const RETRY_GAP_MS = 5 * 60_000;
  * never on the kept cause, which a wait for the agent during the gap
  * replaces.
  */
-export function retryGapLeft(build: SoakBuild, at: Date): Waiting | null {
+export function retryGapLeft(build: Pick<TryRecord, "tries" | "endedAt">, at: Date): Waiting | null {
   if (build.tries < 1 || !build.endedAt) return null;
   const left = Date.parse(build.endedAt) + build.tries * RETRY_GAP_MS - at.getTime();
   return left > 0 ? { why: `waiting ${(build.tries * RETRY_GAP_MS) / 60_000} minutes after try ${build.tries}, which staging lost, before the next`, cause: "staging" } : null;
@@ -136,7 +142,7 @@ export function unheardSince(heard: { at: number } | null, at: Date): Waiting | 
 }
 
 /** Whether a waiting build already says this wait, so keeping it again would change nothing. */
-export const sameWait = (build: SoakBuild, w: Waiting) => build.why === w.why && build.cause === w.cause;
+export const sameWait = (build: Pick<TryRecord, "why" | "cause">, w: Waiting) => build.why === w.why && build.cause === w.cause;
 
 /** A fresh build of a commit, waiting for a quiet board. */
 export function freshBuild(product: string, commit: string, at = new Date()): SoakBuild {
@@ -144,7 +150,7 @@ export function freshBuild(product: string, commit: string, at = new Date()): So
 }
 
 /** A build that has waited past {@link START_BY_MS} to start a try, standing unrun; null where it may wait on. Pure, for the suite. */
-export function startedTooLate(build: SoakBuild, at: Date): SoakBuild | null {
+export function startedTooLate<T extends TryRecord>(build: T, at: Date): T | null {
   const from = Date.parse(build.endedAt ?? build.since);
   if (build.state !== "waiting" || !(at.getTime() - from > START_BY_MS)) return null;
   return { ...build, state: "unrun", why: `no try could start within ${START_BY_MS / 3600_000} hours${build.why ? `: ${build.why}` : ""}`, cause: build.cause ?? "staging", endedAt: at.toISOString() };

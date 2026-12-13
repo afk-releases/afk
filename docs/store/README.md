@@ -204,6 +204,7 @@ installation, are left out.
 - [read_sweep: what a document sweep works through](architecture/read-sweep-what-a-document-sweep-works-through.md)
 - [Reading afk's uptime (Q13)](architecture/reading-afks-uptime-q13.md)
 - [Releasing afk](architecture/releasing-afk.md)
+- [Staging's soak build and setup run under the candidate's cell agent](architecture/stagings-soak-build-and-setup-run-under-the-candidates-cell-agent.md)
 - [The architect](architecture/the-architect.md)
 - [The browser error record](architecture/the-browser-error-record.md)
 - [The code-health reading](architecture/the-code-health-reading.md)

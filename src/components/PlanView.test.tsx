@@ -1333,6 +1333,53 @@ describe("PlanView's upkeep on a phone, unfolded (AFK-3593)", () => {
   });
 });
 
+describe("PlanView's stacked rows read whole (AFK-14062)", () => {
+  afterEach(() => {
+    server.compact = false;
+  });
+
+  it("wraps a long moved-back note, a long written wait and a long upkeep title whole, with no clamp on them", () => {
+    server.compact = true;
+    const why =
+      "Placed behind the menus work, since the loyalty card reads the menu's prices and FIX-9 changes how they are stored; the card would be drawn against a shape that is about to move, and every screen it shows would need drawing again once the menus work lands, so it waits for that first.";
+    const words =
+      "on the fixture's payment provider confirming the new account, which the person who holds the company's bank details has to finish in their own browser before any card can take a payment";
+    const title = "Make the till's receipt printer retry a job it lost while the network dropped, rather than printing it twice";
+    expect(why.length).toBeGreaterThan(280);
+    expect(title.length).toBeGreaterThan(100);
+    const moved = { ...row("epic:l", "A loyalty card for regulars", "placed"), kind: "epic", movedBack: { why, at: NOW } } as PlanRow;
+    const waiting = {
+      ...row("todo:d", "Blockers", "placed"),
+      band: "waiting",
+      lead: { kind: "state", todo: { ref: "FIX-81", title: "Waits on the provider", kind: "feature", size: "M", state: { kind: "until", words, at: null }, bar: null } },
+    } as PlanRow;
+    const base = page([moved, waiting]);
+    server.set({
+      ...base,
+      upkeep: { ...base.upkeep, todos: [{ ref: "FIX-70", title, kind: "debt", size: "S", state: { kind: "queued", startsAt: NOW }, bar: null }] },
+    } as PlanPayload);
+    render(<PlanView productId="p" />);
+    fireEvent.click(screen.getByRole("button", { name: "Upkeep Work nobody owns" }));
+    const clamped = (el: Element) =>
+      [el, ...el.querySelectorAll("*")].some((e) => /\b(line-clamp-\d+|truncate)\b/.test(e.getAttribute("class") ?? ""));
+
+    const note = document.querySelector('li[data-row="epic:l"] [data-moved-back]')!;
+    expect(note.textContent).toBe(`Moved back by the product manager: ${why}`);
+    expect(clamped(note)).toBe(false);
+    expect(note.className).toContain("wrap-anywhere");
+
+    const wait = document.querySelector('li[data-row="todo:d"] [data-wait]')!;
+    expect(wait.textContent).toBe(`Waits ${words}`);
+    expect(clamped(wait)).toBe(false);
+    expect(wait.className).toContain("wrap-anywhere");
+
+    const link = within(screen.getByRole("list", { name: "Upkeep's todos" })).getByRole("link", { name: title });
+    expect(link.textContent).toBe(title);
+    expect(clamped(link)).toBe(false);
+    expect(link.querySelector("span")!.className).toContain("wrap-anywhere");
+  });
+});
+
 /* AFK-4027: the Incidents band at the head, at the desk and on a phone. */
 describe("PlanView's Incidents band (AFK-4027)", () => {
   const bar = { spans: [{ kind: "work" as const, fromH: 0, toH: 2 }], startH: 0, endH: 2, underWay: true, running: true };

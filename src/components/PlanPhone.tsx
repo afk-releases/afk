@@ -211,7 +211,7 @@ const PhoneRow = memo(function PhoneRow({
           </span>
         )}
         {row.movedBack && (
-          <span className="line-clamp-2 text-xs text-warning">
+          <span data-moved-back className="text-xs text-warning wrap-anywhere">
             Moved back by the {ROLE_LABEL.product_manager.toLowerCase()}: {row.movedBack.why}
           </span>
         )}
@@ -255,7 +255,7 @@ function PhoneLine({ row, now, stale }: { row: FoldedRow; now: string; stale: bo
         </span>
       )}
       {row.lead && (
-        <span data-wait className="line-clamp-2">
+        <span data-wait className="wrap-anywhere">
           <PhoneLead lead={row.lead} now={now} />
         </span>
       )}
@@ -389,7 +389,7 @@ function PhoneUpkeepTodos({ now }: { now: string }) {
               <KindMark kind={t.kind} hold={t.hold ?? null} milestone={t.milestone} clickOp={t.clickOp} />
               <span className="shrink-0 font-mono text-2xs text-muted-foreground">{t.ref}</span>
               <Link href={todoHref(t.ref)} className="flex min-h-11 min-w-0 items-center hover:underline">
-                <span className="line-clamp-2">{t.title}</span>
+                <span className="wrap-anywhere">{t.title}</span>
               </Link>
             </span>
             <TodoState todo={t} now={now} size={false} wrap />

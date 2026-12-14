@@ -859,7 +859,7 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
     for (const [tool, answer, words] of [
       ["wait_for", ROUND, "It opened a Verify round, so your todo waits on its verdict: this session ends once this turn is over, and you are revived with the verdict. Don't ask for a Verify again."],
       ["rest_until", RESTED, "It parked this session as it asked: this session ends once this turn is over, and you are revived when what it named comes."],
-      ["end_session", ENDED, "It parked this session as it asked: this session ends once this turn is over, and you are revived when what it named comes."],
+      ["end_session", ENDED, "It ended this session as it asked: this session ends once this turn is over."],
     ] as const) {
       it(`tells a revived Do what a lost ${tool} came to once the hub finishes it, then ends its turn`, async () => {
         const { todo, row, live, release, answered } = await aDoWithCallOut(tool, answer, true, 20);

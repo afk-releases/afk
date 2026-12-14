@@ -4190,6 +4190,7 @@ export interface LostCallText {
 function lostParkWords(call: LostCallText): string {
   if (call.round)
     return " It opened a Verify round, so your todo waits on its verdict: this session ends once this turn is over, and you are revived with the verdict. Don't ask for a Verify again.";
+  if (call.parked && call.name.endsWith("__end_session")) return " It ended this session as it asked: this session ends once this turn is over.";
   if (call.parked) return " It parked this session as it asked: this session ends once this turn is over, and you are revived when what it named comes.";
   return "";
 }

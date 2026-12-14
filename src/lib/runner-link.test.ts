@@ -12,6 +12,7 @@ import { handedMcp, PROTOCOL_HEADER, RUNNER_PROTOCOL } from "./runner-protocol";
 import { runnerRoute } from "./runner-routes";
 import { defTool, type HarnessTool } from "./harness-tool";
 import { putBackLostCalls, takeLostCalls } from "./lost-calls";
+import { requestNote, withRequestNote } from "./request-note";
 
 /**
  * The server's end of a session's runner (AFK-659). The runner's half of the
@@ -453,6 +454,20 @@ describe("what a lost runner's calls came to (AFK-14080)", () => {
     await answered;
     expect(told).toMatchObject([{ name: "mcp__harness__slow", parked: false }]);
     expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+  });
+
+  it("tells a late answer outside the request that asked for it", async () => {
+    const { id, link, release, ask } = await slowLink();
+    const lost = new AbortController();
+    const answered = withRequestNote({ id: "the-lost-request", statements: 0, bytes: null }, () => ask(lost.signal));
+    lost.abort();
+    await new Promise((r) => setTimeout(r, 10));
+    link.lose("gone");
+    const notes: unknown[] = [];
+    takeLostCalls(id, () => notes.push(requestNote()));
+    release();
+    await answered;
+    expect(notes).toEqual([undefined]);
   });
 
   it("forgets what a life the hub closed had out", async () => {

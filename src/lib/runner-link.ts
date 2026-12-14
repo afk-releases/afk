@@ -47,6 +47,8 @@ import { liveSessions } from "./live-sessions";
 import { log } from "./log";
 import { threadPart } from "./thread-part";
 import { HOLDER, leaseOn } from "./leader-holder";
+import { outsideCall } from "./call-via";
+import { outsideRequest } from "./request-note";
 import { callAnswered, callDelivered, callFailed, forgetLife, inCallSeat, noteCall, type CallSeat } from "./lost-calls";
 import type { Delivered } from "./runner-protocol";
 export type { Delivered } from "./runner-protocol";
@@ -880,9 +882,11 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
         await call.done();
       }
     })();
+    // Outside the request and call that asked (rule 2.44): the late tell and the day's drop timer are nobody's request.
+    const settled = (fn: () => void) => outsideCall(() => outsideRequest(fn));
     run.then(
-      (answer) => callAnswered(this.sessionId, callId, answer, seat.parked),
-      () => callFailed(this.sessionId, callId),
+      (answer) => settled(() => callAnswered(this.sessionId, callId, answer, seat.parked)),
+      () => settled(() => callFailed(this.sessionId, callId)),
     );
     runningCalls.set(key, run);
     try {

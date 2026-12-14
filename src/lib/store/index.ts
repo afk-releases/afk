@@ -99,6 +99,7 @@ import { makeAwsReads } from "./aws-reads";
 import { makeGatewayLog } from "./gateway-log";
 import { makeMeterStretches } from "./meter-stretches";
 import { makeHealthCounts } from "./health-counts";
+import { makeReplicationSlots } from "./replication-slots";
 import { makeCodeHealthReadings } from "./code-health-readings";
 import { makeSiem } from "./siem";
 import { makeRetention } from "./retention";
@@ -209,6 +210,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
   const gatewayLog = makeGatewayLog(db);
   const meterStretches = makeMeterStretches(db);
   const healthCounts = makeHealthCounts(db);
+  const replicationSlots = makeReplicationSlots(db);
   const codeHealthReadings = makeCodeHealthReadings(db);
   const siem = makeSiem(db);
   const retention = makeRetention(db);
@@ -337,6 +339,7 @@ export function storeOver(connection: Connection, deps: Pick<StoreDeps, "repoSta
     ...gatewayLog,
     ...meterStretches,
     ...healthCounts,
+    ...replicationSlots,
     ...codeHealthReadings,
     ...siem,
     ...retention,

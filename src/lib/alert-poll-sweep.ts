@@ -20,7 +20,7 @@ import { UNCLEAN_GROUP_KEY, WRITE_MS } from "./server-readings";
 import type { ClockSpec } from "./clock";
 import { buildkitDiskReadings, cellDiskReadings, hubZotDiskReadings } from "./cells/registry-disk";
 import { hubBuildFailureReadings } from "./cells/hub-build-failures";
-import { hubPgDiskReadings } from "./hub-pg-disk";
+import { hubPgReadings } from "./hub-pg-disk";
 import { hubBackupsReadings } from "./hub-backups";
 import { isOpenBaoOutage } from "./openbao";
 import { openBaoOut } from "./openbao-watch";
@@ -204,8 +204,8 @@ async function collectForSource(
       return readings.length > 0 ? readings : null;
     }
     case "hub_pg_disk": {
-      // The hub's afk-pg volumes as its sweep last read them, or the reader's silence; null before the sweep has run here.
-      const readings = hubPgDiskReadings();
+      // The hub's afk-pg volumes as its sweep last read them, or the reader's silence, and whether its replicas stream (AFK-14059); null before the sweep has run here.
+      const readings = hubPgReadings();
       return readings.length > 0 ? readings : null;
     }
     case "hub_backups": {

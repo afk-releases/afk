@@ -1,6 +1,7 @@
 import type { ClockSpec } from "./clock";
 import type { AlertReading } from "./store/alert-poll";
 import { growthWords } from "./disk-growth";
+import { HUB_PG_SILENT_MS, hubPgStream, hubPgStreamReading, readHubPgStream, type HubPgStreamState } from "./hub-pg-stream";
 import { log } from "./log";
 import { ensureHubWideSource } from "./ops-home";
 
@@ -29,14 +30,18 @@ import { ensureHubWideSource } from "./ops-home";
  * `data-openbao-0` in namespace openbao, as a third group on the source,
  * {@link OPENBAO_DISK_GROUP_KEY}, which reads bad and silent alike. A full
  * one refuses OpenBao's writes, and every session start writes a token there.
+ *
+ * The same sweep reads the primary's replication slots (AFK-14059), the
+ * fourth group, `hub-pg-stream.ts`'s, which reads a replica that has stopped
+ * streaming before the WAL its slot holds fills the WAL volume.
  */
 
 /** How full, in percent of what Postgres may use, a volume may get before the ops manager is woken. */
 export const HUB_PG_DISK_ALERT_PCT = 80;
 export const HUB_PG_DISK_SWEEP_MS = 5 * 60_000;
-/** How long the reader may say nothing before its silence reads bad. */
-export const HUB_PG_DISK_SILENT_MS = 30 * 60_000;
-/** The `hub_pg_disk` source's label on its product, naming everything it reads (AFK-9854). */
+/** How long the reader may say nothing before its silence reads bad: the bound the slots' read shares (AFK-14059). */
+export const HUB_PG_DISK_SILENT_MS = HUB_PG_SILENT_MS;
+/** The `hub_pg_disk` source's label on its product, naming the disks it reads (AFK-9854); it reads whether afk-pg's replicas stream too (AFK-14059). */
 export const HUB_PG_DISK_SOURCE_LABEL = "The hub's afk-pg and OpenBao disks";
 /** Its label before it read OpenBao's disk too: a source made under it is renamed in place, keeping its settings and groups. */
 const HUB_PG_DISK_SOURCE_WAS = "The hub's afk-pg disks";
@@ -275,6 +280,12 @@ export function hubPgDiskReadings(state: HubPgDiskState | null = hubPgDisk(), no
   return out;
 }
 
+/** The `hub_pg_disk` source's readings: the disks', then whether afk-pg's replicas stream, where the sweep has read the slots (AFK-14059). */
+export function hubPgReadings(now: Date = new Date(), state: HubPgDiskState | null = hubPgDisk(), streamState: HubPgStreamState | null = hubPgStream()): AlertReading[] {
+  const stream = hubPgStreamReading(streamState, now);
+  return [...hubPgDiskReadings(state, now), ...(stream ? [stream] : [])];
+}
+
 /** The `hub_pg_disk` source on the product that holds afk's hub-wide sources (`ops-home.ts`), its old label renamed first; a source someone disabled stays disabled. */
 export function ensureHubPgDiskSource(): Promise<boolean> {
   return ensureHubWideSource("hub_pg_disk", HUB_PG_DISK_SOURCE_LABEL, async (productId) => {
@@ -296,5 +307,9 @@ export const hubPgDiskClock: ClockSpec = {
     const state = await readHubPgDisk(process.env.AFK_HUB_PG_DISK_URL, now);
     if (state.error) log.warn("hub-pg-disk", `hub afk-pg disk: ${state.error}`);
     if (state.openbaoError && state.openbaoError !== state.error) log.warn("hub-pg-disk", `OpenBao's raft disk: ${state.openbaoError}`);
+    // Whether afk-pg's replicas stream, from the primary's slots (AFK-14059).
+    const { replicaSlots } = await import("./store/bound/replication-slots");
+    const stream = await readHubPgStream(replicaSlots, now);
+    if (stream.error) log.warn("hub-pg-disk", `afk-pg's replication slots: ${stream.error}`);
   },
 };

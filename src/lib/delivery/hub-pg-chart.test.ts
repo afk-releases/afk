@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
+import { HUB_PG_DISK_ALERT_PCT } from "../hub-pg-disk";
 import { helmTemplate } from "./helm-template.fixture";
 
 // The hub chart, where helm is on the machine (not in the lander's container).
@@ -142,6 +143,48 @@ describe.skipIf(!helm)("the hub chart's afk-pg (AFK-2538)", () => {
   it("takes Postgres's settings from its values", () => {
     const spec = cluster(example("postgres.parameters.shared_buffers=512MB", "postgres.parameters.effective_cache_size=2GB"));
     expect(spec.postgresql.parameters).toEqual({ shared_buffers: "512MB", max_connections: "100", effective_cache_size: "2GB" });
+  });
+
+  it("caps the WAL a replica's slot holds so the WAL volume's worst case stays under the disk alert's line, with two instances alone (AFK-14059)", () => {
+    const cap = (...set: string[]) => cluster(example(...set)).postgresql.parameters.max_slot_wal_keep_size;
+    const mb = (size: string) => Number(size.replace(/MB$/, ""));
+    // The worst case: the cap, one checkpoint cycle written before the invalidating checkpoint, and max_wal_size of recycled segments.
+    for (const [wal, maxWal, want] of [["5Gi", 1024, "2048MB"], ["10Gi", 1024, "5120MB"], ["16Gi", 1024, "8192MB"], ["2Gi", 256, "1024MB"]] as const) {
+      const set = ["postgres.instances=2", `postgres.walStorage=${wal}`, ...(maxWal === 1024 ? [] : [`postgres.parameters.max_wal_size=${maxWal}MB`])];
+      expect(cap(...set)).toBe(want);
+      expect(mb(want) + 2 * maxWal).toBeLessThanOrEqual((HUB_PG_DISK_ALERT_PCT / 100) * Number(wal.replace(/Gi$/, "")) * 1024);
+    }
+    // One instance has no replica's slot, so nothing is capped: the chart's default, a copy's and the local sample's.
+    expect([cap(), cap("postgres.walStorage=1Gi"), cluster(render("deploy/local/hub/values.yaml")).postgresql.parameters.max_slot_wal_keep_size]).toEqual([undefined, undefined, undefined]);
+    // max_wal_size is read in Postgres's own units, and a cap the installation sets wins.
+    const two = ["postgres.instances=2", "postgres.walStorage=10Gi"];
+    expect([
+      cap(...two, "postgres.parameters.max_wal_size=2GB"),
+      cap(...two, "postgres.parameters.max_wal_size=2048"),
+      cap(...two, "postgres.parameters.max_wal_size=2097152kB"),
+      cap(...two, "postgres.parameters.max_slot_wal_keep_size=3GB"),
+      cap("postgres.instances=2", "postgres.walStorage=10240Mi"),
+      cap("postgres.instances=2", "postgres.walStorage=1Ti"),
+      cap("postgres.instances=2", "postgres.walStorage=5Ti", "postgres.parameters.max_wal_size=1TB"),
+    ]).toEqual(["4096MB", "4096MB", "4096MB", "3GB", "5120MB", "524288MB", "2097152MB"]);
+  });
+
+  it("refuses two instances on a WAL volume that leaves a slot under 1GB, or a size it can't read (AFK-14059)", () => {
+    const refusal = (...set: string[]) => {
+      try {
+        example("postgres.instances=2", ...set);
+        return "rendered";
+      } catch (e) {
+        return String((e as Error).message).match(/postgres\.(walStorage|parameters\.max_wal_size) [^\n]*/)?.[0];
+      }
+    };
+    expect([refusal("postgres.walStorage=1Gi"), refusal("postgres.walStorage=3Gi"), refusal("postgres.walStorage=4Gi", "postgres.parameters.max_wal_size=2GB"), refusal("postgres.walStorage=10G"), refusal("postgres.parameters.max_wal_size=1gb")]).toEqual([
+      "postgres.walStorage 1Gi leaves a replication slot -1229MB of WAL, under 1GB, beside max_wal_size 1GB at 2 instances: raise postgres.walStorage",
+      "postgres.walStorage 3Gi leaves a replication slot 409MB of WAL, under 1GB, beside max_wal_size 1GB at 2 instances: raise postgres.walStorage",
+      "postgres.walStorage 4Gi leaves a replication slot -820MB of WAL, under 1GB, beside max_wal_size 2GB at 2 instances: raise postgres.walStorage",
+      "postgres.walStorage 10G is not a size in Mi, Gi or Ti, so the WAL a replication slot may hold can't be set from it",
+      "postgres.parameters.max_wal_size 1gb is not a size in kB, MB, GB or TB",
+    ]);
   });
 
   it("switches the primary over to a replica at a roll, and restarts it where there is no replica (AFK-12325)", () => {

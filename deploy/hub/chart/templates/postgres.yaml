@@ -44,6 +44,44 @@
 {{- $skipEmptyCheck := and .Values.backup.enabled (regexMatch "^https://[^/]+\\.blob\\.core\\.windows\\.net/[^/]+/?$" (.Values.backup.destinationPath | default "")) }}
 {{- $promoting := and $recovery.enabled (eq $recovery.replica false) }}
 {{- $history := .Values.postgres.history | default dict }}
+{{- /* The WAL a replication slot may hold (AFK-14059): unset, Postgres keeps
+  every segment a replica that can't stream has yet to read, until the WAL
+  volume fills and the primary stops. Capped, the slot is invalidated past
+  the cap and the replica goes on from the archive. Both the slot's span and
+  wal_keep_size count back from the current LSN, so the larger holds, never
+  the sum; beside it pg_wal holds up to max_wal_size of recycled segments and
+  one checkpoint cycle written before the checkpoint that invalidates the
+  slot. So the cap is the smaller of half the volume and 80% of it less two
+  max_wal_size, under the 80% the disk alert wakes at (HUB_PG_DISK_ALERT_PCT
+  in src/lib/hub-pg-disk.ts, which hub-pg-chart.test.ts holds this to). One
+  instance has no replica's slot, and postgres.parameters' own
+  max_slot_wal_keep_size wins. Below 1GB a replica that stalls for minutes,
+  as at a node's drain, loses its slot and must catch up from the archive, so
+  a volume that small is refused rather than capped. */}}
+{{- $params := .Values.postgres.parameters | default dict }}
+{{- $slotCap := "" }}
+{{- if and (gt (int .Values.postgres.instances) 1) (not (hasKey $params "max_slot_wal_keep_size")) }}
+{{- $wal := toString .Values.postgres.walStorage }}
+{{- $walMB := 0 }}
+{{- if regexMatch "^[0-9]+Mi$" $wal }}{{ $walMB = int (trimSuffix "Mi" $wal) }}
+{{- else if regexMatch "^[0-9]+Gi$" $wal }}{{ $walMB = mul (int (trimSuffix "Gi" $wal)) 1024 }}
+{{- else if regexMatch "^[0-9]+Ti$" $wal }}{{ $walMB = mul (int (trimSuffix "Ti" $wal)) 1048576 }}
+{{- else }}{{ fail (printf "postgres.walStorage %s is not a size in Mi, Gi or Ti, so the WAL a replication slot may hold can't be set from it" $wal) }}
+{{- end }}
+{{- $maxWal := toString (get $params "max_wal_size" | default "1GB") }}
+{{- $maxWalMB := 0 }}
+{{- if regexMatch "^[0-9]+(MB)?$" $maxWal }}{{ $maxWalMB = int (trimSuffix "MB" $maxWal) }}
+{{- else if regexMatch "^[0-9]+kB$" $maxWal }}{{ $maxWalMB = div (int (trimSuffix "kB" $maxWal)) 1024 }}
+{{- else if regexMatch "^[0-9]+GB$" $maxWal }}{{ $maxWalMB = mul (int (trimSuffix "GB" $maxWal)) 1024 }}
+{{- else if regexMatch "^[0-9]+TB$" $maxWal }}{{ $maxWalMB = mul (int (trimSuffix "TB" $maxWal)) 1048576 }}
+{{- else }}{{ fail (printf "postgres.parameters.max_wal_size %s is not a size in kB, MB, GB or TB" $maxWal) }}
+{{- end }}
+{{- $capMB := min (div $walMB 2) (sub (div (mul $walMB 4) 5) (mul 2 $maxWalMB)) }}
+{{- if lt $capMB 1024 }}
+{{- fail (printf "postgres.walStorage %s leaves a replication slot %dMB of WAL, under 1GB, beside max_wal_size %s at %d instances: raise postgres.walStorage" $wal $capMB $maxWal (int .Values.postgres.instances)) }}
+{{- end }}
+{{- $slotCap = printf "%dMB" $capMB }}
+{{- end }}
 {{- if .Values.backup.enabled }}
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
@@ -201,6 +239,9 @@ spec:
     parameters:
       {{- range $k, $v := .Values.postgres.parameters }}
       {{ $k }}: {{ $v | quote }}
+      {{- end }}
+      {{- with $slotCap }}
+      max_slot_wal_keep_size: {{ . | quote }}
       {{- end }}
     {{- if .Values.internalTls.enabled }}
     # Every connection over TCP is TLS: a plain one is refused before it can

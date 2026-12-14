@@ -567,11 +567,22 @@ postgres:
   # 10Gi). A board doing real work grows past it, mostly session_events:
   # Dev Squad's went from 16 GB on 29 Oct 2026 to 40.5 GB of 64Gi at 05:08
   # UTC on 24 Nov, once October's session_events indexes were compacted
-  # (AFK-8857), about 0.9 GB a day, so its own values set it. The WAL volume holds only
-  # what archiving hasn't sent yet beyond Postgres's own max_wal_size (1 GB):
-  # Dev Squad's read 0.8 GB of 10Gi on 24 Nov. A rehearsal hub's 4Gi filled
-  # in 20 hours while its archiving was refused, so 5Gi holds about a day of
-  # a refused archive at that rate, and the alert comes first.
+  # (AFK-8857), about 0.9 GB a day, so its own values set it. The WAL volume holds
+  # what archiving hasn't sent yet and what a replica's replication slot
+  # hasn't read, beyond Postgres's own max_wal_size (1 GB): Dev Squad's read
+  # 0.8 GB of 10Gi on 24 Nov. A rehearsal hub's 4Gi filled in 20 hours while
+  # its archiving was refused, so 5Gi holds about a day of a refused archive
+  # at that rate, and the alert comes first. A replica that can't stream held
+  # Dev Squad's 10Gi at 81% after 31 hours (AFK-14059), so with more than one
+  # instance the template caps its slot (max_slot_wal_keep_size) at the
+  # smaller of half this and 80% of it less two max_wal_size: 2048MB at 5Gi
+  # and 5120MB at 10Gi, a worst case of 80% and 70%. Past the cap the slot
+  # is lost and the replica goes on from the archive, and stays there until
+  # the slot is dropped and the Cluster changed: CloudNativePG 1.30 made a
+  # dropped lost slot again only then on AFK-14059's kind copy
+  # (hub-pg-disk:stream reads it bad meanwhile).
+  # Two instances refuse a size that leaves the slot under 1GB, 1Gi among
+  # them.
   storage: 20Gi
   walStorage: 5Gi
   storageClass: managed-csi

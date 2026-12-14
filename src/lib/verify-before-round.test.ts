@@ -499,8 +499,9 @@ describe("document lines that run ahead of the hub, before the round (AFK-10308)
     const asked = turns.prompts.at(-1)!;
     expect(asked).toContain(`<commit>\nRoutes skip an asker already waiting on (${w.todo.ref})\n</commit>`);
     expect(asked).toContain("<paths>\na.txt\n</paths>");
-    // A line the Do didn't add is shown only as the context that ties it, never as a passage.
-    expect(asked).toContain("<context>\n# Routes\n\nA question goes to its filer first.\n</context>\n<added>\nA route never closes a loop.\n</added>");
+    // A line the Do didn't add is shown only as the context that ties it, never as a passage. The two lines are one
+    // paragraph, so the context shows the paragraph's other sentence with … where the added one stands (AFK-14011).
+    expect(asked).toContain("<context>\n# Routes\n\nA question goes to its filer first. …\n</context>\n<added>\nA route never closes a loop.\n</added>");
 
     await docs.updateDoc(doc.id, { content: "# Routes\n\nA question goes to its filer first.\nFrom the `hub` delivery that carries this change, a route never closes a loop.\n" }, w.doSession.id);
     const opened = await ask(w);

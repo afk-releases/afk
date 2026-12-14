@@ -81,7 +81,6 @@
   "src/lib/design-pages.ts": "the HTML, CSS and scripts the design origin serves around a design; which design is served is design-origin.ts",
   "src/lib/designs.ts": "a design's file kinds and version shapes",
   "src/lib/dial-out/guard.ts": "the dial-in routes' shared bearer, body and refusal plumbing, left unheld by AFK-1371. Whether a caller is a machine is dial-out/machine.ts's, listed (AFK-2214)",
-  "src/lib/doc-delta.ts": "a document version's line diff: which lines an edit added, read by doc-hub-ahead.ts to show a reading the Do's passages; the reading, not the diff, decides",
   "src/lib/docs-export-alert.ts": "the alert source a refused docs export makes, after the lander has refused it; it gates nothing (AFK-1728)",
   "src/lib/domain/activity.ts": "the board's activity types and wait words: a slice of the domain model, which domain.ts re-exported before AFK-5229; shared types and label tables that decide nothing",
   "src/lib/domain/cards.ts": "the stored card's types and its Accept and Decline labels",

@@ -34,12 +34,12 @@ describe("the lines a todo's sessions added", () => {
     await createDoc({ todoId: todo.id }, "Notes", "A note on the todo.\n", "", one.id);
     const made = await createDoc({ productId: product.id }, "New", "# New\n\nA new page's line.\n", "", two.id);
     const got = await addedLines(todo.id);
-    // Each passage's context holds its paragraph's lines before it, whoever wrote them, the sweep's tie among them (AFK-14003).
+    // The lines from "Kept line." on are one paragraph, so the todo's sentences in it are one passage, and the rest, the sweep's rewording among them, its context (AFK-14011).
     expect(got.sort((a, b) => a.title.localeCompare(b.title))).toEqual([
-      { documentId: doc.id, title: "Guide", lines: ["The Do's first line.", "The revived Do's line."], contexts: ["Old line.\n\nKept line.", "Old line.\n\nKept line.\nThe Do's first line.\nFrom the hub delivery, the reworded line.\nA stranger's line."] },
+      { documentId: doc.id, title: "Guide", lines: ["The Do's first line. The revived Do's line."], contexts: ["Old line.\n\nKept line. … From the hub delivery, the reworded line. A stranger's line. …"] },
       { documentId: made.id, title: "New", lines: ["# New", "A new page's line."], contexts: ["", "# New"] },
     ]);
-    expect(await addedLines(other.id)).toEqual([{ documentId: doc.id, title: "Guide", lines: ["A stranger's line."], contexts: ["Old line.\n\nKept line.\nThe Do's first line.\nFrom the hub delivery, the reworded line."] }]);
+    expect(await addedLines(other.id)).toEqual([{ documentId: doc.id, title: "Guide", lines: ["A stranger's line."], contexts: ["Old line.\n\nKept line. The Do's first line. From the hub delivery, the reworded line. … The revived Do's line."] }]);
   });
 
   it("joins lines that stand next to each other into one passage, so a wrapped sentence reads whole", async () => {
@@ -47,7 +47,7 @@ describe("the lines a todo's sessions added", () => {
     const todo = await createTodo(product.id, "Wrap", BY_HUMAN);
     const one = await createSession("todo", todo.id, "Do");
     const doc = await createDoc({ productId: product.id }, "Wrapped", "Before.\n\nAfter.\n", "", null);
-    await updateDoc(doc.id, { content: "Before.\n\nA route never\ncloses a loop.\nAfter.\n\nA last line.\n" }, one.id);
+    await updateDoc(doc.id, { content: "Before.\n\nA route never\ncloses a loop.\n\nAfter.\n\nA last line.\n" }, one.id);
     const got = await addedLines(todo.id);
     expect(got).toEqual([{ documentId: doc.id, title: "Wrapped", lines: ["A route never\ncloses a loop.", "A last line."], contexts: ["Before.", "Before."] }]);
     expect(readAhead("1: A route never closes a loop.", got)).toEqual([{ documentId: doc.id, title: "Wrapped", sentence: "A route never closes a loop." }]);
@@ -72,17 +72,15 @@ describe("the lines a todo's sessions added", () => {
 
   it("shows a heading, section opening or lead the versions added as context to the passages under it too (AFK-13102)", () => {
     const was = "# Guide\n\nOld opening.\n\n## Old\n\nUntouched.\n";
-    const now = "# Guide\n\nOld opening.\n\n## Old\n\nUntouched.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n- It keeps a code.\n\n**A lead from that delivery.** It goes on\nonto a wrapped line.\nStill the lead's paragraph.\n";
-    // Version 2 added the section, and a stranger's version 3 wrapped the lead onto a line of its own, so the lead's paragraph is two passages.
-    const v2 = now.replace("onto a wrapped line.\n", "");
+    const now = "# Guide\n\nOld opening.\n\n## Old\n\nUntouched.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n- It keeps a code.\n\n**A lead from that delivery.** It goes on.\nA stranger's line.\nStill the lead's paragraph.\n";
+    // Version 2 added the section, and a stranger's version 3 wrote a line into the lead's paragraph: that line is the passage's context, the todo's sentences around it its text (AFK-14011).
+    const v2 = now.replace("A stranger's line.\n", "");
     const got = passagesAdded([2], (v) => (v === 1 ? was : v2), now);
     expect(got).toEqual([
       { text: "## Runs", context: "Old opening.\n\n## Old\n\nUntouched." },
       { text: "From the hub delivery that carries AFK-1's change, a run is its own.", context: "Old opening.\n\n## Runs" },
       { text: "- It keeps a code.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own." },
-      { text: "**A lead from that delivery.** It goes on", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own." },
-      // The stranger's wrapped line too: the lead alone would hide a clause the wrap carried (AFK-14003).
-      { text: "Still the lead's paragraph.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n**A lead from that delivery.** It goes on\nonto a wrapped line." },
+      { text: "**A lead from that delivery.** It goes on. Still the lead's paragraph.", context: "Old opening.\n\n## Runs\n\nFrom the hub delivery that carries AFK-1's change, a run is its own.\n\n… A stranger's line. …" },
     ]);
   });
 
@@ -94,9 +92,9 @@ describe("the lines a todo's sessions added", () => {
     const v4 = v3.replace("a person's Accept of an amendment.", "a person's Accept of an amendment. From that same delivery, a set_tool writes it.");
     const texts = ["", v1, v2, v3, v4];
     const got = passagesAdded([2, 4], (v) => texts[v], v4);
-    expect(got.map((p) => p.text)).toEqual(["From", "a person's Accept of an amendment. From that same delivery, a set_tool writes it."]);
-    // Its first line alone showed "Only a yes writes one. From" and never the clause the passage goes on from.
-    expect(got[1].context).toBe("## Tools\n\nA tool is one row.\n\nOnly a yes writes one. From\nthe `hub` delivery that carries AFK-1's second landing, its\ndeclaration, one other\nyes does, once:");
+    // Read a line at a time, the todo's "From" and its wrapped sentence came out as two fragments; read across the paragraph, the sweep's rewording takes the todo's sentence out whole, and the clause stands in the context (AFK-14011).
+    expect(got.map((p) => p.text)).toEqual(["From that same delivery, a set_tool writes it."]);
+    expect(got[0].context).toBe("## Tools\n\nA tool is one row.\n\nOnly a yes writes one. From the `hub` delivery that carries AFK-1's second landing, its declaration, one other yes does, once: a person's Accept of an amendment. …");
   });
 
   it("cuts a paragraph's lines before the passage from their start, as any other piece", () => {
@@ -120,11 +118,11 @@ describe("the lines a todo's sessions added", () => {
     expect(one("## What it lists")).toBe(opening);
     expect(one("For one product, oldest first:")).toBe(`${opening}\n\n## What it lists`);
     expect(one("- Each landing.")).toBe(`${opening}\n\n## What it lists\n\nFor one product, oldest first:`);
-    // Under a lone title the opening is the title's section's too, and shown once; a passage starting inside it sees only the lines before it.
+    // Under a lone title the opening is the title's section's too, and shown once; a sentence a version finishes on the opening's next line is the todo's whole, so the opening is the passage, not its context (AFK-14011).
     const titled = "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists\nwhat a sweep reads.\n\nA second paragraph.\n";
     const inside = passagesAdded([2], (v) => (v === 1 ? titled.replace("what a sweep reads.\n", "").replace("A second paragraph.\n", "") : titled), titled);
     expect(inside).toEqual([
-      { text: "what a sweep reads.", context: "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists" },
+      { text: "From the hub delivery that carries AFK-1's change, it lists\nwhat a sweep reads.", context: "# Sweep" },
       { text: "A second paragraph.", context: "# Sweep\n\nFrom the hub delivery that carries AFK-1's change, it lists\nwhat a sweep reads." },
     ]);
   });
@@ -162,11 +160,41 @@ describe("the lines a todo's sessions added", () => {
     const was = "Intro.\n\nA wrapped paragraph that\nruns on. Its last line stands.\n";
     const now = "Intro.\n\nA wrapped paragraph that\nruns on. Its last line stands. A route never closes a loop.\n";
     const got = passagesAdded([2], (v) => (v === 1 ? was : now), now);
-    expect(got).toEqual([{ text: "A route never closes a loop.", context: "Intro.\n\nA wrapped paragraph that\n\nruns on. Its last line stands. …" }]);
+    // The paragraph's older sentences read across its lines, so "A wrapped paragraph that runs on." is one sentence of the context, not two fragments (AFK-14011).
+    expect(got).toEqual([{ text: "A route never closes a loop.", context: "Intro.\n\nA wrapped paragraph that runs on. Its last line stands. …" }]);
+  });
+
+  it("carries a sentence wrapped across two lines whole where a version edits it, the paragraph's other sentences as context (AFK-14011)", () => {
+    const was = "Intro.\n\nOld one. A route\nopens a loop. Old two\nstands.\n";
+    const now = "Intro.\n\nOld one. A route\nnever closes a loop. Old two\nstands.\n";
+    const got = passagesAdded([2], (v) => (v === 1 ? was : now), now);
+    expect(got).toEqual([{ text: "A route never closes a loop.", context: "Intro.\n\nOld one. … Old two stands." }]);
+    const docs = [{ documentId: "d", title: "Wrapped", lines: got.map((p) => p.text), contexts: got.map((p) => p.context) }];
+    expect(readAhead("1: A route never closes a loop.", docs)).toEqual([{ documentId: "d", title: "Wrapped", sentence: "A route never closes a loop." }]);
+    // A version that only rewraps the paragraph writes no sentence.
+    const rewrapped = "Intro.\n\nOld one. A route never\ncloses a loop. Old two stands.\n";
+    expect(passagesAdded([3], (v) => [was, was, now, rewrapped][v], rewrapped)).toEqual([]);
+  });
+
+  it("reads a sentence a version writes again elsewhere, after another session wrote it, as the todo's", () => {
+    const texts = ["", "Intro.\n", "Intro.\n\nMine.\n", "Intro.\n\nMine.\n\nSee the route.\n", "Intro.\n\nMine. See the route.\n\nSee the route.\n"];
+    // A version that holds one more copy of a sentence wrote it; a sentence is read by its words, so both copies show.
+    expect(passagesAdded([2, 4], (v) => texts[v], texts[4]).map((p) => p.text)).toEqual(["Mine. See the route.", "See the route."]);
+  });
+
+  it("reads each line of a fenced block, a table and a quote on its own, and a list item with the lines that go on from it", () => {
+    const was = "Intro.\n\n```sh\nfirst line\nsecond line\n```\n\n| a | b |\n| 1 | 2 |\n\n> Quoted one.\n> Quoted two.\n\n- An item that\n  goes on.\n- Another.\n";
+    const now = "Intro.\n\n```sh\nfirst line\nsecond line changed\n```\n\n| a | b |\n| 1 | 3 |\n\n> Quoted one.\n> Quoted three.\n\n- An item that\n  goes on. Mine.\n- Another.\n";
+    expect(passagesAdded([2], (v) => (v === 1 ? was : now), now).map((p) => [p.text, p.context])).toEqual([
+      ["second line changed", "Intro.\n\n```sh\nfirst line"],
+      ["| 1 | 3 |", "Intro.\n\n| a | b |"],
+      ["> Quoted three.", "Intro.\n\n> Quoted one."],
+      ["Mine.", "Intro.\n\n- An item that goes on. …"],
+    ]);
   });
 
   it("reads a sentence another session wrote between the todo's versions as context, not the todo's", () => {
-    const texts = ["", "Intro.\n", "Intro.\nMine.\n", "Intro.\nMine. Theirs.\n", "Intro.\nMine. Theirs. Mine two.\n"];
+    const texts = ["", "Intro.\n", "Intro.\n\nMine.\n", "Intro.\n\nMine. Theirs.\n", "Intro.\n\nMine. Theirs. Mine two.\n"];
     expect(passagesAdded([2, 4], (v) => texts[v], texts[4])).toEqual([{ text: "Mine. Mine two.", context: "Intro.\n\n… Theirs. …" }]);
   });
 

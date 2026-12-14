@@ -283,6 +283,71 @@ describe("a check waiting for a node of a shared pool", () => {
   });
 });
 
+describe("a Verify ask's own check pod, which evicts no Do (AFK-14079)", () => {
+  const asked = { ...args, evictsNoDo: true };
+
+  it("waits in the check class on a shared pool, and is never made again in the landing class, however full the pool", async () => {
+    const { agent, made, place } = agentWith(shared, [FULL]);
+    const ran = agent.check(asked);
+    await settle(2_000);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-check"]);
+    place();
+    const r = await ran;
+    expect(made).toHaveLength(1);
+    expect(r.times?.fellBackAt).toBeUndefined();
+  });
+
+  it("waits in the Do class on a shared pool where the cluster lacks the check class, and is never made again", async () => {
+    const { agent, made, place } = agentWith(shared, [REFUSED], false);
+    const ran = agent.check(asked);
+    await settle(2_000);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-do"]);
+    place();
+    await ran;
+    expect(made).toHaveLength(1);
+  });
+
+  it("keeps the landing class on a checks pool of its own, and falls back to the cell's pool in the Do class", async () => {
+    const { agent, made } = agentWith(apart, [REFUSED]);
+    const r = await agent.check(asked);
+    expect(made.map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-landing", "afk-cell-ws-do"]);
+    expect(made[1].spec.nodeSelector).toEqual({ "afk.dev-squad.com/cell": "ws" });
+    expect(r.times).toMatchObject({ pool: "cell", fellBackOn: "word" });
+  });
+
+  it("runs in the Do class on the pool of a cell that names no checks pool, as a landing's check runs in the landing class", async () => {
+    const { CELL_CHECKS_POOL: _, ...noChecksPool } = base;
+    const own = readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
+    const ofAsk = agentWith(own, []);
+    ofAsk.place();
+    await ofAsk.agent.check(asked);
+    const ofLanding = agentWith(own, []);
+    ofLanding.place();
+    await ofLanding.agent.check(args);
+    expect([...ofAsk.made, ...ofLanding.made].map((p) => p.spec.priorityClassName)).toEqual(["afk-cell-ws-do", "afk-cell-ws-landing"]);
+  });
+
+  it("runs in no class where the cell's fence doesn't yet let a checks namespace name the Do class, never in the landing class", async () => {
+    const { CELL_CHECKS_POOL: _, ...noChecksPool } = base;
+    const own = readConfig({ ...noChecksPool, ...onOwn, CELL_SESSIONS: JSON.stringify(sessions) });
+    const { agent, made, place } = agentWith(own, []);
+    const create = agent["kube"].create;
+    const tried: (string | undefined)[] = [];
+    agent["kube"].create = async (p: string, body: Record<string, any>) => {
+      if (body.kind === "Pod") tried.push(body.spec.priorityClassName);
+      if (body.kind === "Pod" && body.spec.priorityClassName === "afk-cell-ws-do") {
+        throw new Error("/api/v1/namespaces/ws-acme-checks/pods: 403 pods \"afk-check-0a1b2c3d\" is forbidden: ValidatingAdmissionPolicy 'afk-cell-ws-priority' with binding 'afk-cell-ws-priority' denied request: a pod in a checks namespace of cell ws may not name PriorityClass afk-cell-ws-do");
+      }
+      return await create(p, body);
+    };
+    place();
+    const r = await agent.check(asked);
+    expect(tried).toEqual(["afk-cell-ws-do", undefined]);
+    expect(made).toHaveLength(1);
+    expect(r.error).toBeNull();
+  });
+});
+
 describe("toolchains for the pool a cell's sessions move to", () => {
   const node = (arch: string, labels: Record<string, string>) => ({ metadata: { labels }, status: { nodeInfo: { architecture: arch } } });
   const system = node("arm64", { "kubernetes.azure.com/mode": "system" });

@@ -836,8 +836,10 @@ spec:
 # `afk-platform` and any cell's `afk-cell-…`, are named there only as the
 # namespace's purpose allows: a session's pod its person (AFK-4497),
 # conversation, incident (AFK-3999), verdict (AFK-6072), landing, Do or do-back (AFK-7449)
-# class, and a check's or a
-# build's its landing class. Classes of the
+# class, a check's or a
+# build's its landing class, and a check's its Do class too, which a Verify
+# ask's own pod waits in beside the Do that asked (AFK-14079) and which
+# ranks under a landing. Classes of the
 # cluster's own are left to it. Rendered in every fence, whatever its
 # values: `afk-platform` is the cluster-base bundle's, so it can exist
 # before a cell turns its own classes on.
@@ -870,7 +872,8 @@ spec:
     - expression: >-
         !(variables.class == "afk-platform" || variables.class.startsWith("afk-cell-")) ||
         (variables.purpose == "sessions" && variables.class in ["afk-cell-{{ $cell }}-person", "afk-cell-{{ $cell }}-conversation", "afk-cell-{{ $cell }}-incident", "afk-cell-{{ $cell }}-verdict", "afk-cell-{{ $cell }}-landing", "afk-cell-{{ $cell }}-do", "afk-cell-{{ $cell }}-do-back-1", "afk-cell-{{ $cell }}-do-back-2", "afk-cell-{{ $cell }}-do-back-3"]) ||
-        (variables.purpose in ["checks", "builds", "delivery"] && variables.class == "afk-cell-{{ $cell }}-landing")
+        (variables.purpose in ["checks", "builds", "delivery"] && variables.class == "afk-cell-{{ $cell }}-landing") ||
+        (variables.purpose == "checks" && variables.class == "afk-cell-{{ $cell }}-do")
         {{- /* An environment's pod its standing class (AFK-6952), which preempts nothing. */}} ||
         (variables.purpose == "environment" && variables.class == "afk-cell-{{ $cell }}-standing")
         {{- /* On a pool shared with sessions (AFK-5532), a check's its check class too, in a checks namespace alone. */}}

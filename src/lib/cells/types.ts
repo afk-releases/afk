@@ -1767,6 +1767,16 @@ export interface CheckArgs {
    */
   cellPool?: boolean;
   /**
+   * A Verify ask's own pod, before its round (AFK-14079): it waits for room
+   * beside the Do that asked rather than take it. On the cell's pool, and on
+   * a pool the cell's sessions share where the fence makes no check class,
+   * the agent makes it in the Do class, which preempts nobody, and never
+   * makes it again in the landing class; a checks pool of its own keeps the
+   * landing class there. An agent from before ignores it, and places the pod
+   * as any other check.
+   */
+  evictsNoDo?: boolean;
+  /**
    * The CPU architecture its pod needs (AFK-6471), from its `arch:`: the agent
    * places the pod, and any fall-back of it, only on nodes of it, off a checks
    * pool of another, and fails the check where the cell has no such node. An

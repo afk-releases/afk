@@ -4915,11 +4915,17 @@ async function secretsOfChange(ctx: CheckContext): Promise<CheckOutcome | null> 
  * head lacks adds and its message, with the `.gitleaks.toml` at main's head, in a
  * reading clone and at the product's check place, never in this process.
  * The lander still scans every landing. Null where the branch adds nothing.
+ * Its pod evicts no Do, and `stop` ends it (AFK-14079).
  */
-export function secretsOfBranch(product: Product, repo: ProductRepo, head: string): Promise<CheckOutcome | null> {
+export function secretsOfBranch(product: Product, repo: ProductRepo, head: string, stop?: AbortController): Promise<CheckOutcome | null> {
   return readingClone(product, repo, async ({ clone, bare, sha }) =>
-    secretsOfChange({ product, repo, clone, bare, sha: head, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell() }),
+    secretsOfChange({ product, repo, clone, bare, sha: head, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell(), ...beforeRound(stop) }),
   );
+}
+
+/** What a Verify ask's own run adds to its context (AFK-14079): its pods evict no Do, and `stop` ends them. */
+function beforeRound(stop?: AbortController): Pick<CheckContext, "evictsNoDo" | "stops"> {
+  return { evictsNoDo: true, ...(stop ? { stops: stop } : {}) };
 }
 
 /**
@@ -5018,7 +5024,7 @@ async function codeHealthOfChange(ctx: CheckContext, base: string, keep: boolean
   return await recorded(ctx, { name: CODE_HEALTH_CHECK, needs: [], readings: keep ? "code-health counts" : null }, async (rec, progress) => {
     const said = await run("git", ["log", "-z", "--format=%B", `${base}..${ctx.sha}`], ctx.clone);
     const messages = said.ok ? said.stdout.split("\0").filter(Boolean) : [];
-    const reading = await readCodeHealth(placeFor(ctx.product), ctx, ctx.sha, base, { row: { id: rec.id, progress, admitted: (at) => restartCheckRunClock(rec.id, at) } });
+    const reading = await readCodeHealth(placeFor(ctx.product), ctx, ctx.sha, base, { row: { id: rec.id, progress, admitted: (at) => restartCheckRunClock(rec.id, at) }, ...(ctx.evictsNoDo && ctx.stops ? { signal: ctx.stops.signal } : {}) });
     return readingOutcome(reading, messages);
   });
 }
@@ -5027,11 +5033,12 @@ async function codeHealthOfChange(ctx: CheckContext, base: string, keep: boolean
  * The code-health reading over a Do's branch before its Verify round opens
  * (AFK-10365): the run `codeHealthOfChange` records on a landing, from
  * where the branch leaves main to its head, in a reading clone. Handed to
- * `askVerify` as a `BranchScan`, as `secretsOfBranch` is.
+ * `askVerify` as a `BranchScan`, as `secretsOfBranch` is, its pod evicting
+ * no Do and ended by `stop` (AFK-14079).
  */
-export function codeHealthOfBranch(product: Product, repo: ProductRepo, head: string): Promise<CheckOutcome | null> {
+export function codeHealthOfBranch(product: Product, repo: ProductRepo, head: string, stop?: AbortController): Promise<CheckOutcome | null> {
   return readingClone(product, repo, async ({ clone, bare, sha }) => {
-    const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell() };
+    const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: sha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell(), ...beforeRound(stop) };
     const merged = await run("git", ["merge-base", sha, head], clone);
     if (!merged.ok || !merged.stdout.trim()) return { name: CODE_HEALTH_CHECK, state: "error", output: `the branch at ${head.slice(0, 7)} shares no history with main, so the code-health reading had nothing to read it against` };
     return await codeHealthOfChange(ctx, merged.stdout.trim(), false);

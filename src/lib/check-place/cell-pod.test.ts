@@ -19,7 +19,7 @@ import type { CheckContext } from "./shared";
  * handing back its bundle as the pod's report; the store is stubbed.
  */
 
-const cell = vi.hoisted(() => ({ asked: [] as CheckArgs[], root: "" }));
+const cell = vi.hoisted(() => ({ asked: [] as CheckArgs[], root: "", hold: false, stops: [] as string[] }));
 const rows = vi.hoisted(() => ({
   n: 0,
   names: new Map<string, string>(),
@@ -47,9 +47,8 @@ vi.mock("../store/bound/landings", async (importOriginal) => ({
   finishCheckRun: async (id: string, state: string, output: string, _reused: string | null, endedAt: string | null) => void rows.finished.set(rows.names.get(id)!, { state, output, endedAt }),
 }));
 vi.mock("../gateway/token", () => ({ runGateway: (o: { runId: string }) => ({ id: o.runId, token: "afkgw1.t" }) }));
-vi.mock("../cells/coordinator", () => ({
-  checkInCell: async (_cell: string, args: CheckArgs) => {
-    cell.asked.push(args);
+vi.mock("../cells/coordinator", () => {
+  const ran = async (_cell: string, args: CheckArgs) => {
     // The pod's command, run as its check container would, its checkout here rather than at /work.
     let output = "";
     let code = 0;
@@ -75,9 +74,16 @@ vi.mock("../cells/coordinator", () => ({
       ],
     };
     return { setup: { code: 0, reason: "Completed", output: "installed" }, check: { code, reason: code === 0 ? "Completed" : "Error", output }, error: null, report, times };
-  },
-  askCell: async () => ({}),
-}));
+  };
+  return {
+    checkInCell: async (_cell: string, args: CheckArgs) => {
+      cell.asked.push(args);
+      // A pod no node takes: it answers only once the hub has asked its cell to stop it.
+      return cell.hold ? await new Promise(() => {}) : await ran(_cell, args);
+    },
+    askCell: async (_cell: string, task: { action: string; args: { name: string } }) => (task.action === "check-stop" && cell.stops.push(task.args.name), {}),
+  };
+});
 vi.stubEnv("AFK_CHECK_PROGRESS_MS", "0");
 
 const { cellPlace } = await import("./cell");
@@ -97,6 +103,8 @@ const ctx = {
 
 function reset() {
   cell.asked = [];
+  cell.hold = false;
+  cell.stops = [];
   cell.root = mkdtempSync(path.join(tmpdir(), "afk-cell-pod-"));
   rows.n = 0;
   rows.waiting = [];
@@ -233,5 +241,34 @@ checks:
     expect(cell.asked).toHaveLength(1);
     expect(outcomes.map((o) => [o.name, o.state])).toEqual([["first", "passed"], ["second", "passed"]]);
     for (const name of ["first", "second"]) expect(rows.finished.get(name)!.output).toContain("old.txt\nnew.txt");
+  });
+});
+
+describe("a Verify ask's own run (AFK-14079)", () => {
+  it("asks its cell for a pod that evicts no Do, and a landing's run for one that may", async () => {
+    reset();
+    const file = parseChecks(`image: node:24
+checks:
+  scan: { run: "echo scanned" }
+`);
+    await cellPlace.run({ ...ctx, landingId: null, trigger: "schedule", evictsNoDo: true }, file, file.checks);
+    await cellPlace.run(ctx, file, file.checks);
+    expect(cell.asked.map((a) => a.evictsNoDo ?? false)).toEqual([true, false]);
+  });
+
+  it("asks its cell to stop the pod once the ask stops waiting on it", async () => {
+    reset();
+    cell.hold = true;
+    const file = parseChecks(`image: node:24
+checks:
+  scan: { run: "echo scanned" }
+`);
+    const stops = new AbortController();
+    const ran = cellPlace.run({ ...ctx, landingId: null, trigger: "schedule", evictsNoDo: true, stops }, file, file.checks);
+    await vi.waitFor(() => expect(cell.asked).toHaveLength(1));
+    stops.abort("past its bound before the round");
+    const [outcome] = await ran;
+    expect(outcome.state).toBe("stopped");
+    expect(cell.stops).toEqual([cell.asked[0].name]);
   });
 });

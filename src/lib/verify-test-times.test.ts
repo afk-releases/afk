@@ -40,7 +40,7 @@ const pod = vi.hoisted(() => ({
 }));
 vi.mock("./check-place", async (orig) => {
   const real = await orig<typeof import("./check-place")>();
-  const readReport: import("./check-place").CheckPlace["readReport"] = async (_ctx, _file, check, mounts) => {
+  const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check, mounts) => {
     // The code-health reading finds nothing: a report of no rows.
     if (check.name === "code-health") return { state: "passed", output: "", report: { text: '"end","0"\n' } };
     const files = check.env.AFK_TEST_FILES;
@@ -48,7 +48,8 @@ vi.mock("./check-place", async (orig) => {
     pod.started?.();
     if (pod.hold) {
       await new Promise<void>((resolve) => mounts.signal?.addEventListener("abort", () => resolve()));
-      pod.stopped.push(String(mounts.signal?.reason));
+      // A Verify ask's own pod, which evicts no Do (AFK-14079).
+      pod.stopped.push(`${ctx.evictsNoDo ? "" : "evicting: "}${mounts.signal?.reason}`);
       return { state: "stopped", output: "stopped", report: null };
     }
     if (pod.noReport) return { state: "failed", output: "boom", exitCode: 1, report: { missing: "the check wrote no report at test-results/vitest.json" } };
@@ -78,6 +79,7 @@ const { askVerify, briefOf, TESTS_BEFORE_ROUND_MS } = await import("./verify");
 const { codeHealthOfBranch, secretsOfBranch } = await import("./lander");
 const { testTimesOfBranch } = await import("./test-times-run");
 const { bareOf } = await import("./delivery/verdicts");
+const { GITLEAKS_FOUND_EXIT } = await import("./public-guard");
 
 const AUTHOR = ["-c", "user.email=s@afk.invalid", "-c", "user.name=session"];
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -195,14 +197,28 @@ describe("the test-time run before the round (AFK-11679)", () => {
     );
   });
 
-  it("stops its pod once another gate refuses the ask, and says only that gate", async () => {
+  it("starts no pod where a gate that needs none refuses the ask, and says only that gate (AFK-14079)", async () => {
     const w = await world();
     pod.hold = true;
     push(w, `The a file ${"waits ".repeat(20)}`, { "src/a.test.ts": NEW });
     const refused = await ask(w);
     expect(typeof refused).toBe("string");
-    expect(pod.stopped).toEqual(["another gate refused the ask"]);
+    expect(pod.asked).toEqual([]);
     expect((await db.verifyAsksOf(w.todo.id)).map((a) => a.refusedBy)).toEqual([["subject_length"]]);
+  });
+
+  it("stops its pod once another gate's pod refuses the ask, and says only that gate", async () => {
+    const w = await world();
+    pod.hold = true;
+    push(w, "The a file grows", { "src/a.test.ts": NEW });
+    const started = new Promise<void>((resolve) => (pod.started = resolve));
+    onTestFinished(() => void (pod.started = null));
+    // gitleaks finds a secret once the test-time pod is asked for.
+    const found = async () => (await started, { name: "secrets", state: "failed" as const, exitCode: GITLEAKS_FOUND_EXIT, output: "Finding: KEY=REDACTED" });
+    const refused = await askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: "app", branch: "a", proof: "p" }, found, async () => null, testTimesOfBranch);
+    expect(refused).toMatch(/^gitleaks found a secret/);
+    expect(pod.stopped).toEqual(["another gate refused the ask"]);
+    expect((await db.verifyAsksOf(w.todo.id)).map((a) => a.refusedBy)).toEqual([["secrets"]]);
   });
 
   it("stops its pod past its bound and opens the round with a notice, recording the ask as opened", async () => {

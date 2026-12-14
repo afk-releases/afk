@@ -422,3 +422,20 @@ describe("the cell agent's identity under the fence (AFK-8137)", () => {
     ).not.toBe("made");
   });
 });
+
+describe("which class a pod in a client's checks namespace names (AFK-14079)", () => {
+  it("admits the landing and Do classes, and refuses a class above a landing or a Do's do-back tier", async () => {
+    const ns = "fixture-acme-checks";
+    await api.kube.create("/api/v1/namespaces", { apiVersion: "v1", kind: "Namespace", metadata: { name: ns, labels: { "afk.dev-squad.com/cell": "fixture", "afk.dev-squad.com/purpose": "checks" } } });
+    // The classes as the fence makes them where the cell runs sessions, which these values don't turn on.
+    const classes: [string, number, string][] = [["landing", 5000, "PreemptLowerPriority"], ["do", 1000, "Never"], ["do-back-1", 1100, "Never"], ["conversation", 10000, "PreemptLowerPriority"]];
+    for (const [c, value, preemptionPolicy] of classes) {
+      await api.kube.create(AT.PriorityClass({} as Doc), { apiVersion: "scheduling.k8s.io/v1", kind: "PriorityClass", metadata: { name: `afk-cell-fixture-${c}` }, value, preemptionPolicy }).catch(() => {});
+    }
+    const named = (c: string) => makePod(api.kube, ns, {}, { priorityClassName: `afk-cell-fixture-${c}` });
+    await untilRefused("a checks pod naming the conversation class", "may not name PriorityClass afk-cell-fixture-conversation", () => named("conversation"));
+    expect(await named("do")).toBe("made");
+    expect(await named("landing")).toBe("made");
+    expect(await named("do-back-1")).toContain("may not name PriorityClass afk-cell-fixture-do-back-1");
+  });
+});

@@ -94,7 +94,7 @@ async function readAndJudge(ctx: CheckContext, file: ChecksFile, check: Check, a
   return out;
 }
 
-/** The gate's run over `ask.head` on afk's remote, against its merge base with main. */
+/** The gate's run over `ask.head` on afk's remote, against its merge base with main, its pod evicting no Do (AFK-14079). */
 export async function evalCasesOfBranch(ask: EvalCasesAsk, signal: AbortSignal): Promise<EvalCasesRun> {
   const { product, repo, head } = ask;
   const bare = bareRepoPath(product.slug, repo.name);
@@ -110,7 +110,7 @@ export async function evalCasesOfBranch(ask: EvalCasesAsk, signal: AbortSignal):
     const check = suiteCheckOf(at.file);
     if (!at.file || !check) return null;
     const diffCases = casesOfPaths(((await git(clone, ["diff", "--no-renames", "--name-only", at.base, head])) ?? "").split("\n").filter(Boolean));
-    const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: at.mainSha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell() };
+    const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: at.mainSha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell(), evictsNoDo: true };
     return await readAndJudge(ctx, at.file, check, { ask, diffCases, signal });
   } finally {
     await removeTree(clone);

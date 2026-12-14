@@ -64,7 +64,7 @@ vi.mock("./session-pick", async (orig) => ({
  * as an unreachable cell's does, `hang` never answers, and `none` is a dev
  * server's place, which runs nothing.
  */
-const place = vi.hoisted(() => ({ none: false, down: false, hang: null as null | (() => void), scans: [] as { run: string; files: string[] }[], reads: 0, readDown: false, readHang: null as null | (() => void) }));
+const place = vi.hoisted(() => ({ none: false, down: false, hang: null as null | (() => void), scans: [] as { run: string; files: string[] }[], reads: 0, readDown: false, readHang: null as null | (() => void), stopped: [] as string[] }));
 vi.mock("./check-place", async (orig) => {
   const real = await orig<typeof import("./check-place")>();
   const fs = await import("node:fs");
@@ -78,6 +78,8 @@ vi.mock("./check-place", async (orig) => {
     place.scans.push({ run: check.run ?? "", files });
     if (place.hang) {
       place.hang();
+      // A hung scan's pod is stopped past its bound (AFK-14079), each a Verify ask's own, evicting no Do.
+      ctx.stops?.signal.addEventListener("abort", () => place.stopped.push(`scan ${ctx.evictsNoDo ? "evicting no Do" : "as a landing"}: ${ctx.stops!.signal.reason}`));
       return new Promise(() => {});
     }
     const config = files.includes(MAIN_GITLEAKS_CONFIG) ? fs.readFileSync(p.join(dir, MAIN_GITLEAKS_CONFIG), "utf8") : "";
@@ -90,11 +92,12 @@ vi.mock("./check-place", async (orig) => {
     return [leak ? { name: check.name, state: "failed", exitCode: GITLEAKS_FOUND_EXIT, output: `Finding: KEY=REDACTED\nFile: ${leak}` } : { name: check.name, state: "passed", output: "no leaks found" }];
   };
   // The code-health reading's pod (AFK-10365), its own command run on this machine; `readDown` answers as an unreachable cell, `readHang` never answers.
-  const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check) => {
+  const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check, mounts) => {
     place.reads++;
     if (place.readDown) return { state: "error", output: "the cell agent didn't answer", report: null };
     if (place.readHang) {
       place.readHang();
+      mounts.signal?.addEventListener("abort", () => place.stopped.push(`reading ${ctx.evictsNoDo ? "evicting no Do" : "as a landing"}: ${mounts.signal!.reason}`));
       return new Promise(() => {});
     }
     const { runLocally } = await import("./code-health/local-pod.fixture");
@@ -406,12 +409,14 @@ describe("gitleaks over the branch, before the round (AFK-3541)", () => {
     expect(asked.notice).toBeUndefined();
   });
 
-  it("joins a finding with the other refusals in one answer", async () => {
-    const w = await world({ ".afk/commits.yaml": "subject_ref: end\n" });
-    pushFiles(w, "The app reads its key", { "config.env": `${fake()}\n` });
+  it("joins a finding with the code-health reading's refusal in one answer", async () => {
+    const w = await world({ "a.ts": "export function a(x: number) {\n  return x;\n}\n" });
+    await docs.createDoc({ productId: w.product.id, roleJob: "tech_lead" }, "Verification standard", "# Verification standard\n\n## Code health\n\nAdopted from afk's starter version 1.\n");
+    const branchy = `export function a(x: number) {\n${Array.from({ length: 12 }, (_, i) => `  if (x === ${i}) x++;`).join("\n")}\n  return x;\n}\n`;
+    pushFiles(w, "The app reads its key", { "config.env": `${fake()}\n`, "a.ts": branchy });
     const refused = await ask(w);
-    expect(refused).toMatch(/doesn't end with the todo's ref/);
     expect(refused).toMatch(/gitleaks found a secret/);
+    expect(await ended(w)).toEqual(["refused: secrets, code_health"]);
   });
 
   it("opens the round with a notice where the scan stops, can't be placed, or outlasts its bound", async () => {
@@ -440,11 +445,13 @@ describe("gitleaks over the branch, before the round (AFK-3541)", () => {
     onTestFinished(() => void vi.useRealTimers());
     const pending = ask(h);
     await started;
+    place.stopped = [];
     await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
     const hung = await pending;
     if (typeof hung === "string") throw new Error(hung);
     expect(hung.verification.round).toBe(1);
     expect(hung.notice).toMatch(/^gitleaks over your branch gave no answer within 2 minutes/);
+    expect(place.stopped).toEqual(["scan evicting no Do: past its bound before the round"]);
   });
 
   it("scans nothing on a dev server, which lands nothing", async () => {
@@ -637,6 +644,35 @@ describe("documents naming what the branch removes, before the round (AFK-12959)
   });
 });
 
+describe("the gates that need no pod, before any pod starts (AFK-14079)", () => {
+  readRuns();
+
+  it("starts no scan or code-health pod, and records no run of either, where the criteria map refuses the ask; then starts both once it fits", async () => {
+    const w = await world();
+    await db.setTodoAcceptance(null, w.todo.id, "1. The a file says a.\n2. It says nothing else.");
+    const head = pushFiles(w, "The a function says a", { "a.ts": "export function a() {\n  return \"a\";\n}\n" });
+    const before = [place.scans.length, place.reads];
+    const refused = await ask(w);
+    expect(refused).toMatch(new RegExp(`^${w.todo.ref}'s acceptance criteria are numbered \\(1, 2\\)`));
+    expect({ pods: [place.scans.length, place.reads], run: await db.branchCheckRunAt(w.product.id, "app", "code-health", head), ended: await ended(w) }).toEqual({ pods: before, run: null, ended: ["refused: criteria"] });
+
+    const criteria = [1, 2].map((n) => ({ n, shownBy: `a.test.ts: case ${n}`, atBase: "failed: no a.txt at the base" }));
+    const asked = await askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p", criteria }, runs.scan, runs.health);
+    if (typeof asked === "string") throw new Error(asked);
+    expect([place.scans.length, place.reads]).toEqual([before[0] + 1, before[1] + 1]);
+    expect(await db.branchCheckRunAt(w.product.id, "app", "code-health", head)).toMatchObject({ sha: head });
+  });
+
+  it("starts no pod where a subject refuses the ask, and names that refusal alone", async () => {
+    const w = await world({ ".afk/commits.yaml": "subject_ref: end\n" });
+    pushFiles(w, "The app reads its key", { "config.env": `${["KEY", "=", "LEAK", "ME"].join("")}\n` });
+    const before = [place.scans.length, place.reads];
+    const refused = await ask(w);
+    const said = String(refused);
+    expect({ ref: said.includes("doesn't end with the todo's ref"), gitleaks: said.includes("gitleaks"), pods: [place.scans.length, place.reads], ended: await ended(w) }).toEqual({ ref: true, gitleaks: false, pods: before, ended: ["refused: subject_ref"] });
+  });
+});
+
 describe("the code-health reading, beside the scan (AFK-10365)", () => {
   readRuns();
   const BASE = { "a.ts": "export function a(x: number) {\n  return x;\n}\n" };
@@ -680,11 +716,13 @@ describe("the code-health reading, beside the scan (AFK-10365)", () => {
     onTestFinished(() => void vi.useRealTimers());
     const { pending, scanned } = askScanned(w);
     await Promise.all([started, scanned]);
+    place.stopped = [];
     await vi.advanceTimersByTimeAsync(SCAN_BEFORE_ROUND_MS);
     const hung = await pending;
     if (typeof hung === "string") throw new Error(hung);
     expect(hung.verification.round).toBe(1);
     expect(hung.notice).toBe("afk's code-health reading over your branch gave no answer within 2 minutes, so this round opened unread. The lander reads your landing all the same.");
+    expect(place.stopped).toEqual(["reading evicting no Do: past its bound before the round"]);
   });
 
   it("refuses nothing on a product whose standard has no Code health section, or names no starter version in it", async () => {

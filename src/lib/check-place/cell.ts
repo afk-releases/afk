@@ -1299,7 +1299,7 @@ async function runPodCheck(
     });
     // The tree it checks (AFK-4042), which a rebase keeps, so a server that restarted joins this run only on the same tree.
     const candidate = await git(["rev-parse", `${ctx.tree?.sha ?? ctx.sha}^{tree}`], ctx.clone).catch(() => undefined);
-    const args = checkArgs({ clientId, runId, file, check: { ...built, run, ...(carry ? { timeoutMs: carry.timeoutMs } : {}) }, env, tree, repos, gateway, handsBack, report, kit, record: recording, compose, keep, outputs, candidate, changed });
+    const args = checkArgs({ clientId, runId, file, check: { ...built, run, ...(carry ? { timeoutMs: carry.timeoutMs } : {}) }, env, tree, repos, gateway, handsBack, report, kit, record: recording, compose, keep, outputs, candidate, changed, evictsNoDo: ctx.evictsNoDo });
     const ownImage = branchImage(ctx, check, args);
     // Its pod's output so far, as the cell's agent reads it while it runs (AFK-2288), under what was offered and built for it.
     let latest = "";

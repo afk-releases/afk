@@ -416,6 +416,11 @@ function podServices(check: Check): CheckArgs["services"] {
   }));
 }
 
+/** A Verify ask's own pod's mark (AFK-14079), where it is one. */
+function evictsNoDo(yes: boolean | undefined): Pick<CheckArgs, "evictsNoDo"> {
+  return yes ? { evictsNoDo: true } : {};
+}
+
 /** The task for one check's pod. `tree` and `repos` are tokens from {@link offerTree}. */
 export function checkArgs(opts: {
   clientId: string;
@@ -444,6 +449,8 @@ export function checkArgs(opts: {
   candidate?: string;
   /** The paths its landing changes, a token from {@link offerChangedPaths} (AFK-3257). */
   changed?: string;
+  /** A Verify ask's own pod, which waits for room beside the Do that asked (AFK-14079). */
+  evictsNoDo?: boolean;
 }): CheckArgs {
   const { file, check } = opts;
   return {
@@ -474,6 +481,7 @@ export function checkArgs(opts: {
     ...(opts.candidate ? { candidate: opts.candidate } : {}),
     ...(opts.changed ? { changed: opts.changed } : {}),
     ...(check.cellPool ? { cellPool: true } : {}),
+    ...evictsNoDo(opts.evictsNoDo),
     ...(check.arch ? { arch: check.arch } : {}),
   };
 }

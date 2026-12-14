@@ -119,7 +119,8 @@ async function judgeOf(at: { clone: string; base: string; head: string; changed:
 /**
  * The run over `head` on afk's remote, against its merge base with main.
  * The files judged are only those it listed; a test is held where its title
- * is in the base's copy of its file, under the name it had there.
+ * is in the base's copy of its file, under the name it had there. Its pod
+ * evicts no Do, the one that asked included (AFK-14079).
  */
 export async function testTimesOfBranch(product: Product, repo: ProductRepo, head: string, signal: AbortSignal): Promise<TestTimesRun> {
   const bare = bareRepoPath(product.slug, repo.name);
@@ -135,7 +136,7 @@ export async function testTimesOfBranch(product: Product, repo: ProductRepo, hea
     const plan = planOf(at.file, changed);
     if (!plan || plan.files.length === 0) return plan && plan.unsafe.length ? { slow: [], flaky: [], untimed: [], unsafe: plan.unsafe, messages: [] } : null;
     const { file, check, files, unsafe } = plan;
-    const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: at.mainSha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell() };
+    const ctx: CheckContext = { product, repo, clone, bare, sha: head, mainSha: at.mainSha, landingId: null, sessionId: null, trigger: "schedule", shell: await checkShell(), evictsNoDo: true };
     const judge = await judgeOf({ clone, base: at.base, head, changed, signal }, files);
     const ran = await runTests({ ctx, file, check, files }, judge);
     return "failed" in ran ? ran : { ...ran.judged, unsafe, messages: judge.messages };

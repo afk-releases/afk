@@ -202,31 +202,12 @@ async function withNotice<T extends object>(product: Product, v: Verification, e
 
 /**
  * Why the branch can't have a round yet, every reason at once so one push
- * mends them all, or a notice to open it with: the subject cap (AFK-2218);
- * where main's `.afk/commits.yaml` declares it, each subject ending with the
- * todo's ref, and each written as a statement, never a command (AFK-4572);
- * on a public repo, the guard's names and identifiers (AFK-3174); on
- * every repo, gitleaks over what the branch's commits add and say
- * (AFK-3541); and on afk's own repo on a hub, the document lines the todo's
- * sessions added that run ahead of the hub (AFK-10308). The lander keeps its
- * own copies of the cap, the guard and the scan, the backstop for a landing
- * no Verify gates. Beside the scan, the code-health reading over the branch
- * (AFK-10365), which its Verify's brief carries: where the product's
- * Verification standard has a Code health section, it refuses a finding no
- * commit message on the branch explains (AFK-10366), and one that can't
- * answer in time opens the round with a notice.
- * And the Do's criteria map against the todo's numbered criteria
- * (AFK-10641), and a rise in the calls a file on the Test shape files list
- * asserts that no commit message explains (AFK-11532), and, where main
- * holds `scripts/doc-anchors.mts`, a doc comment the branch left above a
- * declaration it doesn't describe (AFK-12957). Last, the test-time
- * run over the test files the branch changes (AFK-11679), started beside the
- * scans and stopped once another gate refuses, since its refusal then
- * changes nothing. Beside them, a notice naming each store document that
- * still names a path or an identifier the branch removes (AFK-12959), which
- * never refuses. And the eval-cases gate (AFK-12226): each eval case whose
- * briefing the branch changes, run through `run_eval` at the same text or
- * named in `uncovered`.
+ * mends them all, or a notice to open it with. The gates that need no pod
+ * answer first (`podlessGates`), and only once none refuses do the gates
+ * that run one start (`podGates`), so a refused ask makes no pod beside the
+ * Do that asked (AFK-14079). Beside them, a notice naming each store
+ * document that still names a path or an identifier the branch removes
+ * (AFK-12959), which never refuses.
  */
 async function beforeTheRound(
   product: Product,
@@ -238,49 +219,98 @@ async function beforeTheRound(
   runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan },
   asked: { branch: string; criteria?: VerifyCriterion[]; uncovered?: UncoveredCase[] },
 ): Promise<Refused | { notice?: string }> {
-  const { scan, health } = runs;
-  const ref = todo.ref;
   const main = await mainRefOf(git);
   if (!main) return refusedBy([{ gate: "main_unread", words: MAIN_UNREAD }]);
+  const named = removedNamed(product, todo, { git, base, head });
+  const first = await podlessGates({ product, todo, repo, git, main, base, head }, asked.criteria);
+  if (first.why.length > 0) return refusedBy(first.why);
+  const pods = await podGates({ product, todo, repo, head }, runs, asked);
+  if (pods.why.length > 0) return refusedBy(pods.why);
+  const { secrets, reading, evals, times } = pods.said;
+  const notice = [...[secrets, reading, first.shape, first.anchored, evals, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
+  return notice ? { notice } : {};
+}
+
+/**
+ * The gates before the round that run no pod: the Do's criteria map against
+ * the todo's numbered criteria (AFK-10641); the subject cap (AFK-2218);
+ * where main's `.afk/commits.yaml` declares it, each subject ending with the
+ * todo's ref, and each written as a statement, never a command (AFK-4572);
+ * on a public repo, the guard's names and identifiers (AFK-3174); on afk's
+ * own repo on a hub, the document lines the todo's sessions added that run
+ * ahead of the hub (AFK-10308); a rise in the calls a file on the Test shape
+ * files list asserts that no commit message explains (AFK-11532); and, where
+ * main holds `scripts/doc-anchors.mts`, a doc comment the branch left above
+ * a declaration it doesn't describe (AFK-12957). The lander keeps its own
+ * copies of the cap and the guard, the backstop for a landing no Verify
+ * gates.
+ */
+async function podlessGates(at: { product: Product; todo: Todo; repo: ProductRepo; git: string; main: string; base: string; head: string }, criteria: VerifyCriterion[] | undefined) {
+  const { product, todo, repo, git, main, base, head } = at;
+  const ref = todo.ref;
   const why: Refusal[] = [];
-  const refuse = (gate: VerifyGate, words: string) => why.push({ gate, words });
-  const unmapped = criteriaMapRefusal(ref, (await criteriaOfTodos([ref])).get(ref) ?? null, asked.criteria);
-  if (unmapped) refuse("criteria", unmapped);
-  const scanned = scanBefore(product, repo, head, scan);
+  const unmapped = criteriaMapRefusal(ref, (await criteriaOfTodos([ref])).get(ref) ?? null, criteria);
+  if (unmapped) why.push({ gate: "criteria", words: unmapped });
   const ahead = docsAhead(product, todo, repo, git, base, head);
-  const read = healthBefore(product, repo, head, health);
   const listed = testShapeBefore(product, git, base, head);
   const anchors = docAnchorsBefore({ git, main, base, head });
-  const named = removedNamed(product, todo, { git, base, head });
+  why.push(...(await subjectRefusals(product, ref, at)));
+  const leaked = repo.public ? await guardBranch(product, repo, git, main, await readChange(git, base, head)) : null;
+  if (leaked) why.push({ gate: "public_guard", words: leaked });
+  const found = await ahead;
+  if (found.length > 0) why.push({ gate: "documents_ahead", words: docHubAheadRefusal(found) });
+  const [shape, anchored] = await Promise.all([listed, anchors]);
+  if ("refused" in shape) why.push({ gate: "test_shape", words: shape.refused });
+  if ("refused" in anchored) why.push({ gate: "doc_anchors", words: anchored.refused });
+  return { why, shape, anchored };
+}
+
+/** The subjects' refusals: past the cap, and where main's `.afk/commits.yaml` declares them, without the todo's ref or written as a command. */
+async function subjectRefusals(product: Product, ref: string, at: { git: string; main: string; base: string; head: string }): Promise<Refusal[]> {
+  const { git, main, base, head } = at;
+  const why: Refusal[] = [];
+  const long = await longSubjects(git, base, head);
+  if (long.length > 0) why.push({ gate: "subject_length", words: longSubjectsRefusal(long, "verify") });
+  const declared = await commitsDeclared(git, main);
+  const unref = declared.subjectRef ? await unrefSubjects(git, base, head, ref) : [];
+  if (unref.length > 0) why.push({ gate: "subject_ref", words: unrefSubjectsRefusal(unref, ref) });
+  const commands = declared.subjectForm ? await commandSubjects(await subjectsOf(git, base, head), readerFor(product, ref)) : [];
+  if (commands.length > 0) why.push({ gate: "subject_form", words: commandSubjectsRefusal(commands) });
+  return why;
+}
+
+/**
+ * The gates before the round that run a pod, each a Verify ask's own, which
+ * evicts no Do (AFK-14079): gitleaks over what the branch's commits add and
+ * say (AFK-3541), as the lander scans a landing; the code-health reading
+ * over the branch (AFK-10365), which its Verify's brief carries and which,
+ * where the product's Verification standard has a Code health section,
+ * refuses a finding no commit message on the branch explains (AFK-10366);
+ * the eval-cases gate (AFK-12226), each eval case whose briefing the branch
+ * changes run through `run_eval` at the same text or named in `uncovered`;
+ * and the test-time run over the test files the branch changes
+ * (AFK-11679), stopped once another of them refuses, since its refusal
+ * then changes nothing. Each that can't answer within its bound has its pod
+ * stopped and opens the round with a notice.
+ */
+async function podGates(
+  at: { product: Product; todo: Todo; repo: ProductRepo; head: string },
+  runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan },
+  asked: { branch: string; uncovered?: UncoveredCase[] },
+) {
+  const { product, todo, repo, head } = at;
+  const why: Refusal[] = [];
+  const scanned = scanBefore(product, repo, head, runs.scan);
+  const read = healthBefore(product, repo, head, runs.health);
   const cases = casesBefore({ product, repo, head, todoId: todo.id, uncovered: asked.uncovered }, asked.branch);
   const stop = new AbortController();
   const timed = testsBefore({ product, repo, head }, runs.tests, stop);
-  const long = await longSubjects(git, base, head);
-  if (long.length > 0) refuse("subject_length", longSubjectsRefusal(long, "verify"));
-  const declared = await commitsDeclared(git, main);
-  if (declared.subjectRef) {
-    const unref = await unrefSubjects(git, base, head, ref);
-    if (unref.length > 0) refuse("subject_ref", unrefSubjectsRefusal(unref, ref));
-  }
-  if (declared.subjectForm) {
-    const commands = await commandSubjects(await subjectsOf(git, base, head), readerFor(product, ref));
-    if (commands.length > 0) refuse("subject_form", commandSubjectsRefusal(commands));
-  }
-  if (repo.public) {
-    const leaked = await guardBranch(product, repo, git, main, await readChange(git, base, head));
-    if (leaked) refuse("public_guard", leaked);
-  }
-  const found = await ahead;
-  if (found.length > 0) refuse("documents_ahead", docHubAheadRefusal(found));
-  const [secrets, reading, shape, anchored, evals] = await Promise.all([scanned, read, listed, anchors, cases]);
-  if ("refused" in secrets) refuse("secrets", secrets.refused);
+  const [secrets, reading, evals] = await Promise.all([scanned, read, cases]);
+  if ("refused" in secrets) why.push({ gate: "secrets", words: secrets.refused });
   if ("refused" in reading) why.push({ gate: "code_health", words: reading.refused, unexplained: reading.unexplained });
-  const refusing = [["test_shape", shape], ["doc_anchors", anchored], ["eval_cases", evals]] as const;
-  refusing.forEach(([gate, r]) => "refused" in r && refuse(gate, r.refused));
+  if ("refused" in evals) why.push({ gate: "eval_cases", words: evals.refused });
   const times = await testsAfter(why, timed, stop);
-  if (why.length > 0) return refusedBy(why);
-  const notice = [...[secrets, reading, shape, anchored, evals, times].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
-  return notice ? { notice } : {};
+  return { why, said: { secrets, reading, evals, times } };
 }
 
 /**
@@ -316,8 +346,12 @@ function refusedBy(why: readonly Refusal[]): Refused {
   return { refused: why.map((r) => r.words).join("\n\n"), refusedBy: why.map((r) => r.gate), unexplained: why.find((r) => r.unexplained)?.unexplained ?? null };
 }
 
-/** A lander's run over what a branch's commits change up to `head`, as it runs one on a landing: gitleaks, null where they add nothing, or the code-health reading. */
-export type BranchScan = (product: Product, repo: ProductRepo, head: string) => Promise<CheckOutcome | null>;
+/**
+ * A lander's run over what a branch's commits change up to `head`, as it
+ * runs one on a landing: gitleaks, null where they add nothing, or the
+ * code-health reading. Its pod evicts no Do, and `stop` ends it (AFK-14079).
+ */
+export type BranchScan = (product: Product, repo: ProductRepo, head: string, stop?: AbortController) => Promise<CheckOutcome | null>;
 
 /**
  * How long a round's ask waits on its gitleaks scan (AFK-3541): the bound
@@ -332,12 +366,13 @@ export const SCAN_BEFORE_ROUND_MS = 2 * 60_000;
  * The lander's gitleaks scan over the branch (`scan`), before its
  * round: only a finding refuses, in the lander's words on rewriting the
  * branch. A scan that stops, can't be placed or outlasts its bound opens the
- * round with a notice. A dev server, where no check runs, scans nothing.
+ * round with a notice, and past its bound its pod is stopped (AFK-14079). A
+ * dev server, where no check runs, scans nothing.
  */
 async function scanBefore(product: Product, repo: ProductRepo, head: string, scan: BranchScan): Promise<{ refused: string } | { notice?: string }> {
   // A dev server runs no checks and lands nothing (AFK-2282), so there is nothing to scan ahead of.
   if (placeFor(product).where === "none") return {};
-  const outcome = await withinBound(scan(product, repo, head));
+  const outcome = await stoppedPastBound((stop) => scan(product, repo, head, stop));
   if (outcome === null || (!(outcome instanceof Error) && outcome !== "bound" && outcome.state === "passed")) return {};
   if (outcome !== "bound" && !(outcome instanceof Error) && gitleaksFound(outcome)) {
     return {
@@ -357,6 +392,14 @@ async function scanBefore(product: Product, repo: ProductRepo, head: string, sca
   return { notice: `gitleaks over your branch ${how}, so this round opened unscanned. The lander scans your landing all the same, and a secret it finds there needs a new round.` };
 }
 
+/** What `run` gave within the scan's bound, its pod stopped where it outlasted it (AFK-14079), so it holds no room after its notice. */
+async function stoppedPastBound<T>(run: (stop: AbortController) => Promise<T>): Promise<T | Error | "bound"> {
+  const stop = new AbortController();
+  const out = await withinBound(run(stop));
+  if (out === "bound") stop.abort("past its bound before the round");
+  return out;
+}
+
 /** What `run` gave within `ms`, `SCAN_BEFORE_ROUND_MS` unless named: its outcome, the error it threw, or "bound" where it outlasted it. */
 async function withinBound<T>(run: Promise<T>, ms = SCAN_BEFORE_ROUND_MS): Promise<T | Error | "bound"> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -374,11 +417,12 @@ async function withinBound<T>(run: Promise<T>, ms = SCAN_BEFORE_ROUND_MS): Promi
  * Verification standard has a Code health section (AFK-10366, the plan's
  * Decided 5); a finding a message explains goes to the Verify, which judges
  * it. One that gave no answer in time or couldn't run opens the round with a
- * notice. A dev server reads nothing.
+ * notice, and past its bound its pod is stopped (AFK-14079). A dev server
+ * reads nothing.
  */
 async function healthBefore(product: Product, repo: ProductRepo, head: string, health: BranchScan): Promise<{ refused: string; unexplained: UnexplainedCounts } | { notice?: string }> {
   if (placeFor(product).where === "none") return {};
-  const outcome = await withinBound(health(product, repo, head));
+  const outcome = await stoppedPastBound((stop) => health(product, repo, head, stop));
   if (outcome === null) return {};
   if (!(outcome instanceof Error) && outcome !== "bound" && outcome.state === "passed") {
     const left = outcome.unexplained;

@@ -2620,8 +2620,30 @@ export interface CheckPodOpts {
   onPool?: ChecksPool | null;
   /** The environments' pool, where the agent puts a check there for its architecture (AFK-12688). */
   toEnvironments?: boolean;
-  /** On a pool shared with sessions (AFK-5532), `check` until its wait for a node is over, then `landing`. */
-  cls?: "landing" | "check";
+  /**
+   * On a pool shared with sessions (AFK-5532), `check` until its wait for a
+   * node is over, then `landing`; a Verify ask's own pod `do` where it runs
+   * among Dos with no check class (AFK-14079), as {@link checkPodClass} says.
+   */
+  cls?: CheckPodClass;
+}
+
+/** The classes a check's pod is made in. */
+export type CheckPodClass = "landing" | "check" | "do";
+
+/**
+ * The class a check's pod is made in, at first and once it falls back:
+ * `check`, which evicts nobody, on a pool shared with sessions where the
+ * fence makes it (AFK-5532); a Verify ask's own pod (`evictsNoDo`) in `do`,
+ * which preempts nobody either, wherever else it runs among Dos, on the
+ * cell's pool or a shared one, never in `landing` (AFK-14079); and
+ * `landing` otherwise, on a checks pool of its own included.
+ */
+export function checkPodClass(args: Pick<CheckArgs, "evictsNoDo">, at: { onPool: boolean; shared: boolean; checkClass: boolean }): CheckPodClass {
+  if (at.shared && at.checkClass) return "check";
+  // Among Dos: on the cell's pool, or on a pool its sessions share.
+  const amongDos = !at.onPool || at.shared;
+  return args.evictsNoDo && amongDos ? "do" : "landing";
 }
 
 /** Each part of a check's pod, read once from its check and what the agent gave it. */

@@ -79,6 +79,12 @@ export interface CheckContext {
    */
   stops?: AbortController;
   /**
+   * A Verify ask's own run, before its round (AFK-14079): its pods wait for
+   * room beside the Do that asked, never evicting it (`CheckArgs.evictsNoDo`),
+   * and `stops` ends them where the ask stops waiting.
+   */
+  evictsNoDo?: true;
+  /**
    * A run of the base's floor (AFK-9937): checks the branch dropped, run as
    * the base declares them. Nothing they keep is staged for the landing, so
    * nothing is published once it lands.
@@ -561,10 +567,15 @@ export function stoppedNote(why: string): string {
 /**
  * How a landing's checks end early (AFK-2483): the first that fails on its
  * code stops the rest, a check yet to begin is recorded `stopped` at once,
- * its output why. A scheduled run stops nothing, since no landing waits on it.
+ * its output why. A scheduled run stops nothing, since no landing waits on it,
+ * but where it is handed `stops`, as a Verify ask's own run is (AFK-14079),
+ * that ends its checks.
  */
 export function landingStop(ctx: CheckContext, place: "cell"): LaneStop<CheckOutcome> | undefined {
-  if (ctx.trigger !== "land") return undefined;
+  if (ctx.trigger !== "land") {
+    if (!ctx.stops) return undefined;
+    return { stops: () => null, stopped: (check, why) => recorded(ctx, check, async () => ({ name: check.name, state: "stopped", output: `[afk] stopped: ${why}` }), runPlace(check, place), check.shard), shared: ctx.stops };
+  }
   return {
     stops: (o) => (failsOnCode(o) ? `${checkLabel(o)} ${o.state.replace("_", " ")} first` : null),
     stopped: (check, why) => recorded(ctx, check, async () => ({ name: check.name, state: "stopped", output: stoppedNote(why) }), runPlace(check, place), check.shard),

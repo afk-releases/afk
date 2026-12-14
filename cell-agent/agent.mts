@@ -503,6 +503,8 @@ import {
   DO_BACK_TIERS,
   standingClassName,
   checkClassName,
+  checkPodClass,
+  type CheckPodClass,
   sharedPool,
   recordPool,
   toolchainPlatforms,
@@ -2074,7 +2076,7 @@ interface CheckRun extends CheckAsk, CheckPlace {
   out: CheckOutputs;
   outStage: string | null;
   shared: boolean;
-  cls: "check" | "landing";
+  cls: CheckPodClass;
   keep: Awaited<ReturnType<Agent["keepFor"]>>;
   pod: Record<string, any>;
   ns: string;
@@ -6758,7 +6760,17 @@ const base=process.env.BAO;
   /** A check's pod made, its memory request first clamped by {@link fitCheckPod}, which its run's answer says. */
   async createCheckPod(ns: string, pod: Record<string, any>): Promise<void> {
     this.checkClamps.set(String(pod.metadata?.name), await this.fitCheckPod(pod));
-    await this.kube.create(`/api/v1/namespaces/${ns}/pods`, pod);
+    try {
+      await this.kube.create(`/api/v1/namespaces/${ns}/pods`, pod);
+    } catch (e) {
+      // A fence from before AFK-14079 admits no Do class in a checks namespace: a Verify ask's pod
+      // then waits in no class, which evicts no Do either, until a fence delivery admits it.
+      const cls = pod.spec?.priorityClassName;
+      if (cls !== `afk-cell-${this.cfg.cell}-do` || !String((e as Error).message).includes(`may not name PriorityClass ${cls}`)) throw e;
+      log(`${ns}/${pod.metadata?.name} runs in no class: the fence doesn't let a checks namespace name ${cls} yet`, "warn");
+      delete pod.spec.priorityClassName;
+      await this.kube.create(`/api/v1/namespaces/${ns}/pods`, pod);
+    }
   }
 
   /** A check run's answer with the clamp its last pod took, where it took one. */
@@ -6871,12 +6883,13 @@ const base=process.env.BAO;
    * pool its architecture; its pod; and its run's proxy URL, which its setup
    * and check read from a Secret rather than the pod's spec (AFK-1531). On a
    * pool its cell's sessions share (AFK-5532), it waits for a node in the
-   * check class, which evicts nobody, where the fence has made it.
+   * check class, which evicts nobody, where the fence has made it; a Verify
+   * ask's own pod among Dos waits in the Do class where it hasn't (AFK-14079).
    */
   private async checkRunOf(ask: CheckAsk, out: CheckOutputs, placed: CheckPlace): Promise<CheckRun> {
     const { client, args } = ask;
     const shared = placed.onPool !== null && sharedPool(this.cfg);
-    const cls: CheckRun["cls"] = shared && (await this.checkClass()) ? "check" : "landing";
+    const cls = checkPodClass(args, { onPool: placed.onPool !== null, shared, checkClass: shared && (await this.checkClass()) });
     const keep = await this.keepFor(client, out.args, keepArch({ ...placed, args }));
     const pod = checkPod(this.cfg, client, keep.args, { net: await this.fencedNet(), gatewayCa: this.gatewayCa, handBack: ask.handBack, keep: keep.tokens, outputs: out.tokens, onPool: placed.onPool, toEnvironments: placed.toEnvironments, cls });
     const ns = pod.metadata.namespace as string;
@@ -7037,10 +7050,12 @@ const base=process.env.BAO;
    * On a pool shared with sessions (AFK-5532) there is no other pool to go
    * to: the same wait, and the same word, remake it in the landing class,
    * which preempts a Do. So does a word that the pool is at its maximum
-   * (AFK-7974): no node is coming, and only a Do leaving makes room.
+   * (AFK-7974): no node is coming, and only a Do leaving makes room. A
+   * Verify ask's own pod never is: it waits beside the Do that asked
+   * until the ask's bound stops it (AFK-14079).
    */
   private async checkToLandingClass(w: CheckRun, unscheduled: string, waiting: CheckPodWaiting | null, waitedOut: boolean): Promise<boolean> {
-    if (w.cls !== "check") return false;
+    if (w.cls !== "check" || w.args.evictsNoDo) return false;
     const full = poolWontTake(waiting, true);
     if (!full && !waitedOut) return false;
     if (full) log(`the shared pool can't grow now (${waiting!.word!.reason}: ${waiting!.word!.message}), so ${w.key} is made again in the landing class`);
@@ -7057,9 +7072,10 @@ const base=process.env.BAO;
   /**
    * No node of the check pods' pool took it in time (AFK-4739): out of
    * quota, or out of Azure's capacity. It runs on the cell's pool instead, as
-   * a new pod of the same name, never one the scheduler may put on either.
-   * One naming an architecture the cell's pool lacks keeps waiting for the
-   * checks pool (AFK-6471).
+   * a new pod of the same name, never one the scheduler may put on either,
+   * in the Do class where it is a Verify ask's own (AFK-14079). One naming
+   * an architecture the cell's pool lacks keeps waiting for the checks pool
+   * (AFK-6471).
    */
   private async checkToCellPool(w: CheckRun, unscheduled: string, waiting: CheckPodWaiting | null, waitedOut: boolean): Promise<boolean> {
     if (!w.onPool || !fallsToCellPool(w.args, w.poolArches)) return false;
@@ -7073,7 +7089,8 @@ const base=process.env.BAO;
     checkFellBack(w, refused, unscheduled, {});
     await this.tellCheckRoom(w, "cell");
     w.keep = await this.keepFor(w.client, w.out.args, w.args.arch ?? null);
-    await this.remakeCheckPod(w, null);
+    w.cls = checkPodClass(w.args, { onPool: false, shared: false, checkClass: false });
+    await this.remakeCheckPod(w, null, w.cls);
     return true;
   }
 

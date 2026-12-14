@@ -34,13 +34,14 @@ const pod = vi.hoisted(() => ({
 }));
 vi.mock("./check-place", async (orig) => {
   const real = await orig<typeof import("./check-place")>();
-  const readReport: import("./check-place").CheckPlace["readReport"] = async (_ctx, _file, check, mounts) => {
+  const readReport: import("./check-place").CheckPlace["readReport"] = async (ctx, _file, check, mounts) => {
     if (check.name === "code-health") return { state: "passed", output: "", report: { text: '"end","0"\n' } };
     pod.asked.push({ run: check.run ?? "", report: check.report, memoryBytes: check.memoryBytes, handsBack: check.handsBack });
     pod.started?.();
     if (pod.hold) {
       await new Promise<void>((resolve) => mounts.signal?.addEventListener("abort", () => resolve()));
-      pod.stopped.push(String(mounts.signal?.reason));
+      // A Verify ask's own pod, which evicts no Do (AFK-14079).
+      pod.stopped.push(`${ctx.evictsNoDo ? "" : "evicting: "}${mounts.signal?.reason}`);
       return { state: "stopped", output: "stopped", report: null };
     }
     return { state: "passed", output: "[afk] eval-cases", report: { text: JSON.stringify({ changed: pod.changed, digests: pod.digests, byCommandOnly: pod.byCommandOnly }) } };

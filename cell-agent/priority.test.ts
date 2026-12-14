@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { parseAllDocuments } from "yaml";
 import { Agent, checkPod, clientManifests, deliveryBuildPod, placementReview, priorityClass, readConfig, sessionClass, sessionSandbox, standingPatch, warmPool, STANDING_PRIORITY, type CheckArgs, type ClientClass, type DeliveryBuildArgs, type Kube, type SandboxArgs } from "./agent.mts";
 import { sandboxStore } from "./sandbox-kube.fixture.ts";
-import { CLIENT_LIMITS, NODE_PODS, quotaOf } from "./templates.mts";
+import { checkPodClass, CLIENT_LIMITS, NODE_PODS, quotaOf, sharedPool } from "./templates.mts";
 import { stampStandIn } from "./chart-image.fixture";
 import { helmTemplate } from "../src/lib/delivery/helm-template.fixture";
 
@@ -547,6 +547,34 @@ describe.skipIf(!helm)("the cell chart's priority (AFK-2626)", () => {
     expect(rule).toContain('variables.purpose in ["checks", "builds", "delivery"] && variables.class == "afk-cell-example-landing"');
     // A do-back class only in a sessions namespace (AFK-7449): a check's, a build's or an environment's pod naming one is refused.
     for (const tier of [1, 2, 3]) expect(rule.match(new RegExp(`afk-cell-example-do-back-${tier}"`, "g"))).toHaveLength(1);
+  });
+
+  // A Verify ask's own pod waits beside the Do that asked (AFK-14079), so a checks namespace may name the Do class.
+  it("lets a checks namespace name the landing and Do classes, and no class above a landing, off a shared pool", () => {
+    const fence = render(local, "fence");
+    const rule = fence.find((d) => d.kind === "ValidatingAdmissionPolicy" && d.metadata.name === "afk-cell-local-priority").spec.validations[0].expression as string;
+    const named = (list: string) => list.split(",").map((c) => c.trim().replace(/^\[|\]$/g, "").trim().replace(/^"|"$/g, ""));
+    const checks = [...rule.matchAll(/variables\.purpose (?:==|in) ("[^"]+"|\[[^\]]+\]) && variables\.class (?:==|in) ("[^"]+"|\[[^\]]+\])/g)]
+      .filter((m) => named(m[1]).includes("checks"))
+      .flatMap((m) => named(m[2]));
+    expect(checks.sort()).toEqual(["afk-cell-local-do", "afk-cell-local-landing"]);
+    const valueOf = (name: string) => fence.find((d) => d.kind === "PriorityClass" && d.metadata.name === name).value as number;
+    for (const c of checks) expect(valueOf(c)).toBeLessThanOrEqual(valueOf("afk-cell-local-landing"));
+    // The Do class a Verify ask's pod waits in preempts nobody, under a landing.
+    expect(fence.find((d) => d.kind === "PriorityClass" && d.metadata.name === "afk-cell-local-do")).toMatchObject({ value: 1000, preemptionPolicy: "Never" });
+  });
+
+  it("renders a Verify ask's own check pod in the Do class for the local sample's values, and a landing's check in the landing class (AFK-14079)", () => {
+    const agentEnv = render(local, "cell").find((d) => d.kind === "Deployment" && d.metadata.name === "afk-cell-agent").spec.template.spec.containers[0].env as { name: string; value?: string }[];
+    const cfg = readConfig({ ...Object.fromEntries(agentEnv.filter((e) => typeof e.value === "string").map((e) => [e.name, e.value!])), CELL_NAMESPACE: "afk-cell-local" });
+    // No checks pool, and no pool shared with one: every check pod runs on the cell's pool beside its Dos.
+    expect([cfg.checksPool, sharedPool(cfg)]).toEqual([null, false]);
+    const gateway = { id: "0b9183c8-a8e0-4fcf-9f8e-f561d5eebb99", token: ["afkgw2", "r1", "c1", "p1", "check", "acct", "1", "2", "ab"].join(".") };
+    const podOf = (a: CheckArgs) =>
+      checkPod(cfg, client, a, { net: { resolver: "10.96.250.53", zot: "10.96.250.12" }, gatewayCa: null, handBack: null, keep: null, outputs: null, onPool: null, cls: checkPodClass(a, { onPool: false, shared: false, checkClass: false }) });
+    const asked = podOf({ ...check, gateway, evictsNoDo: true });
+    expect([asked.metadata.namespace, asked.spec.priorityClassName]).toEqual(["local-personal-checks", "afk-cell-local-do"]);
+    expect(podOf({ ...check, gateway }).spec.priorityClassName).toBe("afk-cell-local-landing");
   });
 
   // A client's environments and the cell's BuildKit above every session (AFK-6952).

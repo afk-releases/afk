@@ -41,8 +41,10 @@ const COLD_WAIT_MS = 3000;
  *   journey reads changed where something changed it between the accepted
  *   recording's commit and main's head in the repo that declares it, as
  *   production's `journeys-accepted` reads it (`rangeChanges`, AFK-3754):
- *   kept beside the checkouts' heads and the acceptances, so a look forks
- *   nothing.
+ *   kept by range, repo and acceptance commit, beside that repo's head, so
+ *   the list and each page share one reading and a look forks nothing
+ *   (AFK-14047). A journey waiting on a person reads waiting, so its range
+ *   is never read.
  * - **What it runs on and its test** are main's `.afk/journeys.yaml`, read
  *   from each repo's workspace checkout and kept (`releases-kept.ts`) until
  *   a checkout's main moves, so a look forks nothing.
@@ -110,35 +112,44 @@ interface AcceptedAt {
 /** How long a range git couldn't read is answered as failed, without git. */
 const RANGE_FAILURE_MS = 60_000;
 
-/** Each range that failed, by checkout, acceptance commit and head, with when and why: kept off `keep`, which keeps nothing from a read that throws. */
+/** Each range that failed, by checkout, acceptance commit and head, with when and why: read again at most once a minute (AFK-3754). */
 const rangeFailures = () => ((globalThis as unknown as { __afkJourneyRangeFailuresV1?: Map<string, { at: number; why: string }> }).__afkJourneyRangeFailuresV1 ??= new Map());
 
+/** Each product's range reads, chained, so they run one at a time (AFK-14047): on `globalThis`, since every bundle that reads journeys shares them (rule 2.15). */
+const rangeTurns = () => ((globalThis as unknown as { __afkJourneyRangeTurnsV1?: Map<string, Promise<void>> }).__afkJourneyRangeTurnsV1 ??= new Map());
+
+/** Runs `read` once every range read of the product already begun has ended, as one loop over its ranges did. */
+function inTurn<T>(productId: string, read: () => Promise<T>): Promise<T> {
+  const turns = rangeTurns();
+  const mine = (turns.get(productId) ?? Promise.resolve()).then(read);
+  const tail = mine.then(() => undefined, () => undefined);
+  turns.set(productId, tail);
+  void tail.then(() => {
+    if (turns.get(productId) === tail) turns.delete(productId);
+  });
+  return mine;
+}
+
 /**
- * What changed each accepted journey since its newest acceptance, by ref, a
- * line each, as production's `journeys-accepted` reads it: one range read
- * per repo and acceptance commit, up to main's head there. Keyed by each
- * acceptance's commit, so the look after a person's Accept waits for a
- * reading of its own, as a cold look does, and kept beside the checkouts'
- * heads, since a range between two commits never changes. A range that
- * can't be read fails the reading, so the last good one answers, or none:
- * an unread range never reads as changed. Its failure stands a minute, so
- * readers wait on one read a minute rather than each forking it again. Null until the first reading is in.
+ * What changed each journey across one range, by ref, a line each, as
+ * production's `journeys-accepted` reads it: from an acceptance's commit up
+ * to main's head in the repo that declares it. Kept by the range alone
+ * (AFK-14047), so the list and every journey's page share one reading, and
+ * beside the repo's head, since a range between two commits never changes;
+ * a new Accept names a new commit, so the look after it waits for a reading
+ * of its own, as a cold look does. A range that can't be read fails the
+ * reading, so the last good one answers, or none: an unread range never
+ * reads as changed. Its failure stands a minute, so readers wait on one
+ * read a minute rather than each forking it again. Null until the first
+ * reading is in.
  */
-async function changedSince(product: Product, accepted: AcceptedAt[]): Promise<Record<string, string[]> | null> {
-  if (accepted.length === 0) return {};
-  const heads = new Map(await Promise.all(product.repos.map(async (r) => [r.name, await checkoutHead(productRepoPath(product.slug, r.name))] as const)));
+async function rangeRead(product: Product, repo: string, version: string, head: string): Promise<Record<string, string[]> | null> {
+  const path = productRepoPath(product.slug, repo);
   const kept = await keep({
-    key: `journeys-changed:${product.id}:${accepted.map((a) => `${a.ref}@${a.repo}@${a.version}`).join(",")}`,
+    key: `journeys-range:${product.id}:${repo}:${version}`,
     ttlMs: KEPT_MAX_MS,
-    read: async () => {
-      const out: Record<string, string[]> = {};
-      const ranges = new Map<string, AcceptedAt[]>();
-      for (const a of accepted) ranges.set(`${a.repo}\n${a.version}`, [...(ranges.get(`${a.repo}\n${a.version}`) ?? []), a]);
-      for (const group of ranges.values()) {
-        const { repo, version } = group[0];
-        const head = heads.get(repo);
-        if (!head) continue;
-        const path = productRepoPath(product.slug, repo);
+    read: () =>
+      inTurn(product.id, async () => {
         const failedAt = `${path}\n${version}\n${head}`;
         const failed = rangeFailures().get(failedAt);
         // A range that failed in the last minute isn't read again (rule 2.14): every recompute of the memo would fork its git.
@@ -150,13 +161,34 @@ async function changedSince(product: Product, accepted: AcceptedAt[]): Promise<R
           throw new Error(why);
         }
         rangeFailures().delete(failedAt);
-        for (const a of group) out[a.ref] = rangeLines(range, a.ref);
-      }
-      return out;
-    },
-    beside: JSON.stringify([...heads]),
+        return Object.fromEntries([...range.changes.keys()].map((ref) => [ref, rangeLines(range, ref)]));
+      }),
+    beside: head,
   }, KEPT_WAIT_MS, COLD_WAIT_MS);
   return kept?.value ?? null;
+}
+
+/**
+ * What changed each accepted journey since its newest acceptance, by ref:
+ * a reading per range (`rangeRead`), all begun at once, so a look waits for
+ * them together rather than one after another (rule 2.33), while their git
+ * runs one range at a time. A journey whose range isn't read yet reads
+ * unchanged.
+ */
+async function changedSince(product: Product, accepted: AcceptedAt[]): Promise<Record<string, string[]>> {
+  if (accepted.length === 0) return {};
+  const heads = new Map(await Promise.all(product.repos.map(async (r) => [r.name, await checkoutHead(productRepoPath(product.slug, r.name))] as const)));
+  const ranges = new Map<string, AcceptedAt[]>();
+  for (const a of accepted) ranges.set(`${a.repo}\n${a.version}`, [...(ranges.get(`${a.repo}\n${a.version}`) ?? []), a]);
+  const read = await Promise.all(
+    [...ranges.values()].map(async (group) => {
+      const { repo, version } = group[0];
+      const head = heads.get(repo);
+      const lines = head ? await rangeRead(product, repo, version, head) : null;
+      return lines ? group.map((a) => [a.ref, lines[a.ref] ?? []] as const) : [];
+    }),
+  );
+  return Object.fromEntries(read.flat());
 }
 
 /** The todos naming each journey, in-flight ones first, then the landed newest first. */
@@ -183,12 +215,16 @@ export function standingOf(journey: Journey, newest: JourneyAcceptance | null, w
   return changedSinceAccepted.length > 0 ? { kind: "changed", since: newest.at } : { kind: "accepted", at: newest.at };
 }
 
-/** The accepted complete journeys main declares, each with the commit its newest acceptance names. */
-function acceptedAt(journeys: Journey[], acceptances: Map<string, JourneyAcceptance[]>, declared: Record<string, JourneyDeclared> | null): AcceptedAt[] {
+/**
+ * The accepted complete journeys main declares, each with the commit its
+ * newest acceptance names: never one whose newest recording waits on a
+ * person, which reads waiting whatever changed it (AFK-14047).
+ */
+function acceptedAt(journeys: Journey[], acceptances: Map<string, JourneyAcceptance[]>, declared: Record<string, JourneyDeclared> | null, waitingSince: Map<string, string>): AcceptedAt[] {
   return journeys.flatMap((j) => {
     const newest = acceptances.get(j.id)?.[0];
     const decl = declared?.[j.ref];
-    return j.state === "complete" && newest && decl ? [{ ref: j.ref, repo: decl.repo, version: newest.version }] : [];
+    return j.state === "complete" && newest && decl && !waitingSince.has(j.id) ? [{ ref: j.ref, repo: decl.repo, version: newest.version }] : [];
   });
 }
 
@@ -236,7 +272,7 @@ export async function readJourneys(productId: string): Promise<JourneysPayload |
   if (!product) return null;
   const journeys = await journeysOnProduct(product.id);
   const [{ changes, acceptances, retried, waitingSince, failed }, declared] = await Promise.all([evidence(product, journeys), declaredOn(product)]);
-  const changed = (await changedSince(product, acceptedAt(journeys, acceptances, declared))) ?? {};
+  const changed = await changedSince(product, acceptedAt(journeys, acceptances, declared, waitingSince));
   const rows: JourneyRow[] = journeys.map((j) => {
     const named = changes.get(j.ref) ?? [];
     const decl = declared?.[j.ref];
@@ -275,7 +311,7 @@ export async function readJourneyPage(productId: string, ref: string, opts: { re
   const newest = recordings[0] ?? null;
   const named = changes.get(journey.ref) ?? [];
   const accepted = acceptances.get(journey.id) ?? [];
-  const changed = (await changedSince(product, acceptedAt([journey], acceptances, declared))) ?? {};
+  const changed = await changedSince(product, acceptedAt([journey], acceptances, declared, waitingSince));
   return {
     productName: product.name,
     productSlug: product.slug,

@@ -153,7 +153,6 @@
   "src/lib/journey-record.ts running": "only sweepRecordings and startQueued, run by the journey recordings sweep's clock from instrumentation, start, count and read recordings in it",
   "src/lib/journey-replay.ts __afkReplayStopsV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/journey-replay.ts __afkReplaysRunningV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
-  "src/lib/journeys-read.ts __afkJourneyRangeFailuresV1": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/kill-switch.ts __afkKillSwitch": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/kiro-credits.ts Symbol.for(afk.kiro-credits)": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",
   "src/lib/kiro-resets.ts Symbol.for(afk.kiro-resets)": "stood on globalThis with no test loading its module twice when this guard landed (AFK-3100)",

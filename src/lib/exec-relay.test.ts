@@ -315,6 +315,32 @@ describe("what only the relay does (AFK-7713)", () => {
     }
   }, 20_000);
 
+  it("keeps a relay whose pong came while the server's thread was held to just past the deadline (AFK-14072)", async () => {
+    await ready();
+    const relay = (globalThis as { __afkExecRelayV1?: { awaiting: { at: number } | null } }).__afkExecRelayV1!;
+    const { deaths, forks, pid } = relayStatus();
+    // The relay held while the ping goes, so its pong comes only once the server's thread is held.
+    process.kill(pid!, "SIGSTOP");
+    relayPings(1_000, 1_000);
+    try {
+      const sent = relay.awaiting!.at;
+      // Let go after a turn's poll, and the thread held to 300 ms past the deadline: the ping's timer
+      // fires late by less than the second that starts the wait again, in the next turn's timers,
+      // ahead of the poll that reads the pong.
+      await new Promise<void>((r) =>
+        setImmediate(() => {
+          process.kill(pid!, "SIGCONT");
+          while (performance.now() < sent + 1_300);
+          r();
+        }),
+      );
+      await new Promise((r) => setTimeout(r, 300));
+      expect(relayStatus()).toMatchObject({ ready: true, deaths, forks });
+    } finally {
+      relayPings(10_000, 10_000);
+    }
+  }, 20_000);
+
   it("tallies each relayed call with the server's own time on it, by the file it ran", async () => {
     await ready();
     const got: [string, number][] = [];

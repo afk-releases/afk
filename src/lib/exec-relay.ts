@@ -170,6 +170,8 @@ interface State {
   backoff: number;
   restart: NodeJS.Timeout | null;
   ping: NodeJS.Timeout | null;
+  /** The second look a missed deadline takes a turn later, after the poll that reads the channel (AFK-14072). */
+  look: NodeJS.Immediate | null;
   /** The ping out and when it went, cleared by its pong. */
   awaiting: { n: number; at: number } | null;
   pingMs: number;
@@ -193,11 +195,13 @@ const state = (): State =>
     backoff: 1_000,
     restart: null,
     ping: null,
+    look: null,
     awaiting: null,
     pingMs: 10_000,
     // The relay's thread only forwards and spawns: its longest turn is a bare node's fork, under 1 ms,
     // so 10 s is no hold of its own but a relay that is wedged or gone. The server's own holds don't
-    // count against it: a ping timer that fired late starts the wait again (`ping`).
+    // count against it: a ping timer that fired late starts the wait again, and one that finds the
+    // deadline passed looks again after the next poll, which reads a pong waiting on the channel (`ping`).
     deadlineMs: 10_000,
     lastRss: null,
     onRelayed: null,
@@ -305,13 +309,13 @@ function fork(s: State) {
   ping(s, relay);
 }
 
-function ping(s: State, relay: ChildProcess, due?: number) {
+function ping(s: State, relay: ChildProcess, due?: number, looked = false) {
   if (s.relay !== relay) return;
   const now = performance.now();
   // A timer that fired a second late found the server's own thread held, with any pong still unread
   // on the channel: the wait starts again rather than killing a relay that answered.
   if (s.awaiting && due !== undefined && now - due > 1_000) s.awaiting.at = now;
-  if (s.awaiting && now - s.awaiting.at > s.deadlineMs) return died(s, relay, `missed a ping's ${s.deadlineMs} ms deadline`);
+  if (s.awaiting && now - s.awaiting.at > s.deadlineMs) return pastDeadline(s, relay, looked);
   if (!s.awaiting) {
     s.awaiting = { n: s.next++, at: performance.now() };
     try {
@@ -324,6 +328,20 @@ function ping(s: State, relay: ChildProcess, due?: number) {
   const at = performance.now() + wait;
   s.ping = setTimeout(() => ping(s, relay, at), wait);
   s.ping.unref();
+}
+
+/**
+ * A ping's deadline found passed. A turn's timers run ahead of its poll, so a thread held to less
+ * than a second past the deadline leaves a pong that came in the hold unread: the relay is dead
+ * only once the look a turn later, after the poll, still finds it missing (AFK-14072).
+ */
+function pastDeadline(s: State, relay: ChildProcess, looked: boolean) {
+  if (looked) return died(s, relay, `missed a ping's ${s.deadlineMs} ms deadline`);
+  s.look = setImmediate(() => {
+    s.look = null;
+    ping(s, relay, undefined, true);
+  });
+  s.look.unref();
 }
 
 function heard(s: State, relay: ChildProcess, m: Reply, startedAt: number) {
@@ -371,6 +389,8 @@ function died(s: State, relay: ChildProcess, why: string) {
   s.deaths++;
   if (s.ping) clearTimeout(s.ping);
   s.ping = null;
+  if (s.look) clearImmediate(s.look);
+  s.look = null;
   // Its group first: nothing it started runs on once its call reads as killed.
   if (relay.pid) {
     try {
@@ -414,6 +434,8 @@ export function stopRelay(): void {
 export function relayPings(pingMs: number, deadlineMs: number): void {
   const s = Object.assign(state(), { pingMs, deadlineMs });
   if (s.ping) clearTimeout(s.ping);
+  if (s.look) clearImmediate(s.look);
+  s.look = null;
   if (s.relay) ping(s, s.relay);
 }
 

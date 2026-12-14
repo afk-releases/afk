@@ -7374,6 +7374,12 @@
    "src/lib/environments/full-copies.test.ts",
    "src/test-shards.test.ts"
   ],
+  "deploy/local/vm-inotify.sh": [
+   "deploy/local/up-board.test.ts",
+   "deploy/local/up-network.test.ts",
+   "deploy/local/up-sizing.test.ts",
+   "deploy/local/up.test.ts"
+  ],
   "deploy/terraform": [
    "src/lib/delivery/hub-switch-gap.test.ts"
   ],
@@ -17400,7 +17406,10 @@
   ],
   "deploy/local/up-board.test.ts": [],
   "deploy/local/up-network.test.ts": [],
-  "deploy/local/up-sizing.test.ts": [],
+  "deploy/local/up-sizing.test.ts": [
+   "",
+   "deploy/local"
+  ],
   "deploy/local/up.test.ts": [],
   "examples/vm/node/render.test.ts": [
    "",

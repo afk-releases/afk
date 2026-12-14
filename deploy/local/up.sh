@@ -117,6 +117,12 @@ PERCENTILE=${AFK_LOCAL_LEARNED_PERCENTILE:-}
 # copy's, gets none unless it is named, since swap there is the machine's.
 SWAP_GIB=${AFK_LOCAL_SWAP_GIB:-}
 [[ "$SWAP_GIB" =~ ^([0-9]+)?$ ]] || { echo "AFK_LOCAL_SWAP_GIB is a whole number of GiB, 0 for none: not $SWAP_GIB" >&2; exit 2; }
+# AFK_LOCAL_INOTIFY: 1 has up.sh raise the VM's inotify limits (AFK-14078),
+# 0 never. Unnamed, only on a Colima VM, as with the swap: a Linux host's
+# own Docker, or a kind copy's, shares the machine's kernel, so there up.sh
+# only says which limit is below its floor.
+INOTIFY=${AFK_LOCAL_INOTIFY:-}
+[[ "$INOTIFY" =~ ^[01]?$ ]] || { echo "AFK_LOCAL_INOTIFY is 1 to raise the VM's inotify limits, 0 never: not $INOTIFY" >&2; exit 2; }
 HUB_ZOT_IP=10.96.250.10
 CELL_ZOT_IP=10.96.250.12
 HUB_ZOT_NAME=zot.afk.localhost
@@ -236,6 +242,39 @@ vm_swap() { # <GiB>
        echo "  Docker's VM has no swap, and up.sh couldn't add any: $(printf '%s\n' "$out" | tail -n 1)" ;;
   esac
 }
+# The VM's inotify limits (AFK-14078). Envoy opens an inotify instance for
+# each watched file it reads its config and secrets from, and the gateway's
+# two replicas, both uid 101 on the sample's one kernel, share the VM's
+# fs.inotify.max_user_instances: past it, a replica aborts on
+# `inotify_fd_ >= 0`. vm-inotify.sh, in a privileged container on the node
+# image, raises each limit below its floor and never lowers one; a boot of
+# the VM puts them back, so every run and --start sets them again, before
+# the node starts. Where it can't, it says why and the sample comes up.
+INOTIFY_INSTANCES=1024 INOTIFY_WATCHES=1048576
+vm_inotify() {
+  local out rc=0 raise=$INOTIFY
+  if [ -z "$raise" ]; then raise=0; ! on_colima || raise=1; fi
+  # shellcheck disable=SC2046
+  out=$(docker run --rm $([ "$raise" = 0 ] || echo --privileged) --entrypoint sh "$NODE_IMAGE" -c "$(cat "$LOCAL/vm-inotify.sh")" \
+    vm-inotify /proc/sys/fs/inotify "$INOTIFY_INSTANCES" "$INOTIFY_WATCHES" $([ "$raise" = 1 ] || echo --read) 2>&1) || rc=$?
+  if [ "$rc" != 0 ]; then
+    echo "  Docker's VM keeps its inotify limits: up.sh couldn't set them: $(printf '%s\n' "$out" | tail -n 1)"
+    return 0
+  fi
+  printf '%s\n' "$out" | while read -r name have want verb; do
+    case $verb in
+      raised) echo "✓ fs.inotify.$name in Docker's VM raised from $have to $want" ;;
+      below) echo "  fs.inotify.$name in Docker's VM is $have, below the sample's $want: AFK_LOCAL_INOTIFY=1 raises it" ;;
+    esac
+  done
+}
+# Docker in a Colima VM, by its socket's path under ~/.colima.
+on_colima() {
+  case "${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}" in
+    */.colima/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # A sample made with swap gets it again after the VM's boot, at the size it
 # was made with unless AFK_LOCAL_SWAP_GIB names another; 0 makes none from then on.
 vm_swap_again() {
@@ -251,10 +290,7 @@ vm_swap_new() {
   local gib=$SWAP_GIB
   [ "$KUBELET_PROFILE" != plain ] || return 0
   if [ -z "$gib" ]; then
-    case "${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}" in
-      */.colima/*) ;;
-      *) return 0 ;;
-    esac
+    on_colima || return 0
     gib=$(( $(docker info --format '{{.MemTotal}}' | awk '{ print $1 }') / 2147483648 ))
     [ "$gib" -ge 1 ] || gib=1
   fi
@@ -584,6 +620,7 @@ if [ "$MODE" = start ]; then
     || { echo "there's no sample here to start: run $0 to make one" >&2; exit 1; }
   step "The cluster"
   vm_swap_again
+  vm_inotify
   start_node
   wait_api
   renew_ca
@@ -644,6 +681,7 @@ echo "✓ $STATE/ca.crt"
 step "The cluster"
 if ! kind get clusters 2>/dev/null | grep -x "$CLUSTER" >/dev/null; then
   vm_swap_new
+  vm_inotify
   # The backups folder, mounted into the node, where the nightly export writes (AFK-2636).
   sed "/^  - role: control-plane\$/a\\
 \    extraMounts:\\
@@ -716,6 +754,7 @@ KUBELET
   fi
 else
   vm_swap_again
+  vm_inotify
 fi
 start_node
 wait_api

@@ -334,6 +334,22 @@ what a cloud gives a hub and a laptop doesn't:
    node before 1.36 has no MutatingAdmissionPolicy, so there the cell places
    its pods by its agent's webhook; *The version matrix*, below, says what
    each version does.
+
+   On a Colima VM, before the node starts, `up.sh` also raises two of the
+   kernel's inotify limits to floors of its own: `fs.inotify.max_user_instances`
+   to 1024 and `fs.inotify.max_user_watches` to 1048576. It never lowers one
+   that is already higher. Envoy opens an inotify instance for each file it
+   watches for its config and the cell's secrets, so the cell's gateway
+   needs more of them as the cell holds more credentials and routes. Its two
+   replicas both run as uid 101 on the sample's one kernel, so they share
+   one budget. At the kernel's usual 128 instances a replica can run out,
+   abort on `inotify_fd_ >= 0` and crash-loop, and then a session waits on
+   the gateway to carry its route. A boot of the VM puts the limits back, so
+   `up.sh --start` and every later `up.sh` raise them again. Elsewhere,
+   where the kernel is a Linux host's own or a kind copy's node's, `up.sh`
+   only says which limit is below its floor, and `AFK_LOCAL_INOTIFY=1`
+   raises them there too. `AFK_LOCAL_INOTIFY=0` never raises them. Where
+   `up.sh` can't raise them, it says why and brings the sample up anyway.
 3. **The cluster base:** cert-manager, CloudNativePG, External Secrets,
    agent-sandbox, Envoy Gateway and vcluster's pin, at the versions afk pins.
    The only difference from a hub is the sample's own issuer.

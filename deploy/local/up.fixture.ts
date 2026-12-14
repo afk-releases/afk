@@ -113,7 +113,13 @@ case "$1" in
     esac ;;
   # The swap up.sh makes in Docker's VM (AFK-13822): \`swap-fails\` fails it as a VM with no loop devices would,
   # and \`own-swap\` is a VM with swap of its own; /proc/swaps lists either.
+  # The VM's inotify limits (AFK-14078): vm-inotify.sh runs on \`inotify\`, a stand-in for
+  # /proc/sys/fs/inotify, and \`inotify-fails\` fails it as a VM's read-only /proc/sys would.
   run) case "$*" in
+    *" vm-inotify /proc/sys/fs/inotify "*)
+      [ ! -f "${dir}/inotify-fails" ] || { echo "sh: 1: cannot create /proc/sys/fs/inotify/max_user_instances: Read-only file system" >&2; exit 2; }
+      while [ "$1" != -c ]; do shift; done
+      s=$2; shift 4; sh -c "$s" vm-inotify "${dir}/inotify" "$@"; exit ;;
     *afk-local-swap:/swap*) echo "\${@: -1}" > "${dir}/swap-gib"
       [ ! -f "${dir}/swap-fails" ] || { echo "losetup: /swap/swap: failed to set up loop device: No such file or directory" >&2; exit 1; }
       [ ! -f "${dir}/own-swap" ] || exit 3
@@ -145,7 +151,7 @@ export function sandbox(opts: { cluster: boolean; node?: boolean; builder?: bool
   const dir = mkdtempSync(path.join(tmpdir(), "afk-local-"));
   const local = path.join(dir, "deploy", "local");
   mkdirSync(local, { recursive: true });
-  for (const f of ["up.sh", "published.sh", "stop.sh", "down.sh", "tailnet.sh", "history-roles.py", "kind.yaml", "calico.yaml", "hub", "cells"]) cpSync(path.join(LOCAL, f), path.join(local, f), { recursive: true });
+  for (const f of ["up.sh", "vm-inotify.sh", "published.sh", "stop.sh", "down.sh", "tailnet.sh", "history-roles.py", "kind.yaml", "calico.yaml", "hub", "cells"]) cpSync(path.join(LOCAL, f), path.join(local, f), { recursive: true });
   const calls = path.join(dir, "calls");
   const log = `me=\${0##*/}; echo "$me $*" >> "${calls}"; [ ! -f "${dir}/more/$me" ] || . "${dir}/more/$me"`;
   exe(path.join(local, "images.sh"), `${log}
@@ -175,6 +181,10 @@ export function sandbox(opts: { cluster: boolean; node?: boolean; builder?: bool
   writeFileSync(path.join(dir, "running"), opts.node ? "true" : "false");
   writeFileSync(path.join(dir, "real"), "true");
   writeFileSync(path.join(dir, "vm"), `${opts.vm ?? "16732164096 6"}\n`);
+  // The VM's inotify limits, at their floors unless a case lowers them (AFK-14078).
+  mkdirSync(path.join(dir, "inotify"));
+  writeFileSync(path.join(dir, "inotify", "max_user_instances"), "1024\n");
+  writeFileSync(path.join(dir, "inotify", "max_user_watches"), "1048576\n");
   if (opts.cluster) writeFileSync(path.join(dir, "cluster"), "");
   if (opts.builder) writeFileSync(path.join(dir, "builder"), "");
   docker(dir, log);

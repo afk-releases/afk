@@ -96,6 +96,10 @@ export const historyKubectl = (dir: string) => `  *" exec -i "*" psql "*)
 // Docker as up.sh and down.sh call it: the VM's size from `vm`, the node
 // running or not, the builder, exec into the node, and the runs on the VM.
 export function docker(dir: string, log: string) {
+  // The VM's inotify limits, at their floors unless a case lowers them (AFK-14078).
+  mkdirSync(path.join(dir, "inotify"), { recursive: true });
+  writeFileSync(path.join(dir, "inotify", "max_user_instances"), "1024\n");
+  writeFileSync(path.join(dir, "inotify", "max_user_watches"), "1048576\n");
   exe(path.join(dir, "bin", "docker"), `${log}
 case "$1" in
   info) [ -n "\${2:-}" ] && cat "${dir}/vm" ;;
@@ -181,10 +185,6 @@ export function sandbox(opts: { cluster: boolean; node?: boolean; builder?: bool
   writeFileSync(path.join(dir, "running"), opts.node ? "true" : "false");
   writeFileSync(path.join(dir, "real"), "true");
   writeFileSync(path.join(dir, "vm"), `${opts.vm ?? "16732164096 6"}\n`);
-  // The VM's inotify limits, at their floors unless a case lowers them (AFK-14078).
-  mkdirSync(path.join(dir, "inotify"));
-  writeFileSync(path.join(dir, "inotify", "max_user_instances"), "1024\n");
-  writeFileSync(path.join(dir, "inotify", "max_user_watches"), "1048576\n");
   if (opts.cluster) writeFileSync(path.join(dir, "cluster"), "");
   if (opts.builder) writeFileSync(path.join(dir, "builder"), "");
   docker(dir, log);

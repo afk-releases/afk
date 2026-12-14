@@ -170,7 +170,14 @@ outlives the report that its call was killed:
   10 s deadline): the server SIGKILLs the relay's group, then fails each call
   in flight as a killed child (`killed`, signal `SIGKILL`), replaying none,
   and forks a new relay after 1 s, doubling to 60 s while forks fail. Until
-  one answers, `execFile` forks from the server as it did before.
+  one answers, `execFile` forks from the server as it did before. A ping
+  timer that fires more than a second late starts the wait again, since the
+  server's own thread was held. From the `hub` delivery that carries
+  AFK-14072's change, a timer that finds the deadline passed also looks
+  again a turn later, after the poll that reads the relay's channel, and
+  counts the relay dead only if no pong has come by then: a turn's timers
+  run ahead of its poll, so a pong that came while the thread was held is
+  read only after them.
 - **The server goes**: the relay's channel closes, and the relay SIGKILLs each
   command still running, waits up to a second for each to exit so it reaps
   them, then SIGKILLs its group, itself in it.

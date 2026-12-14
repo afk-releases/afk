@@ -787,6 +787,7 @@ checks:
       - src/lib/live.ts
       - src/lib/log.ts
       - src/lib/loop-sight.ts
+      - src/lib/lost-calls.ts
       - src/lib/mac-service/coordinator.ts
       - src/lib/mac-service/device-clients.ts
       - src/lib/mac-service/env-agent.ts

@@ -22,7 +22,7 @@ import sys
 WORLD = os.environ["FAKE_WORLD"]
 LABEL = "afk.dev-squad.com/cell"
 CLUSTER = {"Namespace": "namespaces", "ClusterRole": "clusterroles.rbac.authorization.k8s.io", "ValidatingAdmissionPolicy": "validatingadmissionpolicies.admissionregistration.k8s.io", "PriorityClass": "priorityclasses.scheduling.k8s.io", "PersistentVolume": "persistentvolumes"}
-HELM_VERSION = "v4.3.1"
+HELM_VERSION = "v4.3.3"
 HELM_GLOBAL = {"--burst-limit", "--color", "--colour", "--content-cache", "--debug", "--help", "-h", "--kube-apiserver", "--kube-as-group", "--kube-as-user", "--kube-ca-file", "--kube-context", "--kube-insecure-skip-tls-verify", "--kube-tls-server-name", "--kube-token", "--kubeconfig", "--namespace", "-n", "--qps", "--registry-config", "--repository-cache", "--repository-config"}
 FLAGS = {
     "status": {"--output", "-o", "--revision"},

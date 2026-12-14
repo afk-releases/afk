@@ -43,10 +43,10 @@ RUN v=$(sed -n "s#^  node-pty@\([0-9][^:]*\):.*#\1#p" /tmp/afk/pnpm-lock.yaml | 
 
 FROM ${NODE_SLIM_IMAGE}
 ARG TARGETARCH
-ARG KUBECTL_VERSION=v1.37.2
-ARG HELM_VERSION=v4.3.1
+ARG KUBECTL_VERSION=v1.37.4
+ARG HELM_VERSION=v4.3.3
 ARG KUBELOGIN_VERSION=v0.2.22
-ARG OPENBAO_VERSION=2.7.2
+ARG OPENBAO_VERSION=2.7.3
 # The oldest az, gh and Terraform the apt step may install: each the release
 # that cleared the monitor's findings (AFK-4169). The build fails below any of
 # them, and raising one rebuilds the apt step rather than reusing its cache.

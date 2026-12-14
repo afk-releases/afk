@@ -15,9 +15,9 @@ set -eu
 dir=${1:?usage: helm-bin.sh <dir>}
 here=$(cd "$(dirname "$0")" && pwd)
 
-HELM_VERSION=v4.3.1
-HELM_SHA256_amd64=0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
-HELM_SHA256_arm64=8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678ad1694b4f88
+HELM_VERSION=v4.3.3
+HELM_SHA256_amd64=6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656
+HELM_SHA256_arm64=4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637
 
 case "$(uname -m)" in
   x86_64 | amd64) arch=amd64; sha=$HELM_SHA256_amd64 ;;

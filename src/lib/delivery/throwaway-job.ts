@@ -476,10 +476,10 @@ export interface CopyInstall {
  * image sits in its Zot, which admits the door's pods alone, so no other
  * node's kubelet can pull it.
  */
-export const COPY_TOOLS_IMAGE = "alpine/k8s:1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0";
+export const COPY_TOOLS_IMAGE = "alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887";
 
 /** The versions {@link COPY_TOOLS_IMAGE} carries, as its build arguments name them. */
-export const COPY_TOOLS = { kubectl: "v1.37.2", helm: "v4.3.1" };
+export const COPY_TOOLS = { kubectl: "v1.37.4", helm: "v4.3.3" };
 
 /** The label a full copy's install pods carry, which its egress policy selects by. */
 export const COPY_INSTALL_LABEL = "afk.dev/copy-install";

@@ -186,11 +186,11 @@ describe.skipIf(process.platform !== "linux")("scripts/helm-bin.sh", () => {
   };
 
   it.each([
-    ["x86_64", "amd64", "0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b"],
-    ["aarch64", "arm64", "8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678ad1694b4f88"],
-    ["arm64", "arm64", "8cf8f66ecbc252ac8f7f06cca68aba88508ddfde3a6a34feb1678ad1694b4f88"],
+    ["x86_64", "amd64", "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"],
+    ["aarch64", "arm64", "4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637"],
+    ["arm64", "arm64", "4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637"],
   ])("on a machine that names itself %s, fetches %s's helm against that build's pin", (machine, arch, sha) => {
-    expect(pick(machine)).toContain(`check-fetch: https://get.helm.sh/helm-v4.3.1-linux-${arch}.tar.gz doesn't match its pinned sha256 ${sha}`);
+    expect(pick(machine)).toContain(`check-fetch: https://get.helm.sh/helm-v4.3.3-linux-${arch}.tar.gz doesn't match its pinned sha256 ${sha}`);
   });
 
   it("fetches nothing for a machine it pins no build for", () => {

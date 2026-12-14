@@ -227,8 +227,8 @@ RUN node /tmp/natives.mjs "$TARGETARCH" /server /pty-release
 
 FROM ${NODE_SLIM_IMAGE} AS hub
 ARG TARGETARCH
-ARG KUBECTL_VERSION=v1.37.2
-ARG HELM_VERSION=v4.3.1
+ARG KUBECTL_VERSION=v1.37.4
+ARG HELM_VERSION=v4.3.3
 # The installation's CA, where a proxy of its own inspects TLS (AFK-2633): a
 # secret deploy/local/images.sh gives only where AFK_CA_BUNDLE names one, so
 # an image built for that installation trusts it. Absent, nothing changes.

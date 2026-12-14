@@ -7,8 +7,8 @@ FROM mcr.microsoft.com/devcontainers/javascript-node@sha256:2015e2c863cb1e608bc0
 ARG TARGETARCH
 # kubectl within one minor of both clusters afk's sessions reach (AFK-1933): AKS
 # on 1.36, an OVH cell on 1.35.
-ARG KUBECTL_VERSION=v1.36.6
-ARG HELM_VERSION=v4.3.1
+ARG KUBECTL_VERSION=v1.36.8
+ARG HELM_VERSION=v4.3.3
 # Playwright's headless shell for afk's e2e specs, run from a Do's pod against a
 # pinned copy (AFK-5158): the version package.json pins for @playwright/test, as
 # the e2e check's image in .afk/checks.yaml is, which a guard holds together

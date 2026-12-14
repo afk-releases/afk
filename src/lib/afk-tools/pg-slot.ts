@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { kubeAs } from "../delivery/exec";
+import { kubeAs, type Ran } from "../delivery/exec";
 import type { ReplicationSlot } from "../store/replication-slots";
 import { type Call, CLUSTER, clusterBar, firstRefusal, type Kube, PG_CLUSTER, type PgCluster, readCluster, rounds, seconds, WAITS, type Waits } from "./pg-cluster";
 import { arg, type AfkResult, type AfkRun, type AfkTool } from "./types";
@@ -43,7 +43,7 @@ export function slotRefusal(c: PgCluster, slots: ReplicationSlot[], slot: string
   const replicas = () => (c.status?.instanceNames ?? []).filter((n) => n !== c.status?.currentPrimary).join(", ") || "none";
   return firstRefusal([
     () => clusterBar(c),
-    () => (ha?.enabled === true ? null : `Cluster ${PG_CLUSTER}'s HA replication slots are off, so the operator makes none to drop; the same tool, or the next delivery of afk-pg, turns them on`),
+    () => (ha?.enabled === true ? null : `Cluster ${PG_CLUSTER}'s HA replication slots are off, so the operator makes none to drop; a call with apply turns them on first`),
     () => (slot.startsWith(prefix) ? null : `${slot} is no HA slot of Cluster ${PG_CLUSTER}, whose slots are named ${prefix}<instance>`),
     () => (replicaOf(c, prefix, slot) ? null : `${slot} names no replica of Cluster ${PG_CLUSTER} (${replicas()})`),
     () => slotsBar(slots, slot, replicaOf(c, prefix, slot)!),
@@ -77,10 +77,35 @@ async function turnOn(k: Kube, namespace: string, waits: Waits): Promise<string 
   return why;
 }
 
-/** The Cluster and the slot `slot` as read, or what the call answers where it acts on neither: a failed read, a refusal or a dry run. */
-async function slotPlan({ k, namespace, apply }: Call, read: () => Promise<ReplicationSlot[]>, slot: string): Promise<ReplicationSlot | AfkResult> {
-  const c = await readCluster(k, namespace);
+const LEFT_OFF = `so Cluster ${PG_CLUSTER} is left with HA replication slots off and keeps no slot for any replica. Call this tool again with apply: while the Cluster reads them off, it only turns them on.`;
+
+/** The answer where turning the HA slots on, after `said`, came out `notOn` (null: they read on). */
+function onAnswer(said: string[], notOn: string | null, done: string): AfkResult {
+  if (notOn) return { code: 1, out: [...said, `turning the HA slots on failed (${notOn}), ${LEFT_OFF}`].join("\n") };
+  return { code: 0, out: [...said, done].join("\n") };
+}
+
+/**
+ * A Cluster read with its HA slots off, as a call that stopped part way
+ * leaves it: the call drops nothing and only turns them on, on the user's
+ * yes, so the operator makes each replica's slot again.
+ */
+async function restoreOn({ k, namespace, apply, waits = WAITS }: Call): Promise<AfkResult> {
+  const read = `Cluster ${PG_CLUSTER}'s HA replication slots read off, so it keeps no slot for any replica and nothing is dropped`;
+  if (!apply) return { code: 0, out: `${read}: would turn them on, so the operator makes each replica's slot again; a dry run, nothing changed. apply does it, on the user's yes.` };
+  return onAnswer([read], await turnOn(k, namespace, waits), `turned them on, which the Cluster reads; the operator makes each replica's slot again`);
+}
+
+/** The Cluster and the slot `slot` as read, or what the call answers where it drops nothing: a failed read, HA slots off, a refusal or a dry run. */
+async function slotPlan(call: Call, read: () => Promise<ReplicationSlot[]>, slot: string): Promise<ReplicationSlot | AfkResult> {
+  const c = await readCluster(call.k, call.namespace);
   if (typeof c === "string") return { code: 1, out: `${c}, so nothing was changed` };
+  if (c.spec?.replicationSlots?.highAvailability?.enabled === false) return restoreOn(call);
+  return dropPlan(c, read, slot, call.apply);
+}
+
+/** The slot a drop would take at `c`, or the answer where it takes none: the slots unread, a refusal or a dry run. */
+async function dropPlan(c: PgCluster, read: () => Promise<ReplicationSlot[]>, slot: string, apply: boolean): Promise<ReplicationSlot | AfkResult> {
   const slots = await read().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
   if (typeof slots === "string") return { code: 1, out: `the primary's replication slots couldn't be read, so nothing was changed: ${slots}` };
   const refused = slotRefusal(c, slots, slot);
@@ -91,10 +116,25 @@ async function slotPlan({ k, namespace, apply }: Call, read: () => Promise<Repli
 }
 
 /**
+ * The answer where the off patch answered a failure: a patch that timed out
+ * may still have taken, so the Cluster is read again, and where it doesn't
+ * read the slots on, they are turned on as after a drop.
+ */
+async function offFailed({ k, namespace, waits = WAITS }: Call, off: Ran, said: string[]): Promise<AfkResult> {
+  const failed = `turning the HA slots off answered a failure (${off.out.slice(-500)})`;
+  const now = await readCluster(k, namespace);
+  if (typeof now !== "string" && now.spec?.replicationSlots?.highAvailability?.enabled === true) return { code: off.code ?? 1, out: [...said, `${failed}, and the Cluster reads them on, so nothing was changed`].join("\n") };
+  const how = typeof now === "string" ? `and ${now}` : "but the Cluster reads them off";
+  const answer = onAnswer([...said, `${failed}, ${how}, so they are turned on again`], await turnOn(k, namespace, waits), `turned them on again, which the Cluster reads; nothing was dropped`);
+  return { ...answer, code: 1 };
+}
+
+/**
  * One remake of `slot`, with `k` reaching the step's namespace as the slot
  * keeper and `read` the primary's slots; `apply` false reads and says. Once
- * the switch is off, it is turned on again whatever else happens, and the
- * call reports done only once a read of the Cluster shows it on.
+ * the switch may be off, it is turned on again whatever else happens, and
+ * the call reports done only once a read of the Cluster shows it on. A
+ * Cluster that already reads it off is only turned on (`restoreOn`).
  */
 export async function remakeSlot(call: Call, read: () => Promise<ReplicationSlot[]>, slot: string): Promise<AfkResult> {
   const { k, namespace, waits = WAITS } = call;
@@ -102,19 +142,15 @@ export async function remakeSlot(call: Call, read: () => Promise<ReplicationSlot
   if ("code" in was) return was;
   const said = [`read ${slotState(was)}`];
   const off = await k(["-n", namespace, "patch", CLUSTER, PG_CLUSTER, "--type=merge", "-p", switchTo(false)]);
-  if (!off.ok) return { code: off.code ?? 1, out: [...said, `turning the HA slots off failed, so nothing was changed: ${off.out.slice(-500)}`].join("\n") };
+  if (!off.ok) return offFailed(call, off, said);
   said.push(`turned Cluster ${PG_CLUSTER}'s HA replication slots off`);
   const gone = await dropped(read, slot, waits);
   said.push(gone.said);
   // On again whatever came of the drop, since a Cluster left with them off keeps no slot for any replica.
-  const notOn = await turnOn(k, namespace, waits);
-  if (notOn) {
-    said.push(`turning the HA slots on again failed (${notOn}), so Cluster ${PG_CLUSTER} is left with HA replication slots off and keeps no slot for any replica. Call this tool again, or deliver afk-pg's chart, to turn them on.`);
-    return { code: 1, out: said.join("\n") };
-  }
-  said.push(`turned them on again, which the Cluster reads`);
+  const on = onAnswer(said, await turnOn(k, namespace, waits), `turned them on again, which the Cluster reads`);
+  if (on.code) return on;
   const after = gone.ok ? await remade(read, slot, waits) : { ok: false, said: `${slot} wasn't dropped: read afk-pg's operator log for why.` };
-  return { code: after.ok ? 0 : 1, out: [...said, after.said].join("\n") };
+  return { code: after.ok ? 0 : 1, out: [on.out, after.said].join("\n") };
 }
 
 /** Whether the operator dropped `slot` within the wait, as read. */
@@ -134,7 +170,7 @@ const SLOT = "_cnpg_[a-z0-9_]{1,60}";
 export const remakePgSlot: AfkTool<Record<string, never>> = {
   name: "remake-pg-slot",
   summary:
-    "Drops one replica's inactive _cnpg_ slot on afk-pg's primary and makes it again, by turning Cluster afk-pg's HA replication slots off and on (CloudNativePG drops every inactive HA slot, and makes them again); refused for an active slot, or where another is inactive. A dry run unless apply, which asks the user.",
+    "Drops one replica's inactive _cnpg_ slot on afk-pg's primary and makes it again, by turning Cluster afk-pg's HA replication slots off and on (CloudNativePG drops every inactive HA slot, and makes them again); refused for an active slot, or where another is inactive. Where the Cluster already reads its HA slots off, it only turns them on. A dry run unless apply, which asks the user.",
   config: z.object({}).strict() as unknown as z.ZodType<Record<string, never>>,
   needs: "kubernetes",
   credential: "scoped",
@@ -143,7 +179,7 @@ export const remakePgSlot: AfkTool<Record<string, never>> = {
     slot: arg("string", "The replica's slot, _cnpg_ and the instance's name: _cnpg_afk_pg_1", { required: true, pattern: SLOT }),
     apply: arg("boolean", "Drop and remake the slot, rather than say what would happen", { ask: true }),
   }),
-  describe: () => ["drops one inactive _cnpg_ slot of Cluster afk-pg in the step's namespace and makes it again, by its HA slot switch; reads the slots through the board's own store"],
+  describe: () => ["drops one inactive _cnpg_ slot of Cluster afk-pg in the step's namespace and makes it again, by its HA slot switch, or only turns that switch on where it reads off; reads the slots through the board's own store"],
   async run(r: AfkRun<Record<string, never>>): Promise<AfkResult> {
     const slot = String(r.args.slot ?? "");
     if (!new RegExp(`^${SLOT}$`).test(slot)) return { code: 1, out: `slot ${slot || "(none)"} names no _cnpg_ slot` };

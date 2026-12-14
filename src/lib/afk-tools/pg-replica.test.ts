@@ -179,7 +179,7 @@ describe("remake-pg-slot (AFK-14112)", () => {
     n = 0;
     const left = await remakeSlot(call(stuck.k, true), read, "_cnpg_afk_pg_1");
     expect(left.code).toBe(1);
-    expect(left.out).toContain("turning the HA slots on again failed (Forbidden), so Cluster afk-pg is left with HA replication slots off and keeps no slot for any replica. Call this tool again, or deliver afk-pg's chart, to turn them on.");
+    expect(left.out).toContain("turning the HA slots on failed (Forbidden), so Cluster afk-pg is left with HA replication slots off and keeps no slot for any replica. Call this tool again with apply: while the Cluster reads them off, it only turns them on.");
     expect(stuck.asked.filter((a) => a.at(-1)!.includes('"enabled":true'))).toHaveLength(5);
   });
 
@@ -189,7 +189,50 @@ describe("remake-pg-slot (AFK-14112)", () => {
       out: "the primary's replication slots couldn't be read, so nothing was changed: no store",
     });
     expect((await remakeSlot(call(kube([ran(false, "Forbidden")]).k, true), async () => [LOST], "_cnpg_afk_pg_1")).out).toBe("Cluster afk-pg couldn't be read: Forbidden, so nothing was changed");
-    const off = await remakeSlot(call(kube([cluster()], () => ran(false, "denied by afk-pg-slot-keeper")).k, true), async () => [LOST], "_cnpg_afk_pg_1");
-    expect(off.out).toContain("turning the HA slots off failed, so nothing was changed: denied by afk-pg-slot-keeper");
+    const off = kube([cluster()], () => ran(false, "denied by afk-pg-slot-keeper"));
+    const denied = await remakeSlot(call(off.k, true), async () => [LOST], "_cnpg_afk_pg_1");
+    expect(denied.out).toContain("turning the HA slots off answered a failure (denied by afk-pg-slot-keeper), and the Cluster reads them on, so nothing was changed");
+    expect(off.asked.filter((a) => a.at(-1)!.includes('"enabled":true'))).toHaveLength(0);
+  });
+
+  it("reads the Cluster again where the off patch answers a failure, and turns the slots on where it took", async () => {
+    // A patch that timed out after the server took it: the Cluster then reads them off.
+    const took = kube([cluster(), cluster({ ha: false }), cluster()], (args) => (args.at(-1)!.includes("false") ? ran(false, "Unable to connect to the server: net/http: request canceled (Client.Timeout exceeded)") : ran(true, "patched")));
+    const r = await remakeSlot(call(took.k, true), async () => [LOST], "_cnpg_afk_pg_1");
+    expect(r.code).toBe(1);
+    expect(r.out).toBe(
+      [
+        "read _cnpg_afk_pg_1, inactive, wal_status lost, wal_removed",
+        "turning the HA slots off answered a failure (Unable to connect to the server: net/http: request canceled (Client.Timeout exceeded)), but the Cluster reads them off, so they are turned on again",
+        "turned them on again, which the Cluster reads; nothing was dropped",
+      ].join("\n"),
+    );
+    expect(took.asked.filter((a) => a.at(-1)!.includes('"enabled":true'))).toHaveLength(1);
+
+    const unread = kube([cluster(), ran(false, "connection refused"), cluster()], (args) => (args.at(-1)!.includes("false") ? ran(false, "timed out") : ran(true, "patched")));
+    const u = await remakeSlot(call(unread.k, true), async () => [LOST], "_cnpg_afk_pg_1");
+    expect(u.out).toContain("turning the HA slots off answered a failure (timed out), and Cluster afk-pg couldn't be read: connection refused, so they are turned on again\nturned them on again");
+  });
+
+  it("only turns the HA slots on where the Cluster already reads them off, and a dry run changes nothing", async () => {
+    const noSlotRead = () => Promise.reject(new Error("the slots are read only for a drop"));
+    const dry = kube([cluster({ ha: false })]);
+    const d = await remakeSlot(call(dry.k, false), noSlotRead, "_cnpg_afk_pg_1");
+    expect(d.code).toBe(0);
+    expect(d.out).toMatch(/^Cluster afk-pg's HA replication slots read off, so it keeps no slot for any replica and nothing is dropped: would turn them on, so the operator makes each replica's slot again; a dry run, nothing changed/);
+    expect(dry.asked.every((a) => a.includes("get"))).toBe(true);
+
+    const on = kube([cluster({ ha: false }), cluster()]);
+    const r = await remakeSlot(call(on.k, true), noSlotRead, "_cnpg_afk_pg_1");
+    expect(r).toEqual({
+      code: 0,
+      out: "Cluster afk-pg's HA replication slots read off, so it keeps no slot for any replica and nothing is dropped\nturned them on, which the Cluster reads; the operator makes each replica's slot again",
+    });
+    expect(on.asked.filter((a) => a.includes("patch")).map((a) => a.at(-1))).toEqual(['{"spec":{"replicationSlots":{"highAvailability":{"enabled":true}}}}']);
+
+    const stuck = kube([cluster({ ha: false })], () => ran(false, "Forbidden"));
+    const left = await remakeSlot(call(stuck.k, true), noSlotRead, "_cnpg_afk_pg_1");
+    expect(left.code).toBe(1);
+    expect(left.out).toContain("turning the HA slots on failed (Forbidden), so Cluster afk-pg is left with HA replication slots off");
   });
 });

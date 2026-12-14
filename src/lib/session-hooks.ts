@@ -38,6 +38,7 @@ import { rolesTakingQuestions } from "./architect";
 import { askableProducts } from "./reach";
 import { ROLE_COPY } from "./role-copy";
 import { DECLARED_TOOL_CARD, DELIVERY_TOOL, OPS_POLICY_TOOL, REPO_GUARDS_CARD, UPSTREAM_ISSUE_CARD } from "./transcript";
+import { parkOfGoneLife } from "./lost-calls";
 
 /**
  * Which of a product's todos have a session running on them, resolved at the
@@ -354,7 +355,11 @@ export function sessionHooks(sessionId: string): SessionHooks {
 export function doSessionHooks(sessionId: string): DoSessionHooks {
   return {
     ...sessionHooks(sessionId),
-    finish: () => liveSessions.get(sessionId)?.endAfterTurn(),
+    // A call whose runner has gone parks no life (AFK-14080): its words end the one now holding the id once they reach it.
+    finish: () => {
+      if (parkOfGoneLife()) return;
+      liveSessions.get(sessionId)?.endAfterTurn();
+    },
     speaker: () => liveSessions.get(sessionId)?.turn.person ?? null,
     holdsCard: true,
   };

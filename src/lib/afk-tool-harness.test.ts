@@ -328,17 +328,17 @@ describe("afk-tool calls inside a shell command (AFK-8206)", () => {
   it("records each call a compound command makes as its tool, under that Bash call, once", async () => {
     const { row, link, recorded, deliver } = await linked();
     await deliver(bash(shapes.cd, "toolu_cd"));
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-16" }), "c-cd", true);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-16" }), "c-cd", { command: true });
     await deliver(result("toolu_cd", '{"ref":"FIX-16"}'), bash(shapes.pipe, "toolu_pipe"));
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-17" }), "c-pipe", true);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-17" }), "c-pipe", { command: true });
     await deliver(result("toolu_pipe", "FIX-17"), bash(shapes.loop, "toolu_loop"));
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-18" }), "c-loop-1", true);
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-19" }), "c-loop-2", true);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-18" }), "c-loop-1", { command: true });
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-19" }), "c-loop-2", { command: true });
     // A resend under the same call id is the same call, recorded once.
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-19" }), "c-loop-2", true);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-19" }), "c-loop-2", { command: true });
     await deliver(result("toolu_loop", '{"ref":"FIX-18"}\n{"ref":"FIX-19"}'));
     // The CLI's own MCP calls are its own rows already.
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-20" }), "c-mcp", false);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-20" }), "c-mcp");
 
     const uses = recorded.filter((m) => m.type === "assistant").map((m) => (m.message.content as Record<string, unknown>[])[0]);
     expect(uses).toEqual([
@@ -369,14 +369,14 @@ describe("afk-tool calls inside a shell command (AFK-8206)", () => {
   it("leaves a call that is its command's whole to the map that already reads it, and records the rest beside it", async () => {
     const { link, recorded, deliver } = await linked();
     await deliver(calls("afk-tool", [["read_todo", { todo_id: "FIX-21" }, "toolu_lone"]]));
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-21" }), "c-lone", true);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-21" }), "c-lone", { command: true });
     expect(recorded).toEqual([]);
     // Parallel shell calls: a plain one, and a compound one beside it.
     await deliver(result("toolu_lone", '{"ref":"FIX-21"}'), {
       ...bash("ls"),
       message: { id: "msg_two", role: "assistant", content: [{ type: "tool_use", id: "toolu_a", name: "Bash", input: { command: "ls" } }, { type: "tool_use", id: "toolu_b", name: "Bash", input: { command: shapes.cd } }] },
     });
-    await link.mcp("harness", call("read_todo", { todo_id: "FIX-16" }), "c-b", true);
+    await link.mcp("harness", call("read_todo", { todo_id: "FIX-16" }), "c-b", { command: true });
     expect(recorded[0]).toMatchObject({ type: "assistant", message: { id: "msg_two", content: [{ id: "afk-tool-c-b", shell: "toolu_b" }] }, parent_tool_use_id: null });
     await link.retire();
   });
@@ -386,7 +386,7 @@ describe("afk-tool calls inside a shell command (AFK-8206)", () => {
     SHELL_WAIT.ms = 20;
     try {
       const { link, recorded, deliver } = await linked();
-      await link.mcp("harness", call("add_todo", { title: "Early" }), "c-early", true);
+      await link.mcp("harness", call("add_todo", { title: "Early" }), "c-early", { command: true });
       expect(recorded[0]).toMatchObject({ message: { content: [{ id: "afk-tool-c-early", name: "mcp__harness__add_todo" }] } });
       expect((recorded[0].message.content as Record<string, unknown>[])[0].shell).toBeUndefined();
       const [taken] = (await deliver(calls("afk-tool", [["add_todo", { title: "Early" }, "toolu_late"]]))) as { message: { content: { name: string }[] } }[];
@@ -406,7 +406,7 @@ describe("afk-tool calls inside a shell command (AFK-8206)", () => {
   it("counts a recorded call in turn ends, rule compliance and filedCall as the call over MCP", async () => {
     const { row, link, recorded, deliver } = await linked();
     await deliver(bash(`cd /w && ${heredoc("add_todo", '{"title":"Find the receipt","body":"Where it went."}')} | tail -1`, "toolu_add"));
-    await link.mcp("harness", call("add_todo", { title: "Find the receipt", body: "Where it went." }), "c-add", true);
+    await link.mcp("harness", call("add_todo", { title: "Find the receipt", body: "Where it went." }), "c-add", { command: true });
     await link.retire();
 
     const face = { id: "s", finishing: true, turn: emptyTurn(), turnToolNames: new Map<string, string>(), record: async () => ({}) } as unknown as LiveSessionFace;

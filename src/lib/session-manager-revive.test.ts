@@ -7,6 +7,7 @@
  * session-manager-testing.ts, which also says why each mock below is there.
  */
 import { BY_PLATFORM } from "./domain/todos";
+import { isLiveStatus } from "./domain/sessions";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HANDED_BACK_NOTE, ensureScreen, hasControl, isWaiting, listScreens, registerScreen } from "./screens";
 import { registerSimulator, stopSimulator } from "./simulators";
@@ -19,6 +20,9 @@ import { NOTHING_OWED, RUNNER_REVIVE, sessionRevives } from "@/lib/session-reviv
 import { isReviving } from "@/lib/revives-in-flight";
 import { answerDelivery } from "@/lib/answer-delivery";
 import { CUT_OFF_CALL } from "@/lib/wakes";
+import { defTool } from "@/lib/harness-tool";
+import { toolSet } from "@/lib/mcp-rpc";
+import { doSessionHooks } from "@/lib/session-hooks";
 import { platformText } from "@/lib/platform-text";
 import { answerDeferredQuestion, deferQuestion, holdQuestion, settleHeldQuestion, untoldHeldAnswersFor } from "@/lib/store/bound/deferred-questions";
 import { sessionStarts } from "@/lib/session-starts";
@@ -407,8 +411,7 @@ function unstepClock(): void {
 describe("reviving a session whose runner died while afk ran", function diedWhileAfkRan() {
   let n = 0;
   const realFactory = sessionManager.liveSession;
-  const timing = { ...RUNNER_REVIVE };
-  const watch = { ...RUNNER_WATCH };
+  const [timing, watch] = [{ ...RUNNER_REVIVE }, { ...RUNNER_WATCH }];
   let clis: ScriptedCli[] = [];
 
   beforeEach(() => {
@@ -785,6 +788,170 @@ describe("reviving a session whose runner died while afk ran", function diedWhil
       expect(await until(() => clis.some((c) => c.prompts.some((p) => p.includes("The pod your session ran in went (") && p.includes(CUT_OFF_CALL))))).toBe(true);
     });
   }
+
+  /**
+   * AFK-14080: a call to afk's own tools its pod's loss cut off runs on to
+   * its end on the hub. The revive tells what it came to, a call that finishes
+   * later is told as a message, and only a call the hub never finished keeps
+   * CUT_OFF_CALL's words alone.
+   */
+  describe("what a call lost with its pod came to (AFK-14080)", () => {
+    const ROUND = JSON.stringify({ waiting: true, on: { kind: "verify", repo: "app", branch: "a", round: 1 } });
+    const RESTED = JSON.stringify({ resting: true, until: "2026-12-15T09:00:00.000Z" });
+    const ENDED = JSON.stringify({ ended: true });
+
+    /** The session's harness as one slow tool, `name`, answering `answer` once `release` is called, parking the session where `parks`. */
+    function slowTool(link: RunnerLink, id: string, { name, answer, parks }: { name: string; answer: string; parks: boolean }) {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const tool = defTool(name, "a slow tool", {}, async () => {
+        await gate;
+        if (parks) doSessionHooks(id).finish();
+        return answer;
+      });
+      (link as unknown as { callbacks: { mcp: Map<string, unknown> } }).callbacks.mcp.set("harness", toolSet("harness", [tool]));
+      return release;
+    }
+
+    /** A call to `name` its runner asked for, whose request goes with the pod: its own signal aborted. */
+    function lostCall(link: RunnerLink, name: string, callId = "call-1") {
+      const asking = new AbortController();
+      const answered = link.mcp("harness", { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: {} } }, callId, { asking: asking.signal });
+      asking.abort();
+      return answered;
+    }
+
+    const promptsOf = () => clis.flatMap((c) => c.prompts);
+    const revivePrompt = () => promptsOf().find((p) => p.includes("The pod your session ran in went ("));
+    /** A Do mid-turn whose slow call is out, and whose revive waits `ms` after its pod goes. */
+    async function aDoWithCallOut(name: string, answer: string, parks: boolean, ms: number) {
+      Object.assign(RUNNER_REVIVE, { firstMs: ms });
+      const { todo, row } = await aDo();
+      await setTodoOnActivity(BY_PLATFORM, todo.id, true);
+      const { link, live } = await adopted(row.id, true);
+      const release = slowTool(link, row.id, { name, answer, parks });
+      const answered = lostCall(link, name);
+      await sessionRevives.podEnded(preemptedEnd(row.id), preemptedMove(row.id));
+      expect(link.died).toBe(true);
+      return { todo, row, link, live, release, answered };
+    }
+
+    it("tells a revive what a call the hub finished after the loss answered, and not that it never finished", async () => {
+      const { row, release, answered } = await aDoWithCallOut("read_todo", "AFK-1 is open: build it", false, 300);
+      release();
+      expect(await answered).toMatchObject({ result: { content: [{ text: "AFK-1 is open: build it" }] } });
+      expect(await until(() => revivePrompt() !== undefined, 5000)).toBe(true);
+      const prompt = revivePrompt()!;
+      expect(prompt).toContain("afk's server finished this call to its own tools after your session was lost, so it took effect whatever your transcript gives it, and you don't make it again.\n\nmcp__harness__read_todo answered:\nAFK-1 is open: build it\n\nThe rule that follows is for every other call. " + CUT_OFF_CALL);
+      expect(prompt).not.toContain("still running");
+      expect(liveSessions.get(row.id)?.finishing).toBe(false);
+    });
+
+    it("tells a revive a lost wait_for opened a Verify round, and ends its first turn", async () => {
+      const { row, release, answered } = await aDoWithCallOut("wait_for", ROUND, true, 300);
+      release();
+      await answered;
+      expect(await until(() => revivePrompt() !== undefined, 5000)).toBe(true);
+      expect(revivePrompt()).toContain("mcp__harness__wait_for answered: It opened a Verify round, so your todo waits on its verdict: this session ends once this turn is over, and you are revived with the verdict. Don't ask for a Verify again.");
+      expect(liveSessions.get(row.id)?.finishing).toBe(true);
+    });
+
+    for (const [tool, answer, words] of [
+      ["wait_for", ROUND, "It opened a Verify round, so your todo waits on its verdict: this session ends once this turn is over, and you are revived with the verdict. Don't ask for a Verify again."],
+      ["rest_until", RESTED, "It parked this session as it asked: this session ends once this turn is over, and you are revived when what it named comes."],
+      ["end_session", ENDED, "It parked this session as it asked: this session ends once this turn is over, and you are revived when what it named comes."],
+    ] as const) {
+      it(`tells a revived Do what a lost ${tool} came to once the hub finishes it, then ends its turn`, async () => {
+        const { todo, row, live, release, answered } = await aDoWithCallOut(tool, answer, true, 20);
+        expect(await until(() => revivePrompt() !== undefined, 5000)).toBe(true);
+        expect(revivePrompt()).toContain(`afk's server is still running mcp__harness__${tool}, which your session had running when it was lost: its answer comes to you as a message once it finishes, so don't make it again.\n\nThe rule that follows is for every other call. ${CUT_OFF_CALL}`);
+        const back = liveSessions.get(row.id)!;
+        expect(back).not.toBe(live);
+        clis.at(-1)!.push(resultMessage());
+        expect(await until(() => back.status === "idle", 5000)).toBe(true);
+
+        release();
+        await answered;
+        const told = `Your call to mcp__harness__${tool}, which was running when your session was lost, has now finished on afk's server, so it took effect: don't make it again.\n\nmcp__harness__${tool} answered: ${words}\n${answer}`;
+        expect(await until(() => promptsOf().includes(told), 5000)).toBe(true);
+        // Its park, skipped on the gone life's call, ends the revived one once the words reached it.
+        expect(back.finishing).toBe(true);
+        expect(await untoldDoMessagesFor(todo.id)).toEqual([]);
+        expect(await payloads(row.id, "lost_call_told")).toEqual([{ name: `mcp__harness__${tool}`, parked: true, round: tool === "wait_for" }]);
+      });
+    }
+
+    it("holds a finished call again for the next revive where a revive's start fails", async () => {
+      const { row, release, answered } = await aDoWithCallOut("read_todo", "AFK-1 is open: build it", false, 300);
+      release();
+      await answered;
+      // The first revive's CLI never comes up.
+      const scripted = sessionManager.liveSession;
+      let failed = 0;
+      sessionManager.liveSession = (id) => {
+        failed++;
+        sessionManager.liveSession = scripted;
+        return new LiveSession(id, async () => testSpec(), { query: () => { throw new Error("the CLI could not start"); } });
+      };
+      expect(await until(() => failed > 0 && liveSessions.get(row.id)?.status === "error", 5000)).toBe(true);
+      expect(promptsOf()).toEqual([]);
+      // The next revive of the lost session, a boot's here, says what the call came to.
+      expect(await sessionRevives.reviveLost(row.id, "mid_turn")).toBe(true);
+      const lost = () => promptsOf().find((p) => p.includes("afk's server finished this call"));
+      expect(await until(() => lost() !== undefined, 5000)).toBe(true);
+      expect(lost()).toContain(`mcp__harness__read_todo answered:\nAFK-1 is open: build it\n\nThe rule that follows is for every other call. ${CUT_OFF_CALL}`);
+    });
+
+    it("holds a finished call again for the revive's next try where its reach throws", async () => {
+      const { release, answered } = await aDoWithCallOut("read_todo", "AFK-1 is open: build it", false, 300);
+      // The revive's first try can make no session.
+      const scripted = sessionManager.liveSession;
+      let thrown = 0;
+      sessionManager.liveSession = () => {
+        sessionManager.liveSession = scripted;
+        thrown++;
+        throw new Error("no session could be made");
+      };
+      release();
+      await answered;
+      // Its next try, with the move spent, says the runner exited.
+      const lost = () => promptsOf().find((p) => p.includes("exited while afk kept running"));
+      expect(await until(() => lost() !== undefined, 10000)).toBe(true);
+      expect(thrown).toBe(1);
+      expect(lost()).toContain(`mcp__harness__read_todo answered:\nAFK-1 is open: build it\n\nThe rule that follows is for every other call. ${CUT_OFF_CALL}`);
+    });
+
+    it("saves a late answer for a Do that isn't live, for its next revive, and revives nothing for it", async () => {
+      const { todo, row, release, answered } = await aDoWithCallOut("read_todo", "AFK-1 is open: build it", false, 20);
+      expect(await until(() => revivePrompt() !== undefined, 5000)).toBe(true);
+      const back = liveSessions.get(row.id)!;
+      back.endAfterTurn();
+      const cli = clis.at(-1)!;
+      cli.push(resultMessage());
+      expect(await until(() => cli.promptStreamEnded, 5000)).toBe(true);
+      cli.close();
+      expect(await until(() => !isLiveStatus(back.status), 5000)).toBe(true);
+      const lives = clis.length;
+
+      release();
+      await answered;
+      expect(await until(async () => (await untoldDoMessagesFor(todo.id)).length === 1, 5000)).toBe(true);
+      expect((await untoldDoMessagesFor(todo.id))[0].message).toContain("Your call to mcp__harness__read_todo, which was running when your session was lost, has now finished on afk's server");
+      await new Promise((r) => setTimeout(r, 200));
+      expect(clis).toHaveLength(lives);
+    });
+
+    it("keeps CUT_OFF_CALL's words alone where the hub never finished the call", async () => {
+      const { row, release, answered } = await aDoWithCallOut("read_todo", "AFK-1 is open", false, 300);
+      // A hub restart between the loss and the revive: the call, and what was held of it, went with the server.
+      (globalThis as unknown as { __afkLostCalls: Map<string, unknown> }).__afkLostCalls.delete(row.id);
+      expect(await until(() => revivePrompt() !== undefined, 5000)).toBe(true);
+      expect(revivePrompt()).toContain(`Work out where you had got to (the last thing you did may or may not have finished), then carry on. ${CUT_OFF_CALL}`);
+      expect(revivePrompt()).not.toContain("afk's server");
+      release();
+      await answered;
+    });
+  });
 
   it("ends a Kiro turn a person stopped as ever, and a Do idle when its pod went at rest (AFK-9521)", async () => {
     const { row } = await aDo();

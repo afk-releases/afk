@@ -4173,6 +4173,81 @@ export const CUT_OFF_CALL =
   'A call that was running when your session was lost never finished, whatever result your transcript gives it: words such as "The user doesn\'t want to proceed with this tool use", "STOP what you are doing and wait for the user" or "[Request interrupted by user for tool use]" were written as the session went, and no person declined, stopped or rejected anything. So don\'t wait for anyone, ask anyone about that call or tell anyone they stopped it: check whether it took effect, and only where it did not, make it again as it was. A question asked again in the same words gets back what a role, or the session that filed your todo, already answered of it that never reached you; anything else is asked afresh. As a Do, answers and words saved for you that the lost session was told and never read come again with this start.';
 
 /**
+ * A call to afk's own tools the loss cut off, as the words that tell it
+ * read it (AFK-14080): its name as the session knows it, its answer's text,
+ * already redacted and capped, whether that answer was an error, and
+ * whether the call parked the session, `round` where it opened a Verify round.
+ */
+export interface LostCallText {
+  name: string;
+  text: string;
+  error: boolean;
+  parked: boolean;
+  round: boolean;
+}
+
+/** What a lost call that parked the session says of the park: a Verify round's, or any other wait's or rest's. */
+function lostParkWords(call: LostCallText): string {
+  if (call.round)
+    return " It opened a Verify round, so your todo waits on its verdict: this session ends once this turn is over, and you are revived with the verdict. Don't ask for a Verify again.";
+  if (call.parked) return " It parked this session as it asked: this session ends once this turn is over, and you are revived when what it named comes.";
+  return "";
+}
+
+function lostCallLine(call: LostCallText): string {
+  return `${call.name} answered${call.error ? " with an error" : ""}:${lostParkWords(call)}\n${call.text}`;
+}
+
+/**
+ * What a revive says of the calls to afk's own tools its loss cut off
+ * (AFK-14080), ahead of {@link CUT_OFF_CALL}, which goes on covering every
+ * other call: those afk's server finished, with what each answered, and
+ * those it is still running, whose answers come as messages. Empty where
+ * there are none.
+ */
+export function lostCallsWords(finished: readonly LostCallText[], running: readonly string[]): string {
+  const words = [finishedCallsWords(finished), runningCallsWords(running)].filter(Boolean);
+  if (words.length === 0) return "";
+  return `${words.join("\n\n")}\n\nThe rule that follows is for every other call.`;
+}
+
+function finishedCallsWords(finished: readonly LostCallText[]): string {
+  if (finished.length === 0) return "";
+  const one = finished.length === 1;
+  return `afk's server finished ${one ? "this call" : "these calls"} to its own tools after your session was lost, so ${one ? "it" : "each"} took effect whatever your transcript gives it, and you don't make it again.\n\n${finished.map(lostCallLine).join("\n\n")}`;
+}
+
+function runningCallsWords(running: readonly string[]): string {
+  if (running.length === 0) return "";
+  const one = running.length === 1;
+  return `afk's server is still running ${running.join(", ")}, which your session had running when it was lost: ${one ? "its answer comes" : "each answer comes"} to you as a message once it finishes, so don't make ${one ? "it" : "them"} again.`;
+}
+
+/**
+ * A revive's words with what it says of its lost calls (AFK-14080) put just
+ * ahead of {@link CUT_OFF_CALL}, or after the rest where they don't hold it,
+ * as a revive while waiting on a task doesn't. The words as they were where
+ * nothing was lost.
+ */
+export function withLostCalls(message: PlatformText, words: string): PlatformText {
+  if (!words) return message;
+  const text = String(message);
+  const at = text.lastIndexOf(CUT_OFF_CALL);
+  return platformText(at < 0 ? `${text}\n\n${words}` : `${text.slice(0, at)}${words} ${text.slice(at)}`);
+}
+
+/**
+ * What a session hears once afk's server finishes a call its loss cut off
+ * after the revive (AFK-14080): that the call took effect, what it answered,
+ * and, where it parked the session, that this session ends at this turn's end.
+ */
+export function lostCallMessage(call: LostCallText): PlatformText {
+  return platformText(
+    `Your call to ${call.name}, which was running when your session was lost, has now finished on afk's server, so it took effect: don't make it again.\n\n${lostCallLine(call)}`,
+  );
+}
+
+/**
  * What a session revived after its pod went is told of its pod's /tmp
  * (AFK-4213): an emptyDir, which starts empty in the new pod, while
  * $AFK_SCRATCH is on the session's own disk on a cell (AFK-8121) and comes

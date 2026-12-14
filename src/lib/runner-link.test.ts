@@ -11,6 +11,7 @@ import { offerPodSockets } from "./simulators";
 import { handedMcp, PROTOCOL_HEADER, RUNNER_PROTOCOL } from "./runner-protocol";
 import { runnerRoute } from "./runner-routes";
 import { defTool, type HarnessTool } from "./harness-tool";
+import { putBackLostCalls, takeLostCalls } from "./lost-calls";
 
 /**
  * The server's end of a session's runner (AFK-659). The runner's half of the
@@ -376,6 +377,94 @@ describe("RunnerLink's calls", () => {
     expect(await link.call({ id: "2", kind: "hook", key: "PreToolUse|^Edit$|0|0", input: {} })).toMatchObject({
       hookSpecificOutput: { permissionDecision: "deny" },
     });
+  });
+});
+
+/**
+ * AFK-14080: a tool call is held from its start until a request for it
+ * returns its answer to a runner still asking, so what a lost life never had
+ * answered is what its revive takes, once.
+ */
+describe("what a lost runner's calls came to (AFK-14080)", () => {
+  async function slowLink() {
+    const row = await session();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = defTool("slow", "Waits, then answers.", {}, async () => {
+      await gate;
+      return "done";
+    });
+    const link = new RunnerLink(row.id, "t", 0);
+    link.bind(splitOptions({ mcpServers: { harness: await serve([slow], "harness") } }).callbacks);
+    const call = { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "slow", arguments: {} } };
+    const ask = (signal: AbortSignal) => link.mcp("harness", call, "call-1", { asking: signal });
+    return { id: row.id, link, release, ask };
+  }
+  const nothing = () => {};
+  const finished = (id: string) => takeLostCalls(id, nothing).finished.map((c) => c.name);
+
+  it("holds nothing of a call whose answer reached a runner still asking", async () => {
+    const { id, link, release, ask } = await slowLink();
+    const answered = ask(new AbortController().signal);
+    release();
+    await answered;
+    link.lose("gone");
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+  });
+
+  it("holds nothing of a call a door cut and the runner sent again", async () => {
+    const { id, link, release, ask } = await slowLink();
+    const cut = new AbortController();
+    const first = ask(cut.signal);
+    cut.abort();
+    const resend = ask(new AbortController().signal);
+    release();
+    await Promise.all([first, resend]);
+    link.lose("gone");
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+  });
+
+  it("gives a revive the answer of a call its gone life never had, once, and nothing while the life is live", async () => {
+    const { id, link, release, ask } = await slowLink();
+    const lost = new AbortController();
+    const answered = ask(lost.signal);
+    lost.abort();
+    release();
+    await answered;
+    expect(finished(id)).toEqual([]);
+    link.lose("gone");
+    const taken = takeLostCalls(id, nothing);
+    expect(taken).toMatchObject({ finished: [{ name: "mcp__harness__slow", parked: false, answer: { result: { content: [{ text: "done" }] } } }], running: [] });
+    expect(finished(id)).toEqual([]);
+    putBackLostCalls(id, taken.finished);
+    expect(finished(id)).toEqual(["mcp__harness__slow"]);
+  });
+
+  it("tells a call still running at the revive once it finishes, and holds nothing after", async () => {
+    const { id, link, release, ask } = await slowLink();
+    const lost = new AbortController();
+    const answered = ask(lost.signal);
+    lost.abort();
+    await new Promise((r) => setTimeout(r, 10));
+    link.lose("gone");
+    const told: unknown[] = [];
+    expect(takeLostCalls(id, (c) => told.push(c))).toEqual({ finished: [], running: ["mcp__harness__slow"] });
+    release();
+    await answered;
+    expect(told).toMatchObject([{ name: "mcp__harness__slow", parked: false }]);
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
+  });
+
+  it("forgets what a life the hub closed had out", async () => {
+    const { id, link, release, ask } = await slowLink();
+    const lost = new AbortController();
+    const answered = ask(lost.signal);
+    lost.abort();
+    release();
+    await answered;
+    link.close(0);
+    await link.over;
+    expect(takeLostCalls(id, nothing)).toEqual({ finished: [], running: [] });
   });
 });
 

@@ -222,9 +222,9 @@ describe("a client exploration's way to afk's tools", () => {
 
     // What `afk-tool list` and `afk-tool list_products` send, answered from the client's own tools.
     const link = linkOf(s, s.id);
-    const listed = (await link.mcp("harness", rpc("tools/list"), null, true)) as { result: { tools: { name: string }[] } };
+    const listed = (await link.mcp("harness", rpc("tools/list"), null, { command: true })) as { result: { tools: { name: string }[] } };
     expect(listed.result.tools.map((t) => t.name)).toEqual(expect.arrayContaining(["list_products", "create_product", "create_doc", "ask_questions"]));
-    const products = await link.mcp("harness", rpc("tools/call", { name: "list_products", arguments: {} }), `c-${call}`, true);
+    const products = await link.mcp("harness", rpc("tools/call", { name: "list_products", arguments: {} }), `c-${call}`, { command: true });
     expect(text(products)).toContain(product.name);
   });
 
@@ -281,7 +281,7 @@ describe("a client exploration's way to afk's tools", () => {
   /** What `afk-tool ask_questions` sends, and what comes back, as the call's JSON payload. */
   const ASKED = { questions: [{ question: "Which product should come first, the till or the bookings?", header: "First product", options: [{ label: "The till", recommended: true }, { label: "The bookings" }] }], remaining_estimate: 0 };
   async function askByCommand(link: RunnerLink): Promise<Record<string, unknown>> {
-    const answer = await link.mcp("harness", rpc("tools/call", { name: "ask_questions", arguments: ASKED }), `c-${call}`, true);
+    const answer = await link.mcp("harness", rpc("tools/call", { name: "ask_questions", arguments: ASKED }), `c-${call}`, { command: true });
     return JSON.parse((answer as { result: { content: { text: string }[] } }).result.content.at(-1)!.text) as Record<string, unknown>;
   }
 
@@ -333,7 +333,7 @@ describe("a client exploration's way to afk's tools", () => {
     await askByCommand(link);
     await askByCommand(link);
     const withdraw = (session: string) =>
-      linkOf(s, session).mcp("harness", rpc("tools/call", { name: "withdraw_questions", arguments: { questions: [ASKED.questions[0].question], reason: "Settled in the conversation" } }), `c-${call}`, true);
+      linkOf(s, session).mcp("harness", rpc("tools/call", { name: "withdraw_questions", arguments: { questions: [ASKED.questions[0].question], reason: "Settled in the conversation" } }), `c-${call}`, { command: true });
     expect(text(await withdraw(s.id))).toContain('"withdrawn":1');
     expect(await openDeferredQuestionsOfSession(s.id)).toEqual([]);
   });

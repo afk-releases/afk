@@ -47,6 +47,7 @@ import { liveSessions } from "./live-sessions";
 import { log } from "./log";
 import { threadPart } from "./thread-part";
 import { HOLDER, leaseOn } from "./leader-holder";
+import { callAnswered, callDelivered, callFailed, forgetLife, inCallSeat, noteCall, type CallSeat } from "./lost-calls";
 import type { Delivered } from "./runner-protocol";
 export type { Delivered } from "./runner-protocol";
 
@@ -290,6 +291,10 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
   onHello: (() => void) | null = null;
   /** The runner went without ending its stream, so nothing it started was reaped. */
   died = false;
+  /** Its runner is gone, died or retired: a call it asked for that is answered now reaches nobody (AFK-14080). */
+  get gone(): boolean {
+    return this.died || this.ended;
+  }
   /** It went because its pod went (AFK-6664): a cell's word of the pod's end, or a signal its runner was stopped by. */
   podGone = false;
   /**
@@ -738,6 +743,7 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
     clearInterval(this.watcher);
     clearTimeout(this.grace);
     if (links.get(this.sessionId) === this) links.delete(this.sessionId);
+    if (this.closing) forgetLife(this.sessionId, this);
     await clearSessionRunner(this.sessionId, hashToken(this.token));
     for (const call of this.calls.values()) call.controller.abort();
     for (const waiting of this.replies.values()) waiting.reject(new Error("its runner has gone"));
@@ -824,8 +830,13 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
    * A call through `afk-tool` (`viaCommand`, AFK-7504) runs as one: nothing
    * it does waits past a shell call, and where it stored something its
    * result leads with `STORED_LINE`.
+   *
+   * A tool call is held in `lost-calls.ts` from its start until a request
+   * for it returns its answer with `asking` still open (AFK-14080), so what
+   * a lost life never had answered is told at its revive. A request with no
+   * `asking` counts as delivered, as every answer did before.
    */
-  async mcp(asked: string, message: unknown, callId: string | null, command = false): Promise<unknown> {
+  async mcp(asked: string, message: unknown, callId: string | null, { command = false, asking }: { command?: boolean; asking?: AbortSignal } = {}): Promise<unknown> {
     await this.bound;
     const name = this.servedName(asked);
     const set = this.callbacks!.mcp.get(name);
@@ -841,7 +852,10 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
     // waiting on a run that died with the old process.
     const key = `${this.sessionId}\0${callId}`;
     const running = runningCalls.get(key);
-    if (running) return running;
+    if (running) return this.delivered(callId, await running, asking);
+    const tool = (message as { params?: { name?: unknown } }).params?.name;
+    noteCall(this.sessionId, callId, `mcp__${name}__${typeof tool === "string" ? tool : "?"}`, this);
+    const seat: CallSeat = { life: this, parked: false };
     const run = (async () => {
       const kept = await this.startCall(callId, message);
       if (kept !== undefined) return kept;
@@ -858,7 +872,7 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
         // Recorded as its own row unless its shell command already reads as it (AFK-8206).
         const shell = command ? await this.shellCall(name, call.message, callId) : null;
         await shell?.use();
-        const answer = command ? await answerCommand(set, call.message) : await answerRpc(set, call.message);
+        const answer = await inCallSeat(seat, async () => (command ? await answerCommand(set, call.message) : await answerRpc(set, call.message)));
         if (answer) await saveRunnerCall(this.sessionId, callId, JSON.stringify(answer));
         await shell?.result(answer);
         return answer;
@@ -866,12 +880,22 @@ export class RunnerLink implements AsyncIterable<SDKMessage>, Pick<
         await call.done();
       }
     })();
+    run.then(
+      (answer) => callAnswered(this.sessionId, callId, answer, seat.parked),
+      () => callFailed(this.sessionId, callId),
+    );
     runningCalls.set(key, run);
     try {
-      return await run;
+      return this.delivered(callId, await run, asking);
     } finally {
       if (runningCalls.get(key) === run) runningCalls.delete(key);
     }
+  }
+
+  /** A call's answer, returned to a runner still asking for it unless `asking` has aborted (AFK-14080). */
+  private delivered(callId: string, answer: unknown, asking: AbortSignal | undefined): unknown {
+    if (!asking?.aborted) callDelivered(this.sessionId, callId);
+    return answer;
   }
 
   /**

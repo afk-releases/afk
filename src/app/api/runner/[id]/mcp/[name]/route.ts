@@ -15,6 +15,8 @@ type Params = { params: Promise<{ id: string; name: string }> };
  * POST, as `/api/mcp` serves the front door. Each answer names the version
  * of the tool list it comes from (AFK-783). A call through `afk-tool` is
  * marked as one (AFK-7504), so nothing it does waits past a shell call.
+ * The request's signal says whether its runner still asks once the answer
+ * comes (AFK-14080), so a call a lost pod never heard is told at its revive.
  */
 export async function POST(req: Request, { params }: Params) {
   const { id, name } = await params;
@@ -24,7 +26,7 @@ export async function POST(req: Request, { params }: Params) {
   const message = read.json;
   markTool(message);
   return await runnerRoute(req, id, async (link) => {
-    const answer = await link.mcp(name, message, req.headers.get(CALL_ID_HEADER), req.headers.get(VIA_HEADER) === VIA_COMMAND);
+    const answer = await link.mcp(name, message, req.headers.get(CALL_ID_HEADER), { command: req.headers.get(VIA_HEADER) === VIA_COMMAND, asking: req.signal });
     const version = link.toolVersions()?.[link.servedName(name)];
     const headers: Record<string, string> = version ? { [TOOLS_HEADER]: version } : {};
     return answer ? NextResponse.json(answer, { headers }) : new Response(null, { status: 202, headers });

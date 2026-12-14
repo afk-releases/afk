@@ -16,6 +16,7 @@ import { answersAsFiler } from "./job-profiles";
 import { killSwitchEngaged, refuseOnKillSwitch } from "./kill-switch";
 import type { LiveSessionFace, UserInput } from "./live-session-face";
 import { liveSessions } from "./live-sessions";
+import { lostAtRevive } from "./lost-call-tells";
 import { isAbandoned } from "./needs";
 import { log } from "./log";
 import { isDraftCard } from "./loose-end-drafts";
@@ -47,7 +48,7 @@ import { appendSessionEvent, clearSessionLimited, firstPromptBySession, getSessi
 import { LIMIT_RESET_EVENT } from "./usage-limit";
 import { waitLabel } from "./wait-kinds";
 import { needEndsFor } from "./wait-loops";
-import { type PlatformText, RUNNER_DIED_MESSAGE, RUNNER_DIED_RESTARTED_MESSAGE, RUNNER_LOST_MESSAGE, afterRestart, limitMovedMessage, limitResetMessage, restRevivalMessage, runnerDiskFullMessage, runnerMovedMessage, staleParkMessage, todoEditedMessage, waitCarriesOutcome } from "./wakes";
+import { type PlatformText, RUNNER_DIED_MESSAGE, RUNNER_DIED_RESTARTED_MESSAGE, RUNNER_LOST_MESSAGE, afterRestart, limitMovedMessage, limitResetMessage, restRevivalMessage, runnerDiskFullMessage, runnerMovedMessage, staleParkMessage, todoEditedMessage, waitCarriesOutcome, withLostCalls } from "./wakes";
 /**
  * Rests revived and sessions brought back (AFK-178, AFK-407, AFK-658,
  * AFK-2837), moved out of `session-manager.ts` by AFK-5223 (SM6 of
@@ -608,13 +609,16 @@ export class SessionRevives {
     // A Do hears what was saved for it while this revive waited, after the
     // words of the loss (AFK-9330): the sweep holds its due revive meanwhile.
     let claimed: { todoId: string; wait: TodoWaitState | null } | null = null;
+    // What the calls to afk's own tools its loss cut off came to (AFK-14080), said ahead of CUT_OFF_CALL.
+    let lost: Awaited<ReturnType<typeof lostAtRevive>> | null = null;
     try {
       const reached = await this.reach(
         { session: record },
         async () => {
           const owed = await this.owedAtLoss(record);
           claimed = owed.claimed;
-          return [{ message, event: { type: "runner_lost", payload } }, ...owed.said];
+          lost = await lostAtRevive(record.id);
+          return [{ message: withLostCalls(message, lost.words), event: { type: "runner_lost", payload } }, ...owed.said];
         },
         {
           ifLive: "leave",
@@ -627,12 +631,15 @@ export class SessionRevives {
             // Its grill starts empty, as an adopted one's does: the call it
             // asks again reads back who already holds it (AFK-7438).
             s.cameBack = true;
+            // A lost call that parked it ends its first turn, as its park would have (AFK-14080).
+            if (lost?.parked) s.finishing = true;
             if (hold.wokenByRoute) await s.wakeForRoute();
           },
         },
       );
       const putBack = async () => {
         if (claimed) await this.putWaitBack(claimed.todoId, record.id, claimed.wait);
+        (lost as { putBack: () => void } | null)?.putBack();
       };
       if (!("woke" in reached)) {
         await putBack();
@@ -648,6 +655,7 @@ export class SessionRevives {
     } catch (e) {
       const put = claimed as { todoId: string; wait: TodoWaitState | null } | null;
       if (put) await this.putWaitBack(put.todoId, record.id, put.wait);
+      (lost as { putBack: () => void } | null)?.putBack();
       throw e;
     } finally {
       if (kind && !watched) unmarkReviving(record.id);

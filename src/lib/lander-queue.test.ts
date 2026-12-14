@@ -124,7 +124,9 @@ describe("a conflict heard before its turn (AFK-2279)", () => {
 
     const { landing } = await confirmed(w.product.id, "AFK-5", "picked");
     expect(landing.state).toBe("queued");
-    expect((await holdLanding(landing.id, 60_000))?.state).toBe("landed");
+    // A landing that ends otherwise names its error on one line, so a sighting of it says why (AFK-14102).
+    const held = await holdLanding(landing.id, 60_000);
+    expect(held?.state, `ended ${held?.state}: ${String(held?.result?.error ?? "no error")}`.replace(/\s+/g, " ")).toBe("landed");
     expect(git(w.repo.localPath, "log", "--format=%s", "-1")).toBe("Mine");
   });
 

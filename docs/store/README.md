@@ -256,6 +256,7 @@ installation, are left out.
 
 - [A sandboxed cell](architecture/cells/admission/a-sandboxed-cell.md)
 - [Kubernetes placement: priority, the queue and the cluster](architecture/cells/admission/kubernetes-placement-priority-the-queue-and-the-cluster.md)
+- [Kubernetes placement: what a cell's cluster can do, and growing a session in place](architecture/cells/admission/kubernetes-placement-what-a-cells-cluster-can-do-and-growing-a-session-in-place.md)
 - [Room, pause, shares, and a landing's check in a cell](architecture/cells/admission/room-pause-shares-and-a-landings-check-in-a-cell.md)
 - [Session sizes and admission by node](architecture/cells/admission/session-sizes-and-admission-by-node.md)
 - [The kind version matrix](architecture/cells/admission/the-kind-version-matrix.md)

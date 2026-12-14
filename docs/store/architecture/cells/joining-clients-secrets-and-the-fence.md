@@ -71,7 +71,7 @@ Where cells share the hub's cluster (Dev Squad's), production is next door, so t
   A pod holding either grant shares none of the node's network, process or IPC namespaces, and mounts no hostPath. Ephemeral containers get no grant. A cell with no sandbox lets no BuildKit hold one, so the rootful template's pod is refused off Kata.
 - **The priority policy** `afk-cell-<cell>-priority`, in every fence whatever its values (AFK-2626). It holds every pod made in a namespace labelled for the cell other than the cell's own. Such a pod may name `afk-platform` or any `afk-cell-…` PriorityClass, another cell's included, only as its namespace's purpose allows:
   - a sessions namespace allows the cell's `-person` (AFK-4497), `-conversation`, `-verdict` (AFK-6072), `-landing`, `-do` and `-do-back-1` to `-3` (AFK-7449);
-  - a checks, builds or delivery namespace allows `-landing`, and a checks namespace alone `-check` too, on a cell whose sessions and checks share one pool (AFK-5532);
+  - a checks, builds or delivery namespace allows `-landing`, and a checks namespace alone `-check` too, on a cell whose sessions and checks share one pool (AFK-5532). From the fence delivery after the `hub` delivery that carries AFK-14079's change, a checks namespace alone allows `-do` too, in every cell, for a Verify ask's own pods, which wait beside the Do that asked;
   - an environment namespace allows `-standing` (AFK-6952): in every cell from the fence delivery after the `hub` delivery that carried AFK-2631's change at 06:58 UTC on 27 Nov 2026, and until then under `sessions.placement: kubernetes` alone;
   - every other namespace, a workloads one among them, allows none.
 

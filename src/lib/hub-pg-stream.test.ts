@@ -41,6 +41,7 @@ describe("whether afk-pg's replicas stream (AFK-14059)", () => {
     const bad = hubPgStreamReading(hubPgStream(), at(HUB_PG_STREAM_STOPPED_MS));
     expect(bad).toMatchObject({ label: "afk-pg's replica afk-pg-1 not streaming since 2026-12-13 01:33 UTC", bad: true });
     expect(String(bad?.details?.runbook)).toMatch(/max_slot_wal_keep_size[^]*read_hub_log[^]*drop the lost slot[^]*change Cluster afk-pg/);
+    expect(String(bad?.details?.runbook)).toMatch(/restart-pg-replica deletes a replica's pod, never the primary's, and remake-pg-slot drops an inactive slot/);
   });
 
   it("reads a slot in use as streaming, whatever time it last stopped", async () => {

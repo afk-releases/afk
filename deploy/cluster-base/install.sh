@@ -100,6 +100,10 @@
 #   taker             identity afk's take-base-backup tool makes afk-pg's
 #                     Backups as, with its minter and its admission policy
 #                     (pg-backup-taker.yaml, AFK-12382)
+#   afk-pg's replica  where hub.env says AFK_PG_REPLICA_TOOLS=true: the
+#   tools             identities afk's restart-pg-replica and remake-pg-slot
+#                     tools run as, with their minters and the slot keeper's
+#                     admission policy (pg-replica-tools.yaml, AFK-14112)
 #   the node          where hub.env says AFK_NODE_UPGRADER=true, on a one-node
 #   upgrader          installation: the identity a delivery to the node's
 #                     target writes k3s's upgrade Plans as, with its minter and
@@ -171,6 +175,8 @@ h() { helm --kube-context "$CTX" "$@"; }
 # restarter may do (staging-restarter-check.sh, AFK-5517), and, where it
 # says AFK_PG_BACKUP_TAKER=true, what afk-pg's backup taker may do
 # (pg-backup-taker-check.sh, AFK-12382), and, where it says
+# AFK_PG_REPLICA_TOOLS=true, what afk-pg's replica restarter and slot keeper
+# may do (pg-replica-tools-check.sh, AFK-14112), and, where it says
 # AFK_NODE_UPGRADER=true, what the node upgrader may do
 # (node-upgrader-check.sh, AFK-13696). Every answer goes
 # in the delivery's output, and a wrong one fails the delivery.
@@ -200,6 +206,14 @@ if checking; then
       "$DIR/pg-backup-taker-check.sh" "$CTX"
     else
       echo "· no namespace afk yet, so afk-pg's backup taker has no Role to read"
+    fi
+  fi
+  if [ "${AFK_PG_REPLICA_TOOLS:-}" = true ]; then
+    hub_ns=$(k get namespace afk --ignore-not-found -o name)
+    if [ -n "$hub_ns" ]; then
+      "$DIR/pg-replica-tools-check.sh" "$CTX"
+    else
+      echo "· no namespace afk yet, so afk-pg's replica tools have no Role to read"
     fi
   fi
   if [ "${AFK_NODE_UPGRADER:-}" = true ]; then
@@ -568,6 +582,28 @@ if [ "${AFK_PG_BACKUP_TAKER:-}" = true ]; then
     manifest < "$DIR/pg-backup-taker.yaml"
     sed -e "s/{{namespace}}/afk-pg-backup-taker/g" -e "s/{{account}}/afk-pg-backup-taker/g" "$DIR/deliverer-minter.yaml" | manifest
     echo "✓ afk-pg's backup taker, afk-pg-backup-taker, which may make afk-pg-taken-<hour> alone"
+  fi
+fi
+
+# afk-pg's replica restarter and slot keeper (AFK-14112), where hub.env says
+# AFK_PG_REPLICA_TOOLS=true: the identities afk's restart-pg-replica and
+# remake-pg-slot tools run as, whose tokens only the hub's server mints, so
+# never without AFK_DELIVERERS_MINTED=true. Their Roles are in the hub's
+# namespace, as the backup taker's is.
+case "${AFK_PG_REPLICA_TOOLS:-}" in ""|true|false) ;; *) echo "hub.env: AFK_PG_REPLICA_TOOLS is true or false, not $AFK_PG_REPLICA_TOOLS" >&2; exit 2 ;; esac
+if [ "${AFK_PG_REPLICA_TOOLS:-}" = true ]; then
+  if [ "${AFK_DELIVERERS_MINTED:-}" != true ]; then
+    echo "hub.env: AFK_PG_REPLICA_TOOLS=true needs AFK_DELIVERERS_MINTED=true, since the tools' identities have no token but the hour's ones the hub's server mints" >&2
+    exit 2
+  fi
+  if applying && ! k get namespace afk >/dev/null 2>&1; then
+    echo "· no namespace afk yet, so afk-pg's replica tools wait for the next delivery after the hub's install"
+  else
+    manifest < "$DIR/pg-replica-tools.yaml"
+    for who in afk-pg-restarter afk-pg-slot-keeper; do
+      sed -e "s/{{namespace}}/$who/g" -e "s/{{account}}/$who/g" "$DIR/deliverer-minter.yaml" | manifest
+    done
+    echo "✓ afk-pg's replica restarter and slot keeper, afk-pg-restarter and afk-pg-slot-keeper"
   fi
 fi
 

@@ -1,0 +1,158 @@
+# afk-pg's replica restarter and slot keeper (AFK-14112): the identities
+# afk's declared restart-pg-replica and remake-pg-slot tools run as on the
+# hub, for a replica cut off from its primary. Applied only where hub.env
+# says AFK_PG_REPLICA_TOOLS=true, with AFK_DELIVERERS_MINTED=true, and only
+# once the hub's namespace afk is there.
+#
+# - afk-pg-restarter may delete pods afk-pg-1 and afk-pg-2 in namespace afk,
+#   by name, and get Cluster afk-pg, so the tool can refuse the primary, a
+#   switchover, a reconciliation pause or an instance already down. Nothing
+#   else: no other pod, no list, watch, create, exec or eviction, no Secret,
+#   no change to the Cluster.
+# - afk-pg-slot-keeper may get and patch Cluster afk-pg in namespace afk, by
+#   name, and nothing else. A Role can't say which field, so the policy
+#   afk-pg-slot-keeper below admits an update of afk-pg that changes nothing
+#   but spec.replicationSlots.highAvailability.enabled: CloudNativePG's HA
+#   slot switch, which drops every inactive HA slot when off and makes them
+#   again when on. Nothing reaches Postgres as it.
+# - Neither has a token Secret. Their only tokens are the hour's ones afk's
+#   server mints for each call as afk-hub (the minter Roles install.sh
+#   renders from deliverer-minter.yaml beside this file), so the tools' steps
+#   name minted:afk-pg-restarter/afk-pg-restarter and
+#   minted:afk-pg-slot-keeper/afk-pg-slot-keeper.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-pg-restarter
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-pg-restarter
+  namespace: afk-pg-restarter
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-pg-restarter
+  namespace: afk
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    resourceNames: [afk-pg-1, afk-pg-2]
+    verbs: [delete]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [afk-pg]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-pg-restarter
+  namespace: afk
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-pg-restarter }
+subjects:
+  - { kind: ServiceAccount, name: afk-pg-restarter, namespace: afk-pg-restarter }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: afk-pg-slot-keeper
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: afk-pg-slot-keeper
+  namespace: afk-pg-slot-keeper
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: afk-pg-slot-keeper
+  namespace: afk
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    resourceNames: [afk-pg]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: afk-pg-slot-keeper
+  namespace: afk
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: afk-pg-slot-keeper }
+subjects:
+  - { kind: ServiceAccount, name: afk-pg-slot-keeper, namespace: afk-pg-slot-keeper }
+---
+# What the slot keeper may change. Matched on its own username, so no other
+# writer (the operator, the hub's deliverer, a person) is held by it. Every
+# field of the spec but replicationSlots, of replicationSlots but
+# highAvailability, and of highAvailability but enabled stays as it was,
+# compared key by key both ways, so a field this policy never named is held
+# too; the labels, annotations, owners and finalizers stay as they were. The
+# status is a subresource the Role doesn't grant.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: afk-pg-slot-keeper
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [postgresql.cnpg.io]
+        apiVersions: ["*"]
+        resources: ["*"]
+        operations: [CREATE, UPDATE, DELETE, CONNECT]
+  matchConditions:
+    - name: the-keeper
+      expression: request.userInfo.username == "system:serviceaccount:afk-pg-slot-keeper:afk-pg-slot-keeper"
+  variables:
+    - name: update
+      expression: >-
+        request.operation == "UPDATE" && request.namespace == "afk"
+        && request.resource.resource == "clusters" && request.name == "afk-pg"
+        && (has(request.subResource) ? request.subResource : "") == ""
+    - name: meta
+      expression: >-
+        variables.update
+        && (has(object.metadata.labels) ? object.metadata.labels : {}) == (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {})
+        && (has(object.metadata.annotations) ? object.metadata.annotations : {}) == (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {})
+        && (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) == (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : [])
+        && (has(object.metadata.finalizers) ? object.metadata.finalizers : []) == (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : [])
+    - name: spec
+      expression: >-
+        variables.meta
+        && has(object.spec.replicationSlots) && has(oldObject.spec.replicationSlots)
+        && object.spec.all(k, k == "replicationSlots" || (k in oldObject.spec && object.spec[k] == oldObject.spec[k]))
+        && oldObject.spec.all(k, k in object.spec)
+    - name: slots
+      expression: >-
+        variables.spec
+        && has(object.spec.replicationSlots.highAvailability) && has(oldObject.spec.replicationSlots.highAvailability)
+        && object.spec.replicationSlots.all(k, k == "highAvailability" || (k in oldObject.spec.replicationSlots && object.spec.replicationSlots[k] == oldObject.spec.replicationSlots[k]))
+        && oldObject.spec.replicationSlots.all(k, k in object.spec.replicationSlots)
+    - name: switch
+      expression: >-
+        variables.slots
+        && has(object.spec.replicationSlots.highAvailability.enabled)
+        && object.spec.replicationSlots.highAvailability.all(k, k == "enabled" || (k in oldObject.spec.replicationSlots.highAvailability && object.spec.replicationSlots.highAvailability[k] == oldObject.spec.replicationSlots.highAvailability[k]))
+        && oldObject.spec.replicationSlots.highAvailability.all(k, k in object.spec.replicationSlots.highAvailability)
+  validations:
+    - expression: variables.switch
+      message: afk-pg's slot keeper may only turn Cluster afk-pg's HA replication slots off or on (spec.replicationSlots.highAvailability.enabled), and nothing else
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: afk-pg-slot-keeper
+spec:
+  policyName: afk-pg-slot-keeper
+  validationActions: [Deny]

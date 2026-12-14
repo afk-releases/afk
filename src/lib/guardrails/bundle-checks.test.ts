@@ -7,11 +7,12 @@ import { ROOT } from "./imports";
  * The cluster-base bundle still runs its RBAC checks (AFK-10812).
  *
  * `terraform-deliverer-check.sh`, `staging-restarter-check.sh`,
- * `pg-backup-taker-check.sh` (AFK-12382) and `node-upgrader-check.sh`
- * (AFK-13696) read what the terraform deliverer, the hub's server, the
- * soak's restarter, afk-pg's backup taker and the node upgrader reach on
- * the bundle's cluster, and fail a `hub-bundle` delivery where one reaches
- * more. All four are listed, but `deploy/cluster-base/install.sh`, which runs
+ * `pg-backup-taker-check.sh` (AFK-12382), `pg-replica-tools-check.sh`
+ * (AFK-14112) and `node-upgrader-check.sh` (AFK-13696) read what the
+ * terraform deliverer, the hub's server, the soak's restarter, afk-pg's
+ * backup taker, replica restarter and slot keeper and the node upgrader
+ * reach on the bundle's cluster, and fail a `hub-bundle` delivery where one
+ * reaches more. Each is listed, but `deploy/cluster-base/install.sh`, which runs
  * them, holds the whole bundle, so listing it would hold every bundle change.
  * So this guard holds the calls instead: install.sh's check mode
  * (AFK-10839), the block under `if checking; then` before the script renders
@@ -58,6 +59,14 @@ export const CHECK_BLOCK = `if checking; then
       "$DIR/pg-backup-taker-check.sh" "$CTX"
     else
       echo "· no namespace afk yet, so afk-pg's backup taker has no Role to read"
+    fi
+  fi
+  if [ "\${AFK_PG_REPLICA_TOOLS:-}" = true ]; then
+    hub_ns=$(k get namespace afk --ignore-not-found -o name)
+    if [ -n "$hub_ns" ]; then
+      "$DIR/pg-replica-tools-check.sh" "$CTX"
+    else
+      echo "· no namespace afk yet, so afk-pg's replica tools have no Role to read"
     fi
   fi
   if [ "\${AFK_NODE_UPGRADER:-}" = true ]; then
@@ -154,6 +163,7 @@ describe("the cluster-base bundle still runs its RBAC checks (AFK-10812)", () =>
     ["the restarter's check is commented out", (s: string) => s.replace(/^(\s*)("\$DIR\/staging-restarter-check\.sh")/m, "$1# $2")],
     ["a check's failure is ignored", (s: string) => s.replace(/("\$DIR\/staging-restarter-check\.sh" "\$CTX")/, "$1 || true")],
     ["the backup taker's check is dropped (AFK-12382)", (s: string) => s.replace(/^\s*"\$DIR\/pg-backup-taker-check\.sh".*\n/m, "")],
+    ["the replica tools' check is dropped (AFK-14112)", (s: string) => s.replace(/^\s*"\$DIR\/pg-replica-tools-check\.sh".*\n/m, "")],
     ["a check runs only on a namespace never named", (s: string) => s.replace('if [ -n "$hub_ns" ]; then', 'if [ -z "$hub_ns" ]; then')],
     ["the block returns before its checks", (s: string) => s.replace(/^(if checking; then\n)/m, "$1  exit 0\n")],
   ])("fails where %s", (_why, change) => {

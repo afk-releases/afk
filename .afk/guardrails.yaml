@@ -257,6 +257,12 @@ paths:
   # it, and the can-i readings after each apply (AFK-12382, rule AFK-12999).
   - deploy/cluster-base/pg-backup-taker.yaml
   - deploy/cluster-base/pg-backup-taker-check.sh
+  # What afk-pg's replica restarter and slot keeper may do on the hub: delete
+  # a replica's pod and read Cluster afk-pg, and read and patch that Cluster,
+  # held by its admission policy to the HA slot switch, minted by afk-hub
+  # alone, and the can-i readings after each apply (AFK-14112).
+  - deploy/cluster-base/pg-replica-tools.yaml
+  - deploy/cluster-base/pg-replica-tools-check.sh
   # What the node upgrader may do on a one-node installation's cluster:
   # create k3s's upgrade Plans in system-upgrade and get and patch its two,
   # minted by afk-hub alone; its policy holding each to a fixed name and spec

@@ -5,6 +5,8 @@ import type { DeliveryTarget } from "../domain/releases";
 import { dbQuery } from "./db-query";
 import { dnsCheck } from "./dns";
 import { pruneBuildkit, restoreDrill, rolloutRestart } from "./kube";
+import { restartPgReplica } from "./pg-replica";
+import { remakePgSlot } from "./pg-slot";
 import { pruneRegistry } from "./registry";
 import { terraformApply, terraformPlan } from "./terraform";
 import { terraformThrowaway } from "./throwaway";
@@ -32,6 +34,8 @@ export const AFK_TOOL_IMPLS: Record<AfkToolName, AfkTool<never>> = {
   "rollout-restart": rolloutRestart,
   "terraform-throwaway": terraformThrowaway,
   "take-base-backup": takeBaseBackup,
+  "restart-pg-replica": restartPgReplica,
+  "remake-pg-slot": remakePgSlot,
 } as unknown as Record<AfkToolName, AfkTool<never>>;
 
 export function afkTool(name: AfkToolName): AfkTool<unknown> {

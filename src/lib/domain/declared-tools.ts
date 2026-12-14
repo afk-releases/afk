@@ -52,6 +52,8 @@ export const AFK_TOOLS = [
   "rollout-restart",
   "terraform-throwaway",
   "take-base-backup",
+  "restart-pg-replica",
+  "remake-pg-slot",
 ] as const;
 export type AfkToolName = (typeof AFK_TOOLS)[number];
 

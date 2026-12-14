@@ -250,6 +250,11 @@ vm_swap() { # <GiB>
 # image, raises each limit below its floor and never lowers one; a boot of
 # the VM puts them back, so every run and --start sets them again, before
 # the node starts. Where it can't, it says why and the sample comes up.
+# The floors: on 14 Dec 2026 uid 101 (both gateway replicas) held 141
+# instances on a client's sample and 162 on a kind copy, and root held 109
+# to 119 (AFK-14078), so 1024 gives each over six times that as the cell's
+# credentials and routes grow. With 1048576 watches it is what AKS sets on
+# its nodes, where the hub's cells run.
 INOTIFY_INSTANCES=1024 INOTIFY_WATCHES=1048576
 vm_inotify() {
   local out rc=0 raise=$INOTIFY

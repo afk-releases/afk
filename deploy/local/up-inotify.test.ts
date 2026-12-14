@@ -9,7 +9,6 @@ import { NODE, sandbox, ca, run, calls, V137, LOCAL } from "./up.fixture";
 // beside up-sizing.test.ts's swap, and vm-inotify.sh on its own against a
 // stand-in for /proc/sys/fs/inotify. Nothing here reaches a Docker, a
 // cluster or this checkout's own .state.
-// The VM's inotify limits up.sh raises for the gateway's replicas (AFK-14078).
 describe("deploy/local: the VM's inotify limits", () => {
   let dir = "";
   afterEach(() => rmSync(dir, { recursive: true, force: true }));

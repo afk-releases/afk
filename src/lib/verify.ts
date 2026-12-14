@@ -35,7 +35,7 @@ import { journeysOfChange } from "./verify-journeys";
 import { branchHead, changeOf, passHolds } from "./verify-gate";
 import { MAIN_UNREAD, mainRefOf } from "./main-ref";
 import { verifySaid, verifyUnstartedMessage } from "./wakes";
-import { askRound, cappedWords, verdictRefusal, type NextRound } from "./verify-rounds";
+import { askRound, cappedWords, nextRound, verdictRefusal, type NextRound } from "./verify-rounds";
 import { rulingsFromStore } from "./verify-rulings";
 import { describeShapeGate, liftingRuling, shapeGateRefusal, shapeOfRound } from "./shape-gate";
 import { describeShapeFinding } from "./landing-shape";
@@ -115,12 +115,13 @@ export async function askVerify(
   if (typeof change === "string") return change;
   // The gates that ask for a change to what a Verify judges sit before its
   // round, not after (AFK-2202's plan): a fix after a pass needs a new round.
-  const before = await beforeTheRound(product, todo, repo, at.git, at.head, change.base, { scan, health, tests }, input);
+  const settled = () => settledRound(todo, input.repo, { head: at.head, ...change });
+  const before = await beforeTheRound(product, todo, repo, at.git, at.head, change.base, { scan, health, tests, settled }, input);
   if ("refused" in before) {
     await noteAsk({ ...noted, outcome: "refused", refusedBy: before.refusedBy, unexplained: before.unexplained });
     return before.refused;
   }
-  const asked = await roundOf(product, todo, { doSessionId, input, change: { head: at.head, ...change }, scanNotice: before.notice });
+  const asked = await roundOf(product, todo, { doSessionId, input, change: { head: at.head, ...change }, scanNotice: before.notice, settled: before.settled });
   await noteAsk({ ...noted, outcome: asked.outcome, refusedBy: [], unexplained: null });
   return asked.answer;
 }
@@ -130,14 +131,17 @@ type Asked = Awaited<ReturnType<typeof askVerify>>;
 /**
  * What an ask that passed every gate before its round comes to: a round
  * opened, or the answer that keeps one from opening, each with the outcome
- * its record keeps (AFK-11277).
+ * its record keeps (AFK-11277). A round found `settled` before the pods
+ * answers as it was read then (AFK-14100); any other ask reads the rounds
+ * again here, after the pods.
  */
 async function roundOf(
   product: Product,
   todo: Todo,
-  ask: { doSessionId: string; input: Parameters<typeof askVerify>[3]; change: { head: string; patchId: string; messagesId: string }; scanNotice?: string },
+  ask: { doSessionId: string; input: Parameters<typeof askVerify>[3]; change: { head: string; patchId: string; messagesId: string }; scanNotice?: string; settled?: Settled },
 ): Promise<{ outcome: VerifyAskOutcome; answer: Asked }> {
-  const { doSessionId, input, change, scanNotice } = ask;
+  const { doSessionId, input, change, scanNotice, settled } = ask;
+  if (settled) return { outcome: NO_ROUND[settled.next.kind], answer: await noRoundAnswer(product, settled.next, { rounds: settled.rounds, head: change.head, scanNotice }) };
   const rounds = (await verificationsOf(todo.id)).filter((v) => v.repoName === input.repo);
   const disputes = input.disputes ?? [];
   // The gate's own match, so this never says "already passed" where `land` refuses.
@@ -163,6 +167,25 @@ async function roundOf(
   });
   nudgeReadySweep();
   return { outcome: "opened", answer: await withNotice(product, verification, rounds, { verification, wait: waitOn(verification) }, scanNotice) };
+}
+
+/** A round the ask can only be told already passed its change, or park on, with the repo's rounds it was read from. */
+interface Settled {
+  next: Extract<NextRound<Verification>, { kind: "passed" | "live" }>;
+  rounds: Verification[];
+}
+
+/**
+ * Whether the change already passed or a round on the repo is live, read
+ * before any gate that runs a pod (AFK-14100): either answers the ask with
+ * no round, so its pods would only take room and record runs nothing reads.
+ * The decider is `roundOf`'s own, and like `askRound` it resolves no ruling
+ * for either. Neither found, `roundOf` reads the rounds again after the pods.
+ */
+async function settledRound(todo: Todo, repoName: string, change: { head: string; patchId: string; messagesId: string }): Promise<Settled | null> {
+  const rounds = (await verificationsOf(todo.id)).filter((v) => v.repoName === repoName);
+  const next = nextRound(rounds, {}, passHolds(change));
+  return next.kind === "passed" || next.kind === "live" ? { next, rounds } : null;
 }
 
 /** The outcome each answer that opens no round is recorded under. */
@@ -205,7 +228,10 @@ async function withNotice<T extends object>(product: Product, v: Verification, e
  * mends them all, or a notice to open it with. The gates that need no pod
  * answer first (`podlessGates`), and only once none refuses do the gates
  * that run one start (`podGates`), so a refused ask makes no pod beside the
- * Do that asked (AFK-14079). Beside them, a notice naming each store
+ * Do that asked (AFK-14079); nor do they start where the change already
+ * passed or a round is live (`settled`, AFK-14100), whose answer is then
+ * the podless gates' notices and the ask's settled round. Beside them, a
+ * notice naming each store
  * document that still names a path or an identifier the branch removes
  * (AFK-12959), which never refuses.
  */
@@ -216,14 +242,19 @@ async function beforeTheRound(
   git: string,
   head: string,
   base: string,
-  runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan },
+  runs: { scan: BranchScan; health: BranchScan; tests?: TestTimesScan; settled: () => Promise<Settled | null> },
   asked: { branch: string; criteria?: VerifyCriterion[]; uncovered?: UncoveredCase[] },
-): Promise<Refused | { notice?: string }> {
+): Promise<Refused | { notice?: string; settled?: Settled }> {
   const main = await mainRefOf(git);
   if (!main) return refusedBy([{ gate: "main_unread", words: MAIN_UNREAD }]);
   const named = removedNamed(product, todo, { git, base, head });
   const first = await podlessGates({ product, todo, repo, git, main, base, head }, asked.criteria);
   if (first.why.length > 0) return refusedBy(first.why);
+  const settled = await runs.settled();
+  if (settled) {
+    const notice = [...[first.shape, first.anchored].map((r) => ("notice" in r ? r.notice : undefined)), await named].filter(Boolean).join("\n\n");
+    return notice ? { notice, settled } : { settled };
+  }
   const pods = await podGates({ product, todo, repo, head }, runs, asked);
   if (pods.why.length > 0) return refusedBy(pods.why);
   const { secrets, reading, evals, times } = pods.said;

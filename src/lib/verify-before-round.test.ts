@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commitFiles, initRepo } from "./git-objects-testing";
 import type { BranchScan } from "./verify";
+import type { TestTimesScan } from "./test-times";
 
 /**
  * What `askVerify` refuses before a round opens (AFK-3174): a subject
@@ -516,6 +517,19 @@ describe("document lines that run ahead of the hub, before the round (AFK-10308)
     expect(opened.verification).toMatchObject({ round: 1, state: "queued" });
   });
 
+  it("refuses a document line ahead of the hub on an ask whose change already passed, before any pod (AFK-14100)", async () => {
+    const w = await onAHub();
+    pushChange(w, `Routes skip an asker already waiting on (${w.todo.ref})`);
+    const opened = await ask(w);
+    if (typeof opened === "string") throw new Error(opened);
+    await db.endVerification(opened.verification.id, "passed", [], null);
+    const doc = await docs.createDoc({ productId: w.product.id }, "Routes", "# Routes\n\nA question goes to its filer first.\n", "", null);
+    await docs.updateDoc(doc.id, { content: "# Routes\n\nA question goes to its filer first.\nA route never closes a loop.\n" }, w.doSession.id);
+    const refused = await ask(w);
+    expect(refused).toContain(`in *Routes* (doc ${doc.id}): "A route never closes a loop."`);
+    expect(await ended(w)).toEqual(["opened", "refused: documents_ahead"]);
+  });
+
   it("reads nothing where the hub's commit carries the branch, off a hub, or on another repo", async () => {
     const carried = await onAHub((w) => git(w.work, "rev-parse", "HEAD"));
     await docs.createDoc({ productId: carried.product.id }, "Routes", "A route never closes a loop.\n", "", carried.doSession.id);
@@ -586,6 +600,16 @@ describe("documents naming what the branch removes, before the round (AFK-12959)
     expect(asked.notice).toContain("These store documents still name a path or an identifier your branch removes.");
     expect(asked.notice).toContain(`- *Readers* (doc ${tree.id}) names \`old-thing.ts\`: "The reader lives in \`src/lib/old-thing.ts\`."`);
     expect(asked.notice).toContain(`- *Client notes* (doc ${client.id}) names \`old-thing.ts\`: "Our notes cite old-thing.ts once."`);
+  });
+
+  it("names them again to an ask that parks on its live round, which starts no pod (AFK-14100)", async () => {
+    const w = await world(MAIN);
+    const tree = await docs.createDoc({ productId: w.product.id }, "Readers", "# Readers\n\nThe reader lives in `src/lib/old-thing.ts`.\n", "");
+    pushRemoval(w, "The old reader is gone", ["src/lib/old-thing.ts"]);
+    const first = await opened(w);
+    const live = await opened(w);
+    expect({ round: live.verification.id, ended: await ended(w) }).toEqual({ round: first.verification.id, ended: ["opened", "live"] });
+    expect(live.notice).toContain(`- *Readers* (doc ${tree.id}) names \`old-thing.ts\``);
   });
 
   it("names a document naming an identifier gone from the tree, though the store's copy at the head still names it", async () => {
@@ -670,6 +694,58 @@ describe("the gates that need no pod, before any pod starts (AFK-14079)", () => 
     const refused = await ask(w);
     const said = String(refused);
     expect({ ref: said.includes("doesn't end with the todo's ref"), gitleaks: said.includes("gitleaks"), pods: [place.scans.length, place.reads], ended: await ended(w) }).toEqual({ ref: true, gitleaks: false, pods: before, ended: ["refused: subject_ref"] });
+  });
+});
+
+describe("an ask whose change already passed, or whose round is live, starts no pod (AFK-14100)", () => {
+  readRuns();
+  /** The test-time run's stand-in, counting each start, as a pod would start for it. */
+  const timed = { starts: 0 };
+  const tests: TestTimesScan = async () => {
+    timed.starts++;
+    return null;
+  };
+  const askTimed = async (w: World) => askVerify((await db.getProduct(w.product.id))!, (await db.getTodo(w.todo.id))!, w.doSession.id, { repo: w.repoName, branch: "a", proof: "p" }, runs.scan, runs.health, tests);
+  /** What every pod gate has started and recorded so far: the scans, the reports read (the code-health and eval-cases pods), the test-time starts, and the code-health run at the head. */
+  const pods = async (w: World, head: string) => ({ scans: place.scans.length, reads: place.reads, tests: timed.starts, run: await db.branchCheckRunAt(w.product.id, "app", "code-health", head) });
+
+  it("answers passed_already where the change already passed, starting no pod and recording no run", async () => {
+    const w = await world();
+    const head = pushFiles(w, "The a function says a", { "a.ts": "export function a() {\n  return \"a\";\n}\n" });
+    const opened = await askTimed(w);
+    if (typeof opened === "string") throw new Error(opened);
+    await db.endVerification(opened.verification.id, "passed", [], null);
+    const before = await pods(w, head);
+    expect(before.tests).toBeGreaterThan(0);
+    expect(await askTimed(w)).toMatch(/already passed this change in round 1/);
+    expect({ pods: await pods(w, head), ended: await ended(w) }).toEqual({ pods: before, ended: ["opened", "passed_already"] });
+  });
+
+  it("parks an ask made while the round is live on that round, starting no pod and recording no run", async () => {
+    const w = await world();
+    const head = pushFiles(w, "The a function says a", { "a.ts": "export function a() {\n  return \"a\";\n}\n" });
+    const opened = await askTimed(w);
+    if (typeof opened === "string") throw new Error(opened);
+    const before = await pods(w, head);
+    const live = await askTimed(w);
+    if (typeof live === "string") throw new Error(live);
+    expect({ round: live.verification.id, wait: live.wait, rounds: await rounds(w) }).toEqual({ round: opened.verification.id, wait: opened.wait, rounds: 1 });
+    expect({ pods: await pods(w, head), ended: await ended(w) }).toEqual({ pods: before, ended: ["opened", "live"] });
+  });
+
+  it("runs every pod gate as before where a round was sent back and the change moved on", async () => {
+    const w = await world();
+    pushFiles(w, "The a function says a", { "a.ts": "export function a() {\n  return \"a\";\n}\n" });
+    const opened = await askTimed(w);
+    if (typeof opened === "string") throw new Error(opened);
+    await db.endVerification(opened.verification.id, "sent_back", [{ id: "F1", kind: "verification", severity: "major", rule: "1.1", where: "a.ts", why: "no proof", fix: "prove it" }], null);
+    const before = await pods(w, "");
+    const head = pushFiles(w, "The a function says b", { "a.ts": "export function a() {\n  return \"b\";\n}\n" });
+    const next = await askTimed(w);
+    if (typeof next === "string") throw new Error(next);
+    expect(next.verification.round).toBe(2);
+    const after = await pods(w, head);
+    expect([after.scans - before.scans, after.reads - before.reads, after.tests - before.tests, after.run?.sha]).toEqual([1, 1, 1, head]);
   });
 });
 

@@ -16,6 +16,10 @@
 #                      /dev/urandom at each boot and kept nowhere, so what was
 #                      swapped is unreadable once the node stops; hibernation
 #                      is masked, so no image of memory is written
+#   inotify limits     /etc/sysctl.d/90-afk-inotify.conf, raising
+#                      fs.inotify.max_user_instances to 1024 and
+#                      max_user_watches to 1048576 and never lowering either
+#                      (inotify.sh), applied before k3s starts
 #   k3s                the binary at K3S_VERSION, checked by its sha256, at
 #                      /usr/local/bin/k3s, run by k3s.service, with render.sh's
 #                      config.yaml and kubelet.conf
@@ -68,6 +72,13 @@ systemctl start systemd-cryptsetup@cryptswap.service swap.target
 swapon --show=NAME --noheadings | grep -x "$(readlink -f /dev/mapper/cryptswap)" >/dev/null || { echo "✗ swap isn't on through /dev/mapper/cryptswap" >&2; exit 1; }
 [ "$(cryptsetup status cryptswap | awk '/type:/ {print $2}')" = PLAIN ] || { echo "✗ cryptswap isn't a plain dm-crypt mapping" >&2; exit 1; }
 echo "✓ $(swapon --show=NAME,SIZE --noheadings | tr -s ' ') through dm-crypt, its key from /dev/urandom; hibernation masked"
+
+step "inotify limits"
+# Both afk-gateway replicas run as uid 101 on this one kernel and held 141
+# instances together, past Ubuntu's 128 (AFK-14078).
+sh "$DIR/inotify.sh" /etc/sysctl.d /proc/sys/fs/inotify 1024 1048576 | while read -r name have want how; do
+  echo "✓ fs.inotify.$name $how: was $have, floor $want"
+done
 
 step "k3s $K3S_VERSION"
 if [ ! -x /usr/local/bin/k3s ]; then

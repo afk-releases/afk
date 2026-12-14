@@ -14,6 +14,15 @@ so this directory adds only what an AKS cluster would otherwise provide.
     hands out.
   - Swap is encrypted with dm-crypt, using a key read from `/dev/urandom` at
     each boot and kept nowhere. Hibernation is masked.
+  - Before k3s starts, `inotify.sh` writes `/etc/sysctl.d/90-afk-inotify.conf`
+    and applies it. The file raises `fs.inotify.max_user_instances` to 1024 and
+    `fs.inotify.max_user_watches` to 1048576, as AKS's nodes set them, and
+    never lowers a limit the node already holds higher. On this one kernel
+    both afk-gateway replicas run as uid 101 and share one count of
+    instances: they held 141 together, 162 on a kind copy, past Ubuntu's
+    default of 128, and a replica past it aborts on Envoy's
+    `inotify_fd_ >= 0`. Root held 109 to 119, and at 150 containerd's CRI
+    plugin failed to load (AFK-14078).
   - It installs k3s v1.37.3, checked against its sha256, as `k3s.service`.
   - `render.sh` writes k3s's configuration and the kubelet's drop-in from
     `node.env`:

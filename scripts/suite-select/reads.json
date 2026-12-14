@@ -127,6 +127,7 @@
   "deploy/local/up-network.test.ts",
   "deploy/local/up-sizing.test.ts",
   "deploy/local/up.test.ts",
+  "examples/vm/node/inotify.test.ts",
   "examples/vm/node/render.test.ts",
   "examples/vm/system/components.test.ts",
   "images/builder/build.test.ts",
@@ -2187,6 +2188,7 @@
   "deploy/local/up-network.test.ts",
   "deploy/local/up-sizing.test.ts",
   "deploy/local/up.test.ts",
+  "examples/vm/node/inotify.test.ts",
   "examples/vm/node/render.test.ts",
   "examples/vm/system/admission.kube.test.ts",
   "examples/vm/system/components.test.ts",
@@ -3314,6 +3316,9 @@
   "src/lib/hub-log.test.ts",
   "src/lib/hub-natives.test.ts",
   "src/lib/hub-pg-disk.test.ts",
+  "src/lib/hub-pg-stream-wake.test.ts",
+  "src/lib/hub-pg-stream.global.test.ts",
+  "src/lib/hub-pg-stream.test.ts",
   "src/lib/hub-seed-bedrock.test.ts",
   "src/lib/hub-seed-by-eye.test.ts",
   "src/lib/hub-seed-keep.test.ts",
@@ -3329,6 +3334,7 @@
   "src/lib/import-structure.test.ts",
   "src/lib/in-flight.test.ts",
   "src/lib/inbox-address.test.ts",
+  "src/lib/inbox-assign-marked.test.ts",
   "src/lib/inbox-client-reach.test.ts",
   "src/lib/inbox-format.test.ts",
   "src/lib/inbox-history.test.ts",
@@ -3359,8 +3365,10 @@
   "src/lib/journey-steps.test.ts",
   "src/lib/journey-surfaces.test.ts",
   "src/lib/journey-test.test.ts",
+  "src/lib/journey-whom.test.ts",
   "src/lib/journey-words.test.ts",
   "src/lib/journeys-gate.test.ts",
+  "src/lib/journeys-read-ranges.test.ts",
   "src/lib/journeys-read.test.ts",
   "src/lib/journeys-seed.test.ts",
   "src/lib/journeys-spec.test.ts",
@@ -8145,6 +8153,9 @@
    "scripts/check-reach.test.ts",
    "src/test-shards.test.ts"
   ],
+  "examples/vm/node/__snapshots__/inotify.test.ts.snap": [
+   "examples/vm/node/inotify.test.ts"
+  ],
   "examples/vm/node/__snapshots__/render.test.ts.snap": [
    "examples/vm/node/render.test.ts"
   ],
@@ -8153,6 +8164,7 @@
    "src/test-shards.test.ts"
   ],
   "examples/vm/node/install.sh": [
+   "examples/vm/node/inotify.test.ts",
    "examples/vm/system/components.test.ts"
   ],
   "examples/vm/node/render.sh": [
@@ -17430,6 +17442,10 @@
   "deploy/local/up-network.test.ts": [],
   "deploy/local/up-sizing.test.ts": [],
   "deploy/local/up.test.ts": [],
+  "examples/vm/node/inotify.test.ts": [
+   "",
+   "examples/vm/node"
+  ],
   "examples/vm/node/render.test.ts": [
    "",
    "deploy/local",

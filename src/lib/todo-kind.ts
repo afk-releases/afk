@@ -263,7 +263,9 @@ export async function classifyTodo(
    * in use over the whole board before it replaces it. The *Writing for
    * agents* document records that no harness existed for settling the no-op
    * test "by running the document, not by debate"; for this one prompt, this
-   * parameter and `scripts/classify-todos.mts --rubric` are that harness.
+   * parameter and `scripts/classify-todos.mts --rubric` are that harness,
+   * and `scripts/todo-kind-cases.mts` writes the same prompts out where no
+   * `claude` login is to hand (AFK-14044).
    */
   rubric: string = RUBRIC,
   /**

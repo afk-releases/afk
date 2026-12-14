@@ -88,7 +88,11 @@ describe("keeping the line the model gave for its answers", () => {
 describe("what the reader is shown (AFK-3403's prompt)", () => {
   it("asks for the five kinds, a size and lands, in that order of final lines", () => {
     expect(RUBRIC).toContain("KIND: <feature, defect, debt, proof or research>\nSIZE: <S, M, L or XL>\nLANDS: <yes or no>");
-    expect(RUBRIC).toContain("- proof: the whole deliverable is proving work that landed under another todo.");
+  });
+
+  it("reads a live check of landed work as proof, whatever verb opens the title, and research as proving nothing landed (AFK-14044)", () => {
+    expect(RUBRIC).toContain("- proof: the whole deliverable is checking, reading back or proving work that landed under another todo, whatever verb the title opens with.");
+    expect(RUBRIC).toContain("- research: a spike, an eval, a measurement or a decision that proves no work landed under another todo.");
   });
 
   it("shows the product and the todo, cut at 6,000 characters, with no question after it", () => {

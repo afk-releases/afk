@@ -149,10 +149,12 @@ export const BY_HUMAN: TodoFiledBy = { creator: "human" };
  * - **debt:** something that works but falls short of a standard it should
  *   already meet: the code's own conventions, a document that should be
  *   true, the UX standard or the design system.
- * - **proof:** the whole deliverable is proving work that landed under
- *   another todo. A change that proves itself keeps its own kind; its proof
- *   is the Proving step on its path.
- * - **research:** a spike, an eval, a measurement or a decision.
+ * - **proof:** the whole deliverable is checking, reading back or proving
+ *   work that landed under another todo, whatever verb the title opens
+ *   with, so a live check reads as proof (AFK-14044). A change that proves
+ *   itself keeps its own kind; its proof is the Proving step on its path.
+ * - **research:** a spike, an eval, a measurement or a decision that proves
+ *   no work landed under another todo.
  *
  * The five replaced AFK-69's feature, bug, ops, debt and investigation:
  * `bug` became `defect`, `debt` widened from tech debt to any standard, and
@@ -189,8 +191,8 @@ export const TODO_KIND_MEANING: Record<TodoKind, string> = {
   feature: "a new intent. The product does something, or looks some way, that nobody had asked of it before.",
   defect: "something failing or wrong is put right. That includes something broken for somebody, such as an accessibility failure.",
   debt: "something that works but falls short of a standard it should already meet. That might be the code's own conventions, a document that should be true, the UX standard or the design system.",
-  proof: "the whole deliverable is proving work that landed under another todo. A change that proves itself keeps its own kind.",
-  research: "a spike, an eval, a measurement or a decision.",
+  proof: "the whole deliverable is checking, reading back or proving work that landed under another todo, whatever verb the title opens with. A change that proves itself keeps its own kind.",
+  research: "a spike, an eval, a measurement or a decision that proves no work landed under another todo.",
 };
 
 /**
